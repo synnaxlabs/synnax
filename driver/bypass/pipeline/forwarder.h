@@ -147,6 +147,9 @@ struct ForwarderConfig {
     /// @brief the bytes of queued frames that go to the Core before forward_interval
     /// passes.
     size_t forward_size = OutageConfig{}.forward_size;
+    /// @brief the shortest time between two commits of a spill replay. Each commit
+    /// syncs the read offset to the disk.
+    x::telem::TimeSpan commit_interval = x::telem::SECOND;
     /// @brief warns while the queue lags, as report() says. Once a frame drops, it
     /// reports the drop count instead, and leaves the final count when the forwarder
     /// closes. Called from the forwarder thread only.
@@ -216,6 +219,7 @@ class Forwarder {
     const std::chrono::nanoseconds drain_timeout;
     const std::chrono::nanoseconds forward_interval;
     const size_t forward_size;
+    const std::chrono::nanoseconds commit_interval;
     const Warn warn;
     /// @brief the description of the warning that the queue lags.
     const std::string lag_description;
@@ -830,11 +834,11 @@ class Forwarder {
         return x::errors::NIL;
     }
 
-    /// @brief sends the frames of run to writer in order. After each forward_size
-    /// bytes, and at the end of each segment, it commits on the Core, then stores the
-    /// read offset, so a reader of the segment starts after the frames the Core
-    /// confirmed. It removes each segment once the Core confirms all of it, and gives
-    /// what is left to the drainer once the drain timeout passes.
+    /// @brief sends the frames of run to writer in order. Once forward_size bytes and
+    /// commit_interval pass, and at the end of each segment, it commits on the Core,
+    /// then stores the read offset, so a reader of the segment starts after the frames
+    /// that the Core confirmed. It removes each segment once the Core confirms all of
+    /// it, and gives what is left to the drainer once the drain timeout passes.
     /// @returns the Core error or SPILL_UNREAD that stopped it. run keeps the unsent
     /// segments then, and the spool marks the unconfirmed frames as sent.
     x::errors::Error replay(::driver::pipeline::Writer &writer, Spill &run) {
@@ -852,6 +856,7 @@ class Forwarder {
                 continue;
             }
             size_t unconfirmed = 0;
+            auto committed_at = std::chrono::steady_clock::now();
             while (true) {
                 auto [fr, read_err] = reader->read();
                 if (read_err) {
@@ -865,13 +870,17 @@ class Forwarder {
                         return w_err;
                     }
                     unconfirmed += frame_bytes(*fr);
-                    if (unconfirmed < this->forward_size) continue;
+                    if (unconfirmed < this->forward_size ||
+                        std::chrono::steady_clock::now() - committed_at <
+                            this->commit_interval)
+                        continue;
                 }
                 if (const auto c_err = writer.commit()) {
                     reader->mark_sent();
                     return c_err;
                 }
                 unconfirmed = 0;
+                committed_at = std::chrono::steady_clock::now();
                 if (fr) {
                     if (const auto o_err = reader->commit()) {
                         LOG(WARNING)
@@ -1129,6 +1138,7 @@ public:
         drain_timeout(cfg.drain_timeout.chrono()),
         forward_interval(cfg.forward_interval.chrono()),
         forward_size(cfg.forward_size),
+        commit_interval(cfg.commit_interval.chrono()),
         warn(cfg.warn),
         lag_description(
             "More than " + format_size(this->budget->size() / 2) +

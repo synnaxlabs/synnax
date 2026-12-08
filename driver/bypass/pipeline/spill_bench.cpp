@@ -209,8 +209,38 @@ void spool_codec(benchmark::State &state) {
     }
     state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * frames));
 }
+
+/// @brief the time of one stored read offset, the sync that a spill replay pays at
+/// each commit.
+void offset_commit(benchmark::State &state) {
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("offset_commit_" + x::uuid::create().to_string());
+    auto [sp, err] = spool::Spool::open({.dir = dir});
+    if (err) throw std::runtime_error(err.message());
+    const auto fr = make_frame(1, 1);
+    {
+        auto [writer, w_err] = sp->open_writer(
+            {.cluster = x::uuid::create(),
+             .channels = {1},
+             .indexes = {0},
+             .data_types = {x::telem::FLOAT32_T}},
+            true
+        );
+        static_cast<void>(writer->write(fr));
+        static_cast<void>(writer->close());
+    }
+    auto [reader, r_err] = sp->open_reader(0);
+    static_cast<void>(reader->read());
+    for (auto _: state)
+        if (const auto c_err = reader->commit())
+            throw std::runtime_error(c_err.message());
+    reader.reset();
+    sp = nullptr;
+    std::filesystem::remove_all(dir);
+}
 }
 
+BENCHMARK(offset_commit)->Unit(benchmark::kMillisecond)->Iterations(200);
 BENCHMARK(spool_codec)
     ->Args({10, 1, 0})
     ->Args({10, 1, 1})
