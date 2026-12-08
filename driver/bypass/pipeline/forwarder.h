@@ -197,6 +197,9 @@ class Forwarder {
     std::unique_ptr<spool::Writer> segment;
     /// @brief the error that kept the last frame out of the spool.
     x::errors::Error spool_err;
+    /// @brief the first failed sync or close of a spool segment, after which spooled
+    /// frames can be lost.
+    x::errors::Error sync_err;
 
     /// @brief the entries that the forwarder thread took from the queue and sends.
     std::deque<Entry> batch;
@@ -365,6 +368,13 @@ class Forwarder {
                 this->show_drops(this->dropped());
             return;
         }
+        if (this->sync_err) {
+            this->show(
+                "Failed to store spooled frames",
+                "Frames from the Core outage can be lost. " + this->sync_err.message()
+            );
+            return;
+        }
         if (!this->lagging) {
             this->show("", "");
             return;
@@ -373,14 +383,14 @@ class Forwarder {
     }
 
     /// @brief leaves the final drop count on the task status, which shows it in the
-    /// stop status, or clears the warning when no frame dropped.
+    /// stop status. With no drop, it leaves a failed spool sync, or clears the warning.
     void report_closed() {
         if (!this->warn) return;
         const auto dropped = this->dropped();
-        if (dropped.total() == 0)
-            this->show("", "");
-        else
+        if (dropped.total() > 0)
             this->show_drops(dropped);
+        else
+            this->report();
     }
 
     /// @brief waits for ops and moves all of them into batch, so the forwarder thread
@@ -513,10 +523,17 @@ class Forwarder {
     /// @brief closes the segment of the outage, so the spool can send it to the Core.
     void close_segment() {
         if (this->segment == nullptr) return;
-        if (const auto err = this->segment->close())
-            LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
-                         << " failed to close its spool segment: " << err;
+        if (const auto err = this->segment->close()) this->failed_sync(err);
         this->segment = nullptr;
+    }
+
+    /// @brief logs the first failed sync or close of the spool segment, and shows it on
+    /// the task status.
+    void failed_sync(const x::errors::Error &err) {
+        if (this->sync_err) return;
+        LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
+                     << " failed to sync its spool segment: " << err;
+        this->sync_err = err;
     }
 
     /// @brief closes the segment of the outage, and logs the next spool error again.
@@ -622,13 +639,9 @@ class Forwarder {
                               std::chrono::steady_clock::now() >= until;
             // The next open can block for longer than the sync interval.
             if (this->segment != nullptr) {
-                const auto sync_err = done ? this->segment->sync()
-                                           : this->segment->sync_if_due();
-                if (sync_err && !this->spool_err) {
-                    LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
-                                 << " failed to sync its spool segment: " << sync_err;
-                    this->spool_err = sync_err;
-                }
+                const auto err = done ? this->segment->sync()
+                                      : this->segment->sync_if_due();
+                if (err) this->failed_sync(err);
             }
             if (done) return true;
             this->report();

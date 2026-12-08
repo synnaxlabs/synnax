@@ -1435,6 +1435,42 @@ TEST_F(ForwarderSpoolTest, SpoolsItsQueueWhenItStopsDuringABackoff) {
     ASSERT_EQ(server->writes->size(), 0);
 }
 
+/// @brief it should show on the task status that a spool segment failed to sync, as
+/// spooled frames can then be lost.
+TEST_F(ForwarderSpoolTest, ShowsAFailedSpoolSync) {
+    const auto failing_dir = this->dir / "failing";
+    const std::shared_ptr<spool::Spool> failing = ASSERT_NIL_P(
+        spool::Spool::open({
+            .dir = failing_dir,
+            .on_sync = [](const x::errors::Error &) {
+                return x::errors::Error("test.disk", "disk failed");
+            },
+        })
+    );
+    const auto warnings = std::make_shared<Warnings>();
+    Forwarder forwarder(
+        factory({freighter::UNREACHABLE}),
+        {.channels = {1}},
+        {.warn = record(warnings),
+         .breaker = {.base_interval = x::telem::HOUR},
+         .open_segment = [failing] {
+             return failing->open_writer({
+                 .cluster = x::uuid::create(),
+                 .channels = {1},
+                 .indexes = {0},
+                 .data_types = {x::telem::FLOAT32_T},
+             });
+         }}
+    );
+    ASSERT_NIL(forwarder.opened());
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_NIL(forwarder.close());
+    const auto shown = warnings->snapshot();
+    ASSERT_FALSE(shown.empty());
+    EXPECT_EQ(shown.back().first, "Failed to store spooled frames");
+    EXPECT_NE(shown.back().second.find("disk failed"), std::string::npos);
+}
+
 /// @brief it should spool the writes of a backoff once they reach forward_size.
 TEST_F(ForwarderSpoolTest, SpoolsABackoffAtTheForwardSize) {
     const auto server = factory({freighter::UNREACHABLE});
