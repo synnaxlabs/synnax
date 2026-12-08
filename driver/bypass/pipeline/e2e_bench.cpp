@@ -255,13 +255,13 @@ void run(
     while (received < sent && Clock::now() < drain_deadline)
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     static_cast<void>(writer->close());
-    static_cast<void>(streamer.close_send());
+    streamer.close_send();
     receiver.join();
     static_cast<void>(streamer.close());
 
     const auto span_s = static_cast<double>(last_arrival - first_send) / 1e9;
     const auto fps = span_s > 0 ? static_cast<double>(received) / span_s : 0;
-    std::cout << "{\"case\":\"" << c.name << "\",\"run\":" << run_index
+    std::cout << R"({"case":")" << c.name << R"(","run":)" << run_index
               << ",\"sent\":" << sent << ",\"received\":" << received
               << ",\"p50_us\":" << percentile(latencies, 0.5)
               << ",\"p99_us\":" << percentile(latencies, 0.99)
@@ -276,19 +276,24 @@ void run(
 }
 
 int main(int argc, char **argv) {
-    const int runs = argc > 1 ? std::stoi(argv[1]) : 1;
-    const auto client = std::make_shared<synnax::Synnax>(test_client_config());
-    const std::vector<Case> cases{
-        {"10x1@1kHz", 10, 1, 1000, std::chrono::seconds(3)},
-        {"100x4@1kHz", 100, 4, 1000, std::chrono::seconds(3)},
-        {"100x1000@100Hz", 100, 1000, 100, std::chrono::seconds(3)},
-        {"10x1@max", 10, 1, 0, std::chrono::seconds(2)},
-        {"100x4@max", 100, 4, 0, std::chrono::seconds(2)},
-        {"100x1000@max", 100, 1000, 0, std::chrono::seconds(2)},
-        {"100x4@1kHz slow Core", 100, 4, 1000, std::chrono::seconds(3), true},
-    };
-    for (int r = 0; r < runs; r++)
-        for (const auto &c: cases)
-            run(client, c, r);
+    try {
+        const int runs = argc > 1 ? std::stoi(argv[1]) : 1;
+        const auto client = std::make_shared<synnax::Synnax>(test_client_config());
+        const std::vector<Case> cases{
+            {"10x1@1kHz", 10, 1, 1000, std::chrono::seconds(3)},
+            {"100x4@1kHz", 100, 4, 1000, std::chrono::seconds(3)},
+            {"100x1000@100Hz", 100, 1000, 100, std::chrono::seconds(3)},
+            {"10x1@max", 10, 1, 0, std::chrono::seconds(2)},
+            {"100x4@max", 100, 4, 0, std::chrono::seconds(2)},
+            {"100x1000@max", 100, 1000, 0, std::chrono::seconds(2)},
+            {"100x4@1kHz slow Core", 100, 4, 1000, std::chrono::seconds(3), true},
+        };
+        for (int r = 0; r < runs; r++)
+            for (const auto &c: cases)
+                run(client, c, r);
+    } catch (const std::exception &e) {
+        std::cerr << e.what() << std::endl;
+        return 1;
+    }
     return 0;
 }
