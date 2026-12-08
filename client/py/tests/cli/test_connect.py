@@ -60,11 +60,9 @@ class TestPromptedConnection:
         user = Scripted("127.0.0.1", closed_port, "admin", "secret", "y")
         assert not connect.log_in(user.prompt, clusters)
         assert not any("CA certificate" in q for q in user.questions)
-        assert (
-            user.err.getvalue()
-            .splitlines()[-1]
-            .startswith(f"Cannot reach Core at 127.0.0.1:{closed_port}: ")
-        )
+        line = user.err.getvalue().splitlines()[-1]
+        assert line.startswith(f"Cannot reach Core at 127.0.0.1:{closed_port}: ")
+        assert line.count("Cannot reach Core") == 1
         assert clusters.get() is None
 
     def test_no_response(self, clusters: Clusters, silent_port: int) -> None:

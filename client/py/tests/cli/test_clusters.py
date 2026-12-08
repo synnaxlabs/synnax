@@ -311,9 +311,8 @@ class TestLogin:
         scripted = Scripted(host, port, username, password, "n", "")
         assert not connect.log_in(scripted.prompt, clusters)
         assert scripted.err.getvalue().splitlines()[-1] == (
-            f"Cannot reach Core at {host}:{port}: The Core at {host}:{port} does not "
-            "use TLS. If it runs with --insecure, set secure=False or "
-            "SYNNAX_SECURE=false."
+            f"The Core at {host}:{port} does not use TLS. If it runs with --insecure, "
+            'answer y to "Connect without TLS?".'
         )
         assert clusters.get() is None
 

@@ -82,11 +82,9 @@ class TestCommand:
         )
         assert result.returncode == 1
         assert "Traceback" not in result.stderr
-        assert (
-            result.stderr.strip()
-            .splitlines()[-1]
-            .startswith(f"Cannot reach Core at 127.0.0.1:{port}: ")
-        )
+        line = result.stderr.strip().splitlines()[-1]
+        assert line.startswith(f"Cannot reach Core at 127.0.0.1:{port}: ")
+        assert line.count("Cannot reach Core") == 1
 
     @pytest.mark.skipif(sys.platform == "win32", reason="SIGINT needs a POSIX signal")
     def test_login_exits_130_on_interrupt(self, tmp_path: Path) -> None:

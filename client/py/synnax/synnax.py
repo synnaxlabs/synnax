@@ -123,7 +123,7 @@ def _connect_failed(e: BaseException | None) -> bool:
     return False
 
 
-def _plaintext_reply(e: BaseException | None) -> bool:
+def plaintext_reply(e: BaseException | None) -> bool:
     """Reports whether a TLS handshake that caused e got a reply that is not TLS."""
     while e is not None:
         if isinstance(e, MaxRetryError) and isinstance(e.reason, SSLError):
@@ -266,7 +266,7 @@ class Synnax(framer.Client):
         try:
             self.auth.authenticate()
         except Unreachable as e:
-            if _plaintext_reply(e):
+            if plaintext_reply(e):
                 raise Unreachable(
                     target=e.target,
                     message=f"The Core at {opts.host}:{opts.port} does not use TLS. "

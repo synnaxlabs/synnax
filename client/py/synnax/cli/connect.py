@@ -20,6 +20,7 @@ from synnax.cli.prompt import Prompt
 from synnax.config import Cluster, Clusters
 from synnax.exceptions import AuthError, ConfigurationError
 from synnax.options import Options
+from synnax.synnax import plaintext_reply
 from x.exceptions import Error
 from x.net import host_port
 
@@ -100,7 +101,13 @@ def _connect(prompt: Prompt, *, opts: Options) -> Synnax | None:
     try:
         client = Synnax(**opts.model_dump())
     except Unreachable as e:
-        prompt.error(f"Cannot reach Core at {host_port(opts.host, opts.port)}: {e}")
+        if not plaintext_reply(e):
+            prompt.error(str(e))
+            return None
+        prompt.error(
+            f"The Core at {host_port(opts.host, opts.port)} does not use TLS. If it "
+            'runs with --insecure, answer y to "Connect without TLS?".'
+        )
         return None
     except Timeout:
         prompt.error(f"No response from Core at {host_port(opts.host, opts.port)}")
@@ -144,5 +151,6 @@ _SUCCESSFUL_LOGIN = """Saved an API key. You can now use the Synnax Client
 without having to log in. To connect the cluster in a Python shell, use the following:
 
 from synnax import Synnax
+from synnax.synnax import plaintext_reply
 client = Synnax()
 """
