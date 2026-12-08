@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
@@ -18,6 +19,7 @@ import synnax as sy
 from framework.hardware_case import HardwareCase
 from framework.log_client import LogClient
 from framework.models import STATUS
+from framework.test_case import TestCase
 
 _RECORDS = [
     "devices",
@@ -225,3 +227,17 @@ class TestTrackTestServers:
         case.track_test_servers([uuid4()])
         case.teardown()
         assert case._error_message == "Failed to delete test OPC UA servers: refused"
+
+    def test_should_track_no_servers_when_built(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(TestCase, "__init__", lambda self, **_: None)
+        case = _Case.__new__(_Case)
+        HardwareCase.__init__(case, name="case", results_dir=Path("."))
+        servers = Servers()
+        monkeypatch.setattr(case, "client", Client(servers), raising=False)
+        case.delete_test_servers()
+        keys: list[sy.opcua.server.Key] = [uuid4()]
+        case.track_test_servers(keys)
+        case.delete_test_servers()
+        assert servers.deleted == [keys]
