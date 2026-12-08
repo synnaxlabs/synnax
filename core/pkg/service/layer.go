@@ -1603,6 +1603,7 @@ var typedDevices = []resource.Type{
 	resource.TypeLabjackDevice,
 	resource.TypeHTTPServer,
 	resource.TypeEtherCATSlave,
+	resource.TypeMqttBroker,
 	resource.TypeTCPServer,
 	resource.TypeSerialPort,
 }

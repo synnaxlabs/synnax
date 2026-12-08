@@ -548,6 +548,21 @@ var _ = Describe("DeviceMigration", func() {
 			}))
 		})
 
+		It("Should refuse deleting a channel that a moved broker binds", func(
+			ctx SpecContext,
+		) {
+			storeRead(ctx, &key, plainEntry("plant/a", data[0]))
+			run(ctx)
+			b := MustSucceed(retrieve(ctx, dev))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Delete(ctx, data[0].Key(), false)
+			})).To(MatchError(gorp.RestrictError{
+				Target:    gorp.NewTarget("channel", data[0].Key()),
+				Holder:    gorp.NewTarget("mqtt_broker", b.Key),
+				Reference: "reads.channel",
+			}))
+		})
+
 		It("Should drop a read of a channel with no index", func(ctx SpecContext) {
 			storeRead(ctx, &key, plainEntry("plant/a", virtual))
 			run(ctx)
