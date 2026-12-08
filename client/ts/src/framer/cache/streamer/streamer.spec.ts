@@ -865,6 +865,27 @@ describe("Multiplexed", () => {
         true,
       );
     });
+
+    it("should log a failed handler to the console with no instrumentation", async () => {
+      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const streamer = new cacheStreamer.Multiplexed({
+        ...createCache(),
+        openStreamer: createStreamOpener([pendingStreamer([1])]),
+      });
+
+      const broken = streamer.demand([1], () => {});
+      broken.onStatusChange(() => {
+        throw new Error("broken status handler");
+      });
+      await vi.advanceTimersByTimeAsync(300);
+      broken.close();
+
+      expect(consoleSpy).toHaveBeenCalledWith(
+        "status handler failed",
+        new Error("broken status handler"),
+      );
+      consoleSpy.mockRestore();
+    });
   });
 
   describe("connection health", () => {

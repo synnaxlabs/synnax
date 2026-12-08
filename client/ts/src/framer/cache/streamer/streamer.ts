@@ -413,11 +413,7 @@ export class Multiplexed {
         try {
           handler(key, next);
         } catch (err) {
-          this.props.instrumentation?.L.error(
-            "status handler failed",
-            { error: err },
-            true,
-          );
+          this.logFailure("status handler failed", err);
         }
       });
     });
@@ -442,11 +438,7 @@ export class Multiplexed {
       try {
         handler();
       } catch (err) {
-        this.props.instrumentation?.L.error(
-          "drop handler failed",
-          { error: err },
-          true,
-        );
+        this.logFailure("drop handler failed", err);
       }
     });
   }
@@ -628,6 +620,13 @@ export class Multiplexed {
     this.reconcileNow();
   }
 
+  // Logs a failure even with no instrumentation, so it is never lost.
+  private logFailure(msg: string, error: unknown): void {
+    const { instrumentation } = this.props;
+    if (instrumentation == null) console.error(msg, error);
+    else instrumentation.L.error(msg, { error }, true);
+  }
+
   // Keeps statuses for demanded keys, so a rejected key keeps its error.
   private pruneStatuses(): void {
     const demanded = this.demandedKeys();
@@ -637,7 +636,7 @@ export class Multiplexed {
   }
 
   private async run(streamer: Streamer): Promise<void> {
-    const { joins, onWait, instrumentation: ins } = this.props;
+    const { joins, onWait } = this.props;
     try {
       for await (const frame of streamer) {
         // Group series by key in one pass; per-key get() scans the whole frame.
@@ -658,12 +657,12 @@ export class Multiplexed {
             try {
               e.handler(grouped);
             } catch (err) {
-              ins?.L.error("stream handler failed", { error: err }, true);
+              this.logFailure("stream handler failed", err);
             }
           });
       }
     } catch (e) {
-      ins?.L.error("streamer run loop failed", { error: e }, true);
+      this.logFailure("streamer run loop failed", e);
     } finally {
       // A loop that ends while demand remains is an outage, not a shutdown.
       if (!this.connMu.closed && this.streamer === streamer) {
