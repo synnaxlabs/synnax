@@ -170,6 +170,41 @@ TEST_F(DrainerTest, WaitsForALiveWriterThatHoldsTheChannels) {
     ASSERT_EQ(drainer->lost().frames, times.size());
 }
 
+/// @brief it should drain the segments of other channels while a live writer holds
+/// the channels of an earlier segment.
+TEST_F(DrainerTest, DrainsPastASegmentThatALiveWriterHolds) {
+    const auto start = x::telem::TimeStamp::now() - x::telem::HOUR;
+    auto holder = ASSERT_NIL_P(this->client->telem.open_writer({
+        .channels = {this->index.key, this->data.key},
+        .start = start,
+        .authorities = {x::control::AUTHORITY_ABSOLUTE},
+        .subject = {.key = "holder", .name = "holder"},
+    }));
+    this->write_segment({start});
+    const auto [index, data] = create_indexed_pair(*this->client);
+    {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer({
+            .cluster = this->cluster,
+            .channels = {index.key, data.key},
+            .indexes = {index.key, index.key},
+            .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
+            .subject = {.key = "other", .name = "other"},
+        }));
+        x::telem::Frame fr;
+        fr.emplace(index.key, x::telem::Series(start));
+        fr.emplace(data.key, x::telem::Series(1.5f));
+        ASSERT_NIL(writer->write(fr));
+        ASSERT_NIL(writer->close());
+    }
+    const auto held = this->spool->segments().front();
+    const auto drainer = this->drainer();
+    ASSERT_EVENTUALLY_EQ(this->spool->segments().size(), 1);
+    ASSERT_EQ(this->spool->segments().front(), held);
+    ASSERT_NIL(holder.close());
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, 0);
+}
+
 /// @brief it should drop and count a frame that the Core rejects as not valid.
 TEST_F(DrainerTest, CountsFramesTheCoreRejects) {
     const auto writer = ASSERT_NIL_P(this->spool->open_writer({
