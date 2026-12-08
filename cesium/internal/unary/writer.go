@@ -449,17 +449,23 @@ func (w *Writer) Commit(ctx context.Context) (telem.TimeStamp, error) {
 
 // Stored reports whether a commit after the writer's last write stored its series
 // through end: the domain that the writer shares with the other holders of its claim
-// reaches end or starts at or after it.
-func (w *Writer) Stored(end telem.TimeStamp) (bool, error) {
+// reaches end or starts at or after it. When it reports true, it also returns the end
+// that the commits of the domain reach, at or after end.
+func (w *Writer) Stored(end telem.TimeStamp) (telem.TimeStamp, bool, error) {
 	if w.closed {
-		return false, w.wrapError(ErrWriterClosed)
+		return 0, false, w.wrapError(ErrWriterClosed)
 	}
 	stored := false
 	err := w.claim.Use(func(dw *sharedWriter) error {
-		stored = w.stored(dw, end)
+		if stored = w.stored(dw, end); stored {
+			end = max(end, dw.CommitEnd())
+		}
 		return nil
 	})
-	return stored, w.wrapError(err)
+	if err != nil || !stored {
+		return 0, false, w.wrapError(err)
+	}
+	return end, true, nil
 }
 
 func (w *Writer) stored(dw *sharedWriter, end telem.TimeStamp) bool {
@@ -467,26 +473,30 @@ func (w *Writer) stored(dw *sharedWriter, end telem.TimeStamp) bool {
 }
 
 // CommitHeldUnless commits the written series with end as the end of the domain, unless
-// skip returns true for the channel. It leaves the commit when Stored reports true for
-// end. When g is not nil, readers see the commit only once g publishes. It calls a
-// non-nil skip first with no lock and skips at once on true. Otherwise it calls skip
-// again under the claim's lock, so the decision holds for the commit. It returns true
-// for left when it leaves the commit, and true for skipped when it skips the commit for
-// skip.
+// skip returns true for the channel. An index commits past the last stamp of every
+// holder of its claim when that is after end. It leaves the commit when Stored reports
+// true for end. When g is not nil, readers see the commit only once g publishes. It
+// calls a non-nil skip first with no lock and skips at once on true. Otherwise it calls
+// skip again under the claim's lock, so the decision holds for the commit. It returns
+// the end that the commits of the domain reach, true for left when it leaves the
+// commit, and true for skipped when it skips the commit for skip.
 func (w *Writer) CommitHeldUnless(
 	ctx context.Context,
 	end telem.TimeStamp,
 	g *domain.Group,
 	skip func(channel.Key) bool,
-) (left, skipped bool, err error) {
+) (reached telem.TimeStamp, left, skipped bool, err error) {
 	if w.closed {
-		return false, false, w.wrapError(ErrWriterClosed)
+		return 0, false, false, w.wrapError(ErrWriterClosed)
 	}
 	if skip != nil && skip(w.Channel.Key) {
-		return false, true, nil
+		return 0, false, true, nil
 	}
-	_, skipped, left, err = w.commitWithEnd(ctx, end, g, skip, true)
-	return left, skipped, w.wrapError(err)
+	reached, skipped, left, err = w.commitWithEnd(ctx, end, g, skip, true)
+	if skipped {
+		reached = 0
+	}
+	return reached, left, skipped, w.wrapError(err)
 }
 
 func (w *Writer) commitWithEnd(
@@ -503,11 +513,12 @@ func (w *Writer) commitWithEnd(
 			return nil
 		}
 		if leaveHeld && w.stored(dw, end) {
-			left = true
+			left, end = true, max(end, dw.CommitEnd())
 			return nil
 		}
-		if end.IsZero() && w.Channel.IsIndex {
-			end = dw.highWaterMark + 1
+		if w.Channel.IsIndex {
+			// The domain holds the stamps of every holder of the claim.
+			end = max(end, dw.highWaterMark+1)
 		} else if end.IsZero() {
 			// Subtract 1 because we want the timestamp of the last written sample.
 			// Anchor on the session start with the cumulative session sample count,

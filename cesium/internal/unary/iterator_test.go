@@ -1769,7 +1769,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									align,
 									nil,
 								))
-								left, skipped := MustSucceed2(dw.CommitHeldUnless(
+								_, left, skipped := MustSucceed3(dw.CommitHeldUnless(
 									ctx,
 									12*telem.SecondTS+1,
 									nil,

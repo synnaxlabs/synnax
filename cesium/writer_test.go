@@ -5126,3 +5126,139 @@ var _ = Describe("Writer commit over another writer's commit", func() {
 		},
 	)
 })
+
+var _ = Describe("Writer Commit on a shared claim", func() {
+	var (
+		db          *cesium.DB
+		index, data cesium.ChannelKey
+	)
+	BeforeEach(func(ctx SpecContext) {
+		db = mustOpenDBOnFS(ctx, fs.NewMem())
+		index, data = GenerateChannelKey(), GenerateChannelKey()
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: data, Index: index, DataType: telem.Int64T},
+		)).To(Succeed())
+	})
+	config := func(start telem.TimeStamp) cesium.WriterConfig {
+		return cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{index, data},
+			Clock:    index,
+			Start:    start,
+		}
+	}
+	frameAt := func(seconds ...telem.TimeStamp) cesium.Frame {
+		values := make([]int64, len(seconds))
+		for i, s := range seconds {
+			values[i] = int64(s)
+		}
+		return telem.MultiFrame([]cesium.ChannelKey{index, data}, []telem.Series{
+			telem.NewSeriesSecondsTSV(seconds...),
+			telem.NewSeriesV(values...),
+		})
+	}
+
+	It("Should store the data that another holder wrote when a third holder's commit "+
+		"stored the index",
+		func(ctx SpecContext) {
+			a := MustSucceed(db.OpenWriter(ctx, config(1*telem.SecondTS)))
+			b := MustSucceed(db.OpenWriter(ctx, config(2*telem.SecondTS)))
+			c := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{index},
+				Clock:    index,
+				Start:    4 * telem.SecondTS,
+			}))
+			mustWrite(ctx, a, frameAt(1))
+			mustWrite(ctx, b, frameAt(2))
+			mustWrite(ctx, c, telem.UnaryFrame(index, telem.NewSeriesSecondsTSV(4)))
+			Expect(mustCommit(ctx, c)).To(Equal(4*telem.SecondTS + 1))
+			Expect(mustCommit(ctx, a)).To(Equal(1*telem.SecondTS + 1))
+			fr := MustSucceed(db.Read(ctx, telem.NewRangeSeconds(2, 3), data))
+			Expect(fr.Get(data).Len()).To(Equal(int64(1)))
+			Expect(c.Close()).To(Succeed())
+			Expect(b.Close()).To(Succeed())
+			Expect(a.Close()).To(Succeed())
+		})
+
+	It("Should store the data channel of each holder at the stamps of its samples",
+		func(ctx SpecContext) {
+			y, z := GenerateChannelKey(), GenerateChannelKey()
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: y, Index: index, DataType: telem.Int64T},
+				cesium.Channel{Key: z, Index: index, DataType: telem.Int64T},
+			)).To(Succeed())
+			open := func(key cesium.ChannelKey, start telem.TimeStamp) *cesium.Writer {
+				GinkgoHelper()
+				return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{index, key},
+					Clock:    index,
+					Start:    start,
+				}))
+			}
+			a, b := open(y, 1*telem.SecondTS), open(z, 2*telem.SecondTS)
+			mustWrite(ctx, a, telem.MultiFrame(
+				[]cesium.ChannelKey{index, y},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(1),
+					telem.NewSeriesV[int64](1),
+				},
+			))
+			mustWrite(ctx, b, telem.MultiFrame(
+				[]cesium.ChannelKey{index, z},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(2, 3),
+					telem.NewSeriesV[int64](2, 3),
+				},
+			))
+			Expect(mustCommit(ctx, a)).To(Equal(1*telem.SecondTS + 1))
+			Expect(mustCommit(ctx, b)).To(Equal(3*telem.SecondTS + 1))
+			Expect(b.Close()).To(Succeed())
+			Expect(a.Close()).To(Succeed())
+			values := func(tr telem.TimeRange, key cesium.ChannelKey) []int64 {
+				GinkgoHelper()
+				var out []int64
+				for _, s := range MustSucceed(db.Read(ctx, tr, key)).Get(key).Series {
+					out = append(out, s.Unmarshal[int64]()...)
+				}
+				return out
+			}
+			Expect(values(telem.TimeRangeMax, y)).To(Equal([]int64{1}))
+			Expect(values(telem.NewRangeSeconds(1, 2), y)).To(Equal([]int64{1}))
+			Expect(values(telem.NewRangeSeconds(2, 4), y)).To(BeEmpty())
+			Expect(values(telem.TimeRangeMax, z)).To(Equal([]int64{2, 3}))
+			Expect(values(telem.NewRangeSeconds(2, 4), z)).To(Equal([]int64{2, 3}))
+			Expect(values(telem.NewRangeSeconds(3, 4), z)).To(Equal([]int64{3}))
+			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{index},
+				Clock:    index,
+				Start:    2 * telem.SecondTS,
+			})).Error().To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"cannot open writer because there is already data",
+				)),
+			))
+		})
+
+	It("Should store the samples that another holder wrote in the range of a commit",
+		func(ctx SpecContext) {
+			a := MustSucceed(db.OpenWriter(ctx, config(1*telem.SecondTS)))
+			b := MustSucceed(db.OpenWriter(ctx, config(2*telem.SecondTS)))
+			mustWrite(ctx, a, frameAt(1))
+			mustWrite(ctx, b, frameAt(2, 3))
+			Expect(mustCommit(ctx, a)).To(Equal(1*telem.SecondTS + 1))
+			fr := MustSucceed(db.Read(ctx, telem.NewRangeSeconds(2, 4), index, data))
+			Expect(fr.Get(index).Len()).To(Equal(int64(2)))
+			Expect(fr.Get(data).Len()).To(Equal(int64(2)))
+			Expect(b.Close()).To(Succeed())
+			Expect(a.Close()).To(Succeed())
+			Expect(db.OpenWriter(ctx, config(2*telem.SecondTS))).Error().To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"cannot open writer because there is already data",
+				)),
+			))
+		})
+})

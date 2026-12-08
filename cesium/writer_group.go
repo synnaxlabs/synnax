@@ -302,17 +302,21 @@ func (w *idxWriter) Commit(
 	// through the index. A skipped index leaves its data channels with no stamps of
 	// this writer, so the group waits.
 	var indexSkipped, committed bool
+	// The data domains end where the index domain does, so they cover the stamps that
+	// the other holders of the index wrote.
+	dataEnd := end.Lower
 	if w.writingToIdx {
-		left, skipped, err := w.commitIndex(ctx, end.Lower, skip)
+		reached, left, skipped, err := w.commitIndex(ctx, end.Lower, skip)
 		if err != nil {
 			return 0, false, err
 		}
 		indexSkipped, committed = skipped, !left && !skipped
+		dataEnd = reached
 	}
 	dataSkipped := false
 	if !indexSkipped {
 		var dataCommitted bool
-		dataSkipped, dataCommitted, err = w.commitData(ctx, end.Lower, skip)
+		dataSkipped, dataCommitted, err = w.commitData(ctx, dataEnd, skip)
 		if err != nil {
 			return 0, false, err
 		}
@@ -334,17 +338,18 @@ func (w *idxWriter) Commit(
 }
 
 // commitIndex commits the index of the group with end, unless skip returns true for it.
-// It returns true for left when it leaves the commit as Commit does. It leaves an index
-// that another holder's commit stored before it calls skip, so the data of the stored
-// stamps commits while skip holds the index.
+// It returns the end that the commits of the index domain reach, and true for left when
+// it leaves the commit as Commit does. It leaves an index that another holder's commit
+// stored before it calls skip, so the data of the stored stamps commits while skip
+// holds the index.
 func (w *idxWriter) commitIndex(
 	ctx context.Context,
 	end telem.TimeStamp,
 	skip func(ChannelKey) bool,
-) (left, skipped bool, err error) {
+) (reached telem.TimeStamp, left, skipped bool, err error) {
 	idxW := w.internal[w.idx.ch.Key]
-	if left, err = idxW.Stored(end); left || err != nil {
-		return left, false, err
+	if reached, left, err = idxW.Stored(end); left || err != nil {
+		return reached, left, false, err
 	}
 	return idxW.CommitHeldUnless(ctx, end, &w.group, skip)
 }
@@ -362,7 +367,7 @@ func (w *idxWriter) commitData(
 		if key == w.idx.ch.Key {
 			continue
 		}
-		left, keySkipped, cErr := chW.CommitHeldUnless(ctx, end, &w.group, skip)
+		_, left, keySkipped, cErr := chW.CommitHeldUnless(ctx, end, &w.group, skip)
 		skipped = skipped || keySkipped
 		committed = committed || cErr == nil && !left && !keySkipped
 		if err == nil {
