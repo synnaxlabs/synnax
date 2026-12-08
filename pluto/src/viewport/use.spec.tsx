@@ -725,9 +725,8 @@ describe("viewport/use", () => {
   });
 
   describe("wheel zoom", () => {
-    // Regression: the window-level wheel handler measured the canvas before checking
-    // that the event targeted it, forcing a layout read per mounted viewport on every
-    // wheel event anywhere in the app.
+    // The wheel handler listens on the window, so a measure per event would force a
+    // layout read per mounted viewport.
     it("should not measure the canvas for wheel events outside it", () => {
       const h = setup();
       const outside = document.createElement("div");

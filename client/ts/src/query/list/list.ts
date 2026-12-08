@@ -513,6 +513,7 @@ export class Lists<
     entry.rechecks = rechecks;
     // A change that lands during the fetch reaches no unmaintained window.
     const before = this.seen();
+    const maintenance = entry.teardown;
     return await table.track(async (since) => {
       let records: V[];
       let seq: number | undefined;
@@ -530,6 +531,8 @@ export class Lists<
         entry.ingesting = false;
       }
       if (entry.teardown == null) entry.seen = missed ? before : this.seen();
+      // Maintenance that began during the fetch saw no change from before it began.
+      else if (entry.teardown !== maintenance && missed) this.scheduleRefetch(entry);
       return { records, rechecks };
     });
   }

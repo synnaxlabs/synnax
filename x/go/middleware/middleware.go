@@ -14,16 +14,15 @@ package middleware
 // Middleware is a function that can act on a request of type I, pass it on to the next
 // middleware, and process a response of type O.
 type Middleware[I, O any] interface {
-	// Exec executes the middleware. It receives a context and a request. It also
-	// receives a next function that can be used to execute the next middleware in the
-	// chain.
+	// Exec executes the middleware on req. Call next to pass req to the next
+	// middleware in the chain.
 	Exec(req I, next func(req I) (O, error)) (O, error)
 }
 
 // Finalizer is the final middleware in a chain, and is expected to execute the request.
 type Finalizer[I, O any] interface {
 	// Finalize is a special middleware that is executed after the middleware chain has
-	// completed. It receives the context and the request that was sent.
+	// completed. It receives the request that the last middleware passed on.
 	Finalize(in I) (O, error)
 }
 

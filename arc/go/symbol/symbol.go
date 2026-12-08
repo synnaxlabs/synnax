@@ -29,6 +29,7 @@ package symbol
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -301,6 +302,9 @@ type Symbol struct {
 	moduleResolver ModuleResolver
 	// parserConfig is how the programs of the root are lexed. Set on the root only.
 	parserConfig parser.Config
+	// localChannelLimit bounds the IDs of the root counter, which key the
+	// program-local channels. Set on the root only.
+	localChannelLimit int
 }
 
 // RootOption configures a root built by NewRoot.
@@ -315,6 +319,27 @@ func WithModules(r ModuleResolver) RootOption {
 // channel only by a path that Arc can read. The default is the zero parser.Config.
 func WithParserConfig(cfg parser.Config) RootOption {
 	return func(root *Symbol) { root.parserConfig = cfg }
+}
+
+// DefaultLocalChannelLimit is the default and the largest limit on the program-local
+// channels of a program. Local channel keys stay below it, so they never match the key
+// of a real channel.
+const DefaultLocalChannelLimit = 1 << 20
+
+// WithLocalChannelLimit sets the most program-local channels that a program of the root
+// can have. Each top-level variable takes one, and so do the flow expressions,
+// constants, and sequences that the root names. The limit covers only this root: the
+// root of each imported module keeps the default. The limit must be in
+// (0, DefaultLocalChannelLimit], or WithLocalChannelLimit panics.
+func WithLocalChannelLimit(limit int) RootOption {
+	if limit <= 0 || limit > DefaultLocalChannelLimit {
+		panic(fmt.Sprintf(
+			"local channel limit %d is not in (0, %d]",
+			limit,
+			DefaultLocalChannelLimit,
+		))
+	}
+	return func(root *Symbol) { root.localChannelLimit = limit }
 }
 
 // ErrModuleNotFound is returned by a module resolver when no module has the path.
@@ -351,9 +376,10 @@ func NewRoot(
 ) *Symbol {
 	ambient := &Symbol{Kind: KindAmbient}
 	root := &Symbol{
-		Kind:           KindBlock,
-		counter:        new(int),
-		globalResolver: dynamicResolver,
+		Kind:              KindBlock,
+		counter:           new(int),
+		globalResolver:    dynamicResolver,
+		localChannelLimit: DefaultLocalChannelLimit,
 	}
 	ambient.AddChild(root)
 	for _, sym := range ambientGlobals {
@@ -415,10 +441,6 @@ func (s *Symbol) AutoName(prefix string) *Symbol {
 	return s
 }
 
-// maxProgramLocalChannelKey is the exclusive upper bound on top-level variable
-// channel keys.
-const maxProgramLocalChannelKey = 1 << 20
-
 // Add creates a new child Symbol from sym and appends it to s.children.
 //
 // If sym has a non-empty Name, Add checks for naming conflicts in the lexical
@@ -452,11 +474,12 @@ func (s *Symbol) Add(ctx context.Context, sym Symbol) (*Symbol, error) {
 	switch sym.Kind {
 	case KindVariable, KindStatefulVariable:
 		if _, err := s.ClosestAncestorOfKind(KindFunction); err != nil {
-			child.ID = s.Root().addIndex()
-			if child.ID >= maxProgramLocalChannelKey {
+			root := s.Root()
+			child.ID = root.addIndex()
+			if child.ID >= root.localChannelLimit {
 				return nil, codes.ChannelLimit.Errorf(
 					"program exceeds the maximum of %d program-local channels",
-					maxProgramLocalChannelKey,
+					root.localChannelLimit,
 				)
 			}
 		} else {

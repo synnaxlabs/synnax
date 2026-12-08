@@ -56,9 +56,9 @@ def find() -> sy.Device | None:
 
 
 print(f"Waiting up to {TIMEOUT} for the Driver to find the device...")
-deadline = sy.TimeStamp.now() + TIMEOUT
+deadline = sy.Timestamp.now() + TIMEOUT
 device = find()
-while device is None and sy.TimeStamp.now() < deadline:
+while device is None and sy.Timestamp.now() < deadline:
     time.sleep(1)
     device = find()
 

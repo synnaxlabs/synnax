@@ -566,7 +566,7 @@ export const MessageFrame = ({ format, message }: MessageFrameProps): ReactEleme
   </PForm.Form>
 );
 
-/** The timestamp of a message that a source reads, and the problems of its format. */
+/** The problems, frame, timestamp, and fields of a message that a source reads. */
 export const MessageSections: FC<MessageSectionsProps> = ({ format, ...rest }) => {
   const { path, read } = rest;
   const plan = usePlan(path, read);

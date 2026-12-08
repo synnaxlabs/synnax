@@ -104,19 +104,18 @@ def create_channels(
 
 
 def seed_opcua(client: sy.Synnax, host: str) -> None:
-    dev = client.devices.create(
-        opcua.Device(
-            endpoint=common.opcua_endpoint(host),
+    server = client.opcua.servers.create(
+        opcua.server.Server(
             name="OPC UA Simulator",
-            location=common.opcua_endpoint(host),
             rack=running_rack(client, "opc").key,
+            connection=opcua.server.Connection(endpoint=common.opcua_endpoint(host)),
         )
     )
     channels = create_channels(client, "opcua", ["float_0", "float_1"], "float32")
     client.tasks.configure(
         opcua.ReadTask(
             name="OPC UA Read",
-            device=dev.key,
+            device=server.key,
             sample_rate=10 * sy.Rate.HZ,
             stream_rate=10 * sy.Rate.HZ,
             data_saving_disabled=True,

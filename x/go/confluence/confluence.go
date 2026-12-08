@@ -32,7 +32,7 @@
 // connected to other Segments. This allows for a flexible and powerful composition
 // capabilities.
 //
-// The confluence package provides a number of built-in Frame that can be used by
+// The confluence package provides a number of built-in Segments that can be used by
 // themselves or embedded into custom Segment(sink) that provide functionality specific
 // to your use case.
 //

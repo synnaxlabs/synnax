@@ -788,9 +788,9 @@ class InlineBodies(ArcCase):
 
         self.log("Second stage entered; only the wait{2s} backstop can exit it")
         self.wait_for_eq("race_second_out", 1)
-        t_entry = sy.TimeStamp.now()
+        t_entry = sy.Timestamp.now()
         self.wait_for_eq("race_second_out", 0, timeout=4 * sy.TimeSpan.SECOND)
-        elapsed = t_entry.span(sy.TimeStamp.now()).seconds
+        elapsed = t_entry.span(sy.Timestamp.now()).seconds
         self.log(f"Wait backstop fired after {elapsed:.2f}s")
         if elapsed < 1.5:
             self.fail(

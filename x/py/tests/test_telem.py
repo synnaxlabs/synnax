@@ -27,7 +27,7 @@ import x.telem as sy
 from x.exceptions import ContiguityError
 from x.testutil import untyped
 
-_now = sy.TimeStamp.now()
+_now = sy.Timestamp.now()
 
 EST = timezone(timedelta(hours=-5), "EST")
 
@@ -57,16 +57,32 @@ _BARE_NUMBERS = [
 
 
 @pytest.mark.telem
-class TestTimeStamp:
+class TestRenamedTimestamp:
+    """The old spellings of Timestamp names should still work."""
+
+    def test_time_stamp(self) -> None:
+        assert sy.TimeStamp is sy.Timestamp
+
+    def test_crude_time_stamp(self) -> None:
+        value: sy.CrudeTimeStamp = 5
+        assert sy.Timestamp(value) == 5
+
+    def test_series_as(self) -> None:
+        series = sy.Series([sy.Timestamp(1)], data_type=sy.DataType.TIMESTAMP)
+        assert series.as_(sy.TimeStamp) is series
+
+
+@pytest.mark.telem
+class TestTimestamp:
     def test_now(self) -> None:
         """Should return the current timestamp"""
-        now = sy.TimeStamp.now() + sy.TimeSpan.SECOND
+        now = sy.Timestamp.now() + sy.TimeSpan.SECOND
         assert now.datetime() > datetime.now().astimezone()
 
     def test_now_nanosecond_precision(self) -> None:
         """Should read the system clock without truncating it to microseconds"""
         before = time.time_ns()
-        now = sy.TimeStamp.now()
+        now = sy.Timestamp.now()
         after = time.time_ns()
         assert before <= now <= after
 
@@ -78,38 +94,38 @@ class TestTimeStamp:
             (105 * sy.TimeSpan.MILLISECOND, 105 * sy.TimeSpan.MILLISECOND),
             (
                 datetime.fromtimestamp(105, UTC),
-                sy.TimeStamp(105 * sy.TimeSpan.SECOND),
+                sy.Timestamp(105 * sy.TimeSpan.SECOND),
             ),
             (_now, _now),
-            (timedelta(seconds=105), sy.TimeStamp(105 * sy.TimeSpan.SECOND)),
-            (np.datetime64(1000, "ms"), sy.TimeStamp(1000 * sy.TimeSpan.MILLISECOND)),
+            (timedelta(seconds=105), sy.Timestamp(105 * sy.TimeSpan.SECOND)),
+            (np.datetime64(1000, "ms"), sy.Timestamp(1000 * sy.TimeSpan.MILLISECOND)),
             (
                 datetime(2022, 2, 22, 15, 41, 50, tzinfo=EST),
-                sy.TimeStamp(1645562510000000000),
+                sy.Timestamp(1645562510000000000),
             ),
             (
                 datetime(2022, 2, 22, 15, 41, 50, tzinfo=UTC),
-                sy.TimeStamp(1645544510000000000),
+                sy.Timestamp(1645544510000000000),
             ),
             (
                 datetime(2022, 2, 22, 10, 41, 50, tzinfo=EST),
-                sy.TimeStamp(1645544510000000000),
+                sy.Timestamp(1645544510000000000),
             ),
             (
                 pd.Timestamp(datetime(2022, 2, 22, 15, 41, 50, tzinfo=EST)),
-                sy.TimeStamp(1645562510000000000),
+                sy.Timestamp(1645562510000000000),
             ),
-            (np.int64(1000), sy.TimeStamp(1 * sy.TimeSpan.MICROSECOND)),
+            (np.int64(1000), sy.Timestamp(1 * sy.TimeSpan.MICROSECOND)),
         ],
     )
     def test_construction(
-        self, crude: sy.CrudeTimeStamp, expected: sy.TimeStamp
+        self, crude: sy.CrudeTimestamp, expected: sy.Timestamp
     ) -> None:
         """Should initialize a timestamp from a variety of types"""
-        delta = sy.TimeSpan(sy.TimeStamp(crude) - sy.TimeStamp(expected))
-        assert sy.TimeStamp(crude) == expected, f"""
-        Expected: {sy.TimeStamp(expected)}
-        Got: {sy.TimeStamp(crude)}
+        delta = sy.TimeSpan(sy.Timestamp(crude) - sy.Timestamp(expected))
+        assert sy.Timestamp(crude) == expected, f"""
+        Expected: {sy.Timestamp(expected)}
+        Got: {sy.Timestamp(crude)}
         Delta: {delta}
         """
 
@@ -126,125 +142,135 @@ class TestTimeStamp:
     @pytest.mark.usefixtures("non_utc_tz")
     def test_naive_pd_timestamp_is_utc(self) -> None:
         """Should treat a naive pd.Timestamp as UTC regardless of the local timezone"""
-        ts = sy.TimeStamp(pd.Timestamp("2022-02-22 15:41:50"))
+        ts = sy.Timestamp(pd.Timestamp("2022-02-22 15:41:50"))
         assert ts == 1645544510000000000
 
     @pytest.mark.usefixtures("non_utc_tz")
     def test_aware_pd_timestamp(self) -> None:
         """Should convert an aware pd.Timestamp from its own timezone"""
-        ts = sy.TimeStamp(pd.Timestamp("2022-02-22 10:41:50", tz="America/New_York"))
+        ts = sy.Timestamp(pd.Timestamp("2022-02-22 10:41:50", tz="America/New_York"))
         assert ts == 1645544510000000000
 
     @pytest.mark.usefixtures("non_utc_tz")
     def test_pd_timestamp_nanoseconds(self) -> None:
         """Should preserve the nanoseconds of a pd.Timestamp"""
-        ts = sy.TimeStamp(pd.Timestamp(1645544510123456789))
+        ts = sy.Timestamp(pd.Timestamp(1645544510123456789))
         assert ts == 1645544510123456789
 
     @pytest.mark.usefixtures("non_utc_tz")
     def test_naive_pd_timestamp_matches_datetime64(self) -> None:
         """Should convert a naive pd.Timestamp and np.datetime64 to the same value"""
         value = "2022-02-22T15:41:50.123456789"
-        assert sy.TimeStamp(pd.Timestamp(value)) == sy.TimeStamp(
+        assert sy.Timestamp(pd.Timestamp(value)) == sy.Timestamp(
             np.datetime64(value, "ns")
         )
 
     def test_nat_datetime64(self) -> None:
         """Should raise a ValueError for a NaT np.datetime64"""
         with pytest.raises(ValueError, match="NaT"):
-            sy.TimeStamp(np.datetime64("NaT", "ns"))
+            sy.Timestamp(np.datetime64("NaT", "ns"))
+
+    def test_unsupported_type(self) -> None:
+        """Should raise a TypeError for a type it cannot convert"""
+        value: Any = b"1"
+        with pytest.raises(TypeError, match="to Timestamp"):
+            sy.Timestamp(value)
+
+    def test_validate(self) -> None:
+        """Should convert a value through validate"""
+        assert sy.Timestamp.validate(5) == sy.Timestamp(5)
 
     def test_aware_datetime_microseconds(self) -> None:
         """Should convert an aware datetime with exact microseconds"""
-        ts = sy.TimeStamp(datetime(2262, 4, 11, 23, 47, 16, 854775, tzinfo=UTC))
+        ts = sy.Timestamp(datetime(2262, 4, 11, 23, 47, 16, 854775, tzinfo=UTC))
         assert ts == 9223372036854775000
 
     def test_timedelta_microseconds(self) -> None:
         """Should convert a timedelta with exact microseconds"""
-        ts = sy.TimeStamp(timedelta(days=19045, microseconds=123457))
+        ts = sy.Timestamp(timedelta(days=19045, microseconds=123457))
         assert ts == 1645488000123457000
 
     def test_after_false(self) -> None:
         """Should return true if the timestamp is after the given timestamp"""
-        ts = sy.TimeStamp(1000)
+        ts = sy.Timestamp(1000)
         assert not ts > sy.TimeSpan.MICROSECOND
 
     def test_after_true(self) -> None:
         """Should return true if the timestamp is after the given timestamp"""
-        ts = sy.TimeStamp(10000)
+        ts = sy.Timestamp(10000)
         assert ts > sy.TimeSpan.MICROSECOND
 
     def test_after_eq_after(self) -> None:
         """Should return true if the timestamp is after or equal to the given
         timestamp"""
-        ts = sy.TimeStamp(1000)
+        ts = sy.Timestamp(1000)
         assert ts >= sy.TimeSpan.MICROSECOND
 
     def test_after_eq_before(self) -> None:
         """Should return true if the timestamp is after or equal to the given
         timestamp
         """
-        ts = sy.TimeStamp(100)
+        ts = sy.Timestamp(100)
         assert not ts >= sy.TimeSpan.MICROSECOND
 
     def test_before_false(self) -> None:
         """Should return true if the timestamp is before the given timestamp"""
-        ts = sy.TimeStamp(1000)
+        ts = sy.Timestamp(1000)
         assert not ts < sy.TimeSpan.MICROSECOND
 
     def test_before_true(self) -> None:
         """Should return true if the timestamp is before the given timestamp"""
-        ts = sy.TimeStamp(100)
+        ts = sy.Timestamp(100)
         assert ts < sy.TimeSpan.MICROSECOND
 
     def test_before_eq_before(self) -> None:
         """Should return true if the timestamp is before or equal to the given
         timestamp
         """
-        ts = sy.TimeStamp(100)
+        ts = sy.Timestamp(100)
         assert ts <= sy.TimeSpan.MICROSECOND
 
     def test_before_eq_after(self) -> None:
         """Should return true if the timestamp is before or equal to the given
         timestamp
         """
-        ts = sy.TimeStamp(1000)
+        ts = sy.Timestamp(1000)
         assert ts <= sy.TimeSpan.MICROSECOND
 
     def test_add(self) -> None:
         """Should add a timespan to a timestamp"""
-        ts = sy.TimeStamp(1000)
+        ts = sy.Timestamp(1000)
         ts += sy.TimeSpan.MICROSECOND
-        assert ts == sy.TimeStamp(2000)
+        assert ts == sy.Timestamp(2000)
 
     def test_sub(self) -> None:
         """Should subtract a timespan from a timestamp"""
-        ts = sy.TimeStamp(2000)
+        ts = sy.Timestamp(2000)
         ts = ts - sy.TimeSpan.MICROSECOND
-        assert ts == sy.TimeStamp(1000)
+        assert ts == sy.Timestamp(1000)
 
     def test_span_range(self) -> None:
         """Should return a rng of timestamps between two timestamps"""
-        ts1 = sy.TimeStamp(1000)
+        ts1 = sy.Timestamp(1000)
         ts2 = sy.TimeSpan(2000)
         rng = ts1.span_range(ts2)
         assert rng.span == 2 * sy.TimeSpan.MICROSECOND
 
     def test_range(self) -> None:
         """Should return a rng of timestamps between two timestamps"""
-        ts1 = sy.TimeStamp(1000)
-        ts2 = sy.TimeStamp(2000)
+        ts1 = sy.Timestamp(1000)
+        ts2 = sy.Timestamp(2000)
         rng = ts1.range(ts2)
         assert rng.span == sy.TimeSpan.MICROSECOND
 
     def test_datetime(self) -> None:
-        """Should correctly convert the sy.TimeStamp to a datetime in local time."""
-        ts1 = sy.TimeStamp(1645562510000000000)
+        """Should correctly convert the sy.Timestamp to a datetime in local time."""
+        ts1 = sy.Timestamp(1645562510000000000)
         assert ts1.datetime(tz=UTC) == datetime(2022, 2, 22, 20, 41, 50, tzinfo=UTC)
 
     def test_trunc(self) -> None:
         """Should correctly return the truncation of a standard sy.TimeSpan divisor"""
-        ts1 = sy.TimeStamp(1 * sy.TimeSpan.DAY + 1 * sy.TimeSpan.HOUR)
+        ts1 = sy.Timestamp(1 * sy.TimeSpan.DAY + 1 * sy.TimeSpan.HOUR)
         assert ts1.trunc(sy.TimeSpan.DAY) == (1 * sy.TimeSpan.DAY)
 
 
@@ -272,22 +298,22 @@ class TestTimeRange:
     def test_contains_stamp(self) -> None:
         """Should return true if the range contains a timestamp"""
         tr = sy.TimeRange(0, 1000)
-        assert tr.contains(sy.TimeStamp(500))
+        assert tr.contains(sy.Timestamp(500))
 
     def test_doesnt_contain_stamp(self) -> None:
         """Should return false if the range doesn't contain a timestamp"""
         tr = sy.TimeRange(0, 1000)
-        assert not tr.contains(sy.TimeStamp(1500))
+        assert not tr.contains(sy.Timestamp(1500))
 
     def test_stamp_contains_end_of_range(self) -> None:
         """Should return false if the timestamp is the same as the end of the range"""
         tr = sy.TimeRange(0, 1000)
-        assert not tr.contains(sy.TimeStamp(1000))
+        assert not tr.contains(sy.Timestamp(1000))
 
     def test_stamp_contains_start_of_range(self) -> None:
         """Should return true if the timestamp is the same as the start of the range"""
         tr = sy.TimeRange(0, 1000)
-        assert tr.contains(sy.TimeStamp(0))
+        assert tr.contains(sy.Timestamp(0))
 
     def test_range_not_contains_range(self) -> None:
         """Should return true if the ranges overlap but a smaller range is not
@@ -368,15 +394,15 @@ class TestTimeRange:
         """Should swap the start and end times"""
         tr = sy.TimeRange(1000, 0)
         tr = tr.swap()
-        assert tr.start == sy.TimeStamp(0)
-        assert tr.end == sy.TimeStamp(1000)
+        assert tr.start == sy.Timestamp(0)
+        assert tr.end == sy.Timestamp(1000)
 
 
 @pytest.mark.telem
 class TestTimeSpan:
     def test_since(self) -> None:
         """Should return the sy.TimeSpan since the given timestamp"""
-        now = sy.TimeStamp.now()
+        now = sy.Timestamp.now()
         one_sec_ago = now - 1 * sy.TimeSpan.SECOND
         assert sy.TimeSpan.since(one_sec_ago) < 1002 * sy.TimeSpan.MILLISECOND
         assert sy.TimeSpan.since(one_sec_ago) > 998 * sy.TimeSpan.MILLISECOND
@@ -386,7 +412,7 @@ class TestTimeSpan:
         [
             (1000, sy.TimeSpan.MICROSECOND),
             (timedelta(microseconds=1000), 1000 * sy.TimeSpan.MICROSECOND),
-            (sy.TimeStamp(1000), sy.TimeSpan.MICROSECOND),
+            (sy.Timestamp(1000), sy.TimeSpan.MICROSECOND),
             (np.timedelta64(1000, "us"), 1000 * sy.TimeSpan.MICROSECOND),
             (sy.Rate(2), 500 * sy.TimeSpan.MILLISECOND),
             (pd.Timedelta(1000, "ms"), 1000 * sy.TimeSpan.MILLISECOND),
@@ -525,7 +551,7 @@ class TestTimeSpan:
             (np.float64(0.5), 500 * sy.TimeSpan.MILLISECOND),
             (sy.Rate(2), 500 * sy.TimeSpan.MILLISECOND),
             (timedelta(seconds=3), 3 * sy.TimeSpan.SECOND),
-            (sy.TimeStamp(1000), sy.TimeSpan.MICROSECOND),
+            (sy.Timestamp(1000), sy.TimeSpan.MICROSECOND),
         ],
     )
     def test_from_seconds(self, span: sy.CrudeTimeSpan, expected: sy.TimeSpan) -> None:
@@ -578,20 +604,20 @@ class TestTimeArithmetic:
     @given(_SMALL_STAMP, _SMALL_STAMP)
     def test_stamp_minus_stamp(self, a: int, b: int) -> None:
         """Should return the span between two timestamps"""
-        diff = sy.TimeStamp(a) - sy.TimeStamp(b)
+        diff = sy.Timestamp(a) - sy.Timestamp(b)
         assert type(diff) is sy.TimeSpan
         assert int(diff) == a - b
 
     @given(_SMALL_STAMP, _SMALL_SPAN)
     def test_stamp_and_span(self, stamp: int, span: int) -> None:
         """Should return a timestamp when adding or subtracting a span"""
-        ts, sp = sy.TimeStamp(stamp), sy.TimeSpan(span)
+        ts, sp = sy.Timestamp(stamp), sy.TimeSpan(span)
         for result, expected in (
             (ts + sp, stamp + span),
             (sp + ts, stamp + span),
             (ts - sp, stamp - span),
         ):
-            assert type(result) is sy.TimeStamp
+            assert type(result) is sy.Timestamp
             assert int(result) == expected
 
     @given(_SMALL_SPAN, _SMALL_SPAN)
@@ -681,11 +707,11 @@ class TestTimeArithmetic:
     @pytest.mark.parametrize(
         "operation",
         [
-            lambda: sy.TimeStamp(1) + sy.TimeStamp(1),
-            lambda: sy.TimeStamp(1) * 2,
-            lambda: 2 * sy.TimeStamp(1),
-            lambda: -sy.TimeStamp(1),
-            lambda: sy.TimeSpan(1) - sy.TimeStamp(1),
+            lambda: sy.Timestamp(1) + sy.Timestamp(1),
+            lambda: sy.Timestamp(1) * 2,
+            lambda: 2 * sy.Timestamp(1),
+            lambda: -sy.Timestamp(1),
+            lambda: sy.TimeSpan(1) - sy.Timestamp(1),
         ],
         ids=["stamp + stamp", "stamp * 2", "2 * stamp", "-stamp", "span - stamp"],
     )
@@ -696,7 +722,7 @@ class TestTimeArithmetic:
 
     @pytest.mark.parametrize("op", [operator.add, operator.sub])
     @pytest.mark.parametrize("number", _BARE_NUMBERS)
-    @pytest.mark.parametrize("value", [sy.TimeStamp(10), sy.TimeSpan(10)])
+    @pytest.mark.parametrize("value", [sy.Timestamp(10), sy.TimeSpan(10)])
     def test_bare_number_rejected(
         self, op: Callable[[object, object], object], value: int, number: object
     ) -> None:
@@ -705,7 +731,7 @@ class TestTimeArithmetic:
             op(value, number)
 
     @pytest.mark.parametrize("op", [operator.add, operator.sub])
-    @pytest.mark.parametrize("value", [sy.TimeStamp(10), sy.TimeSpan(10)])
+    @pytest.mark.parametrize("value", [sy.Timestamp(10), sy.TimeSpan(10)])
     def test_bare_int_before_rejected(
         self, op: Callable[[object, object], object], value: int
     ) -> None:
@@ -1020,7 +1046,7 @@ class TestSize:
     [
         (np.array([1, 2, 3]), "s", "ms", 1000),
         (np.array([1, 2, 3]), "ms", "ms", 1),
-        (np.array([sy.TimeStamp(0).datetime().isoformat()]), "iso", "ns", 0),
+        (np.array([sy.Timestamp(0).datetime().isoformat()]), "iso", "ns", 0),
         (np.array([1_700_000_000_123_456_789]), "ns", "ns", 1_700_000_000_123_456_789),
     ],
 )
@@ -1054,10 +1080,8 @@ class TestAlignment:
 
     def test_construction_from_packed_int(self) -> None:
         """Should construct alignment from a packed integer value"""
-        # Create an alignment and get its packed value
         align1 = sy.Alignment(5, 10)
         packed = int(align1)
-        # Reconstruct from the packed value
         align2 = sy.Alignment(packed)
         assert align2.domain_index == 5
         assert align2.sample_index == 10
@@ -1221,18 +1245,18 @@ class TestStringEncodedInts:
     loss, so each must parse a decimal string back into its packed integer value.
     """
 
-    @pytest.mark.parametrize("typ", [sy.TimeStamp, sy.TimeSpan, sy.Size, sy.Alignment])
+    @pytest.mark.parametrize("typ", [sy.Timestamp, sy.TimeSpan, sy.Size, sy.Alignment])
     def test_construction_from_string(self, typ: type) -> None:
         """Should construct the primitive from a decimal string."""
         assert typ("1234567890123") == typ(1234567890123)
 
-    @pytest.mark.parametrize("typ", [sy.TimeStamp, sy.TimeSpan, sy.Size, sy.Alignment])
+    @pytest.mark.parametrize("typ", [sy.Timestamp, sy.TimeSpan, sy.Size, sy.Alignment])
     def test_construction_from_large_string(self, typ: type) -> None:
         """Should parse a value past the float64 safe-integer range without loss."""
         big = (1 << 62) + 7
         assert int(typ(str(big))) == big
 
-    @pytest.mark.parametrize("typ", [sy.TimeStamp, sy.TimeSpan, sy.Alignment])
+    @pytest.mark.parametrize("typ", [sy.Timestamp, sy.TimeSpan, sy.Alignment])
     def test_pydantic_validation_from_string(self, typ: type) -> None:
         """Should validate a primitive delivered as a JSON string in a model field."""
         from pydantic import create_model
@@ -1276,9 +1300,9 @@ class TestTimeProperties:
     @given(_STAMP)
     def test_timestamp_round_trip(self, value: int) -> None:
         """Should round-trip a timestamp through pandas and NumPy"""
-        ts = sy.TimeStamp(value)
-        assert sy.TimeStamp(pd.Timestamp(ts, unit="ns", tz=UTC)) == ts
-        assert sy.TimeStamp(np.datetime64(value, "ns")) == ts
+        ts = sy.Timestamp(value)
+        assert sy.Timestamp(pd.Timestamp(ts, unit="ns", tz=UTC)) == ts
+        assert sy.Timestamp(np.datetime64(value, "ns")) == ts
 
     @given(st.integers(min_value=1, max_value=100_000), st.integers(0, 10**9))
     def test_rate_span_exact(self, rate: int, count: int) -> None:
@@ -1311,17 +1335,17 @@ class TestTimeProperties:
     @given(_OUT_OF_INT64)
     def test_out_of_range_rejected(self, value: int) -> None:
         """Should reject a value that does not fit in 64 bits at construction"""
-        with pytest.raises(ValueError, match="64-bit TimeStamp"):
-            sy.TimeStamp(value)
+        with pytest.raises(ValueError, match="64-bit Timestamp"):
+            sy.Timestamp(value)
         with pytest.raises(ValueError, match="64-bit TimeSpan"):
             sy.TimeSpan(value)
 
     @given(_INT64)
     def test_hash_matches_int(self, value: int) -> None:
         """Should hash a timestamp and a span like the equal int"""
-        assert hash(sy.TimeStamp(value)) == hash(value)
+        assert hash(sy.Timestamp(value)) == hash(value)
         assert hash(sy.TimeSpan(value)) == hash(value)
-        assert len({sy.TimeStamp(value), sy.TimeSpan(value), value}) == 1
+        assert len({sy.Timestamp(value), sy.TimeSpan(value), value}) == 1
 
     @given(_SPAN, st.floats(allow_nan=False, allow_infinity=False))
     def test_span_float_eq_matches_hash(self, value: int, other: float) -> None:
@@ -1334,7 +1358,7 @@ class TestTimeProperties:
     @given(_INT64, st.floats(allow_nan=False, allow_infinity=False))
     def test_float_compare_matches_int(self, value: int, other: float) -> None:
         """Should compare a timestamp and a span with a float as the equal int does"""
-        for t in (sy.TimeStamp(value), sy.TimeSpan(value)):
+        for t in (sy.Timestamp(value), sy.TimeSpan(value)):
             for op in _COMPARISONS:
                 assert op(t, other) == op(value, other)
                 assert op(t, np.float64(other)) == op(value, other)
@@ -1348,21 +1372,21 @@ class TestTimeProperties:
 
     def test_stamp_compare_with_timedelta64(self) -> None:
         """Should convert a timedelta64 by its unit before it compares a timestamp"""
-        assert sy.TimeStamp(1000) == np.timedelta64(1, "us")
-        assert sy.TimeStamp(1) != np.timedelta64(1, "us")
+        assert sy.Timestamp(1000) == np.timedelta64(1, "us")
+        assert sy.Timestamp(1) != np.timedelta64(1, "us")
 
     def test_ne_with_datetime(self) -> None:
         """Should not differ from a datetime that it equals"""
         d = datetime(2020, 1, 1, tzinfo=UTC)
-        assert sy.TimeStamp(d) == d
-        assert (sy.TimeStamp(d) != d) is False
+        assert sy.Timestamp(d) == d
+        assert (sy.Timestamp(d) != d) is False
 
     def test_compare_with_longdouble(self) -> None:
         """Should compare with a long double without rounding it to a float"""
         wide = np.longdouble(2**53) + np.longdouble(1)
         if int(wide) != 2**53 + 1:
             pytest.skip("long double is not wider than float on this platform")
-        for t in (sy.TimeStamp(2**53 + 1), sy.TimeSpan(2**53 + 1)):
+        for t in (sy.Timestamp(2**53 + 1), sy.TimeSpan(2**53 + 1)):
             assert t == wide
             assert t <= wide
             assert not t > wide
@@ -1370,7 +1394,7 @@ class TestTimeProperties:
     @given(_INT64)
     def test_numpy_number_eq(self, value: int) -> None:
         """Should equal a NumPy number that holds the same value"""
-        for t in (sy.TimeStamp(value), sy.TimeSpan(value)):
+        for t in (sy.Timestamp(value), sy.TimeSpan(value)):
             assert t == np.int64(value)
             if -(2**31) <= value < 2**31:
                 assert t == np.int32(value)
@@ -1378,9 +1402,9 @@ class TestTimeProperties:
     @given(_STAMP, st.integers(min_value=2**63))
     def test_compare_with_out_of_range_int(self, value: int, big: int) -> None:
         """Should compare against an int that does not fit in 64 bits"""
-        assert sy.TimeStamp(value) < big
+        assert sy.Timestamp(value) < big
         assert sy.TimeSpan(value) < big
-        assert sy.TimeStamp(value) != big
+        assert sy.Timestamp(value) != big
 
     @given(_STAMP, _STAMP)
     def test_time_range_hash_matches_eq(self, start: int, end: int) -> None:
@@ -1392,7 +1416,7 @@ class TestTimeProperties:
         """Should reject a change to a hashable time range"""
         tr = sy.TimeRange(0, 10)
         with pytest.raises(ValidationError):
-            sy.TimeRange.__setattr__(tr, "end", sy.TimeStamp(20))
+            sy.TimeRange.__setattr__(tr, "end", sy.Timestamp(20))
 
 
 class TestDataTypeCode:

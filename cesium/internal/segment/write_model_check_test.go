@@ -140,13 +140,13 @@ var _ = Describe("Write model check", func() {
 		"Should write the reference bytes over random writes, commits, and short "+
 			"writes",
 		func(c segment.Config) {
-			for runKey := range uint64(48) {
+			eachRunKey(48, func(runKey uint64) {
 				r := rand.New(rand.NewPCG(runKey, 1))
 				mem := MustSucceed(xfs.NewMem().Sub("d"))
 				sfs := &shortFS{FS: mem, fail: -1}
 				b := MustSucceed(segment.NewBudget(1, 1, goExec))
 				h := MustSucceed(b.Create(sfs, "1.seg"))
-				w := segment.NewWriter(h, c)
+				w := MustSucceed(segment.NewWriter(h, c))
 				// The committed stream and starts are always a prefix of stream and
 				// starts, so the spec keeps only their lengths.
 				var (
@@ -196,7 +196,7 @@ var _ = Describe("Write model check", func() {
 					len(got),
 				).To(BeNumerically(">=", len(want)), "run key %d", runKey)
 				Expect(got[:len(want)]).To(Equal(want), "run key %d", runKey)
-			}
+			})
 		},
 		Entry("fixed", cfg),
 		Entry("variable", varCfg),

@@ -182,6 +182,20 @@ describe("Lists", () => {
       expect(names(await list.retrieve())).toEqual(["a", "b"]);
     });
 
+    it("should fetch again on a change before a subscribe during its first fetch", async () => {
+      const { lists, table, fetch, core } = setup([rec("1", "a")]);
+      const list = lists.list({ order: byName });
+      fetch.mockImplementationOnce(async () => {
+        core.records.push(rec("2", "b"));
+        table.set("2", rec("2", "b"));
+        list.onChange(vi.fn());
+        return [rec("1", "a")];
+      });
+      await list.retrieve();
+      await expect.poll(() => names(list.getCached())).toEqual(["a", "b"]);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
     it("should fetch again on every read of an unmaintained window", async () => {
       const { lists, fetch } = setup([rec("1", "a")]);
       const list = lists.list({ order: byName, limit: 1 });

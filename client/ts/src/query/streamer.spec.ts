@@ -474,7 +474,6 @@ describe("openStreamer", () => {
 
       await expect.poll(() => onChange.mock.calls.length).toBe(3);
       expect(onError.mock.calls.length).toBeGreaterThan(0);
-      // First call should have errored, but subsequent calls should succeed
       expect(onChange.mock.calls[1][0]).toEqual([{ value: 2 }]);
       expect(onChange.mock.calls[2][0]).toEqual([{ value: 3 }]);
       await closeStreamer();
@@ -949,8 +948,7 @@ describe("openStreamer", () => {
 
       await expect.poll(() => executionOrder.length).toBe(3);
 
-      // All are delete operations, so sorting won't change their order
-      // They should all be present
+      // All are delete operations, so sorting won't change their order.
       expect(executionOrder).toContain("user_delete");
       expect(executionOrder).toContain("role_delete");
       expect(executionOrder).toContain("permission_delete");

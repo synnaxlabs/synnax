@@ -67,6 +67,24 @@ describe("Granted", () => {
     );
   });
 
+  it("answers each grantee of one role on its own", async () => {
+    const { grantee: first, role } = await createSubjectWithPolicy({
+      name: id.create(),
+      objects: [ranger.TYPE_RESOURCE_ID],
+      actions: ["retrieve"],
+    });
+    const second = await client.users.create({ name: "test", role: role.key });
+    const q: access.GrantedQuery = {
+      objects: user.resourceID(first.key),
+      action: "retrieve",
+    };
+    const stop = client.access.granted.watch(first, q).onChange(() => {});
+    await client.access.granted.retrieve(first, q);
+    expect(client.access.granted.watch(first, q).getCached()).toBe(true);
+    expect(client.access.granted.watch(second, q).getCached()).toBe(false);
+    stop();
+  });
+
   it("re-evaluates the verdict when a policy is removed", async () => {
     const { grantee, policy: p } = await createSubjectWithPolicy({
       name: id.create(),

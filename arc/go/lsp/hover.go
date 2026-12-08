@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/diagnostics"
 	lsp "github.com/synnaxlabs/x/lsp"
 	"github.com/synnaxlabs/x/lsp/doc"
 	"go.lsp.dev/protocol"
@@ -819,16 +820,11 @@ func (s *Server) symbolToLocation(
 	if start == nil {
 		return nil
 	}
-	line := uint32(start.GetLine() - 1)
-	col := uint32(start.GetColumn())
+	pos := diagnostics.TokenStart(start)
+	end := pos
+	end.Character += uint32(len(sym.Name))
 	return &protocol.Location{
-		URI: docURI,
-		Range: protocol.Range{
-			Start: protocol.Position{Line: line, Character: col},
-			End: protocol.Position{
-				Line:      line,
-				Character: col + uint32(len(sym.Name)),
-			},
-		},
+		URI:   docURI,
+		Range: protocol.Range{Start: pos, End: end},
 	}
 }

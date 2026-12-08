@@ -156,8 +156,8 @@ struct Request {
     x::telem::TimeSpan timeout;
     /// @brief the TLS settings of an HTTPS request.
     TLSConfig tls;
-    /// @brief pre-formatted headers ("Key: Value"), merged from connection-level,
-    /// per-request, and auth sources at build time.
+    /// @brief pre-formatted headers ("Key: Value"): the headers of the request, the
+    /// auth header, and the Content-Type of the request when no header sets one.
     std::vector<std::string> headers;
     /// @brief request body.
     std::string body;
