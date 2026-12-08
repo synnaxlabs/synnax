@@ -120,8 +120,6 @@ TEST(Where, RoundTripsThroughProto) {
     where.and_ = std::vector{Where{.interface = "eth0"}};
     where.or_ = std::vector{Where{.name = "Bus"}};
     where.not_ = Where{.interface = "eth1"};
-    const auto pb = ASSERT_NIL_P(where.to_proto());
-    const auto parsed = ASSERT_NIL_P(Where::from_proto(pb));
-    ASSERT_EQ(parsed.to_json(), where.to_json());
+    x::testutil::expect_proto_round_trip(where);
 }
 }

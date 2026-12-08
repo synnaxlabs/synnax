@@ -103,9 +103,7 @@ TEST(Device, RoundTripsProto) {
         .ai_current_ranges = {x::spatial::ClosedBounds{.lower = -0.02, .upper = 0.02}},
         .ao_voltage_ranges = {x::spatial::ClosedBounds{.lower = -10, .upper = 10}},
     };
-    const auto pb = ASSERT_NIL_P(dev.to_proto());
-    const auto parsed = ASSERT_NIL_P(Device::from_proto(pb));
-    ASSERT_EQ(parsed.to_json(), dev.to_json());
+    x::testutil::expect_proto_round_trip(dev);
 }
 
 /// @brief it should reject an unknown terminal configuration.

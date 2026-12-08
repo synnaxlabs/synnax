@@ -34,6 +34,18 @@ grpc::connectivity::CheckResponse make_response(
     return res;
 }
 
+using MockClient = freighter::testutil::
+    UnaryClient<google::protobuf::Empty, grpc::connectivity::CheckResponse>;
+
+/// @brief returns a client that answers each check with res and the matching error in
+/// errs.
+std::unique_ptr<MockClient> mock_client(
+    const grpc::connectivity::CheckResponse &res,
+    std::vector<x::errors::Error> errs = {x::errors::NIL, x::errors::NIL}
+) {
+    return std::make_unique<MockClient>(std::vector(errs.size(), res), std::move(errs));
+}
+
 TEST(TestVersionsCompatible, EqualMinor) {
     EXPECT_TRUE(versions_compatible("0.59.2", "0.59.0"));
     EXPECT_FALSE(versions_compatible("0.59.2", "0.60.0"));
@@ -52,12 +64,7 @@ TEST(TestVersionsCompatible, DevBuild) {
 
 TEST(TestChecker, ConnectedOnValidResponse) {
     auto res = make_response();
-    auto mock = std::make_unique<freighter::testutil::UnaryClient<
-        google::protobuf::Empty,
-        grpc::connectivity::CheckResponse>>(
-        std::vector<grpc::connectivity::CheckResponse>{res, res},
-        std::vector<x::errors::Error>{x::errors::NIL, x::errors::NIL}
-    );
+    auto mock = mock_client(res);
     auto checker = Checker(std::move(mock), 30 * x::telem::SECOND, "0.54.0");
     auto s = checker.state();
     EXPECT_EQ(s.status, Status::CONNECTED);
@@ -67,12 +74,7 @@ TEST(TestChecker, ConnectedOnValidResponse) {
 
 TEST(TestChecker, FailedOnError) {
     auto res = make_response();
-    auto mock = std::make_unique<freighter::testutil::UnaryClient<
-        google::protobuf::Empty,
-        grpc::connectivity::CheckResponse>>(
-        std::vector<grpc::connectivity::CheckResponse>{res},
-        std::vector<x::errors::Error>{freighter::UNREACHABLE}
-    );
+    auto mock = mock_client(res, {freighter::UNREACHABLE});
     auto checker = Checker(std::move(mock), 30 * x::telem::SECOND, "0.54.0");
     auto s = checker.state();
     EXPECT_EQ(s.status, Status::FAILED);
@@ -82,12 +84,7 @@ TEST(TestChecker, FailedOnError) {
 TEST(TestChecker, ClockSkewExceeded) {
     auto far_future = x::telem::TimeStamp::now() + x::telem::HOUR;
     auto res = make_response("test-cluster", "0.54.0", far_future.nanoseconds());
-    auto mock = std::make_unique<freighter::testutil::UnaryClient<
-        google::protobuf::Empty,
-        grpc::connectivity::CheckResponse>>(
-        std::vector<grpc::connectivity::CheckResponse>{res, res},
-        std::vector<x::errors::Error>{x::errors::NIL, x::errors::NIL}
-    );
+    auto mock = mock_client(res);
     auto checker = Checker(
         std::move(mock),
         30 * x::telem::SECOND,
@@ -102,17 +99,9 @@ TEST(TestChecker, ClockSkewExceeded) {
 
 TEST(TestChecker, StopHaltsThread) {
     auto res = make_response();
-    auto mock = std::make_unique<freighter::testutil::UnaryClient<
-        google::protobuf::Empty,
-        grpc::connectivity::CheckResponse>>(
-        std::vector<grpc::connectivity::CheckResponse>{res, res, res, res, res},
-        std::vector<x::errors::Error>{
-            x::errors::NIL,
-            x::errors::NIL,
-            x::errors::NIL,
-            x::errors::NIL,
-            x::errors::NIL
-        }
+    auto mock = mock_client(
+        res,
+        {x::errors::NIL, x::errors::NIL, x::errors::NIL, x::errors::NIL, x::errors::NIL}
     );
     auto checker = Checker(std::move(mock), 30 * x::telem::SECOND, "0.54.0");
     checker.stop();
@@ -120,12 +109,7 @@ TEST(TestChecker, StopHaltsThread) {
 
 TEST(TestChecker, VersionIncompatible) {
     auto res = make_response("test-cluster", "99.0.0");
-    auto mock = std::make_unique<freighter::testutil::UnaryClient<
-        google::protobuf::Empty,
-        grpc::connectivity::CheckResponse>>(
-        std::vector<grpc::connectivity::CheckResponse>{res, res},
-        std::vector<x::errors::Error>{x::errors::NIL, x::errors::NIL}
-    );
+    auto mock = mock_client(res);
     auto checker = Checker(std::move(mock), 30 * x::telem::SECOND, "0.54.0");
     auto s = checker.state();
     EXPECT_FALSE(s.client_server_compatible);
@@ -134,12 +118,7 @@ TEST(TestChecker, VersionIncompatible) {
 
 TEST(TestChecker, VersionCompatible) {
     auto res = make_response("test-cluster", "0.54.1");
-    auto mock = std::make_unique<freighter::testutil::UnaryClient<
-        google::protobuf::Empty,
-        grpc::connectivity::CheckResponse>>(
-        std::vector<grpc::connectivity::CheckResponse>{res, res},
-        std::vector<x::errors::Error>{x::errors::NIL, x::errors::NIL}
-    );
+    auto mock = mock_client(res);
     auto checker = Checker(std::move(mock), 30 * x::telem::SECOND, "0.54.0");
     auto s = checker.state();
     EXPECT_TRUE(s.client_server_compatible);
@@ -149,12 +128,7 @@ TEST(TestChecker, VersionCompatible) {
 /// @brief it should clear the error of a failed check once a later check connects.
 TEST(TestChecker, ClearsErrorOnReconnect) {
     auto res = make_response();
-    auto mock = std::make_unique<freighter::testutil::UnaryClient<
-        google::protobuf::Empty,
-        grpc::connectivity::CheckResponse>>(
-        std::vector<grpc::connectivity::CheckResponse>{res, res},
-        std::vector<x::errors::Error>{freighter::UNREACHABLE, x::errors::NIL}
-    );
+    auto mock = mock_client(res, {freighter::UNREACHABLE, x::errors::NIL});
     auto checker = Checker(std::move(mock), 30 * x::telem::SECOND, "0.54.0");
     ASSERT_EQ(checker.state().status, Status::FAILED);
     const auto s = checker.check();

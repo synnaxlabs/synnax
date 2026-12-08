@@ -171,9 +171,7 @@ TEST(Server, RoundTripsProto) {
         Write{.location = write, .channel = 6},
         Write{.location = CoilWriteLocation{}, .channel = 7},
     };
-    const auto pb = ASSERT_NIL_P(server.to_proto());
-    const auto parsed = ASSERT_NIL_P(Server::from_proto(pb));
-    ASSERT_EQ(parsed.to_json(), server.to_json());
+    x::testutil::expect_proto_round_trip(server);
 }
 
 /// @brief it should round trip an RTU connection through protobuf.
@@ -223,9 +221,7 @@ TEST(Number, RejectsUnknownDataType) {
 TEST(Where, RoundTripsProto) {
     const auto where = (Where{.name = "PLC"} && Where{.rack = 1}) ||
                        !Where{.key = x::uuid::create()};
-    const auto pb = ASSERT_NIL_P(where.to_proto());
-    const auto parsed = ASSERT_NIL_P(Where::from_proto(pb));
-    ASSERT_EQ(parsed.to_json(), where.to_json());
+    x::testutil::expect_proto_round_trip(where);
 }
 
 /// @brief it should round trip a retrieve request with every option through protobuf.
@@ -241,9 +237,7 @@ TEST(RetrieveRequest, RoundTripsProto) {
             .include_status = true,
         }
     );
-    const auto pb = ASSERT_NIL_P(req.to_proto());
-    const auto parsed = ASSERT_NIL_P(RetrieveRequest::from_proto(pb));
-    ASSERT_EQ(parsed.to_json(), req.to_json());
+    x::testutil::expect_proto_round_trip(req);
 }
 
 /// @brief it should round trip a retrieve response with a status through protobuf.
@@ -258,8 +252,6 @@ TEST(RetrieveResponse, RoundTripsProto) {
     status.details = StatusDetails{.rack = 1, .server = server.key, .connected = true};
     server.status = status;
     const RetrieveResponse res{.servers = {server}};
-    const auto pb = ASSERT_NIL_P(res.to_proto());
-    const auto parsed = ASSERT_NIL_P(RetrieveResponse::from_proto(pb));
-    ASSERT_EQ(parsed.to_json(), res.to_json());
+    x::testutil::expect_proto_round_trip(res);
 }
 }
