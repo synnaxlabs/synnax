@@ -136,8 +136,8 @@ var (
 	arrivalSchema = zyn.Bool()
 )
 
-// Create returns a join node for a node of Type, or query.ErrNotFound for another
-// type. It returns a validation error when the join refuses the node's inputs.
+// Create returns a join node for a node of Type, or query.ErrNotFound for another type.
+// It returns a validation error when the join refuses the node's inputs.
 func (h *Host) Create(cfg node.Config) (node.Node, error) {
 	if cfg.Node.Type != Type {
 		return nil, query.ErrNotFound
@@ -269,8 +269,8 @@ func (n *joinNode) load(ctx node.Context) {
 	}
 }
 
-// emit sets each output to the samples of its input in run, with the primary's
-// stamps, alignment, and clock.
+// emit sets each output to the samples of its input in run, with the primary's stamps,
+// alignment, and clock.
 func (n *joinNode) emit(ctx node.Context, run *join.Run) {
 	run.Time.Clock = n.clock
 	for i, values := range run.Values {

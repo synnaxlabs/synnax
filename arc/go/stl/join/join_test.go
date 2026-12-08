@@ -11,6 +11,7 @@ package join_test
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -175,7 +176,7 @@ var _ = Describe("Join", func() {
 	BeforeEach(func() {
 		now, until, stale = 0, telem.TimeStampMax, nil
 	})
-	record := func(s []arcjoin.Stale) { stale = append(stale, append([]arcjoin.Stale(nil), s...)) }
+	record := func(s []arcjoin.Stale) { stale = append(stale, slices.Clone(s)) }
 	live := func() join.Config {
 		return join.Config{
 			Live:  true,
@@ -290,8 +291,8 @@ var _ = Describe("Join", func() {
 
 	Describe("Next", func() {
 		It(
-			"Should pair each primary stamp with the last value of a slower input at or "+
-				"before it, with the primary's alignment and clock",
+			"Should pair each primary stamp with the last value of a slower input "+
+				"at or before it, with the primary's alignment and clock",
 			func(ctx SpecContext) {
 				p, n := build(ctx, live(), []bool{false, false}, 0)
 				p.push(1, values(10), stamps(0, 0))
@@ -437,7 +438,10 @@ var _ = Describe("Join", func() {
 				load func(int) (telem.Series, telem.Series, error),
 			) join.Config {
 				cfg := live()
-				cfg.Load = func(_ context.Context, i int) (telem.Series, telem.Series, error) {
+				cfg.Load = func(
+					_ context.Context,
+					i int,
+				) (telem.Series, telem.Series, error) {
 					loads = append(loads, i)
 					return load(i)
 				}

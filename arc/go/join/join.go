@@ -548,8 +548,8 @@ func (j *Join) allValid(stamp telem.TimeStamp) bool {
 	return true
 }
 
-// addStale adds to out each input other than the primary whose held sample is not
-// valid for stamp, unless out holds the input.
+// addStale adds to out each input other than the primary whose held sample is not valid
+// for stamp, unless out holds the input.
 func (j *Join) addStale(stamp telem.TimeStamp, out *Output) {
 	for i, in := range j.inputs {
 		if i == j.primary {
@@ -565,8 +565,8 @@ func (j *Join) addStale(stamp telem.TimeStamp, out *Output) {
 	}
 }
 
-// judge reports whether in has a held sample that is valid for stamp, and the span
-// that it holds the sample for, as Stale.Limit gives it.
+// judge reports whether in has a held sample that is valid for stamp, and the span that
+// it holds the sample for, as Stale.Limit gives it.
 func (j *Join) judge(in *input, stamp telem.TimeStamp) (bool, telem.TimeSpan) {
 	if in.arrivalTimed {
 		if !in.full {
