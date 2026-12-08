@@ -180,8 +180,7 @@ constexpr auto TIMEOUT = std::chrono::seconds(5);
 constexpr auto INTERVAL = std::chrono::milliseconds(5);
 }
 
-/// @brief an output without a data type is a programmer bug that fails at
-/// construction.
+/// @brief it should throw at construction for an output without a data type.
 TEST(WriteTaskCheck, OutputWithoutDataTypeThrows) {
     EXPECT_THROW(
         RecordingSink({{.command = VALVE, .name = "valve_a"}}),
@@ -192,9 +191,9 @@ TEST(WriteTaskCheck, OutputWithoutDataTypeThrows) {
     EXPECT_THROW(RecordingSink{outs}, std::invalid_argument);
 }
 
-/// @brief a refused first command leaves the frame. The others are converted to their
-/// output's type and written, the task warns with the channel and value, and the
-/// refused command's state is not echoed.
+/// @brief it should write the other commands of a frame whose first command is refused,
+/// each as the type of its output, warn with the channel and value, and not echo the
+/// refused state.
 TEST(WriteTaskCheck, RefusedFirstCommandKeepsTheOthers) {
     std::vector<x::telem::Frame> frames;
     frames.push_back(frame_of(
@@ -223,8 +222,8 @@ TEST(WriteTaskCheck, RefusedFirstCommandKeepsTheOthers) {
     EXPECT_FALSE(latest.value().description.contains("pump_c"));
 }
 
-/// @brief a refused command in the middle of the frame keeps the commands on each
-/// side.
+/// @brief it should keep the commands on each side of a refused command in the middle
+/// of a frame.
 TEST(WriteTaskCheck, RefusedMiddleCommandKeepsTheOthers) {
     std::vector<x::telem::Frame> frames;
     frames.push_back(frame_of(
@@ -247,7 +246,7 @@ TEST(WriteTaskCheck, RefusedMiddleCommandKeepsTheOthers) {
     EXPECT_EQ(writes[0], want);
 }
 
-/// @brief a refused last command keeps the commands before it.
+/// @brief it should keep the commands before a refused last command.
 TEST(WriteTaskCheck, RefusedLastCommandKeepsTheOthers) {
     std::vector<x::telem::Frame> frames;
     frames.push_back(frame_of(
@@ -264,8 +263,8 @@ TEST(WriteTaskCheck, RefusedLastCommandKeepsTheOthers) {
         EXPECT_EQ(x::telem::cast<std::int16_t>(v), 0);
 }
 
-/// @brief a frame whose every command is refused gives the sink no command, warns
-/// with each channel, and leaves the task running.
+/// @brief it should give the sink no command when every command of a frame is refused,
+/// warn with each channel, and keep the task running.
 TEST(WriteTaskCheck, AllRefusedSkipsTheWriteAndTheTaskRunsOn) {
     std::vector<x::telem::Frame> frames;
     frames.push_back(frame_of(
@@ -285,7 +284,7 @@ TEST(WriteTaskCheck, AllRefusedSkipsTheWriteAndTheTaskRunsOn) {
         EXPECT_EQ(x::telem::cast<std::int16_t>(v), 0);
 }
 
-/// @brief after a refused frame, a good command is written and the warning clears.
+/// @brief it should write a good command after a refused frame and clear the warning.
 TEST(WriteTaskCheck, GoodCommandAfterRefusedFrameClearsTheWarning) {
     std::vector<x::telem::Frame> frames;
     frames.push_back(frame_of(std::pair{PUMP, x::telem::Series(-40000.0)}));
@@ -314,8 +313,8 @@ TEST(WriteTaskCheck, GoodCommandAfterRefusedFrameClearsTheWarning) {
     );
 }
 
-/// @brief outputs that share a command channel each take the command as their own data
-/// type. A refusal for one type skips only that output and its state echo.
+/// @brief it should convert a shared command to the data type of each output, and skip
+/// only the output and state echo whose type refuses it.
 TEST(WriteTaskCheck, SharedChannelConvertsForEachOutput) {
     auto outs = outputs();
     outs.push_back(
@@ -349,8 +348,8 @@ TEST(WriteTaskCheck, SharedChannelConvertsForEachOutput) {
         EXPECT_EQ(x::telem::cast<std::uint8_t>(v), 0);
 }
 
-/// @brief two outputs of one data type on one command channel both take the command
-/// and both echo it.
+/// @brief it should give a command to each of two outputs of one data type on one
+/// command channel, and echo it for both.
 TEST(WriteTaskCheck, SharedChannelOfOneTypeWritesEachOutput) {
     auto outs = outputs();
     outs.push_back(
@@ -382,7 +381,7 @@ TEST(WriteTaskCheck, SharedChannelOfOneTypeWritesEachOutput) {
     EXPECT_EQ(writes[0], want);
 }
 
-/// @brief a write gives the sink only the commands of its own frame, never a command
+/// @brief it should give the sink only the commands of its own frame, never a command
 /// from an earlier frame.
 TEST(WriteTaskCheck, LaterFrameDoesNotRepeatAnEarlierCommand) {
     std::vector<x::telem::Frame> frames;
@@ -411,8 +410,8 @@ TEST(WriteTaskCheck, LaterFrameDoesNotRepeatAnEarlierCommand) {
     );
 }
 
-/// @brief the sink takes the last sample of each command series, whether or not the
-/// series needs a conversion.
+/// @brief it should give the sink the last sample of each command series, with or
+/// without a conversion.
 TEST(WriteTaskCheck, TakesTheLastSampleOfEachCommand) {
     std::vector<x::telem::Frame> frames;
     frames.push_back(frame_of(
