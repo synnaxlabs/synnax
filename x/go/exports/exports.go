@@ -14,10 +14,12 @@ import (
 	"context"
 	"fmt"
 	"go/ast"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -357,13 +359,17 @@ func check(ctx context.Context, cfg Config) (findings []Finding, err error) {
 	if err != nil {
 		return nil, err
 	}
+	root, err := goroot(ctx, work)
+	if err != nil {
+		return nil, err
+	}
 	m := merge{
 		findings: map[string]*Finding{},
 		kept:     set.Set[string]{},
 		internal: set.Set[string]{},
 	}
 	for _, goos := range cfg.GOOS {
-		syms, err := load(ctx, work, goos, modules)
+		syms, err := load(ctx, work, goos, root, modules)
 		if err != nil {
 			return nil, err
 		}
@@ -486,7 +492,7 @@ var versionsPattern = regexp.MustCompile(`/versions/(.+/)?v[0-9]+$`)
 // declaration position, with kept set on each identifier that must stay exported.
 func load(
 	ctx context.Context,
-	work, goos string,
+	work, goos, root string,
 	modules []string,
 ) (map[string]*symbol, error) {
 	patterns := make([]string, len(modules))
@@ -501,6 +507,7 @@ func load(
 			// Type checking every dependency from source costs less than compiling
 			// export data for it.
 			packages.NeedDeps,
+		ParseFile: parseFile(root),
 		Env: append(
 			os.Environ(),
 			"GOOS="+goos, "GOWORK="+work, "GOFLAGS=-buildvcs=false",
@@ -513,6 +520,10 @@ func load(
 	var loadErrs []string
 	packages.Visit(pkgs, nil, func(p *packages.Package) {
 		for _, e := range p.Errors {
+			// The bodies that parseFile drops leave imports unused.
+			if e.Kind == packages.TypeError && inRoot(root, e.Pos) {
+				continue
+			}
 			loadErrs = append(loadErrs, e.Error())
 		}
 	})
@@ -544,6 +555,54 @@ func load(
 		keepRest(pkgs[0].Fset, pkgs, syms)
 	}
 	return syms, nil
+}
+
+// goroot returns the root of the Go toolchain that loads the packages of work.
+func goroot(ctx context.Context, work string) (string, error) {
+	var stderr strings.Builder
+	cmd := exec.CommandContext(ctx, "go", "env", "GOROOT")
+	cmd.Env, cmd.Stderr = append(os.Environ(), "GOWORK="+work), &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", errors.Wrapf(
+			err, "exports: find GOROOT: %s", strings.TrimSpace(stderr.String()),
+		)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+func inRoot(root, path string) bool {
+	return strings.HasPrefix(path, root+string(filepath.Separator))
+}
+
+// parseFile parses the files of packages. Check reads only the declarations of the
+// standard library, so for a file under root it drops each function body, which saves
+// most of the cost of the type check. An init function keeps an empty body.
+func parseFile(root string) func(*token.FileSet, string, []byte) (*ast.File, error) {
+	return func(fset *token.FileSet, file string, src []byte) (*ast.File, error) {
+		if !inRoot(root, file) {
+			const mode = parser.AllErrors | parser.ParseComments
+			return parser.ParseFile(fset, file, src, mode)
+		}
+		f, err := parser.ParseFile(fset, file, src, parser.SkipObjectResolution)
+		if f != nil {
+			dropBodies(f)
+		}
+		return f, err
+	}
+}
+
+// dropBodies drops each function body of f, and empties the body of each init function.
+func dropBodies(f *ast.File) {
+	for _, decl := range f.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
+			if fn.Recv == nil && fn.Name.Name == "init" {
+				fn.Body.List = nil
+			} else {
+				fn.Body = nil
+			}
+		}
+	}
 }
 
 // isTestVariant reports whether p is a test binary, an external test package, or a
