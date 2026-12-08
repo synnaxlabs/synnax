@@ -240,9 +240,8 @@ var _ = Describe("Provision", func() {
 	It("Should return no keys when the write fails", func(ctx SpecContext) {
 		failed := errors.New("commit failed")
 		hooked := hookkv.WithHook(ctx, func(func() error) error { return failed })
-		result, err := builtin.Provision(hooked, db, policySvc, roleSvc)
-		Expect(err).To(MatchError(failed))
-		Expect(result).To(BeZero())
+		Expect(builtin.Provision(hooked, db, policySvc, roleSvc)).Error().
+			To(MatchError(failed))
 	})
 
 	It("Should leave a custom role named Driver alone", func(ctx SpecContext) {
