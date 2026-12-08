@@ -1256,6 +1256,8 @@ func (p *Plugin) processGenericFieldForTranslation(
 		data,
 		parentStruct,
 	)
+	isOptionalStruct := isOptional &&
+		(isStructType(typeRef, data.table) || isUnionType(typeRef, data.table))
 
 	fd := fieldTranslatorData{
 		GoName:           goName,
@@ -1264,7 +1266,7 @@ func (p *Plugin) processGenericFieldForTranslation(
 		BackwardExpr:     backwardExpr,
 		BackwardCast:     backwardCast,
 		IsOptional:       isOptional,
-		IsOptionalStruct: isOptional && isStructType(typeRef, data.table),
+		IsOptionalStruct: isOptionalStruct,
 		IsOptionalEnum:   isOptional && isEnumType(typeRef, data.table),
 		HasError:         hasError,
 		HasBackwardError: hasBackwardError,

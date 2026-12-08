@@ -333,6 +333,34 @@ var _ = Describe("Go PB Plugin", func() {
 				},
 			)
 
+			It("Should translate an optional union field of a generic struct", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/service/schematic"
+					@pb
+
+					Spec struct {
+						type string
+					}
+
+					Source union on value_type {
+						boolean Spec
+					}
+
+					Box struct<T> {
+						value  T
+						source Source?
+					}
+				`, "schematic", loader, pbPlugin)
+				ExpectContent(resp, "translator.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"pb.Source, err = SourceToPB(*r.Source)",
+						"val, err := SourceFromPB(pb.Source)",
+						"r.Source = &val",
+					).
+					ToNotContain("r.Source = SourceFromPB(pb.Source)")
+			})
+
 			It("Should refuse a union message with no variant set", func() {
 				resp := MustGenerate(`
 					@go output "core/pkg/service/schematic"
