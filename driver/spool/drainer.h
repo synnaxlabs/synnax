@@ -48,7 +48,9 @@ struct DrainerConfig {
     std::shared_ptr<Spool> spool;
     /// @brief the client that writes the frames to the Core.
     std::shared_ptr<synnax::Synnax> client;
-    /// @brief the cluster of the Core. The drainer deletes segments of other clusters.
+    /// @brief the cluster of the Core. The drainer deletes segments of other clusters,
+    /// sets aside segments with no cluster, and sends nothing to a Core of another
+    /// cluster.
     x::uuid::UUID cluster;
     /// @brief the encoded frame bytes that the drainer writes to the Core before it
     /// commits them and moves the read offset of the segment.
@@ -96,18 +98,27 @@ class Drainer {
     bool wait(x::telem::TimeSpan span);
     /// @brief sends the segment, and removes or sets it aside when done.
     x::errors::Error drain(std::uint64_t key);
+    /// @returns an error when the Core that the client reaches is not the cluster of
+    /// the drainer.
+    [[nodiscard]] x::errors::Error check_cluster() const;
     /// @brief writes frames through writer and commits them, and opens writer at the
     /// first timestamp of the frames when it is not open. Drops and counts the frames
-    /// it cannot deliver.
+    /// it cannot deliver. ends holds the read offset of reader after each frame.
     x::errors::Error flush(
         const Header &header,
         std::optional<synnax::framer::Writer> &writer,
-        std::vector<x::telem::Frame> &frames
+        std::vector<x::telem::Frame> &frames,
+        const std::vector<std::uint64_t> &ends,
+        Reader &reader
     );
-    /// @brief sends each frame through its own writer, and drops and counts the ones
-    /// that the Core refuses.
-    x::errors::Error
-    flush_each(const Header &header, std::vector<x::telem::Frame> &frames);
+    /// @brief sends each frame through its own writer, drops and counts the ones that
+    /// the Core refuses, and commits the read offset after each frame.
+    x::errors::Error flush_each(
+        const Header &header,
+        std::vector<x::telem::Frame> &frames,
+        const std::vector<std::uint64_t> &ends,
+        Reader &reader
+    );
     [[nodiscard]] std::pair<synnax::framer::Writer, x::errors::Error>
     open(const Header &header, x::telem::TimeStamp start) const;
     void count(std::uint64_t Losses::*cause, std::uint64_t n);
