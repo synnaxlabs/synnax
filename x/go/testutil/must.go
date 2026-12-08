@@ -78,16 +78,6 @@ func MustSucceed2[A, B any](a A, b B, err error) (A, B) {
 	return a, b
 }
 
-// MustSucceed3 is a test helper that asserts the error is nil and returns three values.
-//
-// Example:
-//
-//	end, left, skipped := MustSucceed3(w.CommitHeldUnless(ctx, end, nil, nil))
-func MustSucceed3[A, B, C any](a A, b B, c C, err error) (A, B, C) {
-	gomega.ExpectWithOffset(1, err).ToNot(gomega.HaveOccurred())
-	return a, b, c
-}
-
 // MustCommit is a test helper that commits the writer, asserts that the commit succeeds
 // with control authority, and returns the end of the commit.
 func MustCommit[T any](w interface{ Commit() (T, bool, error) }) T {

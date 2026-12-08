@@ -344,8 +344,8 @@ func (w *idxWriter) Commit(
 
 // commitData commits every data channel of the group with end, except the channels for
 // which skip returns true. It leaves a channel as Commit does. It returns true for
-// skipped when it skipped a channel, and true for committed when it committed one.
-// Every channel shares the same end, so their errors repeat. It returns the first.
+// skipped when it skipped a channel, and true for committed when it committed one. It
+// commits every channel, and returns the first error.
 func (w *idxWriter) commitData(
 	ctx context.Context,
 	end telem.TimeStamp,
