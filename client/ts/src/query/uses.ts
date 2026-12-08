@@ -10,7 +10,7 @@
 import { type destructor, type record, scheduler, sync, TimeSpan } from "@synnaxlabs/x";
 import { z } from "zod";
 
-import { NotFoundError } from "@/errors";
+import { InternalError, NotFoundError } from "@/errors";
 import type { Cache } from "@/query/cache";
 import { isOffline } from "@/query/offline";
 import { type Retrieves, type Trigger, trigger } from "@/query/query";
@@ -42,15 +42,19 @@ export const REFERENCE_CHANGE_CHANNEL_NAME = "sy_reference_change";
  * Calls onChange with the keys, as text, of the records of type whose holders a commit
  * changed. Call it before the cache streams.
  * @param type - The resource type of the records, such as "channel".
+ * @param records - The records, in the plural words the Console uses, such as
+ * "channels".
  */
 const listenReferenceChanges = (
   cache: Cache,
   type: string,
+  records: string,
   onChange: (keys: Set<string>) => void,
 ): void => {
   const prefix = `${type}:`;
   cache.listen({
     channel: REFERENCE_CHANGE_CHANNEL_NAME,
+    records,
     schema: z.string(),
     onChange: (ids) => {
       const keys = new Set<string>();
@@ -134,9 +138,8 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
     const { name, cache, table, key } = cfg;
     this.cfg = cfg;
     // No table fetch, so the reconcile after a reconnect cannot write uses.
-    const store = cache.createTable<K, Used<K>>({
-      name: `${name}.uses`,
-    });
+    // The uses show in views of the records, so a failure names the records.
+    const store = cache.createTable<K, Used<K>>({ name: table.name });
     store.hold({ held: () => this.watched() });
     // A record created again under a deleted key reads its uses again.
     table.subscribe((event) => {
@@ -162,7 +165,11 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
       }).catch((exc: unknown) => {
         // The refetch after the next reconnect fetches the uses again.
         if (isOffline(exc)) return;
-        cache.onError(new Error(`failed to refetch ${name} uses`, { cause: exc }));
+        cache.onError(
+          new InternalError("cacheRefresh", {
+            cause: new Error(`failed to refetch ${name} uses`, { cause: exc }),
+          }),
+        );
       });
     }, REFETCH_INTERVAL);
     const onChange = (keys: Set<string> | "all"): void => {
@@ -171,7 +178,7 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
       else this.name(keys);
       this.refetch();
     };
-    listenReferenceChanges(cache, cfg.type, onChange);
+    listenReferenceChanges(cache, cfg.type, table.name, onChange);
     // Uses fetched before the stream went live may have missed a change. Only those
     // held now refetch, since a later fetch reads them live.
     cache.onEpoch((epoch) => {

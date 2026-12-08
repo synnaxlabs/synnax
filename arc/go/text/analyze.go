@@ -126,6 +126,8 @@ type shellBuilder struct {
 	rootNodes []*ir.Node
 	// edges accumulates every walk-emitted edge, flushed into the program.
 	edges []ir.Edge
+	// sources maps the key of each node of a flow or a call to its statement.
+	sources map[string]antlr.ParserRuleContext
 }
 
 // inlineBody is an enclosing inline routing case body.
@@ -170,6 +172,7 @@ func newShellBuilder(
 		activations: map[string][]ir.Activation{},
 		synthByAST:  synthByAST,
 		varNodes:    map[*symbol.Symbol]varEntry{},
+		sources:     map[string]antlr.ParserRuleContext{},
 	}
 }
 
@@ -1609,11 +1612,13 @@ func analyzeUnit(
 
 	bound := set.New[string]()
 	bindActivations(&i.Root, shell.activations, bound)
+	own := len(i.Nodes)
 	link(&i, units, shell, bound)
 	checkActivationsBound(aCtx, shell.activations, bound)
 	if d := resolveAndStratify(aCtx, &i, deps, module); d != nil {
 		return unit{ir: i}, d
 	}
+	checkChannelLoops(&i, own, shell.sources, aCtx.Diagnostics)
 	return unit{ir: i, varNodes: shell.varNodes}, aCtx.Diagnostics
 }
 
@@ -2286,6 +2291,9 @@ func analyzeFlow(
 			"flow statement requires at least two nodes",
 		))
 		return nil, nil, nil, false, false
+	}
+	for _, n := range p.nodes {
+		shell.sources[n.Key] = ctx.AST
 	}
 	return p.nodes, p.edges, p.inlineMembers, p.transitionEmitted, true
 }
@@ -3180,7 +3188,11 @@ func analyzeSingleInvocation(
 			}
 		}
 		nodes = append(nodes, result.args...)
-		return append(nodes, result.node), true
+		nodes = append(nodes, result.node)
+		for _, n := range nodes {
+			shell.sources[n.Key] = ctx.AST
+		}
+		return nodes, true
 	}
 	if expr := ctx.AST.Expression(); expr != nil {
 		result, ok := analyzeExpression(ctx.Child(expr), kg, shell, false)

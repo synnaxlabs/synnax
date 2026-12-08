@@ -96,7 +96,6 @@ class KeyboardShortcuts(ConsoleCase):
         new_tab = console.layout.get_tab(new_name)
         assert new_tab.is_visible(), f"Tab '{new_name}' should be visible after rename"
 
-        # Clean up
         console.layout.close_tab(new_name)
         self.log("test_rename_with_cmd_e: PASSED")
 

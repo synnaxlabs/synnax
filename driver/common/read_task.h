@@ -120,7 +120,6 @@ struct Source {
 
 /// @brief a read task that can pull from both analog and digital channels.
 class ReadTask final : public driver::task::Task {
-    /// @brief the task context used to communicate state changes back to Synnax.
     /// @brief tare middleware used for taring values.
     driver::transform::Tare tare;
     /// @brief orders a start against a stop, so a stop never stops the hardware of a

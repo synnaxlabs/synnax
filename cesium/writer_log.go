@@ -287,7 +287,11 @@ func (w *logWriter) resume(lk *logKey, seg state.Segment) (tailErr, err error) {
 	cfg := w.segmentConfig(lk, seg.ID)
 	length := int64(seg.Length)
 	if length == 0 {
-		lk.h, lk.w, lk.id, lk.committed = h, segment.NewWriter(h, cfg), seg.ID, 0
+		sw, err := segment.NewWriter(h, cfg)
+		if err != nil {
+			return nil, errors.Join(err, h.Close())
+		}
+		lk.h, lk.w, lk.id, lk.committed = h, sw, seg.ID, 0
 		return nil, nil
 	}
 	c := segment.Committed{
@@ -531,8 +535,11 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 		if err != nil {
 			return err
 		}
-		lk.h, lk.w = h, segment.NewWriter(h, w.segmentConfig(lk, id))
-		lk.id, lk.committed = id, 0
+		sw, err := segment.NewWriter(h, w.segmentConfig(lk, id))
+		if err != nil {
+			return errors.Join(err, h.Close())
+		}
+		lk.h, lk.w, lk.id, lk.committed = h, sw, id, 0
 	}
 	if err := lk.w.Write(p); err != nil {
 		return err

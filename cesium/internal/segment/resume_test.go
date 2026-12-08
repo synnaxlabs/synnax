@@ -41,7 +41,7 @@ var _ = Describe("Resume", func() {
 	write := func(c segment.Config, name string, pieces ...[]byte) []byte {
 		GinkgoHelper()
 		h := MustSucceed(budget.CreateHeld(fs, name))
-		w := segment.NewWriter(h, c)
+		w := MustSucceed(segment.NewWriter(h, c))
 		for i, p := range pieces {
 			if i > 0 {
 				length, crc := w.Commit()
@@ -124,7 +124,7 @@ var _ = Describe("Resume", func() {
 	committed := func(c segment.Config, name string, stream []byte) (int64, uint32) {
 		GinkgoHelper()
 		h := MustSucceed(budget.CreateHeld(fs, name))
-		w := segment.NewWriter(h, c)
+		w := MustSucceed(segment.NewWriter(h, c))
 		Expect(w.Write(stream)).To(Succeed())
 		length, crc := w.Commit()
 		Expect(h.Close()).To(Succeed())

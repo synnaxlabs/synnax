@@ -1,0 +1,386 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+//! The ML-DSA half of a release signature: statements in the compact form
+//! `<header>.<payload>.<signature>`, three base64url parts with no padding.
+
+use std::fmt;
+
+use aws_lc_rs::digest::{SHA512, digest};
+use aws_lc_rs::signature::{ML_DSA_87, UnparsedPublicKey};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use serde::Deserialize;
+
+/// The ML-DSA-87 public keys that sign releases, by key id.
+pub const KEYS: &[(&str, &[u8])] = &[("1", include_bytes!("ml_dsa_87.pub"))];
+
+const ALGORITHM: &str = "ML-DSA-87";
+const TYPE: &str = "synnax-release";
+
+/// Why a release file has no valid ML-DSA signature. A later variant is a closer miss.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Error {
+    /// The manifest has no statement for the file.
+    Missing,
+    /// No statement is signed with a key that this Console trusts.
+    Untrusted,
+    /// A statement with a trusted key is malformed or its signature is not valid.
+    Invalid,
+    /// A validly signed statement names another file, version, or hash.
+    Mismatch,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Missing => {
+                "The update has no ML-DSA signature. The release can be older than \
+                 ML-DSA signatures. Install it by hand."
+            }
+            Self::Untrusted => "The ML-DSA signature of the update uses an unknown key.",
+            Self::Invalid => "The ML-DSA signature of the update is not valid.",
+            Self::Mismatch => "The ML-DSA signature of the update is for another file or version.",
+        })
+    }
+}
+
+/// The file that a statement must match.
+pub struct File<'a> {
+    pub name: &'a str,
+    pub version: &'a str,
+    pub bytes: &'a [u8],
+}
+
+#[derive(Deserialize)]
+struct Header {
+    alg: String,
+    kid: String,
+    typ: String,
+}
+
+#[derive(Deserialize)]
+struct Payload {
+    file: String,
+    version: String,
+    sha512: String,
+}
+
+/// Passes when one statement in statements, one per line, is validly signed with a key
+/// in keys and names the file, its version, and its SHA-512 hash. Statements with an
+/// unknown key id are skipped.
+pub fn verify(statements: &str, keys: &[(&str, &[u8])], file: &File) -> Result<(), Error> {
+    let sha512 = digest(&SHA512, file.bytes);
+    let mut closest = Error::Missing;
+    for statement in statements.lines().map(str::trim).filter(|s| !s.is_empty()) {
+        match check(statement, keys, file, sha512.as_ref()) {
+            Ok(()) => return Ok(()),
+            Err(err) => closest = closest.max(err),
+        }
+    }
+    Err(closest)
+}
+
+fn check(statement: &str, keys: &[(&str, &[u8])], file: &File, sha512: &[u8]) -> Result<(), Error> {
+    let mut parts = statement.split('.');
+    let (Some(header), Some(payload), Some(signature), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err(Error::Untrusted);
+    };
+    let header: Header = decode_json(header).ok_or(Error::Untrusted)?;
+    let Some((_, key)) = keys.iter().find(|(kid, _)| *kid == header.kid) else {
+        return Err(Error::Untrusted);
+    };
+    if header.alg != ALGORITHM || header.typ != TYPE {
+        return Err(Error::Invalid);
+    }
+    let signed = &statement[..statement.len() - signature.len() - 1];
+    let signature = URL_SAFE_NO_PAD
+        .decode(signature)
+        .map_err(|_| Error::Invalid)?;
+    UnparsedPublicKey::new(&ML_DSA_87, key)
+        .verify(signed.as_bytes(), &signature)
+        .map_err(|_| Error::Invalid)?;
+    let payload: Payload = decode_json(payload).ok_or(Error::Invalid)?;
+    let hash = URL_SAFE_NO_PAD
+        .decode(payload.sha512)
+        .map_err(|_| Error::Invalid)?;
+    if payload.file != file.name || payload.version != file.version || hash != sha512 {
+        return Err(Error::Mismatch);
+    }
+    Ok(())
+}
+
+fn decode_json<T: for<'de> Deserialize<'de>>(part: &str) -> Option<T> {
+    serde_json::from_slice(&URL_SAFE_NO_PAD.decode(part).ok()?).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use aws_lc_rs::signature::{KeyPair, ML_DSA_87_SIGNING, PqdsaKeyPair};
+    use serde_json::json;
+
+    use super::*;
+
+    const BYTES: &[u8] = b"the update bundle";
+    const FILE: File = File {
+        name: "Synnax.app.tar.gz",
+        version: "0.63.0-2",
+        bytes: BYTES,
+    };
+
+    fn encode(value: &serde_json::Value) -> String {
+        URL_SAFE_NO_PAD.encode(serde_json::to_vec(value).unwrap())
+    }
+
+    fn header(kid: &str) -> serde_json::Value {
+        json!({"alg": ALGORITHM, "kid": kid, "typ": TYPE})
+    }
+
+    fn payload(file: &str, version: &str, bytes: &[u8]) -> serde_json::Value {
+        let sha512 = URL_SAFE_NO_PAD.encode(digest(&SHA512, bytes));
+        json!({"file": file, "version": version, "sha512": sha512})
+    }
+
+    fn sign(
+        pair: &PqdsaKeyPair,
+        header: &serde_json::Value,
+        payload: &serde_json::Value,
+    ) -> String {
+        let input = format!("{}.{}", encode(header), encode(payload));
+        let mut signature = vec![0; ML_DSA_87_SIGNING.signature_len()];
+        let len = pair.sign(input.as_bytes(), &mut signature).unwrap();
+        format!("{input}.{}", URL_SAFE_NO_PAD.encode(&signature[..len]))
+    }
+
+    fn valid(pair: &PqdsaKeyPair, kid: &str) -> String {
+        sign(pair, &header(kid), &payload(FILE.name, FILE.version, BYTES))
+    }
+
+    struct Keys {
+        pair: PqdsaKeyPair,
+        public: Vec<u8>,
+    }
+
+    impl Keys {
+        fn new() -> Self {
+            let pair = PqdsaKeyPair::generate(&ML_DSA_87_SIGNING).unwrap();
+            let public = pair.public_key().as_ref().to_vec();
+            Self { pair, public }
+        }
+
+        fn trusted(&self, kid: &'static str) -> Vec<(&'static str, &[u8])> {
+            vec![(kid, self.public.as_slice())]
+        }
+    }
+
+    #[test]
+    fn passes_a_valid_statement() {
+        let keys = Keys::new();
+        let statement = valid(&keys.pair, "1");
+        assert_eq!(verify(&statement, &keys.trusted("1"), &FILE), Ok(()));
+    }
+
+    #[test]
+    fn rejects_a_signature_of_another_key() {
+        let keys = Keys::new();
+        let other = Keys::new();
+        let statement = valid(&other.pair, "1");
+        assert_eq!(
+            verify(&statement, &keys.trusted("1"), &FILE),
+            Err(Error::Invalid)
+        );
+    }
+
+    #[test]
+    fn rejects_a_changed_payload() {
+        let keys = Keys::new();
+        let statement = valid(&keys.pair, "1");
+        let parts: Vec<&str> = statement.split('.').collect();
+        let forged = encode(&payload(FILE.name, "0.64.0", BYTES));
+        let statement = format!("{}.{forged}.{}", parts[0], parts[2]);
+        assert_eq!(
+            verify(&statement, &keys.trusted("1"), &FILE),
+            Err(Error::Invalid)
+        );
+    }
+
+    #[test]
+    fn rejects_a_malformed_trusted_statement() {
+        let keys = Keys::new();
+        let header = encode(&header("1"));
+        for statement in [format!("{header}.e30"), format!("{header}.e30.!!!")] {
+            assert!(
+                verify(&statement, &keys.trusted("1"), &FILE).is_err(),
+                "{statement}"
+            );
+        }
+        assert_eq!(
+            verify(&format!("{header}.e30.AAAA"), &keys.trusted("1"), &FILE),
+            Err(Error::Invalid)
+        );
+    }
+
+    #[test]
+    fn rejects_another_algorithm_or_type() {
+        let keys = Keys::new();
+        let body = payload(FILE.name, FILE.version, BYTES);
+        for header in [
+            json!({"alg": "ML-DSA-44", "kid": "1", "typ": TYPE}),
+            json!({"alg": ALGORITHM, "kid": "1", "typ": "JWT"}),
+        ] {
+            let statement = sign(&keys.pair, &header, &body);
+            assert_eq!(
+                verify(&statement, &keys.trusted("1"), &FILE),
+                Err(Error::Invalid)
+            );
+        }
+    }
+
+    #[test]
+    fn skips_a_statement_with_an_untrusted_key_id() {
+        let keys = Keys::new();
+        let statement = valid(&keys.pair, "2");
+        assert_eq!(
+            verify(&statement, &keys.trusted("1"), &FILE),
+            Err(Error::Untrusted)
+        );
+    }
+
+    #[test]
+    fn rejects_a_statement_for_another_file() {
+        let keys = Keys::new();
+        let statement = sign(
+            &keys.pair,
+            &header("1"),
+            &payload("Synnax_0.63.0-2_x64-setup.exe", FILE.version, BYTES),
+        );
+        assert_eq!(
+            verify(&statement, &keys.trusted("1"), &FILE),
+            Err(Error::Mismatch)
+        );
+    }
+
+    #[test]
+    fn rejects_a_statement_for_another_version() {
+        let keys = Keys::new();
+        let statement = sign(
+            &keys.pair,
+            &header("1"),
+            &payload(FILE.name, "0.62.0", BYTES),
+        );
+        assert_eq!(
+            verify(&statement, &keys.trusted("1"), &FILE),
+            Err(Error::Mismatch)
+        );
+    }
+
+    #[test]
+    fn rejects_a_statement_for_other_bytes() {
+        let keys = Keys::new();
+        let statement = sign(
+            &keys.pair,
+            &header("1"),
+            &payload(FILE.name, FILE.version, b"another bundle"),
+        );
+        assert_eq!(
+            verify(&statement, &keys.trusted("1"), &FILE),
+            Err(Error::Mismatch)
+        );
+    }
+
+    #[test]
+    fn rejects_a_payload_with_a_missing_field() {
+        let keys = Keys::new();
+        let statement = sign(
+            &keys.pair,
+            &header("1"),
+            &json!({"file": FILE.name, "version": FILE.version}),
+        );
+        assert_eq!(
+            verify(&statement, &keys.trusted("1"), &FILE),
+            Err(Error::Invalid)
+        );
+    }
+
+    #[test]
+    fn rejects_no_statements() {
+        let keys = Keys::new();
+        for statements in ["", "\n  \n"] {
+            assert_eq!(
+                verify(statements, &keys.trusted("1"), &FILE),
+                Err(Error::Missing)
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_a_payload_whose_hash_is_not_base64() {
+        let keys = Keys::new();
+        let statement = sign(
+            &keys.pair,
+            &header("1"),
+            &json!({"file": FILE.name, "version": FILE.version, "sha512": "!!!"}),
+        );
+        assert_eq!(
+            verify(&statement, &keys.trusted("1"), &FILE),
+            Err(Error::Invalid)
+        );
+    }
+
+    #[test]
+    fn describes_each_error() {
+        let errors = [
+            Error::Missing,
+            Error::Untrusted,
+            Error::Invalid,
+            Error::Mismatch,
+        ];
+        let messages: Vec<String> = errors.iter().map(ToString::to_string).collect();
+        assert!(messages[0].contains("Install it by hand"));
+        for (i, message) in messages.iter().enumerate() {
+            assert!(message.starts_with("The "), "{message}");
+            assert!(!messages[..i].contains(message), "{message}");
+        }
+    }
+
+    #[test]
+    fn passes_when_one_of_several_statements_is_valid() {
+        let old = Keys::new();
+        let new = Keys::new();
+        let statements = format!("{}\n{}\n", valid(&old.pair, "1"), valid(&new.pair, "2"));
+        assert_eq!(verify(&statements, &new.trusted("2"), &FILE), Ok(()));
+        assert_eq!(verify(&statements, &old.trusted("1"), &FILE), Ok(()));
+    }
+
+    #[test]
+    fn reports_the_closest_miss_of_several_statements() {
+        let keys = Keys::new();
+        let mismatch = sign(
+            &keys.pair,
+            &header("1"),
+            &payload("other", FILE.version, BYTES),
+        );
+        let statements = format!("{}\n{mismatch}\n{}", valid(&keys.pair, "9"), "a.b.c");
+        assert_eq!(
+            verify(&statements, &keys.trusted("1"), &FILE),
+            Err(Error::Mismatch)
+        );
+    }
+
+    #[test]
+    fn trusts_only_the_release_keys() {
+        let keys = Keys::new();
+        assert_eq!(
+            verify(&valid(&keys.pair, "1"), KEYS, &FILE),
+            Err(Error::Invalid)
+        );
+    }
+}

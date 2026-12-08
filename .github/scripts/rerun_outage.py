@@ -24,7 +24,9 @@ reruns a run only when all of these are true:
 - The pull request is not in the merge queue.
 
 A failed request for one run does not stop the other runs: the script then exits with
-status 1 at the end. Environment: GH_TOKEN and GITHUB_REPOSITORY.
+status 1 at the end. A GitHub fault that outlasts the retries of gh_api.sh only prints
+a warning, because the next sweep checks the run again. Environment: GH_TOKEN and
+GITHUB_REPOSITORY.
 """
 
 import json
@@ -38,6 +40,9 @@ from typing import Any
 
 WORKFLOW = "ci.yaml"
 GATE = "OK"
+# The exit status of gh_api.sh when a GitHub fault outlasts its retries.
+TEMPFAIL = 75
+
 # Jobs that run only after a check failed, so their failure is no failed check.
 NOT_CHECKS = (GATE, "Wake the shepherd")
 FAILED = ("failure", "timed_out")
@@ -138,23 +143,34 @@ def _rerun(api: Api, repo: str, run: Run, numbers: list[int]) -> bool:
     return True
 
 
+def _fault(what: str) -> None:
+    print(f"::warning::{what}: GitHub fault, the next sweep retries")
+
+
 def sweep(
     api: Api, repo: str, pulls: list[dict[str, Any]], now: datetime
 ) -> tuple[list[int], list[int]]:
     """Reruns each outage run of pulls. Returns the IDs of the runs it reran and the
-    IDs of the runs for which a request failed. The api argument calls `gh api` with
-    its arguments and returns the output."""
+    IDs of the runs for which a request failed. A GitHub fault that outlasts the retries
+    of gh_api.sh only prints a warning, and its run is in neither list. The api
+    argument calls `gh api` with its arguments and returns the output."""
     heads: dict[str, list[int]] = {}
     for pull in pulls:
         heads.setdefault(pull["headRefOid"], []).append(pull["number"])
     created = (now - CREATED).strftime("%Y-%m-%dT%H:%M:%SZ")
-    runs = _rows(
-        api,
-        f"repos/{repo}/actions/workflows/{WORKFLOW}/runs?status=failure"
-        f"&event=pull_request&created=>={created}&per_page=100",
-        ".workflow_runs[] | {id, status, conclusion, run_attempt, head_sha,"
-        " updated_at}",
-    )
+    try:
+        runs = _rows(
+            api,
+            f"repos/{repo}/actions/workflows/{WORKFLOW}/runs?status=failure"
+            f"&event=pull_request&created=>={created}&per_page=100",
+            ".workflow_runs[] | {id, status, conclusion, run_attempt, head_sha,"
+            " updated_at}",
+        )
+    except subprocess.CalledProcessError as e:
+        if e.returncode != TEMPFAIL:
+            raise
+        _fault("the list of failed CI runs")
+        return [], []
     reran: list[int] = []
     failed: list[int] = []
     for run in candidates(runs, set(heads), now - COMPLETED):
@@ -162,6 +178,9 @@ def sweep(
             if _rerun(api, repo, run, heads[run["head_sha"]]):
                 reran.append(run["id"])
         except subprocess.CalledProcessError as e:
+            if e.returncode == TEMPFAIL:
+                _fault(f"CI run {run['id']}")
+                continue
             print(f"CI run {run['id']}: {e}", file=sys.stderr)
             failed.append(run["id"])
     return reran, failed

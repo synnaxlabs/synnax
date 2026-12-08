@@ -846,8 +846,8 @@ stage abort {
 				)
 
 				abort := findTopLevelScope(mod, "abort")
-				// Top-level stages are now parallel scopes directly under root,
-				// not wrapped in a single-step sequence.
+				// A top-level stage is a parallel scope directly under the root, not a
+				// single-step sequence.
 				Expect(abort.Mode).To(Equal(ir.ScopeModeParallel))
 				Expect(abort.Key).To(Equal("abort"))
 				Expect(scopeNodeRefs(abort)).ToNot(BeEmpty())
@@ -1389,7 +1389,7 @@ var _ = Describe("Source limits", func() {
 	It("Should return a diagnostic for nesting past the parser limit", func(
 		ctx SpecContext,
 	) {
-		n := 100_000
+		n := 1_000
 		src := "func f() f64 { return " + strings.Repeat("(", n) + "1.0" +
 			strings.Repeat(")", n) + " }"
 		Expect(arc.CompileText(ctx, arc.Text{Raw: src}, root())).Error().

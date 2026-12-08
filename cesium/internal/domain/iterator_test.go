@@ -338,38 +338,44 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					})
 				})
 
-				It("Should find a domain while earlier domains are inserted", func(
-					ctx SpecContext,
-				) {
-					const (
-						inserts = 512
-						seeks   = 4096
-					)
-					var wg sync.WaitGroup
-					wg.Go(func() {
-						defer GinkgoRecover()
-						for n := range inserts {
-							start := telem.TimeStamp(inserts-n) * telem.MillisecondTS
-							Expect(testutil.WriteDomain(
-								ctx,
-								db,
-								start.SpanRange(telem.Microsecond),
-								[]byte{1},
-							)).To(Succeed())
-						}
-					})
-					wg.Go(func() {
-						defer GinkgoRecover()
-						i := db.OpenIterator(
-							domain.IterRange(second.Start.SpanRange(0)),
+				// The race is in the index, not the FS. On the OS FS, a sync on each
+				// write slows the writers, so the check runs on the memory FS.
+				if fsName == "memFS" {
+					It("Should find a domain while earlier domains are inserted", func(
+						ctx SpecContext,
+					) {
+						const (
+							inserts = 512
+							seeks   = 4096
 						)
-						for range seeks {
-							Expect(i.SeekFirst(ctx)).To(BeTrue())
-						}
-						Expect(i.Close()).To(Succeed())
+						var wg sync.WaitGroup
+						wg.Go(func() {
+							defer GinkgoRecover()
+							for n := range inserts {
+								start := telem.TimeStamp(
+									inserts-n,
+								) * telem.MillisecondTS
+								Expect(testutil.WriteDomain(
+									ctx,
+									db,
+									start.SpanRange(telem.Microsecond),
+									[]byte{1},
+								)).To(Succeed())
+							}
+						})
+						wg.Go(func() {
+							defer GinkgoRecover()
+							i := db.OpenIterator(
+								domain.IterRange(second.Start.SpanRange(0)),
+							)
+							for range seeks {
+								Expect(i.SeekFirst(ctx)).To(BeTrue())
+							}
+							Expect(i.Close()).To(Succeed())
+						})
+						wg.Wait()
 					})
-					wg.Wait()
-				})
+				}
 			})
 			Describe("Valid", func() {
 				It("Should return false on an iterator with zero span bounds", func() {
@@ -604,47 +610,52 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					Expect(i.SeekLE(ctx, 10*telem.SecondTS)).To(BeFalse())
 				})
 
-				It("Should move between domains while domains are written before them",
-					func(ctx SpecContext) {
-						first := (1000 * telem.SecondTS).SpanRange(telem.Second)
-						second := (2000 * telem.SecondTS).SpanRange(telem.Second)
-						for _, tr := range []telem.TimeRange{first, second} {
-							Expect(testutil.WriteDomain(ctx, db, tr, []byte{1})).
-								To(Succeed())
-						}
-						var finished atomic.Bool
-						written := make(chan error, 1)
-						go func() {
-							var err error
-							for s := 100; s < 1000 && err == nil; s++ {
-								err = testutil.WriteDomain(
-									ctx,
-									db,
-									(telem.TimeStamp(s) * telem.SecondTS).
-										SpanRange(telem.Second),
-									[]byte{1},
-								)
+				// The race is in the index, not the FS. On the OS FS, a sync on each
+				// write slows the writers, so the check runs on the memory FS.
+				if fsName == "memFS" {
+					It(
+						"Should move between domains while domains are written before them",
+						func(ctx SpecContext) {
+							first := (1000 * telem.SecondTS).SpanRange(telem.Second)
+							second := (2000 * telem.SecondTS).SpanRange(telem.Second)
+							for _, tr := range []telem.TimeRange{first, second} {
+								Expect(testutil.WriteDomain(ctx, db, tr, []byte{1})).
+									To(Succeed())
 							}
-							finished.Store(true)
-							written <- err
-						}()
-						i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
-						DeferCleanup(func() {
-							Eventually(written).Should(Receive(BeNil()))
-							Expect(i.Close()).To(Succeed())
-						})
-						for !finished.Load() {
-							Expect(i.SeekGE(ctx, first.Start)).To(BeTrue())
-							Expect(i.TimeRange()).To(Equal(first))
-							Expect(i.Next()).To(BeTrue())
-							Expect(i.TimeRange()).To(Equal(second))
-							Expect(i.SeekLE(ctx, second.Start)).To(BeTrue())
-							Expect(i.TimeRange()).To(Equal(second))
-							Expect(i.Prev()).To(BeTrue())
-							Expect(i.TimeRange()).To(Equal(first))
-						}
-					},
-				)
+							var finished atomic.Bool
+							written := make(chan error, 1)
+							go func() {
+								var err error
+								for s := 100; s < 1000 && err == nil; s++ {
+									err = testutil.WriteDomain(
+										ctx,
+										db,
+										(telem.TimeStamp(s) * telem.SecondTS).
+											SpanRange(telem.Second),
+										[]byte{1},
+									)
+								}
+								finished.Store(true)
+								written <- err
+							}()
+							i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+							DeferCleanup(func() {
+								Eventually(written).Should(Receive(BeNil()))
+								Expect(i.Close()).To(Succeed())
+							})
+							for !finished.Load() {
+								Expect(i.SeekGE(ctx, first.Start)).To(BeTrue())
+								Expect(i.TimeRange()).To(Equal(first))
+								Expect(i.Next()).To(BeTrue())
+								Expect(i.TimeRange()).To(Equal(second))
+								Expect(i.SeekLE(ctx, second.Start)).To(BeTrue())
+								Expect(i.TimeRange()).To(Equal(second))
+								Expect(i.Prev()).To(BeTrue())
+								Expect(i.TimeRange()).To(Equal(first))
+							}
+						},
+					)
+				}
 			})
 
 			Describe("Exhaustion", func() {

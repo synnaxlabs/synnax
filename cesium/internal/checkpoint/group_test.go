@@ -109,9 +109,9 @@ var _ = Describe("Group commit", func() {
 					)
 					id := MustSucceed(w.NewSegment(key))
 					h := MustSucceed(budget.Create(fs, fmt.Sprintf("%016x.seg", id)))
-					sw := segment.NewWriter(h, segment.Config{
+					sw := MustSucceed(segment.NewWriter(h, segment.Config{
 						DB: db, ID: id, DataType: 4, Clock: key,
-					})
+					}))
 					n := MustSucceed(w.NewAlignment())
 					for i := range uint32(commits) {
 						Expect(sw.Write(make([]byte, 8))).To(Succeed())

@@ -55,6 +55,25 @@ func RetrieveKey(typ Type) (TypeRef, bool) {
 	return TypeRef{Name: name}, true
 }
 
+// RemovedMembers returns the members that `@removed` expressions on the enum typ name,
+// each mapped to the keys of the Core migrations that delete its stored values. A
+// removed member no longer exists, but data that a release stored may still hold it.
+func RemovedMembers(typ Type) map[string][]string {
+	dom, ok := typ.Domains["removed"]
+	if !ok {
+		return nil
+	}
+	removed := make(map[string][]string, len(dom.Expressions))
+	for _, expr := range dom.Expressions {
+		keys := make([]string, len(expr.Values))
+		for i, v := range expr.Values {
+			keys[i] = v.StringValue
+		}
+		removed[expr.Name] = keys
+	}
+	return removed
+}
+
 // RetrieveNoun returns the noun that a `@retrieve noun` expression declares on typ.
 // Generated field names and docs use it and its plural in place of the type name.
 func RetrieveNoun(typ Type) (string, bool) {

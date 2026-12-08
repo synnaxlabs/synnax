@@ -89,7 +89,8 @@ func (b *Budget) OpenHeld(fs xfs.FS, name string) (*Handle, error) {
 }
 
 // Open returns the handle of the file name in fs, which exists. The file opens on the
-// first call that uses it.
+// first call that uses it. When the file is missing, that call returns the error of the
+// file system marked with place.ErrCorrupt.
 func (b *Budget) Open(fs xfs.FS, name string) *Handle {
 	return &Handle{b: b, fs: fs, name: name, flag: openFlag}
 }

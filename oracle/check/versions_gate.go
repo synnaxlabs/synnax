@@ -61,6 +61,7 @@ func (g versionsGate) Run(
 	for _, livePath := range slices.Sorted(maps.Keys(chains)) {
 		checkChain(&r, res, env, resolver, chains[livePath])
 	}
+	checkRemovedMigrations(&r, env.RepoRoot, resolver, chains)
 	return r
 }
 
@@ -147,7 +148,7 @@ func checkLiveDrift(r *GateReport, env Env, chain versions.Chain, merged []byte)
 		),
 	}
 	if env.IncludeDiffs {
-		finding.Diff = unifiedDiff(filePath, string(merged), string(onDisk), 200)
+		finding.Diff = unifiedDiff(filePath, string(onDisk), string(merged), 200)
 	}
 	r.fail(finding)
 }

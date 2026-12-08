@@ -16,6 +16,7 @@ import { framer } from "@/framer";
 import {
   AccessDeniedError,
   ExpiredTokenError,
+  InternalError,
   InvalidCredentialsError,
   InvalidTokenError,
   MissingCredentialsError,
@@ -44,7 +45,7 @@ describe("Uses", () => {
       request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
       type: "recs",
     });
-    const i = createTable.mock.calls.findIndex(([p]) => p.name === "recs.uses");
+    const i = createTable.mock.calls.findLastIndex(([p]) => p.name === "recs");
     const store = createTable.mock.results[i].value;
     const listener = vi.fn();
     store.subscribe(listener);
@@ -191,10 +192,15 @@ describe("Uses", () => {
       }),
     );
     await expect.poll(() => onError.mock.calls.length).toBe(1);
-    expect(onError.mock.calls[0][0]).toEqual(
+    const [err] = onError.mock.calls[0];
+    expect(InternalError.matches(err)).toBe(true);
+    expect(err).toEqual(
       expect.objectContaining({
-        message: "failed to refetch recs uses",
-        cause: expect.objectContaining({ message: "boom" }),
+        message: "Failed to refresh cached data",
+        cause: expect.objectContaining({
+          message: "failed to refetch recs uses",
+          cause: expect.objectContaining({ message: "boom" }),
+        }),
       }),
     );
     await cache.close();
@@ -220,7 +226,7 @@ describe("Uses", () => {
       request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
       type: "recs",
     });
-    const i = createTable.mock.calls.findIndex(([p]) => p.name === "recs.uses");
+    const i = createTable.mock.calls.findLastIndex(([p]) => p.name === "recs");
     const store = createTable.mock.results[i].value;
     uses.created(["a", "b"]);
     uses.trigger.attach(

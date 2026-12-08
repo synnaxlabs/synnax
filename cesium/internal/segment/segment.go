@@ -19,6 +19,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -38,6 +39,9 @@ const (
 	lengthSize = 4
 	// stampSize is the size of a stamp of a clock segment.
 	stampSize = 8
+	// maxLength is the default and the largest Config.MaxLength. A log record and the
+	// state hold a stream length in 32 bits.
+	maxLength = math.MaxUint32
 )
 
 // Config is the identity of a segment, which every checksum of its blocks binds, and
@@ -64,6 +68,10 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	Variable bool
+	// MaxLength is the longest stream of the segment, in bytes. A write past it fails.
+	//
+	// [OPTIONAL] Default: 4 GiB less one byte, the largest.
+	MaxLength int64
 }
 
 func (c Config) place(offset int64) place.Place {
@@ -113,12 +121,21 @@ type Writer struct {
 	buf       []byte
 }
 
-// NewWriter returns the writer of the empty segment of cfg in h.
-func NewWriter(h *Handle, cfg Config) *Writer {
+// NewWriter returns the writer of the empty segment of cfg in h. It returns an error
+// that wraps validate.ErrValidation when cfg.MaxLength is negative or past 4 GiB less
+// one byte.
+func NewWriter(h *Handle, cfg Config) (*Writer, error) {
+	cfg.MaxLength = override.Numeric(int64(maxLength), cfg.MaxLength)
+	v := validate.New("segment.Config")
+	v.Positive("max_length", cfg.MaxLength)
+	v.LessThanEq("max_length", cfg.MaxLength, maxLength)
+	if err := v.Error(); err != nil {
+		return nil, err
+	}
 	w := &Writer{cfg: cfg, handle: h}
 	w.at = cursor{crc: cfg.place(0).Start(), blockOff: noStart}
 	w.committed = w.at
-	return w
+	return w, nil
 }
 
 // diskBlock is the unit that a crash during a sync can zero as a whole.
@@ -257,14 +274,16 @@ func resumeStarts(h *Handle, s *Committed, at *cursor) error {
 // sync. p holds whole samples. Write stages at most one block and its trailer, so a
 // large write takes one write call per block. A failed write puts the writer back to
 // its last commit. A write that ends inside a variable-density sample, or that would
-// grow the stream past 4 GiB, fails with validate.ErrValidation and changes nothing.
+// grow the stream past Config.MaxLength, fails with validate.ErrValidation and changes
+// nothing.
 func (w *Writer) Write(p []byte) error {
-	if w.at.length+int64(len(p)) > math.MaxUint32 {
+	if w.at.length+int64(len(p)) > w.cfg.MaxLength {
 		return errors.Wrapf(
 			validate.ErrValidation,
-			"segment of %d stream bytes cannot grow by %d past 4 GiB",
+			"segment of %d stream bytes cannot grow by %d past its limit of %d",
 			w.at.length,
 			len(p),
+			w.cfg.MaxLength,
 		)
 	}
 	if w.cfg.Variable {

@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/x/address"
 	xpem "github.com/synnaxlabs/x/encoding/pem"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -77,6 +78,39 @@ var _ = Describe("Factory", func() {
 			}))
 			Expect(f.CreateCAPair()).To(Succeed())
 			Expect(f.CreateCAPair()).To(Succeed())
+		})
+		It(
+			"Should add one certificate to a CA file on disk when it reuses the key",
+			func() {
+				f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+					CertsDir:      filepath.Join(GinkgoT().TempDir(), "certs"),
+					AllowKeyReuse: new(true),
+					KeySize:       testutil.SmallKeySize,
+				}))
+				Expect(f.CreateCAPair()).To(Succeed())
+				first := MustSucceed(f.Loader.LoadCAs())
+				Expect(f.CreateCAPair()).To(Succeed())
+				cas := MustSucceed(f.Loader.LoadCAs())
+				Expect(cas).To(HaveLen(2))
+				Expect(cas[0].Equal(first[0])).To(BeTrue())
+			},
+		)
+		It("Should keep the existing CA certificates when a reuse write fails", func() {
+			faulty := fstestutil.WrapFaultyFS(fs)
+			f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+				FS:            faulty,
+				AllowKeyReuse: new(true),
+				KeySize:       testutil.SmallKeySize,
+			}))
+			Expect(f.CreateCAPair()).To(Succeed())
+			first := MustSucceed(f.Loader.LoadCAs())
+			faulty.SetOptions(fstestutil.WithFailWrite(), fstestutil.WithFailWriteAt())
+			Expect(f.CreateCAPair()).To(MatchError(fstestutil.ErrFault))
+			faulty.SetOptions()
+			cas := MustSucceed(f.Loader.LoadCAs())
+			Expect(cas).To(HaveLen(1))
+			Expect(cas[0].Equal(first[0])).To(BeTrue())
+			Expect(faulty.OpenFiles()).To(BeZero())
 		})
 	})
 	Describe("Permissions", func() {
