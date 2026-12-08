@@ -22,12 +22,10 @@ from freighter.url import URL
 from synnax.exceptions import create_registry
 from x.codec import JSONCodec
 
-# What the apply route returns with no token, picks, or hidden pick, encoded by the
-# Core's JSON codec: a plan of the delete with no entries.
+# What the apply route returns with no token or picks, encoded by the Core's JSON
+# codec: a plan of the delete with no entries.
 EMPTY_APPLIED_PLAN = (
-    '{"type":"delete","plan":{"entries":[],"kept":0,'
-    '"hidden":{"restrict":0,"cascade":0,"detach":0,"rename":0,"delete":0,"drop":0,'
-    '"retarget":0,"keep":0,"update_text":0},"token":"",'
+    '{"type":"delete","plan":{"entries":[],"kept":0,"token":"",'
     '"records":[{"type":"channel","key":"1048577"}]}}'
 )
 

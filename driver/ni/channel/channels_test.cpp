@@ -501,7 +501,7 @@ TEST(ChannelsTest, ParseAIThermocoupleBuiltinCJC) {
           {"range", {{"lower", 0}, {"upper", 1}}},
           {"units", "DegC"},
           {"thermocouple_type", "J"},
-          {"cjc", {{"source", "built_in"}}},
+          {"cjc", {{"source", "builtin"}}},
           {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}}}
     };
     x::json::Parser p(j);

@@ -12,7 +12,9 @@
 # Runs `gh api` with the given arguments. It retries a transient failure: an empty, cut,
 # or plain text body, an HTTP 5xx, or a network error, such as a reset HTTP/2 stream.
 # Every other failure, such as a 404 or 422, exits at once with gh's output and exit
-# code. A failed write can still land, so only send requests that are safe to repeat.
+# code. A transient failure that outlasts the retries exits with 75 (EX_TEMPFAIL), so a
+# caller can tell it from a real error. A failed write can still land, so only send
+# requests that are safe to repeat.
 # GH_API_RETRY_DELAY sets the seconds before the first retry; it doubles after that. The
 # default waits 30 seconds in all, which is longer than a short GitHub fault.
 
@@ -48,4 +50,7 @@ else
     cat "$out" >&2
 fi
 cat "$err" >&2
+if ((code != 0)) && grep -qE "$TRANSIENT" "$err"; then
+    exit 75
+fi
 exit "$code"

@@ -151,14 +151,14 @@ describe("Certificate", () => {
       const c = await client.certificates.create({
         name: "On disk",
         source: "file",
-        certificatePath: "/etc/synnax/client.crt",
+        path: "/etc/synnax/client.crt",
         privateKeyFile: "client.key",
         rack: r.key,
       });
       expect(c).toMatchObject({
         name: "On disk",
         source: "file",
-        certificatePath: "/etc/synnax/client.crt",
+        path: "/etc/synnax/client.crt",
         privateKeyFile: "client.key",
         rack: r.key,
       });
@@ -174,7 +174,7 @@ describe("Certificate", () => {
         {
           name: "Retrieve 2",
           source: "file",
-          certificatePath: "/tmp/a.crt",
+          path: "/tmp/a.crt",
           rack: r.key,
         },
       ]);
@@ -225,7 +225,7 @@ describe("Certificate", () => {
       const c = await client.certificates.create({
         name: "Kept",
         source: "file",
-        certificatePath: "/tmp/kept.crt",
+        path: "/tmp/kept.crt",
         rack: r.key,
       });
       const retrieved = await createTestClient().certificates.retrieve({
@@ -241,11 +241,11 @@ describe("Certificate", () => {
         client.racks.create({ name: "Other" }),
       ]);
       const [kept] = await client.certificates.create([
-        { name: "On rack", source: "file", certificatePath: "/a.crt", rack: r.key },
+        { name: "On rack", source: "file", path: "/a.crt", rack: r.key },
         {
           name: "On other rack",
           source: "file",
-          certificatePath: "/b.crt",
+          path: "/b.crt",
           rack: other.key,
         },
         { name: "Stored", source: "stored", pem: PEM },
@@ -266,11 +266,11 @@ describe("Certificate", () => {
       try {
         expect((await list.retrieve()).records).toEqual([]);
         const [added] = await client.certificates.create([
-          { name: "Watched", source: "file", certificatePath: "/a.crt", rack: r.key },
+          { name: "Watched", source: "file", path: "/a.crt", rack: r.key },
           {
             name: "Unwatched",
             source: "file",
-            certificatePath: "/b.crt",
+            path: "/b.crt",
             rack: other.key,
           },
         ]);
@@ -291,11 +291,11 @@ describe("Certificate", () => {
         {
           name: "Keyed file",
           source: "file",
-          certificatePath: "/a.crt",
+          path: "/a.crt",
           privateKeyFile: "client.pem",
           rack: r.key,
         },
-        { name: "Bare file", source: "file", certificatePath: "/b.crt", rack: r.key },
+        { name: "Bare file", source: "file", path: "/b.crt", rack: r.key },
       ]);
       const key = created.map((c) => c.key);
       const retrieve = async (keyed: boolean) =>
@@ -329,7 +329,7 @@ describe("Certificate", () => {
             key: key[2],
             name: "Keyed file",
             source: "file",
-            certificatePath: "/a.crt",
+            path: "/a.crt",
             privateKeyFile: "client.pem",
             rack: r.key,
           },
@@ -337,7 +337,7 @@ describe("Certificate", () => {
             key: key[3],
             name: "Bare file",
             source: "file",
-            certificatePath: "/b.crt",
+            path: "/b.crt",
             rack: r.key,
           },
         ]);

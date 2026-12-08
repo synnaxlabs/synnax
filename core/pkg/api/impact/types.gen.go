@@ -635,19 +635,14 @@ func (u Response) Validate() error {
 type PlanRequest struct {
 	// Change is the change to plan.
 	Change Change `json:"change" msgpack:"change"`
-	// Picks maps the text form of the record of a visible entry to the pick for it.
+	// Picks maps the text form of the record of an entry to the pick for it.
 	Picks map[string]serviceimpact.Effect `json:"picks" msgpack:"picks"`
-	// Hidden is the pick for every hidden entry that offers it.
-	Hidden *serviceimpact.Effect `json:"hidden,omitzero" msgpack:"hidden,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PlanRequest) Validate() error {
 	v := validate.New("PlanRequest")
-	if p.Hidden != nil {
-		v.Ternaryf("hidden", !p.Hidden.IsValid(), "invalid hidden: %v", *p.Hidden)
-	}
 	v.Exec(func() error { return validate.PathedError(p.Change.Validate(), "change") })
 	return v.Error()
 }
@@ -658,19 +653,14 @@ type ApplyRequest struct {
 	Change Change `json:"change" msgpack:"change"`
 	// Token is the token of the plan that the caller saw. Empty skips the check.
 	Token string `json:"token" msgpack:"token"`
-	// Picks maps the text form of the record of a visible entry to the pick for it.
+	// Picks maps the text form of the record of an entry to the pick for it.
 	Picks map[string]serviceimpact.Effect `json:"picks" msgpack:"picks"`
-	// Hidden is the pick for every hidden entry that offers it.
-	Hidden *serviceimpact.Effect `json:"hidden,omitzero" msgpack:"hidden,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a ApplyRequest) Validate() error {
 	v := validate.New("ApplyRequest")
-	if a.Hidden != nil {
-		v.Ternaryf("hidden", !a.Hidden.IsValid(), "invalid hidden: %v", *a.Hidden)
-	}
 	v.Exec(func() error { return validate.PathedError(a.Change.Validate(), "change") })
 	return v.Error()
 }

@@ -227,7 +227,7 @@ describe("useDownloadCSVModal", () => {
       });
       await waitFor(() => expect(downloads.blobs).toHaveLength(1));
       const rows = (await readBlob(downloads.blobs[0])).trim().split("\n");
-      expect(rows[0]).toEqual(`${indexCh.name},${dataCh.name}`);
+      expect(rows[0]).toEqual(`time,${dataCh.name}`);
       expect(rows.slice(1).map((r) => Number(r.split(",").at(-1)))).toEqual([
         1, 2, 6, 7,
       ]);

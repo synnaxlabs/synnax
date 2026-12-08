@@ -10,7 +10,7 @@
 import { serial } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { assertDefined } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Serial } from "@/feature/serial";
@@ -19,6 +19,7 @@ import { Tree } from "@/platform/tree";
 import {
   createHostItems,
   createResource,
+  findTreeRow,
   HOST_ID,
   openTreeRowContextMenu,
   renderLiveTree,
@@ -67,5 +68,28 @@ describe("Serial port tree context menu", async () => {
     });
     await screen.findByText("Delete");
     expect(screen.queryByText("Edit connection")).toBeNull();
+  });
+});
+
+describe("Serial port tree row", () => {
+  it("should show the path of the port", async () => {
+    const rack = await createPortRack(client);
+    const port = await createPort(client, rack.key);
+    await renderLiveTree({
+      client,
+      root: HOST_ID,
+      items: {
+        ...createHostItems((c) => [
+          Tree.createSource(
+            c.serial.ports,
+            { where: { key: { eq: port.key } } },
+            Tree.toResource("serial_port"),
+          ),
+        ]),
+        ...Serial.Port.TREE_ITEMS,
+      },
+    });
+    const row = await findTreeRow(port.name);
+    await waitFor(() => expect(row.textContent).toContain("/dev/ttyUSB0"));
   });
 });
