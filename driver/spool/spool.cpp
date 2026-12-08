@@ -1166,7 +1166,7 @@ Spool::open_reader(const std::uint64_t key, const bool shared) {
         return {
             nullptr,
             x::errors::Error(
-                BASE_ERROR,
+                NOT_FOUND,
                 "segment " + std::to_string(key) + " is not closed"
             )
         };

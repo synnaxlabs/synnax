@@ -215,8 +215,8 @@ x::errors::Error Drainer::flush(
 
 x::errors::Error Drainer::drain(const std::uint64_t key) {
     auto [reader, err] = this->cfg.spool->open_shared_reader(key);
-    // A running task claimed the segment after the drainer listed it.
-    if (err.matches(HELD)) return x::errors::NIL;
+    // A running task claimed or removed the segment after the drainer listed it.
+    if (err.matches({HELD, NOT_FOUND})) return x::errors::NIL;
     if (err) {
         if (!is_bad(err)) return err;
         return this->cfg.spool->set_aside(key, err);

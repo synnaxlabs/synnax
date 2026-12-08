@@ -57,6 +57,8 @@ inline const x::errors::Error CORRUPT = BASE_ERROR.sub("corrupt");
 /// @brief a frame is larger than the max_payload or the cap of the spool, so the spool
 /// can never store it.
 inline const x::errors::Error TOO_LARGE = BASE_ERROR.sub("too_large");
+/// @brief the spool has no closed segment with the key, as after a remove.
+inline const x::errors::Error NOT_FOUND = BASE_ERROR.sub("not_found");
 /// @brief a running task holds the segment.
 inline const x::errors::Error HELD = BASE_ERROR.sub("held");
 /// @brief a setting of the config is out of its range.
@@ -385,7 +387,7 @@ public:
     /// @brief opens a reader on a closed segment. The readers of a segment share its
     /// read offset, and the last commit of any of them wins.
     /// @param key a key from segments().
-    /// @returns BASE_ERROR when the segment is not closed. CORRUPT when the header or
+    /// @returns NOT_FOUND when the segment is not closed. CORRUPT when the header or
     /// the read offset of the segment is not valid. A journal error when a file of the
     /// segment is not valid.
     std::pair<std::unique_ptr<Reader>, x::errors::Error> open_reader(std::uint64_t key);
