@@ -207,18 +207,18 @@ describe("MQTT.Broker.useConnectModal", () => {
       const broker = await createTypedBroker(client, rack.key);
       await openEdit(broker.key);
       await screen.findByDisplayValue(broker.name);
-      expect(screen.queryByPlaceholderText("Derived")).toBeNull();
+      expect(screen.queryByPlaceholderText("Auto")).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Show" }));
-      expect(await screen.findByPlaceholderText("Derived")).toBeTruthy();
+      expect(await screen.findByPlaceholderText("Auto")).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "Hide" }));
-      expect(screen.queryByPlaceholderText("Derived")).toBeNull();
+      expect(screen.queryByPlaceholderText("Auto")).toBeNull();
     });
 
     it("should save a client ID to the broker", async () => {
       const rack = await createRack();
       const broker = await createTypedBroker(client, rack.key);
       await openAdvanced(broker.key, broker.name);
-      fireEvent.change(await screen.findByPlaceholderText("Derived"), {
+      fireEvent.change(await screen.findByPlaceholderText("Auto"), {
         target: { value: "plant-client" },
       });
       pressSubmit();
@@ -264,7 +264,7 @@ describe("MQTT.Broker.useConnectModal", () => {
       fireEvent.change(await screen.findByDisplayValue("stored-client"), {
         target: { value: "" },
       });
-      expect(screen.getByPlaceholderText("Derived")).toBeTruthy();
+      expect(screen.getByPlaceholderText("Auto")).toBeTruthy();
       expect(screen.getByRole("button", { name: "Hide" })).toBeTruthy();
     });
 
