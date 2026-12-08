@@ -447,28 +447,6 @@ func (w *Writer) Commit(ctx context.Context) (telem.TimeStamp, error) {
 	return ts, nil
 }
 
-// Stored reports whether a commit after the writer's last write stored its series
-// through end: the domain that the writer shares with the other holders of its claim
-// reaches end or starts at or after it. When it reports true, it also returns end, or
-// the end of the last commit of the domain when the domain holds the series and the
-// commit ends later.
-func (w *Writer) Stored(end telem.TimeStamp) (telem.TimeStamp, bool, error) {
-	if w.closed {
-		return 0, false, w.wrapError(ErrWriterClosed)
-	}
-	stored := false
-	err := w.claim.Use(func(dw *sharedWriter) error {
-		if stored = w.stored(dw, end); stored {
-			end = reach(dw, end)
-		}
-		return nil
-	})
-	if err != nil || !stored {
-		return 0, false, w.wrapError(err)
-	}
-	return end, true, nil
-}
-
 func (w *Writer) stored(dw *sharedWriter, end telem.TimeStamp) bool {
 	return dw.commits > w.wroteAt && (dw.CommitEnd() >= end || !dw.Start.Before(end))
 }
@@ -484,12 +462,14 @@ func reach(dw *sharedWriter, end telem.TimeStamp) telem.TimeStamp {
 
 // CommitHeldUnless commits the written series with end as the end of the domain, unless
 // skip returns true for the channel. An index commits past the last stamp of every
-// holder of its claim when that is after end. It leaves the commit when Stored reports
-// true for end. When g is not nil, readers see the commit only once g publishes. It
-// calls a non-nil skip first with no lock and skips at once on true. Otherwise it calls
-// skip again under the claim's lock, so the decision holds for the commit. It returns
-// the end that the commits of the domain reach, true for left when it leaves the
-// commit, and true for skipped when it skips the commit for skip.
+// holder of its claim when that is after end. It leaves the commit when a commit after
+// the writer's last write stored its series through end: the domain that the writer
+// shares with the other holders of its claim reaches end or starts at or after it. When
+// g is not nil, readers see the commit only once g publishes. It calls a non-nil skip
+// first with no lock and skips at once on true. Otherwise it calls skip again under the
+// claim's lock, so the decision holds for the commit. It returns the end that the
+// commits of the domain reach, true for left when it leaves the commit, and true for
+// skipped when it skips the commit for skip.
 func (w *Writer) CommitHeldUnless(
 	ctx context.Context,
 	end telem.TimeStamp,
@@ -504,6 +484,37 @@ func (w *Writer) CommitHeldUnless(
 	}
 	reached, skipped, left, err = w.commitWithEnd(ctx, end, g, skip, true)
 	return reached, left, skipped, w.wrapError(err)
+}
+
+// CommitIndexHeldUnless commits the written series as CommitHeldUnless does, but it
+// checks whether to leave the commit before it calls skip, so another holder's stored
+// stamps let the data of a group commit while skip holds its index. It decides and
+// commits in one section under the claim's lock, and calls skip only there.
+func (w *Writer) CommitIndexHeldUnless(
+	ctx context.Context,
+	end telem.TimeStamp,
+	g *domain.Group,
+	skip func(channel.Key) bool,
+) (reached telem.TimeStamp, left, skipped bool, err error) {
+	if w.closed {
+		return 0, false, false, w.wrapError(ErrWriterClosed)
+	}
+	err = w.claim.Use(func(dw *sharedWriter) error {
+		if left = w.stored(dw, end); left {
+			reached = reach(dw, end)
+			return nil
+		}
+		if skipped = skip != nil && skip(w.Channel.Key); skipped {
+			return nil
+		}
+		var err error
+		reached, err = w.commitTo(ctx, dw, end, g)
+		return err
+	})
+	if err != nil {
+		return 0, false, false, w.wrapError(err)
+	}
+	return reached, left, skipped, nil
 }
 
 func (w *Writer) commitWithEnd(
@@ -523,45 +534,59 @@ func (w *Writer) commitWithEnd(
 			left, end = true, reach(dw, end)
 			return nil
 		}
-		if w.Channel.IsIndex {
-			// The domain holds the stamps of every holder of the claim.
-			end = max(end, dw.highWaterMark+1)
-		} else if end.IsZero() {
-			// Subtract 1 because we want the timestamp of the last written sample.
-			// Anchor on the session start with the cumulative session sample count,
-			// since after a rollover the per-domain start is "previous commit end +
-			// 1ns" which is not a sample boundary in the index.
-			approx, err := w.idx.Stamp(
-				ctx,
-				dw.sessionStart,
-				dw.tracker.count(dw.Writer)-1,
-				index.MustBeContinuous,
-			)
-			if err != nil {
-				return err
-			}
-			if !approx.Exact() {
-				return index.NewDiscontinuousStampError(dw.sessionStart)
-			}
-			// Add 1 to the end timestamp because the end timestamp is exclusive.
-			end = approx.Lower + 1
-		}
-		if *w.cfg.Bounded {
-			if err := w.claim.Reach(end); err != nil {
-				return err
-			}
-		}
-		if err := dw.Commit(ctx, end, g); err != nil {
-			return err
-		}
-		dw.commits++
-		dw.tracker.publish(end)
-		return nil
+		var err error
+		end, err = w.commitTo(ctx, dw, end, g)
+		return err
 	})
 	if err != nil {
 		return 0, false, false, err
 	}
 	return end, skipped, left, nil
+}
+
+// commitTo commits the written series of dw with end as the end of the domain, and
+// returns that end. A zero end commits to the last written sample. An index commits
+// past the last stamp of every holder of its claim. The caller holds the claim's lock.
+func (w *Writer) commitTo(
+	ctx context.Context,
+	dw *sharedWriter,
+	end telem.TimeStamp,
+	g *domain.Group,
+) (telem.TimeStamp, error) {
+	if w.Channel.IsIndex {
+		// The domain holds the stamps of every holder of the claim.
+		end = max(end, dw.highWaterMark+1)
+	} else if end.IsZero() {
+		// Subtract 1 because we want the timestamp of the last written sample.
+		// Anchor on the session start with the cumulative session sample count,
+		// since after a rollover the per-domain start is "previous commit end +
+		// 1ns" which is not a sample boundary in the index.
+		approx, err := w.idx.Stamp(
+			ctx,
+			dw.sessionStart,
+			dw.tracker.count(dw.Writer)-1,
+			index.MustBeContinuous,
+		)
+		if err != nil {
+			return 0, err
+		}
+		if !approx.Exact() {
+			return 0, index.NewDiscontinuousStampError(dw.sessionStart)
+		}
+		// Add 1 to the end timestamp because the end timestamp is exclusive.
+		end = approx.Lower + 1
+	}
+	if *w.cfg.Bounded {
+		if err := w.claim.Reach(end); err != nil {
+			return 0, err
+		}
+	}
+	if err := dw.Commit(ctx, end, g); err != nil {
+		return 0, err
+	}
+	dw.commits++
+	dw.tracker.publish(end)
+	return end, nil
 }
 
 // Close releases the writer's claim, and closes the shared domain writer when the claim
