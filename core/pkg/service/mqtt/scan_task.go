@@ -45,6 +45,12 @@ const (
 	maxBrowseLimit        = 5000
 	// browsePayloadLimit is the longest payload sample, in bytes, of a browsed topic.
 	browsePayloadLimit = 256
+	// fullCheckInterval is how often a browse checks whether its answer is full.
+	fullCheckInterval = 100 * time.Millisecond
+	// minBrowseListen is the least time that a browse listens before it ends early, so
+	// that the rate of each topic covers live messages and not only the retained ones
+	// that a broker sends at once.
+	minBrowseListen = time.Second
 )
 
 var errReconnecting = errors.New("the connection is down and tries again on its own")
@@ -55,7 +61,8 @@ type browsedTopic struct {
 	Topic string `json:"topic"`
 	// Count is the number of messages heard, with a retained message.
 	Count int `json:"count"`
-	// Rate is the number of messages per second heard, without a retained message.
+	// Rate is the number of messages per second over the time that the browse
+	// listened, without a retained message.
 	Rate float64 `json:"rate"`
 	// LastSeen is the time that the last message arrived.
 	LastSeen telem.TimeStamp `json:"last_seen"`
@@ -172,8 +179,9 @@ func (s *scanner) browse(ctx context.Context, args browseArgs) (browseResult, er
 		return browseResult{}, err
 	}
 	topics := make([]browsedTopic, len(heard.topics))
+	listened := heard.listened.Seconds()
 	for i, t := range heard.topics {
-		t.Rate = float64(t.Count-t.retained) / heard.duration.Seconds()
+		t.Rate = float64(t.Count-t.retained) / listened
 		t.infer()
 		topics[i] = t.browsedTopic
 	}
