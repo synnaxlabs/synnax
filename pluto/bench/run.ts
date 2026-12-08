@@ -31,6 +31,7 @@ import { type Browser, type CDPSession, chromium, type Page, webkit } from "play
 
 import type { render } from "@/vis/render";
 
+import { type FloorKey, readFloors, writeFloors } from "./floors";
 import { createHost, type Host, type HostState } from "./hosts";
 import {
   type Case,
@@ -586,30 +587,15 @@ const compareAll = (results: CaseResult[], floors: Record<string, Floors>): Row[
   return rows;
 };
 
-interface FloorRecord {
-  host: string;
-  browser: string;
-  renderer: string;
-  /** The pairs of passes of each case. A floor narrows as the passes grow. */
-  pairs: number;
+/** An A/A check of this run. */
+interface AARun extends FloorKey {
   date: string;
   check: AACheck;
 }
 
-const floorKey = (
-  f: Pick<FloorRecord, "host" | "browser" | "renderer" | "pairs">,
-): string => `${f.host}|${f.browser}|${f.renderer}|${f.pairs}`;
-
-// JSON writes an infinite floor as null, and a record holds no other null, so a null
-// reads back as an infinite floor.
-const readFloors = (): Record<string, FloorRecord> =>
-  fs.existsSync(FLOORS)
-    ? JSON.parse(fs.readFileSync(FLOORS, "utf8"), (_, v: unknown) => v ?? Infinity)
-    : {};
-
-/** @returns true when the record's A/A check compared every one of the cases. */
-const covers = (record: FloorRecord, cases: Case[]): boolean =>
-  cases.every((c) => record.check.floors[caseLabel(c)] != null);
+/** @returns true when the floors hold a floor of every one of the cases. */
+const covers = (floors: Floors, cases: Case[]): boolean =>
+  cases.every((c) => floors[caseLabel(c)] != null);
 
 const resultName = (): string =>
   path.join(RESULTS, new Date().toISOString().replace(/[:.]/g, "-"));
@@ -693,10 +679,9 @@ const main = async (): Promise<void> => {
   const arms: Record<Arm, string> = { a: head, b: head };
   const server = await serve(arms);
   const { port } = server.address() as AddressInfo;
-  const floors = readFloors();
   // The floors of each renderer, from the A/A check of the browser that measures.
   const rendererFloors: Record<string, Floors> = {};
-  const aaChecks: FloorRecord[] = [];
+  const aaChecks: AARun[] = [];
   const aaRows: Row[] = [];
   const aaResults: CaseResult[] = [];
   const results: CaseResult[] = [];
@@ -706,9 +691,9 @@ const main = async (): Promise<void> => {
     for (const r of renderers) {
       const browser = await browserOf(r);
       const key = { host: host.name, browser, renderer: r.name, pairs };
-      const known = floors[floorKey(key)];
-      if (!values.aa && known != null && covers(known, cases)) {
-        rendererFloors[r.name] = known.check.floors;
+      const known = readFloors(FLOORS, key);
+      if (!values.aa && covers(known, cases)) {
+        rendererFloors[r.name] = known;
         continue;
       }
       console.log(`A/A check: ${r.name} on ${key.browser}`);
@@ -716,13 +701,12 @@ const main = async (): Promise<void> => {
       const rows = compareAll(measured, {});
       aaRows.push(...rows);
       const check = checkAA(rows, createRandom(START_VALUE));
-      const record = { ...key, date: new Date().toISOString(), check };
-      floors[floorKey(key)] = record;
-      rendererFloors[r.name] = check.floors;
-      aaChecks.push(record);
+      const date = new Date();
+      // Each renderer's floors go to the file now, so a later failure keeps them.
+      writeFloors(FLOORS, key, check.floors, date);
+      rendererFloors[r.name] = readFloors(FLOORS, key);
+      aaChecks.push({ ...key, date: date.toISOString(), check });
     }
-    fs.mkdirSync(RESULTS, { recursive: true });
-    fs.writeFileSync(FLOORS, JSON.stringify(floors, null, 2));
     let compared: Row[] = [];
     if (!values.aa && values.base != null) {
       arms.a = buildBase(values.base);
@@ -742,6 +726,7 @@ const main = async (): Promise<void> => {
       timeOf(passes),
     ];
     const name = resultName();
+    fs.mkdirSync(RESULTS, { recursive: true });
     fs.writeFileSync(
       `${name}.json`,
       JSON.stringify(
