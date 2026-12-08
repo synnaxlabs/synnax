@@ -15,6 +15,8 @@ status. A bad channel key cannot be entered through the form, and the Core refus
 zero stream rate on save; both stay with ``driver/modbus_invalid``.
 """
 
+from examples.modbus import ModbusSim
+
 from console.task.modbus import READ_TYPE_NAMES, SERVER_FIELD_LABEL, ModbusRead
 from tests.console.task.modbus_case import ModbusCase
 
@@ -25,7 +27,7 @@ BAD_ADDRESS = 65000
 class ModbusInvalidConfig(ModbusCase):
     """Verify invalid Modbus read task configurations are rejected.
 
-    The simulator's server is not configured, so a new task leaves the server empty.
+    A new task takes the only Modbus server, so a second server leaves it empty.
 
     Tests (run sequentially on one task page):
         1. No device selected: the form blocks the deploy.
@@ -44,6 +46,9 @@ class ModbusInvalidConfig(ModbusCase):
 
     def test_no_device(self) -> ModbusRead:
         self.log("Testing: No device selected")
+        second = ModbusSim.create_server(self.client, self.device_rack().key)
+        second.name = f"{self.device_name} 2"
+        self.track_test_modbus_servers([self.client.modbus.servers.create(second).key])
         page = self.create_page(ModbusRead, prefix="Modbus Console Invalid")
         self.assert_device_required(page, label=SERVER_FIELD_LABEL)
         return page
