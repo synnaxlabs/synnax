@@ -38,6 +38,8 @@ runs:
     - name: Build the signing tool
       shell: bash
       working-directory: core
+      env:
+        GOPROXY: https://proxy.golang.org|direct
       run: go build -o "$RUNNER_TEMP/sign" ./cmd/release/sign
 
     # The manifest carries the app version the build stamped (X.Y.Z-N for a candidate),
