@@ -531,15 +531,18 @@ jobs:
             /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
           df -h /
 
-      # The build goes to a cache that the runner deletes after the job, so the next
-      # job on the bot gets that space back without a cleanup.
+      # The build cache and the scratch of go test, which holds each test binary until
+      # the run ends, go under the runner temp folder, which the runner empties after
+      # each job and before the next.
       - name: Free disk space on the bot
         if: runner.environment == 'self-hosted'
         env:
           FREE_GB: ${{ inputs.bot_free_gb }}
         run: |
           integration/scripts/clean_build_caches.sh "$FREE_GB"
+          mkdir -p "$RUNNER_TEMP/go-tmp"
           echo "GOCACHE=$RUNNER_TEMP/go-build" >> "$GITHUB_ENV"
+          echo "GOTMPDIR=$RUNNER_TEMP/go-tmp" >> "$GITHUB_ENV"
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
