@@ -9,6 +9,7 @@
 
 #include <array>
 #include <iostream>
+#include <limits>
 
 #include "gtest/gtest.h"
 
@@ -90,6 +91,103 @@ TYPED_TEST(NumericSeriesTest, testSampleValueConstruction) {
         this->validate_sample_value_ctor(TypeParam{42.5});
     else
         this->validate_sample_value_ctor(TypeParam{42});
+}
+
+template<typename T>
+class FixedSeriesAccessTest : public ::testing::Test {};
+
+using FixedTypes = ::testing::Types<
+    uint8_t,
+    uint16_t,
+    uint32_t,
+    uint64_t,
+    int8_t,
+    int16_t,
+    int32_t,
+    int64_t,
+    float,
+    double,
+    bool>;
+
+TYPED_TEST_SUITE(FixedSeriesAccessTest, FixedTypes);
+
+/// @brief it should read back each sample written to a fixed-width series.
+TYPED_TEST(FixedSeriesAccessTest, testWriteAt) {
+    const std::array<TypeParam, 3> vals{
+        std::numeric_limits<TypeParam>::min(),
+        static_cast<TypeParam>(1),
+        std::numeric_limits<TypeParam>::max(),
+    };
+    Series s{DataType::infer<TypeParam>(), vals.size()};
+    for (const auto v: vals)
+        ASSERT_EQ(s.write(v), 1);
+    ASSERT_EQ(s.write(vals[0]), 0);
+    ASSERT_EQ(s.size(), vals.size());
+    for (size_t i = 0; i < vals.size(); i++)
+        ASSERT_EQ(s.at<TypeParam>(static_cast<int>(i)), vals[i]);
+    ASSERT_EQ(s.at<TypeParam>(-1), vals.back());
+    ASSERT_EQ(s.at<TypeParam>(-3), vals.front());
+}
+
+/// @brief it should reject a read before the first or after the last sample.
+TYPED_TEST(FixedSeriesAccessTest, testAtOutOfBounds) {
+    Series s{DataType::infer<TypeParam>(), 2};
+    ASSERT_THROW((void) s.at<TypeParam>(0), std::runtime_error);
+    s.write(static_cast<TypeParam>(1));
+    ASSERT_THROW((void) s.at<TypeParam>(1), std::runtime_error);
+    ASSERT_THROW((void) s.at<TypeParam>(-2), std::runtime_error);
+}
+
+/// @brief it should reject a read or write of a type wider or narrower than the
+/// series data type.
+TYPED_TEST(FixedSeriesAccessTest, testDensityMismatch) {
+    using Other = std::conditional_t<sizeof(TypeParam) == 1, int16_t, int8_t>;
+    Series s{DataType::infer<TypeParam>(), 2};
+    ASSERT_THROW(s.write(Other{1}), std::runtime_error);
+    ASSERT_EQ(s.size(), 0);
+    s.write(static_cast<TypeParam>(1));
+    ASSERT_THROW((void) s.at<Other>(0), std::runtime_error);
+}
+
+/// @brief it should write and read timestamps on a timestamp series.
+TEST(TestSeries, testWriteAtTimeStamp) {
+    Series s{TIMESTAMP_T, 3};
+    ASSERT_EQ(s.write(TimeStamp(10)), 1);
+    ASSERT_EQ(s.write<TimeStamp>(TimeStamp(20)), 1);
+    ASSERT_EQ(s.write(std::int64_t{30}), 1);
+    ASSERT_EQ(s.write(TimeStamp(40)), 0);
+    ASSERT_EQ(s.at<TimeStamp>(0), TimeStamp(10));
+    ASSERT_EQ(s.at<TimeStamp>(-2), TimeStamp(20));
+    ASSERT_EQ(s.at<std::int64_t>(2), 30);
+}
+
+/// @brief it should reject a timestamp read or write on a narrower series.
+TEST(TestSeries, testTimeStampDensityMismatch) {
+    Series s{INT32_T, 2};
+    ASSERT_THROW(s.write(TimeStamp(10)), std::runtime_error);
+    s.write(std::int32_t{1});
+    ASSERT_THROW((void) s.at<TimeStamp>(0), std::runtime_error);
+}
+
+/// @brief it should name both types in the error for a mismatched read.
+TEST(TestSeries, testDensityMismatchMessage) {
+    const Series s(std::vector<double>{1.5});
+    try {
+        (void) s.at<std::int32_t>(0);
+        FAIL() << "expected a density mismatch";
+    } catch (const std::runtime_error &e) {
+        ASSERT_EQ(
+            std::string(e.what()),
+            "cannot access a 4 byte sample on a series of type float64 (8 bytes)"
+        );
+    }
+}
+
+/// @brief it should reject a fixed-width read or write on a variable series.
+TEST(TestSeries, testFixedAccessOnVariable) {
+    Series s(std::vector<std::string>{"a"});
+    ASSERT_THROW((void) s.at<std::uint8_t>(0), std::runtime_error);
+    ASSERT_THROW(s.write(std::uint8_t{1}), std::runtime_error);
 }
 
 //// @brief it should correctly initialize and parse a string series.
@@ -666,6 +764,21 @@ TEST(TestSeries, testDeepCopyWriteIntoSpareCapacity) {
     ASSERT_EQ(s2.at<std::uint32_t>(-1), 7);
 }
 
+/// @brief it should append the strings of another string series.
+TEST(TestSeries, testWriteStringSeries) {
+    Series s(std::vector<std::string>{"a"});
+    ASSERT_EQ(s.write(Series(std::vector<std::string>{"bc", "def"})), 2);
+    ASSERT_EQ(s.size(), 3);
+    ASSERT_EQ(s.strings(), (std::vector<std::string>{"a", "bc", "def"}));
+}
+
+/// @brief it should throw when writing a series of another data type.
+TEST(TestSeries, testWriteSeriesTypeMismatch) {
+    Series s(FLOAT64_T, 4);
+    EXPECT_THROW(s.write(Series(std::vector<int32_t>{1, 2})), std::runtime_error);
+    ASSERT_EQ(s.size(), 0);
+}
+
 /// @brief it should keep the spare byte capacity of a variable series in a deep copy.
 TEST(TestSeries, testDeepCopyVariableSpareCapacity) {
     const Series s1{STRING_T, 64};
@@ -763,6 +876,20 @@ TEST(TestSeriesLinspace, EqualStartEnd) {
     const auto values = s.values<uint64_t>();
     for (size_t i = 0; i < 5; i++)
         ASSERT_EQ(values[i], 100);
+}
+
+/// @brief it should keep the spacing of count samples when the capacity holds fewer.
+TEST(TestSeriesLinspace, CappedKeepsSpacing) {
+    Series s(TIMESTAMP_T, 2);
+    ASSERT_EQ(s.write_linspace(TimeStamp(0), TimeStamp(100), 4), 2);
+    ASSERT_EQ(s.values<int64_t>(), (std::vector<int64_t>{0, 25}));
+}
+
+/// @brief it should write the start when an inclusive linspace has room for one.
+TEST(TestSeriesLinspace, InclusiveCappedToOne) {
+    Series s(TIMESTAMP_T, 1);
+    ASSERT_EQ(s.write_linspace(TimeStamp(10), TimeStamp(100), 3, true), 1);
+    ASSERT_EQ(s.at<int64_t>(0), 10);
 }
 
 /// @brief it should generate an empty series with zero count.
@@ -1164,6 +1291,37 @@ TEST(TestSeries, testFillFromString) {
     ASSERT_EQ(values, source_strings);
 }
 
+/// @brief it should build a fixed series from the bytes of its samples.
+TEST(SeriesFromBytes, Fixed) {
+    const std::vector<float> values = {1.5f, -2};
+    const auto *bytes = reinterpret_cast<const std::uint8_t *>(values.data());
+    const auto n = Series::byte_count(FLOAT32_T, values.size());
+    ASSERT_EQ(n, 8);
+    const auto s = Series::from_bytes(FLOAT32_T, values.size(), {bytes, n});
+    ASSERT_EQ(s.data_type(), FLOAT32_T);
+    ASSERT_EQ(s.values<float>(), values);
+}
+
+/// @brief it should build a variable series from its length-prefixed samples.
+TEST(SeriesFromBytes, Variable) {
+    const std::vector<std::uint8_t> bytes = {2, 0, 0, 0, 'h', 'i', 1, 0, 0, 0, 'x'};
+    ASSERT_EQ(Series::byte_count(STRING_T, bytes.size()), bytes.size());
+    const auto s = Series::from_bytes(STRING_T, bytes.size(), bytes);
+    ASSERT_EQ(s.strings(), (std::vector<std::string>{"hi", "x"}));
+}
+
+/// @brief it should build a boolean series from samples packed one to a bit, lowest bit
+/// first.
+TEST(SeriesFromBytes, PackedBoolean) {
+    const std::vector<std::uint8_t> bytes = {0b0000'0101, 0b0000'0010};
+    ASSERT_EQ(Series::byte_count(BOOLEAN_T, 10), 2);
+    const auto s = Series::from_bytes(BOOLEAN_T, 10, bytes);
+    ASSERT_EQ(
+        s.values<std::uint8_t>(),
+        (std::vector<std::uint8_t>{1, 0, 1, 0, 0, 0, 0, 0, 0, 1})
+    );
+}
+
 /// @brief it should fill series partially when capacity is less than data.
 TEST(TestSeries, testFillFromPartial) {
     std::vector<uint16_t> source_data = {1, 2, 3, 4, 5};
@@ -1194,6 +1352,19 @@ TEST(TestSeries, testFillFromEmpty) {
 
     ASSERT_EQ(bytes_read, 0);
     ASSERT_EQ(series.size(), 0);
+}
+
+/// @brief it should not read past the capacity when filling a partly full series.
+TEST(TestSeries, testFillFromStopsAtCapacity) {
+    const std::vector<uint8_t> first_data = {1, 2};
+    const std::vector<uint8_t> second_data = {3, 4, 5, 6};
+    Series series(UINT8_T, 4);
+    binary::Reader first(first_data);
+    ASSERT_EQ(series.fill_from(first), 2);
+    binary::Reader second(second_data);
+    ASSERT_EQ(series.fill_from(second), 2);
+    ASSERT_EQ(series.size(), 4);
+    ASSERT_EQ(series.values<uint8_t>(), (std::vector<uint8_t>{1, 2, 3, 4}));
 }
 
 /// @brief it should fill series from multiple binary reader reads.
@@ -1569,6 +1740,30 @@ TEST(SeriesOperators, ScalarOnLeftDivision) {
 TEST(SeriesOperators, DivisionByZeroThrows) {
     auto a = Series(std::vector<double>{1.0, 2.0, 3.0});
     ASSERT_THROW(a / 0.0, std::runtime_error);
+}
+
+/// @brief it should wrap a signed minimum divided by -1 to the minimum.
+TEST(SeriesOperators, SignedMinDividedByNegativeOneWraps) {
+    constexpr auto min = std::numeric_limits<int64_t>::min();
+    auto a = Series(std::vector<int64_t>{min, 6});
+    auto b = Series(std::vector<int64_t>{-1, -1});
+    auto series = a / b;
+    ASSERT_EQ(series.at<int64_t>(0), min);
+    ASSERT_EQ(series.at<int64_t>(1), -6);
+    ASSERT_EQ((a / int64_t{-1}).at<int64_t>(0), min);
+    ASSERT_EQ((min / Series(std::vector<int64_t>{-1})).at<int64_t>(0), min);
+}
+
+/// @brief it should return zero for a signed minimum modulo -1.
+TEST(SeriesOperators, SignedMinModuloNegativeOneIsZero) {
+    constexpr auto min = std::numeric_limits<int32_t>::min();
+    auto a = Series(std::vector<int32_t>{min, 7});
+    auto b = Series(std::vector<int32_t>{-1, 3});
+    auto series = a % b;
+    ASSERT_EQ(series.at<int32_t>(0), 0);
+    ASSERT_EQ(series.at<int32_t>(1), 1);
+    ASSERT_EQ((a % int32_t{-1}).at<int32_t>(0), 0);
+    ASSERT_EQ((min % Series(std::vector<int32_t>{-1})).at<int32_t>(0), 0);
 }
 
 /// @brief Tests > comparison operator.
@@ -2413,7 +2608,7 @@ TEST(SeriesShallowCopy, ReadOnlyOperationsDoNotDetach) {
     [[maybe_unused]] auto vals = copy.values<float>();
     [[maybe_unused]] auto sz = copy.size();
     [[maybe_unused]] auto bs = copy.byte_size();
-    [[maybe_unused]] auto dt = copy.data_type();
+    [[maybe_unused]] const auto &dt = copy.data_type();
     [[maybe_unused]] auto emp = copy.empty();
     ASSERT_EQ(original.data(), copy.data());
 }
@@ -2697,7 +2892,7 @@ TEST(SeriesCopyFrom, CopiesDataAndMetadataIntoTheReceiver) {
     Series src(std::vector<int64_t>{1, 2, 3});
     src.time_range = TimeRange(TimeStamp(100), TimeStamp(200));
     src.alignment = Alignment(1, 5);
-    Series dst(UNKNOWN_T, 0);
+    Series dst(UINT8_T, 0);
     dst.copy_from(src);
     ASSERT_EQ(dst.data_type(), INT64_T);
     ASSERT_EQ(dst.time_range, src.time_range);
@@ -2708,7 +2903,7 @@ TEST(SeriesCopyFrom, CopiesDataAndMetadataIntoTheReceiver) {
 /// @brief copy_from() should not share data with the source.
 TEST(SeriesCopyFrom, DoesNotShareDataWithTheSource) {
     Series src(std::vector<int64_t>{1, 2, 3});
-    Series dst(UNKNOWN_T, 0);
+    Series dst(UINT8_T, 0);
     dst.copy_from(src);
     src.set(0, static_cast<int64_t>(99));
     ASSERT_EQ(dst.at<int64_t>(0), 1);
@@ -2716,7 +2911,7 @@ TEST(SeriesCopyFrom, DoesNotShareDataWithTheSource) {
 
 /// @brief copy_from() should reuse the receiver's buffer across copies.
 TEST(SeriesCopyFrom, ReusesTheReceiversBufferAcrossCopies) {
-    Series dst(UNKNOWN_T, 0);
+    Series dst(UINT8_T, 0);
     dst.copy_from(Series(std::vector<int64_t>{1, 2, 3}));
     const auto *first = dst.data();
     dst.copy_from(Series(std::vector<int64_t>{7}));
@@ -2737,9 +2932,86 @@ TEST(SeriesCopyFrom, ReplacesABufferSharedViaShallowCopy) {
 /// @brief copy_from() should work with variable density types.
 TEST(SeriesCopyFrom, WorksWithVariableDensityTypes) {
     const Series src(std::vector<std::string>{"foo", "bar"});
-    Series dst(UNKNOWN_T, 0);
+    Series dst(UINT8_T, 0);
     dst.copy_from(src);
     ASSERT_EQ(dst.data_type(), STRING_T);
     ASSERT_EQ(dst.strings(), std::vector<std::string>({"foo", "bar"}));
+}
+
+/// @brief it should keep the fractional part of float values when the scalar is an
+/// integer.
+TEST(TestSeriesInplace, IntegerScalarKeepsFloatFractions) {
+    Series added(std::vector<float>{1.5f, 2.5f});
+    added.add_inplace(1);
+    ASSERT_EQ(added.values<float>(), std::vector<float>({2.5f, 3.5f}));
+    Series subtracted(std::vector<float>{1.5f, 2.5f});
+    subtracted.sub_inplace(1);
+    ASSERT_EQ(subtracted.values<float>(), std::vector<float>({0.5f, 1.5f}));
+    Series multiplied(std::vector<float>{1.5f, 2.5f});
+    multiplied.multiply_inplace(2);
+    ASSERT_EQ(multiplied.values<float>(), std::vector<float>({3.0f, 5.0f}));
+    Series divided(std::vector<float>{1.5f, 2.5f});
+    divided.divide_inplace(2);
+    ASSERT_EQ(divided.values<float>(), std::vector<float>({0.75f, 1.25f}));
+}
+
+/// @brief it should keep the fractional part of float values in scalar operators
+/// when the scalar is an integer.
+TEST(TestSeriesOperators, IntegerScalarKeepsFloatFractions) {
+    const Series s(std::vector<double>{1.5, 2.5});
+    ASSERT_EQ((s + 1).values<double>(), std::vector<double>({2.5, 3.5}));
+    ASSERT_EQ((s - 1).values<double>(), std::vector<double>({0.5, 1.5}));
+    ASSERT_EQ((s * 2).values<double>(), std::vector<double>({3.0, 5.0}));
+    ASSERT_EQ((s / 2).values<double>(), std::vector<double>({0.75, 1.25}));
+    ASSERT_EQ((s % 2).values<double>(), std::vector<double>({1.5, 0.5}));
+    ASSERT_EQ((4 - s).values<double>(), std::vector<double>({2.5, 1.5}));
+    ASSERT_EQ((15 / s).values<double>(), std::vector<double>({10.0, 6.0}));
+    ASSERT_EQ((5 % s).values<double>(), std::vector<double>({0.5, 0.0}));
+}
+
+/// @brief it should throw instead of trapping when an integer series is divided by a
+/// scalar that truncates to zero.
+TEST(TestSeriesOperators, IntegerSeriesZeroDivisorThrows) {
+    Series s(std::vector<int32_t>{4, 6});
+    ASSERT_THROW(s.divide_inplace(0.5), std::runtime_error);
+    ASSERT_THROW(s / 0.5, std::runtime_error);
+    ASSERT_THROW(s % 0.5, std::runtime_error);
+    const Series zero(std::vector<int32_t>{1, 0});
+    ASSERT_THROW(1.0 / zero, std::runtime_error);
+    ASSERT_THROW(1.0 % zero, std::runtime_error);
+}
+
+/// @brief it should apply a floating-point scalar to an integer series using
+/// integer arithmetic.
+TEST(TestSeriesOperators, FloatScalarOnIntegerSeries) {
+    const Series s(std::vector<int32_t>{4, 6});
+    ASSERT_EQ((s + 1.5).values<int32_t>(), std::vector<int32_t>({5, 7}));
+    ASSERT_EQ((s / 2.5).values<int32_t>(), std::vector<int32_t>({2, 3}));
+}
+
+/// @brief it should give a series no clock unless one is set.
+TEST(SeriesTest, ClockDefaultsToZero) {
+    const Series s(std::vector<float>{1, 2});
+    ASSERT_EQ(s.clock, 0);
+}
+
+/// @brief it should carry the clock through copies, moves, and the proto form.
+TEST(SeriesTest, ClockKeptByDerivedSeries) {
+    Series s(std::vector<float>{1, 2, 3});
+    s.clock = 5;
+    ASSERT_EQ(s.deep_copy().clock, 5);
+    ASSERT_EQ(s.shallow_copy().clock, 5);
+    ASSERT_EQ(s.last().clock, 5);
+    Series dst(FLOAT32_T, 3);
+    dst.copy_from(s);
+    ASSERT_EQ(dst.clock, 5);
+    const auto pb = s.to_proto();
+    ASSERT_EQ(pb.clock(), 5);
+    ASSERT_EQ(ASSERT_NIL_P(Series::from_proto(pb)).clock, 5);
+    Series moved = std::move(dst);
+    ASSERT_EQ(moved.clock, 5);
+    Series assigned(FLOAT32_T, 1);
+    assigned = std::move(moved);
+    ASSERT_EQ(assigned.clock, 5);
 }
 }

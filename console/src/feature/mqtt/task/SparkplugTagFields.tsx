@@ -11,28 +11,28 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { deep } from "@synnaxlabs/x";
 
-import { type SparkplugTagID } from "@/feature/mqtt/task/types";
+import type { SparkplugTagID } from "@/feature/mqtt/task/types";
 
 export interface SparkplugNodeFieldsProps {
   path: deep.Target<Pick<SparkplugTagID, "group" | "edgeNode">>;
+  /** Group takes focus when the fields mount. */
+  autoFocus?: boolean;
 }
 
-export const SparkplugNodeFields = ({ path }: SparkplugNodeFieldsProps) => {
+export const SparkplugNodeFields = ({
+  path,
+  autoFocus = false,
+}: SparkplugNodeFieldsProps) => {
   const node = deep.widen(path);
   return (
     <Flex.Box x>
       <PForm.TextField
         path={node.group}
         label="Group"
-        inputProps={GROUP_INPUT_PROPS}
+        inputProps={autoFocus ? FOCUSED_GROUP_INPUT_PROPS : undefined}
         grow
       />
-      <PForm.TextField
-        path={node.edgeNode}
-        label="Edge node"
-        inputProps={EDGE_NODE_INPUT_PROPS}
-        grow
-      />
+      <PForm.TextField path={node.edgeNode} label="Edge node" grow />
     </Flex.Box>
   );
 };
@@ -43,9 +43,11 @@ export interface SparkplugTagFieldsProps {
 
 export const SparkplugTagFields = ({ path }: SparkplugTagFieldsProps) => {
   const tag = deep.widen(path);
+  // A tag added by name has no group yet, so its fields open on the group.
+  const group = PForm.useFieldValue(tag.group);
   return (
     <>
-      <SparkplugNodeFields path={path} />
+      <SparkplugNodeFields path={path} autoFocus={group === ""} />
       <Flex.Box x>
         <PForm.TextField
           path={tag.device}
@@ -53,16 +55,12 @@ export const SparkplugTagFields = ({ path }: SparkplugTagFieldsProps) => {
           inputProps={DEVICE_INPUT_PROPS}
           grow
         />
-        <PForm.TextField path={tag.tag} label="Tag" inputProps={TAG_INPUT_PROPS} grow />
+        <PForm.TextField path={tag.tag} label="Tag" grow />
       </Flex.Box>
     </>
   );
 };
 
-const GROUP_INPUT_PROPS = { placeholder: "plant" } as const;
+const FOCUSED_GROUP_INPUT_PROPS = { autoFocus: true } as const;
 
-const EDGE_NODE_INPUT_PROPS = { placeholder: "line1" } as const;
-
-const DEVICE_INPUT_PROPS = { placeholder: "Optional" } as const;
-
-const TAG_INPUT_PROPS = { placeholder: "oven/temperature" } as const;
+const DEVICE_INPUT_PROPS = { placeholder: "None" } as const;

@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type device } from "@synnaxlabs/client";
+import type { device } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { deep } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
-import { type Device } from "@/feature/ni/device/types";
+import type { Device } from "@/feature/ni/device";
 import { claimsOf, groups, type PortKind } from "@/feature/ni/task/ports";
 import { Task } from "@/platform/task";
 
@@ -21,9 +21,9 @@ export interface PortFieldProps<C extends Task.Channel> {
   path: deep.Target<{ key: string; port: number }>;
   /** The path of the task's channels. */
   channelsPath: deep.Target<C[]>;
-  device?: Device;
+  device?: Device.View;
   kind: PortKind<C>;
-  deviceOf: (channel: C) => device.Key;
+  deviceOf: (channel: C) => device.Key | undefined;
 }
 
 /**
@@ -40,7 +40,7 @@ export const PortField = <C extends Task.Channel>({
   const { key: keyPath, port } = deep.widen(path);
   const key = Form.useFieldValue(keyPath);
   const channels = Form.useFieldValue(channelsPath);
-  const hardware = device?.properties.hardware;
+  const hardware = device?.hardware;
   if (device == null || hardware == null)
     return <Form.NumericField path={port} label="Port" />;
   const own = channels.filter((c) => deviceOf(c) === device.key);

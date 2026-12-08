@@ -21,7 +21,7 @@ import (
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
 	xos "github.com/synnaxlabs/x/os"
 	"github.com/synnaxlabs/x/set"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 // configKeysToExclude contains keys that should not be written to the config file.
@@ -46,9 +46,8 @@ func WriteConfig() error {
 		return err
 	}
 
-	// Build settings map by explicitly reading each key from viper.
-	// This is necessary because viper.AllSettings() doesn't properly evaluate
-	// bound flag values - it returns defaults instead of actual flag values.
+	// viper.AllSettings returns defaults instead of the values of bound flags, so each
+	// key is read with viper.Get.
 	settings := make(map[string]any)
 	for _, key := range viper.AllKeys() {
 		if !configKeysToExclude.Contains(key) {
@@ -63,8 +62,8 @@ func WriteConfig() error {
 	return os.WriteFile(ConfigPath(), data, 0o640)
 }
 
-// resolvePaths makes the data, log, certificate, and secrets key paths in viper
-// absolute against the working directory, because a service starts in another
+// resolvePaths makes the data, log, certificate, secrets key, and secrets folder paths
+// in viper absolute against the working directory, because a service starts in another
 // directory. It leaves an empty path empty.
 func resolvePaths() error {
 	workDir, err := os.Getwd()
@@ -76,6 +75,7 @@ func resolvePaths() error {
 		cmdinst.FlagLogFilePath,
 		cert.FlagCertsDir,
 		cmdstart.FlagSecretsKeyFile,
+		cmdstart.FlagSecretsDir,
 	} {
 		if p := viper.GetString(key); p != "" && !filepath.IsAbs(p) {
 			viper.Set(key, filepath.Join(workDir, p))

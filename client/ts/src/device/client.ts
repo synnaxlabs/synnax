@@ -7,8 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type UnaryClient } from "@synnaxlabs/freighter";
-import { array, type destructor, filter, type record, zod } from "@synnaxlabs/x";
+import type { UnaryClient } from "@synnaxlabs/freighter";
+import {
+  array,
+  caseconv,
+  deep,
+  type destructor,
+  filter,
+  type record,
+  zod,
+} from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { actions } from "@/actions";
@@ -30,6 +38,7 @@ import {
   resourceID,
   type RetrieveRequest,
   retrieveRequestZ,
+  retrieveResponseZ,
   statusZ,
 } from "@/device/types.gen";
 import { LINES } from "@/device/where";
@@ -43,27 +52,41 @@ import {
 } from "@/device/where.gen";
 import { group } from "@/group";
 import { query } from "@/query";
-import { type status } from "@/status";
-import { checkForMultipleOrNoResults } from "@/util/retrieve";
+import type { status } from "@/status";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_device_action_set";
 export const DELETE_CHANNEL_NAME = "sy_device_delete";
 
-const createReqZ = <
-  Properties extends z.ZodType<record.Unknown> = z.ZodType<record.Unknown>,
-  Make extends z.ZodType<string> = z.ZodString,
-  Model extends z.ZodType<string> = z.ZodString,
->(
-  schemas?: DeviceSchemas<Properties, Make, Model>,
-) => z.object({ devices: zod.toArray(deviceZ(schemas)) });
+/**
+ * @returns dev with its properties converted by schemas from the form that the Core
+ * stores them in. The cache and every retrieve without schemas hold that form.
+ */
+export const decode = (
+  dev: Device,
+  schemas: Pick<DeviceSchemas, "properties">,
+): Device => ({
+  ...dev,
+  properties: caseconv.snakeToCamel(dev.properties, { schema: schemas.properties }),
+});
 
-const createResZ = <
-  Properties extends z.ZodType<record.Unknown> = z.ZodType<record.Unknown>,
-  Make extends z.ZodType<string> = z.ZodString,
-  Model extends z.ZodType<string> = z.ZodString,
->(
-  schemas?: DeviceSchemas<Properties, Make, Model>,
-) => z.object({ devices: deviceZ(schemas).array() });
+// encode returns dev with its properties converted by schemas to the form that the Core
+// stores them in.
+const encode = (dev: Device, schemas?: DeviceSchemas): Device =>
+  schemas == null
+    ? dev
+    : {
+        ...dev,
+        properties: caseconv.camelToSnake(dev.properties, {
+          schema: schemas.properties,
+        }),
+      };
+
+const createReqZ = z.object({
+  devices: zod.toArray(deviceZ()),
+  dispatchKey: z.string(),
+});
+const createResZ = z.object({ devices: deviceZ().array() });
 
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
@@ -79,18 +102,11 @@ type OneParams = query.OneInput<typeof retrieveMultiParamsZ>;
 const isOneParams = (params: object): params is RetrieveSingleParams | OneParams =>
   query.addressesOne(params);
 
-const retrieveResZ = <
-  Properties extends z.ZodType<record.Unknown> = z.ZodType<record.Unknown>,
-  Make extends z.ZodType<string> = z.ZodString,
-  Model extends z.ZodType<string> = z.ZodString,
->(
-  schemas?: DeviceSchemas<Properties, Make, Model>,
-) =>
-  z.object({
-    devices: deviceZ(schemas)
-      .array()
-      .default(() => []),
-  });
+const retrieveResZ = retrieveResponseZ.extend({
+  devices: deviceZ()
+    .array()
+    .default(() => []),
+});
 
 const singleRetrieveParamsZ = z
   .strictObject({ key: keyZ, includeStatus: z.boolean().optional() })
@@ -131,6 +147,14 @@ const singleQueryZ = z
 /** The table never holds statuses; the status table is their single home. */
 const stripStatus = ({ status: _, ...device }: Device): Omit<Device, "status"> =>
   device;
+
+// parser returns a function that parses a device with schemas, or that keeps the form
+// that the Core stores it in when schemas is undefined.
+const parser = (schemas?: DeviceSchemas): ((dev: Device) => Device) => {
+  if (schemas == null) return (dev) => dev;
+  const z = deviceZ(schemas);
+  return (dev) => z.parse(decode(dev, schemas));
+};
 
 /**
  * Removes the status of a device. A create of the result stores the default status of a
@@ -187,6 +211,7 @@ export class Client extends query.Retriever<
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(cfg.unary, "/device/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       createOf,
@@ -194,7 +219,7 @@ export class Client extends query.Retriever<
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     // Composed rows carry any cached status; includeStatus only gates fetch flags.
     const composed = cache.derive<Key, Omit<Device, "status">, Device>({
-      name: "device.composed",
+      name: "devices",
       source: store,
       compose: (record) => this.compose(record, true),
       triggers: [
@@ -243,12 +268,12 @@ export class Client extends query.Retriever<
     this.cfg = cfg;
     this.store = store;
     this.dispatcher = dispatcher;
-    this.setGroupRequest = group.createMoveRequest("/device/dispatch", (keys, to) =>
-      group.moveCached(store, keys, to),
+    this.setGroupRequest = group.createMoveRequest((key, acts) =>
+      dispatcher.request("/device/dispatch", key, acts, dispatchResZ),
     );
   }
 
-  async retrieve<
+  override async retrieve<
     Properties extends z.ZodType<record.Unknown>,
     Make extends z.ZodType<string>,
     Model extends z.ZodType<string>,
@@ -257,9 +282,11 @@ export class Client extends query.Retriever<
       RetrieveSchemas<Properties, Make, Model>,
   ): Promise<Device<Properties, Make, Model>>;
 
-  async retrieve(params: Key | RetrieveSingleParams | OneParams): Promise<Device>;
+  override async retrieve(
+    params: Key | RetrieveSingleParams | OneParams,
+  ): Promise<Device>;
 
-  async retrieve<
+  override async retrieve<
     Properties extends z.ZodType<record.Unknown>,
     Make extends z.ZodType<string>,
     Model extends z.ZodType<string>,
@@ -268,11 +295,11 @@ export class Client extends query.Retriever<
       RetrieveSchemas<Properties, Make, Model>,
   ): Promise<Array<Device<Properties, Make, Model>>>;
 
-  async retrieve(
+  override async retrieve(
     params: Key[] | query.RequestInput<typeof retrieveMultiParamsZ>,
   ): Promise<Array<Device>>;
 
-  async retrieve(
+  override async retrieve(
     rawParams:
       | Key
       | Key[]
@@ -287,7 +314,7 @@ export class Client extends query.Retriever<
     if (schemas != null) {
       const request = retrieveParamsZ.parse(query.dropOne(rest));
       const devices = await this.fetchThrough(request, schemas);
-      checkForMultipleOrNoResults("device", request, devices, isSingle);
+      util.checkForMultipleOrNoResults("device", request, devices, isSingle);
       return isSingle ? devices[0] : devices;
     }
     if (isSingle) return await super.retrieve(rest);
@@ -332,50 +359,51 @@ export class Client extends query.Retriever<
     opts: query.WriteOptions = {},
   ): Promise<Device | Device[]> {
     const isSingle = !Array.isArray(devices);
-    // Filling the schema defaults up front hands the cache the same records the request
-    // carries. It is the schema createReqZ already applies.
+    // The cache and the request both take the records with the schema defaults filled
+    // and the properties in the form that the Core stores them in.
     const normalized = array
       .toArray(devices)
-      .map((device) => deviceZ(schemas).parse(device) as Device);
+      .map((device) => encode(deviceZ(schemas).parse(device) as Device, schemas));
     const apply = () => [this.store.set(normalized.map(stripStatus))];
     const { store: statuses } = this.cfg.statuses;
     // A status streamed during the request is newer than the reply.
     const res = await statuses.track(async (since) => {
-      const res = await query.optimistic({
-        rollbacks: apply(),
-        onOptimistic: opts.onOptimistic,
-        commit: async () =>
-          await this.cfg.unary.send(
-            "/device/create",
-            { devices: normalized },
-            createReqZ(schemas),
-            createResZ(schemas),
-          ),
-      });
+      // The create holds the dispatch queues before its first await, so a dispatch
+      // sent right after it waits for it.
+      const rollbacks = apply();
+      const res = await this.dispatcher.create(
+        normalized.map(({ key }) => key),
+        async (dispatchKey) =>
+          await query.optimistic({
+            rollbacks,
+            onOptimistic: opts.onOptimistic,
+            commit: async () =>
+              await this.cfg.unary.send(
+                "/device/create",
+                { devices: normalized, dispatchKey },
+                createReqZ,
+                createResZ,
+              ),
+          }),
+      );
       res.devices.forEach(({ status: st }) => {
         if (st != null) statuses.ingest(st, { since });
       });
       return res;
     });
     this.store.set(res.devices.map(stripStatus));
-    return isSingle ? res.devices[0] : res.devices;
+    const created = res.devices.map(parser(schemas));
+    return isSingle ? created[0] : created;
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/device/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/device/delete", { keys }, deleteReqZ, emptyResZ),
     });
-    drop();
   }
 
   async rename(key: Key, name: string): Promise<void> {
@@ -394,18 +422,23 @@ export class Client extends query.Retriever<
     await this.dispatcher.send(key, array.toArray(actions));
   }
 
-  /** Subscribes to every device set delivered to the cache. Statuses excluded. */
-  onSet(handler: (device: Omit<Device, "status">) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value);
-    });
+  /**
+   * Subscribes to every device set delivered to the cache, with where the set came
+   * from and whether the device is new to the cache. Statuses excluded.
+   */
+  onSet(
+    handler: (
+      device: Omit<Device, "status">,
+      origin: query.SetOrigin,
+      added: boolean,
+    ) => void,
+  ): destructor.Destructor {
+    return util.onSet(this.store, handler);
   }
 
   /** Subscribes to every device delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   private compose(cached: Omit<Device, "status">, includeStatus: boolean): Device {
@@ -419,15 +452,14 @@ export class Client extends query.Retriever<
 
   private async execRetrieve(
     params: RetrieveParams | OneParams | FilterParams,
-    schemas?: DeviceSchemas,
-  ): Promise<Device[]> {
+  ): Promise<query.Answer<Device>> {
     const res = await this.cfg.unary.send(
       "/device/retrieve",
       params,
       retrieveParamsZ,
-      retrieveResZ(schemas),
+      retrieveResZ,
     );
-    return res.devices;
+    return { records: res.devices, seq: res.seq };
   }
 
   private async fetchThrough(
@@ -438,12 +470,16 @@ export class Client extends query.Retriever<
     return await this.store.track(
       async (since) =>
         await statuses.track(async (statusSince) => {
-          const devices = await this.execRetrieve(req, schemas);
-          this.store.ingest(devices.map(stripStatus), { since });
+          const { records: devices, seq } = await this.execRetrieve(req);
+          // A caller that edits a returned device must not edit the cached one.
+          this.store.ingest(
+            devices.map((d) => deep.copy(stripStatus(d))),
+            { since, seq },
+          );
           devices.forEach(({ status: st }) => {
             if (st != null) statuses.ingest(st, { since: statusSince });
           });
-          return devices;
+          return devices.map(parser(schemas));
         }),
     );
   }
@@ -453,7 +489,7 @@ export class Client extends query.Retriever<
     const devices = await this.store.retrieve([q.key], {
       refresh: q.includeStatus === true,
     });
-    checkForMultipleOrNoResults(
+    util.checkForMultipleOrNoResults(
       "device",
       { where: { key: { eq: q.key } } },
       devices,

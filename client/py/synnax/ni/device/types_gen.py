@@ -11,40 +11,397 @@
 
 from __future__ import annotations
 
-from typing import TypeAlias, override as _override
+from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
-from synnax import channel, rack as rack_, status as status_
+from synnax import channel as channel_, rack as rack_, status as status_
 from synnax.ni import chassis as chassis_
 from synnax.resource import ID
+from x import filter, spatial, telem
+
+TERMINAL_CONFIG_CFG_DEFAULT: Literal["Cfg_Default"] = "Cfg_Default"
+
+TERMINAL_CONFIG_RSE: Literal["RSE"] = "RSE"
+
+TERMINAL_CONFIG_NRSE: Literal["NRSE"] = "NRSE"
+
+TERMINAL_CONFIG_DIFF: Literal["Diff"] = "Diff"
+
+TERMINAL_CONFIG_PSEUDO_DIFF: Literal["PseudoDiff"] = "PseudoDiff"
+
+
+TerminalConfig = Literal["Cfg_Default", "RSE", "NRSE", "Diff", "PseudoDiff"]
+
+AI_CHANNEL_TYPE_AI_VOLTAGE: Literal["ai_voltage"] = "ai_voltage"
+
+AI_CHANNEL_TYPE_AI_ACCEL: Literal["ai_accel"] = "ai_accel"
+
+AI_CHANNEL_TYPE_AI_BRIDGE: Literal["ai_bridge"] = "ai_bridge"
+
+AI_CHANNEL_TYPE_AI_CURRENT: Literal["ai_current"] = "ai_current"
+
+AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE: Literal["ai_force_bridge_table"] = (
+    "ai_force_bridge_table"
+)
+
+AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN: Literal[
+    "ai_force_bridge_two_point_lin"
+] = "ai_force_bridge_two_point_lin"
+
+AI_CHANNEL_TYPE_AI_FORCE_IEPE: Literal["ai_force_iepe"] = "ai_force_iepe"
+
+AI_CHANNEL_TYPE_AI_MICROPHONE: Literal["ai_microphone"] = "ai_microphone"
+
+AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE: Literal["ai_pressure_bridge_table"] = (
+    "ai_pressure_bridge_table"
+)
+
+AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN: Literal[
+    "ai_pressure_bridge_two_point_lin"
+] = "ai_pressure_bridge_two_point_lin"
+
+AI_CHANNEL_TYPE_AI_RESISTANCE: Literal["ai_resistance"] = "ai_resistance"
+
+AI_CHANNEL_TYPE_AI_RTD: Literal["ai_rtd"] = "ai_rtd"
+
+AI_CHANNEL_TYPE_AI_STRAIN_GAUGE: Literal["ai_strain_gauge"] = "ai_strain_gauge"
+
+AI_CHANNEL_TYPE_AI_TEMP_BUILTIN: Literal["ai_temp_builtin"] = "ai_temp_builtin"
+
+AI_CHANNEL_TYPE_AI_THERMOCOUPLE: Literal["ai_thermocouple"] = "ai_thermocouple"
+
+AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE: Literal["ai_torque_bridge_table"] = (
+    "ai_torque_bridge_table"
+)
+
+AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN: Literal[
+    "ai_torque_bridge_two_point_lin"
+] = "ai_torque_bridge_two_point_lin"
+
+AI_CHANNEL_TYPE_AI_VELOCITY_IEPE: Literal["ai_velocity_iepe"] = "ai_velocity_iepe"
+
+AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE: Literal["ai_accel_4_wire_dc_voltage"] = (
+    "ai_accel_4_wire_dc_voltage"
+)
+
+AI_CHANNEL_TYPE_AI_ACCEL_CHARGE: Literal["ai_accel_charge"] = "ai_accel_charge"
+
+AI_CHANNEL_TYPE_AI_CHARGE: Literal["ai_charge"] = "ai_charge"
+
+AI_CHANNEL_TYPE_AI_CURRENT_RMS: Literal["ai_current_rms"] = "ai_current_rms"
+
+AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL: Literal["ai_force_bridge_polynomial"] = (
+    "ai_force_bridge_polynomial"
+)
+
+AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE: Literal["ai_freq_voltage"] = "ai_freq_voltage"
+
+AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL: Literal[
+    "ai_pressure_bridge_polynomial"
+] = "ai_pressure_bridge_polynomial"
+
+AI_CHANNEL_TYPE_AI_THERMISTOR_IEX: Literal["ai_thermistor_iex"] = "ai_thermistor_iex"
+
+AI_CHANNEL_TYPE_AI_THERMISTOR_VEX: Literal["ai_thermistor_vex"] = "ai_thermistor_vex"
+
+AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL: Literal["ai_torque_bridge_polynomial"] = (
+    "ai_torque_bridge_polynomial"
+)
+
+AI_CHANNEL_TYPE_AI_VOLTAGE_RMS: Literal["ai_voltage_rms"] = "ai_voltage_rms"
+
+AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT: Literal["ai_voltage_with_excit"] = (
+    "ai_voltage_with_excit"
+)
+
+
+AIChannelType = Literal[
+    "ai_voltage",
+    "ai_accel",
+    "ai_bridge",
+    "ai_current",
+    "ai_force_bridge_table",
+    "ai_force_bridge_two_point_lin",
+    "ai_force_iepe",
+    "ai_microphone",
+    "ai_pressure_bridge_table",
+    "ai_pressure_bridge_two_point_lin",
+    "ai_resistance",
+    "ai_rtd",
+    "ai_strain_gauge",
+    "ai_temp_builtin",
+    "ai_thermocouple",
+    "ai_torque_bridge_table",
+    "ai_torque_bridge_two_point_lin",
+    "ai_velocity_iepe",
+    "ai_accel_4_wire_dc_voltage",
+    "ai_accel_charge",
+    "ai_charge",
+    "ai_current_rms",
+    "ai_force_bridge_polynomial",
+    "ai_freq_voltage",
+    "ai_pressure_bridge_polynomial",
+    "ai_thermistor_iex",
+    "ai_thermistor_vex",
+    "ai_torque_bridge_polynomial",
+    "ai_voltage_rms",
+    "ai_voltage_with_excit",
+]
+
+AO_CHANNEL_TYPE_AO_CURRENT: Literal["ao_current"] = "ao_current"
+
+AO_CHANNEL_TYPE_AO_FUNC_GEN: Literal["ao_func_gen"] = "ao_func_gen"
+
+AO_CHANNEL_TYPE_AO_VOLTAGE: Literal["ao_voltage"] = "ao_voltage"
+
+
+AOChannelType = Literal["ao_current", "ao_func_gen", "ao_voltage"]
+
+CI_CHANNEL_TYPE_CI_FREQUENCY: Literal["ci_frequency"] = "ci_frequency"
+
+CI_CHANNEL_TYPE_CI_EDGE_COUNT: Literal["ci_edge_count"] = "ci_edge_count"
+
+CI_CHANNEL_TYPE_CI_PERIOD: Literal["ci_period"] = "ci_period"
+
+CI_CHANNEL_TYPE_CI_PULSE_WIDTH: Literal["ci_pulse_width"] = "ci_pulse_width"
+
+CI_CHANNEL_TYPE_CI_SEMI_PERIOD: Literal["ci_semi_period"] = "ci_semi_period"
+
+CI_CHANNEL_TYPE_CI_TWO_EDGE_SEP: Literal["ci_two_edge_sep"] = "ci_two_edge_sep"
+
+CI_CHANNEL_TYPE_CI_VELOCITY_LINEAR: Literal["ci_velocity_linear"] = "ci_velocity_linear"
+
+CI_CHANNEL_TYPE_CI_VELOCITY_ANGULAR: Literal["ci_velocity_angular"] = (
+    "ci_velocity_angular"
+)
+
+CI_CHANNEL_TYPE_CI_POSITION_LINEAR: Literal["ci_position_linear"] = "ci_position_linear"
+
+CI_CHANNEL_TYPE_CI_POSITION_ANGULAR: Literal["ci_position_angular"] = (
+    "ci_position_angular"
+)
+
+CI_CHANNEL_TYPE_CI_DUTY_CYCLE: Literal["ci_duty_cycle"] = "ci_duty_cycle"
+
+
+CIChannelType = Literal[
+    "ci_frequency",
+    "ci_edge_count",
+    "ci_period",
+    "ci_pulse_width",
+    "ci_semi_period",
+    "ci_two_edge_sep",
+    "ci_velocity_linear",
+    "ci_velocity_angular",
+    "ci_position_linear",
+    "ci_position_angular",
+    "ci_duty_cycle",
+]
+
+ORDER_FIELD_NAME: Literal["name"] = "name"
+
+
+OrderField = Literal["name"]
 
 Key: TypeAlias = UUID
 
 
-class InputPorts(BaseModel):
-    """Holds the channels that a device reads into.
+class AnalogInputPorts(BaseModel):
+    """Holds the channels that a device reads analog input into.
 
     Attributes:
-        index: Is the index channel of the channels that read the ports.
-        channels: Maps a port to the channel that holds its samples.
+        index: Is the index channel of the analog input channels.
+        temperature: Is the channel that holds the built-in temperature of the device.
+        channels: Maps a port number to the channel that holds its samples.
     """
 
-    index: channel.Key = Field(default=channel.Key(0), ge=0, le=4294967295)
-    channels: dict[str, channel.Key] = Field(default_factory=dict)
+    index: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
+    temperature: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
+    channels: dict[
+        Annotated[int, Field(ge=0, le=65535)],
+        Annotated[channel_.Key, Field(ge=0, le=4294967295)],
+    ] = Field(default_factory=dict)
 
 
-class CommandStatePair(BaseModel):
-    """Is the pair of channels that writes to one port.
+class AnalogOutputChannels(BaseModel):
+    """Holds the channels of one analog output port.
 
     Attributes:
+        state_index: Is the index channel of the state channel.
         command: Is the channel that commands the port.
         state: Is the channel that holds the state of the port.
     """
 
-    command: channel.Key = Field(default=channel.Key(0), ge=0, le=4294967295)
-    state: channel.Key = Field(default=channel.Key(0), ge=0, le=4294967295)
+    state_index: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
+    command: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
+    state: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
+
+
+class CounterInputChannels(BaseModel):
+    """Holds the channels of one counter input.
+
+    Attributes:
+        index: Is the index channel of the counter.
+        channel: Is the channel that holds the samples of the counter.
+    """
+
+    index: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
+    channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
+
+
+class DigitalInputChannels(BaseModel):
+    """Holds the channels of one digital input port.
+
+    Attributes:
+        index: Is the index channel of the port.
+        lines: Maps a line number to the channel that holds its samples.
+    """
+
+    index: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
+    lines: dict[
+        Annotated[int, Field(ge=0, le=255)],
+        Annotated[channel_.Key, Field(ge=0, le=4294967295)],
+    ] = Field(default_factory=dict)
+
+
+class DigitalOutputChannels(BaseModel):
+    """Holds the channels of one digital output port.
+
+    Attributes:
+        state_index: Is the index channel of the state channels.
+        lines: Maps a line number to the channels that write to it.
+    """
+
+    state_index: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
+    lines: dict[Annotated[int, Field(ge=0, le=255)], channel_.CommandStatePair] = Field(
+        default_factory=dict
+    )
+
+
+class AnalogInputPort(BaseModel):
+    """Is an analog input port of an NI device.
+
+    Attributes:
+        port: Is the number in the DAQmx name of the port, such as 3 for ai3.
+        terminal_configs: Are the terminal configurations that the port accepts.
+        default_terminal_config: Is the terminal configuration that Cfg_Default gives on
+            the port. Absent when the Driver did not read it.
+        types: Are the channel types that the port accepts, such as ai_voltage.
+        negative: Is the port that a differential channel on this port uses as its
+            negative input. Absent when the port has no pair.
+    """
+
+    port: int = Field(ge=0, le=65535)
+    terminal_configs: list[TerminalConfig] = Field(default_factory=list)
+    default_terminal_config: TerminalConfig | None = None
+    types: list[AIChannelType] = Field(default_factory=list)
+    negative: int | None = Field(default=None, ge=0, le=65535)
+
+
+class AnalogOutputPort(BaseModel):
+    """Is an analog output port of an NI device.
+
+    Attributes:
+        port: Is the number in the DAQmx name of the port, such as 1 for ao1.
+        terminal_configs: Are the terminal configurations that the port accepts.
+        types: Are the channel types that the port accepts, such as ao_voltage.
+    """
+
+    port: int = Field(ge=0, le=65535)
+    terminal_configs: list[TerminalConfig] = Field(default_factory=list)
+    types: list[AOChannelType] = Field(default_factory=list)
+
+
+class CounterPort(BaseModel):
+    """Is a counter of an NI device.
+
+    Attributes:
+        port: Is the number in the DAQmx name of the counter, such as 0 for ctr0.
+        types: Are the channel types that the counter accepts, such as ci_frequency.
+    """
+
+    port: int = Field(ge=0, le=65535)
+    types: list[CIChannelType] = Field(default_factory=list)
+
+
+class DigitalPort(BaseModel):
+    """Is a digital port of an NI device.
+
+    Attributes:
+        port: Is the number in the DAQmx name of the port, such as 0 for port0.
+        lines: Is the number of lines in the port.
+        input: Is true when the port reads digital input.
+        output: Is true when the port writes digital output.
+    """
+
+    port: int = Field(ge=0, le=65535)
+    lines: int = Field(ge=0, le=32)
+    input: bool = False
+    output: bool = False
+
+
+class Order(BaseModel):
+    """Is a sort of devices.
+
+    Attributes:
+        field: Is the field to sort by. Records with equal values sort in storage order.
+        descending: Sorts from the greatest value to the least.
+    """
+
+    field: OrderField
+    descending: bool = False
+
+
+class Where(BaseModel):
+    """Is a filter that selects NI devices.
+
+    Attributes:
+        and_: Matches when every child matches.
+        or_: Matches when any child matches.
+        not_: Matches when the child does not match.
+        key: Selects by key.
+        name: Selects by name.
+        serial: Selects by serial.
+        resource_name: Selects by resource_name.
+        alias: Selects by alias.
+        model: Selects by model.
+        rack: Selects by rack.
+    """
+
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    and_: list[Where] | None = Field(default=None, alias="and")
+    or_: list[Where] | None = Field(default=None, alias="or")
+    not_: Where | None = Field(default=None, alias="not")
+    key: filter.Set[Key] | None = None
+    name: filter.String | None = None
+    serial: filter.String | None = None
+    resource_name: filter.String | None = None
+    alias: filter.String | None = None
+    model: filter.String | None = None
+    rack: filter.Set[rack_.Key] | None = None
+
+
+# WhereInput is a Where written as a partial record.
+# A plain value or a list stands for an operator.
+WhereInput = TypedDict(
+    "WhereInput",
+    {
+        "and": list["WhereInput"],
+        "or": list["WhereInput"],
+        "not": "WhereInput",
+        "key": filter.SetInput[Key],
+        "name": filter.StringInput,
+        "serial": filter.StringInput,
+        "resource_name": filter.StringInput,
+        "alias": filter.StringInput,
+        "model": filter.StringInput,
+        "rack": filter.SetInput[rack_.Key],
+    },
+    total=False,
+)
 
 
 class StatusDetails(BaseModel):
@@ -53,25 +410,150 @@ class StatusDetails(BaseModel):
     Attributes:
         rack: Is the key of the rack the device belongs to.
         device: Is the key of the device.
+        connected: Is true when the latest Driver scan found the device.
     """
 
     rack: rack_.Key = Field(ge=0, le=4294967295)
     device: Key
+    connected: bool = False
 
 
-class OutputPorts(BaseModel):
-    """Holds the channels that a device writes through.
+class Cursor(BaseModel):
+    """Is a position in an order of devices: the sort value and the key of a device.
 
     Attributes:
-        state_index: Is the index channel of the state channels.
-        channels: Maps a port to the channels that write to it.
+        key: Is the key of the device at the position.
+        name: Is the name of the device at the position, when the order sorts by it.
     """
 
-    state_index: channel.Key = Field(default=channel.Key(0), ge=0, le=4294967295)
-    channels: dict[str, CommandStatePair] = Field(default_factory=dict)
+    key: Key
+    name: str | None = None
+
+
+class Configuration(BaseModel):
+    """Holds the device fields that the user owns.
+
+    Attributes:
+        name: Is a human-readable name for the device.
+        identifier: Is the prefix of the device's channel names. Absent while the device
+            is unconfigured.
+        analog_input: Are the channels of the analog input ports.
+        analog_output: Maps an analog output port number to its channels.
+        counter_input: Maps a counter number to its channels.
+        digital_input: Maps a digital port number to its input channels.
+        digital_output: Maps a digital port number to its output channels.
+    """
+
+    name: str = Field(min_length=1)
+    identifier: str | None = None
+    analog_input: AnalogInputPorts = Field(default_factory=lambda: AnalogInputPorts())
+    analog_output: dict[Annotated[int, Field(ge=0, le=65535)], AnalogOutputChannels] = (
+        Field(default_factory=dict)
+    )
+    counter_input: dict[Annotated[int, Field(ge=0, le=65535)], CounterInputChannels] = (
+        Field(default_factory=dict)
+    )
+    digital_input: dict[Annotated[int, Field(ge=0, le=65535)], DigitalInputChannels] = (
+        Field(default_factory=dict)
+    )
+    digital_output: dict[
+        Annotated[int, Field(ge=0, le=65535)], DigitalOutputChannels
+    ] = Field(default_factory=dict)
+
+
+class Hardware(BaseModel):
+    """Is what the Driver reads from DAQmx about the ports, rates, and ranges of an NI
+    device.
+
+    Attributes:
+        analog_inputs: Are the analog input ports of the device.
+        analog_outputs: Are the analog output ports of the device.
+        counter_inputs: Are the counters of the device that read input.
+        counter_outputs: Are the counters of the device that write output.
+        digital_ports: Are the digital ports of the device.
+        terminals: Are the terminals of the device, such as PFI0, without the device
+            name.
+        ai_min_rate: Is the lowest analog input sample rate. Absent when the device has
+            no minimum.
+        ai_max_single_channel_rate: Is the highest analog input sample rate of one
+            channel. Absent when the device does not support the attribute.
+        ai_max_multi_channel_rate: Is the highest analog input sample rate of the
+            device. A task with several channels divides it by the channel count. Absent
+            when the device does not support the attribute.
+        ao_max_rate: Is the highest analog output sample rate. Absent when the device
+            does not support the attribute.
+        ai_voltage_ranges: Are the analog input voltage ranges of the device.
+        ai_current_ranges: Are the analog input current ranges of the device.
+        ao_voltage_ranges: Are the analog output voltage ranges of the device.
+        ao_current_ranges: Are the analog output current ranges of the device.
+    """
+
+    analog_inputs: list[AnalogInputPort] = Field(default_factory=list)
+    analog_outputs: list[AnalogOutputPort] = Field(default_factory=list)
+    counter_inputs: list[CounterPort] = Field(default_factory=list)
+    counter_outputs: list[CounterPort] = Field(default_factory=list)
+    digital_ports: list[DigitalPort] = Field(default_factory=list)
+    terminals: list[str] = Field(default_factory=list)
+    ai_min_rate: telem.Rate | None = Field(default=None, gt=0, allow_inf_nan=False)
+    ai_max_single_channel_rate: telem.Rate | None = Field(
+        default=None, gt=0, allow_inf_nan=False
+    )
+    ai_max_multi_channel_rate: telem.Rate | None = Field(
+        default=None, gt=0, allow_inf_nan=False
+    )
+    ao_max_rate: telem.Rate | None = Field(default=None, gt=0, allow_inf_nan=False)
+    ai_voltage_ranges: list[spatial.ClosedBounds] = Field(default_factory=list)
+    ai_current_ranges: list[spatial.ClosedBounds] = Field(default_factory=list)
+    ao_voltage_ranges: list[spatial.ClosedBounds] = Field(default_factory=list)
+    ao_current_ranges: list[spatial.ClosedBounds] = Field(default_factory=list)
 
 
 Status: TypeAlias = status_.Status[StatusDetails]
+
+
+class RetrieveRequest(BaseModel):
+    """Is a request to retrieve devices.
+
+    Attributes:
+        where: Selects the devices to retrieve. An absent where selects all of them.
+        search_term: Keeps the devices that match the term, closest match first.
+        order: Sorts the devices. An absent order returns them in no set order.
+        after: Starts the devices strictly past this position in their order.
+        limit: Is the most devices to return.
+        include_status: Includes the status of each record.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    where: Where | None = None
+    search_term: str = ""
+    order: Order | None = None
+    after: Cursor | None = None
+    limit: int | None = Field(default=None, ge=0, le=4294967295)
+    include_status: bool = False
+
+
+class Identity(BaseModel):
+    """Holds the device fields that the scanner owns.
+
+    Attributes:
+        rack: Is the key of the rack the device is connected to.
+        serial: Is the serial number of the device. Absent on simulated hardware.
+        resource_name: Is the NI-MAX resource name of the device, a GUID that survives
+            renames.
+        alias: Is the NI-MAX alias of the device, such as cDAQ1Mod1.
+        model: Is the product name of the device.
+        chassis: Is the chassis that holds the device. Absent for a standalone device.
+        hardware: Is what the Driver read from DAQmx about the device.
+    """
+
+    rack: rack_.Key = Field(gt=0, le=4294967295)
+    serial: str | None = Field(default=None, min_length=1)
+    resource_name: str = Field(min_length=1)
+    alias: str = ""
+    model: str = Field(min_length=1)
+    chassis: chassis_.Key | None = None
+    hardware: Hardware | None = None
 
 
 class Device(BaseModel):
@@ -81,41 +563,69 @@ class Device(BaseModel):
         key: Uniquely identifies the device.
         rack: Is the key of the rack the device is connected to.
         name: Is a human-readable name for the device.
-        serial: Is the serial number of the device, or its NI-MAX resource name when it
-            is simulated.
+        serial: Is the serial number of the device. Absent on simulated hardware.
+        resource_name: Is the NI-MAX resource name of the device, a GUID that survives
+            renames.
+        alias: Is the NI-MAX alias of the device, such as cDAQ1Mod1. The scanner sets it
+            on every scan, so it follows a rename.
         model: Is the product name of the device.
-        alias: Is the DAQmx alias of the device.
-        simulated: Is true when the device is simulated in NI-MAX.
         chassis: Is the chassis that holds the device. Absent for a standalone device.
-        identifier: Is the prefix of the device's channel names. The device is
-            unconfigured while it is empty.
+        hardware: Is what the Driver read from DAQmx about the device. Absent until the
+            Driver reads it.
+        identifier: Is the prefix of the device's channel names. Absent while the device
+            is unconfigured.
         analog_input: Are the channels of the analog input ports.
-        analog_output: Are the channels of the analog output ports.
-        counter_input: Are the channels of the counter input ports.
-        digital_input: Are the channels of the digital input lines.
-        digital_output: Are the channels of the digital output lines.
+        analog_output: Maps an analog output port number to its channels.
+        counter_input: Maps a counter number to its channels.
+        digital_input: Maps a digital port number to its input channels.
+        digital_output: Maps a digital port number to its output channels.
         status: Is the current operational status of the device.
     """
 
     key: Key = Field(default_factory=uuid4)
     rack: rack_.Key = Field(ge=0, le=4294967295)
-    name: str
-    serial: str
-    model: str
-    alias: str
-    simulated: bool = False
+    name: str = Field(min_length=1)
+    serial: str | None = Field(default=None, min_length=1)
+    resource_name: str = Field(min_length=1)
+    alias: str = ""
+    model: str = Field(min_length=1)
     chassis: chassis_.Key | None = None
-    identifier: str = ""
-    analog_input: InputPorts = Field(default_factory=lambda: InputPorts())
-    analog_output: OutputPorts = Field(default_factory=lambda: OutputPorts())
-    counter_input: InputPorts = Field(default_factory=lambda: InputPorts())
-    digital_input: InputPorts = Field(default_factory=lambda: InputPorts())
-    digital_output: OutputPorts = Field(default_factory=lambda: OutputPorts())
+    hardware: Hardware | None = None
+    identifier: str | None = None
+    analog_input: AnalogInputPorts = Field(default_factory=lambda: AnalogInputPorts())
+    analog_output: dict[Annotated[int, Field(ge=0, le=65535)], AnalogOutputChannels] = (
+        Field(default_factory=dict)
+    )
+    counter_input: dict[Annotated[int, Field(ge=0, le=65535)], CounterInputChannels] = (
+        Field(default_factory=dict)
+    )
+    digital_input: dict[Annotated[int, Field(ge=0, le=65535)], DigitalInputChannels] = (
+        Field(default_factory=dict)
+    )
+    digital_output: dict[
+        Annotated[int, Field(ge=0, le=65535)], DigitalOutputChannels
+    ] = Field(default_factory=dict)
     status: Status | None = None
 
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
+
+
+class RetrieveResponse(BaseModel):
+    """Holds the devices a RetrieveRequest selects.
+
+    Attributes:
+        devices: Are the devices the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
+    """
+
+    devices: list[Device] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
+
+
+Where.model_rebuild()
 
 
 TYPE_RESOURCE_ID = ID(type="ni_device")

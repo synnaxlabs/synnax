@@ -67,7 +67,7 @@ func pipeAndCollect(
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		log.PipeToLogger(r, logger, started, startedOnce)
+		log.PipeToLogger(r, logger, started, startedOnce, nil)
 	}()
 	MustSucceed(w.Write([]byte(input)))
 	Expect(w.Close()).To(Succeed())
@@ -255,11 +255,11 @@ var _ = Describe("PipeToLogger", func() {
 				done2 := make(chan struct{})
 				go func() {
 					defer close(done1)
-					log.PipeToLogger(r1, logger, started, once)
+					log.PipeToLogger(r1, logger, started, once, nil)
 				}()
 				go func() {
 					defer close(done2)
-					log.PipeToLogger(r2, logger, started, once)
+					log.PipeToLogger(r2, logger, started, once, nil)
 				}()
 				MustSucceed(w1.Write([]byte(
 					"I20260208 14:34:22.000000 0x16d327000 rack.cpp:200] started successfully\n",
@@ -281,7 +281,7 @@ var _ = Describe("PipeToLogger", func() {
 		Expect(entries).To(HaveLen(1))
 		Expect(entries[0]).To(And(
 			HaveKeyWithValue("L", "WARN"),
-			HaveKeyWithValue("M", "received empty log line from driver"),
+			HaveKeyWithValue("M", "received empty log line from the Driver"),
 			Not(HaveKey("caller")),
 		))
 	})
@@ -291,7 +291,7 @@ var _ = Describe("PipeToLogger", func() {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			log.PipeToLogger(r, logger, nil, nil)
+			log.PipeToLogger(r, logger, nil, nil, nil)
 		}()
 		Expect(w.Close()).To(Succeed())
 		Eventually(done).Should(BeClosed())
@@ -301,10 +301,101 @@ var _ = Describe("PipeToLogger", func() {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			log.PipeToLogger(errClosedReader{}, logger, nil, nil)
+			log.PipeToLogger(errClosedReader{}, logger, nil, nil, nil)
 		}()
 		Eventually(done).Should(BeClosed())
 		Expect(buffer.String()).ToNot(ContainSubstring("ERROR"))
+	})
+
+	Describe("last error", func() {
+		lastError := func(input string) string {
+			GinkgoHelper()
+			return log.PipeToLogger(
+				io.NopCloser(strings.NewReader(input)),
+				logger,
+				nil,
+				nil,
+				nil,
+			)
+		}
+
+		It("Should report a load on the first formatted line only", func() {
+			var calls []bool
+			log.PipeToLogger(
+				io.NopCloser(strings.NewReader(
+					"driver: loading\n"+
+						"I20260208 14:34:21.000000 0x1 rack.cpp:50] first\n"+
+						"I20260208 14:34:21.000000 0x1 rack.cpp:51] second\n",
+				)),
+				logger,
+				nil,
+				nil,
+				func(crashed bool) { calls = append(calls, crashed) },
+			)
+			Expect(calls).To(Equal([]bool{false}))
+		})
+
+		It("Should report a crash banner as a crashed load", func() {
+			var calls []bool
+			log.PipeToLogger(
+				io.NopCloser(strings.NewReader(
+					"*** synnax-driver crashed: SIGSEGV (segmentation fault) ***\n",
+				)),
+				logger,
+				nil,
+				nil,
+				func(crashed bool) { calls = append(calls, crashed) },
+			)
+			Expect(calls).To(Equal([]bool{true}))
+		})
+
+		It("Should not report a load for a loader error", func() {
+			var calls []bool
+			log.PipeToLogger(
+				io.NopCloser(strings.NewReader(
+					"driver: version `GLIBC_2.39' not found\n",
+				)),
+				logger,
+				nil,
+				nil,
+				func(crashed bool) { calls = append(calls, crashed) },
+			)
+			Expect(calls).To(BeEmpty())
+		})
+
+		It("Should return the message of the last error line", func() {
+			Expect(lastError(
+				"E20260208 14:34:21.000000 0x1 rack.cpp:50] first\n" +
+					"E20260208 14:34:21.000000 0x1 rack.cpp:51] second\n" +
+					"I20260208 14:34:21.000000 0x1 rack.cpp:52] after\n",
+			)).To(Equal("second"))
+		})
+
+		It("Should return a line written before the first formatted line", func() {
+			Expect(lastError(
+				"driver: version `GLIBC_2.39' not found (required by driver)\n",
+			)).To(Equal("driver: version `GLIBC_2.39' not found (required by driver)"))
+		})
+
+		It("Should return a loader error with brackets in its prefix", func() {
+			Expect(lastError(
+				"dyld[1234]: Library not loaded: @rpath/libfoo.dylib\n",
+			)).To(Equal("dyld[1234]: Library not loaded: @rpath/libfoo.dylib"))
+		})
+
+		It("Should not return a continuation line of an info line", func() {
+			Expect(lastError(
+				"I20260208 14:34:21.000000 0x1 rack.cpp:50] running\n" +
+					"  continued\n",
+			)).To(BeEmpty())
+		})
+
+		It("Should return the banner of a crash dump", func() {
+			Expect(lastError(
+				"*** synnax-driver crashed: SIGSEGV (segmentation fault) ***\n" +
+					"stack trace:\n",
+			)).To(Equal("*** synnax-driver crashed: SIGSEGV (segmentation fault) ***"))
+		})
 	})
 
 	Describe("crash output", func() {
@@ -417,7 +508,7 @@ var _ = Describe("PipeToLogger", func() {
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
-				log.PipeToLogger(r, l, nil, nil)
+				log.PipeToLogger(r, l, nil, nil, nil)
 			}()
 			MustSucceed(w.Write([]byte(input)))
 			Expect(w.Close()).To(Succeed())
@@ -511,6 +602,27 @@ var _ = Describe("ParseLine", func() {
 			Expect(p.Level).To(Equal(byte('F')))
 			Expect(p.Caller).To(Equal("rack.cpp:99"))
 		})
+
+		It("Should keep a message that holds a closing bracket", func() {
+			p := log.ParseLine(
+				"E20260208 14:34:21.000000 0x1fa2cec40 login.cpp:39] failed to connect: [sy.unreachable] no route",
+				"",
+			)
+			Expect(p.Caller).To(Equal("login.cpp:39"))
+			Expect(p.Name).To(BeEmpty())
+			Expect(p.Message).To(Equal(
+				"failed to connect: [sy.unreachable] no route",
+			))
+		})
+
+		It("Should parse a name that starts the message", func() {
+			p := log.ParseLine(
+				"I20260208 14:34:21.000000 0x1fa2cec40 task.cpp:12] [opc] read node [3]",
+				"",
+			)
+			Expect(p.Name).To(Equal("opc"))
+			Expect(p.Message).To(Equal("read node [3]"))
+		})
 	})
 
 	Describe("bracketed format", func() {
@@ -541,6 +653,66 @@ var _ = Describe("ParseLine", func() {
 			Expect(p.Caller).To(BeEmpty())
 			Expect(p.Message).To(Equal("some continuation"))
 		})
+	})
+})
+
+var _ = Describe("Long lines", func() {
+	const maxLineSize = 64 * 1024
+	const prefix = "I [mock] [opc] "
+
+	It("Should keep reading after a line longer than the read buffer", func() {
+		r, w := io.Pipe()
+		buffer := &bytes.Buffer{}
+		core := zapcore.NewCore(
+			zapcore.NewJSONEncoder(zap.NewDevelopmentEncoderConfig()),
+			zapcore.Lock(zapcore.AddSync(buffer)),
+			zapcore.DebugLevel,
+		)
+		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+			ZapLogger: zap.New(core),
+		}))
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			log.PipeToLogger(r, logger, nil, nil, nil)
+		}()
+		written := make(chan struct{})
+		go func() {
+			defer GinkgoRecover()
+			defer close(written)
+			MustSucceed(w.Write(
+				[]byte(prefix + strings.Repeat("x", 200_000) + "\n"),
+			))
+			MustSucceed(w.Write([]byte(prefix + "after\n")))
+			Expect(w.Close()).To(Succeed())
+		}()
+		Eventually(written).Should(BeClosed())
+		Eventually(done).Should(BeClosed())
+		Expect(buffer.String()).To(ContainSubstring(`"M":"after"`))
+	})
+
+	It("Should keep only the first maxLineSize bytes of a long line", func() {
+		entries := pipeAndCollect(nil, nil, nil,
+			prefix+strings.Repeat("x", 200_000)+"\n"+prefix+"after\n",
+		)
+		Expect(entries).To(HaveLen(2))
+		Expect(entries[0]["M"]).To(HaveLen(maxLineSize - len(prefix)))
+		Expect(entries[1]).To(HaveKeyWithValue("M", "after"))
+	})
+
+	It("Should log a long line with no trailing newline", func() {
+		entries := pipeAndCollect(nil, nil, nil,
+			prefix+strings.Repeat("x", 200_000),
+		)
+		Expect(entries).To(HaveLen(1))
+		Expect(entries[0]["M"]).To(HaveLen(maxLineSize - len(prefix)))
+	})
+
+	It("Should not cut a line of exactly maxLineSize bytes", func() {
+		msg := strings.Repeat("x", maxLineSize-len(prefix))
+		entries := pipeAndCollect(nil, nil, nil, prefix+msg+"\n")
+		Expect(entries).To(HaveLen(1))
+		Expect(entries[0]).To(HaveKeyWithValue("M", msg))
 	})
 })
 

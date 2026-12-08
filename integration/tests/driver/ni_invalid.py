@@ -14,6 +14,7 @@ it with an error status when the task is started.
 """
 
 import platform
+from uuid import uuid4
 
 import synnax as sy
 from framework import resources
@@ -22,12 +23,12 @@ from framework.test_case import TestCase
 from tests.driver.ni_task import retrieve_present_device
 from tests.driver.task import (
     DriverTask,
+    assert_duplicate_channel_rejected,
     assert_start_rejected,
-    cleanup_task,
     create_channel,
     create_index,
-    run_and_expect_rejection,
 )
+from x import spatial
 
 
 class NIInvalidConfig(TestCase):
@@ -46,7 +47,7 @@ class NIInvalidConfig(TestCase):
 
     def setup(self) -> None:
         if platform.system().lower() != "windows":
-            self.skip("Windows DAQmx drivers required")
+            self.skip("Windows NI-DAQmx drivers required")
         self.devices = {"E101Mod4": retrieve_present_device(self.client, "E101Mod4")}
 
     def run(self) -> None:
@@ -61,11 +62,11 @@ class NIInvalidConfig(TestCase):
         idx = create_index(self.client, "ni_invalid_port_idx")
         task = sy.ni.AnalogReadTask(
             name="NI Invalid Port Test",
-            device=self.devices["E101Mod4"].key,
             sample_rate=100 * sy.Rate.HZ,
             stream_rate=25 * sy.Rate.HZ,
             channels=[
                 sy.ni.AIVoltageChannel(
+                    device=self.devices["E101Mod4"].key,
                     port=99,
                     channel=create_channel(
                         self.client,
@@ -74,8 +75,7 @@ class NIInvalidConfig(TestCase):
                         index=idx.key,
                     ),
                     terminal_config="Cfg_Default",
-                    min_val=-10.0,
-                    max_val=10.0,
+                    range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
                 ),
             ],
         )
@@ -87,11 +87,11 @@ class NIInvalidConfig(TestCase):
         idx = create_index(self.client, "ni_wrong_type_idx")
         task = sy.ni.AnalogReadTask(
             name="NI Wrong Channel Type Test",
-            device=self.devices["E101Mod4"].key,
             sample_rate=100 * sy.Rate.HZ,
             stream_rate=25 * sy.Rate.HZ,
             channels=[
                 sy.ni.AIRTDChannel(
+                    device=self.devices["E101Mod4"].key,
                     port=0,
                     channel=create_channel(
                         self.client,
@@ -105,8 +105,7 @@ class NIInvalidConfig(TestCase):
                     current_excit_source="Internal",
                     current_excit_val=0.001,
                     r0=100.0,
-                    min_val=0.0,
-                    max_val=100.0,
+                    range=spatial.ClosedBounds(lower=0.0, upper=100.0),
                 ),
             ],
         )
@@ -118,11 +117,11 @@ class NIInvalidConfig(TestCase):
         idx = create_index(self.client, "ni_oor_idx")
         task = sy.ni.AnalogReadTask(
             name="NI Out-of-Range Test",
-            device=self.devices["E101Mod4"].key,
             sample_rate=100 * sy.Rate.HZ,
             stream_rate=25 * sy.Rate.HZ,
             channels=[
                 sy.ni.AIVoltageChannel(
+                    device=self.devices["E101Mod4"].key,
                     port=0,
                     channel=create_channel(
                         self.client,
@@ -131,8 +130,7 @@ class NIInvalidConfig(TestCase):
                         index=idx.key,
                     ),
                     terminal_config="Cfg_Default",
-                    min_val=-1000.0,
-                    max_val=1000.0,
+                    range=spatial.ClosedBounds(lower=-1000.0, upper=1000.0),
                 ),
             ],
         )
@@ -152,44 +150,22 @@ class NIInvalidConfig(TestCase):
         def _make_task(name: str) -> sy.ni.AnalogReadTask:
             return sy.ni.AnalogReadTask(
                 name=name,
-                device=self.devices["E101Mod4"].key,
                 sample_rate=100 * sy.Rate.HZ,
                 stream_rate=25 * sy.Rate.HZ,
                 channels=[
                     sy.ni.AIVoltageChannel(
+                        device=self.devices["E101Mod4"].key,
                         port=0,
                         channel=shared_ch_key,
                         terminal_config="Cfg_Default",
-                        min_val=-10.0,
-                        max_val=10.0,
+                        range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
                     ),
                 ],
             )
 
         task_a = _make_task("NI Dup Channel Task A")
         task_b = _make_task("NI Dup Channel Task B")
-        self.client.tasks.configure(task_a)
-        self.log("  Task A configured")
-
-        rejected = False
-        try:
-            with task_a.run():
-                self.log("  Task A running")
-                self.client.tasks.configure(task_b)
-                self.log("  Task B configured (attempting run)")
-                message = run_and_expect_rejection(self.client, task_b)
-                if message is not None:
-                    self.log(f"  Correctly rejected on run: {message}")
-                    rejected = True
-        finally:
-            cleanup_task(self.client, task_a)
-            cleanup_task(self.client, task_b)
-
-        if not rejected:
-            self.fail(
-                "Driver did not reject second task using the "
-                "same channel — both tasks ran simultaneously"
-            )
+        assert_duplicate_channel_rejected(self, task_a, task_b)
 
     def _assert_deploy_fails(
         self, task: DriverTask[sy.task.StartConfig], label: str
@@ -200,7 +176,7 @@ class NIInvalidConfig(TestCase):
 
 
 class NIMissingLibraries(HardwareCase):
-    """Verify the driver rejects NI tasks when DAQmx libraries are not installed.
+    """Verify the driver rejects NI tasks when NI-DAQmx libraries are not installed.
 
     Only runs on non-Windows platforms where NI-DAQmx is unavailable.
     """
@@ -210,15 +186,15 @@ class NIMissingLibraries(HardwareCase):
             self.skip("NI-DAQmx is available on Windows")
 
     def run(self) -> None:
-        self.log("Testing: NI task on machine without DAQmx libraries")
+        self.log("Testing: NI task on machine without NI-DAQmx libraries")
         rack = self.client.racks.retrieve(name=self.options.driver_rack)
-        [device] = self.create_test_devices(
+        [device] = self.create_test_ni_devices(
             [
-                sy.ni.Device(
+                sy.ni.device.Device(
                     identifier="NoLibs",
                     name="NI Missing Libraries Device",
                     model="NI 9205",
-                    location="Dev1",
+                    resource_name=str(uuid4()),
                     rack=rack.key,
                 )
             ]
@@ -232,21 +208,20 @@ class NIMissingLibraries(HardwareCase):
         )
         task = sy.ni.AnalogReadTask(
             name="NI Missing Libraries Test",
-            device=device.key,
             sample_rate=100 * sy.Rate.HZ,
             stream_rate=25 * sy.Rate.HZ,
             channels=[
                 sy.ni.AIVoltageChannel(
+                    device=device.key,
                     port=0,
                     channel=ch_key,
                     terminal_config="Cfg_Default",
-                    min_val=-10.0,
-                    max_val=10.0,
+                    range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
                 ),
             ],
         )
         message = assert_start_rejected(
-            self.client, task, "NI task without DAQmx libraries"
+            self.client, task, "NI task without NI-DAQmx libraries"
         )
         expected = (
             "Failed to configure task: National Instruments NI-DAQmx shared library "

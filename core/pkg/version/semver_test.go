@@ -38,6 +38,14 @@ var _ = Describe("Valid", func() {
 		Entry("build metadata", "0.61.0+build", false),
 		Entry("empty", "", false),
 		Entry("garbage", "garbage", false),
+		Entry("multi-part candidate", "1.2.3-alpha.1.x-y", true),
+		Entry("large numbers", "123456789012345678901234567890.0.0", true),
+		Entry("leading zero", "0.060.1", false),
+		Entry("numeric candidate with a leading zero", "0.60.0-rc.01", false),
+		Entry("empty candidate identifier", "0.60.0-rc..1", false),
+		Entry("invalid candidate character", "0.60.0-rc_1", false),
+		Entry("empty build metadata", "0.60.0+", false),
+		Entry("four parts", "0.60.1.2", false),
 	)
 })
 
@@ -51,5 +59,13 @@ var _ = Describe("Compare", func() {
 		Entry("candidate before its release", "0.60.0-rc.1", "0.60.0", -1),
 		Entry("numeric candidates", "0.60.0-rc.10", "0.60.0-rc.9", 1),
 		Entry("invalid before valid", "garbage", "0.60.0", -1),
+		Entry("valid after invalid", "0.60.0", "garbage", 1),
+		Entry("two invalid", "garbage", "0.61", 0),
+		Entry("newer major", "1.0.0", "0.99.99", 1),
+		Entry("numbers by value", "0.10.0", "0.9.0", 1),
+		Entry("numeric before alphanumeric", "0.60.0-1", "0.60.0-rc", -1),
+		Entry("alphanumeric by ASCII", "0.60.0-beta", "0.60.0-alpha", 1),
+		Entry("shorter candidate first", "0.60.0-rc", "0.60.0-rc.1", -1),
+		Entry("build metadata ignored", "0.60.0+a", "0.60.0+b", 0),
 	)
 })

@@ -12,15 +12,16 @@ package domain
 import (
 	"context"
 	"math"
+	"time"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
+	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -36,18 +37,21 @@ type WriterConfig struct {
 	// Start marks the starting bound of the domain. This starting bound must not
 	// overlap with any existing domains within the DB. When Start is zero, OpenWriter
 	// checks nothing, and the writer cannot write until SetStart gives it a start.
+	//
 	// [OPTIONAL]
 	Start telem.TimeStamp
 	// End is an optional parameter that marks the ending bound of the domain. Defining
 	// this parameter will allow the writer to write data to the domain without needing
 	// to validate each call to Commit. If this parameter is not defined, Commit must be
 	// called with a strictly increasing timestamp.
+	//
 	// [OPTIONAL]
 	End telem.TimeStamp
 	// AutoIndexPersistInterval is the frequency at which the changes to index are
 	// persisted to the disk. If AutoIndexPersistInterval <=0, then the writer persists
 	// changes to disk after every commit. Setting an AutoIndexPersistInterval is
 	// invalid if EnableAutoCommit is off.
+	//
 	// [OPTIONAL] Defaults to 1s
 	AutoIndexPersistInterval telem.TimeSpan
 	// OnRollover is invoked from inside Commit when the writer transitions from one
@@ -56,6 +60,7 @@ type WriterConfig struct {
 	// end, which is also the start timestamp of the new domain. Callers use this hook
 	// to flush per-domain state that accumulates across writes (e.g., per-domain
 	// offset tables, per-domain sample counters) and reset it for the new domain.
+	//
 	// [OPTIONAL]
 	OnRollover func(commitEnd telem.TimeStamp)
 }
@@ -69,10 +74,6 @@ var (
 	ErrStartAfterWrite = errors.New(
 		"cannot set the start of a domain writer after it writes",
 	)
-	defaultWriterConfig = WriterConfig{
-		EnableAutoCommit:         new(true),
-		AutoIndexPersistInterval: 1 * telem.Second,
-	}
 )
 
 // domain returns the time range of the domain the configuration forms. If End is not
@@ -106,10 +107,10 @@ func (w WriterConfig) Override(other WriterConfig) WriterConfig {
 	return w
 }
 
-// Writer is used to write a telemetry domain to the DB. A Writer is opened using
-// DB.OpenWriter and a provided WriterConfig, which defines the starting bound of the
-// domain. If no other domain overlaps with the starting bound, the caller can write
-// telemetry data the Writer using an io.TypedWriter interface.
+// Writer writes a telemetry domain to the DB. DB.OpenWriter opens a Writer with a
+// WriterConfig, which sets the starting bound of the domain. If no other domain
+// overlaps the starting bound, the caller writes telemetry to the Writer through
+// io.Writer.
 //
 // Once the caller is done writing telemetry data, they must call Commit and provide the
 // ending bound of the domain. If the ending bound of the domain overlaps with any other
@@ -122,27 +123,25 @@ func (w WriterConfig) Override(other WriterConfig) WriterConfig {
 // A Writer is not safe for concurrent use, but it is safe to have multiple writer and
 // iterators open concurrently over the same DB.
 type Writer struct {
-	// internal is a TrackedWriteCloser used to write telemetry to FS.
-	internal io.TrackedWriteCloser
-	// onClose is called when the writer is closed.
-	onClose func()
+	// internal writes telemetry to FS.
+	internal *controlledWriter
+	onClose  func()
 	// idx is the underlying index for the database that stores locations of domains in
 	// FS.
 	idx *index
-	// fc is the file controller for the writer's FS.
-	fc *fileController
+	fc  *fileController
 	alamos.Instrumentation
 	WriterConfig
-	// fileSize is the writer's file's size
 	fileSize telem.Size
 	// prevCommit is the timestamp for the previous Commit call made to the database.
 	prevCommit telem.TimeStamp
 	// len is the number of bytes written by all internal writers of the domain writer
 	// since it last ended a domain.
 	len int64
-	// lastIndexPersist stores the timestamp of the last time changes to index were
-	// flushed to disk.
-	lastIndexPersist telem.TimeStamp
+	// lastIndexPersist is the clock reading when changes to the index were last flushed
+	// to disk.
+	lastIndexPersist time.Time
+	clock            xtime.Clock
 	// fileKey represents the key of the file written to by the writer. One can convert
 	// it to a filename via the fileKeyToName function.
 	fileKey uint16
@@ -153,6 +152,10 @@ type Writer struct {
 	// started denotes whether the writer has a start. A writer without one cannot
 	// write.
 	started bool
+	// staged denotes whether the writer's last commit was in a Group, so that the index
+	// can hold a staged domain at stagedStart.
+	staged      bool
+	stagedStart telem.TimeStamp
 	// closed denotes whether the writer is closed. A closed writer returns an error
 	// when attempts to Write or Commit with it are made.
 	closed bool
@@ -165,7 +168,10 @@ func (db *DB) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, error)
 		return nil, ErrDBClosed
 	}
 
-	cfg, err := config.New(defaultWriterConfig, cfg)
+	cfg, err := config.New(WriterConfig{
+		EnableAutoCommit:         new(true),
+		AutoIndexPersistInterval: 1 * telem.Second,
+	}, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -191,16 +197,19 @@ func (db *DB) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, error)
 		idx:              db.idx,
 		presetEnd:        !cfg.End.IsZero(),
 		started:          started,
-		lastIndexPersist: telem.Now(),
-		onClose: func() {
-			db.resourceCount.Add(-1)
-		},
+		lastIndexPersist: db.cfg.Clock.Now(),
+		clock:            db.cfg.Clock,
+		onClose:          db.unpin,
 	}
 	return w, nil
 }
 
 // Len returns the number of bytes written to the domain.
 func (w *Writer) Len() int64 { return w.len }
+
+// CommitEnd returns the end of the last commit to the domain, or zero when the domain
+// has no commit.
+func (w *Writer) CommitEnd() telem.TimeStamp { return w.prevCommit }
 
 // SetStart sets the start of the domain. It must be called before the first write,
 // and fails if stored data overlaps the domain that begins at start.
@@ -263,7 +272,7 @@ func (w *Writer) switchFile(ctx context.Context) error {
 	return nil
 }
 
-// Writer writes binary telemetry to the domain. Write is not safe to call concurrently
+// Write writes binary telemetry to the domain. Write is not safe to call concurrently
 // with any other Writer methods. The contents of p are safe to modify after Write
 // returns.
 func (w *Writer) Write(p []byte) (int, error) {
@@ -289,26 +298,36 @@ func (w *Writer) Write(p []byte) (int, error) {
 // the DB, Commit will return an ErrWriteConflict. If
 // WriterCommit.AutoIndexPersistInterval is greater than 0, then the changes committed
 // would only be persisted to disk after the set interval.
-func (w *Writer) Commit(ctx context.Context, end telem.TimeStamp) error {
+//
+// When g is not nil, the commit is in g: readers see the domain as it was before the
+// commit until g publishes. A writer holds one such domain at a time, so readers also
+// see it once the writer commits to another domain or closes.
+func (w *Writer) Commit(ctx context.Context, end telem.TimeStamp, g *Group) error {
 	var (
-		now = telem.Now()
+		now = w.clock.Now()
 		// the only time we do not shouldPersist is when EnableAutoCommit and the
 		// interval is not met yet.
 		shouldPersist = !*w.EnableAutoCommit ||
-			w.lastIndexPersist.Span(now) >= w.AutoIndexPersistInterval
+			now.Sub(w.lastIndexPersist) >= w.AutoIndexPersistInterval.Duration()
 	)
 
 	if *w.EnableAutoCommit && w.AutoIndexPersistInterval > 0 && shouldPersist {
 		w.lastIndexPersist = now
 	}
 
-	return w.commit(ctx, end, shouldPersist)
+	return w.commit(ctx, end, shouldPersist, g)
 }
+
+// Persist writes the index of the DB to disk, so that a reopen of the DB sees every
+// commit made before the call. It is safe to call concurrently with the methods of any
+// writer of the DB.
+func (w *Writer) Persist() error { return w.idx.persist() }
 
 func (w *Writer) commit(
 	ctx context.Context,
 	end telem.TimeStamp,
 	shouldPersist bool,
+	g *Group,
 ) error {
 	ctx, span := w.T.Prod(ctx, "commit")
 	defer span.End()
@@ -331,7 +350,7 @@ func (w *Writer) commit(
 	}
 
 	commitEnd, switchingFile := w.resolveCommitEnd(end)
-	if err := w.validateCommitRange(commitEnd, switchingFile); err != nil {
+	if err := w.validateCommitRange(commitEnd); err != nil {
 		return span.Error(err)
 	}
 
@@ -345,31 +364,54 @@ func (w *Writer) commit(
 		size:    uint32(length),
 		fileKey: w.fileKey,
 	}
-	f := lo.Ternary(w.prevCommit.IsZero(), w.idx.insert, w.idx.update)
-
-	write, err := f(ctx, ptr, shouldPersist)
-	if err != nil {
+	if err := w.index(ctx, ptr, shouldPersist, g); err != nil {
 		return span.Error(err)
-	}
-	// The index holds the pointer even when persisting it fails, so a retry updates it.
-	w.prevCommit = commitEnd
-	if shouldPersist {
-		if err := w.idx.run(write); err != nil {
-			return span.Error(err)
-		}
 	}
 
 	if switchingFile {
-		if err := w.switchFile(ctx); err != nil {
+		if err := w.rollover(ctx, commitEnd); err != nil {
 			return span.Error(err)
-		}
-		w.Start = commitEnd
-		w.prevCommit = 0
-		if w.OnRollover != nil {
-			w.OnRollover(commitEnd)
 		}
 	}
 
+	return nil
+}
+
+// index inserts or updates ptr in the index, persisting it when shouldPersist is true.
+func (w *Writer) index(
+	ctx context.Context,
+	ptr pointer,
+	shouldPersist bool,
+	g *Group,
+) error {
+	f := lo.Ternary(w.prevCommit.IsZero(), w.idx.insert, w.idx.update)
+
+	write, err := f(ctx, ptr, shouldPersist, g)
+	if err != nil {
+		return err
+	}
+	if w.staged && w.stagedStart != ptr.Start {
+		w.idx.reveal(w.stagedStart)
+	}
+	w.staged, w.stagedStart = g != nil, ptr.Start
+	// The index holds the pointer even when persisting it fails, so a retry updates it.
+	w.prevCommit = ptr.End
+	if shouldPersist {
+		return w.idx.run(write)
+	}
+	return nil
+}
+
+// rollover moves the writer to a new file whose first domain starts at end.
+func (w *Writer) rollover(ctx context.Context, end telem.TimeStamp) error {
+	if err := w.switchFile(ctx); err != nil {
+		return err
+	}
+	w.Start = end
+	w.prevCommit = 0
+	if w.OnRollover != nil {
+		w.OnRollover(end)
+	}
 	return nil
 }
 
@@ -401,14 +443,18 @@ func (w *Writer) Close() error {
 func (w *Writer) release() error {
 	defer w.onClose()
 	w.closed = true
+	if w.staged {
+		w.idx.reveal(w.stagedStart)
+		w.staged = false
+	}
 	if *w.EnableAutoCommit && w.AutoIndexPersistInterval > 0 {
 		return w.idx.persist()
 	}
 	return nil
 }
 
-func (w *Writer) validateCommitRange(end telem.TimeStamp, switchingFile bool) error {
-	if !w.prevCommit.IsZero() && !switchingFile && end.Before(w.prevCommit) {
+func (w *Writer) validateCommitRange(end telem.TimeStamp) error {
+	if !w.prevCommit.IsZero() && !w.presetEnd && end.Before(w.prevCommit) {
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"commit timestamp %s must not be less than the previous commit timestamp %s: it is less by a time span of %v",

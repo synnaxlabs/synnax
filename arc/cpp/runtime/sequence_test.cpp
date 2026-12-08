@@ -370,6 +370,52 @@ TEST(FloatCheckTest, ClassifiesF64Values) {
     float_check::expect_codes<double>(x::telem::FLOAT64_T);
 }
 
+namespace abs_call {
+/// @brief runs math.abs on each value in a function with a channel input.
+template<typename T>
+std::vector<T>
+run(const std::string &type,
+    const x::telem::DataType &dt,
+    const std::vector<T> &values) {
+    Sequence h(
+        "import math\nfunc magnitude(x chan " + type + ") " + type +
+            " {\n    return math.abs(x)\n}\nmagnitude(%sensor%) -> %out%\n",
+        {{"sensor", dt}, {"out", dt}}
+    );
+    std::vector<T> out;
+    for (const auto v: values) {
+        h.push("sensor", x::telem::Series(v));
+        drain(h, "out", out);
+    }
+    return out;
+}
+}
+
+/// @brief it should give the absolute value of a float in a compiled call.
+TEST(AbsCallTest, GivesTheAbsoluteValueOfAFloat) {
+    EXPECT_EQ(
+        abs_call::run<double>("f64", x::telem::FLOAT64_T, {-1.5, 1.5}),
+        (std::vector<double>{1.5, 1.5})
+    );
+}
+
+/// @brief it should wrap the minimum of a signed integer in a compiled call.
+TEST(AbsCallTest, WrapsTheMinimumOfASignedInteger) {
+    constexpr auto min = std::numeric_limits<std::int8_t>::min();
+    EXPECT_EQ(
+        abs_call::run<std::int8_t>("i8", x::telem::INT8_T, {-5, 5, min}),
+        (std::vector<std::int8_t>{5, 5, min})
+    );
+}
+
+/// @brief it should return an unsigned integer with no change in a compiled call.
+TEST(AbsCallTest, ReturnsAnUnsignedInteger) {
+    EXPECT_EQ(
+        abs_call::run<std::uint8_t>("u8", x::telem::UINT8_T, {5, 255}),
+        (std::vector<std::uint8_t>{5, 255})
+    );
+}
+
 /// @brief it should pass the guarded transition when the value is NaN.
 TEST(FloatGuardTest, PassesATransitionOnNaN) {
     EXPECT_EQ(
@@ -2130,6 +2176,78 @@ TEST(FormatStringInterpolationOfVariablesTest, InterpolatesAReassignedLiteralVar
     h.trigger("start_cmd");
     const auto out = h.flush();
     EXPECT_EQ(last<std::string>(out, h.key("out")), "val=updated");
+}
+
+/// @brief it should interpolate a format string that is the value of a variable.
+TEST(FormatStringInterpolationOfVariablesTest, InterpolatesAsAVariableValue) {
+    Sequence h(
+        R"(
+    v := 1.23
+    msg := f"{v}"
+    msg -> %out%)",
+        {{"out", x::telem::STRING_T}}
+    );
+
+    h.advance(x::telem::MILLISECOND);
+    const auto out = h.flush();
+    EXPECT_EQ(last<std::string>(out, h.key("out")), "1.23");
+}
+
+/// @brief it should follow a channel that a format string variable value reads.
+TEST(FormatStringInterpolationOfVariablesTest, FollowsAChannelAsAVariableValue) {
+    Sequence h(
+        R"(
+    msg := f"{%sensor%}"
+    msg -> %out%)",
+        {{"sensor", x::telem::FLOAT64_T}, {"out", x::telem::STRING_T}}
+    );
+
+    h.push("sensor", x::telem::Series(1.5));
+    h.push("sensor", x::telem::Series(2.5));
+    const auto out = h.flush();
+    EXPECT_EQ(
+        collect<std::string>(out, h.key("out")),
+        (std::vector<std::string>{"1.5", "2.5"})
+    );
+}
+
+/// @brief it should interpolate a format string that is a function input.
+TEST(FormatStringInterpolationOfVariablesTest, InterpolatesAsAFunctionInput) {
+    Sequence h(
+        R"(
+    func show(s str) {
+        %out% = s
+    }
+    v := 1.23
+    %trig% -> show(f"{v}"))",
+        {{"trig", x::telem::UINT8_T}, {"out", x::telem::STRING_T}}
+    );
+
+    h.trigger("trig");
+    const auto out = h.flush();
+    EXPECT_EQ(last<std::string>(out, h.key("out")), "1.23");
+}
+
+/// @brief it should read a reassigned variable in a format string inside a larger
+/// expression.
+TEST(FormatStringInterpolationOfVariablesTest, InterpolatesInsideALargerExpression) {
+    Sequence h(
+        R"(
+    sequence s {
+        v := 0.5
+        v = 1.23
+        f"{v}" + "!" -> %out%
+    }
+    %start_cmd% => s)",
+        {{"start_cmd", x::telem::UINT8_T}, {"out", x::telem::STRING_T}}
+    );
+
+    h.trigger("start_cmd");
+    const auto out = h.flush();
+    EXPECT_EQ(
+        collect<std::string>(out, h.key("out")),
+        (std::vector<std::string>{"1.23!"})
+    );
 }
 
 TEST(
@@ -4111,7 +4229,7 @@ TEST(ComputedCallInputsTest, PassesTheTriggerTimeStampToAFunctionInput) {
     Sequence h(
         R"(
     import time
-    func f(t i64 ns) {n u8} i64 {
+    func f(t i64 ns) {n u8} i64 ns {
         return t
     }
     %trig% -> f(time.now()) -> %out%)",
@@ -4224,7 +4342,7 @@ TEST(ComputedCallInputsTest, AdvancesPastABareCallStepWithAComputedInput) {
     Sequence h(
         R"(
     import time
-    func f(t i64 ns) {} i64 {
+    func f(t i64 ns) {} i64 ns {
         return t
     }
     sequence main {
@@ -4247,7 +4365,7 @@ TEST(ComputedCallInputsTest, PassesAComputedInputToARoutedCall) {
     Sequence h(
         R"(
     import time
-    func f(t i64 ns) {} i64 {
+    func f(t i64 ns) {} i64 ns {
         return t
     }
     %flag% -> select() -> {
@@ -4694,5 +4812,108 @@ TEST(StageEntrySamplesTest, EmitsOnlyTheSamplesTakenAtOrAfterEntry) {
         collect<float>(h.flush(), h.key("pt_seen")),
         (std::vector<float>{3.0f, 4.0f})
     );
+}
+
+// `=> next` in the last stage of a sequence completes the sequence, the same way a last
+// flow step does.
+namespace next_completion {
+Sequence new_h(const std::string &source) {
+    return Sequence(
+        source,
+        {{"start_cmd", x::telem::UINT8_T},
+         {"done_cmd", x::telem::UINT8_T},
+         {"log", x::telem::STRING_T}}
+    );
+}
+}
+
+/// @brief it should exit a top-level sequence and start it again on a new trigger.
+TEST(NextCompletionTest, ExitsATopLevelSequenceAndStartsItAgain) {
+    auto h = next_completion::new_h(R"(
+    sequence main {
+        stage only {
+            "ran" -> %log%
+            %done_cmd% == 1 => next
+        }
+    }
+    %start_cmd% => main)");
+    h.trigger("start_cmd");
+    EXPECT_EQ(count_of(h.flush(), h.key("log"), "ran"), 1);
+    h.trigger("start_cmd");
+    EXPECT_EQ(count_of(h.flush(), h.key("log"), "ran"), 0);
+    h.trigger("done_cmd");
+    h.trigger("start_cmd");
+    EXPECT_EQ(count_of(h.flush(), h.key("log"), "ran"), 1);
+}
+
+/// @brief it should advance the parent when the last stage of a nested sequence ends
+/// it.
+TEST(NextCompletionTest, AdvancesTheParentOfANestedSequence) {
+    auto h = next_completion::new_h(R"(
+    sequence main {
+        sequence inner {
+            stage only {
+                "inner" -> %log%
+                %done_cmd% == 1 => next
+            }
+        }
+        "after" -> %log%
+    }
+    %start_cmd% => main)");
+    h.trigger("start_cmd");
+    EXPECT_EQ(
+        collect<std::string>(h.flush(), h.key("log")),
+        (std::vector<std::string>{"inner"})
+    );
+    h.trigger("done_cmd");
+    EXPECT_EQ(
+        collect<std::string>(h.flush(), h.key("log")),
+        (std::vector<std::string>{"after"})
+    );
+}
+
+/// @brief it should keep a stage active when the sequence declared inside it ends.
+TEST(NextCompletionTest, KeepsTheStageOfAnInnerSequenceActive) {
+    auto h = next_completion::new_h(R"(
+    sequence main {
+        stage hold {
+            sequence inner {
+                stage only {
+                    %done_cmd% == 1 => next
+                }
+            }
+        }
+        stage after {
+            "after" -> %log%
+        }
+    }
+    %start_cmd% => main)");
+    h.trigger("start_cmd");
+    static_cast<void>(h.flush());
+    h.trigger("done_cmd");
+    EXPECT_EQ(count_of(h.flush(), h.key("log"), "after"), 0);
+}
+
+/// @brief it should flush the writes of the last stage in the cycle it ends.
+TEST(NextCompletionTest, FlushesTheWritesOfTheLastStage) {
+    auto h = Sequence(
+        R"(
+    sequence main {
+        stage only {
+            %src% -> %dst%
+            %src% > 5 => next
+        }
+    }
+    %start_cmd% => main)",
+        {{"start_cmd", x::telem::UINT8_T},
+         {"src", x::telem::FLOAT32_T},
+         {"dst", x::telem::FLOAT32_T}}
+    );
+    h.trigger("start_cmd");
+    static_cast<void>(h.flush());
+    h.push("src", x::telem::Series(10.0f));
+    EXPECT_EQ(last<float>(h.flush(), h.key("dst")), 10.0f);
+    h.push("src", x::telem::Series(20.0f));
+    EXPECT_TRUE(collect<float>(h.flush(), h.key("dst")).empty());
 }
 }

@@ -19,7 +19,7 @@ import { Menu as PMenu } from "@synnaxlabs/lyra/menu";
 import { Tree } from "@synnaxlabs/lyra/tree";
 import { id } from "@synnaxlabs/x";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Group } from "@/platform/group";
@@ -43,6 +43,19 @@ const rootID = channel.TYPE_RESOURCE_ID;
 const renderItems = async (ui: ReactElement) => {
   const { wrapper } = await createConsoleWrapper({ client });
   return render(ui, { wrapper });
+};
+
+// Renders an item that shows the group item next to one with the props, and expects
+// only the first to show it.
+const expectHidden = async (props: Partial<Group.ContextMenuItemProps>) => {
+  const base = { ids: [childID], rootID, parentID, shape };
+  await renderItems(
+    <>
+      <Group.ContextMenuItem {...base} />
+      <Group.ContextMenuItem {...base} {...props} />
+    </>,
+  );
+  await waitFor(() => expect(screen.getAllByText("Group selection").length).toBe(1));
 };
 
 describe("Group.ContextMenuItem", () => {
@@ -76,64 +89,16 @@ describe("Group.ContextMenuItem", () => {
   });
 
   it("should hide the group item in a tree that holds no groups", async () => {
-    await renderItems(
-      <>
-        <Group.ContextMenuItem
-          ids={[childID]}
-          rootID={rootID}
-          parentID={parentID}
-          shape={shape}
-        />
-        <Group.ContextMenuItem
-          ids={[childID]}
-          rootID={access.role.TYPE_RESOURCE_ID}
-          parentID={parentID}
-          shape={shape}
-        />
-      </>,
-    );
-    await waitFor(() => expect(screen.getAllByText("Group selection").length).toBe(1));
+    await expectHidden({ rootID: access.role.TYPE_RESOURCE_ID });
   });
 
   it("should hide the group item when the selection is absent from the tree", async () => {
     const absentID = channel.resourceID(3);
-    await renderItems(
-      <>
-        <Group.ContextMenuItem
-          ids={[childID]}
-          rootID={rootID}
-          parentID={parentID}
-          shape={shape}
-        />
-        <Group.ContextMenuItem
-          ids={[absentID]}
-          rootID={rootID}
-          parentID={rootID}
-          shape={shape}
-        />
-      </>,
-    );
-    await waitFor(() => expect(screen.getAllByText("Group selection").length).toBe(1));
+    await expectHidden({ ids: [absentID], parentID: rootID });
   });
 
   it("should hide the group item when the selection has more than one parent", async () => {
-    await renderItems(
-      <>
-        <Group.ContextMenuItem
-          ids={[childID]}
-          rootID={rootID}
-          parentID={parentID}
-          shape={shape}
-        />
-        <Group.ContextMenuItem
-          ids={[childID]}
-          rootID={rootID}
-          parentID={null}
-          shape={shape}
-        />
-      </>,
-    );
-    await waitFor(() => expect(screen.getAllByText("Group selection").length).toBe(1));
+    await expectHidden({ parentID: null });
   });
 
   it("should show the group item for a multi-item selection sharing the same minimum depth", async () => {

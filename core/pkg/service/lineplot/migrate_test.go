@@ -11,6 +11,7 @@ package lineplot_test
 
 import (
 	"fmt"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -19,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot/versions"
@@ -40,11 +42,18 @@ func openChannels(ctx SpecContext, count int) (*gorp.DB, channel.Keys) {
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: node.DB,
 	}))
+	groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        node.DB,
+		NameRules: channeltestutil.NameRules(),
+	}))
 	channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
+		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}))
 	keys := MustSucceed(channeltestutil.CreateVirtual(ctx, node.DB, channelSvc, count))
 	return node.DB, keys
@@ -56,11 +65,15 @@ var _ = Describe("Stored v7 line plots", func() {
 		func(ctx SpecContext) {
 			db, keys := openChannels(ctx, 1)
 			ch := keys[0]
-			// Mark the chain through v7 as applied, so only the v8 steps run on open.
+			// Mark the chain through v7 as applied, so only the later steps run on
+			// open.
+			last := slices.IndexFunc(versions.Migrations, func(m gorp.Migration) bool {
+				return m.Key() == v7.Migration.Key()
+			})
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:         db,
 				Namespace:  "LinePlot",
-				Migrations: versions.Migrations[:len(versions.Migrations)-4],
+				Migrations: versions.Migrations[:last+1],
 			})).To(Succeed())
 			saved := ranger.Range{
 				Key:       uuid.New(),
@@ -114,8 +127,10 @@ var _ = Describe("Stored v7 line plots", func() {
 				Entry(&owner).
 				Exec(ctx, db)).To(Succeed())
 			MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
-				DB:   db,
-				ImEx: imex.NewService(),
+				DB:     db,
+				ImEx:   imex.NewService(),
+				Color:  colorSvc,
+				Ranger: rangerSvc,
 			}))
 			var got lineplot.LinePlot
 			Expect(gorp.NewRetrieve[lineplot.Key, lineplot.LinePlot]().
@@ -160,8 +175,10 @@ var _ = Describe("Stored v7 line plots", func() {
 			Entry(&stored).
 			Exec(ctx, db)).To(Succeed())
 		MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
-			DB:   db,
-			ImEx: imex.NewService(),
+			DB:     db,
+			ImEx:   imex.NewService(),
+			Color:  colorSvc,
+			Ranger: rangerSvc,
 		}))
 		var got lineplot.LinePlot
 		Expect(gorp.NewRetrieve[lineplot.Key, lineplot.LinePlot]().

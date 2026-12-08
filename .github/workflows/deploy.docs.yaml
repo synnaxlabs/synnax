@@ -18,17 +18,14 @@ on:
       - main
     paths:
       - .github/workflows/deploy.docs.yaml
-      - alamos/ts/**
       - arc/go/analyzer/codes/codes.gen.json
-      - client/ts/**
+      - arc/ts/**
       - configs/ts/**
       - configs/vite/**
       - site/common/**
       - site/docs/**
-      - freighter/ts/**
       - lyra/**
       - package.json
-      - pluto/**
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
       - turbo.json
@@ -37,22 +34,22 @@ on:
     inputs:
       versions:
         description:
-          "Space-separated versions: trains such as 0.61, next, latest, or previous"
+          "Space-separated versions: trains such as 0.62, next, latest, or previous"
         required: true
         type: string
         default: latest
       ref:
         description:
-          "Ref to build one version from (default: main for next, release/docs-X.Y for
-          0.60 and 0.61, else the train's newest Core tag, or its release branch if the
-          branch holds that tag)"
+          "Ref to build one version from (default: main for next, else the train's
+          newest Core tag, or its release branch if the branch holds that tag; 0.60 and
+          0.61 need one)"
         type: string
         default: ""
   workflow_call:
     inputs:
       versions:
         description:
-          "Space-separated versions: trains such as 0.61, next, latest, or previous"
+          "Space-separated versions: trains such as 0.62, next, latest, or previous"
         required: true
         type: string
       train:
@@ -77,6 +74,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       deployments: ${{ steps.plan.outputs.deployments }}
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -85,6 +83,7 @@ jobs:
 
       - name: Set up pnpm and Node.js
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
 
       - name: Build X
         run: pnpm build:x
@@ -119,9 +118,12 @@ jobs:
       cancel-in-progress: false
       queue: max
     env:
+      # Older refs read only DOCS_GITHUB_TOKEN for their GitHub release lookups.
+      DOCS_GITHUB_TOKEN: ${{ github.token }}
       DOCS_VERSION: ${{ matrix.version }}
       HOST: ${{ matrix.host }}
       REF: ${{ matrix.ref }}
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -135,6 +137,30 @@ jobs:
         run: |
           grep -q DOCS_VERSION site/docs/turbo.json ||
             { echo "::error::$REF predates versioned docs"; exit 1; }
+
+      # An older ref holds no vercel-build action, so it comes from this run's commit.
+      # A second checkout with a path makes Knip read later steps' working-directory
+      # under that path.
+      - name: Check out the CI actions
+        run: |
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          mkdir .ci
+          git archive FETCH_HEAD .github/actions/vercel-build | tar -x -C .ci
+
+      # vercel build runs the project's install command.
+      - name: Set up pnpm and Node.js
+        uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
+        with:
+          install: "false"
+
+      - name: Build
+        uses: ./.ci/.github/actions/vercel-build
+        with:
+          project: prj_G9x2ZoIrsFQym5DqbqZIM8jUsSer
+          environment: production
+          vercel-token: ${{ secrets.VERCEL_TOKEN }}
+          github-token: ${{ github.token }}
 
       # Every version deploys without the production domains, then takes its own host,
       # so no deployment moves another version's host. The CLI runs outside the
@@ -152,14 +178,15 @@ jobs:
           deployment=$(mktemp)
           for attempt in 1 2 3; do
             if npx --yes vercel@63.1.2 deploy --cwd "$GITHUB_WORKSPACE" \
-              --archive=tgz --format=json --prod --skip-domain \
-              --build-env "DOCS_VERSION=$DOCS_VERSION" \
+              --prebuilt --archive=tgz --format=json --prod --skip-domain \
               2>&1 > "$deployment" | tee "$log" >&2; then
               break
             fi
-            # A build failure repeats, so only a dropped connection gets a retry.
-            grep -q "fetch failed" "$log" && [ "$attempt" -lt 3 ] || exit 1
-            echo "Deploy attempt $attempt lost its connection"
+            # A build failure repeats, so only a dropped connection or a Vercel fault
+            # gets a retry.
+            grep -qE "fetch failed|Unexpected error. Please try again later" "$log" &&
+              [ "$attempt" -lt 3 ] || exit 1
+            echo "Deploy attempt $attempt failed with a transient error"
             sleep 10
           done
           url=$(jq -er '.deployment.url // .url' "$deployment")
@@ -182,9 +209,6 @@ jobs:
           esac
 
           npx --yes vercel@63.1.2 alias set "$url" "$HOST" --scope "$VERCEL_ORG_ID"
-
-      - name: Set up pnpm and Node.js
-        uses: ./.github/actions/setup-pnpm
 
       - name: Update the search index
         working-directory: site/docs

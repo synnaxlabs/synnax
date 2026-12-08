@@ -15,7 +15,7 @@ import { z } from "zod";
 
 const mocks = vi.hoisted((): { engine: "web" | "tauri" } => ({ engine: "tauri" }));
 
-vi.mock("@/session/runtime/runtime", async (importOriginal) => {
+vi.mock("@/session/runtime", async (importOriginal) => {
   const { mockRuntimeEngine } = await import("@/testutil/runtime");
   return await mockRuntimeEngine(importOriginal, mocks);
 });
@@ -68,7 +68,7 @@ describe("version Core notice", () => {
       expect(notifications.current).toContainEqual(
         expect.objectContaining({
           name: "Core",
-          message: "Version 1.6.0 available",
+          message: "Version v1.6.0 available",
           description:
             "Run synnax update 1.6.0 as an administrator on the computer that runs the Core. In Docker, or if the command fails, follow the upgrade guide at https://docs.synnaxlabs.com/reference/enterprise/upgrade.",
         }),

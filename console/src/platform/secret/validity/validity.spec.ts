@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type certificate, type secret } from "@synnaxlabs/client";
+import type { certificate, secret } from "@synnaxlabs/client";
 import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
@@ -84,7 +84,8 @@ describe("secret/validity", () => {
         key: "1f4f2c1e-8a8d-4b5e-9d3c-2a7b6c5d4e3f",
         name: "Client",
         source: "file",
-        certificatePath: "/etc/ssl/client.pem",
+        path: "/etc/ssl/client.pem",
+        rack: 1,
       };
       expect(Validity.describeCertificate(c, NOT_AFTER)).toEqual({
         text: "/etc/ssl/client.pem",
@@ -96,13 +97,52 @@ describe("secret/validity", () => {
         key: "2a5f3d2e-9b9e-4c6f-8e4d-3b8c7d6e5f40",
         name: "Client",
         source: "file",
-        certificatePath: "/etc/ssl/client.pem",
+        path: "/etc/ssl/client.pem",
+        rack: 1,
         details: STORED.details,
       };
       expect(Validity.describeCertificate(c, NOT_AFTER.add(TimeSpan.days(1)))).toEqual({
         text: "Expired June 15, 2026",
         status: "error",
       });
+    });
+  });
+
+  describe("summarizeCertificate", () => {
+    it("shows the expiry date of a valid certificate with no status", () => {
+      expect(
+        Validity.summarizeCertificate(STORED, NOT_AFTER.sub(TimeSpan.days(31))),
+      ).toEqual({ text: "Expires June 15, 2026" });
+    });
+
+    it("warns with the expiry date inside the 30-day expiry window", () => {
+      expect(
+        Validity.summarizeCertificate(STORED, NOT_AFTER.sub(TimeSpan.days(10))),
+      ).toEqual({ text: "Expires June 15, 2026", status: "warning" });
+    });
+
+    it("warns with the start date before the certificate is valid", () => {
+      expect(
+        Validity.summarizeCertificate(STORED, NOT_BEFORE.sub(TimeSpan.SECOND)),
+      ).toEqual({ text: "Valid from January 15, 2026", status: "warning" });
+    });
+
+    it("says only that the certificate expired, from the expiry instant", () => {
+      expect(Validity.summarizeCertificate(STORED, NOT_AFTER)).toEqual({
+        text: "Expired",
+        status: "error",
+      });
+    });
+
+    it("has nothing to say about a file certificate with no details", () => {
+      const c: certificate.Certificate = {
+        key: "4b6a5c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2e",
+        name: "Client",
+        source: "file",
+        path: "/etc/ssl/client.pem",
+        rack: 1,
+      };
+      expect(Validity.summarizeCertificate(c, NOT_AFTER)).toBeNull();
     });
   });
 
@@ -117,13 +157,14 @@ describe("secret/validity", () => {
       expect(Validity.describeSecret(s)).toBe("Set on May 4, 2026");
     });
 
-    it("shows the file name of a file secret", () => {
+    it("shows the filename of a file secret", () => {
       const s: secret.Secret = {
         key: "7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d",
         name: "Token",
         source: "file",
         updated: NOT_BEFORE,
-        fileName: "token",
+        filename: "token",
+        rack: 1,
       };
       expect(Validity.describeSecret(s)).toBe("Read from token");
     });

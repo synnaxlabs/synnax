@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/kv"
+	"github.com/synnaxlabs/x/query"
 )
 
 // Reader wraps a key-value reader to provide a strongly typed interface for reading
@@ -29,8 +30,7 @@ import (
 type Reader[K Key, E Entry[K]] struct {
 	// keyCodec encodes K to prefixed pebble keys and decodes the reverse.
 	keyCodec key.Codec[K]
-	// snap is the underlying snapshot this Reader reads through.
-	snap Snapshot
+	snap     Snapshot
 }
 
 // WrapReader wraps the given Snapshot to provide a strongly typed Reader.
@@ -51,7 +51,7 @@ func wrapReader[K Key, E Entry[K]](snap Snapshot, prefix []byte) Reader[K, E] {
 // query.ErrNotFound is returned.
 func (r *Reader[K, E]) Get(ctx context.Context, key K) (E, error) {
 	var e E
-	_, closer, err := r.get(ctx, key, &e)
+	_, closer, err := r.get(key, &e)
 	if err != nil {
 		var zero E
 		return zero, err
@@ -60,11 +60,10 @@ func (r *Reader[K, E]) Get(ctx context.Context, key K) (E, error) {
 }
 
 func (r *Reader[K, E]) get(
-	ctx context.Context,
 	key K,
 	entry *E,
 ) ([]byte, io.Closer, error) {
-	b, closer, err := r.snap.Get(ctx, r.keyCodec.Encode(key))
+	b, closer, err := r.snap.Get(r.keyCodec.Encode(key))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -72,6 +71,17 @@ func (r *Reader[K, E]) get(
 		return nil, nil, errors.Combine(err, closer.Close())
 	}
 	return b, closer, nil
+}
+
+func (r *Reader[K, E]) has(key K) (bool, error) {
+	_, closer, err := r.snap.Get(r.keyCodec.Encode(key))
+	if errors.Is(err, query.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, closer.Close()
 }
 
 // IterOptions configures a Reader iterator.
@@ -105,7 +115,10 @@ func (r Reader[K, E]) OpenIterator(opts IterOptions) (iter *Iterator[E], err err
 		}
 	}
 	base, err := r.snap.OpenIterator(bounds)
-	return &Iterator[E]{Iterator: base, decoder: r.snap}, err
+	if err != nil {
+		return nil, err
+	}
+	return &Iterator[E]{Iterator: base, decoder: r.snap}, nil
 }
 
 // OpenNexter opens a new Nexter that can be used to iterate over the entries in the
@@ -118,7 +131,7 @@ func (r Reader[K, E]) OpenNexter(ctx context.Context) (iter.Seq[E], io.Closer, e
 	}
 	return func(yield func(E) bool) {
 		for i.First(); i.Valid(); i.Next() {
-			v := i.Value(ctx)
+			v := i.Value()
 			if v == nil {
 				continue
 			}
@@ -144,10 +157,10 @@ type Iterator[E any] struct {
 	decoder encoding.Decoder
 }
 
-// Value returns the decoded value from the iterator. Iterate.Alive must be true
-// for calls to return a valid value. The returned pointer is reused across calls,
-// so callers must copy the value if they need it to persist.
-func (k *Iterator[E]) Value(ctx context.Context) (entry *E) {
+// Value returns the decoded value from the iterator. Iterator.Valid must be true for
+// calls to return a valid value. The returned pointer is reused across calls, so
+// callers must copy the value if they need it to persist.
+func (k *Iterator[E]) Value() (entry *E) {
 	if k.value == nil {
 		k.value = new(E)
 	}

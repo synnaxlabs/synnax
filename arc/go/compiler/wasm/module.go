@@ -7,58 +7,75 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package wasm encodes WebAssembly modules and instructions. The Arc compiler uses it
+// to write the bytecode that Arc runtimes execute.
 package wasm
 
 import (
 	"bytes"
+
+	xmath "github.com/synnaxlabs/x/math"
 )
 
-// FunctionType represents a function signature
+// FunctionType represents a function signature.
 type FunctionType struct {
 	Params  []ValueType
 	Results []ValueType
 }
 
-// function represents a WASM function
 type function struct {
 	Locals  []ValueType
 	Body    []byte
 	TypeIdx uint32
 }
 
-// Import represents an imported function
+// Import represents an imported function.
 type Import struct {
 	Module  string
 	Name    string
 	TypeIdx uint32
 }
 
-// export represents an exported item
 type export struct {
 	Name  string
 	Kind  ExportKind
 	Index uint32
 }
 
-// dataSegment represents a data segment to be placed in linear memory
+// Global is a global of type i64 with a constant initial value.
+type Global struct {
+	// Mutable is true when the guest or the host can set the global.
+	Mutable bool
+	// Init is the value of the global when the module is instantiated.
+	Init int64
+}
+
+// LoopBudgetExport names the exported i64 global that counts the loop iterations and
+// function calls a guest can still run. Each takes one, and the guest traps when it
+// takes the last one. A host sets the global before it calls the guest. The '$' keeps
+// the name apart from function exports, which are Arc identifiers.
+const LoopBudgetExport = "$loop_budget"
+
+// dataSegment represents a data segment to be placed in linear memory.
 type dataSegment struct {
 	Bytes  []byte
 	Offset uint32
 }
 
-// Module represents a complete WASM module
+// Module represents a complete WASM module.
 type Module struct {
 	types      []FunctionType
 	imports    []Import
 	functions  []function
 	exports    []export
+	globals    []Global
 	data       []dataSegment
 	buf        bytes.Buffer
 	dataOffset uint32
 	memory     bool
 }
 
-// NewModule creates a new WASM module
+// NewModule creates a new WASM module.
 func NewModule() *Module {
 	return &Module{
 		types:     make([]FunctionType, 0),
@@ -69,19 +86,25 @@ func NewModule() *Module {
 	}
 }
 
-// AddType adds a function type and returns its index
+// AddGlobal adds a global and returns its index.
+func (m *Module) AddGlobal(g Global) uint32 {
+	m.globals = append(m.globals, g)
+	return xmath.MustNarrow[uint32](len(m.globals) - 1)
+}
+
+// AddType adds a function type and returns its index.
 func (m *Module) AddType(ft FunctionType) uint32 {
 	for i, existing := range m.types {
 		if typesEqual(existing, ft) {
 			return uint32(i)
 		}
 	}
-	idx := uint32(len(m.types))
+	idx := xmath.MustNarrow[uint32](len(m.types))
 	m.types = append(m.types, ft)
 	return idx
 }
 
-// AddImport adds an imported function
+// AddImport adds an imported function.
 func (m *Module) AddImport(module, name string, ft FunctionType) uint32 {
 	typeIdx := m.AddType(ft)
 	m.imports = append(m.imports, Import{
@@ -89,13 +112,13 @@ func (m *Module) AddImport(module, name string, ft FunctionType) uint32 {
 		Name:    name,
 		TypeIdx: typeIdx,
 	})
-	return uint32(len(m.imports) - 1)
+	return xmath.MustNarrow[uint32](len(m.imports) - 1)
 }
 
-// AddFunction adds a function to the module and returns its index
+// AddFunction adds a function to the module and returns its index.
 func (m *Module) AddFunction(typeIdx uint32, locals []ValueType, body []byte) uint32 {
 	// Function index is imports + local functions
-	idx := uint32(len(m.imports) + len(m.functions))
+	idx := xmath.MustNarrow[uint32](len(m.imports) + len(m.functions))
 	m.functions = append(m.functions, function{
 		TypeIdx: typeIdx,
 		Locals:  locals,
@@ -104,7 +127,7 @@ func (m *Module) AddFunction(typeIdx uint32, locals []ValueType, body []byte) ui
 	return idx
 }
 
-// AddExport adds an export to the module
+// AddExport adds an export to the module.
 func (m *Module) AddExport(name string, kind ExportKind, index uint32) {
 	m.exports = append(m.exports, export{
 		Name:  name,
@@ -116,10 +139,10 @@ func (m *Module) AddExport(name string, kind ExportKind, index uint32) {
 // ImportCount returns the number of imported functions in the module.
 // This is used to calculate function indices for call instructions.
 func (m *Module) ImportCount() uint32 {
-	return uint32(len(m.imports))
+	return xmath.MustNarrow[uint32](len(m.imports))
 }
 
-// EnableMemory enables memory for the module
+// EnableMemory enables memory for the module.
 func (m *Module) EnableMemory() {
 	m.memory = true
 }
@@ -132,11 +155,11 @@ func (m *Module) AddData(bytes []byte) uint32 {
 		Offset: offset,
 		Bytes:  bytes,
 	})
-	m.dataOffset += uint32(len(bytes))
+	m.dataOffset += xmath.MustNarrow[uint32](len(bytes))
 	return offset
 }
 
-// Generate generates the WASM binary
+// Generate generates the WASM binary.
 func (m *Module) Generate() []byte {
 	m.buf.Reset()
 	m.buf.Write(magicNumber)
@@ -152,6 +175,9 @@ func (m *Module) Generate() []byte {
 	}
 	if m.memory {
 		m.writeMemorySection()
+	}
+	if len(m.globals) > 0 {
+		m.writeGlobalSection()
 	}
 	if len(m.exports) > 0 {
 		m.writeExportSection()
@@ -223,6 +249,23 @@ func (m *Module) writeMemorySection() {
 	m.writeSection(sectionMemory, section.Bytes())
 }
 
+func (m *Module) writeGlobalSection() {
+	var section bytes.Buffer
+	writeUnsignedLEB128(&section, uint64(len(m.globals)))
+	for _, g := range m.globals {
+		section.WriteByte(byte(I64))
+		if g.Mutable {
+			section.WriteByte(1)
+		} else {
+			section.WriteByte(0)
+		}
+		section.WriteByte(byte(OpI64Const))
+		writeSignedLEB128(&section, g.Init)
+		section.WriteByte(byte(OpEnd))
+	}
+	m.writeSection(sectionGlobal, section.Bytes())
+}
+
 func (m *Module) writeExportSection() {
 	var section bytes.Buffer
 	writeUnsignedLEB128(&section, uint64(len(m.exports)))
@@ -240,9 +283,7 @@ func (m *Module) writeCodeSection() {
 	writeUnsignedLEB128(&section, uint64(len(m.functions)))
 	for _, fn := range m.functions {
 		var code bytes.Buffer
-		// Write local declarations
 		if len(fn.Locals) > 0 {
-			// Group locals by type for efficiency
 			grouped := groupLocalsByType(fn.Locals)
 			writeUnsignedLEB128(&code, uint64(len(grouped)))
 			for _, group := range grouped {
@@ -254,7 +295,7 @@ func (m *Module) writeCodeSection() {
 		}
 		code.Write(fn.Body)
 		code.WriteByte(byte(OpEnd))
-		writeUnsignedLEB128(&section, uint64(code.Len()))
+		writeUnsignedLEB128(&section, xmath.MustNarrow[uint64](code.Len()))
 		section.Write(code.Bytes())
 	}
 	m.writeSection(sectionCode, section.Bytes())
@@ -262,7 +303,6 @@ func (m *Module) writeCodeSection() {
 
 func (m *Module) writeDataSection() {
 	var section bytes.Buffer
-	// Number of data segments
 	writeUnsignedLEB128(&section, uint64(len(m.data)))
 	for _, seg := range m.data {
 		// Memory index (always 0 for single memory)
@@ -271,7 +311,6 @@ func (m *Module) writeDataSection() {
 		section.WriteByte(byte(OpI32Const))
 		writeSignedLEB128(&section, int64(seg.Offset))
 		section.WriteByte(byte(OpEnd))
-		// Data length and bytes
 		writeUnsignedLEB128(&section, uint64(len(seg.Bytes)))
 		section.Write(seg.Bytes)
 	}
@@ -306,7 +345,6 @@ type localGroup struct {
 	typ   ValueType
 }
 
-// groupLocalsByType groups consecutive locals of the same type
 func groupLocalsByType(locals []ValueType) []localGroup {
 	if len(locals) == 0 {
 		return nil

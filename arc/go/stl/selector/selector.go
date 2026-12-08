@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package selector defines the Arc select node. It routes each boolean input to its
+// true or false output.
 package selector
 
 import (
@@ -113,10 +115,10 @@ func (s *selectNode) Next(ctx node.Context) {
 	trueTime := s.OutputTime(trueOutputIdx)
 	falseData := s.Output(falseOutputIdx)
 	falseTime := s.OutputTime(falseOutputIdx)
-	trueData.Resize(trueCount)
-	trueTime.Resize(trueCount)
-	falseData.Resize(falseCount)
-	falseTime.Resize(falseCount)
+	*trueData = trueData.Resized(trueCount)
+	*trueTime = trueTime.Resized(trueCount)
+	*falseData = falseData.Resized(falseCount)
+	*falseTime = falseTime.Resized(falseCount)
 	trueData.Alignment = data.Alignment
 	trueData.TimeRange = data.TimeRange
 	trueTime.Alignment = data.Alignment

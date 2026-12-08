@@ -1,0 +1,329 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/channel/v0"
+import "schemas/synnax/versions/device/v0"
+import "schemas/synnax/versions/ni_device/v2"
+import "schemas/synnax/versions/task/v2"
+import "schemas/x/versions/spatial/v0"
+import "schemas/x/versions/telem/v0"
+
+Units = v2.Units
+
+AccelSensitivityUnits = v2.AccelSensitivityUnits
+
+AccelChargeSensitivityUnits = v2.AccelChargeSensitivityUnits
+
+AccelUnits = v2.AccelUnits
+
+ForceUnits = v2.ForceUnits
+
+ElectricalUnits = v2.ElectricalUnits
+
+ExcitationSource = v2.ExcitationSource
+
+BridgeConfig = v2.BridgeConfig
+
+ShuntResistorLocation = v2.ShuntResistorLocation
+
+ForceSensitivityUnits = v2.ForceSensitivityUnits
+
+PressureUnits = v2.PressureUnits
+
+TorqueUnits = v2.TorqueUnits
+
+ResistanceConfig = v2.ResistanceConfig
+
+TemperatureUnits = v2.TemperatureUnits
+
+RTDType = v2.RTDType
+
+StrainConfig = v2.StrainConfig
+
+ThermocoupleType = v2.ThermocoupleType
+
+CJC union on source {
+    builtin {
+        @doc value "reads the reference temperature from the device's own sensor."
+    }
+    const_val {
+        val float64 = 0 {
+            @doc value "is the reference temperature, in the channel's units."
+        }
+
+        @doc value "uses a fixed reference temperature."
+    }
+    chan {
+        port uint16 = 0 {
+            @doc value "is the port of the channel that measures the reference."
+        }
+
+        @doc value "reads the reference temperature from another channel."
+    }
+
+    @doc value  """
+        is the cold-junction compensation for a thermocouple. The source selects where
+        the reference temperature comes from.
+    """
+    @go marshal
+}
+
+VelocityUnits = v2.VelocityUnits
+
+VelocitySensitivityUnits = v2.VelocitySensitivityUnits
+
+ChargeUnits = v2.ChargeUnits
+
+Scale = v2.Scale
+
+MinMaxVal struct {
+    range spatial.ClosedBounds = { lower = 0, upper = 1 } {
+        @doc value "is the expected signal range, in scaled units."
+    }
+
+    @doc value  "bounds the expected signal range in scaled units."
+    @go marshal
+}
+
+Terminal struct {
+    terminal_config ni_device.TerminalConfig = cfg_default {
+        @doc value "selects the terminal configuration (RSE, NRSE, Diff, ...)."
+    }
+
+    @doc value  "configures the terminal wiring of an analog input channel."
+    @go marshal
+}
+
+Sensitivity = v2.Sensitivity
+
+CurrentExcitation = v2.CurrentExcitation
+
+VoltageExcitation = v2.VoltageExcitation
+
+Bridge = v2.Bridge
+
+BridgePolynomial = v2.BridgePolynomial
+
+Resistance = v2.Resistance
+
+Table = v2.Table
+
+TwoPointLin = v2.TwoPointLin
+
+CustomScale = v2.CustomScale
+
+BaseAIChannel struct extends v3.BaseAIChannel {
+    port   uint16 = 0 {
+        @doc value "is the physical port the channel reads from."
+    }
+    device ni_device.Key? {
+        @doc value "is the key of the device the channel belongs to, if any."
+    }
+}
+
+AIChannel union on type ni_device.AIChannelType extends v3.AIChannel {
+    ai_thermocouple {
+        cjc CJC = builtin {
+            @doc value "is the cold-junction compensation applied to the reading."
+        }
+    }
+}
+
+CIEdge = v2.CIEdge
+
+CIMeasMethod = v2.CIMeasMethod
+
+CIFreqUnits = v2.CIFreqUnits
+
+CITimeUnits = v2.CITimeUnits
+
+CICountDirection = v2.CICountDirection
+
+CIDecodingType = v2.CIDecodingType
+
+CILinearVelocityUnits = v2.CILinearVelocityUnits
+
+CIAngularVelocityUnits = v2.CIAngularVelocityUnits
+
+CILinearPositionUnits = v2.CILinearPositionUnits
+
+CIAngularPositionUnits = v2.CIAngularPositionUnits
+
+ZIndexPhase = v2.ZIndexPhase
+
+ZIndex = v2.ZIndex
+
+BaseCIChannel struct extends v3.BaseCIChannel {
+    port   uint16 = 0 {
+        @doc value "is the physical counter the channel uses."
+    }
+    device ni_device.Key? {
+        @doc value "is the key of the device the counter belongs to, if any."
+    }
+}
+
+CIChannel union on type ni_device.CIChannelType extends v3.CIChannel {
+    ci_frequency {
+        -min_val
+        -max_val
+        meas_time telem.TimeSpan = 6us {
+            @doc value    "is the averaging window for high-frequency measurement."
+            @validate max 9007199254740991ns
+            @validate min 1ns
+        }
+        range     = { lower = 2, upper = 100 } {
+            @doc value "is the expected frequency range."
+        }
+    }
+    ci_period {
+        -min_val
+        -max_val
+        meas_time telem.TimeSpan = 1ms {
+            @doc value    "is the averaging window for high-frequency measurement."
+            @validate max 9007199254740991ns
+            @validate min 1ns
+        }
+        range     = { lower = 0.000001, upper = 0.1 } {
+            @doc value "is the expected period range, in the selected units."
+        }
+    }
+    ci_pulse_width {
+        -min_val
+        -max_val
+        range = { lower = 0.000001, upper = 0.1 } {
+            @doc value "is the expected pulse width range, in the selected units."
+        }
+    }
+    ci_semi_period {
+        -min_val
+        -max_val
+        range = { lower = 0.000001, upper = 0.1 } {
+            @doc value "is the expected semi-period range, in the selected units."
+        }
+    }
+    ci_two_edge_sep {
+        -min_val
+        -max_val
+        range = { lower = 0.000001, upper = 1 } {
+            @doc value "is the expected separation range, in the selected units."
+        }
+    }
+    ci_velocity_linear {
+        -min_val
+        -max_val
+        range {
+            @doc value "is the expected velocity range."
+        }
+    }
+    ci_velocity_angular {
+        -min_val
+        -max_val
+        range {
+            @doc value "is the expected velocity range."
+        }
+    }
+    ci_duty_cycle {
+        -min_val
+        -max_val
+        range = { lower = 2, upper = 10000 } {
+            @doc value "is the expected duty-cycle frequency range."
+        }
+    }
+}
+
+WaveType = v2.WaveType
+
+BaseAOChannel struct extends v3.BaseAOChannel {
+    port   uint16 = 0 {
+        @doc value "is the physical port the channel writes to."
+    }
+    device ni_device.Key? {
+        @doc value "is the key of the device the channel belongs to, if any."
+    }
+}
+
+CommandedAOChannel = v3.CommandedAOChannel
+
+AOChannel union on type ni_device.AOChannelType extends BaseAOChannel {
+    ao_current extends MinMaxVal, CustomScale, CommandedAOChannel {
+        @doc value "drives a current output."
+    }
+    ao_func_gen {
+        wave_type WaveType = sine {
+            @doc value "selects the waveform to generate."
+        }
+        frequency float64  {
+            @doc value   "is the waveform frequency, in Hertz."
+            @validate gt 0
+        }
+        amplitude float64 = 0 {
+            @doc value "is the waveform amplitude."
+        }
+        offset    float64 = 0 {
+            @doc value "is the waveform DC offset."
+        }
+
+        @doc value """
+            generates a waveform from task start to task stop, with no commands.
+        """
+    }
+    ao_voltage extends MinMaxVal, CustomScale, CommandedAOChannel {
+        @doc value "drives a voltage output."
+    }
+
+    @doc value  """
+        is a single NI analog output channel. The type field selects the output mode and
+        the fields that accompany it.
+    """
+    @go marshal
+}
+
+DIChannel struct extends v3.DIChannel {
+    port   uint16 = 0 {
+        @doc value "is the physical port the channel reads from."
+    }
+    device ni_device.Key? {
+        @doc value "is the key of the device the channel belongs to, if any."
+    }
+}
+
+DOChannel struct extends v3.DOChannel {
+    port   uint16 = 0 {
+        @doc value "is the physical port the channel writes to."
+    }
+    device ni_device.Key? {
+        @doc value "is the key of the device the channel belongs to, if any."
+    }
+}
+
+AnalogReadConfig struct extends v3.AnalogReadConfig {}
+
+CounterReadConfig struct extends v3.CounterReadConfig {}
+
+WriteConfig struct extends task.PersistConfig {
+    state_rate telem.Rate = 10Hz {
+        @doc value   """
+            is the rate at which output state is reported to Synnax, in Hertz.
+        """
+        @validate gt 0
+    }
+
+    @doc value  "carries the configuration fields shared by NI write tasks."
+    @go marshal
+}
+
+AnalogWriteConfig struct extends v3.AnalogWriteConfig {}
+
+DigitalReadConfig struct extends v3.DigitalReadConfig {
+    -device
+}
+
+DigitalWriteConfig struct extends v3.DigitalWriteConfig {}
+
+ScanConfig = v3.ScanConfig

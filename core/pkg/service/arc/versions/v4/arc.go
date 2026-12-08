@@ -7,26 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v4 holds the version 4 format of a stored Arc, which is the current format,
+// and the migrations that lift stored Arcs to it.
 package v4
 
 import (
 	"strings"
 
 	graph "github.com/synnaxlabs/arc/graph/versions/v1"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
-
-var _ gorp.Entry[Key] = Arc{}
-
-// GorpKey implements gorp.Entry.
-func (a Arc) GorpKey() Key { return a.Base().Key }
-
-// ResourceID returns the unique resource identifier for the Arc.
-func (a Arc) ResourceID() resource.ID {
-	return resource.ID{Type: resource.TypeArc, Key: a.Base().Key.String()}
-}
 
 // fileTypePrefix precedes the Arc's type in the type header of its file.
 const fileTypePrefix = "arc-"

@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -69,7 +70,10 @@ func newWriteNode(
 	if err != nil {
 		return nil, err
 	}
-	state := rnode.New(analyzed)
+	state, err := rnode.New(analyzed)
+	if err != nil {
+		return nil, err
+	}
 	sink, err := host.Create(rnode.Config{
 		Node: ir.Node{
 			Type:   "write",
@@ -132,6 +136,10 @@ func writeValue(s *channels.ProgramState, key uint32, value telem.Series) {
 			fn, arg = "write_f32", stltest.F32(value.ValueAt[float32](i))
 		case telem.Float64T:
 			fn, arg = "write_f64", stltest.F64(value.ValueAt[float64](i))
+		case telem.Uint8T, telem.Uint16T, telem.Uint32T,
+			telem.Uint64T, telem.Int8T, telem.Int16T, telem.Int64T, telem.TimestampT,
+			telem.UUIDT, telem.StringT, telem.BytesT, telem.JSONT, telem.BooleanT:
+			Fail("unsupported data type " + string(value.DataType))
 		default:
 			Fail("unsupported data type " + string(value.DataType))
 		}
@@ -139,8 +147,13 @@ func writeValue(s *channels.ProgramState, key uint32, value telem.Series) {
 	}
 }
 
-// readSeries returns the data and time series that an on node for key emits.
-func readSeries(s *channels.ProgramState, key uint32) (data, time []telem.Series) {
+// readSeries returns the data and time series that an on node of output type t emits
+// for key.
+func readSeries(
+	s *channels.ProgramState,
+	key uint32,
+	t types.Type,
+) (data, time []telem.Series) {
 	GinkgoHelper()
 	ctx := context.Background()
 	g := graph.Graph{
@@ -153,12 +166,13 @@ func readSeries(s *channels.ProgramState, key uint32) (data, time []telem.Series
 	}
 	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 	Expect(diagnostics.Ok()).To(BeTrue())
-	state := rnode.New(analyzed).Node("source")
+	state := MustSucceed(rnode.New(analyzed)).Node("source")
 	source := MustSucceed(MustSucceed(channels.NewHost(ctx, nil, s, nil)).Create(
 		rnode.Config{
 			Node: ir.Node{
-				Type:   "on",
-				Inputs: types.Params{{Name: "channel", Type: types.U32(), Value: key}},
+				Type:    "on",
+				Inputs:  types.Params{{Name: "channel", Type: types.U32(), Value: key}},
+				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: t}},
 			},
 			State: state,
 		},
@@ -198,8 +212,8 @@ var _ = Describe("ProgramState", func() {
 	Describe("NewProgramState", func() {
 		It("Should initialize index mappings from digests", func() {
 			cs := channels.NewProgramState([]channels.Digest{
-				{Key: 10, Index: 11},
-				{Key: 20, Index: 21},
+				{Key: 10, DataType: telem.Float32T, Index: 11},
+				{Key: 20, DataType: telem.Float32T, Index: 21},
 			})
 			writeChannel(
 				cs,
@@ -240,7 +254,7 @@ var _ = Describe("ProgramState", func() {
 		It("Should buffer ingested frame data for later reads", func() {
 			s.Ingest(telem.UnaryFrame[uint32](1, telem.NewSeriesV[float32](1.5, 2.5)))
 			ser := MustBeOk(s.ReadValue(1))
-			Expect(ser).To(telem.MatchSeries(telem.NewSeriesV[float32](1.5, 2.5)))
+			Expect(ser).To(MatchSeries(telem.NewSeriesV[float32](1.5, 2.5)))
 		})
 
 		It("Should accumulate multiple ingestions into MultiSeries", func() {
@@ -248,7 +262,7 @@ var _ = Describe("ProgramState", func() {
 			s.Ingest(
 				telem.UnaryFrame[uint32](3, aligned(telem.NewSeriesV[int32](2), 1)),
 			)
-			data, _ := readSeries(s, 3)
+			data, _ := readSeries(s, 3, types.I32())
 			Expect(data).To(HaveLen(2))
 		})
 
@@ -258,17 +272,17 @@ var _ = Describe("ProgramState", func() {
 			fr = fr.Append(3, telem.NewSeriesV[int32](42))
 			s.Ingest(fr)
 			Expect(MustBeOk(s.ReadValue(1))).To(
-				telem.MatchSeries(telem.NewSeriesV[float32](10.0)),
+				MatchSeries(telem.NewSeriesV[float32](10.0)),
 			)
 			Expect(MustBeOk(s.ReadValue(3))).To(
-				telem.MatchSeries(telem.NewSeriesV[int32](42)),
+				MatchSeries(telem.NewSeriesV[int32](42)),
 			)
 		})
 
 		It("Should handle ingestion of channels not in digests", func() {
 			s.Ingest(telem.UnaryFrame[uint32](999, telem.NewSeriesV(1.0)))
 			ser := MustBeOk(s.ReadValue(999))
-			Expect(ser).To(telem.MatchSeries(telem.NewSeriesV(1.0)))
+			Expect(ser).To(MatchSeries(telem.NewSeriesV(1.0)))
 		})
 
 		It("Should handle an empty frame without panicking", func() {
@@ -323,7 +337,7 @@ var _ = Describe("ProgramState", func() {
 			s.Ingest(telem.UnaryFrame[uint32](1, telem.NewSeriesV[float32](1.0)))
 			s.Ingest(telem.UnaryFrame[uint32](1, telem.NewSeriesV[float32](2.0)))
 			ser := MustBeOk(s.ReadValue(1))
-			Expect(ser).To(telem.MatchSeries(telem.NewSeriesV[float32](2.0)))
+			Expect(ser).To(MatchSeries(telem.NewSeriesV[float32](2.0)))
 		})
 
 		It("Should return false for an unknown channel", func() {
@@ -357,7 +371,7 @@ var _ = Describe("ProgramState", func() {
 			fr, _, changed := s.Flush(telem.Frame[uint32]{}, flushNow)
 			Expect(changed).To(BeTrue())
 			Expect(fr.Get(3).Series[0]).To(
-				telem.MatchSeries(telem.NewSeriesV[int32](100)),
+				MatchSeries(telem.NewSeriesV[int32](100)),
 			)
 		})
 
@@ -377,12 +391,22 @@ var _ = Describe("ProgramState", func() {
 			Expect(fr.Get(0).Series).To(BeEmpty())
 		})
 
+		It("Should label a write after a flush with its own data type", func() {
+			writeValue(s, 3, telem.NewSeriesV[int32](1))
+			s.Flush(telem.Frame[uint32]{}, flushNow)
+			writeValue(s, 3, telem.NewSeriesV[float32](2.5))
+			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
+			Expect(fr.Get(3).Series[0]).To(
+				MatchSeries(telem.NewSeriesV[float32](2.5)),
+			)
+		})
+
 		It("Should accumulate multiple writes in same cycle", func() {
 			writeValue(s, 3, telem.NewSeriesV[int32](1))
 			writeValue(s, 3, telem.NewSeriesV[int32](2))
 			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
 			Expect(fr.Get(3).Series[0]).To(
-				telem.MatchSeries(telem.NewSeriesV[int32](1, 2)),
+				MatchSeries(telem.NewSeriesV[int32](1, 2)),
 			)
 		})
 
@@ -391,7 +415,7 @@ var _ = Describe("ProgramState", func() {
 			fr, _, changed := s.Flush(telem.Frame[uint32]{}, flushNow)
 			Expect(changed).To(BeTrue())
 			Expect(fr.Get(888).Series[0]).To(
-				telem.MatchSeries(telem.NewSeriesV(3.14)),
+				MatchSeries(telem.NewSeriesV(3.14)),
 			)
 		})
 	})
@@ -401,12 +425,12 @@ var _ = Describe("ProgramState", func() {
 			writeValue(s, 1, telem.NewSeriesV[float32](1, 2, 3))
 			fr, highest, changed := s.Flush(telem.Frame[uint32]{}, flushNow)
 			Expect(changed).To(BeTrue())
-			Expect(fr.Get(2).Series[0]).To(telem.MatchSeries(telem.NewSeriesV(
-				telem.TimeStamp(flushNow),
-				telem.TimeStamp(flushNow+1),
-				telem.TimeStamp(flushNow+2),
+			Expect(fr.Get(2).Series[0]).To(MatchSeries(telem.NewSeriesV(
+				flushNow,
+				flushNow+1,
+				flushNow+2,
 			)))
-			Expect(highest).To(Equal(telem.TimeStamp(flushNow + 2)))
+			Expect(highest).To(Equal(flushNow + 2))
 		})
 
 		It("Should start every member of a group at the same stamp", func() {
@@ -418,10 +442,76 @@ var _ = Describe("ProgramState", func() {
 			writeValue(grouped, 3, telem.NewSeriesV[float32](3, 4))
 			fr, _, _ := grouped.Flush(telem.Frame[uint32]{}, flushNow)
 			Expect(fr.Get(2).Series).To(HaveLen(1))
-			Expect(fr.Get(2).Series[0]).To(telem.MatchSeries(telem.NewSeriesV(
-				telem.TimeStamp(flushNow),
-				telem.TimeStamp(flushNow+1),
+			Expect(fr.Get(2).Series[0]).To(MatchSeries(telem.NewSeriesV(
+				flushNow,
+				flushNow+1,
 			)))
+		})
+
+		It("Should start a group after the index's last stamp", func() {
+			grouped := channels.NewProgramState([]channels.Digest{
+				{Key: 1, DataType: telem.Float32T, Index: 2},
+				{Key: 3, DataType: telem.Float32T, Index: 2},
+			})
+			later := flushNow + 5*telem.SecondTS
+			writeChannel(
+				grouped,
+				1,
+				telem.NewSeriesV[float32](1),
+				telem.NewSeriesV(later),
+			)
+			grouped.Flush(telem.Frame[uint32]{}, flushNow)
+			writeValue(grouped, 1, telem.NewSeriesV[float32](2, 3))
+			writeValue(grouped, 3, telem.NewSeriesV[float32](4, 5))
+			fr, highest, _ := grouped.Flush(telem.Frame[uint32]{}, flushNow)
+			Expect(fr.Get(2).Series[0]).To(
+				MatchSeries(telem.NewSeriesV(later+1, later+2)),
+			)
+			Expect(highest).To(Equal(later + 2))
+		})
+
+		Describe("After a group supplied timestamps", func() {
+			var (
+				grouped *channels.ProgramState
+				later   telem.TimeStamp
+			)
+			BeforeEach(func() {
+				grouped = channels.NewProgramState([]channels.Digest{
+					{Key: 1, DataType: telem.Float32T, Index: 2},
+					{Key: 3, DataType: telem.Float32T, Index: 2},
+				})
+				later = flushNow + 5*telem.SecondTS
+				writeChannel(
+					grouped,
+					1,
+					telem.NewSeriesV[float32](1),
+					telem.NewSeriesV(later),
+				)
+				writeChannel(
+					grouped,
+					3,
+					telem.NewSeriesV[float32](2),
+					telem.NewSeriesV(later),
+				)
+				grouped.Flush(telem.Frame[uint32]{}, flushNow)
+			})
+
+			It("Should start the next group after the supplied timestamps", func() {
+				writeValue(grouped, 1, telem.NewSeriesV[float32](3))
+				writeValue(grouped, 3, telem.NewSeriesV[float32](4))
+				fr, _, _ := grouped.Flush(telem.Frame[uint32]{}, flushNow)
+				Expect(fr.Get(2).Series[0]).To(
+					MatchSeries(telem.NewSeriesV(later + 1)),
+				)
+			})
+
+			It("Should stamp a channel alone after the supplied timestamps", func() {
+				writeValue(grouped, 1, telem.NewSeriesV[float32](3))
+				fr, _, _ := grouped.Flush(telem.Frame[uint32]{}, flushNow)
+				Expect(fr.Get(2).Series[0]).To(
+					MatchSeries(telem.NewSeriesV(later + 1)),
+				)
+			})
 		})
 
 		It("Should keep the timestamps a write supplied", func() {
@@ -433,7 +523,7 @@ var _ = Describe("ProgramState", func() {
 			)
 			fr, highest, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
 			Expect(fr.Get(2).Series[0]).To(
-				telem.MatchSeries(telem.NewSeriesSecondsTSV(7, 8)),
+				MatchSeries(telem.NewSeriesSecondsTSV(7, 8)),
 			)
 			Expect(highest).To(Equal(telem.TimeStamp(0)))
 		})
@@ -469,10 +559,10 @@ var _ = Describe("ProgramState", func() {
 				}
 				fr, highest, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
 				Expect(fr.Get(1).Series[0]).To(
-					telem.MatchSeries(telem.NewSeriesV[float32](1, 2)),
+					MatchSeries(telem.NewSeriesV[float32](1, 2)),
 				)
 				Expect(fr.Get(2).Series[0]).To(
-					telem.MatchSeries(telem.NewSeriesV(supplied, flushNow)),
+					MatchSeries(telem.NewSeriesV(supplied, flushNow)),
 				)
 				Expect(highest).To(Equal(flushNow))
 			},
@@ -486,10 +576,10 @@ var _ = Describe("ProgramState", func() {
 			writeValue(s, 1, telem.NewSeriesV[float32](2))
 			fr, highest, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
 			Expect(fr.Get(1).Series[0]).To(
-				telem.MatchSeries(telem.NewSeriesV[float32](2, 1)),
+				MatchSeries(telem.NewSeriesV[float32](2, 1)),
 			)
 			Expect(fr.Get(2).Series[0]).To(
-				telem.MatchSeries(telem.NewSeriesV(flushNow, later)),
+				MatchSeries(telem.NewSeriesV(flushNow, later)),
 			)
 			Expect(highest).To(Equal(flushNow))
 		})
@@ -514,10 +604,10 @@ var _ = Describe("ProgramState", func() {
 				}
 				fr, highest, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
 				Expect(fr.Get(1).Series[0]).To(
-					telem.MatchSeries(telem.NewSeriesV(values...)),
+					MatchSeries(telem.NewSeriesV(values...)),
 				)
 				Expect(fr.Get(2).Series[0]).To(
-					telem.MatchSeries(telem.NewSeriesV(flushNow, flushNow+1)),
+					MatchSeries(telem.NewSeriesV(flushNow, flushNow+1)),
 				)
 				Expect(highest).To(Equal(flushNow + 1))
 			},
@@ -530,10 +620,10 @@ var _ = Describe("ProgramState", func() {
 			writeChannel(s, 1, telem.NewSeriesV[float32](2), telem.NewSeriesV(flushNow))
 			fr, highest, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
 			Expect(fr.Get(1).Series[0]).To(
-				telem.MatchSeries(telem.NewSeriesV[float32](1, 2)),
+				MatchSeries(telem.NewSeriesV[float32](1, 2)),
 			)
 			Expect(fr.Get(2).Series[0]).To(
-				telem.MatchSeries(telem.NewSeriesV(flushNow, flushNow+1)),
+				MatchSeries(telem.NewSeriesV(flushNow, flushNow+1)),
 			)
 			Expect(highest).To(Equal(flushNow + 1))
 		})
@@ -553,10 +643,10 @@ var _ = Describe("ProgramState", func() {
 			)
 			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
 			Expect(fr.Get(1).Series[0]).To(
-				telem.MatchSeries(telem.NewSeriesV[float32](2, 1)),
+				MatchSeries(telem.NewSeriesV[float32](2, 1)),
 			)
 			Expect(fr.Get(2).Series[0]).To(
-				telem.MatchSeries(telem.NewSeriesSecondsTSV(10, 20)),
+				MatchSeries(telem.NewSeriesSecondsTSV(10, 20)),
 			)
 		})
 
@@ -567,7 +657,7 @@ var _ = Describe("ProgramState", func() {
 			writeValue(s, 1, telem.NewSeriesV[float32](2))
 			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
 			Expect(fr.Get(2).Series[0]).To(
-				telem.MatchSeries(telem.NewSeriesV(later + 1)),
+				MatchSeries(telem.NewSeriesV(later + 1)),
 			)
 		})
 
@@ -591,9 +681,9 @@ var _ = Describe("ProgramState", func() {
 			writeChannel(str, 7, telem.NewSeriesV("tie"), telem.NewSeriesV(flushNow))
 			fr, _, _ := str.Flush(telem.Frame[uint32]{}, flushNow)
 			Expect(fr.Get(7).Series[0]).To(
-				telem.MatchSeries(telem.NewSeriesV("early", "late", "body", "tie")),
+				MatchSeries(telem.NewSeriesV("early", "late", "body", "tie")),
 			)
-			Expect(fr.Get(8).Series[0]).To(telem.MatchSeries(telem.NewSeriesV(
+			Expect(fr.Get(8).Series[0]).To(MatchSeries(telem.NewSeriesV(
 				10*telem.SecondTS,
 				20*telem.SecondTS,
 				flushNow,
@@ -615,8 +705,8 @@ var _ = Describe("ProgramState", func() {
 				}
 				const now telem.TimeStamp = 1000
 				var (
-					written       []sample
-					synthesized   []bool
+					written       = make([]sample, 0, len(order))
+					synthesized   = make([]bool, 0, len(order))
 					behind, ahead = now - 100, now + 100
 				)
 				for i, op := range order {
@@ -648,10 +738,8 @@ var _ = Describe("ProgramState", func() {
 				slices.SortStableFunc(positions, func(a, b int) int {
 					return cmp.Compare(written[a].stamp, written[b].stamp)
 				})
-				var (
-					expected []sample
-					highest  telem.TimeStamp
-				)
+				expected := make([]sample, 0, len(positions))
+				var highest telem.TimeStamp
 				for i, p := range positions {
 					want := written[p]
 					if i > 0 && want.stamp <= expected[i-1].stamp {
@@ -678,7 +766,7 @@ var _ = Describe("ProgramState", func() {
 				writeValue(s, 5, telem.NewSeriesV(0.0))
 				fr, _, _ = s.Flush(telem.Frame[uint32]{}, now+1)
 				Expect(fr.Get(6).Series[0]).
-					To(telem.MatchSeries(telem.NewSeriesV(max(now+1, last+1))))
+					To(MatchSeries(telem.NewSeriesV(max(now+1, last+1))))
 			},
 			writeOrders(),
 		)
@@ -704,7 +792,7 @@ var _ = Describe("ProgramState", func() {
 			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
 			writeValue(s, 1, telem.NewSeriesV[float32](2))
 			s.Flush(telem.Frame[uint32]{}, flushNow)
-			Expect(fr.Get(1).Series[0]).To(telem.MatchSeriesDataV[float32](1))
+			Expect(fr.Get(1).Series[0]).To(MatchSeriesDataV[float32](1))
 		})
 
 		It("Should append to an existing frame", func() {
@@ -729,9 +817,9 @@ var _ = Describe("ProgramState", func() {
 	Describe("Reads through an on node", func() {
 		It("Should read a channel without an index", func() {
 			s.Ingest(telem.UnaryFrame[uint32](3, telem.NewSeriesV[int32](1, 2)))
-			data, _ := readSeries(s, 3)
+			data, _ := readSeries(s, 3, types.I32())
 			Expect(data).To(HaveLen(1))
-			Expect(data[0]).To(telem.MatchSeries(telem.NewSeriesV[int32](1, 2)))
+			Expect(data[0]).To(MatchSeries(telem.NewSeriesV[int32](1, 2)))
 		})
 
 		It("Should read the data and time of an indexed channel", func() {
@@ -739,19 +827,19 @@ var _ = Describe("ProgramState", func() {
 			fr = fr.Append(1, telem.NewSeriesV[float32](1.0, 2.0))
 			fr = fr.Append(2, telem.NewSeriesSecondsTSV(10, 20))
 			s.Ingest(fr)
-			data, time := readSeries(s, 1)
+			data, time := readSeries(s, 1, types.F32())
 			Expect(data).To(HaveLen(1))
 			Expect(time).To(HaveLen(1))
-			Expect(time[0]).To(telem.MatchSeries(telem.NewSeriesSecondsTSV(10, 20)))
+			Expect(time[0]).To(MatchSeries(telem.NewSeriesSecondsTSV(10, 20)))
 		})
 
 		It("Should read nothing when index data is missing", func() {
 			s.Ingest(telem.UnaryFrame[uint32](1, telem.NewSeriesV[float32](1.0)))
-			Expect(readSeries(s, 1)).To(BeEmpty())
+			Expect(readSeries(s, 1, types.F32())).To(BeEmpty())
 		})
 
 		It("Should read nothing for an unknown channel", func() {
-			Expect(readSeries(s, 999)).To(BeEmpty())
+			Expect(readSeries(s, 999, types.F32())).To(BeEmpty())
 		})
 
 		It("Should read data accumulated across multiple ingestions", func() {
@@ -763,7 +851,7 @@ var _ = Describe("ProgramState", func() {
 			fr2 = fr2.Append(1, aligned(telem.NewSeriesV[float32](2.0), 1))
 			fr2 = fr2.Append(2, aligned(telem.NewSeriesSecondsTSV(20), 1))
 			s.Ingest(fr2)
-			data, time := readSeries(s, 1)
+			data, time := readSeries(s, 1, types.F32())
 			Expect(data).To(HaveLen(2))
 			Expect(time).To(HaveLen(2))
 		})
@@ -776,8 +864,8 @@ var _ = Describe("ProgramState", func() {
 			writeChannel(s, 1, data, time)
 			fr, _, changed := s.Flush(telem.Frame[uint32]{}, flushNow)
 			Expect(changed).To(BeTrue())
-			Expect(fr.Get(1).Series[0]).To(telem.MatchSeries(data))
-			Expect(fr.Get(2).Series[0]).To(telem.MatchSeries(time))
+			Expect(fr.Get(1).Series[0]).To(MatchSeries(data))
+			Expect(fr.Get(2).Series[0]).To(MatchSeries(time))
 		})
 
 		It("Should write time to index channel", func() {
@@ -807,15 +895,15 @@ var _ = Describe("ProgramState", func() {
 				)))
 			}
 			s.ClearReads()
-			data, _ := readSeries(s, 3)
+			data, _ := readSeries(s, 3, types.I32())
 			Expect(data).To(HaveLen(1))
-			Expect(data[0]).To(telem.MatchSeriesDataV[int32](3))
+			Expect(data[0]).To(MatchSeriesDataV[int32](3))
 		})
 
 		It("Should be a no-op for channels with a single series", func() {
 			s.Ingest(telem.UnaryFrame[uint32](3, telem.NewSeriesV[int32](1)))
 			s.ClearReads()
-			data, _ := readSeries(s, 3)
+			data, _ := readSeries(s, 3, types.I32())
 			Expect(data).To(HaveLen(1))
 		})
 
@@ -833,10 +921,10 @@ var _ = Describe("ProgramState", func() {
 			fr = fr.Append(2, telem.NewSeriesSecondsTSV(100))
 			s.Ingest(fr)
 			s.ClearReads()
-			d3, _ := readSeries(s, 3)
+			d3, _ := readSeries(s, 3, types.I32())
 			Expect(d3).To(HaveLen(1))
-			Expect(d3[0]).To(telem.MatchSeriesDataV[int32](2))
-			d1, _ := readSeries(s, 1)
+			Expect(d3[0]).To(MatchSeriesDataV[int32](2))
+			d1, _ := readSeries(s, 1, types.F32())
 			Expect(d1).To(HaveLen(1))
 		})
 
@@ -849,7 +937,7 @@ var _ = Describe("ProgramState", func() {
 			s.Ingest(
 				telem.UnaryFrame[uint32](3, aligned(telem.NewSeriesV[int32](3), 2)),
 			)
-			data, _ := readSeries(s, 3)
+			data, _ := readSeries(s, 3, types.I32())
 			Expect(data).To(HaveLen(2))
 		})
 
@@ -861,7 +949,7 @@ var _ = Describe("ProgramState", func() {
 				))
 			}
 			s.ClearReads()
-			data, _ := readSeries(s, 3)
+			data, _ := readSeries(s, 3, types.I32())
 			Expect(data).To(HaveLen(1))
 		})
 	})
@@ -881,7 +969,7 @@ var _ = Describe("ProgramState", func() {
 				fr, _, changed := s.Flush(telem.Frame[uint32]{}, flushNow)
 				Expect(changed).To(BeTrue())
 				Expect(fr.Get(1).Series).To(HaveLen(1))
-				Expect(fr.Get(1).Series[0]).To(telem.MatchSeriesData(expected))
+				Expect(fr.Get(1).Series[0]).To(MatchSeriesData(expected))
 				Expect(fr.Get(2).Series).To(HaveLen(1))
 				Expect(fr.Get(2).Series[0].DataType).To(Equal(telem.TimestampT))
 			},
@@ -935,11 +1023,11 @@ var _ = Describe("ProgramState", func() {
 // body write (b) or a supplied write stamped behind now (l), at now (n), or ahead (a).
 func writeOrders() []TableEntry {
 	var (
-		entries []TableEntry
+		entries = make([]TableEntry, 0, 4+16+64+256)
 		orders  = []string{""}
 	)
 	for range 4 {
-		var next []string
+		next := make([]string, 0, 4*len(orders))
 		for _, order := range orders {
 			for _, op := range "blna" {
 				next = append(next, order+string(op))

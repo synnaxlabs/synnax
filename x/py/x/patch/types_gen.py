@@ -47,7 +47,8 @@ class Remove(BaseModel):
 
     Attributes:
         path: Is the path to the list or object.
-        key: Is the key of the list entry or the name of the object field.
+        key: Is the key of the list entry or the name of the object field. The key of a
+            string entry is the string.
         guards: Are the variant guards for the path.
     """
 
@@ -61,7 +62,8 @@ class Insert(BaseModel):
 
     Attributes:
         path: Is the path to the list.
-        value: Is the new entry. It is an object with a string key.
+        value: Is the new entry: an object with a string key, or a string that is its
+            own key.
         after: Is the key of the entry that the new entry goes after. The entry goes
             first when absent, and last when no entry has the key.
         guards: Are the variant guards for the path.

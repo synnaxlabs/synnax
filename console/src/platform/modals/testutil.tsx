@@ -7,10 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type connection, type Synnax as Client } from "@synnaxlabs/client";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { type aether } from "@synnaxlabs/pluto/ether";
-import { deep } from "@synnaxlabs/x";
+import type { connection, Synnax as Client } from "@synnaxlabs/client";
+import { type Clock, ClockProvider } from "@synnaxlabs/lyra/hooks";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import type { aether } from "@synnaxlabs/pluto/ether";
+import { deep, TimeStamp } from "@synnaxlabs/x";
 import {
   act,
   fireEvent,
@@ -21,24 +22,27 @@ import {
   type RenderResult,
   screen,
 } from "@testing-library/react";
-import {
-  type FC,
-  type PropsWithChildren,
-  type ReactElement,
-  type ReactNode,
-} from "react";
+import type { FC, PropsWithChildren, ReactElement, ReactNode } from "react";
 import { Provider } from "react-redux";
 
 import { Analytics } from "@/platform/analytics";
+import { Command } from "@/platform/command";
 import { Modals } from "@/platform/modals";
+import { Portal } from "@/platform/portal";
+import { createTestPortal } from "@/platform/portal/testutil";
 import { Session } from "@/session";
 import {
   type ConsolePreloadedState,
   createConsoleWrapper,
   createMinimalStore,
   createSynnaxWrapper,
+  SHORTCUT_OS,
   type TestStore,
 } from "@/testutil";
+
+const PORTAL = createTestPortal().client;
+
+const BINDINGS = Command.createBindings(Modals.COMMANDS);
 
 // Modal content mounts inside an error Boundary that reads the layout slice, so the
 // stack needs a Redux Provider even though modals themselves live in a separate store.
@@ -47,13 +51,29 @@ const store = createMinimalStore({
   preloadedState: deep.freeze(deep.copy(Session.ZERO_STATE)),
 });
 
-const createWrapper = (connectionStatus?: connection.Status): FC<PropsWithChildren> => {
+export interface ModalWrapperOptions {
+  /** Connection status the Synnax context reports; defaults to disconnected. */
+  connectionStatus?: connection.Status;
+  /** Keys for commands a spec provides, beside the modal keys. */
+  bindings?: Record<string, string[]>;
+}
+
+/** Builds the provider stack of {@link Wrapper} with the given options. */
+export const createModalWrapper = ({
+  connectionStatus,
+  bindings,
+}: ModalWrapperOptions = {}): FC<PropsWithChildren> => {
   const Base = createSynnaxWrapper({ client: null, connectionStatus });
+  const keys = { ...BINDINGS, ...bindings };
   const InnerWrapper: FC<PropsWithChildren> = ({ children }): ReactElement => (
     <Base>
-      <Provider store={store}>
-        <Session.Modals.Context>{children}</Session.Modals.Context>
-      </Provider>
+      <Portal.Provider client={PORTAL}>
+        <Provider store={store}>
+          <Shortcut.Provider bindings={keys} os={SHORTCUT_OS}>
+            <Session.Modals.Context>{children}</Session.Modals.Context>
+          </Shortcut.Provider>
+        </Provider>
+      </Portal.Provider>
     </Base>
   );
   InnerWrapper.displayName = "Wrapper";
@@ -62,10 +82,11 @@ const createWrapper = (connectionStatus?: connection.Status): FC<PropsWithChildr
 
 /**
  * The provider stack every modal spec renders within: the proven Pluto-rendering Synnax
- * wrapper (with a null client, since modals never touch the Core), a Redux Provider
- * backing the error Boundary, and the per-window modal store Provider.
+ * wrapper (with a null client, since modals never touch the Core), a portal that cannot
+ * be reached, a Redux Provider backing the error Boundary, the modal keys, and the
+ * per-window modal store Provider.
  */
-export const Wrapper = createWrapper();
+const Wrapper = createModalWrapper();
 
 export interface RenderWithModalsOptions {
   /** Connection status the Synnax context reports; defaults to disconnected. */
@@ -83,7 +104,8 @@ export const renderWithModals = (
   { connectionStatus }: RenderWithModalsOptions = {},
 ): RenderResult =>
   render(<Modals.Stack>{ui}</Modals.Stack>, {
-    wrapper: connectionStatus == null ? Wrapper : createWrapper(connectionStatus),
+    wrapper:
+      connectionStatus == null ? Wrapper : createModalWrapper({ connectionStatus }),
   });
 
 /** The value a modal hook yields, paired with the live store backing it. */
@@ -105,6 +127,18 @@ export const renderModalHook = <T,>(
 };
 
 /**
+ * Presses Escape through the browser driver. A native modal dialog sees only a real key
+ * press, which the browser sends from wherever the focus is.
+ */
+export const pressEscape = async (): Promise<void> => {
+  // jsdom specs import this file too, and vitest/browser loads only in a browser.
+  const { userEvent } = await import("vitest/browser");
+  await act(async () => {
+    await userEvent.keyboard("{Escape}");
+  });
+};
+
+/**
  * Pulls the close callback the store bound into the topmost modal's rendered content.
  */
 export const closeOf = (
@@ -114,16 +148,24 @@ export const closeOf = (
     .close;
 
 export interface RenderModalOpenerOptions extends Pick<RenderOptions, "onCaughtError"> {
-  /** Client backing the console wrapper; null (default) for Core-free specs. */
+  /** Client backing the Console wrapper; null (default) for Core-free specs. */
   client?: Client | null;
   preloadedState?: ConsolePreloadedState;
   store?: TestStore;
-  /** Extra aether components merged over the default console test registry. */
+  /** Extra Aether components merged over the default Console test registry. */
   additionalRegistry?: aether.ComponentRegistry;
   /** Receives every event the modal reports; discards them by default. */
   analytics?: Analytics.Sink;
   /** Extra siblings rendered alongside the modal stack, e.g. CaptureStatuses. */
   extra?: ReactNode;
+  /** Wraps the hook but not the modal stack, such as a context that the hook reads. */
+  provider?: FC<PropsWithChildren>;
+  /** Builds the console stack. Defaults to createConsoleWrapper. */
+  createWrapper?: typeof createConsoleWrapper;
+  /** The keys of the commands the modal provides, for its Shortcut.Provider. */
+  bindings?: Record<string, string[]>;
+  /** The clock that the hook and the modals read; the real clock by default. */
+  clock?: Clock;
 }
 
 export interface ModalOpenerHandle<R> {
@@ -155,22 +197,27 @@ export const renderModalOpener = async <Args extends unknown[], R>(
     onCaughtError,
     analytics = Analytics.NOOP,
     extra,
+    provider: HookProvider,
+    createWrapper = createConsoleWrapper,
+    bindings,
+    clock = () => TimeStamp.now(),
   } = options;
-  const { wrapper: Console, store: resolvedStore } = await createConsoleWrapper({
+  const { wrapper: Console, store: resolvedStore } = await createWrapper({
     client,
     preloadedState,
     store,
     additionalRegistry,
+    bindings,
   });
   const wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Console>
-      <Analytics.Provider sink={analytics}>
-        <Triggers.Provider>
-          {children}
+      <ClockProvider value={clock}>
+        <Analytics.Provider sink={analytics}>
+          {HookProvider == null ? children : <HookProvider>{children}</HookProvider>}
           <Modals.Stack />
           {extra}
-        </Triggers.Provider>
-      </Analytics.Provider>
+        </Analytics.Provider>
+      </ClockProvider>
     </Console>
   );
   const { result, unmount } = renderHook(useOpen, { wrapper, onCaughtError });
@@ -194,7 +241,10 @@ export const renderModalOpener = async <Args extends unknown[], R>(
   };
 };
 
-export interface OpenModalOptions<P> extends Pick<RenderModalOpenerOptions, "extra"> {
+export interface OpenModalOptions<P> extends Pick<
+  RenderModalOpenerOptions,
+  "extra" | "createWrapper" | "clock"
+> {
   client?: Client | null;
   params?: P;
 }
@@ -207,23 +257,25 @@ export interface OpenModalOptions<P> extends Pick<RenderModalOpenerOptions, "ext
  */
 export const openModal = async <P,>(
   useOpen: () => Modals.Opener<P>,
-  { client = null, params, extra }: OpenModalOptions<P> = {},
+  { client = null, params, extra, createWrapper, clock }: OpenModalOptions<P> = {},
 ): Promise<ModalOpenerHandle<void>> =>
   await renderModalOpener(useOpen as () => (params?: P) => void, [params], {
     client,
     extra,
+    createWrapper,
+    clock,
   });
 
 /**
- * Presses the Ctrl+Enter save shortcut through the triggers provider. The provider
- * identifies keys by KeyboardEvent.code and treats a modifier as a held key rather than
- * an event flag, and a button's trigger fires on release.
+ * Presses Ctrl+Enter, the submit key of the spec Shortcut provider, on the focused
+ * element, as a browser sends it.
  */
-export const pressSaveTrigger = (): void => {
-  fireEvent.keyDown(window, { key: "Control", code: "ControlLeft" });
-  fireEvent.keyDown(window, { code: "Enter" });
-  fireEvent.keyUp(window, { code: "Enter" });
-  fireEvent.keyUp(window, { key: "Control", code: "ControlLeft" });
+export const pressSubmit = (): void => {
+  const target = document.activeElement ?? document.body;
+  fireEvent.keyDown(target, { key: "Control", code: "ControlLeft", ctrlKey: true });
+  fireEvent.keyDown(target, { key: "Enter", code: "Enter", ctrlKey: true });
+  fireEvent.keyUp(target, { key: "Enter", code: "Enter", ctrlKey: true });
+  fireEvent.keyUp(target, { key: "Control", code: "ControlLeft" });
 };
 
 /**
@@ -249,9 +301,20 @@ export const findLastButton = (text: string): HTMLButtonElement => {
     .getAllByText(text)
     .map((el) => el.closest<HTMLButtonElement>("button"))
     .filter((b) => b != null);
-  const btn = buttons[buttons.length - 1];
+  const btn = buttons.at(-1);
   if (btn == null) throw new Error(`button with text ${text} not found`);
   return btn;
+};
+
+/**
+ * Finds the surface of the open modal: the box inside its native dialog that holds the
+ * modal's content and class names.
+ */
+export const findSurface = (): HTMLElement => {
+  const dialog = screen.getByRole("dialog", { hidden: true });
+  const surface = dialog.querySelector<HTMLElement>(":scope > .lyra--modal");
+  if (surface == null) throw new Error("modal surface not found");
+  return surface;
 };
 
 /** Finds the icon-only dismiss button a modal Header renders. */
@@ -263,7 +326,7 @@ export const findDismissButton = (): HTMLButtonElement => {
   return btn as HTMLButtonElement;
 };
 
-/** Finds the checkbox input backing the pluto switch field with the given label. */
+/** Finds the checkbox input backing the Pluto switch field with the given label. */
 export const getSwitch = (label: string): HTMLInputElement => {
   const input = screen
     .getByText(label)

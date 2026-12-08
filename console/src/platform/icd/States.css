@@ -1,0 +1,38 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-icd-states__entries {
+    display: grid;
+    grid-template-columns: auto minmax(0, max-content) auto auto;
+    justify-content: start;
+    gap: 0.5rem 1.5rem;
+    align-items: start;
+    margin-top: 1rem;
+}
+
+.console-icd-states__entry {
+    display: contents;
+}
+
+/* The color, name, and value line up with the first word of the entry. */
+.console-icd-states__entry > :not(.console-icd-states__words) {
+    display: flex;
+    align-items: center;
+    height: var(--pluto-height-medium);
+}
+
+/* Each word: its input, then its add and remove buttons, each in its own column. */
+.console-icd-states__words {
+    display: grid;
+    grid-template-columns: 24rem auto auto;
+    gap: 0.5rem;
+    align-items: center;
+}

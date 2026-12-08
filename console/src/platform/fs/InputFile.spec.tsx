@@ -29,7 +29,7 @@ const mocks = vi.hoisted((): { engine: "web" | "tauri" } => ({
   engine: "web",
 }));
 
-vi.mock("@/session/runtime/runtime", async (importOriginal) => {
+vi.mock("@/session/runtime", async (importOriginal) => {
   const { mockRuntimeEngine } = await import("@/testutil/runtime");
   return await mockRuntimeEngine(importOriginal, mocks);
 });
@@ -76,7 +76,7 @@ describe("FS.InputFile", () => {
     vi.restoreAllMocks();
   });
 
-  it("should show the caller's file name without reading anything", async () => {
+  it("should show the caller's filename without reading anything", async () => {
     const onChange = vi.fn();
     await renderWithConsole(
       <FS.InputFile

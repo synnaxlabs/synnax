@@ -10,15 +10,12 @@
 import "zod/compile";
 
 import { ResizeObserver } from "@juggle/resize-observer";
-import { preloadTimeLanguage } from "@synnaxlabs/lyra/testutil";
+import { installDragEvent, preloadTimeLanguage } from "@synnaxlabs/lyra/testutil";
 import { failOnConsoleOutput } from "@synnaxlabs/x/testutil";
-import { shortenKeepAlive } from "@synnaxlabs/x/testutil/keepAlive";
 import { configure } from "@testing-library/react";
 import { afterAll, beforeAll, vi } from "vitest";
 
 import { installTestWebSocket } from "@/testutil/websocket";
-
-shortenKeepAlive();
 
 // Live-Core round-trips share the single test Core with the rest of the suite, so allow
 // more than the 1s waitFor default.
@@ -38,13 +35,15 @@ installTestWebSocket();
 
 preloadTimeLanguage();
 
+installDragEvent();
+
 beforeAll(() => {
   vi.stubGlobal("ResizeObserver", ResizeObserver);
   vi.stubGlobal("OffscreenCanvas", {});
   vi.stubGlobal("IntersectionObserver", MockIntersectionObserver);
-  HTMLElement.prototype.setPointerCapture = () => {};
-  HTMLElement.prototype.releasePointerCapture = () => {};
-  HTMLElement.prototype.hasPointerCapture = () => false;
+  Element.prototype.setPointerCapture = () => {};
+  Element.prototype.releasePointerCapture = () => {};
+  Element.prototype.hasPointerCapture = () => false;
   Element.prototype.scrollIntoView = () => {};
   // jsdom does not implement matchMedia. Every query reports no match and never
   // changes.
@@ -57,6 +56,11 @@ beforeAll(() => {
       removeListener: () => {},
     }),
   );
+  // jsdom has no font set. Fonts never load, so no load event fires.
+  Object.defineProperty(document, "fonts", {
+    value: new EventTarget(),
+    configurable: true,
+  });
 });
 
 afterAll(() => {

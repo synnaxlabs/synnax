@@ -63,13 +63,10 @@ var _ = Describe("Legacy Permission Migration", func() {
 			// format pre-Orc servers persisted.
 			kvDB := DeferClose(memkv.New())
 			db := gorp.Wrap(kvDB)
+			StartRun(db.Run)
 			legacyDB := gorp.Wrap(kvDB, gorp.WithCodec(msgpack.Codec))
-			passwordSvc := MustOpen(
-				password.OpenService(ctx, password.ServiceConfig{DB: db}),
-			)
 			userSvc := MustOpen(user.OpenService(ctx, user.ServiceConfig{
-				DB:       db,
-				Password: passwordSvc,
+				DB: db,
 			}))
 			rootUser := storeLegacyUser(
 				ctx,
@@ -156,7 +153,7 @@ var _ = Describe("Legacy Permission Migration", func() {
 			iter := MustOpen(reader.OpenIterator(gorp.IterOptions{}))
 			legacyCount := 0
 			for iter.First(); iter.Valid(); iter.Next() {
-				v := iter.Value(ctx)
+				v := iter.Value()
 				if v != nil && len(v.Subjects) > 0 {
 					legacyCount++
 				}
@@ -167,12 +164,9 @@ var _ = Describe("Legacy Permission Migration", func() {
 
 	It("Should be idempotent across repeated runs", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
-		passwordSvc := MustOpen(
-			password.OpenService(ctx, password.ServiceConfig{DB: db}),
-		)
+		StartRun(db.Run)
 		userSvc := MustOpen(user.OpenService(ctx, user.ServiceConfig{
-			DB:       db,
-			Password: passwordSvc,
+			DB: db,
 		}))
 		root := storeLegacyUser(ctx, db, user.User{Name: "root", RootUser: true})
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{
@@ -212,12 +206,15 @@ var _ = Describe("Legacy Permission Migration", func() {
 		ctx SpecContext,
 	) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
 		passwordSvc := MustOpen(
-			password.OpenService(ctx, password.ServiceConfig{DB: db}),
+			password.OpenService(ctx, password.ServiceConfig{
+				DB:         db,
+				WeakHashes: new(true),
+			}),
 		)
 		userSvc := MustOpen(user.OpenService(ctx, user.ServiceConfig{
-			DB:       db,
-			Password: passwordSvc,
+			DB: db,
 		}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{
 			DB: db,

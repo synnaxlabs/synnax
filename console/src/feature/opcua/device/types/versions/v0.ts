@@ -1,0 +1,80 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { channel } from "@synnaxlabs/client";
+import { z } from "zod";
+
+const VERSION = "0.0.0";
+
+export const MAKE = "opc";
+export const makeZ = z.literal(MAKE);
+
+const NO_SECURITY_MODE = "None";
+const SIGN_SECURITY_MODE = "Sign";
+const SIGN_AND_ENCRYPT_SECURITY_MODE = "SignAndEncrypt";
+const securityModeZ = z.enum([
+  NO_SECURITY_MODE,
+  SIGN_SECURITY_MODE,
+  SIGN_AND_ENCRYPT_SECURITY_MODE,
+]);
+
+const NO_SECURITY_POLICY = "None";
+export const BASIC128_RSA15_SECURITY_POLICY = "Basic128Rsa15";
+export const BASIC256_SECURITY_POLICY = "Basic256";
+export const BASIC256_SHA256_SECURITY_POLICY = "Basic256Sha256";
+export const AES128_SHA256_RSAOAEP_SECURITY_POLICY = "Aes128_Sha256_RsaOaep";
+export const AES256_SHA256_RSAPSS_SECURITY_POLICY = "Aes256_Sha256_RsaPss";
+const securityPolicyZ = z.enum([
+  NO_SECURITY_POLICY,
+  BASIC128_RSA15_SECURITY_POLICY,
+  BASIC256_SECURITY_POLICY,
+  BASIC256_SHA256_SECURITY_POLICY,
+  AES128_SHA256_RSAOAEP_SECURITY_POLICY,
+  AES256_SHA256_RSAPSS_SECURITY_POLICY,
+]);
+export type SecurityPolicy = z.infer<typeof securityPolicyZ>;
+
+export const connectionConfigZ = z.object({
+  endpoint: z.string(),
+  username: z.string().optional(),
+  password: z.string().optional(),
+  securityMode: securityModeZ,
+  securityPolicy: securityPolicyZ,
+  clientCertificate: z.string().optional(),
+  clientPrivateKey: z.string().optional(),
+  serverCertificate: z.string().optional(),
+});
+export type ConnectionConfig = z.infer<typeof connectionConfigZ>;
+export const ZERO_CONNECTION_CONFIG: ConnectionConfig = {
+  endpoint: "opc.tcp://localhost:4840",
+  securityMode: NO_SECURITY_MODE,
+  securityPolicy: NO_SECURITY_POLICY,
+  username: "",
+  password: "",
+  clientCertificate: "",
+  clientPrivateKey: "",
+  serverCertificate: "",
+};
+
+export const propertiesZ = z.object({
+  version: z.literal(VERSION),
+  connection: connectionConfigZ,
+  read: z.object({
+    index: channel.keyZ,
+    channels: z.record(z.string(), channel.keyZ),
+  }),
+  write: z.object({ channels: z.record(z.string(), channel.keyZ) }),
+});
+export type Properties = z.infer<typeof propertiesZ>;
+export const ZERO_PROPERTIES: Properties = {
+  version: VERSION,
+  connection: ZERO_CONNECTION_CONFIG,
+  read: { index: 0, channels: {} },
+  write: { channels: {} },
+};

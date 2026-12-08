@@ -1,0 +1,675 @@
+---
+title: "Schematics"
+description:
+  "Draw your system with symbols, show live values on it, and connect valves to
+  hardware."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Note } from "@/components/note";
+import { Video } from "@/components/media/Media";
+import { Hero } from "@/components/hero";
+import { Problem } from "@/components/problem";
+import { mdxOverrides } from "@/components/mdxOverrides";
+export const components = mdxOverrides;
+
+<Hero.Hero
+  still="console/schematics/hero"
+  layout="bleed"
+  tone="deep"
+  palette="violet-pink"
+  alt="A schematic of an engine test stand with tanks, valves, and live values"
+/>
+
+A schematic draws your system with symbols for tanks, valves, pumps, and sensors. Each
+symbol can show the latest value of a channel, and an operator can click a valve or a
+button to command hardware. Use a schematic as the operator view of a test stand.
+
+To try one, download the
+[example schematic](https://github.com/synnaxlabs/synnax/blob/main/client/py/examples/control/tpc/schematic.json)
+and drop it on the panels area of the Console.
+
+<Divider.Divider x />
+
+## Create a schematic
+
+1. Click <Icon.Add /> in the tab bar, or press **Ctrl+T** (**Cmd+T** on macOS).
+2. Select **Schematic**.
+
+You can also run the "Create schematic" command from the
+[command palette](/reference/get-started/ui-overview#search-and-command-palette). The
+new schematic opens with editing on.
+
+<Video
+  id="console/schematics/create"
+  label="Create a schematic and add symbols to it"
+/>
+
+<Divider.Divider x />
+
+## Turn editing on and off
+
+Move the pointer over the schematic to show its controls in the top right:
+
+- **Enable editing** (<Icon.Edit />) -> add, move, and configure symbols.
+- **Disable editing** (<Icon.EditOff />) -> stop editing.
+
+A schematic opens with editing on the first time you open it in a window. Turn editing
+off before an operator uses it. While editing is on, a click selects a symbol and does
+not command hardware.
+
+You cannot turn on editing while you have control of the schematic. Open the component
+toolbar and click **Release control and enable editing**.
+
+<Divider.Divider x />
+
+## Add symbols
+
+1. Turn on editing.
+2. Press **V** to open the component toolbar, then select the **Symbols** tab.
+3. Search for a symbol, or select a group: **General**, **Vessels**, **Valves**,
+   **Pumps**, **Flowmeters**, **Process**, **Safety**, or **Fittings**.
+4. Click a symbol to add it at the center of the view, or drag it to a position.
+
+A symbol that you click is selected, and the **Symbols** tab stays open. The next click
+adds a symbol to the right of it, until you move that symbol. At the edge of the view,
+the next symbol starts a new row below. The schematic gets the keyboard focus, so you
+can press **Ctrl+D** or **R** on the new symbol at once.
+
+To draw your own symbol, see [custom symbols](/reference/visualize/custom-symbols).
+
+### Duplicate symbols
+
+Select one or more symbols and press **Ctrl+D** (**Cmd+D** on macOS), or right-click and
+click **Duplicate**. The copy goes to the right of the selection and becomes the
+selection. A line between two copied symbols is copied too. Move the copy and press
+**Ctrl+D** again: each next copy moves by the same amount, so the copies stay evenly
+spaced.
+
+Hold **Alt** (**Option** on macOS) while you drag symbols to leave a copy where they
+were. The copy keeps the lines to the symbols that you did not drag. The next **Ctrl+D**
+moves a copy by the same amount as the drag.
+
+<Divider.Divider x />
+
+## Drop channels on a schematic
+
+Turn on editing, then drag channels from the <Icon.Channel /> channels toolbar onto the
+schematic. Each channel adds a symbol that shows it:
+
+- A numeric channel -> a **Value**.
+- A `string`, `json`, or `bytes` channel -> a **Text display**.
+- A `<name>_cmd` and a `<name>_state` channel of the same data type, dragged together ->
+  one **Valve** for `uint8`, or one **Setpoint** for another numeric type. The symbol
+  writes to the `_cmd` channel and shows the `_state` channel.
+
+Index channels and `uuid` channels add no symbol. Each symbol takes the channel name as
+its label, and a pair takes `<name>`. The first symbol goes with its top left corner at
+the pointer, and the others go below it in a column. The new symbols are selected, the
+schematic gets the keyboard focus, and one undo removes them all.
+
+To bind a symbol that is on the schematic, drop a channel on it. A channel whose name
+ends in `_cmd` becomes its command channel, and another channel becomes its state
+channel. Drop a pair to set both. A channel that the symbol cannot show adds a new
+symbol.
+
+For a different symbol, [change its type](#change-the-type-of-a-symbol). The new symbol
+keeps the channels.
+
+<Divider.Divider x />
+
+## Connect symbols
+
+Move the pointer over a symbol to show its handles. Drag from one handle to a handle of
+a different symbol to draw a connection line.
+
+<Video id="console/schematics/connections" label="Connect two symbols on a schematic" />
+
+<Divider.Divider x />
+
+## Edit lines
+
+With editing on:
+
+- Drag a line to slide the part under the pointer. The line is selected when you let go.
+  A click only selects it.
+- Hold **Alt** (**Option** on macOS) and drag a line to draw a branch out of it.
+- Drop a new line on a handle that holds a line to join that line through a new tee,
+  just out from the handle. A handle holds one line. In an older schematic, a handle can
+  hold more than one line. When you first turn on editing, each such handle becomes a
+  tee. Undo does not take this change back.
+- Select a line, then drag the grip at one of its ends to move that end. At a tee, the
+  grip sits back from the tee. Let go on empty canvas to put the end back.
+- Drag a tee to move it. Move the pointer over a tee to show the lines that move with
+  it.
+
+While you draw a line or move its end, each tee shows as a ring. A filled dot shows
+where a tee forms, and a tee that goes away when you let go hides. A line that you draw
+never moves the other lines.
+
+<Divider.Divider x />
+
+## Show a live value
+
+1. Add a **Value** symbol from the **General** group.
+2. Select it, then open the **Properties** tab of the component toolbar.
+3. On the **Telemetry** tab, select the **Channel**.
+
+You can also [drop the channel](#drop-channels-on-a-schematic) on the schematic. The
+symbol shows the latest value of the channel. To set the number format and when the
+value shows as stale, see the [Telemetry tab](#telemetry-tab).
+
+<Video
+  id="console/schematics/value"
+  label="Show the live value of a channel on a schematic"
+/>
+
+<Divider.Divider x />
+
+## See the channels and last sample of a symbol
+
+With editing off, move the pointer over a symbol to show its tooltip. The tooltip lists
+the channels of the symbol and their data types, and settings such as the mode, the
+click delay, and the stale timeout. **Sample age** shows the time since the last sample
+of the channel arrived.
+
+To hide the tooltips, click <Icon.Tooltip /> (**Hide tooltips**) in the controls of the
+schematic. Click it again to show them.
+
+<Video
+  id="console/schematics/tooltip"
+  label="The tooltip of a symbol with its channels and last sample"
+/>
+
+<Divider.Divider x />
+
+## Connect a valve to hardware
+
+1. Add a valve, a pump, or a switch.
+2. Select it, then open the **Telemetry** tab of its properties.
+3. Under **Source**, keep **Channel**, then select the channel that reports the position
+   of the valve.
+4. Open the **Control** tab. Under **Command**, select the **Channel** that the Console
+   writes to when an operator clicks the valve.
+
+To command the valve, turn off editing and click the valve. To take and release control,
+and to see what each symbol writes, see [manual control](/reference/control/manual).
+
+<Divider.Divider x />
+
+## Show the device state on a setpoint
+
+A **Setpoint**, **Text input**, or **Select** symbol shows the last value written to its
+command channel. To also show the value that the device reports, give the symbol a state
+channel:
+
+1. Select the symbol, then open the **Control** tab of its properties.
+2. Under **Command**, select the **Channel** that the Console writes to when an operator
+   clicks **Set**.
+3. Under **State**, select the **Channel** that reports the value of the device.
+
+The reported value shows under the field. For a text input, the **State** list shows
+only `string`, `json`, and `bytes` channels. To send a value, see
+[manual control](/reference/control/manual#set-a-value-and-read-back-the-device-state).
+
+<Divider.Divider x />
+
+## Select and arrange symbols
+
+While editing is on, the controls have two modes: **Select** and **Pan**. In **Select**
+mode, drag a box to select every symbol inside it. Hold **Shift** and click to add a
+symbol to the selection or remove it.
+
+With two or more items selected, the **Properties** tab shows a tab for each kind of
+setting that a selected item has:
+
+- **Arrange** -> align and rotate the symbols, and space them evenly. **Route** resets
+  the paths of the selected lines.
+- **Style** -> one **Color** field that sets the main color of each item, such as the
+  color of a valve or the stroke of a line. **Stroke**, **Fill**, and **Text** show for
+  items where they are a second color, such as the fill of a tank. The **Selection**
+  swatches list each color in use. Change a swatch to recolor every item that uses it.
+  **Symbol size** and **Line style** are also on this tab.
+- **Label** -> the labels of the symbols and the lines.
+- **Telemetry** -> **Staleness** and **Number format**.
+- **Control** -> the control chip.
+
+A change applies only to the items that have the setting. A section that applies to some
+of the items tells how many, such as "2 of 5". A field shows **Mixed** when the items
+have different values.
+
+Align keeps one symbol still: the symbol that you right-click, or the symbol under the
+pointer when you press an align key. Otherwise, the others align to a locked symbol in
+the selection, which never moves. **Space evenly** keeps the first and last symbols
+still, and puts the others on the grid. Under **Spacing**, **Gap across** and **Gap
+down** show the space between the symbols. Type a gap to space them exactly from the
+symbol that stays still. Drag the field to change every gap in grid steps, or hold
+**Alt** (**Option** on macOS) to change it in pixels.
+
+### Work with groups
+
+To group symbols, select them and press **Ctrl+G**. A click on a symbol in a group
+selects the whole group, with the lines between its symbols. A drag moves the group.
+
+Double-click a symbol in a group to select it alone. A dashed outline shows the group
+you are in. A drag then moves only that symbol, and the group box changes size to fit.
+Press **Esc** to select the group again.
+
+### Lock symbols
+
+Lock a symbol or a group so that it does not move by accident. Right-click it and select
+**Lock**, or select it and press **Ctrl+Shift+L**.
+
+While editing is on, a click or a drag on a locked symbol acts on the empty schematic,
+so you can drag a selection box from it. Box selection, **Ctrl+A**, **Select
+connected**, and **Select same kind** skip locked symbols. You can still connect lines
+to a locked symbol.
+
+Right-click a locked symbol to select it. Its menu has **Copy**, **Copy properties**,
+**Unlock**, and the symbol actions, but no **Cut**, **Delete**, or **Arrange**. You can
+still change its channels, label, and colors in the **Properties** tab. A pasted copy is
+not locked.
+
+To unlock all symbols, right-click the empty schematic and select **Unlock all**. A lock
+has no effect while editing is off.
+
+### Order and flip symbols
+
+Right-click a symbol or a line and open **Arrange** for the order and flip actions:
+
+- **Bring to front** and **Send to back** -> move the selection over every other symbol,
+  or under the lines.
+- **Bring forward** and **Send backward** -> move the selection one step past the next
+  symbol or group that it overlaps, or past the lines.
+- **Flip horizontal** and **Flip vertical** -> draw each symbol mirrored. One symbol
+  flips in place, and its lines stay where they are. Two or more symbols also trade
+  places across the center of the selection.
+
+On a line, **Arrange** holds only the order actions. Where two lines cross, the line in
+front draws over the other. A new symbol lands over the symbols of its kind. A locked
+symbol, or a symbol in a locked group, does not move in the order or flip. The order and
+flip keys work only while the schematic has the focus.
+
+### Use the layers panel
+
+While editing is on, the **Layers** panel at the top left lists the symbols and groups,
+with the symbol in front first. A group lists its symbols, then a **Lines** item with
+the lines inside the group. The **Lines** item at the top holds the lines that join two
+groups or are in no group. Click <Icon.Layers /> to hide or show the panel. Drag its
+right edge to change its width.
+
+- Click an item to select it. A click on a group or a **Lines** item selects all that it
+  holds and opens it. Click the arrow to only open or close it.
+- Hold **Ctrl** (**Cmd** on macOS) and click to add an item to the selection or remove
+  it. Hold **Shift** and click to add all the items between two items.
+- Double-click an item to open the **Properties** tab.
+- Drag a symbol or a group up or down to change the order. Drop it on the middle of a
+  group to move it into that group.
+- Right-click an item for **Rename**, **Zoom to selection**, and the actions of the
+  selection. **Rename** changes the label of a symbol or the name of a group.
+- Click <Icon.Lock /> on an item to lock it, or <Icon.Unlock /> to unlock it.
+- Click <Icon.Search /> and type to show only the items whose name has the text.
+- Click empty space in the panel to clear the selection. Right-click it for **Expand
+  all**, **Collapse all**, and the actions of the empty schematic.
+
+When you select symbols on the schematic, the panel opens the groups that hold them.
+
+### Snap to the grid
+
+While editing is on, a symbol snaps to a 6 px grid when you drag it. Click <Icon.Snap />
+(**Snap**) or press **Ctrl+'** (**Cmd+'** on macOS) to turn snapping on or off for the
+schematic. Hold **Ctrl** (**Cmd** on macOS) during a drag to move a symbol without
+snapping, or to snap while snapping is off.
+
+The button left of <Icon.Snap /> picks the part of a symbol that snaps:
+
+- **Box** -> the top left corner of the symbol.
+- **Handles** -> the handles of the symbol, so lines between symbols stay straight.
+- **Partner** -> the handles, but a handle near the line through the handle at the other
+  end of its line snaps to that line first. A dashed guide shows the match. This is the
+  default.
+
+The arrow keys move the selection to the next grid line. Hold **Shift** to move it 1 px.
+While snapping is off, the arrow keys move 1 px, and **Shift** moves one grid step.
+
+<Video
+  id="console/schematics/align-items"
+  label="Align several symbols on a schematic"
+/>
+
+<Video
+  id="console/schematics/edit-several-elements"
+  label="Edit the properties of several symbols at one time"
+/>
+
+### Copy properties to other symbols
+
+1. Turn on editing, right-click a symbol, and click **Copy properties**. Or select the
+   symbol and press **Ctrl+Alt+C** (**Cmd+Option+C** on macOS).
+2. Select the symbols to change, right-click one of them, and click **Paste
+   properties** > **All**, or press **Ctrl+Alt+V** (**Cmd+Option+V** on macOS).
+
+To paste only some of the properties, click **Style**, **Label**, **Telemetry**, or
+**Control** under **Paste properties**. A paste does not copy channels, label text, or
+the position, and skips each property that a symbol does not have. One undo reverses it.
+**Copy** and **Paste** keep their own clipboard, so copied properties do not replace
+copied symbols.
+
+<Divider.Divider x />
+
+## Change the type of a symbol
+
+1. Turn on editing and select one or more symbols.
+2. In the header of the component toolbar, click **Change** next to the symbol name.
+3. On the **Symbols** tab, click the new symbol.
+
+The new symbol keeps the label and colors that it accepts, and its channels. A **Value**
+that changes to a valve shows the same channel, and a **Setpoint** that changes to a
+valve also keeps its command channel. A label that still shows the default name of the
+old symbol changes to the name of the new symbol. One undo reverses the change for the
+whole selection. To stop without a change, click **Cancel**.
+
+You cannot change a group. You can change a locked symbol.
+
+<Divider.Divider x />
+
+## Link to other views
+
+Use an **Off page** symbol from the **General** group to open a different schematic,
+line plot, log, or table of the same project.
+
+1. Add an **Off page** symbol and select it.
+2. Under **Navigation**, select the **Page** to open.
+3. Set **Click mode** to **Single** or **Double**.
+
+When editing is off, a click or double-click on the symbol opens the page in a tab.
+
+<Divider.Divider x />
+
+## Reference
+
+### Component toolbar
+
+Press **V** or double-click the schematic to open the component toolbar. The header has
+the buttons <Icon.Export /> (**Export layout**) and <Icon.Link /> (**Copy link**).
+Synnax Desktop does not show **Copy link**. See [share](/reference/visualize/share).
+
+Only users with permission to edit the schematic see the tabs **Symbols**,
+**Properties**, and **Control**.
+
+### Navigate the canvas
+
+| Action      | Editing off | Select mode     | Pan mode        |
+| ----------- | ----------- | --------------- | --------------- |
+| Drag        | Nothing     | Select a region | Pan             |
+| Shift+drag  | Pan         | Pan             | Pan             |
+| Middle-drag | Nothing     | Nothing         | Pan             |
+| Alt+drag    | Nothing     | Select a region | Select a region |
+| Scroll      | Zoom        | Zoom            | Zoom            |
+
+Zoom goes from 25% to 400%. Click <Icon.Expand /> (**Fit view to contents**) to show
+every symbol. Hold **Ctrl** (**Cmd** on macOS) and click an empty part of the schematic
+to do the same. A fit never zooms in past 100%. Click the zoom level beside it for
+**Zoom in**, **Zoom out**, **Zoom to fit**, **Zoom to selection**, and **Zoom to 100%**.
+
+| Shortcut       | Action                                               |
+| -------------- | ---------------------------------------------------- |
+| Ctrl+=, Ctrl+- | Zoom in and out.                                     |
+| Shift+1        | Zoom to fit.                                         |
+| Shift+2        | Zoom to the selection, up to 200%, or fit with none. |
+| Shift+0        | Zoom to 100%.                                        |
+
+These work while the schematic has the focus, with editing on or off. As in a browser,
+**Ctrl+Shift+=** (**Ctrl++**) and **Ctrl+Shift+-** also zoom in and out.
+
+### Properties tabs
+
+The **Properties** tab shows different tabs for each kind of symbol.
+
+| Tabs                             | Symbols                                                                                                                                                                                                           |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Telemetry, Control, Style, Label | Valves other than check valves and regulators, pumps, compressors, agitators, rotary mixers, switches, the thruster, and custom symbols with a click or a command                                                 |
+| Telemetry, Style, Label, Redline | Value                                                                                                                                                                                                             |
+| Telemetry, Style, Label          | Gauge, state indicator, text display, scale, lights, check valves, regulators, flowmeters, heat exchangers, static mixers, junctions, safety symbols, other fittings, and custom symbols with no click or command |
+| Control, Style, Label            | Buttons, setpoints, text inputs, selects                                                                                                                                                                          |
+| Style, Label, Fill               | Tanks                                                                                                                                                                                                             |
+| No tabs                          | Shapes, such as lines and text boxes                                                                                                                                                                              |
+
+### Style tab
+
+| Group      | Fields                                                                                         |
+| ---------- | ---------------------------------------------------------------------------------------------- |
+| Appearance | **Stroke** and **Scale**. A value symbol also has **Fill**, **Text**, **Size**, and **Width**. |
+
+A valve, pump, switch, light, or custom symbol has **Color**, **Scale**, **Motion**, and
+**Orientation** under **Appearance**. **Motion** turns the motion of the symbol on or
+off. **Orientation** sets the direction of the symbol. For a normally open solenoid
+valve, add the **Normally open solenoid** symbol from the **Valves** group.
+
+### Label tab
+
+The **Label** tab has **Text**, **Wrap width**, **Size**, **Alignment**, **Direction**,
+and **Position**, the side of the symbol that the label is on.
+
+### Telemetry tab
+
+| Group     | Field            | Description                                                                           |
+| --------- | ---------------- | ------------------------------------------------------------------------------------- |
+| Source    | Channel          | The channel to show.                                                                  |
+| Source    | Averaging window | Shows the mean of the last N samples, from 1 to 100. The stored data does not change. |
+| Range     | Range            | On a gauge or a scale, the values at its start and its end.                           |
+| Format    | Notation         | Standard, scientific, or engineering.                                                 |
+| Format    | Precision        | The number of decimal places, from 0 to 17. Default 2.                                |
+| Format    | Units            | The text after the value, such as `psi`.                                              |
+| Staleness | Timeout          | The time with no new sample before the symbol is stale, such as `5s` or `1min 30s`.   |
+
+**Timeout** is 5 seconds by default, and 1 second at least. A number with no unit is in
+seconds. A value under 1 second shows a message and does not save.
+
+A valve, pump, switch, light, or custom symbol reads each of its states from a
+**Source**: a **Channel**, or a **Local** value that the schematic holds. A state also
+has an **Enumeration** that names and colors its values, and a **Default**, the value
+that the symbol shows before data arrives. A state that no command writes, such as the
+state of a light, also has a **Threshold**. A value from its start up to, but not
+including, its end reads as 1, and any other value as 0. **Reset** gives the fields of a
+state the values of its symbol. The channels that commands write are on the
+[Control tab](#control-tab). See the
+[node properties](/reference/visualize/custom-symbols#node-properties) of a custom
+symbol.
+
+<Note.Note variant="info">
+  A symbol is stale when no new sample has arrived within the timeout. A stale symbol
+  shows a clock indicator and keeps its colors. Give it a timeout longer than the
+  longest gap you expect between changes.
+</Note.Note>
+
+### Control tab
+
+A symbol with a click or a command has a **Control** tab: the symbols in the first row
+of the [Properties tabs](#properties-tabs) table. It has these fields:
+
+| Section  | Field        | Description                                                                                       |
+| -------- | ------------ | ------------------------------------------------------------------------------------------------- |
+| Commands | A state      | The channel that the commands of the state write. A state with a **Local** source has no channel. |
+| Commands | A command    | The channel that a command with no state writes.                                                  |
+| Commands | Control chip | Shows the chip that tells who has control of the channel.                                         |
+| Clicks   | Clickable    | When off, a click on the symbol does nothing.                                                     |
+| Clicks   | Delay        | The time that an operator must press and hold before the symbol writes.                           |
+
+A symbol with one command target names the section **Command** and the field
+**Channel**.
+
+A symbol with a command but no click, such as the thruster, has no **Clicks** section.
+
+Setpoints, text inputs, and selects have these fields:
+
+| Section   | Field        | Description                                                                |
+| --------- | ------------ | -------------------------------------------------------------------------- |
+| State     | Channel      | The channel that reports the value of the device.                          |
+| Command   | Channel      | The channel that the Console writes to when an operator clicks the symbol. |
+| Command   | Delay        | The time that an operator must press and hold before the symbol writes.    |
+| Command   | Control chip | Shows the chip that tells who has control of the channel.                  |
+| Staleness | Timeout      | The same as on the [Telemetry tab](#telemetry-tab).                        |
+
+On a setpoint, text input, or select, the state channel sets the value under the field.
+A select also has an **Enumeration** under **State**. See [enumerations](#enumerations).
+
+**Delay** is a duration, such as `500ms` or `2.5s`. A number with no unit is in
+milliseconds.
+
+A button has these fields:
+
+| Section   | Field        | Description                                                                                   |
+| --------- | ------------ | --------------------------------------------------------------------------------------------- |
+| Command   | Channel      | The channel that the Console writes to when an operator clicks the button.                    |
+| Command   | Control chip | Shows the chip that tells who has control of the channel.                                     |
+| Actuation | Mode         | **Fire** (the default), **Momentary**, or **Pulse**.                                          |
+| Actuation | Delay        | The time that an operator must press and hold before the button writes. Not on **Momentary**. |
+
+A button has no label at first. Set its **Text** on the **Label** tab. Press Enter in
+the field to start a new line. A label wraps at its **Wrap width**, which is 150 px at
+first. For what each mode writes, see [manual control](/reference/control/manual).
+
+### Enumerations
+
+A select and a state indicator draw the entries of an enumeration: a set of states, each
+with a name, a value, and a color. Many symbols can use one enumeration, and a change to
+it shows on each of them.
+
+Pick the enumeration under **Enumeration**: on the **Telemetry** tab of a state
+indicator, or on the **Control** tab of a select. To make one, click **New
+enumeration**, or type a name in the search, such as Fan, and click **Create enumeration
+"Fan"**. Give it its entries, each with a name, a value, and a color, then click
+**Create**. Two entries cannot have the same value. To change an enumeration,
+right-click it in the list and click **Edit**. The editor tells how many schematics the
+change affects.
+
+A state indicator shows the entry that matches the value of its channel. The value must
+match exactly. When no entry matches, or the symbol has no enumeration, it shows
+**Unknown**. A select with no enumeration lists no options.
+
+### Redline tab
+
+A value symbol can change its background color when the value passes a threshold. See
+[redlines](/reference/alarms/redlines).
+
+### Schematic control settings
+
+The **Control** tab of the component toolbar applies to the whole schematic, in this
+Console window only.
+
+| Field                     | Default | Description                                                       |
+| ------------------------- | ------- | ----------------------------------------------------------------- |
+| Control authority         | 1       | The authority of this schematic over its channels, from 0 to 255. |
+| Show control state legend | On      | Shows the legend of who has control of each channel.              |
+
+### Keyboard shortcuts
+
+These work while editing is on. On macOS, use **Cmd** for **Ctrl** and **Option** for
+**Alt**.
+
+| Shortcut                 | Action                                        |
+| ------------------------ | --------------------------------------------- |
+| Ctrl+A                   | Select all.                                   |
+| Ctrl+Alt+A               | Select each symbol and line of the same kind. |
+| Esc                      | Clear the selection.                          |
+| Ctrl+C, Ctrl+V           | Copy and paste.                               |
+| Ctrl+X                   | Cut.                                          |
+| Ctrl+D                   | Duplicate the selection.                      |
+| Ctrl+Z                   | Undo.                                         |
+| Ctrl+Shift+Z             | Redo.                                         |
+| Ctrl+G                   | Group the selection.                          |
+| Ctrl+Shift+G             | Ungroup.                                      |
+| Ctrl+Shift+L             | Lock the selection, or unlock it.             |
+| R, Shift+R               | Rotate right and left.                        |
+| Alt+A, Alt+H, Alt+D      | Align left, center, and right.                |
+| Alt+W, Alt+V, Alt+S      | Align top, middle, and bottom.                |
+| Alt+Shift+H, Alt+Shift+V | Space evenly across and down.                 |
+| Ctrl+Alt+C, Ctrl+Alt+V   | Copy and paste properties.                    |
+| Shift+H, Shift+V         | Flip horizontal and vertical.                 |
+| ], [                     | Bring to front and send to back.              |
+| Alt+], Alt+[             | Bring forward and send backward.              |
+| Shift+F10, Menu          | Open the menu of the selection.               |
+| Delete, Backspace        | Delete the selection.                         |
+| Ctrl+'                   | Turn snapping on or off.                      |
+
+R, the Alt keys, Ctrl+D, Ctrl+Alt+A, Ctrl+Alt+C, Ctrl+Alt+V, and the menu keys work only
+while the schematic has the focus. Elsewhere, R opens the Ranges toolbar. The menu keys
+also work while editing is off.
+
+Right-click a symbol, a line, or the empty schematic for a menu of the actions that
+apply to it. A symbol that reads a numeric channel has **Open line plot** at the top, in
+view mode too. **Duplicate** copies the selected symbols to their right. **Align** holds
+the align and space evenly actions, and **Arrange** holds the rotate actions. On a
+symbol or a line, **Select connected** adds the line joined to it, and a second click
+adds every symbol and line joined to that. **Select same kind** adds each symbol and
+line of the same kind.
+
+**Arrange** > **Straighten lines** straightens each selected line and each line that
+leaves the selection. It moves a selected symbol to the symbol at the other end of the
+line, and never moves a locked symbol or a symbol in a locked group. **Copy properties**
+and **Paste properties** copy the look of one item to others. See
+[copy properties to other symbols](#copy-properties-to-other-symbols).
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+### A valve does nothing when I click it
+
+<Problem.Body>
+<Problem.Fix>
+
+See
+[Control troubleshooting](/reference/control/troubleshooting#a-click-on-a-valve-does-nothing)
+for the causes and their fixes.
+
+</Problem.Fix>
+</Problem.Body>
+
+### I cannot turn on editing
+
+<Problem.Body>
+<Problem.Cause>
+
+You have control of the schematic.
+
+</Problem.Cause>
+<Problem.Fix>
+
+1. Open the component toolbar.
+2. Click **Release control and enable editing**.
+
+</Problem.Fix>
+</Problem.Body>
+
+### The component toolbar has no Symbols tab
+
+<Problem.Body>
+<Problem.Cause>
+
+You do not have permission to edit the schematic.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Ask an administrator for access.
+
+</Problem.Fix>
+</Problem.Body>
+
+### A symbol shows the stale indicator
+
+<Problem.Body>
+<Problem.Cause>
+
+No new sample arrived within the **Timeout** on the [Telemetry tab](#telemetry-tab).
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check that a task or a script writes to the channel.
+
+</Problem.Fix>
+</Problem.Body>

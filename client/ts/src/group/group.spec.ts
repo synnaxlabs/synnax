@@ -14,8 +14,8 @@ import { channel } from "@/channel";
 import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
-import { type resource } from "@/resource";
-import { createTestClient, newVirtualChannel } from "@/testutil";
+import type { resource } from "@/resource";
+import { createTestClient, expectLive, newVirtualChannel } from "@/testutil";
 
 const client = createTestClient();
 
@@ -25,7 +25,7 @@ const createTopLevel = async (): Promise<group.Group> =>
 const createChain = async (): Promise<group.Group[]> => {
   const root = await createTopLevel();
   const mid = await client.groups.create({
-    name: "mid",
+    name: `mid-${id.create()}`,
     parent: group.resourceID(root.key),
   });
   const leaf = await client.groups.create({
@@ -42,7 +42,7 @@ describe("Group", () => {
     it("should build a create request", () => {
       expect(client.groups.createRequest({ name: "Pumps", parent: RACK })).toEqual({
         endpoint: "/group/create",
-        payload: { name: "Pumps", parent: RACK },
+        payload: { groups: [{ name: "Pumps", parent: RACK }] },
       });
     });
     it("should write a group with a key to the cache, and roll the write back", () => {
@@ -85,13 +85,23 @@ describe("Group", () => {
       expect(client.groups.setParentRequest([KEY, KEY2], RACK)).toEqual([
         {
           endpoint: "/group/dispatch",
-          payload: { key: KEY, actions: [group.setParent({ parent: RACK })] },
+          payload: {
+            key: KEY,
+            dispatchKey: expect.any(String),
+            actions: [group.setParent({ parent: RACK })],
+          },
           apply: expect.any(Function),
+          applyResponse: expect.any(Function),
         },
         {
           endpoint: "/group/dispatch",
-          payload: { key: KEY2, actions: [group.setParent({ parent: RACK })] },
+          payload: {
+            key: KEY2,
+            dispatchKey: expect.any(String),
+            actions: [group.setParent({ parent: RACK })],
+          },
           apply: expect.any(Function),
+          applyResponse: expect.any(Function),
         },
       ]);
     });
@@ -100,6 +110,18 @@ describe("Group", () => {
       expect(entry.payload.actions).toEqual([
         { type: "set_parent", setParent: { parent: undefined } },
       ]);
+    });
+    it("should build a rename dispatch entry", () => {
+      expect(client.groups.renameRequest(KEY, "Pumps")).toEqual({
+        endpoint: "/group/dispatch",
+        payload: {
+          key: KEY,
+          dispatchKey: expect.any(String),
+          actions: [group.set({ path: ["name"], value: "Pumps" })],
+        },
+        apply: expect.any(Function),
+        applyResponse: expect.any(Function),
+      });
     });
   });
   describe("create", () => {
@@ -160,8 +182,12 @@ describe("Group", () => {
         name: "leaf",
         parent: group.resourceID(mid.key),
       });
-      const ancestors = await client.groups.retrieveAncestors(leaf.key);
+      const ancestors = await client.groups.retrieve({ ancestorsOf: leaf.key });
       expect(ancestors.map((g) => g.key).sort()).toEqual([top.key, mid.key].sort());
+    });
+    it("should retrieve no ancestors for an empty list of groups", async () => {
+      await createTopLevel();
+      expect(await client.groups.retrieve({ ancestorsOf: [] })).toEqual([]);
     });
     it("should keep a parent query live as a matching group lands", async () => {
       const parent = await createTopLevel();
@@ -244,7 +270,7 @@ describe("Group", () => {
     it("should give the same groups as the Core", async () => {
       const [, mid, leaf] = await createChain();
       expect(client.groups.getCachedAncestors([leaf.key, mid.key])).toEqual(
-        await client.groups.retrieveAncestors([leaf.key, mid.key]),
+        await client.groups.retrieve({ ancestorsOf: [leaf.key, mid.key] }),
       );
     });
     it("should return undefined when a group above is not cached", async () => {
@@ -254,17 +280,44 @@ describe("Group", () => {
       expect(other.groups.getCachedAncestors(leaf.key)).toBeUndefined();
     });
   });
+  describe("getCachedPath", () => {
+    it("should return the names of the group and each group above it from the top", async () => {
+      const [root, mid, leaf] = await createChain();
+      expect(client.groups.getCachedPath(leaf.key)).toEqual([
+        root.name,
+        mid.name,
+        leaf.name,
+      ]);
+    });
+    it("should return undefined when a group above is not cached", async () => {
+      const [, , leaf] = await createChain();
+      const other = createTestClient();
+      await other.groups.retrieve({ key: leaf.key });
+      expect(other.groups.getCachedPath(leaf.key)).toBeUndefined();
+    });
+    it("should return undefined when the chain comes back to a group it passed", () => {
+      // A v0.62 Core could store a chain that comes back, and sends it as stored.
+      const [a, b] = [uuid.create(), uuid.create()];
+      const other = createTestClient();
+      other.groups.store.ingest([
+        { key: a, name: "a", scope: "channel", parent: group.resourceID(b) },
+        { key: b, name: "b", scope: "channel", parent: group.resourceID(a) },
+      ]);
+      expect(other.groups.getCachedPath(a)).toBeUndefined();
+    });
+  });
   describe("onAncestorsChange", () => {
     it("should call the handler after a rename or a move above the group", async () => {
       const [root, mid, leaf] = await createChain();
       const handler = vi.fn();
       const stop = client.groups.onAncestorsChange(leaf.key, handler);
-      await client.groups.rename(root.key, "renamed");
+      const renamed = `renamed-${id.create()}`;
+      await client.groups.rename(root.key, renamed);
       await expect
         .poll(() => handler.mock.lastCall?.[0])
         .toEqual([
           expect.objectContaining({ key: mid.key }),
-          expect.objectContaining({ key: root.key, name: "renamed" }),
+          expect.objectContaining({ key: root.key, name: renamed }),
         ]);
       await client.groups.setParent(mid.key, null);
       await expect
@@ -323,9 +376,9 @@ describe("Group", () => {
       await expect(
         client.groups.setParent(parent.key, group.resourceID(child.key)),
       ).rejects.toThrow("would form a cycle");
-      expect(client.groups.watch(parent.key).getCached()).toEqual(
-        expect.objectContaining({ parent: undefined }),
-      );
+      expect(
+        expectLive(client.groups.watch(parent.key).getCached()).parent,
+      ).toBeUndefined();
     });
   });
   describe("moveRequests", () => {
@@ -386,7 +439,11 @@ describe("Group", () => {
       });
       const key = uuid.create();
       await client.batch.send([
-        client.groups.createRequest({ key, name: "Batched", scope: "channel" }),
+        client.groups.createRequest({
+          key,
+          name: `batched-${id.create()}`,
+          scope: "channel",
+        }),
         ...client.channels.setGroupRequest(ch.key, key),
       ]);
       expect(

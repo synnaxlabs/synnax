@@ -11,9 +11,13 @@ package lsp
 
 import (
 	"context"
+	"sort"
 	"strings"
+	"sync"
 
+	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/x/debounce"
 	"github.com/synnaxlabs/x/diagnostics"
@@ -45,6 +49,83 @@ type document struct {
 	analyzed  string
 	Version   int32
 	debouncer *debounce.Debouncer
+	wordChars lsp.WordChars
+	// tokens is shared by every snapshot of the document.
+	tokens *tokenCache
+}
+
+// contentTokens are the tokens of one content and of the placeholders of its format
+// strings, and the dotted names of each.
+type contentTokens struct {
+	tokens []antlr.Token
+	paths  []pathToken
+	// placeholders holds the tokens of each placeholder, placed in the content.
+	placeholders     [][]antlr.Token
+	placeholderPaths []pathToken
+}
+
+// tokenCache holds the tokens of one content until the content changes. The semantic
+// tokens, a rename, and each lookup by position share them.
+type tokenCache struct {
+	// cfg is the lexer configuration of the content.
+	cfg     parser.Config
+	mu      sync.Mutex
+	content string
+	lexed   bool
+	contentTokens
+}
+
+// of returns the tokens of content. Callers must not change them.
+func (c *tokenCache) of(content string) contentTokens {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.lexed || c.content != content {
+		tokens := tokenizeContent(content, c.cfg)
+		placeholders := placeholderTokens(tokens, c.cfg)
+		placeholderPaths := make([]pathToken, 0, len(placeholders))
+		for _, inner := range placeholders {
+			placeholderPaths = append(placeholderPaths, linePaths(inner)...)
+		}
+		c.content, c.lexed = content, true
+		c.contentTokens = contentTokens{
+			tokens:           tokens,
+			paths:            linePaths(tokens),
+			placeholders:     placeholders,
+			placeholderPaths: placeholderPaths,
+		}
+	}
+	return c.contentTokens
+}
+
+// pathAt returns the dotted name whose text holds pos, in code or in a placeholder of a
+// format string.
+func (d *document) pathAt(pos protocol.Position) (pathToken, bool) {
+	lexed := d.tokens.of(d.displayContent())
+	if p, ok := pathTokenAt(lexed.paths, pos); ok {
+		return p, true
+	}
+	return pathTokenAt(lexed.placeholderPaths, pos)
+}
+
+// pathTokenAt returns the path of ps that holds pos. ps must be in order and must not
+// overlap.
+func pathTokenAt(ps []pathToken, pos protocol.Position) (pathToken, bool) {
+	// Only the first path that ends after pos can hold it.
+	i := sort.Search(len(ps), func(i int) bool {
+		end := ps[i].rng.End
+		return end.Line > pos.Line ||
+			(end.Line == pos.Line && end.Character > pos.Character)
+	})
+	if i < len(ps) && holds(ps[i].rng, pos) {
+		return ps[i], true
+	}
+	return pathToken{}, false
+}
+
+// importsModule reports whether name is an import alias in scope.
+func importsModule(ctx context.Context, scope *symbol.Symbol, name string) bool {
+	sym, err := scope.Resolve(ctx, name, symbol.WithoutUsageTracking)
+	return err == nil && sym.Kind == symbol.KindModuleAlias
 }
 
 func (d *document) isBlock() bool {
@@ -68,6 +149,28 @@ func unwrapPosition(pos protocol.Position) protocol.Position {
 		pos.Character--
 	}
 	return pos
+}
+
+func unwrapPositions(r protocol.Range) protocol.Range {
+	return protocol.Range{Start: unwrapPosition(r.Start), End: unwrapPosition(r.End)}
+}
+
+// unwrapDiagnostics moves the positions of diags, from analysis of a parsed block, to
+// their places in the document. It modifies diags in place.
+func unwrapDiagnostics(diags diagnostics.Diagnostics) diagnostics.Diagnostics {
+	for i := range diags {
+		d := &diags[i]
+		d.Range = unwrapPositions(d.Range)
+		for j := range d.Notes {
+			d.Notes[j].Location.Range = unwrapPositions(d.Notes[j].Location.Range)
+		}
+		for _, fix := range d.Fixes {
+			for k := range fix.Edits {
+				fix.Edits[k].Range = unwrapPositions(fix.Edits[k].Range)
+			}
+		}
+	}
+	return diags
 }
 
 func (d *document) toDocRange(r protocol.Range) protocol.Range {
@@ -99,11 +202,11 @@ func (d *document) toDocLocations(locs []protocol.Location) []protocol.Location 
 }
 
 func (d *document) getWordAtPosition(pos protocol.Position) string {
-	return lsp.GetWordAtPosition(d.displayContent(), pos)
+	return lsp.GetWordAtPosition(d.displayContent(), pos, d.wordChars)
 }
 
 func (d *document) getWordRangeAtPosition(pos protocol.Position) *protocol.Range {
-	return lsp.GetWordRangeAtPosition(d.displayContent(), pos)
+	return lsp.GetWordRangeAtPosition(d.displayContent(), pos, d.wordChars)
 }
 
 func (d *document) findScopeAtPosition(pos protocol.Position) *symbol.Symbol {
@@ -126,20 +229,57 @@ func findScopeAt(
 	if isBlock && pos.Line == 0 {
 		astPos.Character++
 	}
-	return findScopeAtInternalPosition(symbols, fromProtocol(astPos))
+	at := fromProtocol(astPos)
+	return symbol.ScopeAt(symbols, at.Line, at.Col)
+}
+
+// symbolAt returns the symbol at pos, or nil when no symbol resolves there.
+func (d *document) symbolAt(ctx context.Context, pos protocol.Position) *symbol.Symbol {
+	sym, err := d.resolveSymbolAtPosition(ctx, pos)
+	if err != nil {
+		return nil
+	}
+	return sym
 }
 
 func (d *document) resolveSymbolAtPosition(
 	ctx context.Context,
 	pos protocol.Position,
 ) (*symbol.Symbol, error) {
-	word := d.getWordAtPosition(pos)
-	if word == "" {
-		return nil, nil
-	}
 	scope := d.findScopeAtPosition(pos)
 	if scope == nil {
 		return nil, nil
 	}
-	return scope.Resolve(ctx, word, symbol.WithoutUsageTracking)
+	// A dotted name that names a channel is one symbol, whichever segment holds pos.
+	if p, ok := d.pathAt(pos); ok {
+		sym, err := scope.ResolveName(ctx, p.name, symbol.WithoutUsageTracking)
+		if err == nil && sym.Kind == symbol.KindChannel {
+			return sym, nil
+		}
+	}
+	word := d.getWordAtPosition(pos)
+	if word == "" {
+		return nil, nil
+	}
+	return scope.ResolveName(
+		ctx,
+		parser.Name{Head: word, Callee: d.calleeAt(pos)},
+		symbol.WithoutUsageTracking,
+	)
+}
+
+// calleeAt reports whether a call follows the name of code that holds pos.
+func (d *document) calleeAt(pos protocol.Position) bool {
+	tokens := d.tokens.of(d.displayContent()).tokens
+	for i, t := range tokens {
+		if t.GetTokenType() != parser.ArcLexerIDENTIFIER {
+			continue
+		}
+		start, end := diagnostics.TokenStart(t), diagnostics.TokenEnd(t)
+		if start.Line == pos.Line && start.Character <= pos.Character &&
+			pos.Character <= end.Character {
+			return calleeAt(tokens, i)
+		}
+	}
+	return false
 }

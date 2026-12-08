@@ -37,6 +37,21 @@ var _ = Describe("Codec", func() {
 			Entry("zero values", v0.Bounds{Lower: 0, Upper: 0}),
 		)
 	})
+	Describe("ClosedBounds", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v0.ClosedBounds) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v0.ClosedBounds
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v0.ClosedBounds{Lower: 1.5, Upper: 2.5}),
+			Entry("zero values", v0.ClosedBounds{Lower: 0, Upper: 0}),
+		)
+	})
 	Describe("CornerLocation", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v0.CornerLocation) {
@@ -65,6 +80,21 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("fully populated", v0.Dimensions{Width: 1.5, Height: 2.5}),
 			Entry("zero values", v0.Dimensions{Width: 0, Height: 0}),
+		)
+	})
+	Describe("Endpoints", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v0.Endpoints) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v0.Endpoints
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v0.Endpoints{Lower: 1.5, Upper: 2.5}),
+			Entry("zero values", v0.Endpoints{Lower: 0, Upper: 0}),
 		)
 	})
 	Describe("LocationXY", func() {
@@ -171,6 +201,23 @@ func BenchmarkEncodeDecodeBounds(b *testing.B) {
 	}
 }
 
+func BenchmarkEncodeDecodeClosedBounds(b *testing.B) {
+	seed := v0.ClosedBounds{Lower: 1.5, Upper: 2.5}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v0.ClosedBounds
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeCornerLocation(b *testing.B) {
 	seed := v0.CornerLocation{X: v0.XLocation("left"), Y: v0.YLocation("top")}
 	w := orc.NewWriter(0)
@@ -198,6 +245,23 @@ func BenchmarkEncodeDecodeDimensions(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v0.Dimensions
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeEndpoints(b *testing.B) {
+	seed := v0.Endpoints{Lower: 1.5, Upper: 2.5}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v0.Endpoints
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -334,6 +398,45 @@ func FuzzDecodeBounds(f *testing.F) {
 	})
 }
 
+func FuzzDecodeClosedBounds(f *testing.F) {
+	{
+		seed := v0.ClosedBounds{Lower: 1.5, Upper: 2.5}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.ClosedBounds{Lower: 0, Upper: 0}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v0.ClosedBounds
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v0.ClosedBounds
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
 func FuzzDecodeCornerLocation(f *testing.F) {
 	{
 		seed := v0.CornerLocation{X: v0.XLocation("left"), Y: v0.YLocation("top")}
@@ -402,6 +505,45 @@ func FuzzDecodeDimensions(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v0.Dimensions
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeEndpoints(f *testing.F) {
+	{
+		seed := v0.Endpoints{Lower: 1.5, Upper: 2.5}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Endpoints{Lower: 0, Upper: 0}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v0.Endpoints
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v0.Endpoints
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

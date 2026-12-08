@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { combineReducers } from "@reduxjs/toolkit";
-import { type panel } from "@synnaxlabs/client";
+import type { panel } from "@synnaxlabs/client";
 import { Drift } from "@synnaxlabs/drift";
 import { deep, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
@@ -106,6 +106,20 @@ describe("Panel Slice", () => {
     it("should record selected panels most recently selected first", () => {
       const state = selectAll(KEYS[0], KEYS[1], KEYS[2]);
       expect(mounted(state)).toEqual([KEYS[2], KEYS[1], KEYS[0]]);
+    });
+
+    it("should keep a hydrated selection mounted once the window leaves it", () => {
+      let hydrated = run(Panel.select({ key: KEYS[0] }));
+      Panel.PERSIST_EXCLUDE.forEach(
+        (exclude) => (hydrated = exclude(deep.copy(hydrated))),
+      );
+      const store = createMinimalStore({
+        reducer: rootReducer,
+        preloadedState: { [Panel.SLICE_NAME]: hydrated[Panel.SLICE_NAME] },
+        middleware: (getDefault) => getDefault().concat(Panel.MIDDLEWARE),
+      });
+      store.dispatch(Panel.select({ key: KEYS[1] }));
+      expect(mounted(store.getState())).toEqual([KEYS[1], KEYS[0]]);
     });
 
     it("should move a reselected panel back to the front without duplicating it", () => {
@@ -272,10 +286,8 @@ describe("Panel Slice", () => {
       expect(Panel.selectSelectedTabs(state, OTHER_PANEL)).toEqual([TAB]);
     });
 
-    // Regression: reselecting the front tab rebuilt selectedTabs, so the mosaic's
-    // focus-follows-click dispatch changed state identity on every click inside a
-    // focused tab; the resulting mid-click re-render reverted controlled checkbox
-    // toggles before React could read them (SY-4532).
+    // The mosaic dispatches a select on every click inside a focused tab. A new state
+    // identity re-renders mid-click and reverts controlled checkbox toggles.
     it("should keep state identity when the tab is already at the front", () => {
       const store = createStore();
       const reselect = () =>
@@ -749,8 +761,7 @@ describe("Panel Slice", () => {
   });
 
   describe("selectSelected", () => {
-    // Regression: selectSelected previously returned the focused tab. Selecting a panel
-    // and selecting a tab within it must keep the two independent.
+    // Selecting a panel and selecting a tab within it stay independent.
     it("should return the selected panel, not the panel's tabs", () => {
       const state = run(
         Panel.select({ key: PANEL }),

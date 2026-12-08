@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package task stores the config records of the rack status task, which reports the
+// health of a rack.
 package task
 
 import (
@@ -27,6 +29,7 @@ import (
 // ServiceConfig is the configuration for opening the rack task config service.
 type ServiceConfig struct {
 	// DB is the database config records are stored in.
+	//
 	// [REQUIRED]
 	DB *gorp.DB
 	alamos.Instrumentation

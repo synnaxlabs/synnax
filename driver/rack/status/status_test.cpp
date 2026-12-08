@@ -8,15 +8,20 @@
 // included in the file licenses/APL.txt.
 
 #include <atomic>
+#include <condition_variable>
+#include <functional>
 #include <mutex>
 #include <thread>
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/device/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
+#include "driver/outbox/testutil/testutil.h"
 #include "driver/rack/status/status.h"
 
 namespace driver::rack::status {
@@ -26,6 +31,40 @@ bool owns(
     const ::service::status::pb::Status &status
 ) {
     return synnax::resource::ID::from_proto(status.owner()).first == owner;
+}
+
+/// @brief reads statuses until match returns true for one, a read fails, or timeout
+/// passes. Other tests write statuses to the same channel, so a frame count does not
+/// bound the wait. On timeout, closes the sending end of streamer to end a blocked
+/// read, so the caller must not read from streamer after a false return.
+bool read_until(
+    synnax::framer::Streamer &streamer,
+    const std::function<bool(const x::json::json &)> &match,
+    const x::telem::TimeSpan timeout = 10 * x::telem::SECOND
+) {
+    std::mutex mu;
+    std::condition_variable cv;
+    bool done = false;
+    std::thread watchdog([&] {
+        std::unique_lock lock(mu);
+        if (!cv.wait_for(lock, timeout.chrono(), [&] { return done; }))
+            streamer.close_send();
+    });
+    x::defer::defer stop([&] {
+        {
+            std::lock_guard lock(mu);
+            done = true;
+        }
+        cv.notify_one();
+        watchdog.join();
+    });
+    while (true) {
+        auto [frm, err] = streamer.read();
+        if (err) return false;
+        for (size_t c = 0; c < frm.size(); c++)
+            for (const auto &raw: frm.series->at(c).strings())
+                if (match(x::json::json::parse(raw))) return true;
+    }
 }
 
 /// @brief a status set transport that fails the first rack heartbeat and the first
@@ -140,6 +179,27 @@ public:
     }
 };
 
+/// @brief a status set transport that counts the writes of the statuses that one owner
+/// holds, and echoes every write.
+class OwnerWriteCounter final : public synnax::status::SetClient {
+    const synnax::resource::ID owner;
+
+public:
+    std::atomic<int> writes = 0;
+
+    explicit OwnerWriteCounter(synnax::resource::ID owner): owner(std::move(owner)) {}
+
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<grpc::status::SetResponse, x::errors::Error>
+    send(const std::string &, grpc::status::SetRequest &req) override {
+        if (owns(this->owner, req.statuses(0))) this->writes++;
+        grpc::status::SetResponse res;
+        *res.mutable_statuses() = req.statuses();
+        return {res, x::errors::NIL};
+    }
+};
+
 /// @brief a connectivity transport that reports a Core clock offset from this host.
 class SkewedCheckClient final : public synnax::connection::CheckClient {
 public:
@@ -159,17 +219,29 @@ public:
     }
 };
 
+/// @brief creates a task context on the client for the rack, with new status caches
+/// and an open outbox.
+std::shared_ptr<driver::task::SynnaxContext> create_context(
+    const std::shared_ptr<synnax::Synnax> &client,
+    const synnax::rack::Key rack
+) {
+    return std::make_shared<driver::task::SynnaxContext>(
+        client,
+        std::make_shared<driver::task::StatusCache>(client->statuses),
+        std::make_shared<driver::task::DeviceStatusCache>(client, rack),
+        std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL}
+    );
+}
+
 /// @brief it should report nominal driver status via state streamer.
 TEST(stateTests, Nominal) {
+    x::breaker::Breaker cancel;
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
     auto ch = ASSERT_NIL_P(
         client->channels.retrieve(synnax::status::STATUS_SET_CHANNEL_NAME)
     );
-    auto ctx = std::make_shared<driver::task::SynnaxContext>(
-        client,
-        std::make_shared<driver::task::StatusCache>(client->statuses)
-    );
+    auto ctx = create_context(client, rack.key);
     auto task = synnax::task::Task{
         .name = "state",
         .type = driver::rack::status::TASK_TYPE,
@@ -181,7 +253,9 @@ TEST(stateTests, Nominal) {
         .task = task.key,
         .type = "start",
     };
-    hb->exec(cmd);
+    cancel.start();
+    hb->exec(cmd, cancel);
+    cancel.stop();
     x::defer::defer stop([&hb]() { hb->stop(false); });
     auto streamer = ASSERT_NIL_P(client->telem.open_streamer(
         synnax::framer::StreamerConfig{
@@ -190,13 +264,11 @@ TEST(stateTests, Nominal) {
     ));
     const auto owner = synnax::rack::resource_id(rack.key).to_json();
     x::json::json j;
-    for (int i = 0; i < 50; i++) {
-        auto frm = ASSERT_NIL_P(streamer.read());
-        ASSERT_EQ(frm.size(), 1);
-        frm.series->at(0).at(-1, j);
-        if (j.value("owner", x::json::json()) == owner) break;
-    }
-    EXPECT_EQ(j.value("owner", x::json::json()), owner);
+    ASSERT_TRUE(read_until(streamer, [&](const x::json::json &stat) {
+        if (stat.value("owner", x::json::json()) != owner) return false;
+        j = stat;
+        return true;
+    }));
     EXPECT_EQ(j["variant"], synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(j["message"], "Driver is running");
     ASSERT_NIL(streamer.close());
@@ -209,10 +281,7 @@ TEST(stateTests, RenamedRack) {
     auto ch = ASSERT_NIL_P(
         client->channels.retrieve(synnax::status::STATUS_SET_CHANNEL_NAME)
     );
-    auto ctx = std::make_shared<driver::task::SynnaxContext>(
-        client,
-        std::make_shared<driver::task::StatusCache>(client->statuses)
-    );
+    auto ctx = create_context(client, rack.key);
     ctx->set_rack_name(rack.name);
     auto task = synnax::task::Task{
         .name = "state",
@@ -228,16 +297,13 @@ TEST(stateTests, RenamedRack) {
     x::defer::defer stop([&hb]() { hb->stop(false); });
     const auto owner = synnax::rack::resource_id(rack.key).to_json();
     const auto next_beat_name = [&]() -> std::string {
-        for (int i = 0; i < 50; i++) {
-            auto [frm, err] = streamer.read();
-            if (err) return "";
-            for (size_t c = 0; c < frm.size(); c++)
-                for (const auto &raw: frm.series->at(c).strings())
-                    if (const auto j = x::json::json::parse(raw);
-                        j.value("owner", x::json::json()) == owner)
-                        return j["name"];
-        }
-        return "";
+        std::string name;
+        read_until(streamer, [&](const x::json::json &j) {
+            if (j.value("owner", x::json::json()) != owner) return false;
+            name = j["name"];
+            return true;
+        });
+        return name;
     };
     ASSERT_EQ(next_beat_name(), "test_rack");
 
@@ -260,10 +326,7 @@ TEST(stateTests, TaskRunningTransitions) {
     auto ch = ASSERT_NIL_P(
         client->channels.retrieve(synnax::status::STATUS_SET_CHANNEL_NAME)
     );
-    auto ctx = std::make_shared<driver::task::SynnaxContext>(
-        client,
-        std::make_shared<driver::task::StatusCache>(client->statuses)
-    );
+    auto ctx = create_context(client, rack.key);
     auto task = synnax::task::Task{
         .name = "state",
         .type = driver::rack::status::TASK_TYPE,
@@ -279,36 +342,49 @@ TEST(stateTests, TaskRunningTransitions) {
     auto hb = driver::rack::status::Task::configure(ctx, task);
     ASSERT_NE(hb, nullptr);
 
-    bool started = false;
-    for (int i = 0; i < 50 && !started; i++) {
-        auto frm = ASSERT_NIL_P(streamer.read());
-        for (size_t c = 0; c < frm.size(); c++)
-            for (const auto &raw: frm.series->at(c).strings()) {
-                const auto j = x::json::json::parse(raw);
-                if (j.value("owner", x::json::json()) != owner) continue;
-                EXPECT_EQ(j["details"]["running"], true);
-                started = true;
-            }
-    }
-    EXPECT_TRUE(started);
+    EXPECT_TRUE(read_until(streamer, [&](const x::json::json &j) {
+        if (j.value("owner", x::json::json()) != owner) return false;
+        EXPECT_EQ(j["details"]["running"], true);
+        return true;
+    }));
 
     hb->stop(false);
 
-    bool stopped = false;
-    for (int i = 0; i < 50 && !stopped; i++) {
-        auto frm = ASSERT_NIL_P(streamer.read());
-        for (size_t c = 0; c < frm.size(); c++)
-            for (const auto &raw: frm.series->at(c).strings()) {
-                const auto j = x::json::json::parse(raw);
-                if (j.value("owner", x::json::json()) != owner ||
-                    j["details"]["running"] != false)
-                    continue;
-                EXPECT_EQ(j["message"], "Stopped");
-                stopped = true;
-            }
-    }
-    EXPECT_TRUE(stopped);
+    EXPECT_TRUE(read_until(streamer, [&](const x::json::json &j) {
+        if (j.value("owner", x::json::json()) != owner ||
+            j["details"]["running"] != false)
+            return false;
+        EXPECT_EQ(j["message"], "Stopped");
+        return true;
+    }));
     ASSERT_NIL(streamer.close());
+}
+
+/// @brief it should write the started status before configure returns, so the task
+/// manager never keeps a status that the last run left.
+TEST(stateTests, StartedBeforeConfigureReturns) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
+    const auto statuses = std::make_shared<driver::task::StatusCache>(client->statuses);
+    auto ctx = std::make_shared<driver::task::SynnaxContext>(
+        client,
+        statuses,
+        std::make_shared<driver::task::DeviceStatusCache>(client, rack.key),
+        std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL}
+    );
+    auto task = synnax::task::Task{
+        .name = "state",
+        .type = driver::rack::status::TASK_TYPE,
+        .internal = true,
+    };
+    ASSERT_NIL(rack.tasks.create(task));
+    auto hb = driver::rack::status::Task::configure(ctx, task);
+    ASSERT_NE(hb, nullptr);
+    const auto started = statuses->latest(task.key);
+    hb->stop(false);
+    ASSERT_TRUE(started.has_value());
+    EXPECT_EQ(started.value().message, "Started");
+    EXPECT_TRUE(started.value().details.running);
 }
 
 /// @brief it should send task statuses again on the first heartbeat that succeeds after
@@ -321,10 +397,7 @@ TEST(stateTests, ResendsTaskStatusesUntilTheyReachTheCore) {
         synnax::rack::resource_id(rack.key)
     );
     client->statuses = synnax::status::Client(nullptr, transport, nullptr, nullptr);
-    const auto ctx = std::make_shared<driver::task::SynnaxContext>(
-        client,
-        std::make_shared<driver::task::StatusCache>(client->statuses)
-    );
+    const auto ctx = create_context(client, rack.key);
     Task hb(
         rack,
         synnax::task::Task{.name = "state", .type = TASK_TYPE, .internal = true},
@@ -351,10 +424,7 @@ TEST(stateTests, ResendsTaskStatusesAfterALateHeartbeat) {
         synnax::rack::resource_id(rack.key)
     );
     client->statuses = synnax::status::Client(nullptr, transport, nullptr, nullptr);
-    const auto ctx = std::make_shared<driver::task::SynnaxContext>(
-        client,
-        std::make_shared<driver::task::StatusCache>(client->statuses)
-    );
+    const auto ctx = create_context(client, rack.key);
     Task hb(
         rack,
         synnax::task::Task{.name = "state", .type = TASK_TYPE, .internal = true},
@@ -381,10 +451,7 @@ TEST(stateTests, ResendsTaskStatusesAfterAFailedWrite) {
         synnax::rack::resource_id(rack.key)
     );
     client->statuses = synnax::status::Client(nullptr, transport, nullptr, nullptr);
-    const auto ctx = std::make_shared<driver::task::SynnaxContext>(
-        client,
-        std::make_shared<driver::task::StatusCache>(client->statuses)
-    );
+    const auto ctx = create_context(client, rack.key);
     Task hb(
         rack,
         synnax::task::Task{.name = "state", .type = TASK_TYPE, .internal = true},
@@ -412,10 +479,7 @@ TEST(stateTests, RetriesAFailedResend) {
         2
     );
     client->statuses = synnax::status::Client(nullptr, transport, nullptr, nullptr);
-    const auto ctx = std::make_shared<driver::task::SynnaxContext>(
-        client,
-        std::make_shared<driver::task::StatusCache>(client->statuses)
-    );
+    const auto ctx = create_context(client, rack.key);
     Task hb(
         rack,
         synnax::task::Task{.name = "state", .type = TASK_TYPE, .internal = true},
@@ -433,6 +497,48 @@ TEST(stateTests, RetriesAFailedResend) {
     EXPECT_EQ(transport->task_writes.load(), 3);
 }
 
+/// @brief it should write a device status that a task set on the next heartbeat, and
+/// only once.
+TEST(stateTests, WritesDeviceStatusOnTheNextHeartbeat) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = ASSERT_NIL_P(client->racks.create("device_status_rack"));
+    synnax::device::Device dev{
+        .key = x::uuid::create().to_string(),
+        .rack = rack.key,
+        .location = "heartbeat",
+        .make = "test_make",
+        .model = "test_model",
+        .name = "heartbeat",
+    };
+    ASSERT_NIL(client->devices.create(dev));
+    const auto device = synnax::device::resource_id(dev.key);
+    const auto transport = std::make_shared<OwnerWriteCounter>(device);
+    client->statuses = synnax::status::Client(nullptr, transport, nullptr, nullptr);
+    const auto ctx = create_context(client, rack.key);
+    ctx->set_device_status(
+        synnax::device::Status{
+            .variant = ::synnax::status::VARIANT_SUCCESS,
+            .message = "Device connected",
+            .details = {.rack = rack.key, .connected = true},
+            .owner = device,
+        }
+    );
+    Task hb(
+        rack,
+        synnax::task::Task{.name = "state", .type = TASK_TYPE, .internal = true},
+        ctx
+    );
+    x::defer::defer stop([&hb]() { hb.stop(false); });
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        transport->writes.load(),
+        1,
+        std::chrono::seconds(3),
+        std::chrono::milliseconds(10)
+    );
+    std::this_thread::sleep_for((EMISSION_RATE.period() * 2).chrono());
+    EXPECT_EQ(transport->writes.load(), 1);
+}
+
 /// @brief it should report the variant, message, and description of its health in each
 /// heartbeat.
 TEST(stateTests, ReportsHealth) {
@@ -442,10 +548,7 @@ TEST(stateTests, ReportsHealth) {
         synnax::rack::resource_id(rack.key)
     );
     client->statuses = synnax::status::Client(nullptr, transport, nullptr, nullptr);
-    const auto ctx = std::make_shared<driver::task::SynnaxContext>(
-        client,
-        std::make_shared<driver::task::StatusCache>(client->statuses)
-    );
+    const auto ctx = create_context(client, rack.key);
     Task hb(
         rack,
         synnax::task::Task{.name = "state", .type = TASK_TYPE, .internal = true},
@@ -471,6 +574,69 @@ TEST(stateTests, ReportsHealth) {
     EXPECT_TRUE(beat.details.running);
 }
 
+/// @brief it should report a raised alert over a health that is a success, and its own
+/// health again once the alert clears.
+TEST(stateTests, ReportsRaisedAlert) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const synnax::rack::Rack rack{.key = 1, .name = "test_rack"};
+    const auto transport = std::make_shared<BeatRecorder>(
+        synnax::rack::resource_id(rack.key)
+    );
+    client->statuses = synnax::status::Client(nullptr, transport, nullptr, nullptr);
+    const auto ctx = create_context(client, rack.key);
+    const auto alert = std::make_shared<Alert>();
+    alert->raise(
+        Health{
+            .variant = synnax::status::VARIANT_WARNING,
+            .message = "Outbox stuck",
+            .description = "The Core has not taken a set.",
+        }
+    );
+    Task hb(
+        rack,
+        synnax::task::Task{.name = "state", .type = TASK_TYPE, .internal = true},
+        ctx,
+        Health{},
+        {alert}
+    );
+    x::defer::defer stop([&hb]() { hb.stop(false); });
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
+        transport->beats.load(),
+        1,
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    const auto raised = transport->last_beat();
+    EXPECT_EQ(raised.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(raised.message, "Outbox stuck");
+    EXPECT_EQ(raised.description, "The Core has not taken a set.");
+    alert->clear();
+    const auto beats = transport->beats.load();
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
+        transport->beats.load(),
+        beats + 2,
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    EXPECT_EQ(transport->last_beat().message, "Driver is running");
+}
+
+/// @brief it should report a health that is not a success over raised alerts, and the
+/// first raised alert over a success.
+TEST(stateTests, HealthOverridesAlerts) {
+    const auto first = std::make_shared<Alert>();
+    const auto second = std::make_shared<Alert>();
+    second->raise(Health{.variant = synnax::status::VARIANT_WARNING, .message = "b"});
+    const Health error{.variant = synnax::status::VARIANT_ERROR, .message = "e"};
+    EXPECT_EQ(with_alerts(error, {first, second}).message, "e");
+    EXPECT_EQ(with_alerts(Health{}, {first, second}).message, "b");
+    first->raise(Health{.variant = synnax::status::VARIANT_WARNING, .message = "a"});
+    EXPECT_EQ(with_alerts(Health{}, {first, second}).message, "a");
+    first->clear();
+    second->clear();
+    EXPECT_EQ(with_alerts(Health{}, {first, second}).message, "Driver is running");
+}
+
 /// @brief it should warn while the clock skew to the Core exceeds the threshold, and
 /// return to its health once the skew is back under it.
 TEST(stateTests, WarnsOnClockSkew) {
@@ -490,10 +656,7 @@ TEST(stateTests, WarnsOnClockSkew) {
         synnax::rack::resource_id(rack.key)
     );
     client->statuses = synnax::status::Client(nullptr, transport, nullptr, nullptr);
-    const auto ctx = std::make_shared<driver::task::SynnaxContext>(
-        client,
-        std::make_shared<driver::task::StatusCache>(client->statuses)
-    );
+    const auto ctx = create_context(client, rack.key);
     Task hb(
         rack,
         synnax::task::Task{.name = "state", .type = TASK_TYPE, .internal = true},
@@ -568,5 +731,29 @@ TEST(stateTests, HealthOverridesClockSkew) {
     EXPECT_EQ(health.variant, error.variant);
     EXPECT_EQ(health.message, error.message);
     EXPECT_EQ(health.description, error.description);
+}
+
+/// @brief it should show the rack warning over a healthy status.
+TEST(RackStatusHealth, ShowsRackWarning) {
+    const auto h = with_warning(Health{}, {"Failed to reach the Core", "why"});
+    ASSERT_EQ(h.variant, ::synnax::status::VARIANT_WARNING);
+    ASSERT_EQ(h.message, "Failed to reach the Core");
+    ASSERT_EQ(h.description, "why");
+}
+
+/// @brief it should keep an error health over the rack warning.
+TEST(RackStatusHealth, KeepsErrorOverRackWarning) {
+    const Health error{.variant = ::synnax::status::VARIANT_ERROR, .message = "bad"};
+    ASSERT_EQ(with_warning(error, {"Failed to reach the Core", "why"}).message, "bad");
+}
+
+/// @brief it should stop showing a rack warning once it clears.
+TEST(RackStatusHealth, RackWarningClearsAtItsTime) {
+    const task::RackWarning w{
+        .message = "Failed to reach the Core",
+        .clears_at = x::telem::TimeStamp(x::telem::SECOND),
+    };
+    ASSERT_FALSE(w.at(x::telem::TimeStamp(x::telem::MILLISECOND)).empty());
+    ASSERT_TRUE(w.at(x::telem::TimeStamp(x::telem::SECOND)).empty());
 }
 }

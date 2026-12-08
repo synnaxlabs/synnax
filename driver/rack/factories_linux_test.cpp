@@ -7,106 +7,56 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
+#include <memory>
+#include <string>
+#include <vector>
+
 #include "gtest/gtest.h"
 
-#include "client/cpp/testutil/testutil.h"
-#include "x/cpp/testutil/testutil.h"
+#include "x/cpp/breaker/breaker.h"
+#include "x/cpp/thread/rt/rt.h"
 
-#include "driver/labjack/names.h"
+#include "driver/can/can.h"
 #include "driver/rack/rack.h"
+#include "driver/task/task.h"
 
 namespace driver::rack {
-/// @brief it should leave LabJack out of the built integrations and delete the LabJack
-/// scanner that a Driver built with LabJack left on the rack.
-TEST(RackFactoriesTest, DeletesLegacyLabJackScanner) {
-    const auto integrations = built_integrations();
-    EXPECT_EQ(
-        std::ranges::find(integrations, labjack::INTEGRATION_NAME),
-        integrations.end()
+/// @brief it should build CAN into the Driver on Linux, and configure its read and
+/// write tasks when a config runs CAN.
+TEST(RackFactoriesTest, ConfiguresCANTasks) {
+    const auto built = built_integrations();
+    EXPECT_NE(std::ranges::find(built, can::INTEGRATION_NAME), built.end());
+    const Config cfg{.integrations = {can::INTEGRATION_NAME}};
+    const auto factory = cfg.new_factory(
+        nullptr,
+        std::make_shared<x::thread::rt::Manager>()
     );
-    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
-    auto scanner = synnax::task::Task{
-        .name = "LabJack Scanner",
-        .type = labjack::SCAN_TASK_TYPE,
-        .internal = true,
+    const std::vector<std::pair<std::string, std::string>> tasks = {
+        {can::READ_TASK_TYPE, "entries: at least one entry must be enabled"},
+        {can::WRITE_TASK_TYPE, "targets: at least one target must be enabled"},
     };
-    ASSERT_NIL(rack.tasks.create(scanner));
-    const Config cfg;
-    const auto factory = cfg.new_factory(
-        nullptr,
-        std::make_shared<x::thread::rt::Manager>()
-    );
-    const auto ctx = std::make_shared<task::MockContext>(client);
-    auto tasks = factory->configure_initial_tasks(ctx, rack);
-    for (const auto &[_, tsk]: tasks)
-        if (tsk != nullptr) tsk->stop(false);
-    ASSERT_OCCURRED_AS_P(rack.tasks.retrieve(scanner.key), x::errors::NOT_FOUND);
-}
-
-/// @brief it should leave LabJack out of the rack's integrations when a config names
-/// it.
-TEST(RackFactoriesTest, RackListsOnlyBuiltIntegrations) {
-    Config cfg{
-        .connection = test_client_config(),
-        .integrations = {labjack::INTEGRATION_NAME, http::INTEGRATION_NAME},
-    };
-    ASSERT_NIL(cfg.enroll());
-    ASSERT_NIL(cfg.load_remote());
-    const auto client = synnax::Synnax(test_client_config());
-    const auto rack = ASSERT_NIL_P(client.racks.retrieve(cfg.rack.key));
-    EXPECT_EQ(rack.integrations, std::vector<std::string>{http::INTEGRATION_NAME});
-}
-
-/// @brief it should fail a start of a LabJack task and name the platforms that run it.
-TEST(RackFactoriesTest, LabJackTaskNamesThePlatforms) {
-    const Config cfg;
-    const auto factory = cfg.new_factory(
-        nullptr,
-        std::make_shared<x::thread::rt::Manager>()
-    );
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
-    const auto [tsk, handled] = factory->configure_task(
-        ctx,
-        synnax::task::Task{.name = "t", .type = labjack::READ_TASK_TYPE},
-        "start-cmd"
-    );
-    EXPECT_TRUE(handled);
-    EXPECT_EQ(tsk, nullptr);
-    const auto statuses = ctx->snapshot();
-    ASSERT_EQ(statuses.size(), 1);
-    EXPECT_EQ(statuses[0].message, "Failed to configure task");
-    EXPECT_EQ(
-        statuses[0].description,
-        "LabJack tasks do not run on Linux. Connect the device from a Driver on Windows "
-        "or macOS."
-    );
-    EXPECT_EQ(statuses[0].details.cmd, "start-cmd");
-}
-
-/// @brief it should name the platforms that run LabJack, not the Core version, when a
-/// LabJack task starts on a Driver whose Core runs another minor.
-TEST(RackFactoriesTest, IncompatibleCoreLabJackTaskNamesThePlatforms) {
-    Config cfg;
-    cfg.incompatible_core_version = "99.1.0";
-    const auto factory = cfg.new_factory(
-        nullptr,
-        std::make_shared<x::thread::rt::Manager>()
-    );
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
-    const auto [tsk, handled] = factory->configure_task(
-        ctx,
-        synnax::task::Task{.name = "t", .type = labjack::READ_TASK_TYPE},
-        "start-cmd"
-    );
-    EXPECT_TRUE(handled);
-    EXPECT_EQ(tsk, nullptr);
-    const auto statuses = ctx->snapshot();
-    ASSERT_EQ(statuses.size(), 1);
-    EXPECT_EQ(
-        statuses[0].description,
-        "LabJack tasks do not run on Linux. Connect the device from a Driver on Windows "
-        "or macOS."
-    );
+    for (const auto &[type, field]: tasks) {
+        const auto ctx = std::make_shared<task::MockContext>(nullptr);
+        x::breaker::Breaker cancel;
+        cancel.start();
+        const auto [tsk, handled] = factory->configure_task(
+            ctx,
+            synnax::task::Task{.name = "t", .type = type},
+            "start-cmd",
+            cancel
+        );
+        cancel.stop();
+        EXPECT_TRUE(handled) << type;
+        EXPECT_EQ(tsk, nullptr) << type;
+        const auto statuses = ctx->snapshot();
+        ASSERT_EQ(statuses.size(), 1) << type;
+        EXPECT_EQ(statuses.front().variant, synnax::status::VARIANT_ERROR) << type;
+        EXPECT_EQ(statuses.front().message, "Failed to configure task") << type;
+        EXPECT_EQ(
+            statuses.front().description,
+            "device: this field is required\n" + field
+        ) << type;
+    }
 }
 }

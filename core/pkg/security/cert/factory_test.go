@@ -11,11 +11,15 @@ package cert_test
 
 import (
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"math/big"
 	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -25,6 +29,7 @@ import (
 	"github.com/synnaxlabs/x/address"
 	xpem "github.com/synnaxlabs/x/encoding/pem"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -73,6 +78,143 @@ var _ = Describe("Factory", func() {
 			}))
 			Expect(f.CreateCAPair()).To(Succeed())
 			Expect(f.CreateCAPair()).To(Succeed())
+		})
+		It(
+			"Should add one certificate to a CA file on disk when it reuses the key",
+			func() {
+				f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+					CertsDir:      filepath.Join(GinkgoT().TempDir(), "certs"),
+					AllowKeyReuse: new(true),
+					KeySize:       testutil.SmallKeySize,
+				}))
+				Expect(f.CreateCAPair()).To(Succeed())
+				first := MustSucceed(f.Loader.LoadCAs())
+				Expect(f.CreateCAPair()).To(Succeed())
+				cas := MustSucceed(f.Loader.LoadCAs())
+				Expect(cas).To(HaveLen(2))
+				Expect(cas[0].Equal(first[0])).To(BeTrue())
+			},
+		)
+		It("Should keep the existing CA certificates when a reuse write fails", func() {
+			faulty := fstestutil.WrapFaultyFS(fs)
+			f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+				FS:            faulty,
+				AllowKeyReuse: new(true),
+				KeySize:       testutil.SmallKeySize,
+			}))
+			Expect(f.CreateCAPair()).To(Succeed())
+			first := MustSucceed(f.Loader.LoadCAs())
+			faulty.SetOptions(fstestutil.WithFailWrite(), fstestutil.WithFailWriteAt())
+			Expect(f.CreateCAPair()).To(MatchError(fstestutil.ErrFault))
+			faulty.SetOptions()
+			cas := MustSucceed(f.Loader.LoadCAs())
+			Expect(cas).To(HaveLen(1))
+			Expect(cas[0].Equal(first[0])).To(BeTrue())
+			Expect(faulty.OpenFiles()).To(BeZero())
+		})
+		It("Should reuse the key when the CA certificate is missing", func() {
+			f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+				FS:            fs,
+				AllowKeyReuse: new(true),
+				KeySize:       testutil.SmallKeySize,
+			}))
+			Expect(f.CreateCAPair()).To(Succeed())
+			_, before := MustSucceed2(f.Loader.LoadCAPair())
+			cfg := f.Config()
+			Expect(cfg.FS.Remove(cfg.CACertPath)).To(Succeed())
+			Expect(f.CreateCAPair()).To(Succeed())
+			_, after := MustSucceed2(f.Loader.LoadCAPair())
+			Expect(after).To(Equal(before))
+		})
+		It("Should return an error when the reused CA key has no PEM data", func() {
+			f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+				FS:            fs,
+				AllowKeyReuse: new(true),
+				KeySize:       testutil.SmallKeySize,
+			}))
+			cfg := f.Config()
+			file := MustSucceed(cfg.FS.Open(cfg.CAKeyPath, os.O_CREATE|os.O_WRONLY))
+			Expect(file.Close()).To(Succeed())
+			Expect(f.CreateCAPair()).To(MatchError(ContainSubstring(
+				"contains no PEM data",
+			)))
+			Expect(f.CreateCAPairIfMissing()).To(MatchError(ContainSubstring(
+				"contains no PEM data",
+			)))
+		})
+		It("Should not replace a CA key without its certificate by default", func() {
+			f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+				FS:      fs,
+				KeySize: testutil.SmallKeySize,
+			}))
+			Expect(f.CreateCAPair()).To(Succeed())
+			cfg := f.Config()
+			Expect(cfg.FS.Remove(cfg.CACertPath)).To(Succeed())
+			Expect(f.CreateCAPair()).To(MatchError(ContainSubstring(
+				"already exists, but reuse is not allowed",
+			)))
+		})
+	})
+	Describe("Permissions", func() {
+		It("Should keep the certificates directory and private keys private", func() {
+			if runtime.GOOS == "windows" {
+				Skip("Windows does not use Unix permission bits")
+			}
+			dir := filepath.Join(GinkgoT().TempDir(), "certs")
+			f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+				CertsDir: dir,
+				KeySize:  testutil.SmallKeySize,
+				Hosts:    []address.Address{"localhost"},
+			}))
+			Expect(f.CreateCAPair()).To(Succeed())
+			Expect(f.CreateNodePair()).To(Succeed())
+			Expect(MustSucceed(os.Stat(dir)).Mode().Perm()).To(Equal(xfs.UserRWX))
+			for _, key := range []string{"ca.key", "node.key"} {
+				info := MustSucceed(os.Stat(filepath.Join(dir, key)))
+				Expect(info.Mode().Perm()).To(Equal(xfs.UserRW))
+			}
+		})
+	})
+	Describe("CreateCAPairIfMissing", func() {
+		DescribeTable("Should create the pair when the certificate is missing",
+			func(reuse bool) {
+				f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+					FS:            fs,
+					AllowKeyReuse: new(reuse),
+					KeySize:       testutil.SmallKeySize,
+				}))
+				Expect(f.CreateCAPairIfMissing()).To(Succeed())
+				cfg := f.Config()
+				_, before := MustSucceed2(f.Loader.LoadCAPair())
+				Expect(cfg.FS.Remove(cfg.CACertPath)).To(Succeed())
+				Expect(f.CreateCAPairIfMissing()).To(Succeed())
+				_, after := MustSucceed2(f.Loader.LoadCAPair())
+				Expect(reflect.DeepEqual(after, before)).To(Equal(reuse))
+			},
+			Entry("without key reuse", false),
+			Entry("with key reuse", true),
+		)
+		It("Should leave a certificate without its key untouched", func() {
+			f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+				FS:      fs,
+				KeySize: testutil.SmallKeySize,
+			}))
+			Expect(f.CreateCAPairIfMissing()).To(Succeed())
+			cfg := f.Config()
+			Expect(cfg.FS.Remove(cfg.CAKeyPath)).To(Succeed())
+			Expect(f.CreateCAPairIfMissing()).To(Succeed())
+			Expect(cfg.FS.Exists(cfg.CAKeyPath)).To(BeFalse())
+		})
+		It("Should leave an existing pair untouched", func() {
+			f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+				FS:      fs,
+				KeySize: testutil.SmallKeySize,
+			}))
+			Expect(f.CreateCAPairIfMissing()).To(Succeed())
+			before, _ := MustSucceed2(f.Loader.LoadCAPair())
+			Expect(f.CreateCAPairIfMissing()).To(Succeed())
+			after, _ := MustSucceed2(f.Loader.LoadCAPair())
+			Expect(after.Equal(before)).To(BeTrue())
 		})
 	})
 	Describe("Node Generation", func() {
@@ -128,6 +270,23 @@ var _ = Describe("Factory", func() {
 			Expect(f.CreateNodePairIfStale()).To(Succeed())
 			c, _ := MustSucceed2(f.Loader.LoadNodePair())
 			Expect(c.DNSNames).To(ConsistOf("synnaxlabs.com"))
+		})
+		It("Should create the pair when only the node key exists", func() {
+			f := newFactory("synnaxlabs.com")
+			Expect(f.CreateCAPair()).To(Succeed())
+			Expect(f.CreateNodePairIfStale()).To(Succeed())
+			Expect(fs.Remove(f.Config().AbsoluteNodeCertPath())).To(Succeed())
+			Expect(f.CreateNodePairIfStale()).To(Succeed())
+			c, _ := MustSucceed2(f.Loader.LoadNodePair())
+			Expect(c.DNSNames).To(ConsistOf("synnaxlabs.com"))
+		})
+		It("Should create the pair when only the node certificate exists", func() {
+			f := newFactory("synnaxlabs.com")
+			Expect(f.CreateCAPair()).To(Succeed())
+			Expect(f.CreateNodePairIfStale()).To(Succeed())
+			Expect(fs.Remove(f.Config().AbsoluteNodeKeyPath())).To(Succeed())
+			Expect(f.CreateNodePairIfStale()).To(Succeed())
+			MustSucceed(f.Loader.LoadNodeTLS())
 		})
 		It("Should fail on a node certificate it cannot parse", func() {
 			f := newFactory("synnaxlabs.com")
@@ -322,5 +481,61 @@ var _ = Describe("Factory", func() {
 			tlsC := MustSucceed(f.SignNodeCert([]address.Address{"synnaxlabs.com"}))
 			expectChainsToCA(f, MustSucceed(x509.ParseCertificate(tlsC.Certificate[0])))
 		})
+	})
+})
+
+func rsaBits(k any) int {
+	GinkgoHelper()
+	rsaKey, ok := k.(*rsa.PrivateKey)
+	Expect(ok).To(BeTrue())
+	return rsaKey.N.BitLen()
+}
+
+var _ = Describe("DefaultFactoryConfig", func() {
+	It("Should return a new value on each call", func() {
+		first := cert.DefaultFactoryConfig()
+		*first.AllowKeyReuse = true
+		Expect(*cert.DefaultFactoryConfig().AllowKeyReuse).To(BeFalse())
+	})
+	It("Should make RSA-3072 keys for a new CA and node certificate", func() {
+		f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+			FS:    xfs.NewMem(),
+			Hosts: []address.Address{"synnaxlabs.com"},
+		}))
+		Expect(f.Config().KeyAlgorithm).To(Equal(cert.KeyAlgorithmRSA))
+		Expect(f.Config().KeySize).To(Equal(3072))
+		Expect(f.CreateAll()).To(Succeed())
+		_, caKey := MustSucceed2(f.Loader.LoadCAPair())
+		Expect(rsaBits(caKey)).To(Equal(3072))
+		_, nodeKey := MustSucceed2(f.Loader.LoadNodePair())
+		Expect(rsaBits(nodeKey)).To(Equal(3072))
+	})
+	It("Should make an RSA-3072 key for an in-memory node certificate", func() {
+		f := MustSucceed(cert.NewFactory(cert.FactoryConfig{FS: xfs.NewMem()}))
+		Expect(f.CreateCAPair()).To(Succeed())
+		tlsC := MustSucceed(f.SignNodeCert([]address.Address{"synnaxlabs.com"}))
+		Expect(rsaBits(tlsC.PrivateKey)).To(Equal(3072))
+	})
+	It("Should keep and serve existing RSA-2048 certificate files", func() {
+		fs := xfs.NewMem()
+		hosts := []address.Address{"synnaxlabs.com"}
+		old := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+			FS:      fs,
+			Hosts:   hosts,
+			KeySize: 2048,
+		}))
+		Expect(old.CreateAll()).To(Succeed())
+		caBefore, _ := MustSucceed2(old.Loader.LoadCAPair())
+		nodeBefore, _ := MustSucceed2(old.Loader.LoadNodePair())
+		f := MustSucceed(cert.NewFactory(cert.FactoryConfig{FS: fs, Hosts: hosts}))
+		Expect(f.CreateAll()).To(Succeed())
+		caAfter, caKey := MustSucceed2(f.Loader.LoadCAPair())
+		Expect(caAfter.Equal(caBefore)).To(BeTrue())
+		Expect(rsaBits(caKey)).To(Equal(2048))
+		nodeAfter, nodeKey := MustSucceed2(f.Loader.LoadNodePair())
+		Expect(nodeAfter.Equal(nodeBefore)).To(BeTrue())
+		Expect(rsaBits(nodeKey)).To(Equal(2048))
+		tlsC := MustSucceed(f.Loader.LoadNodeTLS())
+		Expect(rsaBits(tlsC.PrivateKey)).To(Equal(2048))
 	})
 })

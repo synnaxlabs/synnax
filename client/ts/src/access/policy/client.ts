@@ -7,18 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type UnaryClient } from "@synnaxlabs/freighter";
-import { array, filter } from "@synnaxlabs/x";
+import type { UnaryClient } from "@synnaxlabs/freighter";
+import { filter, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { createOf, reduceAll } from "@/access/policy/actions";
-import {
-  type Action,
-  dispatchReqZ,
-  dispatchResZ,
-  scopedActionZ,
-  set,
-} from "@/access/policy/actions.gen";
+import { type Action, scopedActionZ } from "@/access/policy/actions.gen";
 import {
   type Key,
   keyZ,
@@ -73,6 +67,8 @@ export const multipleCreateParamsZ = policyZ
 export const createParamsZ = z.union([singleCreateParamsZ, multipleCreateParamsZ]);
 export type CreateParams = z.input<typeof createParamsZ>;
 
+const createReqZ = z.object({ policies: policyZ.array(), dispatchKey: z.string() });
+
 const createResZ = z.object({ policies: policyZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const deleteResZ = z.object({});
@@ -113,12 +109,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Po
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
-      send: actions.sender(
-        cfg.unary,
-        "/access/policy/dispatch",
-        dispatchReqZ,
-        dispatchResZ,
-      ),
+      applied: async () => await cache.applied(),
       reduce: reduceAll,
       createOf,
     });
@@ -148,56 +139,44 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Po
   async create(policies: New[]): Promise<Policy[]>;
   async create(policies: CreateParams): Promise<Policy | Policy[]> {
     const isMany = Array.isArray(policies);
-    const res = await this.cfg.unary.send(
-      "/access/policy/create",
-      policies,
-      createParamsZ,
-      createResZ,
+    // Parsed once so the create holds the keys it generated.
+    const req = zod.parse(createParamsZ, policies, { label: "policy" });
+    const res = await this.dispatcher.create(
+      req.policies.map(({ key }) => key),
+      async (dispatchKey) =>
+        await this.cfg.unary.send(
+          "/access/policy/create",
+          { ...req, dispatchKey },
+          createReqZ,
+          createResZ,
+        ),
     );
     this.store.set(res.policies);
     return isMany ? res.policies : res.policies[0];
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
+      commit: async (keys) =>
         await this.cfg.unary.send(
           "/access/policy/delete",
-          { keys: keysArr },
+          { keys },
           deleteReqZ,
           deleteResZ,
         ),
     });
-    drop();
   }
 
-  async rename(key: Key, name: string): Promise<void> {
-    await this.dispatch(key, set({ path: ["name"], value: name }));
-  }
-
-  /**
-   * Applies the actions to the cached policy until the Core echoes them, and sends them
-   * to the Core to apply in one transaction. Actions hold the snake_case form that the
-   * Core stores. A refused send drops the actions from the cached policy.
-   * @throws {Error} if the cached policy cannot hold an action, before any send.
-   * @throws {ValidationError} if the policy cannot hold an action.
-   * @throws {NotFoundError} if the policy does not exist.
-   */
-  async dispatch(key: Key, actions: Action | Action[]): Promise<void> {
-    await this.dispatcher.send(key, array.toArray(actions));
-  }
-
-  private async execRetrieve(params: RetrieveRequest): Promise<Policy[]> {
+  private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<Policy>> {
     const res = await this.cfg.unary.send(
       "/access/policy/retrieve",
       params,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.policies;
+    return { records: res.policies, seq: res.seq };
   }
 }

@@ -12,28 +12,6 @@ import { z } from "zod";
 
 import { Modbus } from "@/feature/modbus";
 
-describe("Modbus Scan Task Types", () => {
-  it("should parse null scan config as empty object", () => {
-    const result = Modbus.Task.SCAN_SCHEMAS.config.safeParse(null);
-    expect(result.success).toBe(true);
-    expect(result.data).toEqual({});
-  });
-
-  it("should parse undefined scan config as empty object", () => {
-    const result = Modbus.Task.SCAN_SCHEMAS.config.safeParse(undefined);
-    expect(result.success).toBe(true);
-    expect(result.data).toEqual({});
-  });
-
-  it("should accept null statusData", () => {
-    expect(z.validate(Modbus.Task.SCAN_SCHEMAS.statusData, null)).toBe(true);
-  });
-
-  it("should accept undefined statusData", () => {
-    expect(z.validate(Modbus.Task.SCAN_SCHEMAS.statusData, undefined)).toBe(true);
-  });
-});
-
 describe("Modbus Read Task Types", () => {
   it("should accept a null statusData", () => {
     expect(z.validate(Modbus.Task.READ_SCHEMAS.statusData, null)).toBe(true);
@@ -46,6 +24,72 @@ describe("Modbus Read Task Types", () => {
       address,
       dataType,
     });
+
+  describe("nextOpenChannel", () => {
+    const { nextOpenChannel, readsOverlap, writesOverlap } = Modbus.Task;
+
+    it("should place the channel after the channel to copy, not the last one", () => {
+      const next = nextOpenChannel(
+        [holding("a", 10, "float32"), holding("b", 40, "uint16")],
+        readsOverlap,
+        "a",
+      );
+      expect(next).toMatchObject({ address: 12, dataType: "float32" });
+    });
+
+    it("should skip the addresses that another channel of the type takes", () => {
+      const next = nextOpenChannel(
+        [holding("a", 10, "uint16"), holding("b", 11, "uint16")],
+        readsOverlap,
+        "a",
+      );
+      expect(next?.address).toBe(12);
+    });
+
+    it("should skip the addresses that a string of the same registers reads", () => {
+      const string = Modbus.Task.READ_CHANNEL_SCHEMAS.holding_register_string.parse({
+        type: "holding_register_string",
+        key: "b",
+        address: 11,
+        length: 4,
+      });
+      const next = nextOpenChannel(
+        [holding("a", 10, "uint16"), string],
+        readsOverlap,
+        "a",
+      );
+      expect(next?.address).toBe(13);
+    });
+
+    it("should skip the register that a bit channel of a write task writes", () => {
+      const register = Modbus.Task.WRITE_CHANNEL_SCHEMAS.holding_register.parse({
+        type: "holding_register",
+        key: "a",
+        address: 10,
+        dataType: "uint16",
+      });
+      const bit = Modbus.Task.WRITE_CHANNEL_SCHEMAS.holding_register_bit.parse({
+        type: "holding_register_bit",
+        key: "b",
+        address: 11,
+        bit: 0,
+      });
+      const next = nextOpenChannel([register, bit], writesOverlap, "a");
+      expect(next?.address).toBe(12);
+    });
+
+    it("should place the channel after the last channel with no key to copy", () => {
+      const next = nextOpenChannel(
+        [holding("a", 10, "uint16"), holding("b", 40, "uint16")],
+        readsOverlap,
+      );
+      expect(next?.address).toBe(41);
+    });
+
+    it("should return null with no channels", () => {
+      expect(nextOpenChannel([], readsOverlap)).toBeNull();
+    });
+  });
 
   describe("addressSpan", () => {
     it("should span one address for a coil", () => {
@@ -144,11 +188,10 @@ describe("Modbus Write Task Types", () => {
     expect(z.validate(Modbus.Task.WRITE_SCHEMAS.statusData, null)).toBe(true);
   });
 
-  it("should accept a populated statusData", () => {
+  it("should accept field errors as statusData", () => {
     expect(
       z.validate(Modbus.Task.WRITE_SCHEMAS.statusData, {
-        running: true,
-        message: "ok",
+        errors: [{ path: "channels.0.address", message: "Address is out of range" }],
       }),
     ).toBe(true);
   });

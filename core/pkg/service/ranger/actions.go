@@ -22,31 +22,20 @@ func (CreatePayload) Handle(Range) (Range, error) {
 
 // Handle applies the set to the range.
 func (p SetPayload) Handle(r Range) (Range, error) {
-	return apply(r, patch.Set(p))
+	return patch.Apply(r, patch.Set(p))
 }
 
 // Handle applies the remove to the range.
 func (p RemovePayload) Handle(r Range) (Range, error) {
-	return apply(r, patch.Remove(p))
+	return patch.Apply(r, patch.Remove(p))
 }
 
 // Handle applies the insert to the range.
 func (p InsertPayload) Handle(r Range) (Range, error) {
-	return apply(r, patch.Insert(p))
+	return patch.Apply(r, patch.Insert(p))
 }
 
 // Handle applies the move to the range.
 func (p MovePayload) Handle(r Range) (Range, error) {
-	return apply(r, patch.Move(p))
-}
-
-func apply[A patch.Action](r Range, a A) (Range, error) {
-	c, err := patch.Begin(a)
-	if err == nil {
-		err = r.Patch(c)
-	}
-	if err != nil {
-		return Range{}, err
-	}
-	return r, nil
+	return patch.Apply(r, patch.Move(p))
 }

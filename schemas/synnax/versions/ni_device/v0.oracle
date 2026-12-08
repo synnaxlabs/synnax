@@ -76,7 +76,8 @@ Device struct {
         @doc value "is the key of the rack the device is connected to."
     }
     name           string          {
-        @doc value "is a human-readable name for the device."
+        @doc value         "is a human-readable name for the device."
+        @validate required
     }
     serial         string          {
         @doc value """
@@ -124,7 +125,9 @@ Device struct {
         @go marshal omit
     }
 
-    @doc value  "is an NI module in a chassis, or a standalone USB or PCIe device."
+    @doc value     "is an NI module in a chassis, or a standalone USB or PCIe device."
+    @go entry      "ni_device"
     @go marshal
     @go migrate
+    @resource type "ni_device"
 }

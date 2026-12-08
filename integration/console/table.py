@@ -183,6 +183,13 @@ class Table(ConsolePage):
         cell_index = row * self.get_column_count() + col
         return cells.nth(cell_index)
 
+    def expect_fill(self, row: int, col: int, rgb: tuple[int, int, int]) -> None:
+        """Wait until the cell paints its fill in the given color."""
+        r, g, b = rgb
+        expect(self._get_cell(row, col)).to_have_css(
+            "background-color", f"rgb({r}, {g}, {b})"
+        )
+
     def _get_indicator(self, direction: str, index: int) -> Locator:
         """Get a locator for the indicator of the row ("y") or column ("x") at index."""
         return self.page.locator(f'td[id^="resizer-{direction}-"]').nth(index)
@@ -353,15 +360,17 @@ class Table(ConsolePage):
 
     def set_toolbar_size(self, label: str) -> None:
         """Click one of the toolbar's Size buttons (XL/L/M/S/XS)."""
-        self.layout.show_visualization_toolbar()
-        self.page.get_by_text(label, exact=True).first.click()
+        toolbar = self.layout.show_visualization_toolbar()
+        toolbar.get_by_text(label, exact=True).first.click()
 
     def get_toolbar_size(self) -> str | None:
         """Return the selected Size button label, or None when no size is
         active (multi-cell anchor has no level or selected cells disagree)."""
-        self.layout.show_visualization_toolbar()
+        toolbar = self.layout.show_visualization_toolbar()
         try:
-            return self.layout.get_selected_button(list(self.SIZE_LABELS))
+            return self.layout.get_selected_button(
+                list(self.SIZE_LABELS), scope=toolbar
+            )
         except RuntimeError:
             return None
 

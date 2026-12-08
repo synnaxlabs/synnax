@@ -9,6 +9,15 @@
 
 #pragma once
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdlib>
+#include <memory>
+#include <mutex>
+#include <vector>
+
 #include "driver/common/read_task.h"
 #include "driver/ni/daqmx/sugared.h"
 
@@ -21,6 +30,10 @@ struct Hardware {
 
     /// @brief stops the task.
     [[nodiscard]] virtual x::errors::Error stop() = 0;
+
+    /// @brief ends a read or write that runs on another thread, which then returns an
+    /// error. Safe to call from any thread. Call stop() before the next start().
+    [[nodiscard]] virtual x::errors::Error abort() = 0;
 };
 
 struct ReadResult : common::ReadResult {
@@ -35,8 +48,7 @@ struct Reader : virtual Hardware {
     /// @brief reads data from the hardware.
     /// @param samples_per_channel the number of samples to read per channel.
     /// @param data the buffer to read data into.
-    /// @return a pair containing the number of samples read and an error if one
-    /// occurred.
+    /// @returns the error and warning of the read, and the skew of its samples.
     [[nodiscard]] virtual ReadResult
     read(size_t samples_per_channel, std::vector<T> &data) = 0;
 };
@@ -51,8 +63,87 @@ struct Writer : virtual Hardware {
     [[nodiscard]] virtual x::errors::Error write(const std::vector<T> &data) = 0;
 };
 
+/// @brief one DAQmx task of a Synnax task that runs as several DAQmx tasks.
+template<typename H>
+struct Part {
+    /// @brief the hardware of the DAQmx task.
+    std::unique_ptr<H> hw;
+    /// @brief the position in the Synnax task of each channel of the DAQmx task.
+    std::vector<std::size_t> positions;
+};
+
+/// @brief runs several DAQmx tasks as one. Use it only for tasks that share no
+/// hardware clock, since it starts, reads, and writes the parts one after another.
+template<typename H>
+struct Split : virtual Hardware {
+    /// @brief the DAQmx tasks, in start order.
+    std::vector<Part<H>> parts;
+
+    x::errors::Error start() override {
+        for (const auto &part: this->parts)
+            if (const auto err = part.hw->start()) return err;
+        return x::errors::NIL;
+    }
+
+    x::errors::Error stop() override {
+        auto err = x::errors::NIL;
+        for (const auto &part: this->parts)
+            if (const auto part_err = part.hw->stop(); !err) err = part_err;
+        return err;
+    }
+
+    x::errors::Error abort() override {
+        auto err = x::errors::NIL;
+        for (const auto &part: this->parts)
+            if (const auto part_err = part.hw->abort(); !err) err = part_err;
+        return err;
+    }
+};
+
+/// @brief reads from several DAQmx tasks into the channel layout of one.
+template<typename T>
+class SplitReader final : public Split<Reader<T>>, public Reader<T> {
+    std::vector<T> part_buf;
+
+public:
+    ReadResult read(const size_t samples_per_channel, std::vector<T> &data) override {
+        ReadResult res;
+        const auto n = samples_per_channel;
+        for (const auto &part: this->parts) {
+            this->part_buf.resize(part.positions.size() * n);
+            const auto part_res = part.hw->read(n, this->part_buf);
+            if (part_res.error) return part_res;
+            if (std::abs(part_res.skew) > std::abs(res.skew)) res.skew = part_res.skew;
+            for (std::size_t i = 0; i < part.positions.size(); i++)
+                std::copy_n(
+                    this->part_buf.begin() + static_cast<std::ptrdiff_t>(i * n),
+                    n,
+                    data.begin() + static_cast<std::ptrdiff_t>(part.positions[i] * n)
+                );
+        }
+        return res;
+    }
+};
+
+/// @brief writes the values of one write to several DAQmx tasks, in part order.
+template<typename T>
+class SplitWriter final : public Split<Writer<T>>, public Writer<T> {
+    std::vector<T> part_buf;
+
+public:
+    x::errors::Error write(const std::vector<T> &data) override {
+        for (const auto &part: this->parts) {
+            this->part_buf.resize(part.positions.size());
+            for (std::size_t i = 0; i < part.positions.size(); i++)
+                this->part_buf[i] = data[part.positions[i]];
+            if (const auto err = part.hw->write(this->part_buf)) return err;
+        }
+        return x::errors::NIL;
+    }
+};
+
 namespace daqmx {
-/// @brief Base DAQmx hardware implementation that manages task lifecycle
+/// @brief Base NI-DAQmx hardware implementation that manages task lifecycle
 struct Base : virtual Hardware {
 protected:
     /// @brief the handle for the task.
@@ -67,18 +158,21 @@ protected:
 public:
     ~Base() override;
 
-    /// @brief implements HardwareInterface to start the DAQmx task.
+    /// @brief implements Hardware to start the NI-DAQmx task.
     x::errors::Error start() override;
 
-    /// @brief implements the HardwareInterface to stop the DAQmx task.
+    /// @brief implements Hardware to stop the NI-DAQmx task.
     x::errors::Error stop() override;
+
+    /// @brief aborts the NI-DAQmx task. A blocked read returns at once.
+    x::errors::Error abort() override;
 };
 
-/// @brief Implementation of digital output writing using DAQmx
+/// @brief Implementation of digital output writing using NI-DAQmx
 struct DigitalWriter final : Base, Writer<uint8_t> {
     /// @brief Constructs a new digital writer
-    /// @param dmx The DAQmx API interface
-    /// @param task_handle Handle to the DAQmx task
+    /// @param dmx The NI-DAQmx API interface
+    /// @param task_handle Handle to the NI-DAQmx task
     DigitalWriter(
         const std::shared_ptr<ni::daqmx::SugaredAPI> &dmx,
         TaskHandle task_handle
@@ -86,11 +180,11 @@ struct DigitalWriter final : Base, Writer<uint8_t> {
     x::errors::Error write(const std::vector<uint8_t> &data) override;
 };
 
-/// @brief Implementation of analog output writing using DAQmx
+/// @brief Implementation of analog output writing using NI-DAQmx
 struct AnalogWriter final : Base, Writer<double> {
     /// @brief Constructs a new analog writer
-    /// @param dmx The DAQmx API interface
-    /// @param task_handle Handle to the DAQmx task
+    /// @param dmx The NI-DAQmx API interface
+    /// @param task_handle Handle to the NI-DAQmx task
     AnalogWriter(
         const std::shared_ptr<ni::daqmx::SugaredAPI> &dmx,
         TaskHandle task_handle
@@ -116,7 +210,7 @@ protected:
     /// the user.
     size_t total_samples_requested = 0;
     /// @brief the total number of samples actually acquired from the hardware
-    /// by DAQmx.
+    /// by NI-DAQmx.
     uInt64 total_samples_acquired = 0;
 
     SkewTrackingReader(
@@ -164,6 +258,8 @@ struct Base : virtual Hardware {
     size_t start_call_count;
     /// @brief Number of times stop() was called
     size_t stop_call_count;
+    /// @brief Number of times abort() was called
+    std::atomic<size_t> abort_call_count = 0;
 
 protected:
     explicit Base(
@@ -171,9 +267,22 @@ protected:
         const std::vector<x::errors::Error> &stop_errors = {x::errors::NIL}
     );
 
+    /// @brief waits until abort() is called, or until the timeout.
+    void wait_for_abort(std::chrono::nanoseconds timeout);
+
 public:
     x::errors::Error start() override;
     x::errors::Error stop() override;
+    x::errors::Error abort() override;
+
+    /// @brief waits until a read waits for abort(), or until the timeout.
+    /// @returns true if a read waits for abort().
+    bool wait_until_blocked(std::chrono::nanoseconds timeout);
+
+private:
+    std::mutex mu;
+    std::condition_variable cv;
+    bool blocked = false;
 };
 
 /// @brief Mock implementation of Reader interface for testing
@@ -186,6 +295,9 @@ public:
         std::vector<T> data;
         x::errors::Error error = x::errors::NIL;
         int64 skew = 0;
+        /// @brief whether the read waits up to five seconds for abort() before it
+        /// returns, as an NI-DAQmx read waits for samples that never arrive.
+        bool waits_for_abort = false;
     };
 
     std::vector<ReadResponse> read_responses;
@@ -217,6 +329,7 @@ public:
 
     x::errors::Error start() override { return this->wrapped->start(); }
     x::errors::Error stop() override { return this->wrapped->stop(); }
+    x::errors::Error abort() override { return this->wrapped->abort(); }
     ReadResult read(size_t samples_per_channel, std::vector<T> &data) override {
         return this->wrapped->read(samples_per_channel, data);
     }
@@ -234,6 +347,7 @@ public:
 
     x::errors::Error start() override { return this->wrapped->start(); }
     x::errors::Error stop() override { return this->wrapped->stop(); }
+    x::errors::Error abort() override { return this->wrapped->abort(); }
     x::errors::Error write(const std::vector<T> &data) override {
         return this->wrapped->write(data);
     }

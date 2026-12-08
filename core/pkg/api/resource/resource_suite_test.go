@@ -27,11 +27,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPIResource(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Resource Suite", SuiteConfig())
 }
 
@@ -55,15 +57,16 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	apiSvc := MustSucceed(apiresource.NewService(apiresource.ServiceConfig{
 		Resource: svc.Resource,
 	}))
 	binder := MustSucceed(
 		bind.NewService(bind.ServiceConfig{
-			DB:   node.DB,
-			RBAC: svc.RBAC,
-			Held: apiauth.HeldTables(),
+			Holders: svc.TaskHolders,
+			DB:      node.DB,
+			RBAC:    svc.RBAC,
+			Held:    apiauth.HeldTables(),
 		}),
 	)
 	search = bind.Read(binder, apiSvc.Search)

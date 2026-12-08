@@ -9,7 +9,7 @@
 
 import "@/modal/Header.css";
 
-import { type ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { Breadcrumb } from "@/breadcrumb";
 import { Button } from "@/button";
@@ -17,7 +17,7 @@ import { CSS } from "@/css";
 import { Dialog } from "@/dialog";
 import { Icon } from "@/icon";
 import { Nav } from "@/nav";
-import { Triggers } from "@/triggers";
+import { Shortcut } from "@/shortcut";
 
 export interface HeaderProps extends Omit<
   Nav.BarProps,
@@ -26,24 +26,30 @@ export interface HeaderProps extends Omit<
   /** Dotted breadcrumb name, or pre-split segments for names that may contain dots. */
   children: string | string[];
   icon?: Icon.ReactElement;
+  /** Sits after the breadcrumb, such as a badge that says where the item is. */
+  badge?: ReactNode;
   closeHidden?: boolean;
+  /** Disables the close button, such as while the modal saves. */
+  closeDisabled?: boolean;
 }
 
 const CLOSE_TOOLTIP = (
-  <Triggers.Text trigger={Triggers.ESCAPE} level="small">
+  <Shortcut.Text command={Shortcut.CANCEL_COMMAND} level="small">
     Close
-  </Triggers.Text>
+  </Shortcut.Text>
 );
 
 /**
  * Header renders a modal's top title bar: a breadcrumb of the given name, an optional
- * leading icon, and a close button wired to dismiss the enclosing dialog.
+ * leading icon and badge, and a close button wired to dismiss the enclosing dialog.
  */
 export const Header = ({
   icon,
+  badge,
   children,
   className,
   closeHidden = false,
+  closeDisabled = false,
   ...rest
 }: HeaderProps): ReactElement => {
   const { close } = Dialog.useContext();
@@ -68,12 +74,14 @@ export const Header = ({
             </Breadcrumb.Segment>
           ))}
         </Breadcrumb.Breadcrumb>
+        {badge}
       </Nav.Bar.Start>
       {!closeHidden && (
         <Nav.Bar.End>
           <Button.Button
             aria-label="Close"
             onClick={close}
+            disabled={closeDisabled}
             size="medium"
             variant="text"
             textColor={8}

@@ -17,6 +17,9 @@ export const MAKE = "LabJack";
 
 /** The name a rack lists in its integrations when its Driver runs this one. */
 export const INTEGRATION_KEY = "labjack";
+
+export const SCAN_TYPE = "labjack_scan";
+
 export const makeZ = z.literal(MAKE);
 
 export const T4_MODEL = "LJM_dtT4";
@@ -157,13 +160,11 @@ const T4_DI_PORTS: DIPort[] = [
   ...diFactory({ lower: 4, upper: 7 }, { prefix: "FIO", offset: 0 }),
   ...diFactory({ lower: 8, upper: 15 }, { prefix: "EIO", offset: 8 }),
   ...diFactory({ lower: 16, upper: 19 }, { prefix: "CIO", offset: 16 }),
-  ...diFactory({ lower: 20, upper: 22 }, { prefix: "MIO", offset: 20 }),
 ];
 const T4_DO_PORTS: DOPort[] = [
   ...doFactory({ lower: 4, upper: 7 }, { prefix: "FIO", offset: 0 }),
   ...doFactory({ lower: 8, upper: 15 }, { prefix: "EIO", offset: 8 }),
   ...doFactory({ lower: 16, upper: 19 }, { prefix: "CIO", offset: 16 }),
-  ...doFactory({ lower: 20, upper: 22 }, { prefix: "MIO", offset: 20 }),
 ];
 const T4_PORTS: PortsInfo = {
   [AI_PORT_TYPE]: T4_AI_PORTS,
@@ -179,6 +180,13 @@ const MUX80_CONNECTORS: [string, bounds.Bounds][] = [
   ["X5", { lower: 96, upper: 119 }],
   ["X2", { lower: 120, upper: 127 }],
 ];
+
+/** Whether the analog input port is one that a Mux80 adds to a T7. */
+export const isMux80Port = (port: string): boolean =>
+  Number(port.replace("AIN", "")) >= MUX80_CONNECTORS[0][1].lower;
+
+/** The T7 pins that address an attached Mux80. */
+export const MUX80_ADDRESS_LINES = ["DIO20", "DIO21", "DIO22"];
 
 const T7_AI_PORTS: AIPort[] = [
   ...aiFactory({ lower: 0, upper: 13 }),

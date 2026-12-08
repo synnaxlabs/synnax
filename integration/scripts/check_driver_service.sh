@@ -116,6 +116,39 @@ if [ "$reached" -ne 1 ]; then
     fail "the Driver never reached the Core"
 fi
 
+BIN_DIR=/var/lib/synnax-driver/bin
+check_root_owns_binary() {
+    for path in "$BIN_DIR" "$BIN_DIR/synnax-driver"; do
+        owner=$(stat -c '%U:%G %a' "$path")
+        if [ "$owner" != "root:root 755" ]; then
+            fail "$path is $owner, not root:root 755"
+        fi
+    done
+}
+
+echo "Checking that root owns the service binary..."
+check_root_owns_binary
+
+echo "Checking that install takes back a binary folder that synnax owns..."
+sudo chown -R synnax:synnax "$BIN_DIR"
+if ! sudo "$INSTALLED" install; then
+    fail "install failed over a binary folder that synnax owns"
+fi
+check_root_owns_binary
+if ! sudo "$INSTALLED" start; then
+    fail "start failed after the second install"
+fi
+for _ in $(seq 1 "$DEADLINE"); do
+    if [ "$(systemctl is-active synnax-driver || true)" = "active" ]; then
+        break
+    fi
+    sleep 1
+done
+if [ "$(systemctl is-active synnax-driver || true)" != "active" ]; then
+    fail "the unit never became active after the second install"
+fi
+check_root_owns_binary
+
 restarts=$(systemctl show -p NRestarts --value synnax-driver)
 if [ "$restarts" != "0" ]; then
     fail "the unit restarted $restarts times"

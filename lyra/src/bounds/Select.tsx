@@ -7,35 +7,38 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type bounds, primitive } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import { type closedBounds, primitive } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
-import { Item } from "@/select/Item";
-import { Simple, type SingleSimpleProps } from "@/select/Simple";
+import { Select as Base } from "@/select";
 
 /** Props for {@link Select}. */
 export interface SelectProps extends Omit<
-  SingleSimpleProps<string>,
+  Base.SingleSimpleProps<string>,
   "value" | "onChange" | "children" | "allowNone" | "resourceName"
 > {
   /** The bounds to pick from. */
-  data: bounds.Bounds[];
+  data: closedBounds.ClosedBounds[];
   /** The picked bounds. A value whose ends match none of `data` picks nothing. */
-  value: bounds.Bounds;
-  onChange: (next: bounds.Bounds) => void;
+  value: closedBounds.ClosedBounds;
+  onChange: (next: closedBounds.ClosedBounds) => void;
   /** Shown after the numbers, such as a unit. */
   units?: string;
   /** Singular name of what the bounds are. Defaults to "bounds". */
   resourceName?: string;
 }
 
-const toKey = ({ lower, upper }: bounds.Bounds): string => `${lower}:${upper}`;
+const toKey = ({ lower, upper }: closedBounds.ClosedBounds): string =>
+  `${lower}:${upper}`;
 
 /**
  * @returns "±10 V" for bounds symmetric about zero with the lower end first, and "0 to
  * 5 V" or "10 to -10 V" for others.
  */
-export const format = ({ lower, upper }: bounds.Bounds, units?: string): string => {
+export const format = (
+  { lower, upper }: closedBounds.ClosedBounds,
+  units?: string,
+): string => {
   const text = lower === -upper && upper > 0 ? `±${upper}` : `${lower} to ${upper}`;
   return primitive.isNonZero(units) ? `${text} ${units}` : text;
 };
@@ -62,7 +65,7 @@ export const Select = ({
     if (next != null) onChange(next);
   };
   return (
-    <Simple<string>
+    <Base.Simple<string>
       searchHidden
       resourceName={resourceName}
       value={picked == null ? undefined : toKey(picked)}
@@ -70,10 +73,10 @@ export const Select = ({
       {...rest}
     >
       {options.map((b) => (
-        <Item key={toKey(b)} itemKey={toKey(b)}>
+        <Base.Item key={toKey(b)} itemKey={toKey(b)}>
           {format(b, units)}
-        </Item>
+        </Base.Item>
       ))}
-    </Simple>
+    </Base.Simple>
   );
 };

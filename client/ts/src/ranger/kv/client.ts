@@ -7,18 +7,22 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type UnaryClient } from "@synnaxlabs/freighter";
-import { array } from "@synnaxlabs/x";
+import type { UnaryClient } from "@synnaxlabs/freighter";
+import { array, uuid } from "@synnaxlabs/x";
 import { z } from "zod";
 
+import { actions } from "@/actions";
 import { query } from "@/query";
+import { type Action, actionZ, set } from "@/ranger/kv/actions.gen";
 import { createPairKey } from "@/ranger/kv/payload";
 import { type Pair, pairZ } from "@/ranger/kv/types.gen";
 import { type Key, keyZ } from "@/ranger/types.gen";
 
-const getReqZ = z.object({ range: keyZ, keys: z.string().array() });
-const getResZ = z.object({ pairs: pairZ.array().default(() => []) });
-const setReqZ = z.object({ pairs: pairZ.array() });
+const retrieveReqZ = z.object({ range: keyZ, keys: z.string().array() });
+const retrieveResZ = z.object({ pairs: pairZ.array().default(() => []) });
+const createReqZ = z.object({ pairs: pairZ.array(), dispatchKey: z.string() });
+const createResZ = z.object({ pairs: pairZ.array() });
+const dispatchReqZ = actions.dispatchReqZ(z.string(), actionZ);
 const deleteReqZ = z.object({ range: keyZ, keys: z.string().array() });
 
 export class Client {
@@ -32,14 +36,15 @@ export class Client {
     this.pairs = pairs;
   }
 
+  /** @throws {NotFoundError} if a key has no pair on the range. */
   async get(key: string): Promise<string>;
   async get(keys: string[]): Promise<Record<string, string>>;
   async get(keys: string | string[]): Promise<string | Record<string, string>> {
     const res = await this.client.send(
-      "/range/kv/get",
+      "/range/kv/retrieve",
       { range: this.rangeKey, keys: array.toArray(keys) },
-      getReqZ,
-      getResZ,
+      retrieveReqZ,
+      retrieveResZ,
     );
     if (typeof keys === "string") return res.pairs[0].value;
     return Object.fromEntries(res.pairs.map((pair) => [pair.key, pair.value]));
@@ -49,9 +54,13 @@ export class Client {
     return await this.get([]);
   }
 
-  async set(key: string, value: string, opts?: query.WriteOptions): Promise<void>;
-  async set(kv: Record<string, string>, opts?: query.WriteOptions): Promise<void>;
-  async set(
+  /**
+   * Creates pairs on the range. Change the value of a pair with set.
+   * @throws {ValidationError} if the range has a pair with one of the keys.
+   */
+  async create(key: string, value: string, opts?: query.WriteOptions): Promise<void>;
+  async create(kv: Record<string, string>, opts?: query.WriteOptions): Promise<void>;
+  async create(
     key: string | Record<string, string>,
     valueOrOpts: string | query.WriteOptions = "",
     opts: query.WriteOptions = {},
@@ -74,7 +83,44 @@ export class Client {
       rollbacks: apply(),
       onOptimistic: opts.onOptimistic,
       commit: async () =>
-        await this.client.send("/range/kv/set", { pairs }, setReqZ, z.unknown()),
+        await this.client.send(
+          "/range/kv/create",
+          { pairs, dispatchKey: uuid.create() },
+          createReqZ,
+          createResZ,
+        ),
+    });
+    apply();
+  }
+
+  /**
+   * Applies path actions to the pair with the key in one transaction.
+   * @throws {NotFoundError} if the range has no pair with the key.
+   */
+  async dispatch(key: string, acts: Action | Action[]): Promise<void> {
+    await this.client.send(
+      "/range/kv/dispatch",
+      {
+        key: createPairKey({ range: this.rangeKey, key }),
+        dispatchKey: uuid.create(),
+        actions: array.toArray(acts),
+      },
+      dispatchReqZ,
+      z.unknown(),
+    );
+  }
+
+  /**
+   * Sets the value of the pair with the key.
+   * @throws {NotFoundError} if the range has no pair with the key.
+   */
+  async set(key: string, value: string, opts: query.WriteOptions = {}): Promise<void> {
+    const pair: Pair = { range: this.rangeKey, key, value };
+    const apply = () => [this.pairs.set(createPairKey(pair), pair)];
+    await query.optimistic({
+      rollbacks: apply(),
+      onOptimistic: opts.onOptimistic,
+      commit: async () => await this.dispatch(key, set({ path: ["value"], value })),
     });
     apply();
   }

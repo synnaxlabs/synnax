@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package stable defines the Arc stable.for node. It emits a value only after the value
+// stays the same for a duration.
 package stable
 
 import (
@@ -83,6 +85,12 @@ type Host struct{}
 // NewHost constructs a stable Host.
 func NewHost() *Host { return &Host{} }
 
+// ModuleName implements the node module lookup.
+func (*Host) ModuleName() string { return name }
+
+// BareNames returns the deprecated bare names that the Host still creates nodes for.
+func (*Host) BareNames() []string { return []string{bareSymbolName} }
+
 func (h *Host) Create(cfg node.Config) (node.Node, error) {
 	if cfg.Node.Type != bareSymbolName && cfg.Node.Type != qualifiedMemberName {
 		return nil, query.ErrNotFound
@@ -127,7 +135,7 @@ func (s *forNode) refreshDuration() {
 		return
 	}
 	if v := s.RefInput(i); v.Len() > 0 {
-		s.duration = telem.TimeSpan(v.ValueAt[int64](-1))
+		s.duration = telem.TimeSpan(s.NumericInput[int64]("duration"))
 	}
 }
 
@@ -173,7 +181,7 @@ func (s *forNode) Next(ctx node.Context) {
 		return
 	}
 	out := s.Output(0)
-	out.Resize(int64(len(stamps)))
+	*out = out.Resized(int64(len(stamps)))
 	copy(out.Data, held)
 	*s.OutputTime(0) = telem.NewSeriesV(stamps...)
 	s.Emit(ctx, 0)

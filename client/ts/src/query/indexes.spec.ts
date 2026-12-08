@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type record } from "@synnaxlabs/x";
+import type { record } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { query } from "@/query";
@@ -23,6 +23,7 @@ describe("indexes", () => {
   const newIndexed = () => {
     const byGroup = new query.LookupIndex<string, Entry>((e) => e.group);
     const table = new query.Table<string, Entry>({
+      name: "documents",
       onError: noopError,
       indexes: [byGroup],
     });
@@ -87,6 +88,7 @@ describe("indexes", () => {
     }
     const byGroup = new query.LookupIndex<string, Wide>((e) => e.group);
     const table = new query.Table<string, Wide>({
+      name: "documents",
       onError: noopError,
       indexes: [byGroup],
     });
@@ -146,6 +148,7 @@ describe("indexes", () => {
     const byGroup = new query.LookupIndex<string, Entry>((e) => e.group);
     const byKey = new query.LookupIndex<string, Entry>((e) => e.key);
     const table = new query.Table<string, Entry>({
+      name: "documents",
       onError: noopError,
       indexes: [byGroup, byKey],
     });
@@ -167,6 +170,7 @@ describe("partial indexes", () => {
   const newIndexed = () => {
     const byGroup = new query.LookupIndex<string, Entry>((e) => e.group);
     const table = new query.Table<string, Entry>({
+      name: "documents",
       onError: noopError,
       indexes: [byGroup],
     });

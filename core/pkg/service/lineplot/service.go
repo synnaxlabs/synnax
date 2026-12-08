@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package lineplot stores the line plots that the Console displays, and lets clients
+// create, retrieve, and change them in the Core.
 package lineplot
 
 import (
@@ -16,9 +18,11 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/config"
@@ -40,7 +44,7 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	DB *gorp.DB
 	// Signals is the cluster signals provider. When set, every successful
-	// Writer.Apply broadcasts a ScopedAction onto the sy_lineplot_set channel, and
+	// Writer.Apply broadcasts an actions.Scoped onto the sy_lineplot_set channel, and
 	// deletes flow through sy_lineplot_delete.
 	//
 	// [OPTIONAL] - Defaults to nil, which disables signal broadcasting.
@@ -50,6 +54,16 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	ImEx *imex.Service
+	// Color holds the series colors that a writer gives to lines and rules with no
+	// color.
+	//
+	// [REQUIRED]
+	Color *color.Service
+	// Ranger holds the ranges whose own colors a writer gives to range references with
+	// no color.
+	//
+	// [REQUIRED]
+	Ranger *ranger.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -60,6 +74,8 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
+	c.Color = override.Nil(c.Color, other.Color)
+	c.Ranger = override.Nil(c.Ranger, other.Ranger)
 	return c
 }
 
@@ -68,6 +84,8 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New("lineplot")
 	v.NotNil("db", c.DB)
 	v.NotNil("imex", c.ImEx)
+	v.NotNil("color", c.Color)
+	v.NotNil("ranger", c.Ranger)
 	return v.Error()
 }
 
@@ -82,7 +100,7 @@ type Service struct {
 
 // OpenService instantiates a new line plot service using the provided configurations.
 // Each configuration will be used as an override for the previous configuration in the
-// list. See the Config struct for information on which fields should be set.
+// list. See ServiceConfig for the fields to set.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -104,9 +122,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			channelsReference(),
 		),
 		Migrations: newMigrations(),
-		// A channel delete detaches the channel from the line plot, which no line plot
-		// write does, so the service sends the line plot as a create.
-		OnDetach: func(_ context.Context, tx gorp.Tx, p LinePlot) error {
+		// A channel or named color delete, or a retarget, rewrites the line plot
+		// outside any line plot write, so the service sends it as a create.
+		OnRewrite: func(_ context.Context, tx gorp.Tx, p LinePlot) error {
 			s.state.Dispatcher().
 				Attach(tx, p.Key, NewCreateAction(CreatePayload{LinePlot: p}))
 			return nil
@@ -157,6 +175,8 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		tx:         tx,
 		table:      s.table,
 		dispatcher: s.state.Dispatcher(),
+		color:      s.cfg.Color,
+		ranger:     s.cfg.Ranger,
 	}
 }
 

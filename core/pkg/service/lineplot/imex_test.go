@@ -18,14 +18,15 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot/versions"
-	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -62,8 +63,9 @@ var _ = Describe("ImEx", func() {
 			Expect(env.Type).To(Equal("lineplot"))
 			Expect(env.Name).To(Equal("exported"))
 
+			wire := WireRoundTrip(env)
 			decoded := MustSucceed(
-				WireRoundTrip(env).Decode[lineplot.LinePlot](ctx),
+				wire.Decode[lineplot.LinePlot](),
 			)
 			Expect(decoded.Name).To(Equal("exported"))
 		})
@@ -128,7 +130,7 @@ var _ = Describe("ImEx", func() {
 			}`, ch1, ch2)), imex.ImportOptions{Parent: proj.ResourceID()})
 			Expect(res.Name).To(Equal("Server Typed"))
 			Expect(res.Channels.Y1).To(Equal([]channel.Key{ch1, ch2}))
-			Expect(res.Ranges).To(Equal([]ranger.Ref{recentRef}))
+			Expect(uncolored(res.Ranges)).To(Equal([]ranger.Ref{recentRef}))
 			// Lines are derived from the channels and ranges bindings on create.
 			Expect(res.Lines).To(HaveLen(2))
 		})
@@ -180,7 +182,7 @@ var _ = Describe("ImEx", func() {
 						"selected": true
 					}]
 				}`, ch9)), imex.ImportOptions{
-					FileName: "Legacy Plot.json",
+					Filename: "Legacy Plot.json",
 					Parent:   proj.ResourceID(),
 				})
 				Expect(res.Name).To(Equal("Legacy Plot"))
@@ -231,17 +233,7 @@ var _ = Describe("ImEx", func() {
 		It(
 			"Should refuse a group that is not in the parent project",
 			func(ctx SpecContext) {
-				other := project.Project{Name: "other"}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return projectSvc.NewWriter(tx).Create(ctx, &other)
-				})).To(Succeed())
-				g := group.Group{
-					Name:   "in other",
-					Parent: new(project.ResourceID(other.Key)),
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return groupSvc.NewWriter(tx).Create(ctx, &g)
-				})).To(Succeed())
+				g := svctestutil.CreateGroupInNewProject(ctx, db, projectSvc, groupSvc)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					_, err := imexSvc.Import(
 						ctx,
@@ -316,7 +308,54 @@ var _ = Describe("ImEx", func() {
 					Y3: []channel.Key{},
 					Y4: []channel.Key{},
 				}))
-				Expect(res.Ranges).To(Equal([]ranger.Ref{recentRef}))
+				Expect(uncolored(res.Ranges)).To(Equal([]ranger.Ref{recentRef}))
+			},
+		)
+
+		It(
+			"Should give a line whose named color is missing a series color",
+			func(ctx SpecContext) {
+				custom := color.Named{
+					Name:  "Custom",
+					Light: MustSucceed(xcolor.Parse("#123456")),
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return colorSvc.NewWriter(tx).Create(ctx, &custom)
+				})).To(Succeed())
+				original := defaults.Fill(lineplot.LinePlot{
+					Project:  &proj.Key,
+					Name:     "custom colored",
+					Channels: lineplot.Channels{Y1: []channel.Key{ch4}},
+					Lines: []lineplot.Line{{
+						YAxis:    lineplot.YAxisKeyY1,
+						YChannel: ch4,
+						Color:    &color.Ref{Variant: color.NamedRef{Key: custom.Key}},
+					}},
+				})
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &original)
+				})).To(Succeed())
+				env := MustSucceed(
+					svc.Export(ctx, db, lineplot.ResourceID(original.Key)),
+				)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return colorSvc.NewWriter(tx).Delete(ctx, custom.Key)
+				})).To(Succeed())
+				var id resource.ID
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+					id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
+						imex.ImportOptions{Parent: proj.ResourceID()})
+					return err
+				})).To(Succeed())
+				var res lineplot.LinePlot
+				Expect(svc.NewRetrieve().
+					Where(lineplot.MatchKeys(MustSucceed(uuid.Parse(id.Key)))).
+					Entry(&res).
+					Exec(ctx, db)).To(Succeed())
+				series := MustSucceed(colorSvc.Series(ctx, db))
+				Expect(res.Lines[0].Color).To(Equal(
+					&color.Ref{Variant: color.NamedRef{Key: series[0]}},
+				))
 			},
 		)
 	})

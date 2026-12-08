@@ -54,7 +54,7 @@ Channel struct {
 		GinkgoHelper()
 		table := resolution.NewTable()
 		diag := analyzer.AnalyzeSeeded(
-			GinkgoT().Context(), source,
+			source,
 			"schemas/synnax/channel.oracle", "channel",
 			analyzer.NewStandardFileLoader(root), table,
 		)
@@ -181,6 +181,21 @@ Channel struct {
 		Expect(report.Findings[0].Diff).To(ContainSubstring("@go marshal"))
 	})
 
+	It("Should mark the on-disk lines as removed in a drift diff", func() {
+		write("schemas/synnax/versions/channel/v0.oracle", channelV0)
+		write("schemas/synnax/channel.oracle", "stale\n")
+		p := analyzeLive(liveV0)
+		p.MergedSources = map[string][]byte{
+			"schemas/synnax/channel.oracle": []byte("fresh\n"),
+		}
+		report := check.NewVersionsGate().Run(
+			GinkgoT().Context(), p,
+			check.Env{RepoRoot: root, IncludeDiffs: true},
+		)
+		Expect(report.Status).To(Equal(check.StatusFail))
+		Expect(report.Findings[0].Diff).To(ContainSubstring("\n-stale\n+fresh\n"))
+	})
+
 	It("Should fail drift when the live file is missing on disk", func() {
 		write("schemas/synnax/versions/channel/v0.oracle", channelV0)
 		p := analyzeLive(liveV0)
@@ -251,6 +266,33 @@ import "schemas/x/versions/telem/v0"
 Channel struct {
 	key uuid @key
 	created telem.TimeStamp
+
+	@go marshal
+}
+`)
+		p := analyzeLive(liveV0)
+		report := run(p)
+		Expect(report.Findings).To(BeEmpty())
+		Expect(report.Status).To(Equal(check.StatusPass))
+	})
+
+	It("Should allow a lagging pin that shares its namespace with another pin", func() {
+		write("schemas/x/versions/status/v0.oracle", "Code = int64\n")
+		write(
+			"schemas/x/versions/status/v1.oracle",
+			"Code = v0.Code\n\nExtra = int32\n",
+		)
+		write("schemas/x/status.oracle", "Code = int64\nExtra = int32\n")
+		write("schemas/synnax/versions/status/v0.oracle", "Level = int32\n")
+		write("schemas/synnax/status.oracle", "Level = int32\n")
+		write("schemas/synnax/versions/channel/v0.oracle", `
+import "schemas/synnax/versions/status/v0"
+import "schemas/x/versions/status/v0"
+
+Channel struct {
+	key uuid @key
+	code status.Code
+	level status.Level
 
 	@go marshal
 }
@@ -353,6 +395,24 @@ Channel struct {
 `),
 	)
 
+	It("Should fail a same-named dependency that imports its live schema", func() {
+		write("schemas/x/versions/channel/v0.oracle", "Code = int64\n")
+		write("schemas/x/channel.oracle", "Code = int64\n")
+		write("schemas/synnax/versions/channel/v0.oracle", `
+import "schemas/x/channel"
+
+Channel struct {
+	key uuid @key
+	code channel.Code
+
+	@go marshal
+}
+`)
+		Expect(placementFindings(run(analyzeLive(liveV0)))).To(ConsistOf(
+			"schemas/synnax/channel v0 references channel but imports its live schema",
+		))
+	})
+
 	It("Should accept an omitted field that pins its dependency", func() {
 		write("schemas/x/versions/telem/v0.oracle", "TimeStamp = int64\n")
 		write("schemas/x/telem.oracle", "TimeStamp = int64\n")
@@ -417,6 +477,66 @@ Channel struct {
 		Expect(currency).To(BeTrue(), "expected a pin-currency finding")
 	})
 
+	It(
+		"Should fail a stored subset whose superset pin lags its current version",
+		func() {
+			write("schemas/x/versions/telem/v0.oracle", "Kind enum {\n\ta = \"a\"\n}\n")
+			write("schemas/x/versions/telem/v1.oracle", "Kind enum {\n\tb = \"b\"\n}\n")
+			write("schemas/x/telem.oracle", "Kind enum {\n\tb = \"b\"\n}\n")
+			write("schemas/synnax/versions/channel/v0.oracle", `
+import "schemas/x/versions/telem/v0"
+
+Kept enum of telem.Kind {
+	a
+}
+
+Channel struct {
+	key uuid @key
+	kind Kept
+
+	@go marshal
+}
+`)
+			report := run(analyzeLive(liveV0))
+			Expect(report.Status).To(Equal(check.StatusFail))
+			messages := make([]string, 0, len(report.Findings))
+			for _, f := range report.Findings {
+				messages = append(messages, f.Message)
+			}
+			Expect(messages).To(ContainElement(
+				"schemas/synnax/channel's current surface resolves telem at v0, but " +
+					"schemas/x/telem's current version is v1",
+			))
+		},
+	)
+
+	It("Should fail a stored same-named pin lagging its dependency's current version",
+		func() {
+			write("schemas/x/versions/channel/v0.oracle", "Code = int64\n")
+			write("schemas/x/versions/channel/v1.oracle", "Code = int32\n")
+			write("schemas/x/channel.oracle", "Code = int32\n")
+			write("schemas/synnax/versions/channel/v0.oracle", `
+import "schemas/x/versions/channel/v0"
+
+Channel struct {
+	key uuid @key
+	code channel.Code
+
+	@go marshal
+}
+`)
+			findings := run(analyzeLive(liveV0)).Findings
+			messages := make([]string, len(findings))
+			for i, f := range findings {
+				messages[i] = f.Message
+			}
+			Expect(messages).To(ContainElement(
+				"schemas/synnax/channel's current surface resolves channel at v0, " +
+					"but schemas/x/channel's current version is v1",
+			))
+		},
+	)
+
 	It("Should fail an omitted-field pin lagging its dependency's current version",
 		func() {
 			write("schemas/x/versions/telem/v0.oracle", "TimeStamp = int64\n")
@@ -436,9 +556,9 @@ Channel struct {
 `)
 			report := run(analyzeLive(liveV0))
 			Expect(report.Status).To(Equal(check.StatusFail))
-			var messages []string
-			for _, f := range report.Findings {
-				messages = append(messages, f.Message)
+			messages := make([]string, len(report.Findings))
+			for i, f := range report.Findings {
+				messages[i] = f.Message
 			}
 			Expect(messages).To(ContainElement(
 				"schemas/synnax/channel's current surface resolves telem at v0 for " +
@@ -458,9 +578,10 @@ Channel struct {
 			for rel, content := range files {
 				write(rel, content)
 			}
-			var messages []string
-			for _, f := range run(analyzeLive(liveV0)).Findings {
-				messages = append(messages, f.Message)
+			findings := run(analyzeLive(liveV0)).Findings
+			messages := make([]string, len(findings))
+			for i, f := range findings {
+				messages[i] = f.Message
 			}
 			Expect(messages).To(ContainElement(ContainSubstring(
 				"resolves telem at v0 for omitted fields",
@@ -539,9 +660,10 @@ Channel struct {
 	@go marshal
 }
 `)
-		var messages []string
-		for _, f := range run(analyzeLive(liveV0)).Findings {
-			messages = append(messages, f.Message)
+		findings := run(analyzeLive(liveV0)).Findings
+		messages := make([]string, len(findings))
+		for i, f := range findings {
+			messages[i] = f.Message
 		}
 		Expect(
 			messages,
@@ -653,6 +775,101 @@ Channel struct {
 			}
 		}
 		Expect(minimality).To(BeTrue(), "expected a minimality finding")
+	})
+
+	It("Should count a subset as changed when its superset changes", func() {
+		write("schemas/synnax/versions/channel/v0.oracle", `
+Base enum {
+	a = "a"
+	b = "b"
+}
+
+Kept enum of Base {
+	a
+}
+
+Channel struct {
+	key uuid @key
+	kind Kept
+
+	@go marshal
+}
+`)
+		write("schemas/synnax/versions/channel/v1.oracle", `
+Base enum {
+	a = "a"
+	b = "b"
+	c = "c"
+}
+
+Kept enum of Base {
+	a
+}
+
+Channel = v0.Channel
+`)
+		report := run(analyzeLive(`
+@go output "core/pkg/service/channel"
+
+Base enum {
+	a = "a"
+	b = "b"
+	c = "c"
+}
+
+Kept enum of Base {
+	a
+}
+
+Channel struct {
+	key uuid @key
+	kind Kept
+}
+`))
+		for _, f := range report.Findings {
+			Expect(f.FixHint).ToNot(Equal("use an alias: Kept = v0.Kept"))
+		}
+	})
+
+	It("Should pass a redeclaration that drops a field of its base", func() {
+		write("schemas/synnax/versions/channel/v0.oracle", `
+Base struct {
+	a int32
+	b int32
+}
+
+Channel struct extends Base {
+	key uuid @key
+
+	@go marshal
+}
+`)
+		write("schemas/synnax/versions/channel/v1.oracle", `
+Base = v0.Base
+
+Channel struct extends v0.Base {
+	-b
+	key uuid @key
+
+	@go marshal
+}
+`)
+		report := run(analyzeLive(`
+@go output "core/pkg/service/channel"
+
+Base struct {
+	a int32
+	b int32
+}
+
+Channel struct extends Base {
+	-b
+	key uuid @key
+}
+`))
+		for _, f := range report.Findings {
+			Expect(f.FixHint).ToNot(Equal("use an alias: Channel = v0.Channel"))
+		}
 	})
 
 	It("Should pass a redeclaration that references a type redeclared with it", func() {
@@ -879,6 +1096,102 @@ Channel struct {
 		Expect(aliasHints(run(p))).To(BeEmpty())
 	})
 
+	It("Should pass an unchanged alias that references a changed enum", func() {
+		write("schemas/synnax/versions/channel/v0.oracle", `
+Kind enum {
+	a = "a"
+}
+
+Kinds = Kind[]
+
+Channel struct {
+	key uuid @key
+	kinds Kinds
+
+	@go marshal
+}
+`)
+		write("schemas/synnax/versions/channel/v1.oracle", `
+Kind enum {
+	a = "a"
+	b = "b"
+}
+
+Kinds = Kind[]
+
+Channel struct {
+	key uuid @key
+	kinds Kinds
+
+	@go marshal
+}
+`)
+		p := analyzeLive(`
+@go output "core/pkg/service/channel"
+
+Kind enum {
+	a = "a"
+	b = "b"
+}
+
+Kinds = Kind[]
+
+Channel struct {
+	key uuid @key
+	kinds Kinds
+}
+`)
+		Expect(aliasHints(run(p))).To(BeEmpty())
+	})
+
+	It("Should pass an unchanged distinct type over a changed enum", func() {
+		write("schemas/synnax/versions/channel/v0.oracle", `
+Kind enum {
+	a = "a"
+}
+
+Kinds Kind[]
+
+Channel struct {
+	key uuid @key
+	kinds Kinds
+
+	@go marshal
+}
+`)
+		write("schemas/synnax/versions/channel/v1.oracle", `
+Kind enum {
+	a = "a"
+	b = "b"
+}
+
+Kinds Kind[]
+
+Channel struct {
+	key uuid @key
+	kinds Kinds
+
+	@go marshal
+}
+`)
+		p := analyzeLive(`
+@go output "core/pkg/service/channel"
+
+Kind enum {
+	a = "a"
+	b = "b"
+}
+
+Kinds Kind[]
+
+Channel struct {
+	key uuid @key
+	kinds Kinds
+}
+`)
+		Expect(aliasHints(run(p))).To(BeEmpty())
+	})
+
 	It("Should pass a struct whose field types move to another resource", func() {
 		const state = `
 State enum {
@@ -992,6 +1305,7 @@ Entry struct {
 	}
 	max_val float64 = 1 {` + entryRules + `
 	}
+	limit float64
 }
 
 Window union on variant {
@@ -1019,6 +1333,7 @@ Entry struct {
 	}
 	max_val float64 = 1 {` + entryRules + `
 	}
+	limit float64
 ` + entryGo + `
 }
 
@@ -1038,9 +1353,10 @@ Channel struct {
 `
 		}
 		const (
-			validate = "\n\t\t@validate max 17"
-			group    = "\n\t\t@default group \"range\""
-			fields   = "\t@go fields \"Size int\""
+			validate   = "\n\t\t@validate max 17"
+			group      = "\n\t\t@default group \"range\""
+			goValidate = "\n\t\t@go validate lt limit"
+			fields     = "\t@go fields \"Size int\""
 		)
 
 		DescribeTable("Should fail a live rule that the frozen definer lacks",
@@ -1061,6 +1377,8 @@ Channel struct {
 					"Entry.min_val does not match v0's"),
 			Entry("on a default group", group, "", "",
 				"the live @default on Entry.min_val"),
+			Entry("on a Go validate rule", goValidate, "", "",
+				"the live @go validate on Entry.min_val"),
 			Entry("on a Go method rule", "", "", fields,
 				"the live @go method rules on Entry"),
 			Entry("on an inline variant payload", "", validate, "",
@@ -1077,26 +1395,51 @@ Channel struct {
 			Expect(report.Findings).To(BeEmpty())
 		})
 
-		// channel v1 aliases v0's Entry, which pins label v0, which pins tone v0.
-		writeDependencies := func(labelRules, toneRules string) {
-			GinkgoHelper()
-			write("schemas/synnax/versions/tone/v0.oracle", `
-Tone struct {
-	level int32 {`+toneRules+`
-	}
+		DescribeTable("Should fail a live type rule that the frozen definer lacks",
+			func(rule, want string) {
+				const named = `
+Channel struct {
+	key uuid @key
+	name Name
 
 	@go marshal
 }
-`)
-			write("schemas/synnax/tone.oracle", `
-@go output "core/pkg/service/tone"
+`
+				write(
+					"schemas/synnax/versions/channel/v0.oracle",
+					"Name = string\n"+named,
+				)
+				write(
+					"schemas/synnax/versions/channel/v1.oracle",
+					"Name = v0.Name\n"+named,
+				)
+				report := run(analyzeLive(`
+@go output "core/pkg/service/channel"
 
-Tone struct {
-	level int32 {
-		@validate max 9
-	}
+Name = string {
+	` + rule + `
 }
-`)
+
+Channel struct {
+	key uuid @key
+	name Name
+}
+`))
+				Expect(report.Status).To(Equal(check.StatusFail))
+				Expect(report.Findings).To(ContainElement(HaveField(
+					"Message",
+					"schemas/synnax/channel v1 aliases Name from v0, but the live "+
+						want+" on Name does not match v0's",
+				)))
+			},
+			Entry("on a validate rule", "@validate required", "@validate"),
+			Entry("on a default", `@default group "naming"`, "@default"),
+			Entry("on a Go pattern", `@go validate pattern "^a"`, "@go validate"),
+		)
+
+		// channel v1 aliases v0's Entry, which pins label v0, which pins tone v0.
+		writeLabelAndChannel := func(labelRules string) {
+			GinkgoHelper()
 			write("schemas/synnax/versions/label/v0.oracle", `
 import "schemas/synnax/versions/tone/v0"
 
@@ -1163,17 +1506,38 @@ Channel struct {
 }
 `)
 		}
+		writeDependencies := func(labelRules, toneRules string) {
+			GinkgoHelper()
+			write("schemas/synnax/versions/tone/v0.oracle", `
+Tone struct {
+	level int32 {`+toneRules+`
+	}
+
+	@go marshal
+}
+`)
+			write("schemas/synnax/tone.oracle", `
+@go output "core/pkg/service/tone"
+
+Tone struct {
+	level int32 {
+		@validate max 9
+	}
+}
+`)
+			writeLabelAndChannel(labelRules)
+		}
 		runDependencies := func() check.GateReport {
 			GinkgoHelper()
 			loader := analyzer.NewStandardFileLoader(root)
 			table, diag := analyzer.Analyze(
-				GinkgoT().Context(),
 				[]string{
 					"schemas/synnax/tone",
 					"schemas/synnax/label",
 					"schemas/synnax/channel",
 				},
 				loader,
+				nil,
 			)
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 			chains := MustSucceed(versions.Discover(root))
@@ -1211,6 +1575,43 @@ Channel struct {
 					"the live @validate on Tone.level does not match v0's"}),
 			Entry("when every dependency restates its live rules",
 				labelRule, toneRule, []string{}),
+		)
+
+		It(
+			"Should fail a type rule that a pinned dependency's version file lacks",
+			func() {
+				write("schemas/synnax/versions/tone/v0.oracle", `
+Level = int32
+
+Tone struct {
+	level Level
+
+	@go marshal
+}
+`)
+				write("schemas/synnax/tone.oracle", `
+@go output "core/pkg/service/tone"
+
+Level = int32 {
+	@validate max 9
+}
+
+Tone struct {
+	level Level
+}
+`)
+				writeLabelAndChannel("\n\t\t@validate required")
+				report := runDependencies()
+				messages := make([]string, len(report.Findings))
+				for i, f := range report.Findings {
+					messages[i] = f.Path + ": " + f.Message
+				}
+				Expect(messages).To(ContainElement(
+					"schemas/synnax/versions/tone/v0.oracle: frozen " +
+						"schemas/synnax/channel v0 reaches schemas/synnax/tone v0, " +
+						"but the live @validate on Level does not match v0's",
+				))
+			},
 		)
 
 		It("Should fail when a reached dependency's chain cannot be resolved", func() {

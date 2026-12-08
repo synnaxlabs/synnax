@@ -9,7 +9,7 @@
 
 import { arc } from "@synnaxlabs/client";
 import { Access, Arc, type Diagram, type Viewport } from "@synnaxlabs/pluto";
-import { type record } from "@synnaxlabs/x";
+import type { record } from "@synnaxlabs/x";
 
 import {
   type GraphState,
@@ -44,7 +44,7 @@ const selectGraph = (params: KeyedSelectorParams): GraphState =>
 const selectSelected = (params: KeyedSelectorParams): string[] =>
   selectGraph(params).selected;
 
-const selectEditable = (params: KeyedSelectorParams): boolean =>
+export const selectEditable = (params: KeyedSelectorParams): boolean =>
   selectGraph(params).editable;
 
 const selectViewport = (params: KeyedSelectorParams): Diagram.Viewport =>
@@ -53,7 +53,7 @@ const selectViewport = (params: KeyedSelectorParams): Diagram.Viewport =>
 const selectToolbar = (params: KeyedSelectorParams): ToolbarState =>
   selectState(params).toolbar;
 
-const selectViewportMode = (state: KeyedSelectorParams): Viewport.Mode =>
+export const selectViewportMode = (state: KeyedSelectorParams): Viewport.Mode =>
   selectGraph(state).viewport.mode;
 
 const selectFitViewOnResize = (state: KeyedSelectorParams): boolean =>

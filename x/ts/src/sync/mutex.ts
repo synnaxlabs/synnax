@@ -7,15 +7,49 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Mutex as Base } from "async-mutex";
+class Lock {
+  private tail: Promise<void> = Promise.resolve();
+  private holders = 0;
 
-export type Mutex<G> = G & Base;
+  /**
+   * Waits for the lock in FIFO order.
+   * @returns a function that releases the lock. Calls after the first do nothing.
+   */
+  async acquire(): Promise<() => void> {
+    this.holders++;
+    const prev = this.tail;
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.tail = promise;
+    let released = false;
+    await prev;
+    return () => {
+      if (released) return;
+      released = true;
+      this.holders--;
+      resolve();
+    };
+  }
 
-class Guarded<G> extends Base {
-  constructor(guard: G) {
-    super();
-    Object.assign(this, guard);
+  /**
+   * Runs fn while it holds the lock, and releases the lock when fn settles.
+   * @returns the value of fn.
+   */
+  async runExclusive<T>(fn: () => T | Promise<T>): Promise<T> {
+    const release = await this.acquire();
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
+  }
+
+  /** @returns true if a caller holds the lock or waits for it. */
+  isLocked(): boolean {
+    return this.holders > 0;
   }
 }
 
-export const newMutex = <G>(guard: G): Mutex<G> => new Guarded(guard) as Mutex<G>;
+export type Mutex<G> = G & Lock;
+
+export const createMutex = <G extends object>(guard: G): Mutex<G> =>
+  Object.assign(new Lock(), guard);

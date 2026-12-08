@@ -11,6 +11,7 @@
 package cmd
 
 import (
+	"io"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -21,7 +22,7 @@ import (
 // newRootCmd creates a fresh command tree. This is the primary entry point for both
 // production use and testing. Each call returns an isolated tree with its own flag
 // state, so tests can run in parallel without interference.
-func newRootCmd() *cobra.Command {
+func newRootCmd() (*cobra.Command, error) {
 	rootCmd := &cobra.Command{
 		Use:   "oracle",
 		Short: "Schema-first code generation for Synnax",
@@ -32,7 +33,9 @@ func newRootCmd() *cobra.Command {
 	}
 	rootCmd.Version = "dev"
 	configureRootFlags(rootCmd)
-	bindFlags(rootCmd)
+	if err := bindFlags(rootCmd); err != nil {
+		return nil, err
+	}
 	cobra.OnInitialize(initConfig)
 
 	migrateCmd := newMigrateCmd()
@@ -45,26 +48,42 @@ func newRootCmd() *cobra.Command {
 		newSurfaceCmd(),
 		newSyncCmd(),
 	)
-	return rootCmd
+	return rootCmd, nil
 }
 
-// Execute runs the root command with args and returns the process exit code. A command
-// that fails with a gate failure returns that gate's code (e.g. 12 for generated drift
-// in `oracle check`). Every other failure prints its error to stderr and returns 1.
-func Execute(args []string) int {
-	root := newRootCmd()
-	root.SetArgs(args)
-	err := root.Execute()
+// Execute runs the root command with args, writes its output to stdout and stderr, and
+// returns the process exit code. A command that fails with a gate failure returns that
+// gate's code (e.g. 12 for generated drift in `oracle check`). Every other failure
+// writes its error to stderr and returns 1.
+func Execute(args []string, stdout, stderr io.Writer) int {
+	root, err := newRootCmd()
+	if err == nil {
+		root.SetArgs(args)
+		root.SetOut(stdout)
+		root.SetErr(stderr)
+		err = root.Execute()
+	}
 	if err == nil {
 		return 0
 	}
 	// A gate failure's report is already on stdout.
-	var ec *exitCodeError
-	if errors.As(err, &ec) {
+	if ec, ok := errors.AsType[*exitCodeError](err); ok {
 		return ec.code
 	}
-	printError(err.Error())
+	p := &printer{out: stdout, errOut: stderr}
+	p.fail(err.Error())
 	return 1
+}
+
+// runE adapts run to a cobra RunE that gives run a printer on the command's output
+// streams. It returns the error of run, or else the first write error.
+func runE(
+	run func(*cobra.Command, *printer, []string) error,
+) func(*cobra.Command, []string) error {
+	return func(cmd *cobra.Command, args []string) error {
+		p := &printer{out: cmd.OutOrStdout(), errOut: cmd.ErrOrStderr()}
+		return errors.Combine(run(cmd, p, args), p.err)
+	}
 }
 
 func initConfig() {

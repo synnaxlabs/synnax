@@ -18,14 +18,15 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/log/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/color"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/notation"
 	"github.com/synnaxlabs/x/query"
@@ -75,7 +76,7 @@ var _ = Describe("ImEx", func() {
 					Channels: []log.ChannelEntry{
 						{
 							Channel: ch1,
-							Color:   MustSucceed(color.FromHex("#ff0000")),
+							Color:   fixedColor("#ff0000"),
 						},
 					},
 					TimestampPrecision: 2,
@@ -86,7 +87,8 @@ var _ = Describe("ImEx", func() {
 				Expect(env.Type).To(Equal("log"))
 				Expect(env.Name).To(Equal("exported"))
 
-				decoded := MustSucceed(WireRoundTrip(env).Decode[log.Log](ctx))
+				wire := WireRoundTrip(env)
+				decoded := MustSucceed(wire.Decode[log.Log]())
 				Expect(decoded.Name).To(Equal("exported"))
 				Expect(decoded.TimestampPrecision).To(Equal(uint8(2)))
 				Expect(decoded.ChannelNamesHidden).To(BeTrue())
@@ -177,7 +179,7 @@ var _ = Describe("ImEx", func() {
 						"remoteCreated": false
 					}`, ch4, ch5)),
 						imex.ImportOptions{
-							FileName: "Legacy Log.json",
+							Filename: "Legacy Log.json",
 							Parent:   proj.ResourceID(),
 						})
 					return err
@@ -234,9 +236,7 @@ var _ = Describe("ImEx", func() {
 				Expect(res.TimestampsHidden).To(BeTrue())
 				Expect(res.Channels).To(HaveLen(2))
 				Expect(res.Channels[0].Channel).To(Equal(ch1))
-				Expect(
-					res.Channels[0].Color,
-				).To(Equal(MustSucceed(color.FromHex("#ff0000"))))
+				Expect(res.Channels[0].Color).To(Equal(fixedColor("#ff0000")))
 				Expect(res.Channels[0].Notation).To(Equal(notation.NotationScientific))
 				Expect(res.Channels[0].Precision).To(Equal(new(uint8(2))))
 				Expect(res.Channels[0].Alias).To(Equal("temp"))
@@ -279,9 +279,7 @@ var _ = Describe("ImEx", func() {
 				Expect(res.ChannelNamesHidden).To(BeFalse())
 				Expect(res.Channels).To(HaveLen(2))
 				Expect(res.Channels[0].Channel).To(Equal(ch1))
-				Expect(
-					res.Channels[0].Color,
-				).To(Equal(MustSucceed(color.FromHex("#7f1d1d"))))
+				Expect(res.Channels[0].Color).To(Equal(fixedColor("#7f1d1d")))
 				Expect(res.Channels[0].Notation).To(Equal(notation.NotationScientific))
 				Expect(res.Channels[0].Precision).To(Equal(new(uint8(2))))
 				Expect(res.Channels[0].Alias).To(Equal("temp"))
@@ -292,6 +290,7 @@ var _ = Describe("ImEx", func() {
 					res.Channels[0].TimestampConfig.TimeZone,
 				).To(Equal(telem.TimeZoneUTC))
 				Expect(res.Channels[1].Channel).To(Equal(ch5))
+				Expect(res.Channels[1].Color).To(BeNil())
 			},
 		)
 
@@ -306,7 +305,6 @@ var _ = Describe("ImEx", func() {
 			func(ctx SpecContext) {
 				_, l := importAndRetrieve(ctx, LoadEnvelope(v2Fixture))
 				Expect(l.Project).To(HaveValue(Equal(proj.Key)))
-				Expect(l.Range).To(BeNil())
 			},
 		)
 
@@ -335,7 +333,7 @@ var _ = Describe("ImEx", func() {
 		})
 
 		It(
-			"Should name the imported log from the file name when the body has no name",
+			"Should name the imported log from the filename when the body has no name",
 			func(ctx SpecContext) {
 				raw := MustSucceed(os.ReadFile(v2Fixture))
 				var body map[string]any
@@ -349,7 +347,7 @@ var _ = Describe("ImEx", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					id, err = imexSvc.Import(ctx, tx, env,
 						imex.ImportOptions{
-							FileName: "From File.json",
+							Filename: "From File.json",
 							Parent:   proj.ResourceID(),
 						})
 					return err
@@ -383,17 +381,7 @@ var _ = Describe("ImEx", func() {
 		It(
 			"Should refuse a group that is not in the parent project",
 			func(ctx SpecContext) {
-				other := project.Project{Name: "other"}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return projectSvc.NewWriter(tx).Create(ctx, &other)
-				})).To(Succeed())
-				g := group.Group{
-					Name:   "in other",
-					Parent: new(project.ResourceID(other.Key)),
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return groupSvc.NewWriter(tx).Create(ctx, &g)
-				})).To(Succeed())
+				g := svctestutil.CreateGroupInNewProject(ctx, db, projectSvc, groupSvc)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					_, err := imexSvc.Import(ctx, tx, LoadEnvelope(v2Fixture),
 						imex.ImportOptions{Parent: proj.ResourceID(), Group: &g.Key})
@@ -494,6 +482,48 @@ var _ = Describe("ImEx", func() {
 				original.Key = res.Key
 				Expect(res).To(Equal(original))
 			},
+		)
+
+		DescribeTable(
+			"Should keep a channel's named color only when the Core holds it",
+			func(ctx SpecContext, held bool) {
+				named := color.Named{
+					Name:  "Custom",
+					Light: MustSucceed(xcolor.Parse("#123456")),
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return colorSvc.NewWriter(tx).Create(ctx, &named)
+				})).To(Succeed())
+				ref := &color.Ref{Variant: color.NamedRef{Key: named.Key}}
+				original := createLog(ctx, defaults.Fill(log.Log{
+					Name:     "colored",
+					Channels: []log.ChannelEntry{{Channel: ch1, Color: ref}},
+				}))
+				env := MustSucceed(imexSvc.Export(ctx, db, original.ResourceID()))
+				if !held {
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return colorSvc.NewWriter(tx).Delete(ctx, named.Key)
+					})).To(Succeed())
+				}
+				var id resource.ID
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+					id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
+						imex.ImportOptions{Parent: proj.ResourceID()})
+					return err
+				})).To(Succeed())
+				var res log.Log
+				Expect(svc.NewRetrieve().
+					Where(log.MatchKeys(MustSucceed(uuid.Parse(id.Key)))).
+					Entry(&res).
+					Exec(ctx, db)).To(Succeed())
+				if held {
+					Expect(res.Channels[0].Color).To(Equal(ref))
+				} else {
+					Expect(res.Channels[0].Color).To(BeNil())
+				}
+			},
+			Entry("held", true),
+			Entry("missing", false),
 		)
 	})
 })

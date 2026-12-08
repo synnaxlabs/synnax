@@ -11,7 +11,6 @@ package check
 
 import (
 	"context"
-	"os"
 	"sort"
 
 	"github.com/synnaxlabs/oracle/formatter"
@@ -20,7 +19,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// FormatGate fails when any schema's on-disk source bytes differ from its canonical
+// formatGate fails when any schema's on-disk source bytes differ from its canonical
 // formatter output. Live schemas compare against the pipeline's FormattedSources;
 // version files, which the pipeline never loads as schemas, are read from disk and
 // formatted here.
@@ -41,7 +40,7 @@ func (g formatGate) Run(_ context.Context, res *pipeline.Result, env Env) GateRe
 		)
 	}
 	for _, rel := range versionFilePaths(res) {
-		raw, err := os.ReadFile(paths.Resolve(rel, env.RepoRoot))
+		raw, err := paths.ReadFile(rel, env.RepoRoot)
 		if err != nil {
 			r.Findings = append(r.Findings, Finding{
 				Path:     rel,

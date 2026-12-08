@@ -11,6 +11,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { TimeStamp } from "@synnaxlabs/client";
+import { array, box, errors, sleep, TimeSpan } from "@synnaxlabs/x";
 import {
   type Browser,
   type CDPSession,
@@ -19,26 +20,20 @@ import {
   type Page,
   type Worker,
 } from "playwright";
+import { z } from "zod";
 
 import {
   CLICK_DWELL_S,
   CLICK_HOLD_S,
   CLICK_ZOOM_SETTLE_S,
+  fitAmount,
+  minimumJerk,
   RECT_ZOOM_MIN,
   TRAVEL_MAX_S,
   TRAVEL_MIN_S,
   TRAVEL_SCALE_S,
-} from "@/director/constants";
-import { minimumJerk } from "@/director/cursor";
-import { fitAmount } from "@/director/zoom";
-import {
-  type CursorKind,
-  type Event,
-  type Meta,
-  type Point,
-  type Rect,
-  type Timeline,
-} from "@/timeline";
+} from "@/director";
+import type { CursorKind, Event, Meta, Point, Rect, Timeline } from "@/timeline";
 
 export interface CaptureOptions {
   /** URL of the Console web build. */
@@ -65,7 +60,7 @@ export interface CaptureOptions {
    */
   hideNotifications?: boolean;
   /**
-   * Port of the core the capture runs against. Injected into the dev Console
+   * Port of the Core the capture runs against. Injected into the dev Console
    * via its dev-connection port override before the app boots.
    */
   corePort?: number;
@@ -75,7 +70,39 @@ export interface CaptureOptions {
    * with VITE_DESKTOP=true.
    */
   desktop?: boolean;
+  /**
+   * The OS the Console draws for, such as its shortcut keys. The Console reads it from
+   * the user agent, so a capture on a Mac can show Windows.
+   */
+  os?: OS;
 }
+
+/** An OS that a capture can show the Console on. */
+export const osZ = z.enum(["macOS", "Windows"]);
+export type OS = z.infer<typeof osZ>;
+
+const PLATFORMS: Record<OS, string> = {
+  macOS: "Macintosh; Intel Mac OS X 10_15_7",
+  Windows: "Windows NT 10.0; Win64; x64",
+};
+
+/** Where Synnax Desktop keeps its files on each OS, as the Desktop shell reports. */
+const DESKTOP_PATHS: Record<OS, { data: string; logs: string; save: string }> = {
+  macOS: {
+    data: "/Users/synnax/Library/Application Support/com.synnaxlabs.desktop/core",
+    logs: "/Users/synnax/Library/Logs/com.synnaxlabs.desktop",
+    save: "/Users/synnax/Desktop/synnax-diagnostics.zip",
+  },
+  Windows: {
+    data: "C:\\Users\\synnax\\AppData\\Local\\com.synnaxlabs.desktop\\core",
+    logs: "C:\\Users\\synnax\\AppData\\Local\\com.synnaxlabs.desktop\\logs",
+    save: "C:\\Users\\synnax\\Desktop\\synnax-diagnostics.zip",
+  },
+};
+
+const userAgent = (os: OS, chromeVersion: string): string =>
+  `Mozilla/5.0 (${PLATFORMS[os]}) AppleWebKit/537.36 (KHTML, like Gecko) ` +
+  `Chrome/${chromeVersion} Safari/537.36`;
 
 /** Credentials of the user every capture connects as: the capture core's defaults. */
 export const CREDENTIALS = { username: "synnax", password: "seldon" };
@@ -85,11 +112,14 @@ const DEV_PORT_KEY = "synnax-dev-connection-port";
 
 /**
  * Stands in for the Synnax Desktop shell, which tells a Desktop build of the Console
- * how to reach its embedded Core. It answers that the core at `connection` runs, the
+ * how to reach its embedded Core. It answers that the Core at `connection` runs, the
  * API key and diagnostics commands with sample values, and records every other command
  * so that the capture fails on it.
  */
-const desktopShell = (connection: Record<string, string | number>): string => `(() => {
+const desktopShell = (
+  connection: Record<string, string | number>,
+  os: OS,
+): string => `(() => {
   const unanswered = [];
   window.__studioDesktop = { asked: false, unanswered };
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
@@ -99,12 +129,13 @@ const desktopShell = (connection: Record<string, string | number>): string => `(
     JSON.stringify({ level, ts: Date.now() / 1000 - age, logger, msg });
   const answers = {
     supervisor_api_key: () => apiKey,
+    supervisor_legacy_api_key: () => null,
     supervisor_save_api_key: (args) => {
       apiKey = args.apiKey;
       return true;
     },
     supervisor_diagnostics: () => ({
-      version: "0.61.0",
+      version: "0.62.0",
       history: {
         starts: 1,
         exits: 0,
@@ -113,9 +144,11 @@ const desktopShell = (connection: Record<string, string | number>): string => `(
         readyAt: Date.now() - 540000,
         timeToReadyMs: 1840,
         lastExit: null,
+        waits: 0,
+        lastWaitMs: null,
       },
-      dataDir: "/Users/synnax/Library/Application Support/Synnax/core",
-      logDir: "/Users/synnax/Library/Logs/Synnax",
+      dataDir: ${JSON.stringify(DESKTOP_PATHS[os].data)},
+      logDir: ${JSON.stringify(DESKTOP_PATHS[os].logs)},
       dataSize: 184549376,
     }),
     supervisor_log_tail: () =>
@@ -127,7 +160,7 @@ const desktopShell = (connection: Record<string, string | number>): string => `(
         line(120, "info", "auth", "created API key"),
       ].join("\\n"),
     supervisor_export_diagnostics: () => null,
-    "plugin:dialog|save": () => "/Users/synnax/Desktop/synnax-diagnostics.zip",
+    "plugin:dialog|save": () => ${JSON.stringify(DESKTOP_PATHS[os].save)},
   };
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
@@ -149,6 +182,30 @@ const desktopShell = (connection: Record<string, string | number>): string => `(
 
 /** WebP quality of a still, from 0 to 100. */
 const STILL_QUALITY = 92;
+
+/** Virtual time each step of jumpToWall runs. Longer steps can time out connections. */
+const JUMP_STEP_MS = 100;
+
+/** Real time between jumpToWall steps, so requests answer before they time out. */
+const JUMP_PAUSE_MS = 20;
+
+/** Steps in a row without a new low in the lag after which jumpToWall gives up. */
+const JUMP_STALL_STEPS = 20;
+
+/** The step limit of jumpToWall, as a multiple of the steps the lag needs at best. */
+const JUMP_STEP_BUDGET = 10;
+
+/** How long a failed worker call waits for its worker to close before it throws. */
+const WORKER_CLOSE_GRACE_MS = 1000;
+
+/** A page worker with the Studio clock installed. */
+interface StudioWorker {
+  worker: Worker;
+  /** Resolves once the clock and frame hooks are in the worker. */
+  installed: Promise<void>;
+  /** Resolves when the worker closes. */
+  closed: Promise<void>;
+}
 
 /**
  * Pauses any newly discovered Web Animations (CSS transitions/animations, WAAPI)
@@ -187,6 +244,39 @@ const PERFORMANCE_ENTRIES = `(() => {
     const entries = base(...args);
     return entries.length > 0 ? entries : [{ duration: 0, startTime: 0 }];
   };
+})();`;
+
+/**
+ * The browser draws a drag's picture outside the page, so screenshots miss it. A copy
+ * of the element passed to `setDragImage` follows the pointer in its place until the
+ * drag ends. No mouse events fire during a drag, so the next one means it has ended.
+ */
+const DRAG_PREVIEW = `(() => {
+  const setDragImage = DataTransfer.prototype.setDragImage;
+  let ghost = null;
+  let offset = { x: 0, y: 0 };
+  const clear = () => {
+    ghost?.remove();
+    ghost = null;
+  };
+  DataTransfer.prototype.setDragImage = function (image, x, y) {
+    clear();
+    ghost = image.cloneNode(true);
+    ghost.style.visibility = "hidden";
+    ghost.style.opacity = "0.8";
+    offset = { x, y };
+    document.body.appendChild(ghost);
+    return setDragImage.call(this, image, x, y);
+  };
+  addEventListener("dragover", (e) => {
+    if (ghost == null) return;
+    const left = e.clientX - offset.x;
+    const top = e.clientY - offset.y;
+    ghost.style.transform = "translate(" + left + "px, " + top + "px)";
+    ghost.style.visibility = "visible";
+  }, true);
+  for (const type of ["drop", "dragend", "mousemove", "mousedown"])
+    addEventListener(type, clear, true);
 })();`;
 
 /**
@@ -245,12 +335,12 @@ interface Bounds {
   bottom: number;
 }
 
-const bounds = (rects: Rect[]): Bounds => ({
-  left: Math.min(...rects.map((r) => r.x)),
-  top: Math.min(...rects.map((r) => r.y)),
-  right: Math.max(...rects.map((r) => r.x + r.width)),
-  bottom: Math.max(...rects.map((r) => r.y + r.height)),
-});
+const bounds = (rects: Rect[]): Bounds => {
+  const { one, two } = box.bound(
+    rects.map(({ x, y, width, height }) => box.construct(x, y, width, height)),
+  );
+  return { left: one.x, top: one.y, right: two.x, bottom: two.y };
+};
 
 /**
  * CaptureSession drives the Console under a stepped virtual clock, saving one
@@ -271,7 +361,7 @@ export class CaptureSession {
   private appMs = 0;
   /** Wall time in epoch milliseconds at which the virtual clock started. */
   private readonly origin0: number;
-  private readonly workers: Set<Promise<Worker>>;
+  private readonly workers: Set<StudioWorker>;
   private recording = false;
   private speed = 1;
   private cursor: Point;
@@ -292,7 +382,7 @@ export class CaptureSession {
     cdp: CDPSession,
     opts: Required<CaptureOptions>,
     origin: number,
-    workers: Set<Promise<Worker>>,
+    workers: Set<StudioWorker>,
   ) {
     this.origin0 = origin;
     this.workers = workers;
@@ -316,6 +406,7 @@ export class CaptureSession {
       hideNotifications: true,
       corePort: 9090,
       desktop: false,
+      os: "macOS",
       ...options,
     };
     const browser = await chromium.launch({
@@ -332,27 +423,37 @@ export class CaptureSession {
       deviceScaleFactor: opts.dsf,
       colorScheme: opts.theme,
       ignoreHTTPSErrors: opts.insecure,
+      userAgent: userAgent(opts.os, browser.version()),
     });
     const page = await context.newPage();
     const origin = Date.now();
     await page.clock.install({ time: origin });
-    const workers = new Set<Promise<Worker>>();
+    const workers = new Set<StudioWorker>();
     page.on("worker", (worker) => {
-      const installed = worker
-        .evaluate(workerClock(origin))
-        .then(async () => await worker.evaluate(WORKER_FRAMES))
-        .then(() => worker);
-      workers.add(installed);
-      worker.on("close", () => workers.delete(installed));
+      const handle: StudioWorker = {
+        worker,
+        installed: worker
+          .evaluate(workerClock(origin))
+          .then(async () => await worker.evaluate(WORKER_FRAMES)),
+        closed: new Promise((resolve) => worker.once("close", () => resolve())),
+      };
+      // inWorkers awaits the install, so a real install failure still throws there.
+      handle.installed.catch(() => undefined);
+      workers.add(handle);
+      void handle.closed.then(() => workers.delete(handle));
     });
     await page.addInitScript(ANIMATION_STEPPER);
     await page.addInitScript(PERFORMANCE_ENTRIES);
+    await page.addInitScript(DRAG_PREVIEW);
     await page.addInitScript(
       `localStorage.setItem(${JSON.stringify(DEV_PORT_KEY)}, ${JSON.stringify(String(opts.corePort))});`,
     );
     if (opts.desktop)
       await page.addInitScript(
-        desktopShell({ host: "localhost", port: opts.corePort, ...CREDENTIALS }),
+        desktopShell(
+          { host: "localhost", port: opts.corePort, ...CREDENTIALS },
+          opts.os,
+        ),
       );
     const hideRules = [
       // The renderer blinks the caret on wall time, ~6x fast against the
@@ -404,12 +505,50 @@ export class CaptureSession {
     this.appMs += ms;
     const now = this.origin0 + this.appMs;
     const app = this.appMs;
+    await this.inWorkers(`globalThis.__studioSetClock(${now}, ${app})`);
+  }
+
+  /** inWorkers runs script in every live worker, skipping one that closes during it. */
+  private async inWorkers(script: string): Promise<void> {
     await Promise.all(
-      [...this.workers].map(
-        async (w) =>
-          await (await w).evaluate(`globalThis.__studioSetClock(${now}, ${app})`),
-      ),
+      [...this.workers].map(async ({ worker, installed, closed }) => {
+        try {
+          await installed;
+          await worker.evaluate(script);
+        } catch (e) {
+          const gone = await Promise.race([
+            closed.then(() => true),
+            sleep.sleep(TimeSpan.milliseconds(WORKER_CLOSE_GRACE_MS)).then(() => false),
+          ]);
+          if (!gone) throw errors.fromUnknown(e);
+        }
+      }),
     );
+  }
+
+  /**
+   * jumpToWall runs the virtual clock forward to wall time without capturing. Use it
+   * before UI that compares the time now with samples stamped on wall time, which the
+   * virtual clock falls behind. Throws if the clock stops catching up or runs out of
+   * steps.
+   */
+  async jumpToWall(): Promise<void> {
+    const lag = (): number => Date.now() - (this.origin0 + this.appMs);
+    let current = lag();
+    let lowest = current;
+    let stalled = 0;
+    const budget = JUMP_STEP_BUDGET * Math.ceil(current / JUMP_STEP_MS);
+    for (let step = 0; current > JUMP_STEP_MS; step++) {
+      if (step >= budget || stalled >= JUMP_STALL_STEPS)
+        throw new Error("the virtual clock cannot catch up to wall time");
+      await this.advance(JUMP_STEP_MS);
+      await sleep.sleep(TimeSpan.milliseconds(JUMP_PAUSE_MS));
+      current = lag();
+      if (current < lowest) {
+        lowest = current;
+        stalled = 0;
+      } else stalled++;
+    }
   }
 
   private get tickMs(): number {
@@ -489,7 +628,7 @@ export class CaptureSession {
     const boxes: Record<string, Rect> = {};
     for (const [region, targets] of Object.entries(regions)) {
       const rects = [];
-      for (const target of Array.isArray(targets) ? targets : [targets])
+      for (const target of array.toArray(targets))
         for (const el of await target.all()) {
           const box = await el.boundingBox();
           if (box != null && box.width > 0 && box.height > 0) rects.push(box);
@@ -524,11 +663,7 @@ export class CaptureSession {
 
   /** drawn waits for every worker that animates to draw two more frames. */
   private async drawn(): Promise<void> {
-    await Promise.all(
-      [...this.workers].map(
-        async (w) => await (await w).evaluate("globalThis.__studioFrames?.(2)"),
-      ),
-    );
+    await this.inWorkers("globalThis.__studioFrames?.(2)");
   }
 
   /** settle advances virtual time without capturing; use during setup. */
@@ -549,7 +684,7 @@ export class CaptureSession {
    * uses this to let a plot's stream buffer fill before recording starts.
    */
   async settleWall(ms: number): Promise<void> {
-    await new Promise((resolve) => setTimeout(resolve, ms));
+    await sleep.sleep(TimeSpan.milliseconds(ms));
   }
 
   /**
@@ -752,7 +887,7 @@ export class CaptureSession {
     await this.page.mouse.down();
     await this.hold(120);
 
-    const stops = Array.isArray(to) ? to : [to];
+    const stops = array.toArray(to);
     for (const [i, stop] of stops.entries()) {
       if (i > 0) await this.hold(opts?.pauseMs ?? 120);
       const origin = this.cursor;

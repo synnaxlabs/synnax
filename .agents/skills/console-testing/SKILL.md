@@ -14,18 +14,21 @@ description:
 These rules govern every Vitest spec under `console/src`. They exist because a handful
 of failure modes keep recurring: importing internals instead of the public API, reaching
 for mocks when the real thing would do, stubbing browser primitives, and copy-pasting
-scaffolding across files. The rules below are hard rules in the same register as
-`docs/claude/toolchains/typescript.md` — follow them exactly.
+scaffolding across files. The rules below are SHOULD rules, as root `AGENTS.md` "How
+rules work" defines them: follow them, or break one with the record that section asks
+for.
 
 The guiding principle behind all five: **a console test should exercise production code
 as close to production as possible, through the same public surface a real caller uses,
 with dependencies injected rather than mocked.** Reach for a mock only when there is
 genuinely no way to use the real thing.
 
+<!-- R-38cfc0 inherited -->
+
 ## Rule 1: Test through the public namespace, never a domain's internal files
 
-Console domains are blackboxes. A spec imports the thing it tests — and everything else
-it touches — through the domain's public namespace barrel, exactly like a Go
+Console domains are blackboxes. A spec imports the thing it tests, and everything else
+it touches, through the domain's public namespace barrel, exactly like a Go
 `package foo_test` tests through the exported surface. Reaching into a domain's internal
 file with a deep named import is prohibited, **including for the thing under test
 itself.** The public namespace export _is_ the contract; if you test against the file,
@@ -46,7 +49,7 @@ render(<Nav.Bar.Top />);
 store.dispatch(Session.Log.create({ ... }));
 ```
 
-**Incorrect — never do this:**
+**Incorrect: never do this:**
 
 ```ts
 import { Top } from "@/app/nav/bar/Top"; // ❌ deep import of the SUT's file
@@ -62,12 +65,14 @@ import { renderBar } from "@/app/nav/bar/testutil"; // ✅ test scaffolding
 ```
 
 **If the thing you want to test is not in a barrel, that is a signal, not a license.**
-Do **not** add a barrel export just so a test can reach it — that is "export only for
+Do **not** add a barrel export just so a test can reach it. That is "export only for
 tests," which is banned (see `feedback_no_export_for_tests`). Either the symbol is
 genuinely public and belongs in the barrel on its own merits, or it is internal and you
 test it through the public API that exercises it.
 
-## Rule 2: Prefer real infrastructure over mocks — the dependency hierarchy
+<!-- R-5b82de inherited -->
+
+## Rule 2: Prefer real infrastructure over mocks, by the dependency hierarchy
 
 When a test needs a collaborator, work down this list and stop at the first tier that
 works. Do not skip to a lower tier because it is faster to type.
@@ -79,41 +84,41 @@ works. Do not skip to a lower tier because it is faster to type.
    the production query infrastructure end to end.
 
 2. **Real store + real flux with a `null` client and preloaded state.** For logic that
-   needs no network — pure reducers, selectors, layout placement. Build a minimal store
+   needs no network: pure reducers, selectors, layout placement. Build a minimal store
    with the real reducers. A `session/*/slice.spec` or `selectors.spec` configuring a
-   single-slice store inline is correct and preferred — do **not** force it through the
+   single-slice store inline is correct and preferred. Do **not** force it through the
    full provider stack.
 
 3. **`vi.fn()` injected through a prop or DI parameter.** A spy handed to a component as
-   a leaf callback is **not a mock of production behavior** — it is the
+   a leaf callback is **not a mock of production behavior**: it is the
    dependency-injection pattern this codebase wants. It is encouraged, not discouraged.
    What is discouraged is reaching for `vi.mock` to dodge wiring up the real
    collaborator.
 
 4. **A sanctioned environment seam (last resort, closed list).** The only things that
    may be mocked at module/global level are true boundaries of the host environment:
-   `@tauri-apps/*` modules; the runtime engine pin — via `mockRuntimeEngine` from
+   `@tauri-apps/*` modules; the runtime engine pin, via `mockRuntimeEngine` from
    `@/testutil/runtime`, ENGINE and CORE_EMBEDDED only, never a hand-rolled factory;
-   host pins — via `pinOS` (from `@/testutil/pinOS`, dynamically inside `vi.hoisted`) /
+   host pins, via `pinOS` (from `@/testutil/pinOS`, dynamically inside `vi.hoisted`) /
    `pinLocationOrigin` (from `@/testutil`); and browser APIs at the genuine boundary of
    the unit under test (file pickers via `interceptFilePicker`, downloads via
    `captureBrowserDownloads`, FS Access via `@/testutil`). Mocking any module of ours or
    of `@synnaxlabs/*` beyond this list is banned.
 
 **Spies on our own client instances are extremely discouraged.** Faking data or
-responses (`vi.spyOn(client.x, "y").mockResolvedValue(...)`) is banned outright — it
+responses (`vi.spyOn(client.x, "y").mockResolvedValue(...)`) is banned outright. It
 manufactures cluster states that cannot exist and the test ends up testing the fake. If
 the condition a test needs cannot exist against real infrastructure, the test goes; do
 not fabricate it. A call-through observation spy (no faked return) is tolerated only
-when no production-observable assert exists — e.g. proving a command _really_ arrived is
-done by reading the task command channel, not by spying on `executeCommand`.
+when no production-observable assert exists. For example, proving a command _really_
+arrived is done by reading the task command channel, not by spying on `executeCommand`.
 
 **Never inject an ad-hoc fake to suppress a flake** (a hand-rolled streamer, a stubbed
 network seam). The acceptable moves, in order: accept the flake; restructure the test so
 its assertion is attributable without isolation (unique names, positive controls, real
 signals); fix production so the condition is genuinely testable.
 
-**Correct — real cluster is the default for data-touching tests:**
+**Correct: real cluster is the default for data-touching tests:**
 
 ```ts
 import { createTestClient } from "@synnaxlabs/client";
@@ -124,7 +129,7 @@ const { wrapper } = await createConsoleWrapper({ client });
 const { result } = renderHook(() => Table.useCreate(), { wrapper });
 ```
 
-**Correct — a spy injected via DI is fine:**
+**Correct: a spy injected via DI is fine:**
 
 ```ts
 const onChange = vi.fn();
@@ -132,7 +137,7 @@ render(<Table.CellForm onChange={onChange} />);
 // ... assert onChange was called with the right args
 ```
 
-**Incorrect — mocking the module to avoid the real collaborator:**
+**Incorrect: mocking the module to avoid the real collaborator:**
 
 ```ts
 vi.mock("@/session/log/slice"); // ❌ use the real reducer with a preloaded store
@@ -140,21 +145,23 @@ vi.mock("@/session/log/slice"); // ❌ use the real reducer with a preloaded sto
 
 **Authoring vs. running.** Writing live-core tests against `createTestClient` is correct
 and encouraged. Run those specs against a Core that you started, never against one you
-did not. See "Live-Core tests" in `docs/claude/testing.md`.
+did not. See "Live-Core tests" in `docs/agents/testing.md`.
 
-## Rule 3: Keep the environment honest — the add/change/replace triage
+<!-- R-8c85d2 inherited -->
+
+## Rule 3: Keep the environment honest, by the add/change/replace triage
 
 Every patch to the test environment falls into exactly one of three tiers. Classify by
 **root cause**, not surface shape:
 
-- **Add a missing standard API — legitimate.** jsdom lacks `CSS.escape`, `innerText`,
+- **Add a missing standard API: legitimate.** jsdom lacks `CSS.escape`, `innerText`,
   `Blob.prototype.arrayBuffer`; the polyfills in `setuptests.ts` make jsdom _more_
   standard. This tier is global and fine.
-- **Change what an existing API does — banned.** If a standard API must behave
-  differently than it really does for our code to pass, our input is invalid — that is a
+- **Change what an existing API does: banned.** If a standard API must behave
+  differently than it really does for our code to pass, our input is invalid. That is a
   production defect. Fix production and delete the shim. (Real case: a `querySelector`
   shim existed only because our markup emitted duplicate DOM ids.)
-- **Replace a real API with fake data — justify it, and never assert on it.** jsdom lays
+- **Replace a real API with fake data: justify it, and never assert on it.** jsdom lays
   every element out at zero size, collapsing virtualized lists and trees to no rows, so
   `setuptests.ts` fakes geometry suite-wide: `getBoundingClientRect` returns 100x100 and
   ResizeObserver reports a matching size. **No console spec may assert measured pixel
@@ -165,16 +172,18 @@ And the always-wrong abuse: **substituting a child component with a placeholder*
 asserting the placeholder appears (see `feedback_no_mock_substitution`). Mount the real
 child through the real wrapper and assert on real DOM, or delete the assertion. Function
 spies are fine; component substitutes are not. (Filling a _required_ render-prop slot
-with a caller-supplied renderer is legitimate — it is the public contract — but it
-should render queryable real text, not a `data-testid`.)
+with a caller-supplied renderer is legitimate (it is the public contract), but it should
+render queryable real text, not a `data-testid`.)
 
-**Incorrect — never do this:**
+**Incorrect: never do this:**
 
 ```ts
 vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ ... }); // ❌ already global
 vi.mock("@/feature/table/Table", () => ({ Table: () => <div data-testid="table" /> })); // ❌
 document.querySelector = (sel) => { /* be more forgiving */ };                 // ❌ fix production
 ```
+
+<!-- R-37729a inherited -->
 
 ## Rule 4: Shared test scaffolding uses vitest directly, never a reinvention
 
@@ -201,18 +210,20 @@ runtime and in types.
   `@synnaxlabs/client`'s `createTestClient` are publishable as before; they simply no
   longer need to avoid vitest to earn it.
 
-## Rule 5: One home per helper — hoist on the second use, never copy
+<!-- R-8815c8 inherited -->
+
+## Rule 5: One home per helper: hoist on the second use, never copy
 
 Every shared test helper lives in exactly one place: the lowest tier below that covers
 all its users. Copying a helper between two spec files _is_ the violation.
 
-1. **Cross-package, vitest-free** → the owning package's published testutil (Rule 4).
+1. **Cross-package** → the owning package's published testutil (Rule 4).
 2. **Console-wide** (provider stack, store factory, `renderWithConsole`,
    `renderHookWithConsole`, `createConsoleWrapper`, `renderLinkHook`, genuinely global
    fixtures) → `console/src/testutil`. Single home.
 3. **Domain-specific** (`renderBar`, a modal `Wrapper`, a domain's fixture builders) →
-   co-located `@/<layer>/<domain>/testutil`, **composing on top of `@/testutil`** —
-   never re-deriving the provider stack or re-implementing store construction.
+   co-located `@/<layer>/<domain>/testutil`, **composing on top of `@/testutil`**, never
+   re-deriving the provider stack or re-implementing store construction.
 4. **Inline in one spec** → only when exactly one spec uses it and it is trivial.
 
 **The threshold: the second use is the trigger to hoist.** One spec → inline is fine.
@@ -220,22 +231,22 @@ The moment a second spec needs the same helper, move it up to the nearest shared
 testutil. Never paste it into the second file.
 
 **Naming: constructors are `create*`, full stop.** Every helper that constructs and
-returns something — a fixture object, a store, a wrapper, a cluster resource — is named
+returns something (a fixture object, a store, a wrapper, a cluster resource) is named
 `create*`, regardless of whether it is pure or does I/O. Do not introduce `build*`,
 `make*`, or noun-form builders (`clusterState()`); the synonyms carry no information and
 drift. Non-constructors keep their action verbs: `render*` mounts, `stub*`/`pin*`/
-`mock*`/`install*`/`intercept*` patch the environment, `place*`/`seed*` dispatch into
-existing state.
+`mock*`/`install*`/`intercept*` patch the environment, `place*` dispatch into existing
+state.
 
 **Two guardrails so this does not recreate a bloated god-module:**
 
-- `console/src/testutil` owns _global_ scaffolding only — providers, store, render entry
+- `console/src/testutil` owns _global_ scaffolding only: providers, store, render entry
   points. Domain-specific fixtures do **not** accumulate there; they live in the domain
   testutil.
 - A pure slice/selector spec building a minimal single-slice store inline is allowed and
   preferred (Rule 2 tier 2). It must not be forced through `renderWithConsole`.
 
-**Incorrect — re-deriving `@/testutil` inline (real example of the anti-pattern):**
+**Incorrect: re-deriving `@/testutil` inline (real example of the anti-pattern):**
 
 ```ts
 // platform/table/useCreate.spec.tsx, before
@@ -246,7 +257,7 @@ const buildHarness = async () => {
 };
 ```
 
-**Correct — use the shared home:**
+**Correct: use the shared home:**
 
 ```ts
 import { createConsoleWrapper } from "@/testutil";
@@ -254,12 +265,14 @@ import { createConsoleWrapper } from "@/testutil";
 const { wrapper, store } = await createConsoleWrapper({ client });
 ```
 
+<!-- R-c7a782 inherited -->
+
 ## Rule 6: Every test must name a regression it would catch
 
 If you cannot name a concrete production regression a test would catch, the test is
 vanity and gets deleted. The recurring vanity classes, all found in real audits:
 
-- **Render-only** ("shows the header text", "the tree mounts"). Banned outright — there
+- **Render-only** ("shows the header text", "the tree mounts"). Banned outright. There
   is no one-smoke-per-component allowance. Behavior tests prove mounting implicitly. A
   component's first spec already drives its real functionality end to end: real data
   appearing in it (live-cluster round-trip), actions reaching the store/server, state
@@ -274,58 +287,63 @@ vanity and gets deleted. The recurring vanity classes, all found in real audits:
   then assert absence. **Verify guards by mutation**: break the named condition in the
   source; if the test stays green, it tested nothing.
 - **CSS-blind asserts**: jsdom does not apply stylesheets, so anything hidden by CSS
-  class is still queryable — "reveals X on click" passes with a dead button. Assert the
+  class is still queryable: "reveals X on click" passes with a dead button. Assert the
   className flip, not element presence.
 - **Unsettled negatives**: "spy not called" asserted before the async chain settles
   false-passes when the bad call lands a microtask later. Settle first (`await act`, or
   wait for the terminal status), then assert absence.
 - **Mock echo / tautology / self-fulfilling setup**: asserting a spy received what the
   test wired in with no production logic between; re-asserting literals copied from the
-  source; seeding state X and asserting X. All deletable on sight — except deliberate
+  source; setting state X and asserting X. All deletable on sight, except deliberate
   contract pins on wire/persisted formats, which are legitimate.
 
 **When a test is hard to write, suspect production first.** Nearly every hack removed in
-the audits was hiding a real defect — duplicate DOM ids, dead guards, a prop swallowed
-by React, a placeholder branch that could never render. A test that needs a lie is
-usually pointing at one.
+the audits was hiding a real defect: duplicate DOM ids, dead guards, a prop swallowed by
+React, a placeholder branch that could never render. A test that needs a lie is usually
+pointing at one.
 
-## Rule 7: Honest types — no `as unknown as`, no `as never` in specs
+<!-- R-fa2202 inherited -->
+
+## Rule 7: Honest types: no `as unknown as`, no `as never` in specs
 
 Type escapes that manufacture unreachable states are banned. If the type system says a
 guard is unreachable, either the parameter's type becomes honestly nullable or the guard
-is dead code and gets deleted — a cast that forces the branch tests a lie. Corollaries:
+is dead code and gets deleted. A cast that forces the branch tests a lie. Corollaries:
 
 - Replace `expect(x).toBeDefined(); use(x!)` with throw-narrowing inside the `waitFor`
-  (`if (x == null) throw new Error(...)`) — it narrows honestly and fails loudly.
+  (`if (x == null) throw new Error(...)`). It narrows honestly and fails loudly.
 - Null-erasing lookup casts (`query(...) as HTMLButtonElement`) use the throwing
   variants instead (`getIconButton`, `getBySelector`, `assertDefined` in `@/testutil`).
 - The only tolerated `as unknown as` lives inside a documented testutil factory for DOM
   types jsdom cannot construct (`fakeDataTransferItem`, `fakeSaveFileHandle`).
 - Untestable branches (needs canvas, Tauri drag, a deterministic server failure) are
-  skipped silently — no `it.todo` litter; note the constraint in the PR summary.
+  skipped silently, with no `it.todo` litter; note the constraint in the PR summary.
+
+<!-- R-9fadc6 inherited -->
 
 ## Rule 8: Timeouts are global; wait on signals, never sleep
 
-`asyncUtilTimeout: 5000` (setuptests) and `testTimeout: 15_000` (vite config) are
-configured globally. Never add a local `const TIMEOUT = { timeout: 5000 }`, a per-call
-timeout option (including `expect.poll(fn, { timeout })`), or a per-test `}, 15000)`
-bump. `expect.poll` and `waitFor` run fine on their defaults: the full console suite
-passes at vitest's default 1s poll timeout even under shared-cluster load, so a custom
-poll timeout is almost always cargo-cult noise. If a timeout genuinely must change,
-raise it globally in the config, never inline. Fixed sleeps (`setTimeout`, `sleep(50)`)
-are banned in specs. Wait on the real signal (store state, server round-trip, terminal
-status) via `waitFor`, or flush the microtask chain with `await act(async () => {})` for
-genuinely synchronous-after-flush negatives.
+`asyncUtilTimeout: 5000` (setuptests), `expect.poll.timeout: 5000`, and
+`testTimeout: 15_000` (vite config) are configured globally. Never add a local
+`const TIMEOUT = { timeout: 5000 }`, a per-call timeout option (including
+`expect.poll(fn, { timeout })`), or a per-test `}, 15000)` bump. `expect.poll` and
+`waitFor` run on these defaults. If a timeout genuinely must change, raise it globally
+in the config, never inline. Fixed sleeps (`setTimeout`, `sleep(50)`) are banned in
+specs. Wait on the real signal (store state, server round-trip, terminal status) via
+`waitFor`, or flush the microtask chain with `await act(async () => {})` for genuinely
+synchronous-after-flush negatives.
+
+<!-- R-c417c6 inherited -->
 
 ## Rule 9: Query by role and text; structural selectors are last resort
 
 Prefer `getByRole` / `getByText` / accessible names. A structural selector (`.closest()`
 walks, pluto class names, `aria-label="pluto-icon--*"`) is allowed only when the target
-genuinely has no accessible handle, and then only inside a shared testutil — never
-inline in a spec, so pluto DOM churn breaks one helper instead of forty specs.
-`data-testid` is not used; render-prop fillers emit queryable real text instead.
+genuinely has no accessible handle, and then only inside a shared testutil, never inline
+in a spec, so pluto DOM churn breaks one helper instead of forty specs. `data-testid` is
+not used; render-prop fillers emit queryable real text instead.
 
-## Writing a console test — quick reference
+## Writing a console test: quick reference
 
 Reach for these, in order of how close they are to production:
 

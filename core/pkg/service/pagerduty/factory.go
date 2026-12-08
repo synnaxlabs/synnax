@@ -14,6 +14,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -37,9 +38,13 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	Secret *secret.Service
-	// Sender is an optional EventSender for testability.
+	// Channel names the channels in the errors that the statuses of the task show.
 	//
-	// [OPTIONAL] - Defaults to the real PagerDuty API.
+	// [REQUIRED]
+	Channel *channel.Service
+	// Sender sends events to PagerDuty, such as an HTTPSender.
+	//
+	// [REQUIRED]
 	Sender EventSender
 	alamos.Instrumentation
 }
@@ -52,6 +57,7 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Secret = override.Nil(c.Secret, other.Secret)
+	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Sender = override.Nil(c.Sender, other.Sender)
 	return c
 }
@@ -62,6 +68,7 @@ func (c FactoryConfig) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)
+	v.NotNil("channel", c.Channel)
 	v.NotNil("sender", c.Sender)
 	return v.Error()
 }
@@ -75,7 +82,7 @@ var _ driver.Factory = (*factory)(nil)
 
 // NewFactory creates a new PagerDuty factory.
 func NewFactory(cfgs ...FactoryConfig) (driver.Factory, error) {
-	cfg, err := config.New(FactoryConfig{Sender: defaultEventSender}, cfgs...)
+	cfg, err := config.New(FactoryConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -99,11 +106,11 @@ func (f *factory) ConfigureTask(
 	}
 	var cfg TaskConfig
 	if err := t.Config.Unmarshal(&cfg); err != nil {
-		f.reporter.Report(ctx, t, cmdKey, false, err)
+		f.reporter.Report(ctx, t, cmdKey, err)
 		return nil, err
 	}
 	if err := validateConfig(cfg); err != nil {
-		f.reporter.Report(ctx, t, cmdKey, cfg.AutoStart, err)
+		f.reporter.Report(ctx, t, cmdKey, err)
 		return nil, err
 	}
 	pdTask, err := newAlertTask(f.cfg, t, cfg)
@@ -111,9 +118,8 @@ func (f *factory) ConfigureTask(
 		return nil, err
 	}
 	// A successful configure writes no status: the start that follows it answers the
-	// command, and a "configured" status would answer it first with running false. An
-	// auto-start answers the command too, since no start follows a failed one.
-	if cfg.AutoStart {
+	// command, and a "configured" status would answer it first with running false.
+	if cfg.AutoStart && cmdKey == driver.NoCommand {
 		if err := pdTask.Start(ctx, cmdKey); err != nil {
 			return nil, err
 		}

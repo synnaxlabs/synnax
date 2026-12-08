@@ -11,6 +11,7 @@ package http
 
 import (
 	"context"
+	"io"
 	"net/http"
 
 	ws "github.com/fasthttp/websocket"
@@ -34,29 +35,35 @@ var (
 // StreamClientConfig configures a streaming HTTP client built by NewStreamClient.
 type StreamClientConfig struct {
 	// Codec is used for both encoding outgoing messages and decoding incoming messages
-	// on the websocket connection. Websockets negotiate a single codec at upgrade time,
+	// on the WebSocket connection. WebSockets negotiate a single codec at upgrade time,
 	// so there is no per-direction split.
 	//
 	// [REQUIRED]
 	Codec xhttp.Codec
+	// Errors decodes the errors that the server sends.
+	//
+	// [REQUIRED]
+	Errors *errors.Codec
 }
 
 // Validate implements config.Config.
 func (c StreamClientConfig) Validate() error {
 	v := validate.New("http.stream_client")
 	v.NotNil("codec", c.Codec)
+	v.NotNil("errors", c.Errors)
 	return v.Error()
 }
 
 // Override implements config.Config.
 func (c StreamClientConfig) Override(other StreamClientConfig) StreamClientConfig {
 	c.Codec = override.Nil(c.Codec, other.Codec)
+	c.Errors = override.Nil(c.Errors, other.Errors)
 	return c
 }
 
 // NewStreamClient builds a freighter.StreamClient using the merged config (left to
 // right) layered on top of the default config. Returns an error if the merged config
-// fails to validate. The returned client opens a websocket connection per call to
+// fails to validate. The returned client opens a WebSocket connection per call to
 // Stream.
 func NewStreamClient[RQ, RS freighter.Payload](
 	configs ...StreamClientConfig,
@@ -65,18 +72,19 @@ func NewStreamClient[RQ, RS freighter.Payload](
 	if err != nil {
 		return nil, err
 	}
-	return &streamClient[RQ, RS]{codec: cfg.Codec}, nil
+	return &streamClient[RQ, RS]{codec: cfg.Codec, errs: cfg.Errors}, nil
 }
 
 type streamClient[RQ, RS freighter.Payload] struct {
 	alamos.Instrumentation
 	codec  xhttp.Codec
+	errs   *errors.Codec
 	dialer ws.Dialer
 	freighter.MiddlewareCollector
 }
 
 // Report describes the stream client's protocol and the single content type it
-// negotiates at websocket upgrade time.
+// negotiates at WebSocket upgrade time.
 func (s *streamClient[RQ, RS]) Report() alamos.Report {
 	return alamos.Report{
 		"protocol":  streamProtocol,
@@ -95,6 +103,8 @@ func (s *streamClient[RQ, RS]) Stream(
 			Target:   target,
 			Protocol: streamProtocol,
 			Params:   make(freighter.Params),
+			Role:     freighter.RoleClient,
+			Variant:  freighter.VariantStream,
 		},
 		freighter.FinalizerFunc(func(ctx freighter.Context) (freighter.Context, error) {
 			ctx.Params[fiber.HeaderContentType] = s.codec.ContentType()
@@ -102,6 +112,11 @@ func (s *streamClient[RQ, RS]) Stream(
 				ctx, "ws://"+target.String(), ctxToHeaders(ctx),
 			)
 			if err != nil {
+				return freighter.Context{Target: target}, err
+			}
+			_, err = io.Copy(io.Discard, res.Body)
+			if err = errors.Combine(err, res.Body.Close()); err != nil {
+				err = errors.Combine(err, conn.Close())
 				return freighter.Context{Target: target}, err
 			}
 			oCtx := parseResponseCtx(res, target, true)
@@ -112,22 +127,26 @@ func (s *streamClient[RQ, RS]) Stream(
 				streamCoreConfig{
 					conn:            conn,
 					codec:           s.codec,
+					errs:            s.errs,
 					Instrumentation: s.Instrumentation,
 				},
 				ctx.Done(),
 			)
 			msg, err := core.receiveRaw()
-			if err != nil {
-				return oCtx, err
+			if err == nil && msg.Type != WSMessageTypeOpen {
+				err = s.errs.Decode(msg.Err)
 			}
-			if msg.Type != WSMessageTypeOpen {
-				return oCtx, errors.Decode(ctx, msg.Err)
+			if err != nil {
+				return oCtx, errors.Combine(err, core.close())
 			}
 			stream = &clientStream[RQ, RS]{streamCore: core}
 			return oCtx, nil
 		}),
 	)
-	return stream, err
+	if err != nil {
+		return nil, err
+	}
+	return stream, nil
 }
 
 func ctxToHeaders(ctx freighter.Context) http.Header {
@@ -143,31 +162,36 @@ func ctxToHeaders(ctx freighter.Context) http.Header {
 type clientStream[RQ, RS freighter.Payload] struct {
 	streamCore[RS, RQ]
 	sendClosed bool
+	closed     bool
 }
 
 // Send implements the freighter.ClientStream interface.
 func (s *clientStream[RQ, RS]) Send(req RQ) error {
-	if s.peerCloseErr != nil {
-		return freighter.EOF
+	if s.peerClosed() {
+		return io.EOF
 	}
 	if s.sendClosed {
 		return freighter.ErrStreamClosed
 	}
-	s.peerCloseErr = s.send(WSMessage[RQ]{Type: WSMessageTypeData, Payload: req})
-	return s.peerCloseErr
+	err := s.send(WSMessage[RQ]{Type: WSMessageTypeData, Payload: req})
+	if err != nil {
+		s.setPeerError(err)
+	}
+	return err
 }
 
 func (s *clientStream[RQ, RS]) Receive() (RS, error) {
 	pld, err := s.streamCore.Receive()
-	if err != nil {
-		return pld, errors.Combine(err, s.close())
+	if err == nil || s.closed {
+		return pld, err
 	}
-	return pld, nil
+	s.closed = true
+	return pld, errors.Combine(err, s.close())
 }
 
 // CloseSend implements the freighter.ClientStream interface.
 func (s *clientStream[RQ, RS]) CloseSend() error {
-	if s.peerCloseErr != nil || s.sendClosed {
+	if s.peerClosed() || s.sendClosed {
 		return nil
 	}
 	s.sendClosed = true

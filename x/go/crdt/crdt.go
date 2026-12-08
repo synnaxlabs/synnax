@@ -23,6 +23,7 @@ package crdt
 import (
 	"slices"
 
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/spatial"
 )
@@ -63,12 +64,18 @@ type element struct {
 
 // lastID returns the id of the run's last character.
 func (e *element) lastID() ID {
-	return ID{Replica: e.id.Replica, Counter: e.id.Counter + uint32(len(e.chars)-1)}
+	return ID{
+		Replica: e.id.Replica,
+		Counter: e.id.Counter + xmath.MustNarrow[uint32](len(e.chars)-1),
+	}
 }
 
 // charID returns the id of the character at offset i.
 func (e *element) charID(i int) ID {
-	return ID{Replica: e.id.Replica, Counter: e.id.Counter + uint32(i)}
+	return ID{
+		Replica: e.id.Replica,
+		Counter: e.id.Counter + xmath.MustNarrow[uint32](i),
+	}
 }
 
 // kill tombstones the character at offset off, reporting whether it was live.
@@ -375,14 +382,12 @@ func (t *Text) String() string {
 	runes := make([]rune, 0, t.live)
 	for _, e := range t.order {
 		if e.dead == 0 {
-			for _, c := range e.chars {
-				runes = append(runes, rune(c))
-			}
+			runes = append(runes, e.chars...)
 			continue
 		}
 		for i, c := range e.chars {
 			if !e.deleted[i] {
-				runes = append(runes, rune(c))
+				runes = append(runes, c)
 			}
 		}
 	}
@@ -538,7 +543,7 @@ func (t *Text) extendable(op Insert) *element {
 		len(e.right) == 0 &&
 		op.ID.Replica == e.id.Replica &&
 		op.Origin == e.lastID() &&
-		op.ID.Counter == e.id.Counter+uint32(len(e.chars)) {
+		op.ID.Counter == e.id.Counter+xmath.MustNarrow[uint32](len(e.chars)) {
 		return e
 	}
 	return nil

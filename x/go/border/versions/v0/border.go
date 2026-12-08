@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the version 0 format of a border radius, which is the current
+// format. Frozen schematic versions in the Core embed it, so their migrations decode it
+// from stored schematics.
 package v0
 
 import (

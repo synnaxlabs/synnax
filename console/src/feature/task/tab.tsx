@@ -7,12 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { query } from "@synnaxlabs/client";
+import { NotFoundError, query } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Panel as PPanel, Task as Base } from "@synnaxlabs/pluto";
+import { errors, unique } from "@synnaxlabs/x";
 import { cloneElement } from "react";
 
+import { CAN } from "@/feature/can";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
@@ -22,9 +24,13 @@ import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
 import { PagerDuty } from "@/feature/pagerduty";
-import { getIcon } from "@/feature/task/types";
+import { Serial } from "@/feature/serial";
+import { Sift } from "@/feature/sift";
+import { getIcon, ownedChannelsOf, slavesOf } from "@/feature/task/types";
+import { TCP } from "@/feature/tcp";
+import { UDP } from "@/feature/udp";
 import { Panel } from "@/platform/panel";
-import { type Task } from "@/platform/task";
+import type { Task } from "@/platform/task";
 
 const FORMS: Task.Forms = {
   ...EtherCAT.Task.FORMS,
@@ -36,6 +42,11 @@ const FORMS: Task.Forms = {
   ...NI.Task.FORMS,
   ...OPCUA.Task.FORMS,
   ...PagerDuty.Task.FORMS,
+  ...Sift.Task.FORMS,
+  ...Serial.Task.FORMS,
+  ...TCP.Task.FORMS,
+  ...UDP.Task.FORMS,
+  ...CAN.Task.FORMS,
 };
 
 const Content: Panel.Content = () => {
@@ -84,11 +95,32 @@ const Icon: Panel.TabIcon = (props) => {
 };
 
 export const TAB: Panel.Tab = {
+  title: "Task",
   Content,
   Name,
   Icon,
+  iconKey: "task",
   restore: async ({ client, resource }) => {
     const corpse = query.requireCorpse(client.tasks.watch(resource.key).getCached());
+    const owned = unique.unique(ownedChannelsOf(corpse.payload));
+    if (owned.length > 0) {
+      const kept = await client.channels.retrieve({ where: { key: { in: owned } } });
+      if (kept.length < owned.length)
+        throw new Error(
+          "The task uses channels that were deleted. Create the task again.",
+        );
+    }
+    const slaves = slavesOf(corpse.payload);
+    if (slaves.length > 0)
+      try {
+        await client.ethercat.slaves.retrieve(slaves);
+      } catch (e) {
+        if (!NotFoundError.matches(e)) throw errors.fromUnknown(e);
+        throw new Error(
+          "The task uses slaves that were deleted. Create the task again.",
+          { cause: e },
+        );
+      }
     // The status goes with the instance, not the row: a restored task has
     // nothing running, so core seeds it as never deployed.
     await client.tasks.create({ ...corpse.payload, status: undefined });

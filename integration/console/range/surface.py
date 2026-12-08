@@ -21,7 +21,7 @@ _STAGE_MENU_SELECTOR = ".pluto-stage-button__menu"
 _STAGE_TRANSITIONS: dict[str, tuple[str, ...]] = {
     "To do": ("Move to to do",),
     "In progress": ("Start", "Reopen"),
-    "Completed": ("Complete",),
+    "Completed": ("Stop",),
 }
 _STAGE_ICONS: dict[str, str] = {
     "To do": "lyra-icon--to-do",
@@ -50,6 +50,17 @@ class Surface(ResourceClient):
                 return
         self.ctx_menu.click_option(texts[0])
 
+    def _open_favorite_menu(self, item: Locator) -> bool:
+        """Opens the context menu of a range item and returns whether the range is
+        already a favorite."""
+        item.wait_for(state="visible", timeout=5000)
+        self.ctx_menu.open_on(item)
+        menu = self.layout.page.get_by_role("menu")
+        add_btn = self._any_text_locator(menu, FAVORITE_ACTIONS)
+        remove_btn = self._any_text_locator(menu, UNFAVORITE_ACTIONS)
+        add_btn.or_(remove_btn).wait_for(state="visible", timeout=2000)
+        return remove_btn.is_visible()
+
     def _ctx_action_any(self, element: Locator, texts: tuple[str, ...]) -> None:
         """Right-click element and click the first visible text variant."""
         self.ctx_menu.open_on(element)
@@ -76,7 +87,6 @@ class Surface(ResourceClient):
         self,
         name: str,
         *,
-        persisted: bool = True,
         parent: str | None = None,
         labels: list[str] | None = None,
         stage: str | None = None,
@@ -116,12 +126,7 @@ class Surface(ResourceClient):
             ).click(timeout=5000)
 
         if labels is not None:
-            self.layout.select_labels(labels)
+            self.layout.select_labels(labels, scope=modal)
 
-        if persisted:
-            save_button = modal.get_by_role("button", name="Save to Core")
-        else:
-            save_button = modal.get_by_role("button", name="Save locally")
-
-        save_button.click(timeout=2000)
+        modal.get_by_role("button", name="Create", exact=True).click(timeout=2000)
         modal.wait_for(state="hidden", timeout=5000)

@@ -97,6 +97,18 @@ static void BM_CommandToState(benchmark::State &state) {
     );
 }
 
-BENCHMARK(BM_CommandToState)->UseManualTime()->Args({2000, 50})->Iterations(5000);
-BENCHMARK(BM_CommandToState)->UseManualTime()->Args({100, 50})->Iterations(500);
-BENCHMARK(BM_CommandToState)->UseManualTime()->Args({10, 50})->Iterations(100);
+BENCHMARK(BM_CommandToState)
+    ->UseManualTime()
+    ->Args({2000, 50})
+    ->Iterations(5000)
+    ->Repetitions(1);
+BENCHMARK(BM_CommandToState)
+    ->UseManualTime()
+    ->Args({100, 50})
+    ->Iterations(500)
+    ->Repetitions(1);
+BENCHMARK(BM_CommandToState)
+    ->UseManualTime()
+    ->Args({10, 50})
+    ->Iterations(100)
+    ->Repetitions(1);

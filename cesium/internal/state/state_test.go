@@ -1,0 +1,156 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package state_test
+
+import (
+	"reflect"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Channel", func() {
+	It("Should give the sealed and open segments in rising order of identity", func() {
+		ch := state.NewChannel(
+			5,
+			state.Segment{ID: 1, Sealed: true},
+			state.Segment{ID: 2},
+			state.Segment{ID: 3, Sealed: true},
+			state.Segment{ID: 4, Sealed: true},
+			state.Segment{ID: 6},
+		)
+		Expect(ch.Key).To(Equal(uint32(5)))
+		Expect(ch.Len()).To(Equal(5))
+		Expect(segments(ch)).To(Equal([]state.Segment{
+			{ID: 1, Sealed: true},
+			{ID: 2},
+			{ID: 3, Sealed: true},
+			{ID: 4, Sealed: true},
+			{ID: 6},
+		}))
+	})
+
+	Describe("Time order", func() {
+		// Pointer 20..22 goes on with the alignment of 10..12, so its range starts at
+		// 13.
+		ch := state.NewChannel(
+			5,
+			state.Segment{ID: 1, Sealed: true, Pointers: []state.Pointer{
+				{First: 10, Last: 12, Alignment: telem.NewAlignment(1, 0), Samples: 3},
+			}},
+			state.Segment{ID: 2, Pointers: []state.Pointer{
+				{First: 20, Last: 22, Alignment: telem.NewAlignment(1, 3), Samples: 3},
+				{First: 40, Last: 41, Alignment: telem.NewAlignment(2, 0), Samples: 2},
+			}},
+		)
+		DescribeTable(
+			"Should find the first pointer whose Last is at or after a stamp",
+			func(t telem.TimeStamp, pos int) { Expect(ch.SearchGE(t)).To(Equal(pos)) },
+			Entry("before the first", telem.TimeStamp(5), 0),
+			Entry("at the Last of a pointer", telem.TimeStamp(12), 0),
+			Entry("inside a pointer", telem.TimeStamp(21), 1),
+			Entry("in a gap", telem.TimeStamp(30), 2),
+			Entry("after the last", telem.TimeStamp(50), 3),
+		)
+		DescribeTable(
+			"Should find the last pointer whose range starts at or before a stamp",
+			func(t telem.TimeStamp, pos int) { Expect(ch.SearchLE(t)).To(Equal(pos)) },
+			Entry("before the first", telem.TimeStamp(5), -1),
+			Entry("at the start of a pointer that goes on", telem.TimeStamp(13), 1),
+			Entry("before the First of a pointer that goes on", telem.TimeStamp(15), 1),
+			Entry("in a gap", telem.TimeStamp(30), 1),
+			Entry("after the last", telem.TimeStamp(50), 2),
+		)
+		It("Should start a pointer that goes on from the one before it", func() {
+			r := MustBeOk(ch.At(1))
+			Expect(r.Segment.ID).To(Equal(uint64(2)))
+			Expect(r.TimeRange()).To(Equal(telem.TimeRange{Start: 13, End: 23}))
+			Expect(MustBeOk(ch.At(2)).TimeRange()).
+				To(Equal(telem.TimeRange{Start: 40, End: 42}))
+			Expect(ch.At(3)).To(BeZero())
+			Expect(ch.At(-1)).To(BeZero())
+		})
+		It("Should find no pointer in a Channel with none", func() {
+			empty := state.NewChannel(5)
+			Expect(empty.SearchGE(0)).To(BeZero())
+			Expect(empty.SearchLE(0)).To(Equal(-1))
+			Expect(empty.At(0)).To(BeZero())
+			Expect(state.Range{}.TimeRange()).To(BeZero())
+		})
+	})
+
+	It("Should stop at the first segment that the caller declines", func() {
+		ch := state.NewChannel(5, state.Segment{ID: 1}, state.Segment{ID: 2})
+		var ids []uint64
+		for seg := range ch.All() {
+			ids = append(ids, seg.ID)
+			if seg.ID == 1 {
+				break
+			}
+		}
+		Expect(ids).To(Equal([]uint64{1}))
+	})
+
+	It("Should hold no segment when it has none", func() {
+		ch := state.NewChannel(5)
+		Expect(ch.Len()).To(BeZero())
+		Expect(segments(ch)).To(BeEmpty())
+	})
+
+	DescribeTable("Should give the stamp of the last sample of its pointers", func(
+		segs []state.Segment,
+		last telem.TimeStamp,
+	) {
+		Expect(state.NewChannel(5, segs...).Last()).To(Equal(last))
+	},
+		Entry("no segment", nil, telem.TimeStampMin),
+		Entry(
+			"segments with no pointer",
+			[]state.Segment{{ID: 1, Sealed: true}, {ID: 2}},
+			telem.TimeStampMin,
+		),
+		Entry(
+			"the greatest Last across sealed and open segments",
+			[]state.Segment{
+				{ID: 1, Sealed: true, Pointers: []state.Pointer{{First: 1, Last: 9}}},
+				{ID: 2, Pointers: []state.Pointer{
+					{First: 10, Last: 12},
+					{First: 3, Last: 4},
+				}},
+			},
+			telem.TimeStamp(12),
+		),
+	)
+})
+
+var _ = Describe("Segment", func() {
+	// The invariant check compares segments field by field, so a new field must join
+	// that compare.
+	It("Should hold the fields that the invariant check compares", func() {
+		t := reflect.TypeFor[state.Segment]()
+		names := make([]string, t.NumField())
+		for i := range names {
+			names[i] = t.Field(i).Name
+		}
+		Expect(names).To(Equal([]string{
+			"ID",
+			"Clock",
+			"Version",
+			"DataType",
+			"Sealed",
+			"Length",
+			"TailCRC",
+			"Pointers",
+		}))
+	})
+})

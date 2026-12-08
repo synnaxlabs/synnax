@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package device exposes devices to clients of the Core API.
 package device
 
 import (
@@ -43,11 +44,7 @@ type ServiceConfig struct {
 	RBAC *rbac.Service
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the device API service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
@@ -73,7 +70,7 @@ type Service struct {
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -86,10 +83,13 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 type (
 	CreateRequest struct {
-		Devices []device.Device `json:"devices" msgpack:"devices"`
+		Devices []device.Device `json:"devices"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
 	}
 	CreateResponse struct {
-		Devices []device.Device `json:"devices" msgpack:"devices"`
+		Devices []device.Device `json:"devices"`
 	}
 )
 
@@ -101,13 +101,15 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	if err := s.device.NewWriter(tx).CreateMany(ctx, &req.Devices); err != nil {
+	if err := s.device.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		CreateMany(ctx, &req.Devices); err != nil {
 		return CreateResponse{}, err
 	}
 	if err := s.attachReadableStatuses(ctx, tx, req.Devices); err != nil {
 		return CreateResponse{}, err
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Devices: req.Devices}, nil
 }
 
 func (s *Service) attachReadableStatuses(
@@ -162,16 +164,22 @@ func (s *Service) attachStatuses(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[device.Key, device.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[device.Action]
+
 // Dispatch applies the action sequence to the target device atomically. Subscribers to
 // the device action channel receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.device.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[device.Action](
+		s.device.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -191,7 +199,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.device.NewRetrieve().Entries(&res.Devices))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -208,7 +216,7 @@ func (s *Service) Retrieve(
 }
 
 type DeleteRequest struct {
-	Keys []device.Key `json:"keys" msgpack:"keys"`
+	Keys []device.Key `json:"keys"`
 }
 
 // Delete deletes the devices, their statuses, and the devices they hold.

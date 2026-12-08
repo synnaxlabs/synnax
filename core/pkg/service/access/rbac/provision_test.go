@@ -82,14 +82,20 @@ var _ = Describe("Provision", func() {
 			},
 			Entry("range", resource.TypeRange),
 			Entry("device", resource.TypeDevice),
-			Entry("NI chassis", resource.TypeNiChassis),
-			Entry("NI device", resource.TypeNiDevice),
+			Entry("NI chassis", resource.TypeNIChassis),
+			Entry("NI device", resource.TypeNIDevice),
 			Entry("LabJack device", resource.TypeLabjackDevice),
-			Entry("EtherCAT master", resource.TypeEthercatMaster),
-			Entry("EtherCAT slave", resource.TypeEthercatSlave),
-			Entry("OPC UA server", resource.TypeOpcuaServer),
+			Entry("EtherCAT master", resource.TypeEtherCATMaster),
+			Entry("EtherCAT slave", resource.TypeEtherCATSlave),
+			Entry("OPC UA server", resource.TypeOPCUAServer),
 			Entry("Modbus server", resource.TypeModbusServer),
 			Entry("HTTP server", resource.TypeHTTPServer),
+			Entry("MQTT broker", resource.TypeMqttBroker),
+			Entry("Kafka cluster", resource.TypeKafkaCluster),
+			Entry("Sift environment", resource.TypeSiftEnvironment),
+			Entry("TCP server", resource.TypeTCPServer),
+			Entry("UDP socket", resource.TypeUDPSocket),
+			Entry("serial port", resource.TypeSerialPort),
 			Entry("task", resource.TypeTask),
 			Entry("arc", resource.TypeArc),
 			Entry("status", resource.TypeStatus),
@@ -103,7 +109,6 @@ var _ = Describe("Provision", func() {
 					Objects: []resource.ID{{Type: t, Key: "test-key"}},
 				})).To(MatchError(access.ErrDenied))
 			},
-			Entry("range alias", resource.TypeRangeAlias),
 			Entry("label", resource.TypeLabel),
 			Entry("log", resource.TypeLog),
 			Entry("node", resource.TypeNode),
@@ -180,14 +185,20 @@ var _ = Describe("Provision", func() {
 				Expect(p.Objects).To(ConsistOf(
 					resource.ID{Type: resource.TypeRange},
 					resource.ID{Type: resource.TypeDevice},
-					resource.ID{Type: resource.TypeEthercatMaster},
-					resource.ID{Type: resource.TypeEthercatSlave},
+					resource.ID{Type: resource.TypeEtherCATMaster},
+					resource.ID{Type: resource.TypeEtherCATSlave},
 					resource.ID{Type: resource.TypeHTTPServer},
+					resource.ID{Type: resource.TypeMqttBroker},
+					resource.ID{Type: resource.TypeKafkaCluster},
 					resource.ID{Type: resource.TypeLabjackDevice},
 					resource.ID{Type: resource.TypeModbusServer},
-					resource.ID{Type: resource.TypeNiChassis},
-					resource.ID{Type: resource.TypeNiDevice},
-					resource.ID{Type: resource.TypeOpcuaServer},
+					resource.ID{Type: resource.TypeNIChassis},
+					resource.ID{Type: resource.TypeNIDevice},
+					resource.ID{Type: resource.TypeOPCUAServer},
+					resource.ID{Type: resource.TypeSiftEnvironment},
+					resource.ID{Type: resource.TypeTCPServer},
+					resource.ID{Type: resource.TypeUDPSocket},
+					resource.ID{Type: resource.TypeSerialPort},
 					resource.ID{Type: resource.TypeTask},
 					resource.ID{Type: resource.TypeArc},
 					resource.ID{Type: resource.TypeStatus},
@@ -200,7 +211,7 @@ var _ = Describe("Provision", func() {
 		It(
 			"Should produce the same role keys when opened again",
 			func(ctx SpecContext) {
-				cfg := newRolesConfig(ctx)
+				cfg := newRolesConfig()
 				svc1 := MustSucceed(rbac.OpenRoles(ctx, cfg))
 				var ownerBefore role.Role
 				Expect(
@@ -226,7 +237,7 @@ var _ = Describe("Provision", func() {
 
 	Describe("Renames", func() {
 		It("Should rename a stored Host role to Driver", func(ctx SpecContext) {
-			cfg := newRolesConfig(ctx)
+			cfg := newRolesConfig()
 			svc1 := MustSucceed(rbac.OpenRoles(ctx, cfg))
 			var driver role.Role
 			Expect(svc1.Role.NewRetrieve().
@@ -276,7 +287,7 @@ var _ = Describe("Provision", func() {
 
 	Describe("Custom roles", func() {
 		It("Should not take over a custom role named Driver", func(ctx SpecContext) {
-			cfg := newRolesConfig(ctx)
+			cfg := newRolesConfig()
 			svc1 := MustSucceed(rbac.OpenRoles(ctx, cfg))
 			custom := role.Role{Name: "Driver", Description: "custom"}
 			Expect(cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -300,7 +311,7 @@ var _ = Describe("Provision", func() {
 		It(
 			"Should update existing policy objects on re-provision",
 			func(ctx SpecContext) {
-				cfg := newRolesConfig(ctx)
+				cfg := newRolesConfig()
 				svc1 := MustSucceed(rbac.OpenRoles(ctx, cfg))
 				var ownerPolicy policy.Policy
 				Expect(svc1.Policy.NewRetrieve().

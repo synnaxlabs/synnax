@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v3 holds the frozen version 3 format of a panel. Migrations read it to
+// upgrade stored panels to version 4.
 package v3
 
 import (

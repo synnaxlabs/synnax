@@ -9,26 +9,13 @@
 
 // @vitest-environment node
 
-import reactRenderer from "@astrojs/react/server.js";
-import { experimental_AstroContainer } from "astro/container";
-import { type Element, type Root } from "hast";
+import type { Element } from "hast";
 import { fromHtml } from "hast-util-from-html";
 import { describe, expect, it, vi } from "vitest";
 
+import { createContainer } from "@/testutil/container";
+import { elements, text } from "@/testutil/hast";
 import { resolve, ROOT, type Version } from "@/util/version";
-
-const elements = (node: Root | Element): Element[] =>
-  node.children.flatMap((child) =>
-    child.type === "element" ? [child, ...elements(child)] : [],
-  );
-
-const text = (node: Element): string =>
-  node.children
-    .map((child) =>
-      child.type === "text" ? child.value : child.type === "element" ? text(child) : "",
-    )
-    .join("")
-    .trim();
 
 const TRAINS = ["0.61", "0.60"];
 const PATH = "/reference/control/";
@@ -38,10 +25,7 @@ const render = async (version: Version | null): Promise<Element[]> => {
   vi.resetModules();
   vi.doMock("@/version", () => ({ VERSION: version }));
   const { default: Layout } = await import("@/layouts/Root.astro");
-  const container = await experimental_AstroContainer.create({
-    astroConfig: { site: ROOT },
-  });
-  container.addServerRenderer({ name: "@astrojs/react", renderer: reactRenderer });
+  const container = await createContainer(ROOT);
   const html = await container.renderToString(Layout, {
     props: { frontmatter: { title: "Control" } },
     request: new Request(`https://docs.synnaxlabs.com${PATH}`),

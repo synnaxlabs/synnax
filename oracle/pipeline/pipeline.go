@@ -9,7 +9,7 @@
 
 // Package pipeline is the single in-memory execution path that takes a set of .oracle
 // schema files and produces (a) the canonical formatted schema source for each input
-// and (b) the canonical generated output for each registered plugin. Every other oracle
+// and (b) the canonical generated output for each registered plugin. Every other Oracle
 // entrypoint - sync, generate, check - is a consumer of this pipeline. There is no
 // other code path that turns schemas into outputs; sync and generate cannot disagree
 // with check about what is "valid", because they all run the same Run.
@@ -22,7 +22,6 @@ package pipeline
 import (
 	"context"
 	"maps"
-	"os"
 	"runtime"
 	"sort"
 	"sync"
@@ -89,11 +88,10 @@ type Result struct {
 	Versions *versions.Resolver
 }
 
-// Run executes the pipeline end to end. The returned Result is always non-nil and
-// reflects whatever was completed before the first fatal failure. Diagnostics surface
-// non-fatal issues (warnings, info, hints). The error return is reserved for IO
-// failures and unexpected errors that prevent the pipeline from running at all;
-// analyzer or plugin diagnostics do not surface as a Go error.
+// Run executes the pipeline end to end. Diagnostics surface non-fatal issues (warnings,
+// info, hints). The error return is reserved for IO failures and unexpected errors that
+// prevent the pipeline from running at all; analyzer or plugin diagnostics do not
+// surface as a Go error.
 func Run(ctx context.Context, opts Options) (*Result, error) {
 	if opts.RepoRoot == "" {
 		return nil, errors.New("pipeline: RepoRoot is required")
@@ -115,17 +113,17 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 	sort.Strings(r.Schemas)
 
 	if err := readAndFormat(ctx, r, opts, workers); err != nil {
-		return r, err
+		return nil, err
 	}
 
 	chains, err := versions.Discover(opts.RepoRoot)
 	if err != nil {
-		return r, err
+		return nil, err
 	}
 	r.Chains = chains
 	if len(chains) > 0 {
 		if err := mergeLiveSources(ctx, r, loader, chains); err != nil {
-			return r, err
+			return nil, err
 		}
 	}
 	effective := newOverlayLoader(loader, r.effectiveSources())
@@ -133,14 +131,9 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 		r.Versions = versions.NewResolver(chains, effective)
 	}
 
-	if err := analyze(ctx, r, effective); err != nil {
-		return r, err
-	}
-
+	analyze(r, effective)
 	if opts.Plugins != nil && r.Resolutions != nil {
-		if err := generate(ctx, r, opts, workers); err != nil {
-			return r, err
-		}
+		generate(ctx, r, opts, workers)
 	}
 
 	return r, nil
@@ -228,8 +221,8 @@ func sourcesEqual(a, b map[string][]byte) bool {
 }
 
 // DiscoverSchemas finds every .oracle file under <repoRoot>/schemas and returns the
-// repo-relative paths in sorted order. This is the discovery helper sync, generate, and
-// check share; it is the only correct way to build Options.Schemas from a glob.
+// repo-relative paths in sorted order. The sync, check, fmt, and surface commands use
+// it. It is the only correct way to build Options.Schemas from a glob.
 func DiscoverSchemas(repoRoot string) ([]string, error) {
 	abs, err := globOracleSchemas(repoRoot)
 	if err != nil {
@@ -260,8 +253,7 @@ func readAndFormat(ctx context.Context, r *Result, opts Options, workers int) er
 			if err := gctx.Err(); err != nil {
 				return err
 			}
-			abs := paths.Resolve(rel, opts.RepoRoot)
-			raw, err := os.ReadFile(abs)
+			raw, err := paths.ReadFile(rel, opts.RepoRoot)
 			if err != nil {
 				return errors.Wrapf(err, "read schema %s", rel)
 			}
@@ -300,20 +292,24 @@ func readAndFormat(ctx context.Context, r *Result, opts Options, workers int) er
 	return nil
 }
 
-func analyze(ctx context.Context, r *Result, loader analyzer.FileLoader) error {
+func analyze(r *Result, loader analyzer.FileLoader) {
 	// The loader already overlays the canonical in-memory bytes (formatted sources plus
 	// merged live projections), so analysis sees exactly what sync would write to disk.
-	table, diag := analyzer.Analyze(ctx, r.Schemas, loader)
+	var rules analyzer.ApplyRules
+	if r.Versions != nil {
+		rules = r.Versions.ApplyRules
+	}
+	table, diag := analyzer.Analyze(r.Schemas, loader, rules)
 	if diag != nil {
 		r.Diagnostics.Combine(diag)
 	}
-	if r.Diagnostics.Ok() {
-		r.Resolutions = table
+	if !r.Diagnostics.Ok() {
+		return
 	}
-	return nil
+	r.Resolutions = table
 }
 
-func generate(ctx context.Context, r *Result, opts Options, workers int) error {
+func generate(ctx context.Context, r *Result, opts Options, workers int) {
 	levels := topoLevels(opts.Plugins)
 	var mu sync.Mutex
 	for _, level := range levels {
@@ -324,38 +320,43 @@ func generate(ctx context.Context, r *Result, opts Options, workers int) error {
 				if err := gctx.Err(); err != nil {
 					return err
 				}
-				req := &plugin.Request{
-					Resolutions: r.Resolutions,
-					RepoRoot:    opts.RepoRoot,
-					Versions:    r.Versions,
-				}
-				for _, depName := range p.Requires() {
-					if opts.Plugins.Get(depName) == nil {
-						return errors.Newf(
-							"plugin %q requires unknown plugin %q",
-							p.Name(), depName,
-						)
-					}
-				}
-				resp, err := p.Generate(req)
-				if err != nil {
-					return errors.Wrapf(err, "plugin %s", p.Name())
-				}
-				if resp != nil {
-					mu.Lock()
-					r.Outputs[p.Name()] = resp.Files
-					if len(resp.Deletions) > 0 {
-						r.Deletions[p.Name()] = resp.Deletions
-					}
-					mu.Unlock()
-				}
-				return nil
+				return runPlugin(r, opts, p, &mu)
 			})
 		}
 		if err := eg.Wait(); err != nil {
 			r.Diagnostics.Add(diagnostics.Error(err, nil))
-			return nil
+			return
 		}
+	}
+}
+
+// runPlugin runs one plugin and stores its outputs in r under mu.
+func runPlugin(r *Result, opts Options, p plugin.Plugin, mu *sync.Mutex) error {
+	req := &plugin.Request{
+		Resolutions: r.Resolutions,
+		RepoRoot:    opts.RepoRoot,
+		Versions:    r.Versions,
+	}
+	for _, depName := range p.Requires() {
+		if opts.Plugins.Get(depName) == nil {
+			return errors.Newf(
+				"plugin %q requires unknown plugin %q",
+				p.Name(), depName,
+			)
+		}
+	}
+	resp, err := p.Generate(req)
+	if err != nil {
+		return errors.Wrapf(err, "plugin %s", p.Name())
+	}
+	if resp == nil {
+		return nil
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	r.Outputs[p.Name()] = resp.Files
+	if len(resp.Deletions) > 0 {
+		r.Deletions[p.Name()] = resp.Deletions
 	}
 	return nil
 }

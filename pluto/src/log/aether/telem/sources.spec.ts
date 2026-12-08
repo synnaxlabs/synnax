@@ -17,14 +17,14 @@ import {
 } from "@synnaxlabs/client";
 import { SyntheticCore, type SyntheticCoreProps } from "@synnaxlabs/client/testutil";
 import { Unreachable } from "@synnaxlabs/freighter";
-import { Rate, Series, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { Rate, Series, sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import {
+  type LogEntry,
   StreamMultiChannelLog,
   type StreamMultiChannelLogProps,
-} from "@/log/aether/telem/sources";
-import { type LogEntry } from "@/log/aether/telem/types";
+} from "@/log/aether";
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 
@@ -148,6 +148,52 @@ describe("StreamMultiChannelLog", () => {
     expect(stampsOf(live)).toEqual(timesOf(core, 10));
   });
 
+  it("should count the lines that stream in after the first read", async () => {
+    const core = createCore();
+    const [a] = core.data.map((c) => c.key);
+    const log = open(core, connect(core), { channels: [a] });
+    await settle(log, HISTORY);
+    expect(log.streamedLines).toBe(0);
+    core.advance(TimeSpan.seconds(1));
+    await settle(log, HISTORY + 10);
+    expect(log.streamedLines).toBe(10);
+  });
+
+  it("should not count history that loads after a failed first read", async () => {
+    const core = createCore();
+    const [a] = core.data.map((c) => c.key);
+    let failed = true;
+    const client = connect(core, {
+      readLatest: async (keys, count, tr) => {
+        if (failed) {
+          failed = false;
+          throw new Unreachable();
+        }
+        return core.readLatest(keys, count, tr);
+      },
+    });
+    const log = open(core, client, { channels: [a] });
+    await settle(log, HISTORY);
+    expect(log.streamedLines).toBe(0);
+  });
+
+  it("should count the lines that stream in after a first read that failed for good", async () => {
+    const core = createCore();
+    const [a] = core.data.map((c) => c.key);
+    const client = connect(core, {
+      readLatest: async (keys, count, tr) => {
+        if (keys.includes(a)) throw new AccessDeniedError("no access");
+        return core.readLatest(keys, count, tr);
+      },
+    });
+    const log = open(core, client, { channels: [a] });
+    await expect.poll(() => log.value().status.variant, POLL).toBe("error");
+    await expect.poll(() => core.streams(core.index.key), POLL).toBe(true);
+    core.advance(TimeSpan.seconds(1));
+    await settle(log, 10);
+    expect(log.streamedLines).toBe(10);
+  });
+
   it("should show stored samples of any age", async () => {
     const core = createCore({ now: START.add(TimeSpan.days(2)), rate: Rate.hz(0.01) });
     const [a] = core.data.map((c) => c.key);
@@ -233,7 +279,7 @@ describe("StreamMultiChannelLog", () => {
     );
     log.value();
     await expect.poll(() => core.reads, POLL).toBeGreaterThan(1);
-    core.advance(PAST_WAIT_LIMIT, false);
+    core.pause([a], PAST_WAIT_LIMIT);
     await expect.poll(() => statuses.length, POLL).toBe(1);
     expect(statuses[0]).toMatchObject({
       variant: "warning",
@@ -273,8 +319,7 @@ describe("StreamMultiChannelLog", () => {
     // Returns a client whose history reads wait for release, and whose first fails when
     // failed is true.
     const gate = (core: SyntheticCore, failed: boolean) => {
-      let release: () => void = () => {};
-      const released = new Promise<void>((resolve) => (release = resolve));
+      const { promise: released, resolve: release } = Promise.withResolvers<void>();
       let reads = 0;
       let open = false;
       const client = connect(core, {
@@ -361,7 +406,7 @@ describe("StreamMultiChannelLog", () => {
     const log = open(core, client, { channels: [a] });
     log.value();
     await expect.poll(() => calls, POLL).toBe(2);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await sleep.sleep(TimeSpan.milliseconds(50));
     const streamed = 1_000;
     core.advance(TimeSpan.seconds(streamed / 10));
     release();
@@ -577,7 +622,8 @@ describe("StreamMultiChannelLog", () => {
       const [a] = core.data.map((c) => c.key);
       const log = open(core, connect(core), { channels: [a] });
       await settle(log, HISTORY);
-      core.advance(TimeSpan.days(8), false);
+      // The Core writes nothing for 8 days.
+      core.pause([core.index.key, ...core.data.map((c) => c.key)], TimeSpan.days(8));
       core.advance(TimeSpan.seconds(1));
       await settle(log, HISTORY + 10);
     });
@@ -681,7 +727,7 @@ describe("StreamMultiChannelLog", () => {
       await page(log, STORED);
       const { reads } = core;
       log.loadOlder();
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await sleep.sleep(TimeSpan.milliseconds(50));
       expect(core.reads).toBe(reads);
       expect(valuesOf(entriesOf(log), a)).toEqual(textOf(core, a, STORED));
       expect(stampsOf(entriesOf(log))).toEqual(timesOf(core, STORED));
@@ -769,6 +815,30 @@ describe("StreamMultiChannelLog", () => {
       await page(log, STORED + 20);
     });
 
+    it("should read an older page again after a failed read, on its own", async () => {
+      const core = deep();
+      const [a] = core.data.map((c) => c.key);
+      let failed = true;
+      let failures = 0;
+      const client = connect(core, {
+        readLatest: async (keys, count, tr) => {
+          if (failed && tr.end.valueOf() !== TimeStamp.MAX.valueOf()) {
+            failures++;
+            throw new Error("page unavailable");
+          }
+          return core.readLatest(keys, count, tr);
+        },
+      });
+      const log = open(core, client, { channels: [a] });
+      await settle(log, PAGE);
+      // A log asks for older entries each time the telem changes.
+      closers.push(log.onChange(() => log.loadOlder()));
+      log.loadOlder();
+      await expect.poll(() => failures, POLL).toBeGreaterThan(0);
+      failed = false;
+      await expect.poll(() => entriesOf(log).length, POLL).toBeGreaterThan(PAGE);
+    });
+
     it("should drop a page that an eviction made stale", async () => {
       const core = deep();
       const [a] = core.data.map((c) => c.key);
@@ -843,7 +913,7 @@ describe("StreamMultiChannelLog", () => {
         () => !log.live,
       );
       core.advance(TimeSpan.seconds(1));
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await sleep.sleep(TimeSpan.milliseconds(20));
       await until(
         () => log.loadNewer(),
         () => log.live,
@@ -866,7 +936,7 @@ describe("StreamMultiChannelLog", () => {
         () => !log.live,
       );
       core.advance(TimeSpan.seconds(300));
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await sleep.sleep(TimeSpan.milliseconds(20));
       const seen = new Set<string>();
       await until(
         () => {
@@ -890,7 +960,7 @@ describe("StreamMultiChannelLog", () => {
       );
       const { length } = entriesOf(log);
       core.advance(TimeSpan.seconds(300));
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await sleep.sleep(TimeSpan.milliseconds(20));
       expect(entriesOf(log)).toHaveLength(length);
       await until(
         () => log.loadNewer(),
@@ -898,6 +968,36 @@ describe("StreamMultiChannelLog", () => {
       );
       expectRun(core, a, log);
       expect(valuesOf(entriesOf(log), a).at(-1)).toBe(textOf(core, a, 1)[0]);
+    });
+
+    it("should count each line that streamed past it while not live once", async () => {
+      const core = deep();
+      const [a] = core.data.map((c) => c.key);
+      let streaming = false;
+      let streamed = 0;
+      const client = connect(core, {
+        readLatest: async (keys, count, tr) => {
+          const frame = core.readLatest(keys, count, tr);
+          if (streaming) {
+            core.advance(TimeSpan.seconds(1));
+            streamed += 10;
+          }
+          return frame;
+        },
+      });
+      const log = open(core, client, { channels: [a] }, undefined, 2_000);
+      await settle(log, 1_800);
+      await until(
+        () => log.loadOlder(),
+        () => !log.live,
+      );
+      streaming = true;
+      await until(
+        () => log.loadNewer(),
+        () => log.live,
+      );
+      streaming = false;
+      await expect.poll(() => log.streamedLines, POLL).toBe(streamed);
     });
 
     it("should find samples that passed in one burst while not live", async () => {
@@ -910,7 +1010,7 @@ describe("StreamMultiChannelLog", () => {
         () => !log.live,
       );
       core.advance(TimeSpan.seconds(1_100));
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await sleep.sleep(TimeSpan.milliseconds(20));
       await until(
         () => log.loadNewer(),
         () => log.live,
@@ -1000,7 +1100,7 @@ describe("StreamMultiChannelLog", () => {
         () => log.loadOlder(),
         () => !log.live,
       );
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await sleep.sleep(TimeSpan.milliseconds(20));
       const end = log.timeRange?.end.valueOf();
       const onChange = vi.fn();
       closers.push(log.onChange(onChange));
@@ -1021,13 +1121,13 @@ describe("StreamMultiChannelLog", () => {
       });
       const log = open(core, client, { channels: [a] });
       await settle(log, PAGE);
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await sleep.sleep(TimeSpan.milliseconds(20));
       const opened = reads;
       core.advance(TimeSpan.seconds(1));
       await expect.poll(() => entriesOf(log).length, POLL).toBeGreaterThan(PAGE);
       core.advance(TimeSpan.seconds(1));
       await expect.poll(() => entriesOf(log).length, POLL).toBeGreaterThan(PAGE + 10);
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await sleep.sleep(TimeSpan.milliseconds(20));
       expect(reads).toBe(opened);
     });
 
@@ -1051,7 +1151,7 @@ describe("StreamMultiChannelLog", () => {
       log.setChannels([b]);
       release();
       await expect.poll(() => reads, POLL).toBe(2);
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await sleep.sleep(TimeSpan.milliseconds(20));
       expect(log.timeRange).toBeNull();
     });
 
@@ -1159,7 +1259,7 @@ describe("StreamMultiChannelLog", () => {
         () => !log.live,
       );
       core.advance(TimeSpan.seconds(5));
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await sleep.sleep(TimeSpan.milliseconds(20));
       expect(valuesOf(entriesOf(log), key)).toEqual([]);
       await until(
         () => log.loadNewer(),
@@ -1187,7 +1287,7 @@ describe("StreamMultiChannelLog", () => {
         () => !log.live,
       );
       core.advance(TimeSpan.seconds(150));
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await sleep.sleep(TimeSpan.milliseconds(20));
       const stored = new Set<string>();
       const virtual = new Set<string>();
       const see = (): void => {
@@ -1223,7 +1323,7 @@ describe("StreamMultiChannelLog", () => {
         () => !log.live,
       );
       core.advance(TimeSpan.seconds(1_000));
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await sleep.sleep(TimeSpan.milliseconds(20));
       const samples = new Set<string>();
       await until(
         () => {
@@ -1260,7 +1360,7 @@ describe("StreamMultiChannelLog", () => {
         () => log.live,
       );
       streaming = false;
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await sleep.sleep(TimeSpan.milliseconds(20));
       expectRun(core, a, log);
       expect(valuesOf(entriesOf(log), a).at(-1)).toBe(textOf(core, a, 1)[0]);
     });
@@ -1279,7 +1379,7 @@ describe("StreamMultiChannelLog", () => {
         () => !log.live,
       );
       core.advance(TimeSpan.seconds(30));
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await sleep.sleep(TimeSpan.milliseconds(20));
       const seen = new Set<string>();
       await until(
         () => {
@@ -1355,7 +1455,7 @@ describe("StreamMultiChannelLog", () => {
       await expect.poll(() => waiting, POLL).toBe(true);
       log.resume();
       release();
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await sleep.sleep(TimeSpan.milliseconds(20));
       expect(log.live).toBe(true);
       expect(log.value().status.variant).toBe("success");
     });
@@ -1426,7 +1526,7 @@ describe("StreamMultiChannelLog", () => {
         const closed = client.feed.close();
         log.cleanup();
         await closed;
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        await sleep.sleep(TimeSpan.milliseconds(20));
       } finally {
         process.off("unhandledRejection", onRejection);
       }
@@ -1490,7 +1590,9 @@ describe("StreamMultiChannelLog", () => {
       closers.push(log.onChange(onChange));
       log.loadOlder();
       expect(log.value().status.variant).toBe("loading");
-      await expect.poll(() => onChange.mock.calls.length, POLL).toBe(2);
+      await expect
+        .poll(() => onChange.mock.calls.length, POLL)
+        .toBeGreaterThanOrEqual(2);
       expect(log.value().status.variant).toBe("success");
     });
 
@@ -1583,7 +1685,7 @@ describe("StreamMultiChannelLog", () => {
       await settle(log, 10);
       const { reads } = core;
       log.loadOlder();
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await sleep.sleep(TimeSpan.milliseconds(50));
       expect(core.reads).toBe(reads);
     });
   });

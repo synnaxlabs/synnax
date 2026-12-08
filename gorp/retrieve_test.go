@@ -50,6 +50,16 @@ func (i closeFailingIterator) Close() error {
 	return i.err
 }
 
+// reshapedEntry is stored under the table of entry in a shape entry cannot decode.
+type reshapedEntry struct {
+	ID   int32
+	Data []float64
+}
+
+func (e reshapedEntry) GorpKey() int32 { return e.ID }
+
+func (reshapedEntry) CustomTypeName() string { return "entry" }
+
 var _ = Describe("Retrieve", func() {
 	var (
 		entries []entry
@@ -228,6 +238,24 @@ var _ = Describe("Retrieve", func() {
 						Expect(gorp.NewRetrieve[int32, entry]().
 							Where(gorp.MatchKeys[int32, entry](entries[0].GorpKey(), 444444)).
 							Exists(ctx, tx)).To(BeFalse())
+					},
+				)
+				It(
+					"Should find an entry stored in a shape that does not decode",
+					func(ctx SpecContext) {
+						reshaped := reshapedEntry{ID: 555555, Data: []float64{1}}
+						Expect(gorp.NewCreate[int32, reshapedEntry]().
+							Entry(&reshaped).
+							Exec(ctx, tx)).To(Succeed())
+						var res entry
+						Expect(gorp.NewRetrieve[int32, entry]().
+							Where(gorp.MatchKeys[int32, entry](reshaped.ID)).
+							Entry(&res).
+							Exec(ctx, tx),
+						).To(MatchError(ContainSubstring("failed to decode")))
+						Expect(gorp.NewRetrieve[int32, entry]().
+							Where(gorp.MatchKeys[int32, entry](reshaped.ID)).
+							Exists(ctx, tx)).To(BeTrue())
 					},
 				)
 			})
@@ -793,6 +821,22 @@ var _ = Describe("Retrieve", func() {
 				}))
 			})
 
+			It("Should check only the keys past the key", func(ctx SpecContext) {
+				Expect(gorp.NewRetrieve[int32, entry]().
+					Where(gorp.MatchKeys[int32, entry](1000, 1001)).
+					After(1001).
+					Exists(ctx, tx)).To(BeFalse())
+				Expect(gorp.NewRetrieve[int32, entry]().
+					Where(gorp.MatchKeys[int32, entry](999, 1002)).
+					After(1001).
+					Exists(ctx, tx)).To(BeTrue())
+				Expect(gorp.NewRetrieve[int32, entry]().
+					Where(gorp.MatchKeys[int32, entry](1000, 1002)).
+					After(1001).
+					SkipMissingKeys().
+					Exists(ctx, tx)).To(BeTrue())
+			})
+
 			It("Should count only the entries past the key", func(ctx SpecContext) {
 				Expect(gorp.NewRetrieve[int32, entry]().
 					After(1289).
@@ -858,6 +902,19 @@ var _ = Describe("Retrieve", func() {
 			).To(Succeed())
 			Expect(res).To(HaveLen(10))
 		})
+
+		It("Should filter a query bounded by keys", func(ctx SpecContext) {
+			var res []entry
+			Expect(gorp.NewRetrieve[int32, entry]().
+				Entries(&res).
+				Where(gorp.MatchKeys[int32, entry](1, 2, 3)).
+				WhereRaw(func(key, _ []byte) (bool, error) {
+					return bytes.HasSuffix(key, []byte{0, 0, 0, 2}), nil
+				}).
+				Exec(ctx, tx),
+			).To(Succeed())
+			Expect(res).To(Equal([]entry{entries[2]}))
+		})
 	})
 
 	Describe("No Parameters", func() {
@@ -891,6 +948,42 @@ var _ = Describe("Retrieve", func() {
 		It("Should return false when no key filter is set", func() {
 			q := gorp.NewRetrieve[int32, entry]()
 			Expect(q.HasFilterKeys()).To(BeFalse())
+		})
+	})
+	Describe("Failing filter", func() {
+		var failing gorp.Filter[int32, entry]
+		BeforeEach(func() {
+			failing = gorp.Match[int32](func(_ gorp.Context, e *entry) (bool, error) {
+				if e.ID == entries[1].ID {
+					return false, query.ErrNotFound
+				}
+				return true, nil
+			})
+		})
+		keys := func() gorp.Filter[int32, entry] {
+			return gorp.MatchKeys[int32, entry](
+				entries[0].GorpKey(),
+				entries[1].GorpKey(),
+			)
+		}
+		It("Should return the filter error from Exists", func(ctx SpecContext) {
+			Expect(gorp.NewRetrieve[int32, entry]().
+				Where(gorp.Match(func(_ gorp.Context, _ *entry) (bool, error) {
+					return false, query.ErrNotFound
+				})).
+				Exists(ctx, tx)).Error().To(MatchError(query.ErrNotFound))
+		})
+		It("Should return the filter error from Exists on keys", func(ctx SpecContext) {
+			Expect(gorp.NewRetrieve[int32, entry]().
+				Where(keys()).
+				Where(failing).
+				Exists(ctx, tx)).Error().To(MatchError(query.ErrNotFound))
+		})
+		It("Should return the filter error from Count on keys", func(ctx SpecContext) {
+			Expect(gorp.NewRetrieve[int32, entry]().
+				Where(keys()).
+				Where(failing).
+				Count(ctx, tx)).Error().To(MatchError(query.ErrNotFound))
 		})
 	})
 	Describe("Count", func() {
@@ -947,9 +1040,13 @@ var _ = Describe("Retrieve", func() {
 
 		Context("WherePrefix", func() {
 			var (
+				r1 prefixEntry
+				r2 prefixEntry
+			)
+			BeforeEach(func() {
 				r1 = prefixEntry{ID: 123, Data: "data"}
 				r2 = prefixEntry{ID: 456, Data: "data"}
-			)
+			})
 			BeforeEach(func(ctx SpecContext) {
 				Expect(gorp.NewCreate[string, prefixEntry]().
 					Entry(&r1).

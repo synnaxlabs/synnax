@@ -62,7 +62,13 @@ struct WriteTaskConfig : common::BaseWriteTaskConfig {
         parser.iter("channels", [&](x::json::Parser &cp) {
             const auto parsed = ::synnax::opcua::WriteChannel::parse(cp);
             if (parsed.disabled) return;
-            channels[parsed.cmd_channel] = std::make_unique<OutputChan>(parsed, cp);
+            auto chan = std::make_unique<OutputChan>(parsed, cp);
+            if (parsed.cmd_channel == 0) return;
+            if (!channels.try_emplace(parsed.cmd_channel, std::move(chan)).second)
+                cp.field_err(
+                    "cmd_channel",
+                    "another channel in the task takes commands from it"
+                );
         });
         if (this->channels.empty()) {
             parser.field_err("channels", "task must have at least one enabled channel");
@@ -75,7 +81,10 @@ struct WriteTaskConfig : common::BaseWriteTaskConfig {
             keys.push_back(key);
         auto [sy_channels, ch_err] = client->channels.retrieve(keys);
         if (ch_err) {
-            parser.field_err("channels", "failed to retrieve channels: " + ch_err.data);
+            parser.field_err(
+                "channels",
+                "failed to retrieve channels: " + ch_err.data()
+            );
             return;
         }
         for (const auto &sy_ch: sy_channels) {
@@ -161,17 +170,24 @@ public:
     WriteTaskSink(
         std::shared_ptr<synnax::Synnax> client,
         std::shared_ptr<connection::Pool> pool,
+        std::shared_ptr<secret::Reader> reader,
         WriteTaskConfig cfg
     ):
         Sink(cfg.cmd_keys()),
         cfg(std::move(cfg)),
-        connector(std::move(client), std::move(pool), this->cfg.device, "[opc.write] "),
+        connector(
+            std::move(client),
+            std::move(pool),
+            std::move(reader),
+            this->cfg.device,
+            "[opc.write] "
+        ),
         connection(nullptr, nullptr, "") {}
 
-    /// @brief retrieves the device again, so a changed trusted server certificate takes
+    /// @brief retrieves the server again, so a changed trusted server certificate takes
     /// effect on restart. A server that is off or refuses Sessions does not stop the
     /// start, since each command connects again.
-    x::errors::Error start() override {
+    x::errors::Error start(const std::string &, x::breaker::Breaker &) override {
         auto [c, err] = this->connector.start();
         if (!err) err = this->use(std::move(c));
         if (err.matches(driver::errors::TEMPORARY_HARDWARE_ERROR))
@@ -227,7 +243,7 @@ private:
                     s,
                     target == this->targets.end() ? nullptr : target->second
                 )) {
-                problems.push_back(ch.ch.name + ": " + err.data + ".");
+                problems.push_back(ch.ch.name + ": " + err.data() + ".");
                 continue;
             }
             this->written_keys.push_back(key);

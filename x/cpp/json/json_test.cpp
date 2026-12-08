@@ -7,6 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
 #include "gtest/gtest.h"
 
 #include "x/cpp/json/json.h"
@@ -30,6 +36,21 @@ TEST(testConfig, testParserHappyPath) {
     ASSERT_EQ(v.dog, 1.0);
 }
 
+/// @brief it should report whether an error is bound to a field.
+TEST(testConfig, testParserFieldHasErr) {
+    Parser parser(json{{"name", 5}, {"tag", 5}, {"child", {{"key", "x"}}}});
+    parser.field<std::string>("name");
+    const auto tag = parser.field<std::optional<std::string>>("tag");
+    EXPECT_TRUE(tag.has_value());
+    EXPECT_TRUE(parser.field_has_err("tag"));
+    auto child = parser.child("child");
+    child.field<int>("key");
+    EXPECT_TRUE(parser.field_has_err("name"));
+    EXPECT_FALSE(parser.field_has_err("other"));
+    EXPECT_TRUE(child.field_has_err("key"));
+    EXPECT_FALSE(child.field_has_err("name"));
+}
+
 /// @brief it should report error when required field does not exist.
 TEST(testConfig, testParserFieldDoesnNotExist) {
     struct MyConfig {
@@ -46,6 +67,45 @@ TEST(testConfig, testParserFieldDoesnNotExist) {
     auto err = parser.errors->at(0);
     EXPECT_EQ(err["path"], "name");
     EXPECT_EQ(err["message"], "This field is required");
+}
+
+/// @brief it should accept a required field that holds a nonzero value.
+TEST(testConfig, testParserRequiredFieldNonzero) {
+    Parser parser(json{{"name", "dev"}, {"serial", 7}});
+    EXPECT_EQ(parser.required_field<std::string>("name"), "dev");
+    EXPECT_EQ(parser.required_field<std::uint32_t>("serial"), 7);
+    EXPECT_TRUE(parser.ok());
+}
+
+/// @brief it should report error when a required field holds its zero value.
+TEST(testConfig, testParserRequiredFieldZero) {
+    Parser parser(json{{"name", ""}, {"serial", 0}});
+    parser.required_field<std::string>("name");
+    parser.required_field<std::uint32_t>("serial");
+    ASSERT_EQ(parser.errors->size(), 2);
+    EXPECT_EQ(parser.errors->at(0)["path"], "name");
+    EXPECT_EQ(parser.errors->at(0)["message"], "This field is required");
+    EXPECT_EQ(parser.errors->at(1)["path"], "serial");
+}
+
+/// @brief it should report error when a required vector is empty.
+TEST(testConfig, testParserRequiredFieldEmptyVector) {
+    Parser parser(json{{"hosts", json::array()}, {"ports", {9092}}});
+    parser.required_field<std::vector<std::string>>("hosts");
+    EXPECT_EQ(parser.required_field<std::vector<int>>("ports"), std::vector{9092});
+    ASSERT_EQ(parser.errors->size(), 1);
+    EXPECT_EQ(parser.errors->at(0)["path"], "hosts");
+    EXPECT_EQ(parser.errors->at(0)["message"], "This field is required");
+}
+
+/// @brief it should report one error when a required field is missing or mistyped.
+TEST(testConfig, testParserRequiredFieldMissingOrMistyped) {
+    Parser parser(json{{"serial", "abc"}});
+    parser.required_field<std::string>("name");
+    parser.required_field<std::uint32_t>("serial");
+    ASSERT_EQ(parser.errors->size(), 2);
+    EXPECT_EQ(parser.errors->at(0)["path"], "name");
+    EXPECT_EQ(parser.errors->at(1)["path"], "serial");
 }
 
 /// @brief it should report error when field has invalid type.
@@ -408,7 +468,6 @@ TEST(testConfig, testParseFromFileSuccess) {
         float value{};
     };
 
-    // Create a temporary test file
     std::string test_file = "test_config.json";
     std::ofstream file(test_file);
     file << R"({
@@ -426,7 +485,6 @@ TEST(testConfig, testParseFromFileSuccess) {
     ASSERT_EQ(v.name, "test");
     ASSERT_EQ(v.value, 42.5);
 
-    // Clean up
     std::remove(test_file.c_str());
 }
 
@@ -442,7 +500,6 @@ TEST(testConfig, testParseFromFileFailure) {
 
 /// @brief it should report error when parsing file with invalid JSON.
 TEST(testConfig, testParseFromFileInvalidJSON) {
-    // Create a temporary test file with invalid JSON
     std::string test_file = "invalid_config.json";
     std::ofstream file(test_file);
     file << R"({
@@ -458,7 +515,6 @@ TEST(testConfig, testParseFromFileInvalidJSON) {
     EXPECT_EQ(err["path"], "");
     EXPECT_TRUE(err["message"].get<std::string>().contains("parse error"));
 
-    // Clean up
     std::remove(test_file.c_str());
 }
 
@@ -672,7 +728,6 @@ TEST(testConfig, testConstructibleTypeWithInvalidType) {
 
 /// @brief it should report nested error path for constructible type errors.
 TEST(testConfig, testConstructibleTypeWithNestedError) {
-    // Create an empty JSON object explicitly
     json empty_obj = json::object();
     const json j = {{"config", {{"name", "outer"}, {"inner", empty_obj}}}};
 
@@ -1868,6 +1923,17 @@ TEST(testConfig, testStaticParseRejectsScalar) {
     }
 }
 
+/// @brief it should bind a child's own error to the child's path, with no separator.
+TEST(testConfig, testStaticParseErrorPath) {
+    Parser parser(json{{"outer", {{"scalar", "bad"}, {"object", 1}}}});
+    auto outer = parser.child("outer");
+    outer.field<ScalarWrapper>("scalar");
+    outer.field<DefaultedFields>("object");
+    ASSERT_EQ(parser.errors->size(), 2);
+    EXPECT_EQ(parser.errors->at(0)["path"], "outer.scalar");
+    EXPECT_EQ(parser.errors->at(1)["path"], "outer.object");
+}
+
 /// @brief it should bind one error when a keyed parse receives an array.
 TEST(testConfig, testStaticParseRejectsArray) {
     Parser parser(json{{"child", json::array()}});
@@ -1903,5 +1969,144 @@ TEST(testConfig, testNullParserReadsFieldsAsMissing) {
     Parser parser(json(nullptr));
     EXPECT_EQ(parser.field<int>("count", 3), 3);
     EXPECT_TRUE(parser.ok());
+}
+
+namespace {
+const std::vector<std::uint8_t> BYTES = {0xFB, 0xFF, 0x00, 0x61, 0x73, 0x6D, 0xFF};
+}
+
+/// @brief it should parse bytes from standard, padded base64.
+TEST(testBytes, testParse) {
+    Parser parser(json{{"data", "+/8AYXNt/w=="}});
+    EXPECT_EQ(parser.field<std::vector<std::uint8_t>>("data"), BYTES);
+    EXPECT_TRUE(parser.ok());
+}
+
+/// @brief it should write bytes as standard, padded base64.
+TEST(testBytes, testToJSON) {
+    EXPECT_EQ(to_json(BYTES), "+/8AYXNt/w==");
+}
+
+/// @brief it should reject bytes that are not canonical, padded base64 text in the
+/// standard alphabet.
+TEST(testBytes, testRejectInvalid) {
+    const auto reject = [](const json &data, const std::string &message) {
+        Parser parser(json{{"data", data}});
+        parser.field<std::vector<std::uint8_t>>("data");
+        ASSERT_EQ(parser.errors->size(), 1);
+        EXPECT_EQ(parser.errors->at(0)["message"], message);
+    };
+    reject("+/8AYXNt/w", "expected padded, canonical base64");
+    reject("+/8AYXNt/x==", "expected padded, canonical base64");
+    reject("-_8AYXNt_w==", "expected padded, canonical base64");
+    reject(json::array({251, 255}), "expected a base64 string");
+}
+
+/// @brief it should count each UTF-8 code point once.
+TEST(CodePoints, CountEachCodePointOnce) {
+    EXPECT_EQ(code_points(""), 0u);
+    EXPECT_EQ(code_points("abc"), 3u);
+    EXPECT_EQ(code_points("h\xc3\xa9llo"), 5u);
+    EXPECT_EQ(code_points("\xe6\x97\xa5\xe6\x9c\xac"), 2u);
+    EXPECT_EQ(code_points("\xf0\x9f\x98\x80"), 1u);
+}
+/// @brief it should bind an error to each item whose key an earlier item holds.
+TEST(CheckUnique, BindEachRepeatedKey) {
+    const Parser parser(json::object());
+    const std::vector<std::pair<int, int>> items{{1, 0}, {2, 0}, {1, 0}, {1, 0}};
+    check_unique(parser, "reads", "channel", items, [](const auto &item) {
+        return item.first;
+    });
+    ASSERT_EQ(parser.errors->size(), 2);
+    EXPECT_EQ((*parser.errors)[0]["path"], "reads.2.channel");
+    EXPECT_EQ((*parser.errors)[1]["path"], "reads.3.channel");
+    EXPECT_EQ((*parser.errors)[0]["message"], "must be unique");
+}
+
+/// @brief it should bind an error to each item that does not increase.
+TEST(CheckIncreasing, BindEachItemThatDoesNotIncrease) {
+    const Parser parser(json::object());
+    const std::vector<int> items{1, 3, 3, 2, 5};
+    check_increasing(parser, "points", "", items, [](const int item) { return item; });
+    ASSERT_EQ(parser.errors->size(), 2);
+    EXPECT_EQ((*parser.errors)[0]["path"], "points.2");
+    EXPECT_EQ((*parser.errors)[1]["path"], "points.3");
+    EXPECT_EQ(
+        (*parser.errors)[0]["message"],
+        "must be greater than the item before it"
+    );
+}
+/// @brief it should bind an error to the compared field of each item that does not
+/// increase.
+TEST(CheckIncreasing, BindTheComparedField) {
+    const Parser parser(json::object());
+    const std::vector<std::pair<int, int>> items{{1, 0}, {1, 0}, {2, 0}};
+    check_increasing(parser, "steps", "at", items, [](const auto &item) {
+        return item.first;
+    });
+    ASSERT_EQ(parser.errors->size(), 1);
+    EXPECT_EQ((*parser.errors)[0]["path"], "steps.1.at");
+}
+
+/// @brief returns "bad" for an item below one.
+const auto below_one = [](const int item) -> const char * {
+    return item < 1 ? "bad" : nullptr;
+};
+
+/// @brief it should bind an error to each invalid item of a list.
+TEST(CheckItems, BindEachInvalidItem) {
+    const Parser parser(json::object());
+    const std::vector<int> items{1, 0, 2, 0};
+    check_items(parser, "ports", items, below_one);
+    ASSERT_EQ(parser.errors->size(), 2);
+    EXPECT_EQ((*parser.errors)[0]["path"], "ports.1");
+    EXPECT_EQ((*parser.errors)[1]["path"], "ports.3");
+    EXPECT_EQ((*parser.errors)[0]["message"], "bad");
+}
+
+/// @brief it should skip an item that already holds an error.
+TEST(CheckItems, SkipItemWithError) {
+    const Parser parser(json::object());
+    parser.field_err("ports.0", "expected a number");
+    const std::array<int, 2> items{0, 0};
+    check_items(parser, "ports", items, below_one);
+    ASSERT_EQ(parser.errors->size(), 2);
+    EXPECT_EQ((*parser.errors)[0]["message"], "expected a number");
+    EXPECT_EQ((*parser.errors)[1]["path"], "ports.1");
+}
+
+/// @brief it should bind an error to each invalid value of a map at its key.
+TEST(CheckItems, BindEachInvalidMapValue) {
+    const Parser parser(json::object());
+    const std::unordered_map<std::string, int> named{{"a", 0}};
+    check_items(parser, "named", named, below_one);
+    const std::unordered_map<int, int> numbered{{7, 0}};
+    check_items(parser, "numbered", numbered, below_one);
+    ASSERT_EQ(parser.errors->size(), 2);
+    EXPECT_EQ((*parser.errors)[0]["path"], "named.a");
+    EXPECT_EQ((*parser.errors)[1]["path"], "numbered.7");
+}
+
+/// @brief it should skip a map when one of its values failed to parse.
+TEST(CheckItems, SkipMapWithParseError) {
+    const Parser parser(json::object());
+    parser.field_err("numbered.07", "expected a number");
+    const std::unordered_map<int, int> numbered{{7, 0}, {8, 0}};
+    check_items(parser, "numbered", numbered, below_one);
+    ASSERT_EQ(parser.errors->size(), 1);
+}
+
+/// @brief it should bind each map value the error of the rule it breaks.
+TEST(CheckItems, BindEachMapValueItsError) {
+    const Parser parser(json::object());
+    const std::unordered_map<std::string, int> named{{"a", 0}, {"b", 200}};
+    check_items(parser, "named", named, [](const int item) -> const char * {
+        if (item < 1) return "low";
+        if (item > 100) return "high";
+        return nullptr;
+    });
+    ASSERT_EQ(parser.errors->size(), 2);
+    for (const auto &err: *parser.errors)
+        EXPECT_EQ(err["message"], err["path"] == "named.a" ? "low" : "high");
 }
 }

@@ -95,7 +95,14 @@ func (r *Resolver) EmitStateLoadSeries(w *wasm.Writer, wID int, elemType types.T
 		Inputs:  types.Params{{Type: types.I32()}, {Type: types.I32()}},
 		Outputs: types.Params{{Type: types.I32()}},
 	})
-	r.emitImportCallWithSuffix(w, wID, "stateful", "load_series", ct, elemType.String())
+	r.emitImportCallWithSuffix(
+		w,
+		wID,
+		"stateful",
+		"load_series",
+		ct,
+		suffixForType(elemType),
+	)
 }
 
 // EmitStateStoreSeries emits a call to stateful.store_series. The
@@ -110,7 +117,33 @@ func (r *Resolver) EmitStateStoreSeries(w *wasm.Writer, wID int, elemType types.
 		"stateful",
 		"store_series",
 		ct,
-		elemType.String(),
+		suffixForType(elemType),
+	)
+}
+
+// EmitStateSetSeriesElement emits a call to stateful.set_series_element, which sets
+// an element of a series handle and of the stateful series it was loaded from.
+func (r *Resolver) EmitStateSetSeriesElement(
+	w *wasm.Writer,
+	wID int,
+	elemType types.Type,
+) {
+	ct := types.Function(types.FunctionProperties{
+		Inputs: types.Params{
+			{Type: types.I32()},
+			{Type: types.I32()},
+			{Type: types.I32()},
+			{Type: elemType},
+		},
+		Outputs: types.Params{{Type: types.I32()}},
+	})
+	r.emitImportCallWithSuffix(
+		w,
+		wID,
+		"stateful",
+		"set_series_element",
+		ct,
+		suffixForType(elemType),
 	)
 }
 
@@ -201,18 +234,35 @@ var opToCompareName = map[string]string{
 	"!=": "ne",
 }
 
-// EmitSeriesComparison emits a call to a series-to-series comparison function.
+// EmitSeriesComparison emits a call to a series comparison function. If isScalar is
+// true, the right operand is a scalar of elemType; otherwise it is a series.
 func (r *Resolver) EmitSeriesComparison(
 	w *wasm.Writer,
 	wID int,
 	op string,
 	elemType types.Type,
+	isScalar bool,
 ) error {
 	name, ok := opToCompareName[op]
 	if !ok {
 		return errors.Newf("unknown comparison operator: %s", op)
 	}
-	r.emitSeriesBinary(w, wID, "compare_"+name, elemType)
+	if !isScalar {
+		r.emitSeriesBinary(w, wID, "compare_"+name, elemType)
+		return nil
+	}
+	ct := types.Function(types.FunctionProperties{
+		Inputs:  types.Params{{Type: types.I32()}, {Type: elemType}},
+		Outputs: types.Params{{Type: types.I32()}},
+	})
+	r.emitImportCallWithSuffix(
+		w,
+		wID,
+		"series",
+		"compare_"+name+"_scalar",
+		ct,
+		suffixForType(elemType),
+	)
 	return nil
 }
 
@@ -347,6 +397,22 @@ func (r *Resolver) EmitIndexFrom(w *wasm.Writer, wID int, t types.Type) {
 	r.EmitLocalCall(w, wID, IndexFromName(t), indexFromType(t))
 }
 
+// AbsName returns the name of the module function for the absolute value of type t.
+func AbsName(t types.Type) string {
+	if t.Is64Bit() {
+		return "$abs_i64"
+	}
+	return "$abs_i32"
+}
+
+// EmitAbs emits a call to the module function for the absolute value of type t.
+func (r *Resolver) EmitAbs(w *wasm.Writer, wID int, t types.Type) {
+	r.EmitLocalCall(w, wID, AbsName(t), types.Function(types.FunctionProperties{
+		Inputs:  types.Params{{Type: t}},
+		Outputs: types.Params{{Type: t}},
+	}))
+}
+
 // EmitSeriesIndexFrom emits a call to the host function that traps for a 64-bit index
 // of type t that does not fit in an i32.
 func (r *Resolver) EmitSeriesIndexFrom(w *wasm.Writer, wID int, t types.Type) {
@@ -466,6 +532,11 @@ func numericSuffix(t types.Type) (string, error) {
 		types.KindFloatConstant, types.KindNumericConstant,
 		types.KindExactIntegerFloatConstant:
 		return "f64", nil
+	case types.KindInvalid, types.KindString, types.KindChan, types.KindSeries,
+		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
+		types.KindVarRef, types.KindBool:
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
 	return "", errors.Newf("cannot convert %s to str", t)
 }

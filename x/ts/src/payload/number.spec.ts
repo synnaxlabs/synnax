@@ -36,17 +36,15 @@ describe("payload", () => {
       expect(z.encode(payload.floatZ, input)).toBe(expected);
     });
 
-    it("should parse a decoded non-finite fill again", () => {
-      const read = payload.floatReadZ.parse({ enumValues: [], fill: "-Infinity" });
-      expect(payload.floatReadZ.parse(read).fill).toBe(-Infinity);
+    it("should parse a decoded non-finite value again", () => {
+      const value = payload.floatZ.parse("-Infinity");
+      expect(payload.floatZ.parse(value)).toBe(-Infinity);
     });
 
-    it("should encode a non-finite fill inside a read", () => {
-      const read = payload.floatReadZ.parse({ enumValues: [], fill: "-Infinity" });
-      expect(z.encode(payload.floatReadZ, read)).toEqual({
-        enumValues: [],
-        fill: "-Infinity",
-      });
+    it("should encode a non-finite value inside an object", () => {
+      const schema = z.object({ value: payload.floatZ });
+      const decoded = schema.parse({ value: "-Infinity" });
+      expect(z.encode(schema, decoded)).toEqual({ value: "-Infinity" });
     });
   });
 

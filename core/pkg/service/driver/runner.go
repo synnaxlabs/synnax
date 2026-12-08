@@ -16,12 +16,12 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -36,6 +36,10 @@ type RunnerConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
+	// Channel names the channels in the errors that the statuses of the task show.
+	//
+	// [REQUIRED]
+	Channel *channel.Service
 	alamos.Instrumentation
 	// Task is the stored task this instance runs.
 	//
@@ -56,6 +60,7 @@ func (c RunnerConfig) Override(other RunnerConfig) RunnerConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Status = override.Nil(c.Status, other.Status)
+	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Open = override.Nil(c.Open, other.Open)
 	if other.Task.Key != uuid.Nil() {
 		c.Task = other.Task
@@ -68,14 +73,15 @@ func (c RunnerConfig) Validate() error {
 	v := validate.New("driver.runner")
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
+	v.NotNil("channel", c.Channel)
 	v.NotNil("open", c.Open)
 	v.Ternary("task", c.Task.Key == uuid.Nil(), "must have a key")
 	return v.Error()
 }
 
-// Runner is the start and stop lifecycle of a task. It runs one goroutine between a
-// start and the stop that follows it, answers both commands, and reports a run that
-// ends on its own. ReadTask, WriteTask, and ScanTask are built on it; a task that
+// Runner is the start and stop lifecycle of a task. Run runs each run between a start
+// and the stop that follows it. The Runner answers both commands and reports a run
+// that ends on its own. ReadTask, WriteTask, and ScanTask are built on it; a task that
 // streams no channels uses it directly. Safe for concurrent use.
 type Runner struct {
 	status *StatusHandler
@@ -83,6 +89,8 @@ type Runner struct {
 	// lifecycle serializes start and stop, so Open never runs while the previous run
 	// still releases its resources.
 	lifecycle sync.Mutex
+	// started wakes Run when a start hands it a run.
+	started chan struct{}
 	// mu guards active. The end of a run and the answer to a repeat start each hold
 	// mu until their status is written, so their writes land in the order of the
 	// transitions. Take mu before the lock of status.
@@ -91,14 +99,37 @@ type Runner struct {
 		active *activeRun
 		sync.Mutex
 	}
+	// handoff guards pending, closed, and the stop fields of each run. Run can claim a
+	// run while mu is held.
+	handoff struct {
+		// pending is the run that a start handed to Run and Run did not claim yet.
+		pending *activeRun
+		// closed is true once Run returns. A start then runs its run on an ended ctx.
+		closed bool
+		sync.Mutex
+	}
 }
 
 var _ Task = (*Runner)(nil)
 
+// activeRun is a run that a start opened.
 type activeRun struct {
-	sCtx   signal.Context
-	cancel context.CancelFunc
+	run func(ctx context.Context) error
+	// stopped is true once a stop ends the run.
+	stopped bool
+	// cancel cancels the ctx of run once Run claims it.
+	cancel context.CancelCauseFunc
+	// done closes when run returns, and err is then its error.
+	done chan struct{}
+	err  error
 }
+
+var (
+	// errRunStopped is the cause of a run that a stop ends.
+	errRunStopped = errors.New("run stopped")
+	// errRunnerClosed is the error of a start after Run returned.
+	errRunnerClosed = errors.New("the task is stopping")
+)
 
 // NewRunner validates the configuration and returns a stopped Runner.
 func NewRunner(cfgs ...RunnerConfig) (*Runner, error) {
@@ -107,20 +138,22 @@ func NewRunner(cfgs ...RunnerConfig) (*Runner, error) {
 		return nil, err
 	}
 	return &Runner{
-		cfg:    cfg,
-		status: NewStatusHandler(cfg.DB, cfg.Status, cfg.Task),
+		cfg:     cfg,
+		status:  NewStatusHandler(cfg.DB, cfg.Status, cfg.Task),
+		started: make(chan struct{}, 1),
 	}, nil
 }
 
 // Exec implements Task. Start and stop answer the command with a status, failures
-// included, so Exec returns an error only when that status was not written.
+// included, so Exec returns an error only when that status was not written. A stop
+// waits for Run to end the run.
 func (r *Runner) Exec(ctx context.Context, cmd task.Command) error {
 	var err, answerErr error
 	switch cmd.Type {
 	case startCommandType:
 		err, answerErr = r.start(ctx, cmd.Key)
 	case stopCommandType:
-		err, answerErr = r.stop(ctx, cmd.Key, true)
+		err, answerErr = r.stop(ctx, cmd.Key)
 	default:
 		return ErrUnsupportedCommand
 	}
@@ -136,9 +169,88 @@ func (r *Runner) Exec(ctx context.Context, cmd task.Command) error {
 	return nil
 }
 
-// Stop implements Task.
-func (r *Runner) Stop(sendStatus bool) error {
-	return errors.Combine(r.stop(context.TODO(), NoCommand, sendStatus))
+// Run implements Task. It runs each run that a start opens, one at a time, until ctx
+// ends. A run that ends on its own gets an error status, written on ctx. When ctx ends,
+// the current run ends with no status, and a run that Run did not reach runs on the
+// ended ctx, so that it releases what Open acquired.
+func (r *Runner) Run(ctx context.Context) error {
+	for {
+		select {
+		case <-ctx.Done():
+			r.handoff.Lock()
+			r.handoff.closed = true
+			r.handoff.Unlock()
+			if a, runCtx := r.claim(ctx); a != nil {
+				r.execute(runCtx, a)
+			}
+			return nil
+		case <-r.started:
+		}
+		a, runCtx := r.claim(ctx)
+		if a == nil {
+			continue
+		}
+		r.execute(runCtx, a)
+		if ctx.Err() == nil {
+			r.end(ctx, a)
+		}
+	}
+}
+
+// claim takes the pending run with a child of ctx that a stop cancels. It returns nil
+// when no run is pending.
+func (r *Runner) claim(ctx context.Context) (*activeRun, context.Context) {
+	r.handoff.Lock()
+	defer r.handoff.Unlock()
+	a := r.handoff.pending
+	if a == nil {
+		return nil, nil
+	}
+	r.handoff.pending = nil
+	runCtx, cancel := context.WithCancelCause(ctx)
+	a.cancel = cancel
+	if a.stopped {
+		cancel(errRunStopped)
+	}
+	return a, runCtx
+}
+
+// execute runs a on ctx and records its error. A run that ctx cancels returns no
+// error.
+func (r *Runner) execute(ctx context.Context, a *activeRun) {
+	err := r.runRecovered(ctx, a.run)
+	if ctx.Err() != nil {
+		err = errors.Skip(err, context.Canceled)
+	}
+	a.err = err
+	a.cancel(nil)
+	close(a.done)
+}
+
+// Stop implements Task. It waits for a start in progress, ends the current run, waits
+// for it, and returns its error. It writes no status. Run must be running, or must have
+// returned.
+func (r *Runner) Stop() error {
+	r.lifecycle.Lock()
+	defer r.lifecycle.Unlock()
+	a := r.current()
+	if !r.release(a) {
+		return nil
+	}
+	return r.halt(a)
+}
+
+// halt ends a, which the caller released, waits for Run to return it, and returns its
+// error.
+func (r *Runner) halt(a *activeRun) error {
+	r.handoff.Lock()
+	a.stopped = true
+	if a.cancel != nil {
+		a.cancel(errRunStopped)
+	}
+	r.handoff.Unlock()
+	<-a.done
+	return a.err
 }
 
 // release forgets active and reports whether it was still the current run. The
@@ -153,26 +265,24 @@ func (r *Runner) release(active *activeRun) bool {
 	return true
 }
 
-// end releases active, which ended on its own with err, and writes its error status.
-// It returns false when a stop already released active.
-func (r *Runner) end(active *activeRun, err error) bool {
+// end releases a, which ended on its own, and writes its error status. It does
+// nothing when a stop already released a.
+func (r *Runner) end(ctx context.Context, a *activeRun) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.mu.active != active {
-		return false
+	if r.mu.active != a {
+		return
 	}
 	r.mu.active = nil
-	active.cancel()
 	message, description := "Task stopped", ""
-	if err != nil {
-		message, description = "Failed to run task", err.Error()
+	if a.err != nil {
+		message, description = "Failed to run task", r.describe(ctx, a.err)
 	}
-	if sErr := r.status.Send(
-		context.TODO(), NoCommand, status.VariantError, false, message, description,
-	); sErr != nil {
-		r.cfg.L.Error("failed to write error status", zap.Error(sErr))
+	if err := r.status.Send(
+		ctx, NoCommand, status.VariantError, false, message, description,
+	); err != nil {
+		r.cfg.L.Error("failed to write error status", zap.Error(err))
 	}
-	return true
 }
 
 func (r *Runner) current() *activeRun {
@@ -181,9 +291,10 @@ func (r *Runner) current() *activeRun {
 	return r.mu.active
 }
 
-// Start opens and starts a run, and answers cmdKey. A factory calls it with NoCommand
-// for a task that starts automatically. It returns an error when the run did not start
-// or its status was not written.
+// Start opens a run, hands it to Run, and answers cmdKey. A factory that starts a task
+// on its own passes the cmdKey of its ConfigureTask, and the run starts once the Driver
+// calls Run. It returns an error when the run did not open or its status was not
+// written.
 func (r *Runner) Start(ctx context.Context, cmdKey string) error {
 	return errors.Combine(r.start(ctx, cmdKey))
 }
@@ -207,45 +318,55 @@ func (r *Runner) start(ctx context.Context, cmdKey string) (err, answerErr error
 			status.VariantError,
 			false,
 			"Failed to start task",
-			err.Error(),
+			r.describe(ctx, err),
 		)
 	}
-	active := &activeRun{}
-	active.sCtx, active.cancel = signal.Isolated(
-		signal.WithInstrumentation(r.cfg.Instrumentation),
-	)
-	r.mu.Lock()
-	r.mu.active = active
-	r.mu.Unlock()
-	// The running status goes out before the run starts, so a run that fails at once
-	// cannot have its error status overwritten.
-	answerErr = r.status.Send(
+	// The handoff lock holds off Run's return until Run has the run, so the run never
+	// waits for a Run that will not come. The running status goes out before Run gets
+	// the run, so a run that fails at once cannot have its error status overwritten.
+	r.handoff.Lock()
+	if r.handoff.closed {
+		r.handoff.Unlock()
+		return errors.Combine(errRunnerClosed, r.runEnded(ctx, run)), r.status.Send(
+			ctx,
+			cmdKey,
+			status.VariantError,
+			false,
+			"Failed to start task",
+			errRunnerClosed.Error(),
+		)
+	}
+	if answerErr = r.status.Send(
 		ctx,
 		cmdKey,
 		status.VariantSuccess,
 		true,
 		"Started task",
 		"",
-	)
-	active.sCtx.Go(func(ctx context.Context) error {
-		err := r.runRecovered(ctx, run)
-		// A stop that already released the run waits on this error and reports it.
-		if !r.end(active, err) {
-			return err
-		}
-		return nil
-	})
-	if answerErr == nil {
-		return nil, nil
+	); answerErr != nil {
+		r.handoff.Unlock()
+		// The caller sees the start fail, so the run only releases what Open acquired.
+		return r.runEnded(ctx, run), answerErr
 	}
-	// The caller sees the start fail, so the run must not outlive it.
-	if r.release(active) {
-		active.cancel()
+	a := &activeRun{run: run, done: make(chan struct{})}
+	r.mu.Lock()
+	r.mu.active = a
+	r.mu.Unlock()
+	r.handoff.pending = a
+	r.handoff.Unlock()
+	select {
+	case r.started <- struct{}{}:
+	default:
 	}
-	if err = active.sCtx.Wait(); errors.Is(err, context.Canceled) {
-		err = nil
-	}
-	return err, answerErr
+	return nil, nil
+}
+
+// runEnded runs run on an ended child of ctx, so that it releases what Open acquired,
+// and returns its error.
+func (r *Runner) runEnded(ctx context.Context, run func(context.Context) error) error {
+	runCtx, cancel := context.WithCancelCause(ctx)
+	cancel(errRunStopped)
+	return errors.Skip(r.runRecovered(runCtx, run), context.Canceled)
 }
 
 // runRecovered returns the error of run, or an error for its panic.
@@ -268,33 +389,23 @@ func (r *Runner) runRecovered(
 	return run(ctx)
 }
 
-// stop returns the error that ended the run, and the error of the status write that
-// answers cmdKey.
-func (r *Runner) stop(
-	ctx context.Context,
-	cmdKey string,
-	sendStatus bool,
-) (err, answerErr error) {
+// stop ends the current run and returns its error, and the error of the status write
+// that answers cmdKey.
+func (r *Runner) stop(ctx context.Context, cmdKey string) (err, answerErr error) {
 	r.lifecycle.Lock()
 	defer r.lifecycle.Unlock()
-	active := r.current()
-	if !r.release(active) {
-		if sendStatus {
-			return nil, r.status.Ack(ctx, cmdKey, false)
-		}
-		return nil, nil
+	a := r.current()
+	if !r.release(a) {
+		return nil, r.status.Ack(ctx, cmdKey, false)
 	}
-	active.cancel()
-	err = active.sCtx.Wait()
-	if errors.Is(err, context.Canceled) {
-		err = nil
-	}
-	if !sendStatus {
-		return err, nil
-	}
-	if err != nil {
+	if err = r.halt(a); err != nil {
 		return err, r.status.Send(
-			ctx, cmdKey, status.VariantError, false, "Failed to stop task", err.Error(),
+			ctx,
+			cmdKey,
+			status.VariantError,
+			false,
+			"Failed to stop task",
+			r.describe(ctx, err),
 		)
 	}
 	return nil, r.status.Send(
@@ -312,15 +423,27 @@ func (r *Runner) Report(ctx context.Context, message string, err error) {
 	)
 	switch {
 	case err == nil:
-		sErr = r.status.ClearWarning(ctx)
+		sErr = r.status.clearWarning(ctx)
 	case errors.As(err, &w):
 		sErr = r.status.Warn(ctx, w.warning)
 	default:
-		sErr = r.status.Warn(ctx, Warning{Message: message, Description: err.Error()})
+		sErr = r.status.Warn(
+			ctx,
+			Warning{Message: message, Description: r.describe(ctx, err)},
+		)
 	}
 	if sErr != nil {
 		r.cfg.L.Error("failed to write task health status", zap.Error(sErr))
 	}
+}
+
+// describe returns the text of err for a status: the description of a Failure, or err
+// with its channels named.
+func (r *Runner) describe(ctx context.Context, err error) string {
+	if f, ok := errors.AsType[Failure](err); ok {
+		return f.Description
+	}
+	return r.cfg.Channel.NameErrors(ctx, err, nil).Error()
 }
 
 // ReportError writes an error status for a run that keeps running. The status stays

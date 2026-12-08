@@ -42,12 +42,14 @@ import {
   FaAlignLeft,
   FaAlignRight,
   FaApple,
+  FaAws,
   FaBezierCurve,
   FaCreativeCommonsZero,
   FaDocker,
   FaLinux,
   FaMicrophone,
   FaRegStar,
+  FaSalesforce,
   FaStar,
   FaStream,
   FaWindows,
@@ -74,16 +76,34 @@ import {
   IoTerminal,
   IoTerminalOutline,
   IoTime,
-  IoTvOutline,
 } from "react-icons/io5";
 import {
+  LuBadgeCheck,
+  LuBringToFront,
+  LuChartColumn,
+  LuChartNoAxesGantt,
+  LuCircle,
+  LuCopy,
+  LuFile,
   LuFileBadge,
+  LuFolder,
+  LuGlobe,
+  LuGroup,
+  LuImage,
+  LuInfo,
   LuKeyRound,
   LuLock,
   LuLockOpen,
+  LuPentagon,
   LuPipette,
+  LuSlash,
+  LuSpline,
+  LuSquare,
+  LuSquareAsterisk,
   LuSquareFunction,
+  LuType,
   LuUngroup,
+  LuWaypoints,
 } from "react-icons/lu";
 import {
   MdAccessTime,
@@ -107,6 +127,7 @@ import {
   MdComputer,
   MdContentCut,
   MdContentPaste,
+  MdContrast,
   MdDarkMode,
   MdDataArray,
   MdDataObject,
@@ -158,7 +179,6 @@ import {
   MdPause,
   MdPeople,
   MdPerson,
-  MdPictureInPicture,
   MdPlayArrow,
   MdPolicy,
   MdQuestionMark,
@@ -193,6 +213,8 @@ import {
   PiFileCsv,
   PiMagnifyingGlassBold,
   PiSelectionPlusBold,
+  PiSlidersHorizontalBold,
+  PiSwatches,
   PiTreeViewBold,
   PiUploadSimple,
   PiWaveformBold,
@@ -211,9 +233,21 @@ import {
 import { RxComponentBoolean, RxReset } from "react-icons/rx";
 import {
   SiApachekafka,
+  SiAuth0,
+  SiAuthelia,
+  SiAuthentik,
+  SiCloudflare,
   SiCplusplus,
+  SiFusionauth,
+  SiGitea,
+  SiGitlab,
+  SiKeycloak,
   SiMqtt,
+  SiNodedotjs,
   SiNpm,
+  SiOkta,
+  SiOpenid,
+  SiOry,
   SiPagerduty,
   SiPnpm,
   SiPython,
@@ -221,13 +255,17 @@ import {
   SiYarn,
 } from "react-icons/si";
 import {
+  TbAngle,
   TbArrowAutofitWidth,
+  TbArrowBarToDown,
+  TbArrowBarToUp,
   TbArrowDown,
   TbArrowLeft,
   TbArrowRight,
   TbArrowsSplit,
   TbArrowUp,
   TbBaselineDensitySmall,
+  TbBorderCornerSquare,
   TbBoxAlignTopLeft,
   TbBoxModel2,
   TbChartArcs,
@@ -240,9 +278,12 @@ import {
   TbDatabaseOff,
   TbDecimal,
   TbEraser,
+  TbFlipHorizontal,
+  TbFlipVertical,
   TbLayoutSidebar,
   TbLetterE,
   TbLivePhoto,
+  TbMagnet,
   TbMathFunction,
   TbPlugConnected,
   TbPlugConnectedX,
@@ -250,6 +291,11 @@ import {
   TbRowInsertBottom,
   TbRowInsertTop,
   TbRowRemove,
+  TbShape,
+  TbStack2,
+  TbStack2Filled,
+  TbStrokeStraight,
+  TbTopologyBus,
   TbVariable,
 } from "react-icons/tb";
 import {
@@ -257,15 +303,26 @@ import {
   VscSplitHorizontal,
   VscSplitVertical,
   VscSymbolConstant,
+  VscSymbolEnum,
   VscSymbolString,
 } from "react-icons/vsc";
 
 import { CSS } from "@/css";
 import { Bridge } from "@/icon/Bridge";
+import { withBrandColor } from "@/icon/Colored";
 import { Device } from "@/icon/Device";
 import { EtherCAT } from "@/icon/EtherCAT";
 import { Fitting } from "@/icon/Fitting";
 import { type IconProps, type ReactElement, wrapSVGIcon } from "@/icon/Icon";
+import {
+  Duo,
+  Google,
+  JumpCloud,
+  Microsoft,
+  OneLogin,
+  PingIdentity,
+  Zitadel,
+} from "@/icon/Identity";
 import { LabJack } from "@/icon/LabJack";
 import { Modbus } from "@/icon/Modbus";
 import { New } from "@/icon/New";
@@ -274,6 +331,7 @@ import { OPCUA } from "@/icon/OPCUA";
 import { Process } from "@/icon/Process";
 import { Pump } from "@/icon/Pump";
 import { Rack } from "@/icon/Rack";
+import { Sift } from "@/icon/Sift";
 import { Units } from "@/icon/Units";
 import { Valve } from "@/icon/Valve";
 
@@ -282,6 +340,24 @@ export const Play = wrapSVGIcon(MdPlayArrow, "play");
 export const Replay = wrapSVGIcon(MdReplay, "replay");
 export const Stop = wrapSVGIcon(MdStop, "stop");
 export const Circle = wrapSVGIcon(MdFiberManualRecord, "circle");
+// A circle that fills its box, so its edges are the box's edges.
+export const Dot = wrapSVGIcon(
+  ({ color, size, style, ...rest }) => (
+    <svg
+      viewBox="0 0 2 2"
+      fill="currentColor"
+      xmlns="http://www.w3.org/2000/svg"
+      width={size}
+      height={size}
+      color={color}
+      style={{ color, ...style }}
+      {...rest}
+    >
+      <circle cx="1" cy="1" r="1" />
+    </svg>
+  ),
+  "dot",
+);
 export const Square = wrapSVGIcon(MdSquare, "square");
 export const Edit = wrapSVGIcon(MdEdit, "edit");
 export const EditOff = wrapSVGIcon(MdEditOff, "edit-off");
@@ -300,7 +376,7 @@ export const Info = wrapSVGIcon(BsFillInfoSquareFill, "info");
 export const Warning = wrapSVGIcon(AiFillWarning, "warning");
 export const Check = wrapSVGIcon(AiOutlineCheck, "check");
 export const Refresh = wrapSVGIcon(IoMdRefresh, "refresh");
-export const View = wrapSVGIcon(IoTvOutline, "view");
+export const View = wrapSVGIcon(TbStack2Filled, "view");
 export const Delete = Object.assign(wrapSVGIcon(AiFillDelete, "delete"), {
   Row: wrapSVGIcon(TbRowRemove, "delete-row"),
   Col: wrapSVGIcon(TbColumnRemove, "delete-col"),
@@ -367,14 +443,21 @@ export const Group = wrapSVGIcon(AiFillFolder, "group");
 export const Ungroup = wrapSVGIcon(LuUngroup, "ungroup");
 export const Lock = wrapSVGIcon(LuLock, "lock");
 export const Unlock = wrapSVGIcon(LuLockOpen, "unlock");
-export const License = wrapSVGIcon(LuFileBadge, "license");
-export const Secret = wrapSVGIcon(LuKeyRound, "secret");
+export const License = wrapSVGIcon(LuBadgeCheck, "license");
+export const UsageData = wrapSVGIcon(LuChartColumn, "usage-data");
+export const Secret = wrapSVGIcon(LuSquareAsterisk, "secret");
+export const APIKey = wrapSVGIcon(LuKeyRound, "api-key");
+export const About = wrapSVGIcon(LuInfo, "about");
 export const Certificate = wrapSVGIcon(LuFileBadge, "certificate");
+export const File = wrapSVGIcon(LuFile, "file");
+export const Folder = wrapSVGIcon(LuFolder, "folder");
 export const Project = wrapSVGIcon(MdWorkspacesFilled, "project");
 export const Box = wrapSVGIcon(AiOutlineBorder, "box");
 export const Boxes = wrapSVGIcon(VscChromeRestore, "boxes");
 export const Python = wrapSVGIcon(SiPython, "python");
 export const TypeScript = wrapSVGIcon(SiTypescript, "typescript");
+export const NodeJS = wrapSVGIcon(SiNodedotjs, "nodejs");
+export const Browser = wrapSVGIcon(LuGlobe, "browser");
 export const CPlusPlus = wrapSVGIcon(SiCplusplus, "cplusplus");
 export const NPM = wrapSVGIcon(SiNpm, "npm");
 export const PNPM = wrapSVGIcon(SiPnpm, "pnpm");
@@ -383,20 +466,55 @@ export const QuestionMark = wrapSVGIcon(MdQuestionMark, "question-mark");
 export const Code = wrapSVGIcon(MdCode, "code");
 export const Menu = wrapSVGIcon(GiHamburgerMenu, "menu");
 export const Sidebar = wrapSVGIcon(TbLayoutSidebar, "sidebar");
+// Each color is the one the brand draws its logo in on that theme's background. Where a
+// brand gives no dark color, the dark one is its light color lifted to 4:1 contrast.
 export const Logo = {
   Apple: wrapSVGIcon(FaApple, "logo-apple"),
+  Auth0: wrapSVGIcon(SiAuth0, "logo-auth0"),
+  Authelia: withBrandColor(wrapSVGIcon(SiAuthelia, "logo-authelia"), {
+    light: "#3F51B4",
+    dark: "#6D86EE",
+  }),
+  Authentik: withBrandColor(wrapSVGIcon(SiAuthentik, "logo-authentik"), {
+    light: "#FD4B2D",
+  }),
+  AWS: withBrandColor(wrapSVGIcon(FaAws, "logo-aws"), "#FF9900"),
+  Cloudflare: withBrandColor(wrapSVGIcon(SiCloudflare, "logo-cloudflare"), "#F38020"),
   Docker: wrapSVGIcon(FaDocker, "logo-docker"),
+  Duo: withBrandColor(Duo, "#74BF4B"),
+  FusionAuth: withBrandColor(wrapSVGIcon(SiFusionauth, "logo-fusionauth"), "#F58320"),
+  Gitea: withBrandColor(wrapSVGIcon(SiGitea, "logo-gitea"), "#609926"),
   Github: wrapSVGIcon(AiFillGithub, "logo-github"),
-  LabJack,
-  LinkedIn: wrapSVGIcon(AiFillLinkedin, "logo-linkedin"),
+  GitLab: withBrandColor(wrapSVGIcon(SiGitlab, "logo-gitlab"), "#E24329"),
+  Google,
+  JumpCloud: withBrandColor(JumpCloud, { light: "#002B49" }),
+  Keycloak: withBrandColor(wrapSVGIcon(SiKeycloak, "logo-keycloak"), {
+    light: "#00B8E3",
+  }),
+  LabJack: withBrandColor(LabJack, { light: "#8D0200", dark: "#E26050" }),
+  LinkedIn: withBrandColor(wrapSVGIcon(AiFillLinkedin, "logo-linkedin"), {
+    light: "#0A66C2",
+  }),
   Linux: wrapSVGIcon(FaLinux, "logo-linux"),
+  Microsoft,
   Modbus,
-  MQTT: wrapSVGIcon(SiMqtt, "logo-mqtt"),
-  NI,
+  MQTT: withBrandColor(wrapSVGIcon(SiMqtt, "logo-mqtt"), { light: "#660066" }),
+  NI: withBrandColor(NI, "#03B585"),
+  Okta: wrapSVGIcon(SiOkta, "logo-okta"),
+  OneLogin,
+  OpenID: withBrandColor(wrapSVGIcon(SiOpenid, "logo-openid"), { light: "#F7931E" }),
+  Ory: wrapSVGIcon(SiOry, "logo-ory"),
   OPCUA,
   PagerDuty: wrapSVGIcon(SiPagerduty, "logo-pagerduty"),
-  Windows: wrapSVGIcon(FaWindows, "logo-windows"),
+  PingIdentity: withBrandColor(PingIdentity, { light: "#D20E0F", dark: "#F84337" }),
+  Salesforce: withBrandColor(wrapSVGIcon(FaSalesforce, "logo-salesforce"), "#00B3FF"),
+  Sift,
+  Windows: withBrandColor(wrapSVGIcon(FaWindows, "logo-windows"), {
+    light: "#0078D4",
+    dark: "#2F92F0",
+  }),
   EtherCAT,
+  Zitadel: withBrandColor(Zitadel, "#FF8F00"),
   // Crops the view box to the mark, which fills only a thin strip of the original.
   HTTP: wrapSVGIcon((props) => <MdHttp {...props} viewBox="1 9 22 6" />, "logo-http"),
   Kafka: wrapSVGIcon(SiApachekafka, "logo-kafka"),
@@ -429,6 +547,9 @@ export const Keyboard = {
   Shift: wrapSVGIcon(BsShift, "keyboard-shift"),
 };
 export const Tooltip = wrapSVGIcon(MdInsights, "tooltip");
+export const Snap = wrapSVGIcon(TbMagnet, "snap");
+export const Corner = wrapSVGIcon(TbBorderCornerSquare, "corner");
+export const Handles = wrapSVGIcon(TbShape, "handles");
 export const Annotate = wrapSVGIcon(MdLabel, "annotate");
 export const Zoom = wrapSVGIcon(PiMagnifyingGlassBold, "zoom");
 export const Selection = wrapSVGIcon(PiSelectionPlusBold, "selection");
@@ -438,11 +559,11 @@ export const User = wrapSVGIcon(MdPerson, "user");
 export const Role = wrapSVGIcon(MdPeople, "role");
 export const Policy = wrapSVGIcon(MdPolicy, "policy");
 export const Rename = wrapSVGIcon(BiRename, "rename");
-export const Snapshot = wrapSVGIcon(MdPictureInPicture, "snapshot");
 export const Sync = wrapSVGIcon(AiOutlineSync, "sync");
 export const Search = wrapSVGIcon(PiMagnifyingGlassBold, "search");
 export const TreeView = wrapSVGIcon(PiTreeViewBold, "tree-view");
 export const Auto = wrapSVGIcon(MdAutoAwesome, "auto");
+export const Angle = wrapSVGIcon(TbAngle, "angle");
 export const Table = wrapSVGIcon(FiTable, "table");
 export const Insert = {
   Row: {
@@ -484,6 +605,7 @@ export const Disconnect = wrapSVGIcon(TbPlugConnectedX, "disconnect");
 export const Hardware = wrapSVGIcon(MdHardware, "hardware");
 export const Network = wrapSVGIcon(MdSettingsEthernet, "network");
 export const Serial = wrapSVGIcon(MdSettingsInputSvideo, "serial");
+export const CAN = wrapSVGIcon(TbTopologyBus, "can");
 export const Save = wrapSVGIcon(MdSaveAlt, "save");
 export const Database = wrapSVGIcon(TbDatabase, "database");
 export const DatabaseOff = wrapSVGIcon(TbDatabaseOff, "database-off");
@@ -500,6 +622,8 @@ export const Type = wrapSVGIcon(MdTypeSpecimen, "type");
 export const Array = wrapSVGIcon(MdDataArray, "array");
 export const Label = wrapSVGIcon(MdLabel, "label");
 export const Library = wrapSVGIcon(PiBooks, "library");
+export const Swatches = wrapSVGIcon(PiSwatches, "swatches");
+export const Sliders = wrapSVGIcon(PiSlidersHorizontalBold, "sliders");
 export const Details = wrapSVGIcon(MdOutlineTableRows, "details");
 export const LinkExternal = wrapSVGIcon(BiLinkExternal, "link-external");
 export const Access = wrapSVGIcon(MdShield, "access");
@@ -520,13 +644,42 @@ export const RotateGroup = {
   CW: wrapSVGIcon(MdRotateRight, "rotate-group-cw"),
   CCW: wrapSVGIcon(MdRotateLeft, "rotate-group-ccw"),
 };
+export const Layers = wrapSVGIcon(TbStack2, "layers");
+export const Arrange = wrapSVGIcon(LuBringToFront, "arrange");
 export const RotateAroundCenter = {
   CW: wrapSVGIcon(MdRotate90DegreesCw, "rotate-around-center-cw"),
   CCW: wrapSVGIcon(MdRotate90DegreesCcw, "rotate-around-center-ccw"),
 };
+export const Straighten = wrapSVGIcon(TbStrokeStraight, "straighten");
+// Tabler names a flip icon by its mirror axis, so a horizontal flip draws the vertical
+// axis.
+export const Flip = {
+  Horizontal: wrapSVGIcon(TbFlipVertical, "flip-horizontal"),
+  Vertical: wrapSVGIcon(TbFlipHorizontal, "flip-vertical"),
+};
+export const Order = {
+  Front: wrapSVGIcon(TbArrowBarToUp, "order-front"),
+  Forward: wrapSVGIcon(TbArrowUp, "order-forward"),
+  Backward: wrapSVGIcon(TbArrowDown, "order-backward"),
+  Back: wrapSVGIcon(TbArrowBarToDown, "order-back"),
+};
 export const Text = wrapSVGIcon(MdTextFields, "text");
+/** The kinds of shape in a drawing, in one outline style. */
+export const Shape = {
+  Path: wrapSVGIcon(LuSpline, "shape-path"),
+  Rectangle: wrapSVGIcon(LuSquare, "shape-rectangle"),
+  Circle: wrapSVGIcon(LuCircle, "shape-circle"),
+  Polygon: wrapSVGIcon(LuPentagon, "shape-polygon"),
+  Polyline: wrapSVGIcon(LuWaypoints, "shape-polyline"),
+  Line: wrapSVGIcon(LuSlash, "shape-line"),
+  Text: wrapSVGIcon(LuType, "shape-text"),
+  Image: wrapSVGIcon(LuImage, "shape-image"),
+  Copy: wrapSVGIcon(LuCopy, "shape-copy"),
+  Group: wrapSVGIcon(LuGroup, "shape-group"),
+};
 export const Value = wrapSVGIcon(GoNumber, "value");
 export const Calendar = wrapSVGIcon(MdCalendarToday, "calendar");
+export const Timeline = wrapSVGIcon(LuChartNoAxesGantt, "timeline");
 export const Release = wrapSVGIcon(MdNewReleases, "release");
 export const OpenExternal = wrapSVGIcon(MdArrowOutward, "open-external");
 export const Feedback = wrapSVGIcon(MdFeedback, "feedback");
@@ -566,12 +719,14 @@ export const InProgress = wrapSVGIcon(RiProgress4Line, "in-progress");
 export const Completed = wrapSVGIcon(RiProgress8Line, "completed");
 export const ToDo = wrapSVGIcon(RiProgress1Line, "to-do");
 export const Constant = wrapSVGIcon(VscSymbolConstant, "constant");
+export const Enumeration = wrapSVGIcon(VscSymbolEnum, "enumeration");
 export const Boolean = wrapSVGIcon(RxComponentBoolean, "boolean");
 export const True = wrapSVGIcon(FaCheck, "true");
 export const False = wrapSVGIcon(FaXmark, "false");
 export const KebabMenu = wrapSVGIcon(MdMoreVert, "kebab-menu");
 export const Annotation = wrapSVGIcon(MdComment, "annotation");
 export const Click = wrapSVGIcon(HiCursorClick, "click");
+export const Contrast = wrapSVGIcon(MdContrast, "contrast");
 export const DarkMode = wrapSVGIcon(MdDarkMode, "dark-mode");
 export const LightMode = wrapSVGIcon(MdLightMode, "light-mode");
 export const Safety = wrapSVGIcon(FaHelmetSafety, "safety");
@@ -617,6 +772,7 @@ const icons = {
   TimeOutline,
   Acquire,
   Analyze,
+  UsageData,
   Concepts,
   Visualize,
   Panel,
@@ -644,12 +800,16 @@ const icons = {
   Lock,
   Unlock,
   Secret,
+  APIKey,
+  About,
   Certificate,
   Project,
   Box,
   Boxes,
   Python,
   TypeScript,
+  NodeJS,
+  Browser,
   CPlusPlus,
   NPM,
   PNPM,
@@ -671,7 +831,6 @@ const icons = {
   Role,
   Policy,
   Rename,
-  Snapshot,
   Sync,
   Search,
   Auto,
@@ -684,6 +843,7 @@ const icons = {
   Hardware,
   Network,
   Serial,
+  CAN,
   Save,
   Database,
   DatabaseOff,
@@ -701,6 +861,7 @@ const icons = {
   Array,
   Label,
   Library,
+  Swatches,
   Details,
   LinkExternal,
   Access,
@@ -749,6 +910,7 @@ const icons = {
   None,
   New,
   Constant,
+  Enumeration,
   Terminal,
   TerminalOutline,
   Arc,
@@ -782,13 +944,10 @@ export const resolve = ((
   overrides?: IconProps,
 ): ReactElement | undefined => {
   if (icon == null) return;
-  if (typeof icon === "string")
-    try {
-      const C = deep.get<FC<IconProps>>(icons, icon);
-      return <C {...overrides} />;
-    } catch (cause) {
-      throw new Error(`Unable to find icon with path ${icon} in registry`, { cause });
-    }
-
+  if (typeof icon === "string") {
+    const C = deep.get<FC<IconProps>>(icons, icon);
+    if (C == null) throw new Error(`Unable to find icon with path ${icon} in registry`);
+    return <C {...overrides} />;
+  }
   return cloneElement(icon, overrides);
 }) as Resolve;

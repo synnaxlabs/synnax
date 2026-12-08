@@ -9,26 +9,40 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <fstream>
 #include <limits>
 #include <map>
 #include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "nlohmann/json.hpp"
 
+#include "x/cpp/base64/base64.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/mem/indirect.h"
 /// @brief general utilities for parsing configurations.
 namespace x::json {
 
 using nlohmann::json;
+
+/// @brief counts the UTF-8 code points in a string, as a length rule does.
+/// @param s the UTF-8 string to count.
+/// @returns the number of code points in s.
+[[nodiscard]] inline std::size_t code_points(const std::string_view s) noexcept {
+    return std::ranges::count_if(s, [](const char c) {
+        return (static_cast<unsigned char>(c) & 0xC0) != 0x80;
+    });
+}
 
 /// @brief Type trait to detect std::vector types
 template<typename T>
@@ -342,10 +356,32 @@ public:
         return get<T>(path, iter);
     }
 
+    /// @brief pulls the value at the given path like field, and also accumulates an
+    /// error when the value is the zero value of T, such as an empty string, an empty
+    /// vector, or 0.
+    /// @param path The JSON path to the field.
+    /// @returns The value at the given path, or a default-constructed T if not found.
+    template<typename T>
+    T required_field(const std::string &path) {
+        if (noop) return T();
+        const auto iter = find(path);
+        if (iter == config.end()) return field<T>(path);
+        const auto before = this->errors == nullptr ? 0 : this->errors->size();
+        T value = get<T>(path, iter);
+        const bool parsed = this->errors == nullptr || this->errors->size() == before;
+        bool zero = false;
+        if constexpr (requires { value.empty(); })
+            zero = value.empty();
+        else
+            zero = value == T();
+        if (parsed && zero) field_err(path, "This field is required");
+        return value;
+    }
+
     /// @brief attempts to pull the value at the provided path. If that path is not
     /// found, returns the default. Works for scalars, vectors, and maps.
-    /// Note that this function will still accumulate an error if the path is found
-    /// but the value is not of the expected type.
+    /// It still accumulates an error if the path is found but the value is not of the
+    /// expected type.
     /// @param path The JSON path to the value.
     /// @param default_value The default value to return if the path is not found or
     /// null.
@@ -504,7 +540,7 @@ public:
     /// @param path The JSON path to the field.
     /// @param err The error whose data will be used.
     void field_err(const std::string &path, const errors::Error &err) const {
-        this->field_err(path, err.data);
+        this->field_err(path, err.data());
     }
 
     /// @brief binds a new error to the field at the given path.
@@ -512,10 +548,23 @@ public:
     /// @param message The error message to bind.
     void field_err(const std::string &path, const std::string &message) const {
         if (this->noop || this->errors == nullptr) return;
-        this->errors->push_back({{"path", path_prefix + path}, {"message", message}});
+        auto full_path = path_prefix + path;
+        // A child's own path is its prefix without the separator.
+        if (path.empty() && full_path.ends_with('.')) full_path.pop_back();
+        this->errors->push_back({{"path", full_path}, {"message", message}});
     }
 
-    /// @returns true if the parser has accumulated no errors, false otherwise.
+    /// @returns true if an error is bound to the field at the given path.
+    [[nodiscard]] bool field_has_err(const std::string &path) const {
+        if (this->errors == nullptr) return false;
+        const auto full_path = path_prefix + path;
+        return std::ranges::any_of(*this->errors, [&](const json &err) {
+            return err["path"] == full_path;
+        });
+    }
+
+    /// @returns true if the parser has accumulated no errors. A noop parser is never
+    /// ok.
     [[nodiscard]] bool ok() const {
         if (this->noop) return false;
         return this->errors == nullptr || this->errors->empty();
@@ -618,6 +667,17 @@ T Parser::parse_value(const std::string &path, const json &j) {
             map_result[map_key] = parse_value<V>(child_path, value);
         }
         return map_result;
+    } else if constexpr (std::is_same_v<T, std::vector<std::uint8_t>>) {
+        if (!j.is_string()) {
+            field_err(path, "expected a base64 string");
+            return T();
+        }
+        const auto [decoded, err] = base64::decode_strict(j.get<std::string>());
+        if (err) {
+            field_err(path, "expected padded, canonical base64");
+            return T();
+        }
+        return T(decoded.begin(), decoded.end());
     } else if constexpr (is_vector_v<T>) {
         using U = is_vector<T>::value_type;
         if (!j.is_array()) {
@@ -692,11 +752,14 @@ template<typename T>
 inline constexpr bool has_to_json_v = has_to_json<T>::value;
 
 /// @brief Converts a value to JSON. A value with a to_json() method has it called, a
-/// std::monostate becomes null, and any other value is assigned directly.
+/// std::monostate becomes null, bytes become standard, padded base64, and any other
+/// value is assigned directly.
 template<typename T>
 json to_json(const T &value) {
     if constexpr (std::is_same_v<T, std::monostate>)
         return nullptr;
+    else if constexpr (std::is_same_v<T, std::vector<std::uint8_t>>)
+        return base64::encode(std::string(value.begin(), value.end()));
     else if constexpr (has_to_json_v<T>)
         return value.to_json();
     else
@@ -713,6 +776,110 @@ json to_array(const Container &items) {
     for (const auto &item: items)
         arr.push_back(to_json(item));
     return arr;
+}
+
+/// @brief binds "must be unique" at path.i.key to each item i whose key an earlier
+/// item holds.
+/// @param parser the parser to bind the errors to.
+/// @param path the path of the list.
+/// @param key the name of the key field of an item.
+/// @param items the items to check.
+/// @param key_of returns the key of an item.
+template<typename T, typename KeyOf>
+void check_unique(
+    const Parser &parser,
+    const std::string &path,
+    const std::string &key,
+    const std::vector<T> &items,
+    KeyOf key_of
+) {
+    for (std::size_t i = 1; i < items.size(); i++)
+        for (std::size_t j = 0; j < i; j++)
+            if (key_of(items[j]) == key_of(items[i])) {
+                parser.field_err(
+                    path + "." + std::to_string(i) + "." + key,
+                    "must be unique"
+                );
+                break;
+            }
+}
+
+/// @brief binds "must be greater than the item before it" at path.i.key, or at path.i
+/// when key is empty, to each item i after the first whose key is not greater than
+/// the key of item i-1.
+/// @param parser the parser to bind the errors to.
+/// @param path the path of the list.
+/// @param key the name of the compared field of an item, or empty for the item itself.
+/// @param items the items to check.
+/// @param key_of returns the compared value of an item.
+template<typename T, typename KeyOf>
+void check_increasing(
+    const Parser &parser,
+    const std::string &path,
+    const std::string &key,
+    const std::vector<T> &items,
+    KeyOf key_of
+) {
+    for (std::size_t i = 1; i < items.size(); i++) {
+        if (key_of(items[i - 1]) < key_of(items[i])) continue;
+        auto item_path = path + "." + std::to_string(i);
+        if (!key.empty()) item_path += "." + key;
+        parser.field_err(item_path, "must be greater than the item before it");
+    }
+}
+
+/// @brief binds the error that error_of returns for each item i of items at path.i,
+/// skipping an item that already holds an error.
+/// @param parser the parser to bind the errors to.
+/// @param path the path of the list or array.
+/// @param items the items to check.
+/// @param error_of returns the error message of an item, or nullptr if it is valid.
+template<typename Items, typename ErrorOf>
+void check_items(
+    const Parser &parser,
+    const std::string &path,
+    const Items &items,
+    ErrorOf error_of
+) {
+    std::size_t i = 0;
+    for (const auto &item: items) {
+        const auto item_path = path + "." + std::to_string(i++);
+        if (parser.field_has_err(item_path)) continue;
+        if (const char *message = error_of(item); message != nullptr)
+            parser.field_err(item_path, message);
+    }
+}
+
+/// @brief binds the error that error_of returns for each item of the map items at
+/// path.key. It skips the map when any of its keys or values failed to parse, since
+/// parse binds those errors at the raw JSON key.
+/// @param parser the parser to bind the errors to.
+/// @param path the path of the map.
+/// @param items the map to check.
+/// @param error_of returns the error message of an item, or nullptr if it is valid.
+template<typename K, typename V, typename ErrorOf>
+void check_items(
+    const Parser &parser,
+    const std::string &path,
+    const std::unordered_map<K, V> &items,
+    ErrorOf error_of
+) {
+    const auto prefix = parser.path_prefix + path + ".";
+    if (parser.errors != nullptr &&
+        std::ranges::any_of(*parser.errors, [&](const json &err) {
+            return err["path"].get<std::string>().starts_with(prefix);
+        }))
+        return;
+    for (const auto &[key, item]: items) {
+        const char *message = error_of(item);
+        if (message == nullptr) continue;
+        if constexpr (std::is_same_v<K, std::string>)
+            parser.field_err(path + "." + key, message);
+        else if constexpr (std::is_integral_v<K>)
+            parser.field_err(path + "." + std::to_string(key), message);
+        else
+            parser.field_err(path + "." + key.to_string(), message);
+    }
 }
 
 }

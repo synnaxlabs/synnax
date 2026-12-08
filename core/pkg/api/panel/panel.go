@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package panel exposes the panels of Console projects to clients of the Core API.
 package panel
 
 import (
@@ -22,6 +23,15 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// OwnedTables returns the tables of the records that a user can own, so the write
+// binder lets the owner change them without other access. A draft panel is owned by
+// the user it uses.
+func OwnedTables() []string { return []string{string(resource.TypePanel)} }
+
+// OwnedPlaces returns the tables that the owner of a draft panel can place it in with
+// only retrieve on the target: its project. A group still needs update.
+func OwnedPlaces() []string { return []string{string(resource.TypeProject)} }
+
 // ServiceConfig is the configuration for the panel API service.
 type ServiceConfig struct {
 	// Panel stores and retrieves panels.
@@ -30,11 +40,7 @@ type ServiceConfig struct {
 	Panel *panel.Service
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the panel API service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
@@ -56,7 +62,7 @@ type Service struct {
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -67,20 +73,19 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 type (
 	CreateRequest struct {
-		// Panels are the panels to create. Each panel belongs to exactly one of a
-		// project and a range.
-		Panels []panel.Panel `json:"panels" msgpack:"panels"`
+		// Panels are the panels to create. Each panel belongs to a project.
+		Panels []panel.Panel `json:"panels"`
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
-		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+		DispatchKey string `json:"dispatch_key"`
 	}
 	CreateResponse struct {
-		Panels []panel.Panel `json:"panels" msgpack:"panels"`
+		Panels []panel.Panel `json:"panels"`
 	}
 )
 
 // Create creates the panels. It returns a validation error when a panel does not belong
-// to exactly one project or range, or when a panel with its key exists.
+// to a project, or when a panel with its key exists.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -111,7 +116,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Panels))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -139,17 +144,15 @@ func (s *Service) Dispatch(
 	tx gorp.Tx,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
-	added, err := s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
-	if err != nil {
-		return DispatchResponse{}, err
-	}
-	return DispatchResponse{Actions: added}, nil
+	return actions.Added(
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 type DeleteRequest struct {
-	Keys []panel.Key `json:"keys" msgpack:"keys"`
+	Keys []panel.Key `json:"keys"`
 }
 
 // Delete deletes the panels with the given keys. A key that matches no panel is

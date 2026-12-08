@@ -38,7 +38,6 @@
 #include "x/cpp/telem/telem.h"
 
 #include "driver/common/read_task.h"
-#include "driver/common/sample_clock.h"
 #include "driver/errors/errors.h"
 #include "driver/opcua/connection/connection.h"
 #include "driver/opcua/device/device.h"
@@ -67,27 +66,24 @@ struct InputChan {
             parser.field_err("channel", "channel must be specified");
         if (parsed.field.empty()) return;
         auto [field, err] = structure::parse(parsed.field);
-        if (err) parser.field_err("field", err.data);
+        if (err) parser.field_err("field", err.data());
         this->field = std::move(field);
     }
 
-    // Move constructor - needed because NodeId is move-only
+    // NodeId is move-only.
     InputChan(InputChan &&other) noexcept:
         node(std::move(other.node)),
         field(std::move(other.field)),
         synnax_key(other.synnax_key),
         ch(std::move(other.ch)) {}
 
-    // Delete copy constructor - NodeId is move-only
     InputChan(const InputChan &) = delete;
     InputChan &operator=(const InputChan &) = delete;
     InputChan &operator=(InputChan &&) = delete;
-
-    // No manual destructor needed - types::NodeId handles cleanup automatically
 };
 
 struct ReadTaskConfig : common::BaseReadTaskConfig {
-    /// @brief the device representing the OPC UA server to read from.
+    /// @brief the key of the OPC UA server to read from.
     const std::string device_key;
     /// @brief how the task samples each node.
     const ::synnax::opcua::Sampling sampling;
@@ -95,7 +91,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// skips the read for every channel on the same index.
     const bool nan_fill_enabled;
     /// @brief keys of the index channels for the input channels.
-    /// Dynamically populated by querying the core.
+    /// Dynamically populated by querying the Core.
     std::set<synnax::channel::Key> index_keys;
     /// @brief the enabled channels to read from the server.
     std::vector<std::unique_ptr<InputChan>> channels;
@@ -155,9 +151,14 @@ private:
         nan_fill_enabled(parser.field<bool>("nan_fill_enabled", false)),
         // Array sampling never uses samples_per_chan and its stream rate may be zero.
         samples_per_chan(this->array() ? 0 : this->sample_rate / this->stream_rate) {
+        std::set<synnax::channel::Key> claimed;
         parser.iter("channels", [&](x::json::Parser &cp) {
             const auto parsed = ::synnax::opcua::ReadChannel::parse(cp);
             if (parsed.disabled) return;
+            if (parsed.channel != 0 && !claimed.insert(parsed.channel).second) {
+                cp.field_err("channel", "another channel in the task reads into it");
+                return;
+            }
             if (this->array() && !parsed.field.empty())
                 cp.field_err("field", "array sampling cannot read structure fields");
             channels.push_back(std::make_unique<InputChan>(parsed, cp));
@@ -177,7 +178,10 @@ private:
             keys.push_back(ch->synnax_key);
         auto [sy_channels, ch_err] = client->channels.retrieve(keys);
         if (ch_err) {
-            parser.field_err("channels", "failed to retrieve channels: " + ch_err.data);
+            parser.field_err(
+                "channels",
+                "failed to retrieve channels: " + ch_err.data()
+            );
             return;
         }
         for (std::size_t i = 0; i < sy_channels.size(); i++) {
@@ -396,7 +400,7 @@ protected:
             if (err)
                 field.second = x::errors::Error(
                     err,
-                    "failed to read the structure types: " + err.data
+                    "failed to read the structure types: " + err.data()
                 );
             else if (!data_type.has_value())
                 field.second = x::errors::Error(
@@ -465,7 +469,7 @@ protected:
             q.add_uncertain(errors::channel_status(name, result.status));
         auto [v, err] = convert(result.value);
         if (!err) return std::move(v);
-        q.add_bad(name + ": " + err.data + ".");
+        q.add_bad(name + ": " + err.data() + ".");
         return std::nullopt;
     }
 
@@ -506,12 +510,14 @@ protected:
     BaseReadTaskSource(
         std::shared_ptr<synnax::Synnax> client,
         std::shared_ptr<connection::Pool> pool,
+        std::shared_ptr<secret::Reader> reader,
         ReadTaskConfig cfg
     ):
         cfg(std::move(cfg)),
         connector(
             std::move(client),
             std::move(pool),
+            std::move(reader),
             this->cfg.device_key,
             "[opc.read] "
         ),
@@ -522,10 +528,10 @@ public:
         return this->cfg.writer_config();
     }
 
-    /// @brief retrieves the device again, so a changed trusted server certificate takes
+    /// @brief retrieves the server again, so a changed trusted server certificate takes
     /// effect on restart. A server that is off or refuses Sessions does not stop the
     /// start, since the reads connect again.
-    x::errors::Error start() override {
+    x::errors::Error start(const std::string &, x::breaker::Breaker &) override {
         auto [c, err] = this->connector.start();
         if (!err) err = this->use(std::move(c));
         if (err.matches(driver::errors::TEMPORARY_HARDWARE_ERROR)) {
@@ -545,26 +551,35 @@ public:
 class ArrayReadTaskSource final : public BaseReadTaskSource {
     /// @brief the number of samples each read returns per node.
     const std::size_t array_size;
-    /// @brief regulates the read rate and times each block of samples.
-    common::SoftwareTimedSampleClock sample_clock;
+    /// @brief regulates the rate blocks of samples are read at.
+    x::loop::Timer timer;
+    /// @brief where the next block may start at the earliest: the end of the previous
+    /// block, or the start of the run.
+    x::telem::TimeStamp prev_end = x::telem::TimeStamp(0);
 
 public:
     ArrayReadTaskSource(
         std::shared_ptr<synnax::Synnax> client,
         std::shared_ptr<connection::Pool> pool,
+        std::shared_ptr<secret::Reader> reader,
         ReadTaskConfig cfg
     ):
-        BaseReadTaskSource(std::move(client), std::move(pool), std::move(cfg)),
+        BaseReadTaskSource(
+            std::move(client),
+            std::move(pool),
+            std::move(reader),
+            std::move(cfg)
+        ),
         array_size(std::get<::synnax::opcua::ArraySampling>(this->cfg.sampling).size),
-        sample_clock(this->cfg.sample_rate / this->array_size) {}
+        timer(this->cfg.sample_rate / this->array_size) {}
 
-    /// @brief re-arms the block timer. Without it, the first block after a restart
-    /// spans only the time the read took instead of a full acquisition window.
-    x::errors::Error start() override {
-        this->sample_clock = common::SoftwareTimedSampleClock(
-            this->cfg.sample_rate / this->array_size
-        );
-        return BaseReadTaskSource::start();
+    /// @brief re-arms the block timer, so the first read after a restart waits a full
+    /// block.
+    x::errors::Error
+    start(const std::string &cmd_key, x::breaker::Breaker &cancel) override {
+        this->timer = x::loop::Timer(this->cfg.sample_rate / this->array_size);
+        this->prev_end = x::telem::TimeStamp::now();
+        return BaseReadTaskSource::start(cmd_key, cancel);
     }
 
     [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override {
@@ -574,8 +589,9 @@ public:
     common::ReadResult
     read(x::breaker::Breaker &breaker, ::x::telem::Frame &fr) override {
         common::ReadResult res;
-        const auto start = this->sample_clock.wait(breaker);
+        this->timer.wait(breaker);
         auto [ua_res, read_err] = this->read_values();
+        const auto end = x::telem::TimeStamp::now();
         if (res.error = read_err; res.error) return res;
         fr.clear();
         Quality quality;
@@ -616,15 +632,20 @@ public:
                     this->cfg.channels[i]->synnax_key,
                     std::move(values[i].value())
                 );
-        // Stamping ahead of the clock would make the next run of this task open its
-        // writer inside data this run already wrote.
-        const auto end = this->sample_clock.end();
+        // The array holds the samples taken at the sample rate up to the read, so a
+        // late read does not compress them. A block never starts before the previous
+        // block's end or the start of the run, so stamps stay in order.
+        const auto start = std::max(
+            this->prev_end,
+            end - this->cfg.sample_rate.period() * this->array_size
+        );
         for (const auto &idx: this->cfg.index_keys)
             if (!skipped.contains(idx))
                 fr.emplace(
                     idx,
                     x::telem::Series::linspace(start, end, this->array_size)
                 );
+        this->prev_end = end;
         res.warning = quality.warning();
         return res;
     }
@@ -685,9 +706,15 @@ public:
     UnaryReadTaskSource(
         std::shared_ptr<synnax::Synnax> client,
         std::shared_ptr<connection::Pool> pool,
+        std::shared_ptr<secret::Reader> reader,
         ReadTaskConfig cfg
     ):
-        BaseReadTaskSource(std::move(client), std::move(pool), std::move(cfg)),
+        BaseReadTaskSource(
+            std::move(client),
+            std::move(pool),
+            std::move(reader),
+            std::move(cfg)
+        ),
         timer(this->cfg.sample_rate),
         samples(this->cfg.channels.size()) {
         for (const auto &idx: this->cfg.index_keys)

@@ -12,16 +12,22 @@ package mqtt
 import (
 	"context"
 	"io"
+	"strconv"
 	"sync"
 	"time"
 
 	paho "github.com/eclipse/paho.mqtt.golang"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
+	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -59,6 +65,10 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
+	// ICD retrieves the ICDs that ICD read tasks parse payloads with.
+	//
+	// [REQUIRED]
+	ICD *icd.Service
 	alamos.Instrumentation
 	// QueueSize is the count of messages that the queue of one read task holds
 	// before it drops the oldest.
@@ -76,6 +86,11 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 8s.
 	BirthGrace time.Duration
+	// SkipHold is how long a task warns after it last skips a message or drops a
+	// command.
+	//
+	// [OPTIONAL] - Defaults to driver.SkipHold.
+	SkipHold time.Duration
 	// NewClient builds the client of each connection of a read, write, or edge task.
 	//
 	// [OPTIONAL] - Defaults to paho.NewClient.
@@ -93,6 +108,7 @@ var (
 		QueueSize:       4096,
 		RebirthInterval: sparkplug.DefaultRebirthInterval,
 		BirthGrace:      sparkplug.DefaultRebirthInterval + 3*time.Second,
+		SkipHold:        driver.SkipHold,
 		NewClient:       paho.NewClient,
 		Now:             telem.Now,
 	}
@@ -106,9 +122,11 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.Status = override.Nil(c.Status, other.Status)
+	c.ICD = override.Nil(c.ICD, other.ICD)
 	c.QueueSize = override.Numeric(c.QueueSize, other.QueueSize)
 	c.RebirthInterval = override.Numeric(c.RebirthInterval, other.RebirthInterval)
 	c.BirthGrace = override.Numeric(c.BirthGrace, other.BirthGrace)
+	c.SkipHold = override.Numeric(c.SkipHold, other.SkipHold)
 	c.NewClient = override.Nil(c.NewClient, other.NewClient)
 	c.Now = override.Nil(c.Now, other.Now)
 	return c
@@ -122,6 +140,7 @@ func (c FactoryConfig) Validate() error {
 	v.NotNil("channel", c.Channel)
 	v.NotNil("framer", c.Framer)
 	v.NotNil("status", c.Status)
+	v.NotNil("icd", c.ICD)
 	v.Positive("queue_size", c.QueueSize)
 	v.Positive("rebirth_interval", c.RebirthInterval)
 	v.Ternary(
@@ -129,6 +148,7 @@ func (c FactoryConfig) Validate() error {
 		c.BirthGrace <= c.RebirthInterval,
 		"must be longer than rebirth_interval",
 	)
+	v.Positive("skip_hold", c.SkipHold)
 	return v.Error()
 }
 
@@ -139,6 +159,8 @@ type Factory struct {
 	pool     *pool
 	reporter driver.ConfigReporter
 	cfg      FactoryConfig
+	reads    read.Resolver
+	writes   write.Resolver
 	// edited holds the keys of the broker devices that changed since the last
 	// reconfigure.
 	edited struct {
@@ -160,8 +182,11 @@ func OpenFactory(cfgs ...FactoryConfig) (*Factory, error) {
 	if err != nil {
 		return nil, err
 	}
+	channels := icd.ReadChannels(cfg.Channel)
 	f := &Factory{
-		cfg: cfg,
+		cfg:    cfg,
+		reads:  read.NewResolver(cfg.ICD, channels),
+		writes: write.NewResolver(cfg.ICD, channels),
 		pool: newPool(
 			cfg.Instrumentation,
 			cfg.DB,
@@ -230,7 +255,7 @@ func (f *Factory) reconfigureEdited(ctx context.Context) error {
 }
 
 // Name implements driver.Factory.
-func (f *Factory) Name() string { return Make }
+func (f *Factory) Name() string { return broker.Integration }
 
 // InitialTasks implements driver.Factory.
 func (f *Factory) InitialTasks() []task.Task {
@@ -267,13 +292,13 @@ func (f *Factory) ConfigureTask(
 		return nil, driver.ErrTaskNotHandled
 	}
 	if err != nil {
-		f.reporter.Report(ctx, t, cmdKey, autoStart, err)
+		f.reporter.Report(ctx, t, cmdKey, err)
 		return nil, err
 	}
 	// A successful configure writes no status: the start that follows it answers the
 	// command, and a "configured" status would answer it first with running false.
-	if autoStart {
-		if err = configured.Start(ctx, driver.NoCommand); err != nil {
+	if autoStart && cmdKey == driver.NoCommand {
+		if err = configured.Start(ctx, cmdKey); err != nil {
 			return nil, err
 		}
 	}
@@ -286,9 +311,8 @@ func (f *Factory) retrieveDevice(
 ) (device.Device, error) {
 	var dev device.Device
 	if key == "" {
-		return device.Device{}, errors.Wrap(
-			validate.ErrValidation,
-			"device: a broker is required",
+		return device.Device{}, validate.PathedError(
+			validate.Errorf("a broker is required"), "device",
 		)
 	}
 	err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
@@ -298,16 +322,16 @@ func (f *Factory) retrieveDevice(
 			Exec(ctx, snap)
 	})
 	if errors.Is(err, query.ErrNotFound) {
-		return device.Device{}, errors.Wrapf(
-			validate.ErrValidation, "device: broker %s does not exist", key,
+		return device.Device{}, validate.PathedError(
+			validate.Errorf("broker %s does not exist", key), "device",
 		)
 	}
 	if err != nil {
 		return device.Device{}, err
 	}
 	if dev.Make != Make {
-		return device.Device{}, errors.Wrapf(
-			validate.ErrValidation, "device: %s is not an MQTT broker", dev.Name,
+		return device.Device{}, validate.PathedError(
+			validate.Errorf("%s is not an MQTT broker", dev.Name), "device",
 		)
 	}
 	// Bad properties fail the configure, not the first start.
@@ -326,9 +350,10 @@ func (f *Factory) retrieveChannels(
 		if err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 			return f.cfg.Channel.NewRetrieve().
 				Where(channel.MatchKeys(keys...)).
+				SkipMissingKeys().
 				Entries(&channels).
 				Exec(ctx, snap)
-		}); err != nil && !errors.Is(err, query.ErrNotFound) {
+		}); err != nil {
 			return nil, err
 		}
 	}
@@ -351,49 +376,12 @@ func (f *Factory) configureRead(
 	if err != nil {
 		return nil, cfg.AutoStart, err
 	}
-	var (
-		enabled []ReadEntryVariant
-		keys    channel.Keys
-	)
-	for _, e := range cfg.Entries {
-		switch entry := e.Variant.(type) {
-		case PlainReadEntry:
-			if entry.Disabled {
-				continue
-			}
-			for _, field := range entry.Fields {
-				if !field.Disabled {
-					keys = append(keys, field.Channel)
-				}
-			}
-		case SparkplugReadEntry:
-			if entry.Disabled {
-				continue
-			}
-			keys = append(keys, entry.Channel)
-		case nil:
-			return nil, cfg.AutoStart, errors.Wrap(
-				validate.ErrValidation, "entries: an entry is null",
-			)
-		default:
-			panic(errors.Newf("mqtt: unknown read entry variant %T", entry))
-		}
-		enabled = append(enabled, e.Variant)
-	}
-	if len(enabled) == 0 {
-		return nil, cfg.AutoStart, errors.Wrap(
-			validate.ErrValidation, "entries: the task has no enabled entries",
-		)
-	}
-	channels, err := f.retrieveChannels(ctx, keys)
-	if err != nil {
-		return nil, cfg.AutoStart, err
-	}
 	src := &readSource{
 		pool:       f.pool,
 		broker:     dev.Key,
 		queueSize:  f.cfg.QueueSize,
 		birthGrace: f.cfg.BirthGrace,
+		skipHold:   f.cfg.SkipHold,
 		topics:     make(map[string]*readTopic),
 		tags:       make(map[tagID]readTag),
 		lastStamp:  make(map[channel.Key]telem.TimeStamp),
@@ -401,65 +389,28 @@ func (f *Factory) configureRead(
 		subject:    control.Subject{Key: t.Key.String(), Name: t.Name},
 		ins:        f.cfg.Child(t.Key.String()),
 	}
-	var (
-		// written names the entry that writes to each channel.
-		written    = make(map[channel.Key]string)
-		writerKeys channel.Keys
-		indexes    channel.Keys
-	)
-	for _, variant := range enabled {
-		var (
-			name      string
-			entryKeys channel.Keys
-			index     channel.Key
-		)
-		switch entry := variant.(type) {
-		case PlainReadEntry:
-			topic, err := newReadTopic(entry, channels)
-			if err != nil {
-				return nil, cfg.AutoStart, err
-			}
-			if _, ok := src.topics[topic.topic]; ok {
-				return nil, cfg.AutoStart, errors.Wrapf(
-					validate.ErrValidation,
-					"entries: topic %s appears more than once", topic.topic,
-				)
-			}
-			src.topics[topic.topic] = topic
-			name, entryKeys, index = "topic "+topic.topic, topic.keys, topic.index
-		case SparkplugReadEntry:
-			tag, err := newReadTag(entry, channels)
-			if err != nil {
-				return nil, cfg.AutoStart, err
-			}
-			if _, ok := src.tags[tag.tagID]; ok {
-				return nil, cfg.AutoStart, errors.Wrapf(
-					validate.ErrValidation, "entries: %s appears more than once", tag,
-				)
-			}
-			src.tags[tag.tagID] = tag
-			name, entryKeys, index = tag.String(), tag.keys(), tag.index
-		default:
-			panic(errors.Newf("mqtt: unknown read entry variant %T", entry))
+	var w writers
+	if err = f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		c, err := check(ctx, snap, f.reads, &cfg, nil, nil, nil)
+		if err != nil {
+			return err
 		}
-		// Two entries on one index would race for the rising order of its timestamps.
-		for _, key := range entryKeys {
-			if other, ok := written[key]; ok {
-				return nil, cfg.AutoStart, errors.Wrapf(
-					validate.ErrValidation,
-					"entries: %s and %s write to the same channel %d",
-					other, name, key,
-				)
-			}
-			written[key] = name
-			writerKeys = append(writerKeys, key)
-		}
-		if index != 0 {
-			indexes = append(indexes, index)
-		}
+		return src.addEntries(c, cfg.Entries, &w)
+	}); err != nil {
+		return nil, cfg.AutoStart, err
 	}
+	rt, err := f.openRead(t, src, w.keys, w.indexes, cfg.DataSavingDisabled)
+	return rt, cfg.AutoStart, err
+}
+
+func (f *Factory) openRead(
+	t task.Task,
+	src *readSource,
+	writerKeys, indexes channel.Keys,
+	dataSavingDisabled bool,
+) (autoStarter, error) {
 	mode := framer.WriterModePersistStream
-	if cfg.DataSavingDisabled {
+	if dataSavingDisabled {
 		mode = framer.WriterModeStreamOnly
 	} else {
 		src.stored = indexes
@@ -470,26 +421,107 @@ func (f *Factory) configureRead(
 		DB:              f.cfg.DB,
 		Status:          f.cfg.Status,
 		Framer:          f.cfg.Framer,
+		Channel:         f.cfg.Channel,
 		Channels:        writerKeys,
 		Task:            t,
 		Mode:            mode,
 	})
 	if err != nil {
-		return nil, cfg.AutoStart, err
+		return nil, err
 	}
-	return rt, cfg.AutoStart, nil
+	return rt, nil
 }
 
-// enabledTarget returns the command channel and the name of a target. ok is false
-// for a disabled target. v must not be nil.
-func enabledTarget(v WriteTargetVariant) (key channel.Key, name string, ok bool) {
-	switch t := v.(type) {
-	case PlainWriteTarget:
-		return t.Channel.Channel, t.Topic, !t.Disabled
-	case SparkplugWriteTarget:
-		return t.Channel, t.Tag, !t.Disabled
+// writers holds the channels that the messages and tags of a read task write to.
+type writers struct {
+	keys    channel.Keys
+	indexes channel.Keys
+}
+
+// add adds keys and their index channel.
+func (w *writers) add(keys channel.Keys, index channel.Key) {
+	w.keys = append(w.keys, keys...)
+	if index != 0 {
+		w.indexes = append(w.indexes, index)
+	}
+}
+
+// addEntries adds the topics and tags of the enabled entries to s, and their channels
+// to w. c is the Checker that check returned for the config of entries. It returns a
+// validation error when an entry is null or no entry is enabled.
+func (s *readSource) addEntries(c read.Checker, entries []ReadEntry, w *writers) error {
+	for i, e := range entries {
+		if err := s.addEntry(c, i, e.Variant, w); err != nil {
+			return err
+		}
+	}
+	if len(s.topics) == 0 && len(s.tags) == 0 {
+		return validate.PathedError(
+			validate.Errorf("the task has no enabled entries"), "entries",
+		)
+	}
+	return nil
+}
+
+// addEntry adds the topic or tag of variant, entry i, to s, and its channels to w.
+func (s *readSource) addEntry(
+	c read.Checker,
+	i int,
+	variant ReadEntryVariant,
+	w *writers,
+) error {
+	switch entry := variant.(type) {
+	case PlainReadEntry:
+		if entry.Disabled {
+			return nil
+		}
+		source, err := c.Bind(readOf(i, entry))
+		if err != nil {
+			return err
+		}
+		topic, err := newReadTopic(entry, source)
+		if err != nil {
+			return err
+		}
+		if _, ok := s.topics[topic.topic]; ok {
+			return validate.PathedError(
+				validate.Errorf("topic %s appears more than once", topic.topic),
+				"entries", strconv.Itoa(i), "topic",
+			)
+		}
+		s.topics[topic.topic] = topic
+		for _, g := range topic.groups {
+			w.add(g.Keys(), g.Index)
+		}
+		return nil
+	case SparkplugReadEntry:
+		if entry.Disabled {
+			return nil
+		}
+		path := []string{"entries", strconv.Itoa(i), "channel"}
+		ch, err := c.BindTag(entry.Channel, path)
+		if err != nil {
+			return err
+		}
+		tag, err := newReadTag(entry, ch.IndexKey, ch.DataType)
+		if err != nil {
+			return err
+		}
+		if _, ok := s.tags[tag.tagID]; ok {
+			return validate.PathedError(
+				validate.Errorf("%s appears more than once", tag),
+				"entries", strconv.Itoa(i),
+			)
+		}
+		s.tags[tag.tagID] = tag
+		w.add(tag.keys(), tag.index)
+		return nil
+	case nil:
+		return validate.PathedError(
+			validate.Errorf("the entry is null"), "entries", strconv.Itoa(i),
+		)
 	default:
-		panic(errors.Newf("mqtt: unknown write target variant %T", v))
+		panic(errors.Newf("mqtt: unknown read entry variant %T", entry))
 	}
 }
 
@@ -505,56 +537,30 @@ func (f *Factory) configureWrite(
 	if err != nil {
 		return nil, cfg.AutoStart, err
 	}
-	var keys channel.Keys
-	for _, tg := range cfg.Targets {
-		if tg.Variant == nil {
-			return nil, cfg.AutoStart, errors.Wrap(
-				validate.ErrValidation, "targets: a target is null",
-			)
-		}
-		if key, _, ok := enabledTarget(tg.Variant); ok {
-			keys = append(keys, key)
-		}
-	}
-	if len(keys) == 0 {
-		return nil, cfg.AutoStart, errors.Wrap(
-			validate.ErrValidation, "targets: the task has no enabled targets",
-		)
-	}
-	channels, err := f.retrieveChannels(ctx, keys)
+	enabled, keys, err := enabledTargets(cfg.Targets)
 	if err != nil {
 		return nil, cfg.AutoStart, err
 	}
+	tags := lo.FilterMap(
+		enabled,
+		func(v WriteTargetVariant, _ int) (channel.Key, bool) {
+			target, ok := v.(SparkplugWriteTarget)
+			return target.Channel, ok
+		},
+	)
 	sink := &writeSink{
-		pool:    f.pool,
-		broker:  dev.Key,
-		targets: make(map[channel.Key][]target, len(keys)),
+		pool:      f.pool,
+		broker:    dev.Key,
+		byChannel: make(map[channel.Key][]int),
 	}
-	for _, tg := range cfg.Targets {
-		key, name, ok := enabledTarget(tg.Variant)
-		if !ok {
-			continue
-		}
-		ch, ok := channels[key]
-		if !ok {
-			return nil, cfg.AutoStart, errors.Wrapf(
-				validate.ErrValidation,
-				"target %s: channel %d does not exist", name, key,
-			)
-		}
-		var built target
-		switch variant := tg.Variant.(type) {
-		case PlainWriteTarget:
-			built, err = newWriteTarget(variant, ch)
-		case SparkplugWriteTarget:
-			built, err = newCommandTarget(variant, ch)
-		default:
-			panic(errors.Newf("mqtt: unknown write target variant %T", variant))
-		}
+	if err = f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		c, err := f.writes.NewChecker(ctx, snap, writesOf(&cfg), tags, nil, nil)
 		if err != nil {
-			return nil, cfg.AutoStart, err
+			return err
 		}
-		sink.targets[key] = append(sink.targets[key], built)
+		return sink.addTargets(enabled, c)
+	}); err != nil {
+		return nil, cfg.AutoStart, err
 	}
 	wt, err := driver.NewWriteTask(driver.WriteTaskConfig{
 		Instrumentation: f.cfg.Child(t.Key.String()),
@@ -562,13 +568,84 @@ func (f *Factory) configureWrite(
 		DB:              f.cfg.DB,
 		Status:          f.cfg.Status,
 		Framer:          f.cfg.Framer,
+		Channel:         f.cfg.Channel,
 		Channels:        keys.Unique(),
 		Task:            t,
+		SkipHold:        f.cfg.SkipHold,
 	})
 	if err != nil {
 		return nil, cfg.AutoStart, err
 	}
 	return wt, cfg.AutoStart, nil
+}
+
+// enabledTargets returns the enabled targets and their command channels.
+func enabledTargets(targets []WriteTarget) ([]WriteTargetVariant, channel.Keys, error) {
+	var (
+		enabled []WriteTargetVariant
+		keys    channel.Keys
+	)
+	for i, tg := range targets {
+		switch target := tg.Variant.(type) {
+		case PlainWriteTarget:
+			if target.Disabled {
+				continue
+			}
+			for _, b := range write.ChannelBindings(target.Message) {
+				keys = append(keys, b.Channel)
+			}
+		case SparkplugWriteTarget:
+			if target.Disabled {
+				continue
+			}
+			keys = append(keys, target.Channel)
+		case nil:
+			return nil, nil, validate.PathedError(
+				validate.Errorf("the target is null"), "targets", strconv.Itoa(i),
+			)
+		default:
+			panic(errors.Newf("mqtt: unknown write target variant %T", target))
+		}
+		enabled = append(enabled, tg.Variant)
+	}
+	if len(enabled) == 0 {
+		return nil, nil, validate.PathedError(
+			validate.Errorf("the task has no enabled targets"), "targets",
+		)
+	}
+	return enabled, keys, nil
+}
+
+// addTargets adds the targets of enabled to s, built from the ICDs and the command
+// channels that c holds.
+func (s *writeSink) addTargets(enabled []WriteTargetVariant, c write.Checker) error {
+	channels := c.Channels()
+	for _, variant := range enabled {
+		switch target := variant.(type) {
+		case PlainWriteTarget:
+			built, err := newMessageTarget(target, c)
+			if err != nil {
+				return err
+			}
+			s.add(built, built.payloads.Channels()...)
+		case SparkplugWriteTarget:
+			ch, ok := channels[target.Channel]
+			if !ok {
+				return errors.Wrapf(
+					validate.ErrValidation,
+					"target %s: channel %d does not exist", target.Tag, target.Channel,
+				)
+			}
+			built, err := newCommandTarget(target, ch)
+			if err != nil {
+				return err
+			}
+			s.add(built, target.Channel)
+		default:
+			panic(errors.Newf("mqtt: unknown write target variant %T", target))
+		}
+	}
+	return nil
 }
 
 func (f *Factory) configureEdge(
@@ -587,26 +664,12 @@ func (f *Factory) configureEdge(
 	if err = node.Validate(); err != nil {
 		return nil, cfg.AutoStart, err
 	}
-	var keys channel.Keys
-	for _, tg := range cfg.Tags {
-		if tg.Disabled {
-			continue
-		}
-		keys = append(keys, tg.Channel)
-		if tg.CommandChannel != 0 {
-			keys = append(keys, tg.CommandChannel)
-		}
-	}
-	if len(keys) == 0 {
-		return nil, cfg.AutoStart, errors.Wrap(
-			validate.ErrValidation, "tags: the task has no enabled tags",
-		)
-	}
-	channels, err := f.retrieveChannels(ctx, keys)
+	keys, err := enabledTagKeys(cfg.Tags)
 	if err != nil {
 		return nil, cfg.AutoStart, err
 	}
-	if _, err = newClientConfig(dev); err != nil {
+	channels, err := f.retrieveChannels(ctx, keys)
+	if err != nil {
 		return nil, cfg.AutoStart, err
 	}
 	edge := &edgeNode{
@@ -620,46 +683,12 @@ func (f *Factory) configureEdge(
 		byName:    make(map[string]publishedTag),
 		framer:    f.cfg.Framer,
 		task:      t,
-		authority: control.Authority(cfg.Authority),
+		authority: cfg.Authority,
 		clock:     telem.MonoClock{Source: f.cfg.Now},
 	}
-	var (
-		declared   []sparkplug.Tag
-		streamKeys channel.Keys
-		// commanded names the tag that writes to each command channel.
-		commanded = make(map[channel.Key]string)
-	)
-	for _, tg := range cfg.Tags {
-		if tg.Disabled {
-			continue
-		}
-		et, tag, err := newPublishedTag(node, tg, channels)
-		if err != nil {
-			return nil, cfg.AutoStart, err
-		}
-		if _, ok := edge.byName[et.name]; ok {
-			return nil, cfg.AutoStart, errors.Wrapf(
-				validate.ErrValidation, "tags: tag %s appears more than once", et.name,
-			)
-		}
-		if et.command != nil {
-			// One command would carry two values for one sample of the channel.
-			if other, ok := commanded[et.command.channel]; ok {
-				return nil, cfg.AutoStart, errors.Wrapf(
-					validate.ErrValidation,
-					"tags: tag %s and tag %s write to the same command channel %d",
-					other, et.name, et.command.channel,
-				)
-			}
-			commanded[et.command.channel] = et.name
-		}
-		edge.byName[et.name] = et
-		edge.tags[et.channel] = append(edge.tags[et.channel], et)
-		declared = append(declared, tag)
-		streamKeys = append(streamKeys, et.channel)
-		if et.index != 0 {
-			streamKeys = append(streamKeys, et.index)
-		}
+	declared, streamKeys, err := edge.addTags(node, cfg.Tags, channels)
+	if err != nil {
+		return nil, cfg.AutoStart, err
 	}
 	edge.edge = sparkplug.NewEdge(node, declared)
 	edge.mu.seq = sparkplug.NewSequence(edge.edge)
@@ -669,8 +698,10 @@ func (f *Factory) configureEdge(
 		DB:              f.cfg.DB,
 		Status:          f.cfg.Status,
 		Framer:          f.cfg.Framer,
+		Channel:         f.cfg.Channel,
 		Channels:        streamKeys.Unique(),
 		Task:            t,
+		SkipHold:        f.cfg.SkipHold,
 	})
 	if err != nil {
 		return nil, cfg.AutoStart, err
@@ -678,12 +709,79 @@ func (f *Factory) configureEdge(
 	return wt, cfg.AutoStart, nil
 }
 
+// enabledTagKeys returns the channels and command channels of the enabled tags.
+func enabledTagKeys(tags []EdgeTag) (channel.Keys, error) {
+	var keys channel.Keys
+	for _, tg := range tags {
+		if tg.Disabled {
+			continue
+		}
+		keys = append(keys, tg.Channel)
+		if tg.CommandChannel != 0 {
+			keys = append(keys, tg.CommandChannel)
+		}
+	}
+	if len(keys) == 0 {
+		return nil, validate.PathedError(
+			validate.Errorf("the task has no enabled tags"), "tags",
+		)
+	}
+	return keys, nil
+}
+
+// addTags adds the enabled tags to n. It returns the tags to declare in births and the
+// channels to stream.
+func (n *edgeNode) addTags(
+	node sparkplug.NodeID,
+	tags []EdgeTag,
+	channels map[channel.Key]channel.Channel,
+) (declared []sparkplug.Tag, streamKeys channel.Keys, err error) {
+	// commanded names the tag that writes to each command channel.
+	commanded := make(map[channel.Key]string)
+	for i, tg := range tags {
+		if tg.Disabled {
+			continue
+		}
+		et, tag, err := newPublishedTag(node, tg, channels)
+		if err != nil {
+			return nil, nil, err
+		}
+		if _, ok := n.byName[et.name]; ok {
+			return nil, nil, validate.PathedError(
+				validate.Errorf("tag %s appears more than once", et.name),
+				"tags", strconv.Itoa(i), "name",
+			)
+		}
+		if et.command != nil {
+			// One command would carry two values for one sample of the channel.
+			if other, ok := commanded[et.command.channel]; ok {
+				return nil, nil, validate.PathedError(
+					validate.Errorf(
+						"tag %s and tag %s write to the same command channel %d",
+						other, et.name, et.command.channel,
+					),
+					"tags", strconv.Itoa(i), "command_channel",
+				)
+			}
+			commanded[et.command.channel] = et.name
+		}
+		n.byName[et.name] = et
+		n.tags[et.channel] = append(n.tags[et.channel], et)
+		declared = append(declared, tag)
+		streamKeys = append(streamKeys, et.channel)
+		if et.index != 0 {
+			streamKeys = append(streamKeys, et.index)
+		}
+	}
+	return declared, streamKeys, nil
+}
+
 func (f *Factory) configureScan(t task.Task) (autoStarter, bool, error) {
 	var cfg ScanConfig
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, true, err
 	}
-	scanCfg := driver.ScanTaskConfig{
+	scanCfg := driver.DeviceScanTaskConfig{
 		Instrumentation: f.cfg.Child("scan"),
 		Scanner: &scanner{
 			ins:    f.cfg.Instrumentation,
@@ -693,8 +791,8 @@ func (f *Factory) configureScan(t task.Task) (autoStarter, bool, error) {
 		},
 		DB:                 f.cfg.DB,
 		Status:             f.cfg.Status,
-		Device:             f.cfg.Device,
-		Make:               Make,
+		Channel:            f.cfg.Channel,
+		Resources:          driver.DeviceResources(f.cfg.Device, Make, t.Rack),
 		ReachableMessage:   "Broker connected",
 		UnreachableMessage: "Failed to reach broker",
 		Task:               t,

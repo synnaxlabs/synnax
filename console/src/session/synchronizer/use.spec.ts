@@ -7,8 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createProxiedTestClient, createTestClient } from "@synnaxlabs/client/testutil";
-import { type breaker, TimeSpan } from "@synnaxlabs/x";
+import { type connection, label } from "@synnaxlabs/client";
+import {
+  createProxiedTestClient,
+  createTestClient,
+  createTestClientWithPolicy,
+} from "@synnaxlabs/client/testutil";
+import { type breaker, scheduler, sleep, TimeSpan } from "@synnaxlabs/x";
 import { renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -20,36 +25,37 @@ const client = createTestClient();
 // The reconnect spec expects retries while its proxy is severed.
 const quiet = (): void => {};
 
+/**
+ * Creates two entries that log to calls: the first waits on gate between its start and
+ * its end, and the second logs once.
+ */
+const createGatedEntries = (calls: string[], gate: Promise<void>) => [
+  {
+    name: "first",
+    use: () => ({
+      reconcile: async () => {
+        calls.push("first:start");
+        await gate;
+        calls.push("first:end");
+      },
+    }),
+  },
+  {
+    name: "second",
+    use: () => ({
+      reconcile: () => {
+        calls.push("second");
+      },
+    }),
+  },
+];
+
 describe("Synchronizer.use", () => {
   it("should run reconciles sequentially in declaration order", async () => {
     const calls: string[] = [];
-    let release: () => void = () => {};
-    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     const { wrapper } = await createConsoleWrapper({ client });
-    renderHook(
-      () =>
-        Synchronizer.use([
-          {
-            name: "first",
-            use: () => ({
-              reconcile: async () => {
-                calls.push("first:start");
-                await gate;
-                calls.push("first:end");
-              },
-            }),
-          },
-          {
-            name: "second",
-            use: () => ({
-              reconcile: () => {
-                calls.push("second");
-              },
-            }),
-          },
-        ]),
-      { wrapper },
-    );
+    renderHook(() => Synchronizer.use(createGatedEntries(calls, gate)), { wrapper });
     await waitFor(() => expect(calls).toContain("first:start"));
     expect(calls).not.toContain("second");
     release();
@@ -59,31 +65,10 @@ describe("Synchronizer.use", () => {
 
   it("should stop a pass once the hook unmounts", async () => {
     const calls: string[] = [];
-    let release: () => void = () => {};
-    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     const { wrapper } = await createConsoleWrapper({ client });
     const { unmount } = renderHook(
-      () =>
-        Synchronizer.use([
-          {
-            name: "first",
-            use: () => ({
-              reconcile: async () => {
-                calls.push("first:start");
-                await gate;
-                calls.push("first:end");
-              },
-            }),
-          },
-          {
-            name: "second",
-            use: () => ({
-              reconcile: () => {
-                calls.push("second");
-              },
-            }),
-          },
-        ]),
+      () => Synchronizer.use(createGatedEntries(calls, gate)),
       { wrapper },
     );
     await waitFor(() => expect(calls).toContain("first:start"));
@@ -96,8 +81,7 @@ describe("Synchronizer.use", () => {
 
   it("should tell a reconcile that its pass ended", async () => {
     const seen: boolean[] = [];
-    let release: () => void = () => {};
-    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     const { wrapper } = await createConsoleWrapper({ client });
     const { unmount } = renderHook(
       () =>
@@ -126,8 +110,7 @@ describe("Synchronizer.use", () => {
     try {
       const closing = createTestClient();
       const calls: string[] = [];
-      let release: () => void = () => {};
-      const gate = new Promise<void>((resolve) => (release = resolve));
+      const { promise: gate, resolve: release } = Promise.withResolvers<void>();
       const { wrapper } = await createConsoleWrapper({ client: closing });
       renderHook(
         () =>
@@ -157,7 +140,7 @@ describe("Synchronizer.use", () => {
       await closing.close();
       release();
       await gate;
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await scheduler.nextTask();
       expect(calls).toEqual(["first:start"]);
       expect(error).not.toHaveBeenCalled();
     } finally {
@@ -229,9 +212,55 @@ describe("Synchronizer.use", () => {
     expect(destroyed).toBe(true);
   });
 
+  it("should tell a listener that its client closed", async () => {
+    const closing = createTestClient();
+    let ended: (() => boolean) | undefined;
+    const { wrapper } = await createConsoleWrapper({ client: closing });
+    renderHook(
+      () =>
+        Synchronizer.use([
+          {
+            name: "listener",
+            use: () => ({
+              listen: (params) => {
+                ended = params.ended;
+                return () => {};
+              },
+            }),
+          },
+        ]),
+      { wrapper },
+    );
+    await waitFor(() => expect(ended?.()).toBe(false));
+    await closing.close();
+    expect(ended?.()).toBe(true);
+  });
+
+  it("should tell a listener that it was torn down", async () => {
+    let ended: (() => boolean) | undefined;
+    const { wrapper } = await createConsoleWrapper({ client });
+    const { unmount } = renderHook(
+      () =>
+        Synchronizer.use([
+          {
+            name: "listener",
+            use: () => ({
+              listen: (params) => {
+                ended = params.ended;
+                return () => {};
+              },
+            }),
+          },
+        ]),
+      { wrapper },
+    );
+    await waitFor(() => expect(ended?.()).toBe(false));
+    unmount();
+    expect(ended?.()).toBe(true);
+  });
+
   it("should report verified only after a full pass completes", async () => {
-    let release: () => void = () => {};
-    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     const { wrapper } = await createConsoleWrapper({ client });
     const { result } = renderHook(
       () =>
@@ -287,6 +316,100 @@ describe("Synchronizer.use", () => {
     await waitFor(() => expect(result.current).toBe(true));
   });
 
+  it("should verify when the Core denies the stream of changes", async () => {
+    const denied = await createTestClientWithPolicy(client, {
+      name: "test",
+      objects: [label.resourceID("")],
+      actions: ["retrieve"],
+    });
+    let reconciles = 0;
+    const { wrapper } = await createConsoleWrapper({ client: denied });
+    const { result } = renderHook(
+      () =>
+        Synchronizer.use([
+          {
+            name: "counter",
+            use: () => ({
+              reconcile: () => {
+                reconciles++;
+              },
+            }),
+          },
+        ]),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current).toBe(true));
+    expect(denied.connection.status.details.streamDenied).toBe(true);
+    expect(denied.connection.status.details.epoch).toEqual(0);
+    expect(reconciles).toEqual(1);
+    await denied.close();
+  });
+
+  it("should verify again when another Core takes the address of a denied stream", async () => {
+    const denied = await createTestClientWithPolicy(client, {
+      name: "test",
+      objects: [label.resourceID("")],
+      actions: ["retrieve"],
+    });
+    // A denial can come before the first check fills the cluster key, and the hook
+    // reads its first key as no replacement.
+    await expect
+      .poll(() => {
+        const { streamDenied, clusterKey } = denied.connection.status.details;
+        return streamDenied && clusterKey !== "";
+      })
+      .toBe(true);
+    // One Core serves the specs, so the spec publishes what the next Cores report.
+    const listeners: Array<(status: connection.Status) => void> = [];
+    vi.spyOn(denied.connection, "onChange").mockImplementation((listener) => {
+      listeners.push(listener);
+      return () => {};
+    });
+    const publish = (details: Partial<connection.StatusDetails>): void => {
+      const status = denied.connection.status;
+      if (status.variant === "error") throw new Error(status.message);
+      const next = { ...status, details: { ...status.details, ...details } };
+      listeners.forEach((listener) => listener(next));
+    };
+    const gates = [
+      Promise.withResolvers<void>(),
+      Promise.withResolvers<void>(),
+      Promise.withResolvers<void>(),
+    ];
+    gates[0].resolve();
+    gates[2].resolve();
+    let passes = 0;
+    const { wrapper } = await createConsoleWrapper({ client: denied });
+    const { result } = renderHook(
+      () =>
+        Synchronizer.use([
+          {
+            name: "gated",
+            use: () => ({
+              reconcile: async () => {
+                const gate = gates[passes++];
+                await gate.promise;
+              },
+            }),
+          },
+        ]),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current).toBe(true));
+    publish({ clusterKey: "second", streamDenied: false, epoch: 0 });
+    await waitFor(() => expect(result.current).toBe(false));
+    publish({ clusterKey: "second", streamDenied: true });
+    await waitFor(() => expect(passes).toEqual(2));
+    publish({ clusterKey: "third", streamDenied: false });
+    gates[1].resolve();
+    await scheduler.nextTask();
+    expect(result.current).toBe(false);
+    publish({ clusterKey: "third", streamDenied: true });
+    await waitFor(() => expect(result.current).toBe(true));
+    expect(passes).toEqual(3);
+    await denied.close();
+  });
+
   it("should not invoke anything without a client", async () => {
     const calls: string[] = [];
     const { wrapper } = await createConsoleWrapper({ client: null });
@@ -308,7 +431,7 @@ describe("Synchronizer.use", () => {
         ]),
       { wrapper },
     );
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await sleep.sleep(TimeSpan.milliseconds(50));
     expect(calls).toEqual([]);
   });
 });

@@ -15,16 +15,20 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
+	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -42,11 +46,7 @@ var _ = Describe("ImEx", func() {
 
 	Describe("Export", func() {
 		It("Should export a schematic as a versioned envelope", func(ctx SpecContext) {
-			s := schematic.Schematic{
-				Project:  &proj.Key,
-				Name:     "exported",
-				Snapshot: true,
-			}
+			s := schematic.Schematic{Project: &proj.Key, Name: "exported"}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &s)
 			})).To(Succeed())
@@ -55,11 +55,11 @@ var _ = Describe("ImEx", func() {
 			Expect(env.Type).To(Equal("schematic"))
 			Expect(env.Name).To(Equal("exported"))
 
+			wire := WireRoundTrip(env)
 			decoded := MustSucceed(
-				WireRoundTrip(env).Decode[schematic.Schematic](ctx),
+				wire.Decode[schematic.Schematic](),
 			)
 			Expect(decoded.Name).To(Equal("exported"))
-			Expect(decoded.Snapshot).To(BeTrue())
 		})
 
 		It("Should return not found for a missing key", func(ctx SpecContext) {
@@ -106,14 +106,58 @@ var _ = Describe("ImEx", func() {
 				imex.ImportOptions{Parent: proj.ResourceID()},
 			)
 			Expect(res.Name).To(Equal("Server Typed"))
-			Expect(res.Snapshot).To(BeTrue())
 			Expect(res.Nodes).To(HaveLen(1))
 			Expect(res.Nodes[0].ZIndex).To(Equal(int16(4)))
-			Expect(res.Edges[0].Source).To(
-				Equal(schematic.Handle{Node: "n1", Param: "out"}),
-			)
-			Expect(res.Configs).To(HaveKey("n1"))
+			Expect(res.Nodes[0].Config.Variant).
+				To(BeAssignableToTypeOf(schematic.SymbolNodeConfig{}))
+			// The file's only edge connects to a node it lacks.
+			Expect(res.Edges).To(BeEmpty())
 		})
+
+		It("Should give the selects and indicators of an old file one enumeration "+
+			"for equal options", func(ctx SpecContext) {
+			res := importAndRetrieve(
+				ctx,
+				"versions/testdata/import_v13_states.json",
+				imex.ImportOptions{Parent: proj.ResourceID()},
+			)
+			sel, ok := res.Nodes[0].Config.Variant.(schematic.SelectNodeConfig)
+			Expect(ok).To(BeTrue())
+			Expect(sel.Enumeration).ToNot(BeNil())
+			lamp, ok := res.Nodes[1].Config.Variant.(schematic.StateIndicatorNodeConfig)
+			Expect(ok).To(BeTrue())
+			Expect(lamp.Enumeration).To(Equal(sel.Enumeration))
+			var states enumeration.Enumeration
+			Expect(enumSvc.NewRetrieve().
+				Where(enumeration.MatchKeys(*sel.Enumeration)).
+				Entry(&states).
+				Exec(ctx, db)).To(Succeed())
+			Expect(states.Name).To(Equal("Select: Mode"))
+			Expect(states.Entries).To(HaveLen(2))
+		})
+
+		It(
+			"Should give each light of an old file with an on color an enumeration with "+
+				"On in that color",
+			func(ctx SpecContext) {
+				res := importAndRetrieve(
+					ctx,
+					"versions/testdata/import_v13_states.json",
+					imex.ImportOptions{Parent: proj.ResourceID()},
+				)
+				light := as[schematic.SymbolNodeConfig](res.Nodes[2].Config.Variant)
+				Expect(light.States[0].Enumeration).ToNot(BeNil())
+				var states enumeration.Enumeration
+				Expect(enumSvc.NewRetrieve().
+					Where(enumeration.MatchKeys(*light.States[0].Enumeration)).
+					Entry(&states).
+					Exec(ctx, db)).To(Succeed())
+				Expect(states.Name).To(Equal("Light: Pump"))
+				Expect(states.Entries[1].Color).To(Equal(&servicecolor.Ref{
+					Variant: servicecolor.FixedRef{Value: color.Color{B: 255, A: 255}},
+				}))
+			},
+		)
 
 		It(
 			"Should import a v6 Console typed export carrying camelCase keys",
@@ -125,9 +169,9 @@ var _ = Describe("ImEx", func() {
 				)
 				Expect(res.Name).To(Equal("Console Typed"))
 				Expect(res.Nodes[0].ZIndex).To(Equal(int16(4)))
-				cfg, ok := res.Configs["n1"].Variant.(schematic.ValveElementConfig)
+				cfg, ok := res.Nodes[0].Config.Variant.(schematic.SymbolNodeConfig)
 				Expect(ok).To(BeTrue())
-				Expect(cfg.OnClickDelay).To(HaveValue(Equal(2.0)))
+				Expect(cfg.OnClickDelay).To(Equal(2 * telem.Millisecond))
 			},
 		)
 
@@ -138,39 +182,28 @@ var _ = Describe("ImEx", func() {
 					ctx,
 					"versions/testdata/import_v3_state.json",
 					imex.ImportOptions{
-						FileName: "Legacy Schematic.json",
+						Filename: "Legacy Schematic.json",
 						Parent:   proj.ResourceID(),
 					},
 				)
 				Expect(res.Name).To(Equal("Legacy Schematic"))
 				Expect(res.Nodes[0].ZIndex).To(Equal(int16(3)))
-				Expect(res.Edges[0].Source).To(
-					Equal(schematic.Handle{Node: "n1", Param: "a"}),
-				)
-				Expect(res.Edges[0].Target).To(
-					Equal(schematic.Handle{Node: "n2", Param: "b"}),
-				)
-				cfg, ok := res.Configs["n1"].Variant.(schematic.ValveElementConfig)
+				// The file's only edge connects to a node it lacks.
+				Expect(res.Edges).To(BeEmpty())
+				cfg, ok := res.Nodes[0].Config.Variant.(schematic.SymbolNodeConfig)
 				Expect(ok).To(BeTrue())
-				Expect(cfg.StrokeColor).
-					To(HaveValue(Equal(MustSucceed(color.FromHex("#ff0000")))))
+				Expect(cfg.Color).To(HaveValue(Equal(servicecolor.Ref{
+					Variant: servicecolor.FixedRef{
+						Value: MustSucceed(color.Parse("#ff0000")),
+					},
+				})))
 			},
 		)
 
 		It(
 			"Should refuse a group that is not in the parent project",
 			func(ctx SpecContext) {
-				other := project.Project{Name: "other"}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return projectSvc.NewWriter(tx).Create(ctx, &other)
-				})).To(Succeed())
-				g := group.Group{
-					Name:   "in other",
-					Parent: new(project.ResourceID(other.Key)),
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return groupSvc.NewWriter(tx).Create(ctx, &g)
-				})).To(Succeed())
+				g := svctestutil.CreateGroupInNewProject(ctx, db, projectSvc, groupSvc)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					_, err := imexSvc.Import(
 						ctx,
@@ -197,9 +230,37 @@ var _ = Describe("ImEx", func() {
 				"versions/testdata/import_v10_zero_scale.json",
 				imex.ImportOptions{Parent: proj.ResourceID()},
 			)
-			valve, ok := res.Configs["v1"].Variant.(schematic.ValveElementConfig)
+			valve, ok := res.Nodes[0].Config.Variant.(schematic.SymbolNodeConfig)
 			Expect(ok).To(BeTrue())
 			Expect(valve.Scale).To(Equal(1.0))
+		})
+
+		It("Should import group members as valid parents", func(ctx SpecContext) {
+			res := importAndRetrieve(
+				ctx,
+				"versions/testdata/import_v11_groups.json",
+				imex.ImportOptions{Parent: proj.ResourceID()},
+			)
+			Expect(res.Nodes).To(HaveLen(3))
+			Expect(res.Nodes[0].Parent).To(BeNil())
+			Expect(res.Nodes[1].Parent).To(HaveValue(Equal("g1")))
+			Expect(res.Nodes[2].Parent).To(HaveValue(Equal("g1")))
+		})
+
+		It("Should give each line of a v0.62.0 file that has the key of a valve a "+
+			"new key", func(ctx SpecContext) {
+			res := importAndRetrieve(
+				ctx,
+				"testdata/released/v0.62.0/colliding_keys.json",
+				imex.ImportOptions{Parent: proj.ResourceID()},
+			)
+			keys := elementKeys(res)
+			Expect(keys).To(HaveLen(12))
+			Expect(lo.Uniq(keys)).To(Equal(keys))
+			Expect(res.Edges[3].Target).
+				To(Equal(schematic.Handle{Node: "drain_a", Param: "2"}))
+			Expect(res.Edges[4].Source).
+				To(Equal(schematic.Handle{Node: "drain_b", Param: "1"}))
 		})
 
 		It("Should reject a zero parent", func(ctx SpecContext) {
@@ -258,11 +319,15 @@ var _ = Describe("ImEx", func() {
 				original := schematic.Schematic{
 					Project: &proj.Key,
 					Name:    "round-trip",
-					Nodes:   []schematic.Node{{Key: "n1", ZIndex: 5}},
+					Nodes: []schematic.Node{
+						{Key: "n1", ZIndex: 5, Config: tankCfg("Pump", "#ff0000")},
+						{Key: "n2", Config: tankCfg("Tank", "")},
+					},
 					Edges: []schematic.Edge{{
 						Key:    "e1",
 						Source: schematic.Handle{Node: "n1", Param: "out"},
 						Target: schematic.Handle{Node: "n2", Param: "in"},
+						Config: pipeCfg("#00ff00"),
 					}},
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -288,6 +353,62 @@ var _ = Describe("ImEx", func() {
 				Expect(res.Nodes).To(Equal(original.Nodes))
 				Expect(res.Edges).To(Equal(original.Edges))
 			},
+		)
+
+		DescribeTable(
+			"Should keep a node's named color only when the Core holds it",
+			func(ctx SpecContext, held bool) {
+				named := servicecolor.Named{
+					Name:  "Custom",
+					Light: MustSucceed(color.Parse("#123456")),
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return colorSvc.NewWriter(tx).Create(ctx, &named)
+				})).To(Succeed())
+				ref := &servicecolor.Ref{Variant: servicecolor.NamedRef{Key: named.Key}}
+				original := schematic.Schematic{
+					Project: &proj.Key,
+					Name:    "colored",
+					Nodes: []schematic.Node{{
+						Key: "n1",
+						Config: defaults.Fill(schematic.NodeConfig{
+							Variant: schematic.BoxNodeConfig{FillColor: ref},
+						}),
+					}},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &original)
+				})).To(Succeed())
+				env := MustSucceed(
+					svc.Export(ctx, db, schematic.ResourceID(original.Key)),
+				)
+				if !held {
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return colorSvc.NewWriter(tx).Delete(ctx, named.Key)
+					})).To(Succeed())
+				}
+				var id resource.ID
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+					id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
+						imex.ImportOptions{Parent: proj.ResourceID()})
+					return err
+				})).To(Succeed())
+				var res schematic.Schematic
+				Expect(svc.NewRetrieve().
+					Where(schematic.MatchKeys(MustSucceed(uuid.Parse(id.Key)))).
+					Entry(&res).
+					Exec(ctx, db)).To(Succeed())
+				fill := as[schematic.BoxNodeConfig](
+					res.Nodes[0].Config.Variant,
+				).FillColor
+				if held {
+					Expect(fill).To(Equal(ref))
+				} else {
+					Expect(fill).To(BeNil())
+				}
+			},
+			Entry("held", true),
+			Entry("missing", false),
 		)
 	})
 })

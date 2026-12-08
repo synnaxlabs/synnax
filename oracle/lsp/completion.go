@@ -14,10 +14,11 @@ import (
 	"slices"
 	"strings"
 
+	xlsp "github.com/synnaxlabs/x/lsp"
 	"go.lsp.dev/protocol"
 )
 
-// Static completion items for Oracle schema language
+// Static completion items for Oracle schema language.
 var (
 	keywordCompletions = []protocol.CompletionItem{
 		{
@@ -216,6 +217,11 @@ var (
 			),
 		},
 		{
+			Label:  "request",
+			Kind:   protocol.CompletionItemKindProperty,
+			Detail: protocol.NewOptional("A bool option of a filter's retrieve"),
+		},
+		{
 			Label:  "go",
 			Kind:   protocol.CompletionItemKindProperty,
 			Detail: protocol.NewOptional("Go output configuration"),
@@ -256,12 +262,27 @@ var (
 		{
 			Label:  "min_length",
 			Kind:   protocol.CompletionItemKindValue,
-			Detail: protocol.NewOptional("Minimum string length"),
+			Detail: protocol.NewOptional("Minimum string length or list items"),
+		},
+		{
+			Label:  "increasing",
+			Kind:   protocol.CompletionItemKindValue,
+			Detail: protocol.NewOptional("Each list item exceeds the one before"),
 		},
 		{
 			Label:  "max_length",
 			Kind:   protocol.CompletionItemKindValue,
 			Detail: protocol.NewOptional("Maximum string length"),
+		},
+		{
+			Label:  "max_bytes",
+			Kind:   protocol.CompletionItemKindValue,
+			Detail: protocol.NewOptional("Maximum UTF-8 byte length of a string"),
+		},
+		{
+			Label:  "unique",
+			Kind:   protocol.CompletionItemKindValue,
+			Detail: protocol.NewOptional("No two list items share this field"),
 		},
 		{
 			Label:  "min",
@@ -282,6 +303,18 @@ var (
 			Label:  "pattern",
 			Kind:   protocol.CompletionItemKindValue,
 			Detail: protocol.NewOptional("Regex pattern constraint"),
+		},
+		{
+			Label: "multiple_of",
+			Kind:  protocol.CompletionItemKindValue,
+			Detail: protocol.NewOptional(
+				"Integer or TimeSpan must be a multiple of this step",
+			),
+		},
+		{
+			Label:  "finite",
+			Kind:   protocol.CompletionItemKindValue,
+			Detail: protocol.NewOptional("Refuse NaN and infinite floats"),
 		},
 	}
 
@@ -369,8 +402,7 @@ func (s *Server) Completion(
 		return &protocol.CompletionList{Items: []protocol.CompletionItem{}}, nil
 	}
 	line := lines[params.Position.Line]
-	col := min(int(params.Position.Character), len(line))
-	linePrefix := line[:col]
+	linePrefix := line[:xlsp.CharacterToByte(line, params.Position.Character)]
 
 	items := getCompletionsForContext(linePrefix)
 
@@ -411,10 +443,7 @@ func getCompletionsForContext(linePrefix string) []protocol.CompletionItem {
 	if strings.TrimSpace(trimmed) == "" {
 		return keywordCompletions
 	}
-	all := make([]protocol.CompletionItem, 0)
-	all = append(all, keywordCompletions...)
-	all = append(all, primitiveTypeCompletions...)
-	return all
+	return slices.Concat(keywordCompletions, primitiveTypeCompletions)
 }
 
 func extractPrefix(linePrefix string) string {

@@ -21,7 +21,7 @@ class AsyncStreamReceiver(Protocol[RS]):
         Receives a response from the stream. It's not safe to call receive concurrently.
 
         :returns: the next response from the stream.
-        :raises freighter.errors.EOF: if the server closed the stream nominally.
+        :raises freighter.exceptions.EOF: if the server closed the stream nominally.
         :raises Exception: if the server closed the stream abnormally, raises the error
             the server returned, or if the transport fails.
         """
@@ -40,7 +40,7 @@ class StreamReceiver(Protocol[RS]):
             parameter.
 
         :returns: the next response from the stream.
-        :raises freighter.errors.EOF: if the server closed the stream nominally.
+        :raises freighter.exceptions.EOF: if the server closed the stream nominally.
         :raises TimeoutError: if the timeout is reached.
         :raises Exception: if the server closed the stream abnormally, raises the error
             the server returned, or if the transport fails.
@@ -61,9 +61,9 @@ class AsyncStreamSender(Protocol[RQ]):
         close_send or send.
 
         :param request: the request to send.
-        :raises freighter.errors.EOF: if the server closed the stream. The caller can
-            discover the error returned by the server by calling receive().
-        :raises freighter.errors.StreamClosed: if the client called close_send()
+        :raises freighter.exceptions.EOF: if the server closed the stream. The caller
+            can discover the error returned by the server by calling receive().
+        :raises freighter.exceptions.StreamClosed: if the client called close_send()
         :raises Exception: if the transport fails.
         """
         ...
@@ -78,9 +78,9 @@ class StreamSender(Protocol[RQ]):
         close_send or send.
 
         :param request: the request to send.
-        :raises freighter.errors.EOF: if the server closed the stream. The caller can
-            discover the error returned by the server by calling receive().
-        :raises freighter.errors.StreamClosed: if the client called close_send()
+        :raises freighter.exceptions.EOF: if the server closed the stream. The caller
+            can discover the error returned by the server by calling receive().
+        :raises freighter.exceptions.StreamClosed: if the client called close_send()
         :raises Exception: if the transport fails.
         """
         ...
@@ -96,7 +96,7 @@ class AsyncStreamSenderCloser(AsyncStreamSender[RQ], Protocol):
     async def close_send(self) -> None:
         """
         Lets the server know no more messages will be sent. If the client attempts to
-        call send() after calling close_send(), a freighter.errors.StreamClosed
+        call send() after calling close_send(), a freighter.exceptions.StreamClosed
         exception will be raised. close_send is idempotent. If the server has already
         closed the stream, close_send will do nothing.
 
@@ -117,7 +117,7 @@ class StreamSenderCloser(StreamSender[RQ], Protocol):
     def close_send(self) -> None:
         """
         Lets the server know no more messages will be sent. If the client attempts to
-        call send() after calling close_send(), a freighter.errors.StreamClosed
+        call send() after calling close_send(), a freighter.exceptions.StreamClosed
         exception will be raised. close_send is idempotent. If the server has already
         closed the stream, close_send will do nothing.
 
@@ -134,7 +134,11 @@ class AsyncStream(AsyncStreamSenderCloser[RQ], AsyncStreamReceiver[RS], Protocol
     requests and responses.
     """
 
-    ...
+    async def close(self) -> None:
+        """Closes the connection without waiting for the server to end the stream.
+        Frees a stream that failed.
+        """
+        ...
 
 
 class Stream(StreamSenderCloser[RQ], StreamReceiver[RS], Protocol):
@@ -142,7 +146,11 @@ class Stream(StreamSenderCloser[RQ], StreamReceiver[RS], Protocol):
     Protocol for an entity that sends and receives a stream of requests and responses.
     """
 
-    ...
+    def close(self) -> None:
+        """Closes the connection without waiting for the server to end the stream.
+        Frees a stream that failed.
+        """
+        ...
 
 
 class AsyncStreamClient(AsyncTransport, Protocol):
@@ -196,5 +204,13 @@ class StreamClient(Transport, Protocol):
             check incoming responses.
         :returns: An open stream that can be used to issue requests and receive
             responses.
+        """
+        ...
+
+    def with_codec(self, codec: Codec) -> "StreamClient":
+        """Returns a client that encodes and decodes stream messages with codec. It
+        shares the target and middleware of this client.
+
+        :param codec: The codec for messages on streams that the new client opens.
         """
         ...

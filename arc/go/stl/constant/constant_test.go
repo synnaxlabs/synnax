@@ -27,6 +27,32 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// constantNode returns a constant node that holds value as type t.
+func constantNode(t types.Type, value any) ir.Node {
+	return ir.Node{
+		Type:   "constant",
+		Inputs: types.Params{{Name: "value", Type: t, Value: value}},
+	}
+}
+
+// newConstState builds the state of a graph that holds one i64 constant node.
+func newConstState(ctx SpecContext) *node.ProgramState {
+	GinkgoHelper()
+	g := graph.Graph{
+		Nodes:  []graph.Node{{Key: "const"}},
+		Inputs: map[string]msgpack.EncodedJSON{"const": {"type": "constant"}},
+		Functions: []ir.Function{{
+			Key: "constant",
+			Outputs: types.Params{
+				{Name: ir.DefaultOutputParam, Type: types.I64()},
+			},
+		}},
+	}
+	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
+	Expect(diagnostics.Ok()).To(BeTrue())
+	return MustSucceed(node.New(analyzed))
+}
+
 var _ = Describe("Constant", func() {
 	Describe("NewModule", func() {
 		It("Should create module", func() {
@@ -42,28 +68,11 @@ var _ = Describe("Constant", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			factory = constant.NewHost()
-			g := graph.Graph{
-				Nodes: []graph.Node{{Key: "const"}},
-				Inputs: map[string]msgpack.EncodedJSON{
-					"const": {"type": "constant"},
-				},
-				Functions: []ir.Function{{
-					Key: "constant",
-					Outputs: types.Params{
-						{Name: ir.DefaultOutputParam, Type: types.I64()},
-					},
-				}},
-			}
-			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue())
-			s = node.New(analyzed)
+			s = newConstState(ctx)
 		})
 		It("Should create constant for constant type", func() {
 			cfg := node.Config{
-				Node: ir.Node{
-					Type:   "constant",
-					Inputs: types.Params{{Name: "value", Type: types.I64(), Value: 42}},
-				},
+				Node:  constantNode(types.I64(), 42),
 				State: s.Node("const"),
 			}
 			Expect(MustSucceed(factory.Create(cfg))).ToNot(BeNil())
@@ -77,42 +86,21 @@ var _ = Describe("Constant", func() {
 		})
 		It("Should handle float64 value", func() {
 			cfg := node.Config{
-				Node: ir.Node{
-					Type: "constant",
-					Inputs: types.Params{{
-						Name:  "value",
-						Type:  types.F64(),
-						Value: 3.14,
-					}},
-				},
+				Node:  constantNode(types.F64(), 3.14),
 				State: s.Node("const"),
 			}
 			Expect(MustSucceed(factory.Create(cfg))).ToNot(BeNil())
 		})
 		It("Should handle int value", func() {
 			cfg := node.Config{
-				Node: ir.Node{
-					Type: "constant",
-					Inputs: types.Params{{
-						Name:  "value",
-						Type:  types.I64(),
-						Value: 100,
-					}},
-				},
+				Node:  constantNode(types.I64(), 100),
 				State: s.Node("const"),
 			}
 			Expect(MustSucceed(factory.Create(cfg))).ToNot(BeNil())
 		})
 		It("Should handle uint8 value", func() {
 			cfg := node.Config{
-				Node: ir.Node{
-					Type: "constant",
-					Inputs: types.Params{{
-						Name:  "value",
-						Type:  types.U8(),
-						Value: uint8(255),
-					}},
-				},
+				Node:  constantNode(types.U8(), uint8(255)),
 				State: s.Node("const"),
 			}
 			Expect(MustSucceed(factory.Create(cfg))).ToNot(BeNil())
@@ -127,30 +115,13 @@ var _ = Describe("Constant", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			factory = constant.NewHost()
-			g := graph.Graph{
-				Nodes: []graph.Node{{Key: "const"}},
-				Inputs: map[string]msgpack.EncodedJSON{
-					"const": {"type": "constant"},
-				},
-				Functions: []ir.Function{{
-					Key: "constant",
-					Outputs: types.Params{
-						{Name: ir.DefaultOutputParam, Type: types.I64()},
-					},
-				}},
-			}
-			inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue())
-			s = node.New(inter)
+			s = newConstState(ctx)
 			marked = nil
 		})
 
 		It("Should emit output on Next with int value", func(ctx SpecContext) {
 			cfg := node.Config{
-				Node: ir.Node{
-					Type:   "constant",
-					Inputs: types.Params{{Name: "value", Type: types.I64(), Value: 42}},
-				},
+				Node:  constantNode(types.I64(), 42),
 				State: s.Node("const"),
 			}
 			n := MustSucceed(factory.Create(cfg))
@@ -162,12 +133,7 @@ var _ = Describe("Constant", func() {
 
 		It("Should set output data on Next", func(ctx SpecContext) {
 			cfg := node.Config{
-				Node: ir.Node{
-					Type: "constant",
-					Inputs: types.Params{
-						{Name: "value", Type: types.I64(), Value: int64(100)},
-					},
-				},
+				Node:  constantNode(types.I64(), int64(100)),
 				State: s.Node("const"),
 			}
 			n := MustSucceed(factory.Create(cfg))
@@ -178,12 +144,7 @@ var _ = Describe("Constant", func() {
 
 		It("Should stamp the output time from the cycle", func(ctx SpecContext) {
 			cfg := node.Config{
-				Node: ir.Node{
-					Type: "constant",
-					Inputs: types.Params{
-						{Name: "value", Type: types.F64(), Value: 3.14},
-					},
-				},
+				Node:  constantNode(types.F64(), 3.14),
 				State: s.Node("const"),
 			}
 			n := MustSucceed(factory.Create(cfg))
@@ -204,12 +165,7 @@ var _ = Describe("Constant", func() {
 		DescribeTable("Should emit a stored non-finite value",
 			func(ctx SpecContext, value string, expected float64) {
 				cfg := node.Config{
-					Node: ir.Node{
-						Type: "constant",
-						Inputs: types.Params{
-							{Name: "value", Type: types.F64(), Value: value},
-						},
-					},
+					Node:  constantNode(types.F64(), value),
 					State: s.Node("const"),
 				}
 				constNode := s.Node("const")
@@ -230,12 +186,7 @@ var _ = Describe("Constant", func() {
 
 		It("Should handle float64 constant", func(ctx SpecContext) {
 			cfg := node.Config{
-				Node: ir.Node{
-					Type: "constant",
-					Inputs: types.Params{
-						{Name: "value", Type: types.F64(), Value: 2.718},
-					},
-				},
+				Node:  constantNode(types.F64(), 2.718),
 				State: s.Node("const"),
 			}
 			constNode := s.Node("const")
@@ -249,12 +200,7 @@ var _ = Describe("Constant", func() {
 
 		It("Should handle int32 constant", func(ctx SpecContext) {
 			cfg := node.Config{
-				Node: ir.Node{
-					Type: "constant",
-					Inputs: types.Params{
-						{Name: "value", Type: types.I32(), Value: int32(42)},
-					},
-				},
+				Node:  constantNode(types.I32(), int32(42)),
 				State: s.Node("const"),
 			}
 			constNode := s.Node("const")
@@ -268,12 +214,7 @@ var _ = Describe("Constant", func() {
 
 		It("Should handle uint8 constant", func(ctx SpecContext) {
 			cfg := node.Config{
-				Node: ir.Node{
-					Type: "constant",
-					Inputs: types.Params{
-						{Name: "value", Type: types.U8(), Value: uint8(255)},
-					},
-				},
+				Node:  constantNode(types.U8(), uint8(255)),
 				State: s.Node("const"),
 			}
 			constNode := s.Node("const")
@@ -318,14 +259,9 @@ var _ = Describe("Constant", func() {
 			}
 			inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			s = node.New(inter)
+			s = MustSucceed(node.New(inter))
 			cfg := node.Config{
-				Node: ir.Node{
-					Type: "constant",
-					Inputs: types.Params{
-						{Name: "value", Type: types.I64(), Value: int64(999)},
-					},
-				},
+				Node:  constantNode(types.I64(), int64(999)),
 				State: s.Node("const"),
 			}
 			constNode := s.Node("const")
@@ -346,10 +282,7 @@ var _ = Describe("Constant", func() {
 
 		It("Should handle zero value constant", func(ctx SpecContext) {
 			cfg := node.Config{
-				Node: ir.Node{
-					Type:   "constant",
-					Inputs: types.Params{{Name: "value", Type: types.I64(), Value: 0}},
-				},
+				Node:  constantNode(types.I64(), 0),
 				State: s.Node("const"),
 			}
 			constNode := s.Node("const")
@@ -363,12 +296,7 @@ var _ = Describe("Constant", func() {
 
 		It("Should handle negative value constant", func(ctx SpecContext) {
 			cfg := node.Config{
-				Node: ir.Node{
-					Type: "constant",
-					Inputs: types.Params{
-						{Name: "value", Type: types.I64(), Value: -42},
-					},
-				},
+				Node:  constantNode(types.I64(), -42),
 				State: s.Node("const"),
 			}
 			constNode := s.Node("const")
@@ -382,12 +310,7 @@ var _ = Describe("Constant", func() {
 
 		It("Should emit and mark changed on every Next call", func(ctx SpecContext) {
 			cfg := node.Config{
-				Node: ir.Node{
-					Type: "constant",
-					Inputs: types.Params{
-						{Name: "value", Type: types.I64(), Value: int64(42)},
-					},
-				},
+				Node:  constantNode(types.I64(), int64(42)),
 				State: s.Node("const"),
 			}
 			constNode := s.Node("const")
@@ -403,12 +326,7 @@ var _ = Describe("Constant", func() {
 
 		It("Should still emit after Reset", func(ctx SpecContext) {
 			cfg := node.Config{
-				Node: ir.Node{
-					Type: "constant",
-					Inputs: types.Params{
-						{Name: "value", Type: types.I64(), Value: int64(42)},
-					},
-				},
+				Node:  constantNode(types.I64(), int64(42)),
 				State: s.Node("const"),
 			}
 			constNode := s.Node("const")
@@ -428,12 +346,7 @@ var _ = Describe("Constant", func() {
 
 		It("Should stamp every Next from its own cycle", func(ctx SpecContext) {
 			cfg := node.Config{
-				Node: ir.Node{
-					Type: "constant",
-					Inputs: types.Params{
-						{Name: "value", Type: types.I64(), Value: int64(42)},
-					},
-				},
+				Node:  constantNode(types.I64(), int64(42)),
 				State: s.Node("const"),
 			}
 			constNode := s.Node("const")
@@ -455,12 +368,7 @@ var _ = Describe("Constant", func() {
 
 		It("Should overwrite a stale output value on Next", func(ctx SpecContext) {
 			cfg := node.Config{
-				Node: ir.Node{
-					Type: "constant",
-					Inputs: types.Params{
-						{Name: "value", Type: types.I64(), Value: int64(42)},
-					},
-				},
+				Node:  constantNode(types.I64(), int64(42)),
 				State: s.Node("const"),
 			}
 			constNode := s.Node("const")
@@ -497,7 +405,7 @@ var _ = Describe("Constant", func() {
 				}},
 				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: valueType}},
 			}
-			state := node.New(ir.IR{Nodes: ir.Nodes{v, n}})
+			state := MustSucceed(node.New(ir.IR{Nodes: ir.Nodes{v, n}}))
 			cfg := node.Config{Node: n, State: state.Node("n")}
 			return cfg, state
 		}

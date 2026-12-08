@@ -42,7 +42,7 @@ class TestLinePlot:
                         "key": str(uuid4()),
                         "y_axis": "y1",
                         "y_channel": 2,
-                        "color": "#ff0000",
+                        "color": {"type": "fixed", "value": "#ff0000"},
                         "detail": "high",
                     }
                 ],
@@ -60,6 +60,7 @@ class TestLinePlot:
         )
         assert p.channels.y1 == [2, 3]
         assert p.lines[0].detail == "high"
+        assert p.lines[0].color == sy.color.FixedRef(value=sy.color.Color("#ff0000"))
         assert p.lines[0].x_channel == 0
         assert p.rules[0].line_width == 1
         assert p.ranges[0] == ranger.KeyRef(key=range_key)
@@ -160,17 +161,6 @@ class TestClient:
         client.line_plots.create(name="Other", project=other.key)
         retrieved = client.line_plots.retrieve(projects=[project.key])
         assert {r.key for r in retrieved} == {a.key, b.key}
-
-    def test_retrieve_by_range_without_line_plots(
-        self, client: sy.Synnax, project: sy.Project
-    ) -> None:
-        """Should return no line plots when the range owns none."""
-        client.line_plots.create(name="Project Owned", project=project.key)
-        rng = client.ranges.create(
-            name="Empty Range",
-            time_range=sy.TimeStamp.now().span_range(sy.TimeSpan.SECOND),
-        )
-        assert client.line_plots.retrieve(ranges=[rng.key]) == []
 
     def test_retrieve_by_group(self, client: sy.Synnax, project: sy.Project) -> None:
         """Should filter the line plots by group."""

@@ -7,21 +7,25 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/feature/log/Controls.css";
+
+import { Badge } from "@synnaxlabs/lyra/badge";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Log as Base } from "@synnaxlabs/pluto";
 import { location } from "@synnaxlabs/x";
-import { memo, type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
-export const Controls = memo((): ReactElement => {
+export const Controls = (): ReactElement => {
   const key = Base.useKey();
   const hold = Session.Log.useSelectHold();
+  const newLines = Base.useNewLines();
   const dispatch = Session.useDispatch();
   const handleHoldChange = (hold: boolean): void => {
     dispatch(Session.Log.setHold({ key, hold }));
@@ -38,13 +42,18 @@ export const Controls = memo((): ReactElement => {
         tooltip={
           <Text.Text level="small" color={11}>
             {`${hold ? "Resume" : "Pause"} scrolling`}
-            <Triggers.Text trigger={Base.PAUSE_TRIGGER} level="small" />
+            <Shortcut.Text command={Base.HOLD_COMMAND} level="small" />
           </Text.Text>
         }
       >
         {hold ? <Icon.Play /> : <Icon.Pause />}
+        {hold && newLines > 0 && (
+          <Badge.Badge status="success" className={CSS.BE("log-controls", "new-lines")}>
+            {`${newLines} new ${newLines === 1 ? "line" : "lines"}`}
+          </Badge.Badge>
+        )}
       </Button.Toggle>
     </Vis.Controls>
   );
-});
+};
 Controls.displayName = "Controls";

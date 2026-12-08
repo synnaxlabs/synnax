@@ -20,10 +20,13 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/internal/testutil/opfs"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/x/encoding/json"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -38,11 +41,9 @@ var _ = Describe("TruncateToIndex", func() {
 			BeforeEach(func(ctx SpecContext) {
 				fs = WrapFaultyFS(openFS())
 				indexDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("index")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("index")),
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
-						Name:     "index",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 					},
@@ -54,11 +55,9 @@ var _ = Describe("TruncateToIndex", func() {
 			openData := func(ctx SpecContext, data telem.Series) *unary.DB {
 				GinkgoHelper()
 				db := MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("data")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("data")),
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
-						Name:     "data",
 						DataType: data.DataType,
 						Index:    indexDB.Channel().Key,
 					},
@@ -83,8 +82,9 @@ var _ = Describe("TruncateToIndex", func() {
 				"Should truncate a domain that holds more samples than its index",
 				func(ctx SpecContext, data, expected telem.Series) {
 					dataDB := openData(ctx, data)
-					Expect(indexDB.Delete(
+					Expect(deleteRange(
 						ctx,
+						indexDB,
 						(14 * telem.SecondTS).Range(20*telem.SecondTS),
 					)).To(Succeed())
 					Expect(ReadUnary(ctx, dataDB, tr)).Error().
@@ -92,7 +92,7 @@ var _ = Describe("TruncateToIndex", func() {
 					Expect(dataDB.TruncateToIndex(ctx)).To(Succeed())
 					frame := MustSucceed(ReadUnary(ctx, dataDB, tr))
 					Expect(frame.Count()).To(Equal(1))
-					Expect(frame.SeriesAt(0)).To(telem.MatchSeriesData(expected))
+					Expect(frame.SeriesAt(0)).To(MatchSeriesData(expected))
 					Expect(frame.SeriesAt(0).TimeRange).To(Equal(
 						(10 * telem.SecondTS).Range(14 * telem.SecondTS),
 					))
@@ -123,8 +123,9 @@ var _ = Describe("TruncateToIndex", func() {
 			DescribeTable("Should copy the samples it cuts to a file",
 				func(ctx SpecContext, data, cut telem.Series) {
 					dataDB := openData(ctx, data)
-					Expect(indexDB.Delete(
+					Expect(deleteRange(
 						ctx,
+						indexDB,
 						(14 * telem.SecondTS).Range(20*telem.SecondTS),
 					)).To(Succeed())
 					Expect(dataDB.TruncateToIndex(ctx)).To(Succeed())
@@ -143,7 +144,7 @@ var _ = Describe("TruncateToIndex", func() {
 
 			It("Should copy a domain that it removes to a file", func(ctx SpecContext) {
 				dataDB := openData(ctx, telem.NewSeriesV[int64](1, 2, 3))
-				Expect(indexDB.Delete(ctx, tr)).To(Succeed())
+				Expect(deleteRange(ctx, indexDB, tr)).To(Succeed())
 				Expect(dataDB.TruncateToIndex(ctx)).To(Succeed())
 				Expect(quarantined(10*telem.SecondTS, 12*telem.SecondTS+1)).
 					To(Equal(telem.NewSeriesV[int64](1, 2, 3).Data))
@@ -152,8 +153,9 @@ var _ = Describe("TruncateToIndex", func() {
 			It("Should not overwrite an earlier file for the same cut",
 				func(ctx SpecContext) {
 					dataDB := openData(ctx, telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6))
-					Expect(indexDB.Delete(
+					Expect(deleteRange(
 						ctx,
+						indexDB,
 						(14 * telem.SecondTS).Range(20*telem.SecondTS),
 					)).To(Succeed())
 					name := fmt.Sprintf(
@@ -177,8 +179,9 @@ var _ = Describe("TruncateToIndex", func() {
 			It("Should copy to a new file when an earlier one of the same size differs",
 				func(ctx SpecContext) {
 					dataDB := openData(ctx, telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6))
-					Expect(indexDB.Delete(
+					Expect(deleteRange(
 						ctx,
+						indexDB,
 						(14 * telem.SecondTS).Range(20*telem.SecondTS),
 					)).To(Succeed())
 					name := fmt.Sprintf(
@@ -204,8 +207,9 @@ var _ = Describe("TruncateToIndex", func() {
 				"Should reuse the file of a truncation that failed",
 				func(ctx SpecContext) {
 					dataDB := openData(ctx, telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6))
-					Expect(indexDB.Delete(
+					Expect(deleteRange(
 						ctx,
+						indexDB,
 						(14 * telem.SecondTS).Range(20*telem.SecondTS),
 					)).To(Succeed())
 					fs.SetOptions(WithFailWriteAt())
@@ -225,8 +229,9 @@ var _ = Describe("TruncateToIndex", func() {
 			It("Should replace a temporary file that an earlier copy left",
 				func(ctx SpecContext) {
 					dataDB := openData(ctx, telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6))
-					Expect(indexDB.Delete(
+					Expect(deleteRange(
 						ctx,
+						indexDB,
 						(14 * telem.SecondTS).Range(20*telem.SecondTS),
 					)).To(Succeed())
 					tmp := fmt.Sprintf(
@@ -250,8 +255,9 @@ var _ = Describe("TruncateToIndex", func() {
 			DescribeTable("Should not truncate when the copy fails",
 				func(ctx SpecContext, fault FaultyFSOption) {
 					dataDB := openData(ctx, telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6))
-					Expect(indexDB.Delete(
+					Expect(deleteRange(
 						ctx,
+						indexDB,
 						(14 * telem.SecondTS).Range(20*telem.SecondTS),
 					)).To(Succeed())
 					fs.SetOptions(fault)
@@ -286,17 +292,41 @@ var _ = Describe("TruncateToIndex", func() {
 				Entry("on write", WithFailWrite()),
 			)
 
+			It("Should not truncate when the directory sync fails",
+				func(ctx SpecContext) {
+					written := openData(ctx, telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6))
+					Expect(written.Close()).To(Succeed())
+					Expect(deleteRange(
+						ctx,
+						indexDB,
+						(14 * telem.SecondTS).Range(20*telem.SecondTS),
+					)).To(Succeed())
+					data := opfs.New(MustSucceed(fs.Sub("data")))
+					dataDB := MustOpen(unary.Open(ctx, unary.Config{
+						FS:              data,
+						Channel:         written.Channel(),
+						Instrumentation: PanicLogger(),
+					}))
+					dataDB.SetIndex(indexDB.Index())
+					data.FailSyncDir(ErrFault)
+					Expect(dataDB.TruncateToIndex(ctx)).To(MatchError(ErrFault))
+					data.FailSyncDir(nil)
+					Expect(ReadUnary(ctx, dataDB, tr)).Error().
+						To(MatchError(index.ErrDiscontinuous))
+				},
+			)
+
 			It("Should name the channel and the domain when it fails",
 				func(ctx SpecContext) {
 					written := openData(ctx, telem.NewSeriesV("a", "b", "c", "d"))
 					Expect(written.Close()).To(Succeed())
-					Expect(indexDB.Delete(
+					Expect(deleteRange(
 						ctx,
+						indexDB,
 						(12 * telem.SecondTS).Range(20*telem.SecondTS),
 					)).To(Succeed())
 					dataDB := MustOpen(unary.Open(ctx, unary.Config{
 						FS:              MustSucceed(fs.Sub("data")),
-						MetaCodec:       json.Codec,
 						Channel:         written.Channel(),
 						Instrumentation: PanicLogger(),
 					}))
@@ -316,8 +346,9 @@ var _ = Describe("TruncateToIndex", func() {
 
 			It("Should name the domain when the delete fails", func(ctx SpecContext) {
 				dataDB := openData(ctx, telem.NewSeriesV[int64](1, 2, 3, 4))
-				Expect(indexDB.Delete(
+				Expect(deleteRange(
 					ctx,
+					indexDB,
 					(12 * telem.SecondTS).Range(20*telem.SecondTS),
 				)).To(Succeed())
 				fs.SetOptions(WithFailWriteAt())
@@ -334,11 +365,9 @@ var _ = Describe("TruncateToIndex", func() {
 			It("Should name the domain when reading the index fails",
 				func(ctx SpecContext) {
 					dataDB := MustOpen(unary.Open(ctx, unary.Config{
-						FS:        MustSucceed(fs.Sub("data")),
-						MetaCodec: json.Codec,
+						FS: MustSucceed(fs.Sub("data")),
 						Channel: channel.Channel{
 							Key:      GenerateChannelKey(),
-							Name:     "data",
 							DataType: telem.Int64T,
 							Index:    indexDB.Channel().Key,
 						},
@@ -357,8 +386,9 @@ var _ = Describe("TruncateToIndex", func() {
 						12*telem.SecondTS,
 						telem.NewSeriesV[int64](1, 2),
 					)).To(Succeed())
-					Expect(indexDB.Delete(
+					Expect(deleteRange(
 						ctx,
+						indexDB,
 						(13 * telem.SecondTS).Range(20*telem.SecondTS),
 					)).To(Succeed())
 					fs.SetOptions(WithFailReadAt())
@@ -374,9 +404,10 @@ var _ = Describe("TruncateToIndex", func() {
 			It("Should remove a domain whose start no index domain holds",
 				func(ctx SpecContext) {
 					dataDB := openData(ctx, telem.NewSeriesV[int64](1, 2, 3))
-					Expect(indexDB.Delete(ctx, tr)).To(Succeed())
+					Expect(deleteRange(ctx, indexDB, tr)).To(Succeed())
 					Expect(dataDB.TruncateToIndex(ctx)).To(Succeed())
-					Expect(dataDB.HasDataFor(ctx, telem.TimeRangeMax)).To(BeFalse())
+					Expect(hasDataFor(ctx,
+						dataDB, telem.TimeRangeMax)).To(BeFalse())
 				},
 			)
 
@@ -386,7 +417,7 @@ var _ = Describe("TruncateToIndex", func() {
 				frame := MustSucceed(ReadUnary(ctx, dataDB, tr))
 				Expect(frame.Count()).To(Equal(1))
 				Expect(frame.SeriesAt(0)).To(
-					telem.MatchSeriesData(telem.NewSeriesV[int64](1, 2, 3)),
+					MatchSeriesData(telem.NewSeriesV[int64](1, 2, 3)),
 				)
 			})
 
@@ -400,9 +431,85 @@ var _ = Describe("TruncateToIndex", func() {
 				Expect(indexDB.TruncateToIndex(ctx)).To(Succeed())
 				frame := MustSucceed(ReadUnary(ctx, indexDB, tr))
 				Expect(frame.SeriesAt(0)).To(
-					telem.MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)),
+					MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)),
 				)
 			})
 		})
 	}
+
+	Context("Power loss", func() {
+		var (
+			disk   *fault.FS
+			dataDB *unary.DB
+			name   = fmt.Sprintf(
+				"%d-%d.truncated",
+				12*telem.SecondTS,
+				13*telem.SecondTS+1,
+			)
+			cut = telem.NewSeriesV[int64](3, 4).Data
+		)
+		BeforeEach(func(ctx SpecContext) {
+			disk = MustSucceed(fault.New(fault.Config{}))
+			indexDB := MustOpen(unary.Open(ctx, unary.Config{
+				FS: MustSucceed(disk.Sub("index")),
+				Channel: channel.Channel{
+					Key:      GenerateChannelKey(),
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				},
+				Instrumentation: PanicLogger(),
+			}))
+			dataDB = MustOpen(unary.Open(ctx, unary.Config{
+				FS: MustSucceed(disk.Sub("data")),
+				Channel: channel.Channel{
+					Key:      GenerateChannelKey(),
+					DataType: telem.Int64T,
+					Index:    indexDB.Channel().Key,
+				},
+				Instrumentation: PanicLogger(),
+			}))
+			dataDB.SetIndex(indexDB.Index())
+			Expect(unary.Write(
+				ctx,
+				indexDB,
+				10*telem.SecondTS,
+				telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+			)).To(Succeed())
+			Expect(unary.Write(
+				ctx,
+				dataDB,
+				10*telem.SecondTS,
+				telem.NewSeriesV[int64](1, 2, 3, 4),
+			)).To(Succeed())
+			Expect(deleteRange(
+				ctx,
+				indexDB,
+				(12 * telem.SecondTS).Range(20*telem.SecondTS),
+			)).To(Succeed())
+			disk.Writeback()
+		})
+		// crashed reads the copy of the cut as a power loss leaves it now.
+		crashed := func() ([]byte, error) {
+			GinkgoHelper()
+			image := MustSucceed(disk.Crash(fault.CrashConfig{}))
+			return xfs.ReadFile(MustSucceed(image.Sub("data")), name)
+		}
+
+		It("Should keep the copy of a cut", func(ctx SpecContext) {
+			Expect(dataDB.TruncateToIndex(ctx)).To(Succeed())
+			Expect(crashed()).To(Equal(cut))
+		})
+
+		It("Should keep a copy that it reuses", func(ctx SpecContext) {
+			f := MustSucceed(MustSucceed(disk.Sub("data")).Open(
+				name,
+				os.O_CREATE|os.O_WRONLY,
+			))
+			Expect(f.Write(cut)).To(Equal(len(cut)))
+			Expect(f.Sync()).To(Succeed())
+			Expect(f.Close()).To(Succeed())
+			Expect(dataDB.TruncateToIndex(ctx)).To(Succeed())
+			Expect(crashed()).To(Equal(cut))
+		})
+	})
 })

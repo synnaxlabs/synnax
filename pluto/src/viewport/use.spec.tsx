@@ -7,47 +7,44 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { box, location, xy } from "@synnaxlabs/x";
+import { type bounds, box, location, xy } from "@synnaxlabs/x";
 import { act, fireEvent, renderHook } from "@testing-library/react";
-import { type PropsWithChildren, type ReactElement, type RefObject } from "react";
+import type { PropsWithChildren, ReactElement, RefObject } from "react";
 import { afterEach, assert, describe, expect, it, type Mock, vi } from "vitest";
 
-import {
-  PAN_DEFAULT_TRIGGERS,
-  SELECT_DEFAULT_TRIGGERS,
-  use,
-  type UseEvent,
-  type UseHandler,
-  type UseProps,
-  type UseRefValue,
-  type UseReturn,
-} from "@/viewport/use";
+import { Viewport } from "@/viewport";
 
-const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
-  <Triggers.Provider>{children}</Triggers.Provider>
-);
+const Wrapper = ({ children }: PropsWithChildren): ReactElement => <>{children}</>;
 
 const CANVAS = box.construct(0, 0, 100, 100);
-// Mirrors the hook's default `initial`. Note that it is top-left rooted, unlike the
-// bottom-left rooted box.DECIMAL that a zoom reset installs.
+// Mirrors the hook's default `initial`. It is top-left rooted, unlike the bottom-left
+// rooted box.DECIMAL that a zoom reset installs.
 const DEFAULT_VIEWPORT = box.construct(0, 0, 1, 1, location.TOP_LEFT);
 
-const SHIFT = "ShiftLeft";
-const CONTROL = "ControlLeft";
-const ALT = "AltLeft";
+// Each pointer event names the keys held during it.
+interface Held {
+  shiftKey?: boolean;
+  altKey?: boolean;
+  ctrlKey?: boolean;
+}
 
-const MIDDLE = { button: Triggers.MOUSE_MIDDLE_NUMBER };
-const RIGHT = { button: Triggers.MOUSE_RIGHT_NUMBER };
+const SHIFT: Held = { shiftKey: true };
+const ALT: Held = { altKey: true };
+const CONTROL: Held = { ctrlKey: true };
+
+const LEFT_BUTTON = 0;
+const MIDDLE = { button: 1 };
+const RIGHT = { button: 2 };
 
 interface Handle {
   canvas: HTMLDivElement;
   measure: Mock<typeof HTMLElement.prototype.getBoundingClientRect>;
-  onChange: Mock<UseHandler>;
-  result: { current: UseReturn };
-  rerender: (props: UseProps) => void;
-  ref: RefObject<UseRefValue | undefined>;
+  onChange: Mock<Viewport.UseHandler>;
+  result: { current: Viewport.UseReturn };
+  rerender: (props: Viewport.UseProps) => void;
+  ref: RefObject<Viewport.UseRefValue | undefined>;
 }
 
 const canvases: HTMLElement[] = [];
@@ -57,9 +54,9 @@ afterEach(() => {
   canvases.length = 0;
 });
 
-const setup = (props: UseProps = {}, canvasBox: box.Box = CANVAS): Handle => {
-  const onChange = vi.fn<UseHandler>();
-  const ref: RefObject<UseRefValue | undefined> = { current: undefined };
+const setup = (props: Viewport.UseProps = {}, canvasBox: box.Box = CANVAS): Handle => {
+  const onChange = vi.fn<Viewport.UseHandler>();
+  const ref: RefObject<Viewport.UseRefValue | undefined> = { current: undefined };
   const canvas = document.createElement("div");
   const measure = mockBoundingClientRect(
     box.top(canvasBox),
@@ -71,14 +68,19 @@ const setup = (props: UseProps = {}, canvasBox: box.Box = CANVAS): Handle => {
   document.body.appendChild(canvas);
   canvases.push(canvas);
   const { result, rerender } = renderHook(
-    (p: UseProps) => use({ onChange, ref, ...p }),
+    (p: Viewport.UseProps) => {
+      const value = Viewport.use({ onChange, ref, ...p });
+      // The canvas binds its drag listener in an effect, so it takes the element as a
+      // rendered canvas does: before the effects run.
+      value.ref.current = canvas;
+      return value;
+    },
     { wrapper: Wrapper, initialProps: props },
   );
-  result.current.ref.current = canvas;
   return { canvas, measure, onChange, result, rerender, ref };
 };
 
-const lastEvent = (onChange: Mock<UseHandler>): UseEvent => {
+const lastEvent = (onChange: Mock<Viewport.UseHandler>): Viewport.UseEvent => {
   const call = onChange.mock.lastCall;
   assert(call != null, "expected onChange to have been called");
   return call[0];
@@ -86,40 +88,51 @@ const lastEvent = (onChange: Mock<UseHandler>): UseEvent => {
 
 const client = ({ x, y }: xy.XY) => ({ clientX: x, clientY: y });
 
-const press = (canvas: HTMLElement, at: xy.XY, button = Triggers.MOUSE_LEFT_NUMBER) => {
-  fireEvent.mouseMove(document.body, client(at));
-  fireEvent.mouseDown(canvas, { ...client(at), button });
-};
+// A move has no button of its own, as PointerEvent.button reports it.
+const NO_BUTTON = -1;
 
-const move = (to: xy.XY) => fireEvent.mouseMove(document.body, client(to));
+const pointer = (at: xy.XY, button: number, held: Held) => ({
+  pointerId: 1,
+  isPrimary: true,
+  button,
+  ...client(at),
+  ...held,
+});
 
-const release = (canvas: HTMLElement, at: xy.XY, button = Triggers.MOUSE_LEFT_NUMBER) =>
-  fireEvent.mouseUp(canvas, { ...client(at), button });
+const press = (canvas: HTMLElement, at: xy.XY, button = LEFT_BUTTON, held: Held = {}) =>
+  fireEvent.pointerDown(canvas, pointer(at, button, held));
+
+// The canvas captures the pointer of a drag, so each move goes to the canvas.
+const move = (canvas: HTMLElement, to: xy.XY, held: Held = {}) =>
+  fireEvent.pointerMove(canvas, pointer(to, NO_BUTTON, held));
+
+const release = (
+  canvas: HTMLElement,
+  at: xy.XY,
+  button = LEFT_BUTTON,
+  held: Held = {},
+) => fireEvent.pointerUp(canvas, pointer(at, button, held));
 
 interface DragOptions {
   button?: number;
-  keys?: string[];
+  held?: Held;
 }
 
 const drag = (
   canvas: HTMLElement,
   from: xy.XY,
   to: xy.XY,
-  { button, keys = [] }: DragOptions = {},
+  { button, held = {} }: DragOptions = {},
 ) => {
-  keys.forEach((code) => fireEvent.keyDown(document.body, { code }));
-  press(canvas, from, button);
-  move(to);
-  release(canvas, to, button);
-  keys.toReversed().forEach((code) => fireEvent.keyUp(document.body, { code }));
+  press(canvas, from, button, held);
+  move(canvas, to, held);
+  release(canvas, to, button, held);
 };
 
-// The hook never returns its viewport. A cancel trigger echoes the current viewport
-// back through onChange untouched, which is the only way to read it.
-const readViewport = ({ canvas, onChange }: Handle): box.Box => {
-  move(box.center(box.construct(canvas)));
-  fireEvent.keyDown(document.body, { code: "Escape" });
-  fireEvent.keyUp(document.body, { code: "Escape" });
+// The hook never returns its viewport. A cancel echoes the current viewport back
+// through onChange untouched, which is the only way to read it.
+const readViewport = ({ result, onChange }: Handle): box.Box => {
+  act(() => result.current.cancel());
   return lastEvent(onChange).box;
 };
 
@@ -133,7 +146,7 @@ describe("viewport/use", () => {
 
     it("should treat a left drag with Shift as a pan", () => {
       const h = setup();
-      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { keys: [SHIFT] });
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: SHIFT });
       expect(lastEvent(h.onChange).mode).toEqual("pan");
     });
 
@@ -145,43 +158,40 @@ describe("viewport/use", () => {
 
     it("should treat a left drag with Alt as a select", () => {
       const h = setup();
-      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { keys: [ALT] });
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
       expect(lastEvent(h.onChange).mode).toEqual("select");
     });
 
     it("should treat a left drag with Control as a zoom reset", () => {
       const h = setup();
-      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { keys: [CONTROL] });
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: CONTROL });
       expect(lastEvent(h.onChange).mode).toEqual("zoomReset");
     });
 
-    it("should treat Escape as a cancel", () => {
+    it("should report a cancel", () => {
       const h = setup();
-      move({ x: 50, y: 50 });
-      fireEvent.keyDown(document.body, { code: "Escape" });
+      act(() => h.result.current.cancel());
       expect(lastEvent(h.onChange).mode).toEqual("cancel");
     });
 
     it("should commit the mode held at release, not at press", () => {
       const h = setup();
       press(h.canvas, { x: 20, y: 20 });
-      move({ x: 80, y: 80 });
+      move(h.canvas, { x: 80, y: 80 });
       // The in-flight drag keeps previewing the zoom it started as.
       expect(box.areaIsZero(h.result.current.maskBox)).toBe(false);
-      fireEvent.keyDown(document.body, { code: SHIFT });
-      release(h.canvas, { x: 80, y: 80 });
-      fireEvent.keyUp(document.body, { code: SHIFT });
+      release(h.canvas, { x: 80, y: 80 }, LEFT_BUTTON, SHIFT);
       expect(lastEvent(h.onChange).mode).toEqual("pan");
     });
 
-    it("should use the default mode when no trigger matches", () => {
-      const h = setup({ triggers: PAN_DEFAULT_TRIGGERS });
+    it("should start a bare left drag in the first mode of the gestures", () => {
+      const h = setup({ gestures: Viewport.PAN_GESTURES });
       drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 });
       expect(lastEvent(h.onChange).mode).toEqual("pan");
     });
 
-    it("should honor a select default trigger set", () => {
-      const h = setup({ triggers: SELECT_DEFAULT_TRIGGERS });
+    it("should honor the select gestures", () => {
+      const h = setup({ gestures: Viewport.SELECT_GESTURES });
       drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 });
       expect(lastEvent(h.onChange).mode).toEqual("select");
     });
@@ -224,7 +234,7 @@ describe("viewport/use", () => {
     it("should clear the mask once the zoom commits", () => {
       const h = setup();
       press(h.canvas, { x: 20, y: 20 });
-      move({ x: 80, y: 80 });
+      move(h.canvas, { x: 80, y: 80 });
       expect(box.areaIsZero(h.result.current.maskBox)).toBe(false);
       release(h.canvas, { x: 80, y: 80 });
       expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
@@ -244,7 +254,7 @@ describe("viewport/use", () => {
   describe("pan", () => {
     it("should translate the viewport opposite the drag", () => {
       const h = setup();
-      drag(h.canvas, { x: 20, y: 20 }, { x: 60, y: 50 }, { keys: [SHIFT] });
+      drag(h.canvas, { x: 20, y: 20 }, { x: 60, y: 50 }, { held: SHIFT });
       const b = lastEvent(h.onChange).box;
       expect(box.left(b)).toBeCloseTo(-0.4);
       expect(box.right(b)).toBeCloseTo(0.6);
@@ -254,22 +264,19 @@ describe("viewport/use", () => {
 
     it("should never paint a mask", () => {
       const h = setup();
-      fireEvent.keyDown(document.body, { code: SHIFT });
-      press(h.canvas, { x: 20, y: 20 });
-      move({ x: 80, y: 80 });
+      press(h.canvas, { x: 20, y: 20 }, LEFT_BUTTON, SHIFT);
+      move(h.canvas, { x: 80, y: 80 }, SHIFT);
       expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
-      release(h.canvas, { x: 80, y: 80 });
-      fireEvent.keyUp(document.body, { code: SHIFT });
+      release(h.canvas, { x: 80, y: 80 }, LEFT_BUTTON, SHIFT);
     });
 
     it("should ignore cursor movement below the translation threshold", () => {
       const h = setup();
-      fireEvent.keyDown(document.body, { code: SHIFT });
-      press(h.canvas, { x: 50, y: 50 });
+      press(h.canvas, { x: 50, y: 50 }, LEFT_BUTTON, SHIFT);
       expect(h.onChange).toHaveBeenCalledTimes(1);
-      move({ x: 51, y: 50 });
+      move(h.canvas, { x: 51, y: 50 }, SHIFT);
       expect(h.onChange).toHaveBeenCalledTimes(1);
-      move({ x: 60, y: 50 });
+      move(h.canvas, { x: 60, y: 50 }, SHIFT);
       expect(h.onChange).toHaveBeenCalledTimes(2);
       expect(lastEvent(h.onChange).stage).toEqual("during");
     });
@@ -278,7 +285,7 @@ describe("viewport/use", () => {
   describe("select", () => {
     it("should emit the selected region without moving the viewport", () => {
       const h = setup();
-      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { keys: [ALT] });
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
       const b = lastEvent(h.onChange).box;
       expect(box.left(b)).toBeCloseTo(0.2);
       expect(box.right(b)).toBeCloseTo(0.8);
@@ -287,14 +294,14 @@ describe("viewport/use", () => {
 
     it("should leave the mask up after the selection commits", () => {
       const h = setup();
-      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { keys: [ALT] });
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
       expect(box.areaIsZero(h.result.current.maskBox)).toBe(false);
     });
 
     it("should clear the mask on cancel", () => {
       const h = setup();
-      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { keys: [ALT] });
-      fireEvent.keyDown(document.body, { code: "Escape" });
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      act(() => h.result.current.cancel());
       expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
       expect(lastEvent(h.onChange).mode).toEqual("cancel");
     });
@@ -343,7 +350,7 @@ describe("viewport/use", () => {
     it("should not paint a mask for a sub-threshold drag", () => {
       const h = setup();
       press(h.canvas, { x: 50, y: 50 });
-      move({ x: 52, y: 52 });
+      move(h.canvas, { x: 52, y: 52 });
       expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
       release(h.canvas, { x: 52, y: 52 });
     });
@@ -351,9 +358,9 @@ describe("viewport/use", () => {
     it("should clear the mask when a zoom drag shrinks below the minimum span", () => {
       const h = setup();
       press(h.canvas, { x: 50, y: 50 });
-      move({ x: 80, y: 50 });
+      move(h.canvas, { x: 80, y: 50 });
       expect(box.areaIsZero(h.result.current.maskBox)).toBe(false);
-      move({ x: 55, y: 50 });
+      move(h.canvas, { x: 55, y: 50 });
       expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
       release(h.canvas, { x: 55, y: 50 });
       expect(lastEvent(h.onChange).mode).toEqual("click");
@@ -367,7 +374,7 @@ describe("viewport/use", () => {
     ])("should report a %s zoom drag as a click", (_, to) => {
       const h = setup();
       press(h.canvas, { x: 50, y: 50 });
-      move(to);
+      move(h.canvas, to);
       expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
       release(h.canvas, to);
       expect(h.onChange).toHaveBeenCalledTimes(1);
@@ -379,7 +386,7 @@ describe("viewport/use", () => {
     it("should report a zoom drag off the canvas edge as a click", () => {
       const h = setup();
       press(h.canvas, { x: 96, y: 50 });
-      move({ x: 120, y: 50 });
+      move(h.canvas, { x: 120, y: 50 });
       expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
       release(h.canvas, { x: 120, y: 50 });
       const e = lastEvent(h.onChange);
@@ -398,7 +405,7 @@ describe("viewport/use", () => {
 
     it("should not treat a pan smaller than the minimum zoom span as a click", () => {
       const h = setup();
-      drag(h.canvas, { x: 50, y: 50 }, { x: 57, y: 50 }, { keys: [SHIFT] });
+      drag(h.canvas, { x: 50, y: 50 }, { x: 57, y: 50 }, { held: SHIFT });
       const { box: b, mode } = lastEvent(h.onChange);
       expect(mode).toEqual("pan");
       expect(box.left(b)).toBeCloseTo(-0.07);
@@ -406,7 +413,7 @@ describe("viewport/use", () => {
 
     it("should not treat a select smaller than the minimum zoom span as a click", () => {
       const h = setup();
-      drag(h.canvas, { x: 50, y: 50 }, { x: 57, y: 50 }, { keys: [ALT] });
+      drag(h.canvas, { x: 50, y: 50 }, { x: 57, y: 50 }, { held: ALT });
       const { box: b, mode } = lastEvent(h.onChange);
       expect(mode).toEqual("select");
       expect(box.left(b)).toBeCloseTo(0.5);
@@ -418,7 +425,7 @@ describe("viewport/use", () => {
     it("should restore the decimal viewport", () => {
       const h = setup();
       drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 });
-      drag(h.canvas, { x: 50, y: 50 }, { x: 50, y: 50 }, { keys: [CONTROL] });
+      drag(h.canvas, { x: 50, y: 50 }, { x: 50, y: 50 }, { held: CONTROL });
       expect(lastEvent(h.onChange).box).toEqual(box.DECIMAL);
       expect(readViewport(h)).toEqual(box.DECIMAL);
     });
@@ -437,6 +444,157 @@ describe("viewport/use", () => {
     });
   });
 
+  describe("bounded select", () => {
+    const BOUND = { lower: 0.3, upper: 0.6 };
+    // Bounds each select drag to BOUND, and resolves only when settle is called.
+    const bounded = () => {
+      const starts: number[] = [];
+      let resolve = (): void => {};
+      const h = setup({
+        selectBound: async (x) => {
+          starts.push(x);
+          await new Promise<void>((r) => (resolve = r));
+          return BOUND;
+        },
+      });
+      const settle = async () => {
+        await act(async () => resolve());
+      };
+      return { h, starts, settle };
+    };
+
+    it("should report the x where a select drag starts", () => {
+      const { h, starts } = bounded();
+      drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      expect(starts).toHaveLength(1);
+      expect(starts[0]).toBeCloseTo(0.4);
+    });
+
+    it("should commit a select drag only once its bound arrives", async () => {
+      const { h, settle } = bounded();
+      drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      expect(h.onChange).not.toHaveBeenCalled();
+      await settle();
+      const b = lastEvent(h.onChange).box;
+      expect(box.left(b)).toBeCloseTo(0.4);
+      expect(box.right(b)).toBeCloseTo(0.6);
+      expect(box.right(h.result.current.maskBox)).toBeCloseTo(60);
+    });
+
+    it("should end a select drag exactly at its bound", async () => {
+      // Rounds up past the bound to six places.
+      const upper = 0.6000006;
+      const h = setup({ selectBound: async () => ({ lower: 0, upper }) });
+      drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      await act(async () => {});
+      expect(box.right(lastEvent(h.onChange).box)).toBe(upper);
+    });
+
+    it("should stop the mask at the bound during the drag", async () => {
+      const { h, settle } = bounded();
+      press(h.canvas, { x: 50, y: 20 }, LEFT_BUTTON, ALT);
+      await settle();
+      move(h.canvas, { x: 5, y: 80 }, ALT);
+      expect(box.left(h.result.current.maskBox)).toBeCloseTo(30);
+      expect(box.right(h.result.current.maskBox)).toBeCloseTo(50);
+      release(h.canvas, { x: 5, y: 80 }, LEFT_BUTTON, ALT);
+    });
+
+    it("should commit each select drag with its own bound", async () => {
+      const resolvers: Array<(b: bounds.Bounds) => void> = [];
+      const h = setup({
+        selectBound: async () => await new Promise((r) => resolvers.push(r)),
+      });
+      drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      press(h.canvas, { x: 10, y: 20 }, LEFT_BUTTON, ALT);
+      await act(async () => resolvers[1]({ lower: 0, upper: 0.2 }));
+      await act(async () => resolvers[0](BOUND));
+      expect(box.right(lastEvent(h.onChange).box)).toBeCloseTo(0.6);
+      move(h.canvas, { x: 80, y: 80 }, ALT);
+      release(h.canvas, { x: 80, y: 80 }, LEFT_BUTTON, ALT);
+      await act(async () => {});
+      expect(box.right(lastEvent(h.onChange).box)).toBeCloseTo(0.2);
+    });
+
+    it("should bound a drag that ends as a select from where it started", async () => {
+      const { h, starts, settle } = bounded();
+      press(h.canvas, { x: 40, y: 20 });
+      move(h.canvas, { x: 50, y: 40 });
+      move(h.canvas, { x: 80, y: 80 }, ALT);
+      release(h.canvas, { x: 80, y: 80 }, LEFT_BUTTON, ALT);
+      expect(starts).toHaveLength(1);
+      expect(starts[0]).toBeCloseTo(0.4);
+      await settle();
+      const b = lastEvent(h.onChange).box;
+      expect(lastEvent(h.onChange).mode).toEqual("select");
+      expect(box.right(b)).toBeCloseTo(0.6);
+    });
+
+    it("should not keep the bound of a select drag that a cancel ended", () => {
+      const { h, starts } = bounded();
+      press(h.canvas, { x: 40, y: 20 }, LEFT_BUTTON, ALT);
+      act(() => h.result.current.cancel());
+      release(h.canvas, { x: 80, y: 80 }, LEFT_BUTTON, ALT);
+      drag(h.canvas, { x: 10, y: 20 }, { x: 30, y: 80 }, { held: ALT });
+      expect(starts).toHaveLength(2);
+      expect(starts[1]).toBeCloseTo(0.1);
+    });
+
+    it("should not keep the bound of a select drag that a zoom reset ended", () => {
+      const { h, starts } = bounded();
+      press(h.canvas, { x: 40, y: 20 }, LEFT_BUTTON, ALT);
+      move(h.canvas, { x: 60, y: 60 }, ALT);
+      release(h.canvas, { x: 80, y: 80 }, LEFT_BUTTON, CONTROL);
+      drag(h.canvas, { x: 10, y: 20 }, { x: 30, y: 80 }, { held: ALT });
+      expect(starts).toHaveLength(2);
+      expect(starts[1]).toBeCloseTo(0.1);
+    });
+
+    it("should not bound a zoom", () => {
+      const { h, starts } = bounded();
+      drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 });
+      expect(starts).toHaveLength(0);
+      expect(box.right(lastEvent(h.onChange).box)).toBeCloseTo(0.8);
+    });
+  });
+
+  describe("wheel", () => {
+    it("should clear the mask", () => {
+      const h = setup();
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(false);
+      act(() => {
+        fireEvent.wheel(h.canvas, { deltaY: -100, ...client({ x: 50, y: 50 }) });
+      });
+      expect(lastEvent(h.onChange).mode).toEqual("zoom");
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+    });
+  });
+
+  describe("cancelable", () => {
+    it("should be false with no drag and no mask", () => {
+      const h = setup();
+      expect(h.result.current.cancelable).toBe(false);
+    });
+
+    it("should be true while a drag is in progress", () => {
+      const h = setup({ gestures: Viewport.PAN_GESTURES });
+      press(h.canvas, { x: 20, y: 20 });
+      move(h.canvas, { x: 80, y: 80 });
+      expect(h.result.current.cancelable).toBe(true);
+      release(h.canvas, { x: 80, y: 80 });
+      expect(h.result.current.cancelable).toBe(false);
+    });
+
+    it("should stay true while a select mask shows, until a cancel", () => {
+      const h = setup();
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      expect(h.result.current.cancelable).toBe(true);
+      act(() => h.result.current.cancel());
+      expect(h.result.current.cancelable).toBe(false);
+    });
+  });
+
   describe("sync", () => {
     const VIEW = box.construct(0.2, 0, 0.4, 1, location.TOP_LEFT);
 
@@ -445,6 +603,23 @@ describe("viewport/use", () => {
       act(() => h.ref.current?.sync(VIEW));
       expect(h.onChange).not.toHaveBeenCalled();
       expect(readViewport(h)).toEqual(VIEW);
+    });
+
+    it("should mask a selection at its place in the synced view", () => {
+      const h = setup();
+      const selection = box.construct(0.3, 0, 0.1, 1, location.TOP_LEFT);
+      act(() => h.ref.current?.sync(VIEW, selection));
+      const m = h.result.current.maskBox;
+      expect(box.left(m)).toBeCloseTo(25);
+      expect(box.width(m)).toBeCloseTo(25);
+      expect(box.height(m)).toBeCloseTo(100);
+    });
+
+    it("should clear the mask for a sync with no selection", () => {
+      const h = setup();
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      act(() => h.ref.current?.sync(VIEW));
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
     });
 
     it("should start the next zoom from the synced view", () => {
@@ -463,7 +638,7 @@ describe("viewport/use", () => {
     it("should be relative to the canvas origin", () => {
       const h = setup({}, OFFSET);
       press(h.canvas, { x: 100, y: 200 });
-      move({ x: 150, y: 300 });
+      move(h.canvas, { x: 150, y: 300 });
       const m = h.result.current.maskBox;
       expect(box.left(m)).toEqual(50);
       expect(box.top(m)).toEqual(100);
@@ -474,7 +649,7 @@ describe("viewport/use", () => {
     it("should clamp to the canvas", () => {
       const h = setup({}, OFFSET);
       press(h.canvas, { x: 100, y: 200 });
-      move({ x: 400, y: 900 });
+      move(h.canvas, { x: 400, y: 900 });
       const m = h.result.current.maskBox;
       expect(box.right(m)).toEqual(200);
       expect(box.bottom(m)).toEqual(400);
@@ -483,7 +658,7 @@ describe("viewport/use", () => {
     it("should snap a short drag to the full canvas height", () => {
       const h = setup();
       press(h.canvas, { x: 20, y: 40 });
-      move({ x: 80, y: 60 });
+      move(h.canvas, { x: 80, y: 60 });
       const m = h.result.current.maskBox;
       expect(box.top(m)).toEqual(0);
       expect(box.bottom(m)).toEqual(100);
@@ -494,7 +669,7 @@ describe("viewport/use", () => {
     it("should snap a narrow drag to the full canvas width", () => {
       const h = setup();
       press(h.canvas, { x: 40, y: 20 });
-      move({ x: 60, y: 80 });
+      move(h.canvas, { x: 60, y: 80 });
       const m = h.result.current.maskBox;
       expect(box.left(m)).toEqual(0);
       expect(box.right(m)).toEqual(100);
@@ -505,7 +680,7 @@ describe("viewport/use", () => {
     it("should not snap when the threshold is zero", () => {
       const h = setup({ threshold: { width: 0, height: 0 } });
       press(h.canvas, { x: 20, y: 40 });
-      move({ x: 80, y: 60 });
+      move(h.canvas, { x: 80, y: 60 });
       const m = h.result.current.maskBox;
       expect(box.top(m)).toEqual(40);
       expect(box.bottom(m)).toEqual(60);
@@ -518,7 +693,7 @@ describe("viewport/use", () => {
     ])("should snap a short drag %s to the full canvas width", (_, to, top, bottom) => {
       const h = setup();
       press(h.canvas, { x: 50, y: 50 });
-      move(to);
+      move(h.canvas, to);
       const m = h.result.current.maskBox;
       expect(box.left(m)).toEqual(0);
       expect(box.right(m)).toEqual(100);
@@ -529,7 +704,7 @@ describe("viewport/use", () => {
     it("should snap a short diagonal drag to the full canvas height", () => {
       const h = setup();
       press(h.canvas, { x: 30, y: 30 });
-      move({ x: 50, y: 55 });
+      move(h.canvas, { x: 50, y: 55 });
       const m = h.result.current.maskBox;
       expect(box.top(m)).toEqual(0);
       expect(box.bottom(m)).toEqual(100);
@@ -540,7 +715,7 @@ describe("viewport/use", () => {
     it("should snap a drag off the canvas by the part inside the canvas", () => {
       const h = setup();
       press(h.canvas, { x: 96, y: 50 });
-      move({ x: 140, y: 100 });
+      move(h.canvas, { x: 140, y: 100 });
       const m = h.result.current.maskBox;
       expect(box.left(m)).toEqual(0);
       expect(box.right(m)).toEqual(100);
@@ -550,9 +725,8 @@ describe("viewport/use", () => {
   });
 
   describe("wheel zoom", () => {
-    // Regression: the window-level wheel handler measured the canvas before checking
-    // that the event targeted it, forcing a layout read per mounted viewport on every
-    // wheel event anywhere in the app.
+    // The wheel handler listens on the window, so a measure per event would force a
+    // layout read per mounted viewport.
     it("should not measure the canvas for wheel events outside it", () => {
       const h = setup();
       const outside = document.createElement("div");
@@ -602,9 +776,9 @@ describe("viewport/use", () => {
 
     it("should hold the x axis fixed while Control is held", () => {
       const h = setup();
-      fireEvent.keyDown(document.body, { code: CONTROL });
+      fireEvent.keyDown(document.body, { key: "Control", ...CONTROL });
       fireEvent.wheel(h.canvas, { deltaY: 1, clientX: 50, clientY: 50 });
-      fireEvent.keyUp(document.body, { code: CONTROL });
+      fireEvent.keyUp(document.body, { key: "Control" });
       const b = lastEvent(h.onChange).box;
       expect(box.left(b)).toEqual(0);
       expect(box.right(b)).toEqual(1);
@@ -613,13 +787,21 @@ describe("viewport/use", () => {
 
     it("should hold the y axis fixed while Alt is held", () => {
       const h = setup();
-      fireEvent.keyDown(document.body, { code: ALT });
+      fireEvent.keyDown(document.body, { key: "Alt", ...ALT });
       fireEvent.wheel(h.canvas, { deltaY: 1, clientX: 50, clientY: 50 });
-      fireEvent.keyUp(document.body, { code: ALT });
+      fireEvent.keyUp(document.body, { key: "Alt" });
       const b = lastEvent(h.onChange).box;
       expect(box.top(b)).toEqual(0);
       expect(box.bottom(b)).toEqual(1);
       expect(box.right(b)).toBeCloseTo(1.0175);
+    });
+
+    it("should zoom both axes for a pinch, whose wheel event carries Control", () => {
+      const h = setup();
+      fireEvent.wheel(h.canvas, { deltaY: 1, clientX: 50, clientY: 50, ...CONTROL });
+      const b = lastEvent(h.onChange).box;
+      expect(box.right(b)).toBeCloseTo(1.0175);
+      expect(box.bottom(b)).toBeCloseTo(1.0175);
     });
 
     it("should accumulate onto the current viewport", () => {
@@ -633,30 +815,29 @@ describe("viewport/use", () => {
   describe("mode preview", () => {
     it("should report the default mode at rest", () => {
       expect(setup().result.current.mode).toEqual("zoom");
-      expect(setup({ triggers: PAN_DEFAULT_TRIGGERS }).result.current.mode).toEqual(
+      expect(setup({ gestures: Viewport.PAN_GESTURES }).result.current.mode).toEqual(
         "pan",
       );
     });
 
     it.each([
-      [SHIFT, "pan"],
-      [ALT, "select"],
-      [CONTROL, "zoomReset"],
-    ])("should preview %s as %s while held", (code, mode) => {
+      ["Shift", SHIFT, "pan"],
+      ["Alt", ALT, "select"],
+      ["Control", CONTROL, "zoomReset"],
+    ])("should preview %s as %s while held", (key, held, mode) => {
       const h = setup();
-      move({ x: 50, y: 50 });
-      fireEvent.keyDown(document.body, { code });
+      move(h.canvas, { x: 50, y: 50 });
+      fireEvent.keyDown(document.body, { key, ...held });
       expect(h.result.current.mode).toEqual(mode);
-      fireEvent.keyUp(document.body, { code });
+      fireEvent.keyUp(document.body, { key });
       expect(h.result.current.mode).toEqual("zoom");
     });
 
     it("should not preview a mode while the cursor is outside the canvas", () => {
       const h = setup();
-      move({ x: 500, y: 500 });
-      fireEvent.keyDown(document.body, { code: SHIFT });
+      fireEvent.pointerMove(document.body, pointer({ x: 500, y: 500 }, NO_BUTTON, {}));
+      fireEvent.keyDown(document.body, { key: "Shift", ...SHIFT });
       expect(h.result.current.mode).toEqual("zoom");
-      fireEvent.keyUp(document.body, { code: SHIFT });
     });
   });
 
@@ -679,12 +860,44 @@ describe("viewport/use", () => {
       h.rerender({ initial: INITIAL });
       expect(readViewport(h)).toEqual(INITIAL);
     });
+
+    it("should clear the mask when the initial box changes", () => {
+      const h = setup();
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(false);
+      h.rerender({ initial: INITIAL });
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+    });
+
+    it("should clear the mask when a new initial box holds the same view", () => {
+      const h = setup({ initial: INITIAL });
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(false);
+      h.rerender({ initial: box.copy(INITIAL) });
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+    });
+
+    it("should keep the mask when a render keeps the initial box", () => {
+      const h = setup({ initial: INITIAL });
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      h.rerender({ initial: INITIAL });
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(false);
+    });
+
+    it("should clear the mask when the same initial box moves the view back", () => {
+      const h = setup({ initial: INITIAL });
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 });
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      h.rerender({ initial: box.copy(INITIAL) });
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+      expect(readViewport(h)).toEqual(INITIAL);
+    });
   });
 
   describe("truncation", () => {
     it("should truncate a normal viewport to six places", () => {
       const h = setup({}, box.construct(0, 0, 300, 300));
-      drag(h.canvas, { x: 10, y: 10 }, { x: 110, y: 10 }, { keys: [SHIFT] });
+      drag(h.canvas, { x: 10, y: 10 }, { x: 110, y: 10 }, { held: SHIFT });
       const b = lastEvent(h.onChange).box;
       expect(box.left(b)).toEqual(-0.333333);
       expect(box.right(b)).toEqual(0.666667);
@@ -699,19 +912,49 @@ describe("viewport/use", () => {
         location.BOTTOM_LEFT,
       );
       const h = setup({ initial });
-      drag(h.canvas, { x: 50, y: 50 }, { x: 83, y: 50 }, { keys: [SHIFT] });
+      drag(h.canvas, { x: 50, y: 50 }, { x: 83, y: 50 }, { held: SHIFT });
       expect(box.left(lastEvent(h.onChange).box)).toBeCloseTo(-3.3e-6, 9);
     });
   });
 
   it("should not emit before the canvas element is attached", () => {
-    const onChange = vi.fn<UseHandler>();
+    const onChange = vi.fn<Viewport.UseHandler>();
     const detached = document.createElement("div");
     detached.getBoundingClientRect = mockBoundingClientRect(0, 0, 100, 100);
     document.body.appendChild(detached);
     canvases.push(detached);
-    renderHook(() => use({ onChange }), { wrapper: Wrapper });
+    renderHook(() => Viewport.use({ onChange }), { wrapper: Wrapper });
     drag(detached, { x: 20, y: 20 }, { x: 80, y: 80 });
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+// Each gesture as its name and its bindings, such as "Pan: Shift+Drag, Middle drag".
+const print = (gestures: Viewport.GestureDescription[]): string[] =>
+  gestures.map(
+    ({ name, bindings }) => `${name}: ${bindings.map(Shortcut.format).join(", ")}`,
+  );
+
+describe("Viewport.describeGestures", () => {
+  it("should zoom to an area on a drag in zoom mode", () => {
+    expect(print(Viewport.describeGestures(Viewport.DEFAULT_GESTURES.zoom))).toEqual([
+      "Zoom to an area: Drag",
+      "Pan: Shift+Drag, Middle drag",
+      "Select a span: Alt+Drag, Right drag",
+      "Reset the zoom: Mod+Click",
+      "Zoom: Scroll",
+      "Zoom along X: Alt+Scroll",
+      "Zoom along Y: Mod+Scroll",
+    ]);
+  });
+
+  it("should select a span on a drag in select mode", () => {
+    expect(
+      print(Viewport.describeGestures(Viewport.DEFAULT_GESTURES.select)).slice(0, 3),
+    ).toEqual([
+      "Zoom to an area: Alt+Drag",
+      "Pan: Shift+Drag, Middle drag",
+      "Select a span: Drag",
+    ]);
   });
 });

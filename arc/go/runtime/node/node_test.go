@@ -47,10 +47,17 @@ func (m *mockFactory) Create(cfg node.Config) (node.Node, error) {
 	if cfg.Node.Type != m.nodeType {
 		return nil, query.ErrNotFound
 	}
-	return m.returnNode, m.returnError
+	if m.returnError != nil {
+		return nil, m.returnError
+	}
+	return m.returnNode, nil
 }
 
 func (m *mockFactory) ModuleName() string { return m.moduleName }
+
+type deprecatedFactory struct{ mockFactory }
+
+func (d *deprecatedFactory) BareNames() []string { return []string{"interval"} }
 
 func newTestConfig(ctx context.Context, nodeType string) node.Config {
 	g := graph.Graph{
@@ -60,7 +67,7 @@ func newTestConfig(ctx context.Context, nodeType string) node.Config {
 	}
 	analyzed, diagnostics := graph.Analyze(ctx, g, symbol.NewRoot(nil, nil))
 	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-	s := node.New(analyzed)
+	s := MustSucceed(node.New(analyzed))
 	return node.Config{
 		Node:  ir.Node{Type: nodeType},
 		State: s.Node("n1"),
@@ -152,13 +159,17 @@ var _ = Describe("Node", func() {
 		It(
 			"Should strip module prefix from qualified node type",
 			func(ctx SpecContext) {
-				factory := &mockFactory{nodeType: "interval", returnNode: &mockNode{}}
+				factory := &mockFactory{
+					nodeType:   "interval",
+					moduleName: "time",
+					returnNode: &mockNode{},
+				}
 				compound := node.CompoundFactory{factory}
 				n := MustSucceed(
 					compound.Create(newTestConfig(ctx, "time.interval")),
 				)
 				Expect(n).ToNot(BeNil())
-				Expect(factory.createCalled).To(Equal(2))
+				Expect(factory.createCalled).To(Equal(1))
 			},
 		)
 
@@ -219,22 +230,113 @@ var _ = Describe("Node", func() {
 					compound.Create(newTestConfig(ctx, "control.set")),
 				)
 				Expect(n).To(Equal(controlNode))
-				Expect(controlFactory.createCalled).To(Equal(2))
-				Expect(statusFactory.createCalled).To(Equal(1))
+				Expect(controlFactory.createCalled).To(Equal(1))
+				Expect(statusFactory.createCalled).To(Equal(0))
 			},
 		)
 
-		It(
-			"Should skip mismatched modules but still try factories without a module name",
-			func(ctx SpecContext) {
-				wrongModule := &mockFactory{nodeType: "set", moduleName: "control"}
-				noModule := &mockFactory{nodeType: "set", returnNode: &mockNode{}}
-				compound := node.CompoundFactory{wrongModule, noModule}
-
+		DescribeTable(
+			"Should give a qualified member only to its module",
+			func(ctx SpecContext, moduleFirst bool) {
+				moduleNode := &mockNode{}
+				program := &mockFactory{nodeType: "set", returnNode: &mockNode{}}
+				status := &mockFactory{
+					nodeType:   "set",
+					moduleName: "status",
+					returnNode: moduleNode,
+				}
+				compound := node.CompoundFactory{program, status}
+				if moduleFirst {
+					compound = node.CompoundFactory{status, program}
+				}
 				n := MustSucceed(compound.Create(newTestConfig(ctx, "status.set")))
-				Expect(n).ToNot(BeNil())
-				Expect(wrongModule.createCalled).To(Equal(1))
-				Expect(noModule.createCalled).To(Equal(2))
+				Expect(n).To(BeIdenticalTo(moduleNode))
+			},
+			Entry("with the module last", false),
+			Entry("with the module first", true),
+		)
+
+		DescribeTable(
+			"Should give a bare type only to factories without a module",
+			func(ctx SpecContext, moduleFirst bool) {
+				programNode := &mockNode{}
+				program := &mockFactory{nodeType: "set", returnNode: programNode}
+				status := &mockFactory{
+					nodeType:   "set",
+					moduleName: "status",
+					returnNode: &mockNode{},
+				}
+				compound := node.CompoundFactory{program, status}
+				if moduleFirst {
+					compound = node.CompoundFactory{status, program}
+				}
+				n := MustSucceed(compound.Create(newTestConfig(ctx, "set")))
+				Expect(n).To(BeIdenticalTo(programNode))
+				Expect(status.createCalled).To(Equal(0))
+			},
+			Entry("with the module last", false),
+			Entry("with the module first", true),
+		)
+
+		It(
+			"Should not find a qualified member of a module with no factory",
+			func(ctx SpecContext) {
+				program := &mockFactory{nodeType: "set", returnNode: &mockNode{}}
+				compound := node.CompoundFactory{program}
+				Expect(
+					compound.Create(newTestConfig(ctx, "status.set")),
+				).Error().
+					To(MatchError(query.ErrNotFound))
+			},
+		)
+
+		It("Should give a listed bare name to its module", func(ctx SpecContext) {
+			moduleNode := &mockNode{}
+			time := &deprecatedFactory{mockFactory{
+				nodeType:   "interval",
+				moduleName: "time",
+				returnNode: moduleNode,
+			}}
+			compound := node.CompoundFactory{time}
+			n := MustSucceed(compound.Create(newTestConfig(ctx, "interval")))
+			Expect(n).To(BeIdenticalTo(moduleNode))
+		})
+
+		DescribeTable(
+			"Should prefer a factory without a module over a listed bare name",
+			func(ctx SpecContext, moduleFirst bool) {
+				programNode := &mockNode{}
+				program := &mockFactory{nodeType: "interval", returnNode: programNode}
+				time := &deprecatedFactory{mockFactory{
+					nodeType:   "interval",
+					moduleName: "time",
+					returnNode: &mockNode{},
+				}}
+				compound := node.CompoundFactory{program, time}
+				if moduleFirst {
+					compound = node.CompoundFactory{time, program}
+				}
+				n := MustSucceed(compound.Create(newTestConfig(ctx, "interval")))
+				Expect(n).To(BeIdenticalTo(programNode))
+			},
+			Entry("with the module last", false),
+			Entry("with the module first", true),
+		)
+
+		It(
+			"Should not give a module a bare name it does not list",
+			func(ctx SpecContext) {
+				time := &deprecatedFactory{mockFactory{
+					nodeType:   "format",
+					moduleName: "time",
+					returnNode: &mockNode{},
+				}}
+				compound := node.CompoundFactory{time}
+				Expect(
+					compound.Create(newTestConfig(ctx, "format")),
+				).Error().
+					To(MatchError(query.ErrNotFound))
+				Expect(time.createCalled).To(Equal(0))
 			},
 		)
 	})
@@ -251,7 +353,10 @@ var _ = Describe("Node", func() {
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, nil)
 			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-			cfg := node.Config{Node: irNode, State: node.New(analyzed).Node("test")}
+			cfg := node.Config{
+				Node:  irNode,
+				State: MustSucceed(node.New(analyzed)).Node("test"),
+			}
 			Expect(cfg.Node.Key).To(Equal("test"))
 			Expect(cfg.Node.Type).To(Equal("constant"))
 			Expect(cfg.State).ToNot(BeNil())

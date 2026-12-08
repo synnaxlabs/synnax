@@ -7,18 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { deep, type record, TimeSpan } from "@synnaxlabs/x";
+import { compare, deep, type record } from "@synnaxlabs/x";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import { type PropsWithChildren, type ReactElement } from "react";
+import type { PropsWithChildren, ReactElement } from "react";
 import { renderToString } from "react-dom/server";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { Form } from "@/form";
-import { createLocalStore } from "@/form/store";
+import { createLocalStore } from "@/form/testutil";
 import { Input } from "@/input";
-import { loadLanguage } from "@/input/time/suggest";
-import { mockBoundingClientRect } from "@/testutil/dom";
 
 const basicFormSchema = z
   .object({
@@ -45,6 +43,12 @@ const initialFormValues: z.infer<typeof basicFormSchema> = {
   nested: { ssn: "123-45-6789", ein: "" },
   array: [{ key: "key1", name: "John Doe" }],
 };
+
+/** Renders a form of a copy of initialFormValues under basicFormSchema. */
+const renderBasicForm = () =>
+  renderHook(() =>
+    Form.use({ values: deep.copy(initialFormValues), schema: basicFormSchema }),
+  );
 
 const FormContainer = (props: PropsWithChildren): ReactElement => {
   const methods = Form.use<typeof basicFormSchema>({
@@ -84,92 +88,52 @@ describe("Form", () => {
   describe("use", () => {
     describe("get", () => {
       it("should get a value from the form", () => {
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-          }),
-        );
+        const { result } = renderBasicForm();
         const field = result.current.get(path.name);
         expect(field.value).toBe("John Doe");
         expect(field.status.variant).toEqual("success");
       });
 
       it("should return the correct nested values", () => {
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-          }),
-        );
+        const { result } = renderBasicForm();
         const field = result.current.get(path.nested.ssn);
         expect(field.value).toBe("123-45-6789");
       });
 
       it("should throw an error if optional is false and the field is null", () => {
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-          }),
-        );
+        const { result } = renderBasicForm();
         expect(() => result.current.get(loose.ssn)).toThrow(
           "Field ssn is not in the form",
         );
       });
 
       it("should return null if optional is true and the field is null", () => {
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-          }),
-        );
+        const { result } = renderBasicForm();
         const field = result.current.get(loose.ssn, { optional: true });
         expect(field).toBeNull();
       });
 
       it("should return true if the schema refuses the field empty", () => {
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-          }),
-        );
+        const { result } = renderBasicForm();
         expect(result.current.get(path.name).required).toBe(true);
       });
 
       it("should return false for a number, which no input can empty", () => {
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-          }),
-        );
+        const { result } = renderBasicForm();
         expect(result.current.get(path.age).required).toBe(false);
       });
     });
 
     describe("set", () => {
       it("should set a value in the form", () => {
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-          }),
-        );
+        const { result } = renderBasicForm();
         result.current.set(path.name, "Jane Doe");
         const field = result.current.get(path.name);
         expect(field.value).toBe("Jane Doe");
       });
 
       it("should correctly set all values in the form at once", () => {
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-          }),
-        );
+        const { result } = renderBasicForm();
         result.current.set(path, {
           name: "Jane Doe",
           age: 43,
@@ -185,12 +149,7 @@ describe("Form", () => {
 
     describe("bind", () => {
       it("should bind a listener for form changes", () => {
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-          }),
-        );
+        const { result } = renderBasicForm();
         const onChange = vi.fn();
         result.current.bind(onChange);
         result.current.set(path.name, "Jane Doe");
@@ -243,6 +202,16 @@ describe("Form", () => {
         expect(result.current.get(path.name).status).toMatchObject({
           variant: "error",
           message: "Not John",
+        });
+      });
+      it("should word a check's issue that has no message by the field it checks", () => {
+        const { result } = renderHook(useBasicForm);
+        act(() => {
+          result.current.addCheck(path.age, z.number().lt(18));
+        });
+        expect(result.current.get(path.age).status).toMatchObject({
+          variant: "error",
+          message: "Age must be less than 18",
         });
       });
       it("should not make the form invalid", () => {
@@ -420,6 +389,96 @@ describe("Form", () => {
       unmount();
       expect(() => ctx.focus(path.name)).toThrow(NO_FOCUS);
       expect(handler).not.toHaveBeenCalled();
+    });
+    it("should run the nearest handler above the path with the path", () => {
+      const handler = vi.fn();
+      const { result } = renderHook(
+        () => {
+          Form.useFocusHandler(path.nested, handler);
+          return Form.useContext();
+        },
+        { wrapper },
+      );
+      expect(result.current.focus(path.nested.ssn)).toBe(true);
+      expect(handler).toHaveBeenCalledExactlyOnceWith("nested.ssn");
+    });
+    it("should not run a handler above the path when the call is exact", () => {
+      const handler = vi.fn();
+      const { result } = renderHook(
+        () => {
+          Form.useFocusHandler(path.nested, handler);
+          return Form.useContext();
+        },
+        { wrapper },
+      );
+      expect(
+        result.current.focus(path.nested.ssn, { optional: true, exact: true }),
+      ).toBe(false);
+      expect(handler).not.toHaveBeenCalled();
+    });
+    it("should take focus at a field that shows the path", () => {
+      const withField = ({ children }: PropsWithChildren): ReactElement => (
+        <FormContainer>
+          <Form.Field path={path.nested.ssn} />
+          {children}
+        </FormContainer>
+      );
+      const handler = vi.fn();
+      const { result } = renderHook(
+        () => {
+          Form.useFocusHandler(path.nested, handler);
+          return Form.useContext();
+        },
+        { wrapper: withField },
+      );
+      expect(result.current.focus(path.nested.ssn)).toBe(true);
+      expect(handler).not.toHaveBeenCalled();
+    });
+    it("should run a handler at the path before a field at the path", () => {
+      const withField = ({ children }: PropsWithChildren): ReactElement => (
+        <FormContainer>
+          <Form.Field path={path.name} />
+          {children}
+        </FormContainer>
+      );
+      const handler = vi.fn();
+      const { result } = renderHook(
+        () => {
+          Form.useFocusHandler(path.name, handler);
+          return Form.useContext();
+        },
+        { wrapper: withField },
+      );
+      result.current.focus(path.name);
+      expect(handler).toHaveBeenCalledExactlyOnceWith("name");
+    });
+    it("should not take focus at a hidden field", () => {
+      const withHidden = ({ children }: PropsWithChildren): ReactElement => (
+        <FormContainer>
+          <Form.Field path={path.name} visible={false} />
+          {children}
+        </FormContainer>
+      );
+      const { result } = renderHook(() => Form.useContext(), { wrapper: withHidden });
+      expect(() => result.current.focus(path.name)).toThrow(NO_FOCUS);
+    });
+    it("should return false when nothing takes an optional focus", () => {
+      const { result } = renderHook(() => Form.useContext(), { wrapper });
+      expect(result.current.focus(path.name, { optional: true })).toBe(false);
+    });
+    it("should take focus at a status display only while it is mounted", () => {
+      const { result, unmount } = renderHook(
+        () => {
+          Form.useStatusDisplay(path.nested);
+          return Form.useContext();
+        },
+        { wrapper },
+      );
+      const ctx = result.current;
+      expect(ctx.focus(path.nested, { optional: true })).toBe(true);
+      expect(ctx.focus(path.nested.ssn, { optional: true })).toBe(false);
+      unmount();
+      expect(ctx.focus(path.nested, { optional: true })).toBe(false);
     });
     it("should keep a newer handler when an older one is removed", () => {
       const { result } = renderHook(() => Form.useContext(), { wrapper });
@@ -681,6 +740,24 @@ describe("Form", () => {
       ]);
     });
 
+    it("should clear the status at one path and keep the others", () => {
+      const { result } = renderStatuses(path.nested);
+      act(() => {
+        result.current.ctx.setStatus(path.nested.ssn, {
+          variant: "error",
+          message: "A",
+        });
+        result.current.ctx.setStatus(path.nested.ein, {
+          variant: "error",
+          message: "B",
+        });
+      });
+      act(() => result.current.ctx.clearStatus(path.nested.ssn));
+      expect(result.current.statuses).toEqual([
+        { key: "nested.ein", variant: "error", message: "B" },
+      ]);
+    });
+
     it("should leave out success statuses", () => {
       const { result } = renderHook(
         () => {
@@ -747,7 +824,7 @@ describe("Form", () => {
       const c = render(<Form.Field path={loose.absent} visible={false} />, { wrapper });
       expect(c.container.innerHTML).toBe("");
     });
-    it("should render help text if validation on the field fails", () => {
+    it("should render help text if validation on the field fails", async () => {
       const c = render(
         <Form.Field path={path.age}>{(p) => <Input.Numeric {...p} />}</Form.Field>,
         { wrapper },
@@ -755,8 +832,7 @@ describe("Form", () => {
       const input = c.getByDisplayValue("42");
       fireEvent.change(input, { target: { value: 1 } });
       fireEvent.blur(input);
-      // we're executing an async parse so we need to wait for the error to show up
-      expect(c.findByText("You must be at least 5 years old.")).toBeTruthy();
+      expect(await c.findByText("You must be at least 5 years old.")).toBeTruthy();
     });
     describe("required mark", () => {
       it("should mark the default text input when the schema refuses it empty", () => {
@@ -829,77 +905,12 @@ describe("Form", () => {
       fireEvent.change(input, { target: { value: 43 } });
       expect(c.getByDisplayValue("43")).toBeTruthy();
     });
-    it("should render help text if validation on the field fails", () => {
+    it("should render help text if validation on the field fails", async () => {
       const c = render(<Form.NumericField path={path.age} />, { wrapper });
       const input = c.getByDisplayValue("42");
       fireEvent.change(input, { target: { value: 1 } });
       fireEvent.blur(input);
-      // we're executing an async parse so we need to wait for the error to show up
-      expect(c.findByText("You must be at least 5 years old.")).toBeTruthy();
-    });
-  });
-
-  describe("TimeSpanField", () => {
-    beforeAll(loadLanguage);
-    beforeAll(() => {
-      Element.prototype.getBoundingClientRect = mockBoundingClientRect(0, 0, 100, 100);
-    });
-    const spanSchema = z.object({
-      timeoutMs: z.number(),
-      keepAlive: z.number().optional(),
-    });
-    const span = deep.path<z.infer<typeof spanSchema>>();
-    const SpanForm = (props: PropsWithChildren): ReactElement => {
-      const methods = Form.use<typeof spanSchema>({
-        values: { timeoutMs: 1500, keepAlive: 30 },
-        schema: spanSchema,
-      });
-      return <Form.Form<typeof spanSchema> {...methods}>{props.children}</Form.Form>;
-    };
-    const edit = (input: HTMLElement, value: string): void => {
-      fireEvent.focus(input);
-      fireEvent.change(input, { target: { value } });
-      fireEvent.blur(input);
-    };
-
-    it("should show and store the number in its unit", () => {
-      const c = render(
-        <Form.TimeSpanField path={span.timeoutMs} unit={TimeSpan.MILLISECOND} />,
-        { wrapper: SpanForm },
-      );
-      const input = c.getByDisplayValue("1s 500ms");
-      edit(input, "250");
-      expect(c.getByDisplayValue("250ms")).toBeTruthy();
-    });
-
-    it("should name the bound a span crosses", () => {
-      const c = render(
-        <Form.TimeSpanField
-          path={span.timeoutMs}
-          label="Timeout"
-          unit={TimeSpan.MILLISECOND}
-          bounds={{ upper: TimeSpan.MINUTE }}
-        />,
-        { wrapper: SpanForm },
-      );
-      const input = c.getByDisplayValue("1s 500ms");
-      fireEvent.focus(input);
-      fireEvent.change(input, { target: { value: "5min" } });
-      expect(c.getByText("Timeout must be 1min or less")).toBeTruthy();
-    });
-
-    it("should store undefined when an emptiable field is emptied", () => {
-      const c = render(
-        <Form.TimeSpanField
-          path={span.keepAlive}
-          unit={TimeSpan.SECOND}
-          emptiable
-          inputProps={{ placeholder: "30s" }}
-        />,
-        { wrapper: SpanForm },
-      );
-      edit(c.getByDisplayValue("30s"), "");
-      expect(c.getByPlaceholderText("30s")).toHaveProperty("value", "");
+      expect(await c.findByText("You must be at least 5 years old.")).toBeTruthy();
     });
   });
 
@@ -1096,7 +1107,7 @@ describe("Form", () => {
         ]);
       });
       rerender();
-      act(() => result.current.utils.sort?.((a, b) => a.name.localeCompare(b.name)));
+      act(() => result.current.utils.sort?.(compare.by((v) => v.name)));
       rerender();
       expect(result.current.field?.[0].name).toBe("Alice");
       expect(result.current.field?.[1].name).toBe("John Doe");
@@ -1105,8 +1116,7 @@ describe("Form", () => {
   });
 
   describe("fieldListUtils over a store", () => {
-    const byName = (a: record.KeyedNamed, b: record.KeyedNamed) =>
-      a.name.localeCompare(b.name);
+    const byName = compare.by((v: record.KeyedNamed) => v.name);
     const renderOverStore = () => {
       const store = createLocalStore({
         ...deep.copy(initialFormValues),
@@ -1378,12 +1388,7 @@ describe("Form", () => {
   describe("reset functionality", () => {
     describe("reset()", () => {
       it("should reset all form values to initial values", () => {
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-          }),
-        );
+        const { result } = renderBasicForm();
 
         result.current.set(path.name, "Jane Doe");
         result.current.set(path.age, 25);
@@ -1404,12 +1409,7 @@ describe("Form", () => {
       });
 
       it("should reset form values to new provided values", () => {
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-          }),
-        );
+        const { result } = renderBasicForm();
 
         const newValues = {
           name: "New Name",
@@ -1431,12 +1431,7 @@ describe("Form", () => {
       });
 
       it("should clear all validation errors when resetting", () => {
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-          }),
-        );
+        const { result } = renderBasicForm();
 
         // Set invalid values to trigger validation errors
         result.current.set(path.name, "Billy Bob"); // Required field
@@ -1452,12 +1447,7 @@ describe("Form", () => {
       });
 
       it("should clear all touched states when resetting", () => {
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-          }),
-        );
+        const { result } = renderBasicForm();
         result.current.set(path.name, "Jane Doe");
         result.current.set(path.age, 25);
         result.current.set(path.nested.ssn, "987-65-4321");
@@ -1504,12 +1494,7 @@ describe("Form", () => {
       });
 
       it("should handle resetting nested objects correctly", () => {
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-          }),
-        );
+        const { result } = renderBasicForm();
 
         result.current.set(path.nested.ssn, "999-99-9999");
         result.current.set(path.nested.ein, "98-7654321");
@@ -1524,12 +1509,7 @@ describe("Form", () => {
       });
 
       it("should handle resetting array values correctly", () => {
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-          }),
-        );
+        const { result } = renderBasicForm();
 
         result.current.set(path.array, [
           { key: "key1", name: "Modified Name" },
@@ -1549,12 +1529,7 @@ describe("Form", () => {
 
     describe("setCurrentStateAsInitialValues()", () => {
       it("should set current form state as new initial values", () => {
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-          }),
-        );
+        const { result } = renderBasicForm();
 
         result.current.set(path.name, "Jane Doe");
         result.current.set(path.age, 25);
@@ -1593,12 +1568,7 @@ describe("Form", () => {
       });
 
       it("should handle nested and array values when setting current state as initial", () => {
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-          }),
-        );
+        const { result } = renderBasicForm();
 
         result.current.set(path.nested.ssn, "999-99-9999");
         result.current.set(path.array[0].name, "New Array Name");
@@ -1619,12 +1589,7 @@ describe("Form", () => {
 
   describe("touched state", () => {
     it("should mark a field as touched when its value changes", () => {
-      const { result } = renderHook(() =>
-        Form.use({
-          values: deep.copy(initialFormValues),
-          schema: basicFormSchema,
-        }),
-      );
+      const { result } = renderBasicForm();
       result.current.set(path.name, "Jane Doe");
       const field = result.current.get(path.name);
       expect(field.touched).toBe(true);
@@ -1632,24 +1597,14 @@ describe("Form", () => {
 
     describe("markTouched option", () => {
       it("should not mark field as touched when markTouched is false", () => {
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-          }),
-        );
+        const { result } = renderBasicForm();
         result.current.set(path.name, "Jane Doe", { markTouched: false });
         const field = result.current.get(path.name);
         expect(field.touched).toBe(false);
       });
 
       it("should explicitly mark field as touched when markTouched is true", () => {
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-          }),
-        );
+        const { result } = renderBasicForm();
         result.current.set(path.name, "Jane Doe", { markTouched: true });
         const field = result.current.get(path.name);
         expect(field.touched).toBe(true);
@@ -1682,12 +1637,7 @@ describe("Form", () => {
       });
 
       it("should work with nested fields and markTouched option", () => {
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-          }),
-        );
+        const { result } = renderBasicForm();
         result.current.set(path.nested.ssn, "999-99-9999", { markTouched: false });
         expect(result.current.get(path.nested.ssn).touched).toBe(false);
 
@@ -1696,12 +1646,7 @@ describe("Form", () => {
       });
 
       it("should work with array fields and markTouched option", () => {
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-          }),
-        );
+        const { result } = renderBasicForm();
         result.current.set(path.array[0].name, "Modified Name", { markTouched: false });
         expect(result.current.get(path.array[0].name).touched).toBe(false);
 
@@ -1710,12 +1655,7 @@ describe("Form", () => {
       });
 
       it("should still clear touched when value equals initial regardless of markTouched", () => {
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-          }),
-        );
+        const { result } = renderBasicForm();
         result.current.set(path.name, "Jane Doe", { markTouched: true });
         expect(result.current.get(path.name).touched).toBe(true);
         result.current.set(path.name, "John Doe", { markTouched: true });
@@ -1723,12 +1663,7 @@ describe("Form", () => {
       });
 
       it("should affect validation when markTouched is false", () => {
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-          }),
-        );
+        const { result } = renderBasicForm();
         result.current.set(path.age, 3, { markTouched: false });
         const isValid = result.current.validate();
         expect(isValid).toBe(false);
@@ -1736,12 +1671,7 @@ describe("Form", () => {
       });
 
       it("should trigger validation when markTouched is true and value is invalid", () => {
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-          }),
-        );
+        const { result } = renderBasicForm();
         result.current.set(path.age, 3, { markTouched: true });
         const isValid = result.current.validate();
         expect(isValid).toBe(false);
@@ -1749,12 +1679,7 @@ describe("Form", () => {
       });
 
       it("should handle multiple fields with different markTouched settings", () => {
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-          }),
-        );
+        const { result } = renderBasicForm();
         result.current.set(path.name, "Jane Doe", { markTouched: false });
         result.current.set(path.age, 30, { markTouched: true });
         result.current.set(path.nested.ssn, "111-11-1111", { markTouched: false });
@@ -1765,12 +1690,7 @@ describe("Form", () => {
       });
 
       it("should preserve markTouched behavior through form operations", () => {
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-          }),
-        );
+        const { result } = renderBasicForm();
         result.current.set(path.name, "Jane Doe", { markTouched: false });
         expect(result.current.get(path.name).touched).toBe(false);
         result.current.set(path.age, 30);
@@ -1780,24 +1700,14 @@ describe("Form", () => {
     });
 
     it("should not mark a field as touched when setting it to its initial value", () => {
-      const { result } = renderHook(() =>
-        Form.use({
-          values: deep.copy(initialFormValues),
-          schema: basicFormSchema,
-        }),
-      );
+      const { result } = renderBasicForm();
       result.current.set(path.name, "John Doe");
       const field = result.current.get(path.name);
       expect(field.touched).toBe(false);
     });
 
     it("should mark a field as untouched when resetting to initial value", () => {
-      const { result } = renderHook(() =>
-        Form.use({
-          values: deep.copy(initialFormValues),
-          schema: basicFormSchema,
-        }),
-      );
+      const { result } = renderBasicForm();
       result.current.set(path.name, "Jane Doe");
       expect(result.current.get(path.name).touched).toBe(true);
       result.current.set(path.name, "John Doe");
@@ -1805,12 +1715,7 @@ describe("Form", () => {
     });
 
     it("should clear all touched states when resetting the form", () => {
-      const { result } = renderHook(() =>
-        Form.use({
-          values: deep.copy(initialFormValues),
-          schema: basicFormSchema,
-        }),
-      );
+      const { result } = renderBasicForm();
       result.current.set(path.name, "Jane Doe");
       result.current.set(path.age, 25);
       expect(result.current.get(path.name).touched).toBe(true);
@@ -1839,12 +1744,7 @@ describe("Form", () => {
     });
 
     it("should snapshot touched state when requested", () => {
-      const { result } = renderHook(() =>
-        Form.use({
-          values: deep.copy(initialFormValues),
-          schema: basicFormSchema,
-        }),
-      );
+      const { result } = renderBasicForm();
       result.current.set(path.name, "Jane Doe");
       result.current.set(path.age, 25);
       expect(result.current.get(path.name).touched).toBe(true);
@@ -1857,12 +1757,7 @@ describe("Form", () => {
     });
 
     it("should properly track touched state through reset and setCurrentStateAsInitialValues", () => {
-      const { result } = renderHook(() =>
-        Form.use({
-          values: deep.copy(initialFormValues),
-          schema: basicFormSchema,
-        }),
-      );
+      const { result } = renderBasicForm();
       result.current.set(path.name, "Jane Doe");
       expect(result.current.get(path.name).touched).toBe(true);
       result.current.reset();

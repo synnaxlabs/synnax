@@ -17,6 +17,7 @@ import (
 	servicechannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
@@ -47,13 +48,11 @@ type Channel struct {
 	// Index is the channel used to index this channel's values, associating each value
 	// with a timestamp.
 	Index servicechannel.Key `json:"index" msgpack:"index"`
-	// Alias is an optional alternate name for the channel within a specific context.
-	Alias *string `json:"alias,omitzero" msgpack:"alias,omitempty"`
 	// Virtual is true if this channel does not store data in the database but can still
 	// be used for streaming purposes.
 	Virtual bool `json:"virtual" msgpack:"virtual"`
-	// Internal is true if this is a system channel hidden from normal user queries.
-	Internal bool `json:"internal" msgpack:"internal"`
+	// Builtin is true for a channel that a Core service makes for its own work.
+	Builtin bool `json:"builtin" msgpack:"builtin"`
 	// Expression is an Arc expression for calculated channels. If set, the channel is
 	// automatically configured as virtual.
 	Expression string `json:"expression" msgpack:"expression"`
@@ -67,16 +66,56 @@ type Channel struct {
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the channel sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	// Uses are the records that read or write the channel and that the caller can
+	// retrieve, filled only when a retrieve request asks for them. A task config shows
+	// as its task.
+	Uses []Use `json:"uses,omitzero" msgpack:"uses,omitempty"`
+	// Path is the names of the channel's folders from the top, then its name, joined by
+	// '.'. It is filled only when a retrieve request asks for it, and only when the
+	// caller can retrieve every folder on it.
+	Path *string `json:"path,omitzero" msgpack:"path,omitempty"`
+	// Description is free text that says what the channel holds.
+	Description string `json:"description" msgpack:"description"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Channel) Validate() error {
 	v := validate.New("Channel")
+	v.Ternaryf("concurrency", !c.Concurrency.IsValid(), "invalid concurrency: %v", c.Concurrency)
+	v.NotEmptyString("name", c.Name)
+	v.MaxLength("description", c.Description, 1024)
 	for i := range c.Operations {
 		v.Exec(func() error { return validate.PathedError(c.Operations[i].Validate(), "operations", strconv.Itoa(i)) })
 	}
+	for i := range c.Uses {
+		v.Exec(func() error { return validate.PathedError(c.Uses[i].Validate(), "uses", strconv.Itoa(i)) })
+	}
 	return v.Error()
+}
+
+// Use is a record that reads or writes a channel.
+type Use struct {
+	// ID is the record that uses the channel.
+	ID resource.ID `json:"id" msgpack:"id"`
+	// Direction is how the record uses the channel.
+	Direction servicechannel.Direction `json:"direction" msgpack:"direction"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (u Use) Validate() error {
+	v := validate.New("Use")
+	v.Ternaryf("direction", !u.Direction.IsValid(), "invalid direction: %v", u.Direction)
+	v.Exec(func() error { return validate.PathedError(u.ID.Validate(), "id") })
+	return v.Error()
+}
+
+// CountLimitedResponse holds the count of the channels that count against the license
+// channel limit (not built-in, not virtual).
+type CountLimitedResponse struct {
+	// Count is how many channels count against the license channel limit.
+	Count uint32 `json:"count" msgpack:"count"`
 }
 
 // Cursor is a position in an order of channels: the sort value and the key of a
@@ -107,7 +146,7 @@ func (o OrderField) IsValid() bool {
 
 // Order is a sort of channels.
 type Order struct {
-	// Field is the field to sort by. Records with equal values sort by key.
+	// Field is the field to sort by. Records with equal values sort in storage order.
 	Field OrderField `json:"field" msgpack:"field"`
 	// Descending sorts from the greatest value to the least.
 	Descending bool `json:"descending" msgpack:"descending"`
@@ -127,7 +166,7 @@ type RetrieveRequest struct {
 	Where *servicechannel.Where `json:"where,omitzero" msgpack:"where,omitempty"`
 	// SearchTerm keeps the channels that match the term, closest match first.
 	SearchTerm string `json:"search_term" msgpack:"search_term"`
-	// Order sorts the channels. An absent order sorts them by key.
+	// Order sorts the channels. An absent order returns them in no set order.
 	Order *Order `json:"order,omitzero" msgpack:"order,omitempty"`
 	// After starts the channels strictly past this position in their order.
 	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`
@@ -135,6 +174,16 @@ type RetrieveRequest struct {
 	Limit *uint32 `json:"limit,omitzero" msgpack:"limit,omitempty"`
 	// IncludeStatus includes the status of each record.
 	IncludeStatus bool `json:"include_status" msgpack:"include_status"`
+	// IncludeUses includes the uses of each record.
+	IncludeUses bool `json:"include_uses" msgpack:"include_uses"`
+	// IncludePath includes the path of each record.
+	IncludePath bool `json:"include_path" msgpack:"include_path"`
+	// Strict looks up each key, name, and path of the where as the Core does: a name is
+	// the channel of that name at the top level, and a missing one fails as not found.
+	// A strict where holds only key, name, and path matches, at the top level or as the
+	// branches of one or. A strict retrieve takes no search term, order, cursor, or
+	// limit.
+	Strict bool `json:"strict" msgpack:"strict"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -151,6 +200,9 @@ func (r RetrieveRequest) Validate() error {
 type RetrieveResponse struct {
 	// Channels are the channels the request selects.
 	Channels []Channel `json:"channels" msgpack:"channels"`
+	// Seq is the number of the last commit that the retrieve reads. The response holds
+	// each action batch with a seq at or below it.
+	Seq uint64 `json:"seq" msgpack:"seq"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

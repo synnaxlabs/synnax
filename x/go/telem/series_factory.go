@@ -17,6 +17,7 @@ import (
 	"uuid"
 
 	"github.com/samber/lo"
+	xstrconv "github.com/synnaxlabs/x/strconv"
 	"github.com/synnaxlabs/x/unsafe"
 )
 
@@ -42,50 +43,48 @@ type Sample interface{ FixedSample | VariableSample }
 // NewSeries creates a new Series from a slice of sample values. It automatically
 // determines the data type from the type parameter.
 func NewSeries[T Sample](data []T) Series {
-	var t T
-	switch any(t).(type) {
-	case uint8:
-		return newFixedSeries(any(data).([]uint8))
-	case uint16:
-		return newFixedSeries(any(data).([]uint16))
-	case uint32:
-		return newFixedSeries(any(data).([]uint32))
-	case uint64:
-		return newFixedSeries(any(data).([]uint64))
-	case int8:
-		return newFixedSeries(any(data).([]int8))
-	case int16:
-		return newFixedSeries(any(data).([]int16))
-	case int32:
-		return newFixedSeries(any(data).([]int32))
-	case int64:
-		return newFixedSeries(any(data).([]int64))
-	case float32:
-		return newFixedSeries(any(data).([]float32))
-	case float64:
-		return newFixedSeries(any(data).([]float64))
-	case TimeStamp:
-		return newFixedSeries(any(data).([]TimeStamp))
-	case uuid.UUID:
-		return newFixedSeries(any(data).([]uuid.UUID))
-	case bool:
-		return newFixedSeries(any(data).([]bool))
-	case string:
-		return newVariableSeries(any(data).([]string))
-	case []byte:
-		return newVariableSeries(any(data).([][]byte))
+	switch d := any(data).(type) {
+	case []uint8:
+		return newFixedSeries(d)
+	case []uint16:
+		return newFixedSeries(d)
+	case []uint32:
+		return newFixedSeries(d)
+	case []uint64:
+		return newFixedSeries(d)
+	case []int8:
+		return newFixedSeries(d)
+	case []int16:
+		return newFixedSeries(d)
+	case []int32:
+		return newFixedSeries(d)
+	case []int64:
+		return newFixedSeries(d)
+	case []float32:
+		return newFixedSeries(d)
+	case []float64:
+		return newFixedSeries(d)
+	case []TimeStamp:
+		return newFixedSeries(d)
+	case []uuid.UUID:
+		return newFixedSeries(d)
+	case []bool:
+		return newFixedSeries(d)
+	case []string:
+		return newVariableSeries(d)
+	case [][]byte:
+		return newVariableSeries(d)
 	}
-	// degenerate case, should never hit this path.
-	panic(fmt.Sprintf("unsupported sample type %T", t))
+	panic(fmt.Sprintf("unsupported sample type %T", data))
 }
 
 // NewSeriesV is a variadic version of NewSeries.
 func NewSeriesV[T Sample](data ...T) Series { return NewSeries(data) }
 
-// MakeSeries allocates a new Series with the specified DataType and length. Note that
-// this function allocates a length and not a capacity.
-func MakeSeries(dt DataType, len int) Series {
-	return Series{DataType: dt, Data: make([]byte, len*int(dt.Density()))}
+// MakeSeries allocates a new Series with the specified DataType and length. It
+// allocates a length, not a capacity.
+func MakeSeries(dt DataType, length int) Series {
+	return Series{DataType: dt, Data: make([]byte, length*int(dt.Density()))}
 }
 
 // NewSeriesSecondsTSV creates a new Series containing TimeStamp values. All input
@@ -130,12 +129,23 @@ const variableLengthPrefixSize = 4
 
 // MarshalVariableSample wraps a single variable-length sample with a uint32 LE length
 // prefix. This is useful for code that accumulates samples into a Series.Data buffer
-// incrementally rather than using NewSeriesV.
+// incrementally rather than using NewSeriesV. It panics on a sample of 4 GiB or more.
 func MarshalVariableSample(sample []byte) []byte {
-	b := make([]byte, variableLengthPrefixSize+len(sample))
+	b := make([]byte, variableLengthPrefixSize+variableLength(len(sample)))
 	ByteOrder.PutUint32(b, uint32(len(sample)))
 	copy(b[variableLengthPrefixSize:], sample)
 	return b
+}
+
+// variableLength returns n. It panics when n does not fit the uint32 length prefix.
+func variableLength(n int) int {
+	if uint64(n) > math.MaxUint32 {
+		panic(fmt.Sprintf(
+			"telem: a variable sample of %d bytes does not fit the 32-bit length prefix",
+			n,
+		))
+	}
+	return n
 }
 
 // UnmarshalVariableSample returns the variable-length sample at the start of data and
@@ -155,7 +165,7 @@ func UnmarshalVariableSample(data []byte) (sample []byte, n int) {
 func marshalVariable[T VariableSample](data []T) []byte {
 	total := lo.SumBy(
 		data,
-		func(v T) int64 { return int64(len(v)) + variableLengthPrefixSize },
+		func(v T) int { return variableLength(len(v)) + variableLengthPrefixSize },
 	)
 	b := make([]byte, total)
 	offset := 0
@@ -178,42 +188,50 @@ func marshalFixed[T FixedSample](data []T) []byte {
 
 // Unmarshal converts the Series back into a slice of the specified data type. Unmarshal
 // does NOT check the Series' DataType; it unmarshals the data according to type T.
-func (series Series) Unmarshal[T Sample]() []T {
+func (s Series) Unmarshal[T Sample]() []T {
 	var t T
 	switch any(t).(type) {
 	case uint8:
-		return any(unmarshalFixed[uint8](series.Data)).([]T)
+		return castSamples[T](unmarshalFixed[uint8](s.Data))
 	case uint16:
-		return any(unmarshalFixed[uint16](series.Data)).([]T)
+		return castSamples[T](unmarshalFixed[uint16](s.Data))
 	case uint32:
-		return any(unmarshalFixed[uint32](series.Data)).([]T)
+		return castSamples[T](unmarshalFixed[uint32](s.Data))
 	case uint64:
-		return any(unmarshalFixed[uint64](series.Data)).([]T)
+		return castSamples[T](unmarshalFixed[uint64](s.Data))
 	case int8:
-		return any(unmarshalFixed[int8](series.Data)).([]T)
+		return castSamples[T](unmarshalFixed[int8](s.Data))
 	case int16:
-		return any(unmarshalFixed[int16](series.Data)).([]T)
+		return castSamples[T](unmarshalFixed[int16](s.Data))
 	case int32:
-		return any(unmarshalFixed[int32](series.Data)).([]T)
+		return castSamples[T](unmarshalFixed[int32](s.Data))
 	case int64:
-		return any(unmarshalFixed[int64](series.Data)).([]T)
+		return castSamples[T](unmarshalFixed[int64](s.Data))
 	case float32:
-		return any(unmarshalFixed[float32](series.Data)).([]T)
+		return castSamples[T](unmarshalFixed[float32](s.Data))
 	case float64:
-		return any(unmarshalFixed[float64](series.Data)).([]T)
+		return castSamples[T](unmarshalFixed[float64](s.Data))
 	case TimeStamp:
-		return any(unmarshalFixed[TimeStamp](series.Data)).([]T)
+		return castSamples[T](unmarshalFixed[TimeStamp](s.Data))
 	case uuid.UUID:
-		return any(unmarshalFixed[uuid.UUID](series.Data)).([]T)
+		return castSamples[T](unmarshalFixed[uuid.UUID](s.Data))
 	case bool:
-		return any(unmarshalFixed[bool](series.Data)).([]T)
+		return castSamples[T](unmarshalFixed[bool](s.Data))
 	case string:
-		return any(unmarshalVariable[string](series.Data)).([]T)
+		return castSamples[T](unmarshalVariable[string](s.Data))
 	case []byte:
-		return any(unmarshalVariable[[]byte](series.Data)).([]T)
+		return castSamples[T](unmarshalVariable[[]byte](s.Data))
 	}
-	// degenerate case, should never hit this path.
 	panic(fmt.Sprintf("unsupported sample type %T", t))
+}
+
+// castSamples returns data as a []T. T must be U.
+func castSamples[T, U Sample](data []U) []T {
+	out, ok := any(data).([]T)
+	if !ok {
+		panic(fmt.Sprintf("cannot cast %T to %T", data, out))
+	}
+	return out
 }
 
 func unmarshalFixed[T FixedSample](b []byte) []T { return unsafe.CastSlice[byte, T](b) }
@@ -359,8 +377,10 @@ func castToString(value any) string {
 		TimeStamp,
 		TimeSpan:
 		return fmt.Sprintf("%d", v)
-	case float32, float64:
-		return fmt.Sprintf("%g", v)
+	case float32:
+		return xstrconv.FormatFloat(float64(v), 32)
+	case float64:
+		return xstrconv.FormatFloat(v, 64)
 	case string:
 		return v
 	default:

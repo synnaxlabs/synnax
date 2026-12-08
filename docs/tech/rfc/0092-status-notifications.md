@@ -196,8 +196,10 @@ to match, and the statuses page in the docs
   after a failure (`driver/rack/status/status.h:77`), or more than three heartbeat
   periods after the last good one, the Driver sends them again with `cmd` cleared. A
   sleep or a slow write can let the Core mark tasks as stopped with no failed write. The
-  manager drops the entry of a task that it removes. The Driver writes nothing new at
-  boot: RFC 0056 §4.5 keeps a never-started task silent.
+  manager drops the entry of a task that it removes. At boot the Driver writes only for
+  a task whose stored status is "Starting task": a start that a stopped Driver left
+  loading becomes "Failed to start task". RFC 0056 §4.5 keeps a never-started task
+  silent.
 - **The status filter delays, and never drops, a change**: Today the Driver drops a
   status that it sent in the last 5 s, even when a different status came between them
   (`driver/common/status.h:183`). A dropped "Task running" is never sent again, because
@@ -207,8 +209,10 @@ to match, and the statuses page in the docs
 
 ### 3.6 Core changes
 
-- **Copies go only onto running tasks**: `onSuspectRack` already reads each task's last
-  status. It copies the rack's problem only onto tasks with `running` true.
+- **Copies go only onto running and starting tasks**: `onSuspectRack` already reads each
+  task's last status. It copies the rack's problem onto tasks with `running` true, and
+  marks a task with a loading status as "Failed to start task", because a start never
+  ends once its Driver is gone.
 - **The copy describes the task**: Its message is "Task stopped responding". Its
   description says the Core lost contact with the Driver, so it stays true after the
   Driver comes back.
@@ -218,7 +222,9 @@ to match, and the statuses page in the docs
   not clear it. The Core now writes the error when it starts or changes, and a good
   status on the first good frame after it. The calculation graph writes a good status
   where it now deletes one (`core/pkg/service/channel/calculation/graph/graph.go:180`,
-  :410), so the clear window covers calculations.
+  :410), so the clear window covers calculations. _(Amended by RFC 0119 §4.4: the
+  calculation record owns this status, not the channel, and the graph moves to
+  `core/pkg/service/calculation`.)_
 - **No repeat writes**: `AlertEveryNChecks` is deleted. The rack's description no longer
   states a duration, because it is written once. The problems view shows the duration
   from `since`.
@@ -296,11 +302,12 @@ Phases 8 to 12 change the status shape, the toast model, and the UI.
    clear delay also run at the source.
 4. **One status per thing, not one per problem**: Statuses stay level state, as
    Kubernetes conditions do. A second key per problem would double every "in use" rule.
-5. **No Driver writes at boot**: Auto-start tasks already write "Started task", and RFC
-   0056 §4.5 keeps a never-started task silent.
-6. **Narrow the copies, not remove them**: A task status with `running` true must not
-   stay true when the Driver is gone. The trade is real: a running task still gets a
-   copy, which the rack cover hides from toasts.
+5. **No Driver writes at boot, except a start left loading**: Auto-start tasks already
+   write "Started task", and RFC 0056 §4.5 keeps a never-started task silent. A loading
+   status from a stopped Driver run is the one exception, since nothing else ends it.
+6. **Narrow the copies, not remove them**: A task status with `running` true, or a
+   loading status, must not stay when the Driver is gone. The trade is real: a running
+   task still gets a copy, which the rack cover hides from toasts.
 7. **No periodic re-toast and no periodic full re-sync**: ISA-18.2 calls an alarm that
    annunciates again without a new cause a nuisance alarm. The re-send after a reconnect
    repairs the statuses lost while the Driver could not reach the Core.
@@ -314,7 +321,8 @@ Phases 8 to 12 change the status shape, the toast model, and the UI.
 10. **Clear a calculation with a good status, not a delete**: A delete loses `cleared`,
     so each failure of a flapping calculation would toast. The channel tree shows only
     warnings and errors (`console/src/feature/channel/tree.tsx:216`). The trade is real:
-    each calculated channel that has failed keeps one stored status.
+    each calculated channel that has failed keeps one stored status. _(Amended by RFC
+    0119 §4.4: the status belongs to the calculation record.)_
 11. **Delay changes, not drop only repeats**: PR #2045 added the filter because a task
     sent a warning on every read, about 68 times a second. A filter that drops only
     repeats would bring those writes back for a task that changes state on each read.
@@ -329,8 +337,8 @@ Phases 8 to 12 change the status shape, the toast model, and the UI.
 - **Replies that reach every Console**: A start reply toasts on every Console, not only
   on the one that sent the command.
 - **PagerDuty**: Its key allowlist stays as it is. It does not use the 5 s wait.
-- **"Status unknown" placeholders**: They stay warnings
-  (`core/pkg/service/task/writer.go:45`).
+- **Placeholders**: A new typed hardware resource holds an info "Waiting for the Driver"
+  status until the Driver reports. It is not a problem, so it never notifies.
 
 ## 7 Open questions
 

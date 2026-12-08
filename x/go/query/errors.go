@@ -7,10 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package query defines the errors that queries return, such as not found and unique
+// violation. It encodes them so that they can go over a network.
 package query
 
 import (
-	"context"
+	"fmt"
 	"strings"
 
 	"github.com/synnaxlabs/x/errors"
@@ -29,6 +31,20 @@ var (
 	ErrUnsupported = errors.Wrap(ErrQuery, "unsupported")
 )
 
+// NotFound returns an error that matches ErrNotFound and whose text is format and args
+// alone, with no ": not found" after them, also once it is encoded and decoded.
+func NotFound(format string, args ...any) error {
+	return notFoundError{msg: fmt.Sprintf(format, args...)}
+}
+
+type notFoundError struct{ msg string }
+
+func (e notFoundError) Error() string { return e.msg }
+
+func (notFoundError) Is(target error) bool {
+	return target == ErrNotFound || target == ErrQuery
+}
+
 const (
 	typePrefix        = "sy.query"
 	uniqueViolation   = typePrefix + ".unique_violation"
@@ -37,42 +53,73 @@ const (
 	unsupported       = typePrefix + ".unsupported"
 )
 
-func encode(_ context.Context, err error) (errors.Payload, bool) {
+// wrap decodes data into ref. The sentinel text that data ends with is not repeated.
+func wrap(ref error, data string) error {
+	if data == ref.Error() {
+		return ref
+	}
+	if detail, ok := strings.CutSuffix(data, ": "+ref.Error()); ok {
+		return errors.Wrap(ref, detail)
+	}
+	return errors.Wrap(ref, data)
+}
+
+func encode(_ *errors.Codec, err error) (errors.Payload, bool) {
 	if errors.CheapIs(err, ErrNotFound) {
-		return errors.Payload{Type: notFound, Data: err.Error()}, true
+		return errors.Payload{
+			Type: notFound,
+			Data: err.Error(),
+		}, true
 	}
 	if errors.CheapIs(err, ErrUniqueViolation) {
-		return errors.Payload{Type: uniqueViolation, Data: err.Error()}, true
+		return errors.Payload{
+			Type: uniqueViolation,
+			Data: err.Error(),
+		}, true
 	}
 	if errors.CheapIs(err, ErrInvalidParameters) {
-		return errors.Payload{Type: invalidParameters, Data: err.Error()}, true
+		return errors.Payload{
+			Type: invalidParameters,
+			Data: err.Error(),
+		}, true
 	}
 	if errors.CheapIs(err, ErrUnsupported) {
-		return errors.Payload{Type: unsupported, Data: err.Error()}, true
+		return errors.Payload{
+			Type: unsupported,
+			Data: err.Error(),
+		}, true
 	}
 	if errors.CheapIs(err, ErrQuery) {
-		return errors.Payload{Type: typePrefix, Data: err.Error()}, true
+		return errors.Payload{
+			Type: typePrefix,
+			Data: err.Error(),
+		}, true
 	}
 	return errors.Payload{}, false
 }
 
-func decode(_ context.Context, pld errors.Payload) (error, bool) {
+func decode(_ *errors.Codec, pld errors.Payload) (error, bool) {
 	switch pld.Type {
 	case notFound:
-		return errors.Wrap(ErrNotFound, pld.Data), true
+		if pld.Data == ErrNotFound.Error() ||
+			strings.HasSuffix(pld.Data, ": "+ErrNotFound.Error()) {
+			return wrap(ErrNotFound, pld.Data), true
+		}
+		return notFoundError{msg: pld.Data}, true
 	case uniqueViolation:
-		return errors.Wrap(ErrUniqueViolation, pld.Data), true
+		return wrap(ErrUniqueViolation, pld.Data), true
 	case invalidParameters:
-		return errors.Wrap(ErrInvalidParameters, pld.Data), true
+		return wrap(ErrInvalidParameters, pld.Data), true
 	case unsupported:
-		return errors.Wrap(ErrUnsupported, pld.Data), true
+		return wrap(ErrUnsupported, pld.Data), true
 	}
 	if strings.HasPrefix(pld.Type, typePrefix) {
-		return errors.Wrap(ErrQuery, pld.Data), true
+		return wrap(ErrQuery, pld.Data), true
 	}
 	return nil, false
 }
 
-func init() {
-	errors.Register(encode, decode)
+// ErrorProvider encodes and decodes query errors for an errors.Codec.
+func ErrorProvider() errors.Provider {
+	return errors.Provider{Encode: encode, Decode: decode}
 }

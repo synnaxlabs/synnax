@@ -33,9 +33,23 @@ func (failingResolver) Resolve(context.Context, string) (*symbol.Symbol, error) 
 	return nil, context.Canceled
 }
 
+func (failingResolver) ResolveKey(context.Context, uint32) (*symbol.Symbol, error) {
+	return nil, context.Canceled
+}
+
 func (failingResolver) Search(context.Context, string) ([]*symbol.Symbol, error) {
 	return nil, context.Canceled
 }
+
+var _ = Describe("NewCalculationRoot", func() {
+	It("Should hold no module that a program can import and keep the internal ones",
+		func(ctx SpecContext) {
+			root := channel.NewCalculationRoot(StaticResolver{}, parser.Config{})
+			Expect(root.IsAmbientModule("math")).To(BeFalse())
+			Expect(root.Resolve(ctx, "series", symbol.IncludeInternal)).
+				To(HaveField("Kind", symbol.KindModule))
+		})
+})
 
 var _ = Describe("Analyze", func() {
 	It("Should return the error of a failed read instead of diagnostics", func(
@@ -48,6 +62,25 @@ var _ = Describe("Analyze", func() {
 		})
 		Expect(err).To(BeIdenticalTo(context.Canceled))
 		Expect(res.Unresolved).To(BeEmpty())
+	})
+
+	It("Should reject an expression that returns no value", func(ctx SpecContext) {
+		a := channel.NewCalculationAnalyzer(StaticResolver{})
+		Expect(a.Analyze(ctx, channel.Channel{Name: "calc", Expression: "1 + 1"})).
+			Error().To(MatchError(
+			ContainSubstring(`calculated channel "calc" returns no value`),
+		))
+	})
+
+	It("Should reject a derivative of an expression that returns no value", func(
+		ctx SpecContext,
+	) {
+		a := channel.NewCalculationAnalyzer(StaticResolver{})
+		Expect(a.Analyze(ctx, channel.Channel{
+			Name:       "calc",
+			Expression: "1 + 1",
+			Operations: []channel.Operation{{Type: channel.OperationTypeDerivative}},
+		})).Error().To(MatchError(ContainSubstring("returns no value")))
 	})
 
 	Describe("Type Inference", func() {
@@ -380,20 +413,44 @@ var _ = Describe("Analyze", func() {
 			},
 		)
 
+		It("Should refuse a statement that returns no value", func(
+			ctx SpecContext,
+		) {
+			a := channel.NewCalculationAnalyzer(StaticResolver{})
+			ch := channel.Channel{Name: "calc", Expression: "x := 1.0"}
+			Expect(a.Analyze(ctx, ch)).Error().To(And(
+				BeAssignableToTypeOf(&diagnostics.Diagnostics{}),
+				MatchError(ContainSubstring(`"calc" returns no value`)),
+			))
+		})
+
+		It("Should not resolve program.exit, which stops an Arc task", func(
+			ctx SpecContext,
+		) {
+			a := channel.NewCalculationAnalyzer(StaticResolver{})
+			ch := channel.Channel{
+				Name:       "calc",
+				Expression: "program.exit()\nreturn 1.0",
+			}
+			res, err := a.Analyze(ctx, ch)
+			Expect(err).To(MatchError(ContainSubstring("undefined symbol: program")))
+			Expect(res.Unresolved).To(BeEmpty())
+		})
+
 		It("Should return unresolved names on analysis error", func(ctx SpecContext) {
 			a := channel.NewCalculationAnalyzer(StaticResolver{})
 			ch := channel.Channel{Name: "calc", Expression: "return nonexistent + 1"}
 			res, err := a.Analyze(ctx, ch)
 			Expect(err).To(MatchError(ContainSubstring("undefined symbol")))
-			Expect(res.ChanDataType).To(Equal(telem.UnknownT))
+			Expect(res.ChanDataType).To(BeZero())
 			Expect(res.Unresolved).To(ConsistOf("nonexistent"))
 		})
 	})
 
 	Describe("Derivative Operation Type Override", func() {
-		It(
-			"Should infer float64 DataType when derivative is the last operation",
-			func(ctx SpecContext) {
+		DescribeTable(
+			"Should infer the DataType from the operations",
+			func(ctx SpecContext, ops []channel.Operation, expected telem.DataType) {
 				r := StaticResolver{
 					{
 						Name: "sensor",
@@ -404,41 +461,40 @@ var _ = Describe("Analyze", func() {
 				}
 				a := channel.NewCalculationAnalyzer(r)
 				ch := channel.Channel{
-					Name:       "deriv_calc",
+					Name:       "calc",
 					Expression: "return sensor",
-					Operations: []channel.Operation{
-						{Type: channel.OperationTypeDerivative},
-					},
+					Operations: ops,
 				}
 				res := MustSucceed(a.Analyze(ctx, ch))
-				Expect(res.ChanDataType).To(Equal(telem.Float64T))
+				Expect(res.ChanDataType).To(Equal(expected))
 				Expect(res.ExpressionReturnType).To(Equal(types.I32()))
 			},
-		)
-
-		It(
-			"Should not override DataType when avg is the last operation",
-			func(ctx SpecContext) {
-				r := StaticResolver{
-					{
-						Name: "sensor2",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.I32()),
-						ID:   2,
-					},
-				}
-				a := channel.NewCalculationAnalyzer(r)
-				ch := channel.Channel{
-					Name:       "avg_calc",
-					Expression: "return sensor2",
-					Operations: []channel.Operation{
-						{Type: channel.OperationTypeAvg},
-					},
-				}
-				res := MustSucceed(a.Analyze(ctx, ch))
-				Expect(res.ChanDataType).To(Equal(telem.Int32T))
-				Expect(res.ExpressionReturnType).To(Equal(types.I32()))
-			},
+			Entry(
+				"derivative",
+				[]channel.Operation{{Type: channel.OperationTypeDerivative}},
+				telem.Float64T,
+			),
+			Entry(
+				"derivative then none",
+				[]channel.Operation{
+					{Type: channel.OperationTypeDerivative},
+					{Type: channel.OperationTypeNone},
+				},
+				telem.Float64T,
+			),
+			Entry(
+				"derivative then avg",
+				[]channel.Operation{
+					{Type: channel.OperationTypeDerivative},
+					{Type: channel.OperationTypeAvg},
+				},
+				telem.Float64T,
+			),
+			Entry(
+				"avg",
+				[]channel.Operation{{Type: channel.OperationTypeAvg}},
+				telem.Int32T,
+			),
 		)
 	})
 
@@ -518,6 +574,13 @@ func (r *disappearingResolver) Resolve(
 		Type: types.Chan(types.I64()),
 		ID:   10,
 	}, nil
+}
+
+func (r *disappearingResolver) ResolveKey(
+	context.Context,
+	uint32,
+) (*symbol.Symbol, error) {
+	return nil, query.ErrNotFound
 }
 
 func (r *disappearingResolver) Search(

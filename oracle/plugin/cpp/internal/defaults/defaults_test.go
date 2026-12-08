@@ -10,6 +10,8 @@
 package defaults_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -40,10 +42,20 @@ const source = `
 		y int32 = 2
 	}
 
+	LinearParams struct { slope float64 = 1 }
+	NoneParams struct {}
+
+	Scale union on type {
+		linear LinearParams
+		none   NoneParams
+	}
+
 	Task struct {
 		name   string  = "task"
+		sep    string  = "\u0001F"
 		count  int32   = 3
 		ratio  float64 = 0.5
+		tiny   float64 = 0.0000001
 		active bool    = false
 		level  Level   = 4
 		mode   Mode    = off
@@ -52,6 +64,7 @@ const source = `
 		empty  Point   = {}
 		tags   string[] = ["a", "b"]
 		key    uuid     = create
+		scale  Scale    = none
 	}
 `
 
@@ -63,7 +76,8 @@ var _ = Describe("Renderer", func() {
 
 	literal := func(name string) string {
 		GinkgoHelper()
-		form := task.Form.(resolution.StructForm)
+		form, ok := task.Form.(resolution.StructForm)
+		Expect(ok).To(BeTrue())
 		field := MustBeOk(lo.Find(
 			form.Fields,
 			func(f resolution.Field) bool { return f.Name == name },
@@ -71,13 +85,13 @@ var _ = Describe("Renderer", func() {
 		return renderer.Literal(field.Type, *field.Default)
 	}
 
-	BeforeEach(func(ctx SpecContext) {
+	BeforeEach(func() {
 		loader := testutil.NewMockFileLoader()
-		table := testutil.MustGenerateRequest(ctx, source, "task", loader).Resolutions
+		table := testutil.MustGenerateRequest(source, "task", loader).Resolutions
 		task = MustBeOk(table.Lookup("task", "Task"))
 		renderer = defaults.Renderer{
-			Table:     table,
-			Namespace: "task",
+			Table:    table,
+			FilePath: task.FilePath,
 			TypeName: func(typeRef resolution.TypeRef) string {
 				return typeRef.Name
 			},
@@ -90,8 +104,10 @@ var _ = Describe("Renderer", func() {
 				Expect(literal(field)).To(Equal(expected))
 			},
 			Entry("a string", "name", `"task"`),
+			Entry("a hex escape before a hex digit", "sep", `"\x01""F"`),
 			Entry("an integer", "count", "3"),
 			Entry("a float", "ratio", "0.500000"),
+			Entry("a small float", "tiny", "1e-07"),
 			Entry("a boolean", "active", "false"),
 			Entry("a distinct integer", "level", "task.Level(4)"),
 			Entry("an int enum", "mode", "Mode::Off"),
@@ -101,8 +117,24 @@ var _ = Describe("Renderer", func() {
 			Entry("an array", "tags", `{"a", "b"}`),
 		)
 
+		It("Should construct a union variant in place", func() {
+			renderer.TypeName = func(typeRef resolution.TypeRef) string {
+				return "::synnax::task::" + strings.TrimPrefix(typeRef.Name, "task.")
+			}
+			Expect(literal("scale")).To(Equal(
+				"::synnax::task::Scale{std::in_place_type<::synnax::task::NoneScale>}",
+			))
+		})
+
 		It("Should render nothing for an unsupported default", func() {
 			Expect(literal("key")).To(BeEmpty())
+		})
+	})
+
+	Describe("InPlaceVariant", func() {
+		It("Should construct the variant in place", func() {
+			Expect(defaults.InPlaceVariant("Scale", "NoneScale")).
+				To(Equal("Scale{std::in_place_type<NoneScale>}"))
 		})
 	})
 
@@ -110,7 +142,9 @@ var _ = Describe("Renderer", func() {
 		variant := func(enumName, member string) validation.EnumVariant {
 			GinkgoHelper()
 			typ := MustBeOk(renderer.Table.Lookup("task", enumName))
-			values := typ.Form.(resolution.EnumForm).Values
+			form, ok := typ.Form.(resolution.EnumForm)
+			Expect(ok).To(BeTrue())
+			values := form.Values
 			value := MustBeOk(lo.Find(
 				values,
 				func(v resolution.EnumValue) bool { return v.Name == member },
@@ -127,10 +161,25 @@ var _ = Describe("Renderer", func() {
 				To(Equal("COLOR_DEEP_RED"))
 		})
 
-		It("Should qualify a variant from another namespace", func() {
-			renderer.Namespace = "other"
+		It("Should qualify a variant from another schema", func() {
+			renderer.FilePath = "other.oracle"
 			Expect(renderer.EnumVariant(variant("Mode", "on"))).
 				To(Equal("::synnax::task::Mode::On"))
+		})
+
+		It("Should include the header of a variant from another schema", func() {
+			var included []string
+			renderer.FilePath = "other.oracle"
+			renderer.Include = func(path string) { included = append(included, path) }
+			renderer.EnumVariant(variant("Color", "deep_red"))
+			Expect(included).To(Equal([]string{"client/cpp/task/types.gen.h"}))
+		})
+
+		It("Should not include a header for a variant in the same namespace", func() {
+			var included []string
+			renderer.Include = func(path string) { included = append(included, path) }
+			renderer.EnumVariant(variant("Color", "deep_red"))
+			Expect(included).To(BeEmpty())
 		})
 	})
 })

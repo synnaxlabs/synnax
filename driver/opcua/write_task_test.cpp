@@ -15,23 +15,29 @@
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/x509/testutil/testutil.h"
 
 #include "driver/opcua/testutil/server.h"
 #include "driver/opcua/testutil/testutil.h"
 #include "driver/opcua/write_task.h"
+#include "driver/outbox/testutil/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
+#include "driver/secret/testutil/testutil.h"
 
 namespace driver::opcua {
 class TestWriteTask : public ::testing::Test {
 protected:
+    /// @brief the cancel token given to each start.
+    x::breaker::Breaker cancel;
     synnax::task::Task task;
     std::unique_ptr<WriteTaskConfig> cfg;
     std::shared_ptr<task::MockContext> ctx;
     std::shared_ptr<pipeline::testutil::StreamerFactory> mock_factory;
     std::unique_ptr<testutil::Server> server;
     std::shared_ptr<connection::Pool> conn_pool;
+    std::shared_ptr<secret::Reader> reader;
     connection::Config conn_cfg;
-    synnax::device::Device dev;
+    synnax::opcua::server::Server opc_server;
 
     // Command channels for different data types
     synnax::channel::Channel bool_cmd_channel;
@@ -102,26 +108,23 @@ protected:
 
         auto rack = ASSERT_NIL_P(client->racks.create("cat"));
 
-        conn_cfg.endpoint = "opc.tcp://0.0.0.0:4840";
+        server = std::make_unique<testutil::Server>(
+            testutil::ServerConfig::create_default()
+        );
+        server->start();
+        ASSERT_TRUE(server->wait_until_ready());
+
+        conn_cfg.endpoint = server->endpoint();
         conn_cfg.security_mode = "None";
         conn_cfg.security_policy = "None";
 
-        this->dev = synnax::device::Device{
-            .key = make_unique_channel_name("opc_write_device"),
-            .rack = rack.key,
-            .location = "dev1",
-            .make = "ni",
-            .model = "PXI-6255",
-            .name = "my_device",
-            .properties = x::json::json::object(
-                {{"connection", testutil::connection_json(conn_cfg)}}
-            ),
-        };
-        ASSERT_NIL(client->devices.create(this->dev));
+        this->opc_server = ASSERT_NIL_P(
+            testutil::create_server(*client, rack.key, {.endpoint = conn_cfg.endpoint})
+        );
 
         x::json::json task_cfg = {
             {"data_saving_disabled", false},
-            {"device", this->dev.key},
+            {"device", this->opc_server.key.to_string()},
             {"channels",
              x::json::json::array(
                  {{{"key", "NS=2;I=1"},
@@ -206,10 +209,11 @@ protected:
         auto p = x::json::Parser(task_cfg);
         this->cfg = std::make_unique<WriteTaskConfig>(client, p);
 
-        // Use the comprehensive default server configuration
-        auto server_cfg = testutil::ServerConfig::create_default();
-
-        ctx = std::make_shared<task::MockContext>(client);
+        ctx = std::make_shared<task::MockContext>(
+            client,
+            ::driver::outbox::testutil::open(client->statuses)
+        );
+        reader = std::make_shared<secret::Reader>(client, secret::Config{});
         auto reads = std::make_shared<std::vector<::x::telem::Frame>>();
 
         // Create test frames with different data types
@@ -226,7 +230,7 @@ protected:
         );
         fr.emplace(
             this->uint32_cmd_channel.key,
-            x::telem::Series(static_cast<uint32_t>(12345), x::telem::UINT32_T)
+            x::telem::Series(static_cast<uint32_t>(54321), x::telem::UINT32_T)
         );
         fr.emplace(
             this->uint64_cmd_channel.key,
@@ -273,10 +277,6 @@ protected:
         );
 
         conn_pool = std::make_shared<connection::Pool>(testutil::create_store());
-
-        server = std::make_unique<testutil::Server>(server_cfg);
-        server->start();
-        ASSERT_TRUE(server->wait_until_ready());
     }
 
     std::unique_ptr<common::WriteTask> create_task() {
@@ -284,42 +284,47 @@ protected:
             task,
             ctx,
             x::breaker::default_config(task.name),
-            std::make_unique<WriteTaskSink>(ctx->client, conn_pool, std::move(*cfg)),
+            std::make_unique<WriteTaskSink>(
+                ctx->client,
+                conn_pool,
+                reader,
+                std::move(*cfg)
+            ),
             nullptr,
             mock_factory
         );
     }
 
-    static constexpr std::uint16_t SECURED_PORT = 4862;
-    synnax::device::Device secured_dev;
+    synnax::opcua::server::Server secured_server;
     synnax::channel::Channel secured_cmd_channel;
 
-    /// @brief creates a command channel, and a device for the secured server that
-    /// presents server_cert.
-    void create_secured_device(const certificate::Certificate &server_cert) {
+    /// @brief creates a command channel, and a stored server for the secured server
+    /// that presents server_cert. It logs in as username with the password in
+    /// password_secret when username is not empty.
+    void create_secured_server(
+        const std::string &endpoint,
+        const x::x509::Certificate &server_cert,
+        const std::string &username = "",
+        const x::uuid::UUID &password_secret = {}
+    ) {
         this->secured_cmd_channel = ASSERT_NIL_P(ctx->client->channels.create(
             make_unique_channel_name("secured_cmd"),
             x::telem::UINT32_T,
             true
         ));
         const auto rack = ASSERT_NIL_P(ctx->client->racks.create("secured_write_rack"));
-        connection::Config secured_cfg;
-        secured_cfg.endpoint = "opc.tcp://localhost:" + std::to_string(SECURED_PORT);
-        secured_cfg.security_mode = "SignAndEncrypt";
-        secured_cfg.security_policy = "Basic256Sha256";
-        secured_cfg.server_certificate = server_cert;
-        this->secured_dev = synnax::device::Device{
-            .key = make_unique_channel_name("secured_write_device"),
-            .rack = rack.key,
-            .location = secured_cfg.endpoint,
-            .make = "opc",
-            .model = "OPC UA Server",
-            .name = "Secured Write Device",
-            .properties = x::json::json::object(
-                {{"connection", testutil::connection_json(secured_cfg)}}
-            ),
-        };
-        ASSERT_NIL(ctx->client->devices.create(this->secured_dev));
+        auto conn = testutil::secured_connection(
+            endpoint,
+            secret::testutil::create_certificate(*ctx->client, server_cert.pem())
+        );
+        if (!username.empty())
+            conn.auth = synnax::opcua::server::UsernameAuth{
+                .username = username,
+                .password = password_secret,
+            };
+        this->secured_server = ASSERT_NIL_P(
+            testutil::create_server(*ctx->client, rack.key, conn)
+        );
     }
 
     /// @brief creates a sink that writes the secured command channel to node_id.
@@ -327,7 +332,7 @@ protected:
     create_secured_sink(const std::string &node_id) const {
         x::json::json task_cfg = {
             {"data_saving_disabled", false},
-            {"device", this->secured_dev.key},
+            {"device", this->secured_server.key.to_string()},
             {"channels",
              x::json::json::array(
                  {{{"node_id", node_id},
@@ -341,6 +346,7 @@ protected:
         return std::make_unique<WriteTaskSink>(
             ctx->client,
             conn_pool,
+            reader,
             std::move(write_cfg)
         );
     }
@@ -348,7 +354,8 @@ protected:
 
 TEST_F(TestWriteTask, testBasicWriteTask) {
     auto wt = create_task();
-    wt->start("start_cmd");
+    wt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     const auto first_state = ctx->statuses[0];
     EXPECT_EQ(first_state.owner, synnax::task::resource_id(task.key));
@@ -369,40 +376,31 @@ TEST_F(TestWriteTask, testBasicWriteTask) {
     EXPECT_EQ(second_state.message, "Stopped task");
 }
 
+/// @brief reads the first value of the node, or the zero value when the read fails.
+template<typename T>
+T read_value(const std::shared_ptr<UA_Client> &client, const std::string &node) {
+    auto [series, err] = testutil::simple_read(client, node);
+    return err ? T{} : series.template at<T>(0);
+}
+
 TEST_F(TestWriteTask, testWriteValuesArePersisted) {
     auto wt = create_task();
-    wt->start("start_cmd");
+    wt->start("start_cmd", this->cancel);
     x::defer::defer stop_task([&wt]() { wt->stop("defer_stop", true); });
     ASSERT_EVENTUALLY_GE(
         mock_factory->streamer_opens.load(std::memory_order_acquire),
         1
     );
 
-    // Give the write task time to process the frame
-    std::this_thread::sleep_for(std::chrono::milliseconds(500));
-
-    // Connect and read back the values to verify they were written
+    // The frame reaches the task through the mock streamer, so the writes land later.
     auto client = ASSERT_NIL_P(
         connection::connect(conn_cfg, {}, "[test.write_verification] ")
     );
-
-    // Verify boolean value (should be 1)
-    const auto bool_result = ASSERT_NIL_P(
-        testutil::simple_read(client, "NS=1;S=TestBoolean")
-    );
-    EXPECT_EQ(bool_result.at<uint8_t>(0), 1);
-
-    // Verify uint32 value (should be 12345)
-    const auto uint32_result = ASSERT_NIL_P(
-        testutil::simple_read(client, "NS=1;S=TestUInt32")
-    );
-    EXPECT_EQ(uint32_result.at<uint32_t>(0), 12345);
-
-    // Verify float value (should be 2.718f)
-    const auto float_result = ASSERT_NIL_P(
-        testutil::simple_read(client, "NS=1;S=TestFloat")
-    );
-    EXPECT_FLOAT_EQ(float_result.at<float>(0), 2.718f);
+    ASSERT_EVENTUALLY_EQ(read_value<float>(client, "NS=1;S=TestFloat"), 2.718f);
+    ASSERT_EVENTUALLY_EQ(read_value<uint32_t>(client, "NS=1;S=TestUInt32"), 54321);
+    // The server starts the boolean at true, so this check must follow a check that
+    // waits for the write.
+    ASSERT_EVENTUALLY_EQ(read_value<uint8_t>(client, "NS=1;S=TestBoolean"), 1);
 }
 
 /// @brief when a frame contains multiple samples for a channel, only the last
@@ -411,9 +409,10 @@ TEST_F(TestWriteTask, testLastWriteWins) {
     auto sink = std::make_unique<WriteTaskSink>(
         ctx->client,
         conn_pool,
+        reader,
         std::move(*cfg)
     );
-    ASSERT_NIL(sink->start());
+    ASSERT_NIL(sink->start("start_cmd", this->cancel));
 
     auto fr = ::x::telem::Frame(1);
     fr.emplace(
@@ -439,9 +438,10 @@ TEST_F(TestWriteTask, testReconnectAfterServerRestart) {
     auto sink = std::make_unique<WriteTaskSink>(
         ctx->client,
         conn_pool,
+        reader,
         std::move(*cfg)
     );
-    ASSERT_NIL(sink->start());
+    ASSERT_NIL(sink->start("start_cmd", this->cancel));
 
     // First write should succeed
     auto fr1 = ::x::telem::Frame(1);
@@ -485,29 +485,29 @@ TEST_F(TestWriteTask, testReconnectAfterServerRestart) {
     ASSERT_NIL(sink->stop());
 }
 
-/// @brief it should retrieve the device again when its connection breaks, so a changed
+/// @brief it should retrieve the server again when its connection breaks, so a changed
 /// endpoint takes effect without configuring the task again.
-TEST_F(TestWriteTask, testReconnectUsesUpdatedDevice) {
+TEST_F(TestWriteTask, testReconnectUsesUpdatedServer) {
     auto sink = std::make_unique<WriteTaskSink>(
         ctx->client,
         conn_pool,
+        reader,
         std::move(*cfg)
     );
-    ASSERT_NIL(sink->start());
+    ASSERT_NIL(sink->start("start_cmd", this->cancel));
     auto moved_server_cfg = testutil::ServerConfig::create_default();
-    moved_server_cfg.port = 4858;
     testutil::Server moved_server(moved_server_cfg);
     moved_server.start();
     ASSERT_TRUE(moved_server.wait_until_ready());
     auto moved_cfg = conn_cfg;
-    moved_cfg.endpoint = "opc.tcp://localhost:4858";
-    ASSERT_NIL(ctx->client->devices.dispatch(
-        this->dev.key,
-        {synnax::device::set(
-            {.path = {"properties", "connection"},
-             .value = testutil::connection_json(moved_cfg)}
-        )}
-    ));
+    moved_cfg.endpoint = moved_server.endpoint();
+    ASSERT_NIL(
+        testutil::set_connection(
+            *ctx->client,
+            this->opc_server.key.to_string(),
+            {.endpoint = moved_cfg.endpoint}
+        )
+    );
     server->stop();
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
 
@@ -530,9 +530,10 @@ TEST_F(TestWriteTask, testMultipleSequentialWrites) {
     auto sink = std::make_unique<WriteTaskSink>(
         ctx->client,
         conn_pool,
+        reader,
         std::move(*cfg)
     );
-    ASSERT_NIL(sink->start());
+    ASSERT_NIL(sink->start("start_cmd", this->cancel));
 
     // Perform multiple writes with different values
     for (int i = 0; i < 5; i++) {
@@ -567,7 +568,7 @@ TEST_F(TestWriteTask, testRejectedNodeWritesOthers) {
     ));
     x::json::json task_cfg = {
         {"data_saving_disabled", false},
-        {"device", this->dev.key},
+        {"device", this->opc_server.key.to_string()},
         {"channels",
          x::json::json::array({
              {{"node_id", "NS=99;I=99999"},
@@ -584,9 +585,10 @@ TEST_F(TestWriteTask, testRejectedNodeWritesOthers) {
     const auto sink = std::make_unique<WriteTaskSink>(
         ctx->client,
         conn_pool,
+        reader,
         std::move(write_cfg)
     );
-    ASSERT_NIL(sink->start());
+    ASSERT_NIL(sink->start("start_cmd", this->cancel));
     auto fr = x::telem::Frame(2);
     fr.emplace(
         bad_cmd.key,
@@ -599,7 +601,7 @@ TEST_F(TestWriteTask, testRejectedNodeWritesOthers) {
     const auto err = sink->write(fr);
     ASSERT_MATCHES(err, errors::COMMAND_REJECTED);
     EXPECT_EQ(
-        err.data,
+        err.data(),
         bad_cmd.name +
             " returned BadNodeIdUnknown. The node id refers to a node that does not "
             "exist in the server address space."
@@ -631,7 +633,12 @@ std::unique_ptr<WriteTaskSink> sink_for(
     auto p = x::json::Parser(task_cfg);
     auto write_cfg = WriteTaskConfig(client, p);
     EXPECT_NIL(p.error());
-    return std::make_unique<WriteTaskSink>(client, pool, std::move(write_cfg));
+    return std::make_unique<WriteTaskSink>(
+        client,
+        pool,
+        std::make_shared<secret::Reader>(client, secret::Config{}),
+        std::move(write_cfg)
+    );
 }
 
 /// @brief it should write a node by the URI of its namespace.
@@ -639,11 +646,11 @@ TEST_F(TestWriteTask, testWritesNamespaceURINode) {
     const auto sink = sink_for(
         ctx->client,
         conn_pool,
-        this->dev.key,
+        this->opc_server.key.to_string(),
         this->uint32_cmd_channel.key,
         "nsu=urn:open62541.server.application;s=TestUInt32"
     );
-    ASSERT_NIL(sink->start());
+    ASSERT_NIL(sink->start("start_cmd", this->cancel));
     auto fr = x::telem::Frame(1);
     fr.emplace(
         this->uint32_cmd_channel.key,
@@ -663,11 +670,11 @@ TEST_F(TestWriteTask, testUnknownNamespaceRejectsValue) {
     const auto sink = sink_for(
         ctx->client,
         conn_pool,
-        this->dev.key,
+        this->opc_server.key.to_string(),
         this->uint32_cmd_channel.key,
         "nsu=urn:missing;s=TestUInt32"
     );
-    ASSERT_NIL(sink->start());
+    ASSERT_NIL(sink->start("start_cmd", this->cancel));
     auto fr = x::telem::Frame(1);
     fr.emplace(
         this->uint32_cmd_channel.key,
@@ -676,7 +683,7 @@ TEST_F(TestWriteTask, testUnknownNamespaceRejectsValue) {
     const auto err = sink->write(fr);
     ASSERT_MATCHES(err, errors::COMMAND_REJECTED);
     EXPECT_EQ(
-        err.data,
+        err.data(),
         this->uint32_cmd_channel.name + ": the server has no namespace urn:missing."
     );
     ASSERT_NIL(sink->stop());
@@ -692,11 +699,11 @@ TEST_F(TestWriteTask, testConvertsCommandToNodeType) {
     const auto sink = sink_for(
         ctx->client,
         conn_pool,
-        this->dev.key,
+        this->opc_server.key.to_string(),
         cmd.key,
         "NS=1;S=TestUInt32"
     );
-    ASSERT_NIL(sink->start());
+    ASSERT_NIL(sink->start("start_cmd", this->cancel));
     auto fr = x::telem::Frame(1);
     fr.emplace(cmd.key, x::telem::Series(77.0));
     ASSERT_NIL(sink->write(fr));
@@ -718,16 +725,16 @@ TEST_F(TestWriteTask, testRejectsCommandOutOfRange) {
     const auto sink = sink_for(
         ctx->client,
         conn_pool,
-        this->dev.key,
+        this->opc_server.key.to_string(),
         cmd.key,
         "NS=1;S=TestUInt32"
     );
-    ASSERT_NIL(sink->start());
+    ASSERT_NIL(sink->start("start_cmd", this->cancel));
     auto fr = x::telem::Frame(1);
     fr.emplace(cmd.key, x::telem::Series(-1.0));
     const auto err = sink->write(fr);
     ASSERT_MATCHES(err, errors::COMMAND_REJECTED);
-    EXPECT_EQ(err.data, cmd.name + ": -1 is out of range for a UInt32 node.");
+    EXPECT_EQ(err.data(), cmd.name + ": -1 is out of range for a UInt32 node.");
     ASSERT_NIL(sink->stop());
 }
 
@@ -742,11 +749,11 @@ TEST_F(TestWriteTask, testNamespaceAddedAfterStart) {
     const auto sink = sink_for(
         ctx->client,
         conn_pool,
-        this->dev.key,
+        this->opc_server.key.to_string(),
         cmd.key,
         "nsu=urn:late;s=Late"
     );
-    ASSERT_NIL(sink->start());
+    ASSERT_NIL(sink->start("start_cmd", this->cancel));
     auto fr = x::telem::Frame(1);
     fr.emplace(cmd.key, x::telem::Series(97.0));
     ASSERT_OCCURRED_AS(sink->write(fr), errors::COMMAND_REJECTED);
@@ -774,9 +781,14 @@ TEST_F(TestWriteTask, testNodeAddedAfterStart) {
         x::telem::FLOAT64_T,
         true
     ));
-    const auto
-        sink = sink_for(ctx->client, conn_pool, this->dev.key, cmd.key, "NS=1;S=Late");
-    ASSERT_NIL(sink->start());
+    const auto sink = sink_for(
+        ctx->client,
+        conn_pool,
+        this->opc_server.key.to_string(),
+        cmd.key,
+        "NS=1;S=Late"
+    );
+    ASSERT_NIL(sink->start("start_cmd", this->cancel));
     auto fr = x::telem::Frame(1);
     fr.emplace(cmd.key, x::telem::Series(97.0));
     ASSERT_OCCURRED_AS(sink->write(fr), errors::COMMAND_REJECTED);
@@ -805,9 +817,10 @@ TEST_F(TestWriteTask, testSplitsWriteAtServerLimit) {
     const auto sink = std::make_unique<WriteTaskSink>(
         ctx->client,
         conn_pool,
+        reader,
         std::move(*cfg)
     );
-    ASSERT_NIL(sink->start());
+    ASSERT_NIL(sink->start("start_cmd", this->cancel));
     auto fr = x::telem::Frame(3);
     fr.emplace(
         this->bool_cmd_channel.key,
@@ -846,9 +859,10 @@ TEST_F(TestWriteTask, testStartsWhileServerOff) {
     const auto sink = std::make_unique<WriteTaskSink>(
         ctx->client,
         conn_pool,
+        reader,
         std::move(*cfg)
     );
-    ASSERT_NIL(sink->start());
+    ASSERT_NIL(sink->start("start_cmd", this->cancel));
     auto fr = x::telem::Frame(1);
     fr.emplace(
         this->uint32_cmd_channel.key,
@@ -874,15 +888,14 @@ TEST_F(TestWriteTask, testWriteUsesNewCertificate) {
     const auto old = ASSERT_NIL_P(store->current());
     const auto server_id = ASSERT_NIL_P(testutil::create_server_identity());
     auto server_cfg = testutil::ServerConfig::create_default();
-    server_cfg.port = SECURED_PORT;
     server_cfg.identity = server_id;
     server_cfg.trusted_clients = {old.certificate};
     auto secured = std::make_unique<testutil::Server>(server_cfg);
     secured->start();
     ASSERT_TRUE(secured->wait_until_ready());
-    this->create_secured_device(server_id.certificate);
+    this->create_secured_server(secured->endpoint(), server_id.certificate);
     const auto sink = this->create_secured_sink("NS=1;S=TestUInt32");
-    ASSERT_NIL(sink->start());
+    ASSERT_NIL(sink->start("start_cmd", this->cancel));
     auto fr = x::telem::Frame(1);
     fr.emplace(
         this->secured_cmd_channel.key,
@@ -891,10 +904,43 @@ TEST_F(TestWriteTask, testWriteUsesNewCertificate) {
     ASSERT_NIL(sink->write(fr));
     const auto next = ASSERT_NIL_P(store->regenerate());
     secured->stop();
+    server_cfg.port = secured->port();
     server_cfg.trusted_clients = {next.certificate};
     secured = std::make_unique<testutil::Server>(server_cfg);
     secured->start();
     ASSERT_TRUE(secured->wait_until_ready());
+    ASSERT_NIL(sink->write(fr));
+    ASSERT_NIL(sink->stop());
+}
+
+/// @brief it should log in to the server with the password in its secret.
+TEST_F(TestWriteTask, testWriteLogsInWithPasswordSecret) {
+    const auto server_id = ASSERT_NIL_P(testutil::create_server_identity());
+    auto server_cfg = testutil::ServerConfig::create_default();
+    server_cfg.identity = server_id;
+    server_cfg.users = {{"user", x::x509::testutil::KEY}};
+    testutil::Server secured(server_cfg);
+    secured.start();
+    ASSERT_TRUE(secured.wait_until_ready());
+    this->create_secured_server(
+        secured.endpoint(),
+        server_id.certificate,
+        "user",
+        secret::testutil::create_secret(*ctx->client)
+    );
+    reader = std::make_shared<secret::Reader>(
+        std::make_shared<synnax::Synnax>(
+            rack_client_config(*ctx->client, this->secured_server.rack)
+        ),
+        secret::Config{.rack = this->secured_server.rack}
+    );
+    const auto sink = this->create_secured_sink("NS=1;S=TestUInt32");
+    ASSERT_NIL(sink->start("start_cmd", this->cancel));
+    auto fr = x::telem::Frame(1);
+    fr.emplace(
+        this->secured_cmd_channel.key,
+        x::telem::Series(static_cast<uint32_t>(1), x::telem::UINT32_T)
+    );
     ASSERT_NIL(sink->write(fr));
     ASSERT_NIL(sink->stop());
 }
@@ -906,14 +952,13 @@ TEST_F(TestWriteTask, testNodeErrorKeepsConnection) {
     conn_pool = std::make_shared<connection::Pool>(store);
     const auto server_id = ASSERT_NIL_P(testutil::create_server_identity());
     auto server_cfg = testutil::ServerConfig::create_default();
-    server_cfg.port = SECURED_PORT;
     server_cfg.identity = server_id;
     testutil::Server secured(server_cfg);
     secured.start();
     ASSERT_TRUE(secured.wait_until_ready());
-    this->create_secured_device(server_id.certificate);
+    this->create_secured_server(secured.endpoint(), server_id.certificate);
     const auto sink = this->create_secured_sink("NS=99;I=99999");
-    ASSERT_NIL(sink->start());
+    ASSERT_NIL(sink->start("start_cmd", this->cancel));
     auto fr = x::telem::Frame(1);
     fr.emplace(
         this->secured_cmd_channel.key,
@@ -930,7 +975,7 @@ TEST_F(TestWriteTask, testNodeErrorKeepsConnection) {
 TEST_F(TestWriteTask, testUnboundDisabledChannel) {
     x::json::json task_cfg{
         {"data_saving_disabled", false},
-        {"device", this->dev.key},
+        {"device", this->opc_server.key.to_string()},
         {"channels",
          x::json::json::array(
              {{{"key", "NS=2;I=1"},
@@ -949,6 +994,28 @@ TEST_F(TestWriteTask, testUnboundDisabledChannel) {
     ASSERT_NIL(p.error());
     EXPECT_EQ(parsed->channels.size(), 1);
     EXPECT_TRUE(parsed->channels.contains(this->bool_cmd_channel.key));
+}
+
+/// @brief it should reject two channels that take commands from one channel.
+TEST_F(TestWriteTask, testDuplicateCommandChannel) {
+    x::json::json task_cfg{
+        {"data_saving_disabled", false},
+        {"device", this->opc_server.key.to_string()},
+        {"channels",
+         x::json::json::array(
+             {{{"key", "NS=2;I=1"},
+               {"node_id", "NS=1;S=TestBoolean"},
+               {"cmd_channel", this->bool_cmd_channel.key},
+               {"disabled", false}},
+              {{"key", "NS=2;I=2"},
+               {"node_id", "NS=1;S=TestUInt16"},
+               {"cmd_channel", this->bool_cmd_channel.key},
+               {"disabled", false}}}
+         )}
+    };
+    auto p = x::json::Parser(task_cfg);
+    const auto parsed = std::make_unique<WriteTaskConfig>(ctx->client, p);
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
 }
 
 }

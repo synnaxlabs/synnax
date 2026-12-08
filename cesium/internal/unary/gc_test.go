@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -41,10 +40,8 @@ var _ = Describe("Garbage Collection", func() {
 					fs := openFS()
 					indexFS = MustSucceed(fs.Sub("index"))
 					indexDB = MustOpen(unary.Open(ctx, unary.Config{
-						FS:        indexFS,
-						MetaCodec: json.Codec,
+						FS: indexFS,
 						Channel: channel.Channel{
-							Name:     "Chin",
 							Key:      indexKey,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
@@ -56,10 +53,8 @@ var _ = Describe("Garbage Collection", func() {
 					}))
 					dataFS = MustSucceed(fs.Sub("data"))
 					dataDB = MustOpen(unary.Open(ctx, unary.Config{
-						FS:        dataFS,
-						MetaCodec: json.Codec,
+						FS: dataFS,
 						Channel: channel.Channel{
-							Name:     "Renan",
 							Key:      dataKey,
 							DataType: telem.Int64T,
 							Index:    indexKey,
@@ -76,12 +71,11 @@ var _ = Describe("Garbage Collection", func() {
 					func(ctx SpecContext) {
 						By("Writing data to the channel")
 						for i := 1; i <= 9; i++ {
-							var data []int64
-							var index []telem.TimeStamp
-
-							for j := 0; j <= 9; j++ {
-								data = append(data, int64(i*10+j))
-								index = append(index, telem.TimeStamp(i*10+j))
+							data := make([]int64, 10)
+							index := make([]telem.TimeStamp, 10)
+							for j := range data {
+								data[j] = int64(i*10 + j)
+								index[j] = telem.TimeStamp(i*10 + j)
 							}
 							Expect(
 								unary.Write(
@@ -102,7 +96,7 @@ var _ = Describe("Garbage Collection", func() {
 						}
 
 						By("Deleting data from the channel")
-						Expect(dataDB.Delete(ctx, telem.TimeRange{
+						Expect(deleteRange(ctx, dataDB, telem.TimeRange{
 							Start: 33 * telem.SecondTS,
 							End:   75 * telem.SecondTS,
 						})).To(Succeed())
@@ -153,10 +147,8 @@ var _ = Describe("Garbage Collection", func() {
 					fs := openFS()
 					indexFS = MustSucceed(fs.Sub("index"))
 					indexDB = MustOpen(unary.Open(ctx, unary.Config{
-						FS:        indexFS,
-						MetaCodec: json.Codec,
+						FS: indexFS,
 						Channel: channel.Channel{
-							Name:     "Wilkes",
 							Key:      indexKey,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
@@ -167,10 +159,8 @@ var _ = Describe("Garbage Collection", func() {
 					}))
 					dataFS = MustSucceed(fs.Sub("data"))
 					dataDB = MustOpen(unary.Open(ctx, unary.Config{
-						FS:        dataFS,
-						MetaCodec: json.Codec,
+						FS: dataFS,
 						Channel: channel.Channel{
-							Name:     "Lincoln",
 							Key:      dataKey,
 							DataType: telem.Int64T,
 							Index:    indexKey,
@@ -278,20 +268,23 @@ var _ = Describe("Garbage Collection", func() {
 					).To(Succeed())
 
 					Expect(
-						dataDB.Delete(
+						deleteRange(
 							ctx,
+							dataDB,
 							(17 * telem.SecondTS).Range(19*telem.SecondTS),
 						),
 					).To(Succeed())
 					Expect(
-						dataDB.Delete(
+						deleteRange(
 							ctx,
+							dataDB,
 							(20 * telem.SecondTS).Range(26*telem.SecondTS),
 						),
 					).To(Succeed())
 					Expect(
-						dataDB.Delete(
+						deleteRange(
 							ctx,
+							dataDB,
 							(27 * telem.SecondTS).Range(34*telem.SecondTS),
 						),
 					).To(Succeed())
@@ -380,10 +373,8 @@ var _ = Describe("Garbage Collection", func() {
 					fs := openFS()
 					indexFS = MustSucceed(fs.Sub("index"))
 					indexDB = MustOpen(unary.Open(ctx, unary.Config{
-						FS:        indexFS,
-						MetaCodec: json.Codec,
+						FS: indexFS,
 						Channel: channel.Channel{
-							Name:     "Peattie",
 							Key:      indexKey,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
@@ -395,10 +386,8 @@ var _ = Describe("Garbage Collection", func() {
 					}))
 					dataFS = MustSucceed(fs.Sub("data"))
 					dataDB = MustOpen(unary.Open(ctx, unary.Config{
-						FS:        dataFS,
-						MetaCodec: json.Codec,
+						FS: dataFS,
 						Channel: channel.Channel{
-							Name:     "Eiseley",
 							Key:      dataKey,
 							DataType: telem.Int64T,
 							Index:    indexKey,
@@ -425,16 +414,11 @@ var _ = Describe("Garbage Collection", func() {
 						)
 						expected := make([]int64, 0, domains*perDomain)
 						for i := range domains {
-							var (
-								data       []int64
-								timestamps []telem.TimeStamp
-							)
+							data := make([]int64, perDomain)
+							timestamps := make([]telem.TimeStamp, perDomain)
 							for j := range perDomain {
-								data = append(data, int64(i*100+j))
-								timestamps = append(
-									timestamps,
-									telem.TimeStamp(10*i+10+j),
-								)
+								data[j] = int64(i*100 + j)
+								timestamps[j] = telem.TimeStamp(10*i + 10 + j)
 							}
 							start := telem.TimeStamp(10*i+10) * telem.SecondTS
 							Expect(unary.Write(
@@ -472,7 +456,7 @@ var _ = Describe("Garbage Collection", func() {
 
 						for i := range domains {
 							start := telem.TimeStamp(10*i+10) * telem.SecondTS
-							Expect(dataDB.Delete(ctx, telem.TimeRange{
+							Expect(deleteRange(ctx, dataDB, telem.TimeRange{
 								Start: start + deleteStart*telem.SecondTS,
 								End:   start + deleteEnd*telem.SecondTS,
 							})).To(Succeed())

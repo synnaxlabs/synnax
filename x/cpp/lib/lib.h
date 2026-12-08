@@ -12,9 +12,6 @@
 #include "x/cpp/errors/errors.h"
 
 #ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
 #include <windows.h>
 typedef HMODULE LibraryHandle;
 #else
@@ -23,8 +20,8 @@ using LibraryHandle = void *;
 #endif
 
 namespace x::lib {
-const errors::Error BASE_ERROR = errors::SY.sub("shared");
-const errors::Error LOAD_ERROR = BASE_ERROR.sub("load");
+inline const errors::Error BASE_ERROR = errors::SY.sub("shared");
+inline const errors::Error LOAD_ERROR = BASE_ERROR.sub("load");
 
 #ifdef _WIN32
 /// Shared is a shared library loader and lifecycle manager implemented for

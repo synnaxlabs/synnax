@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -34,7 +35,26 @@ type notExportedError struct {
 
 // Error implements the error interface.
 func (e *notExportedError) Error() string {
-	return fmt.Sprintf("'%s' is not exported by module %q", e.Name, e.Module)
+	return fmt.Sprintf("not exported: '%s' in module %q", e.Name, e.Module)
+}
+
+// pathClashError is returned for a dotted name that is both a member of an imported
+// module and the path of a channel.
+type pathClashError struct {
+	// Path is the dotted name.
+	Path string
+	// Module is the name of the module that holds the member.
+	Module string
+}
+
+// Error implements the error interface.
+func (e *pathClashError) Error() string {
+	return fmt.Sprintf("%s (module %s)", e.Path, e.Module)
+}
+
+// GetHint implements the hint interface of diagnostics.
+func (e *pathClashError) GetHint() string {
+	return "import the module with `as`, or rename the channel"
 }
 
 // UndefinedSymbolError is returned when a symbol cannot be resolved. It lazily
@@ -45,38 +65,65 @@ type UndefinedSymbolError struct {
 	ctx   context.Context
 	Name  string
 	scope *Symbol
+	// channel is true when only a channel could have matched Name.
+	channel bool
+	// keyword is true for a dotted name with a keyword segment, which Arc cannot read
+	// as the path of a channel.
+	keyword bool
 }
 
 // Error implements the error interface.
 func (e *UndefinedSymbolError) Error() string {
-	return fmt.Sprintf("undefined symbol: %s", e.Name)
+	if e.channel {
+		return e.Name + " does not exist"
+	}
+	return "undefined symbol: " + e.Name
 }
 
 func isUndefined(err error) bool {
-	var undefined *UndefinedSymbolError
-	return errors.Is(err, query.ErrNotFound) || errors.As(err, &undefined)
+	_, undefined := errors.AsType[*UndefinedSymbolError](err)
+	return undefined || errors.Is(err, query.ErrNotFound)
 }
 
-// GetHint implements the hint interface of diagnostics. It looks for two kinds of
-// helpful information: (1) similar names visible in scope, surfaced as a
-// "did you mean ...?" suggestion; and (2) when the name (or its dotted
-// prefix) matches a module symbol available in the ambient prelude but
-// not imported by the user, a hint to add the import.
+// GetHint implements the hint interface of diagnostics. It suggests similar names in
+// scope ("did you mean ...?"), or the import that a module name needs. It never
+// suggests a channel that Arc cannot read by its path. When that channel is the closest
+// match, the hint offers a rename of its folder or of the channel instead.
 func (e *UndefinedSymbolError) GetHint() string {
 	head := e.Name
 	if dot := strings.IndexByte(head, '.'); dot > 0 {
 		head = head[:dot]
 	}
-	if e.scope.IsAmbientModule(head) {
+	cfg := e.scope.Root().parserConfig
+	if e.keyword {
+		hint, _ := parser.UnreadableHint(e.Name, cfg)
+		return hint
+	}
+	if !e.channel && e.scope.IsAmbientModule(head) {
 		return fmt.Sprintf(
 			"module %q is not imported. add `import %s` at the top of the file",
 			head,
 			head,
 		)
 	}
-	suggestions := e.scope.SuggestSimilar(e.ctx, e.Name, 2)
-	if len(suggestions) > 0 {
-		return fmt.Sprintf("did you mean: %s?", strings.Join(suggestions, ", "))
+	keep := keepAll
+	if e.channel {
+		keep = func(s *Symbol) bool { return s.Kind == KindChannel }
+	}
+	var names []string
+	for i, sym := range e.scope.suggestSimilar(e.ctx, e.Name, 2, keep) {
+		if sym.Kind == KindChannel {
+			if hint, unreadable := parser.UnreadableHint(sym.Name, cfg); unreadable {
+				if i == 0 {
+					return hint
+				}
+				continue
+			}
+		}
+		names = append(names, sym.Name)
+	}
+	if len(names) > 0 {
+		return fmt.Sprintf("did you mean: %s?", strings.Join(names, ", "))
 	}
 	return ""
 }

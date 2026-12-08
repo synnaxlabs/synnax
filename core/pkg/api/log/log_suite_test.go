@@ -17,9 +17,9 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apilog "github.com/synnaxlabs/synnax/pkg/api/log"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -28,11 +28,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPILog(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Log Suite", SuiteConfig())
 }
 
@@ -59,15 +61,12 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+	grant = apitestutil.NewGrant(db, svc)
 	apiSvc = MustSucceed(apilog.NewService(apilog.ServiceConfig{
 		Log: svc.Log,
 	}))
-	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   db,
-		RBAC: svc.RBAC,
-		Held: apiauth.HeldTables(),
-	}))
+	binder := apitestutil.NewBinder(db, svc)
 	create = bind.Write(binder, apiSvc.Create)
 	del = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
@@ -99,16 +98,4 @@ func newCreator(ctx SpecContext) user.User {
 }
 
 // grant grants the action on the objects to the subject.
-func grant(
-	ctx SpecContext,
-	action access.Action,
-	subject resource.ID,
-	objects ...resource.ID,
-) {
-	GinkgoHelper()
-	key := MustSucceed(user.KeyFromResourceID(subject))
-	actions := []access.Action{action}
-	MustSucceed(
-		rbactestutil.Grant(ctx, db, svc.RBAC, svc.User, key, actions, objects...),
-	)
-}
+var grant apitestutil.GrantFunc

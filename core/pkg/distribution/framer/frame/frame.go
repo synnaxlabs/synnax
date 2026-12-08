@@ -7,11 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package frame defines the distribution layer frame: a map of channel keys to
+// telemetry series.
 package frame
 
 import (
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/storage/ts"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -41,34 +43,28 @@ func NewMulti(keys []channel.Key, series []telem.Series) Frame {
 // Alloc allocates a new frame with a capacity that can hold up to the specified number
 // of series before a re-allocation, This is useful for pre-allocating frames when the
 // expected number of series is known.
-func Alloc(cap int) Frame { return Frame{telem.AllocFrame[channel.Key](cap)} }
-
-// SplitFree splits the frame into the series of channels that have storage and the
-// series of free channels.
-func (f Frame) SplitFree() (stored, free Frame) {
-	for key, series := range f.Entries() {
-		if key.Free() {
-			free = free.Append(key, series)
-		} else {
-			stored = stored.Append(key, series)
-		}
-	}
-	return stored, free
-}
+func Alloc(capacity int) Frame { return Frame{telem.AllocFrame[channel.Key](capacity)} }
 
 // Extend appends the keys and series from another frame to this frame.
 func (f Frame) Extend(frame Frame) Frame { return Frame{f.Frame.Extend(frame.Frame)} }
 
 // ToStorage converts the frame to the storage layer frame format. This is used when
 // persisting the frame to storage.
-func (f Frame) ToStorage() ts.Frame {
-	return f.UnsafeReinterpretKeysAs[ts.ChannelKey]()
+func (f Frame) ToStorage() cesium.Frame {
+	return f.UnsafeReinterpretKeysAs[cesium.ChannelKey]()
 }
 
 // KeepKeys returns a new frame containing only the series for the keys in the given
 // set. The original frame is not modified.
 func (f Frame) KeepKeys(keys set.Set[channel.Key]) Frame {
 	return Frame{Frame: f.Frame.KeepKeys(keys)}
+}
+
+// KeepTimed returns a new frame containing only the series of keys and the time series
+// that they name as their clock, unless untimed holds their key. The original frame is
+// not modified.
+func (f Frame) KeepTimed(keys, untimed set.Set[channel.Key]) Frame {
+	return Frame{Frame: f.Frame.KeepTimed(keys, untimed)}
 }
 
 func (f Frame) ExcludeKeys(keys channel.Keys) Frame {
@@ -101,6 +97,6 @@ func Merge(frames []Frame) Frame {
 }
 
 // NewFromStorage creates a new distribution layer frame from a storage layer frame.
-func NewFromStorage(frame ts.Frame) Frame {
+func NewFromStorage(frame cesium.Frame) Frame {
 	return Frame{frame.UnsafeReinterpretKeysAs[channel.Key]()}
 }

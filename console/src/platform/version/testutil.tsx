@@ -8,12 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { connection, type resource, type Synnax as Client } from "@synnaxlabs/client";
-import { migrate } from "@synnaxlabs/x";
-import { type Channel } from "@tauri-apps/api/core";
+import { semver } from "@synnaxlabs/x";
+import type { Channel } from "@tauri-apps/api/core";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { type DownloadEvent } from "@tauri-apps/plugin-updater";
+import type { DownloadEvent } from "@tauri-apps/plugin-updater";
 import { act, cleanup } from "@testing-library/react";
-import { type FC, type PropsWithChildren, type ReactElement } from "react";
+import type { FC, PropsWithChildren, ReactElement } from "react";
 import { type Mock, type MockInstance, vi } from "vitest";
 
 import { Modals } from "@/platform/modals";
@@ -39,6 +39,8 @@ export interface MockUpdaterParams {
    * serves none. An older release reaches the Console only over a secure connection.
    */
   served?: string | null;
+  /** True when the served release has no ML-DSA signature. */
+  unsigned?: boolean;
   /** The newest release on the docs site, or null when none is newer. */
   latest?: string | null;
   /** Runs the download and sends its events. Resolves at once by default. */
@@ -55,6 +57,7 @@ export type IPC = Mock<(cmd: string, args?: unknown) => Promise<unknown>>;
 export const mockUpdater = ({
   version = "1.5.0",
   served = null,
+  unsigned = false,
   latest = null,
   download = async () => {},
 }: MockUpdaterParams = {}): IPC => {
@@ -63,7 +66,8 @@ export const mockUpdater = ({
     rid: ++rid,
     currentVersion: version,
     version: next,
-    downgrade: migrate.semVerNewer(version, next),
+    downgrade: semver.newer(version, next),
+    mlDsaSigned: !unsigned,
     rawJson: {},
   });
   const ipc: IPC = vi.fn(async (cmd: string, args?: unknown) => {
@@ -73,12 +77,12 @@ export const mockUpdater = ({
       case "updater_check": {
         const { secure } = args as { secure: boolean };
         if (served == null || served === version) return null;
-        if (!secure && migrate.semVerNewer(version, served)) return null;
+        if (!secure && semver.newer(version, served)) return null;
         return createMetadata(served);
       }
       case "plugin:updater|check":
         return latest == null ? null : createMetadata(latest);
-      case "plugin:updater|download": {
+      case "updater_download": {
         const { onEvent } = args as { onEvent: Channel<DownloadEvent> };
         await download((event) => onEvent.onmessage(event));
         return ++rid;

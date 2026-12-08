@@ -20,7 +20,7 @@ export type OrderField = z.infer<typeof orderFieldZ>;
 
 /** Order is a sort of directories. */
 export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
+  /** field is the field to sort by. Records with equal values sort in storage order. */
   field: orderFieldZ,
   /** descending sorts from the greatest value to the least. */
   descending: z.boolean().default(false),
@@ -35,7 +35,7 @@ export const directoryZ = z.object({
   /** key is the unique identifier for this directory. */
   key: keyZ,
   /** name is the name of the directory, one segment of an import path. */
-  name: z.string().min(1, "name is required"),
+  name: z.string().min(1, "Name is required"),
   /** parent is the directory that holds this directory. The root has none. */
   parent: keyZ.optional(),
 });
@@ -93,6 +93,11 @@ export interface Cursor extends z.infer<typeof cursorZ> {}
 export const retrieveResponseZ = z.object({
   /** directories are the directories the request selects. */
   directories: directoryZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
@@ -102,7 +107,7 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the directories that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the directories. An absent order sorts them by key. */
+  /** order sorts the directories. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the directories strictly past this position in their order. */
   after: cursorZ.optional(),

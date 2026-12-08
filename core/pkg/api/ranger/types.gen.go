@@ -28,6 +28,9 @@ type Cursor struct {
 	// TimeRangeStart is the time range start of the range at the position, when the
 	// order sorts by it.
 	TimeRangeStart *telem.TimeStamp `json:"time_range_start,omitzero" msgpack:"time_range_start,omitempty"`
+	// TimeRangeEnd is the time range end of the range at the position, when the order
+	// sorts by it.
+	TimeRangeEnd *telem.TimeStamp `json:"time_range_end,omitzero" msgpack:"time_range_end,omitempty"`
 }
 
 // OrderField is a field that ranges can be sorted by.
@@ -38,13 +41,15 @@ const (
 	OrderFieldName OrderField = "name"
 	// OrderFieldTimeRangeStart sorts the ranges by time range start.
 	OrderFieldTimeRangeStart OrderField = "time_range_start"
+	// OrderFieldTimeRangeEnd sorts the ranges by time range end.
+	OrderFieldTimeRangeEnd OrderField = "time_range_end"
 )
 
 // IsValid reports whether o is one of the defined OrderField
 // values.
 func (o OrderField) IsValid() bool {
 	switch o {
-	case OrderFieldName, OrderFieldTimeRangeStart:
+	case OrderFieldName, OrderFieldTimeRangeStart, OrderFieldTimeRangeEnd:
 		return true
 	default:
 		return false
@@ -53,7 +58,7 @@ func (o OrderField) IsValid() bool {
 
 // Order is a sort of ranges.
 type Order struct {
-	// Field is the field to sort by. Records with equal values sort by key.
+	// Field is the field to sort by. Records with equal values sort in storage order.
 	Field OrderField `json:"field" msgpack:"field"`
 	// Descending sorts from the greatest value to the least.
 	Descending bool `json:"descending" msgpack:"descending"`
@@ -73,7 +78,7 @@ type RetrieveRequest struct {
 	Where *serviceranger.Where `json:"where,omitzero" msgpack:"where,omitempty"`
 	// SearchTerm keeps the ranges that match the term, closest match first.
 	SearchTerm string `json:"search_term" msgpack:"search_term"`
-	// Order sorts the ranges. An absent order sorts them by key.
+	// Order sorts the ranges. An absent order returns them in no set order.
 	Order *Order `json:"order,omitzero" msgpack:"order,omitempty"`
 	// After starts the ranges strictly past this position in their order.
 	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`
@@ -95,6 +100,9 @@ func (r RetrieveRequest) Validate() error {
 type RetrieveResponse struct {
 	// Ranges are the ranges the request selects.
 	Ranges []serviceranger.Range `json:"ranges" msgpack:"ranges"`
+	// Seq is the number of the last commit that the retrieve reads. The response holds
+	// each action batch with a seq at or below it.
+	Seq uint64 `json:"seq" msgpack:"seq"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

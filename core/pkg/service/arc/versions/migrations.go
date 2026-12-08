@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package versions holds the migration chain of stored Arcs. It also decodes an
+// imported Arc file of any version into the current Arc.
 package versions
 
 import (
@@ -19,6 +21,7 @@ import (
 	v1 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v1"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
+	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
 )
 
 // NewMigrations returns the ordered migration chain for stored arcs. root is the
@@ -33,6 +36,9 @@ func NewMigrations(root uuid.UUID, cfg parser.Config) []gorp.Migration {
 			v3.ModeMigration,
 			v4.NewMigration(cfg),
 			v4.NewRootMigration(root),
+			v4.NameMigration,
+			v4.ApplyNameMigration,
+			v5.Migration,
 		},
 	)
 }

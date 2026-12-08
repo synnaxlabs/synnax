@@ -20,8 +20,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	. "github.com/synnaxlabs/x/testutil"
@@ -69,7 +71,7 @@ func createLabels(ctx context.Context, n int) []label.Label {
 	base := uuid.New()
 	labels := make([]label.Label, n)
 	for i := range labels {
-		labels[i] = label.Label{Key: base, Name: "label"}
+		labels[i] = label.Label{Key: base, Name: "label", Color: labelColor}
 		labels[i].Key[15] = byte(i)
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -184,7 +186,7 @@ var _ = Describe("Read", func() {
 		Expect(bind.Read(
 			binder,
 			func(context.Context, bind.Snapshot, labelQuery) ([]label.Label, error) {
-				return []label.Label{{Name: "partial"}}, fail
+				return []label.Label{{Name: "partial", Color: labelColor}}, fail
 			},
 		)(AuthedCtx(ctx, u), labelQuery{})).Error().To(MatchError(fail))
 	})
@@ -237,6 +239,24 @@ var _ = Describe("Read of a Held request", func() {
 })
 
 var _ = Describe("Snapshot", func() {
+	It("Should report the number of the last commit that it reads", func(
+		ctx SpecContext,
+	) {
+		var last uint64
+		DeferCleanup(db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+			last = c.Seq
+		}))
+		u := newUser(ctx)
+		seq := MustSucceed(bind.Read(
+			binder,
+			func(_ context.Context, snap bind.Snapshot, _ labelQuery) (uint64, error) {
+				return snap.Seq(), nil
+			},
+		)(AuthedCtx(ctx, u), labelQuery{}))
+		Expect(seq).To(Equal(last))
+		Expect(seq).ToNot(BeZero())
+	})
+
 	It("Should report whether the subject can retrieve a record", func(
 		ctx SpecContext,
 	) {
@@ -263,6 +283,40 @@ var _ = Describe("Snapshot", func() {
 		))
 		Expect(allowed).To(Equal([]bool{true, false}))
 	})
+
+	It("Should keep the records the subject can retrieve, a task config as its task",
+		func(ctx SpecContext) {
+			labels := createLabels(ctx, 2)
+			taskKey := uuid.New().String()
+			taskID := resource.ID{Type: resource.TypeTask, Key: taskKey}
+			configID := resource.ID{
+				Type: resource.Type(taskconfig.TableName("opc_read")),
+				Key:  taskKey,
+			}
+			u := newUser(ctx)
+			grant(ctx, u, access.ActionRetrieve, labels[0].ResourceID(), taskID)
+			var visible []resource.ID
+			MustSucceed(bind.Read(
+				binder,
+				func(
+					_ context.Context,
+					snap bind.Snapshot,
+					_ labelQuery,
+				) (struct{}, error) {
+					visible = snap.Visible([]resource.ID{
+						labels[0].ResourceID(),
+						labels[1].ResourceID(),
+						configID,
+					})
+					return struct{}{}, nil
+				},
+			)(
+				AuthedCtx(ctx, u),
+				labelQuery{},
+			))
+			Expect(visible).To(Equal([]resource.ID{labels[0].ResourceID(), taskID}))
+		},
+	)
 
 	It("Should deny the first record that the subject cannot retrieve", func(
 		ctx SpecContext,
@@ -320,3 +374,5 @@ var _ = Describe("Keys", func() {
 		Expect(bind.Keys(nil, label.ResourceID)).To(BeNil())
 	})
 })
+
+var labelColor = servicecolor.Ref{Variant: servicecolor.FixedRef{}}

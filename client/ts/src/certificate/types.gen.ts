@@ -12,6 +12,7 @@
 import { filter, telem, uuid, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
+import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { secret } from "@/secret";
 
@@ -38,7 +39,7 @@ export interface Details extends z.infer<typeof detailsZ> {}
 
 /** Order is a sort of certificates. */
 export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
+  /** field is the field to sort by. Records with equal values sort in storage order. */
   field: orderFieldZ,
   /** descending sorts from the greatest value to the least. */
   descending: z.boolean().default(false),
@@ -53,7 +54,12 @@ export const baseZ = z.object({
   /** key is the unique identifier for this certificate. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the certificate. */
-  name: z.string().min(1, "name is required"),
+  name: z.string().min(1, "Name is required"),
+  /**
+   * uses are the resources that use the certificate and that the caller can read,
+   * filled only when a retrieve request asks for them.
+   */
+  uses: zod.nullToUndefined(resource.idZ.array()),
 });
 export interface Base extends z.infer<typeof baseZ> {}
 
@@ -64,6 +70,9 @@ export type Where = {
   not?: Where;
   key?: filter.Set<typeof keyZ>;
   name?: filter.String;
+  source?: filter.Set<typeof secret.sourceZ>;
+  racks?: rack.Key[];
+  keyed?: boolean;
 };
 export const whereZ: z.ZodType<Where> = z.strictObject({
   /** and matches when every child matches. */
@@ -82,6 +91,12 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
   key: filter.setZ(keyZ).optional(),
   /** name selects by name. */
   name: filter.stringZ.optional(),
+  /** source selects by source. */
+  source: filter.setZ(secret.sourceZ).optional(),
+  /** racks matches the file certificates on any of the given racks. */
+  racks: zod.nullToUndefined(rack.keyZ.array()),
+  /** keyed matches the certificates with a private key, or without one when false. */
+  keyed: z.boolean().optional(),
 });
 
 /**
@@ -113,8 +128,6 @@ export interface StoredCertificate extends z.infer<typeof storedCertificateZ> {}
 /** FileCertificate is a certificate in files on the computer that uses it. */
 export const fileCertificateZ = baseZ.extend({
   source: z.literal("file"),
-  /** certificatePath is the path of the certificate on the computer that uses it. */
-  certificatePath: z.string(),
   /**
    * privateKeyFile is the name of the private key file in the secrets folder of the
    * rack, when there is one.
@@ -122,6 +135,10 @@ export const fileCertificateZ = baseZ.extend({
   privateKeyFile: z.string().optional(),
   /** details describes the leaf, as the file browser read it. */
   details: detailsZ.optional(),
+  /** rack is the rack that reads the files. */
+  rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
+  /** path is the path of the certificate on the computer that uses it. */
+  path: z.string(),
 });
 export interface FileCertificate extends z.infer<typeof fileCertificateZ> {}
 
@@ -150,12 +167,14 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the certificates that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the certificates. An absent order sorts them by key. */
+  /** order sorts the certificates. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the certificates strictly past this position in their order. */
   after: cursorZ.optional(),
   /** limit is the most certificates to return. */
   limit: z.uint32().optional(),
+  /** includeUses includes the uses of each record. */
+  includeUses: z.boolean().optional(),
 });
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 
@@ -163,6 +182,11 @@ export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 export const retrieveResponseZ = z.object({
   /** certificates are the certificates the request selects. */
   certificates: certificateZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

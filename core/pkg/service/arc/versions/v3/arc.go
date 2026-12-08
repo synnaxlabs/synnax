@@ -7,24 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v3 holds the frozen version 3 format of a stored Arc. Migrations read it to
+// upgrade stored Arcs, and imports read Arc files of this version.
 package v3
 
 import (
 	graph "github.com/synnaxlabs/arc/graph/versions/v1"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
-
-var _ gorp.Entry[Key] = Arc{}
-
-// GorpKey implements gorp.Entry.
-func (a Arc) GorpKey() Key { return a.Key }
-
-// ResourceID returns the unique resource identifier for the Arc.
-func (a Arc) ResourceID() resource.ID {
-	return resource.ID{Type: resource.TypeArc, Key: a.Key.String()}
-}
 
 // exportBody is the Arc's portable body. The text is the materialized source rather
 // than the operation log that reconstructs it, and the derived program is left off for

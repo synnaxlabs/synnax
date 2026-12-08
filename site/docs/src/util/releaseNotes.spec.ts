@@ -12,7 +12,12 @@ import os from "os";
 import path from "path";
 import { describe, expect, it } from "vitest";
 
-import { listReleaseNotes, releaseAnchor, releaseLinks } from "@/util/releaseNotes";
+import {
+  listReleaseNotes,
+  releaseAnchor,
+  releaseDate,
+  releaseLinks,
+} from "@/util/releaseNotes";
 
 const write = (files: Record<string, string>): string => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "release-notes-"));
@@ -28,29 +33,37 @@ describe("releaseAnchor", () => {
 });
 
 describe("listReleaseNotes", () => {
-  it("should anchor each file to the version it renders", () => {
+  it("should anchor each file to the version in its frontmatter", () => {
     const dir = write({
-      "0-31-0.mdx": '<Release version="0.31.1" date="May 1, 2024">',
-      "0-59-0.mdx": '<Releases.Release\n    version="0.59.0"\n>',
+      "0-31-0.mdx": '---\nversion: "0.31.1"\n---\n',
+      "0-59-0.mdx": '---\ntitle: "Notes"\nversion: "0.59.0"\n---\n',
       "notes.txt": "",
     });
     expect(listReleaseNotes(dir)).toEqual([
-      { name: "0-31-0", anchor: "0-31-1" },
-      { name: "0-59-0", anchor: "0-59-0" },
+      { name: "0-31-0", version: "0.31.1", anchor: "0-31-1" },
+      { name: "0-59-0", version: "0.59.0", anchor: "0-59-0" },
     ]);
   });
 
-  it("should throw when a file passes no version", () => {
-    const dir = write({ "0-60-0.mdx": "<Release />" });
-    expect(() => listReleaseNotes(dir)).toThrow(
-      "0-60-0.mdx passes no version to its release",
-    );
+  it("should throw when a file has no version", () => {
+    const dir = write({ "0-60-0.mdx": '---\ntitle: "Notes"\n---\n' });
+    expect(() => listReleaseNotes(dir)).toThrow("0-60-0.mdx has no version");
   });
 
   it("should give every shipped release an anchor on /releases", () => {
     const notes = listReleaseNotes();
     expect(notes.length).toBeGreaterThan(0);
     expect(notes.find(({ name }) => name === "0-31-0")?.anchor).toBe("0-31-1");
+  });
+});
+
+describe("releaseDate", () => {
+  it("should format the day in Mountain Time", () => {
+    expect(releaseDate(new Date("2026-11-12T05:57:37Z"))).toBe("Nov 11, 2026");
+  });
+
+  it("should keep the day of a release published in the morning", () => {
+    expect(releaseDate(new Date("2026-10-07T16:00:00Z"))).toBe("Oct 7, 2026");
   });
 });
 

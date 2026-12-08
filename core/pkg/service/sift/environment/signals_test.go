@@ -1,0 +1,124 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package environment_test
+
+import (
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/net"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Signals", Ordered, func() {
+	var (
+		env     *svctestutil.Signals
+		secrets *secret.Service
+		svc     *environment.Service
+	)
+	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
+		env = svctestutil.OpenSignals(ctx)
+		svc, secrets, _ = openService(
+			ctx,
+			env.Node.DB,
+			env.Status,
+			env.Rack,
+			env.Provider,
+		)
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return env.Rack.NewWriter(tx).Apply(
+				ctx,
+				env.Rack.EmbeddedKey,
+				rack.NewSetAction(rack.SetPayload{
+					Path:  []string{"integrations"},
+					Value: []string{environment.Integration},
+				}),
+			)
+		})).To(Succeed())
+		env.Run()
+	})
+
+	It("Should publish environment sets and deletes", func(ctx SpecContext) {
+		sets := env.OpenStreamer(ctx, "sy_sift_environment_set")
+		deletes := env.OpenStreamer(ctx, "sy_sift_environment_delete")
+		apiKey := secret.Secret{Variant: secret.StoredSecret{
+			Base: secret.Base{Name: "Sift API key"},
+		}}
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return secrets.NewWriter(tx).Create(ctx, &apiKey, []byte("key"))
+		})).To(Succeed())
+		s := environment.Environment{
+			Key:       uuid.New(),
+			Rack:      env.Rack.EmbeddedKey,
+			Name:      "Boiler Environment",
+			Transport: environment.Transport{Variant: environment.PlaintextTransport{}},
+			Address:   net.Address{Host: "boiler.example.com"},
+			APIKey:    apiKey.Base().Key,
+		}
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.NewCreate[environment.Key, environment.Environment]().Entry(&s).
+				Exec(ctx, tx)
+		})).To(Succeed())
+		Expect(svctestutil.ReceiveSetKey(sets)).To(Equal(s.Key))
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.NewDelete[environment.Key, environment.Environment]().
+				Where(gorp.MatchKeys[environment.Key, environment.Environment](s.Key)).
+				Exec(ctx, tx)
+		})).To(Succeed())
+		Expect(svctestutil.ReceiveDeletedKeys(deletes)).
+			To(ContainElement(s.Key))
+	})
+
+	It("Should publish create and dispatched actions with their dispatch key", func(
+		ctx SpecContext,
+	) {
+		apiKey := secret.Secret{Variant: secret.StoredSecret{
+			Base: secret.Base{Name: "Sift API key"},
+		}}
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return secrets.NewWriter(tx).Create(ctx, &apiKey, []byte("key"))
+		})).To(Succeed())
+		e := environment.Environment{
+			Rack:      env.Rack.EmbeddedKey,
+			Name:      "Pump Environment",
+			Transport: environment.Transport{Variant: environment.PlaintextTransport{}},
+			Address:   net.Address{Host: "pump.example.com"},
+			APIKey:    apiKey.Base().Key,
+		}
+		acts := env.OpenStreamer(ctx, "sy_sift_environment_action_set")
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &e)
+		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Delete(ctx, e.Key)
+			})).To(Succeed())
+		})
+		svctestutil.ExpectDispatchedActions(acts, e.Key, func(name string) error {
+			return env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).WithDispatchKey("dk-1").Apply(
+					ctx,
+					e.Key,
+					environment.NewSetAction(environment.SetPayload{
+						Path:  []string{"name"},
+						Value: name,
+					}),
+				)
+			})
+		})
+	})
+})

@@ -21,23 +21,32 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Synnax } from "@synnaxlabs/pluto";
-import { math } from "@synnaxlabs/x";
-import { type ReactElement, type ReactNode, useRef, useState } from "react";
+import { math, narrow } from "@synnaxlabs/x";
+import {
+  type DragEvent,
+  type ReactElement,
+  type ReactNode,
+  useRef,
+  useState,
+} from "react";
 
-import { commandTimeout } from "@/feature/opcua/device/commandTimeout";
 import { createHaulItem, HAUL_TYPE } from "@/feature/opcua/device/haul";
-import { executeScanCommand } from "@/feature/opcua/device/scanCommand";
-import { type Device } from "@/feature/opcua/device/types";
+import { HaulPreview } from "@/feature/opcua/device/HaulPreview";
 import {
   type NodeDetails,
   nodeDetailsZ,
   nodeIdentity,
   READ_NODE_COMMAND_TYPE,
-} from "@/feature/opcua/task/types";
+} from "@/feature/opcua/device/scan";
+import {
+  executeScanCommand,
+  type ScanTarget,
+  targetParams,
+} from "@/feature/opcua/device/scanCommand";
 import { CSS } from "@/platform/css";
 
 interface DetailsProps {
-  device: Device;
+  target: ScanTarget;
   nodeId: string;
   field: string;
   /** The name of the node, when the Browser knows it. */
@@ -84,9 +93,6 @@ const statusVariant = (value: string): status.Variant => {
   return "success";
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value != null && !Array.isArray(value);
-
 const PREVIEW_LENGTH = 8;
 
 const text = (value: unknown): string => {
@@ -102,7 +108,9 @@ const text = (value: unknown): string => {
 const fields = (value: Record<string, unknown>, path = ""): Array<[string, string]> =>
   Object.entries(value).flatMap(([key, field]) => {
     const fieldPath = path === "" ? key : `${path}.${key}`;
-    return isRecord(field) ? fields(field, fieldPath) : [[fieldPath, text(field)]];
+    return narrow.isObject(field)
+      ? fields(field, fieldPath)
+      : [[fieldPath, text(field)]];
   });
 
 interface Preview {
@@ -116,7 +124,7 @@ interface Preview {
 const preview = (value: string): Preview | undefined => {
   const parsed: unknown = JSON.parse(value);
   if (parsed == null) return undefined;
-  if (isRecord(parsed)) return { fields: fields(parsed) };
+  if (narrow.isObject(parsed)) return { fields: fields(parsed) };
   const cut = Array.isArray(parsed) && parsed.length > PREVIEW_LENGTH;
   return { text: text(parsed), total: cut ? parsed.length : undefined };
 };
@@ -132,7 +140,11 @@ const Reading = ({
   return (
     <Flex.Box y gap="small">
       {shown?.text != null && (
-        <Text.Text variant="code" color={11} className={CSS.BE("opc-details", "value")}>
+        <Text.Text
+          variant="numeric"
+          color={11}
+          className={CSS.BE("opc-details", "value")}
+        >
           {shown.text}
         </Text.Text>
       )}
@@ -142,7 +154,7 @@ const Reading = ({
             <Description.Item key={path}>
               <Description.Label>{path}</Description.Label>
               <Description.Value
-                variant="code"
+                variant="numeric"
                 color={11}
                 className={CSS.BE("opc-details", "value")}
               >
@@ -168,6 +180,7 @@ const Reading = ({
             <Text.Text
               level="small"
               color={9}
+              variant="numeric"
               className={CSS.BE("opc-details", "time")}
             >
               {new TimeStamp(time).toString("dateTime", "local")}
@@ -202,7 +215,7 @@ const Row = ({ label, value, children, ...rest }: RowProps): ReactElement | null
 
 /** Shows the attributes and the current value of one node of a server. */
 export const Details = ({
-  device,
+  target,
   nodeId,
   field,
   name,
@@ -211,7 +224,7 @@ export const Details = ({
 }: DetailsProps): ReactElement => {
   const client = Synnax.use();
   const { startDrag } = Haul.useDrag({ type: HAUL_TYPE });
-  const deviceRef = useSyncedRef(device);
+  const targetRef = useSyncedRef(target);
   const [state, setState] = useState<State | null>(null);
   const [reads, setReads] = useState(0);
   const node = JSON.stringify([nodeId, field]);
@@ -224,13 +237,17 @@ export const Details = ({
       // and a selection that changes meanwhile is never read.
       await reading.current;
       if (signal.aborted) return;
-      const { rack, properties } = deviceRef.current;
-      const read = executeScanCommand(client, rack, {
-        type: READ_NODE_COMMAND_TYPE,
-        args: { connection: properties.connection, node_id: nodeId, field },
-        schema: nodeDetailsZ,
-        timeout: commandTimeout(properties.connection),
-      });
+      const current = targetRef.current;
+      const read = targetParams(client, current).then(
+        async ({ args, ...grant }) =>
+          await executeScanCommand(client, current.rack, {
+            type: READ_NODE_COMMAND_TYPE,
+            args: { ...args, node_id: nodeId, field },
+            schema: nodeDetailsZ,
+            timeout: current.readNodeTimeout,
+            ...grant,
+          }),
+      );
       reading.current = read.catch(() => undefined);
       let next: State;
       try {
@@ -244,7 +261,7 @@ export const Details = ({
       }
       if (!signal.aborted) setState(next);
     },
-    [client, deviceRef, node, request, collapsed],
+    [client, targetRef, node, request, collapsed],
   );
   // The last answer stays in view while the next read runs, so the pane never empties.
   const fresh = state?.node === node;
@@ -272,10 +289,10 @@ export const Details = ({
             value={details.nodeClass === "Variable" ? access(details) : undefined}
           />
           <Row label="Sampling" value={sampling(details.minimumSamplingInterval)} />
-          <Row label="Node ID" value={details.node.nodeId} variant="code">
+          <Row label="Node ID" value={details.node.nodeId}>
             {breakAfterSeparators(details.node.nodeId)}
           </Row>
-          <Row label="Field" value={details.node.field} variant="code">
+          <Row label="Field" value={details.node.field}>
             {breakAfterSeparators(details.node.field)}
           </Row>
           <Row
@@ -292,9 +309,13 @@ export const Details = ({
     );
   const draggable =
     fresh && (details?.nodeClass === "Variable" || details?.nodeClass === "Object");
-  const handleDragStart = () => {
-    if (draggable && details != null)
-      startDrag([createHaulItem({ ...details.node, key: nodeIdentity(details.node) })]);
+  const handleDragStart = (event: DragEvent<HTMLElement>) => {
+    if (!draggable || details == null) return;
+    startDrag({
+      event,
+      items: [createHaulItem({ ...details.node, key: nodeIdentity(details.node) })],
+      preview: <HaulPreview node={details.node} />,
+    });
   };
   return (
     <Flex.Box y empty className={CSS.B("opc-details")}>
