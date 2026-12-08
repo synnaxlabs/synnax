@@ -42,13 +42,10 @@ def _transports(kind: str) -> list[object]:
 def _device(transport: str, task_targets: TaskTargets) -> dict[str, Any]:
     """Returns the device argument of a task of the transport. A serial task names a
     serial port by its UUID key, which task_targets points at a new port. A TCP task
-    names a TCP server, which must exist. The other transports name a legacy device,
-    which task_targets creates."""
+    names a TCP server, which must exist."""
     if transport == "serial":
         return {"device": uuid4()}
-    if transport == "tcp":
-        return {"device": task_targets.tcp_server()}
-    return {"device": "some-device"}
+    return {"device": task_targets.tcp_server()}
 
 
 @pytest.mark.parametrize(("transport", "task_type", "framing"), _transports("ReadTask"))
