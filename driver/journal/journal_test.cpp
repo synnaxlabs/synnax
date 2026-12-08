@@ -29,6 +29,7 @@
 #include "gtest/gtest.h"
 
 #include "x/cpp/fs/file.h"
+#include "x/cpp/fs/fs.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/journal/journal.h"
@@ -264,10 +265,10 @@ TEST_F(JournalTest, DropsTheBufferOfAFailedWrite) {
         FileSizeLimit limit(flushed);
         err = writer->write({.type = 1, .payload = std::string(200, 'c')});
     }
-    ASSERT_TRUE(err);
+    ASSERT_OCCURRED_AS(err, x::fs::FS_ERROR);
     EXPECT_EQ(writer->pos(), flushed);
     EXPECT_EQ(writer->buffered(), 0);
-    ASSERT_TRUE(writer->close());
+    ASSERT_OCCURRED_AS(writer->close(), x::fs::FS_ERROR);
     EXPECT_EQ(std::filesystem::file_size(this->path), flushed);
     const auto reader = this->open_reader();
     const auto first = ASSERT_NIL_P(reader->next());
@@ -1346,7 +1347,7 @@ TEST_F(JournalTest, SyncErrorIsFatal) {
     const auto synced = writer->synced_pos();
     ASSERT_OCCURRED_AS(writer->write({.type = 1, .payload = "a"}), BASE_ERROR);
     ASSERT_OCCURRED_AS(writer->write({.type = 1, .payload = "b"}), BASE_ERROR);
-    ASSERT_OCCURRED_AS(writer->close(), BASE_ERROR);
+    ASSERT_OCCURRED_AS(writer->close(), x::fs::FS_ERROR);
     EXPECT_EQ(syncs, 2);
     EXPECT_EQ(writer->synced_pos(), synced);
 }

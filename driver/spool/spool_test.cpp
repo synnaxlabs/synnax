@@ -28,6 +28,7 @@
 #include "absl/crc/crc32c.h"
 #include "gtest/gtest.h"
 
+#include "x/cpp/fs/fs.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/journal/journal.h"
@@ -945,7 +946,7 @@ TEST_F(SpoolTest, RefusesTheBufferedFramesOfAFailedWrite) {
         for (; written < 20 && !err; written++)
             err = writer->write(frame);
     }
-    ASSERT_TRUE(err);
+    ASSERT_OCCURRED_AS(err, x::fs::FS_ERROR);
     EXPECT_GT(written, 1);
     EXPECT_EQ(spool->refused(), written);
     EXPECT_FALSE(std::filesystem::exists(this->dir / "0.seg"));

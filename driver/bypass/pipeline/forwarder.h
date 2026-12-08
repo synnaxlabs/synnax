@@ -755,8 +755,7 @@ class Forwarder {
     /// @brief stores the frames of run in its held spool writer until the forwarder
     /// ends run, then closes the writer into run.keys. Runs on the spill thread.
     void store_spill(Spill &run) {
-        const auto name = "spill:" + this->config.subject.name;
-        x::thread::set_name(name.substr(0, x::thread::MAX_NAME_LEN - 1).c_str());
+        x::thread::set_name("spill:" + this->config.subject.name);
         std::deque<x::telem::Frame> frames;
         std::unique_lock lock(run.mu);
         while (true) {
