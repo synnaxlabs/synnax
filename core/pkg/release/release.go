@@ -47,57 +47,56 @@ type Config struct {
 	StallTimeout time.Duration
 }
 
-// placeholderMLDSAKey stands in for the public key of the ML-DSA release signing key
-// until that key exists. Its seed was thrown away, so no file passes its check.
-const placeholderMLDSAKey = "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" +
-	"w5JYFw0die4uPvbT"
+// mlDSAKey is the public key of the ML-DSA-87 release signing key, with key ID 1.
+const mlDSAKey = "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" +
+	"+4ptRWPDwfvabp71"
 
 // DefaultConfig gets the files of the Synnax releases on GitHub. Its minisign keys are
 // the updater signing keys, 7B5E66A4F279E515 and C845FA55E317C720.
@@ -107,7 +106,7 @@ var DefaultConfig = Config{
 		"RWQV5XnypGZee6srtdT2W0j01RTgCv5QJtt1kpgMiwLJFuyO4f4ptFyf",
 		"RWQgxxfjVfpFyJKxsLvQ4hcTpvkSs4DJq0kIvcvdk49PTCCkovyHWZr1",
 	},
-	MLDSAKeys:    map[string]string{"1": placeholderMLDSAKey},
+	MLDSAKeys:    map[string]string{"1": mlDSAKey},
 	StallTimeout: time.Minute,
 }
 
