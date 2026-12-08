@@ -377,26 +377,7 @@ func BenchmarkRelayDelay(b *testing.B) {
 func benchRelayDelay(b *testing.B, period time.Duration) {
 	b.Helper()
 	gomega.RegisterTestingT(b)
-	layer := storagetestutil.OpenLayer(b.Context(), storage.LayerConfig{
-		InMemory:          new(false),
-		Dirname:           b.TempDir(),
-		Version:           "0.0.0",
-		PointerLogEnabled: new(true),
-	})
-	b.Cleanup(func() {
-		if err := layer.Close(); err != nil {
-			b.Error(err)
-		}
-	})
-	dist := testutil.OpenNode(
-		b.Context(),
-		distribution.LayerConfig{Storage: layer.Layer},
-	)
-	b.Cleanup(func() {
-		if err := dist.Close(); err != nil {
-			b.Error(err)
-		}
-	})
+	dist := openPointerLogNode(b)
 	idx := xtestutil.MustSucceed(dist.CreateChannels(b.Context(), []channel.Channel{{
 		Name:     "time",
 		DataType: telem.TimestampT,
@@ -444,4 +425,30 @@ func benchRelayDelay(b *testing.B, period time.Duration) {
 	if err := errors.Join(w.Close(), closer.Close()); err != nil {
 		b.Fatal(err)
 	}
+}
+
+// openPointerLogNode opens a node on the pointer log of an OS file system.
+func openPointerLogNode(b *testing.B) testutil.Node {
+	b.Helper()
+	layer := storagetestutil.OpenLayer(b.Context(), storage.LayerConfig{
+		InMemory:          new(false),
+		Dirname:           b.TempDir(),
+		Version:           "0.0.0",
+		PointerLogEnabled: new(true),
+	})
+	b.Cleanup(func() {
+		if err := layer.Close(); err != nil {
+			b.Error(err)
+		}
+	})
+	dist := testutil.OpenNode(
+		b.Context(),
+		distribution.LayerConfig{Storage: layer.Layer},
+	)
+	b.Cleanup(func() {
+		if err := dist.Close(); err != nil {
+			b.Error(err)
+		}
+	})
+	return dist
 }
