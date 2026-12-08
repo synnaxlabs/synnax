@@ -389,10 +389,9 @@ def field(value: Any, context: Context) -> list[Any]:
         ]
     if not isinstance(value, str):
         return [value]
-    whole = _INTERPOLATION.fullmatch(value.strip())
-    if whole is not None:
-        return evaluate(whole.group(1), context)
     parts = _INTERPOLATION.split(value)
+    if len(parts) == 3 and not parts[0].strip() and not parts[2].strip():
+        return evaluate(parts[1], context)
     if len(parts) == 1:
         return [value]
     options = [

@@ -86,8 +86,10 @@ on:
   workflow_dispatch:
     inputs: *inputs
 
-# The jobs need the bots, which keep their disks between jobs, so a fork's pull request
-# skips them. The merge queue runs the tests, and Nightly runs clang-tidy.
+# The test and lint jobs need the bots, which keep their disks between jobs, so a fork's
+# pull request skips them. The merge queue runs only the Ubuntu tests, and Nightly runs
+# clang-tidy. A release branch has no merge queue, so the fork-release job fails a
+# fork's pull request into one.
 env:
   BAZEL_REMOTE_CACHE_FLAGS:
     --remote_cache=${{ vars.BAZEL_REMOTE_CACHE_GRPC_URL }}
@@ -346,3 +348,19 @@ jobs:
           if ((jobs < 4)); then ps -eo rss=,args= --sort=-rss | head -10 | cut -c1-200; fi
           exec bazel build --jobs="$jobs" --config=clang-tidy --keep_going \
             "${args[@]}"
+
+  fork-release:
+    name: Fork into a release branch
+    if:
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository &&
+      github.base_ref != 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail on a fork's C++ change into a release branch
+        run: |
+          echo "::error::No run tests a fork's C++ change into a release branch." \
+            "A maintainer must push the branch to this repository and open the pull" \
+            "request from there."
+          exit 1

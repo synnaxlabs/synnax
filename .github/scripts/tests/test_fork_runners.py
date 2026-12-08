@@ -161,6 +161,9 @@ class TestField:
     def test_should_join_the_parts_of_a_string(self) -> None:
         assert field("a-${{ x }}-${{ y }}", context(x=1.0, y=False)) == ["a-1-false"]
 
+    def test_should_join_two_expressions_that_fill_the_string(self) -> None:
+        assert field("${{ x }}/${{ y }}", context(x="a", y="b")) == ["a/b"]
+
     def test_should_read_unknown_for_a_string_with_an_unknown_part(self) -> None:
         assert field("a-${{ x }}", context()) == [UNKNOWN]
 
