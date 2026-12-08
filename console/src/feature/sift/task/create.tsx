@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { sift, Synnax } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
 import {
@@ -18,33 +17,29 @@ import {
 import type { Selector } from "@/platform/selector";
 import { Task } from "@/platform/task";
 
-/**
- * @returns the given environment or, with no environment and no config, the only
- * environment if exactly one exists.
- */
-const environmentOf = async (
-  client: Synnax,
-  deviceKey: sift.environment.Key | undefined,
-  config: unknown,
-): Promise<sift.environment.Key | undefined> => {
-  if (deviceKey != null || config != null) return deviceKey;
-  const environments = await client.sift.environments.retrieve({ limit: 2 });
-  return environments.length === 1 ? environments[0].key : undefined;
-};
-
-const getStreamInitialValues: Task.GetInitialValues<StreamSchemas> = async ({
+// A typed environment holds its connection, so every environment is configured.
+const retrieveDevices: Task.CreateUseCreateParams["retrieveDevices"] = async (
   client,
+  { rack, limit },
+) =>
+  (
+    await client.sift.environments.retrieve(
+      rack == null ? { limit } : { where: { rack: { eq: rack } }, limit },
+    )
+  ).map(({ key }) => ({ key, configured: true }));
+
+const getStreamInitialValues: Task.GetInitialValues<StreamSchemas> = ({
   deviceKey,
   config,
 }) => {
   const cfg = STREAM_SCHEMAS.config.parse(config ?? {});
-  const environment = await environmentOf(client, deviceKey, config);
-  if (environment != null) cfg.device = environment;
+  if (deviceKey != null) cfg.device = deviceKey;
   return { name: "Sift stream task", type: STREAM_TYPE, config: cfg };
 };
 
 export const useCreateStream = Task.createUseCreate({
   getInitialValues: getStreamInitialValues,
+  retrieveDevices,
 });
 
 export const StreamSelectable: Selector.Selectable = {
