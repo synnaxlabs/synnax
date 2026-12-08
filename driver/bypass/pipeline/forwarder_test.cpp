@@ -1691,7 +1691,8 @@ TEST_F(ForwarderSpoolTest, SpoolsATakenBatchWithTheFilterBeforeALaterChange) {
         {.forward_interval = x::telem::HOUR,
          .forward_size = FRAME_SIZE,
          .breaker = {.base_interval = x::telem::HOUR},
-         .open_segment = this->open_segment(),
+         .spool = this->spool,
+         .segment_header = segment_header(),
          .filter = [=](const x::telem::Frame &fr) {
              if ((*calls)++ == 0) {
                  entered->set_value();
