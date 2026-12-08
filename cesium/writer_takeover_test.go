@@ -265,40 +265,31 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		Entry("after a clean reopen", true),
 	)
 
-	It("Should close the segments it took over when a later takeover fails", func(
-		ctx SpecContext,
-	) {
+	It("Should seal a segment whose file it cannot open, report the error, and start "+
+		"a new segment that the next writer takes over", func(ctx SpecContext) {
 		session(ctx, 10*telem.SecondTS, 100)
 		before := opens.open.Load()
 		opens.err = xerrors.New("open failed")
 		opens.resumes.Store(0)
-		opens.failAt.Store(int64(len(keys)))
-		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    idx,
-			Start:    20 * telem.SecondTS,
-		})).Error().To(MatchError(opens.err))
-		Expect(opens.open.Load()).To(Equal(before))
-	})
-
-	It("Should neither seal nor report a damaged tail when a later takeover of the "+
-		"open fails", func(ctx SpecContext) {
-		session(ctx, 10*telem.SecondTS, 100)
-		damageTail(fixed)
-		opens.err = xerrors.New("open failed")
-		opens.resumes.Store(0)
-		opens.failAt.Store(int64(len(keys)))
-		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    idx,
-			Start:    20 * telem.SecondTS,
-		})).Error().To(MatchError(opens.err))
-		Expect(errs()).To(BeEmpty())
-		opens.failAt.Store(0)
+		// The second key of the writer, fixed, resumes second.
+		opens.failAt.Store(2)
 		session(ctx, 20*telem.SecondTS, 100)
-		Expect(errs()).To(HaveLen(1))
+		Expect(errs()).To(ConsistOf(SatisfyAll(
+			MatchError(opens.err),
+			MatchError(ContainSubstring(fmt.Sprintf(
+				"of channel %d, whose file cannot be opened",
+				fixed,
+			))),
+		)))
 		Expect(segments(fixed)).To(HaveLen(2))
-		expectWritten(ctx, 3)
+		Expect(segments(idx)).To(HaveLen(1))
+		Expect(segments(text)).To(HaveLen(1))
+		Expect(opens.open.Load()).To(Equal(before))
+		opens.failAt.Store(0)
+		session(ctx, 30*telem.SecondTS, 100)
+		Expect(segments(fixed)).To(HaveLen(2))
+		Expect(errs()).To(HaveLen(1))
+		expectWritten(ctx, 0)
 	})
 
 	It("Should roll a segment at the commit that reaches 7 days from its first stamp",
