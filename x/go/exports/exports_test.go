@@ -169,6 +169,17 @@ var _ = Describe("Check", func() {
 		})).Error().To(MatchError(ContainSubstring("undefined: undefined")))
 	})
 
+	It(
+		"Should return an error when it cannot run the go command",
+		func(ctx SpecContext) {
+			GinkgoT().Setenv("PATH", GinkgoT().TempDir())
+			Expect(exports.Check(ctx, exports.Config{
+				Modules: modules,
+				GOOS:    []string{"linux"},
+			})).Error().To(MatchError(ContainSubstring("exports: find GOROOT")))
+		},
+	)
+
 	It("Should load modules under a path with a space", func(ctx SpecContext) {
 		dir := filepath.Join(GinkgoT().TempDir(), "with space")
 		for _, m := range append(modules, "testdata/c") {

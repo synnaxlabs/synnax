@@ -582,19 +582,23 @@ func parseFile(root string) func(*token.FileSet, string, []byte) (*ast.File, err
 			return parser.ParseFile(fset, file, src, mode)
 		}
 		f, err := parser.ParseFile(fset, file, src, parser.SkipObjectResolution)
-		if f == nil {
-			return nil, err
-		}
-		for _, decl := range f.Decls {
-			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
-				if fn.Recv == nil && fn.Name.Name == "init" {
-					fn.Body.List = nil
-				} else {
-					fn.Body = nil
-				}
-			}
+		if f != nil {
+			dropBodies(f)
 		}
 		return f, err
+	}
+}
+
+// dropBodies drops each function body of f, and empties the body of each init function.
+func dropBodies(f *ast.File) {
+	for _, decl := range f.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
+			if fn.Recv == nil && fn.Name.Name == "init" {
+				fn.Body.List = nil
+			} else {
+				fn.Body = nil
+			}
+		}
 	}
 }
 
