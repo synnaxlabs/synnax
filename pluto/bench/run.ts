@@ -377,7 +377,7 @@ const countsOf = (report: render.StatsReport): Record<string, number> => {
   const all = [...Object.values(report.requests), report.outside];
   const frames = Math.max(report.frames.length, 1);
   const per = (key: "draws" | "uploads" | "bytes"): number =>
-    Math.round((sum(all.map((r) => r[key])) / frames) * 1000) / 1000;
+    sum(all.map((r) => r[key])) / frames;
   return {
     "draws per frame": per("draws"),
     "uploads per frame": per("uploads"),
@@ -571,7 +571,8 @@ const compareAll = (results: CaseResult[], floors: Record<string, Floors>): Row[
       const a = kept(result, "a", (p) => p.measures[key]);
       const b = kept(result, "b", (p) => p.measures[key]);
       if (a.length < 2 || b.length < 2) continue;
-      const floor = floors[result.renderer]?.[result.case]?.[key] ?? 0;
+      // A measure that no A/A check compared has no known noise, so it gets no verdict.
+      const floor = floors[result.renderer]?.[result.case]?.[key] ?? Infinity;
       rows.push({
         renderer: result.renderer,
         case: result.case,
@@ -589,12 +590,15 @@ interface FloorRecord {
   host: string;
   browser: string;
   renderer: string;
+  /** The pairs of passes of each case. A floor narrows as the passes grow. */
+  pairs: number;
   date: string;
   check: AACheck;
 }
 
-const floorKey = (f: Pick<FloorRecord, "host" | "browser" | "renderer">): string =>
-  `${f.host}|${f.browser}|${f.renderer}`;
+const floorKey = (
+  f: Pick<FloorRecord, "host" | "browser" | "renderer" | "pairs">,
+): string => `${f.host}|${f.browser}|${f.renderer}|${f.pairs}`;
 
 // JSON writes an infinite floor as null, and a record holds no other null, so a null
 // reads back as an infinite floor.
@@ -697,10 +701,11 @@ const main = async (): Promise<void> => {
   const aaResults: CaseResult[] = [];
   const results: CaseResult[] = [];
   try {
-    // A host needs a noise floor of each case for each browser version before it
-    // compares builds.
+    // A host needs a noise floor of each case for each browser version and count of
+    // pairs before it compares builds.
     for (const r of renderers) {
-      const key = { host: host.name, browser: await browserOf(r), renderer: r.name };
+      const browser = await browserOf(r);
+      const key = { host: host.name, browser, renderer: r.name, pairs };
       const known = floors[floorKey(key)];
       if (!values.aa && known != null && covers(known, cases)) {
         rendererFloors[r.name] = known.check.floors;

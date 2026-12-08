@@ -18,7 +18,7 @@ import { type Case, isLive } from "./cases";
 // the Bench object on the window. Both arms of a comparison load this file from the
 // head, so it may use only APIs that every compared build has.
 
-export const START = TimeStamp.seconds(1_750_000_000);
+const START = TimeStamp.seconds(1_750_000_000);
 /** The data of a static plot: a week of samples. */
 export const WEEK = new TimeRange(START, START.add(TimeSpan.days(7)));
 /** The span of a live plot. */
@@ -26,7 +26,7 @@ export const LIVE_SPAN = TimeSpan.minutes(10);
 /** How often a live case writes the samples of the time that passed. */
 export const TICK = TimeSpan.milliseconds(16);
 /** The rate of every channel, in Hz. */
-export const RATE = 1000;
+const RATE = 1000;
 /** The size of the canvas that every case draws in, as in the Node bench. */
 export const CANVAS = box.construct(0, 0, 1000, 500);
 

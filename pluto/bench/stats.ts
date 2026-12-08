@@ -153,10 +153,10 @@ export const pairOrder = (pairs: number, random: Random): Array<[Arm, Arm]> => {
 };
 
 /** The p value under which a difference counts. */
-export const ALPHA = 0.01;
+const ALPHA = 0.01;
 
 /** The smallest move of a ratio from 1 that counts as a change. */
-export const MIN_CHANGE = 0.1;
+const MIN_CHANGE = 0.1;
 
 /**
  * The largest noise floor of a measure at which a host can still compare builds. A

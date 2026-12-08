@@ -160,6 +160,14 @@ describe("bench statistics", () => {
       expect(c.verdict).toBe("no clear change");
     });
 
+    it("should find no clear change when p is not under 0.01", () => {
+      const c = compare([10, 11, 12], [13, 14, 15], 0, createRandom(7));
+      expect(c.ratio).toBeGreaterThan(1.1);
+      expect(c.low).toBeGreaterThan(1);
+      expect(c.p).toBeGreaterThanOrEqual(0.01);
+      expect(c.verdict).toBe("no clear change");
+    });
+
     it("should give no verdict when the host's floor is over the bar", () => {
       const random = createRandom(6);
       const a = normal(random, 30, 10, 0.3);

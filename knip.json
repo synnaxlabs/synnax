@@ -43,7 +43,7 @@
         "src/index.ts!",
         "src/ether.ts!",
         "src/testutil/index.ts",
-        "bench/run.ts",
+        "bench/vite.config.ts",
         "bench/page/main.tsx",
         "bench/page/worker.ts"
       ],
