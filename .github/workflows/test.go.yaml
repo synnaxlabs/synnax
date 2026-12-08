@@ -453,6 +453,12 @@ jobs:
     # Dropping it cuts compile time and halves link time.
     env:
       GOFLAGS: -gcflags=all=-dwarf=false -ldflags=-w
+      # A filter leaves most suites with no specs, so a filtered run counts the specs
+      # that ran, and the specs job fails it when no suite of an OS ran one.
+      FILTERED:
+        &filtered ${{ !inputs.cached && (contains(inputs.ginkgo_flags, '-focus') ||
+        contains(inputs.ginkgo_flags, '-skip') || contains(inputs.ginkgo_flags,
+        '-label-filter')) }}
       # The relative path of each package that has tests.
       SUITE:
         "{{if or .TestGoFiles .XTestGoFiles}}.{{slice .ImportPath (len
@@ -639,8 +645,6 @@ jobs:
       # Each shard takes every nth suite in path order, which spreads the versions of
       # one service across the shards. On Linux and Windows, one link per CPU of a --race
       # --cover Core suite runs the runner out of memory.
-      # A filter leaves most suites with no specs, so a filtered run fails only when no
-      # suite runs a spec. Another shard can run the specs, so a shard only warns.
       - name: Test
         if: ${{ !inputs.cached }}
         timeout-minutes: 150
@@ -650,6 +654,7 @@ jobs:
             ${{ runner.os == 'macOS' && '--procs=2 --compilers=1' || '-p --cover
             --coverprofile=cover.out --race' }} ${{ runner.os != 'macOS' &&
             '--compilers=2' || '' }} ${{ inputs.ginkgo_flags }}
+          COUNT: ${{ runner.temp }}/specs/${{ runner.os }}-${{ matrix.shard }}
           REPORT: ${{ runner.temp }}/ginkgo.json
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
@@ -658,9 +663,7 @@ jobs:
             awk -v n="$SHARDS" -v s="$SHARD" 'NF && ++i % n == s % n')
           read -ra flags <<< "$FLAGS"
           read -ra suites <<< "${suites//$'\n'/ }"
-          filter='^-{1,2}(focus|skip|label-filter)'
-          filtered=$(printf '%s\n' "${flags[@]}" | grep -cE "$filter" || true)
-          if ((filtered)); then
+          if [[ $FILTERED == true ]]; then
             flags+=("--json-report=$REPORT")
           else
             flags+=(--fail-on-empty)
@@ -668,15 +671,18 @@ jobs:
           go tool ginkgo "${flags[@]}" --randomize-suites \
             --keep-going --trace --timeout=2h --github-output \
             "${suites[@]}"
-          ((filtered)) || exit 0
-          ran=$(jq '[.[].PreRunStats.SpecsThatWillRun] | add // 0' "$REPORT")
-          if ((ran == 0 && SHARDS > 1)); then
-            echo "::warning::The filter in ginkgo_flags matched no spec in this shard."
-          elif ((ran == 0)); then
-            echo "::error::The filter in ginkgo_flags matched no spec."
-            exit 1
-          fi
+          [[ $FILTERED == true ]] || exit 0
+          mkdir -p "$(dirname "$COUNT")"
+          jq '[.[].PreRunStats.SpecsThatWillRun] | add // 0' "$REPORT" > "$COUNT"
         working-directory: ${{ inputs.directory }}
+
+      - name: Upload the spec count
+        if: env.FILTERED == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: specs-${{ runner.os }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/specs
+          retention-days: 1
 
       # Each save holds every entry it restored, so stale builds pile up until their
       # extraction fills the disk. An entry with an mtime from before the build did not
@@ -726,3 +732,36 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           flags: ${{ inputs.coverage_flag }}
           directory: ${{ inputs.directory }}
+
+  specs:
+    name: Specs
+    needs: test
+    if: *filtered
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Download the spec counts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: specs-*
+          merge-multiple: true
+          path: specs
+
+      - name: Check that each OS ran a spec
+        shell: bash
+        run: |
+          shopt -s nullglob
+          declare -A ran
+          for file in specs/*; do
+            os=${file#specs/}
+            os=${os%-*}
+            ran[$os]=$((${ran[$os]:-0} + $(<"$file")))
+          done
+          status=0
+          for os in "${!ran[@]}"; do
+            if ((ran[$os] == 0)); then
+              echo "::error::The filter in ginkgo_flags matched no spec on $os."
+              status=1
+            fi
+          done
+          exit "$status"
