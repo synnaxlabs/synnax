@@ -18,7 +18,6 @@ import { describe, expect, it, vi } from "vitest";
 import { renderPalette } from "@/feature/command/testutil";
 import { Serial } from "@/feature/serial";
 import { TCP } from "@/feature/tcp";
-import { createTCPDevice } from "@/feature/tcp/testutil";
 import { UDP } from "@/feature/udp";
 import { createUDPDevice } from "@/feature/udp/testutil";
 import type { Command } from "@/platform/command";
@@ -62,10 +61,6 @@ const MAKES: Make[] = [
     name: "TCP",
     sentenceName: "TCP",
     task: TCP.Task,
-    devices: {
-      ContextMenuItems: TCP.ContextMenuItems,
-      create: createTCPDevice,
-    },
   },
   {
     name: "UDP",

@@ -66,7 +66,7 @@ const TREE_ITEMS: Tree.Items = {
   ...EtherCAT.Slave.TREE_ITEMS,
   ...LabJack.TREE_ITEMS,
   ...Modbus.TREE_ITEMS,
-  ...(FLAGS.typedTCPServers ? TCP.Server.TREE_ITEMS : {}),
+  ...TCP.TREE_ITEMS,
   ...Serial.TREE_ITEMS,
   ...(FLAGS.typedUDPSockets ? UDP.Socket.TREE_ITEMS : {}),
   ...Group.createTreeItems(GROUP_MEMBERS),
