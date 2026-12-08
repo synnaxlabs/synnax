@@ -224,6 +224,9 @@ class Forwarder {
     bool idle = false;
     /// @brief true while the forwarder thread waits for more ops until a time.
     bool waiting = false;
+    /// @brief true while a spooled backoff waits for ops. Its deadline comes from the
+    /// first frame, so that frame wakes it.
+    bool spool_waiting = false;
     /// @brief the bytes that queue holds, without batch.
     size_t pending_bytes = 0;
     /// @brief when the oldest op in queue came.
@@ -286,8 +289,8 @@ class Forwarder {
     }
 
     /// @brief queues entry, whose bytes the budget holds. Requires mu. Returns true
-    /// when the forwarder thread must wake for it: it waits with no time limit, or the
-    /// queue just passed forward_size.
+    /// when the forwarder thread must wake for it: it waits with no time limit, the
+    /// queue just passed forward_size, or a spooled backoff waits for its first frame.
     bool push_locked(Entry entry) {
         const bool first = this->queue.empty();
         if (first) this->first_queued = std::chrono::steady_clock::now();
@@ -296,10 +299,8 @@ class Forwarder {
         this->pending_bytes += entry.bytes;
         this->queue_bytes.fetch_add(entry.bytes, std::memory_order_relaxed);
         this->queue.push_back(std::move(entry));
-        // A waiting loop takes its deadline from the first frame.
-        return this->idle ||
-               (this->waiting &&
-                (first || (below && this->pending_bytes >= this->forward_size)));
+        return this->idle || (this->spool_waiting && first) ||
+               (this->waiting && below && this->pending_bytes >= this->forward_size);
     }
 
     [[nodiscard]] std::chrono::steady_clock::time_point deadline() const {
@@ -564,6 +565,7 @@ class Forwarder {
                     (this->urgent || this->pending_bytes >= this->forward_size));
         };
         this->waiting = spooled;
+        this->spool_waiting = spooled;
         while (!woken()) {
             const bool queued = !this->queue.empty();
             auto at = wake;
@@ -575,6 +577,7 @@ class Forwarder {
             });
         }
         this->waiting = false;
+        this->spool_waiting = false;
         if (this->closing) return Woke::STOP;
         if (spooled) {
             this->batch.swap(this->queue);
