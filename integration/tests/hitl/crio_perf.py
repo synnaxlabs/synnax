@@ -94,18 +94,13 @@ class CRIOAnalogReadRate(ReadRateCase[sy.ni.AnalogReadTask], CRIOAnalogRead):
 
 
 class CRIOClockedArcLoop(CRIOArcLoop):
-    """Closes the loop of CRIOArcLoop with a faster read task, and a write task that
-    writes AO0 at the ticks of a 2 kHz clock instead of one DAQmx call per command."""
+    """Closes the loop of CRIOArcLoop with a write task that writes AO0 at the ticks of
+    a 1 kHz clock instead of one DAQmx call per command."""
 
     arc_name_prefix = "CRIOClockedArcLoop"
 
     def create_tasks(self) -> list[DriverTask[sy.task.StartConfig]]:
-        return create_loop_tasks(
-            self.client,
-            sample_rate=10 * sy.Rate.KHZ,
-            stream_rate=sy.Rate.KHZ,
-            execution_rate=2 * sy.Rate.KHZ,
-        )
+        return create_loop_tasks(self.client, execution_rate=sy.Rate.KHZ)
 
     def verify_sequence_execution(self) -> None:
         super().verify_sequence_execution()
