@@ -106,6 +106,35 @@ TEST(WriterTests, testWaitEndsOnClose) {
     waited.get();
 }
 
+/// @brief it should commit and set authority with ack while another thread waits on
+/// the stream.
+TEST(WriterTests, testAcksWhileWaiting) {
+    auto client = new_test_client();
+    auto [time, data] = create_indexed_pair(client);
+    const auto start = x::telem::TimeStamp::now();
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(
+        synnax::framer::WriterConfig{
+            std::vector{time.key, data.key},
+            start,
+            std::vector{x::control::AUTHORITY_ABSOLUTE},
+            x::control::Subject{"test_writer"},
+        }
+    ));
+    auto waited = std::async(std::launch::async, [&writer] { writer.wait(); });
+    for (int i = 0; i < 20; i++) {
+        auto frame = x::telem::Frame(2);
+        frame.emplace(time.key, x::telem::Series(start + x::telem::SECOND * i));
+        frame.emplace(data.key, x::telem::Series(static_cast<float>(i)));
+        ASSERT_NIL(writer.write(frame));
+        const auto [res, err] = writer.commit_result();
+        ASSERT_NIL(err);
+        ASSERT_TRUE(res.authorized);
+        ASSERT_NIL(writer.set_authority({}, {200}, true));
+    }
+    ASSERT_NIL(writer.close());
+    waited.get();
+}
+
 /// @brief it should end a wait when the Core sends an error for a write, and close
 /// should return that error.
 TEST(WriterTests, testWaitEndsOnACoreError) {
