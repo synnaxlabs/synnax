@@ -98,13 +98,11 @@ sudo usermod -aG synnax $USER
 
 The Driver looks for EtherCAT modules on each wired Ethernet port every 5 seconds. It
 skips loopback, Wi-Fi, VPN, bridge, container, and other virtual ports, and it checks a
-port with no modules every 30 seconds. A module shows in the
-[devices toolbar](/reference/hardware/devices#devices-toolbar) under its Driver:
-
-- **Name** -> the name stored in the module, such as `EL3102`, or "EtherCAT module
-  \<position\>".
-- **Location** -> the position of the module on the network, such as `Slot 2`. Put the
-  pointer on it to see the port, such as `en5.Slot 2`.
+port with no modules every 30 seconds. In the
+[devices toolbar](/reference/hardware/devices#devices-toolbar), each port shows under
+its Driver with the name of its network, or the name of the port when it has none. Each
+module shows under its port with the name stored in the module, such as `EL3102`, or
+"EtherCAT module \<position\>".
 
 When no task uses the network, a module that you connect shows at the next scan, and a
 module that you remove shows **Device disconnected**. While a task uses the network, the
@@ -159,10 +157,10 @@ yet.
   <Fragment slot="console">
 
 1. In the devices toolbar, right-click the module and select **Configure**. You can also
-   click **Configure** in the "Module connected" notification. To list each module that
-   the Driver found, click <Icon.Add /> and select **EtherCAT network**. In that list,
-   click **Scan now** to scan again, or open **Not seeing your hardware?** for the
-   checks to make.
+   click **Configure** in the "EtherCAT slave connected" notification. To list each
+   module that the Driver found, click <Icon.Add /> and select **EtherCAT network**. In
+   that list, click **Scan now** to scan again, or open **Not seeing your hardware?**
+   for the checks to make.
 2. At the top of the dialog, you can change the name of the module. The name starts as
    the name that the scan found, such as `EL3102`.
 3. The badge in the header of the dialog shows the network and slot of the module, such

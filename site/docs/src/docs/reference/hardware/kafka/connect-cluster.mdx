@@ -94,7 +94,7 @@ status shows the result.
 import { kafka } from "@synnaxlabs/client";
 import { z } from "zod";
 
-const rack = await client.racks.retrieve({ name: "Node 1 Embedded Driver" });
+const rack = await client.racks.retrieve({ name: "Node 1" });
 const cluster = await client.devices.create(
   {
     key: crypto.randomUUID(),
