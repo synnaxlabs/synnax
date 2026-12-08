@@ -193,21 +193,21 @@ interface Renamed<T> {
   replacement?: string;
 }
 
-// The deprecated name applies only when the new one is unset, and is not read
-// otherwise: the Core reads SYNNAX_ variables as its own flags, so a shell can hold
-// them for it.
+// The deprecated name applies only when the new one is unset and skipDeprecated is
+// false, and is not read otherwise: the Core reads SYNNAX_ variables as its own flags,
+// so a shell can hold them for it.
 const readRenamed = <T>(
   env: Env,
   { name, deprecated, parse, convert = (v) => v, replacement }: Renamed<T>,
-  ignored: boolean = false,
+  skipDeprecated: boolean = false,
 ): Variable<T> | undefined => {
   const value = parse(env, name);
   if (value != null) return { name, value };
+  if (skipDeprecated) return undefined;
   const old = parse(env, deprecated);
   if (old == null) return undefined;
-  const note = ignored ? ` The client is insecure, so it ignores ${deprecated}.` : "";
   const use = replacement ?? `Use ${name}`;
-  console.warn(`${deprecated} is deprecated and goes in 0.64. ${use}.${note}`);
+  console.warn(`${deprecated} is deprecated and goes in 0.64. ${use}.`);
   return { name: deprecated, value: convert(old) };
 };
 
@@ -249,9 +249,9 @@ const isAbsolute = (path: string, platform: string): boolean =>
 // Returns desktop.json in the OS config folder, then in ~/.synnax, which every Synnax
 // Desktop writes.
 const desktopFiles = (env: Env, platform: string): string[] => {
-  const dir = (name: string, inherited: string): string => {
+  const dir = (name: string, fallback: string): string => {
     const value = read(env, name);
-    return isAbsolute(value, platform) ? value : inherited;
+    return isAbsolute(value, platform) ? value : fallback;
   };
   if (platform === "win32")
     return [
@@ -331,10 +331,9 @@ const resolveTLS = (
     return { insecure: insecure ?? false, caCert: params.caCert };
   const envInsecure = readRenamed(env, INSECURE);
   const inherited = envInsecure?.value ?? desktop?.insecure ?? false;
+  // A shell can hold SYNNAX_CA_CERT for the Core, so an insecure client skips it.
   const path = readRenamed(env, CA_CERT, inherited);
   if (path == null) return { insecure: inherited };
-  // A shell can hold SYNNAX_CA_CERT for the Core, so it does not conflict.
-  if (path.name === CA_CERT.deprecated && inherited) return { insecure: true };
   if (envInsecure?.value === true) {
     const tls = envInsecure.name === INSECURE.deprecated ? "true" : "false";
     throw new ValidationError(
@@ -486,7 +485,7 @@ export const nodeSystem = (
  * SYNNAX_API_KEY, SYNNAX_CA_CERT, and SYNNAX_SECURE as the inverse of
  * SYNNAX_CLIENT_INSECURE), with a warning, only when the new name is unset. The one
  * exception to the order is the deprecated SYNNAX_CA_CERT: when a variable or Synnax
- * Desktop turns TLS off, the client ignores it, with a warning. When
+ * Desktop turns TLS off, the client ignores it, with no warning. When
  * system.caCertUnsupported is true, SYNNAX_CLIENT_CA_CERT turns TLS on but its file is
  * not read. Reads only the variables of missing fields. Variable values are trimmed,
  * and an empty value is unset. In Deno, a variable the script has no permission to read

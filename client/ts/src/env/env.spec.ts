@@ -884,9 +884,8 @@ describe("resolveParams with SYNNAX_CLIENT_CA_CERT", () => {
     );
     expect(resolved.insecure).toBe(true);
     expect(resolved.caCert).toBeUndefined();
-    expect(warn).toHaveBeenCalledWith(
-      "SYNNAX_CA_CERT is deprecated and goes in 0.64. Use SYNNAX_CLIENT_CA_CERT. The " +
-        "client is insecure, so it ignores SYNNAX_CA_CERT.",
+    expect(warn).not.toHaveBeenCalledWith(
+      expect.stringContaining("SYNNAX_CA_CERT is deprecated"),
     );
   });
 
@@ -904,6 +903,7 @@ describe("resolveParams with SYNNAX_CLIENT_CA_CERT", () => {
     const resolved = env.resolveParams({}, { SYNNAX_CA_CERT: "ca.crt" }, desktop);
     expect(resolved.insecure).toBe(true);
     expect(resolved.caCert).toBeUndefined();
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it("should keep caCert in the params with insecure true", () => {
