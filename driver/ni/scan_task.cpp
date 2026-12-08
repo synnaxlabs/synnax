@@ -51,8 +51,8 @@ const std::size_t NO_DEVICES_LOG_MULTIPLIER = 12;
 const std::string MODEL_PREFIX = MAKE + " ";
 const std::regex IGNORED_MODEL("(cRIO|Unknown).*");
 /// @brief the NI System Configuration expert that lists NI-DAQmx devices. Tasks address
-/// a device by its NI-DAQmx name, so no other expert finds a device that a task can
-/// use. On NI Linux Real-Time, the searches of other experts delay hardware-timed
+/// a device by its NI-DAQmx name, so a task can use only the devices that this expert
+/// lists. On NI Linux Real-Time, the searches of other experts delay hardware-timed
 /// writes.
 const std::string DAQMX_EXPERT = "daqmx";
 
