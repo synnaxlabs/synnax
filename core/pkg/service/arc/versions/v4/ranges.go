@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
-	"go.lsp.dev/protocol"
 )
 
 // CastRanges rewrites each range() call whose typed integer arguments differ. Every
@@ -108,12 +107,7 @@ func (c *rangeCaster) EnterForStatement(stmt *parser.ForStatementContext) {
 // rejected reports whether the analyzer rejected the range() of stmt for mixing integer
 // types.
 func (c *rangeCaster) rejected(stmt *parser.ForStatementContext) bool {
-	tok := stmt.GetStart()
-	at := protocol.Position{
-		Line:      uint32(tok.GetLine() - 1),
-		Character: uint32(tok.GetColumn()),
-	}
-	for _, i := range c.diag.AtLocation(at) {
+	for _, i := range c.diag.AtLocation(diagnostics.TokenStart(stmt.GetStart())) {
 		if strings.HasSuffix((*c.diag)[i].Message, "in range()") {
 			return true
 		}
