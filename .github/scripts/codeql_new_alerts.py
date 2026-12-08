@@ -41,8 +41,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-# A push to main can take 60 minutes to analyze.
-TIMEOUT = 3600.0
+# A push to main can take 120 minutes to analyze.
+TIMEOUT = 7200.0
 POLL = 30.0
 
 Api = Callable[..., str]

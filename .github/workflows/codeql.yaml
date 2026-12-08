@@ -205,7 +205,7 @@ jobs:
     permissions:
       contents: read
       security-events: read
-    timeout-minutes: 70
+    timeout-minutes: 130
     steps:
       - name: Pass the merge group
         if: github.event_name == 'merge_group'
