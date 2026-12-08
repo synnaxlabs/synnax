@@ -500,6 +500,10 @@ func load(
 	for i, m := range modules {
 		patterns[i] = m + "/..."
 	}
+	var parsed loadFiles
+	// The symbols that load returns hold resolved positions, so no caller reads the
+	// positions of these files after load returns.
+	defer parsed.remove(stdFiles.fset)
 	pkgs, err := packages.Load(&packages.Config{
 		Context: ctx,
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax |
@@ -509,7 +513,7 @@ func load(
 			// export data for it.
 			packages.NeedDeps,
 		Fset:      stdFiles.fset,
-		ParseFile: parseFile(root),
+		ParseFile: parseFile(root, &parsed),
 		Env: append(
 			os.Environ(),
 			"GOOS="+goos, "GOWORK="+work, "GOFLAGS=-buildvcs=false",
@@ -579,8 +583,8 @@ func inRoot(root, path string) bool {
 
 // stdFiles holds the parsed files of the standard library for the life of the process,
 // so that each load after the first skips their parse. Each load uses fset, which
-// holds the positions of these files. The files under GOROOT do not change while a
-// process runs.
+// holds the positions of these files, and removes its other files from fset when it
+// ends. The files under GOROOT do not change while a process runs.
 var stdFiles = struct {
 	sync.Mutex
 	fset  *token.FileSet
@@ -589,12 +593,20 @@ var stdFiles = struct {
 
 // parseFile parses the files of packages. Check reads only the declarations of the
 // standard library, so for a file under root it drops each function body, which saves
-// most of the cost of the type check. An init function keeps an empty body.
-func parseFile(root string) func(*token.FileSet, string, []byte) (*ast.File, error) {
+// most of the cost of the type check. An init function keeps an empty body. It adds
+// each file outside root to parsed.
+func parseFile(
+	root string,
+	parsed *loadFiles,
+) func(*token.FileSet, string, []byte) (*ast.File, error) {
 	return func(fset *token.FileSet, file string, src []byte) (*ast.File, error) {
 		if !inRoot(root, file) {
 			const mode = parser.AllErrors | parser.ParseComments
-			return parser.ParseFile(fset, file, src, mode)
+			f, err := parser.ParseFile(fset, file, src, mode)
+			if f != nil {
+				parsed.add(fset.File(f.FileStart))
+			}
+			return f, err
 		}
 		stdFiles.Lock()
 		f, ok := stdFiles.files[file]
@@ -610,6 +622,25 @@ func parseFile(root string) func(*token.FileSet, string, []byte) (*ast.File, err
 			stdFiles.Unlock()
 		}
 		return f, err
+	}
+}
+
+// loadFiles holds the files that one load parsed outside GOROOT.
+type loadFiles struct {
+	mu    sync.Mutex
+	files []*token.File
+}
+
+func (l *loadFiles) add(f *token.File) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.files = append(l.files, f)
+}
+
+// remove removes the files of l from fset.
+func (l *loadFiles) remove(fset *token.FileSet) {
+	for _, f := range l.files {
+		fset.RemoveFile(f)
 	}
 }
 
