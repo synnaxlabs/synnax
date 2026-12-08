@@ -29,6 +29,7 @@ package symbol
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -282,8 +283,8 @@ type Symbol struct {
 	moduleResolver ModuleResolver
 	// parserConfig is how the programs of the root are lexed. Set on the root only.
 	parserConfig parser.Config
-	// localChannelLimit is the most top-level variables that a program of the root
-	// can declare. Set on the root only.
+	// localChannelLimit bounds the IDs of the root counter, which key the
+	// program-local channels. Set on the root only.
 	localChannelLimit int
 }
 
@@ -301,13 +302,23 @@ func WithParserConfig(cfg parser.Config) RootOption {
 	return func(root *Symbol) { root.parserConfig = cfg }
 }
 
-// DefaultLocalChannelLimit is the most top-level variables that a program can declare
-// when NewRoot gets no WithLocalChannelLimit. Each one is a program-local channel.
+// DefaultLocalChannelLimit is the default and the largest limit on the program-local
+// channels of a program. Local channel keys stay below it, so they never match the key
+// of a real channel.
 const DefaultLocalChannelLimit = 1 << 20
 
-// WithLocalChannelLimit sets the most top-level variables that a program of the root
-// can declare. The default is DefaultLocalChannelLimit.
+// WithLocalChannelLimit sets the most program-local channels that a program of the root
+// can have. Each top-level variable takes one, and so do the flow expressions,
+// constants, and sequences that the root names. The limit must be in
+// (0, DefaultLocalChannelLimit], or WithLocalChannelLimit panics.
 func WithLocalChannelLimit(limit int) RootOption {
+	if limit <= 0 || limit > DefaultLocalChannelLimit {
+		panic(fmt.Sprintf(
+			"local channel limit %d is not in (0, %d]",
+			limit,
+			DefaultLocalChannelLimit,
+		))
+	}
 	return func(root *Symbol) { root.localChannelLimit = limit }
 }
 

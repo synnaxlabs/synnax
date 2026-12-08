@@ -158,6 +158,29 @@ var _ = Describe("OpenService", func() {
 			ImEx:       imex.NewService(),
 		})).Error().To(MatchError(ContainSubstring("group: must be non-nil")))
 	})
+
+	DescribeTable(
+		"Should refuse a local channel limit out of bounds",
+		func(ctx SpecContext, limit int, msg string) {
+			Expect(arc.OpenService(ctx, arc.ServiceConfig{
+				DB:                db,
+				Table:             arcTable,
+				Channel:           channelSvc,
+				Group:             groupSvc,
+				Task:              taskSvc,
+				MatchTasks:        arcTaskSvc.MatchArcs,
+				Status:            statusSvc,
+				ImEx:              imex.NewService(),
+				LocalChannelLimit: limit,
+			})).Error().To(MatchError(ContainSubstring("local_channel_limit: " + msg)))
+		},
+		Entry("negative", -1, "must be positive"),
+		Entry(
+			"above the Arc maximum",
+			symbol.DefaultLocalChannelLimit+1,
+			"must be less than or equal to 1048576",
+		),
+	)
 })
 
 var _ = Describe("NewLSP", func() {

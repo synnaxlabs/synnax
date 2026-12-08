@@ -101,19 +101,35 @@ var _ = Describe("Scope", func() {
 						symbol.Symbol{Kind: symbol.KindVariable},
 					))
 				}
-				_, err := rootScope.Add(bCtx, symbol.Symbol{Kind: symbol.KindVariable})
-				Expect(err).To(MatchError(ContainSubstring(
-					"program exceeds the maximum of 4 program-local channels",
-				)))
-				Expect(
-					diagnostics.Error(err, nil).Code,
-				).To(Equal(codes.ChannelLimit.Code))
+				Expect(rootScope.Add(
+					bCtx,
+					symbol.Symbol{Kind: symbol.KindVariable},
+				)).Error().To(SatisfyAll(
+					MatchError(ContainSubstring(
+						"program exceeds the maximum of 4 program-local channels",
+					)),
+					WithTransform(func(err error) diagnostics.ErrorCode {
+						return diagnostics.Error(err, nil).Code
+					}, Equal(codes.ChannelLimit.Code)),
+				))
 			},
 		)
 
 		It("Should limit a program to 2^20 local channels by default", func() {
 			Expect(symbol.DefaultLocalChannelLimit).To(Equal(1 << 20))
 		})
+
+		DescribeTable(
+			"Should panic on a local channel limit out of bounds",
+			func(limit int) {
+				Expect(func() { symbol.WithLocalChannelLimit(limit) }).To(PanicWith(
+					ContainSubstring("is not in (0, 1048576]"),
+				))
+			},
+			Entry("zero", 0),
+			Entry("negative", -1),
+			Entry("above the default", symbol.DefaultLocalChannelLimit+1),
+		)
 
 		It("Should add a new variable scope", func(bCtx SpecContext) {
 			rootScope := symbol.NewRoot(nil, nil)

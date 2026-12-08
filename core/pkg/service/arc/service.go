@@ -110,8 +110,8 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 500 milliseconds.
 	TaskSyncDebounce telem.TimeSpan
-	// LocalChannelLimit is the most top-level variables that one Arc can declare. Each
-	// one is a program-local channel.
+	// LocalChannelLimit is the most program-local channels that one Arc can have. Each
+	// top-level variable takes one. It must be at most symbol.DefaultLocalChannelLimit.
 	//
 	// [OPTIONAL] - Defaults to symbol.DefaultLocalChannelLimit.
 	LocalChannelLimit int
@@ -178,6 +178,11 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("imex", c.ImEx)
 	v.Positive("task_sync_debounce", c.TaskSyncDebounce)
 	v.Positive("local_channel_limit", c.LocalChannelLimit)
+	v.LessThanEq(
+		"local_channel_limit",
+		c.LocalChannelLimit,
+		symbol.DefaultLocalChannelLimit,
+	)
 	return v.Error()
 }
 
