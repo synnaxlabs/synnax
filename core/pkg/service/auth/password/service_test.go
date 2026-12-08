@@ -326,11 +326,11 @@ var _ = Describe("Service", func() {
 var _ = Describe("Hash strength", func() {
 	DescribeTable(
 		"Should store the parameters of each new hash",
-		func(ctx SpecContext, fips, weak bool, params string) {
+		func(ctx SpecContext, fips bool, weak *bool, params string) {
 			svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
 				DB:         db,
 				FIPS:       new(fips),
-				WeakHashes: new(weak),
+				WeakHashes: weak,
 			}))
 			alice := subject()
 			name := uuid.New().String()
@@ -342,10 +342,10 @@ var _ = Describe("Hash strength", func() {
 			Expect(MustSucceed(svc.Authenticate(ctx, proof(name, "p"))).Subject).
 				To(Equal(alice))
 		},
-		Entry("Argon2id at the OWASP parameters", false, false, "m=19456,t=2,p=1"),
-		Entry("PBKDF2 at the OWASP iteration count", true, false, "i=600000"),
-		Entry("weak Argon2id", false, true, "m=8,t=1,p=1"),
-		Entry("weak PBKDF2", true, true, "i=1"),
+		Entry("Argon2id at the OWASP parameters", false, nil, "m=19456,t=2,p=1"),
+		Entry("PBKDF2 at the OWASP iteration count", true, nil, "i=600000"),
+		Entry("weak Argon2id", false, new(true), "m=8,t=1,p=1"),
+		Entry("weak PBKDF2", true, new(true), "i=1"),
 	)
 })
 
