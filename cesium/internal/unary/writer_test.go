@@ -1600,6 +1600,44 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						},
 					)
 					Specify(
+						"Stored end of a series that a later domain of the claim "+
+							"does not hold",
+						func(ctx SpecContext) {
+							w1 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 10 * telem.SecondTS,
+							}))
+							MustSucceed2(
+								w1.WriteUnless(telem.NewSeriesSecondsTSV(10), nil),
+							)
+							w2 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 20 * telem.SecondTS,
+							}))
+							MustSucceed2(
+								w2.WriteUnless(telem.NewSeriesSecondsTSV(11), nil),
+							)
+							Expect(
+								MustSucceed(w2.Commit(ctx)),
+							).To(Equal(11*telem.SecondTS + 1))
+							Expect(
+								MustSucceed(w2.EndDomainUnless(ctx, nil)),
+							).To(BeFalse())
+							w2.SetDomainStart(15 * telem.SecondTS)
+							MustSucceed2(
+								w2.WriteUnless(telem.NewSeriesSecondsTSV(15), nil),
+							)
+							Expect(
+								MustSucceed(w2.Commit(ctx)),
+							).To(Equal(15*telem.SecondTS + 1))
+							reached, ok := MustSucceed2(
+								w1.Stored(10*telem.SecondTS + 1),
+							)
+							Expect(ok).To(BeTrue())
+							Expect(reached).To(Equal(10*telem.SecondTS + 1))
+							Expect(w2.Close()).To(Succeed())
+							Expect(w1.Close()).To(Succeed())
+						},
+					)
+					Specify(
 						"Domain start of a claim another writer has written",
 						func(ctx SpecContext) {
 							w1 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{

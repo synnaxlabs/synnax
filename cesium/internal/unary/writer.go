@@ -449,8 +449,9 @@ func (w *Writer) Commit(ctx context.Context) (telem.TimeStamp, error) {
 
 // Stored reports whether a commit after the writer's last write stored its series
 // through end: the domain that the writer shares with the other holders of its claim
-// reaches end or starts at or after it. When it reports true, it also returns the end
-// that the commits of the domain reach, at or after end.
+// reaches end or starts at or after it. When it reports true, it also returns end, or
+// the end of the last commit of the domain when the domain holds the series and the
+// commit ends later.
 func (w *Writer) Stored(end telem.TimeStamp) (telem.TimeStamp, bool, error) {
 	if w.closed {
 		return 0, false, w.wrapError(ErrWriterClosed)
@@ -458,7 +459,7 @@ func (w *Writer) Stored(end telem.TimeStamp) (telem.TimeStamp, bool, error) {
 	stored := false
 	err := w.claim.Use(func(dw *sharedWriter) error {
 		if stored = w.stored(dw, end); stored {
-			end = max(end, dw.CommitEnd())
+			end = reach(dw, end)
 		}
 		return nil
 	})
@@ -470,6 +471,15 @@ func (w *Writer) Stored(end telem.TimeStamp) (telem.TimeStamp, bool, error) {
 
 func (w *Writer) stored(dw *sharedWriter, end telem.TimeStamp) bool {
 	return dw.commits > w.wroteAt && (dw.CommitEnd() >= end || !dw.Start.Before(end))
+}
+
+// reach returns the end that the commits of dw reach for a series that ends at end. A
+// domain that starts at or after end holds none of the series.
+func reach(dw *sharedWriter, end telem.TimeStamp) telem.TimeStamp {
+	if dw.Start.Before(end) {
+		return max(end, dw.CommitEnd())
+	}
+	return end
 }
 
 // CommitHeldUnless commits the written series with end as the end of the domain, unless
@@ -493,9 +503,6 @@ func (w *Writer) CommitHeldUnless(
 		return 0, false, true, nil
 	}
 	reached, skipped, left, err = w.commitWithEnd(ctx, end, g, skip, true)
-	if skipped {
-		reached = 0
-	}
 	return reached, left, skipped, w.wrapError(err)
 }
 
@@ -509,11 +516,11 @@ func (w *Writer) commitWithEnd(
 	skipped, left := false, false
 	err := w.claim.Use(func(dw *sharedWriter) error {
 		if skip != nil && skip(w.Channel.Key) {
-			skipped = true
+			skipped, end = true, 0
 			return nil
 		}
 		if leaveHeld && w.stored(dw, end) {
-			left, end = true, max(end, dw.CommitEnd())
+			left, end = true, reach(dw, end)
 			return nil
 		}
 		if w.Channel.IsIndex {

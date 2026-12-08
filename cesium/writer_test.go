@@ -5227,6 +5227,7 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 			Expect(values(telem.TimeRangeMax, y)).To(Equal([]int64{1}))
 			Expect(values(telem.NewRangeSeconds(1, 2), y)).To(Equal([]int64{1}))
 			Expect(values(telem.NewRangeSeconds(2, 4), y)).To(BeEmpty())
+			Expect(values(telem.NewRangeSeconds(0, 3), y)).To(Equal([]int64{1}))
 			Expect(values(telem.TimeRangeMax, z)).To(Equal([]int64{2, 3}))
 			Expect(values(telem.NewRangeSeconds(2, 4), z)).To(Equal([]int64{2, 3}))
 			Expect(values(telem.NewRangeSeconds(3, 4), z)).To(Equal([]int64{3}))
@@ -5240,6 +5241,55 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 					"cannot open writer because there is already data",
 				)),
 			))
+		})
+
+	It("Should end a holder's data channel inside its index domain when another "+
+		"holder ended the domain",
+		func(ctx SpecContext) {
+			y, z := GenerateChannelKey(), GenerateChannelKey()
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: y, Index: index, DataType: telem.Int64T},
+				cesium.Channel{Key: z, Index: index, DataType: telem.Int64T},
+			)).To(Succeed())
+			open := func(key cesium.ChannelKey, start telem.TimeStamp) *cesium.Writer {
+				GinkgoHelper()
+				return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{index, key},
+					Clock:    index,
+					Start:    start,
+				}))
+			}
+			a, b := open(y, 1*telem.SecondTS), open(z, 2*telem.SecondTS)
+			mustWrite(ctx, a, telem.MultiFrame(
+				[]cesium.ChannelKey{index, y},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(1),
+					telem.NewSeriesV[int64](1),
+				},
+			))
+			mustWrite(ctx, b, telem.MultiFrame(
+				[]cesium.ChannelKey{index, z},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(2, 3),
+					telem.NewSeriesV[int64](2, 3),
+				},
+			))
+			Expect(mustCommit(ctx, b)).To(Equal(3*telem.SecondTS + 1))
+			Expect(MustSucceed(b.EndDomain(ctx, nil))).To(BeFalse())
+			mustWrite(ctx, b, telem.MultiFrame(
+				[]cesium.ChannelKey{index, z},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(5),
+					telem.NewSeriesV[int64](5),
+				},
+			))
+			Expect(mustCommit(ctx, b)).To(Equal(5*telem.SecondTS + 1))
+			Expect(mustCommit(ctx, a)).To(Equal(1*telem.SecondTS + 1))
+			Expect(b.Close()).To(Succeed())
+			Expect(a.Close()).To(Succeed())
+			fr := MustSucceed(db.Read(ctx, telem.NewRangeSeconds(0, 4), y))
+			Expect(fr.Get(y).Len()).To(Equal(int64(1)))
 		})
 
 	It("Should store the samples that another holder wrote in the range of a commit",
