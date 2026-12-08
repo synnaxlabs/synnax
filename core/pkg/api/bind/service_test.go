@@ -21,13 +21,14 @@ import (
 var _ = Describe("ServiceConfig", func() {
 	full := func() bind.ServiceConfig {
 		return bind.ServiceConfig{
-			Holders:     taskconfig.NewHolders(),
-			DB:          &gorp.DB{},
-			RBAC:        &rbac.Service{},
-			Held:        []string{"held"},
-			Owned:       []string{"owned"},
-			OwnedPlaces: []string{"place"},
-			Mirrors:     []string{"mirror"},
+			IdempotencySecret: []byte("secret"),
+			Holders:           taskconfig.NewHolders(),
+			DB:                &gorp.DB{},
+			RBAC:              &rbac.Service{},
+			Held:              []string{"held"},
+			Owned:             []string{"owned"},
+			OwnedPlaces:       []string{"place"},
+			Mirrors:           []string{"mirror"},
 		}
 	}
 
@@ -101,9 +102,10 @@ var _ = Describe("ServiceConfig", func() {
 var _ = Describe("NewService", func() {
 	It("Should return the error of an invalid config", func() {
 		Expect(bind.NewService(bind.ServiceConfig{
-			Holders: taskconfig.NewHolders(),
-			RBAC:    &rbac.Service{},
-			Held:    []string{"held"},
+			IdempotencySecret: []byte("secret"),
+			Holders:           taskconfig.NewHolders(),
+			RBAC:              &rbac.Service{},
+			Held:              []string{"held"},
 		})).Error().To(MatchError("db: must be non-nil"))
 	})
 })

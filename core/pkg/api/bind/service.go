@@ -13,13 +13,17 @@ package bind
 
 import (
 	"context"
+	"sync"
 
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -63,7 +67,19 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Holders *taskconfig.Holders
+	// IdempotencySecret is the key of the HMAC that Create hashes each keyed request
+	// with. It must stay the same across restarts, so a retry after a restart matches.
+	//
+	// [REQUIRED]
+	IdempotencySecret []byte
+	// Now returns the time that Create records a keyed create at.
+	//
+	// [OPTIONAL] - Defaults to telem.Now.
+	Now func() telem.TimeStamp
 }
+
+// DefaultServiceConfig is the default configuration for a Service.
+var DefaultServiceConfig = ServiceConfig{Now: telem.Now}
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
 
@@ -77,6 +93,8 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Mirrors = override.Slice(c.Mirrors, other.Mirrors)
 	c.Vouched = override.Nil(c.Vouched, other.Vouched)
 	c.Holders = override.Nil(c.Holders, other.Holders)
+	c.IdempotencySecret = override.Slice(c.IdempotencySecret, other.IdempotencySecret)
+	c.Now = override.Nil(c.Now, other.Now)
 	return c
 }
 
@@ -87,18 +105,32 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("rbac", c.RBAC)
 	v.NotEmptySlice("held", c.Held)
 	v.NotNil("holders", c.Holders)
+	v.NotEmptySlice("idempotency_secret", c.IdempotencySecret)
+	v.NotNil("now", c.Now)
 	return v.Error()
 }
 
 // Service holds what Write needs to run a write.
-type Service struct{ cfg ServiceConfig }
+type Service struct {
+	cfg ServiceConfig
+	mu  sync.Mutex
+	// accepting holds the servers that Create bound, which accept an idempotency key.
+	accepting set.Set[freighter.Transport]
+	// running holds the subject, request type, and key of each keyed create that is
+	// running.
+	running set.Set[string]
+}
 
 // NewService creates a Service. It returns an error when a required field of the
 // configuration is missing.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(ServiceConfig{}, cfgs...)
+	cfg, err := config.New(DefaultServiceConfig, cfgs...)
 	if err != nil {
 		return nil, err
 	}
-	return &Service{cfg: cfg}, nil
+	return &Service{
+		cfg:       cfg,
+		accepting: make(set.Set[freighter.Transport]),
+		running:   make(set.Set[string]),
+	}, nil
 }

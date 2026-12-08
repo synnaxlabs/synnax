@@ -1,0 +1,209 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package bind
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/json"
+
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/auth"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/types"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// Replay reads back what a keyed create made.
+type Replay[RS freighter.Payload, K gorp.Key] struct {
+	// Index records the keys of what each keyed create made.
+	Index gorp.IdempotencyIndex[K]
+	// Keys returns the keys of the records that res returns, in response order.
+	Keys func(res RS) []K
+	// Retrieve returns the response of a create that made keys, read through tx. It
+	// returns query.ErrNotFound when a record is gone.
+	Retrieve func(ctx context.Context, tx gorp.Tx, keys []K) (RS, error)
+}
+
+// Create binds create to server as Write does, and lets the server accept an
+// idempotency key. A request with no key runs create as Write runs it. A request with a
+// key runs create once, and records what it made in replay.Index, in the same
+// transaction. A later request from the same subject with the same key and request
+// replays the create: it returns the records that replay.Retrieve reads, writes
+// nothing, and needs create and retrieve on each record that the response returns. The
+// response must implement Returns. A request with the same key and another request
+// returns idempotency.ErrMismatch, and one whose key is still running returns
+// idempotency.ErrInProgress.
+func Create[RQ freighter.Payload, RS interface {
+	freighter.Payload
+	Returns
+}, K gorp.Key](
+	s *Service,
+	server freighter.UnaryServer[RQ, RS],
+	create func(context.Context, gorp.Tx, RQ) (RS, error),
+	replay Replay[RS, K],
+) {
+	s.accept(server)
+	unkeyed := Write(s, create)
+	reqType := types.Name[RQ]()
+	server.BindHandler(func(ctx context.Context, req RQ) (res RS, err error) {
+		var (
+			key   string
+			keyed bool
+		)
+		if md, ok := ctx.(freighter.Context); ok {
+			if key, keyed, err = idempotency.Key(md.Params); err != nil {
+				return res, err
+			}
+		}
+		if !keyed {
+			return unkeyed(ctx, req)
+		}
+		scope := auth.GetSubject(ctx).String()
+		hash, err := s.hash(req)
+		if err != nil {
+			return res, err
+		}
+		running := scope + "\x00" + reqType + "\x00" + key
+		if !s.start(running) {
+			return res, idempotency.ErrInProgress
+		}
+		defer s.finish(running)
+		err = s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			rec, err := replay.Index.Get(tx, scope, key)
+			if err == nil {
+				if !hmac.Equal(rec.Hash, hash) {
+					return idempotency.ErrMismatch
+				}
+				if res, err = replay.Retrieve(ctx, tx, rec.Keys); err != nil {
+					return err
+				}
+				return s.checkReplay(ctx, tx, res)
+			}
+			if !errors.Is(err, query.ErrNotFound) {
+				return err
+			}
+			if res, err = create(ctx, tx, req); err != nil {
+				return err
+			}
+			if err = replay.Index.Set(ctx, tx, scope, key, gorp.IdempotencyRecord[K]{
+				Keys:      replay.Keys(res),
+				Hash:      hash,
+				CreatedAt: s.cfg.Now(),
+			}); err != nil {
+				return err
+			}
+			return s.check(ctx, tx, unchanged(tx, res))
+		})
+		if err != nil {
+			var zero RS
+			return zero, err
+		}
+		return res, nil
+	})
+}
+
+// checkReplay returns an error wrapping access.ErrDenied when the subject of ctx cannot
+// create or retrieve a record that res returns, by committed policies.
+func (s *Service) checkReplay(ctx context.Context, tx gorp.Tx, res Returns) error {
+	if err := s.check(ctx, tx, unchanged(tx, res)); err != nil {
+		return err
+	}
+	return s.cfg.RBAC.NewEnforcer(s.cfg.DB).Enforce(ctx, access.Request{
+		Subject: auth.GetSubject(ctx),
+		Action:  access.ActionCreate,
+		Objects: lo.Uniq(res.Returned()),
+	})
+}
+
+// hash returns the HMAC of req under ServiceConfig.IdempotencySecret. It leaves out a
+// top-level dispatch_key, which names the session that sent the request, so a retry
+// from a new session matches.
+func (s *Service) hash(req any) ([]byte, error) {
+	b, err := json.Marshal(req)
+	if err != nil {
+		return nil, err
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	var v any
+	if err = dec.Decode(&v); err != nil {
+		return nil, err
+	}
+	if m, ok := v.(map[string]any); ok {
+		delete(m, "dispatch_key")
+	}
+	// encoding/json writes the keys of a map in order, so equal requests hash equal.
+	if b, err = json.Marshal(v); err != nil {
+		return nil, err
+	}
+	mac := hmac.New(sha256.New, s.cfg.IdempotencySecret)
+	mac.Write(b)
+	return mac.Sum(nil), nil
+}
+
+// accept marks server as one that accepts an idempotency key.
+func (s *Service) accept(server freighter.Transport) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.accepting.Add(server)
+}
+
+// RejectKeys makes each of transports that no Create bound reject a request that
+// carries an idempotency key, with a validation error. Call it after every Create.
+func (s *Service) RejectKeys(transports ...freighter.Transport) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, t := range transports {
+		if !s.accepting.Contains(t) {
+			t.Use(rejectKeys)
+		}
+	}
+}
+
+var rejectKeys = freighter.MiddlewareFunc(func(
+	ctx freighter.Context,
+	next freighter.Next,
+) (freighter.Context, error) {
+	if idempotency.Has(ctx.Params) {
+		return freighter.Context{}, errors.Wrapf(
+			validate.ErrValidation,
+			"this route does not accept an %s",
+			idempotency.Header,
+		)
+	}
+	return next(ctx)
+})
+
+// start adds key to the keyed creates that are running. It returns false when key is
+// already running.
+func (s *Service) start(key string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.running.Contains(key) {
+		return false
+	}
+	s.running.Add(key)
+	return true
+}
+
+// finish removes key from the keyed creates that are running.
+func (s *Service) finish(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.running.Remove(key)
+}

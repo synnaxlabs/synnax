@@ -15,6 +15,7 @@ package api
 
 import (
 	"context"
+	"reflect"
 	"slices"
 
 	"github.com/samber/lo"
@@ -1254,6 +1255,19 @@ func (l *Layer) BindTo(t Transport) {
 	// IMPORT/EXPORT
 	t.ImExImport.BindHandler(bind.WriteRetrievable(l.binder, l.ImEx.Import))
 	t.ImExExport.BindHandler(bind.Read(l.binder, l.ImEx.Export))
+	l.binder.RejectKeys(t.all()...)
+}
+
+// all returns every server of t.
+func (t Transport) all() []freighter.Transport {
+	v := reflect.ValueOf(t)
+	servers := make([]freighter.Transport, 0, v.NumField())
+	for i := range v.NumField() {
+		if s, ok := v.Field(i).Interface().(freighter.Transport); ok && s != nil {
+			servers = append(servers, s)
+		}
+	}
+	return servers
 }
 
 // NewLayer instantiates the server API layer using the provided Configs. This should
@@ -1265,14 +1279,15 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	l := &Layer{config: cfg}
 	if l.binder, err = bind.NewService(bind.ServiceConfig{
-		DB:          cfg.Distribution.DB,
-		RBAC:        cfg.Service.RBAC,
-		Held:        auth.HeldTables(),
-		Owned:       append(panel.OwnedTables(), certificate.OwnedTables()...),
-		OwnedPlaces: panel.OwnedPlaces(),
-		Mirrors:     svcchannel.MirrorTables(),
-		Vouched:     secret.Vouched(cfg.Service.Certificate),
-		Holders:     cfg.Service.TaskHolders,
+		IdempotencySecret: cfg.Service.IdempotencySecret,
+		DB:                cfg.Distribution.DB,
+		RBAC:              cfg.Service.RBAC,
+		Held:              auth.HeldTables(),
+		Owned:             append(panel.OwnedTables(), certificate.OwnedTables()...),
+		OwnedPlaces:       panel.OwnedPlaces(),
+		Mirrors:           svcchannel.MirrorTables(),
+		Vouched:           secret.Vouched(cfg.Service.Certificate),
+		Holders:           cfg.Service.TaskHolders,
 	}); err != nil {
 		return nil, err
 	}

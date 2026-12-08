@@ -66,11 +66,12 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Tree:  svc.Tree,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		Holders: svc.TaskHolders,
-		DB:      db,
-		RBAC:    svc.RBAC,
-		Held:    apiauth.HeldTables(),
-		Mirrors: channel.MirrorTables(),
+		IdempotencySecret: []byte("secret"),
+		Holders:           svc.TaskHolders,
+		DB:                db,
+		RBAC:              svc.RBAC,
+		Held:              apiauth.HeldTables(),
+		Mirrors:           channel.MirrorTables(),
 	}))
 	create = bind.Write(binder, apiSvc.Create)
 	del = bind.Write(binder, apiSvc.Delete)

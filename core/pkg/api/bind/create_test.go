@@ -1,0 +1,262 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package bind_test
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/freighter"
+	fmock "github.com/synnaxlabs/freighter/testutil"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+type createLabels struct {
+	Labels      []label.Label `json:"labels"`
+	DispatchKey string        `json:"dispatch_key"`
+}
+
+type createdLabels struct {
+	Labels []label.Label `json:"labels"`
+}
+
+var _ bind.Returns = createdLabels{}
+
+func (r createdLabels) Returned() []resource.ID {
+	return lo.Map(r.Labels, func(l label.Label, _ int) resource.ID {
+		return label.ResourceID(l.Key)
+	})
+}
+
+var _ = Describe("Create", func() {
+	var (
+		u        user.User
+		network  *fmock.Network[createLabels, createdLabels]
+		server   *fmock.UnaryServer[createLabels, createdLabels]
+		client   *fmock.UnaryClient[createLabels, createdLabels]
+		creates  int
+		block    chan struct{}
+		started  chan struct{}
+		fail     error
+		subject  resource.ID
+		key      string
+		binder   *bind.Service
+		allLabel = resource.ID{Type: resource.TypeLabel}
+	)
+
+	BeforeEach(func(ctx SpecContext) {
+		binder = MustSucceed(bind.NewService(bind.ServiceConfig{
+			IdempotencySecret: []byte("secret"),
+			Holders:           svc.TaskHolders,
+			DB:                db,
+			RBAC:              svc.RBAC,
+			Held:              []string{"held"},
+			Now:               func() telem.TimeStamp { return 42 },
+		}))
+		u = newUser(ctx)
+		subject = u.ResourceID()
+		grant(ctx, u, access.ActionCreate, allLabel)
+		grant(ctx, u, access.ActionRetrieve, allLabel)
+		creates, block, started, fail = 0, nil, nil, nil
+		key = `"` + uuid.NewString() + `"`
+		network = fmock.NewNetwork[createLabels, createdLabels]()
+		server = network.UnaryServer("")
+		client = network.UnaryClient()
+		client.Use(freighter.MiddlewareFunc(func(
+			ctx freighter.Context,
+			next freighter.Next,
+		) (freighter.Context, error) {
+			ctx.Set("Subject", subject)
+			if key != "" {
+				ctx.Set(idempotency.Header, key)
+			}
+			return next(ctx)
+		}))
+		replay := bind.Replay[createdLabels, label.Key]{
+			Index: svc.Label.Idempotency(),
+			Keys: func(res createdLabels) []label.Key {
+				return lo.Map(res.Labels, func(l label.Label, _ int) label.Key {
+					return l.Key
+				})
+			},
+			Retrieve: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				keys []label.Key,
+			) (createdLabels, error) {
+				var res createdLabels
+				err := svc.Label.NewRetrieve().
+					Where(label.MatchKeys(keys...)).
+					Entries(&res.Labels).
+					Exec(ctx, tx)
+				return res, err
+			},
+		}
+		bind.Create(
+			binder,
+			server,
+			func(ctx context.Context, tx gorp.Tx, req createLabels) (createdLabels, error) {
+				creates++
+				if started != nil {
+					close(started)
+					<-block
+				}
+				if fail != nil {
+					return createdLabels{}, fail
+				}
+				err := svc.Label.NewWriter(tx).CreateMany(ctx, &req.Labels)
+				return createdLabels{Labels: req.Labels}, err
+			},
+			replay,
+		)
+		binder.RejectKeys(server)
+	})
+
+	send := func(ctx context.Context, names ...string) (createdLabels, error) {
+		req := createLabels{Labels: lo.Map(names, func(n string, _ int) label.Label {
+			return label.Label{Name: n, Color: labelColor}
+		})}
+		return client.Send(ctx, server.Address(), req)
+	}
+
+	It("Should create on each request with no key", func(ctx SpecContext) {
+		key = ""
+		first := MustSucceed(send(ctx, "a"))
+		second := MustSucceed(send(ctx, "a"))
+		Expect(first.Labels[0].Key).ToNot(Equal(second.Labels[0].Key))
+		Expect(creates).To(Equal(2))
+	})
+
+	It("Should replay a create with the same key and request", func(ctx SpecContext) {
+		first := MustSucceed(send(ctx, "a", "b"))
+		second := MustSucceed(send(ctx, "a", "b"))
+		Expect(creates).To(Equal(1))
+		Expect(second.Labels).To(Equal(first.Labels))
+	})
+
+	It("Should record when a keyed create ran", func(ctx SpecContext) {
+		MustSucceed(send(ctx, "a"))
+		unquoted := key[1 : len(key)-1]
+		rec := MustSucceed(svc.Label.Idempotency().Get(db, subject.String(), unquoted))
+		Expect(rec.CreatedAt).To(Equal(telem.TimeStamp(42)))
+	})
+
+	It("Should match a retry that carries another dispatch key", func(ctx SpecContext) {
+		req := createLabels{
+			Labels:      []label.Label{{Name: "a", Color: labelColor}},
+			DispatchKey: "first",
+		}
+		first := MustSucceed(client.Send(ctx, server.Address(), req))
+		req.Labels[0].Key = uuid.Nil
+		req.DispatchKey = "second"
+		second := MustSucceed(client.Send(ctx, server.Address(), req))
+		Expect(second.Labels).To(Equal(first.Labels))
+		Expect(creates).To(Equal(1))
+	})
+
+	It(
+		"Should return a mismatch for the same key and another request",
+		func(ctx SpecContext) {
+			MustSucceed(send(ctx, "a"))
+			Expect(send(ctx, "b")).Error().To(MatchError(idempotency.ErrMismatch))
+		},
+	)
+
+	It("Should keep the keys of each subject apart", func(ctx SpecContext) {
+		first := MustSucceed(send(ctx, "a"))
+		other := newUser(ctx)
+		grant(ctx, other, access.ActionCreate, allLabel)
+		subject = other.ResourceID()
+		second := MustSucceed(send(ctx, "a"))
+		Expect(second.Labels[0].Key).ToNot(Equal(first.Labels[0].Key))
+		Expect(creates).To(Equal(2))
+	})
+
+	It(
+		"Should return a not found error when a created record is gone",
+		func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, "a"))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Label.NewWriter(tx).Delete(ctx, first.Labels[0].Key)
+			})).To(Succeed())
+			Expect(send(ctx, "a")).Error().To(MatchError(query.ErrNotFound))
+		},
+	)
+
+	It("Should leave no record when the create fails", func(ctx SpecContext) {
+		fail = errors.New("boom")
+		Expect(send(ctx, "a")).Error().To(MatchError("boom"))
+		fail = nil
+		MustSucceed(send(ctx, "a"))
+		Expect(creates).To(Equal(2))
+	})
+
+	It(
+		"Should need retrieve on the records that a replay returns",
+		func(ctx SpecContext) {
+			other := newUser(ctx)
+			grant(ctx, other, access.ActionCreate, allLabel)
+			subject = other.ResourceID()
+			first := MustSucceed(send(ctx, "a"))
+			Expect(send(ctx, "a")).Error().To(denied(
+				other,
+				access.ActionRetrieve,
+				label.ResourceID(first.Labels[0].Key),
+			))
+		},
+	)
+
+	It("Should return in progress while the same key runs", func(ctx SpecContext) {
+		block, started = make(chan struct{}), make(chan struct{})
+		done := make(chan error)
+		go func() {
+			_, err := send(ctx, "a")
+			done <- err
+		}()
+		<-started
+		Expect(send(ctx, "a")).Error().To(MatchError(idempotency.ErrInProgress))
+		close(block)
+		Expect(<-done).To(Succeed())
+		MustSucceed(send(ctx, "a"))
+		Expect(creates).To(Equal(1))
+	})
+
+	It("Should reject a key that is not a quoted string", func(ctx SpecContext) {
+		key = "unquoted"
+		Expect(send(ctx, "a")).Error().To(MatchError(validate.ErrValidation))
+		Expect(creates).To(BeZero())
+	})
+
+	It("Should reject a key on a route that no Create bound", func(ctx SpecContext) {
+		other := network.UnaryServer("")
+		other.BindHandler(func(context.Context, createLabels) (createdLabels, error) {
+			return createdLabels{}, nil
+		})
+		binder.RejectKeys(other)
+		_, err := client.Send(ctx, other.Address(), createLabels{})
+		Expect(err).To(MatchError(validate.ErrValidation))
+		key = ""
+		MustSucceed(client.Send(ctx, other.Address(), createLabels{}))
+	})
+})
