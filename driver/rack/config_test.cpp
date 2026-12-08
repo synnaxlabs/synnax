@@ -923,14 +923,16 @@ TEST_F(RackConfigTest, LoadKeepaliveFromEnvironmentVariables) {
     ASSERT_EQ(cfg.connection.keepalive.timeout, std::chrono::seconds(7));
 }
 
-/// @brief it should refuse a keepalive time that the Core would refuse, and a
-/// keepalive timeout under a millisecond.
+/// @brief it should refuse a keepalive time that the Core would refuse, a keepalive
+/// timeout under a millisecond, and either one over 24 days.
 TEST_F(RackConfigTest, RefuseOutOfRangeKeepalive) {
     for (const auto &[name, value]: std::vector<std::pair<std::string, std::string>>{
              {"SYNNAX_DRIVER_KEEPALIVE_TIME", "4.999"},
              {"SYNNAX_DRIVER_KEEPALIVE_TIME", "0"},
              {"SYNNAX_DRIVER_KEEPALIVE_TIMEOUT", "0"},
              {"SYNNAX_DRIVER_KEEPALIVE_TIMEOUT", "500us"},
+             {"SYNNAX_DRIVER_KEEPALIVE_TIME", "30d"},
+             {"SYNNAX_DRIVER_KEEPALIVE_TIMEOUT", "25d"},
          }) {
         x::env::set(name, value);
         ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);

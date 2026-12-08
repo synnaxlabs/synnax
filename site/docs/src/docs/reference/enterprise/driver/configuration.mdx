@@ -304,16 +304,16 @@ names.
 
 <Field.Item name="keepalive_time" default="10">
   The time, or number of seconds, that the Driver gets nothing from the Core before it
-  pings the Core. Use a value of 5 or more, as the Core closes a connection that pings
-  more often. In the configuration file, it goes in `outage`.
+  pings the Core. Use a value from 5 seconds to 24 days, as the Core closes a connection
+  that pings more often. In the configuration file, it goes in `outage`.
 </Field.Item>
 
 <Field.Item name="keepalive_timeout" default="20">
   The time, or number of seconds, that the Driver waits for the Core to answer a ping
   before it treats the Core as unreachable. With `keepalive_time`, it sets how fast the
   Driver finds a silent network loss: about 30 seconds by default. A ping waits behind
-  data that the Driver sends, so a slow link needs a longer time. Use a value of 1ms or
-  more. In the configuration file, it goes in `outage`.
+  data that the Driver sends, so a slow link needs a longer time. Use a value from 1ms
+  to 24 days. In the configuration file, it goes in `outage`.
 </Field.Item>
 
 <Field.Item name="outbox_size" default="64MiB">
