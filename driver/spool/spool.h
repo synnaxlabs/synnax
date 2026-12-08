@@ -262,7 +262,7 @@ public:
     void mark_sent();
 
     /// @returns true when the frame that ends at end is at or before the mark of
-    /// mark_sent, so a refusal of it as an overlap means the Core holds it.
+    /// mark_sent, so a refusal of it as x::errors::OVERLAP means the Core holds it.
     [[nodiscard]] bool sent(std::uint64_t end) const;
 };
 
