@@ -52,7 +52,7 @@ with client.open_writer(
     })
     w.commit()`;
 
-const tsWrite = `import Synnax from "@synnaxlabs/client";
+const tsWrite = `import Synnax, { TimeStamp } from "@synnaxlabs/client";
 
 const client = new Synnax();
 
