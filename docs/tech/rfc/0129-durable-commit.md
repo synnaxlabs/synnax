@@ -92,9 +92,12 @@ TypeScript, Python, and C++ clients mark the options deprecated and send nothing
 The old layout has no log. Its `Sync` writes the index and syncs no file
 (`cesium/writer.go:73-74`), so it survives a kill but not a power loss. Its rounds do
 the same: a round writes the index of each pending write, at about 9 µs, and syncs no
-file. So on the old layout a commit survives a kill now, and a power loss once SY-6579
-makes the pointer log the only layout. No work goes into syncing a layout that is being
-removed. §9 holds the other choice.
+file. So on the old layout a commit survives a kill now, and a power loss once
+[SY-6579](https://linear.app/synnax/issue/SY-6579/open-only-the-new-cesium-layout) makes
+the pointer log the only layout. A round that synced the data and index files would cost
+0.74-0.88 ms on Linux and 9.3-9.7 ms on macOS per writer (§5.3), with no shared log, so
+100 writers would cost 200 syncs per round, on a layout that is being removed. The Core
+opens the old layout by default (`core/pkg/storage/layer.go:186`).
 
 ### 4.4 One full flush per round on macOS
 
@@ -202,11 +205,3 @@ durability, not hiding.
 | 7     | Make every Cesium write visible and commit durable   | `cesium`, `core/pkg/distribution/framer`                           | 5          |
 | 8     | Ignore the writer persist interval and auto commit   | `core/pkg/distribution/framer`, `core/pkg/api`, `core/pkg/service` | 7          |
 | 9     | Deprecate the writer persist and auto commit options | `client/ts`, `client/py`, `client/cpp`, `client/clib`, `site/docs` | 8          |
-
-## 9 Open questions
-
-- **Old layout**: §4.3 keeps it safe from a kill only. The other choice is a round that
-  syncs the data and index files: 0.74-0.88 ms on Linux and 9.3-9.7 ms on macOS per
-  writer per round (§5.3), with no shared log, so 100 writers cost 200 syncs per round.
-  SY-6579 and the conversion (SY-6573) are in the backlog with no date, and the Core
-  opens the old layout by default (`core/pkg/storage/layer.go:186`).
