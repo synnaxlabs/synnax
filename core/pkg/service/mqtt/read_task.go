@@ -206,6 +206,8 @@ type readSource struct {
 	queueSize int
 	// birthGrace is how long an edge node has to publish a birth before it is offline.
 	birthGrace time.Duration
+	// skipHold is how long the task warns after it last skips a message.
+	skipHold time.Duration
 }
 
 var _ driver.Source = (*readSource)(nil)
@@ -222,7 +224,7 @@ func (s *readSource) Open(ctx context.Context) (driver.Reader, error) {
 	r := &reader{
 		readSource: s,
 		attachment: a,
-		skips:      driver.NewSkips("message", driver.SkipHold),
+		skips:      driver.NewSkips("message", s.skipHold),
 		awaited:    make(map[tagScope]time.Time),
 		offline:    make(set.Set[tagScope]),
 	}

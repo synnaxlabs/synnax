@@ -308,6 +308,7 @@ var _ = Describe("Sparkplug B write targets", func() {
 	Describe("Errors while running", func() {
 		It("Should count a value that does not fit its data type and keep running",
 			func(ctx SpecContext) {
+				factory = newShortHoldFactory()
 				ch := createVirtual(ctx, telem.Int32T)
 				t := start(ctx, writeConfig(dev, tagTarget(
 					"plant", "line1", "", "level", "int8", ch,
@@ -330,7 +331,7 @@ var _ = Describe("Sparkplug B write targets", func() {
 					g.Expect(node.received()).ToNot(BeEmpty())
 					g.Expect(taskStatus(ctx, t).Variant).
 						To(Equal(status.VariantSuccess))
-				}, 2*driver.SkipHold, 100*time.Millisecond)
+				}, 4*shortSkipHold, 100*time.Millisecond)
 				Expect(metrics()).To(HaveEach(HaveField(
 					"Value", Equal(&pb.Payload_Metric_IntValue{IntValue: 100}),
 				)))
