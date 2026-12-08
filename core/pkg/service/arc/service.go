@@ -110,8 +110,9 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 500 milliseconds.
 	TaskSyncDebounce telem.TimeSpan
-	// LocalChannelLimit is the most program-local channels that one Arc can have. Each
-	// top-level variable takes one. It must be at most symbol.DefaultLocalChannelLimit.
+	// LocalChannelLimit is the most program-local channels that the Arc's own program
+	// can have, not counting imported modules. Each top-level variable takes one. It
+	// must be at most symbol.DefaultLocalChannelLimit.
 	//
 	// [OPTIONAL] - Defaults to symbol.DefaultLocalChannelLimit.
 	LocalChannelLimit int
