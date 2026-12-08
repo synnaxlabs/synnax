@@ -15,6 +15,7 @@
 #include <future>
 #include <memory>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -96,7 +97,8 @@ protected:
         this->spool = ASSERT_NIL_P(
             Spool::open({
                 .dir = this->dir,
-                .on_create = [name, fn](const std::filesystem::path &path) {
+                .on_create = [name,
+                              fn = std::move(fn)](const std::filesystem::path &path) {
                     if (path.filename() == name) fn();
                     return x::errors::NIL;
                 },
