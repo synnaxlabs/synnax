@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -24,12 +25,17 @@ var _ = Describe("State owner check", func() {
 	create := func(id uint64) *log.Create {
 		return &log.Create{Segment: id, Key: 5, Clock: 9, Version: 1, DataType: 4}
 	}
+	// now is the time of the clock of the state that start opens.
+	var now telem.TimeStamp
+	BeforeEach(func() { now = 0 })
 	// start opens and runs a state on h whose Reserves become durable as it appends
 	// them.
 	start := func(h *state.Snapshot) (*state.State, *appended) {
 		GinkgoHelper()
 		a := &appended{}
-		s := MustSucceed(state.Open(config(a), h))
+		cfg := config(a)
+		cfg.Now = func() telem.TimeStamp { return now }
+		s := MustSucceed(state.Open(cfg, h))
 		a.s, a.seq = s, h.Sequence
 		run(s)
 		return s, a
@@ -68,6 +74,9 @@ var _ = Describe("State owner check", func() {
 	})
 
 	It("Should seal every open segment of a key after a takeover and a close", func() {
+		// The clock is more than 7 days past both segments, so a switch seals each one
+		// that no writer holds.
+		now = 100 + telem.TimeStamp(7*telem.Day) + 1
 		s, a := start(head(1, 1))
 		first := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
 			Keys: keys, Clock: 9, Start: 100,
@@ -76,7 +85,11 @@ var _ = Describe("State owner check", func() {
 			Keys: keys, Clock: 9, Start: 10, Bounded: true,
 		}))
 		ia, ib := MustSucceed(first.NewSegment(5)), MustSucceed(second.NewSegment(5))
-		Expect(a.durable([]log.Record{create(ia), create(ib)})).To(Succeed())
+		ca := commit(1, MustSucceed(first.NewAlignment()), 0, 100, 100, slot(ia, 8))
+		cb := commit(1, MustSucceed(second.NewAlignment()), 0, 10, 10, slot(ib, 8))
+		Expect(first.Commit(ca)).To(Succeed())
+		Expect(second.Commit(cb)).To(Succeed())
+		Expect(a.durable([]log.Record{create(ia), create(ib), ca, cb})).To(Succeed())
 		Expect(first.Close()).To(Succeed())
 		Expect(second.Close()).To(Succeed())
 		later := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{

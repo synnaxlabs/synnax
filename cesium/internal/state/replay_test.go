@@ -41,16 +41,16 @@ func sample(edits ...func(d *draft)) *state.Snapshot {
 		{
 			ID: 2, Clock: 5, Version: 1, DataType: 7, Sealed: true,
 			Length: 24, TailCRC: 1,
-			Pointers: []state.Pointer{pointer(1, 0, 10, 30, 0, 24, 3)},
+			Pointers: state.NewPointers(pointer(1, 0, 10, 30, 0, 24, 3)),
 		},
 		{
 			ID: 4, Clock: 5, Version: 1, DataType: 7, Length: 16, TailCRC: 2,
-			Pointers: []state.Pointer{pointer(2, 0, 40, 50, 0, 16, 2)},
+			Pointers: state.NewPointers(pointer(2, 0, 40, 50, 0, 16, 2)),
 		},
 	}
 	d.six = []state.Segment{{
 		ID: 3, Clock: 5, Version: 1, DataType: 4, Length: 12, TailCRC: 3,
-		Pointers: []state.Pointer{pointer(1, 0, 10, 30, 0, 12, 3)},
+		Pointers: state.NewPointers(pointer(1, 0, 10, 30, 0, 12, 3)),
 	}}
 	for _, e := range edits {
 		e(d)
@@ -145,50 +145,43 @@ var _ = Describe("Load", func() {
 			d.six[0].ID = 2
 		}, refused(), "head names segment 2 twice"),
 		Entry("a sealed segment with no pointer", func(d *draft) {
-			d.six[0].Sealed, d.six[0].Pointers = true, nil
+			d.six[0].Sealed, d.six[0].Pointers = true, state.Pointers{}
 		}, refused(), "head names segment 3, sealed with no pointer"),
 		Entry("a version this binary does not read", func(d *draft) {
 			d.six[0].Version = 2
 		}, MatchError(log.ErrUnknown), "segment 3 has format version 2"),
 		Entry("a pointer of no samples", func(d *draft) {
-			d.six[0].Pointers[0].Samples = 0
+			d.six[0].Pointers = state.NewPointers(pointer(1, 0, 10, 30, 0, 12, 0))
 		}, refused(), "a pointer of 0 samples"),
 		Entry("fewer bytes than samples", func(d *draft) {
-			d.six[0].Pointers[0].Length = 2
+			d.six[0].Pointers = state.NewPointers(pointer(1, 0, 10, 30, 0, 2, 3))
 		}, refused(), "a pointer of 3 samples in 2 bytes"),
 		Entry("a first stamp after the last", func(d *draft) {
-			d.six[0].Pointers[0].First = 31
+			d.six[0].Pointers = state.NewPointers(pointer(1, 0, 31, 30, 0, 12, 3))
 		}, refused(), "from 31 to 30"),
 		Entry("one sample with two stamps", func(d *draft) {
-			p := &d.six[0].Pointers[0]
-			p.Samples, p.Length = 1, 4
+			d.six[0].Pointers = state.NewPointers(pointer(1, 0, 10, 30, 0, 4, 1))
 		}, refused(), "a pointer of 1 samples in 4 bytes from 10 to 30"),
 		Entry("pointers that share stream bytes", func(d *draft) {
-			seg := &d.five[1]
-			seg.Pointers = append(seg.Pointers, pointer(3, 0, 60, 70, 8, 8, 2))
+			d.five[1].Pointers = state.NewPointers(
+				pointer(2, 0, 40, 50, 0, 16, 2),
+				pointer(3, 0, 60, 70, 8, 8, 2),
+			)
 		}, refused(), "a pointer at 8, before the end 16"),
 		Entry("alignment number 0", func(d *draft) {
-			d.six[0].Pointers[0] = pointer(0, 0, 10, 30, 0, 12, 3)
+			d.six[0].Pointers = state.NewPointers(pointer(0, 0, 10, 30, 0, 12, 3))
 		}, refused(), "with alignment 0 of 3 samples"),
 		Entry("an alignment number at the limit", func(d *draft) {
-			d.six[0].Pointers[0] = pointer(10, 0, 10, 30, 0, 12, 3)
+			d.six[0].Pointers = state.NewPointers(pointer(10, 0, 10, 30, 0, 12, 3))
 		}, refused(), "with alignment 42949672960"),
 		Entry("a sample index past its stretch", func(d *draft) {
-			d.six[0].Pointers[0] = pointer(
-				1,
-				1<<32-2,
-				10,
-				30,
-				0,
-				12,
-				3,
-			)
+			d.six[0].Pointers = state.NewPointers(pointer(1, 1<<32-2, 10, 30, 0, 12, 3))
 		}, refused(), "of 3 samples"),
 		Entry("a pointer past the length", func(d *draft) {
 			d.six[0].Length = 11
 		}, refused(), "segment 3 has a pointer past its length 11"),
 		Entry("pointers of one key that overlap", func(d *draft) {
-			d.five[1].Pointers[0] = pointer(2, 0, 30, 50, 0, 16, 2)
+			d.five[1].Pointers = state.NewPointers(pointer(2, 0, 30, 50, 0, 16, 2))
 		}, refused(), "key 5 has pointers that overlap at 30"),
 	)
 })
@@ -241,18 +234,18 @@ var _ = Describe("Replay", func() {
 			Expect(segments(snap.Channels[0])[1]).To(Equal(state.Segment{
 				ID: 4, Clock: 5, Version: 1, DataType: 7, Sealed: true, Length: 32,
 				TailCRC: 96,
-				Pointers: []state.Pointer{
+				Pointers: state.NewPointers(
 					pointer(2, 0, 40, 50, 0, 16, 2),
 					pointer(3, 0, 60, 80, 16, 12, 3),
 					pointer(5, 0, 90, 90, 28, 4, 1),
-				},
+				),
 			}))
 			Expect(snap.Channels[1]).To(Equal(state.NewChannel(9, state.Segment{
 				ID: 7, Clock: 5, Version: 1, DataType: 4, Length: 16, TailCRC: 48,
-				Pointers: []state.Pointer{
+				Pointers: state.NewPointers(
 					pointer(3, 0, 60, 80, 0, 12, 3),
 					pointer(5, 0, 90, 90, 12, 4, 1),
-				},
+				),
 			})))
 			Expect(segments(s.Channel(9))).To(Equal(segments(snap.Channels[1])))
 			Expect(s.Channel(6)).To(BeNil())
@@ -290,9 +283,9 @@ var _ = Describe("Replay", func() {
 		Expect(s.Channel(9)).To(BeNil())
 		s.EndReplay()
 		Expect(segments(s.Channel(9))).To(HaveLen(1))
-		Expect(segments(s.Channel(9))[0].Pointers).To(HaveLen(1))
+		Expect(segments(s.Channel(9))[0].Pointers.Slice()).To(HaveLen(1))
 		run(s)
-		Expect(segments(s.Channel(9))[0].Pointers).To(HaveLen(1))
+		Expect(segments(s.Channel(9))[0].Pointers.Slice()).To(HaveLen(1))
 	})
 
 	It("Should seal every open segment at a restart", func() {
