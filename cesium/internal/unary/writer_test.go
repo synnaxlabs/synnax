@@ -87,7 +87,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							MustSucceed2(
 								w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
 							)
-							_, left, skipped := MustSucceed3(w.CommitHeldUnless(
+							left, skipped := MustSucceed2(w.CommitHeldUnless(
 								ctx,
 								11*telem.SecondTS+1,
 								nil,
@@ -682,7 +682,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							MustSucceed2(
 								w.WriteUnless(telem.NewSeriesSecondsTSV(1), nil),
 							)
-							_, left, skipped := MustSucceed3(
+							left, skipped := MustSucceed2(
 								w.CommitHeldUnless(ctx, 10*telem.SecondTS, nil, nil),
 							)
 							Expect(left).To(BeFalse())
@@ -699,7 +699,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							MustSucceed2(
 								w.WriteUnless(telem.NewSeriesSecondsTSV(1), nil),
 							)
-							_, left, skipped := MustSucceed3(
+							left, skipped := MustSucceed2(
 								w.CommitHeldUnless(ctx, 2*telem.SecondTS, &g, nil),
 							)
 							Expect(left).To(BeFalse())
@@ -1045,7 +1045,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Start: 11 * telem.SecondTS,
 						}))
 						MustSucceed2(w2.WriteUnless(telem.NewSeries([]int64{1}), nil))
-						_, left, skipped := MustSucceed3(w1.CommitHeldUnless(
+						left, skipped := MustSucceed2(w1.CommitHeldUnless(
 							ctx,
 							10*telem.SecondTS+1,
 							nil,
@@ -1053,7 +1053,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						))
 						Expect(left).To(BeFalse())
 						Expect(skipped).To(BeFalse())
-						_, left, skipped = MustSucceed3(w2.CommitHeldUnless(
+						left, skipped = MustSucceed2(w2.CommitHeldUnless(
 							ctx,
 							11*telem.SecondTS+1,
 							nil,
@@ -1069,6 +1069,56 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							(11 * telem.SecondTS).Range(11*telem.SecondTS+1),
 						))).To(BeTrue())
 					},
+				)
+				DescribeTable(
+					"Held commit of a data series written beside the last stamp of "+
+						"another writer's index series",
+					func(ctx SpecContext, last telem.TimeStamp, stored bool) {
+						iw := MustSucceed(indexDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						align, _ := MustSucceed2(iw.WriteUnless(
+							telem.NewSeriesSecondsTSV(10, 11, 12),
+							nil,
+						))
+						MustSucceed(iw.Commit(ctx))
+						Expect(iw.Close()).To(Succeed())
+						w1 := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						MustSucceed2(w1.WriteAtUnless(
+							telem.NewSeries([]int64{0}),
+							align,
+							10*telem.SecondTS,
+							nil,
+						))
+						w2 := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 11 * telem.SecondTS,
+						}))
+						MustSucceed2(w2.WriteAtUnless(
+							telem.NewSeries([]int64{1, 2}),
+							align.AddSamples(1),
+							last,
+							nil,
+						))
+						left, skipped := MustSucceed2(w1.CommitHeldUnless(
+							ctx,
+							10*telem.SecondTS+1,
+							nil,
+							nil,
+						))
+						Expect(left).To(BeFalse())
+						Expect(skipped).To(BeFalse())
+						Expect(w2.Close()).To(Succeed())
+						Expect(w1.Close()).To(Succeed())
+						Expect(MustSucceed(hasDataFor(
+							ctx,
+							dataDB,
+							(11 * telem.SecondTS).Range(12*telem.SecondTS+1),
+						))).To(Equal(stored))
+					},
+					Entry("when the stamp is past the end", 12*telem.SecondTS, true),
+					Entry("when the writer gave no stamp", telem.TimeStamp(0), false),
 				)
 				Specify(
 					"Commit end after a control handoff",
@@ -1581,13 +1631,12 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							MustSucceed2(
 								w2.WriteUnless(telem.NewSeriesSecondsTSV(11, 12), nil),
 							)
-							reached, left, skipped := MustSucceed3(w1.CommitHeldUnless(
+							left, skipped := MustSucceed2(w1.CommitHeldUnless(
 								ctx,
 								10*telem.SecondTS+1,
 								nil,
 								nil,
 							))
-							Expect(reached).To(Equal(12*telem.SecondTS + 1))
 							Expect(left).To(BeFalse())
 							Expect(skipped).To(BeFalse())
 							Expect(w2.Close()).To(Succeed())
@@ -1628,7 +1677,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(
 								MustSucceed(w2.Commit(ctx)),
 							).To(Equal(15*telem.SecondTS + 1))
-							reached, left, skipped := MustSucceed3(
+							left, skipped := MustSucceed2(
 								w1.CommitIndexHeldUnless(
 									ctx,
 									10*telem.SecondTS+1,
@@ -1638,7 +1687,6 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							)
 							Expect(left).To(BeTrue())
 							Expect(skipped).To(BeFalse())
-							Expect(reached).To(Equal(10*telem.SecondTS + 1))
 							Expect(w2.Close()).To(Succeed())
 							Expect(w1.Close()).To(Succeed())
 						},
@@ -1686,13 +1734,12 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(
 								MustSucceed(w2.Commit(ctx)),
 							).To(Equal(11*telem.SecondTS + 1))
-							reached, left, skipped := MustSucceed3(w1.CommitHeldUnless(
+							left, skipped := MustSucceed2(w1.CommitHeldUnless(
 								ctx,
 								10*telem.SecondTS+1,
 								nil,
 								nil,
 							))
-							Expect(reached).To(Equal(11*telem.SecondTS + 1))
 							Expect(left).To(BeTrue())
 							Expect(skipped).To(BeFalse())
 							Expect(w2.Close()).To(Succeed())
@@ -1724,7 +1771,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(
 								MustSucceed(w2.Commit(ctx)),
 							).To(Equal(11*telem.SecondTS + 1))
-							_, left, skipped := MustSucceed3(w1.CommitHeldUnless(
+							left, skipped := MustSucceed2(w1.CommitHeldUnless(
 								ctx,
 								11*telem.SecondTS+1,
 								nil,
@@ -1745,7 +1792,6 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							left bool,
 							skipped bool,
 							calls int,
-							reach telem.TimeStamp,
 						) {
 							w1 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
 								Start: 10 * telem.SecondTS,
@@ -1760,7 +1806,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								MustSucceed(w2.Commit(ctx)),
 							).To(Equal(11*telem.SecondTS + 1))
 							skipCalls := 0
-							reached, gotLeft, gotSkipped := MustSucceed3(
+							gotLeft, gotSkipped := MustSucceed2(
 								w1.CommitIndexHeldUnless(
 									ctx,
 									end,
@@ -1774,7 +1820,6 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(gotLeft).To(Equal(left))
 							Expect(gotSkipped).To(Equal(skipped))
 							Expect(skipCalls).To(Equal(calls))
-							Expect(reached).To(Equal(reach))
 							Expect(w2.Close()).To(Succeed())
 							Expect(w1.Close()).To(Succeed())
 						},
@@ -1785,7 +1830,6 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							true,
 							false,
 							0,
-							11*telem.SecondTS+1,
 						),
 						Entry(
 							"when the commit reaches the end and skip holds the channel",
@@ -1794,7 +1838,6 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							true,
 							false,
 							0,
-							11*telem.SecondTS+1,
 						),
 						Entry(
 							"when the commit reaches past the end",
@@ -1803,7 +1846,6 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							true,
 							false,
 							0,
-							11*telem.SecondTS+1,
 						),
 						Entry(
 							"when the commit ends before the end",
@@ -1812,7 +1854,6 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							false,
 							false,
 							1,
-							12*telem.SecondTS,
 						),
 						Entry(
 							"when the commit ends before the end and skip holds the "+
@@ -1822,19 +1863,18 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							false,
 							true,
 							1,
-							telem.TimeStamp(0),
 						),
 					)
 					DescribeTable(
 						"Index held commit that no other writer stored",
-						func(ctx SpecContext, held bool, reach telem.TimeStamp) {
+						func(ctx SpecContext, held bool) {
 							w := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
 								Start: 10 * telem.SecondTS,
 							}))
 							MustSucceed2(
 								w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
 							)
-							reached, left, skipped := MustSucceed3(
+							left, skipped := MustSucceed2(
 								w.CommitIndexHeldUnless(
 									ctx,
 									11*telem.SecondTS+1,
@@ -1844,7 +1884,6 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							)
 							Expect(left).To(BeFalse())
 							Expect(skipped).To(Equal(held))
-							Expect(reached).To(Equal(reach))
 							Expect(w.Close()).To(Succeed())
 							Expect(MustSucceed(hasDataFor(
 								ctx,
@@ -1852,12 +1891,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								(10 * telem.SecondTS).Range(11*telem.SecondTS+1),
 							))).To(Equal(!held))
 						},
-						Entry(
-							"when skip does not hold the channel",
-							false,
-							11*telem.SecondTS+1,
-						),
-						Entry("when skip holds the channel", true, telem.TimeStamp(0)),
+						Entry("when skip does not hold the channel", false),
+						Entry("when skip holds the channel", true),
 					)
 					Specify(
 						"Held commit of a series written after a commit at the "+
@@ -1875,7 +1910,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							MustSucceed2(
 								w.WriteUnless(telem.NewSeriesSecondsTSV(10), nil),
 							)
-							_, left, skipped := MustSucceed3(w.CommitHeldUnless(
+							left, skipped := MustSucceed2(w.CommitHeldUnless(
 								ctx,
 								10*telem.SecondTS+1,
 								nil,
@@ -1901,7 +1936,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						MustSucceed2(
 							w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
 						)
-						_, left, skipped := MustSucceed3(w.CommitHeldUnless(
+						left, skipped := MustSucceed2(w.CommitHeldUnless(
 							ctx,
 							11*telem.SecondTS+1,
 							nil,
@@ -1925,7 +1960,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						MustSucceed2(
 							w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
 						)
-						_, left, skipped := MustSucceed3(w.CommitHeldUnless(
+						left, skipped := MustSucceed2(w.CommitHeldUnless(
 							ctx,
 							11*telem.SecondTS+1,
 							nil,
