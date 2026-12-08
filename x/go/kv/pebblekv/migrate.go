@@ -31,8 +31,8 @@ func RequiresMigration(dirname string, fs vfs.FS) (bool, error) {
 		uint64(dbDesc.FormatMajorVersion) < uint64(pebble.FormatNewest), nil
 }
 
-// Migrate upgrades the Pebble database in dirname to the newest Pebble v2 format. A
-// format older than v2 supports first upgrades through Pebble v1.
+// Migrate upgrades the Pebble database in dirname to the newest Pebble v2 format. It
+// first upgrades a database that Pebble v2 cannot open through Pebble v1.
 func Migrate(dirname string, ins alamos.Instrumentation) error {
 	dbDesc, err := pebble.Peek(dirname, vfs.Default)
 	if err != nil {
