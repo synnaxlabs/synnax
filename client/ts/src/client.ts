@@ -307,9 +307,9 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
 };
 
 /**
- * Client to perform operations against a Synnax cluster.
- * @property channel - Channel client for creating and retrieving channels.
- * @property data - Data client for reading and writing telemetry.
+ * Client to perform operations against a Synnax cluster. Reads and writes telemetry
+ * through the methods of {@link framer.Client}.
+ * @property channels - Creates and retrieves channels.
  * @property connection - The connection state machine.
  */
 export default class Synnax extends framer.Client {
