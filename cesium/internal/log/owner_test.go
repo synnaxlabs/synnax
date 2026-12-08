@@ -831,7 +831,8 @@ var _ = Describe("Log", func() {
 
 			It("Should give each of many concurrent entries one sequence, in linked "+
 				"frames", func() {
-				open(logSize)
+				// Each of the 800 entries can take a frame of its own block.
+				open(8 << 20)
 				DeferCleanup(closeLog)
 				var (
 					wg   sync.WaitGroup
