@@ -103,10 +103,7 @@ export const aoRangeUnits = (channel: AOChannel): RangeUnits =>
   scaledUnits(channel) ?? fixedUnits(AO_FIXED_UNIT_SYMBOLS[channel.type]);
 
 type DeviceRanges =
-  | "aiCurrentRanges"
-  | "aiVoltageRanges"
-  | "aoCurrentRanges"
-  | "aoVoltageRanges";
+  "aiCurrentRanges" | "aiVoltageRanges" | "aoCurrentRanges" | "aoVoltageRanges";
 
 // The device ranges that the range of each type can take.
 const AI_DEVICE_RANGES: Partial<Record<AIChannelType, DeviceRanges>> = {
