@@ -1629,7 +1629,12 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								MustSucceed(w2.Commit(ctx)),
 							).To(Equal(15*telem.SecondTS + 1))
 							reached, left, skipped := MustSucceed3(
-								w1.CommitIndexHeldUnless(ctx, 10*telem.SecondTS+1, nil, nil),
+								w1.CommitIndexHeldUnless(
+									ctx,
+									10*telem.SecondTS+1,
+									nil,
+									nil,
+								),
 							)
 							Expect(left).To(BeTrue())
 							Expect(skipped).To(BeFalse())
@@ -1829,12 +1834,14 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							MustSucceed2(
 								w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
 							)
-							reached, left, skipped := MustSucceed3(w.CommitIndexHeldUnless(
-								ctx,
-								11*telem.SecondTS+1,
-								nil,
-								func(channel.Key) bool { return held },
-							))
+							reached, left, skipped := MustSucceed3(
+								w.CommitIndexHeldUnless(
+									ctx,
+									11*telem.SecondTS+1,
+									nil,
+									func(channel.Key) bool { return held },
+								),
+							)
 							Expect(left).To(BeFalse())
 							Expect(skipped).To(Equal(held))
 							Expect(reached).To(Equal(reach))
