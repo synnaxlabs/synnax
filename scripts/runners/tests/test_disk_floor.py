@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import os
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
@@ -21,6 +22,7 @@ UNREACHABLE_GB = 1 << 30
 def run(floor_gb: int, home: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["bash", str(SCRIPT), str(floor_gb), str(home)],
+        env={**os.environ, "TMPDIR": str(home / "tmp")},
         capture_output=True,
         text=True,
         check=False,
@@ -35,6 +37,8 @@ def home(tmp_path: Path) -> Path:
         ".cache/go-build/00",
         ".cache/golangci-lint",
         ".cache/bazel",
+        "tmp/go-build2",
+        "tmp/kept",
     ):
         (tmp_path / d).mkdir(parents=True)
     (tmp_path / "actions-runner/_work/_temp/event.json").write_text("{}")
@@ -59,14 +63,17 @@ class TestDiskFloor:
         assert result.stdout == ""
         assert (home / "actions-runner/_work/_temp/gotmp/go-build1").is_dir()
         assert (home / ".cache/go-build/00").is_dir()
+        assert (home / "tmp/go-build2").is_dir()
 
-    def test_should_empty_the_runner_temp_folder_and_the_go_caches_below_the_floor(
+    def test_should_remove_job_scratch_and_the_go_caches_below_the_floor(
         self, home: Path
     ) -> None:
         result = run(UNREACHABLE_GB, home)
         assert result.returncode == 0, result.stderr
-        assert "free space" in result.stdout
         assert list((home / "actions-runner/_work/_temp").iterdir()) == []
+        assert not (home / "tmp/go-build2").exists()
+        assert (home / "tmp/kept").is_dir()
+        assert list((home / ".disk-floor-trash").iterdir()) == []
         assert not (home / ".cache/go-build").exists()
         assert not (home / ".cache/golangci-lint").exists()
         assert (home / ".cache/bazel").is_dir()
@@ -78,3 +85,4 @@ class TestDiskFloor:
         assert result.returncode == 0, result.stderr
         assert (home / "actions-runner/_work/_temp/gotmp/go-build1").is_dir()
         assert (home / ".cache/go-build/00").is_dir()
+        assert (home / "tmp/go-build2").is_dir()

@@ -137,7 +137,7 @@ Description=Free space on the disk between runner jobs
 
 [Service]
 Type=simple
-ExecStart=/bin/bash -c 'while sleep 10; do runner-disk-floor 5 /home/ubuntu || :; done'
+ExecStart=/bin/bash -c 'while sleep 2; do runner-disk-floor 5 /home/ubuntu || :; done'
 Restart=always
 
 [Install]
