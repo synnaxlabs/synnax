@@ -158,12 +158,11 @@ var _ = Describe("Factory", func() {
 			func(age telem.TimeSpan, valid bool) {
 				cfg := services()
 				cfg.MetadataMinAge = age
-				_, err := kafka.NewFactory(cfg)
 				if valid {
-					Expect(err).ToNot(HaveOccurred())
+					MustSucceed(kafka.NewFactory(cfg))
 					return
 				}
-				Expect(err).To(MatchError(ContainSubstring(
+				Expect(kafka.NewFactory(cfg)).Error().To(MatchError(ContainSubstring(
 					"metadata_min_age: must be in bounds",
 				)))
 			},
