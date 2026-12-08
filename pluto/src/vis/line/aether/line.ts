@@ -17,7 +17,6 @@ import {
   DataType,
   deep,
   type destructor,
-  type direction,
   type MultiSeries,
   POINTS_PER_GROUP,
   scale,
@@ -156,41 +155,67 @@ export interface LineProps {
   span?: bounds.Bounds;
 }
 
-interface TranslationBufferCacheEntry {
-  glBuffer: WebGLBuffer;
-  jsBuffer: Float32Array;
-}
+// The corners of the quad that draws one segment, as a triangle strip. x is 0 at the
+// start sample and 1 at the end sample, and y is the side of the line.
+const CORNERS = new Float32Array([0, -1, 0, 1, 1, -1, 1, 1]);
+const CORNER_COUNT = CORNERS.length / 2;
 
-const dataTypeToGLProgram = (
-  gl: WebGL2RenderingContext,
-  dataType: DataType,
-): number => {
-  if (dataType.equals(DataType.UINT8)) return gl.UNSIGNED_BYTE;
-  return gl.FLOAT;
-};
+// The attribute locations that the vertex shaders fix with layout qualifiers.
+const ATTR = { corner: 0, x0: 1, x1: 2, y0: 3, y1: 4 } as const;
+const SAMPLE_ATTRS = [ATTR.x0, ATTR.x1, ATTR.y0, ATTR.y1];
+
+// Bridge vertices hold the x and y of a start sample, then of an end sample.
+const BRIDGE_STRIDE = 4 * Float32Array.BYTES_PER_ELEMENT;
 
 export class GLProgram extends render.GLProgram {
-  private readonly translationBufferCache = new Map<
-    string,
-    TranslationBufferCacheEntry
-  >();
+  private readonly vao: WebGLVertexArrayObject;
   private segmentBuffer?: WebGLBuffer;
 
   constructor(ctx: render.Context, vertShader: string, fragShader: string) {
     super(ctx, vertShader, fragShader);
-    this.translationBufferCache = new Map();
+    const { gl, buffers } = ctx;
+    const vao = gl.createVertexArray();
+    if (vao == null)
+      throw new UnexpectedError("webgl: failed to create vertex array object");
+    const corners = buffers.gl.createBuffer();
+    if (corners == null)
+      throw new UnexpectedError("Failed to create buffer from WebGL context");
+    this.vao = vao;
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, corners);
+    buffers.gl.bufferData(gl.ARRAY_BUFFER, CORNERS, gl.STATIC_DRAW);
+    gl.vertexAttribPointer(ATTR.corner, 2, gl.FLOAT, false, 0, 0);
+    gl.enableVertexAttribArray(ATTR.corner);
+    for (const loc of SAMPLE_ATTRS) {
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribDivisor(loc, 1);
+    }
+    gl.bindVertexArray(null);
+  }
+
+  /** Sets the program as active, with its vertex array bound. */
+  override setAsActive(): destructor.Destructor {
+    const clear = super.setAsActive();
+    this.renderCtx.gl.bindVertexArray(this.vao);
+    return clear;
   }
 
   bindState(
     { strokeWidth, color: c, opacity }: ParsedState,
     background: color.Color,
-  ): number {
-    // The program draws with no blending, so a faded line is an opaque color.
+  ): void {
+    const { region, dpr } = this.renderCtx;
+    // Two segments overlap where they join, so a line with alpha would draw darker
+    // there. A faded line is an opaque color instead.
     this.uniformColor(
       "u_color",
       opacity === 1 ? c : color.over(c, background, opacity),
     );
-    return this.attrStrokeWidth(strokeWidth);
+    this.uniformFloat("u_half_width", (strokeWidth * dpr) / 2);
+    this.uniformXY("u_viewport", {
+      x: box.width(region) * dpr,
+      y: box.height(region) * dpr,
+    });
   }
 
   bindScale(
@@ -206,103 +231,59 @@ export class GLProgram extends render.GLProgram {
     this.uniformXY("u_offset_aggregate", aggregateOffset);
   }
 
-  draw(op: DrawOperation, instances: number): void {
-    const { gl, stats } = this.renderCtx;
+  /** Draws one quad per segment of each finite run of op. */
+  draw(op: DrawOperation): void {
     const { x, y, xOffset, yOffset } = op;
-    this.bindAttrBuffer("x", x.glBuffer, 1, xOffset, x.glDataType);
-    this.bindAttrBuffer("y", y.glBuffer, 1, yOffset, y.glDataType);
     for (const [first, count] of finiteRuns(op)) {
-      gl.drawArraysInstanced(gl.LINE_STRIP, first, count, instances);
-      stats.addDraw(count * instances);
+      this.bindSamples(x, ATTR.x0, ATTR.x1, xOffset + first);
+      this.bindSamples(y, ATTR.y0, ATTR.y1, yOffset + first);
+      this.drawSegments(count - 1);
     }
   }
 
-  /** Draws one segment per pair of vertices, given as interleaved float32 x and y. */
-  segments(vertices: Float32Array, instances: number): void {
-    const { gl, stats, buffers } = this.renderCtx;
+  /**
+   * Draws one segment per four values of vertices: the x and y of its start, then of
+   * its end, as float32.
+   */
+  segments(vertices: Float32Array): void {
+    const { gl, buffers } = this.renderCtx;
     this.segmentBuffer ??= buffers.gl.createBuffer() ?? undefined;
     if (this.segmentBuffer == null)
       throw new UnexpectedError("Failed to create buffer from WebGL context");
     gl.bindBuffer(gl.ARRAY_BUFFER, this.segmentBuffer);
     buffers.gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.DYNAMIC_DRAW);
-    this.bindAttrBuffer("x", this.segmentBuffer, 2, 0, DataType.FLOAT32);
-    this.bindAttrBuffer("y", this.segmentBuffer, 2, 1, DataType.FLOAT32);
-    const count = vertices.length / 2;
-    gl.drawArraysInstanced(gl.LINES, 0, count, instances);
-    stats.addDraw(count * instances);
+    const size = Float32Array.BYTES_PER_ELEMENT;
+    gl.vertexAttribPointer(ATTR.x0, 1, gl.FLOAT, false, BRIDGE_STRIDE, 0);
+    gl.vertexAttribPointer(ATTR.y0, 1, gl.FLOAT, false, BRIDGE_STRIDE, size);
+    gl.vertexAttribPointer(ATTR.x1, 1, gl.FLOAT, false, BRIDGE_STRIDE, 2 * size);
+    gl.vertexAttribPointer(ATTR.y1, 1, gl.FLOAT, false, BRIDGE_STRIDE, 3 * size);
+    this.drawSegments(vertices.length / 4);
   }
 
-  /**
-   * Binds buffer to the attribute of dir, reading one value every stride values from
-   * the value at alignment.
-   */
-  private bindAttrBuffer(
-    dir: direction.Crude,
-    buffer: WebGLBuffer,
-    stride: number,
-    alignment: number,
-    dataType: DataType,
+  // Points start at sample of series, and end at the sample after it.
+  private bindSamples(
+    series: Series,
+    start: number,
+    end: number,
+    sample: number,
   ): void {
     const { gl } = this.renderCtx;
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    const aLoc = gl.getAttribLocation(this.prog, `a_${dir}`);
-    const glDataType = dataTypeToGLProgram(gl, dataType);
-    const density = dataType.density.valueOf();
-
-    if (dataType.equals(DataType.UINT8))
-      gl.vertexAttribIPointer(
-        aLoc,
-        1,
-        glDataType, // e.g., gl.UNSIGNED_BYTE
-        density * stride,
-        density * alignment,
-      );
-    else
-      gl.vertexAttribPointer(
-        aLoc,
-        1,
-        glDataType,
-        false,
-        density * stride,
-        density * alignment,
-      );
-
-    gl.enableVertexAttribArray(aLoc);
-  }
-  private getAndBindTranslationBuffer(
-    strokeWidth: number,
-  ): TranslationBufferCacheEntry {
-    const { gl, buffers } = this.renderCtx;
-    const key = `${this.renderCtx.aspect}:${strokeWidth}`;
-    const existing = this.translationBufferCache.get(key);
-    if (existing != null) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, existing.glBuffer);
-      return existing;
-    }
-    const buf = buffers.gl.createBuffer();
-    if (buf == null)
-      throw new UnexpectedError("Failed to create buffer from WebGL context");
-    const translationBuffer = newTranslationBuffer(this.renderCtx.aspect, strokeWidth);
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    buffers.gl.bufferData(gl.ARRAY_BUFFER, translationBuffer, gl.DYNAMIC_DRAW);
-    const entry = { glBuffer: buf, jsBuffer: translationBuffer };
-    this.translationBufferCache.set(key, entry);
-    return entry;
+    const { glDataType } = series;
+    const density = glDataType.density.valueOf();
+    gl.bindBuffer(gl.ARRAY_BUFFER, series.glBuffer);
+    for (const [loc, offset] of [
+      [start, sample * density],
+      [end, (sample + 1) * density],
+    ])
+      if (glDataType.equals(DataType.UINT8))
+        gl.vertexAttribIPointer(loc, 1, gl.UNSIGNED_BYTE, density, offset);
+      else gl.vertexAttribPointer(loc, 1, gl.FLOAT, false, density, offset);
   }
 
-  /**
-   * Applies stroke width by drawing the line several times, each with a slight offset:
-   * once centered, then once left, right, above, and below. More passes make the line
-   * thicker and cost more to draw.
-   */
-  private attrStrokeWidth(strokeWidth: number): number {
-    const { gl } = this.renderCtx;
-    const { jsBuffer } = this.getAndBindTranslationBuffer(strokeWidth);
-    const loc = gl.getAttribLocation(this.prog, "a_translate");
-    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    gl.enableVertexAttribArray(loc);
-    gl.vertexAttribDivisor(loc, 1);
-    return jsBuffer.length / 2;
+  private drawSegments(count: number): void {
+    const { gl, stats } = this.renderCtx;
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, CORNER_COUNT, count);
+    stats.addDraw(CORNER_COUNT * count);
   }
 }
 
@@ -689,7 +670,11 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     const clearClip = bounded(span)
       ? ctx.renderCtx.scissor(clip(props, span), xy.ZERO, ["gl"])
       : undefined;
+    const { gl } = ctx.renderCtx;
     try {
+      gl.enable(gl.BLEND);
+      gl.blendEquation(gl.FUNC_ADD);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       const regionTransform = ctx.renderCtx.scaleRegion(props.region).transform;
       // Each op draws with the program of its y GL data type, one pass per type.
       const first = ops[0].y.glDataType;
@@ -705,15 +690,14 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
       if (bridges.length > 0) {
         const bridgeProg = ctx.getProgram(DataType.FLOAT32);
         const clearBridgeProg = bridgeProg.setAsActive();
-        const bridgeInstances = bridgeProg.bindState(
-          this.state,
-          this.internal.background,
-        );
+        bridgeProg.bindState(this.state, this.internal.background);
         bridgeProg.bindScale(scale.XY.IDENTITY.transform, regionTransform);
-        bridgeProg.segments(bridges, bridgeInstances);
+        bridgeProg.segments(bridges);
         clearBridgeProg();
       }
     } finally {
+      gl.bindVertexArray(null);
+      gl.disable(gl.BLEND);
       clearClip?.();
     }
   }
@@ -728,12 +712,12 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
   ): void {
     const prog = ctx.getProgram(dt);
     const clearProg = prog.setAsActive();
-    const instances = prog.bindState(this.state, this.internal.background);
+    prog.bindState(this.state, this.internal.background);
     for (let i = 0; i < ops.length; i++) {
       const op = ops[i];
       if (!op.y.glDataType.equals(dt)) continue;
       prog.bindScale(offsetScale(dataToDecimalScale, op).transform, regionTransform);
-      prog.draw(op, instances);
+      prog.draw(op);
     }
     clearProg();
   }
@@ -811,32 +795,6 @@ const reaches = (
   if (target >= xBounds.lower && target <= xBounds.upper) return true;
   const pixels = Math.abs(scale.pos(x) - scale.pos(target)) * box.width(region);
   return pixels <= HOVER_DISTANCE;
-};
-
-/** Keeps the offset copies of a thick line close together. */
-const THICKNESS_DIVISOR = 5000;
-
-const newTranslationBuffer = (aspect: number, strokeWidth: number): Float32Array =>
-  replicateBuffer(newDirectionBuffer(aspect), Math.ceil(strokeWidth)).map(
-    (v, i) => Math.floor(i / DIRECTION_COUNT) * (1 / (THICKNESS_DIVISOR * aspect)) * v,
-  );
-
-const DIRECTION_COUNT = 5;
-
-const newDirectionBuffer = (aspect: number): Float32Array =>
-  // prettier-ignore
-  new Float32Array([
-    0, 0, // center
-    0, aspect,  // top
-    0, -aspect,  // bottom
-    1, 0, // right
-    -1, 0, // left
-  ]);
-
-const replicateBuffer = (buf: Float32Array, times: number): Float32Array => {
-  const newBuf = new Float32Array(buf.length * times);
-  for (let i = 0; i < times; i++) newBuf.set(buf, i * buf.length);
-  return newBuf;
 };
 
 const offsetScale = (scale: scale.XY, op: DrawOperation): scale.XY =>

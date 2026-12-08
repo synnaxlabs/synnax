@@ -9,11 +9,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-precision lowp float;
+precision highp float;
 
-uniform lowp vec4 u_color;
+uniform vec4 u_color;
+uniform float u_half_width;
+
+in vec2 v_pos;
+flat in float v_length;
+
 out vec4 fragColor;
 
+// Colors each pixel by how much of it lies within half the width of the segment. Where
+// two segments meet, their round ends overlap into a round join.
 void main(void) {
-  fragColor = u_color;
+  float dist = length(vec2(v_pos.x - clamp(v_pos.x, 0.0, v_length), v_pos.y));
+  float coverage = clamp(u_half_width + 0.5 - dist, 0.0, 1.0);
+  fragColor = vec4(u_color.rgb * u_color.a, u_color.a) * coverage;
 }

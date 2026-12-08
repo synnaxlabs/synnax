@@ -28,6 +28,12 @@ export const GL_ENUMS = {
   DITHER: 15,
   QUERY_RESULT_AVAILABLE: 16,
   QUERY_RESULT: 17,
+  TRIANGLE_STRIP: 18,
+  BLEND: 19,
+  ONE: 20,
+  ONE_MINUS_SRC_ALPHA: 21,
+  FUNC_ADD: 22,
+  LINK_STATUS: 23,
 };
 
 type Returns = Record<string, (...args: unknown[]) => unknown>;
@@ -38,8 +44,9 @@ const RETURNS: Returns = {
   createBuffer: () => ({}),
   createVertexArray: () => ({}),
   getShaderParameter: () => true,
+  getProgramParameter: () => true,
   getAttribLocation: () => 0,
-  getUniformLocation: () => ({}),
+  getUniformLocation: (_, name) => ({ name }),
 };
 
 export interface RecordingGL {

@@ -71,6 +71,64 @@ describe("line", () => {
       dataToDecimalScale: scale.XY.IDENTITY,
     };
 
+    // The attribute locations of the line programs: the corner of a quad, then the x
+    // and y of the start and end sample of a segment.
+    const LOC = { x0: 1, x1: 2, y0: 3, y1: 4 };
+    // Bridge vertices hold four float32 values each.
+    const BRIDGE_STRIDE = 16;
+    const isDraw = (c: { op: string }): boolean => c.op === "drawArraysInstanced";
+    const isPointer = (c: { op: string }): boolean =>
+      c.op === "vertexAttribPointer" || c.op === "vertexAttribIPointer";
+
+    interface Pointer {
+      buffer: unknown;
+      type: number;
+      stride: number;
+      offset: number;
+    }
+
+    interface Draw {
+      args: unknown[];
+      pointers: Map<number, Pointer>;
+      // The bytes of each buffer at the draw, by the buffer.
+      sizes: Map<unknown, number>;
+    }
+
+    // drawsOf returns each instanced draw with the attribute pointers it reads.
+    const drawsOf = (calls: canvasTest.RecordingGL["calls"]): Draw[] => {
+      const pointers = new Map<number, Pointer>();
+      const sizes = new Map<unknown, number>();
+      const draws: Draw[] = [];
+      let bound: unknown = null;
+      for (const c of calls)
+        if (c.op === "bindBuffer") bound = c.args[1];
+        else if (c.op === "bufferData") {
+          const data = c.args[1];
+          sizes.set(
+            bound,
+            typeof data === "number" ? data : (data as ArrayBuffer).byteLength,
+          );
+        } else if (isPointer(c)) {
+          const integer = c.op === "vertexAttribIPointer";
+          pointers.set(Number(c.args[0]), {
+            buffer: bound,
+            type: Number(c.args[2]),
+            stride: Number(c.args[integer ? 3 : 4]),
+            offset: Number(c.args[integer ? 4 : 5]),
+          });
+        } else if (isDraw(c))
+          draws.push({
+            args: c.args,
+            pointers: new Map(pointers),
+            sizes: new Map(sizes),
+          });
+
+      return draws;
+    };
+
+    const isBridge = (d: Draw): boolean =>
+      d.pointers.get(LOC.x0)?.stride === BRIDGE_STRIDE;
+
     const mount = (
       x: Series[],
       y: Series[],
@@ -99,18 +157,21 @@ describe("line", () => {
           },
         },
       });
-      const draws = (): [number, number][] =>
-        calls
-          .filter((c) => c.op === "drawArraysInstanced")
-          .map((c) => [Number(c.args[0]), Number(c.args[2])]);
-      const strips = (): [number, number][] =>
-        calls
-          .filter(
-            (c) =>
-              c.op === "drawArraysInstanced" &&
-              c.args[0] === canvasTest.GL_ENUMS.LINE_STRIP,
-          )
-          .map((c) => [Number(c.args[1]), Number(c.args[2])]);
+      const draws = (): Draw[] => drawsOf(calls);
+      // Each run of samples the line draws, as its first x sample and its sample count.
+      const runs = (): [number, number][] =>
+        draws()
+          .filter((d) => !isBridge(d))
+          .map(({ args, pointers }) => {
+            const x0 = pointers.get(LOC.x0);
+            if (x0 == null) throw new Error("a draw read no x");
+            return [x0.offset / x0.stride, Number(args[3]) + 1];
+          });
+      // The segment count of each bridge draw.
+      const bridges = (): number[] =>
+        draws()
+          .filter(isBridge)
+          .map(({ args }) => Number(args[3]));
       const remove = () => h.deleteChild("line");
       const component = h.child<line.Line>("line");
       const update = (next: Partial<line.State>) =>
@@ -121,7 +182,8 @@ describe("line", () => {
         recorder,
         calls,
         draws,
-        strips,
+        runs,
+        bridges,
         remove,
         update,
         hide,
@@ -423,43 +485,74 @@ describe("line", () => {
       it("should count each draw and its vertices while stats are on", () => {
         const m = mount([X1, X2], [Y1, Y2]);
         m.recorder.stats.enabled = true;
+        const from = m.calls.length;
         m.line.render(PROPS);
-        const drawn = m.calls.filter((c) => c.op === "drawArraysInstanced");
+        const calls = m.calls.slice(from);
+        const drawn = calls.filter(isDraw);
         const vertices = drawn.reduce(
           (n, c) => n + Number(c.args[2]) * Number(c.args[3]),
           0,
         );
-        const uploads = m.calls.filter((c) => c.op === "bufferData");
         const { outside } = m.recorder.stats.read();
         expect(outside).toMatchObject({
           draws: drawn.length,
           vertices,
-          uploads: uploads.length,
+          uploads: calls.filter((c) => c.op === "bufferData").length,
+          created: calls.filter((c) => c.op === "createBuffer").length,
         });
-        expect(outside.created).toBe(
-          m.calls.filter((c) => c.op === "createBuffer").length,
-        );
       });
 
-      it("should draw one strip per domain and no bridge for a single domain", () => {
+      it("should draw one quad per segment of each finite run", () => {
         const m = mount([X1], [Y1]);
         m.line.render(PROPS);
-        expect(m.draws()).toEqual([[canvasTest.GL_ENUMS.LINE_STRIP, 3]]);
+        expect(m.draws().map((d) => d.args)).toEqual([
+          [canvasTest.GL_ENUMS.TRIANGLE_STRIP, 0, 4, 2],
+        ]);
+        expect(m.bridges()).toEqual([]);
       });
 
-      it("should draw a bridge between the strips of two domains", () => {
+      it("should point the second sample of a segment one sample after the first", () => {
+        const u8 = new Series({
+          data: new Uint8Array([40, 50]),
+          dataType: DataType.UINT8,
+          alignment: 10n,
+          timeRange: new TimeRange(100, 200),
+        });
+        const m = mount([X1, X2], [Y1, u8]);
+        m.line.render(PROPS);
+        const pairs = m
+          .draws()
+          .filter((d) => d.pointers.get(LOC.x0)?.stride !== BRIDGE_STRIDE)
+          .flatMap(({ pointers }) => [
+            [pointers.get(LOC.x0), pointers.get(LOC.x1)],
+            [pointers.get(LOC.y0), pointers.get(LOC.y1)],
+          ]);
+        expect(pairs).toHaveLength(4);
+        for (const [start, end] of pairs) {
+          expect(end?.buffer).toBe(start?.buffer);
+          expect(end?.offset).toBe((start?.offset ?? NaN) + (start?.stride ?? NaN));
+        }
+        expect(pairs[3][0]?.type).toBe(canvasTest.GL_ENUMS.UNSIGNED_BYTE);
+      });
+
+      it("should draw a bridge between the runs of two domains as one quad", () => {
         const m = mount([X1, X2], [Y1, Y2]);
         m.line.render(PROPS);
-        expect(m.draws()).toEqual([
-          [canvasTest.GL_ENUMS.LINE_STRIP, 3],
-          [canvasTest.GL_ENUMS.LINE_STRIP, 2],
-          [canvasTest.GL_ENUMS.LINES, 2],
+        expect(m.runs()).toEqual([
+          [0, 3],
+          [0, 2],
         ]);
+        expect(m.bridges()).toEqual([1]);
         const upload = m.calls.filter((c) => c.op === "bufferData").at(-1);
         expect(Array.from(upload?.args[1] as Float32Array)).toEqual([2, 30, 5, 40]);
+        const bridge = m.draws().at(-1);
+        const offsets = [LOC.x0, LOC.y0, LOC.x1, LOC.y1].map(
+          (loc) => bridge?.pointers.get(loc)?.offset,
+        );
+        expect(offsets).toEqual([0, 4, 8, 12]);
       });
 
-      it("should draw each strip with the program of its y data type", () => {
+      it("should draw each run with the program of its y data type", () => {
         const u8 = new Series({
           data: new Uint8Array([40, 50]),
           dataType: DataType.UINT8,
@@ -469,13 +562,13 @@ describe("line", () => {
         const m = mount([X1, X2], [Y1, u8]);
         m.line.render(PROPS);
         const programs = m.calls.flatMap((c, i) =>
-          c.op === "drawArraysInstanced" && c.args[0] === canvasTest.GL_ENUMS.LINE_STRIP
+          isDraw(c)
             ? [m.calls.slice(0, i).findLast((p) => p.op === "useProgram")?.args[0]]
             : [],
         );
-        expect(programs).toHaveLength(2);
+        expect(programs).toHaveLength(3);
         expect(programs[0]).not.toBe(programs[1]);
-        expect(m.draws().at(-1)).toEqual([canvasTest.GL_ENUMS.LINES, 2]);
+        expect(m.bridges()).toEqual([1]);
       });
 
       it("should draw no bridge between two domains with time between them", () => {
@@ -485,10 +578,11 @@ describe("line", () => {
           [Y1, series([40, 50], 10n, late)],
         );
         m.line.render(PROPS);
-        expect(m.draws()).toEqual([
-          [canvasTest.GL_ENUMS.LINE_STRIP, 3],
-          [canvasTest.GL_ENUMS.LINE_STRIP, 2],
+        expect(m.runs()).toEqual([
+          [0, 3],
+          [0, 2],
         ]);
+        expect(m.bridges()).toEqual([]);
       });
 
       describe("one stretch with time between its domains", () => {
@@ -502,10 +596,10 @@ describe("line", () => {
           return m;
         };
 
-        it("should draw a bridge between the strips of its domains", () => {
+        it("should draw a bridge between the runs of its domains", () => {
           const m = mountStretch();
           m.line.render(PROPS);
-          expect(m.draws().at(-1)).toEqual([canvasTest.GL_ENUMS.LINES, 2]);
+          expect(m.bridges()).toEqual([1]);
         });
 
         it.each([
@@ -515,32 +609,127 @@ describe("line", () => {
           const m = mountStretch();
           m[key].status = telem.LOADING_STATUS;
           m.line.render(PROPS);
-          expect(m.draws()).toEqual([
-            [canvasTest.GL_ENUMS.LINE_STRIP, 3],
-            [canvasTest.GL_ENUMS.LINE_STRIP, 2],
+          expect(m.runs()).toEqual([
+            [0, 3],
+            [0, 2],
           ]);
+          expect(m.bridges()).toEqual([]);
         });
       });
 
-      it("should draw a fractional stroke width as the next whole width", () => {
-        const m = mount([X1], [Y1], { strokeWidth: 1.5 });
+      it("should set its half width and the drawing buffer size in device pixels", () => {
+        const m = mount([X1], [Y1], { strokeWidth: 3 });
+        m.recorder.resize(PROPS.region, 2);
         m.line.render(PROPS);
-        const instances = m.calls
-          .filter((c) => c.op === "drawArraysInstanced")
-          .map((c) => c.args[3]);
-        expect(instances).toEqual([10]);
+        const uniform = (name: string): unknown[] | undefined =>
+          m.calls.findLast(
+            (c) => (c.args[0] as { name?: string } | null)?.name === name,
+          )?.args;
+        expect(uniform("u_half_width")).toEqual([{ name: "u_half_width" }, 3]);
+        expect(Array.from(uniform("u_viewport")?.[1] as number[])).toEqual([
+          1600, 1200,
+        ]);
+      });
+
+      it("should blend premultiplied color only while it draws", () => {
+        const m = mount([X1, X2], [Y1, Y2]);
+        const from = m.calls.length;
+        m.line.render(PROPS);
+        const ops = m.calls.slice(from).map((c) => c.op);
+        const blend = m.calls
+          .slice(from)
+          .filter(
+            (c) => c.op.startsWith("blend") || c.args[0] === canvasTest.GL_ENUMS.BLEND,
+          );
+        expect(blend.map((c) => [c.op, ...c.args])).toEqual([
+          ["enable", canvasTest.GL_ENUMS.BLEND],
+          ["blendEquation", canvasTest.GL_ENUMS.FUNC_ADD],
+          [
+            "blendFunc",
+            canvasTest.GL_ENUMS.ONE,
+            canvasTest.GL_ENUMS.ONE_MINUS_SRC_ALPHA,
+          ],
+          ["disable", canvasTest.GL_ENUMS.BLEND],
+        ]);
+        expect(ops.indexOf("blendFunc")).toBeLessThan(
+          ops.indexOf("drawArraysInstanced"),
+        );
+        expect(ops.lastIndexOf("disable")).toBeGreaterThan(
+          ops.lastIndexOf("drawArraysInstanced"),
+        );
+      });
+
+      it("should read no attribute location and keep one vertex array per program", () => {
+        const m = mount([X1, X2], [Y1, Y2]);
+        const from = m.calls.length;
+        for (let i = 0; i < 3; i++) m.line.render(PROPS);
+        const after = m.calls.slice(from);
+        expect(m.calls.filter((c) => c.op === "getAttribLocation")).toEqual([]);
+        expect(m.calls.filter((c) => c.op === "createVertexArray")).toHaveLength(2);
+        // Each render binds a vertex array for its pass and its bridge, then unbinds.
+        const binds = after.filter((c) => c.op === "bindVertexArray");
+        expect(binds.filter((c) => c.args[0] != null)).toHaveLength(6);
+        expect(binds.at(-1)?.args).toEqual([null]);
+      });
+
+      it("should never read past the samples of a buffer", () => {
+        const N = 8000;
+        const RANGE = { start: 0, end: 100 };
+        const ramp = Array.from({ length: N }, (_, i) => i);
+        const y = ramp.map((i) => (i % 997 === 3 ? NaN : Math.sin(i / 10)));
+        const m = mount([series(ramp, 0n, RANGE)], [series(y, 0n, RANGE)]);
+        m.xSource.sorted = true;
+        const showing = (lower: number, upper: number): line.LineProps => ({
+          ...PROPS,
+          dataToDecimalScale: new scale.XY(
+            scale.Transform.scale<number>(lower, upper).scale(0, 1),
+          ),
+        });
+        for (const [lower, upper] of [
+          [0, N - 1],
+          [0, 100],
+          [4000, 4100],
+          [N - 50, N + 50],
+        ])
+          m.line.render(showing(lower, upper));
+        const size = (type: number): number =>
+          type === canvasTest.GL_ENUMS.FLOAT ? 4 : 1;
+        const draws = m.draws();
+        expect(draws.length).toBeGreaterThan(4);
+        for (const { args, pointers, sizes } of draws)
+          for (const loc of Object.values(LOC)) {
+            const p = pointers.get(loc);
+            if (p == null) throw new Error(`a draw read no location ${loc}`);
+            const last = p.offset + (Number(args[3]) - 1) * p.stride + size(p.type);
+            expect(last).toBeLessThanOrEqual(sizes.get(p.buffer) ?? 0);
+          }
       });
 
       describe("non-finite samples", () => {
         const RANGE = { start: 0, end: 100 };
-        const strips = (x: number[], y: number[], yAlignment = 0n) => {
+        const runs = (x: number[], y: number[], yAlignment = 0n) => {
           const m = mount([series(x, 0n, RANGE)], [series(y, yAlignment, RANGE)]);
           m.line.render(PROPS);
-          return m.strips();
+          return m.runs();
         };
 
+        it("should start each finite run at its first sample", () => {
+          const x = [0, 1, 2, 3, 4, 5, 6, 7];
+          const m = mount(
+            [series(x, 0n, RANGE)],
+            [series([0, 1, 2, NaN, 4, 5, 6, 7], 0n, RANGE)],
+          );
+          m.line.render(PROPS);
+          expect(
+            m.draws().map((d) => [d.pointers.get(LOC.x0)?.offset, d.args[3]]),
+          ).toEqual([
+            [0, 2],
+            [16, 3],
+          ]);
+        });
+
         it("should leave a gap at a NaN y sample", () => {
-          expect(strips([0, 1, 2, 3, 4], [10, 20, NaN, 40, 50])).toEqual([
+          expect(runs([0, 1, 2, 3, 4], [10, 20, NaN, 40, 50])).toEqual([
             [0, 2],
             [3, 2],
           ]);
@@ -548,7 +737,7 @@ describe("line", () => {
 
         it("should leave a gap at an infinite x or y sample", () => {
           expect(
-            strips([0, 1, 2, 3, Infinity, 5, 6], [1, 2, -Infinity, 4, 5, 6, 7]),
+            runs([0, 1, 2, 3, Infinity, 5, 6], [1, 2, -Infinity, 4, 5, 6, 7]),
           ).toEqual([
             [0, 2],
             [5, 2],
@@ -556,22 +745,22 @@ describe("line", () => {
         });
 
         it("should draw nothing for a finite sample between two NaN samples", () => {
-          expect(strips([0, 1, 2, 3], [NaN, 1, NaN, 2])).toEqual([]);
+          expect(runs([0, 1, 2, 3], [NaN, 1, NaN, 2])).toEqual([]);
         });
 
         it("should draw nothing when every sample is NaN", () => {
-          expect(strips([0, 1, 2], [NaN, NaN, NaN])).toEqual([]);
+          expect(runs([0, 1, 2], [NaN, NaN, NaN])).toEqual([]);
         });
 
         it("should find a non-finite x sample through the x offset", () => {
-          // x starts one sample before y, so the strip begins at x[1].
-          expect(strips([0, 1, 2, 3, Infinity, 5], [10, 11, 12, 13, 14], 1n)).toEqual([
-            [0, 3],
+          // x starts one sample before y, so the run begins at x[1].
+          expect(runs([0, 1, 2, 3, Infinity, 5], [10, 11, 12, 13, 14], 1n)).toEqual([
+            [1, 3],
           ]);
         });
       });
 
-      it("should upload its series and stroke buffer again after a restore", () => {
+      it("should build its vertex arrays and upload its series again after a restore", () => {
         const RANGE = { start: 0, end: 100 };
         const m = mount([series([0, 1, 2], 0n, RANGE)], [series([1, 2, 3], 0n, RANGE)]);
         const uploads = (from: number): string[] =>
@@ -583,6 +772,7 @@ describe("line", () => {
         const restored = m.calls.length;
         m.recorder.restore();
         m.line.render(PROPS);
+        // The corners of each program's quad, then the x and y series.
         expect(uploads(restored)).toEqual([
           "createBuffer",
           "bufferData",
@@ -590,17 +780,24 @@ describe("line", () => {
           "bufferData",
           "createBuffer",
           "bufferData",
+          "createBuffer",
+          "bufferData",
         ]);
+        const arrays = m.calls
+          .slice(restored)
+          .filter((c) => c.op === "createVertexArray");
+        expect(arrays).toHaveLength(2);
       });
 
       it("should not bridge two domains across an infinite sample", () => {
         const y1 = series([10, 20, Infinity], 0n, { start: 0, end: 100 });
         const m = mount([X1, X2], [y1, Y2]);
         m.line.render(PROPS);
-        expect(m.draws()).toEqual([
-          [canvasTest.GL_ENUMS.LINE_STRIP, 2],
-          [canvasTest.GL_ENUMS.LINE_STRIP, 2],
+        expect(m.runs()).toEqual([
+          [0, 2],
+          [0, 2],
         ]);
+        expect(m.bridges()).toEqual([]);
       });
     });
 
@@ -645,7 +842,7 @@ describe("line", () => {
         const m = mount([ramp(N)], [waves(N)]);
         m.line.render(showing(0, N - 1));
         // 10 samples per pixel at 2 pixels per group rounds down to groups of 16.
-        expect(m.strips()).toEqual([[0, 2 * (N / 16)]]);
+        expect(m.runs()).toEqual([[0, 2 * (N / 16)]]);
         expect(uploads(m).every((u) => u.length < N)).toBe(true);
       });
 
@@ -653,7 +850,7 @@ describe("line", () => {
         const m = mount([ramp(N)], [waves(N)]);
         m.line.render(showing(0, N - 1));
         m.line.render(showing(0, 100));
-        expect(m.strips().at(-1)).toEqual([0, N]);
+        expect(m.runs().at(-1)).toEqual([0, N]);
         expect(deletes(m)).toBe(2);
       });
 
@@ -679,7 +876,7 @@ describe("line", () => {
           [reduced(tiles), raw(waves(N))],
         );
         m.line.render(showing(-N, N - 1));
-        expect(m.strips()).toEqual([
+        expect(m.runs()).toEqual([
           [0, N / 2],
           [0, 2 * (N / 4)],
         ]);
@@ -702,7 +899,7 @@ describe("line", () => {
         write(y, indexes(0, N / 2).map(wave));
         const m = mount([x], [y]);
         m.line.render(showing(0, N - 1));
-        expect(m.strips()).toEqual([[0, N / 16]]);
+        expect(m.runs()).toEqual([[0, N / 16]]);
         const before = uploads(m).length;
         // A complete group reduced again would upload the change.
         (y.data as Float32Array)[0] = 1000;
@@ -710,7 +907,7 @@ describe("line", () => {
         const tail = indexes(N / 2, N / 2 + 9).map(wave);
         write(y, [...tail, -5]);
         m.line.render(showing(0, N - 1));
-        expect(m.strips().slice(-2)).toEqual([
+        expect(m.runs().slice(-2)).toEqual([
           [0, N / 16],
           [0, 3],
         ]);
@@ -742,10 +939,10 @@ describe("line", () => {
         const decimated = mount([ramp(N)], [waves(N)]);
         decimated.ySource.aggregation = "decimate";
         decimated.line.render(showing(0, N - 1));
-        expect(decimated.strips()).toEqual([[0, N / 16]]);
+        expect(decimated.runs()).toEqual([[0, N / 16]]);
         const fine = mount([ramp(N)], [waves(N)], { groupsPerColumn: 1 });
         fine.line.render(showing(0, N - 1));
-        expect(fine.strips()).toEqual([[0, 2 * (N / 8)]]);
+        expect(fine.runs()).toEqual([[0, 2 * (N / 8)]]);
       });
 
       it("should round down the averages of integer series", () => {
@@ -788,39 +985,30 @@ describe("line", () => {
         m.xSource.sorted = sorted;
         return m;
       };
-      // The sample each draw's x attribute starts at.
-      const firstSamples = (m: ReturnType<typeof mount>): number[] =>
-        m.calls
-          .filter((c) => c.op === "vertexAttribPointer" && c.args[1] === 1)
-          .filter((_, i) => i % 2 === 0)
-          .map((c) => Number(c.args[5]) / 4);
-
       it("should draw only the samples in view of an ascending x", () => {
         const m = mountSorted(true);
         m.line.render(showing(50_000, 50_100));
-        expect(m.strips()).toEqual([[0, 1024]]);
-        expect(firstSamples(m)).toEqual([49_152]);
+        expect(m.runs()).toEqual([[49_152, 1024]]);
       });
 
       it("should draw more samples as the view widens", () => {
         const m = mountSorted(true);
         m.line.render(showing(50_000, 50_100));
         m.line.render(showing(50_000, 50_700));
-        expect(m.strips().at(-1)).toEqual([0, 2048]);
+        expect(m.runs().at(-1)?.[1]).toBe(2048);
       });
 
       it("should move the samples it draws as the view pans", () => {
         const m = mountSorted(true);
         m.line.render(showing(50_000, 50_100));
         m.line.render(showing(60_000, 60_100));
-        expect(m.strips().at(-1)).toEqual([0, 1024]);
-        expect(firstSamples(m).at(-1)).toBe(59_392);
+        expect(m.runs().at(-1)).toEqual([59_392, 1024]);
       });
 
       it("should draw every sample of an x not known to ascend", () => {
         const m = mountSorted(false);
         m.line.render(showing(50_000, 50_100));
-        expect(m.strips()).toEqual([[0, N]]);
+        expect(m.runs()).toEqual([[0, N]]);
       });
     });
 
