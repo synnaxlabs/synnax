@@ -57,6 +57,17 @@ var _ = Describe("Service", func() {
 		))
 	})
 
+	It("Should reference the socket of each read and write task", func() {
+		Expect(db.References("udp_socket")).To(ContainElements(
+			HaveField("ID", gorp.ReferenceID{
+				Table: "udp_read_config", Name: "device",
+			}),
+			HaveField("ID", gorp.ReferenceID{
+				Table: "udp_write_config", Name: "device",
+			}),
+		))
+	})
+
 	It("Should check each entry of a read task config against its ICD", func(
 		ctx SpecContext,
 	) {
