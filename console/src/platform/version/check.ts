@@ -33,13 +33,19 @@ export type Available =
   | { update: Update; variant: "upgrade" | "downgrade" }
   | { update: Update; variant: "breaking"; coreVersion: string };
 
-/** A downgrade that the Console refuses over an insecure connection to the Core. */
+/**
+ * An update that the Console refuses: a downgrade over an insecure connection to the
+ * Core, or a release with no ML-DSA signature.
+ */
 export interface Blocked {
   variant: "blocked";
   status: status.Status;
 }
 
-type Served = ConstructorParameters<typeof Update>[0] & { downgrade: boolean };
+type Served = ConstructorParameters<typeof Update>[0] & {
+  downgrade: boolean;
+  mlDsaSigned: boolean;
+};
 
 /** The Core that the Console checks for updates. */
 export interface Target {
@@ -71,7 +77,8 @@ export const useTarget = (): Target | null => {
 /**
  * Finds the update that the Console offers, or null. The update is breaking when it
  * takes a granted user past the minor version of the Core. Returns a Blocked when the
- * Core is at an older minor version and the connection to it is not secure.
+ * Core is at an older minor version and the connection to it is not secure, or when the
+ * release of the Core has no ML-DSA signature.
  */
 export const find = async (
   target: Target | null,
@@ -87,11 +94,22 @@ export const find = async (
     coreVersion: target.version,
     secure: target.secure,
   });
-  if (served != null)
-    return {
-      update: new Update(served),
-      variant: served.downgrade ? "downgrade" : "upgrade",
-    };
+  if (served != null) {
+    const update = new Update(served);
+    if (!served.mlDsaSigned) {
+      await update.close();
+      return {
+        variant: "blocked",
+        status: status.create({
+          variant: "warning",
+          name: "Console",
+          message: `Cannot install Console ${served.version} automatically`,
+          description: `Console ${served.version} has no ML-DSA signature, because it is older than ML-DSA signatures. Install it by hand.`,
+        }),
+      };
+    }
+    return { update, variant: served.downgrade ? "downgrade" : "upgrade" };
+  }
   if (isDev(target.version)) return null;
   if (!target.secure) {
     const current = await getVersion();

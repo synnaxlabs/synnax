@@ -70,7 +70,7 @@ describe("Version.Update", () => {
       expect(screen.getAllByText("Downloading update")).toHaveLength(2),
     );
     expect(screen.queryByRole("button", UPDATE)).toBeNull();
-    expect(callsOf(ipc, "plugin:updater|download")).toHaveLength(1);
+    expect(callsOf(ipc, "updater_download")).toHaveLength(1);
   });
 
   it("should offer the update again after it fails", async () => {
@@ -84,9 +84,7 @@ describe("Version.Update", () => {
     fireEvent.click(await screen.findByRole("button", UPDATE));
     expect(await screen.findByText("Failed to update Console")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", UPDATE));
-    await waitFor(() =>
-      expect(callsOf(ipc, "plugin:updater|download")).toHaveLength(2),
-    );
+    await waitFor(() => expect(callsOf(ipc, "updater_download")).toHaveLength(2));
   });
 
   it("should leave out the failure of an update that the checks dropped", async () => {
