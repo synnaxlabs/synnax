@@ -13,6 +13,7 @@
 package telem
 
 import (
+	"cmp"
 	"encoding/json/jsontext"
 	"fmt"
 	"iter"
@@ -421,7 +422,7 @@ var AlignmentBoundsZero = AlignmentBounds{}
 type MultiSeries struct{ Series []Series }
 
 func sortSeriesByAlignment(s1, s2 Series) int {
-	return int(s1.Alignment - s2.Alignment)
+	return cmp.Compare(s1.Alignment, s2.Alignment)
 }
 
 // NewMultiSeries constructs a new MultiSeries from the given set of Series, sorted by
