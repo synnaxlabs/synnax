@@ -50,7 +50,7 @@ describe("TCP server tree context menu", () => {
     const writeText = stubClipboardWriteText();
     const rack = await client.racks.create({ name: uniqueName("tcp_rack") });
     const server = await createServer(client, rack.key);
-    const { ContextMenu } = TCP.Server.TREE_ITEMS.tcp_server;
+    const { ContextMenu } = TCP.TREE_ITEMS.tcp_server;
     assertDefined(ContextMenu);
     await renderTreeContextMenu(ContextMenu, {
       client,
