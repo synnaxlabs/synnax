@@ -40,8 +40,17 @@ import (
 	"go.uber.org/zap"
 )
 
+// Options sets what a Core that the command starts does beyond its flags and config
+// file. Only code that builds the command can set them.
+type Options struct {
+	// WeakPasswordHashes makes each new password hash take the least work its
+	// algorithm allows, so specs that start many Cores run fast. A weak hash is easy to
+	// crack, so a Core never sets it.
+	WeakPasswordHashes bool
+}
+
 // NewCmd returns the command that starts a Synnax Core.
-func NewCmd() *cobra.Command {
+func NewCmd(opts Options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "start",
 		Short:   "Starts a Synnax Core",
@@ -51,7 +60,7 @@ func NewCmd() *cobra.Command {
 		PreRunE: func(cmd *cobra.Command, _ []string) error {
 			return viper.BindPFlags(cmd.Flags())
 		},
-		RunE: func(cmd *cobra.Command, _ []string) error { return start(cmd) },
+		RunE: func(cmd *cobra.Command, _ []string) error { return start(cmd, opts) },
 	}
 	AddFlags(cmd)
 	return cmd
@@ -60,8 +69,8 @@ func NewCmd() *cobra.Command {
 // start is the entrypoint for starting a Synnax Core. It handles stop requests and
 // delegates to BootupCore for the actual startup. It logs the error that ends the Core,
 // writes it to stderr as one line for a supervising process to read, and returns it.
-func start(cmd *cobra.Command) error {
-	err := run(cmd)
+func start(cmd *cobra.Command, opts Options) error {
+	err := run(cmd, opts)
 	if err != nil {
 		if _, wErr := fmt.Fprintln(cmd.ErrOrStderr(), err); wErr != nil {
 			return errors.Combine(err, wErr)
@@ -70,7 +79,7 @@ func start(cmd *cobra.Command) error {
 	return err
 }
 
-func run(cmd *cobra.Command) error {
+func run(cmd *cobra.Command, opts Options) error {
 	cmd.SilenceUsage = true
 	cmd.SilenceErrors = true
 	ctx := cmd.Context()
@@ -98,6 +107,7 @@ func run(cmd *cobra.Command) error {
 		ins.L.Error("invalid configuration", zap.Error(err))
 		return err
 	}
+	cfg.weakPasswordHashes = new(opts.WeakPasswordHashes)
 
 	sCtx.Go(func(stop context.Context) error {
 		return BootupCore(ctx, stop, nil, cfg)

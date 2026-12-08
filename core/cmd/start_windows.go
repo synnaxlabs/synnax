@@ -13,11 +13,10 @@ package cmd
 
 import (
 	"fmt"
-	"os"
 
 	"github.com/spf13/cobra"
-	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/cmd/service"
+	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 )
 
@@ -33,7 +32,5 @@ func RunMain() {
 		cobra.CheckErr(service.Run())
 		return
 	}
-	if err := NewCmd().Execute(); err != nil {
-		os.Exit(exit.Code(err))
-	}
+	execute(start.Options{})
 }

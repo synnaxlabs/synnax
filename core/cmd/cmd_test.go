@@ -19,6 +19,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/synnaxlabs/synnax/cmd"
 	"github.com/synnaxlabs/synnax/cmd/exit"
+	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
@@ -27,7 +28,7 @@ import (
 var _ = Describe("Cmd", func() {
 	It("Should print the version when using the --version flag", func() {
 		var buf bytes.Buffer
-		root := cmd.NewCmd()
+		root := cmd.NewCmd(start.Options{})
 		root.SetArgs([]string{"--version"})
 		root.SetOut(&buf)
 		Expect(root.Execute()).To(Succeed())
@@ -35,7 +36,7 @@ var _ = Describe("Cmd", func() {
 	})
 
 	It("Should report a flag that does not parse as a validation error", func() {
-		root := cmd.NewCmd()
+		root := cmd.NewCmd(start.Options{})
 		root.SetArgs([]string{"version", "--bogus"})
 		root.SetOut(new(bytes.Buffer))
 		root.SetErr(new(bytes.Buffer))
@@ -51,7 +52,7 @@ var _ = Describe("Cmd", func() {
 	Describe("Config file", func() {
 		var root *cobra.Command
 		BeforeEach(func() {
-			root = cmd.NewCmd()
+			root = cmd.NewCmd(start.Options{})
 			root.SetOut(new(bytes.Buffer))
 			root.SetErr(new(bytes.Buffer))
 		})
