@@ -424,6 +424,7 @@ describe("caCert", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
   });
 
   let dir: string;
@@ -501,6 +502,26 @@ describe("caCert", () => {
         "or SYNNAX_CA_CERT to the CA certificate that signed it.",
     );
     expect(err).toHaveProperty("cause.message", expect.stringMatching(/not trusted$/));
+    await client.close();
+  });
+
+  it("should name the Deno CA settings when the certificate is not trusted", async () => {
+    vi.stubGlobal("Deno", {});
+    const client = new Synnax({
+      host: "127.0.0.1",
+      port,
+      ...TEST_CREDENTIALS,
+      retry: FAST_RETRY,
+      onRetry: () => {},
+      onInternalError: () => {},
+    });
+    const err = await client.connect().catch((e: unknown) => e);
+    expect(UntrustedCertificate.matches(err)).toBe(true);
+    expect(err).toHaveProperty(
+      "message",
+      `The certificate of the Core at 127.0.0.1:${port} is not trusted. Start Deno ` +
+        "with --cert, or set DENO_CERT, to the CA certificate that signed it.",
+    );
     await client.close();
   });
 

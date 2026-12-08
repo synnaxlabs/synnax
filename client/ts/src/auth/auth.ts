@@ -113,7 +113,9 @@ export const createTokenlessClient = (params: TokenlessParams): UnaryClient => {
     url: address,
     insecure: env.resolveInsecure(params) ?? false,
   });
-  transport.use(createErrorsMiddleware(address));
+  transport.use(
+    createErrorsMiddleware(address, env.nodeSystem()?.caCertUnsupported === true),
+  );
   return transport.unaryNoRetry;
 };
 

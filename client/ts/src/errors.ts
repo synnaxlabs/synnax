@@ -390,9 +390,10 @@ errors.register({ encode, decode });
 /**
  * @returns a middleware that decodes the errors of a transport to the Core at address,
  * and says in each connection error what the user can do about it.
+ * @param caCertUnsupported - True in Deno, where only --cert or DENO_CERT adds a CA.
  */
 export const createErrorsMiddleware =
-  (address: url.URL): Middleware =>
+  (address: url.URL, caCertUnsupported: boolean): Middleware =>
   async (ctx, next) => {
     try {
       return await next(ctx);
@@ -412,12 +413,16 @@ export const createErrorsMiddleware =
       if (
         err instanceof UntrustedCertificate &&
         !(err.cause instanceof UntrustedCertificate)
-      )
+      ) {
+        const trust = caCertUnsupported
+          ? "Start Deno with --cert, or set DENO_CERT,"
+          : "Set caCert or SYNNAX_CA_CERT";
         throw new UntrustedCertificate(
-          `The certificate of the Core at ${core} is not trusted. Set caCert or ` +
-            "SYNNAX_CA_CERT to the CA certificate that signed it.",
+          `The certificate of the Core at ${core} is not trusted. ${trust} to the CA ` +
+            "certificate that signed it.",
           { cause: err },
         );
+      }
       throw errors.fromUnknown(err);
     }
   };

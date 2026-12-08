@@ -462,9 +462,10 @@ export default class Synnax extends framer.Client {
       streamOpenTimeout: parsedParams.streamOpenTimeout,
       streamKeepAlive: parsedParams.streamKeepAlive,
     });
-    transport.use(createErrorsMiddleware(address));
+    const caCertUnsupported = system?.caCertUnsupported === true;
+    transport.use(createErrorsMiddleware(address, caCertUnsupported));
     const tokenless = new Transport({ url: address, insecure, connector });
-    tokenless.use(createErrorsMiddleware(address));
+    tokenless.use(createErrorsMiddleware(address, caCertUnsupported));
     // The arrow reads this.channels only when called, after construction completes.
     const retrieveChannels: framer.ChannelRetriever = async (lookups) =>
       (
