@@ -10,7 +10,6 @@
 import { http } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-import { Device as HTTPDevice } from "@/feature/http/device";
 import { Server } from "@/feature/http/server";
 import { Task } from "@/feature/http/task";
 import { Device } from "@/platform/device";
@@ -41,7 +40,7 @@ const TreeItem = Device.createStatusTreeItem({
   location: {
     value: ({ address, basePath }) =>
       `${Device.formatAddress(address.host, address.port)}${basePath}`,
-    format: HTTPDevice.NETWORK.location,
+    format: Server.NETWORK.location,
   },
 });
 
