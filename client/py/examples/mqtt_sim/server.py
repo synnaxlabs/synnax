@@ -38,9 +38,7 @@ import json
 import math
 import time
 from typing import override
-from uuid import uuid4
 
-import synnax as sy
 from examples.mqtt_sim import sparkplug, sparkplug_b_pb2 as pb
 from examples.mqtt_sim.broker import Broker
 from examples.simulators.device_sim import DeviceSim
@@ -125,19 +123,6 @@ class MQTTSim(DeviceSim):
     @override
     async def _run_server(self) -> None:
         await run_server(self.host, self.port, rate_hz=float(self.rate))
-
-    @override
-    @staticmethod
-    def create_device(client: sy.Synnax, rack_key: int) -> sy.Device:
-        return sy.Device(
-            key=str(uuid4()),
-            rack=rack_key,
-            location=f"{MQTTSim.host}:{MQTTSim.port}",
-            make="mqtt",
-            model="broker",
-            name=MQTTSim.device_name,
-            configured=True,
-        )
 
 
 if __name__ == "__main__":
