@@ -97,6 +97,8 @@ struct Config {
     std::uint32_t max_payload = journal::MAX_PAYLOAD;
     /// @brief called with each file that the spool creates, before the spool uses it.
     x::fs::OnCreate on_create = x::fs::no_create_hook;
+    /// @brief writes the files of the spool and its directory to the disk.
+    x::fs::Disk disk;
     /// @brief gets the result of each sync of a segment and returns the result the
     /// spool uses. Writers call it from their own threads, so it must be safe for
     /// concurrent use.

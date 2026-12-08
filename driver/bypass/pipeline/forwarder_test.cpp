@@ -21,6 +21,7 @@
 #include "client/cpp/errors/errors.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/defer/defer.h"
+#include "x/cpp/fs/file.h"
 #include "x/cpp/sync/list.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
@@ -1418,6 +1419,13 @@ TEST(ForwarderTest, RetryReportsAStoppedForwarder) {
     ASSERT_OCCURRED_AS(forwarder.close(), x::errors::VALIDATION);
 }
 
+/// @brief a disk whose syncs return at once, for specs whose one-frame segments
+/// would wait on many syncs of the real disk.
+const x::fs::Disk FREE_DISK{
+    .sync = [](const x::fs::File &) { return x::errors::NIL; },
+    .sync_dir = [](const std::filesystem::path &) { return x::errors::NIL; },
+};
+
 class ForwarderSpoolTest : public ::testing::Test {
 protected:
     std::filesystem::path dir;
@@ -2127,7 +2135,7 @@ TEST_F(ForwarderSpoolTest, SharesTheRestOfAReplayWhenTheCoreIsLost) {
 TEST_F(ForwarderSpoolTest, SharesTheRestOfAReplayAtTheDrainDeadline) {
     this->spool = nullptr;
     this->spool = ASSERT_NIL_P(
-        spool::Spool::open({.dir = this->dir, .segment_bytes = 1})
+        spool::Spool::open({.dir = this->dir, .segment_bytes = 1, .disk = FREE_DISK})
     );
     const auto server = std::make_shared<GatedFactory>();
     Forwarder forwarder(
@@ -2146,13 +2154,7 @@ TEST_F(ForwarderSpoolTest, SharesTheRestOfAReplayAtTheDrainDeadline) {
     for (int i = 1; i < frames; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
     server->allow(8);
-    // The replay reads the spill once its thread syncs, up to the sync interval later.
-    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
-        server->started.load(),
-        9,
-        std::chrono::seconds(10),
-        std::chrono::milliseconds(1)
-    );
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 9);
     std::thread closer([&forwarder] { ASSERT_NIL(forwarder.close()); });
     ASSERT_EVENTUALLY_TRUE(server->cancelled());
     server->allow(1);

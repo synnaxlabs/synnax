@@ -698,6 +698,7 @@ x::errors::Error Writer::write(const x::telem::Frame &frame) {
             .max_payload = this->spool.cfg.max_payload,
             .buffer_bytes = this->held ? HELD_BUFFER_BYTES : 0,
             .on_create = this->spool.cfg.on_create,
+            .disk = this->spool.cfg.disk,
             .on_sync = this->spool.cfg.on_sync,
         });
         if (o_err) return this->fail(o_err, bytes, marker);
@@ -939,6 +940,7 @@ x::errors::Error Spool::recover(const std::filesystem::path &path) {
         .sync_bytes = this->cfg.sync_bytes,
         .max_payload = this->cfg.max_payload,
         .on_create = this->cfg.on_create,
+        .disk = this->cfg.disk,
         .on_sync = this->cfg.on_sync,
     });
     if (err) return err;
@@ -966,7 +968,8 @@ Spool::offset_file(const std::uint64_t key) {
     auto [file, err] = journal::OffsetFile::open(
         this->offset_path(key),
         OFFSET_MAGIC,
-        this->cfg.on_create
+        this->cfg.on_create,
+        this->cfg.disk
     );
     if (err) return {nullptr, err};
     return {
@@ -1027,7 +1030,7 @@ x::errors::Error Spool::set_aside_files(
     if (ec) return fs_error("failed to stat read offset", ec);
     if (found)
         if (const auto o_err = rename_aside(offset).second) return o_err;
-    if (const auto s_err = x::fs::sync_dir(this->cfg.dir)) return s_err;
+    if (const auto s_err = this->cfg.disk.sync_dir(this->cfg.dir)) return s_err;
     std::lock_guard lock(this->mu);
     this->bad.push_back({.path = std::move(bad_path), .cause = cause});
     return x::errors::NIL;
