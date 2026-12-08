@@ -22,8 +22,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Built-in key migration", func() {
@@ -41,16 +43,19 @@ var _ = Describe("Built-in key migration", func() {
 			Role: roles,
 		}))
 	})
-	migrate := func(ctx SpecContext) {
-		GinkgoHelper()
-		MustSucceed(builtin.Provision(ctx, db, policies, roles))
-		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+	run := func(ctx SpecContext) error {
+		return gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:        db,
 			Namespace: "RBAC",
 			Migrations: []gorp.Migration{
 				v2.NewMigration(v2.MigrationConfig{Role: roles, Policy: policies}),
 			},
-		})).To(Succeed())
+		})
+	}
+	migrate := func(ctx SpecContext) {
+		GinkgoHelper()
+		MustSucceed(builtin.Provision(ctx, db, policies, roles))
+		Expect(run(ctx)).To(Succeed())
 	}
 	store := func(ctx SpecContext, r role.Role, ps ...policy.Policy) {
 		GinkgoHelper()
@@ -167,6 +172,29 @@ var _ = Describe("Built-in key migration", func() {
 			policy.ResourceID(fixed("Driver").Policies[0].Key),
 			policy.ResourceID(gone.Key),
 		}))
+	})
+
+	It("Should fail when a built-in role is missing", func(ctx SpecContext) {
+		host := role.Role{Key: uuid.New(), Name: "Host", Internal: true}
+		store(ctx, host)
+		Expect(run(ctx)).To(MatchError(query.ErrNotFound))
+		Expect(exists(ctx, host.Key)).To(BeTrue())
+	})
+
+	It("Should fail on a policy object that it cannot rewrite", func(ctx SpecContext) {
+		host := role.Role{Key: uuid.New(), Name: "Host", Internal: true}
+		custom := role.Role{Key: uuid.New(), Name: "custom"}
+		unnamed := policy.Policy{
+			Key:     uuid.New(),
+			Role:    custom.Key,
+			Objects: []resource.ID{role.ResourceID(host.Key)},
+			Actions: []access.Action{access.ActionRetrieve},
+		}
+		store(ctx, host)
+		store(ctx, custom, unnamed)
+		MustSucceed(builtin.Provision(ctx, db, policies, roles))
+		Expect(run(ctx)).To(MatchError(validate.ErrValidation))
+		Expect(exists(ctx, host.Key)).To(BeTrue())
 	})
 
 	It("Should leave a role that is not internal", func(ctx SpecContext) {
