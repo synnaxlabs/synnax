@@ -278,6 +278,15 @@ the values.
 `sy login` never saves the key in a file. When the session has no keychain, the command
 fails and saves nothing. See [Connect without a keychain](#connect-without-a-keychain).
 
+To delete the saved login from this computer, run `sy logout`. The command deletes the
+address from `config.json` and the API key from the keychain. The key stays valid on the
+Core until you delete it in the Console. When the session has no keychain, the command
+fails and deletes nothing. When no login is saved, it prints so and exits with code 0.
+
+When the shell cannot find `sy`, run the same commands through Python, such as
+`python -m synnax login`. To see the version of the installed client, run
+`sy --version`.
+
 When no argument or [environment variable](#connect-with-environment-variables) gives a
 host, `sy.Synnax()` uses the saved login, then
 [Synnax Desktop](#connect-to-synnax-desktop). The arguments and variables that you set
