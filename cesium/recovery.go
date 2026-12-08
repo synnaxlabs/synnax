@@ -242,40 +242,67 @@ func (r *recovery) verifiedHeader(
 	return h, crc, ok, nil
 }
 
-// frameAt returns the frame at off of the log of generation in b when it is valid: its
-// magic, bounds, and check pass, and it continues sequence with a link to prev. A frame
-// that fails is read a second time before frameAt decides: its header, and then the
-// bytes that the header bounds, so the padding after a synced frame costs one small
-// read.
-func (r *recovery) frameAt(
-	b []byte,
-	generation uint64,
-	off int64,
-	sequence uint64,
-	prev uint32,
-) (log.Frame, bool, error) {
+// frameAt returns the frame at off of the log of r.gen in b when it is valid: its
+// magic, bounds, and check pass, and it continues sequence with a link to prev.
+func (r *recovery) frameAt(b []byte, off int64, sequence uint64, prev uint32) (
+	log.Frame,
+	bool,
+) {
 	if off+log.FrameHeaderSize > int64(len(b)) {
-		return log.Frame{}, false, nil
+		return log.Frame{}, false
 	}
-	valid := func() (log.Frame, bool) {
-		f, err := log.DecodeFrame(b[off:], r.db, generation, uint64(off))
-		return f, err == nil && f.Sequence == sequence && f.PrevCRC == prev
+	f, err := log.DecodeFrame(b[off:], r.db, r.gen, uint64(off))
+	return f, err == nil && f.Sequence == sequence && f.PrevCRC == prev
+}
+
+// rereadFrame reads the frame at off of the log of r.gen into b again: its header, and
+// then the bytes that the header bounds, so the padding after a synced frame costs one
+// small read.
+func (r *recovery) rereadFrame(b []byte, off int64) error {
+	head := off + log.FrameHeaderSize
+	if head > int64(len(b)) {
+		return nil
 	}
-	if f, ok := valid(); ok {
-		return f, true, nil
+	if err := r.reread(r.gen, b[off:head], off); err != nil {
+		return err
 	}
-	head := min(off+log.FrameHeaderSize, int64(len(b)))
-	if err := r.reread(generation, b[off:head], off); err != nil {
-		return log.Frame{}, false, err
+	size, ok := log.FrameSize(b[off:head])
+	if !ok {
+		return nil
 	}
-	if size, ok := log.FrameSize(b[off:head]); ok {
-		end := min(off+int64(size), int64(len(b)))
-		if err := r.reread(generation, b[head:end], head); err != nil {
-			return log.Frame{}, false, err
+	return r.reread(r.gen, b[head:min(off+int64(size), int64(len(b)))], head)
+}
+
+// nextFrame returns the valid frame of the log of r.gen in b that continues sequence
+// with a link to prev, and its offset. The frame starts at end or at the next block.
+// When neither start holds one, nextFrame reads both again, in that order, before it
+// decides.
+func (r *recovery) nextFrame(b []byte, end int64, sequence uint64, prev uint32) (
+	int64,
+	log.Frame,
+	bool,
+	error,
+) {
+	starts := []int64{end, (end + log.BlockSize - 1) &^ (log.BlockSize - 1)}
+	if starts[1] == end {
+		starts = starts[:1]
+	}
+	// A valid frame at the next block rules out one at end, whose next frame would link
+	// to it, so the second read waits until both starts fail.
+	for _, off := range starts {
+		if f, ok := r.frameAt(b, off, sequence, prev); ok {
+			return off, f, true, nil
 		}
 	}
-	f, ok := valid()
-	return f, ok, nil
+	for _, off := range starts {
+		if err := r.rereadFrame(b, off); err != nil {
+			return 0, log.Frame{}, false, err
+		}
+		if f, ok := r.frameAt(b, off, sequence, prev); ok {
+			return off, f, true, nil
+		}
+	}
+	return 0, log.Frame{}, false, nil
 }
 
 // replay applies every entry of the logs after the head to replay, in log order, and
@@ -422,18 +449,9 @@ func (r *recovery) frames(
 	apply func(sequence uint64, records []log.Record) error,
 ) (int64, uint64, uint32, error) {
 	for {
-		off := end
-		f, ok, err := r.frameAt(b, r.gen, off, sequence, prev)
+		off, f, ok, err := r.nextFrame(b, end, sequence, prev)
 		if err != nil {
 			return 0, 0, 0, err
-		}
-		if !ok {
-			if next := (end + log.BlockSize - 1) &^ (log.BlockSize - 1); next != end {
-				off = next
-				if f, ok, err = r.frameAt(b, r.gen, off, sequence, prev); err != nil {
-					return 0, 0, 0, err
-				}
-			}
 		}
 		if !ok {
 			return end, sequence, prev, nil

@@ -12,12 +12,18 @@ package cesium_test
 import (
 	"fmt"
 	"math/rand/v2"
+	"os"
+	"slices"
 	"sync"
 	"testing"
 
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/checkpoint"
+	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/testutil"
 )
 
 // BenchmarkCommitPointerLog writes one frame of float32 samples and commits it per
@@ -40,6 +46,103 @@ func BenchmarkCommitPointerLog(b *testing.B) {
 			benchmarkCommit(b, db, c.indexes, c.channels, c.samples)
 		})
 	}
+}
+
+// BenchmarkOpenPointerLog opens and closes a database on disk whose head names its
+// first log, which holds frames of one commit each up to 1 MiB before the switch to the
+// next log at three quarters of the file. So the recovery of the longest log that an
+// open replays is what it measures.
+func BenchmarkOpenPointerLog(b *testing.B) {
+	mem := xfs.NewMem()
+	commits := fillBenchLog(b, mem, log.FileSize/4*3-1<<20)
+	dir := b.TempDir()
+	disk, err := xfs.Default.Sub(dir)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if err = xfs.CopyDir(mem, disk, ""); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		db, err := cesium.Open(b.Context(), dir, cesium.WithPointerLog())
+		if err != nil {
+			b.Fatal(err)
+		}
+		if err = db.Close(); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.ReportMetric(float64(commits), "commits")
+}
+
+// fillBenchLog commits and syncs one stamp of an index channel at a time to a database
+// in fsys until its first log holds data in the block at offset at, and returns the
+// number of commits. It fails b when the database switched to its second log.
+func fillBenchLog(b *testing.B, fsys xfs.FS, at int64) int {
+	b.Helper()
+	db, err := cesium.Open(
+		b.Context(),
+		"",
+		cesium.WithFS(fsys),
+		cesium.WithPointerLog(),
+	)
+	if err != nil {
+		b.Fatal(err)
+	}
+	stop := testutil.GoRun(b.Context(), db.Run)
+	if err = db.CreateChannel(b.Context(), cesium.Channel{
+		Key:      1,
+		IsIndex:  true,
+		DataType: telem.TimestampT,
+	}); err != nil {
+		b.Fatal(err)
+	}
+	w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
+		Channels: []cesium.ChannelKey{1},
+		Clock:    1,
+		Start:    telem.SecondTS,
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	file, err := fsys.Open(log.Name(1), os.O_RDONLY)
+	if err != nil {
+		b.Fatal(err)
+	}
+	block := make([]byte, log.BlockSize)
+	reached := func() bool {
+		if _, err = file.ReadAt(block, at); err != nil {
+			b.Fatal(err)
+		}
+		return slices.ContainsFunc(block, func(c byte) bool { return c != 0 })
+	}
+	i := 0
+	for ; !reached(); i++ {
+		if _, _, err = w.Write(b.Context(), telem.MultiFrame(
+			[]cesium.ChannelKey{1},
+			[]telem.Series{telem.NewSeriesV(telem.SecondTS + telem.TimeStamp(i))},
+		), nil); err != nil {
+			b.Fatal(err)
+		}
+		if _, _, err = w.Commit(b.Context(), nil); err != nil {
+			b.Fatal(err)
+		}
+		if err = w.Sync(); err != nil {
+			b.Fatal(err)
+		}
+	}
+	if err = errors.Join(file.Close(), w.Close(), stop(), db.Close()); err != nil {
+		b.Fatal(err)
+	}
+	switched, err := fsys.Exists(checkpoint.Name(2))
+	if err != nil {
+		b.Fatal(err)
+	}
+	if switched {
+		b.Fatal("the database switched to its second log")
+	}
+	return i
 }
 
 // openClockWriters opens one writer for each clock of keys, in which the keys of each
