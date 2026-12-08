@@ -14,10 +14,12 @@ import sys
 from abc import abstractmethod
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from typing import override
 from uuid import uuid4
 
 from confluent_kafka import Consumer, KafkaError, KafkaException, TopicPartition
 from examples.kafka_sim import KafkaSim
+from examples.simulators.device_sim import DeviceSim
 
 import synnax as sy
 from synnax import kafka
@@ -202,6 +204,12 @@ class KafkaCase(SimulatorCase):
             self.skip("The Kafka broker of the simulator runs only on POSIX hosts")
         super().setup()
         self.cluster = self._connect_cluster()
+
+    @override
+    def _connect_device_for(self, sim_cls: type[DeviceSim]) -> None:
+        # setup connects the typed cluster of the Kafka sim, which has no device.
+        if not issubclass(sim_cls, KafkaSim):
+            super()._connect_device_for(sim_cls)
 
     def _connect_cluster(self) -> kafka.cluster.Cluster:
         """Get or create the Kafka cluster of the simulator on the device rack."""
