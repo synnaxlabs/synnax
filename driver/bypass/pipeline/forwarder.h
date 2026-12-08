@@ -83,9 +83,10 @@ struct Spill {
 /// off, so no later frame goes to the Core before the frames of that segment.
 inline const x::errors::Error SPILL_UNREAD("bypass.spill_unread", "");
 
-/// @brief a replayed frame that the Core refused as an overlap after an earlier writer
-/// sent it, so the Core holds it. The forwarder opens a new writer at once and goes on
-/// after it.
+/// @brief a replayed frame that the Core refused as an overlap, so the Core holds it.
+/// The forwarder opens a new writer at once and goes on after it. When the replay does
+/// not know which frame the Core holds, it marks the frames since its last commit, and
+/// the new writer commits each of them alone.
 inline const x::errors::Error SPILL_STORED("bypass.spill_stored", "");
 
 /// @brief a held spool segment that the forwarder gave to the drainer, because it
@@ -283,6 +284,9 @@ class Forwarder {
     /// @brief true once the forwarder gives a segment to the drainer, until a Core
     /// writer opens at the first frame after it.
     bool gap = false;
+    /// @brief true once the Core refuses a writer start as an overlap of data it holds,
+    /// until the next writer opens at the open time.
+    bool start_held = false;
 
     /// @brief the entries that the forwarder thread took from the queue and sends.
     std::deque<Entry> batch;
@@ -957,8 +961,9 @@ class Forwarder {
     }
 
     /// @brief finds the start of the next Core writer: the first timestamp of the
-    /// oldest outage frame. With none, it waits for the next frame if wait is true,
-    /// and returns zero if not. Zero also when the frame has no timestamp.
+    /// oldest outage frame, or of a replay at the front of the queue. With neither, it
+    /// waits for the next frame if wait is true, and returns zero if not. Zero also
+    /// when the frame has no timestamp.
     /// @returns nullopt once close() begins. SPILL_UNREAD when a segment before the
     /// frame cannot be read yet. The error of segment_header.
     std::pair<std::optional<x::telem::TimeStamp>, x::errors::Error>
@@ -966,7 +971,24 @@ class Forwarder {
         this->end_segment();
         if (auto [start, err] = this->peek(this->outage); start || err)
             return {start, err};
-        if (!wait) return {x::telem::TimeStamp(0), x::errors::NIL};
+        if (!wait) {
+            // A replay that stopped at a frame the Core holds stays in the queue.
+            std::shared_ptr<Spill> run;
+            {
+                std::lock_guard lock(this->mu);
+                if (!this->queue.empty())
+                    if (const auto *r = std::get_if<std::shared_ptr<Spill>>(
+                            &this->queue.front().op
+                        ))
+                        run = *r;
+            }
+            if (run != nullptr) {
+                this->end_spill(*run);
+                if (auto [start, err] = this->peek(run->keys); start || err)
+                    return {start, err};
+            }
+            return {x::telem::TimeStamp(0), x::errors::NIL};
+        }
         size_t next = 0;
         while (true) {
             std::shared_ptr<Spill> run;
@@ -1058,16 +1080,25 @@ class Forwarder {
                         continue;
                 }
                 if (const auto c_err = writer.commit()) {
-                    if (marked && c_err.matches(x::errors::OVERLAP)) {
+                    const auto message = "segment " + std::to_string(key) + ": " +
+                                         c_err.message();
+                    if (c_err.matches(x::errors::OVERLAP)) {
+                        // The Core holds some frames since the last commit, such as
+                        // after a lost commit response or a Driver restart. The next
+                        // writer commits each of them alone.
+                        if (!marked) {
+                            reader->mark_sent();
+                            return x::errors::Error(SPILL_STORED, message);
+                        }
                         if (const auto o_err = reader->commit())
-                            LOG(WARNING)
-                                << "[bypass.forwarder] " << this->config.subject.name
-                                << " failed to store the read offset of spill segment "
-                                << key << ": " << o_err;
-                        return x::errors::Error(
-                            SPILL_STORED,
-                            "segment " + std::to_string(key) + ": " + c_err.message()
-                        );
+                            // A backoff keeps a failing disk from a reopen loop.
+                            return x::errors::Error(
+                                SPILL_UNREAD,
+                                "segment " + std::to_string(key) +
+                                    ": failed to store the read offset: " +
+                                    o_err.message()
+                            );
+                        return x::errors::Error(SPILL_STORED, message);
                     }
                     if (!c_err.matches(x::errors::UNAUTHORIZED)) {
                         reader->mark_sent();
@@ -1271,7 +1302,8 @@ class Forwarder {
                     this->stop_queue(true);
                     return;
                 }
-                if (*start != x::telem::TimeStamp(0)) config.start = *start;
+                if (*start != x::telem::TimeStamp(0) && !this->start_held)
+                    config.start = *start;
             }
             auto canceler = std::exchange(this->open_canceler, nullptr);
             if (canceler == nullptr) canceler = std::make_shared<freighter::Canceler>();
@@ -1287,9 +1319,17 @@ class Forwarder {
             }
             if (open_err) {
                 if (this->on_close) this->on_close();
+                // The Core holds the first frames of the replay. The replay then
+                // learns which ones at its commits.
+                if (open_err.matches(x::errors::OVERLAP) &&
+                    config.start != this->config.start && !this->start_held) {
+                    this->start_held = true;
+                    continue;
+                }
                 if (this->wait(open_err)) continue;
                 return;
             }
+            this->start_held = false;
             {
                 std::lock_guard lock(this->mu);
                 this->current = writer.get();
