@@ -395,7 +395,8 @@ export class Multiplexed {
     const untimed = new Set<channel.Key>();
     desired.forEach((key) => {
       const entries = this.entriesByKey.get(key);
-      if (entries != null && entries.values().every((e) => e.untimed)) untimed.add(key);
+      if (entries != null && [...entries.values()].every((e) => e.untimed))
+        untimed.add(key);
     });
     return untimed;
   }
