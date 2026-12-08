@@ -847,6 +847,48 @@ describe("Joins", () => {
     });
   });
 
+  describe("held", () => {
+    it("should give held samples the stamps and stretch of their index samples", () => {
+      const { joins } = createJoins();
+      joins.write(
+        createFrame(
+          [INDEX, createIndex([1, 2, 3], NEXT_DOMAIN)],
+          [DATA, createData([10, 20, 30], NEXT_DOMAIN)],
+        ),
+      );
+      const [data] = joins.held(DATA);
+      expect(Array.from(data.time!)).toEqual([1, 2, 3].map((s) => at(s).valueOf()));
+      expect(data.stretch).toBe(1n);
+      const [index] = joins.held(INDEX);
+      expect(index.time).toBe(index.series);
+      expect(index.stretch).toBe(1n);
+    });
+
+    it("should not time held samples whose index samples have not streamed", () => {
+      const { joins } = createJoins();
+      joins.write(createFrame([DATA, createData([10, 20], 0n)]));
+      expect(joins.held(DATA).map((h) => h.time)).toEqual([undefined]);
+    });
+
+    it("should give the samples of a waiting member the stamps of a joined index", () => {
+      const { joins } = createJoins();
+      joins.landed(INDEX, waitsOf(joins, INDEX));
+      joins.write(
+        createFrame(
+          [INDEX, createIndex([1, 2], NEXT_DOMAIN)],
+          [DATA, createData([10, 20], NEXT_DOMAIN)],
+        ),
+      );
+      expect(joins.joined(INDEX)).toBe(true);
+      expect(joins.joined(DATA)).toBe(false);
+      const held = joins.held(DATA);
+      expect(held.map((h) => Array.from(h.time!))).toEqual([
+        [1, 2].map((s) => at(s).valueOf()),
+      ]);
+      expect(held.map((h) => h.stretch)).toEqual([1n]);
+    });
+  });
+
   describe("clocks", () => {
     it("should keep the clock of held series that end cuts", () => {
       const { joins } = createJoins();
@@ -858,10 +900,12 @@ describe("Joins", () => {
       );
       const whole = joins.held(DATA);
       const cut = joins.held(DATA, at(2));
-      expect(whole.map((s) => s.clock)).toEqual([INDEX]);
-      expect(cut.map((s) => s.length)).toEqual([1]);
-      expect(cut.map((s) => s.clock)).toEqual([INDEX]);
-      expect(joins.held(INDEX, at(2)).map((s) => s.clock)).toEqual([INDEX]);
+      expect(whole.map(({ series }) => series.clock)).toEqual([INDEX]);
+      expect(cut.map(({ series }) => series.length)).toEqual([1]);
+      expect(cut.map(({ series }) => series.clock)).toEqual([INDEX]);
+      expect(joins.held(INDEX, at(2)).map(({ series }) => series.clock)).toEqual([
+        INDEX,
+      ]);
     });
   });
 });

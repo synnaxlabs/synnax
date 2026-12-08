@@ -196,8 +196,8 @@ class ChannelValue<V>
       return { data: empty, status: sourceStatus(this.loading, this.failures) };
     const snapshot = subscription.value(key);
     this.convert(snapshot);
-    const { status, time, appended } = snapshot;
-    return { data: this.converted?.value ?? empty, status, time, appended };
+    const { status, end, appended } = snapshot;
+    return { data: this.converted?.value ?? empty, status, end, appended };
   }
 
   override cleanup(): void {
@@ -437,7 +437,7 @@ export class ChannelData
         status: sourceStatus(this.loading, this.failures),
         aggregation: this.aggregation(),
       };
-    const { series, time, streaming } =
+    const { series, end, streaming } =
       extremesKept && !this.xy
         ? this.readBounds(client, ch.key, view)
         : this.readDraw(client, ch.key, view, points != null, span);
@@ -447,7 +447,7 @@ export class ChannelData
     const timestamps = ch.dataType.equals(DataType.TIMESTAMP) && !this.xy;
     // Cesium finds time in an index channel by binary search, so its samples ascend.
     return {
-      data: [timestamps ? this.windowBounds(time) : series.bounds, series],
+      data: [timestamps ? this.windowBounds(end) : series.bounds, series],
       status,
       aggregation: this.aggregation(),
       sorted: ch.isIndex,
@@ -610,14 +610,14 @@ export class ChannelData
 
   // A window that streams ends at the channel's newest sample, so one with none has no
   // bounds. A static window that stopped streaming resolves the same at any time.
-  private windowBounds(time: TimeStamp | undefined): bounds.Bounds {
+  private windowBounds(end: TimeStamp | undefined): bounds.Bounds {
     const { window } = this.props;
     if (!this.live && !this.streaming)
       return resolveWindow(window, TimeStamp.ZERO).numericBounds;
-    if (time == null) return bounds.INVALID;
-    const home = resolveWindow(window, time);
+    if (end == null) return bounds.INVALID;
+    const home = resolveWindow(window, end);
     if (this.live) return home.numericBounds;
-    return new TimeRange(home.start, TimeStamp.min(home.end, time)).numericBounds;
+    return new TimeRange(home.start, TimeStamp.min(home.end, end)).numericBounds;
   }
 
   // A dynamic window keeps its span as samples arrive. A static window that streams

@@ -371,9 +371,12 @@ export class Reader {
         partsOf.forEach((parts, clock) => {
           const part = parts.get(block.tile) ?? NO_PART;
           const base = merged ? 0 : block.count(clock);
-          aligned.push(
-            ...cacheBlock.align(block.tile, base, part.timestamps, part.series),
-          );
+          cacheBlock
+            .align(block.tile, base, part.timestamps, part.series)
+            .forEach((placed) => {
+              block.mark(placed);
+              aligned.push(placed.series);
+            });
           counts.set(clock, base + cacheBlock.countBefore(part.timestamps, end));
         });
         // An older read can end inside the coverage of a newer one, which then keeps
