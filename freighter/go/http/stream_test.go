@@ -745,7 +745,10 @@ var _ = Describe("Stream", func() {
 		It("Should apply the write deadline to each part", func(ctx SpecContext) {
 			huge := testutil.Response{Message: strings.Repeat("a", 16<<20)}
 			size := 256 << 10
-			deadline := 300 * time.Millisecond
+			// Each part waits about one pause for room in the socket buffers, far
+			// below the deadline. The parts that do not fit in the buffers take
+			// longer than the deadline in total.
+			deadline := time.Second
 			addr := serve(fhttp.RouterConfig{
 				StreamPartSize:      size,
 				StreamWriteDeadline: deadline,
@@ -753,7 +756,7 @@ var _ = Describe("Stream", func() {
 			conn := dial(ctx, addr, keepAlive)
 			read(conn, size, 0)
 			start := time.Now()
-			r := read(conn, size, 20*time.Millisecond)
+			r := read(conn, size, 50*time.Millisecond)
 			Expect(r.msg.Payload).To(Equal(huge))
 			Expect(time.Since(start)).To(BeNumerically(">", deadline))
 		})
