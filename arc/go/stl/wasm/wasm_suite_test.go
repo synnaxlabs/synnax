@@ -33,6 +33,7 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 var compilationCache wazero.CompilationCache
 
 var _ = BeforeSuite(func() {
+	ShouldNotLeakGoroutines()
 	compilationCache = wazero.NewCompilationCache()
 	DeferCleanup(compilationCache.Close)
 })
