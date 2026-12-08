@@ -164,8 +164,8 @@ func (db *DB) openChannels(ctx context.Context, info []fs.FileInfo) error {
 			if !errors.Is(err, meta.ErrInvalid) {
 				return err
 			}
-			// A delete keeps the directory of a key with the files of an undone
-			// pointer log layout, which holds no channel.
+			// A delete keeps the directory of a key with the files of an undone pointer
+			// log layout, which holds no channel.
 			undone, listErr := undoneOnly(db.fs, i.Name())
 			if listErr != nil {
 				return listErr

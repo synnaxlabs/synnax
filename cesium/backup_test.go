@@ -462,8 +462,8 @@ var _ = Describe("Meta backup", func() {
 		})
 
 		It(
-			"Should keep the files of an undo at a channel delete on the old layout, and "+
-				"create the channel again",
+			"Should keep the files of an undo at a channel delete on the old "+
+				"layout, and create the channel again",
 			func(ctx SpecContext) {
 				writeOld(ctx, fs)
 				files := undone(
