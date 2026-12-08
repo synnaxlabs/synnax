@@ -42,8 +42,7 @@ const maxRestartImages = 64 * 4
 var errRestartImages = errors.New("too many crash images")
 
 // restartImager takes a crash image of disk for each of restartCrashes after each
-// change
-// to it while armed, and stops at maxRestartImages.
+// change to it while armed, and stops at maxRestartImages.
 type restartImager struct {
 	disk   *fault.FS
 	err    error
