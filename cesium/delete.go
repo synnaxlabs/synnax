@@ -15,6 +15,7 @@ import (
 	"path"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/samber/lo"
@@ -202,13 +203,20 @@ func removeFailedError(key ChannelKey, err error) error {
 }
 
 // removeChannelDir removes the data files of the channel directory name in fs, then its
-// metadata, then the directory, so that a directory with no metadata holds no data.
+// metadata, then the directory, so that a directory with no metadata holds no data. It
+// keeps the files of an undone pointer log layout, and then syncs the directory in
+// place of removing it.
 func removeChannelDir(fs xfs.FS, name string) error {
 	entries, err := fs.List(name)
 	if err != nil {
 		return err
 	}
+	undone := false
 	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), undoneSuffix) {
+			undone = true
+			continue
+		}
 		if e.Name() == meta.File {
 			continue
 		}
@@ -219,7 +227,25 @@ func removeChannelDir(fs xfs.FS, name string) error {
 	if err = fs.Remove(path.Join(name, meta.File)); err != nil {
 		return err
 	}
+	if undone {
+		return fs.SyncDir(name)
+	}
 	return fs.Remove(name)
+}
+
+// undoneOnly reports whether the channel directory name in fs holds only files of an
+// undone pointer log layout, which a delete keeps.
+func undoneOnly(fs xfs.FS, name string) (bool, error) {
+	entries, err := fs.List(name)
+	if err != nil {
+		return false, err
+	}
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), undoneSuffix) {
+			return false, nil
+		}
+	}
+	return len(entries) > 0, nil
 }
 
 // deletedDirInfix marks a channel directory that a delete of an older Core renamed and

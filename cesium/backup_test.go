@@ -17,6 +17,7 @@ import (
 	"path"
 	"regexp"
 	"strconv"
+	"sync"
 	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -459,6 +460,65 @@ var _ = Describe("Meta backup", func() {
 			}
 			expectOld(ctx, fs)
 		})
+
+		It(
+			"Should keep the files of an undo at a channel delete on the old layout, and "+
+				"create the channel again",
+			func(ctx SpecContext) {
+				writeOld(ctx, fs)
+				files := undone(
+					convert(ctx, fs, rand.NewPCG(1, 2), 10),
+					rand.NewPCG(1, 2),
+				)
+				Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+				var (
+					mu       sync.Mutex
+					reported []error
+				)
+				// open opens fs on the old layout, and adds each error it reports to
+				// reported.
+				open := func() *cesium.DB {
+					GinkgoHelper()
+					return openDBOnFS(ctx, fs, cesium.WithErrorHandler(func(err error) {
+						mu.Lock()
+						defer mu.Unlock()
+						reported = append(reported, err)
+					}))
+				}
+				keys := []cesium.ChannelKey{metaIndexCh.Key, metaDataCh.Key}
+				// drop deletes the two channels, waits until each directory holds only
+				// its undone files, and closes db.
+				drop := func(db *cesium.DB) {
+					GinkgoHelper()
+					Expect(db.Delete(keys)).To(Succeed())
+					for _, key := range keys {
+						dir := channelKeyToPath(key)
+						var want []string
+						for _, file := range files {
+							if path.Dir(file) == dir {
+								want = append(want, path.Base(file))
+							}
+						}
+						Expect(want).ToNot(BeEmpty())
+						Eventually(func() []string { return entryNames(fs, dir) }).
+							Should(ConsistOf(want))
+					}
+					Expect(db.Close()).To(Succeed())
+				}
+				drop(open())
+				db := open()
+				Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
+				writeSamples(ctx, db, 1, keys...)
+				Expect(
+					MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key)).Len(),
+				).
+					To(BeEquivalentTo(3))
+				drop(db)
+				mu.Lock()
+				defer mu.Unlock()
+				Expect(reported).To(BeEmpty())
+			},
+		)
 
 		It("Should rename again at the next restore after a crash in the middle of "+
 			"the renames", func(ctx SpecContext) {
