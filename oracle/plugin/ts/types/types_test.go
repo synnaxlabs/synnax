@@ -80,11 +80,52 @@ var _ = Describe("TS Types Plugin", func() {
 				"and?: Where[];",
 				"or?: Where[];",
 				"not?: Where;",
-				"export const whereZ: z.ZodType<Where> = z.strictObject({",
-				"get and() {\n    return zod.nullToUndefined(whereZ.array());",
-				"get not() {\n    return whereZ.optional();",
+				"export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(",
+				"() => whereZ,\n);",
+			).
+				ToNotContain("get and()", "zod.nullToUndefined", "{ zod }", ", zod }")
+		})
+
+		It("Should keep the x zod import that a line of a Where reads", func() {
+			AddFilterSchema(loader)
+			source := strings.Replace(
+				ThingFilter,
+				"\tname\n}",
+				"\tname\n\towners uuid[]\n}",
+				1,
+			)
+			resp := MustGenerate(source, "thing", loader, typesPlugin)
+			ExpectContent(resp, "thing/types.gen.ts").ToContain(
+				"owners: zod.nullToUndefined(z.uuid().array()),",
+				"zod }",
 			)
 		})
+
+		It(
+			"Should build the derived order, request, and response from helpers",
+			func() {
+				AddFilterSchema(loader)
+				source := strings.Replace(
+					ThingFilter,
+					"name string",
+					"name string { @index sorted }",
+					1,
+				)
+				resp := MustGenerate(source, "thing", loader, typesPlugin)
+				ExpectContent(resp, "thing/types.gen.ts").
+					ToContain(
+						"export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);",
+						"export interface Order extends z.infer<typeof orderZ> {}",
+						"export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {",
+						"order: orderZ.optional(),",
+						"after: cursorZ.optional(),",
+						"export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;",
+						"export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({",
+						"export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}",
+					).
+					ToNotContain("limit:", "seq:", "descending:", "where: whereZ")
+			},
+		)
 
 		It("Should type a bare filter line with the @ts type of its field", func() {
 			AddFilterSchema(loader)
@@ -115,7 +156,7 @@ var _ = Describe("TS Types Plugin", func() {
 			AddFilterSchema(loader)
 			resp := MustGenerate(ThingFilter, "thing", loader, typesPlugin)
 			ExpectContent(resp, "thing/types.gen.ts").
-				ToContain("export const retrieveRequestZ = z.strictObject({").
+				ToContain("export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(").
 				ToNotContain("thingZ = z.strictObject", "retrieveResponseZ = z.strictObject")
 		})
 

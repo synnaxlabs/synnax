@@ -16,7 +16,6 @@ import {
   type Cursor,
   keyZ,
   type Order,
-  type OrderField,
   type Payload,
   type Where,
 } from "@/rack/types.gen";
@@ -25,55 +24,33 @@ import {
  * Lines checks the typed lines of a Where against a record. A null entry marks a line
  * that only the Core can check.
  */
-export interface Lines {
-  groups: ((record: Payload, value: NonNullable<Where["groups"]>) => boolean) | null;
-  grouped: ((record: Payload, value: NonNullable<Where["grouped"]>) => boolean) | null;
-}
+export type Lines = filter.Lines<Payload, Where, "groups" | "grouped">;
+
+const matcher = /* @__PURE__ */ filter.createMatcher<
+  Payload,
+  Where,
+  "key" | "name" | "embedded" | "integrations",
+  keyof Lines
+>({
+  key: filter.matchesSet,
+  name: filter.matchesString,
+  embedded: filter.matchesSet,
+  integrations: filter.matchesContains,
+});
 
 /**
  * @returns whether the record matches where. An absent where matches every record.
  * @throws {Error} if where is server-computed, since only the Core can check it.
  */
-export const matches = (lines: Lines, record: Payload, where?: Where): boolean => {
-  if (where == null) return true;
-  if (where.and != null && !where.and.every((w) => matches(lines, record, w)))
-    return false;
-  if (where.or != null && !where.or.some((w) => matches(lines, record, w)))
-    return false;
-  if (where.not != null && matches(lines, record, where.not)) return false;
-  if (where.key != null && !filter.matchesSet(where.key, record.key)) return false;
-  if (where.name != null && !filter.matchesString(where.name, record.name))
-    return false;
-  if (where.embedded != null && !filter.matchesSet(where.embedded, record.embedded))
-    return false;
-  if (
-    where.integrations != null &&
-    !filter.matchesContains(where.integrations, record.integrations)
-  )
-    return false;
-  if (where.groups != null) {
-    if (lines.groups == null) throw new Error("only the Core can check groups");
-    if (!lines.groups(record, where.groups)) return false;
-  }
-  if (where.grouped != null) {
-    if (lines.grouped == null) throw new Error("only the Core can check grouped");
-    if (!lines.grouped(record, where.grouped)) return false;
-  }
-  return true;
-};
+export const matches: (lines: Lines, record: Payload, where?: Where) => boolean =
+  matcher.matches;
 
 /**
  * @returns whether only the Core can check where, because it holds a regex or a line
  * whose entry in lines is null. An absent where is not server-computed.
  */
-export const serverComputed = (lines: Lines, where?: Where): boolean =>
-  where != null &&
-  (where.and?.some((w) => serverComputed(lines, w)) === true ||
-    where.or?.some((w) => serverComputed(lines, w)) === true ||
-    (where.not != null && serverComputed(lines, where.not)) ||
-    where.name?.regex != null ||
-    (where.groups != null && lines.groups == null) ||
-    (where.grouped != null && lines.grouped == null));
+export const serverComputed: (lines: Lines, where?: Where) => boolean =
+  matcher.serverComputed;
 
 const inputs = {
   /** key selects by key. */
@@ -97,18 +74,10 @@ export type WhereInput = filter.Input<typeof inputs> & {
   not?: WhereInput;
 };
 
-const whereInputZ: z.ZodType<Where, WhereInput> = z.strictObject({
-  get and() {
-    return whereInputZ.array().exactOptional();
-  },
-  get or() {
-    return whereInputZ.array().exactOptional();
-  },
-  get not() {
-    return whereInputZ.exactOptional();
-  },
-  ...inputs,
-});
+const whereInputZ: z.ZodType<Where, WhereInput> = /* @__PURE__ */ filter.whereInputZ(
+  inputs,
+  () => whereInputZ,
+);
 
 /**
  * retrieveInputZ reads the fields of a WhereInput and the given options, side by side,
@@ -117,13 +86,7 @@ const whereInputZ: z.ZodType<Where, WhereInput> = z.strictObject({
  */
 export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
   z
-    .strictObject({
-      and: whereInputZ.array().exactOptional(),
-      or: whereInputZ.array().exactOptional(),
-      not: whereInputZ.exactOptional(),
-      ...inputs,
-      ...options,
-    })
+    .strictObject({ ...filter.treeInputShape(whereInputZ), ...inputs, ...options })
     .transform((input) =>
       filter.split(input, [
         "and",
@@ -151,24 +114,22 @@ export const LIST_FIELDS: readonly string[] = [
 const compareNumbers = (a: number | bigint, b: number | bigint): number =>
   a < b ? -1 : a > b ? 1 : 0;
 
+const orderer = /* @__PURE__ */ filter.createOrderer(
+  (record: Payload): Cursor => ({ key: record.key }),
+  compareNumbers,
+  {
+    name: /* @__PURE__ */ filter.orderBy(
+      (record: Payload): Cursor => ({ key: record.key, name: record.name }),
+      (cursor: Cursor) => cursor.name,
+      compare.text,
+    ),
+  },
+);
+
 /**
  * @returns the position of record in order, or in storage order when order is absent.
  */
-export const cursor = (record: Payload, order?: Order): Cursor => {
-  if (order == null) return { key: record.key };
-  switch (order.field) {
-    case "name":
-      return { key: record.key, name: record.name };
-  }
-};
-
-const compareValues = (field: OrderField, a: Cursor, b: Cursor): number => {
-  switch (field) {
-    case "name":
-      if (a.name == null || b.name == null) throw new Error("a cursor has no name");
-      return compare.text(a.name, b.name);
-  }
-};
+export const cursor: (record: Payload, order?: Order) => Cursor = orderer.cursor;
 
 /**
  * Orders two positions as the Core walks them: by the order's field, then in storage
@@ -178,22 +139,11 @@ const compareValues = (field: OrderField, a: Cursor, b: Cursor): number => {
  * they are the same position.
  * @throws {Error} if a or b holds no value for the order's field.
  */
-export const compareCursors = (a: Cursor, b: Cursor, order?: Order): number => {
-  if (order == null) return compareNumbers(a.key, b.key);
-  const c = compareValues(order.field, a, b) || compareNumbers(a.key, b.key);
-  return order.descending ? -c : c;
-};
+export const compareCursors: (a: Cursor, b: Cursor, order?: Order) => number =
+  orderer.compareCursors;
 
 /**
  * shortcutZ reads a key, a name, or a list of either into a request whose where holds
  * it. A list reads as keys only when every member is a key.
  */
-export const shortcutZ = z.union([
-  keyZ.transform((key) => ({ where: { key: { eq: key } } })),
-  z.string().transform((name) => ({ where: { name: { eq: name } } })),
-  keyZ.array().transform((keys) => ({ where: { key: { in: keys } } })),
-  z
-    .string()
-    .array()
-    .transform((names) => ({ where: { name: { in: names } } })),
-]);
+export const shortcutZ = /* @__PURE__ */ filter.shortcutZ(keyZ);
