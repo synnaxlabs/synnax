@@ -248,8 +248,7 @@ var _ = Describe("Sync check", func() {
 })
 
 // eachRunKey calls f with each run key below n, each on its own goroutine, and returns
-// once every call returns. A run key spends most of its time in the window of
-// callWithin, so the keys wait out their windows together.
+// once every call returns.
 func eachRunKey(n uint64, f func(runKey uint64)) {
 	GinkgoHelper()
 	var wg sync.WaitGroup
