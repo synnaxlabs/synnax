@@ -20,7 +20,7 @@ import { TCP } from "@/feature/tcp";
 import { createServer } from "@/feature/tcp/testutil";
 import { UDP } from "@/feature/udp";
 import { createSocket } from "@/feature/udp/testutil";
-import { Bus } from "@/platform/bus";
+import type { Bus } from "@/platform/bus";
 import { ICD } from "@/platform/icd";
 import {
   createEntry,

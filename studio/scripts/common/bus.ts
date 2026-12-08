@@ -66,6 +66,7 @@ export const FLOW_CONTROLLER: Connection = {
   command: "Connect UDP device",
   title: "UDP device",
   name: "Flow controller",
+  treePrefix: "udp_socket:",
   fill: async (session, modal) => {
     await setText(session, section(modal, "Local"), "Port", "5006");
     await session.click(fieldItem(modal, "Remote address").getByRole("checkbox"));
@@ -109,26 +110,6 @@ export interface Device {
     stop: () => Promise<void>;
   }>;
 }
-
-/** createDevice returns a create for a legacy device of the given properties. */
-const createDevice =
-  (
-    { make, name }: Pick<Device, "make" | "name">,
-    location: string,
-    properties: Record<string, unknown>,
-  ) =>
-  async (client: Synnax, rack: rack.Key): Promise<void> => {
-    await client.devices.create({
-      key: crypto.randomUUID(),
-      name,
-      make,
-      model: make,
-      location,
-      rack,
-      configured: true,
-      properties,
-    });
-  };
 
 /**
  * The simulated serial device's link. The rack row shows it, and serial entries record
@@ -188,6 +169,7 @@ const UDP_LOCAL_PORT = 5006;
 export const udpDevice = (name: string): Device => ({
   make: "udp",
   name,
+  treePrefix: "udp_socket:",
   start: async () => {
     const host = "127.0.0.1";
     const sim = await fixtures.simulator({
