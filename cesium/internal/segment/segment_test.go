@@ -363,25 +363,30 @@ var _ = Describe("Segment", func() {
 		})
 	}
 
-	It("Should keep a limit of 4 GiB less one byte by default, the most that a 32-bit "+
+	// newWriter returns the writer of a new segment with a stream limit of limit.
+	newWriter := func(limit int64) (*segment.Writer, error) {
+		budget := MustSucceed(segment.NewBudget(1, 1, goExec))
+		h := MustSucceed(budget.Create(xfs.NewMem(), "1.seg"))
+		DeferCleanup(func() { Expect(h.Close()).To(Succeed()) })
+		c := cfg
+		c.MaxLength = limit
+		return segment.NewWriter(h, c)
+	}
+
+	It("Should take a stream limit of 4 GiB less one byte, the most that a 32-bit "+
 		"length holds", func() {
-		Expect(segment.MaxLength).To(Equal(1<<32 - 1))
+		Expect(newWriter(1<<32 - 1)).Error().ToNot(HaveOccurred())
 	})
 
-	DescribeTable("Should refuse a stream limit that is negative or past 4 GiB",
-		func(limit int64) {
-			budget := MustSucceed(segment.NewBudget(1, 1, goExec))
-			h := MustSucceed(budget.Create(xfs.NewMem(), "1.seg"))
-			DeferCleanup(func() { Expect(h.Close()).To(Succeed()) })
-			c := cfg
-			c.MaxLength = limit
-			Expect(segment.NewWriter(h, c)).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("max_length")),
-			))
-		},
+	DescribeTable("Should refuse a stream limit that is negative or past 4 GiB less "+
+		"one byte", func(limit int64) {
+		Expect(newWriter(limit)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("max_length")),
+		))
+	},
 		Entry("negative", int64(-1)),
-		Entry("one byte past 4 GiB", int64(segment.MaxLength+1)),
+		Entry("4 GiB", int64(1<<32)),
 	)
 
 	It("Should take a write that ends one byte under the stream limit, and refuse "+

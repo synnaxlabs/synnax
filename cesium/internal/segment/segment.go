@@ -38,9 +38,9 @@ const (
 	lengthSize = 4
 	// stampSize is the size of a stamp of a clock segment.
 	stampSize = 8
-	// MaxLength is the default and the largest Config.MaxLength. A log record and the
+	// maxLength is the default and the largest Config.MaxLength. A log record and the
 	// state hold a stream length in 32 bits.
-	MaxLength = math.MaxUint32
+	maxLength = math.MaxUint32
 )
 
 // Config is the identity of a segment, which every checksum of its blocks binds, and
@@ -69,7 +69,7 @@ type Config struct {
 	Variable bool
 	// MaxLength is the longest stream of the segment, in bytes. A write past it fails.
 	//
-	// [OPTIONAL] Default: MaxLength
+	// [OPTIONAL] Default: 4 GiB less one byte, the largest.
 	MaxLength int64
 }
 
@@ -121,13 +121,13 @@ type Writer struct {
 }
 
 // NewWriter returns the writer of the empty segment of cfg in h. It returns an error
-// that
-// wraps validate.ErrValidation when cfg.MaxLength is negative or past MaxLength.
+// that wraps validate.ErrValidation when cfg.MaxLength is negative or past 4 GiB less
+// one byte.
 func NewWriter(h *Handle, cfg Config) (*Writer, error) {
-	cfg.MaxLength = override.Numeric(int64(MaxLength), cfg.MaxLength)
+	cfg.MaxLength = override.Numeric(int64(maxLength), cfg.MaxLength)
 	v := validate.New("segment.Config")
 	v.Positive("max_length", cfg.MaxLength)
-	v.LessThanEq("max_length", cfg.MaxLength, MaxLength)
+	v.LessThanEq("max_length", cfg.MaxLength, maxLength)
 	if err := v.Error(); err != nil {
 		return nil, err
 	}
