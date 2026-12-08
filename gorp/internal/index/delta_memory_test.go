@@ -76,6 +76,46 @@ var _ = Describe("Staged storage across transactions", func() {
 		Expect(bytesPerScope(txn, stage(1025))).To(BeNumerically(">", 1024))
 	})
 
+	It("Should keep room for 1,024 staged values in a Lookup", func() {
+		l := index.NewLookup[*scope, int, string](index.DefaultRetained)
+		_, finish := l.Populate()
+		finish(nil)
+		values := make([]string, 1025)
+		for k := range values {
+			values[k] = "v" + strconv.Itoa(k)
+		}
+		txn := &scope{}
+		stage := func(n int) func() {
+			return func() {
+				for k, v := range values[:n] {
+					l.Stage(txn, k, v)
+				}
+			}
+		}
+		Expect(bytesPerScope(txn, stage(1024))).To(BeNumerically("<", 64))
+		Expect(bytesPerScope(txn, stage(1025))).To(BeNumerically(">", 1024))
+	})
+
+	It("Should keep room for 1,024 staged texts in a Search", func() {
+		s := index.NewSearch[*scope, int](index.DefaultRetained)
+		_, finish := s.Populate()
+		finish(nil)
+		texts := make([]search.Text, 1025)
+		for k := range texts {
+			texts[k] = search.Text{Primary: []string{"name-" + strconv.Itoa(k)}}
+		}
+		txn := &scope{}
+		stage := func(n int) func() {
+			return func() {
+				for k, t := range texts[:n] {
+					s.Stage(txn, k, t)
+				}
+			}
+		}
+		Expect(bytesPerScope(txn, stage(1024))).To(BeNumerically("<", 64))
+		Expect(bytesPerScope(txn, stage(1025))).To(BeNumerically(">", 1024))
+	})
+
 	DescribeTable(
 		"Should reuse its staged storage across transactions of one size",
 		func(newEngine func() engine) {

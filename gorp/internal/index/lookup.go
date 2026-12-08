@@ -35,9 +35,7 @@ func NewLookup[S Scope, K, V comparable](retained int) *Lookup[S, K, V] {
 		forward:    make(map[V][]K),
 		reverse:    make(map[K]V),
 	}
-	l.overlay.create, l.overlay.flush = newDelta[K, V](
-		retained,
-	), l.flush
+	l.overlay.create, l.overlay.flush = newDelta[K, V](retained), l.flush
 	return l
 }
 
