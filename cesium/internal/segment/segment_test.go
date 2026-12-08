@@ -365,6 +365,7 @@ var _ = Describe("Segment", func() {
 
 	// newWriter returns the writer of a new segment with a stream limit of limit.
 	newWriter := func(limit int64) (*segment.Writer, error) {
+		GinkgoHelper()
 		budget := MustSucceed(segment.NewBudget(1, 1, goExec))
 		h := MustSucceed(budget.Create(xfs.NewMem(), "1.seg"))
 		DeferCleanup(func() { Expect(h.Close()).To(Succeed()) })
@@ -375,7 +376,7 @@ var _ = Describe("Segment", func() {
 
 	It("Should take a stream limit of 4 GiB less one byte, the most that a 32-bit "+
 		"length holds", func() {
-		Expect(newWriter(1<<32 - 1)).Error().ToNot(HaveOccurred())
+		MustSucceed(newWriter(1<<32 - 1))
 	})
 
 	DescribeTable("Should refuse a stream limit that is negative or past 4 GiB less "+
