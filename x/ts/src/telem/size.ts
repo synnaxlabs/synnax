@@ -114,7 +114,7 @@ export class Size extends ValueExtension<number> implements primitive.Stringer {
   static readonly BYTE = new Size(1);
 
   /**
-   * Creates a Size from the given number if kilobytes.
+   * Creates a Size from the given number of kilobytes.
    * @returns A Size representing the given number of kilobytes.
    */
   static kilobytes(value: CrudeSize = 1): Size {

@@ -201,7 +201,7 @@ class LabJackAnalogLoopback(LabJackAnalogRead):
                 write.run(timeout=self.COMMAND_TIMEOUT),
                 self.client.open_streamer(inputs) as streamer,
                 self.client.open_writer(
-                    sy.TimeStamp.now(),
+                    sy.Timestamp.now(),
                     [output.cmd_channel, cmd_idx.key],
                     enable_auto_commit=True,
                 ) as writer,
@@ -209,7 +209,7 @@ class LabJackAnalogLoopback(LabJackAnalogRead):
 
                 def command(level: float) -> None:
                     writer.write(
-                        {output.cmd_channel: level, cmd_idx.key: sy.TimeStamp.now()}
+                        {output.cmd_channel: level, cmd_idx.key: sy.Timestamp.now()}
                     )
 
                 self.drive(streamer, inputs, command)
@@ -305,11 +305,11 @@ class LabJackDigitalRead(_LabJackRead):
         ]
 
     def run(self) -> None:
-        start = sy.TimeStamp.now()
+        start = sy.Timestamp.now()
         super().run()
         assert self.tsk is not None
         keys = self._channel_keys(self.tsk)
-        frame = self.client.read(sy.TimeRange(start, sy.TimeStamp.MAX), keys)
+        frame = self.client.read(sy.TimeRange(start, sy.Timestamp.MAX), keys)
         for ch in self.client.channels.retrieve(keys):
             values = np.unique(frame[ch.key].to_numpy()).tolist()
             if values != [1]:

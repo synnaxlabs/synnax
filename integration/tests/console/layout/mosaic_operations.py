@@ -51,7 +51,6 @@ class MosaicOperations(ConsoleCase):
         console.pages.create_by_type("lineplot", original_name)
         self._cleanup_pages.append(original_name)
 
-        # Rename the tab
         new_name = "Renamed Tab"
         console.layout.rename_tab(old_name=original_name, new_name=new_name)
         self._cleanup_pages.remove(original_name)
@@ -60,7 +59,6 @@ class MosaicOperations(ConsoleCase):
         new_tab = console.layout.get_tab(new_name)
         assert new_tab.is_visible(), f"Tab '{new_name}' should be visible after rename"
 
-        # Clean up
         console.layout.close_tab(new_name)
 
     def _split_and_drag(self, direction: str) -> None:
@@ -144,7 +142,6 @@ class MosaicOperations(ConsoleCase):
 
         overlay = console.layout.locator(LayoutClient.FOCUS_SELECTOR)
 
-        # Focus via context menu
         console.layout.focus(self.shared_page_name)
         console.layout.wait_for_visible(overlay)
 

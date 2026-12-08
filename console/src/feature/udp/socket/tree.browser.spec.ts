@@ -19,6 +19,7 @@ import { Tree } from "@/platform/tree";
 import {
   createHostItems,
   createResource,
+  findTreeRow,
   HOST_ID,
   openTreeRowContextMenu,
   renderLiveTree,
@@ -101,5 +102,50 @@ describe("UDP socket tree context menu", async () => {
     ]);
     await screen.findByText("Delete");
     expect(screen.queryByText("Edit connection")).toBeNull();
+  });
+});
+
+describe("UDP socket tree row", async () => {
+  const rack = await createRack(client);
+  const renderRow = async (socket: udp.socket.Socket): Promise<Element> => {
+    await renderLiveTree({
+      client,
+      root: HOST_ID,
+      items: {
+        ...createHostItems((c) => [
+          Tree.createSource(
+            c.udp.sockets,
+            { where: { key: { eq: socket.key } } },
+            Tree.toResource("udp_socket"),
+          ),
+        ]),
+        ...UDP.Socket.TREE_ITEMS,
+      },
+    });
+    return await findTreeRow(socket.name);
+  };
+
+  it("should show the remote of a socket that has one", async () => {
+    const row = await renderRow(
+      await client.udp.sockets.create({
+        rack: rack.key,
+        name: uniqueName("udp_socket"),
+        local: { port: 5032 },
+        remote: { host: "10.0.0.9", port: 6000 },
+      }),
+    );
+    await waitFor(() => expect(row.textContent).toContain("10.0.0.9:6000"));
+    expect(row.textContent).not.toContain("5032");
+  });
+
+  it("should show the local address of a socket with no remote", async () => {
+    const row = await renderRow(
+      await client.udp.sockets.create({
+        rack: rack.key,
+        name: uniqueName("udp_socket"),
+        local: { host: "127.0.0.1", port: 5033 },
+      }),
+    );
+    await waitFor(() => expect(row.textContent).toContain("127.0.0.1:5033"));
   });
 });

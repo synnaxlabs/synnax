@@ -146,6 +146,17 @@ public:
     ):
         open_errors(std::move(open_errors)), configs(std::move(configs)) {}
 
+    /// @brief a factory whose streamers take configs in order, and whose opens return
+    /// open_errors in order.
+    explicit StreamerFactory(
+        std::vector<StreamerConfig> configs,
+        std::vector<x::errors::Error> open_errors = {}
+    ):
+        StreamerFactory(
+            std::move(open_errors),
+            std::make_shared<std::vector<StreamerConfig>>(std::move(configs))
+        ) {}
+
     std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
         const synnax::framer::StreamerConfig config,
         const std::shared_ptr<freighter::Canceler> &
@@ -172,14 +183,9 @@ inline std::shared_ptr<StreamerFactory> simple_streamer_factory(
     const std::vector<synnax::channel::Key> &keys,
     const std::shared_ptr<std::vector<x::telem::Frame>> &reads
 ) {
-    const auto cfg = synnax::framer::StreamerConfig{.channels = keys};
-    const auto factory = std::make_shared<StreamerFactory>(
-        std::vector<x::errors::Error>{},
-        std::make_shared<std::vector<StreamerConfig>>(
-            std::vector{StreamerConfig{reads, {}, x::errors::NIL}}
-        )
+    return std::make_shared<StreamerFactory>(
+        std::vector{StreamerConfig{reads, {}, x::errors::NIL}}
     );
-    return factory;
 }
 
 enum class OpType { Write, SetAuthority };

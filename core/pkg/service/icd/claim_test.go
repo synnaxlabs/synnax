@@ -133,3 +133,87 @@ var _ = Describe("JSONClaims", func() {
 			})
 	})
 })
+
+var _ = Describe("CANClaims", func() {
+	claimed := func(claims *icd.CANClaims, id icd.CANIdentifier, message int) bool {
+		_, _, ok := claims.Claim(id, message)
+		return ok
+	}
+	DescribeTable(
+		"Should return the earlier message of a frame that two IDs meet",
+		func(first, second icd.CANIdentifier, frame uint32) {
+			var claims icd.CANClaims
+			Expect(claimed(&claims, first, 0)).To(BeFalse())
+			taken, shared, ok := claims.Claim(second, 1)
+			Expect(ok).To(BeTrue())
+			Expect(taken).To(Equal(0))
+			Expect(shared).To(Equal(frame))
+		},
+		Entry(
+			"two equal standard IDs",
+			icd.CANIdentifier{ID: 0x101},
+			icd.CANIdentifier{ID: 0x101},
+			uint32(0x101),
+		),
+		Entry(
+			"two equal extended IDs",
+			icd.CANIdentifier{ID: 0x1ABCDEF, Extended: true},
+			icd.CANIdentifier{ID: 0x1ABCDEF, Extended: true},
+			uint32(0x1ABCDEF),
+		),
+		Entry(
+			"an ID under the mask of another",
+			icd.CANIdentifier{ID: 0x100, Mask: new(uint32(0x700))},
+			icd.CANIdentifier{ID: 0x1FF},
+			uint32(0x1FF),
+		),
+		Entry(
+			"two masks that both pass a frame",
+			icd.CANIdentifier{ID: 0x100, Mask: new(uint32(0x700))},
+			icd.CANIdentifier{ID: 0x00F, Mask: new(uint32(0x00F))},
+			uint32(0x10F),
+		),
+	)
+
+	DescribeTable(
+		"Should keep IDs that meet different frames apart",
+		func(first, second icd.CANIdentifier) {
+			var claims icd.CANClaims
+			Expect(claimed(&claims, first, 0)).To(BeFalse())
+			Expect(claimed(&claims, second, 1)).To(BeFalse())
+		},
+		Entry(
+			"two standard IDs",
+			icd.CANIdentifier{ID: 0x101},
+			icd.CANIdentifier{ID: 0x102},
+		),
+		Entry(
+			"a standard and an extended ID of one value",
+			icd.CANIdentifier{ID: 0x101},
+			icd.CANIdentifier{ID: 0x101, Extended: true},
+		),
+		Entry(
+			"an ID outside the mask of another",
+			icd.CANIdentifier{
+				ID:   0x100,
+				Mask: new(uint32(0x700)),
+			},
+			icd.CANIdentifier{ID: 0x2FF},
+		),
+	)
+
+	It("Should return the earliest of several messages that meet a frame", func() {
+		var claims icd.CANClaims
+		Expect(claimed(&claims, icd.CANIdentifier{ID: 0x101}, 0)).To(BeFalse())
+		Expect(claimed(&claims, icd.CANIdentifier{ID: 0x101}, 1)).To(BeTrue())
+		taken, _, ok := claims.Claim(icd.CANIdentifier{ID: 0x101}, 2)
+		Expect(ok).To(BeTrue())
+		Expect(taken).To(Equal(0))
+	})
+
+	It("Should not claim an ID that exceeds the maximum of its kind", func() {
+		var claims icd.CANClaims
+		Expect(claimed(&claims, icd.CANIdentifier{ID: 0x800}, 0)).To(BeFalse())
+		Expect(claimed(&claims, icd.CANIdentifier{ID: 0x800}, 1)).To(BeFalse())
+	})
+})

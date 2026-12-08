@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createProxiedTestClient, createTestClient } from "@synnaxlabs/client/testutil";
+import { type connection, label } from "@synnaxlabs/client";
+import {
+  createProxiedTestClient,
+  createTestClient,
+  createTestClientWithPolicy,
+} from "@synnaxlabs/client/testutil";
 import { type breaker, scheduler, sleep, TimeSpan } from "@synnaxlabs/x";
 import { renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -309,6 +314,100 @@ describe("Synchronizer.use", () => {
     // The reopened stream may have missed changes, so the host re-verifies.
     await waitFor(() => expect(reconciles).toBeGreaterThan(settled));
     await waitFor(() => expect(result.current).toBe(true));
+  });
+
+  it("should verify when the Core denies the stream of changes", async () => {
+    const denied = await createTestClientWithPolicy(client, {
+      name: "test",
+      objects: [label.resourceID("")],
+      actions: ["retrieve"],
+    });
+    let reconciles = 0;
+    const { wrapper } = await createConsoleWrapper({ client: denied });
+    const { result } = renderHook(
+      () =>
+        Synchronizer.use([
+          {
+            name: "counter",
+            use: () => ({
+              reconcile: () => {
+                reconciles++;
+              },
+            }),
+          },
+        ]),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current).toBe(true));
+    expect(denied.connection.status.details.streamDenied).toBe(true);
+    expect(denied.connection.status.details.epoch).toEqual(0);
+    expect(reconciles).toEqual(1);
+    await denied.close();
+  });
+
+  it("should verify again when another Core takes the address of a denied stream", async () => {
+    const denied = await createTestClientWithPolicy(client, {
+      name: "test",
+      objects: [label.resourceID("")],
+      actions: ["retrieve"],
+    });
+    // A denial can come before the first check fills the cluster key, and the hook
+    // reads its first key as no replacement.
+    await expect
+      .poll(() => {
+        const { streamDenied, clusterKey } = denied.connection.status.details;
+        return streamDenied && clusterKey !== "";
+      })
+      .toBe(true);
+    // One Core serves the specs, so the spec publishes what the next Cores report.
+    const listeners: Array<(status: connection.Status) => void> = [];
+    vi.spyOn(denied.connection, "onChange").mockImplementation((listener) => {
+      listeners.push(listener);
+      return () => {};
+    });
+    const publish = (details: Partial<connection.StatusDetails>): void => {
+      const status = denied.connection.status;
+      if (status.variant === "error") throw new Error(status.message);
+      const next = { ...status, details: { ...status.details, ...details } };
+      listeners.forEach((listener) => listener(next));
+    };
+    const gates = [
+      Promise.withResolvers<void>(),
+      Promise.withResolvers<void>(),
+      Promise.withResolvers<void>(),
+    ];
+    gates[0].resolve();
+    gates[2].resolve();
+    let passes = 0;
+    const { wrapper } = await createConsoleWrapper({ client: denied });
+    const { result } = renderHook(
+      () =>
+        Synchronizer.use([
+          {
+            name: "gated",
+            use: () => ({
+              reconcile: async () => {
+                const gate = gates[passes++];
+                await gate.promise;
+              },
+            }),
+          },
+        ]),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current).toBe(true));
+    publish({ clusterKey: "second", streamDenied: false, epoch: 0 });
+    await waitFor(() => expect(result.current).toBe(false));
+    publish({ clusterKey: "second", streamDenied: true });
+    await waitFor(() => expect(passes).toEqual(2));
+    publish({ clusterKey: "third", streamDenied: false });
+    gates[1].resolve();
+    await scheduler.nextTask();
+    expect(result.current).toBe(false);
+    publish({ clusterKey: "third", streamDenied: true });
+    await waitFor(() => expect(result.current).toBe(true));
+    expect(passes).toEqual(3);
+    await denied.close();
   });
 
   it("should not invoke anything without a client", async () => {

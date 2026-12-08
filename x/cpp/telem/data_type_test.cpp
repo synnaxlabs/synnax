@@ -28,7 +28,7 @@ struct TypeTestCase {
 class DataTypeInferTest : public testing::TestWithParam<TypeTestCase> {};
 
 /// @brief it should infer the correct data type for built-in types.
-TEST_P(DataTypeInferTest, testInferBuiltInTypes) {
+TEST_P(DataTypeInferTest, testInferBuiltinTypes) {
     const auto &[expected, infer_fn] = GetParam();
     const auto dt = infer_fn();
     ASSERT_EQ(dt, expected);

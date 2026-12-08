@@ -286,10 +286,8 @@ describe("Panel Slice", () => {
       expect(Panel.selectSelectedTabs(state, OTHER_PANEL)).toEqual([TAB]);
     });
 
-    // Regression: reselecting the front tab rebuilt selectedTabs, so the mosaic's
-    // focus-follows-click dispatch changed state identity on every click inside a
-    // focused tab; the resulting mid-click re-render reverted controlled checkbox
-    // toggles before React could read them (SY-4532).
+    // The mosaic dispatches a select on every click inside a focused tab. A new state
+    // identity re-renders mid-click and reverts controlled checkbox toggles.
     it("should keep state identity when the tab is already at the front", () => {
       const store = createStore();
       const reselect = () =>
@@ -763,8 +761,7 @@ describe("Panel Slice", () => {
   });
 
   describe("selectSelected", () => {
-    // Regression: selectSelected previously returned the focused tab. Selecting a panel
-    // and selecting a tab within it must keep the two independent.
+    // Selecting a panel and selecting a tab within it stay independent.
     it("should return the selected panel, not the panel's tabs", () => {
       const state = run(
         Panel.select({ key: PANEL }),

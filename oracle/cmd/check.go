@@ -262,9 +262,8 @@ func loadCheckCache(repoRoot string) *format.Cache {
 	return format.LoadCache(repoRoot)
 }
 
-// exitCodeError carries a specific exit code back through cobra's error path. The
-// Execute helper in root.go checks for this type before falling back to its generic
-// os.Exit(1).
+// exitCodeError carries a specific exit code back through cobra's error path. Execute
+// in root.go returns its code, and returns 1 for any other error.
 type exitCodeError struct {
 	code int
 	msg  string

@@ -10,7 +10,6 @@
 package arc_test
 
 import (
-	"context"
 	"encoding/json/v2"
 	"slices"
 	"time"
@@ -28,8 +27,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -37,17 +34,6 @@ import (
 
 var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 	var in, out channel.Channel
-	newChannel := func(ctx SpecContext, name string) channel.Channel {
-		GinkgoHelper()
-		ch := channel.Channel{Name: name, Virtual: true, DataType: telem.Float64T}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		return ch
-	}
-	write := func(ctx context.Context, fn func(arc.Writer) error) error {
-		return db.WithTx(ctx, func(tx gorp.Tx) error { return fn(svc.NewWriter(tx)) })
-	}
 	deleteLater := func(key arc.Key) {
 		DeferCleanup(func(ctx SpecContext) {
 			Expect(write(ctx, func(w arc.Writer) error {
@@ -83,57 +69,6 @@ var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 			b := retrieveArc(ctx, key).Base()
 			return [2][]channel.Key{b.Reads, b.Writes}
 		}
-	}
-	deployed := func(ctx SpecContext, key arc.Key) func() [2][]channel.Key {
-		return func() [2][]channel.Key {
-			rec := MustSucceed(svc.RetrieveDrift(ctx, db, key))[key]
-			return [2][]channel.Key{rec.Reads, rec.Writes}
-		}
-	}
-	want := func(r, w channel.Channel) [2][]channel.Key {
-		return [2][]channel.Key{{r.Key()}, {w.Key()}}
-	}
-	retrieveTask := func(ctx SpecContext, snap gorp.Snapshot, key task.Key) task.Task {
-		GinkgoHelper()
-		var tsk task.Task
-		Expect(taskSvc.NewRetrieve().
-			Where(task.MatchKeys(key)).
-			Entry(&tsk).
-			Exec(ctx, snap)).To(Succeed())
-		return tsk
-	}
-	// deploy binds the Arc with key to a task and takes its program as the embedded
-	// Driver's configure does.
-	deploy := func(ctx SpecContext, key arc.Key) task.Key {
-		GinkgoHelper()
-		var tsk *task.Task
-		Expect(write(ctx, func(w arc.Writer) (err error) {
-			tsk, err = w.UpdateTask(ctx, key, arc.TaskUpdate{Rack: new(testRack.Key)})
-			return err
-		})).To(Succeed())
-		MustSucceed(svc.DeployProgram(ctx, key, testRack.Key))
-		return tsk.Key
-	}
-	// running returns the status of a Driver that runs the config the task with key
-	// holds in snap.
-	running := func(ctx SpecContext, snap gorp.Snapshot, key task.Key) *task.Status {
-		GinkgoHelper()
-		return &task.Status{
-			Owner:   new(task.ResourceID(key)),
-			Name:    "kb",
-			Variant: status.VariantSuccess,
-			Time:    telem.Now(),
-			Details: task.StatusDetails{
-				Running:    true,
-				ConfigHash: retrieveTask(ctx, snap, key).ConfigHash,
-			},
-		}
-	}
-	run := func(ctx SpecContext, key task.Key) {
-		GinkgoHelper()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return statusSvc.NewWriter(tx).Set(ctx, running(ctx, tx, key))
-		})).To(Succeed())
 	}
 	// upgrade leaves the Arc with key as the v4 to v5 migration leaves a stored Arc:
 	// with no lists, written with no resync.

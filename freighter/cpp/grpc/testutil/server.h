@@ -52,7 +52,6 @@ class myStreamServiceImpl final : public test::StreamMessageService::Service {
         ::grpc::ServerContext *context,
         ::grpc::ServerReaderWriter<test::Message, test::Message> *stream
     ) override {
-        // Send initial metadata
         context->AddInitialMetadata("test", "dog");
         // Echoes a requested error, as the Core does when a stream fails to open.
         const auto err = context->client_metadata().find("error");

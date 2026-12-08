@@ -314,8 +314,8 @@ jobs:
         run: |
           if [ "$DRIVER_FOUND" = true ]; then
             text="It runs the embedded Driver, connected to simulated OPC UA, Modbus
-          TCP, HTTP, and MQTT devices. Each has a read task that streams live data,
-          with data saving off. The NI devices (a cDAQ-9178 with three modules, and a
+          TCP, HTTP, and MQTT devices. Each has a stopped read task, with data
+          saving off. Start a task from the Console to stream live data. The NI devices (a cDAQ-9178 with three modules, and a
           USB-6289) and the LabJack T4, T7, and T8 are records only: their device and
           task forms open, but no hardware backs them, so their tasks do not run.
           $DRIVER_NOTE"

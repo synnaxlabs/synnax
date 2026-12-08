@@ -72,8 +72,7 @@ const configureStoreInternal = async <
   ...opts
 }: ConfigureStoreOptions<S, A, M, E>): Promise<EnhancedStore<S, A | Action>> => {
   await runtime.configure();
-  // This needs to remain as a `let` definition, because we need to be able to return
-  // the dynamically assigned store instance within the receivePreloadedStateAndListen.
+  // A let, because receivePreloadedStateAndListen reads the store through getStore.
   let store: EnhancedStore<S, A | Action> | undefined;
   // eslint-disable-next-line prefer-const
   store = base<S, A, M, E>({
@@ -132,17 +131,8 @@ const receivePreloadedStateAndListen = async <
     return resetInitialState<S>(defaultWindowProps, debug, preloadedState);
   }
 
-  // If we're in a non-main window, we need to request the initial state from the main
-  // window. We need to create a new promise to resolve the initial state because
-  // there's a two promise process happening here.
-  //
-  // Promise 1: (statePromise) This promise will be resolved when the main window
-  // sends the initial state to this window. This is the condition we're ultimate
-  // waiting on.
-  // Promise 2: (startListening) This coroutine will call subscribe and **then**
-  // emit a message to the main window requesting the initial state. This coroutine
-  // maintains the subscribe then emit order, so we don't accidentally miss the
-  // initial state message from the main window.
+  // A non-main window asks the main window for its state. It subscribes before it
+  // asks, so the reply cannot arrive before the listener.
   const statePromise = await new Promise<S | undefined>((resolve, reject) => {
     const startListening = async () => {
       try {
@@ -161,8 +151,6 @@ const receivePreloadedStateAndListen = async <
         reject(errors.fromUnknown(e));
       }
     };
-    // We're safe to void here because we're catching and rejecting the error in
-    // the state promise.
     void startListening();
   });
   return statePromise;

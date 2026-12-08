@@ -91,7 +91,7 @@ type browseResult struct {
 
 // browseTopics returns the topics of the cluster of conn, other than internal topics,
 // sorted by name. It fails as the connect test does when the cluster does not answer.
-func browseTopics(ctx context.Context, conn connection) ([]browsedTopic, error) {
+func browseTopics(ctx context.Context, conn probeConnection) ([]browsedTopic, error) {
 	conn, err := reachCluster(ctx, conn)
 	if err != nil {
 		return nil, err
@@ -196,7 +196,7 @@ func measureTopic(
 // format of each of topics.
 func fetchNewest(
 	ctx context.Context,
-	conn connection,
+	conn probeConnection,
 	topics []browsedTopic,
 	newest []fetchRange,
 ) error {
@@ -246,7 +246,7 @@ func (d topicDetail) readable() bool {
 // answer, and openCluster fails as the connect test does. The caller closes the client.
 func openCluster(
 	ctx context.Context,
-	conn connection,
+	conn probeConnection,
 	topics []string,
 ) (*kgo.Client, map[string]topicDetail, error) {
 	var auth authHook
@@ -254,7 +254,7 @@ func openCluster(
 	if err != nil {
 		return nil, nil, err
 	}
-	mdCtx, cancel := context.WithTimeout(ctx, stageTimeout)
+	mdCtx, cancel := context.WithTimeout(ctx, conn.stageTimeout)
 	details, err := describeTopics(mdCtx, cl, topics)
 	cancel()
 	if err == nil {
@@ -445,7 +445,7 @@ type sampleResult struct {
 // driver.Fit keeps, and the shapes come from every record held.
 func sampleTopics(
 	ctx context.Context,
-	conn connection,
+	conn probeConnection,
 	opts sampleOptions,
 ) (sampleResult, error) {
 	if err := validateSampleTopics(opts.Topics); err != nil {
@@ -561,7 +561,7 @@ func newSampleResult(
 // errs and reports whether it left out records.
 func fetchSamples(
 	ctx context.Context,
-	conn connection,
+	conn probeConnection,
 	batches [][]fetchRange,
 	newest bool,
 	errs map[string]error,
@@ -802,7 +802,7 @@ type fetchRange struct {
 // error.
 func fetch(
 	ctx context.Context,
-	conn connection,
+	conn probeConnection,
 	ranges []fetchRange,
 	visit func(*kgo.Record),
 ) (map[string]error, error) {

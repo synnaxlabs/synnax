@@ -17,7 +17,7 @@ import {
   TimeStamp,
 } from "@synnaxlabs/x";
 
-import { ValidationError } from "@/errors";
+import { InternalError, ValidationError } from "@/errors";
 import { hash, type Trigger } from "@/query/query";
 import { space } from "@/query/space";
 import {
@@ -513,6 +513,7 @@ export class Lists<
     entry.rechecks = rechecks;
     // A change that lands during the fetch reaches no unmaintained window.
     const before = this.seen();
+    const maintenance = entry.teardown;
     return await table.track(async (since) => {
       let records: V[];
       let seq: number | undefined;
@@ -530,6 +531,8 @@ export class Lists<
         entry.ingesting = false;
       }
       if (entry.teardown == null) entry.seen = missed ? before : this.seen();
+      // Maintenance that began during the fetch saw no change from before it began.
+      else if (entry.teardown !== maintenance && missed) this.scheduleRefetch(entry);
       return { records, rechecks };
     });
   }
@@ -881,7 +884,7 @@ export class Lists<
       try {
         handler(window);
       } catch (exc) {
-        this.report(exc, `failed to notify ${this.config.name} list subscriber`);
+        this.report(exc, "notify");
       }
     });
   }
@@ -896,11 +899,10 @@ export class Lists<
     return Math.max(entry.covered, entry.keys.length) >= limit;
   }
 
-  private report(
-    exc: unknown,
-    message = `failed to maintain ${this.config.name} lists`,
-  ): void {
-    this.hooks.onError(new Error(message, { cause: exc }));
+  private report(exc: unknown, kind: "viewRefresh" | "notify" = "viewRefresh"): void {
+    this.hooks.onError(
+      new InternalError(kind, { cause: exc, records: this.config.table.name }),
+    );
   }
 }
 

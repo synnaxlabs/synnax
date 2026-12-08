@@ -55,7 +55,7 @@ data_ch_2 = client.channels.create(
 
 # We'll start our write at the current time. This timestamp should be the same as or
 # just before the first timestamp we write.
-start = sy.TimeStamp.now()
+start = sy.Timestamp.now()
 
 # Set a data rate of 30 Hz. This won't be an exact loop and could drift over long
 # periods of time, but it works well for a demonstration.
@@ -71,7 +71,7 @@ with client.open_writer(
 ) as writer:
     i = 0
     while rough_rate.wait():
-        now = sy.TimeStamp.now()
+        now = sy.Timestamp.now()
         now_2 = now + sy.TimeSpan.MICROSECOND * 3
         # Generate data to write to the first channel.
         data_to_write: dict[int, CrudeSeries] = {
