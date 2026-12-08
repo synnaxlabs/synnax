@@ -31,7 +31,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -718,6 +717,7 @@ var _ = Describe("Stream task", func() {
 			})
 
 		It("Should warn about a run while Sift retries it", func(ctx SpecContext) {
+			f = MustOpen(sift.OpenFactory(defaultRetryConfig()))
 			server.FailRuns(grpcstatus.Error(codes.Unavailable, "runs are down"))
 			start(ctx, streamConfig(l.Key))
 			endedRange(ctx, l.Key)
@@ -782,6 +782,7 @@ var _ = Describe("Stream task", func() {
 
 	It("Should send after a restart the values of a channel written without its index",
 		func(ctx SpecContext) {
+			f = MustOpen(sift.OpenFactory(defaultRetryConfig()))
 			other := createData(ctx, idx)
 			cfg := streamConfig()
 			cfg["channels"] = []channel.Key{ch.Key(), other.Key()}
@@ -839,11 +840,9 @@ var _ = Describe("Stream task", func() {
 
 	It("Should keep the warning when a channel without its index arrives",
 		func(ctx SpecContext) {
-			cfg := factoryConfig()
+			cfg := defaultRetryConfig()
 			// The writes below must arrive before the engine waits for Sift to confirm.
 			cfg.CheckpointInterval = 500 * telem.Millisecond
-			// The engine must retry only after the server pauses.
-			cfg.Retry = breaker.Config{BaseInterval: time.Second}
 			f = MustOpen(sift.OpenFactory(cfg))
 			other := createData(ctx, idx)
 			taskCfg := streamConfig()

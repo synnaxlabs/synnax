@@ -175,6 +175,14 @@ func factoryConfig() sift.FactoryConfig {
 	}
 }
 
+// defaultRetryConfig is factoryConfig with the default retry, for specs that must see
+// or act on a task while it waits to retry.
+func defaultRetryConfig() sift.FactoryConfig {
+	cfg := factoryConfig()
+	cfg.Retry = breaker.Config{}
+	return cfg
+}
+
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 // toJSON converts v into the map a stored device or command holds.
