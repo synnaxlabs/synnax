@@ -342,11 +342,11 @@ var _ = Describe("Payloads", func() {
 				"significant bits, so float32 cannot hold it",
 		),
 		Entry(
-			"Should encode a large integer that a float32 holds exactly",
+			"Should encode each large integer that a float32 holds exactly",
 			telem.Float32T,
 			icd.FloatJSONField{},
-			telem.NewSeriesV[int64](-33554432),
-			[]string{`{"x":-33554432}`},
+			telem.NewSeriesV[int64](-33554432, 16777215),
+			[]string{`{"x":-33554432}`, `{"x":16777215}`},
 			"",
 		),
 		Entry(
@@ -392,6 +392,15 @@ var _ = Describe("Payloads", func() {
 			telem.NewSeriesV[int32](2, 0),
 			[]string{`{"x":false}`},
 			"channel x_cmd: value 2 of an int32 series is not 0 or 1, so boolean "+
+				"cannot hold it",
+		),
+		Entry(
+			"Should skip an unsigned integer other than 0 or 1 on a boolean channel",
+			telem.BooleanT,
+			icd.BooleanJSONField{},
+			telem.NewSeriesV[uint8](2, 1),
+			[]string{`{"x":true}`},
+			"channel x_cmd: value 2 of a uint8 series is not 0 or 1, so boolean "+
 				"cannot hold it",
 		),
 		Entry(

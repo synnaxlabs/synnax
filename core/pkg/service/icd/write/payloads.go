@@ -246,7 +246,7 @@ func convert(s telem.Series, dt telem.DataType) (telem.Series, error) {
 // checkExact returns a validation error for the first sample of s whose value
 // telem.Convert would change in its conversion to dt: a float with a fraction for an
 // integer type, an integer with more significant bits than a float type holds, or a
-// number other than 0 or 1 for a boolean. A float that narrows to float32 rounds, and a
+// number other than 0 or 1 for a boolean. A float64 for a float32 passes and rounds. A
 // NaN for an integer type passes, since telem.Convert refuses it.
 func checkExact(s telem.Series, dt telem.DataType) error {
 	switch {
@@ -262,19 +262,23 @@ func checkExact(s telem.Series, dt telem.DataType) error {
 
 // checkFloats is checkExact for s, a float series.
 func checkFloats(s telem.Series, dt telem.DataType) error {
-	bits := int(s.DataType.Density()) * 8
+	bitSize := int(s.DataType.Density()) * 8
 	for i := range int(s.Len()) {
 		f, err := telem.ValueAs[float64](s, i)
 		if err != nil {
 			return err
 		}
-		text := strconv.FormatFloat(f, 'g', -1, bits)
-		if dt == telem.BooleanT && f != 0 && f != 1 {
-			return inexactError(text, s.DataType, "is not 0 or 1", dt)
+		var reason string
+		switch {
+		case dt == telem.BooleanT && f != 0 && f != 1:
+			reason = "is not 0 or 1"
+		case dt != telem.BooleanT && !math.IsNaN(f) && f != math.Trunc(f):
+			reason = "is not a whole number"
+		default:
+			continue
 		}
-		if dt != telem.BooleanT && !math.IsNaN(f) && f != math.Trunc(f) {
-			return inexactError(text, s.DataType, "is not a whole number", dt)
-		}
+		text := strconv.FormatFloat(f, 'g', -1, bitSize)
+		return inexactError(text, s.DataType, reason, dt)
 	}
 	return nil
 }
@@ -286,33 +290,35 @@ func checkIntegers[T int64 | uint64](s telem.Series, dt telem.DataType) error {
 		if err != nil {
 			return err
 		}
-		text := fmt.Sprint(v)
-		if dt == telem.BooleanT && v != 0 && v != 1 {
-			return inexactError(text, s.DataType, "is not 0 or 1", dt)
-		}
 		magnitude := uint64(v)
 		if v < 0 {
 			magnitude = uint64(-v)
 		}
-		if dt != telem.BooleanT && !holdsExactly(magnitude, dt) {
-			return inexactError(text, s.DataType, "has too many significant bits", dt)
+		var reason string
+		switch {
+		case dt == telem.BooleanT && v != 0 && v != 1:
+			reason = "is not 0 or 1"
+		case dt != telem.BooleanT && !holdsExactly(magnitude, dt):
+			reason = "has too many significant bits"
+		default:
+			continue
 		}
+		return inexactError(fmt.Sprint(v), s.DataType, reason, dt)
 	}
 	return nil
 }
 
 // holdsExactly reports whether the float type dt holds an integer of magnitude m with
-// no rounding: its significant bits fit the mantissa of dt.
+// no rounding: its significant bits fit the precision of dt.
 func holdsExactly(m uint64, dt telem.DataType) bool {
-	mantissa := 53
+	precision := 53
 	if dt == telem.Float32T {
-		mantissa = 24
+		precision = 24
 	}
-	return m == 0 || bits.Len64(m)-bits.TrailingZeros64(m) <= mantissa
+	return m == 0 || bits.Len64(m)-bits.TrailingZeros64(m) <= precision
 }
 
-// inexactError returns the validation error of the value text of a sample of a series
-// of the data type from, which the reason keeps the data type to from holding.
+// inexactError returns the validation error for text, a sample that to cannot hold.
 func inexactError(
 	text string,
 	from telem.DataType,
