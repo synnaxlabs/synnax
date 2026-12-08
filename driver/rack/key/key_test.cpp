@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
 #include <chrono>
 #include <memory>
 #include <mutex>
@@ -212,6 +213,48 @@ TEST(KeyRenewerTest, ReportsRefusedKey) {
         synnax::status::VARIANT_ERROR
     );
     ASSERT_EQ(saved.count(), 0);
+}
+
+/// @brief it should report an error when the Core refuses the new key at the login
+/// after the save.
+TEST(KeyRenewerTest, ReportsKeyRefusedAfterSave) {
+    const auto admin = new_test_client();
+    const auto rack = ASSERT_NIL_P(admin.racks.create("key renewal"));
+    const auto created = ASSERT_NIL_P(admin.api_keys.create(
+        "renewed",
+        synnax::rack::resource_id(rack.key),
+        x::telem::TimeStamp::now() + 2 * x::telem::SECOND
+    ));
+    std::atomic<int> saves = 0;
+    const auto alert = std::make_shared<status::Alert>();
+    const Renewer renewer(
+        FAST,
+        token_client(created.token),
+        [&](const std::string &) {
+            saves++;
+            return admin.api_keys.del({created.key.key});
+        },
+        alert
+    );
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        health_message(alert),
+        std::string("API key not accepted"),
+        std::chrono::seconds(3),
+        std::chrono::milliseconds(20)
+    );
+    ASSERT_EQ(saves, 1);
+}
+
+/// @brief it should never rotate when the client did not log in with an API key.
+TEST(KeyRenewerTest, NeverRotatesWithoutAKey) {
+    const auto client = std::make_shared<synnax::Synnax>(test_client_config());
+    Saved saved;
+    const auto alert = std::make_shared<status::Alert>();
+    Renewer renewer(FAST, client, saved.save(), alert);
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    renewer.stop();
+    ASSERT_EQ(saved.count(), 0);
+    ASSERT_EQ(health_message(alert), "");
 }
 
 /// @brief it should stop without waiting for the key to expire.
