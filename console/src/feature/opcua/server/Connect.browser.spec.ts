@@ -314,7 +314,7 @@ describe("OPCUA.Server.useConnectModal", () => {
       const cert = await client.certificates.create({
         name: uniqueName("opcua_file_certificate"),
         source: "file",
-        certificatePath: "/etc/opcua/user.der",
+        path: "/etc/opcua/user.der",
         privateKeyFile: "user.pem",
         rack,
       });

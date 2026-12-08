@@ -30,7 +30,7 @@ export const SELECT_ALL_COMMAND = "log_select_all";
 /** Clears the selection of the log. */
 export const CLEAR_SELECTION_COMMAND = "log_clear_selection";
 /** Pauses or resumes the scrolling of the log. */
-export const PAUSE_COMMAND = "log_toggle_pause";
+export const HOLD_COMMAND = "log_toggle_hold";
 
 // Pixels the log scrolls per frame for each pixel a selection drag is past its edge.
 const EDGE_SCROLL_RATE = 0.2;
@@ -310,7 +310,7 @@ export const Base = ({
         {selected && (
           <Shortcut.Handler command={CLEAR_SELECTION_COMMAND} onRun={clearSelection} />
         )}
-        <Shortcut.Handler command={PAUSE_COMMAND} onRun={() => setHold(!scrolling)} />
+        <Shortcut.Handler command={HOLD_COMMAND} onRun={() => setHold(!scrolling)} />
         {undoRedo != null && (
           <>
             <Shortcut.Handler command={Shortcut.UNDO_COMMAND} onRun={undoRedo.undo} />

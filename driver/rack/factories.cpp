@@ -77,7 +77,8 @@ void configure_state(const Config &config, FactoryList &factories) {
                 .message = OUTBOX_FAILURE_MSG,
                 .description =
                     config.outbox_err.data() +
-                    " Until then, Arc tasks that set statuses fail to start.",
+                    " Until then, Arc tasks that set statuses or use ranges fail to "
+                    "start.",
             })
         );
         return;
@@ -248,6 +249,7 @@ std::unique_ptr<task::Factory> Config::new_factory(
     configure_serial(*this, factories);
     configure_tcp(*this, factories);
     configure_udp(*this, factories);
+    configure_can(*this, factories);
     return std::make_unique<task::MultiFactory>(std::move(factories));
 }
 }

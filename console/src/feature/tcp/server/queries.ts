@@ -48,7 +48,7 @@ const PICKED = { rack: true, name: true, address: true } as const;
 
 /** The fields of a server that its connect form edits. An empty key is a new server. */
 export const formSchema = tcp.server.serverZ.pick(PICKED).extend({
-  rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
+  rack: rack.keyZ.refine((v) => v !== 0, "Driver is required"),
   key: tcp.server.keyZ.or(z.literal("")),
   status: tcp.server.statusZ.optional(),
 });

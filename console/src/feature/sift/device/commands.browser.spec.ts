@@ -30,9 +30,7 @@ describe("Sift.Device commands", () => {
     });
     await openCommandPalette("Connect Sift");
     await selectCommand("Connect Sift");
-    expect(
-      await screen.findByPlaceholderText("grpc-api.siftstack.com:443"),
-    ).toBeTruthy();
+    expect(await screen.findByLabelText(/^URI/)).toBeTruthy();
   });
 
   it("should offer Connect Sift to an engineer", async () => {

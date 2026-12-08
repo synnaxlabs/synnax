@@ -14,6 +14,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -141,6 +142,21 @@ type shellBuilder struct {
 	rootNodes []*ir.Node
 	// edges accumulates every walk-emitted edge, flushed into the program.
 	edges []ir.Edge
+	// sources maps the key of each node of a flow or a call to its statement.
+	sources map[string]antlr.ParserRuleContext
+	// uses maps the key of each node of a copy to a note with the line that makes it.
+	uses map[string]string
+	// copied holds each named stage or sequence that has a copy in the program.
+	copied set.Set[*symbol.Symbol]
+	// drafts holds the scratch copy of each named stage or sequence.
+	drafts []draft
+}
+
+// draft is the scratch copy of a named stage or sequence that the loop check reads.
+type draft struct {
+	body  *symbol.Symbol
+	scope ir.Scope
+	shell *shellBuilder
 }
 
 // varEntry holds a variable's runtime nodes: every reassignment writes the
@@ -166,6 +182,8 @@ type argument struct {
 	init *ir.Node
 	// channel is the key of the channel bound to a channel parameter.
 	channel uint32
+	// name is the name of the channel bound to a channel parameter.
+	name string
 }
 
 // dispatcher pairs a variable's mux node with its ordered branch function keys.
@@ -197,6 +215,9 @@ func newShellBuilder(
 		names:       map[string]string{},
 		runs:        set.Set[string]{},
 		addressed:   set.Set[string]{},
+		sources:     map[string]antlr.ParserRuleContext{},
+		uses:        map[string]string{},
+		copied:      set.Set[*symbol.Symbol]{},
 	}
 }
 
@@ -255,6 +276,14 @@ func (s *shellBuilder) channelKey(sym *symbol.Symbol) uint32 {
 		return arg.channel
 	}
 	return declaredKey(sym)
+}
+
+// channelName returns the name of the channel that sym names or is bound to.
+func (s *shellBuilder) channelName(sym *symbol.Symbol) string {
+	if arg, ok := s.args[sym]; ok {
+		return arg.name
+	}
+	return sym.Name
 }
 
 // declaredKey returns the key of the channel that sym names or aliases, with no
@@ -1018,7 +1047,10 @@ func bindArg[T antlr.ParserRuleContext](
 	sym := body.FindChild(param.Name)
 	if named := namedSymbol(ctx, expr); named != nil {
 		if param.Type.Kind == types.KindChan {
-			return argument{channel: shell.channelKey(named)}, true
+			return argument{
+				channel: shell.channelKey(named),
+				name:    shell.channelName(named),
+			}, true
 		}
 		return bindVariable(ctx, expr, named, sym, inPlace, kg, shell)
 	}
@@ -1180,7 +1212,9 @@ func instantiate[T antlr.ParserRuleContext](
 	shell *shellBuilder,
 ) (ir.Scope, bool) {
 	defer shell.enter(key, args)()
+	shell.copied.Add(body)
 	collectVarNodes(body, kg, shell)
+	start := len(shell.bodyNodes)
 	scope, nodes, edges, ok := lowerBody(ctx, body, step, kg, shell)
 	if !ok {
 		return ir.Scope{}, false
@@ -1194,6 +1228,26 @@ func instantiate[T antlr.ParserRuleContext](
 	}
 	shell.bodyNodes = append(shell.bodyNodes, nodes...)
 	shell.edges = append(shell.edges, edges...)
+	if body.Parent.Kind == symbol.KindModule {
+		// The module reports the loops of its own statements.
+		for _, n := range shell.bodyNodes[start:] {
+			delete(shell.sources, n.Key)
+		}
+	}
+	if antlr.ParserRuleContext(ctx.AST) == body.AST {
+		return scope, true
+	}
+	note := fmt.Sprintf(
+		"in the copy of '%s' from line %d",
+		body.QualifiedName(),
+		ctx.AST.GetStart().GetLine(),
+	)
+	for _, n := range shell.bodyNodes[start:] {
+		// A node of a copy in this copy keeps the nearest line.
+		if _, ok := shell.uses[n.Key]; !ok {
+			shell.uses[n.Key] = note
+		}
+	}
 	return scope, true
 }
 
@@ -1210,15 +1264,21 @@ func checkDeclaration[T identifierAST](
 	args := make(map[*symbol.Symbol]argument, len(body.Type.Inputs))
 	for _, param := range body.Type.Inputs {
 		sym := body.FindChild(param.Name)
-		args[sym] = argument{value: types.Zero(param.Type), channel: uint32(sym.ID)}
+		args[sym] = argument{
+			value:   types.Zero(param.Type),
+			channel: uint32(sym.ID),
+			name:    sym.Name,
+		}
 	}
 	// A builder and a key generator of its own keep the output out of the program.
 	scratch := newShellBuilder(shell.synthByAST)
 	scratch.varNodes = detachDispatchers(shell.varNodes)
-	kg := newKeyGenerator(new(ir.Functions), "")
-	_, ok = scratch.topLevel(kg, 0, func() (ir.Scope, bool) {
+	// A declared name has no "$", so no key of the program can match one.
+	kg := newKeyGenerator(new(ir.Functions), "$"+body.QualifiedName())
+	scope, ok := scratch.topLevel(kg, 0, func() (ir.Scope, bool) {
 		return instantiate(ctx, body, args, body.QualifiedName(), false, kg, scratch)
 	})
+	shell.drafts = append(shell.drafts, draft{body: body, scope: scope, shell: scratch})
 	// A body that no line uses lowers to nothing, so its symbol holds its channels.
 	body.Channels = types.NewChannels()
 	for _, n := range scratch.bodyNodes {
@@ -1230,6 +1290,82 @@ func checkDeclaration[T identifierAST](
 		maps.Copy(body.Channels.Write, n.Channels.Write)
 	}
 	return ok
+}
+
+// loopIR returns i with the draft of each stage or sequence that has no copy in i.
+func (s *shellBuilder) loopIR(i *ir.IR) *ir.IR {
+	var (
+		check = ir.IR{
+			Symbols: i.Symbols,
+			Nodes:   slices.Clone(i.Nodes),
+			Edges:   slices.Clone(i.Edges),
+			Root:    i.Root,
+		}
+		members ir.Members
+		drafts  []draft
+		starts  []int
+		taken   = set.Set[uint32]{}
+		free    = uint32(math.MaxUint32)
+	)
+	for _, d := range s.drafts {
+		if s.copied.Contains(d.body) {
+			continue
+		}
+		drafts, starts = append(drafts, d), append(starts, len(check.Nodes))
+		check.Nodes = append(check.Nodes, d.shell.bodyNodes...)
+		check.Edges = append(check.Edges, d.shell.edges...)
+		members = append(members, appendRootNodes(
+			&check,
+			ir.Members{{Scope: &d.scope}},
+			d.shell.rootNodes,
+		)...)
+		maps.Copy(s.sources, d.shell.sources)
+		maps.Copy(s.uses, d.shell.uses)
+	}
+	for _, n := range check.Nodes {
+		taken.Add(slices.Collect(maps.Keys(n.Channels.Read))...)
+		taken.Add(slices.Collect(maps.Keys(n.Channels.Write))...)
+	}
+	starts = append(starts, len(check.Nodes))
+	for n, d := range drafts {
+		moveSlots(check.Nodes[starts[n]:starts[n+1]], d.body, taken, &free)
+	}
+	check.Root.Strata = append(slices.Clone(i.Root.Strata), members)
+	return &check
+}
+
+// moveSlots gives each channel parameter of body in nodes a key that taken lacks.
+func moveSlots(
+	nodes []ir.Node,
+	body *symbol.Symbol,
+	taken set.Set[uint32],
+	free *uint32,
+) {
+	keys := map[uint32]uint32{}
+	for _, param := range body.Type.Inputs {
+		if param.Type.Kind != types.KindChan {
+			continue
+		}
+		for taken.Contains(*free) {
+			*free--
+		}
+		keys[uint32(body.FindChild(param.Name).ID)] = *free
+		*free--
+	}
+	for n := range nodes {
+		channels := nodes[n].Channels.Copy()
+		for slot, key := range keys {
+			if name, ok := channels.Read[slot]; ok {
+				delete(channels.Read, slot)
+				channels.Read[key] = name
+			}
+			if name, ok := channels.Write[slot]; ok {
+				delete(channels.Write, slot)
+				channels.Write[key] = name
+			}
+		}
+		nodes[n].Channels = channels
+	}
 }
 
 // detachDispatchers returns varNodes with its own copy of each dispatcher.
@@ -2153,7 +2289,7 @@ func buildChannelReadNode(
 		Inputs:   types.Params{{Name: "channel", Type: sym.Type, Value: chKey}},
 		Outputs:  types.Params{{Name: ir.DefaultOutputParam, Type: sym.Type.Unwrap()}},
 	}
-	n.Channels.Read[chKey] = sym.Name
+	n.Channels.Read[chKey] = shell.channelName(sym)
 	return newNodeResult(n, "", ir.DefaultOutputParam), true
 }
 
@@ -2175,7 +2311,7 @@ func buildChannelWriteNode(
 		},
 		Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.U8()}},
 	}
-	n.Channels.Write[chKey] = sym.Name
+	n.Channels.Write[chKey] = shell.channelName(sym)
 	return newNodeResult(n, ir.DefaultInputParam, ir.DefaultOutputParam), true
 }
 
@@ -2340,7 +2476,7 @@ func wireVarEdges[T antlr.ParserRuleContext](
 			n.Inputs[i].Value = arg.value
 			if p.Type.Kind == types.KindChan {
 				n.Inputs[i].Value = arg.channel
-				bindParameterChannel(&n.Channels, vsym, arg.channel)
+				bindParameterChannel(&n.Channels, vsym, arg)
 			}
 			continue
 		}
@@ -2383,15 +2519,19 @@ func wireVarEdges[T antlr.ParserRuleContext](
 }
 
 // bindParameterChannel replaces the slot of the parameter in channels with its channel.
-func bindParameterChannel(channels *types.Channels, param *symbol.Symbol, key uint32) {
+func bindParameterChannel(
+	channels *types.Channels,
+	param *symbol.Symbol,
+	arg argument,
+) {
 	slot := uint32(param.ID)
 	if _, ok := channels.Read[slot]; ok {
 		delete(channels.Read, slot)
-		channels.Read[key] = param.Name
+		channels.Read[arg.channel] = arg.name
 	}
 	if _, ok := channels.Write[slot]; ok {
 		delete(channels.Write, slot)
-		channels.Write[key] = param.Name
+		channels.Write[arg.channel] = arg.name
 	}
 }
 
@@ -2501,6 +2641,7 @@ func analyzeUnit(
 	if d := resolveAndStratify(aCtx, &i, deps, module); d != nil {
 		return unit{ir: i}, d
 	}
+	checkChannelLoops(shell.loopIR(&i), shell.sources, shell.uses, aCtx.Diagnostics)
 	return unit{
 		ir:       i,
 		varNodes: shell.varNodes,
@@ -3184,6 +3325,9 @@ func analyzeFlow(
 		))
 		return nil, nil, nil, false, false
 	}
+	for _, n := range p.nodes {
+		shell.sources[n.Key] = ctx.AST
+	}
 	return p.nodes, p.edges, p.bodyMembers, p.transitionEmitted, true
 }
 
@@ -3440,8 +3584,8 @@ func (p *inputParser) parseChannel(
 		p.bindAliasRegister(sym, e.register, paramName)
 		return nil, paramType, true
 	}
-	key := p.shell.channelKey(sym)
-	symbol.ResolveInputChannel(&p.node.Channels, p.fnSym, paramName, key, sym.Name)
+	key, name := p.shell.channelKey(sym), p.shell.channelName(sym)
+	symbol.ResolveInputChannel(&p.node.Channels, p.fnSym, paramName, key, name)
 	return key, paramType, true
 }
 
@@ -4035,7 +4179,11 @@ func analyzeSingleInvocation(
 			}
 		}
 		nodes = append(nodes, result.args...)
-		return append(nodes, result.node), true
+		nodes = append(nodes, result.node)
+		for _, n := range nodes {
+			shell.sources[n.Key] = ctx.AST
+		}
+		return nodes, true
 	}
 	if expr := ctx.AST.Expression(); expr != nil {
 		result, ok := analyzeExpression(ctx.Child(expr), kg, shell, false)

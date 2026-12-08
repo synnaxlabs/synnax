@@ -875,7 +875,7 @@ var _ = Describe("Rack", Ordered, func() {
 			s := MustSucceed(retrieveStatusTx(ctx, stat, tx, r.Key))
 			Expect(s.Name).To(Equal("renamed-no-status-rack"))
 			Expect(s.Variant).To(Equal(status.VariantWarning))
-			Expect(s.Message).To(Equal("Rack status unknown"))
+			Expect(s.Message).To(Equal("Driver status unknown"))
 		})
 		It("Should return a validation error for an empty name", func(ctx SpecContext) {
 			openTx()
@@ -943,7 +943,7 @@ var _ = Describe("Rack", Ordered, func() {
 
 		It("Should refuse to delete the embedded rack", func(ctx SpecContext) {
 			Expect(writer.Delete(ctx, nil, svc.EmbeddedKey)).
-				To(MatchError(ContainSubstring("cannot delete embedded rack")))
+				To(MatchError(ContainSubstring("cannot delete embedded Driver")))
 			Expect(svc.NewRetrieve().
 				Where(rack.MatchKeys(svc.EmbeddedKey)).
 				Exists(ctx, tx)).To(BeTrue())
@@ -1192,7 +1192,7 @@ var _ = Describe("Rack", Ordered, func() {
 				return svc.NewWriter(tx).Create(ctx, &r)
 			})).To(Succeed())
 			s := MustSucceed(retrieveStatusTx(ctx, stat, db, r.Key))
-			Expect(s.Message).To(Equal("Rack status unknown"))
+			Expect(s.Message).To(Equal("Driver status unknown"))
 			Expect(s.Variant).To(Equal(status.VariantWarning))
 			Expect(s.Time).To(BeNumerically("~", telem.Now(), 3*telem.SecondTS))
 			Expect(s.Owner).To(HaveValue(Equal(r.ResourceID())))
@@ -1216,7 +1216,7 @@ var _ = Describe("Rack", Ordered, func() {
 					return svc.NewWriter(tx).Create(ctx, &b)
 				})).To(Succeed())
 				Expect(MustSucceed(retrieveStatusTx(ctx, stat, db, a.Key)).Message).
-					To(Equal("Rack status unknown"))
+					To(Equal("Driver status unknown"))
 				bStatus := MustSucceed(retrieveStatusTx(ctx, stat, db, b.Key))
 				Expect(bStatus.Message).To(Equal("forged"))
 				Expect(bStatus.Key).ToNot(Equal(aKey))

@@ -23,6 +23,7 @@ from synnax.arc.directory.types_gen import (
 )
 from synnax.resource import ID, CrudeID
 from synnax.transport import send_requests
+from synnax.util import DeleteRequest, DispatchRequest
 from x.lists import normalize
 
 
@@ -40,20 +41,10 @@ class _CreateResponse(BaseModel):
     directories: list[Directory]
 
 
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
-
-
 class _ArcDispatchRequest(BaseModel):
     key: UUID
     dispatch_key: str = ""
     actions: list[arc_actions.Action]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 class Client:
@@ -97,14 +88,14 @@ class Client:
         action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
         self._client.send(
             "/arc/directory/dispatch",
-            _DispatchRequest(key=key, actions=[action]),
+            DispatchRequest[Key, actions_gen.Action](key=key, actions=[action]),
             Empty,
         )
 
     def delete(self, keys: Key | list[Key]) -> None:
         """Deletes the empty directories with keys."""
         self._client.send(
-            "/arc/directory/delete", _DeleteRequest(keys=normalize(keys)), Empty
+            "/arc/directory/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
 
     def move(self, to: Key, *children: CrudeID) -> None:
@@ -123,6 +114,8 @@ class Client:
                 requests.append(("/arc/dispatch", arc_req))
             else:
                 set_ = actions_gen.SetPayload(path=["parent"], value=str(to))
-                req = _DispatchRequest(key=key, actions=[actions_gen.set(set_)])
+                req = DispatchRequest[Key, actions_gen.Action](
+                    key=key, actions=[actions_gen.set(set_)]
+                )
                 requests.append(("/arc/directory/dispatch", req))
         send_requests(self._client, requests)

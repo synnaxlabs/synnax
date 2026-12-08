@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""Cases of the bus integrations: serial, TCP, and UDP."""
+"""Cases of the bus integrations: serial, TCP, UDP, and CAN."""
 
 from abc import abstractmethod
 from collections.abc import Callable
@@ -60,9 +60,9 @@ def wait_for_lines(
 
 
 class BusReadCase[ReadTaskT: ReadTask](SimulatorCase, ReadTaskCase[ReadTaskT]):
-    """Base class for cases that read the line of reading that a bus simulator sends at
-    SAMPLE_RATE: a temperature and a pressure, such as "21.500,101.300", stamped when
-    the line arrives."""
+    """Base class for cases that read the reading that a bus simulator sends at
+    SAMPLE_RATE: a temperature and a pressure, stamped when the reading arrives. By
+    default the reading is a line, such as "21.500,101.300"."""
 
     EVENT_DRIVEN = True
     SAMPLE_RATE = 10 * sy.Rate.HZ
@@ -79,6 +79,18 @@ class BusReadCase[ReadTaskT: ReadTask](SimulatorCase, ReadTaskCase[ReadTaskT]):
         self, *, name: str, device: sy.device.Key, entries: list[sy.bus.ReadEntry]
     ) -> ReadTaskT:
         """Return the read task named name that reads entries from device."""
+
+    def icd(self, name: str) -> sy.ICD:
+        """Return the ICD named name of the reading: one message whose fields are the
+        temperature and the pressure, in that order."""
+        fields: list[sy.icd.TextField] = [
+            sy.icd.DelimitedTextField(name="temperature", position=0),
+            sy.icd.DelimitedTextField(name="pressure", position=1),
+        ]
+        message = sy.icd.Message(
+            name="reading", payload=sy.icd.TextPayload(fields=fields)
+        )
+        return sy.ICD(name=name, messages=[message], framing=sy.icd.DelimitedFraming())
 
     def create(
         self,
@@ -98,17 +110,12 @@ class BusReadCase[ReadTaskT: ReadTask](SimulatorCase, ReadTaskCase[ReadTaskT]):
             )
             for name in ("temperature", "pressure")
         ]
-        fields: list[sy.icd.TextField] = [
-            sy.icd.DelimitedTextField(name="temperature", position=0),
-            sy.icd.DelimitedTextField(name="pressure", position=1),
-        ]
-        message = sy.icd.Message(
-            name="reading", payload=sy.icd.TextPayload(fields=fields)
-        )
-        ic = self.create_test_line_icd(device.name, message)
+        ic = self.client.icds.create(self.icd(device.name))
+        self.track_test_icds([ic])
+        message = ic.messages[0]
         bindings = [
             sy.icd.ReadBinding(field=f.key, channel=ch)
-            for f, ch in zip(fields, self._channels, strict=True)
+            for f, ch in zip(message.payload.fields, self._channels, strict=True)
         ]
         return self.task(
             name=task_name,
@@ -128,8 +135,8 @@ class BusReadCase[ReadTaskT: ReadTask](SimulatorCase, ReadTaskCase[ReadTaskT]):
 
 
 class BusWriteCase[TaskT: Task](SimulatorCase, WriteTaskCase[TaskT]):
-    """Base class for cases that send a setpoint line to a bus simulator for each
-    command, such as "SET,37.25"."""
+    """Base class for cases that send a setpoint to a bus simulator for each command.
+    By default the setpoint is a line, such as "SET,37.25"."""
 
     command_values: list[list[float]] | None = SETPOINTS
     channel_prefix: str
@@ -139,8 +146,6 @@ class BusWriteCase[TaskT: Task](SimulatorCase, WriteTaskCase[TaskT]):
         super().__init__(**kwargs)
         self._channels: list[int] = []
         self._checked = 0
-        # The lines of command_values.
-        self._lines = SETPOINT_LINES
 
     @abstractmethod
     def task(
@@ -151,6 +156,25 @@ class BusWriteCase[TaskT: Task](SimulatorCase, WriteTaskCase[TaskT]):
     @abstractmethod
     def received(self) -> list[str]:
         """Return the lines that the simulator has received, oldest first."""
+
+    def icd(self, name: str) -> sy.ICD:
+        """Return the ICD named name of the setpoint: one message with one field."""
+        field = sy.icd.DelimitedTextField(name="setpoint", position=1)
+        return sy.ICD(
+            name=name,
+            messages=[
+                sy.icd.Message(
+                    name="setpoint",
+                    payload=sy.icd.TextPayload(prefix="SET", fields=[field]),
+                )
+            ],
+            framing=sy.icd.DelimitedFraming(),
+        )
+
+    def line(self, value: float) -> str:
+        """Return the line that the simulator records for the setpoint value: the
+        prefix "SET" and the shortest decimal text of value."""
+        return f"SET,{value}"
 
     def create(
         self,
@@ -168,12 +192,10 @@ class BusWriteCase[TaskT: Task](SimulatorCase, WriteTaskCase[TaskT]):
             index=idx.key,
         )
         self._channels = [cmd]
-        field = sy.icd.DelimitedTextField(name="setpoint", position=1)
-        message = sy.icd.Message(
-            name="setpoint",
-            payload=sy.icd.TextPayload(prefix="SET", fields=[field]),
-        )
-        ic = self.create_test_line_icd(device.name, message)
+        ic = self.client.icds.create(self.icd(device.name))
+        self.track_test_icds([ic])
+        message = ic.messages[0]
+        field = message.payload.fields[0]
         return self.task(
             name=task_name,
             device=device.key,
@@ -196,9 +218,10 @@ class BusWriteCase[TaskT: Task](SimulatorCase, WriteTaskCase[TaskT]):
     def assert_written(self) -> None:
         """Check that the lines since the last check end with the lines of
         command_values."""
+        assert self.command_values is not None
         self._checked += wait_for_lines(
             self.received,
-            self._lines,
+            [self.line(v) for values in self.command_values for v in values],
             since=self._checked,
             timeout=self.COMMAND_TIMEOUT,
         )
@@ -206,5 +229,4 @@ class BusWriteCase[TaskT: Task](SimulatorCase, WriteTaskCase[TaskT]):
     def test_reconfigure_name(self) -> None:
         # New values, so a line of the first round that comes late cannot pass.
         self.command_values = [[62.5], [87.75]]
-        self._lines = ["SET,62.5", "SET,87.75"]
         super().test_reconfigure_name()

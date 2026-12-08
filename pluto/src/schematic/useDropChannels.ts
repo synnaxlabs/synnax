@@ -33,7 +33,7 @@ const specOf = async (
   if (config.variant !== "symbol") return undefined;
   switch (config.spec.type) {
     case "builtin":
-      return Node.BUILT_INS.get(config.spec.name);
+      return Node.BUILTINS.get(config.spec.name);
     case "custom":
       return (await client.schematics.symbols.retrieve({ key: config.spec.key })).data;
     case "missing":

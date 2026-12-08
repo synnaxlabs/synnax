@@ -16,6 +16,7 @@
 #include "x/cpp/thread/rt/rt.h"
 #include "x/cpp/thread/thread.h"
 
+#include "driver/common/common.h"
 #include "driver/journal/journal.h"
 #include "driver/outbox/outbox.h"
 #include "driver/rack/state.h"
@@ -91,11 +92,12 @@ status::Health outbox_stuck(
     return {
         .variant = synnax::status::VARIANT_WARNING,
         .message = OUTBOX_STUCK_MSG,
-        .description = "The Core has not taken an Arc status set for " +
-                       stuck_after.to_string() + ": " + sentence(err) +
-                       " Check that the Driver can reach the Core and that the Core "
-                       "is running. The Driver keeps the sets in " +
-                       dir.string() + " and sends them once the Core takes them.",
+        .description =
+            "The Core has not taken the first Arc status set or range change for " +
+            stuck_after.to_string() + ": " + sentence(err) +
+            " Check that the Driver can reach the Core and that the Core "
+            "is running. The Driver keeps them in " +
+            dir.string() + " and sends them once the Core takes them.",
     };
 }
 
@@ -106,6 +108,7 @@ open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client) {
     auto outbox_cfg = cfg.outbox;
     outbox_cfg.dir = data / OUTBOX_DIR;
     outbox_cfg.statuses = client->statuses;
+    outbox_cfg.ranges = client->ranges;
     outbox_cfg.on_stuck =
         [alert = cfg.outbox_alert,
          dir = outbox_cfg.dir,
@@ -118,7 +121,8 @@ open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client) {
             LOG(WARNING) << health.message << ". " << health.description;
             alert->raise(std::move(health));
         };
-    // The outbox serves only Arc status sets, so the rack runs without it.
+    // The outbox serves only Arc status sets and range calls, so the rack runs
+    // without it.
     auto [outbox, outbox_err] =
         [&]() -> std::pair<std::unique_ptr<outbox::Outbox>, x::errors::Error> {
         std::error_code ec;
@@ -186,14 +190,29 @@ bool Rack::should_exit(
     const bool expired
 ) {
     if (!err) return false;
-    if (!expired && waits_out(err, reconnecting) &&
-        (reconnecting ? this->breaker.wait_unlimited(err) : this->breaker.wait(err)))
-        return false;
+    if (!expired && waits_out(err, reconnecting)) {
+        if (reconnecting) this->warn_while_waiting(err);
+        if (reconnecting ? this->breaker.wait_unlimited(err) : this->breaker.wait(err))
+            return false;
+    }
     // A stop came first, so the error did not stop the rack.
     if (!this->breaker.running()) return true;
     this->run_err = err;
     if (on_shutdown) on_shutdown();
     return true;
+}
+
+void Rack::warn_while_waiting(const x::errors::Error &err) {
+    this->task_manager->set_rack_warning(
+        this->wait_warning.failed(err, x::telem::TimeStamp::now())
+    );
+}
+
+void Rack::reached_core() {
+    this->breaker.reset();
+    this->task_manager->set_rack_warning(
+        this->wait_warning.reached(x::telem::TimeStamp::now())
+    );
 }
 
 Rack::~Rack() {
@@ -245,10 +264,11 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
             cfg.manager
         );
     }
+    this->wait_warning = WaitWarning(cfg.manager.core_warning_delay);
     // A run that lost the Core leaves its tasks running for the next run.
     x::defer::defer close([this] { this->task_manager->close(); });
     while (true) {
-        const auto err = this->task_manager->run([this]() { this->breaker.reset(); });
+        const auto err = this->task_manager->run([this]() { this->reached_core(); });
         if (this->should_exit(err, on_shutdown, true) || !this->breaker.running())
             return;
         // The factories hold the Core version and cluster from startup, so a new one

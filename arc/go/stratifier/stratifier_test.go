@@ -252,7 +252,7 @@ var _ = Describe("Stratify", func() {
 			Expect(diag.Ok()).To(BeFalse())
 			Expect(
 				diag.String(),
-			).To(ContainSubstring("[E5014]: dataflow cycle: cycle detected"))
+			).To(ContainSubstring("[E5014]: flow loop: cycle detected"))
 		})
 
 		It("Should report a cycle across three members", func() {
@@ -269,7 +269,7 @@ var _ = Describe("Stratify", func() {
 			Expect(diag.Ok()).To(BeFalse())
 			Expect(
 				diag.String(),
-			).To(ContainSubstring("[E5014]: dataflow cycle: cycle detected"))
+			).To(ContainSubstring("[E5014]: flow loop: cycle detected"))
 		})
 	})
 

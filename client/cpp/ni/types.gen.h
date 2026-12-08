@@ -381,11 +381,11 @@ struct CommandedAOChannel {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief BuiltInCJC reads the reference temperature from the device's own sensor.
-struct BuiltInCJC {
-    std::string source = "built_in";
+/// @brief BuiltinCJC reads the reference temperature from the device's own sensor.
+struct BuiltinCJC {
+    std::string source = "builtin";
 
-    static BuiltInCJC parse(x::json::Parser parser);
+    static BuiltinCJC parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -411,7 +411,7 @@ struct ChanCJC {
 
 /// @brief CJC is the cold-junction compensation for a thermocouple. The source selects
 /// where the reference temperature comes from.
-using CJC = std::variant<BuiltInCJC, ConstValCJC, ChanCJC>;
+using CJC = std::variant<BuiltinCJC, ConstValCJC, ChanCJC>;
 
 CJC parse_cjc(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const CJC &value);
@@ -877,7 +877,7 @@ struct AIThermocoupleChannel : public BaseAIChannel, public MinMaxVal {
     /// @brief thermocouple_type selects the thermocouple alloy type.
     std::string thermocouple_type = THERMOCOUPLE_TYPE_J;
     /// @brief cjc is the cold-junction compensation applied to the reading.
-    CJC cjc = CJC{std::in_place_type<BuiltInCJC>};
+    CJC cjc = CJC{std::in_place_type<BuiltinCJC>};
 
     static AIThermocoupleChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
