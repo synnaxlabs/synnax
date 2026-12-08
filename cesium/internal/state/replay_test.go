@@ -291,7 +291,8 @@ var _ = Describe("Replay", func() {
 
 	It("Should keep the pointers that replay added to an open segment in the views "+
 		"of readers when a writer that takes it over adds one", func() {
-		records := []log.Record{create(7, 9, 9)}
+		records := make([]log.Record, 0, 7)
+		records = append(records, create(7, 9, 9))
 		for i := range uint32(6) {
 			at := int64(60 + 10*i)
 			records = append(records, commit(1, 3+i, 0, at, at, slot(7, 4*(i+1))))
