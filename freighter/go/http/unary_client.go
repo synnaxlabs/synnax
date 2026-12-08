@@ -144,7 +144,7 @@ func (u *unaryClient[RQ, RS]) Send(
 				return freighter.Context{}, err
 			}
 			httpReq, err := http.NewRequestWithContext(
-				ctx,
+				inCtx,
 				http.MethodPost,
 				"http://"+target.String(),
 				bytes.NewReader(b),

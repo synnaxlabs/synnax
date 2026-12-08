@@ -64,6 +64,10 @@ func UnarySuite(deps unaryDeps) {
 }
 
 func unaryMiddlewareSpecs(deps unaryDeps) {
+	ginkgo.It(
+		"Should send the request under the context a client middleware passes on",
+		sendUnderClientMiddlewareContext(deps),
+	)
 	ginkgo.It("Should correctly call the middleware", callUnaryMiddleware(deps))
 	ginkgo.It(
 		"Should give the middleware the client's address",
@@ -150,5 +154,34 @@ func rejectUnaryWithZeroContext(deps unaryDeps) func(ctx ginkgo.SpecContext) {
 		}))
 		gomega.Expect(client.Send(ctx, addr, Request{ID: 1})).Error().
 			To(gomega.MatchError(ErrCustom))
+	}
+}
+
+func sendUnderClientMiddlewareContext(deps unaryDeps) func(ctx ginkgo.SpecContext) {
+	return func(ctx ginkgo.SpecContext) {
+		server, client, addr := deps()
+		server.BindHandler(
+			func(ctx context.Context, req Request) (Response, error) {
+				return Response{ID: req.ID}, nil
+			},
+		)
+		// the client outlives this spec, so the middleware must stop cancelling
+		var cancelling atomic.Bool
+		cancelling.Store(true)
+		ginkgo.DeferCleanup(func() { cancelling.Store(false) })
+		client.Use(freighter.MiddlewareFunc(func(
+			ctx freighter.Context,
+			next freighter.Next,
+		) (freighter.Context, error) {
+			if !cancelling.Load() {
+				return next(ctx)
+			}
+			cCtx, cancel := context.WithCancel(ctx.Context)
+			cancel()
+			ctx.Context = cCtx
+			return next(ctx)
+		}))
+		gomega.Expect(client.Send(ctx, addr, Request{ID: 1})).Error().
+			To(gomega.MatchError(context.Canceled))
 	}
 }
