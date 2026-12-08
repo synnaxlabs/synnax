@@ -44,7 +44,7 @@ class Base {
     }
 
     void run_internal() {
-        if (!this->thread_name.empty()) x::thread::set_name(this->thread_name.c_str());
+        if (!this->thread_name.empty()) x::thread::set_name(this->thread_name);
         try {
             this->run();
         } catch (const std::exception &e) {
