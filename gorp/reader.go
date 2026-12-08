@@ -30,8 +30,7 @@ import (
 type Reader[K Key, E Entry[K]] struct {
 	// keyCodec encodes K to prefixed pebble keys and decodes the reverse.
 	keyCodec key.Codec[K]
-	// snap is the underlying snapshot this Reader reads through.
-	snap Snapshot
+	snap     Snapshot
 }
 
 // WrapReader wraps the given Snapshot to provide a strongly typed Reader.

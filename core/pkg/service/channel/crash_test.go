@@ -220,7 +220,7 @@ func openEngine(
 	if e.cesium, err = cesium.Open(ctx, "", cesium.WithFS(e.ts)); err != nil {
 		return nil, err
 	}
-	e.closers = append(e.closers, e.cesium.Close, GoRun(ctx, e.cesium.Run))
+	e.closers = append(e.closers, e.cesium.Close, goRun(ctx, e.cesium.Run))
 	if err = e.openServices(ctx, e.store); err != nil {
 		return nil, err
 	}
@@ -236,6 +236,19 @@ func openEngine(
 		return nil, err
 	}
 	return e, nil
+}
+
+// goRun calls run in a goroutine with a child of ctx, and returns a stop that ends the
+// child and returns the error of run. It skips the settle wait of GoRun, which costs
+// milliseconds: a crash run opens an engine for each of thousands of crash images.
+func goRun(ctx context.Context, run func(context.Context) error) func() error {
+	ctx, cancel := context.WithCancel(ctx)
+	errs := make(chan error, 1)
+	go func() { errs <- run(ctx) }()
+	return sync.OnceValue(func() error {
+		cancel()
+		return <-errs
+	})
 }
 
 // openKV opens Pebble on fs, and Gorp on it.
@@ -257,7 +270,7 @@ func (e *crashEngine) openKV(ctx context.Context, fs xfs.FS) (err error) {
 	// Closing Gorp closes the store and Pebble under it.
 	e.store = pebblekv.Wrap(e.pebble, logger)
 	e.db = gorp.Wrap(e.store)
-	e.closers = append(e.closers, e.db.Close, GoRun(ctx, e.db.Run))
+	e.closers = append(e.closers, e.db.Close, goRun(ctx, e.db.Run))
 	return nil
 }
 

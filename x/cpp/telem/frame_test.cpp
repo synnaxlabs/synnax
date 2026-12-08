@@ -211,43 +211,50 @@ TEST(FrameTests, testIteratorWithSTLAlgorithms) {
     ASSERT_EQ(keys[2], 65539);
 }
 
+namespace {
+/// @brief returns a frame of a float channel and a double channel.
+Frame two_channel_frame() {
+    auto f = Frame(2);
+    f.emplace(65537, Series(std::vector<float>{1.0f, 2.0f, 3.0f}));
+    f.emplace(65538, Series(std::vector<double>{4.0, 5.0, 6.0}));
+    return f;
+}
+
+/// @brief expects that the frame of two_channel_frame moved from src to dst.
+void expect_moved(const Frame &src, const Frame &dst) {
+    ASSERT_EQ(dst.size(), 2);
+    ASSERT_EQ(dst.channels->at(0), 65537);
+    ASSERT_EQ(dst.channels->at(1), 65538);
+    ASSERT_EQ(dst.series->at(0).at<float>(0), 1.0f);
+    ASSERT_EQ(dst.series->at(0).at<float>(1), 2.0f);
+    ASSERT_EQ(dst.series->at(0).at<float>(2), 3.0f);
+    ASSERT_EQ(dst.series->at(1).at<double>(0), 4.0);
+    ASSERT_EQ(dst.series->at(1).at<double>(1), 5.0);
+    ASSERT_EQ(dst.series->at(1).at<double>(2), 6.0);
+    ASSERT_EQ(src.channels, nullptr);
+    ASSERT_EQ(src.series, nullptr);
+    ASSERT_EQ(src.size(), 0);
+}
+}
+
 /// @brief it should correctly move construct a frame.
 // NOLINTBEGIN(bugprone-use-after-move): the tests check the moved-from state.
 TEST(FrameTests, testMoveConstructor) {
     // Create a frame with data
-    auto f1 = Frame(2);
-    f1.emplace(65537, Series(std::vector<float>{1.0f, 2.0f, 3.0f}));
-    f1.emplace(65538, Series(std::vector<double>{4.0, 5.0, 6.0}));
+    auto f1 = two_channel_frame();
     ASSERT_EQ(f1.size(), 2);
     ASSERT_EQ(f1.channels->at(0), 65537);
     ASSERT_EQ(f1.series->at(0).at<float>(0), 1.0f);
 
     // Move construct from f1
     auto f2 = std::move(f1);
-
-    // f2 should have the data
-    ASSERT_EQ(f2.size(), 2);
-    ASSERT_EQ(f2.channels->at(0), 65537);
-    ASSERT_EQ(f2.channels->at(1), 65538);
-    ASSERT_EQ(f2.series->at(0).at<float>(0), 1.0f);
-    ASSERT_EQ(f2.series->at(0).at<float>(1), 2.0f);
-    ASSERT_EQ(f2.series->at(0).at<float>(2), 3.0f);
-    ASSERT_EQ(f2.series->at(1).at<double>(0), 4.0);
-    ASSERT_EQ(f2.series->at(1).at<double>(1), 5.0);
-    ASSERT_EQ(f2.series->at(1).at<double>(2), 6.0);
-
-    // f1 should be empty (moved-from state)
-    ASSERT_EQ(f1.channels, nullptr);
-    ASSERT_EQ(f1.series, nullptr);
-    ASSERT_EQ(f1.size(), 0);
+    expect_moved(f1, f2);
 }
 
 /// @brief it should correctly move assign a frame.
 TEST(FrameTests, testMoveAssignment) {
     // Create source frame with data
-    auto f1 = Frame(2);
-    f1.emplace(65537, Series(std::vector<float>{1.0f, 2.0f, 3.0f}));
-    f1.emplace(65538, Series(std::vector<double>{4.0, 5.0, 6.0}));
+    auto f1 = two_channel_frame();
     ASSERT_EQ(f1.size(), 2);
 
     // Create destination frame with different data
@@ -257,22 +264,7 @@ TEST(FrameTests, testMoveAssignment) {
 
     // Move assign f1 to f2
     f2 = std::move(f1);
-
-    // f2 should now have f1's data
-    ASSERT_EQ(f2.size(), 2);
-    ASSERT_EQ(f2.channels->at(0), 65537);
-    ASSERT_EQ(f2.channels->at(1), 65538);
-    ASSERT_EQ(f2.series->at(0).at<float>(0), 1.0f);
-    ASSERT_EQ(f2.series->at(0).at<float>(1), 2.0f);
-    ASSERT_EQ(f2.series->at(0).at<float>(2), 3.0f);
-    ASSERT_EQ(f2.series->at(1).at<double>(0), 4.0);
-    ASSERT_EQ(f2.series->at(1).at<double>(1), 5.0);
-    ASSERT_EQ(f2.series->at(1).at<double>(2), 6.0);
-
-    // f1 should be empty (moved-from state)
-    ASSERT_EQ(f1.channels, nullptr);
-    ASSERT_EQ(f1.series, nullptr);
-    ASSERT_EQ(f1.size(), 0);
+    expect_moved(f1, f2);
 }
 
 /// @brief it should correctly move assign an empty frame.

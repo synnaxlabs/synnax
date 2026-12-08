@@ -109,7 +109,7 @@ class HTTPReadTaskCase(SimulatorCase, ReadTaskCase[sy.http.ReadTask]):
                 self.client, channel_keys, duration=duration * 1.25, frame_size=1
             )
 
-        end_time = sy.TimeStamp.now()
+        end_time = sy.Timestamp.now()
         expected_samples = int(task.config.rate * duration.seconds)
         time_range = sy.TimeRange(start_time, end_time)
         for key in channel_keys:

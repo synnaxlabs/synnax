@@ -22,7 +22,7 @@ var _ = Describe("Lookup values and holders", func() {
 		txn *scope
 	)
 	BeforeEach(func() {
-		l = index.NewLookup[*scope, int, string]()
+		l = index.NewLookup[*scope, int, string](index.DefaultRetained)
 		insert, finish := l.Populate()
 		insert(1, "a")
 		insert(2, "b")
@@ -59,7 +59,7 @@ var _ = Describe("Lookup values and holders", func() {
 		})
 
 		It("Should return the error of a failed load", func() {
-			failed := index.NewLookup[*scope, int, string]()
+			failed := index.NewLookup[*scope, int, string](index.DefaultRetained)
 			_, finish := failed.Populate()
 			finish(errLoad)
 			Expect(failed.Value(nil, 1)).Error().To(MatchError(errLoad))
@@ -100,7 +100,7 @@ var _ = Describe("Lookup values and holders", func() {
 		})
 
 		It("Should return the error of a failed load", func() {
-			failed := index.NewLookup[*scope, int, string]()
+			failed := index.NewLookup[*scope, int, string](index.DefaultRetained)
 			_, finish := failed.Populate()
 			finish(errLoad)
 			Expect(failed.Holder(nil, "a", nil)).Error().To(MatchError(errLoad))

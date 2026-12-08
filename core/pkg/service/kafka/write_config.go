@@ -91,7 +91,7 @@ func (r writeResolver) hash(
 
 // checkReferences checks each enabled target of cfg against its ICD and its channels,
 // read through snap, as resolve does for a config that lifts nothing. It also refuses a
-// target with no bindings of a message with no fields, which resolve saves.
+// target with no bindings, which resolve saves as a draft.
 func (r writeResolver) checkReferences(
 	ctx context.Context,
 	snap gorp.Snapshot,

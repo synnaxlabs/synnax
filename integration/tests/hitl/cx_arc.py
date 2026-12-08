@@ -112,7 +112,7 @@ class CXArcLoopMove(CXArcLoopOnServer2):
 
     def _move(self) -> None:
         self.log("Testing: the loop runs again after the Arc moves to the Core")
-        self._move_start = int(sy.TimeStamp.now())
+        self._move_start = int(sy.Timestamp.now())
         tsk = self.client.arcs.update_task(
             self._arc(self.arc_name).arc_key,
             rack=self.client.racks.retrieve_embedded_rack().key,
@@ -122,7 +122,7 @@ class CXArcLoopMove(CXArcLoopOnServer2):
         # A start also reaches an Arc that did not move, so only a loop that runs with
         # server-2 down shows the Core's Driver runs it.
         self._server2.stop()
-        self._move_end = int(sy.TimeStamp.now())
+        self._move_end = int(sy.Timestamp.now())
 
 
 def create_loop_tasks(

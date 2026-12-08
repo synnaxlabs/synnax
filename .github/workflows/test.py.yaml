@@ -230,8 +230,11 @@ jobs:
             { echo "::error::Run scripts/fix.sh to format the changed files."; exit 1; }
 
       # Windows and macOS rows exist only in full runs (nightly and release), so mypy
-      # checks each OS's stubs there and the Linux stubs on other runs.
+      # checks each OS's stubs there and the Linux stubs on other runs. Both Windows
+      # rows use the same stubs, and a Windows ARM row can lack dev dependencies that
+      # have no wheel for it, so only the x64 row checks them when both run.
       - name: Check types
+        if: runner.os != 'Windows' || runner.arch != 'ARM64' || !inputs.windows
         shell: bash
         env:
           TYPE_CHECK_DIR: ${{ inputs.type_check_dir }}

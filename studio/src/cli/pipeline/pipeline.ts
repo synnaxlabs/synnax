@@ -181,18 +181,18 @@ export interface RenderRunOptions {
 }
 
 /**
- * withBundle bundles the Remotion entry, serving captureDir as its public dir, and runs
- * render against the bundle's serve URL. The bundle holds a copy of every captured
- * frame, so it is deleted when render settles.
+ * withBundle bundles the Remotion entry, serving captureDir as its public dir when one
+ * is given, and runs render against the bundle's serve URL. The bundle holds a copy of
+ * every captured frame, so it is deleted when render settles.
  */
 const withBundle = async (
-  captureDir: string,
+  captureDir: string | null,
   render: (serveUrl: string) => Promise<void>,
 ): Promise<void> => {
   const src = path.resolve(import.meta.dirname, "../..");
   const serveUrl = await bundle({
     entryPoint: path.join(src, "remotion/entry.ts"),
-    publicDir: captureDir,
+    publicDir: captureDir ?? undefined,
     webpackOverride: (config) => ({
       ...config,
       resolve: {
@@ -329,7 +329,7 @@ export const runFilmStills = async (opts: FilmStillsOptions): Promise<string[]> 
 const MAIL = { imageFormat: "jpeg", jpegQuality: 85, scale: 2 } as const;
 
 export interface MailStill {
-  /** source is a still in the bundle's public dir. */
+  /** source is the URL of the still. */
   source: string;
   /** width is the width of the still in CSS pixels. */
   width: number;
@@ -343,11 +343,11 @@ export interface MailStill {
 }
 
 /**
- * runMailStills renders each still in `dir` as a window on the hero gradient, or as a
- * feature image of its region.
+ * runMailStills renders each still as a window on the hero gradient, or as a feature
+ * image of its region.
  */
-export const runMailStills = async (dir: string, stills: MailStill[]): Promise<void> =>
-  await withBundle(dir, async (serveUrl) => {
+export const runMailStills = async (stills: MailStill[]): Promise<void> =>
+  await withBundle(null, async (serveUrl) => {
     for (const { source, width, region, output } of stills) {
       const [id, inputProps]: [string, HeroProps | StillShotProps] =
         region == null
