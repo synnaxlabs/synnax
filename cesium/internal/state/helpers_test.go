@@ -25,9 +25,9 @@ import (
 )
 
 // appended holds the entries that a state appends to its log, and the snapshots that it
-// hands to its OnHead hook. Once s is set, it acts as the log for Reserves: it hands s
-// each one as durable at the next sequence, or as refused with refusal when that is
-// set.
+// hands to its OnHead hook. Once s is set, it acts as the log for Reserves and
+// Tombstones: it hands s each such entry as durable at the next sequence, or as refused
+// with refusal when that is set.
 type appended struct {
 	mu      sync.Mutex
 	entries [][]byte
@@ -72,7 +72,7 @@ func (a *appended) last() uint64 {
 	return a.seq
 }
 
-// refuse makes a refuse each later Reserve with err.
+// refuse makes a refuse each later Reserve and Tombstone entry with err.
 func (a *appended) refuse(err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -90,6 +90,27 @@ func (a *appended) switched() []*state.Snapshot {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return append([]*state.Snapshot(nil), a.heads...)
+}
+
+// tombstones returns the Tombstone records of each appended entry that holds one, in
+// order.
+func (a *appended) tombstones() [][]log.Tombstone {
+	GinkgoHelper()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var out [][]log.Tombstone
+	for _, b := range a.entries {
+		var entry []log.Tombstone
+		for _, r := range decode(b) {
+			if t, ok := r.(*log.Tombstone); ok {
+				entry = append(entry, *t)
+			}
+		}
+		if len(entry) > 0 {
+			out = append(out, entry)
+		}
+	}
+	return out
 }
 
 // seals returns the Seal records of the appended entries, in order.
@@ -125,7 +146,9 @@ func (a *appended) append(e *log.Entry) {
 		return
 	}
 	records := decode(b)
-	if _, ok := records[0].(*log.Reserve); !ok {
+	switch records[0].(type) {
+	case *log.Reserve, *log.Tombstone:
+	default:
 		return
 	}
 	if a.refusal != nil {
@@ -136,7 +159,7 @@ func (a *appended) append(e *log.Entry) {
 	Expect(a.s.Durable(a.seq, records)).To(Succeed())
 }
 
-// decode returns the records of the entry b.
+// decode returns a copy of each record of the entry b, since the decoder reuses them.
 func decode(b []byte) []log.Record {
 	GinkgoHelper()
 	var (
@@ -149,7 +172,7 @@ func decode(b []byte) []log.Record {
 		if !ok {
 			return out
 		}
-		out = append(out, r)
+		out = append(out, log.Clone(r))
 	}
 }
 

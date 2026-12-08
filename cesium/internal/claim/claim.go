@@ -41,18 +41,28 @@ type HeldError struct {
 	resize  bool
 }
 
+// NewHeldError returns the refusal of refused, which a claim of timeRange with holders
+// reaches. The refusal of a resize also matches validate.ErrValidation.
+func NewHeldError(
+	timeRange, refused telem.TimeRange,
+	holders []any,
+	resize bool,
+) HeldError {
+	return HeldError{
+		TimeRange: timeRange,
+		Holders:   holders,
+		Reached:   refused.Intersection(timeRange),
+		resize:    resize,
+	}
+}
+
 // heldBy returns the refusal of tr, which r holds.
 func heldBy[R any](r *region[R], tr telem.TimeRange, resize bool) HeldError {
 	holders := make([]any, 0, len(r.claims))
 	for c := range r.claims {
 		holders = append(holders, c.holder)
 	}
-	return HeldError{
-		TimeRange: r.timeRange,
-		Holders:   holders,
-		Reached:   tr.Intersection(r.timeRange),
-		resize:    resize,
-	}
+	return NewHeldError(r.timeRange, tr, holders, resize)
 }
 
 func (e HeldError) Error() string {
@@ -376,11 +386,7 @@ func (c *Claim[R]) Reach(end telem.TimeStamp) error {
 // resize sets the time range of r to grown. The caller must hold s.mu.
 func (s *Set[R]) resize(r *region[R], grown telem.TimeRange) error {
 	if h := s.holdAt(grown); h != nil {
-		return HeldError{
-			TimeRange: h.timeRange,
-			Reached:   grown.Intersection(h.timeRange),
-			resize:    true,
-		}
+		return NewHeldError(h.timeRange, grown, nil, true)
 	}
 	for _, o := range s.regions {
 		if o == r || (o.bounded && !r.bounded) {

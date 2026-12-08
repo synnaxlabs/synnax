@@ -101,6 +101,26 @@ func (rd *Reader) Read(r io.ReaderAt, s Committed, p []byte, off int64) error {
 	return nil
 }
 
+// Stamp returns stamp i of the samples of s, a clock segment in r, that start at stream
+// offset off. It reads the stamp through rd as Read does, or as ReadStored does when rd
+// is nil.
+func (s *Committed) Stamp(rd *Reader, r io.ReaderAt, off int64, i int) (int64, error) {
+	var b [stampSize]byte
+	if err := s.read(rd, r, b[:], off+int64(i)*stampSize); err != nil {
+		return 0, err
+	}
+	return int64(binary.LittleEndian.Uint64(b[:])), nil
+}
+
+// read reads len(p) stream bytes from stream offset off of s in r, through rd as Read
+// does, or as ReadStored does when rd is nil.
+func (s *Committed) read(rd *Reader, r io.ReaderAt, p []byte, off int64) error {
+	if rd == nil {
+		return s.ReadStored(r, p, off)
+	}
+	return rd.Read(r, *s, p, off)
+}
+
 // hold makes rd hold the checked block of s from stream offset start to end, through
 // the cache for a probe.
 func (rd *Reader) hold(r io.ReaderAt, s Committed, start, end int64, probe bool) error {
@@ -137,7 +157,7 @@ func (rd *Reader) fill(
 		rd.cached = nil
 	}
 	if rd.buf == nil {
-		rd.buf = make([]byte, BlockSize+VariableTrailer)
+		rd.buf = make([]byte, BlockSize+variableTrailer)
 	}
 	if err := rd.readChecked(r, s, start, rd.buf[:size]); err != nil {
 		return err
@@ -150,12 +170,12 @@ func (rd *Reader) fill(
 	return nil
 }
 
-// Reset drops the block that rd holds, so the next read of it reads it from the cache
-// or checks it again, and forgets where the last read ended. A caller resets a reader
-// when it is done with it, which lets the cache drop the block.
+// Reset makes rd as a new reader: it drops the block that rd holds, forgets where the
+// last read ended, and uses the cache again. A caller resets a reader when it is done
+// with it, which lets the cache drop the block.
 func (rd *Reader) Reset() {
 	rd.release()
-	rd.held.size, rd.end.id = 0, 0
+	rd.held.size, rd.end.id, rd.cacheOff = 0, 0, false
 }
 
 // release drops the hold of rd on its cached block.

@@ -24,8 +24,9 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// entry is the size of a block in the cache: the stream bytes and room for a trailer.
-const entry = segment.BlockSize + segment.VariableTrailer
+// entry is the size of a block in the cache: the stream bytes and room for a trailer of
+// 16 bytes.
+const entry = segment.BlockSize + 16
 
 // nestedReader runs during before its first read.
 type nestedReader struct {
@@ -244,6 +245,17 @@ var _ = Describe("Cache", func() {
 		Expect(rd.Read(h, com, p, segment.BlockSize-8)).To(Succeed())
 		rd.Reset()
 		Expect(rd.Read(h, com, p, segment.BlockSize)).To(Succeed())
+		Expect(probe(cache, r, block(1))).To(Succeed())
+		Expect(r.reads).To(BeZero())
+	})
+
+	It("Should use the cache again after a reset", func() {
+		cache := segment.NewCache(4 * entry)
+		rd := segment.NewReader(cache)
+		p := make([]byte, 8)
+		rd.UseCache(false)
+		rd.Reset()
+		Expect(rd.Read(h, com, p, block(1))).To(Succeed())
 		Expect(probe(cache, r, block(1))).To(Succeed())
 		Expect(r.reads).To(BeZero())
 	})

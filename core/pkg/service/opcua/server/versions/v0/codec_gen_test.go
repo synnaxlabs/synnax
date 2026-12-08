@@ -31,7 +31,7 @@ var (
 	fullyPopulatedSecuredChannel = v0.SecuredChannel{
 		Policy:            v0.SecurityPolicy("Basic128Rsa15"),
 		ClientCertificate: new(certificate.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
-		ServerTrust:       v0.ServerTrust{Variant: v0.FirstUseServerTrust{}},
+		ServerTrust:       v0.Trust{Variant: v0.FirstUseTrust{}},
 	}
 	fullyPopulatedRead = v0.Read{
 		Key:     "test_1",
@@ -136,7 +136,7 @@ var _ = Describe("Codec", func() {
 			Entry("zero values", v0.SecuredChannel{
 				Policy:            v0.SecurityPolicy(""),
 				ClientCertificate: nil,
-				ServerTrust:       v0.ServerTrust{Variant: v0.FirstUseServerTrust{}},
+				ServerTrust:       v0.Trust{Variant: v0.FirstUseTrust{}},
 			}),
 		)
 	})
@@ -234,22 +234,22 @@ var _ = Describe("Codec", func() {
 			}),
 		)
 	})
-	Describe("ServerTrust", func() {
+	Describe("Trust", func() {
 		DescribeTable("should round-trip encode and decode",
-			func(original v0.ServerTrust) {
+			func(original v0.Trust) {
 				w := orc.NewWriter(0)
 				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v0.ServerTrust
+				var decoded v0.Trust
 				r := orc.NewReader(nil)
 				r.ResetBytes(w.Bytes())
 				Expect(decoded.DecodeOrc(r)).To(Succeed())
 				Expect(decoded).To(Equal(original))
 			},
-			Entry("first_use variant", v0.ServerTrust{Variant: v0.FirstUseServerTrust{}}),
-			Entry("pinned variant", v0.ServerTrust{Variant: v0.PinnedServerTrust{
+			Entry("first_use variant", v0.Trust{Variant: v0.FirstUseTrust{}}),
+			Entry("pinned variant", v0.Trust{Variant: v0.PinnedTrust{
 				Certificate: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			}}),
-			Entry("validation_disabled variant", v0.ServerTrust{Variant: v0.ValidationDisabledServerTrust{}}),
+			Entry("validation_disabled variant", v0.Trust{Variant: v0.ValidationDisabledTrust{}}),
 		)
 	})
 	Describe("Unresolved", func() {
@@ -428,8 +428,8 @@ func BenchmarkEncodeDecodeServer(b *testing.B) {
 	}
 }
 
-func BenchmarkEncodeDecodeServerTrust(b *testing.B) {
-	seed := v0.ServerTrust{Variant: v0.FirstUseServerTrust{}}
+func BenchmarkEncodeDecodeTrust(b *testing.B) {
+	seed := v0.Trust{Variant: v0.FirstUseTrust{}}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
 	for b.Loop() {
@@ -437,7 +437,7 @@ func BenchmarkEncodeDecodeServerTrust(b *testing.B) {
 		if err := seed.EncodeOrc(w); err != nil {
 			b.Fatal(err)
 		}
-		var decoded v0.ServerTrust
+		var decoded v0.Trust
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -644,7 +644,7 @@ func FuzzDecodeSecuredChannel(f *testing.F) {
 		seed := v0.SecuredChannel{
 			Policy:            v0.SecurityPolicy(""),
 			ClientCertificate: nil,
-			ServerTrust:       v0.ServerTrust{Variant: v0.FirstUseServerTrust{}},
+			ServerTrust:       v0.Trust{Variant: v0.FirstUseTrust{}},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -830,9 +830,9 @@ func FuzzDecodeServer(f *testing.F) {
 	})
 }
 
-func FuzzDecodeServerTrust(f *testing.F) {
+func FuzzDecodeTrust(f *testing.F) {
 	{
-		seed := v0.ServerTrust{Variant: v0.FirstUseServerTrust{}}
+		seed := v0.Trust{Variant: v0.FirstUseTrust{}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -840,7 +840,7 @@ func FuzzDecodeServerTrust(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v0.ServerTrust{Variant: v0.PinnedServerTrust{
+		seed := v0.Trust{Variant: v0.PinnedTrust{
 			Certificate: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		}}
 		w := orc.NewWriter(0)
@@ -850,7 +850,7 @@ func FuzzDecodeServerTrust(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v0.ServerTrust{Variant: v0.ValidationDisabledServerTrust{}}
+		seed := v0.Trust{Variant: v0.ValidationDisabledTrust{}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -858,7 +858,7 @@ func FuzzDecodeServerTrust(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v0.ServerTrust
+		var decoded v0.Trust
 		r := orc.NewReader(nil)
 		r.ResetBytes(data)
 		if err := decoded.DecodeOrc(r); err != nil {
@@ -868,7 +868,7 @@ func FuzzDecodeServerTrust(f *testing.F) {
 		if err := decoded.EncodeOrc(w1); err != nil {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
-		var redecoded v0.ServerTrust
+		var redecoded v0.Trust
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

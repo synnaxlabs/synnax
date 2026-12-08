@@ -57,7 +57,7 @@ class NIAnalogReadForms(NIRackCase):
             self.verify_resistance_inputs,
             self.verify_rtd_inputs,
             self.verify_strain_gauge_inputs,
-            self.verify_temperature_built_in_sensor_inputs,
+            self.verify_temperature_builtin_sensor_inputs,
             self.verify_thermocouple_inputs,
             self.verify_torque_bridge_table_inputs,
             self.verify_torque_bridge_two_point_linear_inputs,
@@ -585,38 +585,38 @@ class NIAnalogReadForms(NIRackCase):
             strain_configuration="QuarterBridgeI",
         )
 
-    def verify_temperature_built_in_sensor_inputs(
+    def verify_temperature_builtin_sensor_inputs(
         self, ni_ai: AnalogRead, *, device_name: str
     ) -> None:
         """Validate Temperature Built-In Sensor inputs"""
         self.log("Configuring channels of type Temperature Built-In Sensor")
-        channel_type = analog_input.TemperatureBuiltInSensor
+        channel_type = analog_input.TemperatureBuiltinSensor
 
         ni_ai.add_channel(
-            name="TempBuiltIn_1",
+            name="TempBuiltin_1",
             chan_type=channel_type,
             device=device_name,
         )
         ni_ai.add_channel(
-            name="TempBuiltIn_2",
+            name="TempBuiltin_2",
             chan_type=channel_type,
             device=device_name,
             temperature_units="DegC",
         )
         ni_ai.add_channel(
-            name="TempBuiltIn_3",
+            name="TempBuiltin_3",
             chan_type=channel_type,
             device=device_name,
             temperature_units="DegF",
         )
         ni_ai.add_channel(
-            name="TempBuiltIn_4",
+            name="TempBuiltin_4",
             chan_type=channel_type,
             device=device_name,
             temperature_units="Kelvins",
         )
         ni_ai.add_channel(
-            name="TempBuiltIn_5",
+            name="TempBuiltin_5",
             chan_type=channel_type,
             device=device_name,
             temperature_units="DegR",

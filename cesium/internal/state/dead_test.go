@@ -81,6 +81,18 @@ var _ = Describe("Dead", func() {
 			durable(&log.Drop{Key: 6})
 			return []uint64{3}
 		}),
+		Entry("a Tombstone that empties a sealed segment", func() []uint64 {
+			durable(&log.Tombstone{Key: 6, Start: 0, End: 100})
+			durable(&log.Tombstone{Key: 5, Start: 0, End: 35})
+			return []uint64{2}
+		}),
+		Entry("the Seal of a segment that a Tombstone emptied", func() []uint64 {
+			durable(&log.Tombstone{Key: 6, Start: 0, End: 100})
+			seal := log.Seal{Segment: 3, Length: 12, TailCRC: 3}
+			Eventually(a.seals).Should(Equal([]log.Seal{seal}))
+			durable(&seal)
+			return []uint64{3}
+		}),
 		Entry("the Seal of a segment with no durable pointer", func() []uint64 {
 			durable(create(7, 9, 9), &log.Seal{Segment: 7})
 			return []uint64{7}

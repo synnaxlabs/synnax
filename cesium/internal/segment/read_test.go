@@ -10,6 +10,7 @@
 package segment_test
 
 import (
+	"encoding/binary"
 	"io"
 	"testing"
 
@@ -317,6 +318,34 @@ var _ = Describe("Reader", func() {
 					Expect(com.ReadError(io.EOF, 100)).To(short)
 					Expect(com.ReadError(io.ErrUnexpectedEOF, 100)).To(short)
 				},
+			)
+
+			DescribeTable("Should read a stamp as Read reads it",
+				func(checked bool) {
+					var stream []byte
+					for i := range 2 * segment.BlockSize / 8 {
+						stream = binary.LittleEndian.AppendUint64(stream, uint64(i)*10)
+					}
+					com := write(cfg, stream)
+					if !checked {
+						rd = nil
+					}
+					// The first and last stamps of each block.
+					n := int64(segment.BlockSize / 8)
+					for _, i := range []int64{0, n - 1, n, 2*n - 1} {
+						Expect(com.Stamp(rd, h, 0, int(i))).
+							To(Equal(i*10), "stamp %d", i)
+					}
+					bad := &flipReader{ReaderAt: h, at: 80, left: -1}
+					if checked {
+						Expect(com.Stamp(rd, bad, 0, 10)).Error().
+							To(MatchError(place.ErrCorrupt))
+					} else {
+						Expect(com.Stamp(rd, bad, 0, 10)).To(Equal(int64(101)))
+					}
+				},
+				Entry("checked", true),
+				Entry("as stored with a nil reader", false),
 			)
 
 			It("Should return a read error that is not corruption as it is", func() {

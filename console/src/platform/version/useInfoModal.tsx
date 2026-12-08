@@ -18,6 +18,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { CSS } from "@/platform/css";
 import { License } from "@/platform/license";
 import { Modals } from "@/platform/modals";
+import { format } from "@/platform/version/format";
 import { Update } from "@/platform/version/Update";
 import { Session } from "@/session";
 
@@ -37,7 +38,7 @@ const Info = () => {
             <Logo.Logo variant="title" className={CSS.BE("version-info", "logo")} />
           </a>
           <Text.Text level="h3" weight={350}>
-            Console v{version}
+            Console {version != null && format(version)}
           </Text.Text>
         </Flex.Box>
         <Update />

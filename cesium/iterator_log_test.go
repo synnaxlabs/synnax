@@ -241,32 +241,37 @@ func (f *refuseFS) Remove(name string) error {
 }
 
 var _ = Describe("Reads on the pointer log", func() {
-	It("Should close a read with no error when the unlink of a segment that it kept "+
-		"and the removal of its directory fail, send each failure to the error "+
-		"handler, and leave the key torn until a Delete removes its directory", func(
-		ctx SpecContext,
-	) {
-		fs := newRefuseFS(xfs.NewMem())
-		errs := make(chan error, 10)
-		db := mustOpenDBOnFS(
+	// keptRead opens a DB on a refuseFS whose error handler sends to errs, writes two
+	// segments to data, and opens a read of data that loads both.
+	type keptRead struct {
+		db        *cesium.DB
+		fs        *refuseFS
+		errs      chan error
+		idx, data cesium.ChannelKey
+		iter      *cesium.Iterator
+	}
+	openKeptRead := func(ctx SpecContext) keptRead {
+		GinkgoHelper()
+		r := keptRead{fs: newRefuseFS(xfs.NewMem()), errs: make(chan error, 10)}
+		r.db = mustOpenDBOnFS(
 			ctx,
-			fs,
+			r.fs,
 			cesium.WithPointerLog(),
-			cesium.WithErrorHandler(func(err error) { errs <- err }),
+			cesium.WithErrorHandler(func(err error) { r.errs <- err }),
 		)
-		idx, data := GenerateChannelKey(), GenerateChannelKey()
-		keys := []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
+		r.idx, r.data = GenerateChannelKey(), GenerateChannelKey()
+		keys := []cesium.ChannelKey{r.idx, r.data}
+		Expect(r.db.CreateChannel(
 			ctx,
 			cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
+				Key: r.idx, IsIndex: true, DataType: telem.TimestampT,
 			},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			cesium.Channel{Key: r.data, Index: r.idx, DataType: telem.Int64T},
 		)).To(Succeed())
 		for _, start := range []telem.TimeStamp{10, 20} {
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			w := MustSucceed(r.db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
-				Clock:    idx,
+				Clock:    r.idx,
 				Start:    start * telem.SecondTS,
 			}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
@@ -276,37 +281,66 @@ var _ = Describe("Reads on the pointer log", func() {
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Close()).To(Succeed())
 		}
-		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+		r.iter = MustSucceed(r.db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
-			Channels: []cesium.ChannelKey{data},
+			Channels: []cesium.ChannelKey{r.data},
 		}))
-		Expect(iter.SeekFirst()).To(BeTrue())
-		deleteKeys(db, data)
-		prefix := strconv.FormatUint(uint64(data), 10)
-		fs.prefix.Store(&prefix)
-		Expect(iter.Close()).To(Succeed())
-		Eventually(errs).Should(Receive(SatisfyAll(
+		Expect(r.iter.SeekFirst()).To(BeTrue())
+		return r
+	}
+
+	It("Should close a read with no error when the unlink of a segment that it kept "+
+		"after a range delete fails, and send the failure to the error handler",
+		func(ctx SpecContext) {
+			r := openKeptRead(ctx)
+			Expect(r.db.DeleteTimeRange(
+				ctx,
+				[]cesium.ChannelKey{r.data},
+				telem.TimeStamp(0).Range(15*telem.SecondTS),
+			)).To(Succeed())
+			prefix := strconv.FormatUint(uint64(r.data), 10) + "/"
+			r.fs.prefix.Store(&prefix)
+			Expect(r.iter.Close()).To(Succeed())
+			Eventually(r.errs).Should(Receive(SatisfyAll(
+				MatchError(errRemoveRefused),
+				MatchError(ContainSubstring(
+					"failed to unlink the file of a dead segment",
+				)),
+			)))
+		})
+
+	It("Should close a read with no error when the unlink of a segment that it kept "+
+		"and the removal of its directory fail, send each failure to the error "+
+		"handler, and leave the key torn until a Delete removes its directory", func(
+		ctx SpecContext,
+	) {
+		r := openKeptRead(ctx)
+		deleteKeys(r.db, r.data)
+		prefix := strconv.FormatUint(uint64(r.data), 10)
+		r.fs.prefix.Store(&prefix)
+		Expect(r.iter.Close()).To(Succeed())
+		Eventually(r.errs).Should(Receive(SatisfyAll(
 			MatchError(errRemoveRefused),
 			MatchError(ContainSubstring("failed to unlink the file of a dead segment")),
 		)))
-		Eventually(errs).Should(Receive(SatisfyAll(
+		Eventually(r.errs).Should(Receive(SatisfyAll(
 			MatchError(errRemoveRefused),
 			beMarked(cesium.ErrRemoveFailed),
 			MatchError(ContainSubstring(prefix)),
 		)))
-		Expect(db.CreateChannel(
+		Expect(r.db.CreateChannel(
 			ctx,
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			cesium.Channel{Key: r.data, Index: r.idx, DataType: telem.Int64T},
 		)).To(MatchError(ContainSubstring("its delete has not finished")))
-		Eventually(db.Keys).Should(ContainElement(HaveField("Key", data)))
-		fs.prefix.Store(nil)
-		deleteKeys(db, data)
-		Eventually(func() bool { return MustSucceed(fs.Exists(prefix)) }).
+		Eventually(r.db.Keys).Should(ContainElement(HaveField("Key", r.data)))
+		r.fs.prefix.Store(nil)
+		deleteKeys(r.db, r.data)
+		Eventually(func() bool { return MustSucceed(r.fs.Exists(prefix)) }).
 			Should(BeFalse())
 		Eventually(func(ctx SpecContext) error {
-			return db.CreateChannel(
+			return r.db.CreateChannel(
 				ctx,
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+				cesium.Channel{Key: r.data, Index: r.idx, DataType: telem.Int64T},
 			)
 		}).WithContext(ctx).Should(Succeed())
 	})

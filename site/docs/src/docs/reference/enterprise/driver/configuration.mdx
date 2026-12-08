@@ -231,11 +231,12 @@ The file cannot hold comments.
 
 The `integrations` list replaces the default list.
 
-A Driver with no API key logs in once with `username` and `password`, creates a rack and
-its API key, and saves the key in the state file. An upgraded Driver that saved a rack
-before does this at its first start and keeps its rack. If that user cannot create
-racks, the Driver keeps logging in with the password and tries again at each start. Once
-a key is saved, the Driver ignores a username and password and logs a warning.
+A Driver with no API key logs in once with `username` and `password`, registers itself
+in the Core, creates its API key, and saves the key in the state file. An upgraded
+Driver that registered before does this at its first start and keeps its registration.
+If that user cannot create Drivers, the Driver keeps logging in with the password and
+tries again at each start. Once a key is saved, the Driver ignores a username and
+password and logs a warning.
 
 <Divider.Divider x />
 
@@ -256,17 +257,17 @@ names.
 </Field.Item>
 
 <Field.Item name="api_key" default='""'>
-  The API key of the Driver's rack. The Driver logs in as that rack.
+  The API key of the Driver. The Driver logs in with it.
 </Field.Item>
 
 <Field.Item name="username" default="synnax">
-  The username to log in with once, to create a rack and its API key. Ignored when an
-  API key is set.
+  The username to log in with once, to register the Driver and create its API key.
+  Ignored when an API key is set.
 </Field.Item>
 
 <Field.Item name="password" default="seldon">
-  The password to log in with once, to create a rack and its API key. Ignored when an
-  API key is set.
+  The password to log in with once, to register the Driver and create its API key.
+  Ignored when an API key is set.
 </Field.Item>
 
 <Field.Item name="secure" default="false">
@@ -292,7 +293,7 @@ names.
 
 <Field.Item name="clock_skew_threshold" default="1000000000">
   The difference between the clock of the computer and the clock of the Core above which
-  the rack status shows the warning [Clock out of sync with the
+  the Driver status shows the warning [Clock out of sync with the
   Core](/reference/enterprise/troubleshooting#clock-out-of-sync-with-the-core). A plain
   number is in nanoseconds. In the configuration file, it goes in `connection`.
 </Field.Item>
@@ -367,7 +368,7 @@ names.
 
 <Field.Item name="outbox_stuck_after" default="300">
   The time, or number of seconds, that the Core can refuse the first waiting Arc status
-  set or range change before the rack status shows "Outbox stuck". Use a value greater
+  set or range change before the Driver status shows "Outbox stuck". Use a value greater
   than 0. In the configuration file, it goes in `outage`.
 </Field.Item>
 
@@ -398,7 +399,7 @@ names.
 </Field.Item>
 
 <Field.Item name="core_warning_delay" default="30">
-  The number of seconds that a task or the rack retries a Core error before its status
+  The number of seconds that a task or the Driver retries a Core error before its status
   warns "Failed to reach the Core". That warning clears once the Core has answered for
   that long again. A missing or expired license warns "Waiting for a license" at once,
   but the Core accepts the status only after a license is active. Use a value more than
