@@ -367,8 +367,10 @@ from `SYNNAX_` variables. These old names still work in 0.63, and they stop work
 
 An old variable applies only when its new name is unset, and the client then warns. When
 both are set, the new name wins with no warning, because the old name can hold a value
-for the Core. A client without TLS ignores `SYNNAX_CA_CERT`, because it can be the
-certificate of the Core. The client warns each time you pass `secure`. When you give
+for the Core. When the variables, a saved login, or Synnax Desktop turn TLS off, the
+client ignores `SYNNAX_CA_CERT`, because it can be the certificate of the Core.
+`SYNNAX_CLIENT_CA_CERT` with no TLS variable turns TLS on, even over a saved login or
+Synnax Desktop without TLS. The client warns each time you pass `secure`. When you give
 both `secure` and `insecure` and they disagree, the client raises `sy.ValidationError`.
 
 To keep the API key out of your code, give the host and set only

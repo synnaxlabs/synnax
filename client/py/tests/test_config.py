@@ -994,6 +994,40 @@ class TestLoadOptions:
         )
         assert (opts.insecure, opts.ca_cert) == expected
 
+    def test_desktop_without_tls_ignores_the_old_ca_cert(
+        self, clusters: Clusters, desktop_file: Path
+    ) -> None:
+        """Should ignore SYNNAX_CA_CERT, with a warning, when the Synnax Desktop file
+        turns TLS off.
+        """
+        write_desktop_file(desktop_file, port=1)
+        with pytest.warns(DeprecationWarning, match="ignored SYNNAX_CA_CERT") as record:
+            opts, _ = load_options(
+                env={"SYNNAX_CA_CERT": "/old.crt"},
+                clusters=clusters,
+                desktop_file=desktop_file,
+                run_desktop_helper=FakeHelper(),
+            )
+        assert (opts.insecure, opts.ca_cert) == (True, None)
+        assert len(record) == 1
+
+    def test_new_ca_cert_turns_tls_on_over_desktop(
+        self, clusters: Clusters, desktop_file: Path
+    ) -> None:
+        """Should turn TLS on with SYNNAX_CLIENT_CA_CERT, with no error or warning, when
+        the Synnax Desktop file turns TLS off.
+        """
+        write_desktop_file(desktop_file, port=1)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            opts, _ = load_options(
+                env={"SYNNAX_CLIENT_CA_CERT": "/new.crt"},
+                clusters=clusters,
+                desktop_file=desktop_file,
+                run_desktop_helper=FakeHelper(),
+            )
+        assert (opts.insecure, opts.ca_cert) == (False, "/new.crt")
+
     @pytest.mark.parametrize("name", ["SYNNAX_CLIENT_CA_CERT", "SYNNAX_CA_CERT"])
     def test_arguments_skip_the_env_tls_check(
         self, clusters: Clusters, desktop_file: Path, name: str
