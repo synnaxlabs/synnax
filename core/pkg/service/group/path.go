@@ -39,7 +39,7 @@ func Paths(ctx context.Context, snap gorp.Snapshot, keys ...Key) (map[Key]Path, 
 		)
 		for at, ok := k, true; ok && !passed.Contains(at); at, ok = parents[at] {
 			passed.Add(at)
-			p = append(p, groups[at])
+			p = append(slices.Clone(p), groups[at])
 		}
 		slices.Reverse(p)
 		paths[k] = p

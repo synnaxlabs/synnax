@@ -76,15 +76,16 @@ var _ = Describe("Path allocations", Ordered, func() {
 		return least
 	}
 
-	It("Should allocate in proportion to the depth of a path", func(ctx SpecContext) {
-		const depth = 200
-		shallow, deep := chain(ctx, depth), chain(ctx, 2*depth)
-		a, b := allocated(ctx, shallow, depth), allocated(ctx, deep, 2*depth)
-		GinkgoWriter.Printf(
-			"depth %d: %d bytes, depth %d: %d bytes, ratio %.2f\n",
-			depth, a, 2*depth, b, float64(b)/float64(a),
-		)
-		// A path of twice the depth holds twice the groups and takes twice the reads.
-		Expect(float64(b) / float64(a)).To(BeNumerically("<", 3))
-	})
+	for _, depth := range []int{200, 250, 300} {
+		It(fmt.Sprintf("Should allocate in proportion to the depth of a path %d", depth), func(ctx SpecContext) {
+			shallow, deep := chain(ctx, depth), chain(ctx, 2*depth)
+			a, b := allocated(ctx, shallow, depth), allocated(ctx, deep, 2*depth)
+			GinkgoWriter.Printf(
+				"depth %d: %d bytes, depth %d: %d bytes, ratio %.2f\n",
+				depth, a, 2*depth, b, float64(b)/float64(a),
+			)
+			// A path of twice the depth holds twice the groups and takes twice the reads.
+			Fail(fmt.Sprintf("PROBE depth %d: %d bytes, depth %d: %d bytes, ratio %.2f", depth, a, 2*depth, b, float64(b)/float64(a)))
+		})
+	}
 })
