@@ -904,8 +904,8 @@ func (s *Symbol) findDeclared(name string, accepts func(*Symbol) bool) *Symbol {
 	return nil
 }
 
-// BodyCopy returns the variable named name that names a copy of a body, or nil.
-func (s *Symbol) BodyCopy(name string) *Symbol {
+// bodyCopy returns the variable named name that names a copy of a body, or nil.
+func (s *Symbol) bodyCopy(name string) *Symbol {
 	return s.findDeclared(name, (*Symbol).NamesBodyCopy)
 }
 
@@ -927,7 +927,7 @@ func (s *Symbol) copyVariable(
 	n parser.Name,
 	opts resolveOpts,
 ) (*Symbol, string, error) {
-	if variable := s.BodyCopy(n.Head); variable != nil {
+	if variable := s.bodyCopy(n.Head); variable != nil {
 		return variable, n.Tail, nil
 	}
 	module := s.findModule(n.Head)

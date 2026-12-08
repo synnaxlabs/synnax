@@ -358,7 +358,7 @@ var _ = Describe("Paths", func() {
 		})
 	})
 
-	DescribeTable("BodyCopy",
+	DescribeTable("CopyVariable from an inner scope",
 		func(ctx SpecContext, declared symbol.Symbol, found bool) {
 			declared.Name = "a"
 			MustSucceed(root.Add(ctx, declared))
@@ -367,11 +367,14 @@ var _ = Describe("Paths", func() {
 				Kind: symbol.KindSequence,
 			}))
 			channels.names = 0
+			variable, _ := MustSucceed2(
+				inner.CopyVariable(ctx, parser.Name{Head: "a"}),
+			)
 			if !found {
-				Expect(inner.BodyCopy("a")).To(BeNil())
+				Expect(variable).To(BeNil())
 				return
 			}
-			Expect(inner.BodyCopy("a")).To(HaveField("Name", "a"))
+			Expect(variable).To(HaveField("Name", "a"))
 			Expect(channels.names).To(BeZero())
 		},
 		Entry("a variable that names a copy of a body",
