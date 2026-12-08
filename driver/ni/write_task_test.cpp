@@ -703,18 +703,62 @@ TEST_F(SharedIndexWriteTest, testRestartIgnoresReleasedWriter) {
         EXPECT_NE(status.variant, synnax::status::VARIANT_ERROR) << status.description;
 }
 
-/// @brief it should not keep a command that DAQmx rejects as out of bounds in the write
-/// buffer, where it would fail every later command to the other channels.
-TEST(WriteTaskSinkTest, testOutOfBoundsCommandIsNotWrittenAgain) {
+namespace {
+/// @brief returns a config of the task type with two outputs. Output k takes commands
+/// from channel k, named cmd_k, and writes its state to channel k + 10.
+WriteTaskConfig create_two_output_config(
+    const std::string &type,
+    const x::telem::DataType &state_type
+) {
     x::json::Parser p(x::json::json{{"channels", x::json::json::array()}});
-    WriteTaskConfig cfg(nullptr, p, "ni_analog_write");
+    WriteTaskConfig cfg(nullptr, p, type);
     for (const synnax::channel::Key key: {1, 2}) {
         auto out = std::make_unique<channel::Output>();
         out->cmd_ch_key = key;
-        out->state_ch = {.key = key + 10, .data_type = x::telem::FLOAT64_T};
+        out->cmd_ch_name = "cmd_" + std::to_string(key);
+        out->state_ch = {.key = key + 10, .data_type = state_type};
         cfg.buf_indexes[key] = cfg.channels.size();
         cfg.channels[key] = std::move(out);
     }
+    return cfg;
+}
+
+/// @returns a sink of cfg that writes to hw.
+template<typename T>
+std::unique_ptr<WriteTaskSink<T>>
+create_sink(WriteTaskConfig cfg, const std::shared_ptr<hardware::mock::Writer<T>> &hw) {
+    return std::make_unique<WriteTaskSink<T>>(
+        std::move(cfg),
+        [hw](const WriteTaskConfig &)
+            -> std::pair<std::unique_ptr<hardware::Writer<T>>, x::errors::Error> {
+            return {
+                std::make_unique<hardware::mock::SharedWriter<T>>(hw),
+                x::errors::NIL
+            };
+        }
+    );
+}
+}
+
+/// @brief it should give each output its command channel, the name of the channel, and
+/// the data type that the hardware takes.
+TEST_F(SingleChannelAnalogWriteTest, testOutputsNameTheirCommandChannels) {
+    parse_config();
+    const auto outs = cfg->output_channels(x::telem::FLOAT64_T);
+    ASSERT_EQ(outs.size(), 2);
+    for (const auto &cmd: {cmd_ch_1, cmd_ch_2}) {
+        const auto out = std::ranges::find_if(outs, [&](const auto &o) {
+            return o.command == cmd.key;
+        });
+        ASSERT_NE(out, outs.end());
+        EXPECT_EQ(out->name, cmd.name);
+        EXPECT_EQ(out->data_type, x::telem::FLOAT64_T);
+    }
+}
+
+/// @brief it should not keep a command that DAQmx rejects as out of bounds in the write
+/// buffer, where it would fail every later command to the other channels.
+TEST(WriteTaskSinkTest, testOutOfBoundsCommandIsNotWrittenAgain) {
     auto written = std::make_shared<std::vector<std::vector<double>>>();
     auto hw = std::make_shared<hardware::mock::Writer<double>>(
         written,
@@ -722,17 +766,11 @@ TEST(WriteTaskSinkTest, testOutOfBoundsCommandIsNotWrittenAgain) {
         std::vector{x::errors::NIL},
         std::vector{daqmx::ANALOG_WRITE_OUT_OF_BOUNDS, x::errors::NIL}
     );
-    WriteTaskSink<double> sink(
-        std::move(cfg),
-        [hw](const WriteTaskConfig &)
-            -> std::pair<std::unique_ptr<hardware::Writer<double>>, x::errors::Error> {
-            return {
-                std::make_unique<hardware::mock::SharedWriter<double>>(hw),
-                x::errors::NIL
-            };
-        }
+    const auto sink = create_sink(
+        create_two_output_config("ni_analog_write", x::telem::FLOAT64_T),
+        hw
     );
-    common::Sink &s = sink;
+    common::Sink &s = *sink;
     x::breaker::Breaker cancel;
     ASSERT_NIL(s.start("", cancel));
     x::telem::Frame rejected(1, x::telem::Series(5.0));
@@ -743,6 +781,48 @@ TEST(WriteTaskSinkTest, testOutOfBoundsCommandIsNotWrittenAgain) {
     ASSERT_EQ(written->size(), 2);
     EXPECT_EQ(written->at(0), (std::vector<double>{5, 0}));
     EXPECT_EQ(written->at(1), (std::vector<double>{0, 1}));
+}
+
+/// @brief it should write the command of an analog output as a float64, with its
+/// fraction.
+TEST(WriteTaskSinkTest, testAnalogSinkTakesFloat64Commands) {
+    auto written = std::make_shared<std::vector<std::vector<double>>>();
+    const auto sink = create_sink(
+        create_two_output_config("ni_analog_write", x::telem::FLOAT64_T),
+        std::make_shared<hardware::mock::Writer<double>>(written)
+    );
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    x::telem::Frame fr(1, x::telem::Series(static_cast<float>(1.5)));
+    ASSERT_NIL(s.write(fr));
+    ASSERT_NIL(s.stop());
+    ASSERT_EQ(written->size(), 1);
+    EXPECT_EQ(written->at(0), (std::vector<double>{1.5, 0}));
+    EXPECT_EQ(std::get<double>(sink->chan_state.at(11)), 1.5);
+}
+
+/// @brief it should turn a digital line on for any nonzero command and off for zero,
+/// with no warning, and echo 1 or 0 as its state.
+TEST(WriteTaskSinkTest, testDigitalSinkTakesBooleanCommands) {
+    auto written = std::make_shared<std::vector<std::vector<uint8_t>>>();
+    const auto sink = create_sink(
+        create_two_output_config("ni_digital_write", x::telem::UINT8_T),
+        std::make_shared<hardware::mock::Writer<uint8_t>>(written)
+    );
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    x::telem::Frame fr(2);
+    fr.emplace(1, x::telem::Series(300.0));
+    fr.emplace(2, x::telem::Series(0.0));
+    ASSERT_NIL(s.write(fr));
+    ASSERT_NIL(s.stop());
+    ASSERT_EQ(written->size(), 1);
+    EXPECT_EQ(written->at(0), (std::vector<uint8_t>{1, 0}));
+    EXPECT_EQ(std::get<uint8_t>(sink->chan_state.at(11)), 1);
+    EXPECT_EQ(std::get<uint8_t>(sink->chan_state.at(12)), 0);
+    EXPECT_EQ(s.take_warning().message, "");
 }
 
 namespace {

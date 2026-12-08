@@ -171,13 +171,15 @@ public:
     }
 
     x::errors::Error write(x::telem::Frame &frame) override {
+        const auto &commands = this->convert(frame);
         const auto tx = this->writer->open_tx();
         for (size_t i = 0; i < this->cfg.outputs.size(); ++i) {
             const auto &ch = this->cfg.outputs[i];
-            if (!frame.contains(ch->command_key)) continue;
-            if (auto err = tx.write(i, frame.at(ch->command_key, -1)); err) return err;
+            const auto *value = commands.find(ch->command_key, ch->entry.data_type);
+            if (value == nullptr) continue;
+            if (auto err = tx.write(i, *value); err) return err;
         }
-        this->set_state(frame);
+        this->set_state();
         return x::errors::NIL;
     }
 };

@@ -221,19 +221,19 @@ public:
     x::errors::Error write(x::telem::Frame &frame) override {
         if (this->dev == nullptr)
             if (const auto err = this->connect()) return err;
+        const auto &commands = this->convert(frame);
         this->reset_buffer(this->cfg.outputs.size());
-        for (const auto &[cmd_key, s]: frame)
-            if (const auto it = this->cfg.outputs.find(cmd_key);
-                it != this->cfg.outputs.end()) {
-                const auto &ch = it->second;
+        for (const auto &[cmd_key, ch]: this->cfg.outputs)
+            if (const auto *value = commands.find(cmd_key, x::telem::FLOAT64_T)) {
                 this->ports_buf.push_back(ch->cfg.port.c_str());
-                this->values_buf.push_back(x::telem::cast<double>(s.at(-1)));
+                this->values_buf.push_back(x::telem::cast<double>(*value));
             }
+        if (this->ports_buf.empty()) return x::errors::NIL;
         if (const auto err = this->write_buf_to_dev()) {
             if (err.matches(errors::TEMPORARY_HARDWARE_ERROR)) this->dev.reset();
             return err;
         }
-        this->set_state(frame);
+        this->set_state();
         return x::errors::NIL;
     }
 };

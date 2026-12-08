@@ -1787,6 +1787,35 @@ TEST(ChannelReadTest, TrapsOutOfRangeRead) {
     ) << message;
 }
 
+/// @brief it should read the last sample of a number series as a bool that is true
+/// unless the sample is 0.
+TEST(ChannelReadTest, ReadsNumberAsBool) {
+    WasmFixture f(
+        std::string(BOOL_CHANNEL_WAT),
+        {{9, ::x::telem::FLOAT64_T, 0, "flow"}}
+    );
+    f.state->ingest(frame_of(9, ::x::telem::Series(std::vector<double>{0.0, 2.5})));
+    EXPECT_EQ(f.read_bool(9), 1);
+    f.state->ingest(frame_of(9, ::x::telem::Series(std::vector<double>{2.5, 0.0})));
+    EXPECT_EQ(f.read_bool(9), 0);
+}
+
+/// @brief it should trap a bool read of a text series, and name the channel.
+TEST(ChannelReadTest, TrapsBoolReadOfText) {
+    WasmFixture f(
+        std::string(BOOL_CHANNEL_WAT),
+        {{9, ::x::telem::STRING_T, 0, "note"}}
+    );
+    f.state->ingest(frame_of(9, ::x::telem::Series(std::vector<std::string>{"open"})));
+    const auto result = f.get("read_bool").call(f.store, {wasmtime::Val(int32_t{9})});
+    ASSERT_FALSE(static_cast<bool>(result));
+    const auto message = result.err_ref().message();
+    EXPECT_NE(
+        message.find("channel note (9): cannot convert a string series to boolean"),
+        std::string::npos
+    ) << message;
+}
+
 /// @brief it should convert a write to the data type of its channel.
 TEST(ChannelWriteTest, ConvertsToTheTypeOfTheChannel) {
     WasmFixture f(std::string(CONVERT_WAT), {{7, ::x::telem::FLOAT32_T, 0, "valve"}});

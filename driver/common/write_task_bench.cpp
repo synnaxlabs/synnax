@@ -26,7 +26,8 @@ public:
     using driver::common::Sink::Sink;
 
     x::errors::Error write(x::telem::Frame &frame) override {
-        this->set_state(frame);
+        this->convert(frame);
+        this->set_state();
         return x::errors::NIL;
     }
 };

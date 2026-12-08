@@ -12,6 +12,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "client/cpp/synnax.h"
@@ -194,15 +195,25 @@ public:
     explicit WriteTaskSink(WriteTaskConfig cfg, MakeHardware make_hw):
         Sink(
             cfg.state_rate,
-            cfg.output_channels(x::telem::DataType::infer<T>()),
+            cfg.output_channels(command_type()),
             cfg.data_saving_disabled
         ),
         cfg(std::move(cfg)),
+        data_type(command_type()),
         make_hw(std::move(make_hw)),
         buf(this->cfg.channels.size() + this->cfg.generators.size()),
         written(this->buf.size()) {}
 
 private:
+    /// @returns the data type of the command of each output. A digital line takes a
+    /// boolean, so any nonzero command turns it on.
+    static x::telem::DataType command_type() {
+        if constexpr (std::is_same_v<T, uint8_t>) return x::telem::BOOLEAN_T;
+        return x::telem::DataType::infer<T>();
+    }
+
+    /// @brief the data type of the command of each output.
+    x::telem::DataType data_type;
     /// @brief builds the hardware for each run.
     MakeHardware make_hw;
     /// @brief the underlying DAQmx hardware we write data to. Populated on start
@@ -241,18 +252,20 @@ private:
     /// underlying hardware. If the values are successfully written, updates
     /// the write tasks state to match the output values.
     x::errors::Error write(x::telem::Frame &frame) override {
-        for (const auto &[cmd_key, series]: frame)
-            if (auto it = this->cfg.buf_indexes.find(cmd_key);
-                it != this->cfg.buf_indexes.end()) {
-                const auto buf_index = it->second;
-                buf[buf_index] = x::telem::cast<T>(series.at(-1));
+        const auto &commands = this->convert(frame);
+        bool commanded = false;
+        for (const auto &[cmd_key, buf_index]: this->cfg.buf_indexes)
+            if (const auto *value = commands.find(cmd_key, this->data_type)) {
+                buf[buf_index] = x::telem::cast<T>(*value);
+                commanded = true;
             }
+        if (!commanded) return x::errors::NIL;
         if (const auto err = this->hw_writer->write(buf)) {
             this->buf = this->written;
             return translate_error(err);
         }
         this->written = this->buf;
-        this->set_state(frame);
+        this->set_state();
         return x::errors::NIL;
     }
 };

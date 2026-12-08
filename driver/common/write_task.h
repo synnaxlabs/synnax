@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <condition_variable>
 #include <cstddef>
 #include <functional>
@@ -56,18 +57,56 @@ public:
         synnax::channel::Key command = 0;
         /// @brief the channel the output writes its state to, if it has one.
         std::optional<synnax::channel::Channel> state;
-        /// @brief the data type that the hardware takes. The task converts each
-        /// command to it before the sink writes it.
+        /// @brief the data type that the hardware takes. The sink reads each command
+        /// of the output as this type from convert().
         x::telem::DataType data_type;
         /// @brief the name of the command channel, which warnings show.
         std::string name;
     };
 
+    /// @brief the commands of one write, each converted to the data type of every
+    /// output that receives it.
+    class Commands {
+        /// @brief a command converted to one data type.
+        struct Converted {
+            x::telem::DataType data_type;
+            /// @brief empty when the write has no command for the channel, or the
+            /// command does not convert to data_type.
+            std::optional<x::telem::SampleValue> value;
+        };
+        /// @brief a command channel and the data types of its outputs.
+        struct Channel {
+            std::string name;
+            std::vector<Converted> converted;
+        };
+        std::unordered_map<synnax::channel::Key, Channel> channels;
+        friend class Sink;
+
+    public:
+        /// @returns the last command of the channel in the write as data_type, or
+        /// nullptr when the write has no command for the channel or the command does
+        /// not convert to data_type.
+        [[nodiscard]] const x::telem::SampleValue *find(
+            const synnax::channel::Key command,
+            const x::telem::DataType &data_type
+        ) const {
+            const auto it = this->channels.find(command);
+            if (it == this->channels.end()) return nullptr;
+            for (const auto &c: it->second.converted)
+                if (c.data_type == data_type) return c.value ? &*c.value : nullptr;
+            return nullptr;
+        }
+    };
+
 private:
     /// @brief the vector of channels to stream for commands.
     std::vector<synnax::channel::Key> cmd_channels;
-    /// @brief each output, keyed by its command channel.
-    std::unordered_map<synnax::channel::Key, Output> outputs;
+    /// @brief the outputs of the sink. Several outputs may share a command channel.
+    std::vector<Output> outputs;
+    /// @brief the commands of the current write.
+    Commands commands;
+    /// @brief the keys of the state channels.
+    std::set<synnax::channel::Key> state_channels;
     /// @brief the index keys of the state channels.
     std::set<synnax::channel::Key> state_indexes;
     /// @brief whether data saving is disabled for the task.
@@ -78,43 +117,43 @@ private:
     std::function<void()> on_warning_changed;
     friend class WriteTask;
 
-    /// @brief converts the last command of each output in frame to the data type of
-    /// the output. Removes a command that does not convert and warns with its channel
-    /// and value, so that the sink writes the other commands and skips the state of
-    /// the removed one.
-    void convert_commands(x::telem::Frame &frame) {
-        if (this->outputs.empty() || frame.channels == nullptr) return;
-        auto &keys = *frame.channels;
-        auto &series = *frame.series;
+protected:
+    /// @brief converts the last command of each channel in frame to the data type of
+    /// each output of the channel, once for each data type. Warns with the channel and
+    /// the value of each command that does not convert, so that the sink skips the
+    /// write and the state of those outputs and writes the others.
+    /// @returns the commands of the write, which set_state() echoes.
+    const Commands &convert(const x::telem::Frame &frame) {
+        for (auto &[_, ch]: this->commands.channels)
+            for (auto &c: ch.converted)
+                c.value.reset();
         std::vector<std::string> refused;
-        for (std::size_t i = 0; i < keys.size();) {
-            const auto it = this->outputs.find(keys[i]);
-            if (it == this->outputs.end() ||
-                series[i].data_type() == it->second.data_type) {
-                i++;
-                continue;
+        for (const auto &[key, s]: frame) {
+            const auto it = this->commands.channels.find(key);
+            if (it == this->commands.channels.end()) continue;
+            for (auto &c: it->second.converted) {
+                if (s.data_type() == c.data_type) {
+                    c.value = s.at(-1);
+                    continue;
+                }
+                auto [converted, err] = x::telem::convert(s.sample(-1), c.data_type);
+                if (err) {
+                    refused.push_back(
+                        err.wrap("channel " + it->second.name).data() + "."
+                    );
+                    continue;
+                }
+                c.value = converted.at(0);
             }
-            auto [converted, err] = x::telem::convert(
-                series[i].sample(-1),
-                it->second.data_type
-            );
-            if (!err) {
-                series[i] = std::move(converted);
-                i++;
-                continue;
-            }
-            refused.push_back(err.wrap("channel " + it->second.name).data() + ".");
-            keys.erase(keys.begin() + static_cast<std::ptrdiff_t>(i));
-            series.erase(series.begin() + static_cast<std::ptrdiff_t>(i));
         }
         if (!refused.empty())
             this->warn({
                 .message = "Skipped invalid command",
                 .description = x::strings::join(refused, " "),
             });
+        return this->commands;
     }
 
-protected:
     /// @brief reports a problem with the frame in the current write that does not stop
     /// the task, such as a command the sink skipped. The task shows it as a warning
     /// without a retry wait. The next write without a warning clears it.
@@ -166,10 +205,19 @@ public:
                     "the output of command channel " + std::to_string(out.command) +
                     " has no data type"
                 );
-            this->cmd_channels.push_back(out.command);
-            this->outputs[out.command] = out;
+            auto &ch = this->commands.channels[out.command];
+            if (ch.converted.empty()) {
+                this->cmd_channels.push_back(out.command);
+                ch.name = out.name;
+            }
+            if (std::ranges::none_of(ch.converted, [&](const auto &c) {
+                    return c.data_type == out.data_type;
+                }))
+                ch.converted.push_back({out.data_type, std::nullopt});
+            this->outputs.push_back(out);
             if (!out.state) continue;
             this->chan_state[out.state->key] = out.state->data_type.cast(0);
+            this->state_channels.insert(out.state->key);
             if (out.state->index != 0) this->state_indexes.insert(out.state->index);
         }
     }
@@ -202,10 +250,10 @@ public:
     }
 
     [[nodiscard]] synnax::framer::WriterConfig writer_config() const {
-        std::vector<synnax::channel::Key> keys;
-        keys.reserve(this->outputs.size());
-        for (const auto &[_, out]: this->outputs)
-            if (out.state) keys.push_back(out.state->key);
+        std::vector<synnax::channel::Key> keys(
+            this->state_channels.begin(),
+            this->state_channels.end()
+        );
         for (const auto idx: this->state_indexes)
             keys.push_back(idx);
         return synnax::framer::WriterConfig{
@@ -214,16 +262,16 @@ public:
         };
     }
 
-    void set_state(const x::telem::Frame &frame) {
+    /// @brief echoes the command that the last convert() gave each output to the state
+    /// channel of the output, and wakes the state source.
+    void set_state() {
         std::lock_guard lock{this->chan_state_lock};
         this->chan_state_changed = true;
         this->chan_state_cv.notify_all();
-        for (const auto &[cmd_key, s]: frame) {
-            const auto it = this->outputs.find(cmd_key);
-            if (it == this->outputs.end()) continue;
-            const auto &state = it->second.state;
-            if (!state) continue;
-            this->chan_state[state->key] = state->data_type.cast(s.at(-1));
+        for (const auto &out: this->outputs) {
+            if (!out.state) continue;
+            if (const auto *value = this->commands.find(out.command, out.data_type))
+                this->chan_state[out.state->key] = out.state->data_type.cast(*value);
         }
     }
 
@@ -362,8 +410,7 @@ class WriteTask final : public driver::task::Task {
 
         x::errors::Error write(x::telem::Frame &frame) override {
             if (frame.empty()) return x::errors::NIL;
-            this->internal->convert_commands(frame);
-            auto err = frame.empty() ? x::errors::NIL : this->internal->write(frame);
+            auto err = this->internal->write(frame);
             const auto warning = this->internal->take_warning();
             std::lock_guard lock(this->logged_mu);
             if (err) {

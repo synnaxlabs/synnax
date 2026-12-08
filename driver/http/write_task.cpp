@@ -159,7 +159,7 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
             queue.clear();
         }
     }
-    if (sent) this->set_state(frame);
+    if (sent) this->set_state();
     if (first_error_type.empty() && temporary)
         first_error_type = errors::TEMPORARY_ERROR.type();
 

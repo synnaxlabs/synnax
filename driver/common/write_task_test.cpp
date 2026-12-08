@@ -38,7 +38,11 @@ std::shared_ptr<task::MockContext> create_context() {
 }
 }
 
+/// @brief a sink that records the commands of each write as its outputs take them.
 class MockSink final : public Sink, public pipeline::testutil::Sink {
+    /// @brief the outputs of the sink.
+    std::vector<Output> outs;
+
 public:
     /// @brief number of times start() was called.
     size_t start_count = 0;
@@ -57,7 +61,8 @@ public:
         const std::shared_ptr<std::vector<x::errors::Error>> &errors
     ):
         common::Sink(state_rate, outputs, data_saving_disabled),
-        driver::pipeline::testutil::Sink(writes, errors) {}
+        driver::pipeline::testutil::Sink(writes, errors),
+        outs(outputs) {}
 
     x::errors::Error
     start(const std::string &cmd_key, x::breaker::Breaker &cancel) override {
@@ -72,9 +77,17 @@ public:
         return x::errors::NIL;
     }
 
+    /// @brief records a frame of the command of each output, as the data type of the
+    /// output. Records nothing when no output has a command.
     x::errors::Error write(x::telem::Frame &frame) override {
-        auto err = pipeline::testutil::Sink::write(frame);
-        this->set_state(frame);
+        const auto &commands = this->convert(frame);
+        x::telem::Frame taken;
+        for (const auto &out: this->outs)
+            if (const auto *value = commands.find(out.command, out.data_type))
+                taken.emplace(out.command, x::telem::Series(*value, out.data_type));
+        if (taken.empty()) return x::errors::NIL;
+        auto err = pipeline::testutil::Sink::write(taken);
+        this->set_state();
         return err;
     }
 };
@@ -260,6 +273,36 @@ TEST(TestCommonWriteTask, ReadWaitsForNextCommandAfterReport) {
     ASSERT_NIL(sink.read(breaker, fr, authorities));
     EXPECT_LT(std::chrono::steady_clock::now() - start, half_period);
     EXPECT_EQ(fr.at<uint8_t>(3, 0), 0);
+}
+
+/// @brief it should echo the command of a channel that two outputs share to the state
+/// channel of each output, as the data type of each output.
+TEST(TestCommonWriteTask, SharedCommandChannelEchoesEachState) {
+    synnax::channel::Channel precise;
+    precise.key = 3;
+    precise.data_type = x::telem::FLOAT64_T;
+    precise.index = 2;
+    synnax::channel::Channel coarse;
+    coarse.key = 5;
+    coarse.data_type = x::telem::UINT8_T;
+    coarse.index = 2;
+    MockSink sink(
+        x::telem::HERTZ * 10,
+        {{1, precise, x::telem::FLOAT64_T, "cmd"},
+         {1, coarse, x::telem::UINT8_T, "cmd"}},
+        false,
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::make_shared<std::vector<x::errors::Error>>()
+    );
+    EXPECT_EQ(sink.streamer_config().channels, (std::vector<synnax::channel::Key>{1}));
+    EXPECT_EQ(
+        sink.writer_config().channels,
+        (std::vector<synnax::channel::Key>{3, 5, 2})
+    );
+    x::telem::Frame fr(1, x::telem::Series(2.5));
+    ASSERT_NIL(sink.write(fr));
+    EXPECT_EQ(std::get<double>(sink.chan_state.at(3)), 2.5);
+    EXPECT_EQ(std::get<uint8_t>(sink.chan_state.at(5)), 2);
 }
 
 /// @brief it should stream every command channel but report state only for the outputs

@@ -791,4 +791,51 @@ TEST_F(EtherCATWriteTest, SinkStartFailsOnTopologyMismatch) {
     EXPECT_EQ(err.data(), "Test Module (serial 12345) is not on the bus.");
 }
 
+/// @brief it should write the command of a channel that two entries share to each
+/// entry, and skip with a warning only the entry whose data type cannot hold it.
+TEST_F(EtherCATWriteTest, SharedCommandChannelSkipsOnlyTheEntryThatCannotHoldIt) {
+    const auto cmd_ch = this->create_cmd_channel("cmd", x::telem::INT32_T);
+    auto cfg = this->create_base_config();
+    cfg["channels"].push_back(
+        create_output_channel_config(cmd_ch.key, 0x7000, 1, "int16")
+    );
+    cfg["channels"].push_back(
+        create_output_channel_config(cmd_ch.key, 0x7000, 2, "int32")
+    );
+    auto parser = x::json::Parser(cfg);
+    WriteTaskConfig task_cfg(this->client, parser);
+    ASSERT_NIL(parser.error());
+    const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    reads->emplace_back(cmd_ch.key, x::telem::Series(static_cast<int32_t>(40000)));
+    common::WriteTask wt(
+        synnax::task::Task{
+            .rack = this->rack.key,
+            .name = "shared_cmd",
+            .type = "ethercat_write"
+        },
+        this->ctx,
+        x::breaker::default_config("shared_cmd"),
+        std::make_unique<WriteTaskSink>(this->engine, std::move(task_cfg)),
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        pipeline::testutil::simple_streamer_factory({cmd_ch.key}, reads)
+    );
+    ASSERT_TRUE(wt.start("start_cmd", this->cancel));
+    x::defer::defer stop([&] { wt.stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_EQ(
+        this->mock_master->get_output<int32_t>(2),
+        static_cast<int32_t>(40000)
+    );
+    EXPECT_EQ(this->mock_master->get_output<int16_t>(0), 0);
+    ASSERT_EVENTUALLY_EQ_F(
+        [&] {
+            for (const auto &status: this->ctx->snapshot())
+                if (status.message == "Skipped invalid command")
+                    return status.description;
+            return std::string();
+        },
+        "channel " + cmd_ch.name +
+            ": value 40000 of an int32 series is out of range of int16."
+    );
+}
+
 }

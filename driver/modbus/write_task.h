@@ -29,13 +29,15 @@ class Writer {
 public:
     virtual ~Writer() = default;
 
-    /// @brief writes the commands in the frame to the device. Addresses with no command
-    /// in the frame are left untouched.
+    /// @brief writes the commands of a write to the device. Addresses with no command
+    /// are left untouched.
     /// @param dev the device to write to.
-    /// @param fr the frame of commands. It may hold only some of the writer's channels,
-    /// and channels of other writers, which are ignored.
-    virtual x::errors::Error
-    write(const std::shared_ptr<device::Device> &dev, const x::telem::Frame &fr) = 0;
+    /// @param commands the commands of the write. They may hold only some of the
+    /// writer's channels, and channels of other writers, which are ignored.
+    virtual x::errors::Error write(
+        const std::shared_ptr<device::Device> &dev,
+        const common::Sink::Commands &commands
+    ) = 0;
 
     /// @returns the output of each channel the writer is responsible for.
     [[nodiscard]] virtual std::vector<common::Sink::Output> outputs() const = 0;
@@ -60,12 +62,20 @@ struct BaseWriter : Writer {
     }
 
 protected:
-    /// @returns the channels with a command in the frame, sorted by address.
-    [[nodiscard]] std::vector<Channel> commanded(const x::telem::Frame &fr) const {
+    /// @returns the channels with a command in commands, sorted by address.
+    [[nodiscard]] std::vector<Channel>
+    commanded(const common::Sink::Commands &commands) const {
         std::vector<Channel> result;
         for (const auto &ch: this->channels)
-            if (fr.contains(ch.channel)) result.push_back(ch);
+            if (commands.find(ch.channel, ch.command_type()) != nullptr)
+                result.push_back(ch);
         return result;
+    }
+
+    /// @returns the command of ch in commands. ch must be one of commanded().
+    static const x::telem::SampleValue &
+    command(const common::Sink::Commands &commands, const Channel &ch) {
+        return *commands.find(ch.channel, ch.command_type());
     }
 
     /// @brief names the channels and addresses of a failed block write. A lost
@@ -91,13 +101,13 @@ public:
 
     x::errors::Error write(
         const std::shared_ptr<device::Device> &dev,
-        const x::telem::Frame &fr
+        const common::Sink::Commands &commands
     ) override {
-        const auto cmds = this->commanded(fr);
+        const auto cmds = this->commanded(commands);
         for (const auto &b: block::plan(cmds, MODBUS_MAX_WRITE_BITS, 0)) {
             std::vector<uint8_t> bits(b.count);
             for (std::size_t i = b.first; i < b.last; i++) {
-                const auto value = fr.at(cmds[i].channel, -1);
+                const auto &value = command(commands, cmds[i]);
                 bits[cmds[i].address - b.start] = x::telem::cast<double>(value) != 0;
             }
             if (auto err = dev->write_bits(b.start, b.count, bits.data()))
@@ -115,15 +125,15 @@ public:
 
     x::errors::Error write(
         const std::shared_ptr<device::Device> &dev,
-        const x::telem::Frame &fr
+        const common::Sink::Commands &commands
     ) override {
-        const auto cmds = this->commanded(fr);
+        const auto cmds = this->commanded(commands);
         for (const auto &b: block::plan(cmds, MODBUS_MAX_WRITE_REGISTERS, 0)) {
             std::vector<uint16_t> registers(b.count);
             for (std::size_t i = b.first; i < b.last; i++) {
                 const auto &ch = cmds[i];
                 if (auto err = util::format_register(
-                        fr.at(ch.channel, -1),
+                        command(commands, ch),
                         registers.data() + (ch.address - b.start),
                         ch.value_type,
                         ch.bytes_swapped,
@@ -147,9 +157,9 @@ public:
 
     x::errors::Error write(
         const std::shared_ptr<device::Device> &dev,
-        const x::telem::Frame &fr
+        const common::Sink::Commands &commands
     ) override {
-        const auto cmds = this->commanded(fr);
+        const auto cmds = this->commanded(commands);
         for (std::size_t first = 0, last = 0; first < cmds.size(); first = last) {
             const auto address = cmds[first].address;
             std::uint16_t and_mask = 0xFFFF;
@@ -158,7 +168,7 @@ public:
                  last++) {
                 const auto bit = static_cast<std::uint16_t>(1U << cmds[last].bit);
                 and_mask &= ~bit;
-                if (x::telem::cast<double>(fr.at(cmds[last].channel, -1)) != 0)
+                if (x::telem::cast<double>(command(commands, cmds[last])) != 0)
                     or_mask |= bit;
             }
             if (auto err = dev->mask_write_register(address, and_mask, or_mask))
@@ -360,8 +370,9 @@ public:
     }
 
     x::errors::Error write(x::telem::Frame &frame) override {
+        const auto &commands = this->convert(frame);
         for (const auto &writer: this->config.writers)
-            if (auto err = writer->write(this->dev, frame)) return err;
+            if (auto err = writer->write(this->dev, commands)) return err;
         return x::errors::NIL;
     }
 };
