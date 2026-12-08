@@ -315,7 +315,7 @@ var _ = Describe("Discover", func() {
 				Expect(t.Records).To(Equal(int64(1)))
 				Expect(t.Format).To(BeEmpty())
 				Expect(t.Error).
-					To(Equal("The cluster did not send every record within 1s."))
+					To(Equal("The cluster did not send every record within 1.5s."))
 			},
 		)
 
@@ -976,7 +976,7 @@ var _ = Describe("Discover", func() {
 				expectAnswered(stat)
 				Expect(res.Topics[0].Records).To(BeEmpty())
 				Expect(res.Topics[0].Error).
-					To(Equal("The cluster did not send every record within 1s."))
+					To(Equal("The cluster did not send every record within 1.5s."))
 			},
 		)
 

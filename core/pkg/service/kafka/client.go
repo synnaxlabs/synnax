@@ -107,7 +107,7 @@ type probeConnection struct {
 	// stageTimeout bounds one stage of a connection test, and the reach and metadata
 	// read of a browse or a sample.
 	stageTimeout time.Duration
-	// fetchTimeout bounds the fetch of the records of a browse or a sample.
+	// fetchTimeout bounds each fetch of the records of a browse or a sample.
 	fetchTimeout time.Duration
 }
 

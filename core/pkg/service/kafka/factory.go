@@ -101,7 +101,7 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 5 seconds.
 	StageTimeout telem.TimeSpan
-	// FetchTimeout bounds the fetch of the records of a browse or a sample.
+	// FetchTimeout bounds each fetch of the records of a browse or a sample.
 	//
 	// [OPTIONAL] - Defaults to 3 seconds.
 	FetchTimeout telem.TimeSpan
