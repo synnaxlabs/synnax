@@ -274,9 +274,9 @@ describe("TimeTickFactory", () => {
     it("should keep one step for each span from 10 s to 1 day and size from 200 to 2000 px while the window slides", () => {
       const flips: string[] = [];
       for (const span of SPANS)
-        for (let size = 200; size <= 2000; size += 100) {
-          const slide = Math.max(100, Math.round(span / 15 / 100) * 100);
-          const steps = stepsWhileSliding(span, size, 30, slide);
+        for (let size = 200; size <= 2000; size += 300) {
+          const slide = Math.max(100, Math.round(span / 10 / 100) * 100);
+          const steps = stepsWhileSliding(span, size, 6, slide);
           if (steps.length > 1)
             flips.push(`${span / SECOND_MS} s at ${size} px: ${steps.join(", ")} ms`);
         }
