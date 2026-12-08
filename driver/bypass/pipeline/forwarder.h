@@ -171,9 +171,12 @@ struct ForwarderConfig {
     /// reports the drop count instead, and leaves the final count when the forwarder
     /// closes. Called from the forwarder thread only.
     Warn warn;
+    /// @brief called from the forwarder thread each time a Core writer opens, before
+    /// it sends the authority changes queued before the open.
+    std::function<void()> on_reach;
     /// @brief called from the forwarder thread once the Core writer opens with the
     /// newest authorities: at the open, or once it sends the authority changes queued
-    /// before the open.
+    /// before the open, also those of an outage after its replay.
     std::function<void()> on_open;
     /// @brief called from the forwarder thread each time a Core writer fails to open,
     /// and each time an open one closes, fails, or loses its stream.
@@ -246,6 +249,7 @@ class Forwarder {
     const Warn warn;
     /// @brief the description of the warning that the queue lags.
     const std::string lag_description;
+    const std::function<void()> on_reach;
     const std::function<void()> on_open;
     const std::function<void()> on_close;
     const x::breaker::Config backoff;
@@ -1374,6 +1378,7 @@ class Forwarder {
             this->replay_outage();
             // The writer opens with the authorities sent so far, so it is current only
             // once it sends the changes queued before the open.
+            if (this->on_reach) this->on_reach();
             size_t stale = this->queued_authorities();
             if (stale == 0 && this->on_open) this->on_open();
             this->settle();
@@ -1447,6 +1452,7 @@ public:
                        format_size(this->budget->size()) +
                        " queue that all tasks share.")
         ),
+        on_reach(cfg.on_reach),
         on_open(cfg.on_open),
         on_close(cfg.on_close),
         backoff(cfg.breaker),

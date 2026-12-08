@@ -301,6 +301,9 @@ public:
         this->bus->register_keys(cfg.channels);
         auto forwarder_cfg = this->forwarder;
         const auto id = this->states->writer_id();
+        forwarder_cfg.on_reach = [states = this->states, subject = cfg.subject, id] {
+            states->reached_core(subject, id);
+        };
         forwarder_cfg.on_open = [states = this->states, subject = cfg.subject, id] {
             states->opened_on_core(subject, id);
         };
