@@ -102,6 +102,15 @@ var _ = Describe("Bytes channel check", func() {
 		Entry("through the deprecated bare name", "set_authority"),
 	)
 
+	It("Should compile set_authority with positional arguments on a bytes channel",
+		func(ctx SpecContext) {
+			program, diag := analyzeBytesCheck(ctx, "import control\n\n"+
+				"start_cmd == 1 => main\n\nsequence main {\n    stage s {\n"+
+				"        control.set_authority(255, frame)\n    }\n}")
+			Expect(diag.Errors()).To(BeEmpty(), diag.String())
+			Expect(writesChannel(program, bytesChannelKey)).To(BeTrue())
+		})
+
 	It("Should compile a static authority block on a bytes channel",
 		func(ctx SpecContext) {
 			_, diag := analyzeBytesCheck(ctx, "authority (frame 100)\n\nsensor -> out")
@@ -119,6 +128,8 @@ var _ = Describe("Bytes channel check", func() {
 		Entry("for a flow read", "frame -> out"),
 		Entry("for a flow write", "sensor -> frame"),
 		Entry("for a read in a function body", "func f() f64 {\n    return frame\n}"),
+		Entry("for a stateful read in a function body",
+			"func f() {\n    x $= frame\n}"),
 		Entry("for a read through an alias",
 			"func f() {\n    x := frame\n    y := x\n}"),
 		Entry("for a write through an alias",
