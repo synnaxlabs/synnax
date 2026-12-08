@@ -385,6 +385,73 @@ TEST_F(RackTest, RunsWithoutDataDirectory) {
     expect_outbox_failure("Make sure that the Driver can write to");
 }
 
+/// @brief it should drain its spool to the Core, and report the spooled frames that
+/// the Core refuses in the rack status.
+TEST_F(RackTest, DrainsItsSpoolAndReportsRefusedFrames) {
+    auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("spool rack"));
+    const auto [index, data] = create_indexed_pair(client);
+    const auto cluster_key = client.connectivity->check().cluster_key;
+    const auto cluster = ASSERT_NIL_P(x::uuid::UUID::parse(cluster_key));
+    auto args = core_args();
+    const auto kv = ASSERT_NIL_P(
+        x::kv::JSONFile::open_file({
+            .path = RACK_STATE_PATH,
+            .dir_mode = std::filesystem::perms::owner_all,
+            .file_mode = std::filesystem::perms::owner_read |
+                         std::filesystem::perms::owner_write,
+        })
+    );
+    ASSERT_NIL(kv->set(
+        "remote_info",
+        x::json::json{{"rack_key", rack.key}, {"cluster_key", cluster_key}}.dump()
+    ));
+    const auto dir = std::filesystem::path(RACK_STATE_PATH).parent_path() / DATA_DIR /
+                     SPOOL_DIR;
+    constexpr size_t frames = 5;
+    {
+        std::filesystem::create_directories(dir);
+        const auto spool = ASSERT_NIL_P(spool::Spool::open({.dir = dir}));
+        const auto start = x::telem::TimeStamp::now() - x::telem::HOUR;
+        // The Core stores the first segment and refuses the second as an overlap.
+        for (int segment = 0; segment < 2; segment++) {
+            const auto writer = ASSERT_NIL_P(spool->open_writer({
+                .cluster = cluster,
+                .channels = {index.key, data.key},
+                .indexes = {index.key, index.key},
+                .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
+                .subject = {.key = "rack_test", .name = "rack_test"},
+            }));
+            for (size_t i = 0; i < frames; i++) {
+                x::telem::Frame fr;
+                fr.emplace(index.key, x::telem::Series(start + i * x::telem::SECOND));
+                fr.emplace(data.key, x::telem::Series(1.5f));
+                ASSERT_NIL(writer->write(fr));
+            }
+            ASSERT_NIL(writer->close());
+        }
+    }
+    Rack r;
+    r.start(args);
+    const auto reported = [&] {
+        const synnax::rack::RetrieveOptions opts{.include_status = true};
+        const auto [remote, err] = client.racks.retrieve(rack.key, opts);
+        return !err && remote.status.has_value() &&
+               remote.status->message == "Dropped spooled frames" &&
+               remote.status->description.starts_with(
+                   "The Core refused " + std::to_string(frames) + " spooled frames"
+               );
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        reported(),
+        std::chrono::seconds(30),
+        std::chrono::milliseconds(100)
+    );
+    ASSERT_NIL(r.stop());
+    for (const auto &entry: std::filesystem::directory_iterator(dir))
+        ASSERT_NE(entry.path().extension(), ".seg");
+}
+
 /// @brief returns a config for the test Core whose state directory is new.
 Config open_outbox_config() {
     Config cfg;
