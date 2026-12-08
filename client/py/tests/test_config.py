@@ -229,6 +229,25 @@ class TestFile:
         assert after.get() is None
         assert (legacy / "config.json").read_bytes() == before
 
+    def test_carries_the_legacy_file_over(self, tmp_path: Path) -> None:
+        """Should write the legacy entries and a new key to the config directory on
+        the first save, and leave the legacy file as it was.
+        """
+        current, legacy = tmp_path / "current", tmp_path / "legacy"
+        File(config_dir=legacy).set("a", 1)
+        before = (legacy / "config.json").read_bytes()
+        File(config_dir=current, legacy_dir=legacy).set("b", 2)
+        assert File(config_dir=current).config == {"a": 1, "b": 2}
+        assert (legacy / "config.json").read_bytes() == before
+
+    def test_missing_files_with_a_legacy_dir(self, tmp_path: Path) -> None:
+        """Should load an empty config, and write nothing, when neither file
+        exists.
+        """
+        current, legacy = tmp_path / "current", tmp_path / "legacy"
+        assert File(config_dir=current, legacy_dir=legacy).config == {}
+        assert list(tmp_path.iterdir()) == []
+
     def test_does_not_read_the_legacy_file_when_the_config_dir_fails(
         self, tmp_path: Path
     ) -> None:
