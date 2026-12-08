@@ -20,7 +20,7 @@ import {
 const path = deep.path<{ config: { executionRate: number } }>();
 
 describe("fields.ExecutionRate", () => {
-  it("should seed the input from config.executionRate and write changes back", async () => {
+  it("should show config.executionRate in the input and write changes back", async () => {
     const { form } = await renderInTaskForm(<Task.Fields.ExecutionRate />, {
       values: { config: { executionRate: 0 } },
     });
