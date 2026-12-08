@@ -17,6 +17,7 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
@@ -160,6 +161,29 @@ var _ = Describe("storage", func() {
 		fields := entries[0].ContextMap()
 		Expect(fields).To(HaveKeyWithValue("dir", "data"))
 		Expect(fields).To(HaveKeyWithValue("error", syscall.EIO.Error()))
+	})
+
+	It("Should warn about a Gorp wait past GorpWaitWarning", func(ctx SpecContext) {
+		core, logs := observer.New(zapcore.WarnLevel)
+		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+			ZapLogger: zap.New(core),
+		}))
+		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+			Instrumentation: alamos.New("storage", alamos.WithLogger(logger)),
+			InMemory:        new(true),
+			GorpWaitWarning: 10 * time.Millisecond,
+		}))
+		first := l.Gorp.OpenTx()
+		opened := make(chan gorp.Tx, 1)
+		go func() { opened <- l.Gorp.OpenTx() }()
+		Consistently(opened, 50*time.Millisecond).ShouldNot(Receive())
+		Expect(first.Close()).To(Succeed())
+		var second gorp.Tx
+		Eventually(opened).Should(Receive(&second))
+		Expect(second.Close()).To(Succeed())
+		Expect(logs.FilterMessage(
+			"gorp transaction waited long for the write lock",
+		).Len()).To(Equal(1))
 	})
 
 	It("Should open the time-series engine on the pointer log when it is enabled", func(
