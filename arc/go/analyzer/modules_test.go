@@ -207,7 +207,7 @@ var _ = Describe("Modules", func() {
 				Expect(result).To(Equal(fixed))
 				after := *analyze(bCtx, result, true).Diagnostics
 				Expect(after).To(HaveLen(1), after.String())
-				Expect(after[0].Code).To(Equal(codes.InlineRequired.Code))
+				Expect(after[0].Code).To(Equal(codes.ModuleFlow.Code))
 			},
 			Entry(
 				"sequence",
@@ -215,6 +215,22 @@ var _ = Describe("Modules", func() {
 				"sequence { stage s {} }",
 			),
 			Entry("stage", "export stage {}", "stage {}"),
+		)
+
+		DescribeTable(
+			"Should ask for a name on a top-level stage or sequence with no name",
+			func(bCtx SpecContext, source, noun string) {
+				diag := *analyze(bCtx, source, true).Diagnostics
+				Expect(diag).To(HaveLen(1), diag.String())
+				Expect(diag[0].Code).To(Equal(codes.ModuleFlow.Code))
+				Expect(diag[0].Message).To(Equal(
+					"a module cannot have a top-level flow or inline: a " + noun +
+						" in a module needs a name",
+				))
+				Expect(diag[0].Fixes).To(BeEmpty())
+			},
+			Entry("stage", "stage {}", "stage"),
+			Entry("sequence", "sequence { stage s {} }", "sequence"),
 		)
 
 		It("Should reject an unnamed exported declaration", func(bCtx SpecContext) {

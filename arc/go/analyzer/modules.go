@@ -34,6 +34,18 @@ func checkModuleRules(ctx acontext.Context[parser.IProgramContext]) {
 				ctx.Diagnostics.Add(codes.ModuleFlow.At(body).
 					WithEdits("Remove inline", formatter.RemoveStatement(body)))
 			}
+			// A parameter list or an export with no name has an error of its own.
+			if decl, _ := parser.DeclarationOf(item); decl != nil &&
+				item.InlineBody() == nil && item.EXPORT() == nil &&
+				decl.IDENTIFIER() == nil && decl.LPAREN() == nil {
+				noun := "sequence"
+				if _, ok := decl.(parser.IStageDeclarationContext); ok {
+					noun = "stage"
+				}
+				ctx.Diagnostics.Add(codes.ModuleFlow.Atf(
+					decl, "a %s in a module needs a name", noun,
+				))
+			}
 		}
 		if item.EXPORT() == nil {
 			continue

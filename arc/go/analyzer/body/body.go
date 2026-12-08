@@ -215,8 +215,8 @@ func channelRebindTarget[T antlr.ParserRuleContext](
 func CollectDeclarations(ctx context.Context[parser.IProgramContext]) {
 	var bodies []func()
 	for _, item := range ctx.AST.AllTopLevelItem() {
-		// An export with no name is an error that inline does not fix.
-		decl := declarationOf(ctx, item, item.EXPORT() == nil)
+		// An export or a module has an error for no name that inline does not fix.
+		decl := declarationOf(ctx, item, item.EXPORT() == nil && !ctx.Module)
 		if scope := collectDecl(ctx, decl, ctx.Scope); scope != nil {
 			bodies = append(bodies, func() { collectBodies(ctx, decl.Body(), scope) })
 		}
