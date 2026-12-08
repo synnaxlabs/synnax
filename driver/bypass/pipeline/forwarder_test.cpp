@@ -1435,6 +1435,55 @@ TEST_F(ForwarderSpoolTest, SpoolsItsQueueWhenItStopsDuringABackoff) {
     ASSERT_EQ(server->writes->size(), 0);
 }
 
+/// @brief it should spool the writes of a backoff once they reach forward_size.
+TEST_F(ForwarderSpoolTest, SpoolsABackoffAtTheForwardSize) {
+    const auto server = factory({freighter::UNREACHABLE});
+    std::atomic<size_t> stored = 0;
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.forward_interval = x::telem::HOUR,
+         .forward_size = 2 * FRAME_SIZE,
+         .breaker = {.base_interval = x::telem::HOUR},
+         .open_segment = this->open_segment(),
+         .filter = [&stored](const x::telem::Frame &fr) {
+             stored++;
+             return fr.shallow_copy();
+         }}
+    );
+    ASSERT_NIL(forwarder.opened());
+    ASSERT_NIL(forwarder.write(frame(0)));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    ASSERT_EQ(stored.load(), 0);
+    ASSERT_NIL(forwarder.write(frame(1)));
+    ASSERT_EVENTUALLY_EQ(stored.load(), 2);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(this->spooled(), (std::vector<float>{0, 1}));
+}
+
+/// @brief it should spool the writes of a backoff once forward_interval passes.
+TEST_F(ForwarderSpoolTest, SpoolsABackoffAtTheForwardInterval) {
+    const auto server = factory({freighter::UNREACHABLE});
+    std::atomic<size_t> stored = 0;
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.forward_interval = 20 * x::telem::MILLISECOND,
+         .forward_size = 1000 * FRAME_SIZE,
+         .breaker = {.base_interval = x::telem::HOUR},
+         .open_segment = this->open_segment(),
+         .filter = [&stored](const x::telem::Frame &fr) {
+             stored++;
+             return fr.shallow_copy();
+         }}
+    );
+    ASSERT_NIL(forwarder.opened());
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(stored.load(), 1);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(this->spooled(), (std::vector<float>{0}));
+}
+
 /// @brief it should spool the frames of an outage, and close their segment before the
 /// next live writer takes newer frames.
 TEST_F(ForwarderSpoolTest, SpoolsAnOutageBeforeTheNextLiveWriter) {
