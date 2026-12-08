@@ -350,23 +350,35 @@ var _ = Describe("Hash strength", func() {
 })
 
 var _ = Describe("Weak hashes", func() {
+	// set stores the password p for a new subject with a service that cfg configures,
+	// then closes the service, since only one service can open the table of db.
+	set := func(
+		ctx context.Context,
+		cfg password.ServiceConfig,
+	) (resource.ID, string) {
+		GinkgoHelper()
+		cfg.DB = db
+		svc := MustSucceed(password.OpenService(ctx, cfg))
+		alice := subject()
+		name := uuid.New().String()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Set(ctx, alice, name, hash(svc, "p"))
+		})).To(Succeed())
+		Expect(svc.Close()).To(Succeed())
+		return alice, name
+	}
+
 	DescribeTable(
 		"Should store a weak hash again at the current parameters",
 		func(ctx SpecContext, fips bool, params string) {
-			weak := MustOpen(password.OpenService(ctx, password.ServiceConfig{
-				DB:         db,
+			alice, name := set(ctx, password.ServiceConfig{
 				FIPS:       new(fips),
 				WeakHashes: new(true),
-			}))
+			})
 			svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
 				DB:   db,
 				FIPS: new(fips),
 			}))
-			alice := subject()
-			name := uuid.New().String()
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return weak.NewWriter(tx).Set(ctx, alice, name, hash(weak, "p"))
-			})).To(Succeed())
 			MustSucceed(svc.Authenticate(ctx, proof(name, "p")))
 			parts := strings.Split(string(storedHash(ctx, svc, alice)), "$")
 			Expect(parts[len(parts)-3]).To(Equal(params))
@@ -378,16 +390,11 @@ var _ = Describe("Weak hashes", func() {
 	It("Should keep a hash that takes more work than a current one", func(
 		ctx SpecContext,
 	) {
-		strong := MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
+		alice, name := set(ctx, password.ServiceConfig{})
 		weak := MustOpen(password.OpenService(ctx, password.ServiceConfig{
 			DB:         db,
 			WeakHashes: new(true),
 		}))
-		alice := subject()
-		name := uuid.New().String()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return strong.NewWriter(tx).Set(ctx, alice, name, hash(strong, "p"))
-		})).To(Succeed())
 		stored := storedHash(ctx, weak, alice)
 		MustSucceed(weak.Authenticate(ctx, proof(name, "p")))
 		Expect(storedHash(ctx, weak, alice)).To(Equal(stored))
