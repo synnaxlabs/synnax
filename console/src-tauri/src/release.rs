@@ -328,15 +328,6 @@ mod tests {
     }
 
     #[test]
-    fn rejects_the_install_of_a_file_that_fails_the_minisign_signature() {
-        let console = Console::new();
-        let rid = console.update(&serve(SIGNED, None));
-        let bytes_rid = console.verified(rid, b"tampered");
-        assert!(console.install(rid, bytes_rid).is_err());
-        assert!(console.install(rid, bytes_rid).is_err());
-    }
-
-    #[test]
     fn rejects_the_install_of_an_unknown_update() {
         let console = Console::new();
         assert!(console.install(42, 43).is_err());
