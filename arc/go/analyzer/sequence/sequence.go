@@ -61,7 +61,9 @@ func withFlowWrite(
 	value := parser.GetExpressionText(assign.Expression())
 	if compound := assign.CompoundOp(); compound != nil {
 		op := strings.TrimSuffix(compound.GetText(), "=")
-		if !takesOperator(target.Type.UnwrapChan(), op) {
+		// A flow that reads the channel that it writes triggers itself.
+		if !target.IsLiteral() ||
+			!takesOperator(ctx.Constraints.ApplySubstitutions(target.Type), op) {
 			return diag
 		}
 		if !isOperand(assign.Expression()) {
@@ -76,14 +78,23 @@ func withFlowWrite(
 // takesOperator reports whether the arithmetic operator op works on a value of type t.
 func takesOperator(t types.Type, op string) bool {
 	switch {
+	case t.Kind == types.KindSeries:
+		// A flow cannot write a series to a variable.
+		return false
 	case t.Kind == types.KindString:
 		return op == "+"
-	case t.IsFloat():
+	case t.IsFloat() || untypedFloat(t):
 		// The compiler has no modulo for a float that is not in a series.
 		return op != "%"
 	default:
 		return t.IsNumeric()
 	}
+}
+
+// untypedFloat reports whether t is the type of a literal that defaults to a float.
+func untypedFloat(t types.Type) bool {
+	return t.Kind == types.KindVariable && t.Constraint != nil &&
+		t.Constraint.Kind != types.KindIntegerConstant
 }
 
 // isOperand reports whether node is one operand with no operator outside it.
@@ -110,9 +121,8 @@ func analyzeReactiveAssignment[T antlr.ParserRuleContext](
 		return
 	}
 	if assign.CompoundOp() != nil || assign.IndexOrSlice() != nil {
-		channel := sym.Kind == symbol.KindChannel || sym.IsChannelReadWrite()
 		kind := "variable"
-		if channel {
+		if sym.Kind == symbol.KindChannel || sym.IsChannelReadWrite() {
 			kind = "channel"
 		}
 		statement := "compound"
@@ -121,10 +131,7 @@ func analyzeReactiveAssignment[T antlr.ParserRuleContext](
 		}
 		diag := codes.AssignmentTarget.Atf(assign,
 			"%s assignment to a %s is not supported", statement, kind)
-		if channel {
-			diag = withFlowWrite(ctx.Child(assign), sym, diag)
-		}
-		ctx.Diagnostics.Add(diag)
+		ctx.Diagnostics.Add(withFlowWrite(ctx.Child(assign), sym, diag))
 		return
 	}
 	switch {

@@ -158,7 +158,7 @@
   "E3010": {
     "severity": "error",
     "message": "invalid assignment",
-    "problem": "An assignment has a target that does not accept it, such as a loop variable, a slice, or a channel in a flow.",
+    "problem": "An assignment has a target that does not accept it, such as a loop variable, a slice, or a channel in a sequence or a stage.",
     "example": "func f() {\n    for i := range(3) {\n        i = 1\n    }\n}\n\nsequence main {\n    stage run {\n        count += 1\n    }\n}"
   },
   "E3011": {

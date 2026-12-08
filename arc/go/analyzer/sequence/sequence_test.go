@@ -888,25 +888,31 @@ var _ = Describe("Sequence Analyzer", func() {
 	})
 
 	Describe("RejectReactiveAssignment", func() {
+		channelOf := func(value types.Type) *symbol.Symbol {
+			return &symbol.Symbol{
+				Name: "valve",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(value),
+			}
+		}
+		variableOf := func(value types.Type) *symbol.Symbol {
+			return &symbol.Symbol{Name: "total", Kind: symbol.KindVariable, Type: value}
+		}
 		reject := func(
 			bCtx SpecContext,
 			source string,
-			value types.Type,
+			target *symbol.Symbol,
 			module bool,
 		) diagnostics.Diagnostics {
 			GinkgoHelper()
 			stmt := MustSucceed(parser.ParseStatement(source))
 			ctx := context.NewRoot(bCtx, stmt.Assignment(), nil).WithModule(module)
-			sequence.RejectReactiveAssignment(ctx, &symbol.Symbol{
-				Name: "valve",
-				Kind: symbol.KindChannel,
-				Type: types.Chan(value),
-			})
+			sequence.RejectReactiveAssignment(ctx, target)
 			return *ctx.Diagnostics
 		}
 
 		It("Should point the assignment at a flow write", func(bCtx SpecContext) {
-			diag := reject(bCtx, "valve = 1", types.I64(), false)
+			diag := reject(bCtx, "valve = 1", channelOf(types.I64()), false)
 			Expect(diag).To(HaveLen(1))
 			Expect(diag[0].Message).
 				To(Equal("invalid assignment: use '<value> -> valve' to write to 'valve'"))
@@ -914,89 +920,125 @@ var _ = Describe("Sequence Analyzer", func() {
 
 		DescribeTable(
 			"Should give a fix that changes the assignment to a flow write",
-			func(bCtx SpecContext, source string, value types.Type, fixed string) {
-				diag := reject(bCtx, source, value, false)
+			func(bCtx SpecContext, source string, target *symbol.Symbol, fixed string) {
+				diag := reject(bCtx, source, target, false)
 				Expect(diag).To(HaveLen(1))
 				Expect(diag[0].Fixes).To(HaveLen(1))
 				Expect(diag[0].Fixes[0].Title).To(Equal("Change to `" + fixed + "`"))
 				Expect(testutil.ApplyFix(source, diag[0].Fixes[0])).To(Equal(fixed))
 			},
-			Entry("literal", "valve = 1", types.I64(), "1 -> valve"),
-			Entry("expression", "valve = level + 1", types.I64(), "level + 1 -> valve"),
+			Entry("literal", "valve = 1", channelOf(types.I64()), "1 -> valve"),
+			Entry(
+				"expression",
+				"valve = level + 1",
+				channelOf(types.I64()),
+				"level + 1 -> valve",
+			),
 			Entry(
 				"compound assignment",
-				"valve += 1",
-				types.I64(),
-				"valve + 1 -> valve",
+				"total += 1",
+				variableOf(types.I64()),
+				"total + 1 -> total",
 			),
 			Entry(
 				"compound with a call",
-				"valve -= f(1)",
-				types.I64(),
-				"valve - f(1) -> valve",
+				"total -= f(1)",
+				variableOf(types.I64()),
+				"total - f(1) -> total",
 			),
 			Entry(
 				"compound with an index",
-				"valve %= a[0]",
-				types.I64(),
-				"valve % a[0] -> valve",
+				"total %= a[0]",
+				variableOf(types.I64()),
+				"total % a[0] -> total",
 			),
 			Entry(
 				"compound with an expression",
-				"valve *= level + 1",
-				types.I64(),
-				"valve * (level + 1) -> valve",
+				"total *= level + 1",
+				variableOf(types.I64()),
+				"total * (level + 1) -> total",
 			),
 			Entry(
 				"compound with a sign",
-				"valve /= -2",
-				types.I64(),
-				"valve / (-2) -> valve",
+				"total /= -2",
+				variableOf(types.I64()),
+				"total / (-2) -> total",
 			),
 			Entry(
 				"compound with parentheses",
-				"valve -= (level + 1)",
-				types.I64(),
-				"valve - (level + 1) -> valve",
+				"total -= (level + 1)",
+				variableOf(types.I64()),
+				"total - (level + 1) -> total",
 			),
 			Entry(
 				"compound division of a float",
-				"valve /= 2.0",
-				types.F64(),
-				"valve / 2.0 -> valve",
+				"total /= 2.0",
+				variableOf(types.F64()),
+				"total / 2.0 -> total",
 			),
 			Entry(
 				"compound addition to a string",
-				`valve += "!"`,
-				types.String(),
-				`valve + "!" -> valve`,
-			),
-			Entry(
-				"modulo of a float series",
-				"valve %= 2.0",
-				types.Series(types.F64()),
-				"valve % 2.0 -> valve",
+				`total += "!"`,
+				variableOf(types.String()),
+				`total + "!" -> total`,
 			),
 		)
 
-		DescribeTable(
-			"Should give no fix",
-			func(bCtx SpecContext, source string, value types.Type, module bool) {
-				diag := reject(bCtx, source, value, module)
+		DescribeTable("Should give no fix",
+			func(bCtx SpecContext, source string, target *symbol.Symbol, module bool) {
+				diag := reject(bCtx, source, target, module)
 				Expect(diag).To(HaveLen(1))
 				Expect(diag[0].Fixes).To(BeEmpty())
 			},
-			Entry("indexed assignment", "valve[0] = 1", types.I64(), false),
-			Entry("indexed compound assignment", "valve[0] += 1", types.I64(), false),
-			Entry("assignment in a module", "valve = 1", types.I64(), true),
-			Entry("compound assignment in a module", "valve += 1", types.I64(), true),
-			Entry("modulo of a float", "valve %= 2.0", types.F64(), false),
-			Entry("modulo of a 32-bit float", "valve %= 2.0", types.F32(), false),
-			Entry("subtraction from a string", `valve -= "!"`, types.String(), false),
+			Entry("indexed assignment", "valve[0] = 1", channelOf(types.I64()), false),
+			Entry(
+				"indexed compound assignment",
+				"total[0] += 1",
+				variableOf(types.Series(types.I64())),
+				false,
+			),
+			Entry("assignment in a module", "valve = 1", channelOf(types.I64()), true),
+			Entry(
+				"compound assignment in a module",
+				"total += 1",
+				variableOf(types.I64()),
+				true,
+			),
+			Entry(
+				"compound assignment to a channel",
+				"valve += 1",
+				channelOf(types.I64()),
+				false,
+			),
+			Entry(
+				"compound assignment to a channel alias",
+				"total += 1",
+				variableOf(types.Chan(types.I64())),
+				false,
+			),
+			Entry("modulo of a float", "total %= 2.0", variableOf(types.F64()), false),
+			Entry(
+				"modulo of a 32-bit float",
+				"total %= 2.0",
+				variableOf(types.F32()),
+				false,
+			),
+			Entry(
+				"subtraction from a string",
+				`total -= "!"`,
+				variableOf(types.String()),
+				false,
+			),
 			Entry(
 				"compound assignment to a bool",
-				"valve += true",
-				types.Bool(),
+				"total += true",
+				variableOf(types.Bool()),
+				false,
+			),
+			Entry(
+				"compound assignment to a series",
+				"total += 1.0",
+				variableOf(types.Series(types.F64())),
 				false,
 			),
 		)
@@ -1049,22 +1091,28 @@ var _ = Describe("Sequence Analyzer", func() {
 				"1.0 -> pressure",
 			),
 			Entry(
-				"compound assignment to a channel in a stage",
-				"sequence main {\n    stage s1 {\n        %s\n    }\n}\n",
-				"pressure += 1.0",
-				"pressure + 1.0 -> pressure",
+				"compound assignment to a variable in a stage",
+				"sequence main {\n    v f64 := 1.0\n    stage s1 {\n        %s\n    }\n}\n",
+				"v += 1.0",
+				"v + 1.0 -> v",
 			),
 			Entry(
-				"compound assignment to a channel alias in a sequence",
-				"sequence main {\n    p := pressure\n    %s\n    stage s {\n    }\n}\n",
-				"p *= p + 1.0",
-				"p * (p + 1.0) -> p",
+				"compound assignment to a variable in a sequence",
+				"sequence main {\n    v f64 := 1.0\n    %s\n    stage s {\n    }\n}\n",
+				"v *= v + 1.0",
+				"v * (v + 1.0) -> v",
 			),
 			Entry(
-				"compound assignment to a channel at the top level",
-				"%s\n",
-				"pressure -= 1.0",
-				"pressure - 1.0 -> pressure",
+				"compound assignment to a stateful variable",
+				"sequence main {\n    v $= 0\n    stage s {\n        %s\n    }\n}\n",
+				"v += 1",
+				"v + 1 -> v",
+			),
+			Entry(
+				"modulo of a variable with an integer literal",
+				"sequence main {\n    v := 1\n    stage s {\n        %s\n    }\n}\n",
+				"v %= 2",
+				"v % 2 -> v",
 			),
 		)
 
@@ -1130,18 +1178,34 @@ var _ = Describe("Sequence Analyzer", func() {
 				Expect((*ctx.Diagnostics)[0].Fixes).To(BeEmpty())
 			},
 			Entry(
-				"variable",
-				"sequence main {\nv f64 := 1.0\nstage s {\nv += 1.0\n}\n}\n",
+				"channel",
+				"sequence main {\nstage s {\npressure += 1.0\n}\n}\n",
 				false,
 			),
 			Entry(
-				"channel in a module",
-				"sequence main {\nstage s {\npressure += 1.0\n}\n}\n",
+				"channel alias",
+				"sequence main {\np := pressure\np += 1.0\nstage s {\n}\n}\n",
+				false,
+			),
+			Entry("channel at the top level", "pressure -= 1.0\n", false),
+			Entry(
+				"variable in a module",
+				"sequence main {\nv f64 := 1.0\nstage s {\nv += 1.0\n}\n}\n",
 				true,
 			),
 			Entry(
-				"modulo of a float channel",
-				"sequence main {\nstage s {\npressure %= 2.0\n}\n}\n",
+				"modulo of a float variable",
+				"sequence main {\nv f64 := 1.0\nstage s {\nv %= 2.0\n}\n}\n",
+				false,
+			),
+			Entry(
+				"modulo of a variable with a float literal",
+				"sequence main {\nv := 1.5\nstage s {\nv %= 2.0\n}\n}\n",
+				false,
+			),
+			Entry(
+				"series variable",
+				"sequence main {\nv series f64 := [1.0]\nstage s {\nv += 1.0\n}\n}\n",
 				false,
 			),
 		)
