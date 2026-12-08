@@ -133,6 +133,8 @@ var _ = Describe("Channel", func() {
 		Entry("a named argument",
 			"trig -> control.set_authority(value=255, channel=frame_out)"),
 		Entry("a positional argument", "trig -> control.set_authority(255, frame_out)"),
+		Entry("an alias argument",
+			"f := frame_out\ntrig -> control.set_authority(value=255, channel=f)"),
 		Entry("an argument in a stage",
 			inStage("control.set_authority(value=255, channel=frame_out)")),
 	)

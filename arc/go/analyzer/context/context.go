@@ -91,8 +91,8 @@ type VarRead struct {
 //
 // Context uses a hybrid approach to state management. The AST field is copied when
 // creating child contexts (each context points to a different node). Shared state
-// (Diagnostics, Constraints, TypeMap, Scope) is referenced via pointers. TypeHint
-// and InTypeInferenceMode are copied by value.
+// (Diagnostics, Constraints, TypeMap, Scope) is referenced via pointers. TypeHint,
+// InTypeInferenceMode, and KeyOnly are copied by value.
 //
 // This design allows child contexts to accumulate diagnostics and constraints that
 // are visible to parent contexts, while maintaining immutability for local state.
@@ -373,7 +373,7 @@ func NewRoot[ASTNode antlr.ParserRuleContext](
 //
 // The child context references the same shared state (Diagnostics, Constraints,
 // TypeMap, Scope) as the parent, points to a different AST node, and preserves the
-// parent's TypeHint and InTypeInferenceMode.
+// parent's TypeHint, InTypeInferenceMode, and KeyOnly.
 //
 // The type parameter N is the child AST node type and can be different from the
 // parent's.

@@ -617,14 +617,13 @@ func inputArguments[T antlr.ParserRuleContext](
 	args := symbol.FunctionArguments(fn)
 	positional := fnType.Inputs.Positional(trigger)
 	for _, arg := range args {
+		name := arg.Name
+		if name == "" && arg.Index < len(positional) {
+			name = positional[arg.Index].Name
+		}
 		argCtx := ctx.Child(arg.Expr)
-		param, ok := fnType.Inputs.Get(arg.Name)
-		if arg.Name == "" && arg.Index < len(positional) {
-			param, ok = positional[arg.Index], true
-		}
-		if ok && parser.ExpressionName(arg.Expr).Head != "" {
-			argCtx.KeyOnly = atypes.KeyOnly(fnType, param.Name)
-		}
+		argCtx.KeyOnly = parser.ExpressionName(arg.Expr).Head != "" &&
+			atypes.KeyOnly(fnType, name)
 		expression.Analyze(argCtx)
 	}
 	return args
