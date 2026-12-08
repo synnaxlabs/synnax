@@ -579,6 +579,12 @@ distribution. It needs OpenSSL 3.5 or later.
 On Linux, the Console uses WebKitGTK, which uses GnuTLS. Fedora 45 offers
 X25519MLKEM768. Debian 13, Ubuntu 24.04, and Ubuntu 26.04 do not.
 
+An administrator can set the Core to refuse clients without post-quantum key exchange.
+With `--key-exchange=hybrid`, a client must offer X25519MLKEM768 or another ML-KEM
+group. With `--key-exchange=cnsa2`, a client must offer SecP384r1MLKEM1024 or MLKEM1024.
+Most runtimes offer only X25519MLKEM768 by default, so check each runtime first. See
+[Choose the key exchange](/reference/enterprise/tls#choose-the-key-exchange).
+
 <Divider.Divider x />
 
 ## Proxies
