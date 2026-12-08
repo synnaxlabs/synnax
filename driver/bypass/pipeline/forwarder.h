@@ -335,7 +335,7 @@ class Forwarder {
         add(dropped.full, "the Driver's queue for the Core was full");
         add(dropped.stopped, "the task stopped before delivery to the Core");
         add(dropped.failed, "a Core error stopped delivery");
-        add(dropped.unspooled, "the Driver could not store them on disk for the Core");
+        add(dropped.unspooled, "the Driver could not keep them for the Core");
         this->show("Dropped frames", description);
     }
 
