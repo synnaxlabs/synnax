@@ -663,6 +663,11 @@ describe("auth", () => {
     });
 
     it("should decode a session ended error", () => {
+      // A transport registers the decoders of every error the Core sends.
+      new Transport({
+        url: new url.URL({ host: "localhost", port: 1 }),
+        secure: false,
+      });
       expect(
         SessionEndedError.matches(
           errors.decode({ type: "sy.auth.session_ended", data: "ended" }),
