@@ -143,11 +143,20 @@ export const entryEndOf = (el: Element): number => {
   );
 };
 
-/** Finds the selector of the pick for the record named name in the delete dialog. */
-export const findChoiceOf = async (name: string): Promise<HTMLElement> =>
-  await screen.findByRole("button", {
+/**
+ * Finds the selector of the pick for the record named name in the delete dialog, once
+ * the dialog shows. The dialog focuses its first pick control when it shows, which
+ * closes a selector opened before.
+ */
+export const findChoiceOf = async (name: string): Promise<HTMLElement> => {
+  const choice = await screen.findByRole("button", {
     name: (accessible) => accessible.startsWith(`${name} `),
   });
+  await waitFor(() =>
+    expect(document.querySelector(`.${CSS.BM("impact", "unpainted")}`)).toBeNull(),
+  );
+  return choice;
+};
 
 /** Picks option, by its name, in the selector of the record named name. */
 export const pickChoice = async (name: string, option: string): Promise<void> => {
