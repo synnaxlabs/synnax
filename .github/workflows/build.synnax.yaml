@@ -133,6 +133,13 @@ on:
       use_simple_artifact_names:
         type: boolean
         default: false
+      # Outage tests run a Driver against a Core on another minor.
+      version_skew:
+        description:
+          Also builds a Driver stamped with the latest release minor and a Core one
+          minor up, as the synnax-driver-release and synnax-core-next artifacts
+        type: boolean
+        default: false
       version:
         type: string
         required: false
@@ -222,6 +229,8 @@ jobs:
       tauri_macos_matrix: ${{ steps.set-console-tauri-matrix.outputs.macos }}
       tauri_windows_matrix: ${{ steps.set-console-tauri-matrix.outputs.windows }}
       GO_BUILD_TAGS: ${{ steps.go-tags.outputs.GO_BUILD_TAGS }}
+      RELEASE_DRIVER_VERSION: ${{ steps.skew.outputs.RELEASE_DRIVER_VERSION }}
+      NEXT_CORE_VERSION: ${{ steps.skew.outputs.NEXT_CORE_VERSION }}
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -274,6 +283,20 @@ jobs:
             echo "PURE_VERSION=0.0.0" >> "$GITHUB_OUTPUT"
             echo "VERSION=0.0.0-dev${BASE:+.$BASE}.${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Get skewed versions
+        id: skew
+        if: inputs.version_skew
+        run: |
+          read -r MAJOR MINOR < <(git tag --list 'core/v*' --merged HEAD \
+            | sed -nE 's#^core/v([0-9]+)\.([0-9]+)\.[0-9]+$#\1 \2#p' \
+            | sort -k1,1n -k2,2n | tail -1) || true
+          if [ -z "${MINOR:-}" ]; then
+            echo "::error::No core/v* release tag is behind HEAD"
+            exit 1
+          fi
+          echo "RELEASE_DRIVER_VERSION=$MAJOR.$MINOR.0" >> "$GITHUB_OUTPUT"
+          echo "NEXT_CORE_VERSION=$MAJOR.$((MINOR + 1)).0" >> "$GITHUB_OUTPUT"
 
       - name: Generate OS matrix
         id: set-matrix
@@ -393,6 +416,8 @@ jobs:
         --remote_cache=${{ vars.BAZEL_REMOTE_CACHE_GRPC_URL }}
         --remote_cache_compression=true
       VERSION: ${{ needs.setup.outputs.VERSION }}
+      RELEASE_DRIVER_VERSION: ${{ needs.setup.outputs.RELEASE_DRIVER_VERSION }}
+      NEXT_CORE_VERSION: ${{ needs.setup.outputs.NEXT_CORE_VERSION }}
       OS_NAME: ${{ matrix.os-name }}
       EXE: ${{ matrix.executable }}
       # build-macos shares this environment and does not need driver-image, so the
@@ -683,6 +708,51 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      # Bazel reruns only the actions that read the version, so this build is short.
+      - name: Build release-stamped Driver (Windows)
+        if:
+          inputs.driver && inputs.version_skew && env.DRIVER_REF_RUN_ID == '' &&
+          matrix.os == 'windows-build-bot'
+        shell: bash
+        env:
+          OPT_CONFIG: ${{ inputs.lto_disabled && 'opt-windows-test' || 'opt-windows' }}
+        run: |
+          export MSYS_NO_PATHCONV=1
+          read -ra flags <<< "$BAZEL_BUILD_FLAGS $BAZEL_REMOTE_CACHE_FLAGS"
+          scripts/run_bazel.sh build "${flags[@]}" \
+            ${{ !inputs.debug && '--config=$OPT_CONFIG' || '' }} \
+            --define=SYNNAX_DRIVER_VERSION="$RELEASE_DRIVER_VERSION" //driver
+
+      - name: Build release-stamped Driver (Linux)
+        if:
+          inputs.driver && inputs.version_skew && env.DRIVER_REF_RUN_ID == '' &&
+          matrix.os == 'ubuntu-build-bot'
+        env:
+          OPT_CONFIG: ${{ inputs.lto_disabled && 'opt-unix-test' || 'opt-unix' }}
+        run: |
+          read -ra flags <<< "$BAZEL_BUILD_FLAGS $BAZEL_REMOTE_CACHE_FLAGS"
+          exec .github/scripts/bazel_glibc_floor.sh build "${flags[@]}" \
+            --config="$OPT_CONFIG" \
+            --define=SYNNAX_DRIVER_VERSION="$RELEASE_DRIVER_VERSION" //driver
+
+      - name: Rename release-stamped Driver
+        if: inputs.driver && inputs.version_skew && env.DRIVER_REF_RUN_ID == ''
+        shell: bash
+        run: |
+          mv "bazel-bin/driver/driver$EXE" \
+            "bazel-bin/driver/synnax-driver-release-$OS_NAME$EXE"
+
+      - name: Upload release-stamped Driver as artifact
+        if: inputs.driver && inputs.version_skew && env.DRIVER_REF_RUN_ID == ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: synnax-driver-release-${{ matrix.os-name }}
+          path:
+            bazel-bin/driver/synnax-driver-release-${{ matrix.os-name }}${{
+            matrix.executable }}
+          retention-days: 7
+          if-no-files-found: error
+
       - name: Upload Driver to release
         if: inputs.driver && inputs.release_tag != '' && env.SIGNING_DEFERRED != 'true'
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4
@@ -890,6 +960,34 @@ jobs:
               -X github.com/synnaxlabs/synnax/pkg/version.gitCommit=$GITHUB_SHA \
               -X github.com/synnaxlabs/synnax/pkg/version.buildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             -o "synnax-v$VERSION$EXE"
+
+      # The Go cache holds every package of the build above, so this only links.
+      - name: Build next-minor Core
+        if:
+          inputs.core && inputs.version_skew && env.CORE_REF_RUN_ID == '' &&
+          env.CORE_DEFERRED != 'true'
+        working-directory: core
+        shell: bash
+        env:
+          GO_BUILD_TAGS: ${{ needs.setup.outputs.GO_BUILD_TAGS }}
+        run: |
+          read -ra tags <<< "$GO_BUILD_TAGS"
+          go build -p 4 "${tags[@]}" \
+            -ldflags="-w -s \
+              -X github.com/synnaxlabs/synnax/pkg/version.version=$NEXT_CORE_VERSION \
+              -X github.com/synnaxlabs/synnax/pkg/version.gitCommit=$GITHUB_SHA" \
+            -o "synnax-next-$OS_NAME$EXE"
+
+      - name: Upload next-minor Core as artifact
+        if:
+          inputs.core && inputs.version_skew && env.CORE_REF_RUN_ID == '' &&
+          env.CORE_DEFERRED != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: synnax-core-next-${{ matrix.os-name }}
+          path: core/synnax-next-${{ matrix.os-name }}${{ matrix.executable }}
+          retention-days: 7
+          if-no-files-found: error
 
       - name: Sign Windows Core binary
         if: inputs.sign_binaries && inputs.core && matrix.os == 'windows-build-bot'
@@ -1203,6 +1301,24 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      - name: Download cached release-stamped Driver
+        if: inputs.driver && inputs.version_skew && env.DRIVER_REF_RUN_ID != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: synnax-driver-release-${{ matrix.os-name }}
+          path: driver-release
+          run-id: ${{ env.DRIVER_REF_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Upload release-stamped Driver as artifact
+        if: inputs.driver && inputs.version_skew && env.DRIVER_REF_RUN_ID != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: synnax-driver-release-${{ matrix.os-name }}
+          path: driver-release/
+          retention-days: 7
+          if-no-files-found: error
+
       - name: Download cached Console assets
         if: inputs.console && env.CONSOLE_REF_RUN_ID != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -1249,6 +1365,24 @@ jobs:
             needs.setup.outputs.VERSION, matrix.os-name) }}
           path:
             core-out/synnax-v${{ needs.setup.outputs.VERSION }}${{ matrix.executable }}
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Download cached next-minor Core
+        if: inputs.core && inputs.version_skew && env.CORE_REF_RUN_ID != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: synnax-core-next-${{ matrix.os-name }}
+          path: core-next
+          run-id: ${{ env.CORE_REF_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Upload next-minor Core as artifact
+        if: inputs.core && inputs.version_skew && env.CORE_REF_RUN_ID != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: synnax-core-next-${{ matrix.os-name }}
+          path: core-next/
           retention-days: 7
           if-no-files-found: error
 

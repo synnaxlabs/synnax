@@ -196,6 +196,7 @@ jobs:
       core: true
       use_simple_artifact_names: true
       lto_disabled: true
+      version_skew: true
       driver_ref_run_id: ${{ needs.setup.outputs.DRIVER_REF_RUN_ID }}
       console_ref_run_id: ${{ needs.setup.outputs.CONSOLE_REF_RUN_ID }}
       core_ref_run_id: ${{ needs.setup.outputs.CORE_REF_RUN_ID }}
@@ -327,6 +328,41 @@ jobs:
           path: binaries
           run-id: ${{ needs.setup.outputs.REF_RUN_ID }}
           github-token: ${{ github.token }}
+
+      - name: Download next-minor Core artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: synnax-core-next-${{ matrix.os-name }}
+          path: skew-binaries
+          run-id: ${{ needs.setup.outputs.REF_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Download release-stamped Driver artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: synnax-driver-release-${{ matrix.os-name }}
+          path: skew-binaries
+          run-id: ${{ needs.setup.outputs.REF_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      # The outage tests need a Driver that a Core on the next minor refuses.
+      - name: Check skewed versions
+        shell: bash
+        env:
+          EXE: ${{ matrix.executable }}
+          OS_NAME: ${{ matrix.os-name }}
+        run: |
+          chmod +x skew-binaries/*
+          minor() { grep -oE "$1"'[0-9]+\.[0-9]+' | head -1 | sed -E "s/^$1//"; }
+          driver=$("skew-binaries/synnax-driver-release-$OS_NAME$EXE" version 2>&1 \
+            | minor 'Synnax Driver v')
+          core=$("skew-binaries/synnax-next-$OS_NAME$EXE" version | minor 'Synnax ')
+          echo "Driver $driver, Core $core"
+          if [ -z "$driver" ] || [ "$driver" = 0.0 ] \
+            || [ "$core" != "${driver%.*}.$((${driver#*.} + 1))" ]; then
+            echo "::error::Want a release Driver and a Core one minor up"
+            exit 1
+          fi
 
       - name: Set up binaries
         shell: bash

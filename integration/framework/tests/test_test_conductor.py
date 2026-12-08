@@ -22,6 +22,15 @@ class TestRunOptions:
         assert options.core_binary == Path("core")
         assert options.driver_binary == Path("driver")
 
+    def test_skewed_binaries(self) -> None:
+        """Should hand the release-stamped Driver and next-minor Core to test cases."""
+        args = parse_args(
+            ["--release-driver-binary", "driver", "--next-core-binary", "core"]
+        )
+        options = run_options(args)
+        assert options.release_driver_binary == Path("driver")
+        assert options.next_core_binary == Path("core")
+
     def test_defaults(self) -> None:
         """Should match the options of a run with no flags."""
         assert run_options(parse_args([])) == DEFAULT_OPTIONS

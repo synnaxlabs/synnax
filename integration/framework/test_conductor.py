@@ -565,6 +565,16 @@ All matching is case-insensitive substring.
         help="Standalone Driver binary for tests that restart a Core under a Driver",
     )
     parser.add_argument(
+        "--release-driver-binary",
+        type=Path,
+        help="Driver binary stamped with the latest release minor",
+    )
+    parser.add_argument(
+        "--next-core-binary",
+        type=Path,
+        help="Core binary stamped one minor above --release-driver-binary",
+    )
+    parser.add_argument(
         "--browsers",
         type=_positive,
         help="Most Console tests that run at once (default: no limit)",
@@ -588,6 +598,8 @@ def run_options(args: argparse.Namespace) -> RunOptions:
         driver_rack=args.driver or DEFAULT_OPTIONS.driver_rack,
         core_binary=args.core_binary,
         driver_binary=args.driver_binary,
+        release_driver_binary=args.release_driver_binary,
+        next_core_binary=args.next_core_binary,
     )
 
 

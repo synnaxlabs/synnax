@@ -89,6 +89,11 @@ class RunOptions:
     """Starts a Core of a test's own, such as one the test restarts."""
     driver_binary: Path | None = None
     """Starts a standalone Driver, which outlives a restart of its Core."""
+    release_driver_binary: Path | None = None
+    """A Driver stamped with the latest release minor, which a Core on another minor
+    refuses."""
+    next_core_binary: Path | None = None
+    """A Core stamped one minor above release_driver_binary."""
 
 
 DEFAULT_OPTIONS = RunOptions()
