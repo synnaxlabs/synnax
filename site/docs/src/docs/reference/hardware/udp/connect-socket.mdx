@@ -74,8 +74,8 @@ socket = client.udp.sockets.create(
 )
 ```
 
-Leave out `remote` for a device that only sends. To get the device again, call
-`client.udp.sockets.retrieve(name="Flow controller")`.
+Leave out `remote` when no task writes to the device or polls it. To get the device
+again, call `client.udp.sockets.retrieve(name="Flow controller")`.
 
   </Fragment>
 </Client.Tabs>

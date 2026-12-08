@@ -48,8 +48,8 @@ describe("UDP socket tree context menu", () => {
     const client = createTestClient();
     const writeText = stubClipboardWriteText();
     const rack = await createRack(client);
-    const record = await createTypedSocket(client, rack.key);
-    const { ContextMenu } = UDP.Socket.TREE_ITEMS.udp_socket;
+    const record = await createSocket(client, rack.key);
+    const { ContextMenu } = UDP.TREE_ITEMS.udp_socket;
     assertDefined(ContextMenu);
     await renderTreeContextMenu(ContextMenu, {
       client,
