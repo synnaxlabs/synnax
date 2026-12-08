@@ -7,8 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <chrono>
+#include <condition_variable>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -134,6 +138,71 @@ TEST(TestChecker, ClearsErrorOnReconnect) {
     const auto s = checker.check();
     EXPECT_EQ(s.status, Status::CONNECTED);
     EXPECT_NIL(s.error);
+    checker.stop();
+}
+
+/// @brief answers each check with the midpoint of its own call, as a Core with a clock
+/// in sync with the host would. The second call blocks until the third call ends.
+class InSyncClient final : public CheckClient {
+    std::mutex mu;
+    std::condition_variable cv;
+    int calls = 0;
+    bool third_done = false;
+
+public:
+    bool second_entered = false;
+
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<grpc::connectivity::CheckResponse, x::errors::Error>
+    send(const std::string &, google::protobuf::Empty &) override {
+        const auto start = x::telem::TimeStamp::now();
+        std::unique_lock lock(this->mu);
+        const auto call = ++this->calls;
+        if (call == 2) {
+            this->second_entered = true;
+            this->cv.notify_all();
+            this->cv.wait(lock, [this] { return this->third_done; });
+        }
+        lock.unlock();
+        const auto end = x::telem::TimeStamp::now();
+        auto res = make_response("test-cluster", "0.54.0", 0);
+        res.set_node_time((start + (end - start) / 2).nanoseconds());
+        if (call == 3) {
+            std::lock_guard done_lock(this->mu);
+            this->third_done = true;
+            this->cv.notify_all();
+        }
+        return {res, x::errors::NIL};
+    }
+
+    void wait_second_entered() {
+        std::unique_lock lock(this->mu);
+        this->cv.wait(lock, [this] { return this->second_entered; });
+    }
+};
+
+/// @brief it should measure the skew of each check from its own start when two checks
+/// run at once.
+TEST(TestChecker, ConcurrentChecksMeasureTheirOwnSkew) {
+    auto client = std::make_unique<InSyncClient>();
+    auto *raw = client.get();
+    auto checker = Checker(
+        std::move(client),
+        30 * x::telem::SECOND,
+        "0.54.0",
+        "",
+        100 * x::telem::MILLISECOND
+    );
+    State slow;
+    std::thread slow_check([&] { slow = checker.check(); });
+    raw->wait_second_entered();
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    const auto fast = checker.check();
+    slow_check.join();
+    EXPECT_LT(fast.clock_skew.abs(), 50 * x::telem::MILLISECOND);
+    EXPECT_LT(slow.clock_skew.abs(), 50 * x::telem::MILLISECOND);
+    EXPECT_FALSE(slow.clock_skew_exceeded);
     checker.stop();
 }
 }
