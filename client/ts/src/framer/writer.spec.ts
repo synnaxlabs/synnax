@@ -397,7 +397,7 @@ describe("Writer", () => {
           receive: async () => {
             if (state.ended || state.queued || state.sendClosed) throw new EOF();
             return {
-              command: framer.WriterCommand.Open,
+              command: framer.WriterCommand.open,
               end: TimeStamp.ZERO,
               authorized: true,
             };
@@ -451,7 +451,7 @@ describe("Writer", () => {
             if (state.opened) throw new ValidationError("invalid frame");
             state.opened = true;
             return {
-              command: framer.WriterCommand.Open,
+              command: framer.WriterCommand.open,
               end: TimeStamp.ZERO,
               authorized: true,
             };

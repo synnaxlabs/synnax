@@ -26,7 +26,7 @@ var _ = Describe("Program", func() {
 
 		It("Should return false for a program with WASM", func() {
 			m := program.Program{
-				WASM: []byte{0x00, 0x61, 0x73, 0x6d},
+				Wasm: []byte{0x00, 0x61, 0x73, 0x6d},
 			}
 			Expect(m.IsZero()).To(BeFalse())
 		})
@@ -42,7 +42,7 @@ var _ = Describe("Program", func() {
 
 		It("Should include WASM size and hash when bytecode is present", func() {
 			m := program.Program{
-				WASM: []byte{0x00, 0x61, 0x73, 0x6d},
+				Wasm: []byte{0x00, 0x61, 0x73, 0x6d},
 			}
 			s := m.String()
 			Expect(s).To(ContainSubstring("WASM: 4 bytes (sha256:"))

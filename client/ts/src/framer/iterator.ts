@@ -115,7 +115,7 @@ export class Iterator {
     const stream = await client.stream("/frame/iterate", iteratorReqZ, iteratorResZ);
     const iter = new Iterator(stream, adapter);
     await iter.execute({
-      command: IteratorCommand.Open,
+      command: IteratorCommand.open,
       keys: Array.from(adapter.keys),
       bounds: new TimeRange(tr),
       chunkSize: cfg.chunkSize,
@@ -134,7 +134,7 @@ export class Iterator {
    */
   async next(span: CrudeTimeSpan = AUTO_SPAN): Promise<boolean> {
     return await this.execute({
-      command: IteratorCommand.Next,
+      command: IteratorCommand.next,
       span: new TimeSpan(span),
     });
   }
@@ -149,7 +149,7 @@ export class Iterator {
    */
   async prev(span: CrudeTimeSpan = AUTO_SPAN): Promise<boolean> {
     return await this.execute({
-      command: IteratorCommand.Prev,
+      command: IteratorCommand.prev,
       span: new TimeSpan(span),
     });
   }
@@ -162,7 +162,7 @@ export class Iterator {
    * channel or has accumulated an error.
    */
   async seekFirst(): Promise<boolean> {
-    return await this.execute({ command: IteratorCommand.SeekFirst });
+    return await this.execute({ command: IteratorCommand.seek_first });
   }
 
   /** Seeks the iterator to the last segment in the time range, but does not read it.
@@ -173,7 +173,7 @@ export class Iterator {
    * channel or has accumulated an error.
    */
   async seekLast(): Promise<boolean> {
-    return await this.execute({ command: IteratorCommand.SeekLast });
+    return await this.execute({ command: IteratorCommand.seek_last });
   }
 
   /**
@@ -185,7 +185,7 @@ export class Iterator {
    */
   async seekLE(stamp: CrudeTimeStamp): Promise<boolean> {
     return await this.execute({
-      command: IteratorCommand.SeekLE,
+      command: IteratorCommand.seek_le,
       stamp: new TimeStamp(stamp),
     });
   }
@@ -199,7 +199,7 @@ export class Iterator {
    */
   async seekGE(stamp: CrudeTimeStamp): Promise<boolean> {
     return await this.execute({
-      command: IteratorCommand.SeekGE,
+      command: IteratorCommand.seek_ge,
       stamp: new TimeStamp(stamp),
     });
   }
@@ -210,7 +210,7 @@ export class Iterator {
    * an error.
    */
   async valid(): Promise<boolean> {
-    return await this.execute({ command: IteratorCommand.Valid });
+    return await this.execute({ command: IteratorCommand.valid });
   }
 
   /**
@@ -237,7 +237,7 @@ export class Iterator {
     this.value = new Frame();
     while (true) {
       const res = await this.stream.receive();
-      if (res.variant === IteratorResponseVariant.Ack) return res.ack;
+      if (res.variant === IteratorResponseVariant.ack) return res.ack;
       if (res.frame == null) continue;
       const { keys, series } = res.frame;
       this.value.push(

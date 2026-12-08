@@ -8,10 +8,10 @@
 // included in the file licenses/APL.txt.
 
 Program struct {
-    wasm              bytes               {
+    WASM              bytes               {
         @doc value "is compiled WebAssembly bytecode for sandboxed execution."
     }
-    output_memory_bases map<string, uint32> {
+    OutputMemoryBases map<string, uint32> {
         @doc value """
             contains memory base addresses for multi-output functions, mapping function
             keys to their base addresses.

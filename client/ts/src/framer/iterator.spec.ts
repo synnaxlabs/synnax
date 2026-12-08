@@ -165,9 +165,9 @@ describe("Iterator", () => {
           if (state.opened) throw new ValidationError("invalid read");
           state.opened = true;
           return {
-            variant: framer.IteratorResponseVariant.Ack,
+            variant: framer.IteratorResponseVariant.ack,
             ack: true,
-            command: framer.IteratorCommand.Open,
+            command: framer.IteratorCommand.open,
           };
         },
       };

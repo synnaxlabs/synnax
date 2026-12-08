@@ -83,7 +83,7 @@ import (
 //	if prog.IsZero() {
 //	    return errors.New("compilation produced empty program")
 //	}
-func (p Program) IsZero() bool { return len(p.WASM) == 0 && p.IR.IsZero() }
+func (p Program) IsZero() bool { return len(p.Wasm) == 0 && p.IR.IsZero() }
 
 // String returns a human-readable string representation of the program. The output
 // includes a summary of the WASM bytecode (size and SHA256 hash) and the full IR tree
@@ -97,13 +97,13 @@ func (p Program) String() string {
 		len(p.Edges) > 0 || !p.Root.IsZero()
 
 	b.WriteString(tree.Prefix(!hasContent))
-	if len(p.WASM) == 0 {
+	if len(p.Wasm) == 0 {
 		b.WriteString("WASM: (none)")
 	} else {
-		hash := sha256.Sum256(p.WASM)
+		hash := sha256.Sum256(p.Wasm)
 		shortHash := hex.EncodeToString(hash[:])[:8]
 		lo.Must(
-			fmt.Fprintf(&b, "WASM: %d bytes (sha256: %s...)", len(p.WASM), shortHash),
+			fmt.Fprintf(&b, "WASM: %d bytes (sha256: %s...)", len(p.Wasm), shortHash),
 		)
 	}
 	b.WriteString("\n")

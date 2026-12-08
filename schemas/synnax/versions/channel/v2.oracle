@@ -29,6 +29,12 @@ Channel struct extends v1.Channel {
     description string = "" {
         @doc value "is free text that says what the channel holds."
     }
+
+    @doc value """
+        is an internal representation of a channel containing all storage and
+        cluster-routing metadata. This type is used internally by the server; clients
+        should use Payload instead.
+    """
 }
 
 Tombstone struct {

@@ -715,7 +715,7 @@ export class WSWriterCodec implements binary.Codec {
 
   encode(payload: unknown): Uint8Array<ArrayBuffer> {
     const pld = payload as WebsocketMessage<WriteRequest>;
-    if (pld.type == "close" || pld.payload?.command != WriterCommand.Write) {
+    if (pld.type == "close" || pld.payload?.command != WriterCommand.write) {
       const data = this.lowPerfCodec.encode(pld);
       const b = new Uint8Array({ length: data.byteLength + 1 });
       b.set(LOW_PERF_SPECIAL_CHAR_BUF, 0);
@@ -738,7 +738,7 @@ export class WSWriterCodec implements binary.Codec {
       return this.lowPerfCodec.decode(data.slice(1), schema, opts);
     const v: WebsocketMessage<WriteRequest> = { type: "data" };
     const frame = this.base.decode(data, 1);
-    v.payload = { command: WriterCommand.Write, frame };
+    v.payload = { command: WriterCommand.write, frame };
     return v as z.infer<P>;
   }
 }
@@ -800,7 +800,7 @@ export class WSIteratorCodec implements binary.Codec {
     const v: WebsocketMessage<unknown> = {
       type: "data",
       payload: {
-        variant: IteratorResponseVariant.Data,
+        variant: IteratorResponseVariant.data,
         ack: false,
         command: 0,
         frame: this.base.decode(data, 1),

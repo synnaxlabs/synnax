@@ -509,7 +509,7 @@ describe("encoder", () => {
       const baseCodec = new Codec([1], [DataType.INT32]);
       const fr = new framer.Frame([1], [new Series(new Int32Array([1, 2, 3]))]);
       const writeReq: framer.WriteRequest = {
-        command: framer.WriterCommand.Write,
+        command: framer.WriterCommand.write,
         frame: fr.toPayload(),
       };
       const msg: WebsocketMessage<framer.WriteRequest> = {
@@ -520,7 +520,7 @@ describe("encoder", () => {
       const encoded = codec.encode(msg);
       expect(encoded[0]).toEqual(HIGH_PERF_SPECIAL_CHAR);
       const decoded = codec.decode(encoded) as WebsocketMessage<framer.WriteRequest>;
-      expect(decoded.payload?.command).toEqual(framer.WriterCommand.Write);
+      expect(decoded.payload?.command).toEqual(framer.WriterCommand.write);
       const decodedFr = new framer.Frame(decoded.payload?.frame);
       expect(decodedFr.series[0].data).toEqual(fr.series[0].data);
     });
@@ -528,7 +528,7 @@ describe("encoder", () => {
     it("should correctly e +d a WS write set authority request", () => {
       const baseCodec = new Codec([1], [DataType.INT32]);
       const writeReq: framer.WriteRequest = {
-        command: framer.WriterCommand.SetAuthority,
+        command: framer.WriterCommand.set_authority,
         config: { authorities: [123] },
       };
       const codec = new WSWriterCodec(baseCodec);
@@ -566,7 +566,7 @@ describe("encoder", () => {
       const decoded = codec.decode(
         encoded,
       ) as WebsocketMessage<framer.IteratorResponse>;
-      expect(decoded.payload?.variant).toEqual(framer.IteratorResponseVariant.Data);
+      expect(decoded.payload?.variant).toEqual(framer.IteratorResponseVariant.data);
       const decodedFr = new framer.Frame(decoded.payload?.frame);
       expect(decodedFr.series[0].data).toEqual(fr.series[0].data);
     });
@@ -577,9 +577,9 @@ describe("encoder", () => {
       const ackMsg: WebsocketMessage<framer.IteratorResponse> = {
         type: "data",
         payload: {
-          variant: framer.IteratorResponseVariant.Ack,
+          variant: framer.IteratorResponseVariant.ack,
           ack: true,
-          command: framer.IteratorCommand.Next,
+          command: framer.IteratorCommand.next,
         },
       };
       // Simulate what the server sends: LOW_PERF_SPECIAL_CHAR + JSON-encoded message.
@@ -590,7 +590,7 @@ describe("encoder", () => {
       const decoded = codec.decode(
         encoded,
       ) as WebsocketMessage<framer.IteratorResponse>;
-      expect(decoded.payload?.variant).toEqual(framer.IteratorResponseVariant.Ack);
+      expect(decoded.payload?.variant).toEqual(framer.IteratorResponseVariant.ack);
       expect(decoded.payload?.ack).toEqual(true);
     });
   });

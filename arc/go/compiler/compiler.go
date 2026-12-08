@@ -131,7 +131,7 @@ func Compile(ctx context.Context, program ir.IR, opts ...Option) (Output, error)
 	resolver.FinalizeAndPatch(compCtx.Module)
 
 	return Output{
-		WASM:              generateModule(compCtx.Module, compiled, helpers),
+		Wasm:              generateModule(compCtx.Module, compiled, helpers),
 		OutputMemoryBases: mem.bases,
 	}, nil
 }

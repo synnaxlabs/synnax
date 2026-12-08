@@ -231,7 +231,7 @@ export class Writer {
     const stream = await client.stream("/frame/write", reqZ, resZ);
     const writer = new Writer(stream, adapter);
     await writer.execute({
-      command: WriterCommand.Open,
+      command: WriterCommand.open,
       config: { ...cfg, keys: adapter.keys },
     });
     return writer;
@@ -276,7 +276,7 @@ export class Writer {
     const frame = await this.adapter.adapt(channelsOrData, series);
     try {
       await this.stream.send({
-        command: WriterCommand.Write,
+        command: WriterCommand.write,
         frame: frame.toPayload(),
       });
     } catch (err) {
@@ -296,7 +296,7 @@ export class Writer {
       keys: await this.adapter.adaptParams(parsed.keys),
       authorities: parsed.authorities,
     };
-    await this.execute({ command: WriterCommand.SetAuthority, config });
+    await this.execute({ command: WriterCommand.set_authority, config });
   }
 
   /**
@@ -325,7 +325,7 @@ export class Writer {
       await this.closeInternal(null);
       throw new WriterClosedError();
     }
-    const { end, authorized } = await this.execute({ command: WriterCommand.Commit });
+    const { end, authorized } = await this.execute({ command: WriterCommand.commit });
     return { end, authorized };
   }
 
