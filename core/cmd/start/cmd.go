@@ -83,6 +83,32 @@ func start(cmd *cobra.Command, opts Options) error {
 	return err
 }
 
+// stopCore cancels the Core, then exits at once if signalsToForce more stop signals
+// arrive on sigC before the shutdown completes.
+func stopCore(
+	ins alamos.Instrumentation,
+	cancel context.CancelFunc,
+	forceCtx xsignal.Context,
+	sigC <-chan os.Signal,
+	signalsToForce int,
+) {
+	ins.L.Info(
+		"\033[33mSynnax is shutting down. Press Ctrl+C again to exit now.\033[0m",
+	)
+	cancel()
+	forceCtx.Go(func(ctx context.Context) error {
+		for range signalsToForce {
+			select {
+			case <-sigC:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		ins.L.Fatal("received a second stop signal, exiting before shutdown completes")
+		return nil
+	}, xsignal.WithKey("force_exit"))
+}
+
 func run(cmd *cobra.Command, opts Options) error {
 	cmd.SilenceUsage = true
 	cmd.SilenceErrors = true
@@ -118,34 +144,14 @@ func run(cmd *cobra.Command, opts Options) error {
 
 	forceCtx, forceCancel := xsignal.Isolated(xsignal.WithInstrumentation(ins))
 	forceExit := xsignal.NewHardShutdown(forceCtx, forceCancel)
-	// shutDown cancels the Core, then exits at once if signalsToForce more stop signals
-	// arrive before the shutdown completes. Stdin requests never count: the Desktop
-	// supervisor sends the stop keyword, then closes stdin.
-	shutDown := func(signalsToForce int) {
-		ins.L.Info(
-			"\033[33mSynnax is shutting down. Press Ctrl+C again to exit now.\033[0m",
-		)
-		cancel()
-		forceCtx.Go(func(ctx context.Context) error {
-			for range signalsToForce {
-				select {
-				case <-sigC:
-				case <-ctx.Done():
-					return ctx.Err()
-				}
-			}
-			ins.L.Fatal(
-				"received a second stop signal, exiting before shutdown completes",
-			)
-			return nil
-		}, xsignal.WithKey("force_exit"))
-	}
 
 	select {
 	case <-sigC:
-		shutDown(1)
+		stopCore(ins, cancel, forceCtx, sigC, 1)
 	case <-stdinC:
-		shutDown(2)
+		// Stdin requests never count toward a forced exit: the Desktop supervisor
+		// sends the stop keyword, then closes stdin.
+		stopCore(ins, cancel, forceCtx, sigC, 2)
 	case <-sCtx.Stopped():
 	}
 
