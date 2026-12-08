@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { mkdtemp, rm } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 
 import { type rack, serial, type Synnax, tcp, udp } from "@synnaxlabs/client";
@@ -135,15 +134,15 @@ const createDevice =
 
 /**
  * serialDevice returns a serial port on a simulated serial device. The port is a link
- * in a new temporary directory.
+ * named like a device in a new directory under /tmp, since the rack row shows its path.
  */
 export const serialDevice = (name: string): Device => ({
   make: "serial",
   name,
   treePrefix: "serial_port:",
   start: async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), "studio-serial-"));
-    const port = path.join(dir, "port");
+    const dir = await mkdtemp("/tmp/synnax-studio-");
+    const port = path.join(dir, "ttyUSB0");
     const sim = await fixtures.simulator({ protocol: "serial", path: port });
     return {
       create: async (client, rack) => {
