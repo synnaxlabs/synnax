@@ -17,7 +17,6 @@
 #include "google/protobuf/empty.pb.h"
 
 #include "client/cpp/ni/chassis/actions.gen.h"
-#include "client/cpp/ni/chassis/proto.gen.h"
 #include "client/cpp/ni/chassis/types.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"

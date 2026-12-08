@@ -17,7 +17,6 @@
 #include "google/protobuf/empty.pb.h"
 
 #include "client/cpp/ethercat/master/actions.gen.h"
-#include "client/cpp/ethercat/master/proto.gen.h"
 #include "client/cpp/ethercat/master/types.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"

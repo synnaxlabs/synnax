@@ -17,7 +17,6 @@
 
 #include "client/cpp/ranger/actions.gen.h"
 #include "client/cpp/ranger/json.gen.h"
-#include "client/cpp/ranger/proto.gen.h"
 #include "client/cpp/ranger/types.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/filter/field.h"

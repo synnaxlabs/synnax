@@ -14,7 +14,6 @@
 #include <vector>
 
 #include "client/cpp/icd/json.gen.h"
-#include "client/cpp/icd/proto.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"

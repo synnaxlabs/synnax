@@ -13,7 +13,6 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/http/server/proto.gen.h"
 #include "client/cpp/http/server/types.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"

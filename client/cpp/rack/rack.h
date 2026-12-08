@@ -17,7 +17,6 @@
 #include "google/protobuf/empty.pb.h"
 
 #include "client/cpp/rack/actions.gen.h"
-#include "client/cpp/rack/proto.gen.h"
 #include "client/cpp/rack/types.gen.h"
 #include "client/cpp/resource/id.h"
 #include "client/cpp/task/task.h"

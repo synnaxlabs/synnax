@@ -16,9 +16,7 @@
 #include <vector>
 
 #include "client/cpp/secret/json.gen.h"
-#include "client/cpp/secret/proto.gen.h"
 #include "client/cpp/secret/types.gen.h"
-#include "client/cpp/task/proto.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"

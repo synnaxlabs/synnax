@@ -13,7 +13,6 @@
 #include <string>
 #include <vector>
 
-#include "client/cpp/arc/proto.gen.h"
 #include "client/cpp/arc/types.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/filter/field.h"

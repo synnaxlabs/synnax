@@ -18,7 +18,6 @@
 #include "client/cpp/status/status.h"
 #include "client/cpp/task/actions.gen.h"
 #include "client/cpp/task/json.gen.h"
-#include "client/cpp/task/proto.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
