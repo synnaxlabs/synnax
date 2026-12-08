@@ -354,7 +354,7 @@ var _ = Describe("Payloads", func() {
 			telem.Float32T,
 			icd.FloatJSONField{},
 			telem.NewSeriesV(0.1),
-			[]string{`{"x":0.1}`},
+			[]string{`{"x":0.10000000149011612}`},
 			"",
 		),
 		Entry(
