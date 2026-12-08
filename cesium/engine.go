@@ -61,6 +61,11 @@ type engine struct {
 	budget    *segment.Budget
 	// bounds are the bounds at which an open segment seals.
 	bounds state.Bounds
+	// reserve is the delete reserve of the log.
+	reserve int64
+	// entryLimit is the size of the records since the last sync at which a commit
+	// syncs, so that the entry of a sync always fits in one log frame and one log file.
+	entryLimit int64
 	// cursors, readers, and clocks pool the *logCursor, *logReader, and *logClock
 	// values that a Close gave back, for the reads of every key. A Close clears each
 	// value first, so a pooled value holds nothing of its key or its read, and no value
@@ -130,6 +135,8 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		deletes:      make(chan struct{}, 1),
 		unstored:     telem.NewAlignmentCounter(telem.LeadingDomain),
 		readsChecked: o.readsChecked,
+		reserve:      o.logDeleteReserve,
+		entryLimit:   log.EntryLimitAt(o.logDeleteReserve),
 		segmentReaders: sync.Pool{
 			New: func() any { return segment.NewReader() },
 		},
@@ -225,16 +232,17 @@ func (e *engine) recover(r *recovery) (err error) {
 		e.switched = r.gen
 	}
 	cfg := log.Config{
-		FS:         e.fs,
-		Executor:   e.exec,
-		OnDurable:  e.durable,
-		OnRefused:  e.refused,
-		OnCovered:  e.covered,
-		Prepare:    e.prepare,
-		OnSwitched: e.switchedTo,
-		DB:         r.db,
-		Generation: r.gen,
-		Sequence:   r.first,
+		FS:            e.fs,
+		Executor:      e.exec,
+		OnDurable:     e.durable,
+		OnRefused:     e.refused,
+		OnCovered:     e.covered,
+		Prepare:       e.prepare,
+		OnSwitched:    e.switchedTo,
+		DB:            r.db,
+		Generation:    r.gen,
+		Sequence:      r.first,
+		DeleteReserve: e.reserve,
 	}
 	if r.fresh {
 		e.log, err = log.Start(cfg)

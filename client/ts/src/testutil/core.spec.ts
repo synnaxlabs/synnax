@@ -57,6 +57,24 @@ describe("SyntheticCore", () => {
     });
   });
 
+  describe("readTimed", () => {
+    it.each([
+      ["raw", undefined],
+      [
+        "reduced",
+        { variant: "limit", aggregation: "min_max", pointLimit: 100 } as const,
+      ],
+    ])("should time each %s series with its index read the same way", async (_, r) => {
+      const core = createCore();
+      const tr = new TimeRange(ms(0), ms(1000));
+      const { key } = core.data[0];
+      const frame = await core.readTimed(tr, [key], r);
+      expect(frame.keys).toEqual([key]);
+      const index = core.read(tr, [core.index.key], r).get(core.index.key);
+      expect(Array.from(frame.time(key))).toEqual(Array.from(index));
+    });
+  });
+
   describe("read", () => {
     it("should read raw samples in iterator-sized series", () => {
       const core = createCore(TimeSpan.seconds(250));

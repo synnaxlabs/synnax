@@ -208,8 +208,8 @@ public:
     /// Error to return when set_authority() is called.
     x::errors::Error set_authority_err;
 
-    /// Index at which write() should return false to simulate failure.
-    /// -1 means never return false.
+    /// @brief the index of the write that returns x::errors::VALIDATION to simulate
+    /// a failure. -1 means no write fails.
     int return_false_ok_on;
 
     explicit Writer(

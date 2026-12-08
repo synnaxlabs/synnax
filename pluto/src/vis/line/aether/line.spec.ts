@@ -470,6 +470,37 @@ describe("line", () => {
         ]);
       });
 
+      describe("one stretch with time between its domains", () => {
+        const late = { start: 200, end: 300 };
+        const mountStretch = () => {
+          const m = mount(
+            [X1, series([5, 6], 10n, late)],
+            [Y1, series([40, 50], 10n, late)],
+          );
+          m.ySource.stretches = [1n, 1n];
+          return m;
+        };
+
+        it("should draw a bridge between the strips of its domains", () => {
+          const m = mountStretch();
+          m.line.render(PROPS);
+          expect(m.draws().at(-1)).toEqual([canvasTest.GL_ENUMS.LINES, 2]);
+        });
+
+        it.each([
+          { name: "x", key: "xSource" },
+          { name: "y", key: "ySource" },
+        ] as const)("should draw no bridge while its $name source loads", ({ key }) => {
+          const m = mountStretch();
+          m[key].status = telem.LOADING_STATUS;
+          m.line.render(PROPS);
+          expect(m.draws()).toEqual([
+            [canvasTest.GL_ENUMS.LINE_STRIP, 3],
+            [canvasTest.GL_ENUMS.LINE_STRIP, 2],
+          ]);
+        });
+      });
+
       it("should draw a fractional stroke width as the next whole width", () => {
         const m = mount([X1], [Y1], { strokeWidth: 1.5 });
         m.line.render(PROPS);
@@ -1069,7 +1100,7 @@ describe("line", () => {
       window: Window,
       from: telem.Client = client,
     ) => ({
-      x: create({ channel: dataKey, useIndexOfChannel: true, window }, from),
+      x: create({ channel: dataKey, time: true, window }, from),
       y: create({ channel: dataKey, window }, from),
     });
 
@@ -1100,13 +1131,14 @@ describe("line", () => {
         sources.every((s) => s.value().status.variant !== "loading"),
       );
 
-    const drawn = (x: MultiSeries, y: MultiSeries) =>
-      line.buildDrawOperations(x, y, line.DEFAULT_OVERLAP_THRESHOLD);
+    const drawn = (x: MultiSeries, y: MultiSeries, stretches?: bigint[]) =>
+      line.buildDrawOperations(x, y, line.DEFAULT_OVERLAP_THRESHOLD, stretches);
 
     // Returns the separate lines the sources draw: their ops less the bridges that join
     // them.
     const linesOf = (x: telem.ChannelData, y: telem.ChannelData): number => {
-      const ops = drawn(x.value().data[1], y.value().data[1]);
+      const { data, stretches } = y.value();
+      const ops = drawn(x.value().data[1], data[1], stretches);
       return ops.length - line.bridgeVertices(ops, scale.XY.IDENTITY).length / 4;
     };
 
@@ -1236,6 +1268,44 @@ describe("line", () => {
       await settle(read.x, read.y);
       await until([read.y], () => read.y.value().data[1].length === 2 * count);
       expect(linesOf(read.x, read.y)).toBe(2);
+      read.x.cleanup();
+      read.y.cleanup();
+      await reloaded.close();
+    });
+
+    it("should draw one line where a writer pauses across a raw block", async () => {
+      const keys = await createChannels();
+      const count = 100;
+      const step = TimeSpan.milliseconds(10);
+      const start = TimeStamp.now();
+      // The pause is longer than a raw block, so the samples after it start another.
+      const resumed = start.add(TimeSpan.seconds(70));
+      const live = createWindowed(keys.data, dynamicWindow(TimeSpan.seconds(100)));
+      await settle(live.x, live.y);
+      const writer = await synnax.openWriter({
+        start,
+        channels: [keys.time, keys.data],
+      });
+      for (const from of [start, resumed])
+        await writer.write({
+          [keys.time]: Array.from({ length: count }, (_, k) => from.add(step.mult(k))),
+          [keys.data]: new Float32Array(count).fill(1),
+        });
+      await writer.close();
+      await until([live.y], () => live.y.value().data[1].length === 2 * count);
+      expect(live.y.value().data[1].series.length).toBeGreaterThan(1);
+      expect(linesOf(live.x, live.y)).toBe(1);
+      live.x.cleanup();
+      live.y.cleanup();
+      const reloaded = synnax.openFeed();
+      const read = createPair(
+        keys.data,
+        new TimeRange(start, resumed.add(TimeSpan.seconds(1))),
+        { ...client, feed: reloaded },
+      );
+      await settle(read.x, read.y);
+      await until([read.y], () => read.y.value().data[1].length === 2 * count);
+      expect(linesOf(read.x, read.y)).toBe(1);
       read.x.cleanup();
       read.y.cleanup();
       await reloaded.close();

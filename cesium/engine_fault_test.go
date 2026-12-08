@@ -22,7 +22,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xerrors "github.com/synnaxlabs/x/errors"
@@ -52,7 +51,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 			"",
 			cesium.WithFS(syncFaultFS{FS: mem, faults: faults}),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithErrorHandler(func(err error) {
 				handled.Lock()
 				handled.errs = append(handled.errs, err)
@@ -331,7 +330,7 @@ var _ = Describe("Dead segments on the pointer log, with a failed unlink", func(
 				"",
 				cesium.WithFS(syncFaultFS{FS: xfs.NewMem(), faults: faults}),
 				cesium.WithPointerLog(),
-				cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithErrorHandler(func(err error) {
 					handled.Lock()
 					defer handled.Unlock()

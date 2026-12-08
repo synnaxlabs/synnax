@@ -32,18 +32,28 @@ interface Rec {
 
 type Request = { keys: string[]; includeUses?: boolean };
 
+// Builds Uses over the recs table of the cache. The params replace the defaults.
+const createUses = (
+  cache: query.Cache,
+  params: Pick<query.UsesConfig<string, Rec, Request>, "retrieve"> &
+    Partial<query.UsesConfig<string, Rec, Request>>,
+): query.Uses<string, Rec, Request> =>
+  new query.Uses<string, Rec, Request>({
+    name: "recs",
+    cache,
+    table: params.table ?? cache.createTable<string, Rec>({ name: "recs" }),
+    key: z.string(),
+    request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
+    type: "recs",
+    ...params,
+  });
+
 describe("Uses", () => {
   it("should give fetched uses the fetch origin", async () => {
     const cache = new query.Cache({ openStreamer: null });
     const createTable = vi.spyOn(cache, "createTable");
-    const uses = new query.Uses<string, Rec, Request>({
-      name: "recs",
-      cache,
-      table: cache.createTable<string, Rec>({ name: "recs" }),
-      key: z.string(),
+    const uses = createUses(cache, {
       retrieve: async () => [{ key: "a", uses: [] }],
-      request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
-      type: "recs",
     });
     const i = createTable.mock.calls.findLastIndex(([p]) => p.name === "recs");
     const store = createTable.mock.results[i].value;
@@ -59,14 +69,8 @@ describe("Uses", () => {
   it("should return the records that strip returns and hold their uses", async () => {
     const cache = new query.Cache({ openStreamer: null });
     const stripped: Rec = { key: "a" };
-    const uses = new query.Uses<string, Rec, Request>({
-      name: "recs",
-      cache,
-      table: cache.createTable<string, Rec>({ name: "recs" }),
-      key: z.string(),
+    const uses = createUses(cache, {
       retrieve: async () => [{ key: "a", uses: ["b"] }],
-      request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
-      type: "recs",
       strip: () => stripped,
     });
     const {
@@ -81,14 +85,9 @@ describe("Uses", () => {
   it("should hold the seq that a single fetch with uses answers", async () => {
     const cache = new query.Cache({ openStreamer: null });
     const table = cache.createTable<string, Rec>({ name: "recs" });
-    const uses = new query.Uses<string, Rec, Request>({
-      name: "recs",
-      cache,
+    const uses = createUses(cache, {
       table,
-      key: z.string(),
       retrieve: async () => ({ records: [{ key: "a", uses: [] }], seq: 7 }),
-      request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
-      type: "recs",
     });
     await uses.single.space.retrieve({ key: "a", includeUses: true });
     expect(table.seqOf("a")).toBe(7);
@@ -100,14 +99,8 @@ describe("Uses", () => {
     ["without uses", false],
   ])("should answer the seq of the read for a fetch %s", async (_, includeUses) => {
     const cache = new query.Cache({ openStreamer: null });
-    const uses = new query.Uses<string, Rec, Request>({
-      name: "recs",
-      cache,
-      table: cache.createTable<string, Rec>({ name: "recs" }),
-      key: z.string(),
+    const uses = createUses(cache, {
       retrieve: async () => ({ records: [{ key: "a", uses: [] }], seq: 7 }),
-      request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
-      type: "recs",
     });
     const { seq } = await uses.fetch({ keys: ["a"], includeUses });
     expect(seq).toBe(7);
@@ -117,14 +110,9 @@ describe("Uses", () => {
   it("should hold no uses for a record that the table already holds", async () => {
     const cache = new query.Cache({ openStreamer: null });
     const table = cache.createTable<string, Rec>({ name: "recs" });
-    const uses = new query.Uses<string, Rec, Request>({
-      name: "recs",
-      cache,
+    const uses = createUses(cache, {
       table,
-      key: z.string(),
       retrieve: async () => [],
-      request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
-      type: "recs",
     });
     table.set([{ key: "a" }]);
     uses.created(["a", "b"]);
@@ -140,14 +128,8 @@ describe("Uses", () => {
     ["a record whose uses the client does not hold", { includeUses: true }, true, null],
   ])("should answer the match of %s", async (_, q, matched, expected) => {
     const cache = new query.Cache({ openStreamer: null });
-    const uses = new query.Uses<string, Rec, Request>({
-      name: "recs",
-      cache,
-      table: cache.createTable<string, Rec>({ name: "recs" }),
-      key: z.string(),
+    const uses = createUses(cache, {
       retrieve: async () => [],
-      request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
-      type: "recs",
     });
     expect(uses.match({ key: "a" }, { keys: ["a"], ...q }, matched)).toBe(expected);
     await cache.close();
@@ -168,14 +150,8 @@ describe("Uses", () => {
       .fn<(request: Request) => Promise<Rec[]>>()
       .mockRejectedValueOnce(offline())
       .mockRejectedValueOnce(new Error("boom"));
-    const uses = new query.Uses<string, Rec, Request>({
-      name: "recs",
-      cache,
-      table: cache.createTable<string, Rec>({ name: "recs" }),
-      key: z.string(),
+    const uses = createUses(cache, {
       retrieve,
-      request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
-      type: "recs",
     });
     uses.created(["a"]);
     uses.trigger.attach(
@@ -217,14 +193,8 @@ describe("Uses", () => {
       if (keys.includes("b")) throw new AccessDeniedError("denied");
       return keys.map((key) => ({ key, uses: [key] }));
     });
-    const uses = new query.Uses<string, Rec, Request>({
-      name: "recs",
-      cache,
-      table: cache.createTable<string, Rec>({ name: "recs" }),
-      key: z.string(),
+    const uses = createUses(cache, {
       retrieve,
-      request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
-      type: "recs",
     });
     const i = createTable.mock.calls.findLastIndex(([p]) => p.name === "recs");
     const store = createTable.mock.results[i].value;
@@ -253,14 +223,8 @@ describe("Uses", () => {
     const retrieve = vi.fn(async ({ keys }: Request): Promise<Rec[]> =>
       keys.map((key) => ({ key, uses: key === "a" ? usesOfA : [] })),
     );
-    const uses = new query.Uses<string, Rec, Request>({
-      name: "recs",
-      cache,
-      table: cache.createTable<string, Rec>({ name: "recs" }),
-      key: z.string(),
+    const uses = createUses(cache, {
       retrieve,
-      request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
-      type: "recs",
     });
     uses.created(["a"]);
     uses.trigger.attach(

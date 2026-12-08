@@ -172,7 +172,9 @@ const newProvider = async (): Promise<[FC<TestProviderProps>, aether.Root]> => {
   const [workerSide, mainSide] = aether.createMockPair();
   const root = aether.render({ worker: workerSide, registry: REGISTRY });
   return [
-    (props: TestProviderProps) => <Aether.Provider worker={mainSide} {...props} />,
+    (props: TestProviderProps) => (
+      <Aether.Provider worker={mainSide} strictWriters {...props} />
+    ),
     root,
   ];
 };
@@ -1729,6 +1731,128 @@ describe("Aether Main", () => {
       expect(leaf.state).toEqual({ x: 1, y: "b" });
       await deliverToMain();
       expect(handle.getState()).toEqual({ x: 1, y: "b" });
+    });
+
+    it("should post nothing for an update that changes no field", async () => {
+      const { handle, toWorker } = await stageLive();
+      const listener = vi.fn();
+      handle.subscribe(listener);
+      handle.setState((p) => ({ ...p }));
+      await scheduler.nextTask();
+      expect(toWorker.flat()).toEqual([]);
+      expect(listener).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("strictWriters", () => {
+    // xBeforeAttach is set before the create flushes, so it rides on the create.
+    const stageLive = async ({
+      strictWriters = true,
+      xBeforeAttach,
+    }: { strictWriters?: boolean; xBeforeAttach?: number } = {}) => {
+      const pair = createHeldPair();
+      const root = aether.render({
+        worker: pair.workerSide,
+        registry: { [MultiLeaf.TYPE]: MultiLeaf },
+      });
+      const store = new Aether.Store({ worker: pair.mainSide, strictWriters });
+      const handle = store.stage({
+        type: MultiLeaf.TYPE,
+        schema: multiProps,
+        path: ["root", "multi"],
+        initialState: { x: 0, y: "a" },
+      });
+      if (xBeforeAttach != null) handle.setState((p) => ({ ...p, x: xBeforeAttach }));
+      handle.attach();
+      await pair.deliverToWorker();
+      await pair.deliverToMain();
+      const leaf = root.children[0] as MultiLeaf;
+      return { ...pair, store, handle, leaf };
+    };
+
+    const SHARED_X =
+      "[aether.store] main and the worker both write x of MultiLeaf at root / multi. Give each top-level state field one writer.";
+
+    it("should report a field that main changes after the worker changed it", async () => {
+      const { store, handle, leaf, deliverToMain } = await stageLive();
+      leaf.setState((p) => ({ ...p, x: 1 }));
+      await deliverToMain();
+      expect(store.getError()).toBeNull();
+      handle.setState((p) => ({ ...p, x: 2 }));
+      expect(store.getError()).toStrictEqual(new Error(SHARED_X));
+    });
+
+    it("should report a field that the worker changes after main changed it", async () => {
+      const { store, handle, leaf, deliverToMain, deliverToWorker } = await stageLive();
+      handle.setState((p) => ({ ...p, x: 1 }));
+      await deliverToWorker();
+      leaf.setState((p) => ({ ...p, x: 2 }));
+      await deliverToMain();
+      expect(store.getError()).toStrictEqual(new Error(SHARED_X));
+    });
+
+    it("should accept fields that each side writes alone", async () => {
+      const { store, handle, leaf, deliverToMain, deliverToWorker } = await stageLive();
+      handle.setState((p) => ({ ...p, y: "b" }));
+      leaf.setState((p) => ({ ...p, x: 1 }));
+      await deliverToWorker();
+      await deliverToMain();
+      handle.setState((p) => ({ ...p, y: "c" }));
+      leaf.setState((p) => ({ ...p, x: 2 }));
+      await deliverToWorker();
+      await deliverToMain();
+      expect(store.getError()).toBeNull();
+      expect(handle.getState()).toEqual({ x: 2, y: "c" });
+    });
+
+    it("should not count the state that rides on the create", async () => {
+      const { store, leaf, deliverToMain } = await stageLive({ xBeforeAttach: 5 });
+      leaf.setState((p) => ({ ...p, x: 6 }));
+      await deliverToMain();
+      expect(store.getError()).toBeNull();
+    });
+
+    it("should report nothing when off", async () => {
+      const { store, handle, leaf, deliverToMain } = await stageLive({
+        strictWriters: false,
+      });
+      leaf.setState((p) => ({ ...p, x: 1 }));
+      await deliverToMain();
+      handle.setState((p) => ({ ...p, x: 2 }));
+      expect(store.getError()).toBeNull();
+    });
+
+    it("should throw a shared field to the error boundary", async () => {
+      const [Provider] = await newProvider();
+      const captured: CapturedError = { current: null };
+      // EchoOnUpdateLeaf pushes x + 1 once, after its first update.
+      const C = () => {
+        const [, { x }, setState] = Aether.use({
+          type: EchoOnUpdateLeaf.TYPE,
+          schema: exampleProps,
+          initialState: { x: 0 },
+          aetherKey: "echo",
+        });
+        useEffect(() => {
+          if (x === 1) setState({ x: 5 });
+        }, [x]);
+        return null;
+      };
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      render(
+        <ErrorBoundary captured={captured}>
+          <Provider strictWriters>
+            <C />
+          </Provider>
+        </ErrorBoundary>,
+      );
+      await waitFor(() => expect(captured.current).not.toBeNull());
+      expect(captured.current).toStrictEqual(
+        new Error(
+          "[aether.store] main and the worker both write x of EchoOnUpdateLeaf at root / echo. Give each top-level state field one writer.",
+        ),
+      );
+      errorSpy.mockRestore();
     });
   });
 

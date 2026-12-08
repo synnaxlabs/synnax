@@ -37,11 +37,11 @@ import {
 } from "@/platform/icd/testutil";
 import {
   clickDeploy,
+  clickListButton,
   deployAndAwaitTask,
   expectRedeployTooltip,
   findDetailsButton,
   findDetailsPane,
-  findListButton,
   preloadForms,
   renderTaskFormTab,
   type RenderTaskFormTabOptions,
@@ -191,7 +191,7 @@ const createFormatTarget = async (fields: icd.JSONField[]) => {
 
 // The add button renders once the form leaves its loading preview.
 const openAddTargets = async () => {
-  fireEvent.click(await findListButton("Add targets"));
+  await clickListButton("Add targets");
   return within(await screen.findByRole("dialog"));
 };
 
