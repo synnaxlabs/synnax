@@ -2305,7 +2305,13 @@ TEST_F(ForwarderSpoolTest, GivesAnUnreadSegmentToTheDrainer) {
     ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(this->dir / "1.seg"));
     std::filesystem::permissions(first, std::filesystem::perms::none);
     server->allow(1000);
-    ASSERT_EVENTUALLY_EQ(server->written.load(), frames - 1);
+    // The replay starts once the spill thread syncs each of its one-frame segments.
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        server->written.load(),
+        frames - 1,
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(1)
+    );
     ASSERT_NIL(forwarder.close());
     std::filesystem::permissions(first, std::filesystem::perms::owner_all);
     std::vector<float> expected;
@@ -2406,11 +2412,13 @@ TEST_F(ForwarderSpoolTest, ReplaysTheRestOfASpillThroughTheNextWriter) {
         spool::Spool::open({.dir = this->dir, .segment_bytes = 1})
     );
     const auto server = std::make_shared<GatedFactory>();
+    auto closes = std::make_shared<std::atomic<int>>(0);
     Forwarder forwarder(
         server,
         {.channels = {1}},
         {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
          .forward_interval = x::telem::TimeSpan(0),
+         .on_close = [closes] { ++*closes; },
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = segment_header()}
@@ -2425,7 +2433,14 @@ TEST_F(ForwarderSpoolTest, ReplaysTheRestOfASpillThroughTheNextWriter) {
     ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(this->dir / "1.seg"));
     std::filesystem::permissions(first, std::filesystem::perms::none);
     server->allow(1000);
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    // The replay starts once the spill thread syncs each of its one-frame segments.
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        closes->load(),
+        1,
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(1)
+    );
+    ASSERT_EQ(server->written.load(), 4);
     ASSERT_TRUE(this->spool->segments().empty());
     std::filesystem::permissions(first, std::filesystem::perms::owner_all);
     ASSERT_TRUE(forwarder.retry());
