@@ -774,6 +774,7 @@ describe("Table", () => {
         action: table.Action;
         targets: string[];
         dependencies?: string[];
+        reads?: string[];
       }>([
         {
           name: "addRow",
@@ -784,7 +785,8 @@ describe("Table", () => {
             cells: [{ key: "x", config: mkText() }],
           }),
           targets: ["n", "x"],
-          dependencies: ["cells:c0"],
+          dependencies: ["cells:c0", "layout:rows"],
+          reads: ["layout:columns"],
         },
         {
           name: "addCol",
@@ -798,17 +800,22 @@ describe("Table", () => {
             ],
           }),
           targets: ["n", "x", "y"],
-          dependencies: ["cells:r0", "cells:r1"],
+          dependencies: ["cells:r0", "cells:r1", "layout:columns"],
+          reads: ["layout:rows"],
         },
         {
           name: "removeRow",
           action: table.removeRow({ key: "r0" }),
           targets: ["a", "b", "c", "r0"],
+          dependencies: ["layout:rows"],
+          reads: ["layout:columns"],
         },
         {
           name: "removeCol",
           action: table.removeCol({ key: "c0" }),
           targets: ["a", "c0", "d", "g"],
+          dependencies: ["layout:columns"],
+          reads: ["layout:rows"],
         },
         {
           name: "resizeRow",
@@ -824,16 +831,25 @@ describe("Table", () => {
           name: "moveRow",
           action: table.moveRow({ key: "r0", to: 2 }),
           targets: ["r0"],
+          dependencies: ["layout:rows"],
         },
         {
           name: "moveCol",
           action: table.moveCol({ key: "c0", to: 2 }),
           targets: ["c0"],
+          dependencies: ["layout:columns"],
         },
-      ])("$name targets the keys it touches", ({ action, targets, dependencies }) => {
-        const result = table.reduceAll(createTable3x3(), [action]);
-        expect([...result.targets].sort()).toEqual(targets);
-        expect([...result.dependencies].sort()).toEqual(dependencies ?? []);
+        {
+          name: "setCell",
+          action: table.setCell({ cell: { key: "e", config: mkText("E") } }),
+          targets: ["e"],
+          dependencies: ["c1", "r1"],
+        },
+      ])("$name targets the keys it touches", (want) => {
+        const result = table.reduceAll(createTable3x3(), [want.action]);
+        expect([...result.targets].sort()).toEqual(want.targets);
+        expect([...result.dependencies].sort()).toEqual(want.dependencies ?? []);
+        expect([...result.reads].sort()).toEqual(want.reads ?? []);
       });
 
       test.for<{ name: string; action: table.Action }>([

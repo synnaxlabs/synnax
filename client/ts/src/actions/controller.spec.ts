@@ -47,6 +47,7 @@ interface Doc {
 type Action =
   | { type: "set"; key: string; value: number }
   | { type: "use"; key: string; value: number; on: string }
+  | { type: "read"; key: string; value: number; from: string }
   | { type: "tag"; key: string; tag: string }
   | { type: "child"; key: string; value: number }
   | { type: "create"; doc: Doc }
@@ -58,8 +59,15 @@ const reducer: actions.Reducer<Doc, Action> = (state, actions) => {
   const inverse: Action[] = [];
   const targets = new Set<string>();
   const dependencies = new Set<string>();
+  const reads = new Set<string>();
   for (const a of actions)
-    if (a.type === "use") {
+    if (a.type === "read") {
+      const prev = next.values[a.key] ?? 0;
+      next = { values: { ...next.values, [a.key]: a.value } };
+      inverse.unshift({ type: "set", key: a.key, value: prev });
+      targets.add(a.key);
+      reads.add(a.from);
+    } else if (a.type === "use") {
       const prev = next.values[a.key] ?? 0;
       next = { values: { ...next.values, [a.key]: a.value } };
       inverse.unshift({ type: "set", key: a.key, value: prev });
@@ -81,7 +89,13 @@ const reducer: actions.Reducer<Doc, Action> = (state, actions) => {
       targets.add(a.key);
     else if (a.type === "create") next = a.doc;
     else if (a.type === "invalid") throw new Error("the doc cannot hold the action");
-  return { next, inverse, targets: [...targets], dependencies: [...dependencies] };
+  return {
+    next,
+    inverse,
+    targets: [...targets],
+    dependencies: [...dependencies],
+    reads: [...reads],
+  };
 };
 
 const frameZ = z.object({
@@ -651,6 +665,29 @@ describe("actions.Controller", () => {
         key,
         value,
         on,
+      });
+
+      const read = (key: string, value: number, from: string): Action => ({
+        type: "read",
+        key,
+        value,
+        from,
+      });
+
+      it("makes an entry stale when a remote frame changes a key it reads", async () => {
+        const { docs, controller } = setupStore();
+        prime(docs, "k", { a: 0, b: 0 });
+        await controller.dispatch("k", [read("b", 1, "a")]);
+        controller.applyRemote("k", 1, "foreign-1", [set("a", 7)]);
+        expect(controller.prepareUndo("k")).toBeNull();
+      });
+
+      it("does not mark the keys that a remote frame reads", async () => {
+        const { docs, controller } = setupStore();
+        prime(docs, "k", { a: 0, b: 0 });
+        await controller.dispatch("k", [read("b", 1, "a")]);
+        controller.applyRemote("k", 1, "foreign-1", [read("c", 1, "a")]);
+        expect(controller.prepareUndo("k")?.actions).toEqual([set("b", 0)]);
       });
 
       it("does not make an entry stale through a key it depends on", async () => {

@@ -54,6 +54,8 @@ export interface StackEntry<Action> {
   targets: readonly string[];
   /** Keys that the entry needs but does not change. They never make it stale. */
   dependencies: readonly string[];
+  /** Keys that make the entry stale, as targets do, but that it does not change. */
+  reads: readonly string[];
 }
 
 interface UndoState<Action> {
@@ -81,6 +83,7 @@ const join = <A>(top: StackEntry<A>, next: StackEntry<A>): StackEntry<A> => ({
   placed: top.placed,
   targets: [...new Set([...top.targets, ...next.targets])],
   dependencies: [...new Set([...top.dependencies, ...next.dependencies])],
+  reads: [...new Set([...top.reads, ...next.reads])],
 });
 
 const capped = <A>(stack: StackEntry<A>[], cap: number): StackEntry<A>[] =>
@@ -161,6 +164,7 @@ export interface Reducer<State extends query.Data, Action> {
     inverse: Action[];
     targets: readonly string[];
     dependencies?: readonly string[];
+    reads?: readonly string[];
   };
 }
 
@@ -174,6 +178,11 @@ const touchedBy = ({
   dependencies?: readonly string[];
 }): readonly string[] =>
   dependencies.length === 0 ? targets : [...targets, ...dependencies];
+
+// The keys that make an entry stale when another writer touches them, or when undo
+// drops an entry that touched them.
+const checkedBy = ({ targets, reads }: StackEntry<unknown>): readonly string[] =>
+  reads.length === 0 ? targets : [...targets, ...reads];
 
 /** Result of preparing to undo or redo. The caller applies `actions` and runs
  *  `commit` on success (which itself returns a destructor for failure-rollback). */
@@ -393,6 +402,7 @@ interface Applied<Action> {
   inverse: Action[];
   targets: readonly string[];
   dependencies?: readonly string[];
+  reads?: readonly string[];
 }
 
 /** A queued edit and the actions it sends. */
@@ -969,7 +979,11 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     key: Key,
     forward: Action[],
     inverse: Action[],
-    { targets, dependencies = [] }: Pick<Applied<Action>, "targets" | "dependencies">,
+    {
+      targets,
+      dependencies = [],
+      reads = [],
+    }: Pick<Applied<Action>, "targets" | "dependencies" | "reads">,
     kindOverride?: string,
     remakeOf?: string,
     opened?: Opened<Action>,
@@ -988,6 +1002,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       placed: tick,
       targets,
       dependencies,
+      reads,
     };
     const rollback = this.updateUndo(key, (s) => ({
       ...s,
@@ -1050,7 +1065,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     for (let i = stack.length - 1; i >= 0; i--) {
       const e = stack[i];
       if (
-        e.targets.some(
+        checkedBy(e).some(
           (t) =>
             skipped.has(t) ||
             (state.remoteTouched[t] ?? 0) > e.tick ||
@@ -1464,11 +1479,17 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
           // The commit fails before it sends, so the entry must not stay pending.
           if (applied == null) this.discard(key, entry.dispatchKey);
         }
-        const { inverse, targets, dependencies } = applied;
+        const { inverse, targets, dependencies, reads } = applied;
         const commitStack = this.stackRecorder(key, kind, gathers ? opened : undefined);
         const edit: Queued<State, Action> = {
           actions,
-          rollback: commitStack({ processed: actions, inverse, targets, dependencies }),
+          rollback: commitStack({
+            processed: actions,
+            inverse,
+            targets,
+            dependencies,
+            reads,
+          }),
           remake: () => this.make(key, () => ({ actions, commitStack })),
         };
         sent = await this.enqueue(key, (queue, result) =>

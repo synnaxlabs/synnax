@@ -23,10 +23,17 @@ export interface HandlerResult<A> {
   targets: readonly string[];
   /**
    * Keys that the handler's effect needs but does not change. An undo entry that
-   * targets one of them goes stale when another session applies the handler, or when
-   * undo drops the handler's entry. The keys never make the handler's own entry stale.
+   * targets or reads one of them goes stale when another session applies the handler,
+   * or when undo drops the handler's entry. The keys never make the handler's own entry
+   * stale.
    */
   dependencies?: readonly string[];
+  /**
+   * Keys that make the handler's undo entry stale, as targets do, when another session
+   * changes them. Unlike targets, they are not marked when another session applies the
+   * handler.
+   */
+  reads?: readonly string[];
 }
 
 /**
@@ -38,14 +45,15 @@ export const NO_OP_RESULT: HandlerResult<never> = { inverse: [], targets: [] };
 
 /**
  * Result returned by a reduceAll application: the new state, the inverse
- * sequence that reverts the whole batch, and the unions of all targets and
- * dependencies.
+ * sequence that reverts the whole batch, and the unions of all targets,
+ * dependencies, and reads.
  */
 export interface ReduceAllResult<S, A> {
   next: S;
   inverse: A[];
   targets: readonly string[];
   dependencies: readonly string[];
+  reads: readonly string[];
 }
 
 /**
@@ -263,8 +271,8 @@ const copyPlain = <T>(value: T): T => {
  * createReduceAll lifts a per-variant `reduceOne` switch into a batched
  * reducer. The returned function applies each action against an Immer draft of
  * `state` in order, accumulates the inverses in reverse application order so a
- * single undo replays them correctly, and unions the targets and dependencies. The
- * caller's actions stay unchanged.
+ * single undo replays them correctly, and unions the targets, dependencies, and reads.
+ * The caller's actions stay unchanged.
  */
 export const createReduceAll =
   <S, A>(reduceOne: (draft: Draft<S>, action: A) => HandlerResult<A>) =>
@@ -272,6 +280,7 @@ export const createReduceAll =
     const inverse: A[] = [];
     const targetsSet = new Set<string>();
     const dependencies = new Set<string>();
+    const reads = new Set<string>();
     const next = produce(state, (draft) => {
       for (const action of actions) {
         // Immer does not draft an object that an action puts into the draft, so a later
@@ -281,6 +290,7 @@ export const createReduceAll =
         if (result.inverse.length > 0) inverse.unshift(...result.inverse);
         for (const t of result.targets) targetsSet.add(t);
         for (const d of result.dependencies ?? []) dependencies.add(d);
+        for (const r of result.reads ?? []) reads.add(r);
       }
     });
     return {
@@ -288,6 +298,7 @@ export const createReduceAll =
       inverse,
       targets: Array.from(targetsSet),
       dependencies: Array.from(dependencies),
+      reads: Array.from(reads),
     };
   };
 

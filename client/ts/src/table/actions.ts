@@ -71,6 +71,26 @@ const ROWS_FIELD = "rows";
 const CELLS_FIELD = "cells";
 const CONFIG_FIELD = "config";
 
+const keysOf = (items: Array<{ key: string }>): string[] => items.map((i) => i.key);
+
+// ROW_LAYOUT and COL_LAYOUT name the order of the rows and of the columns. An edit that
+// shifts the rows or the columns depends on the key of that axis. An edit whose undo or
+// redo places cells by their position on an axis reads the key of that axis.
+const ROW_LAYOUT = "layout:rows";
+const COL_LAYOUT = "layout:columns";
+
+// holdersOf returns the keys of the row and the column that hold the cell with the key.
+// An edit of the cell depends on them, so an add of that row or column goes stale.
+const holdersOf = (state: Draft<Table>, key: string): string[] => {
+  for (const row of state.rows) {
+    const i = row.cells.findIndex((c) => c.key === key);
+    if (i === -1) continue;
+    const col = state.columns.at(i)?.key;
+    return col == null ? [row.key] : [row.key, col];
+  }
+  return [];
+};
+
 // A path into the rows goes into the config of one cell. The result targets the cell.
 const applyPath = (state: Draft<Table>, action: patch.Action): HandlerResult => {
   const path = patch.pathOf(action);
@@ -79,26 +99,43 @@ const applyPath = (state: Draft<Table>, action: patch.Action): HandlerResult => 
     throw new Error("[Table] - a path into rows must go into the config of one cell");
   const result = actions.applyPath(state, action, tableZ);
   if (result.inverse.length === 0) return result;
-  return { ...result, targets: [path[3]] };
+  return { ...result, targets: [path[3]], dependencies: holdersOf(state, path[3]) };
 };
-
-const keysOf = (items: Array<{ key: string }>): string[] => items.map((i) => i.key);
 
 // cellsIn names the cells in the column or row with the key. An add depends on it for
 // each column or row that it puts a cell in. An add that creates a column or row
 // targets it, as its undo removes the cells that later adds put there.
 const cellsIn = (key: string): string => `cells:${key}`;
 
+interface AddKeysArgs {
+  key: string;
+  cells: Cell[];
+  bootstrapped: string[];
+  filled: Array<{ key: string }>;
+  /** The layout of the axis of the add, which it shifts when it inserts. */
+  layout: string;
+  shifts: boolean;
+  /** The layout of the other axis, by which the add places its cells. */
+  places: string;
+}
+
 // addKeys returns the targets and dependencies of an add with the key and cells, which
 // created the bootstrapped columns or rows and filled the others.
-const addKeys = (
-  key: string,
-  cells: Cell[],
-  bootstrapped: string[],
-  filled: Array<{ key: string }>,
-): Pick<HandlerResult, "targets" | "dependencies"> => ({
+const addKeys = ({
+  key,
+  cells,
+  bootstrapped,
+  filled,
+  layout,
+  shifts,
+  places,
+}: AddKeysArgs): Pick<HandlerResult, "targets" | "dependencies" | "reads"> => ({
   targets: [key, ...keysOf(cells), ...bootstrapped, ...bootstrapped.map(cellsIn)],
-  dependencies: bootstrapped.length > 0 ? [] : keysOf(filled).map(cellsIn),
+  reads: [places],
+  dependencies: [
+    ...(shifts ? [layout] : []),
+    ...(bootstrapped.length > 0 ? [] : keysOf(filled).map(cellsIn)),
+  ],
 });
 
 // setConfig replaces the config of the cell with the key, and returns the replaced
@@ -153,6 +190,7 @@ const handlers: Handlers = {
         bootstrapped.push(key);
       }
     const index = Math.min(payload.index, state.rows.length);
+    const shifts = index < state.rows.length;
     state.rows.splice(index, 0, {
       key: payload.key,
       size: Math.max(payload.size, MIN_CELL_DIM),
@@ -163,12 +201,15 @@ const handlers: Handlers = {
         removeRow({ key: payload.key }),
         ...bootstrapped.map((key) => removeCol({ key })),
       ],
-      ...addKeys(
-        payload.key,
+      ...addKeys({
+        key: payload.key,
         cells,
         bootstrapped,
-        state.columns.slice(0, cells.length),
-      ),
+        filled: state.columns.slice(0, cells.length),
+        layout: ROW_LAYOUT,
+        shifts,
+        places: COL_LAYOUT,
+      }),
     };
   },
 
@@ -180,6 +221,8 @@ const handlers: Handlers = {
     return {
       inverse: [addRow({ index, key, size, cells })],
       targets: [key, ...keysOf(cells)],
+      dependencies: [ROW_LAYOUT],
+      reads: [COL_LAYOUT],
     };
   },
 
@@ -198,6 +241,7 @@ const handlers: Handlers = {
         bootstrapped.push(key);
       }
     const idx = Math.min(payload.index, state.columns.length);
+    const shifts = idx < state.columns.length;
     state.columns.splice(idx, 0, {
       key: payload.key,
       size: Math.max(payload.size, MIN_CELL_DIM),
@@ -213,7 +257,15 @@ const handlers: Handlers = {
         removeCol({ key: payload.key }),
         ...bootstrapped.map((key) => removeRow({ key })),
       ],
-      ...addKeys(payload.key, added, bootstrapped, filled),
+      ...addKeys({
+        key: payload.key,
+        cells: added,
+        bootstrapped,
+        filled,
+        layout: COL_LAYOUT,
+        shifts,
+        places: ROW_LAYOUT,
+      }),
     };
   },
 
@@ -227,6 +279,8 @@ const handlers: Handlers = {
     return {
       inverse: [addCol({ index, key, size, cells })],
       targets: [key, ...keysOf(cells)],
+      dependencies: [COL_LAYOUT],
+      reads: [ROW_LAYOUT],
     };
   },
 
@@ -250,7 +304,11 @@ const handlers: Handlers = {
     const from = findIndex(state.rows, key);
     if (from === -1) return actions.NO_OP_RESULT;
     move(state.rows, from, Math.min(to, state.rows.length - 1));
-    return { inverse: [moveRow({ key, to: from })], targets: [key] };
+    return {
+      inverse: [moveRow({ key, to: from })],
+      targets: [key],
+      dependencies: [ROW_LAYOUT],
+    };
   },
 
   moveCol: (state, { key, to }) => {
@@ -260,7 +318,11 @@ const handlers: Handlers = {
     move(state.columns, from, clamped);
     for (const row of state.rows)
       if (Math.max(from, clamped) < row.cells.length) move(row.cells, from, clamped);
-    return { inverse: [moveCol({ key, to: from })], targets: [key] };
+    return {
+      inverse: [moveCol({ key, to: from })],
+      targets: [key],
+      dependencies: [COL_LAYOUT],
+    };
   },
 
   setCell: (state, { cell: { key, config } }) => {
@@ -269,6 +331,7 @@ const handlers: Handlers = {
     return {
       inverse: [setCell({ cell: { key, config: oldConfig } })],
       targets: [key],
+      dependencies: holdersOf(state, key),
     };
   },
 
@@ -300,6 +363,8 @@ const handlers: Handlers = {
     fullColIdx.sort((a, b) => a - b);
     const inverse: Action[] = [];
     const targets: string[] = [];
+    const dependencies: string[] = [];
+    const reads: string[] = [];
     // Iterate highest-first so earlier removals don't shift later indices;
     // unshift the inverse so undo replays it in ascending order.
     for (let i = fullRowIdx.length - 1; i >= 0; i--) {
@@ -308,6 +373,8 @@ const handlers: Handlers = {
       state.rows.splice(index, 1);
       inverse.unshift(addRow({ index, key, size, cells }));
       targets.push(key, ...keysOf(cells));
+      dependencies.push(ROW_LAYOUT);
+      reads.push(COL_LAYOUT);
     }
     for (let i = fullColIdx.length - 1; i >= 0; i--) {
       const index = fullColIdx[i];
@@ -316,14 +383,17 @@ const handlers: Handlers = {
       const cells = removeColAt(state, index);
       inverse.unshift(addCol({ index, key, size, cells }));
       targets.push(key, ...keysOf(cells));
+      dependencies.push(COL_LAYOUT);
+      reads.push(ROW_LAYOUT);
     }
     for (const key of selected) {
       const oldConfig = setConfig(state, key, structuredClone(payload.template));
       if (oldConfig == null) continue;
       inverse.push(setCell({ cell: { key, config: oldConfig } }));
       targets.push(key);
+      dependencies.push(...holdersOf(state, key));
     }
-    return { inverse, targets };
+    return { inverse, targets, dependencies, reads };
   },
   ...actions.createPathHandlers(applyPath),
 };

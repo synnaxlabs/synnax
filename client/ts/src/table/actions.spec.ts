@@ -380,6 +380,201 @@ describe("table undo with another session", () => {
     expect(b.store.get(KEY)).toEqual(a.store.get(KEY));
   });
 
+  const twoByTwo = (): table.Table => ({
+    key: KEY,
+    name: "t",
+    rows: [
+      { key: "r0", size: 36, cells: [cell("a"), cell("b")] },
+      { key: "r1", size: 36, cells: [cell("c"), cell("d")] },
+    ],
+    columns: [
+      { key: "c0", size: 72 },
+      { key: "c1", size: 72 },
+    ],
+  });
+
+  const value = () => table.cellConfigZ.parse({ variant: "value" });
+
+  // Each case adds a row or a column in A, then edits in B. A's undo, and then a redo
+  // of what the undo took back, must leave the table as B's edits left it.
+  test.for<{ name: string; add: table.Action; edits: table.Action[] }>([
+    {
+      name: "a row, and B edits a cell that its column put in the row",
+      add: table.addRow({
+        index: 2,
+        key: "n",
+        size: 36,
+        cells: [cell("x"), cell("y")],
+      }),
+      edits: [
+        table.addCol({
+          index: 2,
+          key: "m",
+          size: 72,
+          cells: [cell("p"), cell("q"), cell("z")],
+        }),
+        table.setCell({ cell: { key: "z", config: value() } }),
+      ],
+    },
+    {
+      name: "a column, and B edits a cell that its row put in the column",
+      add: table.addCol({
+        index: 2,
+        key: "n",
+        size: 72,
+        cells: [cell("x"), cell("y")],
+      }),
+      edits: [
+        table.addRow({
+          index: 2,
+          key: "m",
+          size: 36,
+          cells: [cell("p"), cell("q"), cell("z")],
+        }),
+        table.setCell({ cell: { key: "z", config: value() } }),
+      ],
+    },
+    {
+      name: "a row, and B inserts a column before the others",
+      add: table.addRow({
+        index: 2,
+        key: "n",
+        size: 36,
+        cells: [cell("x"), cell("y")],
+      }),
+      edits: [table.addCol({ index: 0, key: "m", size: 72, cells: [] })],
+    },
+    {
+      name: "a column, and B inserts a row before the others",
+      add: table.addCol({
+        index: 2,
+        key: "n",
+        size: 72,
+        cells: [cell("x"), cell("y")],
+      }),
+      edits: [table.addRow({ index: 0, key: "m", size: 36, cells: [] })],
+    },
+    {
+      name: "a row, and B removes a column",
+      add: table.addRow({
+        index: 2,
+        key: "n",
+        size: 36,
+        cells: [cell("x"), cell("y")],
+      }),
+      edits: [table.removeCol({ key: "c0" })],
+    },
+    {
+      name: "a column, and B removes a row",
+      add: table.addCol({
+        index: 2,
+        key: "n",
+        size: 72,
+        cells: [cell("x"), cell("y")],
+      }),
+      edits: [table.removeRow({ key: "r0" })],
+    },
+    {
+      name: "a row, and B moves a column",
+      add: table.addRow({
+        index: 2,
+        key: "n",
+        size: 36,
+        cells: [cell("x"), cell("y")],
+      }),
+      edits: [table.moveCol({ key: "c0", to: 1 })],
+    },
+    {
+      name: "a column, and B moves a row",
+      add: table.addCol({
+        index: 2,
+        key: "n",
+        size: 72,
+        cells: [cell("x"), cell("y")],
+      }),
+      edits: [table.moveRow({ key: "r0", to: 1 })],
+    },
+  ])("should skip the undo of $name", async ({ add, edits }) => {
+    const { a, b } = createSessions(twoByTwo());
+    await a.controller.dispatch(KEY, [add]);
+    for (const edit of edits) await b.controller.dispatch(KEY, [edit]);
+    const before = a.store.get(KEY);
+    await a.controller.undo(KEY);
+    expect(a.store.get(KEY)).toEqual(before);
+  });
+
+  test.for<{ name: string; add: table.Action; edit: table.Action }>([
+    {
+      name: "a row after B inserts a column before the others",
+      add: table.addRow({
+        index: 2,
+        key: "n",
+        size: 36,
+        cells: [cell("x"), cell("y")],
+      }),
+      edit: table.addCol({ index: 0, key: "m", size: 72, cells: [] }),
+    },
+    {
+      name: "a column after B inserts a row before the others",
+      add: table.addCol({
+        index: 2,
+        key: "n",
+        size: 72,
+        cells: [cell("x"), cell("y")],
+      }),
+      edit: table.addRow({ index: 0, key: "m", size: 36, cells: [] }),
+    },
+    {
+      name: "a row after B removes a column",
+      add: table.addRow({
+        index: 2,
+        key: "n",
+        size: 36,
+        cells: [cell("x"), cell("y")],
+      }),
+      edit: table.removeCol({ key: "c0" }),
+    },
+    {
+      name: "a column after B removes a row",
+      add: table.addCol({
+        index: 2,
+        key: "n",
+        size: 72,
+        cells: [cell("x"), cell("y")],
+      }),
+      edit: table.removeRow({ key: "r0" }),
+    },
+    {
+      name: "a row after B moves a column",
+      add: table.addRow({
+        index: 2,
+        key: "n",
+        size: 36,
+        cells: [cell("x"), cell("y")],
+      }),
+      edit: table.moveCol({ key: "c0", to: 1 }),
+    },
+    {
+      name: "a column after B moves a row",
+      add: table.addCol({
+        index: 2,
+        key: "n",
+        size: 72,
+        cells: [cell("x"), cell("y")],
+      }),
+      edit: table.moveRow({ key: "r0", to: 1 }),
+    },
+  ])("should skip the redo of $name", async ({ add, edit }) => {
+    const { a, b } = createSessions(twoByTwo());
+    await a.controller.dispatch(KEY, [add]);
+    expect(await a.controller.undo(KEY)).toBe(true);
+    await b.controller.dispatch(KEY, [edit]);
+    const before = a.store.get(KEY);
+    await a.controller.redo(KEY);
+    expect(a.store.get(KEY)).toEqual(before);
+    expect(a.controller.hasRedo(KEY)).toBe(false);
+  });
+
   it("should skip the undo of a bootstrap after the other session adds a row", async () => {
     const { a, b } = createSessions(empty());
     await a.controller.dispatch(KEY, [
