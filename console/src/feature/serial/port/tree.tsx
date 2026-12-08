@@ -24,6 +24,7 @@ const TreeItem = Device.createStatusTreeItem({
   useRetrieve,
   useDelete,
   useConnectModal,
+  linkable: true,
   location: { value: ({ path }) => path, format: SerialDevice.NETWORK.location },
 });
 
