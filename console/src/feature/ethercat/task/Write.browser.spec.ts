@@ -84,6 +84,13 @@ const createDraft = async (
 
 // The form renders read-only until the update grant lands, and a preview field renders
 // no input, so wait for it to become editable before querying fields.
+const writeConfig = (
+  channels: EtherCAT.Task.WriteChannel[],
+): z.infer<EtherCAT.Task.WriteSchemas["config"]> => ({
+  ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
+  channels,
+});
+
 const renderWrite = async (config: z.infer<EtherCAT.Task.WriteSchemas["config"]>) => {
   const draft = await createDraft(client, config);
   const statuses: Status.NotificationSpec[] = [];
@@ -132,19 +139,22 @@ const deleteStateIndex = async (slave: string, task: string) => {
     await client.channels.delete(deployed.writeStateIndex);
 };
 
+// Deploys the rendered draft and waits for the Core to create its task.
+const deployDraft = async (container: HTMLElement, draft: { key: string }) =>
+  await deployAndAwaitTask(client, container, draft.key, EtherCAT.Task.WRITE_SCHEMAS);
+
 describe("Write", () => {
   it("should render output channels with their port labels", async () => {
     const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
       pdos: createPDOs(),
     });
-    await renderWrite({
-      ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
-      channels: [
+    await renderWrite(
+      writeConfig([
         EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
         createUnresolvedWriteChannel(slave.key, "Output"),
-      ],
-    });
+      ]),
+    );
     expect(await screen.findByRole("option", { name: /0x7000:01/ })).toBeTruthy();
     expect(screen.getByRole("option", { name: /^Output/ })).toBeTruthy();
   });
@@ -154,13 +164,12 @@ describe("Write", () => {
       identifier: createIdentifier(),
       pdos: createPDOs(),
     });
-    const { container } = await renderWrite({
-      ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
-      channels: [
+    const { container } = await renderWrite(
+      writeConfig([
         EtherCAT.Task.createWriteChannel([]),
         EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
-      ],
-    });
+      ]),
+    );
     fireEvent.click(await screen.findByRole("option", { name: /0x7000:01/ }));
     await clickDeploy(container);
     const [empty] = screen
@@ -176,10 +185,9 @@ describe("Write", () => {
       identifier: "",
       pdos: createPDOs(),
     });
-    await renderWrite({
-      ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
-      channels: [EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)],
-    });
+    await renderWrite(
+      writeConfig([EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)]),
+    );
     // The entry name shows once the channel loads the slave.
     expect(await screen.findAllByText("Control")).not.toHaveLength(0);
     expect(screen.queryByText("_Control_cmd")).toBeNull();
@@ -190,10 +198,9 @@ describe("Write", () => {
       pdos: createRepeatedNamePDOs(),
     });
     const { outputs } = createRepeatedNamePDOs();
-    await renderWrite({
-      ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
-      channels: [EtherCAT.Task.createEntryWriteChannel(slave.key, outputs[3])],
-    });
+    await renderWrite(
+      writeConfig([EtherCAT.Task.createEntryWriteChannel(slave.key, outputs[3])]),
+    );
     fireEvent.click(await screen.findByRole("option", { name: /0x7030:01/ }));
     expect(await screen.findByText("Channel 4 › Output · 0x7030:01")).toBeTruthy();
     expect(screen.getByText("Channel 4 › Output")).toBeTruthy();
@@ -205,16 +212,12 @@ describe("Write", () => {
     });
     const { identifier } = slave;
     const { outputs } = createRepeatedNamePDOs();
-    const { container, draft } = await renderWrite({
-      ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
-      channels: outputs.map((e) => EtherCAT.Task.createEntryWriteChannel(slave.key, e)),
-    });
-    const created = await deployAndAwaitTask(
-      client,
-      container,
-      draft.key,
-      EtherCAT.Task.WRITE_SCHEMAS,
+    const { container, draft } = await renderWrite(
+      writeConfig(
+        outputs.map((e) => EtherCAT.Task.createEntryWriteChannel(slave.key, e)),
+      ),
     );
+    const created = await deployDraft(container, draft);
     const cmdKeys = created.config.channels.map(({ cmdChannel }) => cmdChannel);
     const stateKeys = created.config.channels.map(({ stateChannel }) => stateChannel);
     expect(new Set([...cmdKeys, ...stateKeys]).size).toBe(16);
@@ -237,10 +240,7 @@ describe("Write", () => {
     const slave = await createRackSlave(testRack.key, {
       pdos: createRepeatedNamePDOs(),
     });
-    await renderWrite({
-      ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
-      channels: [createUnresolvedWriteChannel(slave.key, "Output")],
-    });
+    await renderWrite(writeConfig([createUnresolvedWriteChannel(slave.key, "Output")]));
     fireEvent.click(await screen.findByRole("option", { name: /Output/ }));
     expect(
       await screen.findByText(
@@ -254,14 +254,13 @@ describe("Write", () => {
       pdos: createRepeatedNamePDOs(),
     });
     const { outputs } = createRepeatedNamePDOs();
-    await renderWrite({
-      ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
-      channels: [
+    await renderWrite(
+      writeConfig([
         EtherCAT.Task.createEntryWriteChannel(slave.key, outputs[3]),
         EtherCAT.Task.createEntryWriteChannel(slave.key, outputs[3]),
         EtherCAT.Task.createEntryWriteChannel(slave.key, outputs[0]),
-      ],
-    });
+      ]),
+    );
     const shared = await screen.findAllByRole("option", { name: /0x7030:01/ });
     await waitFor(() =>
       expect(shared.map((o) => o.classList.contains("lyra--status-error"))).toEqual([
@@ -278,10 +277,9 @@ describe("Write", () => {
       identifier: createIdentifier(),
       pdos: createPDOs(),
     });
-    const { container } = await renderWrite({
-      ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
-      channels: [EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)],
-    });
+    const { container } = await renderWrite(
+      writeConfig([EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)]),
+    );
     // The footer shows once the form loads the slaves that its checks read.
     await screen.findByText(/^Start creates /);
     fireEvent.click(getAddChannelButton());
@@ -311,10 +309,9 @@ describe("Write", () => {
       identifier: createIdentifier(),
       pdos: { inputs: [], outputs: [CONTROL_ENTRY, setpoint] },
     });
-    await renderWrite({
-      ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
-      channels: [EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)],
-    });
+    await renderWrite(
+      writeConfig([EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)]),
+    );
     fireEvent.contextMenu(await screen.findByRole("option", { name: /0x7000:01/ }));
     fireEvent.click(await screen.findByText(`Add every output of ${slave.name}`));
     await waitFor(() =>
@@ -329,16 +326,10 @@ describe("Write", () => {
       identifier,
       pdos: createPDOs(),
     });
-    const { container, draft } = await renderWrite({
-      ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
-      channels: [EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)],
-    });
-    const created = await deployAndAwaitTask(
-      client,
-      container,
-      draft.key,
-      EtherCAT.Task.WRITE_SCHEMAS,
+    const { container, draft } = await renderWrite(
+      writeConfig([EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)]),
     );
+    const created = await deployDraft(container, draft);
     expect(created.type).toBe(EtherCAT.Task.WRITE_TYPE);
     expect(created.rack).toBe(testRack.key);
     const [ch] = created.config.channels;
@@ -369,10 +360,9 @@ describe("Write", () => {
       identifier: createIdentifier(),
       pdos: createPDOs(),
     });
-    const { draft } = await renderWrite({
-      ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
-      channels: [EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)],
-    });
+    const { draft } = await renderWrite(
+      writeConfig([EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)]),
+    );
     fireEvent.click(await screen.findByRole("option", { name: /0x7000:01/ }));
     const stopValue = await screen.findByLabelText("Stop value");
     fireEvent.change(stopValue, { target: { value: "5" } });
@@ -393,22 +383,16 @@ describe("Write", () => {
     });
     const cmdName = uniqueName("ecat_cmd");
     const stateName = uniqueName("ecat_state");
-    const { container, draft } = await renderWrite({
-      ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
-      channels: [
+    const { container, draft } = await renderWrite(
+      writeConfig([
         {
           ...EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
           cmdChannelName: cmdName,
           stateChannelName: stateName,
         },
-      ],
-    });
-    const created = await deployAndAwaitTask(
-      client,
-      container,
-      draft.key,
-      EtherCAT.Task.WRITE_SCHEMAS,
+      ]),
     );
+    const created = await deployDraft(container, draft);
     const [ch] = created.config.channels;
     const cmd = await client.channels.retrieve(ch.cmdChannel);
     expect(cmd.name).toBe(cmdName);
@@ -421,17 +405,11 @@ describe("Write", () => {
       identifier: createIdentifier(),
       pdos: createPDOs(),
     });
-    const config = {
-      ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
-      channels: [EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)],
-    };
+    const config = writeConfig([
+      EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
+    ]);
     const first = await renderWrite(config);
-    const firstTask = await deployAndAwaitTask(
-      client,
-      first.container,
-      first.draft.key,
-      EtherCAT.Task.WRITE_SCHEMAS,
-    );
+    const firstTask = await deployDraft(first.container, first.draft);
     first.unmount();
     const [bound] = firstTask.config.channels;
     const cmd = await client.channels.retrieve(bound.cmdChannel);
@@ -453,33 +431,20 @@ describe("Write", () => {
       identifier: createIdentifier(),
       pdos: createPDOs(),
     });
-    const config = {
-      ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
-      channels: [
-        {
-          ...EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
-          cmdChannelName: uniqueName("ecat_cmd"),
-        },
-      ],
-    };
+    const config = writeConfig([
+      {
+        ...EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
+        cmdChannelName: uniqueName("ecat_cmd"),
+      },
+    ]);
     const first = await renderWrite(config);
-    const firstTask = await deployAndAwaitTask(
-      client,
-      first.container,
-      first.draft.key,
-      EtherCAT.Task.WRITE_SCHEMAS,
-    );
+    const firstTask = await deployDraft(first.container, first.draft);
     first.unmount();
     const [bound] = firstTask.config.channels;
     await deleteStateIndex(slave.key, firstTask.key);
 
     const second = await renderWrite(config);
-    const secondTask = await deployAndAwaitTask(
-      client,
-      second.container,
-      second.draft.key,
-      EtherCAT.Task.WRITE_SCHEMAS,
-    );
+    const secondTask = await deployDraft(second.container, second.draft);
     const [rebound] = secondTask.config.channels;
     expect(rebound.cmdChannel).toBe(bound.cmdChannel);
     expect(rebound.stateChannel).not.toBe(bound.stateChannel);
@@ -491,16 +456,10 @@ describe("Write", () => {
       identifier,
       pdos: createPDOs(),
     });
-    const { container, draft, unmount } = await renderWrite({
-      ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
-      channels: [EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)],
-    });
-    const deployed = await deployAndAwaitTask(
-      client,
-      container,
-      draft.key,
-      EtherCAT.Task.WRITE_SCHEMAS,
+    const { container, draft, unmount } = await renderWrite(
+      writeConfig([EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)]),
     );
+    const deployed = await deployDraft(container, draft);
     unmount();
     const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
     return { slave: updated, channel: deployed.config.channels[0], task: deployed.key };
@@ -530,10 +489,9 @@ describe("Write", () => {
       identifier,
       pdos: createPDOs(),
     });
-    await renderWrite({
-      ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
-      channels: [EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)],
-    });
+    await renderWrite(
+      writeConfig([EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)]),
+    );
     expect(
       await screen.findByText(/^Start creates no channels, \d+ channels? in use\.$/),
     ).toBeTruthy();
@@ -567,23 +525,17 @@ describe("Write", () => {
         identifier: createIdentifier(),
         pdos: createPDOs(),
       });
-      return await renderWrite({
-        ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
-        channels: [
+      return await renderWrite(
+        writeConfig([
           {
             ...EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
             cmdChannelName,
           },
-        ],
-      });
+        ]),
+      );
     };
     const owner = await renderSlave();
-    await deployAndAwaitTask(
-      client,
-      owner.container,
-      owner.draft.key,
-      EtherCAT.Task.WRITE_SCHEMAS,
-    );
+    await deployDraft(owner.container, owner.draft);
     owner.unmount();
     const { container, statuses } = await renderSlave();
     await clickDeploy(container);
@@ -607,20 +559,14 @@ describe("Write", () => {
         identifier,
         pdos: { inputs: [], outputs: [entry] },
       });
-      return await renderWrite({
-        ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
-        channels: [
+      return await renderWrite(
+        writeConfig([
           { ...EtherCAT.Task.createEntryWriteChannel(slave.key, entry), ...overrides },
-        ],
-      });
+        ]),
+      );
     };
     const owner = await deploy(base, { ...CONTROL_ENTRY, name: "x Control" });
-    await deployAndAwaitTask(
-      client,
-      owner.container,
-      owner.draft.key,
-      EtherCAT.Task.WRITE_SCHEMAS,
-    );
+    await deployDraft(owner.container, owner.draft);
     owner.unmount();
     const { container, statuses } = await deploy(`${base}_x`, CONTROL_ENTRY, {
       stateChannelName: uniqueName("ecat_state"),
@@ -647,13 +593,12 @@ describe("Write", () => {
         pdos: createPDOs(),
       },
     );
-    await renderWrite({
-      ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
-      channels: [
+    await renderWrite(
+      writeConfig([
         EtherCAT.Task.createEntryWriteChannel(slaveA.key, CONTROL_ENTRY),
         EtherCAT.Task.createEntryWriteChannel(slaveB.key, CONTROL_ENTRY),
-      ],
-    });
+      ]),
+    );
     expect(
       await screen.findByText(
         "All modules must be on the same network. Pick modules on one network.",
@@ -667,16 +612,15 @@ describe("Write", () => {
       pdos: { inputs: [], outputs: [CONTROL_ENTRY] },
       settings: createDewesoftXSettings(true),
     });
-    await renderWrite({
-      ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
-      channels: [
+    await renderWrite(
+      writeConfig([
         EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
         {
           ...EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
           disabled: true,
         },
-      ],
-    });
+      ]),
+    );
     const [enabled, disabled] = await screen.findAllByRole("option", {
       name: /0x7000:01/,
     });
@@ -724,10 +668,9 @@ describe("Write channel names", () => {
       identifier,
       pdos: createPDOs(),
     });
-    await renderWrite({
-      ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
-      channels: [EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)],
-    });
+    await renderWrite(
+      writeConfig([EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)]),
+    );
     const base = channel.escapeInvalidName(`${identifier}_Control`);
     const item = await findChannelListItem(`${base}_cmd`);
     expect(within(item).getByText(`${base}_state`)).toBeTruthy();
@@ -740,10 +683,9 @@ describe("Write channel usage", () => {
       identifier: createIdentifier(),
       pdos: createPDOs(),
     });
-    await renderWrite({
-      ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
-      channels: [EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)],
-    });
+    await renderWrite(
+      writeConfig([EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)]),
+    );
     expect(
       await screen.findByText(
         /^Start creates 2 channels and 2 time channels, \d+ channels? in use\.$/,
@@ -758,17 +700,11 @@ describe("Write channel usage", () => {
       identifier: createIdentifier(),
       pdos: createPDOs(),
     });
-    const config = {
-      ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
-      channels: [EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)],
-    };
+    const config = writeConfig([
+      EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
+    ]);
     const first = await renderWrite(config);
-    const firstTask = await deployAndAwaitTask(
-      client,
-      first.container,
-      first.draft.key,
-      EtherCAT.Task.WRITE_SCHEMAS,
-    );
+    const firstTask = await deployDraft(first.container, first.draft);
     first.unmount();
     const [bound] = firstTask.config.channels;
     await client.channels.rename(bound.cmdChannel, uniqueName("ecat_renamed_cmd"));
@@ -788,10 +724,9 @@ describe("Write channel usage", () => {
       identifier: createIdentifier(),
       pdos: createPDOs(),
     });
-    const { container, draft } = await renderWrite({
-      ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
-      channels: [EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)],
-    });
+    const { container, draft } = await renderWrite(
+      writeConfig([EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)]),
+    );
     const creates = /^Start creates (\d+) channels? and (\d+) time channels?, /;
     const footer = await screen.findByText(creates);
     const [, data, indexes] = creates.exec(footer.textContent ?? "") ?? [];
