@@ -13,15 +13,14 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
-	"github.com/onsi/gomega/gleak/goroutine"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/x/errors"
 )
@@ -43,13 +42,14 @@ func GoRun(
 	errs := make(chan error, 1)
 	id := make(chan uint64, 1)
 	go func() {
-		id <- goroutine.Current().ID
+		id <- currentGoroutineID()
 		errs <- run(runCtx)
 	}()
 	root := <-id
 	detach := ginkgo.AttachProgressReporter(func() string {
+		var d stackDumper
 		return "the goroutines of the run have not settled:" +
-			goroutineStates(descendants(root))
+			goroutineStates(descendants(&d, root))
 	})
 	defer detach()
 	if err := waitUntilSettled(ctx, root); err != nil {
@@ -90,33 +90,52 @@ func StartRun(
 }
 
 const (
-	stopTimeout       = 10 * time.Second
-	blockPollInterval = time.Millisecond
+	stopTimeout = 10 * time.Second
+	// minPollInterval and maxPollInterval bound the wait between two polls of a run
+	// that has not settled. The wait doubles from the first to the second.
+	minPollInterval = 20 * time.Microsecond
+	maxPollInterval = time.Millisecond
 )
 
 // waitUntilSettled waits until the goroutine with ID root and every goroutine it
-// started, directly or through others, are parked or gone, and that set of goroutines
-// is the same in two polls in a row. Once ctx ends, the first poll that finds them not
-// settled returns an error with their states.
+// started, directly or through others, are parked or gone, and no goroutine of that set
+// appears between two polls. A poll that finds the set parked passes the second check
+// without a second dump when the process starts no goroutine at all before the next
+// poll. Once ctx ends, the first poll that finds them not settled returns an error with
+// their states.
 func waitUntilSettled(ctx context.Context, root uint64) error {
-	start := time.Now()
-	var prev []uint64
+	var (
+		start    = time.Now()
+		dumper   stackDumper
+		prev     []uint64
+		interval = minPollInterval
+	)
 	for {
-		gs := descendants(root)
+		created := goroutinesCreated()
+		gs := descendants(&dumper, root)
 		ids := make([]uint64, len(gs))
 		settled := true
 		for i, g := range gs {
-			ids[i] = g.ID
-			settled = settled && parked(g.State)
+			ids[i] = g.id
+			settled = settled && parked(g.state)
 		}
-		if settled && slices.Equal(ids, prev) {
-			return nil
+		if settled {
+			if slices.Equal(ids, prev) {
+				return nil
+			}
+			runtime.Gosched()
+			if goroutinesCreated() == created {
+				return nil
+			}
 		}
 		if ctx.Err() != nil {
 			return unsettledError(gs, time.Since(start), context.Cause(ctx))
 		}
+		if !settled {
+			time.Sleep(interval)
+			interval = min(2*interval, maxPollInterval)
+		}
 		prev = ids
-		time.Sleep(blockPollInterval)
 	}
 }
 
@@ -125,8 +144,6 @@ func waitUntilSettled(ctx context.Context, root uint64) error {
 // goroutine that runs, is in a system call, or waits for a lock or the garbage
 // collector is still on its way.
 func parked(state string) bool {
-	// The state of a goroutine with pprof labels ends with "] {labels}".
-	state, _, _ = strings.Cut(state, "]")
 	reason, _, _ := strings.Cut(state, ",")
 	switch strings.TrimSuffix(reason, " (scan)") {
 	case "chan receive", "chan send", "chan receive (nil chan)", "chan send (nil chan)",
@@ -139,7 +156,7 @@ func parked(state string) bool {
 
 // unsettledError describes the goroutines of a run that did not settle before its
 // context ended with cause.
-func unsettledError(gs []goroutine.Goroutine, waited time.Duration, cause error) error {
+func unsettledError(gs []goroutineInfo, waited time.Duration, cause error) error {
 	return errors.Newf(
 		"the goroutines of the run did not settle within %s, when its context ended "+
 			"with %s:%s",
@@ -151,55 +168,36 @@ func unsettledError(gs []goroutine.Goroutine, waited time.Duration, cause error)
 
 // goroutineStates lists the ID, state, and top function of each goroutine in gs, one
 // to a line.
-func goroutineStates(gs []goroutine.Goroutine) string {
+func goroutineStates(gs []goroutineInfo) string {
 	var b strings.Builder
 	for _, g := range gs {
-		fmt.Fprintf(&b, "\n  goroutine %d [%s]: %s", g.ID, g.State, g.TopFunction)
+		fmt.Fprintf(&b, "\n  goroutine %d [%s]: %s", g.id, g.state, g.top)
 	}
 	return b.String()
 }
 
 // descendants returns root and the goroutines it started, directly or through others,
-// sorted by ID. Goroutine IDs do not follow creation order across processors, so it
-// follows the creator of each goroutine instead.
-func descendants(root uint64) []goroutine.Goroutine {
-	all := goroutine.Goroutines()
-	children := make(map[uint64][]goroutine.Goroutine, len(all))
-	queue := make([]goroutine.Goroutine, 0, 1)
+// sorted by ID, from one dump of d. Goroutine IDs do not follow creation order across
+// processors, so it follows the creator of each goroutine instead.
+func descendants(d *stackDumper, root uint64) []goroutineInfo {
+	all := d.goroutines()
+	children := make(map[uint64][]goroutineInfo, len(all))
+	queue := make([]goroutineInfo, 0, 1)
 	for _, g := range all {
-		if g.ID == root {
+		if g.id == root {
 			queue = append(queue, g)
 		}
-		if creator, ok := creatorID(g.Backtrace); ok {
-			children[creator] = append(children[creator], g)
+		if g.creator != 0 {
+			children[g.creator] = append(children[g.creator], g)
 		}
 	}
-	var gs []goroutine.Goroutine
+	var gs []goroutineInfo
 	for len(queue) > 0 {
 		g := queue[0]
 		queue = queue[1:]
 		gs = append(gs, g)
-		queue = append(queue, children[g.ID]...)
+		queue = append(queue, children[g.id]...)
 	}
-	slices.SortFunc(gs, func(a, b goroutine.Goroutine) int {
-		return cmp.Compare(a.ID, b.ID)
-	})
+	slices.SortFunc(gs, func(a, b goroutineInfo) int { return cmp.Compare(a.id, b.id) })
 	return gs
-}
-
-// creatorID returns the ID of the goroutine that started the goroutine with the given
-// backtrace, from its "created by ... in goroutine N" line.
-func creatorID(backtrace string) (uint64, bool) {
-	const createdBy, in = "created by ", " in goroutine "
-	start := strings.LastIndex(backtrace, createdBy)
-	if start < 0 {
-		return 0, false
-	}
-	line, _, _ := strings.Cut(backtrace[start:], "\n")
-	_, id, found := strings.Cut(line, in)
-	if !found {
-		return 0, false
-	}
-	n, err := strconv.ParseUint(strings.TrimSpace(id), 10, 64)
-	return n, err == nil
 }
