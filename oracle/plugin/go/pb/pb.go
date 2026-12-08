@@ -897,9 +897,7 @@ func (p *Plugin) buildMapValueConversion(
 		return mvc
 	}
 	keyType := primitiveToProtoType(keyName)
-	goKeyType := p.goTypeName(resolution.Type{
-		Name: keyName, Form: resolution.PrimitiveForm{},
-	}, data)
+	goKeyType := p.primitiveGoType(keyName, data)
 	mvc = directMapConversion(mvc, keyType, typeRef, data)
 	if mvc == nil {
 		return nil
@@ -974,11 +972,11 @@ func isStringEnum(ref resolution.TypeRef, data *templateData) bool {
 	return isEnum && !form.IsIntEnum
 }
 
-// narrowPrimitive reports whether a primitive is narrower than its proto type and fills
-// the whole range of its Go type, so that a range check on the Go type is exact.
+// narrowPrimitive reports whether the Go type of a primitive is narrower than its proto
+// type, so that a cast from proto can drop bits.
 func narrowPrimitive(name string) bool {
 	switch name {
-	case "int8", "int16", "uint8", "uint16":
+	case "int8", "int16", "uint8", "uint12", "uint16":
 		return true
 	}
 	return false
@@ -1122,7 +1120,11 @@ func (p *Plugin) primitiveMapElementConversion(
 	}
 	fwd, bwd, _, bwdErr := p.generatePrimitiveConversion(valName, "v", "v", data)
 	return &mapValueConversionData{
-		GoMapType: fmt.Sprintf("map[%s]%s", keyType, valName),
+		GoMapType: fmt.Sprintf(
+			"map[%s]%s",
+			keyType,
+			p.primitiveGoType(valName, data),
+		),
 		PBMapType: fmt.Sprintf(
 			"map[%s]%s",
 			keyType,
@@ -1605,7 +1607,8 @@ func (p *Plugin) generatePrimitiveConversion(
 ) (forward, backward string, hasError, hasBackwardError bool) {
 	if narrowPrimitive(primitive) {
 		return fmt.Sprintf("%s(%s)", primitiveToProtoType(primitive), goField),
-			narrowBackward(primitive, pbField, data), false, true
+			narrowBackward(p.primitiveGoType(primitive, data), pbField, data),
+			false, true
 	}
 	if cast, ok := primitiveCasts[primitive]; ok {
 		if cast.pkg != "" {
@@ -1742,6 +1745,15 @@ func (p *Plugin) addInstance(inst instance.Instance, data *templateData) {
 		}
 	}
 	data.Translators = append(data.Translators, translator)
+}
+
+// primitiveGoType names the Go type of the primitive name as the file's Go code refers
+// to it.
+func (p *Plugin) primitiveGoType(name string, data *templateData) string {
+	return p.goTypeName(
+		resolution.Type{Name: name, Form: resolution.PrimitiveForm{}},
+		data,
+	)
 }
 
 // goTypeName names typ as the file's Go code refers to it.
@@ -2061,11 +2073,12 @@ func (p *Plugin) elementArrayConversion(
 	if name := dealiasPrimitive(elemType, data.table).Name; narrowPrimitive(name) {
 		data.AddExternal("github.com/samber/lo")
 		protoType := primitiveToProtoType(name)
+		goType := p.primitiveGoType(name, data)
 		return fmt.Sprintf(
 				"lo.Map(%s, func(v %s, _ int) %s { return %s(v) })",
-				goField, name, protoType, protoType,
+				goField, goType, protoType, protoType,
 			),
-			narrowArrayBackward(name, pbField, data), false, true
+			narrowArrayBackward(goType, pbField, data), false, true
 	}
 
 	// A primitive that protobuf retypes converts element by element.

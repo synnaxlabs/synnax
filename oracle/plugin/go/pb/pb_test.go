@@ -108,8 +108,8 @@ var _ = Describe("Go PB Plugin", func() {
 					ToContain(
 						"lo.Map(r.Ports, func(v types.Uint12, _ int) uint32 { "+
 							"return uint32(v) })",
-						"lo.Map(pb.Ports, func(v uint32, _ int) types.Uint12 { "+
-							"return types.Uint12(v) })",
+						"if result[i], err = xpb.Narrow[types.Uint12](v); "+
+							"err != nil {",
 						"lo.Map(r.Sizes, func(v types.Uint20, _ int) uint32 { "+
 							"return uint32(v) })",
 						"lo.Map(pb.Sizes, func(v uint32, _ int) types.Uint20 { "+
@@ -779,6 +779,58 @@ var _ = Describe("Go PB Plugin", func() {
 				),
 				Entry("a map value", "items map<string, Index>",
 					"converted, err := xpb.Narrow[test.Index](v)",
+				),
+			)
+
+			DescribeTable(
+				"Should refuse a proto integer that overflows a uint12",
+				func(field string, expected ...string) {
+					resp := MustGenerate(`
+						@go output "core/test"
+						@pb
+
+						Node uint12
+
+						Test struct {
+							`+field+`
+						}
+					`, "test", loader, pbPlugin)
+					ExpectContent(resp, "translator.gen.go").
+						ToBeValidGoSource().
+						ToContain(expected...)
+				},
+				Entry("a scalar", "port uint12",
+					"Port: uint32(r.Port),",
+					"r.Port, err = xpb.Narrow[types.Uint12](pb.Port)",
+				),
+				Entry("an optional scalar", "port uint12?",
+					"v, err := xpb.Narrow[types.Uint12](*pb.Port)",
+				),
+				Entry("a distinct type", "node Node",
+					"Node: uint32(r.Node),",
+					"r.Node, err = xpb.Narrow[test.Node](pb.Node)",
+				),
+				Entry("an optional distinct type", "node Node?",
+					"v, err := xpb.Narrow[test.Node](*pb.Node)",
+				),
+				Entry("an array", "ports uint12[]",
+					"r.Ports, err = func() ([]types.Uint12, error) {",
+					"if result[i], err = xpb.Narrow[types.Uint12](v); err != nil {",
+				),
+				Entry("an array of a distinct type", "nodes Node[]",
+					"r.Nodes, err = func() ([]test.Node, error) {",
+					"if result[i], err = xpb.Narrow[test.Node](v); err != nil {",
+				),
+				Entry("a map value", "items map<string, uint12>",
+					"r.Items = make(map[string]types.Uint12, len(pb.Items))",
+					"converted, err := xpb.Narrow[types.Uint12](v)",
+				),
+				Entry("a map value of a distinct type", "items map<string, Node>",
+					"converted, err := xpb.Narrow[test.Node](v)",
+				),
+				Entry("a map key", "items map<uint12, uint32>",
+					"r.Items = make(map[types.Uint12]uint32, len(pb.Items))",
+					"key, err := xpb.Narrow[types.Uint12](k)",
 				),
 			)
 
@@ -2470,19 +2522,6 @@ var _ = Describe("Go PB Plugin", func() {
 			),
 		)
 
-		It("Should not range-check a uint12 key", func() {
-			source := `
-				@go output "core/test"
-				@pb
-
-				Test struct {
-					items map<uint12, uint32>
-				}
-			`
-			resp := MustGenerate(source, "test", loader, pbPlugin)
-			ExpectContent(resp, "translator.gen.go").ToNotContain("xpb.Narrow")
-		})
-
 		It("Should not cast a map value of a distinct record", func() {
 			source := `
 				@go output "core/test"
@@ -2550,7 +2589,7 @@ var _ = Describe("Go PB Plugin", func() {
 
 			ExpectContent(resp, "translator.gen.go").
 				ToContain("uint32(r.Value)").
-				ToContain("types.Uint12(pb.Value)")
+				ToContain("r.Value, err = xpb.Narrow[types.Uint12](pb.Value)")
 		})
 
 		It("Should convert uint20 with types import", func() {
