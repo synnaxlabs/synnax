@@ -232,7 +232,7 @@ const ClientIDInput = ({
     {...rest}
     value={value ?? ""}
     onChange={(text) => onChange(text === "" ? undefined : text)}
-    placeholder="Derived"
+    placeholder="Auto"
   />
 );
 
