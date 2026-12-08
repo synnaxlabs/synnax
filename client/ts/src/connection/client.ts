@@ -205,6 +205,11 @@ export interface ClientParams {
   };
   /** Receives errors with no caller to throw to. Defaults to console logging. */
   onInternalError?: (error: Error) => void;
+  /**
+   * Receives each warning about clock skew or an incompatible Core version. Defaults to
+   * console.warn.
+   */
+  onWarning?: (message: string) => void;
 }
 
 /**
@@ -223,6 +228,7 @@ export class Client implements Handle {
   private readonly deniedStreamProbeAfter: number;
   private readonly stream?: ClientParams["stream"];
   private readonly onInternalError: (error: Error) => void;
+  private readonly onWarning: (message: string) => void;
   private readonly observer = new observe.Observer<Status>();
   private readonly notifier = new sync.Notifier();
   private readonly loop: Promise<void>;
@@ -251,6 +257,7 @@ export class Client implements Handle {
     deniedStreamProbeAfter = DEFAULT_DENIED_STREAM_PROBE_AFTER,
     stream,
     onInternalError = console.error,
+    onWarning = console.warn,
   }: ClientParams) {
     this.unary = unary;
     this.tokenless = tokenless;
@@ -267,6 +274,7 @@ export class Client implements Handle {
     this.deniedStreamProbeAfter = deniedStreamProbeAfter;
     this.stream = stream;
     this.onInternalError = onInternalError;
+    this.onWarning = onWarning;
     this.current = lifecycle.createInitialStatus(this.config);
     this.loop = this.run().catch((err: unknown) =>
       this.onInternalError(new Error("connection check loop failed", { cause: err })),
@@ -533,21 +541,21 @@ export class Client implements Handle {
     if (clockSkewExceeded && this.skewedCluster !== clusterKey) {
       this.skewedCluster = clusterKey;
       const direction = clockSkew.valueOf() > 0n ? "ahead of" : "behind";
-      console.warn(
+      this.onWarning(
         `Measured excessive clock skew between this host and the Synnax Core. ` +
           `This host is ${direction} the Synnax Core by approximately ` +
           `${clockSkew.abs().toString()}.`,
       );
     } else if (!clockSkewExceeded && this.skewedCluster != null) {
       this.skewedCluster = null;
-      console.info("The clock of this host is back in sync with the Synnax Core.");
+      this.onWarning("The clock of this host is back in sync with the Synnax Core.");
     }
     if (clientServerCompatible || this.versionWarned) return;
     this.versionWarned = true;
     const clientIsNewer =
       nodeVersion == null || semver.newer(clientVersion, nodeVersion);
     const toUpgrade = clientIsNewer ? "Core" : "client";
-    console.warn(
+    this.onWarning(
       `The Synnax Core version ${nodeVersion != null ? `${nodeVersion} ` : ""}is too ` +
         `${clientIsNewer ? "old" : "new"} for client version ${clientVersion}.\n` +
         `  This may cause compatibility issues. We recommend updating the ${toUpgrade}. For more information, see\n` +

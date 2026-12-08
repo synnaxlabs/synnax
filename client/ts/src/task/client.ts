@@ -1260,9 +1260,9 @@ const formatTimeoutError = async (
     const formattedName = strings.naturalLanguageJoin(names);
     return new Error(`Command to ${formattedName} timed out after ${formattedTimeout}`);
   } catch (e) {
-    console.error("Failed to retrieve task name for timeout error:", e);
     return new Error(
       `Command to task with key ${strings.naturalLanguageJoin(array.toArray(key).map((k) => k.toString()))} timed out after ${formattedTimeout}`,
+      { cause: e },
     );
   }
 };
