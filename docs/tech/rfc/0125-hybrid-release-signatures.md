@@ -139,9 +139,9 @@ so every candidate of the first hybrid release has both halves.
   owner makes on a trusted computer (`openssl rand -base64 32`) and stores in the secret
   `RELEASE_ML_DSA_KEY` of the `release-signing` environment, open only to `main` and
   `release/*`. Only the ML-DSA signing jobs get it. It never goes in a shell history or
-  log. The owner gets the public key from the seed with `openssl pkey -pubout`, after
-  wrapping the seed in a seed-only PKCS #8 key; its last 2592 bytes are the raw key that
-  `crypto/mldsa` reads.
+  log. The owner gets the public key from the seed with
+  `openssl pkey -pubout -outform DER`, after wrapping the seed in a seed-only PKCS #8
+  key; its last 2592 bytes are the raw key that `crypto/mldsa` reads.
 - **Signing tool**: `core/cmd/release/sign`, a `main` package like
   `core/cmd/surface/dump`, with `release.Sign` beside the verifier, as `license.Sign`.
 - **Where it signs**: A new `sign-ml-dsa` job in `build.synnax.yaml` (Core and Driver),
