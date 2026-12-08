@@ -776,19 +776,19 @@ TEST_F(TestScanTask, testHealthCheckReadsPassword) {
     EXPECT_EQ(status.message, "Server connected") << status.description;
 }
 
-/// @brief it should report a server whose password secret is gone.
+/// @brief it should report a server whose password secret it cannot read.
 TEST_F(TestScanTask, testHealthCheckMissingPassword) {
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    const auto cert = secret::testutil::create_stored_certificate(*client);
-    const auto key = cert.private_key.value();
     auto conn = secured_connection();
-    conn.auth = srv::UsernameAuth{.username = "user", .password = key};
-    const auto server = create_server(conn);
-    ASSERT_NIL(client->certificates.del({cert.key}));
-    const auto status = scan(scanner, server);
+    conn.auth = srv::UsernameAuth{
+        .username = "user",
+        .password = secret::testutil::create_file_secret(rack.key, "password"),
+    };
+    const auto status = scan(scanner, create_server(conn));
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(status.message, "Failed to read password");
-    EXPECT_EQ(status.description, "Found no secret with key " + key.to_string() + ".");
+    EXPECT_TRUE(status.description.starts_with("Cannot read secret \""))
+        << status.description;
     EXPECT_FALSE(status.details.connected);
 }
 
