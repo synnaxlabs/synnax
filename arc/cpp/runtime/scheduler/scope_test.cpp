@@ -76,11 +76,7 @@ protected:
         );
     }
 
-    void tick() {
-        this->sched->next(
-            {.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick}
-        );
-    }
+    void tick() { this->sched->next(testutil::tick(x::telem::MILLISECOND)); }
 };
 
 /// @brief it should report each start, stage change, and end of a sequence.
@@ -128,7 +124,7 @@ TEST_F(SchedulerTest, DoesNotReportAProgramWithNoTopLevelScope) {
         noop_handler,
         [&called](const std::vector<Path> &) { called = true; }
     );
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_FALSE(called);
 }
 }
