@@ -95,10 +95,10 @@ such as
 
 Do not use a CA with an ECDSA P-256 key. From March 15, 2027,
 [Chrome intends to stop trusting these CA keys](https://blog.google/security/keeping-https-connections-safe-in-chrome/),
-so use a CA with an RSA, P-384, or [ML-DSA](#use-ml-dsa-certificates) key. NIST
-deprecates RSA and ECDSA keys of every size after 2030 and disallows them after 2035. An
-RSA key of 3072 bits or more, or a P-384 key, is an interim choice. Plan a move to
-ML-DSA.
+so use a CA with an RSA, P-384, or [ML-DSA](#use-ml-dsa-certificates) key.
+[NIST IR 8547](https://csrc.nist.gov/pubs/ir/8547/final) deprecates RSA and ECDSA keys
+of every size after 2030 and disallows them after 2035. An RSA key of 3072 bits or more,
+or a P-384 key, is an interim choice. Plan a move to ML-DSA.
 
 The Core needs no CA files for your own certificate. When you replace the certificate
 files, the Core uses the new files for the next connection, with no restart.
