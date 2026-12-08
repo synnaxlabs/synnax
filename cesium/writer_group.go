@@ -303,7 +303,12 @@ func (w *idxWriter) Commit(
 	// this writer, so the group waits.
 	var indexSkipped, committed bool
 	if w.writingToIdx {
-		left, skipped, err := w.commitIndex(ctx, end.Lower, skip)
+		left, skipped, err := w.internal[w.idx.ch.Key].CommitIndexHeldUnless(
+			ctx,
+			end.Lower,
+			&w.group,
+			skip,
+		)
 		if err != nil {
 			return 0, false, err
 		}
@@ -331,22 +336,6 @@ func (w *idxWriter) Commit(
 	}
 	w.lastCommitEnd = end.Lower
 	return end.Lower, false, nil
-}
-
-// commitIndex commits the index of the group with end, unless skip returns true for it.
-// It returns true for left when it leaves the commit as Commit does. It leaves an index
-// that another holder's commit stored before it calls skip, so the data of the stored
-// stamps commits while skip holds the index.
-func (w *idxWriter) commitIndex(
-	ctx context.Context,
-	end telem.TimeStamp,
-	skip func(ChannelKey) bool,
-) (left, skipped bool, err error) {
-	idxW := w.internal[w.idx.ch.Key]
-	if left, err = idxW.Stored(end); left || err != nil {
-		return left, false, err
-	}
-	return idxW.CommitHeldUnless(ctx, end, &w.group, skip)
 }
 
 // commitData commits every data channel of the group with end, except the channels for

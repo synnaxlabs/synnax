@@ -1616,35 +1616,105 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						},
 					)
 					DescribeTable(
-						"Stored after another writer of the claim commits",
-						func(ctx SpecContext, end telem.TimeStamp, stored bool) {
+						"Index held commit after another writer of the claim commits",
+						func(
+							ctx SpecContext,
+							end telem.TimeStamp,
+							held bool,
+							left bool,
+							skipped bool,
+							calls int,
+						) {
 							w1 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
 								Start: 10 * telem.SecondTS,
 							}))
 							MustSucceed2(
 								w1.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
 							)
-							Expect(MustSucceed(w1.Stored(end))).To(BeFalse())
 							w2 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
 								Start: 20 * telem.SecondTS,
 							}))
 							Expect(
 								MustSucceed(w2.Commit(ctx)),
 							).To(Equal(11*telem.SecondTS + 1))
-							Expect(MustSucceed(w1.Stored(end))).To(Equal(stored))
+							skipCalls := 0
+							gotLeft, gotSkipped := MustSucceed2(
+								w1.CommitIndexHeldUnless(
+									ctx,
+									end,
+									nil,
+									func(channel.Key) bool {
+										skipCalls++
+										return held
+									},
+								),
+							)
+							Expect(gotLeft).To(Equal(left))
+							Expect(gotSkipped).To(Equal(skipped))
+							Expect(skipCalls).To(Equal(calls))
 							Expect(w2.Close()).To(Succeed())
 							Expect(w1.Close()).To(Succeed())
 						},
 						Entry(
 							"when the commit reaches the end",
 							11*telem.SecondTS+1,
+							false,
 							true,
+							false,
+							0,
+						),
+						Entry(
+							"when the commit reaches the end and skip holds the channel",
+							11*telem.SecondTS+1,
+							true,
+							true,
+							false,
+							0,
 						),
 						Entry(
 							"when the commit ends before the end",
 							12*telem.SecondTS,
 							false,
+							false,
+							false,
+							1,
 						),
+						Entry(
+							"when the commit ends before the end and skip holds the "+
+								"channel",
+							12*telem.SecondTS,
+							true,
+							false,
+							true,
+							1,
+						),
+					)
+					DescribeTable(
+						"Index held commit that no other writer stored",
+						func(ctx SpecContext, held bool) {
+							w := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 10 * telem.SecondTS,
+							}))
+							MustSucceed2(
+								w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
+							)
+							left, skipped := MustSucceed2(w.CommitIndexHeldUnless(
+								ctx,
+								11*telem.SecondTS+1,
+								nil,
+								func(channel.Key) bool { return held },
+							))
+							Expect(left).To(BeFalse())
+							Expect(skipped).To(Equal(held))
+							Expect(w.Close()).To(Succeed())
+							Expect(MustSucceed(hasDataFor(
+								ctx,
+								db,
+								(10 * telem.SecondTS).Range(11*telem.SecondTS+1),
+							))).To(Equal(!held))
+						},
+						Entry("when skip does not hold the channel", false),
+						Entry("when skip holds the channel", true),
 					)
 					Specify(
 						"Held commit that another writer of the claim stored with an "+
@@ -1869,8 +1939,11 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Expect(w.WriteUnless(telem.Series{Data: []byte{1, 2, 3}}, nil)).
 							Error().To(MatchError(unary.ErrWriterClosed))
 						Expect(w.Persist()).To(MatchError(unary.ErrWriterClosed))
-						Expect(w.Stored(10 * telem.SecondTS)).
-							Error().To(MatchError(unary.ErrWriterClosed))
+						Expect(
+							w.CommitIndexHeldUnless(ctx, 10*telem.SecondTS, nil, nil),
+						).
+							Error().
+							To(MatchError(unary.ErrWriterClosed))
 						Expect(w.Close()).To(Succeed())
 					},
 				)
