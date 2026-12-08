@@ -89,7 +89,8 @@ func OpenLayer(
 			Anchors: signer.Anchors,
 		},
 		// A fixed key lets a test reopen a layer on the same node.
-		SecretsKey: secret.EncryptionKey{1},
+		SecretsKey:         secret.EncryptionKey{1},
+		WeakPasswordHashes: new(true),
 	}
 	return service.OpenLayer(ctx, append([]service.LayerConfig{base}, cfgs...)...)
 }
