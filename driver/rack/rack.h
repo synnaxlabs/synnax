@@ -662,14 +662,15 @@ class Rack {
 public:
     /// @brief creates a rack that backs off from transient Core errors with
     /// breaker_config. Before its first run, it waits within the startup_timeout of its
-    /// config. After that, it waits with no limit.
+    /// config. After that, it waits with no limit. Tasks reach the Core again only
+    /// after the rack does, so the default waits no longer than a task pipeline.
     explicit Rack(
         const x::breaker::Config &breaker_config = {
             .name = "driver",
             .base_interval = x::telem::SECOND,
             .max_retries = x::breaker::RETRY_INFINITELY,
             .scale = 1.1f,
-            .max_interval = x::telem::MINUTE,
+            .max_interval = 5 * x::telem::SECOND,
         }
     );
 

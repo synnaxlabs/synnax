@@ -782,4 +782,59 @@ TEST(RackStatusHealth, RackWarningClearsAtItsTime) {
     ASSERT_FALSE(w.at(x::telem::TimeStamp(x::telem::MILLISECOND)).empty());
     ASSERT_TRUE(w.at(x::telem::TimeStamp(x::telem::SECOND)).empty());
 }
+
+/// @brief it should write only the rack status, through the client of its hold, while
+/// the gate of its hold is closed, report the raised update health over its own, and
+/// send task statuses again once the gate opens.
+TEST(stateTests, WritesOnlyTheRackStatusWhileHeld) {
+    const synnax::rack::Rack rack{.key = 1, .name = "test_rack"};
+    const auto owner = synnax::rack::resource_id(rack.key);
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto task_transport = std::make_shared<LostTaskWriteSetClient>(owner, 0);
+    client
+        ->statuses = synnax::status::Client(nullptr, task_transport, nullptr, nullptr);
+    auto hold_client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto beats = std::make_shared<BeatRecorder>(owner);
+    hold_client->statuses = synnax::status::Client(nullptr, beats, nullptr, nullptr);
+    const Hold hold{.client = hold_client};
+    hold.gate->close();
+    hold.update->raise(
+        Health{
+            .variant = ::synnax::status::VARIANT_ERROR,
+            .message = "Driver needs an update",
+        }
+    );
+    Task hb(
+        rack,
+        synnax::task::Task{.name = "state", .type = TASK_TYPE, .internal = true},
+        create_context(client, rack.key),
+        {},
+        {},
+        {},
+        hold
+    );
+    x::defer::defer stop([&hb]() { hb.stop(false); });
+    // Beat 3 starts once beat 2 is done.
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
+        beats->beats.load(),
+        3,
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(10)
+    );
+    const auto held = beats->last_beat();
+    EXPECT_EQ(held.variant, ::synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(held.message, "Driver needs an update");
+    EXPECT_EQ(task_transport->beats.load(), 0);
+    // The only task status write is the started status.
+    EXPECT_EQ(task_transport->task_writes.load(), 1);
+    hold.update->clear();
+    hold.gate->open();
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        task_transport->task_writes.load(),
+        2,
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(10)
+    );
+    EXPECT_EQ(beats->last_beat().message, "Driver is running");
+}
 }
