@@ -17,7 +17,7 @@
 
 namespace driver::rack::gate {
 /// @brief the error of each call that a closed gate holds.
-const x::errors::Error HELD = x::errors::Error(
+inline const x::errors::Error HELD = x::errors::Error(
     freighter::UNREACHABLE,
     "the Driver holds calls to the Core until it checks the Core again"
 );
@@ -40,8 +40,8 @@ public:
 
     std::pair<freighter::Context, x::errors::Error>
     operator()(freighter::Context context, freighter::Next &next) override {
-        if (this->is_closed) return {std::move(context), HELD};
-        return next(std::move(context));
+        if (this->is_closed) return {context, HELD};
+        return next(context);
     }
 };
 }
