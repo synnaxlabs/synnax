@@ -331,8 +331,11 @@ export const dispatchResZ = <A extends z.ZodType>(actionZ: A) =>
  * a zod.ParseError that names label and the action type for a bad payload.
  */
 export const createBuilder =
-  <A>(label: string, actionZ: z.ZodType<A>) =>
-  (type: string, field: string) =>
+  <A extends { type: string }>(label: string, actionZ: z.ZodType<A>) =>
+  <T extends A["type"]>(
+    type: T,
+    field: Exclude<keyof Extract<A, { type: T }>, "type">,
+  ) =>
   (payload: unknown): A =>
     zod.parse(
       actionZ,

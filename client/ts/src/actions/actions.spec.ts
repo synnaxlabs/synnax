@@ -778,4 +778,14 @@ describe("createBuilder", () => {
     expect(zod.ParseError.matches(caught)).toBe(true);
     expect(String(caught)).toMatch(/demo rename action/);
   });
+
+  it("should not build an action type that the union does not hold", () => {
+    // @ts-expect-error - the union holds no rname action.
+    expect(() => build("rname", "rename")({ name: "a" })).toThrow(zod.ParseError);
+  });
+
+  it("should not hold the payload in the field of another action type", () => {
+    // @ts-expect-error - a rename action holds its payload in rename.
+    expect(() => build("rename", "setItem")({ name: "a" })).toThrow(zod.ParseError);
+  });
 });
