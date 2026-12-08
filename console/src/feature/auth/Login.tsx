@@ -346,7 +346,6 @@ export const Login = (): ReactElement => {
   ): void => {
     // a provider login still waiting would otherwise finish over this one
     endProviderLogin();
-    const attempt = attempts.current;
     setRedeeming(true);
     handleError(async () => {
       const cookie = Core.servesPage(core, window.location.origin);
@@ -357,24 +356,24 @@ export const Login = (): ReactElement => {
         if (!mounted.current) return;
         setRedeeming(false);
         // the Core used up the invite, so only a password login is left
-        if (e instanceof Core.UnsavedSessionError) {
+        if (Core.UnsavedSessionError.matches(e)) {
           setInviteRevealed(false);
           setInviteCode("");
           dispatch(Session.Link.clearInvite());
           addStatus({
             variant: "error",
             message: "Failed to save session",
-            description: `Your username and password work now. Log in with them. ${e.message}`,
+            description: `Your username and password work now. Log in with them. ${errors.fromUnknown(e).message}`,
           });
           return;
         }
         if (!refused(e)) throw errors.fromUnknown(e);
-        if (attempt === attempts.current) setRedeemRefusal(refusalMessage(e));
+        setRedeemRefusal(refusalMessage(e));
         return;
       }
-      if (mounted.current) setRedeeming(false);
-      // a person who left the login surface or started another login has moved on
-      if (attempt !== attempts.current || !mounted.current) return;
+      // a person who left the login surface has moved on
+      if (!mounted.current) return;
+      setRedeeming(false);
       const current = Session.Core.selectState(store.getState(), core.key);
       // a serving Core has no record until this login makes one
       if (servingCore == null) assertAddressKept(core, current);
@@ -484,6 +483,7 @@ export const Login = (): ReactElement => {
             <Button.Button
               variant="text"
               className={CSS.BE("login", "back")}
+              disabled={redeeming}
               onClick={() => {
                 setLeft(true);
                 setStep("cores");
@@ -586,6 +586,7 @@ export const Login = (): ReactElement => {
                           <Button.Button
                             key={login.provider}
                             onClick={() => handleProvider(login)}
+                            disabled={redeeming}
                             variant="outlined"
                             size="large"
                             full="x"
@@ -614,6 +615,7 @@ export const Login = (): ReactElement => {
                       <Button.Button
                         variant="text"
                         size="large"
+                        disabled={redeeming}
                         onClick={handleCancelInvite}
                       >
                         Cancel

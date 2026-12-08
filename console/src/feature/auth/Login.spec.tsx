@@ -643,11 +643,10 @@ describe("Auth login", () => {
       );
     });
 
-    it("should drop a refusal that arrives after the person cancels", async () => {
+    it("should hold Cancel and the providers while a redeem runs", async () => {
       const hold = createHold("/auth/oidc/invite/redeem-password");
       const { server, core } = await serveInvites({
         methods: ["password", "oidc"],
-        providers: [],
         inviteRefused: true,
         hold,
       });
@@ -655,12 +654,16 @@ describe("Auth login", () => {
       await typeInviteCode();
       await redeemWithPassword();
       await vi.waitFor(() => expect(server.held).toBe(1));
+      expect(findButton("Cancel").getAttribute("aria-disabled")).toBe("true");
+      expect(findButton("Log in with company-sso").getAttribute("aria-disabled")).toBe(
+        "true",
+      );
       fireEvent.click(screen.getByText("Cancel"));
       hold.release();
-      await vi.waitFor(() => expect(server.redeemed).toHaveLength(1));
-      await expectAlways(() =>
-        expect(getBySelector(container, ERROR).classList).toContain(GHOST),
+      await vi.waitFor(() =>
+        expect(getBySelector(container, ERROR).classList).not.toContain(GHOST),
       );
+      expect(screen.getByText("Choose a username and password")).toBeTruthy();
     });
 
     it("should hold the button while a redeem runs", async () => {
