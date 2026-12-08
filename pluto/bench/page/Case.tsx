@@ -37,9 +37,9 @@ const PLOT_WIDTH = box.width(CANVAS);
 const PLOT_HEIGHT = box.height(CANVAS);
 const COLORS = ["#3774d0", "#e5484d", "#30a46c", "#f76b15", "#8e4ec6"];
 
-// A static plot draws only when its data or layout changes. While resizing, the plot's
-// width moves by one pixel on each animation frame, as when a user drags the edge of
-// its pane, so each frame draws the plot again from the data it holds.
+// While resizing, the plot's width moves by one pixel on each animation frame, as when
+// a user drags the edge of its pane, so each frame draws the plot again from the data
+// it holds.
 const useWidth = (resizing: boolean): number => {
   const [narrow, setNarrow] = useState(false);
   useEffect(() => {
@@ -186,7 +186,7 @@ export const Case = ({ spec: { name }, keys }: CaseProps): ReactElement => {
     <Plot
       live={name === "live"}
       hover={name === "hover"}
-      resizing={name === "static"}
+      resizing={name === "resize"}
       keys={keys}
     />
   );

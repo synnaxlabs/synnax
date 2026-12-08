@@ -19,7 +19,7 @@ import { type Case, isLive } from "./cases";
 // head, so it may use only APIs that every compared build has.
 
 const START = TimeStamp.seconds(1_750_000_000);
-/** The data of a static plot: a week of samples. */
+/** The data of a plot that is not live: a week of samples. */
 export const WEEK = new TimeRange(START, START.add(TimeSpan.days(7)));
 /** The span of a live plot. */
 export const LIVE_SPAN = TimeSpan.minutes(10);

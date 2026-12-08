@@ -296,10 +296,10 @@ describe("bench statistics", () => {
 
     it("should find a host noisy when one arm did no work", () => {
       const r = checkAA(
-        [{ case: "static", measure: "fps", a: [0, 0, 0], b: [1, 1, 1], p: 0.5 }],
+        [{ case: "resize", measure: "fps", a: [0, 0, 0], b: [1, 1, 1], p: 0.5 }],
         createRandom(3),
       );
-      expect(r.noisyMeasures).toEqual(["static: fps"]);
+      expect(r.noisyMeasures).toEqual(["resize: fps"]);
     });
 
     const withFalses = (n: number, falses: number) =>

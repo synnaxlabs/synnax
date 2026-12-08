@@ -11,7 +11,7 @@
 // too, so it imports nothing.
 
 export const CASE_NAMES = [
-  "static",
+  "resize",
   "live",
   "hover",
   "pan",
@@ -21,7 +21,7 @@ export const CASE_NAMES = [
 export type CaseName = (typeof CASE_NAMES)[number];
 
 /** The cases that draw a plot, at each count of lines. */
-export const PLOT_CASES: CaseName[] = ["static", "live", "hover", "pan"];
+export const PLOT_CASES: CaseName[] = ["resize", "live", "hover", "pan"];
 export const LINE_COUNTS = [1, 10, 50];
 
 export interface Case {

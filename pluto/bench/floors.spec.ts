@@ -64,7 +64,7 @@ describe("bench floors", () => {
   });
 
   it("should read an infinite floor back", () => {
-    writeFloors(file, KEY, { static: { "frames per s": Infinity } }, DATE);
-    expect(readFloors(file, KEY).static["frames per s"]).toBe(Infinity);
+    writeFloors(file, KEY, { resize: { "frames per s": Infinity } }, DATE);
+    expect(readFloors(file, KEY).resize["frames per s"]).toBe(Infinity);
   });
 });
