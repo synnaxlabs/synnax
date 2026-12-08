@@ -96,3 +96,34 @@ jobs:
           Get-MpPerformanceReport -Path $rec -TopProcesses 10 -TopPaths 15 `
             -TopPathsDepth 4 -TopExtensions 10 -TopFiles 15 |
             Format-List | Out-String -Width 200
+
+  cleanup:
+    name: Cleanup (windows-build-bot)
+    runs-on: windows-build-bot
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
+        with:
+          bazelisk-cache: false
+          disk-cache: false
+          repository-cache: false
+
+      - name: Start a Bazel server
+        shell: bash
+        run: bazel info output_base
+
+      - name: Run the cleanup
+        shell: powershell
+        run: |
+          integration/scripts/CleanBuildCaches.ps1 -MinFreeGB 30
+          Get-Process java -ErrorAction Ignore | Format-Table Id, StartTime
+          Get-ChildItem D:\_bazel\server -ErrorAction Ignore |
+            Format-Table Name, Length, LastWriteTime
+
+      - name: Start a second server
+        shell: bash
+        run: bazel info output_base && bazel shutdown
