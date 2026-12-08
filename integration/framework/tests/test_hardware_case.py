@@ -369,3 +369,13 @@ class TestTeardown:
         case.track_test_tcp_servers([tracked])
         case.teardown()
         assert client.keys("tcp.servers", rack=1) == [kept]
+
+    def test_should_delete_the_tracked_udp_sockets(self) -> None:
+        tracked, kept = uuid4(), uuid4()
+        client = _Client(racks=[1])
+        client.add("udp.sockets", tracked, rack=1)
+        client.add("udp.sockets", kept, rack=1)
+        case = _Case(client)
+        case.track_test_udp_sockets([tracked])
+        case.teardown()
+        assert client.keys("udp.sockets", rack=1) == [kept]
