@@ -135,6 +135,11 @@ func crashImages(
 	}}, images
 }
 
+// fullSweepHint is the failure message of a check whose run keys past the push sweep
+// run only with SYNNAX_TEST_FULL_SWEEP=true.
+const fullSweepHint = "to rerun a run key past the push sweep, set " +
+	"SYNNAX_TEST_FULL_SWEEP=true"
+
 var _ = Describe("Delete crash check, intents", func() {
 	It("Should open and delete again after a crash in a Delete of a channel with no "+
 		"data", func(ctx SpecContext) {
@@ -198,7 +203,7 @@ var _ = Describe("Delete crash check, intents", func() {
 				}
 			}
 		}
-		Expect(failures).To(BeEmpty())
+		Expect(failures).To(BeEmpty(), fullSweepHint)
 	})
 
 	It("Should report no damaged intents after a crash in an append of them", func(
@@ -257,7 +262,7 @@ var _ = Describe("Delete crash check, intents", func() {
 				}
 			}
 		}
-		Expect(failures).To(BeEmpty())
+		Expect(failures).To(BeEmpty(), fullSweepHint)
 	})
 })
 

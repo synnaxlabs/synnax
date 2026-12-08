@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"math/rand/v2"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -248,6 +249,19 @@ var _ = Describe("Pointer log breaker", func() {
 		closeDB = stopAndClose
 		DeferCleanup(stopAndClose)
 	}
+	// newestLog returns the generation of the newest log file in fs.
+	newestLog := func() uint64 {
+		GinkgoHelper()
+		var newest uint64
+		for _, info := range MustSucceed(fs.List("")) {
+			name, ok := strings.CutSuffix(info.Name(), ".log")
+			if !ok {
+				continue
+			}
+			newest = max(newest, MustSucceed(strconv.ParseUint(name, 16, 64)))
+		}
+		return newest
+	}
 	BeforeEach(func(ctx SpecContext) {
 		fail.Store(false)
 		fs = brkSegFS{FS: xfs.NewMem(), fail: &fail}
@@ -470,12 +484,13 @@ var _ = Describe("Pointer log breaker", func() {
 					Start:    (second + 1) * telem.SecondTS,
 				}))
 				// Two rounds of 4,500 commits hold about 14 MB of records, more than an
-				// 8 MiB log. A full sweep writes five rounds of 9,000.
+				// 8 MiB log.
 				for range Sweep(2, 5) {
 					commits(w, Sweep(4_500, 9_000))
 					Expect(w.Sync()).To(Succeed())
 				}
 				Expect(w.Close()).To(Succeed())
+				Expect(newestLog()).To(BeNumerically(">=", 3))
 				closeDB()
 				open(ctx)
 				Expect(read(ctx).Series).To(BeEmpty())
@@ -535,6 +550,7 @@ var _ = Describe("Pointer log breaker", func() {
 					Expect(commits(w, Sweep(4_500, 9_000))).To(Succeed())
 				}
 				Expect(w.Close()).To(Succeed())
+				Expect(newestLog()).To(BeNumerically(">=", 3))
 				closeDB()
 				open(ctx)
 				Expect(read(ctx).Series).To(BeEmpty())
