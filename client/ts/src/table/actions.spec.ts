@@ -607,4 +607,53 @@ describe("table undo with another session", () => {
     expect(a.store.get(KEY)).toEqual(before);
     expect(a.controller.hasUndo(KEY)).toBe(false);
   });
+
+  const setA = () =>
+    table.setCell({
+      cell: { key: "a", config: table.cellConfigZ.parse({ variant: "value" }) },
+    });
+
+  test.for<{ name: string; edit: table.Action }>([
+    { name: "resizes a row", edit: table.resizeRow({ key: "r0", size: 100 }) },
+    { name: "resizes a column", edit: table.resizeCol({ key: "c0", size: 100 }) },
+  ])(
+    "should undo a session that $name after the other session edits a cell in it",
+    async ({ edit }) => {
+      const { a, b } = createSessions(oneByOne());
+      await a.controller.dispatch(KEY, [edit]);
+      await b.controller.dispatch(KEY, [setA()]);
+      expect(await a.controller.undo(KEY)).toBe(true);
+      expect(a.store.get(KEY)?.rows[0].size).toEqual(36);
+      expect(a.store.get(KEY)?.columns[0].size).toEqual(72);
+      expect(b.store.get(KEY)).toEqual(a.store.get(KEY));
+    },
+  );
+
+  it("should undo a move after the other session edits a cell in the column", async () => {
+    const { a, b } = createSessions({
+      ...oneByOne(),
+      rows: [{ key: "r0", size: 36, cells: [cell("a"), cell("b")] }],
+      columns: [
+        { key: "c0", size: 72 },
+        { key: "c1", size: 72 },
+      ],
+    });
+    await a.controller.dispatch(KEY, [table.moveCol({ key: "c0", to: 1 })]);
+    await b.controller.dispatch(KEY, [setA()]);
+    expect(await a.controller.undo(KEY)).toBe(true);
+    expect(a.store.get(KEY)?.columns.map((c) => c.key)).toEqual(["c0", "c1"]);
+    expect(b.store.get(KEY)).toEqual(a.store.get(KEY));
+  });
+
+  it("should undo a resize after undo drops a stale edit of a cell in the row", async () => {
+    const { a, b } = createSessions(oneByOne());
+    await a.controller.dispatch(KEY, [table.resizeRow({ key: "r0", size: 100 })]);
+    await a.controller.dispatch(KEY, [setA()]);
+    await b.controller.dispatch(KEY, [
+      table.setCell({ cell: { key: "a", config: text() } }),
+    ]);
+    expect(await a.controller.undo(KEY)).toBe(true);
+    expect(a.store.get(KEY)?.rows[0].size).toEqual(36);
+    expect(b.store.get(KEY)).toEqual(a.store.get(KEY));
+  });
 });

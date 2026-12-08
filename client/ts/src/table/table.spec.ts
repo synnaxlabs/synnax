@@ -506,7 +506,7 @@ describe("Table", () => {
             cells: [{ key: "b", config: mkText() }],
           }),
         ]);
-        expect([...later.targets].sort()).toEqual(["b", "r"]);
+        expect([...later.targets].sort()).toEqual(["add:r", "b", "r"]);
         expect(later.dependencies).toEqual(["cells:n-0000"]);
       });
 
@@ -784,7 +784,7 @@ describe("Table", () => {
             size: 36,
             cells: [{ key: "x", config: mkText() }],
           }),
-          targets: ["n", "x"],
+          targets: ["add:n", "n", "x"],
           dependencies: ["cells:c0", "layout:rows"],
           reads: ["layout:columns"],
         },
@@ -799,7 +799,7 @@ describe("Table", () => {
               { key: "y", config: mkText() },
             ],
           }),
-          targets: ["n", "x", "y"],
+          targets: ["add:n", "n", "x", "y"],
           dependencies: ["cells:r0", "cells:r1", "layout:columns"],
           reads: ["layout:rows"],
         },
@@ -843,7 +843,7 @@ describe("Table", () => {
           name: "setCell",
           action: table.setCell({ cell: { key: "e", config: mkText("E") } }),
           targets: ["e"],
-          dependencies: ["c1", "r1"],
+          dependencies: ["add:c1", "add:r1"],
         },
       ])("$name targets the keys it touches", (want) => {
         const result = table.reduceAll(createTable3x3(), [want.action]);

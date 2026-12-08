@@ -79,14 +79,18 @@ const keysOf = (items: Array<{ key: string }>): string[] => items.map((i) => i.k
 const ROW_LAYOUT = "layout:rows";
 const COL_LAYOUT = "layout:columns";
 
-// holdersOf returns the keys of the row and the column that hold the cell with the key.
+// addOf names the add of the column or row with the key. Only that add targets it, so
+// an edit that depends on it makes no resize or move of the column or row stale.
+const addOf = (key: string): string => `add:${key}`;
+
+// holdersOf names the adds of the row and the column that hold the cell with the key.
 // An edit of the cell depends on them, so an add of that row or column goes stale.
 const holdersOf = (state: Draft<Table>, key: string): string[] => {
   for (const row of state.rows) {
     const i = row.cells.findIndex((c) => c.key === key);
     if (i === -1) continue;
     const col = state.columns.at(i)?.key;
-    return col == null ? [row.key] : [row.key, col];
+    return col == null ? [addOf(row.key)] : [addOf(row.key), addOf(col)];
   }
   return [];
 };
@@ -130,7 +134,14 @@ const addKeys = ({
   shifts,
   places,
 }: AddKeysArgs): Pick<HandlerResult, "targets" | "dependencies" | "reads"> => ({
-  targets: [key, ...keysOf(cells), ...bootstrapped, ...bootstrapped.map(cellsIn)],
+  targets: [
+    key,
+    addOf(key),
+    ...keysOf(cells),
+    ...bootstrapped,
+    ...bootstrapped.map(addOf),
+    ...bootstrapped.map(cellsIn),
+  ],
   reads: [places],
   dependencies: [
     ...(shifts ? [layout] : []),
