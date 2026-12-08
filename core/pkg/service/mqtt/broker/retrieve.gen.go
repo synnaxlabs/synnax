@@ -358,7 +358,7 @@ func newIndexes() indexes {
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
-			Tag:      1, // direction read
+			Tag:      2, // direction write
 			Targets: func(e *Broker) []channel.Key {
 				var targets []channel.Key
 				for _, v1 := range e.EdgeCommands {

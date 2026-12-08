@@ -233,7 +233,7 @@ EdgeCommand struct {
     }
     channel   channel.Key {
         @doc value         "is the command channel of the tag."
-        @ref direction     read
+        @ref direction     write
         @ref kind          use
         @ref on_delete     restrict
         @validate required

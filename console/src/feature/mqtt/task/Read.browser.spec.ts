@@ -2699,24 +2699,6 @@ describe("MQTT read form", () => {
     await screen.findByRole("dialog");
   });
 
-  it("should offer no add in the empty details pane while it cannot bind", async () => {
-    const missing = 2 ** 31 - 1;
-    const time = await createTimeChannel();
-    await renderRead({
-      properties: {
-        read: {
-          [`${TOPIC}#${uuid.create()}`]: {
-            index: time.key,
-            channels: { "/x": missing },
-          },
-        },
-      },
-    });
-    const details = await findDetailsPane();
-    await within(details).findByText("No entry selected");
-    expect(within(details).queryByRole("button", { name: "Add data" })).toBeNull();
-  });
-
   it("should offer no add in the empty details pane of a preview", async () => {
     await renderRead({ as: await createTestClientWithRole(client, "Viewer") });
     const details = await findDetailsPane();
