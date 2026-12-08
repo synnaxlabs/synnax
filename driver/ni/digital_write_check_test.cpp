@@ -159,8 +159,10 @@ TEST(DigitalWriteCheck, LineTakesCommandsAsBooleans) {
             std::chrono::milliseconds(5)
         );
         const auto s = h.ctx->latest_status(h.task.key);
-        EXPECT_FALSE(h.warned())
-            << text << ": " << s->message << ": " << s->description;
+        const std::string status = s.has_value()
+                                     ? s.value().message + ": " + s.value().description
+                                     : "no status";
+        EXPECT_FALSE(h.warned()) << text << ": " << status;
         const auto writes = h.rec->recorded();
         ASSERT_EQ(writes.size(), 1) << text;
         ASSERT_EQ(writes[0].size(), 1) << text;
