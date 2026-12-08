@@ -119,6 +119,21 @@ with_alerts(const Health &health, const std::vector<std::shared_ptr<Alert>> &ale
     return health;
 }
 
+/// @brief returns the health that the first raised notice of notices raised when health
+/// is a success. An error health gets the description of each raised notice, so the
+/// error cannot hide it. Other healths are returned unchanged.
+inline Health
+with_notices(const Health &health, const std::vector<std::shared_ptr<Alert>> &notices) {
+    if (health.variant == ::synnax::status::VARIANT_SUCCESS)
+        return with_alerts(health, notices);
+    if (health.variant != ::synnax::status::VARIANT_ERROR) return health;
+    auto out = health;
+    for (const auto &notice: notices)
+        if (const auto raised = notice->get())
+            out.description += " " + raised->description;
+    return out;
+}
+
 class Source final : public driver::pipeline::Base {
     /// @brief the key of the rack the heartbeat is for.
     const synnax::rack::Key rack_key;
@@ -170,7 +185,7 @@ public:
         auto last_beat = x::telem::TimeStamp::now();
         while (breaker.running()) {
             this->loop.wait(breaker);
-            const auto health = with_alerts(
+            const auto health = with_notices(
                 with_clock_skew(
                     with_warning(
                         with_alerts(this->health, this->alerts),
@@ -324,7 +339,7 @@ struct Factory final : task::Factory {
     /// the first raised one first.
     const std::vector<std::shared_ptr<Alert>> alerts;
     /// @brief the healths that the heartbeat reports only when nothing else, the clock
-    /// skew included, makes it report another health.
+    /// skew included, makes it report another health. An error adds their descriptions.
     const std::vector<std::shared_ptr<Alert>> notices;
 
     explicit Factory(
