@@ -127,13 +127,16 @@ const deviceRanges = (
 
 /**
  * @returns the ranges of the device that an analog input channel's range can take, or
- * none when a custom scale puts the range in its scaled units.
+ * none when a custom scale puts the range in its scaled units, or when an external
+ * shunt sets the current range.
  */
 export const aiDeviceRanges = (
   channel: AIChannel,
   hardware?: ni.device.Hardware,
 ): closedBounds.ClosedBounds[] =>
-  deviceRanges(channel, AI_DEVICE_RANGES[channel.type], hardware);
+  channel.type === "ai_current" && channel.shuntResistorLoc === "External"
+    ? []
+    : deviceRanges(channel, AI_DEVICE_RANGES[channel.type], hardware);
 
 /**
  * @returns the ranges of the device that an analog output channel's range can take, or

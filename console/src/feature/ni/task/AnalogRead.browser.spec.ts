@@ -897,6 +897,21 @@ describe("AnalogRead ports", () => {
     expect(screen.queryByText("±10 psi")).toBeNull();
   });
 
+  it("should offer no range of the device to a current through an external shunt", async () => {
+    const dev = await createDevice();
+    await renderWith([
+      createChannel("ai_current", 0, {
+        device: dev.key,
+        name: "chan_shunt",
+        range: { lower: 0, upper: 0.5 },
+        shuntResistorLoc: "External",
+      }),
+    ]);
+    fireEvent.click(await findChannelListItem("chan_shunt"));
+    await screen.findByLabelText("Minimum value");
+    expect(screen.queryByText("Select range")).toBeNull();
+  });
+
   it("should name the values that fit in no range", async () => {
     const dev = await createDevice();
     await renderWith([
