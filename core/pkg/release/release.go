@@ -204,7 +204,8 @@ const (
 // signatures. The minisign signature file holds the base64 text of a minisign
 // signature, as the Tauri signer writes it, and its trusted comment must name the file.
 // A key of cfg.PublicKeys must check it. The ML-DSA signature file holds statements,
-// one per line, and VerifyStatement with cfg.MLDSAKeys must pass it. A file of a
+// one per line, and one of them must be signed by the key of cfg.MLDSAKeys that its
+// key ID names, with the name, version, and SHA-512 hash of the file. A file of a
 // release that has no ML-DSA signature fails with ErrSignature. Download returns the
 // error of cfg.Validate first. On any error, Download removes dst.
 func Download(ctx context.Context, cfg Config, file File, dst string) (err error) {
@@ -284,7 +285,7 @@ func Download(ctx context.Context, cfg Config, file File, dst string) (err error
 	}
 	want := Statement{File: name, Version: file.Version}
 	copy(want.SHA512[:], sha.Sum(nil))
-	if err = VerifyStatement(mldsaKeys, statements, want); err != nil {
+	if err = verifyStatement(mldsaKeys, statements, want); err != nil {
 		return errors.Wrapf(err, "%s", url)
 	}
 	return nil
