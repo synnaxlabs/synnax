@@ -12,11 +12,13 @@
 # Makes each later apt-get on this host wait up to 10 minutes for the dpkg lock, not
 # fail at once. unattended-upgrades on a runner can hold the lock when a job starts. The
 # setting is in the apt config, so the apt-get that Playwright runs also waits.
+#
+# Environment: APT_CONF_FILE (optional) names the config file to write.
 
 set -euo pipefail
 
 # Jobs on one host run apt at once, so the file changes only when its content is wrong.
-file=/etc/apt/apt.conf.d/90-lock-timeout
+file=${APT_CONF_FILE:-/etc/apt/apt.conf.d/90-lock-timeout}
 setting='DPkg::Lock::Timeout "600";'
 if [[ $(cat "$file" 2> /dev/null) != "$setting" ]]; then
     sudo tee "$file" > /dev/null <<< "$setting"
