@@ -126,9 +126,7 @@ TEST(WriterTests, testAcksWhileWaiting) {
         frame.emplace(time.key, x::telem::Series(start + x::telem::SECOND * i));
         frame.emplace(data.key, x::telem::Series(static_cast<float>(i)));
         ASSERT_NIL(writer.write(frame));
-        const auto [res, err] = writer.commit_result();
-        ASSERT_NIL(err);
-        ASSERT_TRUE(res.authorized);
+        ASSERT_TRUE(ASSERT_NIL_P(writer.commit_result()).authorized);
         ASSERT_NIL(writer.set_authority({}, {200}, true));
     }
     ASSERT_NIL(writer.close());

@@ -196,8 +196,8 @@ Writer::exec(grpc::framer::WriterRequest &req, const bool ack) {
         this->pending->cv.wait(ack_lock, [this] {
             return this->pending->res.has_value() || this->pending->done;
         });
-        if (this->pending->res)
-            return {*std::exchange(this->pending->res, std::nullopt), x::errors::NIL};
+        if (auto res = std::exchange(this->pending->res, std::nullopt))
+            return {std::move(*res), x::errors::NIL};
         ack_lock.unlock();
         if (const auto err = this->close(x::errors::NIL)) return {{}, err};
         return {{}, WRITER_CLOSED};
