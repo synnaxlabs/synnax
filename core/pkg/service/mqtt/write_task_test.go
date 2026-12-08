@@ -682,6 +682,8 @@ var _ = Describe("Write task", func() {
 			command(ctx, ch, telem.NewSeriesV(1.0), func(g Gomega) {
 				g.Expect(stall.stalled.Load()).To(BeTrue())
 			})
+			// The broker refuses the reconnect, so the warning holds until the check.
+			broker.refusing.Store(true)
 			broker.dropClients()
 			Eventually(func(g Gomega) {
 				stat := taskStatus(ctx, t)
@@ -689,6 +691,7 @@ var _ = Describe("Write task", func() {
 				g.Expect(stat.Description).To(ContainSubstring("not connected"))
 				g.Expect(stat.Details.Running).To(BeTrue())
 			}, 3*time.Second).Should(Succeed())
+			broker.refusing.Store(false)
 			stall.release()
 			Eventually(
 				func() status.Variant { return taskStatus(ctx, t).Variant },

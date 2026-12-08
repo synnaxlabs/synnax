@@ -221,6 +221,8 @@ var _ = Describe("Edge task", func() {
 					g.Expect(stall.stalled.Load()).To(BeTrue())
 				},
 			)
+			// The broker refuses the reconnect, so the warning holds until the check.
+			broker.refusing.Store(true)
 			broker.dropClients()
 			Eventually(func(g Gomega) {
 				stat := taskStatus(ctx, t)
@@ -228,6 +230,7 @@ var _ = Describe("Edge task", func() {
 				g.Expect(stat.Description).To(ContainSubstring("not connected"))
 				g.Expect(stat.Details.Running).To(BeTrue())
 			}, 3*time.Second).Should(Succeed())
+			broker.refusing.Store(false)
 			stall.release()
 			Eventually(host.births, 10*time.Second).Should(HaveLen(2))
 			expectStatus(ctx, t, status.VariantSuccess, "")
@@ -257,7 +260,8 @@ var _ = Describe("Edge task", func() {
 				},
 			)
 			Expect(publishWatchers()).To(BeNumerically(">", 0))
-			Eventually(publishWatchers, 10*time.Second).Should(BeZero())
+			// Twice the timeout: a session with the default 10 s timeout fails it.
+			Eventually(publishWatchers, 6*time.Second).Should(BeZero())
 		},
 		SpecTimeout(30*time.Second),
 	)
