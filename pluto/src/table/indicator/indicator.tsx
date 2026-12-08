@@ -15,7 +15,7 @@ import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { stopPropagation } from "@synnaxlabs/lyra/util";
-import { box, direction, math, xy } from "@synnaxlabs/x";
+import { box, direction, xy } from "@synnaxlabs/x";
 import { type ReactElement, useRef } from "react";
 
 import { CSS } from "@/css";
@@ -71,8 +71,10 @@ export const Columns = ({
     if (idx !== undefined) cols.add(idx);
   }
   const selectedCols = cols;
-  const totalCells = math.sum(rows.map((r) => r.cells.length));
-  const allSelected = totalCells > 0 && selected.length >= totalCells;
+  const selectedSet = new Set(selected);
+  const allSelected =
+    rows.some((r) => r.cells.length > 0) &&
+    rows.every((r) => r.cells.every((k) => selectedSet.has(k)));
   return (
     <tr className={CSS.cls(CSS.BE("table", "row"), CSS.BE("table", "col-resizer"))}>
       <td
