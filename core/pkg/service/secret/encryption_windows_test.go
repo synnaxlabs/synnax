@@ -110,7 +110,8 @@ var _ = Describe("LoadEncryptionKey", func() {
 		Expect(secret.LoadEncryptionKey(alamos.Instrumentation{}, path)).To(Equal(k))
 		protected, owner, allowed := readDACL(path)
 		Expect(protected).To(BeTrue())
-		Expect(allowed).To(ContainElements(user, owner))
+		Expect(allowed).To(ContainElement(user))
+		Expect(allowed).To(ContainElement(owner))
 		Expect(allowed).To(HaveEach(BeElementOf(user, owner, systemSID, adminsSID)))
 	})
 
@@ -135,7 +136,8 @@ var _ = Describe("LoadEncryptionKey", func() {
 		Expect(secret.LoadEncryptionKey(alamos.Instrumentation{}, path)).To(Equal(k))
 		protected, owner, allowed := readDACL(path)
 		Expect(protected).To(BeTrue())
-		Expect(allowed).To(ContainElements(usersSID, user, owner))
+		Expect(allowed).To(ContainElements(usersSID, user))
+		Expect(allowed).To(ContainElement(owner))
 		Expect(allowed).To(
 			HaveEach(BeElementOf(usersSID, user, owner, systemSID, adminsSID)),
 		)

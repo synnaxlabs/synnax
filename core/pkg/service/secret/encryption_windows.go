@@ -220,7 +220,7 @@ const aclHeaderSize = 8
 // withoutInherited returns an ACL with each entry of dacl that is not inherited, in
 // its order, and then each entry of extra.
 func withoutInherited(dacl, extra *windows.ACL) (*windows.ACL, error) {
-	buf := make([]byte, aclHeaderSize)
+	var aces []byte
 	var count uint16
 	appendACEs := func(acl *windows.ACL, skipInherited bool) error {
 		for i := range uint32(acl.AceCount) {
@@ -232,7 +232,7 @@ func withoutInherited(dacl, extra *windows.ACL) (*windows.ACL, error) {
 				continue
 			}
 			b := unsafe.Slice((*byte)(unsafe.Pointer(ace)), ace.Header.AceSize)
-			buf = append(buf, b...)
+			aces = append(aces, b...)
 			count++
 		}
 		return nil
@@ -243,6 +243,7 @@ func withoutInherited(dacl, extra *windows.ACL) (*windows.ACL, error) {
 	if err := appendACEs(extra, false); err != nil {
 		return nil, err
 	}
+	buf := slices.Concat(make([]byte, aclHeaderSize), aces)
 	// An ACL that holds object entries has a higher revision, so the result takes the
 	// higher revision of the two.
 	buf[0] = max(aclRevision(dacl), aclRevision(extra))
