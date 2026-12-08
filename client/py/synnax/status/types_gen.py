@@ -87,8 +87,8 @@ class Status[Details = JsonValue](BaseModel):
     variant: Variant
     message: str
     description: str = ""
-    time: telem.TimeStamp = Field(
-        default_factory=telem.TimeStamp.now,
+    time: telem.Timestamp = Field(
+        default_factory=telem.Timestamp.now,
         ge=-9223372036854775808,
         le=9223372036854775807,
     )

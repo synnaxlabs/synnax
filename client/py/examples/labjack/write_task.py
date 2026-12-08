@@ -132,7 +132,7 @@ try:
     with tsk.run():
         # Open a writer to send commands
         with client.open_writer(
-            start=sy.TimeStamp.now(),
+            start=sy.Timestamp.now(),
             channels=[
                 dac0_cmd_time.key,
                 dac0_cmd.key,
@@ -156,7 +156,7 @@ try:
                 )
 
                 # Write all commands with timestamp
-                now = sy.TimeStamp.now()
+                now = sy.Timestamp.now()
                 writer.write(
                     {
                         dac0_cmd_time.key: now,

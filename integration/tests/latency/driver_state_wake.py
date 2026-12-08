@@ -92,11 +92,11 @@ class DriverStateWake(Latency):
                     while time.perf_counter_ns() < until:
                         pass
                     ctrl[second] = value
-                    sent = sy.TimeStamp.now()
+                    sent = sy.Timestamp.now()
                     ctrl.wait_until(
                         _both_equal(first_state, second_state, value), timeout=timeout
                     )
-                    latencies_ms.append(sy.TimeStamp.since(sent).milliseconds)
+                    latencies_ms.append(sy.Timestamp.since(sent).milliseconds)
                 ctrl[first] = 0
                 ctrl[second] = 0
         times = np.array(latencies_ms)

@@ -163,12 +163,12 @@ class StageRouting(ArcCase):
 
     def _write_flag(self, value: int) -> None:
         self.writer.write(
-            {"routing_flag_time": sy.TimeStamp.now(), "routing_flag": value}
+            {"routing_flag_time": sy.Timestamp.now(), "routing_flag": value}
         )
 
     def _write_sensor(self, value: float) -> None:
         self.writer.write(
-            {"routing_sensor_time": sy.TimeStamp.now(), "routing_sensor": value}
+            {"routing_sensor_time": sy.Timestamp.now(), "routing_sensor": value}
         )
 
     def _advance(self) -> None:

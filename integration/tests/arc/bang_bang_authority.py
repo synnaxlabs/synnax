@@ -149,7 +149,7 @@ class BangBangAuthority(ArcCase):
         # cover the command channels' indexes, not just the command channels.
         self.log("Phase 4: Verifying external writer takes control during yield...")
         yield_writer = self.client.open_writer(
-            sy.TimeStamp.now(),
+            sy.Timestamp.now(),
             [
                 "press_vlv_cmd_time",
                 "press_vlv_cmd",
@@ -162,9 +162,9 @@ class BangBangAuthority(ArcCase):
         try:
             yield_writer.write(
                 {
-                    "press_vlv_cmd_time": sy.TimeStamp.now(),
+                    "press_vlv_cmd_time": sy.Timestamp.now(),
                     "press_vlv_cmd": 1,
-                    "vent_vlv_cmd_time": sy.TimeStamp.now(),
+                    "vent_vlv_cmd_time": sy.Timestamp.now(),
                     "vent_vlv_cmd": 1,
                 }
             )
@@ -173,9 +173,9 @@ class BangBangAuthority(ArcCase):
             self.log("External writer commanded both valves during yield")
             yield_writer.write(
                 {
-                    "press_vlv_cmd_time": sy.TimeStamp.now(),
+                    "press_vlv_cmd_time": sy.Timestamp.now(),
                     "press_vlv_cmd": 0,
-                    "vent_vlv_cmd_time": sy.TimeStamp.now(),
+                    "vent_vlv_cmd_time": sy.Timestamp.now(),
                     "vent_vlv_cmd": 0,
                 }
             )
@@ -196,14 +196,14 @@ class BangBangAuthority(ArcCase):
         # take control since ARC reclaimed at 220 on both channels.
         self.log("Phase 6: Verifying press_vlv_cmd reclaimed by ARC...")
         with self.client.open_writer(
-            sy.TimeStamp.now(),
+            sy.Timestamp.now(),
             ["press_vlv_cmd_time", "press_vlv_cmd"],
             authorities=50,
             err_on_unauthorized=False,
         ) as press_writer:
             press_writer.write(
                 {
-                    "press_vlv_cmd_time": sy.TimeStamp.now(),
+                    "press_vlv_cmd_time": sy.Timestamp.now(),
                     "press_vlv_cmd": 0,
                 }
             )
@@ -212,14 +212,14 @@ class BangBangAuthority(ArcCase):
 
             self.log("Verifying vent_vlv_cmd reclaimed by ARC...")
             with self.client.open_writer(
-                sy.TimeStamp.now(),
+                sy.Timestamp.now(),
                 ["vent_vlv_cmd_time", "vent_vlv_cmd"],
                 authorities=50,
                 err_on_unauthorized=False,
             ) as vent_writer:
                 vent_writer.write(
                     {
-                        "vent_vlv_cmd_time": sy.TimeStamp.now(),
+                        "vent_vlv_cmd_time": sy.Timestamp.now(),
                         "vent_vlv_cmd": 0,
                     }
                 )

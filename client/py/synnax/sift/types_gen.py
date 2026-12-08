@@ -73,7 +73,7 @@ class Position(BaseModel):
     """
 
     index: channel_.Key = Field(ge=0, le=4294967295)
-    time: telem.TimeStamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+    time: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
 
 
 class ChannelPosition(BaseModel):
@@ -85,7 +85,7 @@ class ChannelPosition(BaseModel):
     """
 
     channel: channel_.Key = Field(ge=0, le=4294967295)
-    time: telem.TimeStamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+    time: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
 
 
 class UploadDetails(BaseModel):
@@ -126,9 +126,9 @@ class StreamDetails(BaseModel):
             its index.
     """
 
-    start: telem.TimeStamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+    start: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
     positions: list[Position] = Field(default_factory=list)
-    runs_through: telem.TimeStamp = Field(
+    runs_through: telem.Timestamp = Field(
         ge=-9223372036854775808, le=9223372036854775807
     )
     behind: list[ChannelPosition] = Field(default_factory=list)

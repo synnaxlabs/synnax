@@ -84,7 +84,7 @@ def _assert_driver_rejects_value(
 
     with client.open_streamer(["sy_status_set"]) as streamer:
         with client.open_writer(
-            start=sy.TimeStamp.now(),
+            start=sy.Timestamp.now(),
             channels=cmd_keys + index_keys,
             name=writer_name,
             enable_auto_commit=True,
@@ -92,7 +92,7 @@ def _assert_driver_rejects_value(
             writer.write(
                 {
                     **dict.fromkeys(cmd_keys, value),
-                    **{k: sy.TimeStamp.now() for k in index_keys},
+                    **{k: sy.Timestamp.now() for k in index_keys},
                 }
             )
 
@@ -340,7 +340,7 @@ def _send_oob_and_assert_state_clamped(
 
     with client.open_streamer(state_keys) as streamer:
         with client.open_writer(
-            start=sy.TimeStamp.now(),
+            start=sy.Timestamp.now(),
             channels=all_writer_keys,
             name=f"{task_name}_oob_writer",
             enable_auto_commit=True,
@@ -348,7 +348,7 @@ def _send_oob_and_assert_state_clamped(
             cmd_frame = {
                 key: float(v) for key, v in zip(cmd_keys, oob_values, strict=True)
             }
-            cmd_frame.update({k: sy.TimeStamp.now() for k in index_keys})
+            cmd_frame.update({k: sy.Timestamp.now() for k in index_keys})
             writer.write(cmd_frame)
 
             received: dict[int, float] = {}

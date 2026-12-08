@@ -13,12 +13,12 @@ from examples.control.tpc.common import DAQ_TIME, FUEL_PT_1
 client = sy.Synnax()
 
 with client.open_streamer([FUEL_PT_1, DAQ_TIME]) as streamer:
-    above_threshold: sy.TimeStamp | None = None
+    above_threshold: sy.Timestamp | None = None
     for frame in streamer:
         pressures = frame[FUEL_PT_1].to_numpy()
         times = frame[DAQ_TIME].to_numpy()
         for pressure, raw_time in zip(pressures, times, strict=True):
-            time = sy.TimeStamp(raw_time)
+            time = sy.Timestamp(raw_time)
             if pressure > 20 and not above_threshold:
                 above_threshold = time
             elif pressure < 20 and above_threshold:

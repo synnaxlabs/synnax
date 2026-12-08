@@ -20,18 +20,18 @@ from freighter.exceptions import Unreachable
 from freighter.mock import MockUnaryClient
 from synnax.connection import Checker, State, _CheckResponse, _versions_compatible
 from synnax.license import State as LicenseState
-from x.telem import TimeSpan, TimeStamp
+from x.telem import TimeSpan, Timestamp
 
 
 def _make_response(
-    node_time: TimeStamp | None = None,
+    node_time: Timestamp | None = None,
     node_version: str = "0.54.0",
     license: LicenseState = "ok",
 ) -> _CheckResponse:
     return _CheckResponse(
         cluster_key="test-cluster",
         node_version=node_version,
-        node_time=node_time or TimeStamp.now(),
+        node_time=node_time or Timestamp.now(),
         license=license,
     )
 
@@ -84,7 +84,7 @@ class TestChecker:
 
     def test_clock_skew_exceeded(self) -> None:
         """Should detect clock skew when server time is far from local time."""
-        far_future = TimeStamp.now() + TimeSpan.HOUR
+        far_future = Timestamp.now() + TimeSpan.HOUR
         mock = MockUnaryClient(
             responses=[_make_response(node_time=far_future), _make_response()]
         )

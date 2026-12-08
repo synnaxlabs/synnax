@@ -46,7 +46,7 @@ SAMPLE_COUNT = 100
 
 # We'll start our write at the current time. This timestamp should be the same as or
 # just before the first timestamp we write.
-start = sy.TimeStamp.now()
+start = sy.Timestamp.now()
 
 # We'll end our write 100 seconds later
 end = start + 2 * sy.TimeSpan.SECOND

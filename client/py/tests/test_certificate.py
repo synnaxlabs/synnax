@@ -68,7 +68,7 @@ class TestCertificate:
         assert c.details.sha256 == SHA256
         assert c.details.subject == "CN=Synnax Test Client,O=Synnax Labs"
         assert c.details.issuer == c.details.subject
-        assert c.details.not_after > sy.TimeStamp.now()
+        assert c.details.not_after > sy.Timestamp.now()
 
     def test_create_with_private_key(self, client: sy.Synnax) -> None:
         """Should save a private key as a secret."""

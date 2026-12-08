@@ -45,7 +45,7 @@ series = sy.Series([1, 2, 3, 4, 5])
 py_list = list(series)
 print(py_list)  # [1, 2, 3, 4, 5]
 
-start = sy.TimeStamp.now()
+start = sy.Timestamp.now()
 
 tr = sy.TimeRange(start, start + 5 * sy.TimeSpan.SECOND)
 

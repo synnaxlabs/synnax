@@ -46,7 +46,7 @@ data_channel_2 = client.channels.create(
 
 # We'll start our write at the current time. This timestamp should be the same as or
 # just before the first timestamp we write.
-start = sy.TimeStamp.now()
+start = sy.Timestamp.now()
 
 # The rate at which we'll send samples to the cluster. sy.Loop  is a utility to help
 # regulate the timing.
@@ -77,7 +77,7 @@ with client.open_writer(
         # Write the data to the Synnax cluster using the writer.
         writer.write(
             {
-                time_channel.key: sy.TimeStamp.now(),
+                time_channel.key: sy.Timestamp.now(),
                 data_channel_1.key: np.sin(i / 10) * 25 + 12.5,
                 data_channel_2.key: i % 2,
             }

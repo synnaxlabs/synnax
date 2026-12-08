@@ -63,7 +63,7 @@ class ViewLifecycle(ConsoleCase):
 
         # The Python client has no label client, so the labels and the labeled
         # resources go through the Console. Unlabeled ones take the fast path.
-        now = sy.TimeStamp.now()
+        now = sy.Timestamp.now()
         tr = sy.TimeRange(now - sy.TimeSpan.HOUR, now + sy.TimeSpan.HOUR)
         self.client.ranges.create(name=self.range_n_name, time_range=tr)
         self.client.statuses.set(

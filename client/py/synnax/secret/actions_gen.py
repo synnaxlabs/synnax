@@ -46,7 +46,7 @@ class ValueChangedPayload(BaseModel):
         updated: Is when the value changed.
     """
 
-    updated: telem.TimeStamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+    updated: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
 
 
 # Replaces the value at a path. It creates the absent objects on the path, and

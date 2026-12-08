@@ -124,7 +124,7 @@ class TestCalculatedChannelStreaming:
             name=random_name(),
             expression=f"return {src_channels[0].name} + {src_channels[1].name}",
         )
-        start = sy.TimeStamp.now()
+        start = sy.Timestamp.now()
         value = np.array(
             [2.0],
             dtype=np.float32,
@@ -138,7 +138,7 @@ class TestCalculatedChannelStreaming:
                 def write_sources() -> None:
                     writer.write(
                         {
-                            timestamp_channel.key: sy.TimeStamp.now(),
+                            timestamp_channel.key: sy.Timestamp.now(),
                             src_channels[0].key: value / 2,
                             src_channels[1].key: value / 2,
                         }
@@ -177,7 +177,7 @@ class TestCalculatedChannelStreaming:
             name=random_name(),
             expression=f"return {virt.name} * 2",
         )
-        start = sy.TimeStamp.now()
+        start = sy.Timestamp.now()
         value = np.array([3], dtype=np.uint8)
         with (
             client.open_streamer(calc.key) as streamer,
@@ -206,7 +206,7 @@ class TestCalculatedChannelStreaming:
             name=random_name(),
             expression=f"return {virt.name} * 2",
         )
-        start = sy.TimeStamp.now()
+        start = sy.Timestamp.now()
         value = np.array([3], dtype=np.uint8)
         with (
             client.open_streamer(calc.key) as streamer,
@@ -595,7 +595,7 @@ class _OperationRig:
                 )
             ],
         )
-        self.start = sy.TimeStamp.now()
+        self.start = sy.Timestamp.now()
         self.keys = [self.idx.key, self.data.key]
         if self.reset is not None:
             self.keys.append(self.reset.key)
@@ -728,7 +728,7 @@ class TestCalculationOperations:
             )
             for op in ("min", "max", "avg")
         ]
-        start = sy.TimeStamp.now()
+        start = sy.Timestamp.now()
         with (
             client.open_streamer([c.key for c in calcs]) as streamer,
             client.open_writer(start, [idx.key, data.key]) as writer,
@@ -786,7 +786,7 @@ class TestCalculationOperations:
             expression=f"return {data.name}",
             operations=[sy.channel.Operation(type="derivative")],
         )
-        start = sy.TimeStamp.now()
+        start = sy.Timestamp.now()
         with client.open_streamer(calc.key) as streamer:
             with client.open_writer(start, [idx.key, data.key]) as writer:
                 writer.write(
@@ -818,7 +818,7 @@ class TestCalculationOperations:
             expression=f"return {data.name}",
             operations=[sy.channel.Operation(type="derivative")],
         )
-        start = sy.TimeStamp.now()
+        start = sy.Timestamp.now()
         with client.open_streamer(calc.key) as streamer:
             with client.open_writer(start, [idx.key, data.key]) as writer:
                 writer.write(
@@ -859,7 +859,7 @@ class TestCalculationOperations:
             expression=f"return {data.name}",
             operations=[sy.channel.Operation(type="derivative")],
         )
-        start = sy.TimeStamp.now()
+        start = sy.Timestamp.now()
         with client.open_streamer(calc.key) as streamer:
             with client.open_writer(start, [idx.key, data.key]) as writer:
                 writer.write(
@@ -2144,7 +2144,7 @@ class TestCalcChannelStress:
                 ) as w:
                     w.write(
                         {
-                            ts_a.key: [sy.TimeStamp(t)],
+                            ts_a.key: [sy.Timestamp(t)],
                             alpha.key: [av],
                             beta.key: [bv],
                         }
@@ -2167,7 +2167,7 @@ class TestCalcChannelStress:
                 # Write in two separate batches within the same writer
                 w.write(
                     {
-                        ts_a.key: [sy.TimeStamp(70 * S)],
+                        ts_a.key: [sy.Timestamp(70 * S)],
                         alpha.key: [a5[0]],
                         beta.key: [b5[0]],
                     }
@@ -2177,7 +2177,7 @@ class TestCalcChannelStress:
 
                 w.write(
                     {
-                        ts_a.key: [sy.TimeStamp(71 * S)],
+                        ts_a.key: [sy.Timestamp(71 * S)],
                         alpha.key: [a5[1]],
                         beta.key: [b5[1]],
                     }
@@ -2198,7 +2198,7 @@ class TestCalcChannelStress:
                 ) as wa:
                     wa.write(
                         {
-                            ts_a.key: [sy.TimeStamp(80 * S)],
+                            ts_a.key: [sy.Timestamp(80 * S)],
                             alpha.key: a6,
                             beta.key: b6,
                         }
@@ -2211,7 +2211,7 @@ class TestCalcChannelStress:
                 ) as wb:
                     wb.write(
                         {
-                            ts_b.key: [sy.TimeStamp(80 * S)],
+                            ts_b.key: [sy.Timestamp(80 * S)],
                             gamma.key: g3,
                         }
                     )

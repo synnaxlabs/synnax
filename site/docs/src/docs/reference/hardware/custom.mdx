@@ -131,7 +131,7 @@ with client.open_writer(
             value = float(line)
         except ValueError:
             continue
-        writer.write({"arduino_time": sy.TimeStamp.now(), "arduino_value": value})
+        writer.write({"arduino_time": sy.Timestamp.now(), "arduino_value": value})
 ```
 
   </Fragment>
@@ -397,7 +397,7 @@ with client.open_streamer(["arduino_command"]) as streamer, client.open_writer(
             sample = {"arduino_state": int(state), "arduino_value": float(value)}
         except ValueError:
             continue
-        writer.write({"arduino_time": sy.TimeStamp.now(), **sample})
+        writer.write({"arduino_time": sy.Timestamp.now(), **sample})
 ```
 
 `streamer.read(timeout=0)` returns `None` at once when no command is waiting, so the

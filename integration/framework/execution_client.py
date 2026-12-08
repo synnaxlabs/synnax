@@ -438,7 +438,7 @@ class ExecutionClient:
         if self._conductor_range is not None:
             test.range = self._conductor_range.create_child_range(
                 name=test.name or test.test_name,
-                time_range=sy.TimeRange(start=sy.TimeStamp.now(), end=sy.TimeStamp.MAX),
+                time_range=sy.TimeRange(start=sy.Timestamp.now(), end=sy.Timestamp.MAX),
                 color=color,
             )
         else:
@@ -562,7 +562,7 @@ class ExecutionClient:
 
     def _finalize_range(self, test_range: sy.Range) -> sy.Range:
         assert self._client is not None
-        self._client.ranges.set_end(test_range.key, sy.TimeStamp.now())
+        self._client.ranges.set_end(test_range.key, sy.Timestamp.now())
         return self._client.ranges.retrieve(key=test_range.key)
 
     def _timeout_monitor_loop(

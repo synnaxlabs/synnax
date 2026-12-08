@@ -53,13 +53,13 @@ class AuthorityPythonOverride(ArcCase):
 
         # Phase 2: Python writer overrides at authority 255
         with self.client.open_writer(
-            sy.TimeStamp.now(),
+            sy.Timestamp.now(),
             ["press_vlv_cmd_time", "press_vlv_cmd"],
             authorities=255,
         ) as writer:
             writer.write(
                 {
-                    "press_vlv_cmd_time": sy.TimeStamp.now(),
+                    "press_vlv_cmd_time": sy.Timestamp.now(),
                     "press_vlv_cmd": 0,
                 }
             )

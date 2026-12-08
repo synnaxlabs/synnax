@@ -84,8 +84,8 @@ my_range = client.ranges.retrieve(name="My Range")
 client.ranges.set_time_range(
     my_range.key,
     sy.TimeRange(
-        start=sy.TimeStamp(datetime(2023, 2, 12, 13, 0)),
-        end=sy.TimeStamp(datetime(2023, 2, 12, 15, 0)),
+        start=sy.Timestamp(datetime(2023, 2, 12, 13, 0)),
+        end=sy.Timestamp(datetime(2023, 2, 12, 15, 0)),
     ),
 )
 client.ranges.set_color(my_range.key, "#00FF00")

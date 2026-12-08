@@ -31,7 +31,7 @@ from synnax.framer.codec import (
     WSCodec,
 )
 from synnax.framer.frame import CrudeFrame, FramePayload, K
-from synnax.telem import CrudeSeries, CrudeTimeStamp, TimeSpan, TimeStamp
+from synnax.telem import CrudeSeries, CrudeTimestamp, TimeSpan, Timestamp
 from x.control import Authority, CrudeAuthority
 from x.exceptions import Error, Registry
 from x.lists import normalize
@@ -72,7 +72,7 @@ class WriterSubject(BaseModel):
 class WriterConfig(BaseModel):
     authorities: list[int] = [Authority.ABSOLUTE]
     control_subject: WriterSubject | None = None
-    start: TimeStamp | None = None
+    start: Timestamp | None = None
     keys: list[channel.Key]
     mode: WriterMode = WriterMode.PERSIST_STREAM
     err_on_unauthorized: bool = False
@@ -89,7 +89,7 @@ class WriterRequest(BaseModel):
 
 class WriterResponse(BaseModel):
     command: WriterCommand
-    end: TimeStamp
+    end: Timestamp
     err: ExceptionPayload
     authorized: bool
 
@@ -97,7 +97,7 @@ class WriterResponse(BaseModel):
 class CommitResult(BaseModel):
     """The result of a commit."""
 
-    end: TimeStamp
+    end: Timestamp
     """The end of the committed time range. Zero if the commit lacked control or if the
     writer writes only virtual channels."""
     authorized: bool
@@ -198,12 +198,12 @@ class Writer:
     _registry: Registry
     _close_exc: Exception | None = None
 
-    start: CrudeTimeStamp | None
+    start: CrudeTimestamp | None
 
     def __init__(
         self,
         *,
-        start: CrudeTimeStamp | None,
+        start: CrudeTimestamp | None,
         client: StreamClient,
         registry: Registry,
         adapter: WriteFrameAdapter,
@@ -224,7 +224,7 @@ class Writer:
         config = WriterConfig(
             control_subject=WriterSubject(name=name, key=str(uuid4()), group=group),
             keys=self._adapter.keys,
-            start=None if self.start is None else TimeStamp(self.start),
+            start=None if self.start is None else Timestamp(self.start),
             authorities=normalize(authorities),
             mode=_parse_writer_mode(mode),
             err_on_unauthorized=err_on_unauthorized,
@@ -283,7 +283,7 @@ class Writer:
             1. Have exactly one array for each key in the list of keys provided to the
             writer's open method.
             2. Have equal length arrays for each key.
-            3. When writing to an index (i.e. TimeStamp) channel, the values must be
+            3. When writing to an index (i.e. Timestamp) channel, the values must be
             monotonically increasing.
 
         :raises: If the writer has accumulated an error. Once write throws,
@@ -400,7 +400,7 @@ class Writer:
             )
         self._exec(WriterRequest(command=WriterCommand.SET_AUTHORITY, config=cfg))
 
-    def commit(self) -> TimeStamp:
+    def commit(self) -> Timestamp:
         """Commits the written frames to the database. Commit is synchronous, meaning
         that it will not return until all frames have been committed to the database.
 

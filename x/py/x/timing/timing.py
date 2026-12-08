@@ -15,7 +15,7 @@ from collections.abc import Callable
 from typing import Literal, Protocol
 
 from x.params import deprecate_positional
-from x.telem import CrudeTimeSpan, TimeSpan, TimeStamp
+from x.telem import CrudeTimeSpan, TimeSpan, Timestamp
 
 # How long before a precise deadline the OS sleep hands over to a spin. Windows timers
 # wake up to 0.5 ms late, so its margin is larger. A full spin is no more accurate, and
@@ -92,14 +92,14 @@ class Timer:
     be queried.
     """
 
-    _start: TimeStamp
+    _start: Timestamp
 
     def __init__(self) -> None:
         self.reset()
 
     def elapsed(self) -> TimeSpan:
         """Returns the time elapsed since the timer was started."""
-        return TimeStamp(time.perf_counter_ns()) - self._start
+        return Timestamp(time.perf_counter_ns()) - self._start
 
     def start(self) -> None:
         """Starts the timer."""
@@ -107,7 +107,7 @@ class Timer:
 
     def reset(self) -> None:
         """Resets the timer to zero."""
-        self._start = TimeStamp(time.perf_counter_ns())
+        self._start = Timestamp(time.perf_counter_ns())
 
 
 class Loop:

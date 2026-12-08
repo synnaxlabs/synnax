@@ -22,6 +22,7 @@ TimeStamp int64 {
         telemetry timestamps.
     """
     @py hand
+    @py name     "Timestamp"
     @ts hand
 }
 

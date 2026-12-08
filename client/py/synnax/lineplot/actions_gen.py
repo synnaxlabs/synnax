@@ -136,7 +136,7 @@ class SetRangeT0Payload(BaseModel):
     """
 
     range: ranger.Key
-    t0: telem.TimeStamp | None = Field(
+    t0: telem.Timestamp | None = Field(
         default=None, ge=-9223372036854775808, le=9223372036854775807
     )
 

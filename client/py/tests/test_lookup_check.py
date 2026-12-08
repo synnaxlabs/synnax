@@ -32,7 +32,7 @@ class TestLookupCheck:
         """Should label the frame of a read of a key as text by the key for the key's
         own decimal form, and by the text otherwise."""
         idx, data = indexed_pair
-        start = sy.TimeStamp(sy.TimeSpan.SECOND)
+        start = sy.Timestamp(sy.TimeSpan.SECOND)
         client.write(start, {idx.key: [start], data.key: [1.0]})
         ref = text.format(data.key)
         frame = client.read(sy.TimeRange.MAX, [ref])
@@ -53,7 +53,7 @@ class TestLookupCheck:
     ) -> None:
         """Should read and read the latest of one channel named by its key as text."""
         idx, data = indexed_pair
-        start = sy.TimeStamp(sy.TimeSpan.SECOND)
+        start = sy.Timestamp(sy.TimeSpan.SECOND)
         client.write(start, {idx.key: [start], data.key: [1.0]})
         ref = text.format(data.key)
         assert client.read(sy.TimeRange.MAX, ref).to_numpy().tolist() == [1.0]
@@ -68,7 +68,7 @@ class TestLookupCheck:
         key = virtual_channel.key
         ref = text.format(key)
         with client.open_streamer([ref]) as s:
-            with client.open_writer(sy.TimeStamp.now(), key) as w:
+            with client.open_writer(sy.Timestamp.now(), key) as w:
                 w.write({key: [1.0]})
             frame = s.read(timeout=5)
         assert frame is not None

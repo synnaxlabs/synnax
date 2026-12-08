@@ -349,8 +349,8 @@ class TestFrameToDF:
 
     def test_same_index(self) -> None:
         """Should index the DataFrame by the UTC timestamps of a shared index."""
-        start = sy.TimeStamp(sy.TimeSpan.SECOND)
-        end = sy.TimeStamp(2 * sy.TimeSpan.SECOND)
+        start = sy.Timestamp(sy.TimeSpan.SECOND)
+        end = sy.Timestamp(2 * sy.TimeSpan.SECOND)
         f = sy.Frame(
             [1, 2],
             [
@@ -886,7 +886,7 @@ class TestWriteFrameAdapter:
         )
         adapter = WriteFrameAdapter(retriever=client.channels._retriever)
         adapter.update(ch.key)
-        o = adapter.adapt({ch.name: sy.TimeStamp.now()})
+        o = adapter.adapt({ch.name: sy.Timestamp.now()})
         assert len(o.channels) == 1
         assert len(o.series) == 1
         assert o.channels[0] == ch.key
@@ -912,7 +912,7 @@ class TestWriteFrameAdapter:
     ) -> None:
         """It should correctly adapt a FramePayload keyed by channel key."""
         write_adapter, ch = adapter
-        o = write_adapter.adapt(ch, sy.TimeStamp.now())
+        o = write_adapter.adapt(ch, sy.Timestamp.now())
         assert o.channels[0] == ch.key
         assert o.series[0].data_type == sy.DataType.FLOAT64
 

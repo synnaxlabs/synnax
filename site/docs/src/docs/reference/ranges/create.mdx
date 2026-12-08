@@ -61,15 +61,15 @@ import synnax as sy
 my_range = client.ranges.create(
     name="My Range",
     time_range=sy.TimeRange(
-        start=sy.TimeStamp(datetime(2023, 2, 12, 12, 30)),
-        end=sy.TimeStamp(datetime(2023, 2, 12, 14, 30)),
+        start=sy.Timestamp(datetime(2023, 2, 12, 12, 30)),
+        end=sy.Timestamp(datetime(2023, 2, 12, 14, 30)),
     ),
 )
 
 # A range that starts now and lasts two hours
 my_range = client.ranges.create(
     name="My Range",
-    time_range=sy.TimeStamp.now().span_range(sy.TimeSpan.HOUR * 2),
+    time_range=sy.Timestamp.now().span_range(sy.TimeSpan.HOUR * 2),
 )
 ```
 

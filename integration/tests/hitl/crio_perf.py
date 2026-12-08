@@ -55,7 +55,7 @@ class CRIORoundTrip(_ArcOnCRIO):
         round_trips_ms: list[float] = []
         with (
             self.client.open_streamer("crio_rt_out") as streamer,
-            self.client.open_writer(sy.TimeStamp.now(), "crio_rt_in") as writer,
+            self.client.open_writer(sy.Timestamp.now(), "crio_rt_in") as writer,
         ):
             for value in range(_WARMUP + _ROUND_TRIPS):
                 start = time.perf_counter()
