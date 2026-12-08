@@ -67,7 +67,7 @@ func (r *Reader[K, E]) get(
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := r.snap.Decode(b, entry); err != nil {
+	if err := decodeEntry(r.snap, b, entry); err != nil {
 		return nil, nil, errors.Combine(err, closer.Close())
 	}
 	return b, closer, nil
@@ -155,6 +155,7 @@ type Iterator[E any] struct {
 	value *E
 	// decoder decodes the raw bytes of the iterator into E.
 	decoder encoding.Decoder
+	slab    slab[E]
 }
 
 // Value returns the decoded value from the iterator. Iterator.Valid must be true for
@@ -166,7 +167,7 @@ func (k *Iterator[E]) Value() (entry *E) {
 	}
 	var zero E
 	*k.value = zero
-	if err := k.decoder.Decode(k.Iterator.Value(), k.value); err != nil {
+	if err := decodeEntrySlab(k.decoder, k.Iterator.Value(), k.value, &k.slab); err != nil {
 		k.err = err
 		return nil
 	}

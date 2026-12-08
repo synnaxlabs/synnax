@@ -90,5 +90,5 @@ func (t *Table[K, E]) decode(ch Change) (EntryChange[K, E], error) {
 	if ch.Kind == ChangeDelete {
 		return op, nil
 	}
-	return op, t.db.Decode(ch.Value, &op.Value)
+	return op, decodeEntry(t.db, ch.Value, &op.Value)
 }

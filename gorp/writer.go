@@ -289,7 +289,7 @@ func (w *Writer[K, E]) storedLinks(k K, e *E, stored []byte) ([]Link, bool, erro
 		indexed = false
 		if e == nil {
 			e = new(E)
-			if err := w.tx.Decode(stored, e); err != nil {
+			if err := decodeEntry(w.tx, stored, e); err != nil {
 				return nil, false, errors.Wrapf(
 					err,
 					"[gorp] - read the links of %s %s",

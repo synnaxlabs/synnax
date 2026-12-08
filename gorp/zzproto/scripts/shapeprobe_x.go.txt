@@ -1,0 +1,39 @@
+package shapeprobe
+
+type Ptr[T any] interface{ *T; Get() int }
+
+type A[E interface{ Get() int }] struct{ xs []E }
+func (a *A[E]) Add(e E) int { a.xs = append(a.xs, e); s := 0; for _, x := range a.xs { s += x.Get() }; return s }
+
+func C[T any, PT Ptr[T]](v T) int { var a A[PT]; return a.Add(PT(&v)) }
+
+type T0 struct{ F0 int }
+func (t T0) Get() int { return t.F0 }
+func UseC0() int { return C(T0{}) }
+type T1 struct{ F1 int }
+func (t T1) Get() int { return t.F1 }
+func UseC1() int { return C(T1{}) }
+type T2 struct{ F2 int }
+func (t T2) Get() int { return t.F2 }
+func UseC2() int { return C(T2{}) }
+type T3 struct{ F3 int }
+func (t T3) Get() int { return t.F3 }
+func UseC3() int { return C(T3{}) }
+type T4 struct{ F4 int }
+func (t T4) Get() int { return t.F4 }
+func UseC4() int { return C(T4{}) }
+type T5 struct{ F5 int }
+func (t T5) Get() int { return t.F5 }
+func UseC5() int { return C(T5{}) }
+type T6 struct{ F6 int }
+func (t T6) Get() int { return t.F6 }
+func UseC6() int { return C(T6{}) }
+type T7 struct{ F7 int }
+func (t T7) Get() int { return t.F7 }
+func UseC7() int { return C(T7{}) }
+type T8 struct{ F8 int }
+func (t T8) Get() int { return t.F8 }
+func UseC8() int { return C(T8{}) }
+type T9 struct{ F9 int }
+func (t T9) Get() int { return t.F9 }
+func UseC9() int { return C(T9{}) }

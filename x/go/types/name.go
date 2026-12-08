@@ -28,11 +28,13 @@ type CustomTypeName interface {
 // Name returns the type name of T. If T implements CustomTypeName interface, it returns
 // the custom name. Otherwise, it returns the Go type name using reflection.
 func Name[T any]() string {
-	var t T
-	if ct, ok := any(t).(CustomTypeName); ok {
+	typ := reflect.TypeFor[T]()
+	if typ.Kind() == reflect.Pointer {
+		typ = typ.Elem()
+	}
+	if ct, ok := reflect.Zero(typ).Interface().(CustomTypeName); ok {
 		return ct.CustomTypeName()
 	}
-	typ := reflect.TypeFor[T]()
 	if n := typ.Name(); n != "" {
 		return n
 	}
