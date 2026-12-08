@@ -241,6 +241,26 @@ var _ = Describe("Block cache", func() {
 				To(BeNumerically(">", 0))
 		})
 
+	It("Should add no block from a backward read that steps back from where a seek "+
+		"landed", func(ctx SpecContext) {
+		idx, data := GenerateChannelKey(), GenerateChannelKey()
+		reads := &atomic.Int64{}
+		db := openCounted(ctx, idx, data, data, reads)
+		stamps := writeDomains(ctx, db, idx, data, 400, 100)
+		it := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:        telem.TimeRangeMax,
+			Channels:      []cesium.ChannelKey{data},
+			AutoChunkSize: 100,
+		}))
+		// The seek finds domain 200, which starts at the stamp, so the read steps back
+		// to domain 199 before it reads.
+		Expect(it.SeekGE(stamps[200*100])).To(BeTrue())
+		Expect(it.Prev(cesium.AutoSpan)).To(BeTrue())
+		Expect(it.Value().Get(data).TimeRange().Start).To(Equal(stamps[199*100]))
+		Expect(pointRead(ctx, db, data, reads, stamps[199*100+50])).
+			To(BeNumerically(">", 0))
+	})
+
 	Describe("A seek", func() {
 		var (
 			db     *cesium.DB
