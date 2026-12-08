@@ -751,9 +751,9 @@ var _ = Describe("Writer", func() {
 	})
 
 	Describe("Control", func() {
-		// openLayerNode opens a node on an in-memory storage layer, on the old
-		// layout or the pointer log. A nil tsFS gives the time-series engine a new
-		// memory file system.
+		// openLayerNode opens a node on an in-memory storage layer, on the old layout
+		// or the pointer log. A nil tsFS gives the time-series engine a new memory file
+		// system.
 		openLayerNode := func(
 			ctx SpecContext,
 			pointerLog bool,
@@ -1205,6 +1205,31 @@ var _ = Describe("Writer", func() {
 						Expect(MustCommit(holder)).To(Equal(13*telem.SecondTS + 1))
 					},
 				),
+				Entry(
+					"at the sync of its last holder, once a handoff closed the writer",
+					func(ctx SpecContext, _ *writer.Writer) {
+						// A holder of the index alone takes the clock, so the handoff
+						// closes the writer and opens one of other keys.
+						third := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+							ControlSubject: control.Subject{
+								Key:  "third",
+								Name: "third",
+							},
+							Keys:        channel.Keys{idx.Key()},
+							Start:       10 * telem.SecondTS,
+							Authorities: []control.Authority{250},
+							Sync:        new(true),
+						}))
+						DeferClose(third)
+						Expect(third.Write(frame.NewUnary(
+							idx.Key(),
+							telem.NewSeriesSecondsTSV(14),
+						))).To(BeTrue())
+					},
+					func(holder, _ *writer.Writer) {
+						Expect(MustCommit(holder)).To(Equal(13*telem.SecondTS + 1))
+					},
+				),
 			)
 			It(
 				"Should make the commits of the owner of a clock's writer durable "+
@@ -1250,8 +1275,9 @@ var _ = Describe("Writer", func() {
 						"a session that left a clock"))
 					Expect(entry.ContextMap()).To(SatisfyAll(
 						HaveKeyWithValue("clock", uint32(idx.Key())),
-						HaveKeyWithValue("error", ContainSubstring(
-							"does not move uncommitted samples",
+						HaveKeyWithValue("error", SatisfyAll(
+							ContainSubstring("does not move uncommitted samples"),
+							ContainSubstring("1970-01-01T00:00:10Z - :13.000000001"),
 						)),
 					))
 					iter := MustSucceed(host.Framer.OpenIterator(ctx, iterator.Config{

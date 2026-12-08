@@ -145,18 +145,22 @@ func (e *clockEntry) handOver(ctx context.Context, ts *cesium.DB) {
 	e.handTo(ctx, ts, leader, e.config(leader))
 }
 
-// handTo hands the writer of e to leader through a writer of cfg. A handoff that fails
-// drops the samples of an owner that left with uncommitted samples, and logs a warning.
-// When the handoff refused the writer, leader then opens a writer of its own.
-// Otherwise, leader keeps the error of the handoff. The caller holds e.mu.
+// handTo hands the writer of e to leader through a writer of cfg. A handoff that closes
+// the writer syncs it, so it clears the marks of every member as sync does. A handoff
+// that fails drops the samples of an owner that left with uncommitted samples, and logs
+// a warning. When the handoff refused the writer, leader then opens a writer of its
+// own. Otherwise, leader keeps the error of the handoff. The caller holds e.mu.
 func (e *clockEntry) handTo(
 	ctx context.Context,
 	ts *cesium.DB,
 	leader *clockMember,
 	cfg cesium.WriterConfig,
 ) {
-	owner := e.owner
+	owner, old := e.owner, e.w
 	w, err := ts.Handoff(ctx, e.w, cfg)
+	if w != old {
+		e.syncs.Add(1)
+	}
 	e.w, e.owner = w, leader
 	if err == nil {
 		return
@@ -249,8 +253,8 @@ func (c *clockWriter) held() (*cesium.Writer, error) {
 	return c.entry.w, nil
 }
 
-// due reports whether the session holds the clock while another session owns the
-// writer of the entry. The caller holds the entry's lock.
+// due reports whether the session holds the clock while another session owns the writer
+// of the entry. The caller holds the entry's lock.
 func (c *clockWriter) due() bool {
 	e := c.entry
 	return e.holder == c.member && c.member.err == nil && e.w != nil &&
