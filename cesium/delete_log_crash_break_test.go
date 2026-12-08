@@ -19,7 +19,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/log"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
@@ -43,7 +42,7 @@ func breakOpen(
 		append([]cesium.Option{
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(log.MinFileSize),
+			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		}, opts...)...,
 	))

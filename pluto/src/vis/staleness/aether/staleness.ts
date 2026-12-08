@@ -130,12 +130,12 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
     return {
       source,
       received: () => {
-        const { time, appended } = source.value();
+        const { end, appended } = source.value();
         if (appended != null) {
           if (entry.appended != null && appended <= entry.appended) return;
           entry.appended = appended;
         }
-        const elapsed = time == null ? 0n : this.now().valueOf() - time.valueOf();
+        const elapsed = end == null ? 0n : this.now().valueOf() - end.valueOf();
         const age = Math.max(0, new TimeSpan(elapsed).milliseconds);
         entry.lastReceived = performance.now() - age;
         setStale(entry, age >= new TimeSpan(props.timeout()).milliseconds);

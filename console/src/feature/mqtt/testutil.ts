@@ -16,12 +16,12 @@ import {
 } from "@synnaxlabs/client";
 import { deep, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { onTestFinished } from "vitest";
 
 import { Device } from "@/feature/mqtt/device";
 import { createTestDevice, startRackHeartbeat } from "@/platform/device/testutil";
-import { awaitCommand, findListButton } from "@/platform/task/testutil";
+import { awaitCommand, clickListButton } from "@/platform/task/testutil";
 
 export interface CreateBrokerOptions {
   configured?: boolean;
@@ -110,7 +110,7 @@ export const openScanner = async (
 
 /** Opens the Add data dialog of a task form, and returns queries scoped to it. */
 export const openAddData = async () => {
-  fireEvent.click(await findListButton("Add data"));
+  await clickListButton("Add data");
   return within(await screen.findByRole("dialog"));
 };
 

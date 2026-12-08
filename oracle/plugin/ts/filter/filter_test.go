@@ -99,8 +99,9 @@ var _ = Describe("TS Filter Plugin", func() {
 				}
 			`, "view", loader, p)
 			ExpectContent(resp, "where.gen.ts").ToContain(
-				"!filter.matchesString(where.name, record.name)",
-				"!filter.matchesSet(where.type, record.type)",
+				"filter.createMatcher<View, Where, \"name\" | \"type\">({",
+				"name: filter.matchesString,",
+				"type: filter.matchesSet,",
 			)
 		})
 
@@ -118,61 +119,20 @@ var _ = Describe("TS Filter Plugin", func() {
 					`import { compare, filter } from "@synnaxlabs/x";`,
 					`import { z } from "zod";`,
 					`import { Cursor, Payload, Where } from "@/thing/types.gen";`,
-					"export const matches = (record: Payload, where?: Where): boolean => {",
-					"if (where == null) return true;",
+					"filter.createMatcher<Payload, Where, \"key\" | \"name\" | "+
+						"\"createdAt\" | \"tags\">({",
+					"export const matches = (record: Payload, where?: Where): boolean =>\n"+
+						"  matcher.matches({}, record, where);",
 					" * @returns whether only the Core can check where, because it holds a "+
 						"regex. An absent\n * where is not server-computed.",
-					"export const serverComputed = (where?: Where): boolean =>",
-					"where != null && (",
-					"!filter.matchesSet(where.key, record.key)",
-					"!filter.matchesString(where.name, record.name)",
-					"!filter.matchesOrdered(where.createdAt, record.createdAt)",
-					"!filter.matchesContains(where.tags, record.tags)",
-					"where.name?.regex != null",
+					"export const serverComputed = (where?: Where): boolean =>\n"+
+						"  matcher.serverComputed({}, where);",
+					"key: filter.matchesSet,",
+					"name: filter.matchesString,",
+					"createdAt: filter.matchesOrdered,",
+					"tags: filter.matchesContains,",
 				).
-				ToNotContain("where.key?.regex", "lines", "Lines", "@throws")
-		})
-
-		It("Should match only the records that hold an optional field", func() {
-			resp := MustGenerate(`
-				import "schemas/x/filter"
-
-				@ts output "client/ts/src/device"
-
-				Device struct {
-					key    uuid    { @key }
-					serial string?
-					name   string
-				}
-				Where filter Device {
-					serial
-					name
-				}
-			`, "device", loader, p)
-			ExpectContent(resp, "where.gen.ts").
-				ToContain(
-					"(record.serial == null || "+
-						"!filter.matchesString(where.serial, record.serial))",
-					"!filter.matchesString(where.name, record.name)",
-				).
-				ToNotContain("record.name == null")
-		})
-
-		It("Should walk the tree", func() {
-			resp := MustGenerate(thing+`
-				Where filter Thing {
-					key
-				}
-			`, "thing", loader, p)
-			ExpectContent(resp, "where.gen.ts").
-				ToContain(
-					"!where.and.every((w) => matches(record, w))",
-					"!where.or.some((w) => matches(record, w))",
-					"where.not != null && matches(record, where.not)",
-					"where.and?.some((w) => serverComputed(w)) === true",
-					"where.or?.some((w) => serverComputed(w)) === true",
-					"(where.not != null && serverComputed(where.not)));",
-				)
+				ToNotContain("Lines", "@throws")
 		})
 
 		It("Should take typed lines from the Lines table", func() {
@@ -184,21 +144,15 @@ var _ = Describe("TS Filter Plugin", func() {
 			`, "thing", loader, p)
 			ExpectContent(resp, "where.gen.ts").
 				ToContain(
-					"export interface Lines {",
-					"export const matches = (lines: Lines, record: Payload, where?: "+
-						"Where): boolean => {",
-					"!where.and.every((w) => matches(lines, record, w))",
+					`export type Lines = filter.Lines<Payload, Where, "overlaps">;`,
+					`filter.createMatcher<Payload, Where, "key", keyof Lines>({`,
+					"export const matches: (lines: Lines, record: Payload, where?: "+
+						"Where) => boolean =\n  matcher.matches;",
 					" * @throws {Error} if where is server-computed",
-					"export const serverComputed = (lines: Lines, where?: Where): "+
-						"boolean =>",
-					"where.and?.some((w) => serverComputed(lines, w)) === true",
-					`overlaps: ((record: Payload, value: NonNullable<Where["overlaps"]>)`+
-						` => boolean) | null;`,
-					`if (lines.overlaps == null) throw new Error("only the Core can `+
-						`check overlaps");`,
-					"if (!lines.overlaps(record, where.overlaps)) return false;",
-					"(where.overlaps != null && lines.overlaps == null)",
-				)
+					"export const serverComputed: (lines: Lines, where?: Where) => "+
+						"boolean =\n  matcher.serverComputed;",
+				).
+				ToNotContain("overlaps: filter.")
 		})
 
 		It("Should read each bare line from a value, a list, or an operator", func() {
@@ -220,12 +174,12 @@ var _ = Describe("TS Filter Plugin", func() {
 					"  and?: WhereInput[];\n"+
 					"  or?: WhereInput[];\n"+
 					"  not?: WhereInput;\n};",
-				"const whereInputZ: z.ZodType<Where, WhereInput> = z.strictObject({",
-				"return whereInputZ.array().exactOptional();",
-				"return whereInputZ.exactOptional();",
+				"const whereInputZ: z.ZodType<Where, WhereInput> = /* @__PURE__ */ "+
+					"filter.whereInputZ(\n  inputs,\n  () => whereInputZ,\n);",
 				"export const retrieveInputZ = <O extends z.core.$ZodShape>("+
 					"options: O) =>",
-				"...inputs,\n      ...options,",
+				".strictObject({ ...filter.treeInputShape(whereInputZ), ...inputs, "+
+					"...options })",
 				`filter.split(input, ["and", "or", "not", "key", "name", "createdAt", `+
 					`"tags"]),`,
 			)
@@ -239,14 +193,7 @@ var _ = Describe("TS Filter Plugin", func() {
 				}
 			`, "thing", loader, p)
 			ExpectContent(resp, "where.gen.ts").ToContain(
-				"export const shortcutZ = z.union([",
-				"z.uuid().transform((key) => ({ where: { key: { eq: key } } })),",
-				"z.string().transform((name) => ({ where: { name: { eq: name } } "+
-					"})),",
-				"z.uuid().array().transform((keys) => ({ where: { key: { in: keys } "+
-					"} })),",
-				"z.string().array().transform((names) => ({ where: { name: { in: "+
-					"names } } })),",
+				"export const shortcutZ = /* @__PURE__ */ filter.shortcutZ(z.uuid());",
 			)
 		})
 
@@ -280,21 +227,26 @@ var _ = Describe("TS Filter Plugin", func() {
 				ExpectContent(resp, "where.gen.ts").ToContain(
 					`import { compare, filter } from "@synnaxlabs/x";`,
 					"const compareNumbers = (a: number | bigint, b: number | bigint): number =>",
-					"export const cursor = (record: Payload, order?: Order): Cursor => {",
-					"if (order == null) return { key: record.key };",
-					`case "name":`,
-					"return { key: record.key, name: record.name };",
-					"return { key: record.key, spanStart: record.span.start };",
-					"return compare.text(a.name, b.name);",
-					"return compareNumbers(a.createdAt, b.createdAt);",
-					`throw new Error("a cursor has no span_start");`,
-					"export const compareCursors = (a: Cursor, b: Cursor, order?: Order): number => {",
-					"if (order == null) return compare.uuids(a.key, b.key);",
-					"compareValues(order.field, a, b) || compare.uuids(a.key, b.key);",
+					"const orderer = /* @__PURE__ */ filter.createOrderer(\n"+
+						"  (record: Payload): Cursor => ({ key: record.key }),\n"+
+						"  compare.uuids,",
+					"    name: /* @__PURE__ */ filter.orderBy(\n"+
+						"      (record: Payload): Cursor => ({ key: record.key, name: "+
+						"record.name }),\n"+
+						"      (cursor: Cursor) => cursor.name,\n"+
+						"      compare.text,\n    ),",
+					"(record: Payload): Cursor => ({ key: record.key, spanStart: "+
+						"record.span.start }),",
+					"      compareNumbers,\n",
+					"span_start: /* @__PURE__ */ filter.orderBy(",
+					"export const cursor: (record: Payload, order?: Order) => Cursor = "+
+						"orderer.cursor;",
+					"export const compareCursors: (a: Cursor, b: Cursor, order?: Order) => "+
+						"number =\n  orderer.compareCursors;",
 					`export const LIST_FIELDS: readonly string[] = ["key", "name", "created_at", `+
 						`"span"];`,
-					"return order.descending ? -c : c;",
-				)
+				).
+					ToNotContain("OrderField")
 			},
 		)
 
@@ -342,7 +294,7 @@ var _ = Describe("TS Filter Plugin", func() {
 			`, "thing", loader, p)
 			ExpectContent(resp, "where.gen.ts").ToContain(
 				"const compareNumbers = ",
-				"compareValues(order.field, a, b) || compareNumbers(a.key, b.key);",
+				"(record: Thing): Cursor => ({ key: record.key }),\n  compareNumbers,",
 			)
 		})
 
@@ -429,9 +381,7 @@ var _ = Describe("TS Filter Plugin", func() {
 				}
 			`, "thing", loader, p)
 			ExpectContent(resp, "where.gen.ts").ToContain(
-				`builtIn: ((record: Payload, value: NonNullable<Where["builtIn"]>) => `+
-					`boolean) | null;`,
-				"if (!lines.builtIn(record, where.builtIn)) return false;",
+				`export type Lines = filter.Lines<Payload, Where, "builtIn">;`,
 				"builtIn: filter.boolInputZ.exactOptional(),",
 			)
 		})
@@ -511,8 +461,8 @@ var _ = Describe("TS Filter Plugin", func() {
 			ExpectContent(resp, "where.gen.ts").
 				ToContain(
 					`import { Cursor, Where, Wire } from "@/thing/types.gen";`,
-					"record: Wire",
-					"!filter.matchesString(where.name, record.name)",
+					`filter.createMatcher<Wire, Where, "name">({`,
+					"name: filter.matchesString,",
 				)
 		})
 

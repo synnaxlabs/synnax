@@ -43,6 +43,7 @@ const op = (x: Series, y: Series): line.DrawOperation => {
     yOffset,
     count: Math.min(x.length - xOffset, y.length - yOffset),
     span: x.timeRange,
+    clock: y.clock,
   };
 };
 
@@ -471,6 +472,13 @@ describe("reduce.Reducer", () => {
     expect(Array.from(line.bridgeVertices(ops, scale.XY.IDENTITY))).toEqual([
       5, 5, 0, 0,
     ]);
+  });
+
+  it("should keep the clock and stretch of each op it reduces", () => {
+    const o = { ...spanned(op(ramp(6), ramp(6)), 0, 6), clock: 3, stretch: 5n };
+    const reduced = new reduce.Reducer().reduce([o], "min_max", 4);
+    expect(reduced.length).toBeGreaterThan(0);
+    reduced.forEach((r) => expect([r.clock, r.stretch]).toEqual([3, 5n]));
   });
 
   describe("contiguous ops", () => {

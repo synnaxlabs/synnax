@@ -118,7 +118,7 @@ var _ = Describe("Pointer log recovery breaker", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(log.MinFileSize),
+			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		)
 	}
@@ -144,7 +144,7 @@ var _ = Describe("Pointer log recovery breaker", func() {
 		Expect(disk.SyncDir("")).To(Succeed())
 		f := MustSucceed(disk.Open(log.Name(1), os.O_RDWR))
 		db, end, seq, prev := brkLogEnd(brkReadFile(disk, log.Name(1)), 1)
-		for end <= log.MinFileSize/4*3+log.BlockSize {
+		for end <= minLogFileSize/4*3+log.BlockSize {
 			start := (end + log.BlockSize - 1) &^ (log.BlockSize - 1)
 			mark := log.Frame{Sequence: seq, PrevCRC: prev}
 			b := mark.Append(nil, db, 1, uint64(start))

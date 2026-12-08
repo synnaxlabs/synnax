@@ -20,7 +20,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -186,7 +185,7 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 				"",
 				cesium.WithFS(image),
 				cesium.WithPointerLog(),
-				cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithErrorHandler(func(err error) { reported <- err }),
 			))
 			DeferClose(re)

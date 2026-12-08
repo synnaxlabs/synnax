@@ -271,7 +271,7 @@ func (g *groupGraph) placeGroup(grp *Group, ins alamos.Instrumentation) {
 		resource.TypeDevice, resource.TypeFramer, resource.TypeLabel,
 		resource.TypeLineplot, resource.TypeLog, resource.TypeNode,
 		resource.TypePanel, resource.TypePolicy, resource.TypeRange,
-		resource.TypeRangeAlias, resource.TypeRole, resource.TypeSchematic,
+		resource.TypeRole, resource.TypeSchematic,
 		resource.TypeSchematicSymbol, resource.TypeStatus, resource.TypeTable,
 		resource.TypeTask, resource.TypeUser, resource.TypeView,
 		resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,

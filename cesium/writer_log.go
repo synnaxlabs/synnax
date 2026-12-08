@@ -26,10 +26,6 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// entryLimit is the size of the records since the last sync at which a commit syncs, so
-// that the entry of a sync always fits in one log frame.
-const entryLimit = log.MaxFrame / 4
-
 // logWriter writes one clock and the channels it times to the segments of the pointer
 // log layout. Write appends with no sync, Commit makes the written samples visible, and
 // Sync makes the commits durable with one log entry.
@@ -648,7 +644,7 @@ func (w *logWriter) commit(
 		w.samples, w.lastCommit, w.since = 0, end, end
 	}
 	err := w.sealFull(ctx)
-	if err == nil && len(w.entry.Bytes()) > entryLimit {
+	if err == nil && int64(len(w.entry.Bytes())) > w.e.entryLimit {
 		err = w.sync(ctx)
 	}
 	return w.lastCommit, held, err

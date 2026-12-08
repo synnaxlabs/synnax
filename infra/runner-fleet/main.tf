@@ -322,6 +322,46 @@ resource "aws_iam_role_policy" "seat_logins" {
   })
 }
 
+# The box renews the certificate of the Core's Tailscale listener
+# (scripts/runners/certificate.ps1). It writes only the Let's Encrypt challenge record.
+data "aws_route53_zone" "challenge" {
+  name = var.challenge_zone
+}
+
+resource "aws_iam_role_policy" "certificate_challenge" {
+  name = "SandboxCertificateChallenge"
+  role = aws_iam_role.sandbox.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = "route53:ListHostedZones"
+        Resource = "*"
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["route53:GetHostedZone", "route53:ListResourceRecordSets"]
+        Resource = data.aws_route53_zone.challenge.arn
+      },
+      {
+        Effect   = "Allow"
+        Action   = "route53:ChangeResourceRecordSets"
+        Resource = data.aws_route53_zone.challenge.arn
+        Condition = {
+          StringEquals = { "aws:userid" = local.sandbox_session }
+          "ForAllValues:StringEquals" = {
+            "route53:ChangeResourceRecordSetsNormalizedRecordNames" = [
+              var.challenge_record,
+            ]
+            "route53:ChangeResourceRecordSetsRecordTypes" = ["TXT"]
+          }
+        }
+      },
+    ]
+  })
+}
+
 # Every CI runner instance.
 
 import {
@@ -424,6 +464,7 @@ resource "aws_iam_role_policies_exclusive" "sandbox" {
     aws_iam_role_policy.runner_power.name,
     aws_iam_role_policy.ssm_disk.name,
     aws_iam_role_policy.seat_logins.name,
+    aws_iam_role_policy.certificate_challenge.name,
   ]
 }
 

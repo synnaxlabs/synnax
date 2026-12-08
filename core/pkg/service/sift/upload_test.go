@@ -58,6 +58,15 @@ var _ = Describe("Upload", func() {
 		StartRun(dt.Run)
 	}
 
+	// useDefaultRetry configures the task again under a factory with the default
+	// retry, so the spec can see or act on an upload while it waits to retry.
+	useDefaultRetry := func(ctx context.Context) {
+		GinkgoHelper()
+		Expect(dt.Stop()).To(Succeed())
+		f = MustOpen(sift.OpenFactory(defaultRetryConfig()))
+		configure(ctx)
+	}
+
 	BeforeEach(func(ctx SpecContext) {
 		f = MustOpen(sift.OpenFactory(factoryConfig()))
 		server = MustOpen(fake.Open(fake.Config{APIKey: fakeKey}))
@@ -346,6 +355,7 @@ var _ = Describe("Upload", func() {
 
 	It("Should not write back the status of an upload deleted as it ends",
 		func(ctx SpecContext) {
+			useDefaultRetry(ctx)
 			server.FailRuns(grpcstatus.Error(codes.Unavailable, "runs are down"))
 			key := upload(ctx)
 			statusOf(ctx, key).Should(HaveField("Variant", status.VariantWarning))
@@ -382,6 +392,7 @@ var _ = Describe("Upload", func() {
 		})
 
 	It("Should warn while it retries a temporary Sift failure", func(ctx SpecContext) {
+		useDefaultRetry(ctx)
 		server.Fail(grpcstatus.Error(codes.Unavailable, "Sift is down"))
 		key := upload(ctx)
 		statusOf(ctx, key).Should(SatisfyAll(
@@ -428,6 +439,7 @@ var _ = Describe("Upload", func() {
 
 	It("Should resume from its saved positions an upload that was retrying",
 		func(ctx SpecContext) {
+			useDefaultRetry(ctx)
 			server.FailRuns(
 				grpcstatus.Error(codes.Unavailable, "runs are down"),
 				grpcstatus.Error(codes.Unavailable, "runs are down"),

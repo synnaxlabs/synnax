@@ -28,10 +28,10 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	labjack "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	modbus "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -77,7 +77,7 @@ var _ = Describe("References", Ordered, func() {
 	Describe("Task configs", func() {
 		var (
 			ch  channel.Channel
-			dev device.Device
+			dev modbus.Server
 			tsk task.Task
 		)
 		BeforeEach(func(ctx SpecContext) {
@@ -89,16 +89,9 @@ var _ = Describe("References", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
 			})).To(Succeed())
-			dev = device.Device{
-				Key:      UniqueChannelName(),
-				Rack:     layer.Rack.EmbeddedKey,
-				Name:     "plc",
-				Make:     "modbus",
-				Model:    "modbus",
-				Location: "127.0.0.1:502",
-			}
+			dev = modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Device.NewWriter(tx).Create(ctx, &dev)
+				return layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev)
 			})).To(Succeed())
 			tsk = createTask(ctx, "modbus_read", msgpack.EncodedJSON{
 				"device": dev.Key,
@@ -150,21 +143,21 @@ var _ = Describe("References", Ordered, func() {
 			},
 		)
 
-		It("Should refuse deleting a device that a task config names", func(
+		It("Should refuse deleting a server that a task config names", func(
 			ctx SpecContext,
 		) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Device.NewWriter(tx).Delete(ctx, dev.Key)
+				return layer.Modbus.Servers.NewWriter(tx).Delete(ctx, dev.Key)
 			})).To(
 				MatchError(gorp.RestrictError{
-					Target:    gorp.NewTarget("device", dev.Key),
+					Target:    gorp.NewTarget("modbus_server", dev.Key),
 					Holder:    gorp.NewTarget("modbus_read_config", tsk.Key),
 					Reference: "device",
 				}),
 			)
 		})
 
-		It("Should delete the channel and device once the task is gone", func(
+		It("Should delete the channel and server once the task is gone", func(
 			ctx SpecContext,
 		) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -176,7 +169,7 @@ var _ = Describe("References", Ordered, func() {
 			})).
 				To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Device.NewWriter(tx).Delete(ctx, dev.Key)
+				return layer.Modbus.Servers.NewWriter(tx).Delete(ctx, dev.Key)
 			})).To(Succeed())
 		})
 	})
@@ -197,16 +190,9 @@ var _ = Describe("References", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
 			})).To(Succeed())
-			dev := device.Device{
-				Key:      UniqueChannelName(),
-				Rack:     layer.Rack.EmbeddedKey,
-				Name:     "plc",
-				Make:     "modbus",
-				Model:    "modbus",
-				Location: "127.0.0.1:502",
-			}
+			dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Device.NewWriter(tx).Create(ctx, &dev)
+				return layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev)
 			})).To(Succeed())
 			tsk := createTask(ctx, "modbus_read", msgpack.EncodedJSON{
 				"device": dev.Key,

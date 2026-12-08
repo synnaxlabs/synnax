@@ -20,12 +20,10 @@ import synnax as sy
 from framework import resources
 from tests.driver.ni_task import retrieve_present_device
 from tests.driver.task import DriverTask, create_channel, create_index
+from tests.hitl import ni_usb6000
 from tests.hitl.arc_loop_case import SAMPLE_RATE, STREAM_RATE, ArcLoopCase
 from tests.hitl.ethercat import START_TIMEOUT
 from tests.hitl.labjack import T4_SERIAL, retrieve_labjack
-
-_USB6000_LOCATION = "Dev1"
-"""The NI MAX alias of the real USB-6000. The alias USB-6000 is a simulated device."""
 
 USB6000_SOURCE = """
 func flip() {x u8} u8 {
@@ -112,7 +110,7 @@ class MixedArcLoop(_EmbeddedArcLoop):
 
     def create_tasks(self) -> list[DriverTask[sy.task.StartConfig]]:
         t4 = retrieve_labjack(self.client, T4_SERIAL).key
-        usb6000 = retrieve_present_device(self.client, _USB6000_LOCATION).key
+        usb6000 = retrieve_present_device(self.client, ni_usb6000.LOCATION).key
         read = sy.labjack.ReadTask(
             name=f"HITL {self.arc_name_prefix} AIN0 Read",
             device=t4,
@@ -174,7 +172,7 @@ def create_usb6000_loop_tasks(
     """Returns a task that reads P0.1 of the USB-6000 into hitl_usb6000_loop_in, and a
     task that writes P0.0, which connects to it, from hitl_usb6000_loop_cmd. The task
     names start with prefix."""
-    device = retrieve_present_device(client, _USB6000_LOCATION).key
+    device = retrieve_present_device(client, ni_usb6000.LOCATION).key
     return [
         _read_line_1(client, device, prefix, "hitl_usb6000_loop_in"),
         _write_line_0(client, device, prefix, "hitl_usb6000_loop"),
