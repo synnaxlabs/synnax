@@ -2711,7 +2711,8 @@ TEST_F(ForwarderSpoolTest, ClaimsTheSegmentsOfItsTaskOnceTheFirstOpenGetsChannel
 }
 
 /// @brief it should go on when the Core already holds the first frames of a segment
-/// that its task left before a restart, and count them as delivered.
+/// that its task left before a restart, with one writer open for each held frame, and
+/// count them as delivered.
 TEST_F(ForwarderSpoolTest, GoesOnPastFramesTheCoreHoldsAfterARestart) {
     const spool::Header header{
         .cluster = x::uuid::create(),
@@ -2742,7 +2743,7 @@ TEST_F(ForwarderSpoolTest, GoesOnPastFramesTheCoreHoldsAfterARestart) {
     ASSERT_EVENTUALLY_EQ(server->written_values().size(), 5);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->written_values(), (std::vector<float>{0, 1, 2, 3, 4}));
-    ASSERT_GE(server->overlapped_opens.load(), 1);
+    ASSERT_EQ(server->overlapped_opens.load(), 1);
     ASSERT_TRUE(this->spool->segments().empty());
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }

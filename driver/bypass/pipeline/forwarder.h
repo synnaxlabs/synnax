@@ -289,8 +289,8 @@ class Forwarder {
     /// @brief true once the forwarder gives a segment to the drainer, until a Core
     /// writer opens at the first frame after it.
     bool gap = false;
-    /// @brief true once the Core refuses a writer start as an overlap of data it holds,
-    /// until the next writer opens at the open time.
+    /// @brief true once the Core refuses a writer start or a replay commit as an
+    /// overlap of data it holds, until the next writer opens at the open time.
     bool start_held = false;
 
     /// @brief the entries that the forwarder thread took from the queue and sends.
@@ -1120,7 +1120,9 @@ class Forwarder {
                     if (c_err.matches(x::errors::OVERLAP)) {
                         // The Core holds some frames since the last commit, such as
                         // after a lost commit response or a Driver restart. The next
-                        // writer commits each of them alone.
+                        // writer commits each of them alone, and opens at the open
+                        // time, since the Core holds the time of the next frame too.
+                        this->start_held = true;
                         if (!marked) {
                             reader->mark_sent();
                             return x::errors::Error(SPILL_STORED, message);
