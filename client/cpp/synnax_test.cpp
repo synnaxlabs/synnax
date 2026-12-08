@@ -406,8 +406,7 @@ public:
 
     void Send(const absl::LogEntry &entry) override {
         std::lock_guard lock(this->mu);
-        if (entry.text_message().find(this->substr) != std::string::npos)
-            this->matches++;
+        if (entry.text_message().contains(this->substr)) this->matches++;
     }
 
     [[nodiscard]] int count() {
