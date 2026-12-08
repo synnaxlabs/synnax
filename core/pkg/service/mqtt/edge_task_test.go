@@ -240,8 +240,7 @@ var _ = Describe("Edge task", func() {
 		func(ctx SpecContext) {
 			stall := newPublishStall(false)
 			// The publish watcher must outlive the stream call below, which ends after
-			// the
-			// stall.
+			// the stall.
 			stall.operationTimeout = 3 * time.Second
 			factory = stall.factory()
 			ch := createVirtual(ctx, telem.Float64T)
