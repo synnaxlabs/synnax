@@ -111,6 +111,11 @@ var _ = Describe("Service", func() {
 				func(c *http.ServiceConfig) { c.Secret = nil },
 				"secret: must be non-nil",
 			),
+			Entry(
+				"certificate",
+				func(c *http.ServiceConfig) { c.Certificate = nil },
+				"certificate: must be non-nil",
+			),
 		)
 
 		It("Should stage the channel and fields of each stored v4 write config",
