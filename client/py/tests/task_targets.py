@@ -12,6 +12,7 @@ from uuid import UUID
 from pydantic import BaseModel
 
 import synnax as sy
+from x import net
 from x.strings import random_name
 
 CHANNEL_FIELDS = {"channel", "cmd_channel", "state_channel", "command_channel"}
@@ -32,6 +33,16 @@ class TaskTargets:
         self._slaves: dict[UUID, UUID] = {}
         self._ports: dict[UUID, UUID] = {}
         self._master: UUID | None = None
+
+    def tcp_server(self) -> UUID:
+        """Creates a TCP server on rack and returns its key, which attach keeps."""
+        return self._client.tcp.servers.create(
+            sy.tcp.server.Server(
+                rack=self.rack,
+                name=random_name(),
+                address=net.Endpoint(host="10.0.0.2", port=502),
+            )
+        ).key
 
     def attach(self, config: BaseModel) -> None:
         """Points each channel and device field of config at a new channel or device,
