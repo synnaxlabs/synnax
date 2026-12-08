@@ -91,13 +91,14 @@ Gorp-only fix would rename those stored channels.
   the constraint form, `gorp.BindValues(r, dst)`, inferred from `dst *[]T`. Gorp zeroes
   the next element of `*dst`, decodes the candidate into it, tests the filter on it, and
   reuses the element when the filter rejects it. A read by keys grows `*dst` once to the
-  key count. A bare read by key, which no filter can reject after the decode, decodes
-  `Entry` straight into the caller's variable after it zeroes it; the variable is
-  unspecified only when `Exec` returns a decode error. Other `Entry` reads decode each
-  candidate into a scratch value and copy it to the caller's variable only on a match,
-  so a rejected candidate or a miss leaves the variable as it was. Gorp holds element
-  indexes until the last decode, then sorts or validates on the final array. There is no
-  `[]*T` and no copy after `Exec`.
+  key count. A read of one key with no other filter, no `Limit`, and no `OrderBy`, which
+  nothing can reject after the decode, decodes `Entry` straight into the caller's
+  variable after it zeroes it; the variable is unspecified only when `Exec` returns a
+  decode error. A Phase 4 spec covers `Where(MatchKeys(a, b)).Limit(1).Entry(&e)` and an
+  ordered read. Other `Entry` reads decode each candidate into a scratch value and copy
+  it to the caller's variable only on a match, so a rejected candidate or a miss leaves
+  the variable as it was. Gorp holds element indexes until the last decode, then sorts
+  or validates on the final array. There is no `[]*T` and no copy after `Exec`.
 - **Pointer binds use blocks**: Gorp decodes a `[]*T` result into blocks of 32 values,
   made with `reflect.MakeSlice`. It keeps the block slice and an index and takes the
   address of an element only below the length, so no pointer passes the end. A rejected
@@ -181,7 +182,7 @@ PR body gives the deltas as real sizes, not only percents. Coverage flags do not
 | ----------------------------------------------------- | ------------------------------------- | ----- |
 | One shared copy of Gorp code per key shape            | 75 to 180 s compile per `-race` build | 7     |
 | Value binds decode into the caller's elements         | one entry copy less per read entry    | 4, 7  |
-| A bare key read decodes into the caller's variable    | one allocation less per bare key read | 4, 7  |
+| A one-key read decodes into the caller's variable     | one allocation less per one-key read  | 4, 7  |
 | No boxing in the writer                               | one allocation less per written entry | 4, 7  |
 | Update edits in place                                 | two entry copies less per update      | 7     |
 | Scratch value for count, exists, and rejected entries | no allocation per skipped entry       | 4     |
