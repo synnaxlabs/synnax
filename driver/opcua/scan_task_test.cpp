@@ -782,7 +782,7 @@ TEST_F(TestScanTask, testHealthCheckMissingCertificate) {
     synnax::certificate::Certificate missing = synnax::certificate::FileCertificate{};
     auto &file = std::get<synnax::certificate::FileCertificate>(missing);
     file.name = "Missing";
-    file.certificate_path = (dir / "missing.der").string();
+    file.path = (dir / "missing.der").string();
     file.rack = rack.key;
     ASSERT_NIL(client->certificates.create(missing));
     const auto status = scan(
