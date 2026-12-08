@@ -164,6 +164,9 @@ class Forwarder {
     struct Entry {
         Op op;
         size_t bytes;
+        /// @brief for an authority change, the filter of the frames queued before it.
+        /// Null uses the filter of the forwarder.
+        Filter before;
     };
 
     std::shared_ptr<::driver::pipeline::WriterFactory> server;
@@ -472,14 +475,14 @@ class Forwarder {
         }
     }
 
-    /// @brief stores the channels of fr that the forwarder may write in the segment of
-    /// the outage, and starts one when there is none. Ends the segment when it refuses
-    /// fr, so the next frame starts a new one.
-    x::errors::Error store(const x::telem::Frame &fr) {
+    /// @brief stores the channels of fr that keep returns in the segment of the outage,
+    /// and starts one when there is none. Ends the segment when it refuses fr, so the
+    /// next frame starts a new one.
+    x::errors::Error store(const x::telem::Frame &fr, const Filter &keep) {
         x::telem::Frame kept;
         const auto *out = &fr;
-        if (this->filter) {
-            kept = this->filter(fr);
+        if (keep) {
+            kept = keep(fr);
             if (kept.empty()) return x::errors::NIL;
             out = &kept;
         }
@@ -497,9 +500,17 @@ class Forwarder {
     /// does not take, and keeps its authority changes for the next open.
     void spool_batch() {
         size_t unspooled = 0;
-        for (const auto &entry: this->batch) {
+        // A frame keeps the channels of the authority before the next change after it.
+        std::vector<const Filter *> filters(this->batch.size());
+        const Filter *keep = &this->filter;
+        for (size_t i = this->batch.size(); i-- > 0;) {
+            if (this->batch[i].before) keep = &this->batch[i].before;
+            filters[i] = keep;
+        }
+        for (size_t i = 0; i < this->batch.size(); i++) {
+            const auto &entry = this->batch[i];
             if (const auto *fr = std::get_if<x::telem::Frame>(&entry.op)) {
-                if (auto err = this->store(*fr)) {
+                if (auto err = this->store(*fr, *filters[i])) {
                     if (!this->spool_err)
                         LOG(WARNING)
                             << "[bypass.forwarder] " << this->config.subject.name
@@ -974,9 +985,18 @@ public:
 
     /// @brief queues authorities for the Core, in order with the frames. It never drops
     /// them, but they count toward the budget.
+    /// @param before keeps the channels that the forwarder may write before the
+    /// change, for the frames queued before it. Null uses ForwarderConfig::filter.
     /// @returns the Core error that stopped the forwarder, if any.
-    x::errors::Error set_authority(const ::driver::pipeline::Authorities &authorities) {
-        Entry entry{.op = authorities, .bytes = authorities_bytes(authorities)};
+    x::errors::Error set_authority(
+        const ::driver::pipeline::Authorities &authorities,
+        Filter before = nullptr
+    ) {
+        Entry entry{
+            .op = authorities,
+            .bytes = authorities_bytes(authorities),
+            .before = std::move(before),
+        };
         bool wake = false;
         {
             std::lock_guard lock(this->mu);

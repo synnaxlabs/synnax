@@ -44,23 +44,48 @@ public:
             held = this->frozen;
         }
         if (held == nullptr) return this->states->filter(fr, this->subject);
-        x::telem::Frame out;
-        out.reserve(fr.size());
-        for (auto [key, series]: fr)
-            if (held->contains(key)) out.emplace(key, series.shallow_copy());
-        return out;
+        return keep(*held, fr);
+    }
+
+    /// @returns a filter that keeps the channels of keys that the subject holds now,
+    /// or at the freeze once frozen.
+    [[nodiscard]] Filter pin(const std::vector<synnax::channel::Key> &keys) const {
+        std::shared_ptr<const std::unordered_set<synnax::channel::Key>> held;
+        {
+            std::lock_guard lock(this->mu);
+            held = this->frozen;
+        }
+        if (held == nullptr) held = this->held(keys);
+        return [held](const x::telem::Frame &fr) { return keep(*held, fr); };
     }
 
     /// @brief keeps the channels of keys that the subject holds now for every later
     /// call.
     void freeze(const std::vector<synnax::channel::Key> &keys) {
-        const auto held = this->states->writable(this->subject, keys);
-        auto set = std::make_shared<const std::unordered_set<synnax::channel::Key>>(
-            held.begin(),
-            held.end()
-        );
+        auto set = this->held(keys);
         std::lock_guard lock(this->mu);
         this->frozen = std::move(set);
+    }
+
+private:
+    [[nodiscard]] std::shared_ptr<const std::unordered_set<synnax::channel::Key>>
+    held(const std::vector<synnax::channel::Key> &keys) const {
+        const auto writable = this->states->writable(this->subject, keys);
+        return std::make_shared<const std::unordered_set<synnax::channel::Key>>(
+            writable.begin(),
+            writable.end()
+        );
+    }
+
+    static x::telem::Frame keep(
+        const std::unordered_set<synnax::channel::Key> &held,
+        const x::telem::Frame &fr
+    ) {
+        x::telem::Frame out;
+        out.reserve(fr.size());
+        for (auto [key, series]: fr)
+            if (held.contains(key)) out.emplace(key, series.shallow_copy());
+        return out;
     }
 };
 
@@ -124,13 +149,16 @@ public:
     [[nodiscard]] x::errors::Error
     set_authority(const ::driver::pipeline::Authorities &authorities) override {
         if (auto err = authorities.validate()) return err;
+        // The frames queued before the change spool with the channels held before it.
+        Filter before;
+        if (this->filter != nullptr) before = this->filter->pin(this->cfg.channels);
         this->states->set_authority(
             this->cfg.subject,
             this->id,
             authorities.keys.empty() ? this->cfg.channels : authorities.keys,
             authorities.authorities
         );
-        return this->forwarder->set_authority(authorities);
+        return this->forwarder->set_authority(authorities, std::move(before));
     }
 
     ~Writer() override { this->close_gate(); }

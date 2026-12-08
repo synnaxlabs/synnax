@@ -1591,6 +1591,35 @@ TEST_F(ForwarderSpoolTest, SpoolsOnlyWhatItsFilterKeeps) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
+/// @brief it should spool the frames queued before an authority change with the
+/// filter from before the change.
+TEST_F(ForwarderSpoolTest, SpoolsFramesBeforeAChangeWithTheFilterBeforeIt) {
+    const auto server = factory({freighter::UNREACHABLE});
+    auto handed_off = std::make_shared<std::atomic<bool>>(false);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.forward_interval = x::telem::HOUR,
+         .breaker = {.base_interval = x::telem::HOUR},
+         .open_segment = this->open_segment(),
+         .filter = [handed_off](const x::telem::Frame &fr) {
+             if (handed_off->load()) return x::telem::Frame();
+             return fr.shallow_copy();
+         }}
+    );
+    ASSERT_NIL(forwarder.opened());
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_NIL(forwarder.set_authority(
+        {.keys = {1}, .authorities = {0}},
+        [](const x::telem::Frame &fr) { return fr.shallow_copy(); }
+    ));
+    *handed_off = true;
+    ASSERT_NIL(forwarder.write(frame(1)));
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(this->spooled(), std::vector<float>{0});
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
 /// @brief it should start a new segment after the spool refuses a frame, so it spools
 /// the frames after it.
 TEST_F(ForwarderSpoolTest, StartsANewSegmentAfterARefusedFrame) {
