@@ -358,6 +358,15 @@ var _ = Describe("Payloads", func() {
 			"",
 		),
 		Entry(
+			"Should skip a float64 past the range of a float32 and send the rest of "+
+				"its series",
+			telem.Float32T,
+			icd.FloatJSONField{},
+			telem.NewSeriesV(1e39, 2.0),
+			[]string{`{"x":2}`},
+			"channel x_cmd: value 1e+39 of a float64 series is out of range of float32",
+		),
+		Entry(
 			"Should skip a float other than 0 or 1 on a boolean channel and send the "+
 				"rest of its series",
 			telem.BooleanT,
