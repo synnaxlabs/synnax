@@ -170,7 +170,8 @@ void send_back(benchmark::State &state) {
     state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * frames));
 }
 
-/// @brief the frames per second that a held spool segment stores, and reads back.
+/// @brief the frames per second that a held and buffered spool segment stores, as a
+/// spill does, and reads back.
 void spool_codec(benchmark::State &state) {
     const auto channels = static_cast<size_t>(state.range(0));
     const auto samples = static_cast<size_t>(state.range(1));
@@ -190,7 +191,7 @@ void spool_codec(benchmark::State &state) {
         }
         auto start = std::chrono::steady_clock::now();
         {
-            auto [writer, w_err] = sp->open_writer(header, true);
+            auto [writer, w_err] = sp->open_writer(header, true, true);
             for (size_t i = 0; i < frames; i++)
                 static_cast<void>(writer->write(fr));
             static_cast<void>(writer->close());

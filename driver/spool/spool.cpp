@@ -34,8 +34,8 @@
 
 namespace driver::spool {
 namespace {
-/// @brief the record bytes that a held segment keeps in memory between two writes to
-/// its file.
+/// @brief the record bytes that a buffered segment keeps in memory between two writes
+/// to its file.
 constexpr std::size_t BUFFER_BYTES = std::size_t{1024} * 1024;
 const std::string SEGMENT_EXT = ".seg";
 const std::string OFFSET_EXT = ".offset";
