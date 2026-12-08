@@ -42,7 +42,7 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
     std::condition_variable cv;
     size_t credits = 0;
     bool unreachable = false;
-    bool cancelled_ = false;
+    bool canceled_writer = false;
 
     class Writer final : public ::driver::pipeline::Writer {
         GatedFactory &factory;
@@ -72,7 +72,7 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
 
         void cancel() override {
             std::lock_guard lock(this->factory.mu);
-            this->factory.cancelled_ = true;
+            this->factory.canceled_writer = true;
         }
 
         x::errors::Error close() override { return x::errors::NIL; }
@@ -107,7 +107,7 @@ public:
     /// @returns true when the forwarder cancelled a writer.
     bool cancelled() {
         std::lock_guard lock(this->mu);
-        return this->cancelled_;
+        return this->canceled_writer;
     }
 
     /// @brief fails the write that waits and every later open as unreachable.
