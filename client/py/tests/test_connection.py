@@ -13,8 +13,10 @@ import sys
 import threading
 import time
 import weakref
+from typing import override
 
 import pytest
+from pydantic import BaseModel
 
 import synnax as sy
 from freighter.exceptions import Unreachable
@@ -37,17 +39,21 @@ def _make_response(
     )
 
 
-class _InSyncClient:
+class _InSyncClient(MockUnaryClient):
     """Answers each check with the midpoint of its own call, as a Core with a clock in
     sync with the host would. The second call blocks until the third call ends."""
 
     def __init__(self) -> None:
+        super().__init__()
         self._lock = threading.Lock()
         self._calls = 0
         self.second_entered = threading.Event()
         self._third_done = threading.Event()
 
-    def send(self, target: str, req: object, res_t: type) -> _CheckResponse:
+    @override
+    def send[RQ: BaseModel, RS: BaseModel](
+        self, target: str, req: RQ, res_t: type[RS]
+    ) -> RS:
         start = int(TimeStamp.now())
         with self._lock:
             self._calls += 1
@@ -56,7 +62,11 @@ class _InSyncClient:
             self.second_entered.set()
             self._third_done.wait()
         end = int(TimeStamp.now())
-        res = _make_response(node_time=TimeStamp(start + (end - start) // 2))
+        with self._lock:
+            self.responses.append(
+                _make_response(node_time=TimeStamp(start + (end - start) // 2))
+            )
+            res = super().send(target, req, res_t)
         if call == 3:
             self._third_done.set()
         return res
@@ -128,7 +138,7 @@ class TestChecker:
         run at once."""
         client = _InSyncClient()
         checker = Checker(
-            client=client,  # type: ignore[arg-type]
+            client=client,
             poll_freq=TimeSpan.SECOND * 30,
             client_version="0.54.0",
             clock_skew_threshold=TimeSpan.MILLISECOND * 100,
