@@ -740,3 +740,42 @@ describe("dispatchResZ", () => {
     expect(schema.parse({})).toEqual({ actions: [] });
   });
 });
+
+describe("createBuilder", () => {
+  type Action =
+    | { type: "rename"; rename: { name: string } }
+    | { type: "set_item"; setItem: { key: string; value: number } };
+  const actionZ: z.ZodType<Action> = z.discriminatedUnion("type", [
+    z.object({ type: z.literal("rename"), rename: z.object({ name: z.string() }) }),
+    z.object({
+      type: z.literal("set_item"),
+      setItem: z.object({ key: z.string(), value: z.number() }),
+    }),
+  ]);
+  const build = actions.createBuilder("demo", actionZ);
+
+  it("should hold the payload in the field of the action type", () => {
+    expect(build("set_item", "setItem")({ key: "a", value: 1 })).toEqual({
+      type: "set_item",
+      setItem: { key: "a", value: 1 },
+    });
+  });
+
+  it("should drop the fields that the payload does not hold", () => {
+    expect(build("rename", "rename")({ name: "a", extra: true })).toEqual({
+      type: "rename",
+      rename: { name: "a" },
+    });
+  });
+
+  it("should throw a parse error that names the action for a bad payload", () => {
+    let caught: unknown;
+    try {
+      build("rename", "rename")({ name: 1 });
+    } catch (e) {
+      caught = e;
+    }
+    expect(zod.ParseError.matches(caught)).toBe(true);
+    expect(String(caught)).toMatch(/demo rename action/);
+  });
+});

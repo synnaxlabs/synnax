@@ -128,7 +128,6 @@ func (p *Plugin) generateFile(
 
 	mgr.AddImport("zod", "z")
 	mgr.AddImport("immer", "Draft")
-	mgr.AddImport("@synnaxlabs/x", "zod")
 	sameDir := paths.CalculateImport(outputPath, outputPath)
 	mgr.AddImport(sameDir+"/types.gen", tsName)
 	if ref, ok := resolution.RetrieveKey(typ); ok {
@@ -225,13 +224,10 @@ export const actionZ: z.ZodType<Action> = z.discriminatedUnion("type", [
   z.object({ type: z.literal("{{ .TypeName }}"), {{ camelCase .Name }}: {{ camelCase .Name }}PayloadZ }),
 {{- end}}
 ]);
+
+const build = actions.createBuilder("{{ $.TargetProseName }}", actionZ);
 {{range .Actions}}
-export const {{ camelCase .Name }} = (payload: z.input<typeof {{ camelCase .Name }}PayloadZ>): Action => ({
-  type: "{{ .TypeName }}",
-  {{ camelCase .Name }}: zod.parse({{ camelCase .Name }}PayloadZ, payload, {
-    label: "{{ $.TargetProseName }} {{ .TypeName }} action payload",
-  }),
-});
+export const {{ camelCase .Name }}: (payload: z.input<typeof {{ camelCase .Name }}PayloadZ>) => Action = /* @__PURE__ */ build("{{ .TypeName }}", "{{ camelCase .Name }}");
 {{end}}
 export type HandlerResult = actions.HandlerResult<Action>;
 

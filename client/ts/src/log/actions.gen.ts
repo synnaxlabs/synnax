@@ -281,160 +281,83 @@ export const actionZ: z.ZodType<Action> = z.discriminatedUnion("type", [
   z.object({ type: z.literal("move"), move: movePayloadZ }),
 ]);
 
-export const create = (payload: z.input<typeof createPayloadZ>): Action => ({
-  type: "create",
-  create: zod.parse(createPayloadZ, payload, {
-    label: "log create action payload",
-  }),
-});
+const build = actions.createBuilder("log", actionZ);
 
-export const addChannel = (payload: z.input<typeof addChannelPayloadZ>): Action => ({
-  type: "add_channel",
-  addChannel: zod.parse(addChannelPayloadZ, payload, {
-    label: "log add_channel action payload",
-  }),
-});
+export const create: (payload: z.input<typeof createPayloadZ>) => Action =
+  /* @__PURE__ */ build("create", "create");
 
-export const removeChannel = (
-  payload: z.input<typeof removeChannelPayloadZ>,
-): Action => ({
-  type: "remove_channel",
-  removeChannel: zod.parse(removeChannelPayloadZ, payload, {
-    label: "log remove_channel action payload",
-  }),
-});
+export const addChannel: (payload: z.input<typeof addChannelPayloadZ>) => Action =
+  /* @__PURE__ */ build("add_channel", "addChannel");
 
-export const setChannelEntry = (
+export const removeChannel: (payload: z.input<typeof removeChannelPayloadZ>) => Action =
+  /* @__PURE__ */ build("remove_channel", "removeChannel");
+
+export const setChannelEntry: (
   payload: z.input<typeof setChannelEntryPayloadZ>,
-): Action => ({
-  type: "set_channel_entry",
-  setChannelEntry: zod.parse(setChannelEntryPayloadZ, payload, {
-    label: "log set_channel_entry action payload",
-  }),
-});
+) => Action = /* @__PURE__ */ build("set_channel_entry", "setChannelEntry");
 
-export const setChannelColor = (
+export const setChannelColor: (
   payload: z.input<typeof setChannelColorPayloadZ>,
-): Action => ({
-  type: "set_channel_color",
-  setChannelColor: zod.parse(setChannelColorPayloadZ, payload, {
-    label: "log set_channel_color action payload",
-  }),
-});
+) => Action = /* @__PURE__ */ build("set_channel_color", "setChannelColor");
 
-export const setChannelNotation = (
+export const setChannelNotation: (
   payload: z.input<typeof setChannelNotationPayloadZ>,
-): Action => ({
-  type: "set_channel_notation",
-  setChannelNotation: zod.parse(setChannelNotationPayloadZ, payload, {
-    label: "log set_channel_notation action payload",
-  }),
-});
+) => Action = /* @__PURE__ */ build("set_channel_notation", "setChannelNotation");
 
-export const setChannelPrecision = (
+export const setChannelPrecision: (
   payload: z.input<typeof setChannelPrecisionPayloadZ>,
-): Action => ({
-  type: "set_channel_precision",
-  setChannelPrecision: zod.parse(setChannelPrecisionPayloadZ, payload, {
-    label: "log set_channel_precision action payload",
-  }),
-});
+) => Action = /* @__PURE__ */ build("set_channel_precision", "setChannelPrecision");
 
-export const setChannelAlias = (
+export const setChannelAlias: (
   payload: z.input<typeof setChannelAliasPayloadZ>,
-): Action => ({
-  type: "set_channel_alias",
-  setChannelAlias: zod.parse(setChannelAliasPayloadZ, payload, {
-    label: "log set_channel_alias action payload",
-  }),
-});
+) => Action = /* @__PURE__ */ build("set_channel_alias", "setChannelAlias");
 
-export const setChannelTimestampFormat = (
+export const setChannelTimestampFormat: (
   payload: z.input<typeof setChannelTimestampFormatPayloadZ>,
-): Action => ({
-  type: "set_channel_timestamp_format",
-  setChannelTimestampFormat: zod.parse(setChannelTimestampFormatPayloadZ, payload, {
-    label: "log set_channel_timestamp_format action payload",
-  }),
-});
+) => Action = /* @__PURE__ */ build(
+  "set_channel_timestamp_format",
+  "setChannelTimestampFormat",
+);
 
-export const setChannelTimestampTimeZone = (
+export const setChannelTimestampTimeZone: (
   payload: z.input<typeof setChannelTimestampTimeZonePayloadZ>,
-): Action => ({
-  type: "set_channel_timestamp_time_zone",
-  setChannelTimestampTimeZone: zod.parse(setChannelTimestampTimeZonePayloadZ, payload, {
-    label: "log set_channel_timestamp_time_zone action payload",
-  }),
-});
+) => Action = /* @__PURE__ */ build(
+  "set_channel_timestamp_time_zone",
+  "setChannelTimestampTimeZone",
+);
 
-export const swapChannel = (payload: z.input<typeof swapChannelPayloadZ>): Action => ({
-  type: "swap_channel",
-  swapChannel: zod.parse(swapChannelPayloadZ, payload, {
-    label: "log swap_channel action payload",
-  }),
-});
+export const swapChannel: (payload: z.input<typeof swapChannelPayloadZ>) => Action =
+  /* @__PURE__ */ build("swap_channel", "swapChannel");
 
-export const setTimestampPrecision = (
+export const setTimestampPrecision: (
   payload: z.input<typeof setTimestampPrecisionPayloadZ>,
-): Action => ({
-  type: "set_timestamp_precision",
-  setTimestampPrecision: zod.parse(setTimestampPrecisionPayloadZ, payload, {
-    label: "log set_timestamp_precision action payload",
-  }),
-});
+) => Action = /* @__PURE__ */ build("set_timestamp_precision", "setTimestampPrecision");
 
-export const setChannelNamesHidden = (
+export const setChannelNamesHidden: (
   payload: z.input<typeof setChannelNamesHiddenPayloadZ>,
-): Action => ({
-  type: "set_channel_names_hidden",
-  setChannelNamesHidden: zod.parse(setChannelNamesHiddenPayloadZ, payload, {
-    label: "log set_channel_names_hidden action payload",
-  }),
-});
+) => Action = /* @__PURE__ */ build(
+  "set_channel_names_hidden",
+  "setChannelNamesHidden",
+);
 
-export const setTimestampsHidden = (
+export const setTimestampsHidden: (
   payload: z.input<typeof setTimestampsHiddenPayloadZ>,
-): Action => ({
-  type: "set_timestamps_hidden",
-  setTimestampsHidden: zod.parse(setTimestampsHiddenPayloadZ, payload, {
-    label: "log set_timestamps_hidden action payload",
-  }),
-});
+) => Action = /* @__PURE__ */ build("set_timestamps_hidden", "setTimestampsHidden");
 
-export const setTimeZone = (payload: z.input<typeof setTimeZonePayloadZ>): Action => ({
-  type: "set_time_zone",
-  setTimeZone: zod.parse(setTimeZonePayloadZ, payload, {
-    label: "log set_time_zone action payload",
-  }),
-});
+export const setTimeZone: (payload: z.input<typeof setTimeZonePayloadZ>) => Action =
+  /* @__PURE__ */ build("set_time_zone", "setTimeZone");
 
-export const set = (payload: z.input<typeof setPayloadZ>): Action => ({
-  type: "set",
-  set: zod.parse(setPayloadZ, payload, {
-    label: "log set action payload",
-  }),
-});
+export const set: (payload: z.input<typeof setPayloadZ>) => Action =
+  /* @__PURE__ */ build("set", "set");
 
-export const remove = (payload: z.input<typeof removePayloadZ>): Action => ({
-  type: "remove",
-  remove: zod.parse(removePayloadZ, payload, {
-    label: "log remove action payload",
-  }),
-});
+export const remove: (payload: z.input<typeof removePayloadZ>) => Action =
+  /* @__PURE__ */ build("remove", "remove");
 
-export const insert = (payload: z.input<typeof insertPayloadZ>): Action => ({
-  type: "insert",
-  insert: zod.parse(insertPayloadZ, payload, {
-    label: "log insert action payload",
-  }),
-});
+export const insert: (payload: z.input<typeof insertPayloadZ>) => Action =
+  /* @__PURE__ */ build("insert", "insert");
 
-export const move = (payload: z.input<typeof movePayloadZ>): Action => ({
-  type: "move",
-  move: zod.parse(movePayloadZ, payload, {
-    label: "log move action payload",
-  }),
-});
+export const move: (payload: z.input<typeof movePayloadZ>) => Action =
+  /* @__PURE__ */ build("move", "move");
 
 export type HandlerResult = actions.HandlerResult<Action>;
 

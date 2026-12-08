@@ -204,105 +204,50 @@ export const actionZ: z.ZodType<Action> = z.discriminatedUnion("type", [
   z.object({ type: z.literal("move"), move: movePayloadZ }),
 ]);
 
-export const create = (payload: z.input<typeof createPayloadZ>): Action => ({
-  type: "create",
-  create: zod.parse(createPayloadZ, payload, {
-    label: "panel create action payload",
-  }),
-});
+const build = actions.createBuilder("panel", actionZ);
 
-export const setIcon = (payload: z.input<typeof setIconPayloadZ>): Action => ({
-  type: "set_icon",
-  setIcon: zod.parse(setIconPayloadZ, payload, {
-    label: "panel set_icon action payload",
-  }),
-});
+export const create: (payload: z.input<typeof createPayloadZ>) => Action =
+  /* @__PURE__ */ build("create", "create");
 
-export const setColor = (payload: z.input<typeof setColorPayloadZ>): Action => ({
-  type: "set_color",
-  setColor: zod.parse(setColorPayloadZ, payload, {
-    label: "panel set_color action payload",
-  }),
-});
+export const setIcon: (payload: z.input<typeof setIconPayloadZ>) => Action =
+  /* @__PURE__ */ build("set_icon", "setIcon");
 
-export const insertTabs = (payload: z.input<typeof insertTabsPayloadZ>): Action => ({
-  type: "insert_tabs",
-  insertTabs: zod.parse(insertTabsPayloadZ, payload, {
-    label: "panel insert_tabs action payload",
-  }),
-});
+export const setColor: (payload: z.input<typeof setColorPayloadZ>) => Action =
+  /* @__PURE__ */ build("set_color", "setColor");
 
-export const removeTab = (payload: z.input<typeof removeTabPayloadZ>): Action => ({
-  type: "remove_tab",
-  removeTab: zod.parse(removeTabPayloadZ, payload, {
-    label: "panel remove_tab action payload",
-  }),
-});
+export const insertTabs: (payload: z.input<typeof insertTabsPayloadZ>) => Action =
+  /* @__PURE__ */ build("insert_tabs", "insertTabs");
 
-export const moveTab = (payload: z.input<typeof moveTabPayloadZ>): Action => ({
-  type: "move_tab",
-  moveTab: zod.parse(moveTabPayloadZ, payload, {
-    label: "panel move_tab action payload",
-  }),
-});
+export const removeTab: (payload: z.input<typeof removeTabPayloadZ>) => Action =
+  /* @__PURE__ */ build("remove_tab", "removeTab");
 
-export const splitTab = (payload: z.input<typeof splitTabPayloadZ>): Action => ({
-  type: "split_tab",
-  splitTab: zod.parse(splitTabPayloadZ, payload, {
-    label: "panel split_tab action payload",
-  }),
-});
+export const moveTab: (payload: z.input<typeof moveTabPayloadZ>) => Action =
+  /* @__PURE__ */ build("move_tab", "moveTab");
 
-export const resizeSplit = (payload: z.input<typeof resizeSplitPayloadZ>): Action => ({
-  type: "resize_split",
-  resizeSplit: zod.parse(resizeSplitPayloadZ, payload, {
-    label: "panel resize_split action payload",
-  }),
-});
+export const splitTab: (payload: z.input<typeof splitTabPayloadZ>) => Action =
+  /* @__PURE__ */ build("split_tab", "splitTab");
 
-export const setTabResource = (
+export const resizeSplit: (payload: z.input<typeof resizeSplitPayloadZ>) => Action =
+  /* @__PURE__ */ build("resize_split", "resizeSplit");
+
+export const setTabResource: (
   payload: z.input<typeof setTabResourcePayloadZ>,
-): Action => ({
-  type: "set_tab_resource",
-  setTabResource: zod.parse(setTabResourcePayloadZ, payload, {
-    label: "panel set_tab_resource action payload",
-  }),
-});
+) => Action = /* @__PURE__ */ build("set_tab_resource", "setTabResource");
 
-export const setTabView = (payload: z.input<typeof setTabViewPayloadZ>): Action => ({
-  type: "set_tab_view",
-  setTabView: zod.parse(setTabViewPayloadZ, payload, {
-    label: "panel set_tab_view action payload",
-  }),
-});
+export const setTabView: (payload: z.input<typeof setTabViewPayloadZ>) => Action =
+  /* @__PURE__ */ build("set_tab_view", "setTabView");
 
-export const set = (payload: z.input<typeof setPayloadZ>): Action => ({
-  type: "set",
-  set: zod.parse(setPayloadZ, payload, {
-    label: "panel set action payload",
-  }),
-});
+export const set: (payload: z.input<typeof setPayloadZ>) => Action =
+  /* @__PURE__ */ build("set", "set");
 
-export const remove = (payload: z.input<typeof removePayloadZ>): Action => ({
-  type: "remove",
-  remove: zod.parse(removePayloadZ, payload, {
-    label: "panel remove action payload",
-  }),
-});
+export const remove: (payload: z.input<typeof removePayloadZ>) => Action =
+  /* @__PURE__ */ build("remove", "remove");
 
-export const insert = (payload: z.input<typeof insertPayloadZ>): Action => ({
-  type: "insert",
-  insert: zod.parse(insertPayloadZ, payload, {
-    label: "panel insert action payload",
-  }),
-});
+export const insert: (payload: z.input<typeof insertPayloadZ>) => Action =
+  /* @__PURE__ */ build("insert", "insert");
 
-export const move = (payload: z.input<typeof movePayloadZ>): Action => ({
-  type: "move",
-  move: zod.parse(movePayloadZ, payload, {
-    label: "panel move action payload",
-  }),
-});
+export const move: (payload: z.input<typeof movePayloadZ>) => Action =
+  /* @__PURE__ */ build("move", "move");
 
 export type HandlerResult = actions.HandlerResult<Action>;
 

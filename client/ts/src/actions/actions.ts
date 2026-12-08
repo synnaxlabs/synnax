@@ -324,3 +324,18 @@ export interface DispatchPayload<K, A> {
  */
 export const dispatchResZ = <A extends z.ZodType>(actionZ: A) =>
   z.object({ actions: actionZ.array().default([]) });
+
+/**
+ * createBuilder returns a function that makes the builder of one type of action. The
+ * builder parses an action that holds its payload in field with actionZ, so it throws
+ * a zod.ParseError that names label and the action type for a bad payload.
+ */
+export const createBuilder =
+  <A>(label: string, actionZ: z.ZodType<A>) =>
+  (type: string, field: string) =>
+  (payload: unknown): A =>
+    zod.parse(
+      actionZ,
+      { type, [field]: payload },
+      { label: `${label} ${type} action` },
+    );

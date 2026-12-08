@@ -31,12 +31,10 @@ export const actionZ: z.ZodType<Action> = z.discriminatedUnion("type", [
   z.object({ type: z.literal("set_username"), setUsername: setUsernamePayloadZ }),
 ]);
 
-export const setUsername = (payload: z.input<typeof setUsernamePayloadZ>): Action => ({
-  type: "set_username",
-  setUsername: zod.parse(setUsernamePayloadZ, payload, {
-    label: "password set_username action payload",
-  }),
-});
+const build = actions.createBuilder("password", actionZ);
+
+export const setUsername: (payload: z.input<typeof setUsernamePayloadZ>) => Action =
+  /* @__PURE__ */ build("set_username", "setUsername");
 
 export type HandlerResult = actions.HandlerResult<Action>;
 
