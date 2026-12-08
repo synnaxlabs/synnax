@@ -713,7 +713,7 @@ class Forwarder {
     }
 
     /// @brief opens a spool writer with the segment header of this forwarder.
-    std::pair<std::unique_ptr<spool::Writer>, x::errors::Error>
+    [[nodiscard]] std::pair<std::unique_ptr<spool::Writer>, x::errors::Error>
     open_segment(const bool held) const {
         auto [header, err] = this->segment_header();
         if (err) return {nullptr, err};
