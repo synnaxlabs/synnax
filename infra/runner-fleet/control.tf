@@ -53,7 +53,7 @@ data "aws_subnets" "control" {
   }
   filter {
     name   = "availability-zone"
-    values = ["us-east-1a"]
+    values = ["${var.region}a"]
   }
 }
 

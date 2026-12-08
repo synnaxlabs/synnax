@@ -87,6 +87,7 @@ for i in \$(seq $runners); do
     printf '%s\n' PATH=/usr/local/bin:/usr/bin:/bin \\
         ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/bin/control-clean > \$dir/.env
     chown \$user:\$user \$dir/.env
+    chmod 700 \$dir
     systemctl enable --now control-runner@\$user
 done"
 command_id=$(aws ssm send-command --instance-ids "$id" --output text \

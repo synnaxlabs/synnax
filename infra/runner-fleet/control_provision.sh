@@ -109,6 +109,7 @@ TimeoutStopSec=5min
 Restart=always
 RestartSec=10
 PrivateTmp=yes
+UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/opt/control-runners/%i /home/%i
