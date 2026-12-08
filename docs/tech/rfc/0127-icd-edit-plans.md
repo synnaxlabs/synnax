@@ -95,9 +95,14 @@ Cannot start (1)
                                    [Cancel]  [Delete field]
 ```
 
-Tasks that the user cannot see count in each group, with no name, as in a channel
-delete. When the plan fails to load, the dialog shows the error and keeps the confirm
-enabled, because the Core never refuses the save (`shared-items.md:38-40`).
+A plan that changes a task the user cannot see fails with a denial that names no task,
+as every plan does (`core/pkg/api/impact/impact.go:201-204`, `:261-264`). The apply
+fails the same way, so the plan and the apply give one answer. The ICD dispatch route
+already needs update on each task that its write changes
+(`core/pkg/api/bind/write.go:40-46`, `core/pkg/api/layer.go:1039`), so the plan refuses
+no edit that the route allows today. When the plan fails to load for another reason, the
+dialog shows the error and keeps the confirm enabled, because the Core never refuses the
+save (`shared-items.md:38-40`).
 
 ### 3.1 The plan
 
@@ -125,8 +130,9 @@ plan route binds with `bind.Read` today (`core/pkg/api/layer.go:955`), and no
 transaction can open under its snapshot (`gorp/gorp.go:86-91`). So the plan route gets a
 handler that sends the two ICD kinds to the rehearsal and the other kinds to the read,
 as the apply route builds its handler from `bind` parts
-(`core/pkg/api/impact/impact.go:316`). `bind.RehearseRetrievable` returns the response
-of the write too, not only its error. Signals and statuses go out only on a commit
+(`core/pkg/api/impact/impact.go:332`). Both routes then run `refuse` on the plan, as the
+other kinds do (`impact.go:205`). `bind.RehearseRetrievable` returns the response of the
+write too, not only its error. Signals and statuses go out only on a commit
 (`gorp/gorp.go:477-484`), so a plan changes nothing that anyone sees. The channel delete
 already relies on this for its stop rehearsal (`core/pkg/api/bind/write.go:171-185`).
 The rehearsal runs the access checks, so a plan also shows an edit that the role of the
@@ -134,8 +140,8 @@ user cannot make.
 
 To apply, the same steps run in the request's transaction through
 `bind.WriteRetrievable`, the composer checks the token, and the request commits.
-`impact.Token` hashes the change kind, the ICD, the visible entries, and the hash of the
-actions or the file (`core/pkg/service/impact/delete.go:283`).
+`impact.Token` hashes the change kind, the ICD, the entries, and the hash of the actions
+or the file (`core/pkg/service/impact/delete.go:277`).
 
 `task.Writer.Effects` takes the records that use the target and the write. It reads and
 checks the config of each before and after the write, and returns one entry per task
@@ -156,7 +162,7 @@ later plan for an enumeration or a device edit can reuse it.
 
 The precedent is the channel tree: `rename_channel` and `move_channels` are edits that
 the impact API plans and applies through `channel/tree`
-(`core/pkg/api/impact/impact.go:209-247`). The tree computes its plans from references.
+(`core/pkg/api/impact/impact.go:305-313`). The tree computes its plans from references.
 An ICD plan runs the write instead, because four integrations own what a removed part
 does to their configs (bus, HTTP, Kafka, and MQTT, each with `DetachReferences` and
 `CheckReferences`). A copy of their rules in the plan would drift.
@@ -213,15 +219,15 @@ On screen:
   numbers apply at once, as today: the Core still updates the tasks, and each task shows
   its error.
 - When the plan names a task, the plan dialog (`Impact.useDialog`,
-  `console/src/platform/impact/Dialog.tsx:1342`) shows it. When it names none, no dialog
+  `console/src/platform/impact/Dialog.tsx:1153`) shows it. When it names none, no dialog
   opens. Either way, the edit applies through `impact.apply` with the token of the plan.
   If a task starts to use the part between the plan and the apply, the Core refuses the
   token (`impact.PlanChangedError`), and the dialog opens with the new plan.
 - When the plan fails to load, the confirm stays enabled (§3.0) and sends the edit on
   the ICD dispatch route with no token, as today.
 - The plan dialog is written for channel deletes: its header, title, status text, and
-  effect words name a delete (`Dialog.tsx:82-207`, `:441-465`, `:1225`). Phase 1 takes
-  each of them from the change kind, through a `const` map keyed by kind.
+  effect words name a delete (`Dialog.tsx:81-120`, `:308-320`, `:417-428`). Phase 1
+  takes each of them from the change kind, through a `const` map keyed by kind.
 - "Delete from ICD" in a task's ICD tree (`shared-items.md:50-53`) uses the same plan.
 - `console/src/platform/icd/Confirm.tsx` goes. One dialog shows every plan.
 - `shared-items.md:33-41` changes to say this.
@@ -237,8 +243,8 @@ as today, with no ask.
 | Symbol                                                   | State  | Where                                                                     |
 | -------------------------------------------------------- | ------ | ------------------------------------------------------------------------- |
 | `impact.Plan`, `impact.Entry`, effects `drop` and `keep` | exists | `schemas/synnax/impact.oracle`                                            |
-| `impact.Token`                                           | exists | `core/pkg/service/impact/delete.go:283`                                   |
-| Impact API `Plan` and `ApplyHandler`                     | exists | `core/pkg/api/impact/impact.go:185`, `:316`                               |
+| `impact.Token`                                           | exists | `core/pkg/service/impact/delete.go:277`                                   |
+| Impact API `Plan`, `ApplyHandler`, and `refuse`          | exists | `core/pkg/api/impact/impact.go:265`, `:332`, `:205`                       |
 | Plan and apply composer for channel edits                | exists | `core/pkg/service/channel/tree`                                           |
 | `bind.RehearseRetrievable`                               | exists | `core/pkg/api/bind/write.go:175`; returns only the error today            |
 | ICD writer `Apply` and `Import`                          | exists | called at `core/pkg/api/icd/icd.go:122-124`, `:256-266`                   |
@@ -246,7 +252,7 @@ as today, with no ask.
 | `config.Store.Read`, `Check`, `Detach`                   | exists | `core/pkg/service/task/config/config.go:72-88`                            |
 | Task hooks on a target write                             | exists | `core/pkg/service/task/service.go:200-206`                                |
 | `read.DetachEach`, `write.DetachEach`                    | exists | `core/pkg/service/icd/read/detach.go:68`, `icd/write/detach.go:52`        |
-| `Impact.useDialog`                                       | exists | `console/src/platform/impact/Dialog.tsx:1342`                             |
+| `Impact.useDialog`                                       | exists | `console/src/platform/impact/Dialog.tsx:1153`                             |
 | `edit_icd`, `import_icd` change and response kinds       | NEW    | `impact_api.oracle`; its seven kinds cover only channels, groups, deletes |
 | ICD edit composer                                        | NEW    | `core/pkg/service/icd/edit`; the precedent is `channel/tree`              |
 | `task.Writer.Effects`                                    | NEW    | `core/pkg/service/task`; `targetSet` and `reportFit` write, none compares |
@@ -263,8 +269,9 @@ with no flag.
   on the plan route, the impact API, the clients, the words of the plan dialog per
   change kind, the Console ask points, and the `shared-items.md` change. Specs:
   `Effects` per effect and with none; a plan leaves no signal, status, or config change
-  behind; a plan of an edit that the role cannot make shows the denial; a stale token is
-  refused; each Console ask point against a live Core.
+  behind; a plan of an edit that the role cannot make shows the denial; a plan that
+  changes a task the user cannot see fails with a denial that names no task, and so does
+  its apply; a stale token is refused; each Console ask point against a live Core.
 - **Phase 2: Where used per part.** The schema fields, in `icd.oracle` and in the
   current version file `versions/icd/v1.oracle`, which redeclares `ICD.uses` the same
   way. Then the hook, the helpers, the four integrations, the retrieve, and the Console
