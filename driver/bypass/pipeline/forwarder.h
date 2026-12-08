@@ -969,15 +969,17 @@ class Forwarder {
         return {std::nullopt, x::errors::NIL};
     }
 
-    /// @brief finds the start of the Core writer after a gap: the first timestamp of
-    /// the next frame it sends, or zero when that frame has none. Waits for a frame
-    /// when none is queued.
+    /// @brief finds the start of the next Core writer: the first timestamp of the
+    /// oldest outage frame. With none, it waits for the next frame if wait is true,
+    /// and returns zero if not. Zero also when the frame has no timestamp.
     /// @returns nullopt once close() begins. SPILL_UNREAD when a segment before the
     /// frame cannot be read yet. The error of segment_header.
-    std::pair<std::optional<x::telem::TimeStamp>, x::errors::Error> gap_start() {
+    std::pair<std::optional<x::telem::TimeStamp>, x::errors::Error>
+    writer_start(const bool wait) {
         this->end_segment();
         if (auto [start, err] = this->peek(this->outage); start || err)
             return {start, err};
+        if (!wait) return {x::telem::TimeStamp(0), x::errors::NIL};
         size_t next = 0;
         while (true) {
             std::shared_ptr<Spill> run;
@@ -1268,10 +1270,11 @@ class Forwarder {
         while (true) {
             this->report();
             auto config = this->config;
-            // The writer starts after the segment it gave to the drainer, so the
-            // drainer can write the segment without an overlap.
-            if (this->gap) {
-                const auto [start, err] = this->gap_start();
+            // The writer starts at the oldest outage frame, so its claim covers the
+            // replay. After a segment that it gave to the drainer, it starts at the
+            // next frame, so the drainer can write the segment in the gap.
+            if (this->spool != nullptr) {
+                const auto [start, err] = this->writer_start(this->gap);
                 if (err) {
                     if (this->wait(err)) continue;
                     return;
