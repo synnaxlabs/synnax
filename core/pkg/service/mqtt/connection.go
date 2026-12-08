@@ -39,8 +39,6 @@ import (
 )
 
 const (
-	// operationTimeout bounds one connect, subscribe, unsubscribe, or publish.
-	operationTimeout = 10 * time.Second
 	// maxReconnectInterval caps the backoff between connection attempts.
 	maxReconnectInterval = 30 * time.Second
 	// disconnectQuiesce is the time a client gets to finish its work on disconnect.
@@ -89,6 +87,8 @@ type subscription struct {
 // connects again after a loss, subscribes again after each connect, and gives each
 // attachment its own bounded queue. Safe for concurrent use.
 type connection struct {
+	// operationTimeout bounds one subscribe, unsubscribe, or publish.
+	operationTimeout time.Duration
 	// rebirths wakes the connect loop to send the rebirth requests of the host session.
 	rebirths  chan struct{}
 	newClient clientFactory
@@ -134,12 +134,14 @@ type connection struct {
 func newConnection(
 	ins alamos.Instrumentation,
 	rebirthInterval time.Duration,
+	operationTimeout time.Duration,
 	newClient clientFactory,
 ) *connection {
 	c := &connection{
-		ins:       ins,
-		newClient: newClient,
-		rebirths:  make(chan struct{}, 1),
+		ins:              ins,
+		operationTimeout: operationTimeout,
+		newClient:        newClient,
+		rebirths:         make(chan struct{}, 1),
 	}
 	c.mu.host = sparkplug.NewHost(rebirthInterval)
 	c.mu.nodes = make(map[sparkplug.NodeID]set.Set[*attachment])
@@ -209,7 +211,8 @@ func (c *connection) run(ctx context.Context, cfg clientConfig, settle func()) {
 	// connect carry the same timestamp.
 	var stateStamp telem.TimeStamp
 	reconnect(ctx, c.ins, reconnectHooks{
-		newClient: c.newClient,
+		newClient:        c.newClient,
+		operationTimeout: cfg.operationTimeout,
 		options: func() *paho.ClientOptions {
 			stateStamp = telem.Now()
 			return withStateWill(newClientOptions(cfg), cfg.hostID, stateStamp).
@@ -246,6 +249,8 @@ func (c *connection) run(ctx context.Context, cfg clientConfig, settle func()) {
 // reconnectHooks are the parts of one reconnecting client that differ by use.
 type reconnectHooks struct {
 	newClient clientFactory
+	// operationTimeout bounds each publish of a connected client.
+	operationTimeout time.Duration
 	// options builds the options of one connection attempt.
 	options func() *paho.ClientOptions
 	// serve uses one connected client until ctx is cancelled or lost fires.
@@ -268,7 +273,9 @@ func reconnect(ctx context.Context, ins alamos.Instrumentation, hooks reconnectH
 		return
 	}
 	for {
-		client, disconnect, err := open(ctx, ins, hooks.newClient, hooks.options())
+		client, disconnect, err := open(
+			ctx, ins, hooks.newClient, hooks.options(), hooks.operationTimeout,
+		)
 		if ctx.Err() != nil {
 			if err == nil {
 				disconnect()
@@ -353,7 +360,11 @@ func (c *connection) publishState(
 		return
 	}
 	pub := sparkplug.EncodeState(hostID, online, stamp)
-	err := wait(ctx, client.Publish(pub.Topic, pub.QoS, pub.Retained, pub.Payload))
+	err := wait(
+		ctx,
+		client.Publish(pub.Topic, pub.QoS, pub.Retained, pub.Payload),
+		c.operationTimeout,
+	)
 	if err != nil && ctx.Err() == nil {
 		c.ins.L.Warn("failed to publish the Sparkplug B STATE message", zap.Error(err))
 	}
@@ -375,7 +386,11 @@ func (c *connection) requestRebirth(
 ) {
 	pub, err := sparkplug.EncodeRebirth(node, telem.Now())
 	if err == nil {
-		err = wait(ctx, client.Publish(pub.Topic, pub.QoS, pub.Retained, pub.Payload))
+		err = wait(
+			ctx,
+			client.Publish(pub.Topic, pub.QoS, pub.Retained, pub.Payload),
+			c.operationTimeout,
+		)
 	}
 	if err != nil && ctx.Err() == nil {
 		c.ins.L.Warn(
@@ -407,7 +422,7 @@ func (c *connection) setClient(ctx context.Context, client paho.Client) error {
 		return nil
 	}
 	token := client.SubscribeMultiple(filters, nil)
-	err := wait(ctx, token)
+	err := wait(ctx, token, c.operationTimeout)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err != nil {
@@ -703,7 +718,7 @@ func (a *attachment) subscribe(ctx context.Context, filter string, qos byte) err
 		return refused
 	}
 	token := client.Subscribe(filter, qos, nil)
-	if err := wait(ctx, token); err != nil {
+	if err := wait(ctx, token, c.operationTimeout); err != nil {
 		return err
 	}
 	c.mu.Lock()
@@ -732,7 +747,8 @@ func (a *attachment) publish(
 	if client == nil {
 		return errNotConnected
 	}
-	if err := wait(ctx, client.Publish(topic, qos, retained, payload)); err != nil {
+	token := client.Publish(topic, qos, retained, payload)
+	if err := wait(ctx, token, c.operationTimeout); err != nil {
 		return errors.Mark(err, driver.ErrTemporary)
 	}
 	return nil
@@ -767,9 +783,10 @@ func (a *attachment) close() (unused bool) {
 	unused = len(c.mu.attachments) == 0
 	c.mu.Unlock()
 	if len(orphaned) > 0 && client != nil && !unused {
-		ctx, cancel := context.WithTimeout(context.Background(), operationTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), c.operationTimeout)
 		defer cancel()
-		if err := wait(ctx, client.Unsubscribe(orphaned...)); err != nil {
+		token := client.Unsubscribe(orphaned...)
+		if err := wait(ctx, token, c.operationTimeout); err != nil {
 			c.ins.L.Warn("failed to unsubscribe", zap.Error(err))
 		}
 	}
@@ -809,8 +826,8 @@ func refusal(refused set.Set[string], filter string) error {
 
 // waitSubscribe blocks like wait for a subscribe token, and then returns the refusal of
 // each filter that the broker refused.
-func waitSubscribe(ctx context.Context, token paho.Token) error {
-	if err := wait(ctx, token); err != nil {
+func waitSubscribe(ctx context.Context, token paho.Token, timeout time.Duration) error {
+	if err := wait(ctx, token, timeout); err != nil {
 		return err
 	}
 	refused := refusedFilters(token)
@@ -823,7 +840,9 @@ func waitSubscribe(ctx context.Context, token paho.Token) error {
 
 type session struct {
 	paho.Client
-	lost chan error
+	// timeout bounds the wait of each publish for the broker.
+	timeout time.Duration
+	lost    chan error
 	// ended closes when the connection drops or close runs.
 	ended chan struct{}
 	end   func()
@@ -834,13 +853,18 @@ type session struct {
 	calls sync.RWMutex
 }
 
-func newSession(newClient clientFactory, opts *paho.ClientOptions) *session {
+func newSession(
+	newClient clientFactory,
+	opts *paho.ClientOptions,
+	timeout time.Duration,
+) *session {
 	ended := make(chan struct{})
 	s := &session{
-		lost:  make(chan error, 1),
-		ended: ended,
-		end:   sync.OnceFunc(func() { close(ended) }),
-		over:  &delivery{done: ended, err: errNotConnected},
+		timeout: timeout,
+		lost:    make(chan error, 1),
+		ended:   ended,
+		end:     sync.OnceFunc(func() { close(ended) }),
+		over:    &delivery{done: ended, err: errNotConnected},
 	}
 	s.Client = newClient(opts.SetConnectionLostHandler(
 		func(_ paho.Client, err error) {
@@ -874,7 +898,7 @@ func (s *session) Publish(
 		// leave its token incomplete for good.
 		token := s.Client.Publish(topic, qos, retained, payload)
 		close(queued)
-		timer := time.NewTimer(operationTimeout)
+		timer := time.NewTimer(s.timeout)
 		defer timer.Stop()
 		select {
 		case <-token.Done():
@@ -928,9 +952,9 @@ func (d *delivery) Done() <-chan struct{} { return d.done }
 // Error implements paho.Token.
 func (d *delivery) Error() error { return d.err }
 
-// wait blocks until token completes, ctx is cancelled, or operationTimeout passes.
-func wait(ctx context.Context, token paho.Token) error {
-	timer := time.NewTimer(operationTimeout)
+// wait blocks until token completes, ctx is cancelled, or timeout passes.
+func wait(ctx context.Context, token paho.Token, timeout time.Duration) error {
+	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {
 	case <-token.Done():
@@ -951,8 +975,11 @@ type pool struct {
 	// rebirthInterval is the shortest time between two Sparkplug B rebirth requests to
 	// one edge node.
 	rebirthInterval time.Duration
-	newClient       clientFactory
-	mu              sync.Mutex
+	// operationTimeout bounds one connect, subscribe, unsubscribe, or publish of each
+	// connection.
+	operationTimeout time.Duration
+	newClient        clientFactory
+	mu               sync.Mutex
 }
 
 func newPool(
@@ -960,15 +987,17 @@ func newPool(
 	db *gorp.DB,
 	devices *device.Service,
 	rebirthInterval time.Duration,
+	operationTimeout time.Duration,
 	newClient clientFactory,
 ) *pool {
 	return &pool{
-		ins:             ins,
-		db:              db,
-		devices:         devices,
-		conns:           make(map[device.Key]*connection),
-		rebirthInterval: rebirthInterval,
-		newClient:       newClient,
+		ins:              ins,
+		db:               db,
+		devices:          devices,
+		conns:            make(map[device.Key]*connection),
+		rebirthInterval:  rebirthInterval,
+		operationTimeout: operationTimeout,
+		newClient:        newClient,
 	}
 }
 
@@ -1008,7 +1037,9 @@ func (p *pool) connection(key device.Key) *connection {
 	defer p.mu.Unlock()
 	conn, ok := p.conns[key]
 	if !ok {
-		conn = newConnection(p.ins.Child(key), p.rebirthInterval, p.newClient)
+		conn = newConnection(
+			p.ins.Child(key), p.rebirthInterval, p.operationTimeout, p.newClient,
+		)
 		p.conns[key] = conn
 	}
 	return conn
@@ -1096,7 +1127,7 @@ func (p *pool) refresh(
 	if err != nil {
 		return err
 	}
-	cfg, err := newClientSettings(dev, props)
+	cfg, err := newClientSettings(dev, props, p.operationTimeout)
 	if err != nil || conn.current(cfg) {
 		return err
 	}
@@ -1145,8 +1176,8 @@ func newClientOptions(cfg clientConfig) *paho.ClientOptions {
 		SetCleanSession(true).
 		SetAutoReconnect(false).
 		SetConnectRetry(false).
-		SetConnectTimeout(operationTimeout).
-		SetWriteTimeout(operationTimeout)
+		SetConnectTimeout(cfg.operationTimeout).
+		SetWriteTimeout(cfg.operationTimeout)
 }
 
 // open connects a new client with opts. It makes one attempt, and cancelling ctx
@@ -1156,6 +1187,7 @@ func open(
 	ins alamos.Instrumentation,
 	newClient clientFactory,
 	opts *paho.ClientOptions,
+	operationTimeout time.Duration,
 ) (client *session, disconnect func(), err error) {
 	netCtx, closeNet := context.WithCancel(context.Background())
 	opts.SetCustomOpenConnectionFn(
@@ -1163,7 +1195,7 @@ func open(
 			return dial(netCtx, ins, uri, opts)
 		},
 	)
-	client = newSession(newClient, opts)
+	client = newSession(newClient, opts, operationTimeout)
 	disconnect = func() {
 		client.Disconnect(uint(disconnectQuiesce.Milliseconds()))
 		closeNet()

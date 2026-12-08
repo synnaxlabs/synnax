@@ -168,7 +168,8 @@ func browseNodes(
 	for _, f := range filters {
 		subs[f] = 0
 	}
-	if err = waitSubscribe(ctx, client.SubscribeMultiple(subs, nil)); err != nil {
+	token := client.SubscribeMultiple(subs, nil)
+	if err = waitSubscribe(ctx, token, cfg.operationTimeout); err != nil {
 		return nil, err
 	}
 	timer := time.NewTimer(duration)
@@ -247,7 +248,8 @@ func browseTags(
 	for _, filter := range node.Filters() {
 		filters[filter] = 0
 	}
-	if err = waitSubscribe(ctx, client.SubscribeMultiple(filters, nil)); err != nil {
+	token := client.SubscribeMultiple(filters, nil)
+	if err = waitSubscribe(ctx, token, cfg.operationTimeout); err != nil {
 		return nil, err
 	}
 	rebirth, err := sparkplug.EncodeRebirth(node, telem.Now())
@@ -256,7 +258,7 @@ func browseTags(
 	}
 	if err = wait(ctx, client.Publish(
 		rebirth.Topic, rebirth.QoS, rebirth.Retained, rebirth.Payload,
-	)); err != nil {
+	), cfg.operationTimeout); err != nil {
 		return nil, err
 	}
 	tags, born, err := collectBirths(ctx, births, node, duration)

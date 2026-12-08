@@ -78,7 +78,7 @@ func (s *scanner) test(ctx context.Context, args testConnectionArgs) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := newClientConfigOf(dev, props)
+	cfg, err := newClientConfigOf(dev, props, s.operationTimeout)
 	if err != nil {
 		return err
 	}
@@ -128,7 +128,7 @@ func dialBroker(ctx context.Context, cfg clientConfig) error {
 		return err
 	}
 	addr := u.Host
-	dialCtx, cancel := context.WithTimeout(ctx, operationTimeout)
+	dialCtx, cancel := context.WithTimeout(ctx, cfg.operationTimeout)
 	defer cancel()
 	conn, err := proxy.Dial(dialCtx, "tcp", addr)
 	if err != nil {
@@ -161,7 +161,9 @@ func connect(
 ) (*session, func(), error) {
 	err := dialBroker(ctx, cfg)
 	if err == nil {
-		client, disconnect, oErr := open(ctx, ins, paho.NewClient, opts)
+		client, disconnect, oErr := open(
+			ctx, ins, paho.NewClient, opts, cfg.operationTimeout,
+		)
 		if oErr == nil {
 			return client, disconnect, nil
 		}
@@ -582,7 +584,8 @@ func (s *scanner) listen(
 		subs[f] = 0
 	}
 	start := time.Now()
-	if err = waitSubscribe(ctx, client.SubscribeMultiple(subs, nil)); err != nil {
+	token := client.SubscribeMultiple(subs, nil)
+	if err = waitSubscribe(ctx, token, cfg.operationTimeout); err != nil {
 		return 0, err
 	}
 	subscribed := time.Now()

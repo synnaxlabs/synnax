@@ -102,6 +102,8 @@ type clientConfig struct {
 	username  string
 	password  string
 	keepAlive time.Duration
+	// operationTimeout bounds one connect, subscribe, unsubscribe, or publish.
+	operationTimeout time.Duration
 }
 
 // settingsFailure returns the failure of broker settings that are not valid, for err,
@@ -126,20 +128,27 @@ func parseProperties(dev device.Device) (properties, error) {
 }
 
 // newClientConfig parses and validates the properties of dev, and loads the TLS files
-// that they name. It returns a driver.Failure when the properties are not valid or a
-// file fails to load.
-func newClientConfig(dev device.Device) (clientConfig, error) {
+// that they name. Each operation of the client gets operationTimeout. It returns a
+// driver.Failure when the properties are not valid or a file fails to load.
+func newClientConfig(
+	dev device.Device,
+	operationTimeout time.Duration,
+) (clientConfig, error) {
 	props, err := parseProperties(dev)
 	if err != nil {
 		return clientConfig{}, err
 	}
-	return newClientConfigOf(dev, props)
+	return newClientConfigOf(dev, props, operationTimeout)
 }
 
 // newClientConfigOf validates props, the decoded properties of dev, and returns the
 // config of its client.
-func newClientConfigOf(dev device.Device, props properties) (clientConfig, error) {
-	cfg, err := newClientSettings(dev, props)
+func newClientConfigOf(
+	dev device.Device,
+	props properties,
+	operationTimeout time.Duration,
+) (clientConfig, error) {
+	cfg, err := newClientSettings(dev, props, operationTimeout)
 	if err != nil {
 		return clientConfig{}, err
 	}
@@ -152,7 +161,11 @@ func newClientConfigOf(dev device.Device, props properties) (clientConfig, error
 // newClientSettings validates props, the decoded properties of dev, and returns the
 // config of its client with no TLS config. It reads no files. It returns a
 // driver.Failure when props are not valid.
-func newClientSettings(dev device.Device, props properties) (clientConfig, error) {
+func newClientSettings(
+	dev device.Device,
+	props properties,
+	operationTimeout time.Duration,
+) (clientConfig, error) {
 	v := validate.New("mqtt.properties")
 	v.Ternary("location", dev.Location == "", "the broker has no host")
 	v.Ternary(
@@ -177,11 +190,12 @@ func newClientSettings(dev device.Device, props properties) (clientConfig, error
 		return clientConfig{}, settingsFailure(err)
 	}
 	cfg := clientConfig{
-		hostID:    props.Sparkplug.HostID,
-		clientID:  props.ClientID,
-		username:  props.Username,
-		password:  props.Password,
-		keepAlive: defaultKeepAlive,
+		hostID:           props.Sparkplug.HostID,
+		clientID:         props.ClientID,
+		username:         props.Username,
+		password:         props.Password,
+		keepAlive:        defaultKeepAlive,
+		operationTimeout: operationTimeout,
 	}
 	if cfg.clientID == "" {
 		cfg.clientID = deriveClientID(dev.Key)
