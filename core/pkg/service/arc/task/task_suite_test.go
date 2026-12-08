@@ -25,10 +25,6 @@ func TestArcTask(t *testing.T) {
 	RunSpecs(t, "Service Arc Task Suite", SuiteConfig())
 }
 
-var _ = BeforeSuite(func() {
-	ShouldNotLeakGoroutines()
-})
-
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var testSubject = control.Subject{Name: "test_writer"}
