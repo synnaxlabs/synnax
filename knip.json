@@ -49,7 +49,6 @@
       "project": ["src/**/*.ts!"]
     },
     "console": {
-      "entry": ["src/flags/flags.ts!"],
       "project": ["src/**/*.{ts,tsx}!"],
       "ignoreIssues": {
         "src/app/nav/{bar,drawer}/{Bottom,Left,Top}.tsx": ["exports"],
