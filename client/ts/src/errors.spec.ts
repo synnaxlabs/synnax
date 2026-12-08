@@ -29,6 +29,7 @@ import {
   MultipleFoundError,
   NotCachedError,
   NotFoundError,
+  PasswordExistsError,
   PathError,
   ProviderLinkedError,
   QueryError,
@@ -132,6 +133,12 @@ describe("error", () => {
     test("round trips a repeated username as an auth error", () => {
       const decoded = errors.decode(errors.encode(new RepeatedUsernameError("taken")));
       expect(RepeatedUsernameError.matches(decoded)).toBe(true);
+      expect(AuthError.matches(decoded)).toBe(true);
+    });
+
+    test("round trips an existing password as an auth error", () => {
+      const decoded = errors.decode(errors.encode(new PasswordExistsError("set")));
+      expect(PasswordExistsError.matches(decoded)).toBe(true);
       expect(AuthError.matches(decoded)).toBe(true);
     });
 

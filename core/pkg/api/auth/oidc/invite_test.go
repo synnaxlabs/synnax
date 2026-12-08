@@ -440,7 +440,7 @@ var _ = Describe("OIDC invites", func() {
 				),
 			).
 				Error().
-				To(MatchError(validate.ErrValidation))
+				To(MatchError(auth.ErrPasswordExists))
 			Expect(retrieve(ctx)).To(HaveLen(1))
 			logIn(ctx, passwordProof(carol.Name, "p"))
 		})

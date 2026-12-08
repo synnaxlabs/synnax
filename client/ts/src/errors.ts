@@ -78,6 +78,9 @@ export class InvalidCredentialsError extends AuthError.sub("invalid-credentials"
 /** Raised when another user already holds a username. */
 export class RepeatedUsernameError extends AuthError.sub("repeated-username") {}
 
+/** Raised when a user that already has a password is given a first one. */
+export class PasswordExistsError extends AuthError.sub("password_exists") {}
+
 /** Raised when a request or login has no credentials, API key, token, or cookie. */
 export class MissingCredentialsError extends AuthError.sub("missing_credentials") {}
 
@@ -193,6 +196,8 @@ const decode = (payload: errors.Payload): Error | null => {
       return new InvalidCredentialsError(payload.data);
     if (payload.type.startsWith(RepeatedUsernameError.TYPE))
       return new RepeatedUsernameError(payload.data);
+    if (payload.type.startsWith(PasswordExistsError.TYPE))
+      return new PasswordExistsError(payload.data);
     if (payload.type.startsWith(MissingCredentialsError.TYPE))
       return new MissingCredentialsError(payload.data);
     if (payload.type.startsWith(APIKeyUnavailableError.TYPE))

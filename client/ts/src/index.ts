@@ -55,6 +55,7 @@ export {
   MultipleFoundError,
   NotCachedError,
   NotFoundError,
+  PasswordExistsError,
   PathError,
   PlanChangedError,
   ProviderLinkedError,

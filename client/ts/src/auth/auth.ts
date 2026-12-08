@@ -224,8 +224,9 @@ export interface RedeemInviteWithPasswordParams extends Omit<
  * @throws {InvalidCredentialsError} when the token is unknown, used, or expired.
  * @throws {RepeatedUsernameError} when another user or the Core's root user has the
  * username.
- * @throws {ValidationError} when the Core does not accept the password method, a
- * credential is empty, or the user already has a password.
+ * @throws {PasswordExistsError} when the user already has a password.
+ * @throws {ValidationError} when the Core does not accept the password method or a
+ * credential is empty.
  * @throws {Unreachable} if the Core cannot be reached.
  */
 export const redeemInviteWithPassword = async (
