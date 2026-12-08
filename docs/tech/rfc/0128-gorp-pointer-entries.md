@@ -114,8 +114,9 @@ Gorp-only fix would rename those stored channels.
   rejected candidates decode into one scratch value, as `Iterator.Value` does on `main`
   (`gorp/reader.go:163`). On `main`, count and exists by keys build a slice of the key
   count (`gorp/retrieve.go:298`, `:345`); Phase 4 drops it when the query has no
-  validator. With a validator, count and exists keep their matches on the keys path
-  (`:517`) and the scan path (`:371`), and a Phase 4 spec covers both. Gorp zeroes the
+  validator. With a validator, they keep their matches on the keys path (`:517`), the
+  count scan (`countScan`, `:371`), and the exists scan, which binds one entry and sets
+  a limit of 1 (`:308-314`). A Phase 4 spec covers each of the three. Gorp zeroes the
   scratch value before each decode, because a generated decoder leaves an absent
   optional field as it was (`core/pkg/service/channel/versions/v2/codec.gen.go:99`). A
   spec rejects a candidate with an optional field set, then keeps one without it, and
