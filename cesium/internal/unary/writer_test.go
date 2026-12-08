@@ -1182,6 +1182,70 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					},
 				)
 				Specify(
+					"Held commit of the samples of two writers that write the data "+
+						"channel alone after an earlier domain ended",
+					func(ctx SpecContext) {
+						iw := MustSucceed(indexDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						align, _ := MustSucceed2(iw.WriteUnless(
+							telem.NewSeriesSecondsTSV(10, 11, 12, 20, 21),
+							nil,
+						))
+						MustSucceed(iw.Commit(ctx))
+						Expect(iw.Close()).To(Succeed())
+						w1 := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						w2 := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 20 * telem.SecondTS,
+						}))
+						MustSucceed2(w1.WriteAtUnless(
+							telem.NewSeries([]int64{0, 1, 2}),
+							align,
+							12*telem.SecondTS,
+							nil,
+						))
+						left, skipped := MustSucceed2(w1.CommitHeldUnless(
+							ctx,
+							12*telem.SecondTS+1,
+							nil,
+							nil,
+						))
+						Expect(left).To(BeFalse())
+						Expect(skipped).To(BeFalse())
+						Expect(MustSucceed(w1.EndDomainUnless(ctx, nil))).To(BeFalse())
+						w1.SetDomainStart(20 * telem.SecondTS)
+						MustSucceed2(w1.WriteAtUnless(
+							telem.NewSeries([]int64{3}),
+							align.AddSamples(3),
+							0,
+							nil,
+						))
+						MustSucceed2(w2.WriteAtUnless(
+							telem.NewSeries([]int64{4}),
+							align.AddSamples(4),
+							0,
+							nil,
+						))
+						left, skipped = MustSucceed2(w1.CommitHeldUnless(
+							ctx,
+							20*telem.SecondTS+1,
+							nil,
+							nil,
+						))
+						Expect(left).To(BeFalse())
+						Expect(skipped).To(BeFalse())
+						Expect(w2.Close()).To(Succeed())
+						Expect(w1.Close()).To(Succeed())
+						Expect(MustSucceed(hasDataFor(
+							ctx,
+							dataDB,
+							(21 * telem.SecondTS).Range(21*telem.SecondTS+1),
+						))).To(BeTrue())
+					},
+				)
+				Specify(
 					"Commit end after a control handoff",
 					func(ctx SpecContext) {
 						Expect(unary.Write(
