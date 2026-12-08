@@ -18,10 +18,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/fault"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/query"
@@ -71,15 +69,14 @@ var _ = Describe("Check: a failed unlink of a dead segment across starts", func(
 		"next start fails the clean again, and clear it at a start whose orphan "+
 		"pass removes the file", func(ctx SpecContext) {
 		const other, idx, data cesium.ChannelKey = 1, 2, 3
-		node := testutil.NewNode(ctx)
-		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		store := openStore(ctx)
 		// faults returns the keys of the storage fault statuses that name data.
 		faults := func() []string {
 			GinkgoHelper()
 			var all []status.Status[any]
-			Expect(layer.Status.NewRetrieve[any]().
+			Expect(store.statuses.NewRetrieve[any]().
 				Entries(&all).
-				Exec(ctx, node.DB)).To(Succeed())
+				Exec(ctx, store.db)).To(Succeed())
 			var keys []string
 			for _, st := range all {
 				if strings.HasPrefix(st.Key, "storage_fault/") &&
@@ -95,10 +92,10 @@ var _ = Describe("Check: a failed unlink of a dead segment across starts", func(
 		// described returns the description of the status of key.
 		described := func(key string) (string, error) {
 			var st status.Status[any]
-			err := layer.Status.NewRetrieve[any]().
+			err := store.statuses.NewRetrieve[any]().
 				Where(status.MatchKeys[any](key)).
 				Entry(&st).
-				Exec(ctx, node.DB)
+				Exec(ctx, store.db)
 			return st.Description, err
 		}
 		// segs returns the number of segment files of data in fs.
@@ -126,7 +123,7 @@ var _ = Describe("Check: a failed unlink of a dead segment across starts", func(
 				cesium.WithErrorHandler(reporter.Handle),
 			))
 			stopDB := StartRun(db.Run)
-			reporter.Bind(node.DB, layer.Status)
+			reporter.Bind(store.db, store.statuses)
 			return db, func() {
 				stopDB()
 				Expect(db.Close()).To(Succeed())
