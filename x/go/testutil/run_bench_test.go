@@ -41,6 +41,7 @@ func BenchmarkGoRun(b *testing.B) {
 					for range children {
 						g.Go(func() { <-ctx.Done() })
 					}
+					<-ctx.Done()
 					g.Wait()
 					return nil
 				}
