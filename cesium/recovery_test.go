@@ -81,17 +81,17 @@ var _ = Describe("Recovery", func() {
 	frameStarts := func() []int64 {
 		GinkgoHelper()
 		var starts []int64
-		for end := int64(log.FramesStart); ; {
-			off := end
+		for off := int64(log.FramesStart); ; {
 			size, ok := log.FrameSize(frameHeader(off))
 			if !ok {
-				off = (end + log.BlockSize - 1) &^ (log.BlockSize - 1)
-				if size, ok = log.FrameSize(frameHeader(off)); !ok {
+				next := (off + log.BlockSize - 1) &^ (log.BlockSize - 1)
+				if size, ok = log.FrameSize(frameHeader(next)); !ok {
 					return starts
 				}
+				off = next
 			}
 			starts = append(starts, off)
-			end = off + int64(size)
+			off += int64(size)
 		}
 	}
 	flip := func(off int64) {

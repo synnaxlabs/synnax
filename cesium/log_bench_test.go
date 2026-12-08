@@ -54,7 +54,8 @@ func BenchmarkCommitPointerLog(b *testing.B) {
 // open replays is what it measures.
 func BenchmarkOpenPointerLog(b *testing.B) {
 	mem := xfs.NewMem()
-	commits := fillBenchLog(b, mem, log.FileSize/4*3-1<<20)
+	const at = log.FileSize/4*3 - 1<<20
+	commits := fillBenchLog(b, mem, at)
 	dir := b.TempDir()
 	disk, err := xfs.Default.Sub(dir)
 	if err != nil {
@@ -91,21 +92,8 @@ func fillBenchLog(b *testing.B, fsys xfs.FS, at int64) int {
 		b.Fatal(err)
 	}
 	stop := testutil.GoRun(b.Context(), db.Run)
-	if err = db.CreateChannel(b.Context(), cesium.Channel{
-		Key:      1,
-		IsIndex:  true,
-		DataType: telem.TimestampT,
-	}); err != nil {
-		b.Fatal(err)
-	}
-	w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
-		Channels: []cesium.ChannelKey{1},
-		Clock:    1,
-		Start:    telem.SecondTS,
-	})
-	if err != nil {
-		b.Fatal(err)
-	}
+	keys := createIndexedChannels(b, db, 1, 0)
+	w := openClockWriters(b, db, keys, 1, 0)[0]
 	file, err := fsys.Open(log.Name(1), os.O_RDONLY)
 	if err != nil {
 		b.Fatal(err)
@@ -120,7 +108,7 @@ func fillBenchLog(b *testing.B, fsys xfs.FS, at int64) int {
 	i := 0
 	for ; !reached(); i++ {
 		if _, _, err = w.Write(b.Context(), telem.MultiFrame(
-			[]cesium.ChannelKey{1},
+			keys,
 			[]telem.Series{telem.NewSeriesV(telem.SecondTS + telem.TimeStamp(i))},
 		), nil); err != nil {
 			b.Fatal(err)
