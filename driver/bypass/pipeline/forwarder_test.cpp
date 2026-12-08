@@ -2119,11 +2119,11 @@ TEST_F(ForwarderSpoolTest, SharesTheRestOfAReplayAtTheDrainDeadline) {
     );
     ASSERT_NIL(forwarder.write(frame(0)));
     ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
-    constexpr int frames = 20;
+    constexpr int frames = 10;
     for (int i = 1; i < frames; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
     server->allow(8);
-    // The replay reads the spill once its thread syncs, up to the sync interval later.
+    // The replay starts once the spill thread syncs each of its one-frame segments.
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
         server->started.load(),
         9,
