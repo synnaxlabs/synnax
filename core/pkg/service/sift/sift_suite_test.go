@@ -191,7 +191,7 @@ func advanceUntil(clock *timetestutil.Clock, check func(g Gomega)) AsyncAssertio
 	return Eventually(func(g Gomega) {
 		clock.Advance(time.Hour)
 		check(g)
-	})
+	}).WithTimeout(10 * time.Second)
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

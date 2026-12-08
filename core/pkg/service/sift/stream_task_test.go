@@ -827,7 +827,8 @@ var _ = Describe("Stream task", func() {
 
 	It("Should warn while Sift is down and clear the warning once it recovers",
 		func(ctx SpecContext) {
-			f = MustOpen(sift.OpenFactory(defaultRetryConfig()))
+			clock := timetestutil.NewClock(time.Now())
+			f = MustOpen(sift.OpenFactory(heldRetryConfig(clock)))
 			start(ctx, streamConfig())
 			send(ctx, 1)
 			Eventually(values).Should(ConsistOf(1.0))
@@ -838,9 +839,10 @@ var _ = Describe("Stream task", func() {
 				HaveField("Message", "Failed to send data to Sift"),
 				HaveField("Description", ContainSubstring("Sift is down")),
 			))
-			Eventually(taskStatus).WithArguments(ctx, t).
-				WithTimeout(5 * time.Second).
-				Should(HaveField("Variant", status.VariantSuccess))
+			advanceUntil(clock, func(g Gomega) {
+				g.Expect(taskStatus(ctx, t)).
+					To(HaveField("Variant", status.VariantSuccess))
+			}).Should(Succeed())
 			Expect(values()).To(ConsistOf(1.0, 2.0))
 		})
 
@@ -906,7 +908,8 @@ var _ = Describe("Stream task", func() {
 
 	It("Should clear the warning once Sift answers a task with nothing to send",
 		func(ctx SpecContext) {
-			f = MustOpen(sift.OpenFactory(defaultRetryConfig()))
+			clock := timetestutil.NewClock(time.Now())
+			f = MustOpen(sift.OpenFactory(heldRetryConfig(clock)))
 			server.FailConfigs(grpcstatus.Error(codes.Unavailable, "Sift is down"))
 			t.Config = toJSON(streamConfig())
 			dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
@@ -914,9 +917,10 @@ var _ = Describe("Stream task", func() {
 			StartRun(dt.Run)
 			Eventually(taskStatus).WithArguments(ctx, t).
 				Should(HaveField("Message", "Failed to send data to Sift"))
-			Eventually(taskStatus).WithArguments(ctx, t).
-				WithTimeout(5 * time.Second).
-				Should(HaveField("Variant", status.VariantSuccess))
+			advanceUntil(clock, func(g Gomega) {
+				g.Expect(taskStatus(ctx, t)).
+					To(HaveField("Variant", status.VariantSuccess))
+			}).Should(Succeed())
 			Expect(server.Streams()).To(BeZero())
 		})
 
