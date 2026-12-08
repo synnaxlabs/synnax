@@ -55,6 +55,11 @@ type RouterConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 1 MiB.
 	StreamPartSize int
+	// RequestSizeLimit is the largest unary request body in bytes that the router reads
+	// when it serves net/http. A larger body gets a 413.
+	//
+	// [OPTIONAL] - Defaults to 4 MiB.
+	RequestSizeLimit int64
 }
 
 var _ config.Config[RouterConfig] = RouterConfig{}
@@ -64,6 +69,7 @@ func (r RouterConfig) Validate() error {
 	v := validate.New("http.router")
 	v.NotNil("errors", r.Errors)
 	v.Positive("stream_part_size", r.StreamPartSize)
+	v.Positive("request_size_limit", r.RequestSizeLimit)
 	return v.Error()
 }
 
@@ -78,6 +84,7 @@ func (r RouterConfig) Override(other RouterConfig) RouterConfig {
 		r.StreamMessageSizeLimit, other.StreamMessageSizeLimit,
 	)
 	r.StreamPartSize = override.Numeric(r.StreamPartSize, other.StreamPartSize)
+	r.RequestSizeLimit = override.Numeric(r.RequestSizeLimit, other.RequestSizeLimit)
 	return r
 }
 
@@ -90,6 +97,7 @@ func NewRouter(life context.Context, configs ...RouterConfig) (*Router, error) {
 			StreamWriteDeadline:    10 * time.Second,
 			StreamMessageSizeLimit: 256 << 20,
 			StreamPartSize:         1 << 20,
+			RequestSizeLimit:       4 << 20,
 		},
 		configs...,
 	)
@@ -102,6 +110,7 @@ func NewRouter(life context.Context, configs ...RouterConfig) (*Router, error) {
 		streamCtx:     ctx,
 		cancelStreams: cancel,
 		streamWg:      &sync.WaitGroup{},
+		mux:           http.NewServeMux(),
 	}, nil
 }
 
@@ -119,9 +128,28 @@ type Router struct {
 	streamWg      *sync.WaitGroup
 	// routes holds every route registered with the router.
 	routes []route
+	// mux serves routes through net/http.
+	mux *http.ServeMux
 }
 
-var _ BindableTransport = (*Router)(nil)
+var (
+	_ BindableTransport = (*Router)(nil)
+	_ http.Handler      = (*Router)(nil)
+)
+
+// ServeHTTP implements http.Handler. It answers a path that no route matches with a
+// 404, and a method that the route does not take with a 405.
+func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	r.mux.ServeHTTP(w, req)
+}
+
+// Stop ends every open stream and waits for its handler to return. Call it after the
+// net/http server that serves the router stops taking requests, since that server does
+// not track the connections that streams take over.
+func (r *Router) Stop() {
+	r.cancelStreams()
+	r.streamWg.Wait()
+}
 
 // Context returns a context that ends when the router's lifetime ends, or after the app
 // it is bound to shuts down and its in-flight requests drain. Work that outlives a
@@ -131,8 +159,7 @@ func (r *Router) Context() context.Context { return r.streamCtx }
 // BindTo binds the router and all of its routes to the given fiber app.
 func (r *Router) BindTo(app *fiber.App) {
 	app.Hooks().OnPostShutdown(func(error) error {
-		r.cancelStreams()
-		r.streamWg.Wait()
+		r.Stop()
 		return nil
 	})
 	for _, route := range r.routes {
@@ -167,7 +194,9 @@ func (r *Router) register(
 	method string,
 	transport freighter.Transport,
 	handler fiber.Handler,
+	httpHandler http.Handler,
 ) {
+	r.mux.Handle(method+" "+path, httpHandler)
 	r.routes = append(r.routes, route{
 		method:    method,
 		path:      path,
@@ -195,7 +224,7 @@ func (r *Router) NewStreamServer[RQ, RS freighter.Payload](
 		partSize:            r.cfg.StreamPartSize,
 		wg:                  r.streamWg,
 	}
-	r.register(path, http.MethodGet, s, s.fiberHandler)
+	r.register(path, http.MethodGet, s, s.fiberHandler, s)
 	return s
 }
 
@@ -211,7 +240,8 @@ func (r *Router) NewUnaryServer[RQ, RS freighter.Payload](
 		unaryServerOptions: newUnaryServerOptions(opts),
 		errs:               r.cfg.Errors,
 		Instrumentation:    r.cfg.Instrumentation,
+		bodyLimit:          r.cfg.RequestSizeLimit,
 	}
-	r.register(path, http.MethodPost, us, us.fiberHandler)
+	r.register(path, http.MethodPost, us, us.fiberHandler, us)
 	return us
 }

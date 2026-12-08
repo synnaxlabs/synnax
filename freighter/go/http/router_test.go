@@ -10,18 +10,18 @@
 package http_test
 
 import (
+	"bytes"
 	"context"
 	"io"
+	"net/http"
 	"time"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/freighter/testutil"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	xhttp "github.com/synnaxlabs/x/http"
@@ -192,18 +192,16 @@ var _ = Describe("Router", func() {
 	})
 
 	Describe("Context", func() {
-		It("should end the context only after the bound app shuts down", func() {
+		It("should end the context only after the router stops", func() {
 			router := MustSucceed(
 				fhttp.NewRouter(
 					GinkgoT().Context(),
 					fhttp.RouterConfig{Errors: errorCodec()},
 				),
 			)
-			app := newFiberApp(fiber.Config{})
-			router.BindTo(app)
 			ctx := router.Context()
 			Expect(ctx.Err()).To(Succeed())
-			Expect(app.Shutdown()).To(Succeed())
+			router.Stop()
 			Expect(ctx.Done()).To(BeClosed())
 		})
 	})
@@ -221,11 +219,10 @@ var _ = Describe("Router", func() {
 		},
 	)
 
-	Describe("BindTo", func() {
+	Describe("ServeHTTP", func() {
 		It(
-			"should register a unary route on the bound fiber app",
+			"should serve a registered unary route",
 			func(specCtx SpecContext) {
-				app := newFiberApp(fiber.Config{DisableKeepalive: true})
 				router := MustSucceed(
 					fhttp.NewRouter(
 						GinkgoT().Context(),
@@ -240,7 +237,7 @@ var _ = Describe("Router", func() {
 						return testutil.Response(req), nil
 					},
 				)
-				addr := bindAndServe(app, router, "/echo")
+				addr := serveRouter(router)
 
 				client := newUnaryClient()
 				res := MustSucceed(
@@ -254,10 +251,66 @@ var _ = Describe("Router", func() {
 			},
 		)
 
+		DescribeTable(
+			"should refuse a request that no route takes",
+			func(ctx SpecContext, method, path string, body []byte, status int) {
+				router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+					Errors:           errorCodec(),
+					RequestSizeLimit: 16,
+				}))
+				router.NewUnaryServer[testutil.Request, testutil.Response]("/echo").
+					BindHandler(func(
+						_ context.Context,
+						req testutil.Request,
+					) (testutil.Response, error) {
+						return testutil.Response(req), nil
+					})
+				router.NewStreamServer[testutil.Request, testutil.Response]("/stream")
+				addr := serveRouter(router)
+				req := MustSucceed(http.NewRequestWithContext(
+					ctx,
+					method,
+					"http://"+addr.String()+path,
+					bytes.NewReader(body),
+				))
+				req.Header.Set("Content-Type", "application/json")
+				res := MustSucceed(http.DefaultClient.Do(req))
+				Expect(res.Body.Close()).To(Succeed())
+				Expect(res.StatusCode).To(Equal(status))
+			},
+			Entry(
+				"on a path with no route",
+				http.MethodPost,
+				"/missing",
+				nil,
+				http.StatusNotFound,
+			),
+			Entry(
+				"with a method the route does not take",
+				http.MethodGet,
+				"/echo",
+				nil,
+				http.StatusMethodNotAllowed,
+			),
+			Entry(
+				"with a body over the request size limit",
+				http.MethodPost,
+				"/echo",
+				[]byte(`{"id":1,"message":"longer than sixteen bytes"}`),
+				http.StatusRequestEntityTooLarge,
+			),
+			Entry(
+				"on a stream route without a WebSocket upgrade",
+				http.MethodGet,
+				"/stream",
+				nil,
+				http.StatusUpgradeRequired,
+			),
+		)
+
 		It(
-			"should cancel in-flight streams when the bound fiber app shuts down",
+			"should cancel in-flight streams when the router stops",
 			func(specCtx SpecContext) {
-				app := newFiberApp(fiber.Config{})
 				router := MustSucceed(
 					fhttp.NewRouter(
 						GinkgoT().Context(),
@@ -279,7 +332,7 @@ var _ = Describe("Router", func() {
 					close(handlerCtxDone)
 					return ctx.Err()
 				})
-				addr := bindAndServe(app, router, "/anything")
+				addr := serveRouter(router)
 
 				client := MustSucceed(
 					fhttp.NewStreamClient[testutil.Request, testutil.Response](
@@ -292,7 +345,7 @@ var _ = Describe("Router", func() {
 				stream := MustSucceed(client.Stream(specCtx, addr+"/stream"))
 				Eventually(handlerEntered).Should(BeClosed())
 
-				Expect(app.Shutdown()).To(Succeed())
+				router.Stop()
 				Eventually(handlerCtxDone).Should(BeClosed())
 				Expect(stream.CloseSend()).To(Succeed())
 			},
@@ -301,7 +354,6 @@ var _ = Describe("Router", func() {
 		It(
 			"should deliver a handler's result when it returns normally",
 			func(specCtx SpecContext) {
-				app := newFiberApp(fiber.Config{})
 				router := MustSucceed(
 					fhttp.NewRouter(
 						GinkgoT().Context(),
@@ -330,7 +382,7 @@ var _ = Describe("Router", func() {
 					}
 					return stream.Send(testutil.Response(req))
 				})
-				addr := bindAndServe(app, router, "/anything")
+				addr := serveRouter(router)
 				client := MustSucceed(
 					fhttp.NewStreamClient[testutil.Request, testutil.Response](
 						fhttp.StreamClientConfig{
@@ -352,7 +404,6 @@ var _ = Describe("Router", func() {
 		It(
 			"should unblock a parked handler and tell the peer why when middleware cancels",
 			func(specCtx SpecContext) {
-				app := newFiberApp(fiber.Config{})
 				router := MustSucceed(
 					fhttp.NewRouter(
 						GinkgoT().Context(),
@@ -376,7 +427,7 @@ var _ = Describe("Router", func() {
 					received <- err
 					return err
 				})
-				addr := bindAndServe(app, router, "/anything")
+				addr := serveRouter(router)
 				client := MustSucceed(
 					fhttp.NewStreamClient[testutil.Request, testutil.Response](
 						fhttp.StreamClientConfig{
@@ -399,7 +450,6 @@ var _ = Describe("Router", func() {
 		It(
 			"should install middleware on every server registered before the call",
 			func(specCtx SpecContext) {
-				app := newFiberApp(fiber.Config{DisableKeepalive: true})
 				router := MustSucceed(
 					fhttp.NewRouter(
 						GinkgoT().Context(),
@@ -423,7 +473,7 @@ var _ = Describe("Router", func() {
 					calls++
 					return next(ctx)
 				}))
-				addr := bindAndServe(app, router, "/anything")
+				addr := serveRouter(router)
 
 				client := newUnaryClient()
 				MustSucceed(
@@ -440,7 +490,6 @@ var _ = Describe("Router", func() {
 		It(
 			"should not install middleware on servers registered after the call",
 			func(specCtx SpecContext) {
-				app := newFiberApp(fiber.Config{DisableKeepalive: true})
 				router := MustSucceed(
 					fhttp.NewRouter(
 						GinkgoT().Context(),
@@ -464,7 +513,7 @@ var _ = Describe("Router", func() {
 						return testutil.Response(req), nil
 					},
 				)
-				addr := bindAndServe(app, router, "/anything")
+				addr := serveRouter(router)
 
 				client := newUnaryClient()
 				Expect(
@@ -484,7 +533,6 @@ var _ = Describe("Router", func() {
 		It(
 			"should chain multiple middlewares in registration order",
 			func(specCtx SpecContext) {
-				app := newFiberApp(fiber.Config{DisableKeepalive: true})
 				router := MustSucceed(
 					fhttp.NewRouter(
 						GinkgoT().Context(),
@@ -518,7 +566,7 @@ var _ = Describe("Router", func() {
 						return next(ctx)
 					}),
 				)
-				addr := bindAndServe(app, router, "/anything")
+				addr := serveRouter(router)
 
 				client := newUnaryClient()
 				Expect(
@@ -536,18 +584,6 @@ var _ = Describe("Router", func() {
 		)
 	})
 })
-
-// bindAndServe binds router to app, serves app, and returns its address once it answers
-// a GET of path.
-func bindAndServe(app *fiber.App, router *fhttp.Router, path string) address.Address {
-	GinkgoHelper()
-	router.BindTo(app)
-	addr := serveApp(app)
-	Eventually(func(g Gomega) {
-		g.Expect(pollHealth("http://" + addr.String() + path)).To(Succeed())
-	}).WithPolling(time.Millisecond).Should(Succeed())
-	return addr
-}
 
 // newUnaryClient returns a JSON unary client of test requests and responses.
 func newUnaryClient() freighter.UnaryClient[testutil.Request, testutil.Response] {

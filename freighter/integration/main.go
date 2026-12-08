@@ -12,33 +12,40 @@ package main
 import (
 	"context"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
+	"time"
 
-	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/logger"
-	"github.com/synnaxlabs/freighter/integration/http"
+	ihttp "github.com/synnaxlabs/freighter/integration/http"
+	"github.com/synnaxlabs/x/errors"
 	xsignal "github.com/synnaxlabs/x/signal"
 	"go.uber.org/zap"
 )
 
 func main() {
-	app := fiber.New(fiber.Config{})
-	app.Use(logger.New())
-	if err := http.BindTo(context.Background(), app); err != nil {
+	configureInstrumentation()
+	life, endStreams := context.WithCancel(context.Background())
+	handler, err := ihttp.New(life)
+	if err != nil {
 		log.Fatal(err)
 	}
+	srv := &http.Server{
+		Addr:              ":8080",
+		Handler:           logRequests(handler),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	srv.RegisterOnShutdown(endStreams)
 	interruptC := make(chan os.Signal, 1)
 	signal.Notify(interruptC, os.Interrupt)
-	configureInstrumentation()
 
-	err := func() error {
+	err = func() error {
 		sCtx, cancel := xsignal.Isolated()
 		sCtx.Go(func(context.Context) error {
-			return app.Listen(":8080", fiber.ListenConfig{DisableStartupMessage: true})
+			return errors.Skip(srv.ListenAndServe(), http.ErrServerClosed)
 		})
 		<-interruptC
-		if err := app.Shutdown(); err != nil {
+		if err := srv.Shutdown(context.Background()); err != nil {
 			return err
 		}
 		cancel()
@@ -47,6 +54,20 @@ func main() {
 	if err != nil {
 		zap.S().Fatalw("failed to start server", "error", err)
 	}
+}
+
+// logRequests logs the method and path of each request.
+func logRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		next.ServeHTTP(w, r)
+		zap.S().Infow(
+			"request",
+			"method", r.Method,
+			"path", r.URL.Path,
+			"duration", time.Since(start),
+		)
+	})
 }
 
 func configureInstrumentation() {

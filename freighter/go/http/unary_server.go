@@ -11,9 +11,12 @@ package http
 
 import (
 	"bufio"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"io"
+	nethttp "net/http"
+	"strconv"
 	"sync"
 
 	"github.com/gofiber/fiber/v3"
@@ -97,6 +100,7 @@ type unaryServer[RQ, RS freighter.Payload] struct {
 	errs   *errors.Codec
 	handle freighter.UnaryHandler[RQ, RS]
 	freighter.MiddlewareCollector
+	bodyLimit int64
 }
 
 // Report describes the unary server's protocol and the content types it accepts on
@@ -308,4 +312,191 @@ func acceptsGzip(c fiber.Ctx) bool {
 // caller then copies, so a large response body is written once.
 func encodeAndWrite(c fiber.Ctx, encoder http.Encoder, v any) error {
 	return encoder.EncodeStream(c, v)
+}
+
+// ServeHTTP implements http.Handler. It reads the request body only after every
+// middleware passes.
+func (s *unaryServer[RQ, RS]) ServeHTTP(w nethttp.ResponseWriter, r *nethttp.Request) {
+	decoder, ok := s.resolveRequestDecoder(r.Header.Get(headerContentType))
+	if !ok {
+		w.WriteHeader(nethttp.StatusUnsupportedMediaType)
+		return
+	}
+	encoder, ok := s.negotiateEncoder(r.Header.Get(headerAccept))
+	if !ok {
+		w.WriteHeader(nethttp.StatusNotAcceptable)
+		return
+	}
+	var (
+		res     RS
+		handled bool
+	)
+	oCtx, err := s.Exec(
+		parseRequest(r, address.Address(r.URL.Path), false),
+		freighter.FinalizerFunc(func(ctx freighter.Context) (freighter.Context, error) {
+			oCtx := freighter.Context{
+				Protocol: ctx.Protocol,
+				Params:   make(freighter.Params),
+			}
+			body, err := io.ReadAll(nethttp.MaxBytesReader(w, r.Body, s.bodyLimit))
+			if err != nil {
+				return oCtx, err
+			}
+			var req RQ
+			if err = decoder.Decode(body, &req); err != nil {
+				return oCtx, err
+			}
+			res, err = s.handle(ctx, req)
+			handled = err == nil
+			return oCtx, err
+		}),
+	)
+	if errors.Is(err, context.Canceled) && r.Context().Err() != nil {
+		err = freighter.ErrInterrupted
+	}
+	// A middleware can fail after the handler succeeds. No encoder then receives res,
+	// so nothing else releases what it holds.
+	if closer, ok := any(res).(io.Closer); ok && handled && err != nil {
+		err = errors.Combine(err, closer.Close())
+	}
+	if _, ok := errors.AsType[*nethttp.MaxBytesError](err); ok {
+		w.WriteHeader(nethttp.StatusRequestEntityTooLarge)
+		return
+	}
+	fErr := s.errs.Encode(err, false)
+	if fErr.Type != errors.TypeNil {
+		s.writeHTTPError(w, fErr)
+		return
+	}
+	setResponseHeaders(w.Header(), oCtx)
+	w.Header().Set(headerContentType, encoder.ContentType())
+	if s.streaming {
+		s.stream(w, r, encoder, res)
+		return
+	}
+	s.write(w, encoder, res)
+}
+
+// write buffers the encoded body so that an encoder that fails still gets a 400, and
+// so that the response carries its length.
+func (s *unaryServer[RQ, RS]) write(
+	w nethttp.ResponseWriter,
+	encoder http.Encoder,
+	v any,
+) {
+	buf := bufferPool.Get().(*bytes.Buffer)
+	defer func() {
+		buf.Reset()
+		bufferPool.Put(buf)
+	}()
+	if err := encoder.EncodeStream(buf, v); err != nil {
+		s.writeHTTPError(w, s.errs.Encode(err, false))
+		return
+	}
+	w.Header().Set(headerContentLength, strconv.Itoa(buf.Len()))
+	if _, err := w.Write(buf.Bytes()); err != nil {
+		s.L.Debug("failed to write response", zap.Error(err))
+	}
+}
+
+var bufferPool = sync.Pool{New: func() any { return new(bytes.Buffer) }}
+
+// stream writes v as a chunked body, gzipping it when the route names encoder as
+// compressed and the request accepts gzip. An encoder that fails before it writes gets
+// a 400. One that fails after aborts the response, so the client sees the body cut
+// short instead of complete.
+func (s *unaryServer[RQ, RS]) stream(
+	w nethttp.ResponseWriter,
+	r *nethttp.Request,
+	encoder http.Encoder,
+	v any,
+) {
+	sw := &firstWriteWriter{Writer: w}
+	bw := bufio.NewWriter(sw)
+	var (
+		dst io.Writer = bw
+		gz  *gzip.Writer
+	)
+	if s.compressed.Contains(encoder.ContentType()) && requestAcceptsGzip(r) {
+		// Compression competes with the encoder for CPU on a body large enough to need
+		// streaming, so take the fastest level over the smallest output.
+		var err error
+		if gz, err = gzip.NewWriterLevel(bw, gzip.BestSpeed); err != nil {
+			s.writeHTTPError(w, s.errs.Encode(err, false))
+			return
+		}
+		w.Header().Set(headerContentEncoding, gzipEncoding)
+		dst = gz
+	}
+	err := encoder.EncodeStream(dst, v)
+	if gz != nil && err == nil {
+		err = gz.Close()
+	}
+	if err == nil {
+		err = bw.Flush()
+	}
+	if err == nil {
+		return
+	}
+	if !sw.written {
+		w.Header().Del(headerContentEncoding)
+		s.writeHTTPError(w, s.errs.Encode(err, false))
+		return
+	}
+	s.L.Error("failed to write streamed response", zap.Error(err))
+	panic(nethttp.ErrAbortHandler)
+}
+
+// firstWriteWriter records whether a write carried bytes, after which net/http has
+// sent the status.
+type firstWriteWriter struct {
+	io.Writer
+	written bool
+}
+
+// Write implements io.Writer.
+func (w *firstWriteWriter) Write(p []byte) (int, error) {
+	if len(p) > 0 {
+		w.written = true
+	}
+	return w.Writer.Write(p)
+}
+
+// writeHTTPError answers the request with fErr as a 400 in JSON. Errors skip the
+// route's response encoders, which may carry only one payload shape.
+func (s *unaryServer[RQ, RS]) writeHTTPError(
+	w nethttp.ResponseWriter,
+	fErr errors.Payload,
+) {
+	w.Header().Set(headerContentType, json.Codec.ContentType())
+	w.Header().Del(headerContentLength)
+	w.WriteHeader(nethttp.StatusBadRequest)
+	if err := json.Codec.EncodeStream(w, fErr); err != nil {
+		s.L.Debug("failed to write error response", zap.Error(err))
+	}
+}
+
+func (s *unaryServer[RQ, RS]) negotiateEncoder(accept string) (http.Encoder, bool) {
+	offers := lo.Map(s.responseEncoders, func(e http.Encoder, _ int) string {
+		return e.ContentType()
+	})
+	matched := http.Negotiate(accept, offers, http.AcceptsMediaType)
+	for _, e := range s.responseEncoders {
+		if e.ContentType() == matched {
+			return e, true
+		}
+	}
+	return nil, false
+}
+
+// requestAcceptsGzip reports whether the Accept-Encoding of r accepts gzip. A request
+// without the header may come from a client that cannot decode gzip.
+func requestAcceptsGzip(r *nethttp.Request) bool {
+	header := r.Header.Get(headerAcceptEncoding)
+	return header != "" &&
+		http.Negotiate(
+			header,
+			[]string{gzipEncoding},
+			http.AcceptsCoding,
+		) == gzipEncoding
 }
