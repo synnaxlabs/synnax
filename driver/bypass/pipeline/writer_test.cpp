@@ -1428,6 +1428,60 @@ TEST(WriterTest, SpoolsWithTheChannelsOfTheWriter) {
 
 /// @brief it should drop and count the frames of an outage as unspooled until it gets
 /// the channels of the writer from the Core.
+/// @brief it should spool its queue with the channels it held before its gate closed,
+/// also when a lower local writer takes them at the close.
+TEST(WriterTest, SpoolsWithTheAuthorityItHeldBeforeItsGateCloses) {
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("writer_test_" + x::uuid::create().to_string());
+    x::defer::defer remove([&] { std::filesystem::remove_all(dir); });
+    const std::shared_ptr spool = ASSERT_NIL_P(spool::Spool::open({.dir = dir}));
+    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::vector<x::errors::Error>(4, freighter::UNREACHABLE)
+    );
+    WriterFactory factory(
+        server,
+        std::make_shared<Bus>(),
+        std::make_shared<control::States>(),
+        7,
+        [](const std::vector<synnax::channel::Key> &,
+           const std::shared_ptr<freighter::Canceler> &) {
+            return std::pair{
+                std::vector<synnax::channel::Channel>{
+                    {.key = 1, .data_type = x::telem::FLOAT32_T},
+                },
+                x::errors::NIL,
+            };
+        },
+        {.breaker = {.base_interval = x::telem::HOUR}},
+        {.spool = spool, .header = {.cluster = x::uuid::create(), .rack = 7}}
+    );
+    auto high = ASSERT_NIL_P(factory.open_writer(
+        {.channels = {1},
+         .authorities = {200},
+         .subject = {.key = "high", .name = "high"}},
+        nullptr
+    ));
+    auto low = ASSERT_NIL_P(factory.open_writer(
+        {.channels = {1},
+         .authorities = {100},
+         .subject = {.key = "low", .name = "low"}},
+        nullptr
+    ));
+    x::telem::Frame fr;
+    fr.emplace(1, x::telem::Series(1.5f));
+    ASSERT_NIL(high->write(fr));
+    ASSERT_NIL(high->close());
+    const auto keys = spool->segments();
+    ASSERT_EQ(keys.size(), 1);
+    const auto reader = ASSERT_NIL_P(spool->open_reader(keys[0]));
+    EXPECT_EQ(reader->header.subject.name, "high");
+    const auto spooled = ASSERT_NIL_P(reader->read());
+    ASSERT_TRUE(spooled.has_value());
+    EXPECT_EQ(spooled->size(), 1);
+    ASSERT_NIL(low->close());
+}
+
 TEST(WriterTest, CountsFramesAsUnspooledBeforeItGetsTheChannels) {
     const auto dir = std::filesystem::temp_directory_path() /
                      ("writer_test_" + x::uuid::create().to_string());
