@@ -16,7 +16,7 @@ from operator import eq
 import synnax as sy
 from framework.utils import create_indexed_pair, create_virtual_channel
 from tests.arc.wait_accuracy_samples import _WaitSamples
-from tests.driver.task import DriverTask
+from tests.driver.task import DriverTask, status_text
 from tests.hitl import latency
 from tests.hitl.crio_arc import CRIOArcLoop, _ArcOnCRIO, create_loop_tasks
 from tests.hitl.crio_ni import CRIOAnalogRead
@@ -106,3 +106,12 @@ class CRIOClockedArcLoop(CRIOArcLoop):
             stream_rate=sy.Rate.KHZ,
             execution_rate=2 * sy.Rate.KHZ,
         )
+
+    def verify_sequence_execution(self) -> None:
+        super().verify_sequence_execution()
+        # A write task that misses ticks of its clock warns and keeps writing, so the
+        # round trips alone do not show it.
+        _, write = self._tasks
+        status = self.client.tasks.retrieve(write.key, include_status=True).status
+        if status is not None and status.variant in ("warning", "error"):
+            self.fail(f"{write.name}: {status_text(status)}")
