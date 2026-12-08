@@ -1276,6 +1276,65 @@ TEST(ChannelStateTest, MixedWrites_BodyAfterPreviousFramesLastStamp) {
     EXPECT_EQ(out.at<int64_t>(2, 0), LATER + 1);
 }
 
+/// @brief it should start a group after the last timestamp of the shared index.
+TEST(ChannelStateTest, MixedWrites_GroupStartsAfterLastStampOfIndex) {
+    State state(
+        std::vector<Digest>{
+            {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
+            {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 2}
+        }
+    );
+    write_stamped(state, 1, 1.0f, LATER);
+    x::telem::Frame first;
+    state.flush_into(first, FLUSH_NOW);
+    state.write_channel_f32(1, 2.0f);
+    state.write_channel_f32(1, 3.0f);
+    state.write_channel_f32(3, 4.0f);
+    state.write_channel_f32(3, 5.0f);
+    x::telem::Frame out;
+    const auto highest = state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), LATER + 1);
+    EXPECT_EQ(out.at<int64_t>(2, 1), LATER + 2);
+    EXPECT_EQ(highest.nanoseconds(), LATER + 2);
+}
+
+/// @brief it should start a group after the timestamps an earlier group supplied.
+TEST(ChannelStateTest, MixedWrites_GroupStartsAfterSuppliedGroupStamps) {
+    State state(
+        std::vector<Digest>{
+            {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
+            {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 2}
+        }
+    );
+    write_stamped(state, 1, 1.0f, LATER);
+    write_stamped(state, 3, 2.0f, LATER);
+    x::telem::Frame first;
+    state.flush_into(first, FLUSH_NOW);
+    state.write_channel_f32(1, 3.0f);
+    state.write_channel_f32(3, 4.0f);
+    x::telem::Frame out;
+    state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), LATER + 1);
+}
+
+/// @brief it should stamp a channel alone after the timestamps a group supplied.
+TEST(ChannelStateTest, MixedWrites_AloneStartsAfterSuppliedGroupStamps) {
+    State state(
+        std::vector<Digest>{
+            {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
+            {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 2}
+        }
+    );
+    write_stamped(state, 1, 1.0f, LATER);
+    write_stamped(state, 3, 2.0f, LATER);
+    x::telem::Frame first;
+    state.flush_into(first, FLUSH_NOW);
+    state.write_channel_f32(1, 3.0f);
+    x::telem::Frame out;
+    state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), LATER + 1);
+}
+
 TEST(ChannelStateTest, MixedWrites_OrdersStringChannelByTimeThenWriteOrder) {
     State state(
         std::vector<Digest>{
