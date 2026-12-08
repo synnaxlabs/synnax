@@ -811,10 +811,7 @@ x::errors::Error Writer::remove_segment() {
     return this->failed;
 }
 
-Reader::Reader(Spool &spool, const std::uint64_t key): spool(spool), key(key) {
-    std::lock_guard lock(this->spool.mu);
-    this->spool.readers[key]++;
-}
+Reader::Reader(Spool &spool, const std::uint64_t key): spool(spool), key(key) {}
 
 Reader::~Reader() {
     std::lock_guard lock(this->spool.mu);
@@ -1040,11 +1037,6 @@ void Spool::share(const std::uint64_t key) {
     this->held.erase(key);
 }
 
-bool Spool::is_held(const std::uint64_t key) const {
-    std::lock_guard lock(this->mu);
-    return this->held.contains(key);
-}
-
 std::vector<std::uint64_t>
 Spool::claim(const std::function<bool(const Header &)> &match) {
     std::vector<std::uint64_t> claimed;
@@ -1152,6 +1144,16 @@ std::vector<std::uint64_t> Spool::segments() const {
 
 std::pair<std::unique_ptr<Reader>, x::errors::Error>
 Spool::open_reader(const std::uint64_t key) {
+    return this->open_reader(key, false);
+}
+
+std::pair<std::unique_ptr<Reader>, x::errors::Error>
+Spool::open_shared_reader(const std::uint64_t key) {
+    return this->open_reader(key, true);
+}
+
+std::pair<std::unique_ptr<Reader>, x::errors::Error>
+Spool::open_reader(const std::uint64_t key, const bool shared) {
     // A remove between the open of the segment and the read of its offset would send
     // committed frames again.
     std::unique_lock offset_lock(this->offset_mu);
@@ -1175,6 +1177,15 @@ Spool::open_reader(const std::uint64_t key) {
     auto [header, h_err] = read_header(*file);
     if (h_err) return {nullptr, h_err};
     if (!header) return {nullptr, x::errors::Error(CORRUPT, "segment has no header")};
+    {
+        std::lock_guard lock(this->mu);
+        if (shared && this->held.contains(key))
+            return {
+                nullptr,
+                x::errors::Error(HELD, "segment " + std::to_string(key) + " is held")
+            };
+        this->readers[key]++;
+    }
     auto reader = std::unique_ptr<Reader>(new Reader(*this, key));
     reader->types = types_of(*header);
     reader->header = std::move(*header);

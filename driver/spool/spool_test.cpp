@@ -873,11 +873,24 @@ TEST_F(SpoolTest, ClaimsTheSegmentsThatMatch) {
     });
     ASSERT_EQ(keys, (std::vector<std::uint64_t>{0, 2}));
     ASSERT_EQ(spool->segments(), (std::vector<std::uint64_t>{1, 3}));
-    ASSERT_TRUE(spool->is_held(0));
-    ASSERT_FALSE(spool->is_held(3));
     ASSERT_TRUE(spool->claim([](const Header &) { return true; }).size() == 1);
+}
+
+/// @brief it should refuse a shared reader on a claimed segment, and never claim a
+/// segment that a shared reader has open.
+TEST_F(SpoolTest, KeepsClaimsAndSharedReadersApart) {
+    const auto spool = this->open_spool();
+    this->write_frames(*spool, header_of(1), 1);
+    this->write_frames(*spool, header_of(1), 1);
+    const auto all = [](const Header &) { return true; };
+    {
+        const auto reader = ASSERT_NIL_P(spool->open_shared_reader(1));
+        ASSERT_EQ(spool->claim(all), (std::vector<std::uint64_t>{0}));
+    }
+    ASSERT_OCCURRED_AS_P(spool->open_shared_reader(0), HELD);
+    ASSERT_NIL_P(spool->open_reader(0));
     spool->share(0);
-    ASSERT_FALSE(spool->is_held(0));
+    ASSERT_NIL_P(spool->open_shared_reader(0));
 }
 
 /// @brief it should leave no read offset when a commit races the remove of its segment.

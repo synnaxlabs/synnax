@@ -57,6 +57,8 @@ inline const x::errors::Error CORRUPT = BASE_ERROR.sub("corrupt");
 /// @brief a frame is larger than the max_payload or the cap of the spool, so the spool
 /// can never store it.
 inline const x::errors::Error TOO_LARGE = BASE_ERROR.sub("too_large");
+/// @brief a running task holds the segment.
+inline const x::errors::Error HELD = BASE_ERROR.sub("held");
 /// @brief a setting of the config is out of its range.
 inline const x::errors::Error INVALID_CONFIG = BASE_ERROR.sub("invalid_config");
 
@@ -313,6 +315,8 @@ class Spool {
     std::map<std::uint64_t, std::size_t> readers;
     std::vector<BadSegment> bad;
 
+    std::pair<std::unique_ptr<Reader>, x::errors::Error>
+    open_reader(std::uint64_t key, bool shared);
     Spool(Config cfg, std::unique_ptr<x::fs::Lock> lock);
     [[nodiscard]] std::filesystem::path segment_path(std::uint64_t key) const;
     [[nodiscard]] std::filesystem::path offset_path(std::uint64_t key) const;
@@ -372,9 +376,6 @@ public:
     [[nodiscard]] std::vector<std::uint64_t>
     claim(const std::function<bool(const Header &)> &match);
 
-    /// @returns true when the segment key is held.
-    [[nodiscard]] bool is_held(std::uint64_t key) const;
-
     /// @brief opens a reader on a closed segment. The readers of a segment share its
     /// read offset, and the last commit of any of them wins.
     /// @param key a key from segments().
@@ -382,6 +383,12 @@ public:
     /// the read offset of the segment is not valid. A journal error when a file of the
     /// segment is not valid.
     std::pair<std::unique_ptr<Reader>, x::errors::Error> open_reader(std::uint64_t key);
+
+    /// @brief opens a reader as open_reader does, unless the segment is held. A claim
+    /// never holds a segment that such a reader has open.
+    /// @returns HELD when the segment is held, or the errors of open_reader.
+    std::pair<std::unique_ptr<Reader>, x::errors::Error>
+    open_shared_reader(std::uint64_t key);
 
     /// @brief deletes a closed segment and its read offset. On Windows, a reader of the
     /// segment must first read to the end or be destroyed.
