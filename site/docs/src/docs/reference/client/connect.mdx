@@ -410,8 +410,9 @@ The Core reads `SYNNAX_` variables as its own flags, so the TypeScript client re
 `SYNNAX_CLIENT_INSECURE`), still work in 0.63, and they stop working in 0.64. The client
 reads an old name only when its new name is unset, and then warns. When the new name is
 set, the client does not read the old one, so a shell can keep it for a Core. When TLS
-is off, the client ignores `SYNNAX_CA_CERT` and warns, but `SYNNAX_CLIENT_CA_CERT` with
-TLS off is an error.
+is off, the client ignores `SYNNAX_CA_CERT` and warns. `SYNNAX_CLIENT_CA_CERT` with
+`SYNNAX_CLIENT_INSECURE=true` or `SYNNAX_SECURE=false` is an error. With an insecure
+Synnax Desktop, `SYNNAX_CLIENT_CA_CERT` turns TLS on with that CA.
 
 `secure` still works in 0.63 as the inverse of `insecure`, with a warning. When you give
 both `secure` and `insecure` with values that disagree, the client throws

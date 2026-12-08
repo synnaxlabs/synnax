@@ -484,11 +484,13 @@ export const nodeSystem = (
  * secure gives the opposite of insecure and logs a warning. Secure throws when insecure
  * disagrees. Each variable also reads its deprecated name (SYNNAX_HOST, SYNNAX_PORT,
  * SYNNAX_API_KEY, SYNNAX_CA_CERT, and SYNNAX_SECURE as the inverse of
- * SYNNAX_CLIENT_INSECURE), with a warning, only when the new name is unset. An insecure
- * client ignores SYNNAX_CA_CERT. When system.caCertUnsupported is true,
- * SYNNAX_CLIENT_CA_CERT turns TLS on but its file is not read. Reads only the variables
- * of missing fields. Variable values are trimmed, and an empty value is unset. In Deno,
- * a variable the script has no permission to read is unset.
+ * SYNNAX_CLIENT_INSECURE), with a warning, only when the new name is unset. The one
+ * exception to the order is the deprecated SYNNAX_CA_CERT: when a variable or Synnax
+ * Desktop turns TLS off, the client ignores it, with a warning. When
+ * system.caCertUnsupported is true, SYNNAX_CLIENT_CA_CERT turns TLS on but its file is
+ * not read. Reads only the variables of missing fields. Variable values are trimmed,
+ * and an empty value is unset. In Deno, a variable the script has no permission to read
+ * is unset.
  * @param system - Finds Synnax Desktop and reads the SYNNAX_CLIENT_CA_CERT file.
  * Undefined in a runtime that cannot.
  * @throws {ValidationError} If no host is given, set, or saved by Synnax Desktop, if
