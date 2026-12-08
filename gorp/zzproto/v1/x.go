@@ -7,12 +7,11 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 )
 
-
 type T0 struct {
 	Key  [16]byte
 	Name string
 	N    int64
-	F0 int32
+	F0   int32
 }
 
 func (t T0) GorpKey() [16]byte { return t.Key }
@@ -62,6 +61,6 @@ func Use0(ctx context.Context, db *gorp.DB) error {
 	}
 	return t.Close()
 }
-// 409719521
-// 865622442
-// 2116415892
+// 76197886
+// 2940414883
+// 2864613965

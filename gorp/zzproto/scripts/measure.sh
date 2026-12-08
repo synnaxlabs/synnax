@@ -1,13 +1,16 @@
+# Usage: bash measure.sh DIR... (run from the gorp module root). Prints the -race
+# compile time of each package (3 runs, dependencies cached) and its text symbols.
 set -e
-cd /private/tmp/claude-501/s/632993562906/scratchpad/sy7431/gorp
-go build -race ./zzproto/... 
-for d in v1 p1 v10 p10; do
+out=$(mktemp -d)
+go build -race $(printf "./%s " "$@")
+for d in "$@"; do
   for r in 1 2 3; do
-    echo "// $RANDOM$RANDOM" >> zzproto/$d/x.go
+    echo "// $RANDOM$RANDOM" >> $d/x.go
     s=$(python3 -c 'import time;print(time.time())')
-    go build -race -o /private/tmp/claude-501/s/632993562906/scratchpad/$d.a ./zzproto/$d
+    go build -race -o $out/x.a ./$d
     e=$(python3 -c 'import time;print(time.time())')
     echo "$d run$r $(python3 -c "print(round($e-$s,2))") s"
   done
-  echo "$d funcs $(go tool nm /private/tmp/claude-501/s/632993562906/scratchpad/$d.a | grep -c ' T ')"
+  echo "$d funcs $(go tool nm $out/x.a | grep -c ' T ')"
 done
+rm -rf $out

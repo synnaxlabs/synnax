@@ -1,9 +1,15 @@
-import sys, os
+# Usage: gen.py N v|p OUT [narrow]. Writes a package of N tables with value (v) or
+# pointer (p) entries. "narrow" uses only a retrieve by key per table.
+import os
+import sys
+
 n, mode, out = int(sys.argv[1]), sys.argv[2], sys.argv[3]
+narrow = len(sys.argv) > 4 and sys.argv[4] == "narrow"
 os.makedirs(out, exist_ok=True)
 P = "*" if mode == "p" else ""
 A = "&" if mode == "p" else ""
-s = ['package x', '', 'import (', '\t"context"', '', '\t"github.com/synnaxlabs/gorp"', '\t"github.com/synnaxlabs/x/encoding/orc"', ')', '']
+s = ['package x', '', 'import (', '\t"context"', '', '\t"github.com/synnaxlabs/gorp"',
+     '\t"github.com/synnaxlabs/x/encoding/orc"', ')', '']
 for i in range(n):
     s += f'''
 type T{i} struct {{
@@ -33,7 +39,17 @@ func (t *T{i}) DecodeOrc(r *orc.Reader) error {{
 	t.N, err = r.Int64()
 	return err
 }}
-
+'''.split("\n")
+    if narrow:
+        s += f'''
+func Use{i}(ctx context.Context, db *gorp.DB) ({P}T{i}, error) {{
+	var r {P}T{i}
+	err := gorp.NewRetrieve[[16]byte, {P}T{i}]().Where(gorp.MatchKeys[[16]byte, {P}T{i}]([16]byte{{}})).Entry(&r).Exec(ctx, db)
+	return r, err
+}}
+'''.split("\n")
+        continue
+    s += f'''
 func Use{i}(ctx context.Context, db *gorp.DB) error {{
 	t, err := gorp.OpenTable(ctx, gorp.TableConfig[[16]byte, {P}T{i}]{{
 		DB: db,
