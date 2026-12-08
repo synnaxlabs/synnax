@@ -133,7 +133,7 @@ stand.trig -> f()
 				codes.PathClash.Code,
 			)), diagnostics.String())
 			Expect(diagnostics.String()).To(ContainSubstring(
-				"module member and channel share a name: math.inf (module math)",
+				"member and channel share a name: math.inf (module math)",
 			))
 		},
 		Entry(
@@ -143,6 +143,27 @@ stand.trig -> f()
 		Entry("at a flow node", "import math\n\nmath.inf -> stand.valve_cmd"),
 		Entry("at an authority entry", "import math\n\nauthority (math.inf 200)"),
 	)
+
+	It("Should fail a member of a copy of a body that a channel path matches", func(
+		ctx SpecContext,
+	) {
+		_, diagnostics := analyze(ctx, `
+			sequence run {
+				stage valve_cmd {
+					1.0 -> stand.sensors.pt_01
+				}
+			}
+			stand := run
+			stand.trig => stand.valve_cmd
+		`)
+		Expect(*diagnostics).To(ContainElement(HaveField(
+			"Code",
+			codes.PathClash.Code,
+		)), diagnostics.String())
+		Expect(diagnostics.String()).To(ContainSubstring(
+			"member and channel share a name: stand.valve_cmd (variable stand)",
+		))
+	})
 
 	It("Should read a module member that no channel path matches", func(
 		ctx SpecContext,

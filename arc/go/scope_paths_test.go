@@ -229,6 +229,24 @@ b == 1 => main`,
 				{{"main[x]", "second"}, {"main[11]", "second"}},
 			},
 		),
+		Entry("a variable that starts at a stage", `sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+x := main
+a == 1 => x.second
+b == 1 => x.first`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{
+				{{"main", "second"}},
+				{{"main", "first"}},
+				{{"main", "second"}},
+			},
+		),
 		Entry("one line that exits and comes back", `sequence main {
     stage first {
         go == 1 => abort

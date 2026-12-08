@@ -241,6 +241,8 @@ Activation::to_proto() const {
         if (err) return {{}, err};
         pb.set_kind(v);
     }
+    for (const auto &item: this->path)
+        pb.add_path(item);
     return {pb, x::errors::NIL};
 }
 
@@ -257,6 +259,8 @@ Activation::from_proto(const ::arc::ir::pb::Activation &pb) {
         if (err) return {{}, err};
         cpp.kind = v;
     }
+    for (const auto &item: pb.path())
+        cpp.path.push_back(item);
     return {cpp, x::errors::NIL};
 }
 

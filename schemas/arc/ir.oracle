@@ -145,6 +145,9 @@ Activation struct {
             continuous when every output does (`->`).
         """
     }
+    path string[] {
+        @doc value "contains the key of each member down to the one that starts."
+    }
 
     @doc value "is a handle that activates a gated Scope without leaving any scope."
 }

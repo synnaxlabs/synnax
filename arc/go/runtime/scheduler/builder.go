@@ -10,6 +10,9 @@
 package scheduler
 
 import (
+	"slices"
+	"strings"
+
 	"github.com/synnaxlabs/arc/ir"
 	rnode "github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/x/errors"
@@ -55,8 +58,8 @@ type jump struct {
 
 // New creates a scheduler from a compiled IR and a set of runtime node instances keyed
 // by ir.Node.Key. New returns validate.ErrValidation when a transition or scope
-// activation in prog has no kind, or when a transition has a target its scope cannot
-// reach.
+// activation in prog has no kind, when a transition has a target its scope cannot
+// reach, or when the path of an activation names no scope.
 func New(prog ir.IR, nodes map[string]rnode.Node) (*Scheduler, error) {
 	topLevel := set.New[string]()
 	for _, stratum := range prog.Root.Strata {
@@ -74,8 +77,8 @@ func New(prog ir.IR, nodes map[string]rnode.Node) (*Scheduler, error) {
 
 // validateScope returns validate.ErrValidation when sc, or any scope nested under it,
 // has a transition or activation with an unspecified kind, a transition with no
-// target, a parallel transition with a step target, or a transition that activates a
-// scope missing from topLevel.
+// target, a parallel transition with a step target, a transition that activates a
+// scope missing from topLevel, or an activation with a path that names no scope.
 func validateScope(sc ir.Scope, topLevel set.Set[string]) error {
 	for _, t := range sc.Transitions {
 		if err := validateTransition(sc, t, topLevel); err != nil {
@@ -89,6 +92,17 @@ func validateScope(sc ir.Scope, topLevel set.Set[string]) error {
 				"scope %s has an activation with no kind",
 				sc.Key,
 			)
+		}
+		at := &sc
+		for _, key := range a.Path {
+			if at = memberScope(at, key); at == nil {
+				return errors.Wrapf(
+					validate.ErrValidation,
+					"scope %s has an activation with a path to no scope: %s",
+					sc.Key,
+					strings.Join(a.Path, "."),
+				)
+			}
 		}
 	}
 	for _, stratum := range sc.Strata {
@@ -104,6 +118,23 @@ func validateScope(sc ir.Scope, topLevel set.Set[string]) error {
 		if m.Scope != nil {
 			if err := validateScope(*m.Scope, topLevel); err != nil {
 				return err
+			}
+		}
+	}
+	return nil
+}
+
+// memberScope returns the member of sc that is a scope with key, or nil.
+func memberScope(sc *ir.Scope, key string) *ir.Scope {
+	for _, m := range sc.Steps {
+		if m.Scope != nil && m.Scope.Key == key {
+			return m.Scope
+		}
+	}
+	for _, stratum := range sc.Strata {
+		for _, m := range stratum {
+			if m.Scope != nil && m.Scope.Key == key {
+				return m.Scope
 			}
 		}
 	}
@@ -302,12 +333,28 @@ func (b *builder) buildScopeState(sc *ir.Scope) *scope {
 				activation{
 					scope:      state,
 					continuous: a.Kind == ir.EdgeKindContinuous,
+					path:       memberPath(state, a.Path),
 				},
 			)
 		}
 	}
 	b.resolveTransitions(state, sc.Transitions)
 	return state
+}
+
+// memberPath returns the index of each member that keys names, from state down.
+func memberPath(state *scope, keys []string) []int {
+	if len(keys) == 0 {
+		return nil
+	}
+	path := make([]int, len(keys))
+	for i, key := range keys {
+		path[i] = slices.IndexFunc(state.members, func(m member) bool {
+			return m.scope != nil && m.key == key
+		})
+		state = state.members[path[i]].scope
+	}
+	return path
 }
 
 // resolveTransitions populates the parallel transition slices on state from

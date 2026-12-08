@@ -139,10 +139,12 @@ class Activation(BaseModel):
         on: Is the dataflow handle whose output activates the scope.
         kind: Is conditional when only a truthy output activates the scope (`=>`), and
             continuous when every output does (`->`).
+        path: Contains the key of each member down to the one that starts.
     """
 
     on: Handle
     kind: EdgeKind
+    path: list[str] = Field(default_factory=list)
 
 
 class Function(BaseModel):

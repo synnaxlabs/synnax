@@ -281,6 +281,8 @@ type Activation struct {
 	// Kind is conditional when only a truthy output activates the scope (`=>`), and
 	// continuous when every output does (`->`).
 	Kind EdgeKind `json:"kind" msgpack:"kind"`
+	// Path contains the key of each member down to the one that starts.
+	Path []string `json:"path" msgpack:"path"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

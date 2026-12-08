@@ -170,9 +170,12 @@ func (s *Symbol) IsComputed() bool {
 
 // IsTemplate reports whether s is a named stage or sequence at the top level of a
 // program or a module. Each use of its name is a copy of it.
-func (s *Symbol) IsTemplate() bool {
+func (s *Symbol) IsTemplate() bool { return s.isNamedBody() && s.Parent == s.Root() }
+
+// isNamedBody reports whether s is a stage or sequence that its source gives a name.
+func (s *Symbol) isNamedBody() bool {
 	decl, ok := s.AST.(interface{ IDENTIFIER() antlr.TerminalNode })
-	return ok && s.isBody() && s.Parent == s.Root() && decl.IDENTIFIER() != nil
+	return ok && s.isBody() && decl.IDENTIFIER() != nil
 }
 
 // NamesBodyCopy reports whether s names a copy of a stage or sequence.
@@ -290,9 +293,8 @@ type Symbol struct {
 	// Channels tracks which Synnax channels this symbol's AST node reads
 	// from and writes to. Populated for function symbols.
 	Channels types.Channels
-	// Target is the aliased symbol for KindModuleAlias. Member resolution on an alias
-	// indirects through Target. For a variable, it is the stage or sequence that the
-	// variable names a copy of.
+	// Target is the aliased symbol for KindModuleAlias, which member resolution goes
+	// through. For a variable, it is the stage or sequence that it names a copy of.
 	Target *Symbol
 	// Used reports whether this alias has been consulted by a Resolve call.
 	// Drives unused-import diagnostics. Only set on KindModuleAlias symbols;
@@ -771,9 +773,9 @@ func (s *Symbol) resolve(
 
 // ResolveName resolves the name that a value site in Arc source holds. A name that a
 // call follows resolves as ResolveCallee does. A dotted name that no call follows is
-// the member of an imported module or the channel at that path, and fails when it is
-// both. A dotted name with a keyword segment is a member only. Any other name resolves
-// as ResolveMember does.
+// the channel at that path, or a member of an imported module or of the body that a
+// variable names, and fails when it is both. A dotted name with a keyword segment is a
+// member only. Any other name resolves as ResolveMember does.
 func (s *Symbol) ResolveName(
 	ctx context.Context,
 	n parser.Name,
@@ -804,9 +806,13 @@ func (s *Symbol) resolvePath(
 		channel   *Symbol
 		path      = n.String()
 		module    = s.findModule(n.Head)
+		variable  = s.BodyCopy(n.Head)
 		keyword   = n.KeywordSegment()
 	)
-	if module != nil && !strings.Contains(n.Tail, ".") {
+	switch {
+	case variable != nil:
+		member = variable.Target.bodyMember(n.Tail)
+	case module != nil && !strings.Contains(n.Tail, "."):
 		member, memberErr = module.Resolve(ctx, n.Tail)
 	}
 	if !keyword {
@@ -818,9 +824,13 @@ func (s *Symbol) resolvePath(
 	}
 	switch {
 	case member != nil && channel != nil:
-		return nil, codes.PathClash.Mark(&pathClashError{Path: path, Module: n.Head})
+		clash := &pathClashError{Path: path, Module: n.Head}
+		if variable != nil {
+			clash = &pathClashError{Path: path, Variable: n.Head}
+		}
+		return nil, codes.PathClash.Mark(clash)
 	case member != nil:
-		if !opts.suppressUsage {
+		if variable == nil && !opts.suppressUsage {
 			module.Used = true
 		}
 		return member, nil
@@ -844,22 +854,46 @@ func (s *Symbol) resolvePath(
 }
 
 // findModule returns the import alias that name refers to from s. Only an import makes
-// a name a module, and only the children of s and its ancestors count, so a lookup
-// never reaches a global resolver.
+// a name a module.
 func (s *Symbol) findModule(name string) *Symbol {
+	return s.findDeclared(name, func(c *Symbol) bool {
+		return c.Kind == KindModuleAlias
+	})
+}
+
+// findDeclared returns the symbol named name that accepts takes, in s or an ancestor.
+func (s *Symbol) findDeclared(name string, accepts func(*Symbol) bool) *Symbol {
 	for scope := s; scope != nil; scope = scope.Parent {
 		for _, child := range scope.children {
-			if child.Name == name && child.Kind == KindModuleAlias {
+			if child.Name == name && accepts(child) {
 				return child
 			}
 		}
 		if r, ok := scope.globalResolver.(scopeResolver); ok {
-			if module := r.scope.findModule(name); module != nil {
-				return module
+			if found := r.scope.findDeclared(name, accepts); found != nil {
+				return found
 			}
 		}
 	}
 	return nil
+}
+
+// BodyCopy returns the variable named name that names a copy of a body, or nil.
+func (s *Symbol) BodyCopy(name string) *Symbol {
+	return s.findDeclared(name, (*Symbol).NamesBodyCopy)
+}
+
+// bodyMember returns the named stage or sequence at the dotted path under s, or nil.
+func (s *Symbol) bodyMember(path string) *Symbol {
+	for segment := range strings.SplitSeq(path, ".") {
+		s = s.findChild(func(c *Symbol) bool {
+			return c.Name == segment && c.isNamedBody()
+		})
+		if s == nil {
+			return nil
+		}
+	}
+	return s
 }
 
 // ResolveChannelKey finds the channel with key that s or an ancestor holds, or that a

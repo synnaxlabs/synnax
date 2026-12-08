@@ -216,6 +216,7 @@ func ActivationToPB(r ir.Activation) (*Activation, error) {
 		return nil, err
 	}
 	pb := &Activation{
+		Path: r.Path,
 		On:   onVal,
 		Kind: kindVal,
 	}
@@ -237,6 +238,7 @@ func ActivationFromPB(pb *Activation) (ir.Activation, error) {
 	if err != nil {
 		return ir.Activation{}, err
 	}
+	r.Path = pb.Path
 	return r, nil
 }
 

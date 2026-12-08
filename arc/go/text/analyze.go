@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -125,7 +126,7 @@ type shellBuilder struct {
 	run *run
 	// lines maps the key of each top-level scope to the source line that starts it.
 	lines map[string]int
-	// names maps the key of a top-level scope to the variable that names its copy.
+	// names maps the key of a copy of a body to the variable that names it.
 	names map[string]string
 	// runs holds the key of each scope that holds the copies of one top-level line.
 	runs set.Set[string]
@@ -340,8 +341,16 @@ func (s *shellBuilder) resolveTargetFrame(name string) *seqFrame {
 // registerActivation records that the scope named key should be activated by
 // the given handle. The activation is stamped onto the emitted Scope by the
 // main Analyze loop once all top-level items have been processed.
-func (s *shellBuilder) registerActivation(key string, on ir.Handle, kind ir.EdgeKind) {
-	s.activations[key] = append(s.activations[key], ir.Activation{On: on, Kind: kind})
+func (s *shellBuilder) registerActivation(
+	key string,
+	on ir.Handle,
+	kind ir.EdgeKind,
+	path []string,
+) {
+	s.activations[key] = append(
+		s.activations[key],
+		ir.Activation{On: on, Kind: kind, Path: path},
+	)
 }
 
 // ownExits makes exits the destination of `next` and returns the function that
@@ -472,8 +481,8 @@ func labelScopes(members ir.Members, shell *shellBuilder) {
 		}
 		m.Scope.Label = name
 		if starts[name] > 1 {
-			tag := fmt.Sprint(shell.lines[m.Scope.Key])
-			if variable, named := shell.names[m.Scope.Key]; named {
+			tag := strconv.Itoa(shell.lines[m.Scope.Key])
+			if variable, named := shell.names[started(m.Scope).Key]; named {
 				tag = variable
 			}
 			m.Scope.Label = fmt.Sprintf("%s[%s]", name, tag)
@@ -582,7 +591,7 @@ func (s *shellBuilder) applyTransitionIntent(
 				Target: ir.Target{Variant: ir.ExitTarget{}},
 			})
 		}
-		s.registerActivation(intent.activateKey, on, kind)
+		s.registerActivation(intent.activateKey, on, kind, intent.path)
 	}
 }
 
@@ -623,6 +632,8 @@ type transitionIntent struct {
 	exitKey string
 	// activateKey, when non-empty, names the scope the firing handle activates.
 	activateKey string
+	// path holds the key of each member from that scope down to the one that starts.
+	path []string
 	// leaves is true when the handle also ends the top-level body that holds the line.
 	leaves bool
 }
@@ -1250,6 +1261,9 @@ func analyzeIdentifierByRole(
 			node: newNodeResult(n, ir.DefaultInputParam, ir.DefaultOutputParam),
 		}, true
 	case symbol.KindSequence, symbol.KindStage:
+		if intent, ok := memberStart(ctx, shell); ok {
+			return flowNodeResult{transition: &intent}, true
+		}
 		intent, ok := analyzeNamedRef(ctx, sym, shell)
 		if !ok {
 			return flowNodeResult{}, false
@@ -1532,6 +1546,7 @@ func lowerBodyCopy(
 	body := sym.Target
 	name, call := parser.ExpressionCall(expr)
 	line := ctx.AST.GetStart().GetLine()
+	shell.names[shell.scopeKey(sym)] = sym.Name
 	scope, ok := shell.topLevel(kg, line, func() (ir.Scope, bool) {
 		if !hasSteps(ctx, body) {
 			return ir.Scope{}, false
@@ -1550,7 +1565,6 @@ func lowerBodyCopy(
 		return varEntry{}, false
 	}
 	scope.Liveness = ir.LivenessGated
-	shell.names[scope.Key] = sym.Name
 	e := varEntry{scope: &scope}
 	shell.varNodes[sym] = e
 	return e, true
@@ -2024,6 +2038,33 @@ func buildVarConstNode(sym *symbol.Symbol, kg *keyGenerator) nodeResult {
 		kg.generate("const", sym.Name), sym.Type, sym.Type, sym.DefaultValue,
 	)
 	return newNodeResult(n, ir.DefaultInputParam, ir.DefaultOutputParam)
+}
+
+// memberStart builds the intent to start a copy of a body at the member that ctx names.
+func memberStart(
+	ctx acontext.Context[parser.IIdentifierContext],
+	shell *shellBuilder,
+) (transitionIntent, bool) {
+	n := parser.IdentifierName(ctx.AST)
+	variable := ctx.Scope.BodyCopy(n.Head)
+	if n.Tail == "" || variable == nil {
+		return transitionIntent{}, false
+	}
+	scope := shell.varNodes[variable].scope
+	if scope == nil {
+		return transitionIntent{}, false
+	}
+	path := strings.Split(n.Tail, ".")
+	if shell.runs.Contains(scope.Key) {
+		// The copy of the body is the first step of the scope that holds its exits.
+		path = append([]string{scope.Steps[0].Scope.Key}, path...)
+	}
+	// A line in a stage or sequence also leaves the body that holds it.
+	return transitionIntent{
+		activateKey: scope.Key,
+		path:        path,
+		leaves:      shell.run != nil,
+	}, true
 }
 
 // analyzeNamedRef builds a transition intent for `=> X` where X is a step of an
@@ -3786,6 +3827,8 @@ func lowerStage(
 		nodes   []ir.Node
 		edges   []ir.Edge
 		members []ir.Member
+		// named holds the named stages and sequences of the stage, and flows the rest.
+		named, flows []ir.Member
 	)
 
 	var exits *[]ir.Transition
@@ -3801,10 +3844,26 @@ func lowerStage(
 			return ir.Scope{}, nil, nil, false
 		}
 		members = append(members, itemMembers...)
+		decl, _ := parser.DeclarationOf(item)
+		if decl != nil && decl.IDENTIFIER() != nil {
+			named = append(named, itemMembers...)
+		} else {
+			flows = append(flows, itemMembers...)
+		}
 		nodes = append(nodes, itemNodes...)
 		edges = append(edges, itemEdges...)
 	}
 
+	// A start at a named member leaves the flows stopped, so they get their own scope.
+	_, addressed := shell.names[shell.instanceKey]
+	if addressed && len(named) > 0 && len(flows) > 0 {
+		members = append(ir.Members{{Scope: &ir.Scope{
+			Key:      kg.generate("$flows", ""),
+			Mode:     ir.ScopeModeParallel,
+			Liveness: ir.LivenessAlways,
+			Strata:   []ir.Members{flows},
+		}}}, named...)
+	}
 	members = append(scopeVarMembers(stageScope, shell), members...)
 	if len(members) > 0 {
 		scope.Strata = []ir.Members{members}

@@ -11654,6 +11654,155 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		Expect(scopes).To(HaveLen(1))
 	})
 
+	DescribeTable("Should start the copy of a body at the member that a flow names",
+		func(ctx SpecContext, source string, path ...string) {
+			scope := findTopLevelScope(analyze(ctx, source), "a")
+			Expect(scope.Activations).To(HaveLen(1))
+			Expect(scope.Activations[0].Path).To(Equal(path))
+		},
+		Entry("a stage of a sequence", declaration+`
+			a := main(50.0, valve)
+			start => a.vent
+		`, "vent"),
+		Entry("a member of a stage", `
+			stage monitor {
+				stage watch {
+					1.0 -> valve
+				}
+			}
+			a := monitor
+			start => a.watch
+		`, "watch"),
+		Entry("a member of a member", `
+			sequence outer {
+				stage hold {
+					sequence inner {
+						stage low {
+							0.0 -> valve
+						}
+					}
+				}
+			}
+			a := outer
+			start => a.hold.inner
+		`, "hold", "inner"),
+	)
+
+	It("Should put the copy of a body first in the path when it has an exit", func(
+		ctx SpecContext,
+	) {
+		inter := analyze(ctx, `
+			stage abort {
+				0.0 -> valve
+			}
+			sequence run {
+				stage press {
+					1.0 -> valve
+					pressure > 80.0 => abort
+				}
+				stage vent {
+					0.0 -> valve
+				}
+			}
+			a := run
+			start => a.vent
+		`)
+		top := MustBeOk(lo.Find(
+			slices.Concat(inter.Root.Strata...),
+			func(m ir.Member) bool {
+				return m.Scope != nil && len(m.Scope.Activations) > 0
+			},
+		)).Scope
+		Expect(top.Steps[0].Scope.Key).To(Equal("a"))
+		Expect(top.Activations).To(HaveLen(1))
+		Expect(top.Activations[0].Path).To(Equal([]string{"a", "vent"}))
+	})
+
+	It("Should leave the body of a flow that starts at a member", func(
+		ctx SpecContext,
+	) {
+		inter := analyze(ctx, declaration+`
+			a := main(50.0, valve)
+			stage holder {
+				start => a.vent
+			}
+			pressure > 80.0 => holder
+		`)
+		started := findTopLevelScope(inter, "a")
+		left := findTopLevelScope(inter, "holder")
+		Expect(started.Activations).To(HaveLen(1))
+		Expect(started.Activations[0].Path).To(Equal([]string{"vent"}))
+		Expect(left.Transitions).To(HaveLen(1))
+		Expect(left.Transitions[0].On).To(Equal(started.Activations[0].On))
+		Expect(left.Transitions[0].Target.Variant).To(Equal(ir.ExitTarget{}))
+	})
+
+	Describe("The flows of a stage that a variable names a copy of", func() {
+		const monitor = `
+			stage monitor {
+				level := 0.0
+				pressure -> valve
+				stage watch {
+					pressure -> level
+				}
+			}
+		`
+		split := func(scope ir.Scope) (nodes []string, scopes []ir.Scope) {
+			for _, m := range slices.Concat(scope.Strata...) {
+				if m.Scope != nil {
+					scopes = append(scopes, *m.Scope)
+					continue
+				}
+				nodes = append(nodes, *m.NodeKey)
+			}
+			return nodes, scopes
+		}
+
+		It("Should hold them in one scope next to the named members", func(
+			ctx SpecContext,
+		) {
+			inter := analyze(ctx, monitor+`
+				a := monitor
+			`)
+			nodes, scopes := split(findTopLevelScope(inter, "a"))
+			Expect(nodes).To(ConsistOf(HavePrefix("var_level")))
+			Expect(scopes).To(ConsistOf(
+				And(
+					HaveField("Key", "watch"),
+					HaveField("Liveness", ir.LivenessAlways),
+				),
+				And(
+					HaveField("Key", HavePrefix("$flows")),
+					HaveField("Mode", ir.ScopeModeParallel),
+					HaveField("Liveness", ir.LivenessAlways),
+				),
+			))
+			flows, _ := split(MustBeOk(lo.Find(scopes, func(s ir.Scope) bool {
+				return strings.HasPrefix(s.Key, "$flows")
+			})))
+			Expect(flows).To(HaveLen(2))
+		})
+
+		DescribeTable("Should keep them in a stage that needs no scope for them",
+			func(ctx SpecContext, source, key string) {
+				nodes, scopes := split(findTopLevelScope(analyze(ctx, source), key))
+				Expect(len(nodes)).To(BeNumerically(">", 1))
+				Expect(scopes).ToNot(ContainElement(
+					HaveField("Key", HavePrefix("$flows")),
+				))
+			},
+			Entry("a stage with no named member", `
+				stage plain {
+					pressure -> valve
+				}
+				a := plain
+			`, "a"),
+			Entry("a stage that a line starts", monitor+`
+				start => monitor
+			`, "monitor"),
+		)
+	})
+
 	DescribeTable("Should leave the body of a flow that starts by a variable",
 		func(ctx SpecContext, holder string) {
 			inter := analyze(ctx, declaration+`

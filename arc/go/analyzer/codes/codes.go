@@ -477,14 +477,14 @@ func f() {
     }
 }`,
 	}
-	// PathClash is a dotted name that is both a member of an imported module and the
-	// path of a channel.
+	// PathClash is a dotted name that is both the path of a channel and a member of an
+	// imported module or of the body that a variable names.
 	PathClash = diagnostics.Kind{
 		Code:     "E4010",
 		Severity: protocol.DiagnosticSeverityError,
-		Message:  "module member and channel share a name",
-		Problem: "A dotted name is both a member of an imported module and the path " +
-			"of a channel.",
+		Message:  "member and channel share a name",
+		Problem: "A dotted name is both the path of a channel and a member of an " +
+			"imported module or of the body that a variable names.",
 		Example: `import math
 
 math.inf -> sensor_avg`,

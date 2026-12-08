@@ -140,6 +140,11 @@ export const activationZ = z.object({
    * continuous when every output does (`->`).
    */
   kind: edgeKindZ,
+  /** path contains the key of each member down to the one that starts. */
+  path: z
+    .string()
+    .array()
+    .default(() => []),
 });
 export interface Activation extends z.infer<typeof activationZ> {}
 

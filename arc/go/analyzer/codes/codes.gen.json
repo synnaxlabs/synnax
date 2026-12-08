@@ -229,8 +229,8 @@
   },
   "E4010": {
     "severity": "error",
-    "message": "module member and channel share a name",
-    "problem": "A dotted name is both a member of an imported module and the path of a channel.",
+    "message": "member and channel share a name",
+    "problem": "A dotted name is both the path of a channel and a member of an imported module or of the body that a variable names.",
     "example": "import math\n\nmath.inf -> sensor_avg"
   },
   "E4011": {

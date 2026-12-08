@@ -76,6 +76,8 @@ message Activation {
   // kind is conditional when only a truthy output activates the scope (`=>`), and
   // continuous when every output does (`->`).
   EdgeKind kind = 2;
+  // path contains the key of each member down to the one that starts.
+  repeated string path = 3;
 }
 
 // Member is a tagged union representing a single child of a Scope. Exactly one of

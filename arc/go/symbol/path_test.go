@@ -165,6 +165,122 @@ var _ = Describe("Paths", func() {
 			To(HaveField("ID", 1))
 	})
 
+	Context("With a variable that names a copy of a body", func() {
+		BeforeEach(func(ctx SpecContext) {
+			channels.StaticResolver = append(
+				channels.StaticResolver,
+				pathChannel("a.shared", 5),
+				pathChannel("a.pt_01", 6),
+			)
+			body := func(name, source string) *symbol.Symbol {
+				item := MustSucceed(parser.Parse(source)).TopLevelItem(0)
+				if stage := item.StageDeclaration(); stage != nil {
+					return &symbol.Symbol{
+						Name: name,
+						Kind: symbol.KindStage,
+						AST:  stage,
+					}
+				}
+				return &symbol.Symbol{
+					Name: name,
+					Kind: symbol.KindSequence,
+					AST:  item.SequenceDeclaration(),
+				}
+			}
+			open := body("open", "stage open {}")
+			open.AddChild(body("inner", "sequence inner {}"))
+			fill := body("fill", "sequence fill {}")
+			fill.AddChild(
+				open,
+				body("shared", "stage shared {}"),
+				body("stage_0", "stage {}"),
+				&symbol.Symbol{Name: "count", Kind: symbol.KindVariable},
+			)
+			MustSucceed(root.Add(ctx, symbol.Symbol{
+				Name:   "a",
+				Kind:   symbol.KindVariable,
+				Type:   types.Sequence(),
+				Target: fill,
+			}))
+		})
+
+		DescribeTable("Should resolve a member of the body",
+			func(ctx SpecContext, tail, name string, kind symbol.Kind) {
+				Expect(resolve(ctx, parser.Name{Head: "a", Tail: tail})).To(And(
+					HaveField("Name", name),
+					HaveField("Kind", kind),
+				))
+			},
+			Entry("a stage", "open", "open", symbol.KindStage),
+			Entry("a member of a member", "open.inner", "inner", symbol.KindSequence),
+		)
+
+		It(
+			"Should fail a name that is both a member of the body and a channel path",
+			func(
+				ctx SpecContext,
+			) {
+				_, err := resolve(ctx, parser.Name{Head: "a", Tail: "shared"})
+				Expect(err).To(MatchError("a.shared (variable a)"))
+				d := diagnostics.Error(err, nil)
+				Expect(d.Code).To(Equal(codes.PathClash.Code))
+				Expect(d.Notes).To(ContainElement(HaveField(
+					"Message",
+					Equal("rename the variable, or rename the channel"),
+				)))
+			},
+		)
+
+		It("Should resolve a path that names no member as a channel", func(
+			ctx SpecContext,
+		) {
+			Expect(resolve(ctx, parser.Name{Head: "a", Tail: "pt_01"})).
+				To(HaveField("ID", 6))
+		})
+
+		DescribeTable("Should report a path that names no stage or sequence",
+			func(ctx SpecContext, tail string) {
+				Expect(resolve(ctx, parser.Name{Head: "a", Tail: tail})).Error().
+					To(MatchError("a." + tail + " does not exist"))
+			},
+			Entry("a missing member", "nope"),
+			Entry("a variable of the body", "count"),
+			Entry("a stage with no name", "stage_0"),
+			Entry("a missing member of a member", "open.nope"),
+		)
+	})
+
+	DescribeTable("BodyCopy",
+		func(ctx SpecContext, declared symbol.Symbol, found bool) {
+			declared.Name = "a"
+			MustSucceed(root.Add(ctx, declared))
+			inner := MustSucceed(root.Add(ctx, symbol.Symbol{
+				Name: "main",
+				Kind: symbol.KindSequence,
+			}))
+			channels.names = 0
+			if !found {
+				Expect(inner.BodyCopy("a")).To(BeNil())
+				return
+			}
+			Expect(inner.BodyCopy("a")).To(HaveField("Name", "a"))
+			Expect(channels.names).To(BeZero())
+		},
+		Entry("a variable that names a copy of a body",
+			symbol.Symbol{
+				Kind:   symbol.KindVariable,
+				Type:   types.Sequence(),
+				Target: &symbol.Symbol{Kind: symbol.KindSequence},
+			},
+			true),
+		Entry("a variable with a value",
+			symbol.Symbol{Kind: symbol.KindVariable, Type: types.F64()},
+			false),
+		Entry("a sequence",
+			symbol.Symbol{Kind: symbol.KindSequence, Type: types.Sequence()},
+			false),
+	)
+
 	It("Should resolve digits as the channel of that name", func(ctx SpecContext) {
 		Expect(resolve(ctx, parser.Name{Head: "2024"})).
 			To(HaveField("ID", 4))

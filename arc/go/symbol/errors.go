@@ -38,22 +38,30 @@ func (e *notExportedError) Error() string {
 	return fmt.Sprintf("not exported: '%s' in module %q", e.Name, e.Module)
 }
 
-// pathClashError is returned for a dotted name that is both a member of an imported
-// module and the path of a channel.
+// pathClashError is returned for a dotted name that is both the path of a channel and
+// a member of an imported module or of the body that a variable names.
 type pathClashError struct {
 	// Path is the dotted name.
 	Path string
 	// Module is the name of the module that holds the member.
 	Module string
+	// Variable is the name of the variable whose body holds the member.
+	Variable string
 }
 
 // Error implements the error interface.
 func (e *pathClashError) Error() string {
+	if e.Variable != "" {
+		return fmt.Sprintf("%s (variable %s)", e.Path, e.Variable)
+	}
 	return fmt.Sprintf("%s (module %s)", e.Path, e.Module)
 }
 
 // GetHint implements the hint interface of diagnostics.
 func (e *pathClashError) GetHint() string {
+	if e.Variable != "" {
+		return "rename the variable, or rename the channel"
+	}
 	return "import the module with `as`, or rename the channel"
 }
 

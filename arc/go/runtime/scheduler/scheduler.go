@@ -48,6 +48,8 @@ type activation struct {
 	scope *scope
 	// continuous means every output activates the scope, not only a truthy one.
 	continuous bool
+	// path holds the index of each member from scope down to the one that starts.
+	path []int
 }
 
 // node pairs a runtime node with its pre-resolved per-output propagation
@@ -560,10 +562,56 @@ func (s *Scheduler) markChanged(outputIdx int) {
 		if !truthy && !a.continuous {
 			continue
 		}
+		if len(a.path) > 0 {
+			s.startAt(a.scope, a.path)
+			continue
+		}
 		if a.scope.active {
 			s.deactivateScope(a.scope)
 		}
 		s.activateScope(a.scope)
+	}
+}
+
+// startAt starts only the member of ss that path names, again if it is active.
+func (s *Scheduler) startAt(ss *scope, path []int) {
+	for i, idx := range path {
+		var (
+			m          = &ss.members[idx]
+			last       = i == len(path)-1
+			sequential = ss.ir.Mode == ir.ScopeModeSequential
+		)
+		if !ss.active {
+			ss.active = true
+			s.scopesChanged = true
+			first := 0
+			if sequential {
+				first = len(ss.ir.Steps)
+			}
+			for j := first; j < len(ss.members); j++ {
+				s.resetLeafNode(&ss.members[j])
+			}
+		}
+		switch {
+		case sequential && (last || ss.activeStep != idx):
+			if ss.activeStep >= 0 {
+				s.deactivateMember(&ss.members[ss.activeStep])
+				s.clearTransitionMarks(ss)
+			}
+			if last {
+				s.activateSequentialStep(ss, idx)
+				return
+			}
+			ss.activeStep = idx
+			s.scopesChanged = true
+		case !sequential && last:
+			if m.scope.active {
+				s.deactivateScope(m.scope)
+			}
+			s.activateScope(m.scope)
+			return
+		}
+		ss = m.scope
 	}
 }
 

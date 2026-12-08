@@ -232,6 +232,32 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			start => a
 			pressure > 80.0 => a
 		`),
+		Entry("a flow that starts a stage of the copy of a sequence", `
+			a := main(50.0, valve_a)
+			start => a.vent
+		`),
+		Entry("a flow that starts a member of the copy of a stage", `
+			stage monitor {
+				stage watch {
+					1.0 -> valve_a
+				}
+			}
+			a := monitor
+			start => a.watch
+		`),
+		Entry("a flow that starts a member of a member", `
+			sequence outer {
+				stage hold {
+					sequence inner {
+						stage low {
+							0.0 -> valve_a
+						}
+					}
+				}
+			}
+			a := outer
+			start => a.hold.inner
+		`),
 	)
 
 	DescribeTable(

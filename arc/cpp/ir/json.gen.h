@@ -74,6 +74,10 @@ inline Activation Activation::parse(x::json::Parser parser) {
     return Activation{
         .on = parser.field<Handle>("on"),
         .kind = parser.field<EdgeKind>("kind"),
+        .path = parser.field<std::vector<std::string>>(
+            "path",
+            std::vector<std::string>{}
+        ),
     };
 }
 
@@ -81,6 +85,7 @@ inline x::json::json Activation::to_json() const {
     x::json::json j = x::json::json::object();
     j["on"] = this->on.to_json();
     j["kind"] = this->kind;
+    j["path"] = this->path;
     return j;
 }
 

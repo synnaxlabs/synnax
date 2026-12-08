@@ -376,7 +376,9 @@ type Activation struct {
 	On *Handle `protobuf:"bytes,1,opt,name=on,proto3" json:"on,omitempty"`
 	// kind is conditional when only a truthy output activates the scope (`=>`), and
 	// continuous when every output does (`->`).
-	Kind          EdgeKind `protobuf:"varint,2,opt,name=kind,proto3,enum=arc.ir.pb.EdgeKind" json:"kind,omitempty"`
+	Kind EdgeKind `protobuf:"varint,2,opt,name=kind,proto3,enum=arc.ir.pb.EdgeKind" json:"kind,omitempty"`
+	// path contains the key of each member down to the one that starts.
+	Path          []string `protobuf:"bytes,3,rep,name=path,proto3" json:"path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -423,6 +425,13 @@ func (x *Activation) GetKind() EdgeKind {
 		return x.Kind
 	}
 	return EdgeKind_EDGE_KIND_UNSPECIFIED
+}
+
+func (x *Activation) GetPath() []string {
+	if x != nil {
+		return x.Path
+	}
+	return nil
 }
 
 // Member is a tagged union representing a single child of a Scope. Exactly one of
@@ -1234,11 +1243,12 @@ const file_arc_go_ir_pb_ir_proto_rawDesc = "" +
 	"Transition\x12!\n" +
 	"\x02on\x18\x01 \x01(\v2\x11.arc.ir.pb.HandleR\x02on\x12'\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x13.arc.ir.pb.EdgeKindR\x04kind\x12)\n" +
-	"\x06target\x18\x03 \x01(\v2\x11.arc.ir.pb.TargetR\x06target\"X\n" +
+	"\x06target\x18\x03 \x01(\v2\x11.arc.ir.pb.TargetR\x06target\"l\n" +
 	"\n" +
 	"Activation\x12!\n" +
 	"\x02on\x18\x01 \x01(\v2\x11.arc.ir.pb.HandleR\x02on\x12'\n" +
-	"\x04kind\x18\x02 \x01(\x0e2\x13.arc.ir.pb.EdgeKindR\x04kind\"l\n" +
+	"\x04kind\x18\x02 \x01(\x0e2\x13.arc.ir.pb.EdgeKindR\x04kind\x12\x12\n" +
+	"\x04path\x18\x03 \x03(\tR\x04path\"l\n" +
 	"\x06Member\x12\x1e\n" +
 	"\bnode_key\x18\x01 \x01(\tH\x00R\anodeKey\x88\x01\x01\x12+\n" +
 	"\x05scope\x18\x02 \x01(\v2\x10.arc.ir.pb.ScopeH\x01R\x05scope\x88\x01\x01B\v\n" +

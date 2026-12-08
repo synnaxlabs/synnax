@@ -492,6 +492,128 @@ pb_start => follow
 
 // ──── exit to a named body ────
 $exits
+
+// ──── start by a variable ────
+tank_a := fill(10, pb_tank_level, pb_tank_valve_a, pb_tank_echo_a, pb_tank_ready_a)
+tank_b := fill(20, pb_tank_level, pb_tank_valve_b, pb_tank_echo_b, pb_tank_ready_b)
+pb_tank_go_a => tank_a
+pb_tank_go_b => tank_b
+
+// ──── start at a stage of a sequence ────
+sequence route(
+    base f32,
+    src chan f32,
+    loading chan bool,
+    seen chan f32,
+    kept chan f32,
+    out chan f32
+) {
+    held f32 := 0
+    stage load {
+        true -> loading
+        src -> held
+        held -> seen
+    }
+    stage send {
+        false -> loading
+        held -> kept
+        src + base -> out
+    }
+}
+route_run := route(
+    10,
+    pb_route_src,
+    pb_route_run_loading,
+    pb_route_run_seen,
+    pb_route_run_kept,
+    pb_route_run_out
+)
+route_stop := route(
+    20,
+    pb_route_src,
+    pb_route_stop_loading,
+    pb_route_stop_seen,
+    pb_route_stop_kept,
+    pb_route_stop_out
+)
+pb_start => route_run
+pb_route_go => route_run.send
+pb_route_go => route_stop.send
+
+// ──── go to any stage of a sequence ────
+sequence tour(at chan f32, entries chan bool) {
+    stage one {
+        1 -> at
+        true -> entries
+    }
+    stage two {
+        2 -> at
+        true -> entries
+    }
+    stage three {
+        3 -> at
+        true -> entries
+    }
+}
+tour_a := tour(pb_tour_at, pb_tour_entries)
+pb_start => tour_a
+pb_tour_one => tour_a.one
+pb_tour_two => tour_a.two
+pb_tour_three => tour_a.three
+
+// ──── start at a member of a stage ────
+stage monitor(
+    offset f32,
+    level chan f32,
+    echo chan f32,
+    pressure_starts chan bool,
+    temp_starts chan bool
+) {
+    level + offset -> echo
+    stage pressure {
+        true -> pressure_starts
+    }
+    stage temp {
+        true -> temp_starts
+    }
+}
+mon_run := monitor(
+    100,
+    pb_mon_level,
+    pb_mon_run_echo,
+    pb_mon_run_pressure,
+    pb_mon_run_temp
+)
+mon_stop := monitor(
+    200,
+    pb_mon_level,
+    pb_mon_stop_echo,
+    pb_mon_stop_pressure,
+    pb_mon_stop_temp
+)
+pb_start => mon_run
+pb_mon_go => mon_run.pressure
+pb_mon_go => mon_stop.pressure
+pb_mon_all => mon_stop
+
+// ──── restart of a member that ended ────
+stage station(level chan f32, echo chan f32, valve chan bool, seen chan f32) {
+    level -> echo
+    sequence purge {
+        stage open {
+            true -> valve
+            level > 5 => next
+        }
+        stage close {
+            false -> valve
+            level -> seen
+            level > 8 => next
+        }
+    }
+}
+station_a := station(pb_purge_level, pb_purge_echo, pb_purge_valve, pb_purge_seen)
+pb_start => station_a
+pb_purge_again => station_a.purge
 """)
 
 BOOL = sy.DataType.BOOLEAN
@@ -526,6 +648,19 @@ INPUTS: dict[str, sy.DataType] = {
     "pb_again_back": BOOL,
     "pb_loop_abort": BOOL,
     "pb_loop_restart": BOOL,
+    "pb_tank_go_a": BOOL,
+    "pb_tank_go_b": BOOL,
+    "pb_tank_level": F32,
+    "pb_route_go": BOOL,
+    "pb_route_src": F32,
+    "pb_tour_one": BOOL,
+    "pb_tour_two": BOOL,
+    "pb_tour_three": BOOL,
+    "pb_mon_go": BOOL,
+    "pb_mon_all": BOOL,
+    "pb_mon_level": F32,
+    "pb_purge_level": F32,
+    "pb_purge_again": BOOL,
 }
 
 # The automation writes these channels, and the case reads them.
@@ -595,6 +730,26 @@ OUTPUTS: dict[str, sy.DataType] = {
     "pb_follow_seen": F32,
     "pb_again_valve": BOOL,
     "pb_loop_valve": BOOL,
+    "pb_tank_ready_a": BOOL,
+    "pb_tank_ready_b": BOOL,
+    "pb_tank_valve_a": BOOL,
+    "pb_tank_valve_b": BOOL,
+    "pb_tank_echo_a": F32,
+    "pb_tank_echo_b": F32,
+    "pb_route_run_loading": BOOL,
+    "pb_route_stop_loading": BOOL,
+    "pb_route_run_seen": F32,
+    "pb_route_stop_seen": F32,
+    "pb_route_run_kept": F32,
+    "pb_route_stop_kept": F32,
+    "pb_route_run_out": F32,
+    "pb_route_stop_out": F32,
+    "pb_tour_at": F32,
+    "pb_mon_run_echo": F32,
+    "pb_mon_stop_echo": F32,
+    "pb_purge_echo": F32,
+    "pb_purge_valve": BOOL,
+    "pb_purge_seen": F32,
 }
 OUTPUTS |= {line.channel: BOOL for line in EXITS}
 OUTPUTS |= {line.alive: F32 for line in EXITS}
@@ -620,6 +775,11 @@ COUNTED: list[str] = [
     "pb_copy_sequence",
     "pb_again_seq",
     "pb_again_stage",
+    "pb_tour_entries",
+    "pb_mon_run_pressure",
+    "pb_mon_run_temp",
+    "pb_mon_stop_pressure",
+    "pb_mon_stop_temp",
 ]
 
 
@@ -666,6 +826,19 @@ class ParameterizedBodies(ArcCase):
         again.
     21. A sequence and a stage name each other. Control goes from one to the other
         and back.
+    22. Two variables name two copies of one sequence. A line that names a variable
+        starts that copy of the sequence, and restarts it while it runs. Each copy
+        of the sequence keeps its own arguments.
+    23. A line names a stage of a sequence through a variable. A stopped copy of the
+        sequence starts at that stage. One that runs goes to that stage and keeps
+        its variable.
+    24. Three lines name the three stages of one copy of a sequence. The copy of the
+        sequence goes ahead over a stage, goes back, and restarts its active stage.
+    25. A line names a member of a stage through a variable. A stopped copy of the
+        stage starts only that member, and a later start runs all of it. One that
+        runs restarts only that member.
+    26. A member of a copy of a stage ends, and the stage runs on. A line that names
+        the member restarts it.
     """
 
     arc_source = AUTOMATION_SOURCE.template
@@ -720,6 +893,11 @@ class ParameterizedBodies(ArcCase):
         self._verify_exits()
         self._verify_restart()
         self._verify_loop()
+        self._verify_start_by_variable()
+        self._verify_start_at_a_stage()
+        self._verify_go_to_any_stage()
+        self._verify_start_at_a_member()
+        self._verify_restart_of_an_ended_member()
 
     def _wait_for_ready(self, *channels: str) -> None:
         for channel in channels:
@@ -977,3 +1155,123 @@ class ParameterizedBodies(ArcCase):
             self.log("Writing pb_loop_restart=1 for loop_abort to exit to loop_main")
             self.writer.write("pb_loop_restart", 1)
         self.wait_for_eq("pb_loop_valve", 1)
+
+    def _verify_start_by_variable(self) -> None:
+        self.log("A declaration must not start the copy of fill that it names")
+        for tank in ("a", "b"):
+            if self.read_tlm(f"pb_tank_ready_{tank}") is not None:
+                self.fail(f"tank_{tank} started before its trigger")
+        self.log("Writing pb_tank_go_a=1 to start tank_a")
+        self.writer.write("pb_tank_go_a", 1)
+        self._wait_for_ready("pb_tank_ready_a", "pb_tank_valve_a")
+        if self.read_tlm("pb_tank_ready_b") is not None:
+            self.fail("tank_b started on the trigger of tank_a")
+        self.log("Writing pb_tank_go_b=1 to start tank_b")
+        self.writer.write("pb_tank_go_b", 1)
+        self._wait_for_ready("pb_tank_ready_b", "pb_tank_valve_b")
+        self.log("Each copy of fill must add its own limit to the level")
+        self.writer.write("pb_tank_level", 5.0)
+        self.wait_for_eq("pb_tank_echo_a", 15)
+        self.wait_for_eq("pb_tank_echo_b", 25)
+        self.log("Driving the level above 10 to close only the valve of tank_a")
+        self.writer.write("pb_tank_level", 15.0)
+        self.wait_for_eq("pb_tank_valve_a", 0)
+        self.wait_for_eq("pb_tank_echo_b", 35)
+        if self.read_tlm("pb_tank_valve_b") != 1:
+            self.fail("tank_b closed its valve at the limit of tank_a")
+        self.log("Driving the level above 20 to close the valve of tank_b")
+        self.writer.write("pb_tank_level", 25.0)
+        self.wait_for_eq("pb_tank_valve_b", 0)
+        self.log("Writing pb_tank_go_a=1 again to restart only tank_a")
+        self.writer.write("pb_tank_go_a", 1)
+        self.wait_for_eq("pb_tank_valve_a", 1)
+        if self.read_tlm("pb_tank_valve_b") != 0:
+            self.fail("tank_b restarted on the trigger of tank_a")
+
+    def _verify_start_at_a_stage(self) -> None:
+        self.log("route_run must be at its stage load, and route_stop must be stopped")
+        self.wait_for_eq("pb_route_run_loading", 1)
+        if self.read_tlm("pb_route_stop_loading") is not None:
+            self.fail("route_stop started before its trigger")
+        self.log("Writing pb_route_src=5 for route_run to hold it in its variable")
+        self.writer.write("pb_route_src", 5.0)
+        self.wait_for_eq("pb_route_run_seen", 5)
+        self.log("Writing pb_route_go=1 for each copy of route to start at send")
+        self.writer.write("pb_route_go", 1)
+        self.wait_for_eq("pb_route_run_loading", 0)
+        self.wait_for_eq("pb_route_stop_loading", 0)
+        self.log("route_run must keep its variable, and route_stop must have a new one")
+        self.wait_for_eq("pb_route_run_kept", 5)
+        self.wait_for_eq("pb_route_stop_kept", 0)
+        self.log("Writing pb_route_src=9 for each copy of route to add its own base")
+        self.writer.write("pb_route_src", 9.0)
+        self.wait_for_eq("pb_route_run_out", 19)
+        self.wait_for_eq("pb_route_stop_out", 29)
+        self.log("No copy of route can run its stage load after the start at send")
+        if self.read_tlm("pb_route_run_seen") != 5:
+            self.fail("route_run ran its stage load after it went to send")
+        if self.read_tlm("pb_route_stop_seen") is not None:
+            self.fail("route_stop ran its stage load before send")
+
+    def _verify_go_to_any_stage(self) -> None:
+        self.log("tour_a must be at its stage one")
+        self._wait_for_count("pb_tour_entries", 1, "pb_start")
+        self.wait_for_eq("pb_tour_at", 1)
+        steps = (("three", 3), ("one", 1), ("two", 2), ("two", 2))
+        for count, (stage, at) in enumerate(steps, start=2):
+            self.log(f"Writing pb_tour_{stage}=1 for tour_a to start its stage {stage}")
+            self.writer.write(f"pb_tour_{stage}", 1)
+            self._wait_for_count("pb_tour_entries", count, f"pb_tour_{stage}")
+            self.wait_for_eq("pb_tour_at", at)
+
+    def _verify_start_at_a_member(self) -> None:
+        self.log("mon_run must run both of its members, and mon_stop must be stopped")
+        for member in ("pressure", "temp"):
+            self._wait_for_count(f"pb_mon_run_{member}", 1, "pb_start")
+            self._wait_for_count(f"pb_mon_stop_{member}", 0, "pb_start")
+        self.log("Writing pb_mon_level=1 for mon_run to add its offset")
+        self.writer.write("pb_mon_level", 1.0)
+        self.wait_for_eq("pb_mon_run_echo", 101)
+        self.log("Writing pb_mon_go=1 for each copy of monitor to start at pressure")
+        self.writer.write("pb_mon_go", 1)
+        self._wait_for_count("pb_mon_run_pressure", 2, "pb_mon_go")
+        self._wait_for_count("pb_mon_stop_pressure", 1, "pb_mon_go")
+        self.log("Only mon_run can run the flow of the stage")
+        self.writer.write("pb_mon_level", 2.0)
+        self.wait_for_eq("pb_mon_run_echo", 102)
+        if self.read_tlm("pb_mon_stop_echo") is not None:
+            self.fail("mon_stop ran the flow of the stage with only pressure started")
+        self.log("The member temp of each copy of monitor must stay as it was")
+        self._wait_for_count("pb_mon_run_temp", 1, "pb_mon_go")
+        self._wait_for_count("pb_mon_stop_temp", 0, "pb_mon_go")
+        self.log("Writing pb_mon_all=1 to start all of mon_stop")
+        self.writer.write("pb_mon_all", 1)
+        self._wait_for_count("pb_mon_stop_temp", 1, "pb_mon_all")
+        self._wait_for_count("pb_mon_stop_pressure", 2, "pb_mon_all")
+        self.log("Writing pb_mon_level=3 for each copy of monitor to add its offset")
+        self.writer.write("pb_mon_level", 3.0)
+        self.wait_for_eq("pb_mon_run_echo", 103)
+        self.wait_for_eq("pb_mon_stop_echo", 203)
+
+    def _verify_restart_of_an_ended_member(self) -> None:
+        self.log("The member purge of station_a must open its valve")
+        self.wait_for_eq("pb_purge_valve", 1)
+        self.log("Driving the level above 5 for purge to go to its last stage")
+        self.writer.write("pb_purge_level", 6.0)
+        self.wait_for_eq("pb_purge_valve", 0)
+        self.writer.write("pb_purge_level", 7.0)
+        self.wait_for_eq("pb_purge_seen", 7)
+        self.log("Driving the level above 8 for purge to end")
+        self.writer.write("pb_purge_level", 9.0)
+        self.wait_for_eq("pb_purge_echo", 9)
+        self.log("station_a must run its flow after purge ended")
+        self.writer.write("pb_purge_level", 4.0)
+        self.wait_for_eq("pb_purge_echo", 4)
+        if self.read_tlm("pb_purge_seen") == 4:
+            self.fail("purge ran its last stage after it ended")
+        self.log("Writing pb_purge_again=1 for station_a to restart purge")
+        self.writer.write("pb_purge_again", 1)
+        self.wait_for_eq("pb_purge_valve", 1)
+        self.log("Driving the level above 5 for purge to go to its last stage again")
+        self.writer.write("pb_purge_level", 6.0)
+        self.wait_for_eq("pb_purge_valve", 0)
