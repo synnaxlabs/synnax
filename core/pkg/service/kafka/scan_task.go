@@ -148,7 +148,10 @@ func (s scanner) connection(ctx context.Context, key device.Key) (connection, er
 	if errors.Is(err, validate.ErrValidation) {
 		return connection{}, settingsFailure(err)
 	}
-	return s.cfg.probing(conn), err
+	if err != nil {
+		return connection{}, err
+	}
+	return s.cfg.probing(conn), nil
 }
 
 func validateScanConfig(cfg *ScanConfig) error {
