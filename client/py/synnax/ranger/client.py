@@ -313,7 +313,7 @@ class Range(Payload, _Clients):
         :param name: A human-readable name for the range. This should represent the data
             that the range contains i.e. "Hotfire 1", "Print 22", or "Tank Burst Test.".
         :param time_range: The time region spanned by the range. Note that this range
-            is end inclusive and end exclusive i.e. the start represents the timestamp
+            is start inclusive and end exclusive i.e. the start represents the timestamp
             of just before or at the first data point in the range, and the end
             represents the timestamp of the just after the last data point in the range.
         :param key: A UUID that uniquely identifies the range. This is typically not

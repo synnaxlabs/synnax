@@ -41,7 +41,6 @@ type_to_pb(const std::string &cpp) {
         {TYPE_PROJECT, ::service::resource::pb::TYPE_PROJECT},
         {TYPE_RACK, ::service::resource::pb::TYPE_RACK},
         {TYPE_RANGE, ::service::resource::pb::TYPE_RANGE},
-        {TYPE_RANGE_ALIAS, ::service::resource::pb::TYPE_RANGE_ALIAS},
         {TYPE_ROLE, ::service::resource::pb::TYPE_ROLE},
         {TYPE_SCHEMATIC, ::service::resource::pb::TYPE_SCHEMATIC},
         {TYPE_SCHEMATIC_SYMBOL, ::service::resource::pb::TYPE_SCHEMATIC_SYMBOL},
@@ -111,8 +110,6 @@ type_from_pb(::service::resource::pb::Type pb) {
             return {TYPE_RACK, x::errors::NIL};
         case ::service::resource::pb::TYPE_RANGE:
             return {TYPE_RANGE, x::errors::NIL};
-        case ::service::resource::pb::TYPE_RANGE_ALIAS:
-            return {TYPE_RANGE_ALIAS, x::errors::NIL};
         case ::service::resource::pb::TYPE_ROLE:
             return {TYPE_ROLE, x::errors::NIL};
         case ::service::resource::pb::TYPE_SCHEMATIC:

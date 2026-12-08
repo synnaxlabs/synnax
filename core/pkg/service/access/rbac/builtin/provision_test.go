@@ -11,6 +11,7 @@ package builtin_test
 
 import (
 	"context"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -20,18 +21,23 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/hookkv"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Provision", func() {
 	var (
 		db        *gorp.DB
+		store     *hookkv.DB
 		policySvc *policy.Service
 		roleSvc   *role.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = DeferClose(gorp.Wrap(memkv.New()))
+		store = hookkv.Wrap(memkv.New())
+		db = DeferClose(gorp.Wrap(store))
 		StartRun(db.Run)
 		roleSvc = MustOpen(role.OpenService(ctx, role.ServiceConfig{
 			DB: db,
@@ -170,80 +176,96 @@ var _ = Describe("Provision", func() {
 		Expect(provision(ctx)).To(Equal(provision(ctx)))
 	})
 
-	It("Should rename a stored Host role and its policies", func(ctx SpecContext) {
-		first := provision(ctx)
+	It("Should give each built-in role its fixed key", func(ctx SpecContext) {
+		Expect(provision(ctx)).To(Equal(builtin.ProvisionResult{
+			OwnerKey:    uuid.MustParse("541d8eee-3b70-4b3c-9189-5062523b2634"),
+			EngineerKey: uuid.MustParse("4381e241-060d-4358-801e-3a3e27274e99"),
+			OperatorKey: uuid.MustParse("59b561d4-0e9c-4d72-a03b-74a548ce8013"),
+			DriverKey:   uuid.MustParse("09dc679b-8466-4e90-ad26-a3698e05cf97"),
+			ViewerKey:   uuid.MustParse("9a658a70-f1d8-4316-be24-c8d3478d9bcc"),
+		}))
+		for _, b := range builtin.Roles() {
+			Expect(retrieveRole(ctx, b.Role.Key)).To(Equal(b.Role))
+			for _, p := range b.Policies {
+				var stored policy.Policy
+				Expect(policySvc.NewRetrieve().
+					Where(policy.MatchKeys(p.Key)).
+					Entry(&stored).
+					Exec(ctx, db)).To(Succeed())
+				Expect(stored).To(Equal(p))
+			}
+		}
+	})
+
+	It("Should not change an edited built-in role or policy", func(ctx SpecContext) {
+		result := provision(ctx)
 		var edit policy.Policy
 		Expect(policySvc.NewRetrieve().
 			Where(policy.MatchNames("Driver Edit Access")).
 			Entry(&edit).
 			Exec(ctx, db)).To(Succeed())
-		Expect(gorp.NewUpdate[role.Key, role.Role]().
-			Where(gorp.MatchKeys[role.Key, role.Role](first.DriverKey)).
-			Change(func(_ gorp.Context, r role.Role) role.Role {
-				r.Name = "Host"
-				return r
-			}).Exec(ctx, db)).To(Succeed())
-		Expect(gorp.NewUpdate[policy.Key, policy.Policy]().
-			Where(gorp.MatchKeys[policy.Key, policy.Policy](edit.Key)).
-			Change(func(_ gorp.Context, p policy.Policy) policy.Policy {
-				p.Name = "Host Edit Access"
-				return p
-			}).Exec(ctx, db)).To(Succeed())
-		second := provision(ctx)
-		Expect(second.DriverKey).To(Equal(first.DriverKey))
-		Expect(retrieveRole(ctx, second.DriverKey).Name).To(Equal("Driver"))
-		var renamed policy.Policy
+		driver := retrieveRole(ctx, result.DriverKey)
+		driver.Description = "edited"
+		Expect(gorp.WrapWriter[role.Key, role.Role](db).Set(ctx, driver)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return policySvc.NewWriter(tx, true).Apply(
+				ctx,
+				edit.Key,
+				policy.NewSetAction(policy.SetPayload{
+					Path:  []string{"actions"},
+					Value: []access.Action{access.ActionRetrieve},
+				}),
+			)
+		})).To(Succeed())
+		provision(ctx)
+		Expect(retrieveRole(ctx, result.DriverKey).Description).To(Equal("edited"))
+		var stored policy.Policy
 		Expect(policySvc.NewRetrieve().
 			Where(policy.MatchKeys(edit.Key)).
-			Entry(&renamed).
+			Entry(&stored).
 			Exec(ctx, db)).To(Succeed())
-		Expect(renamed.Name).To(Equal("Driver Edit Access"))
+		Expect(stored.Actions).To(Equal([]access.Action{access.ActionRetrieve}))
 	})
 
-	It("Should give a stored built-in role a built-in policy that it lacks", func(
-		ctx SpecContext,
-	) {
-		driver := provision(ctx).DriverKey
-		var lacked policy.Policy
-		Expect(policySvc.NewRetrieve().
-			Where(policy.MatchNames("Driver Calculation View Access")).
-			Entry(&lacked).
-			Exec(ctx, db)).To(Succeed())
-		Expect(gorp.NewDelete[policy.Key, policy.Policy]().
-			Where(gorp.MatchKeys[policy.Key, policy.Policy](lacked.Key)).
-			Exec(ctx, db)).To(Succeed())
-		Expect(provision(ctx).DriverKey).To(Equal(driver))
-		var given policy.Policy
-		Expect(policySvc.NewRetrieve().
-			Where(policy.MatchNames("Driver Calculation View Access")).
-			Entry(&given).
-			Exec(ctx, db)).To(Succeed())
-		Expect(given.Role).To(Equal(driver))
-		Expect(given.Objects).To(Equal([]resource.ID{{Type: resource.TypeCalculation}}))
-		Expect(given.Actions).To(Equal([]access.Action{access.ActionRetrieve}))
-	})
-
-	It("Should restore the actions of a stored built-in policy", func(ctx SpecContext) {
+	It("Should create a missing built-in policy", func(ctx SpecContext) {
 		provision(ctx)
 		var edit policy.Policy
 		Expect(policySvc.NewRetrieve().
 			Where(policy.MatchNames("Driver Edit Access")).
 			Entry(&edit).
 			Exec(ctx, db)).To(Succeed())
-		Expect(gorp.NewUpdate[policy.Key, policy.Policy]().
-			Where(gorp.MatchKeys[policy.Key, policy.Policy](edit.Key)).
-			Change(func(_ gorp.Context, p policy.Policy) policy.Policy {
-				p.Actions = []access.Action{access.ActionRetrieve}
-				return p
-			}).Exec(ctx, db)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return policySvc.NewWriter(tx, true).Delete(ctx, edit.Key)
+		})).To(Succeed())
 		provision(ctx)
-		var restored policy.Policy
+		var stored policy.Policy
 		Expect(policySvc.NewRetrieve().
 			Where(policy.MatchKeys(edit.Key)).
-			Entry(&restored).
+			Entry(&stored).
 			Exec(ctx, db)).To(Succeed())
-		Expect(restored).To(Equal(edit))
+		Expect(stored).To(Equal(edit))
 	})
+
+	It("Should return no keys when the commit fails", func(ctx SpecContext) {
+		failed := errors.New("commit failed")
+		hooked := hookkv.WithHook(ctx, func(func() error) error { return failed })
+		Expect(builtin.Provision(hooked, db, policySvc, roleSvc)).Error().
+			To(MatchError(failed))
+	})
+
+	DescribeTable(
+		"Should return no keys when the store fails",
+		func(ctx SpecContext, op hookkv.Op, table string) {
+			failed := errors.New("store failed")
+			store.FailOp(op, []byte("gorp."+table), failed)
+			Expect(builtin.Provision(ctx, db, policySvc, roleSvc)).Error().
+				To(MatchError(failed))
+		},
+		Entry("a role read", hookkv.OpGet, types.Name[role.Role]()),
+		Entry("a role write", hookkv.OpSet, types.Name[role.Role]()),
+		Entry("a policy read", hookkv.OpGet, types.Name[policy.Policy]()),
+		Entry("a policy write", hookkv.OpSet, types.Name[policy.Policy]()),
+	)
 
 	It("Should leave a custom role named Driver alone", func(ctx SpecContext) {
 		custom := role.Role{Name: "Driver", Description: "custom"}

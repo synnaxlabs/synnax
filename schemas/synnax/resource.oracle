@@ -58,9 +58,6 @@ Type enum {
     range            = "range" {
         @doc value "identifies a range."
     }
-    range_alias      = "range-alias" {
-        @doc value "identifies a range alias. The Core no longer stores range aliases."
-    }
     role             = "role" {
         @doc value "identifies an access control role."
     }
@@ -131,8 +128,10 @@ Type enum {
         @doc value "identifies a calculation."
     }
 
-    @doc value         "is the type of the resource."
+    @doc value           "is the type of the resource."
     @pb legacy_numbers
+    @pb reserved         15
+    @removed range_alias "v63_drop_range_alias_statuses" "v63_drop_range_alias_policy_objects" "v63_strip_range_alias_tabs" "v63_drop_range_alias_view_owners"
 }
 
 ID struct {
