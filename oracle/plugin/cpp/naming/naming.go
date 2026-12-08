@@ -17,6 +17,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/internal/casing"
+	"github.com/synnaxlabs/oracle/plugin/cpp/keywords"
 	"github.com/synnaxlabs/oracle/plugin/output"
 	"github.com/synnaxlabs/oracle/resolution"
 )
@@ -42,11 +43,6 @@ func QualifiedVariantTypeName(unionCppName, variantValue string) string {
 // its JSON codec, and its proto translators cannot disagree.
 func Namespace(outputPath string) string {
 	parts := strings.Split(outputPath, "/")
-	if len(parts) == 0 {
-		return "synnax"
-	}
-
-	// Determine the top-level namespace based on the path prefix
 	var topLevel string
 	rest := parts[len(parts)-1:]
 	switch {
@@ -76,7 +72,7 @@ func Namespace(outputPath string) string {
 // pbOutputPath for the schema namespace. It mirrors the pb/types plugin, which
 // takes the layer prefix from the path and the package name from the namespace:
 // - For "core/pkg/{layer}/.../pb" -> "::{layer}::{namespace}::pb"
-// - For "x/go/.../pb" -> "::x::{namespace}::pb"
+// - For "x/go/.../pb" -> "::x::{namespace}::pb".
 func PBNamespace(pbOutputPath, namespace string) string {
 	if pbOutputPath == "" {
 		return "pb"
@@ -85,11 +81,12 @@ func PBNamespace(pbOutputPath, namespace string) string {
 
 	// Derive layer prefix (mirrors deriveLayerPrefix in pb/types)
 	var prefix string
-	if len(parts) >= 3 && parts[0] == "core" && parts[1] == "pkg" {
+	switch {
+	case len(parts) >= 3 && parts[0] == "core" && parts[1] == "pkg":
 		prefix = parts[2] // e.g., "distribution", "service", "api"
-	} else if len(parts) >= 1 && parts[0] != "" {
+	case len(parts) >= 1 && parts[0] != "":
 		prefix = parts[0] // e.g., "x", "freighter"
-	} else {
+	default:
 		prefix = "synnax"
 	}
 
@@ -127,6 +124,11 @@ func PBName(s resolution.Type) string {
 	return s.Name
 }
 
-// ScreamingSnake renders an enum constant name. It deliberately keeps
-// lo.SnakeCase's word splitting so generated constants stay stable.
-func ScreamingSnake(s string) string { return strings.ToUpper(lo.SnakeCase(s)) }
+// screamingSnake renders a name in screaming snake case. It keeps lo.SnakeCase's word
+// splitting so generated constants stay stable.
+func screamingSnake(s string) string { return strings.ToUpper(lo.SnakeCase(s)) }
+
+// EnumConstant renders the name of the constant for a value of a string enum.
+func EnumConstant(enum, value string) string {
+	return keywords.Escape(screamingSnake(enum) + "_" + screamingSnake(value))
+}

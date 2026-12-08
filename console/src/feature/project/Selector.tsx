@@ -11,6 +11,7 @@ import "@/feature/project/Selector.css";
 
 import { project, UnexpectedError } from "@synnaxlabs/client";
 import { Avatar } from "@synnaxlabs/lyra/avatar";
+import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { CSS as PCSS } from "@synnaxlabs/lyra/css";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
@@ -19,13 +20,10 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Flux, Project } from "@synnaxlabs/pluto";
-import { array } from "@synnaxlabs/x";
 import { type MouseEvent, type ReactElement, useState } from "react";
 
-import { Button } from "@/platform/button";
-import { ContextMenu as CMenu } from "@/platform/context-menu";
+import { ContextMenu } from "@/feature/project/ContextMenu";
 import { CSS } from "@/platform/css";
-import { Modals } from "@/platform/modals";
 import { Project as PlatformProject } from "@/platform/project";
 import { Session } from "@/session";
 
@@ -64,56 +62,15 @@ const ListItem = (props: List.ItemProps<project.Key>): ReactElement | null => {
 
 export const listItem = Component.renderProp(ListItem);
 
-export interface ContextMenuProps extends Menu.ContextMenuMenuProps {
-  getItem: (key: project.Key) => project.Project | undefined;
-}
+const renameInList = ({ key }: project.Project): void =>
+  Text.edit(PCSS.B(`project-${key}`));
 
-export const ContextMenu = ({
-  keys,
-  getItem,
-}: ContextMenuProps): ReactElement | null => {
-  const ids = project.resourceID(keys);
-  const hasUpdatePermission = Access.useUpdateGranted(ids);
-  const hasDeletePermission = Access.useDeleteGranted(ids);
-  const confirm = Modals.useConfirmDelete({ type: "Project" });
-  const { update: del } = Project.useDelete({
-    beforeUpdate: async ({
-      data,
-    }: Flux.BeforeUpdateParams<project.Key | project.Key[]>) => {
-      const selected = array
-        .toArray(data)
-        .map(getItem)
-        .filter((p) => p != null);
-      if (selected.length === 0) return false;
-      if (!(await confirm(selected))) return false;
-      return data;
-    },
-  });
-  if (keys.length === 0)
-    return (
-      <CMenu.Menu>
-        <CMenu.ReloadConsoleItem />
-      </CMenu.Menu>
-    );
-  const [key] = keys;
-  return (
-    <CMenu.Menu>
-      {hasUpdatePermission && keys.length === 1 && (
-        <>
-          <CMenu.RenameItem onClick={() => Text.edit(PCSS.B(`project-${key}`))} />
-          <Menu.Divider />
-        </>
-      )}
-      {hasDeletePermission && (
-        <>
-          <CMenu.DeleteItem onClick={() => del(keys)} />
-          <Menu.Divider />
-        </>
-      )}
-      <CMenu.ReloadConsoleItem />
-    </CMenu.Menu>
-  );
-};
+/** The project menu for a list of projects, which renames a project in its line. */
+const ListContextMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => (
+  <ContextMenu keys={keys} onRename={renameInList} />
+);
+
+export const listContextMenu = Component.renderProp(ListContextMenu);
 
 // getItem is a snapshot read, so the trigger would keep a stale name after a rename.
 // useItem subscribes to the list instead.
@@ -145,13 +102,10 @@ export const Selector = (): ReactElement | null => {
     openCreate();
   };
   const hasRetrievePermission = Access.useRetrieveGranted(project.TYPE_RESOURCE_ID);
-  const contextMenu: NonNullable<Menu.ContextMenuProps["menu"]> = (props) => (
-    <ContextMenu {...props} getItem={getItem} />
-  );
   const menuProps = Menu.useContextMenu();
   if (!hasRetrievePermission) return null;
   return (
-    <Menu.ContextMenu menu={contextMenu} {...menuProps}>
+    <Menu.ContextMenu menu={listContextMenu} {...menuProps}>
       <Dialog.Frame visible={dialogVisible} onVisibleChange={setDialogVisible}>
         <Select.Frame
           data={data}

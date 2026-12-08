@@ -26,7 +26,7 @@ import {
   zod,
 } from "@synnaxlabs/x";
 import { useEffect } from "react";
-import { type z } from "zod";
+import type { z } from "zod";
 
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
@@ -36,7 +36,11 @@ const RESOURCE_NAME = "device";
 const PLURAL_RESOURCE_NAME = "devices";
 
 export const useSetSynchronizer = (
-  onSet: (device: Omit<device.Device, "status">) => void,
+  onSet: (
+    device: Omit<device.Device, "status">,
+    origin: query.SetOrigin,
+    added: boolean,
+  ) => void,
 ): void => {
   const client = Synnax.use();
   useEffect(() => client?.devices.onSet(onSet), [client]);
@@ -82,7 +86,7 @@ const createCachedParser = <
   >();
   const parse = (record: device.Device): Typed | undefined => {
     if (records.has(record)) return records.get(record);
-    const result = schema.safeParse(record);
+    const result = schema.safeParse(device.decode(record, schemas));
     // deviceZ types each optional schema as a union with its default, so the parsed
     // record narrows to the vendor's type here.
     const typed = result.success ? (result.data as Typed) : undefined;
@@ -185,11 +189,9 @@ export const createRetrieveMultiple = <
       device
         .deviceZ(schemas)
         .array()
-        .parse(await reads.retrieve(params)) as device.Device<
-        Properties,
-        Make,
-        Model
-      >[],
+        .parse(
+          (await reads.retrieve(params)).map((d) => device.decode(d, schemas)),
+        ) as device.Device<Properties, Make, Model>[],
     onChange: (params, handler) =>
       reads.onChange(params, (cached) => handler(parser.many(cached))),
     getCached: (params) => parser.many(reads.getCached(params)),
@@ -376,10 +378,12 @@ export const createForm: CreateForm = (
   initialValues: z.infer<typeof formSchema> = BLANK_VALUES,
 ) => {
   const schema = device.deviceZ(schemas);
-  // Cached records and streamed set events are parsed generically, so they can carry
-  // shapes that predate the vendor's migrations and defaults.
-  const parseRecord = (record: unknown): z.infer<typeof schema> | undefined => {
-    const parsed = schema.safeParse(record);
+  // Cached records and streamed set events hold properties in the form that the Core
+  // stores them in, and can carry shapes that predate the vendor's migrations.
+  const parseRecord = (record: device.Device): z.infer<typeof schema> | undefined => {
+    const parsed = schema.safeParse(
+      schemas == null ? record : device.decode(record, schemas),
+    );
     return parsed.success ? parsed.data : undefined;
   };
   return Flux.createForm<FormQuery, typeof schema>({

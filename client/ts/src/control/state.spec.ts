@@ -10,7 +10,7 @@
 import { DataType, id, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import { type control } from "@/control";
+import type { control } from "@/control";
 import { query } from "@/query";
 import { createTestClient } from "@/testutil";
 
@@ -49,6 +49,20 @@ describe("state", () => {
       await expect
         .poll(() => (query.isLive(latest) ? latest.length : undefined))
         .toEqual(0);
+      const next = await client.openWriter({
+        start: TimeStamp.now(),
+        channels: [ch.key],
+        controlSubject: { key: "tacoma", name: "tacoma" },
+      });
+      try {
+        await expect
+          .poll(() =>
+            query.isLive(latest) ? latest.map((s) => s.subject.name) : undefined,
+          )
+          .toEqual(["tacoma"]);
+      } finally {
+        await next.close();
+      }
     } finally {
       stop();
     }

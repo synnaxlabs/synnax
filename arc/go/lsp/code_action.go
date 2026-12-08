@@ -39,6 +39,7 @@ type codeActionSnapshot struct {
 	Diagnostics diagnostics.Diagnostics
 	Tokens      []antlr.Token
 	IsBlock     bool
+	Config      parser.Config
 }
 
 // CodeAction returns quick-fix actions for the diagnostics that intersect the requested
@@ -52,50 +53,18 @@ func (s *Server) CodeAction(
 	if !ok {
 		return nil, nil
 	}
-	s.mu.RLock()
-	content := doc.Content
-	symbols := doc.IR.Symbols
-	var analyzed diagnostics.Diagnostics
-	// A fix from the analysis of older content has the wrong ranges.
-	if doc.analyzed == content {
-		analyzed = doc.Diagnostics
-	}
-	isBlock := doc.isBlock()
-	s.mu.RUnlock()
-	snap := codeActionSnapshot{
-		URI:         doc.URI,
-		Content:     content,
-		Symbols:     symbols,
-		Diagnostics: analyzed,
-		Tokens:      tokenizeContent(content),
-		IsBlock:     isBlock,
-	}
+	snap := s.snapshotForCodeAction(doc)
+	listModules := s.moduleLister(ctx, snap.Symbols)
 	var (
 		actions []protocol.CommandOrCodeAction
 		hoist   *protocol.CodeAction
-		modules []*symbol.Symbol
-		listed  bool
 	)
-	// Every diagnostic of a request shares one listing of the user modules.
-	listModules := func() []*symbol.Symbol {
-		if listed {
-			return modules
-		}
-		listed = true
-		r := symbols.ModuleResolver()
-		if r == nil {
-			return nil
-		}
-		var err error
-		if modules, err = r.Search(ctx, ""); err != nil {
-			s.cfg.L.Error("failed to search modules", zap.Error(err))
-		}
-		return modules
-	}
 	for _, diag := range params.Context.Diagnostics {
-		code, _ := diag.Code.(protocol.String)
-		switch string(code) {
-		case string(codes.DeclarationAfterStep.Code):
+		var code protocol.String
+		if c, ok := diag.Code.(protocol.String); ok {
+			code = c
+		}
+		if string(code) == string(codes.DeclarationAfterStep.Code) {
 			// One hoist covers the document, so every such warning shares it.
 			if hoist == nil {
 				hoist = hoistDeclarationsQuickFix(snap)
@@ -121,6 +90,57 @@ func (s *Server) CodeAction(
 	return actions, nil
 }
 
+// snapshotForCodeAction snapshots the state of doc under s.mu.
+func (s *Server) snapshotForCodeAction(doc *document) codeActionSnapshot {
+	s.mu.RLock()
+	content := doc.Content
+	symbols := doc.IR.Symbols
+	var analyzed diagnostics.Diagnostics
+	// A fix from the analysis of older content has the wrong ranges.
+	if doc.analyzed == content {
+		analyzed = doc.Diagnostics
+	}
+	isBlock := doc.isBlock()
+	s.mu.RUnlock()
+	cfg := s.parserConfig()
+	return codeActionSnapshot{
+		URI:         doc.URI,
+		Content:     content,
+		Symbols:     symbols,
+		Diagnostics: analyzed,
+		Tokens:      tokenizeContent(content, cfg),
+		Config:      cfg,
+		IsBlock:     isBlock,
+	}
+}
+
+// moduleLister returns a function that lists the user modules of symbols. The function
+// searches on its first call only, so every diagnostic of a request shares one listing.
+func (s *Server) moduleLister(
+	ctx context.Context,
+	symbols *symbol.Symbol,
+) func() []*symbol.Symbol {
+	var (
+		modules []*symbol.Symbol
+		listed  bool
+	)
+	return func() []*symbol.Symbol {
+		if listed {
+			return modules
+		}
+		listed = true
+		r := symbols.ModuleResolver()
+		if r == nil {
+			return nil
+		}
+		var err error
+		if modules, err = r.Search(ctx, ""); err != nil {
+			s.cfg.L.Error("failed to search modules", zap.Error(err))
+		}
+		return modules
+	}
+}
+
 // analyzedQuickFixes builds one action for each fix the analyzer attached to diag.
 func analyzedQuickFixes(
 	snap codeActionSnapshot,
@@ -133,21 +153,13 @@ func analyzedQuickFixes(
 			continue
 		}
 		for _, fix := range analyzed.Fixes {
-			edits := fix.Edits
-			if snap.IsBlock {
-				edits = slices.Clone(edits)
-				for i := range edits {
-					edits[i].Range.Start = unwrapPosition(edits[i].Range.Start)
-					edits[i].Range.End = unwrapPosition(edits[i].Range.End)
-				}
-			}
 			actions = append(actions, &protocol.CodeAction{
 				Title:       fix.Title,
 				Kind:        new(protocol.CodeActionKindQuickFix),
 				Diagnostics: []protocol.Diagnostic{diag},
 				IsPreferred: new(len(actions) == 0),
 				Edit: &protocol.WorkspaceEdit{
-					Changes: map[uri.URI][]protocol.TextEdit{snap.URI: edits},
+					Changes: map[uri.URI][]protocol.TextEdit{snap.URI: fix.Edits},
 				},
 			})
 		}
@@ -157,7 +169,7 @@ func analyzedQuickFixes(
 
 // hoistDeclarationsQuickFix builds the action that applies the formatter's hoists.
 func hoistDeclarationsQuickFix(snap codeActionSnapshot) *protocol.CodeAction {
-	moves := formatter.DeclarationHoists(snap.Content)
+	moves := formatter.DeclarationHoists(snap.Content, snap.Config)
 	if len(moves) == 0 {
 		return nil
 	}
@@ -203,8 +215,8 @@ func linesOf(content string, startLine, endLine int) string {
 // own range may extend past the identifier (e.g., onto trailing call
 // parentheses) and we only care that the token begins inside.
 func tokenInRange(t antlr.Token, r protocol.Range) bool {
-	line := uint32(t.GetLine() - 1)
-	char := uint32(t.GetColumn())
+	start := diagnostics.TokenStart(t)
+	line, char := start.Line, start.Character
 	if line < r.Start.Line || line > r.End.Line {
 		return false
 	}
@@ -227,43 +239,15 @@ func missingImportQuickFixes(
 	diag protocol.Diagnostic,
 	listModules func() []*symbol.Symbol,
 ) []protocol.CommandOrCodeAction {
-	if snap.Symbols == nil {
-		return nil
-	}
-	token := firstIdentifierInRange(snap.Tokens, diag.Range)
-	if token == nil {
-		return nil
-	}
-	name := token.GetText()
-	pos := protocol.Position{
-		Line:      uint32(token.GetLine() - 1),
-		Character: uint32(token.GetColumn()),
-	}
-	scope := findScopeAt(snap.Symbols, snap.IsBlock, pos)
-	if scope == nil {
-		return nil
-	}
-	if sym, err := scope.Resolve(
-		ctx,
-		name,
-		symbol.WithoutUsageTracking,
-	); err == nil &&
-		sym != nil {
-		return nil
-	}
-	var paths []string
-	if scope.IsAmbientModule(name) {
-		paths = []string{name}
-	} else {
-		for _, m := range listModules() {
-			if m.Name == name || strings.HasSuffix(m.Name, "."+name) {
-				paths = append(paths, m.Name)
-			}
-		}
-	}
+	paths := missingImportPaths(ctx, snap, diag, listModules)
 	var actions []protocol.CommandOrCodeAction
 	for _, path := range paths {
-		edits := buildAutoImportEditFromSnapshot(snap.Content, snap.Symbols, path)
+		edits := buildAutoImportEditFromSnapshot(
+			snap.Content,
+			snap.Symbols,
+			path,
+			snap.Config,
+		)
 		if len(edits) == 0 {
 			continue
 		}
@@ -280,16 +264,58 @@ func missingImportQuickFixes(
 	return actions
 }
 
-// firstIdentifierInRange returns the first IDENTIFIER token whose start
-// position falls inside r, or nil when none does.
-func firstIdentifierInRange(tokens []antlr.Token, r protocol.Range) antlr.Token {
-	for _, t := range tokens {
+// missingImportPaths returns the module paths that could import the first identifier
+// in the range of diag, or none when that identifier resolves in its scope.
+func missingImportPaths(
+	ctx context.Context,
+	snap codeActionSnapshot,
+	diag protocol.Diagnostic,
+	listModules func() []*symbol.Symbol,
+) []string {
+	if snap.Symbols == nil {
+		return nil
+	}
+	i := firstIdentifierInRange(snap.Tokens, diag.Range)
+	if i < 0 {
+		return nil
+	}
+	token := snap.Tokens[i]
+	name := token.GetText()
+	scope := findScopeAt(snap.Symbols, snap.IsBlock, diagnostics.TokenStart(token))
+	if scope == nil {
+		return nil
+	}
+	if sym, err := scope.ResolveName(
+		ctx,
+		parser.Name{Head: name, Callee: calleeAt(snap.Tokens, i)},
+		symbol.WithoutUsageTracking,
+	); err == nil &&
+		sym != nil {
+		return nil
+	}
+	var paths []string
+	if scope.IsAmbientModule(name) {
+		paths = []string{name}
+	} else {
+		for _, m := range listModules() {
+			if m.Name == name || strings.HasSuffix(m.Name, "."+name) {
+				paths = append(paths, m.Name)
+			}
+		}
+	}
+	return paths
+}
+
+// firstIdentifierInRange returns the index of the first IDENTIFIER token whose start
+// position falls inside r, or -1 when none does.
+func firstIdentifierInRange(tokens []antlr.Token, r protocol.Range) int {
+	for i, t := range tokens {
 		if t.GetTokenType() != parser.ArcLexerIDENTIFIER {
 			continue
 		}
 		if tokenInRange(t, r) {
-			return t
+			return i
 		}
 	}
-	return nil
+	return -1
 }

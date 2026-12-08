@@ -18,30 +18,22 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/encoding/json"
-	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
-	"github.com/vmihailenco/msgpack/v5"
 )
 
 // Payload is the body of one request, held undecoded until the batch knows which
-// endpoint takes it. It decodes with the codec that decoded the batch.
-type Payload struct {
-	data   []byte
-	decode func(data []byte, v any) error
-}
+// endpoint takes it.
+type Payload struct{ data []byte }
 
-// UnmarshalJSON implements json.Unmarshaler.
+// UnmarshalJSON implements json.Unmarshaler. A null payload counts as missing.
 func (p *Payload) UnmarshalJSON(data []byte) error {
-	p.data, p.decode = slices.Clone(data), json.Codec.Decode
+	if string(data) == "null" {
+		p.data = nil
+		return nil
+	}
+	p.data = slices.Clone(data)
 	return nil
-}
-
-// DecodeMsgpack implements msgpack.CustomDecoder.
-func (p *Payload) DecodeMsgpack(dec *msgpack.Decoder) error {
-	raw, err := dec.DecodeRaw()
-	p.data, p.decode = raw, xmsgpack.Codec.Decode
-	return err
 }
 
 // Handler runs one request of a batch in tx.
@@ -52,10 +44,10 @@ type Handler func(ctx context.Context, tx gorp.Tx, p Payload) (any, error)
 func Route[RQ, RS any](handle func(context.Context, gorp.Tx, RQ) (RS, error)) Handler {
 	return func(ctx context.Context, tx gorp.Tx, p Payload) (any, error) {
 		var req RQ
-		if p.decode == nil {
+		if p.data == nil {
 			return nil, validate.PathedError(validate.ErrRequired, "payload")
 		}
-		if err := p.decode(p.data, &req); err != nil {
+		if err := json.Codec.Decode(p.data, &req); err != nil {
 			return nil, validate.PathedError(
 				errors.Wrap(validate.ErrValidation, err.Error()),
 				"payload",
@@ -78,16 +70,16 @@ func NewService(routes Routes) *Service { return &Service{routes: routes} }
 type (
 	// Request names an endpoint and the payload to send to it.
 	Request struct {
-		Endpoint string  `json:"endpoint" msgpack:"endpoint"`
-		Payload  Payload `json:"payload"  msgpack:"payload"`
+		Endpoint string  `json:"endpoint"`
+		Payload  Payload `json:"payload"`
 	}
 	// ExecRequest is an ordered list of requests.
 	ExecRequest struct {
-		Requests []Request `json:"requests" msgpack:"requests"`
+		Requests []Request `json:"requests"`
 	}
 	// ExecResponse holds the response to each request, in order.
 	ExecResponse struct {
-		Responses []any `json:"responses" msgpack:"responses"`
+		Responses []any `json:"responses"`
 	}
 )
 
@@ -124,8 +116,8 @@ func (s *Service) Exec(
 // requestError names request i in err. A validation error gets the path requests.i.
 // Any other error keeps its type, and its message starts with requests.i.
 func requestError(err error, i int) error {
-	var pathErr validate.PathError
-	if errors.Is(err, validate.ErrValidation) || errors.As(err, &pathErr) {
+	_, pathed := errors.AsType[validate.PathError](err)
+	if pathed || errors.Is(err, validate.ErrValidation) {
 		return validate.PathedError(err, "requests", strconv.Itoa(i))
 	}
 	return errors.Wrapf(err, "requests.%d", i)

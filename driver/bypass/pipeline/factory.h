@@ -33,7 +33,11 @@ create_writer_factory(const std::shared_ptr<task::Context> &ctx) {
         factory,
         ctx->bus(),
         ctx->control_states(),
-        ctx->rack_key()
+        ctx->rack_key(),
+        [client = ctx->client](
+            const std::vector<synnax::channel::Key> &keys,
+            const std::shared_ptr<freighter::Canceler> &canceler
+        ) { return client->channels.retrieve(keys, canceler); }
     );
 }
 
@@ -52,6 +56,11 @@ inline std::shared_ptr<::driver::pipeline::StreamerFactory> create_streamer_fact
     if (ctx->rack_key() != 0 && sub.group == 0) sub.group = ctx->rack_key();
     VLOG(1) << "[bypass] wrapping streamer factory with bus subscription, subject="
             << sub.name << ", group=" << sub.group;
-    return std::make_shared<StreamerFactory>(factory, ctx->bus(), sub);
+    return std::make_shared<StreamerFactory>(
+        factory,
+        ctx->bus(),
+        sub,
+        x::breaker::default_config("bypass.streamer." + sub.name)
+    );
 }
 }

@@ -22,8 +22,7 @@ export type Key = z.infer<typeof keyZ>;
 export const unknownZ = () => z.record(keyZ, z.unknown());
 
 /**
- * Represents a record with unknown values and string/number keys.
- * This is a generic type for objects where the value types are not known.
+ * A record with unknown values and string or number keys.
  */
 export interface Unknown extends z.infer<ReturnType<typeof unknownZ>> {}
 
@@ -49,8 +48,7 @@ export type Entries<T> = Array<
 >;
 
 /**
- * Converts a record object into an array of key-value tuples. This is a type-safe
- * wrapper around Object.entries().
+ * A type-safe wrapper around Object.entries().
  * @returns An array of [key, value] tuples
  *
  * @example
@@ -95,13 +93,13 @@ export const map = <T extends Record<Key, unknown>, U>(
 
 /**
  * @param obj - The record object to purge
- * @returns A new record with undefined/null values removed
+ * @returns A new record with undefined values removed. Null values stay.
  *
  * @example
  * ```typescript
  * const obj = { a: 1, b: undefined, c: null, d: "hello" };
  * const purged = record.purgeUndefined(obj);
- * // Result: { a: 1, d: "hello" }
+ * // Result: { a: 1, c: null, d: "hello" }
  * ```
  */
 export const purgeUndefined = <T extends Record<Key, unknown>>(obj: T): T =>

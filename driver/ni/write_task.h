@@ -12,6 +12,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <vector>
 
 #include "client/cpp/synnax.h"
 #include "x/cpp/json/json.h"
@@ -52,9 +53,8 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
     /// client to fetch any remote data from the Synnax cluster.
     /// @param client - Synnax client used to fetch remote data from the cluster.
     /// @param cfg - The JSON configuration for the task.
-    /// @details any errors encountered while parsing the configuration will be
-    /// added as field errors to the provided parser. The caller should use
-    /// cfg.error() after this constructor in order to check for these errors.
+    /// @details adds parse errors to cfg as field errors. Check cfg.error() after the
+    /// constructor.
     explicit WriteTaskConfig(
         const std::shared_ptr<synnax::Synnax> &client,
         x::json::Parser &cfg,
@@ -73,13 +73,19 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
             cfg.field_err("channels", "task must have at least one enabled channel");
             return;
         }
-        auto [dev, err] = client->devices.retrieve(this->device);
-        if (err) {
-            cfg.field_err("device", "failed to retrieve device " + err.data);
-            return;
-        }
+        std::vector<std::optional<::synnax::ni::device::Key>> dev_keys;
+        dev_keys.reserve(this->generators.size() + this->channels.size());
         for (const auto &generator: this->generators)
-            generator->dev_loc = dev.location;
+            dev_keys.push_back(generator->dev_key);
+        for (const auto &[_, ch]: this->channels)
+            dev_keys.push_back(ch->dev_key);
+        const auto aliases = retrieve_aliases(client, cfg, dev_keys);
+        if (aliases.empty()) return;
+        std::size_t alias_index = 0;
+        for (const auto &generator: this->generators)
+            generator->dev_loc = aliases[alias_index++];
+        for (const auto &[_, ch]: this->channels)
+            ch->dev_loc = aliases[alias_index++];
         if (channels.empty()) return;
 
         std::vector<synnax::channel::Key> state_keys;
@@ -95,13 +101,13 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
         if (ch_err) {
             cfg.field_err(
                 "channels",
-                "failed to retrieve state channels: " + ch_err.data
+                "failed to retrieve state channels: " + ch_err.data()
             );
             return;
         }
         for (const auto &state_ch: state_channels) {
             auto &ch = this->channels[state_to_cmd[state_ch.key]];
-            ch->bind_remote_info(state_ch, dev.location);
+            ch->bind_remote_info(state_ch, ch->dev_loc);
         }
     }
 
@@ -128,26 +134,48 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
         return {WriteTaskConfig(client, parser, task.type), parser.error()};
     }
 
-    /// @brief applies the configuration to the given DAQmx task and verifies it.
-    /// Commanded outputs come first, so buf_indexes follow the channel order of the
-    /// DAQmx task. A value that DAQmx rejects comes back as a field error.
-    x::errors::Error
-    apply(const std::shared_ptr<daqmx::SugaredAPI> &dmx, TaskHandle task_handle) const {
-        std::vector<const channel::Output *> outputs;
-        for (const auto &[_, ch]: channels) {
-            if (const auto err = ch->apply(dmx, task_handle)) return err;
-            outputs.push_back(ch.get());
+    /// @brief returns the commanded outputs, then the generators. Positions in this
+    /// order match buf_indexes.
+    [[nodiscard]] std::vector<const channel::Output *> outputs() const {
+        std::vector<const channel::Output *> outs;
+        outs.reserve(this->channels.size() + this->generators.size());
+        for (const auto &[_, ch]: this->channels)
+            outs.push_back(ch.get());
+        for (const auto &generator: this->generators)
+            outs.push_back(generator.get());
+        return outs;
+    }
+
+    /// @brief returns the positions of the outputs of each DAQmx task the task runs
+    /// as, one DAQmx task per device. Writes share no clock, so the split changes no
+    /// timing.
+    [[nodiscard]] std::vector<std::vector<std::size_t>> daqmx_tasks() const {
+        std::vector<std::string> locations;
+        for (const auto *out: this->outputs())
+            locations.push_back(out->dev_loc);
+        return group_by_key(locations);
+    }
+
+    /// @brief applies the outputs at positions to the DAQmx task, then verifies it. A
+    /// value that DAQmx rejects comes back as a field error.
+    [[nodiscard]] x::errors::Error apply(
+        const std::shared_ptr<daqmx::SugaredAPI> &dmx,
+        TaskHandle task_handle,
+        const std::vector<std::size_t> &positions
+    ) const {
+        const auto outs = this->outputs();
+        std::vector<const channel::Output *> applied;
+        applied.reserve(positions.size());
+        for (const auto i: positions) {
+            if (const auto err = outs[i]->apply(dmx, task_handle)) return err;
+            applied.push_back(outs[i]);
         }
-        for (const auto &generator: this->generators) {
-            if (const auto err = generator->apply(dmx, task_handle)) return err;
-            outputs.push_back(generator.get());
-        }
-        return channel::verify(dmx, task_handle, outputs);
+        return channel::verify(dmx, task_handle, applied);
     }
 };
 
-/// @brief sink is passed to the command pipeline in order to receive incoming
-/// data from Synnax, write it to the device, and update the state.
+/// @brief sink is passed to the command pipeline to receive incoming data from Synnax,
+/// write it to the device, and update the state.
 template<typename T>
 class WriteTaskSink final : public common::Sink {
     const WriteTaskConfig cfg;
@@ -155,18 +183,21 @@ class WriteTaskSink final : public common::Sink {
 public:
     /// @brief the hardware interface this sink writes to.
     using Hardware = hardware::Writer<T>;
+    /// @brief the hardware of a task that runs as several DAQmx tasks.
+    using Split = hardware::SplitWriter<T>;
     /// @brief builds the hardware for a run. Called on every start so each run
     /// claims a fresh DAQmx task instead of reusing a handle from a prior run.
     using MakeHardware = std::function<
         std::pair<std::unique_ptr<Hardware>, x::errors::Error>(const WriteTaskConfig
                                                                    &)>;
 
-    /// @brief constructs a CommandSink bound to the provided parent WriteTask.
+    /// @brief constructs a sink that writes with the hardware that make_hw creates.
     explicit WriteTaskSink(WriteTaskConfig cfg, MakeHardware make_hw):
         Sink(cfg.state_rate, cfg.output_channels(), cfg.data_saving_disabled),
         cfg(std::move(cfg)),
         make_hw(std::move(make_hw)),
-        buf(this->cfg.channels.size() + this->cfg.generators.size()) {}
+        buf(this->cfg.channels.size() + this->cfg.generators.size()),
+        written(this->buf.size()) {}
 
 private:
     /// @brief builds the hardware for each run.
@@ -178,9 +209,11 @@ private:
     /// time a command is provided. DAQmx reads one value for each channel of the
     /// task, so generators hold unused slots at the end.
     std::vector<T> buf;
+    /// @brief the values of the last write that the hardware accepted.
+    std::vector<T> written;
 
     /// @brief implements common::Sink to claim the hardware and start it.
-    x::errors::Error start() override {
+    x::errors::Error start(const std::string &, x::breaker::Breaker &) override {
         // DAQmx rejects a second task with a live task's name.
         this->hw_writer.reset();
         auto [hw, err] = this->make_hw(this->cfg);
@@ -211,7 +244,11 @@ private:
                 const auto buf_index = it->second;
                 buf[buf_index] = x::telem::cast<T>(series.at(-1));
             }
-        if (const auto err = this->hw_writer->write(buf)) return translate_error(err);
+        if (const auto err = this->hw_writer->write(buf)) {
+            this->buf = this->written;
+            return translate_error(err);
+        }
+        this->written = this->buf;
         this->set_state(frame);
         return x::errors::NIL;
     }

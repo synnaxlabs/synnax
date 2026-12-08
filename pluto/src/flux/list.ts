@@ -8,16 +8,27 @@
 // included in the file licenses/APL.txt.
 
 import { NotFoundError, query, type Synnax as Client } from "@synnaxlabs/client";
-import { useDebouncedCallback, useInitializerRef } from "@synnaxlabs/lyra/hooks";
+import {
+  useDebouncedCallback,
+  useInitializerRef,
+  useSyncedRef,
+} from "@synnaxlabs/lyra/hooks";
 import { useMemoArray, useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import {
   type CrudeTimeSpan,
-  type destructor,
+  deep,
+  destructor,
   primitive,
   type record,
   TimeSpan,
 } from "@synnaxlabs/x";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import {
   errorResult,
@@ -42,7 +53,7 @@ export interface GetItem<K extends record.Key, E extends record.Keyed<K>> {
 export interface ListSource<Q, E extends record.Keyed<record.Key>, I> {
   watch: {
     (item: NoInfer<I>): query.Live<NoInfer<E>>;
-    (query: Q): query.List<E, unknown>;
+    (query: Q): query.list.List<E, unknown>;
   };
 }
 
@@ -54,12 +65,17 @@ export interface UseListParams<Q, E extends record.Keyed<record.Key>, I = E["key
    * order, so it drops the query's `order`. Null disables the list.
    */
   query?: Q | null;
-  /** Hides the records it rejects. */
+  /**
+   * Hides the records it rejects. The list reads on past a page that it hides whole, so
+   * a filter that hides most records belongs in the query.
+   */
   filter?: (item: E) => boolean;
-  /** How many records each call to `more` reads. */
+  /** How many records each fetch of a page reads. */
   pageSize?: number;
   /** How many records the list reads at first. Defaults to `pageSize`. */
   initialSize?: number;
+  /** Reads the first page as the list mounts, instead of on the first `more`. */
+  eager?: boolean;
   /** How long a search term waits before the list reads it. */
   searchDebounce?: CrudeTimeSpan;
   /** Maps a key to the read of a record outside the list. Defaults to the key. */
@@ -90,24 +106,64 @@ export type UseListReturn<K extends record.Key, E extends record.Keyed<K>> = Omi
    */
   subscribe: (callback: () => void, key: K) => destructor.Destructor;
   /**
-   * Reads the first page, then the next one on each later call. Does nothing while a
-   * read runs or once the list holds every record.
+   * Reads the first page, then the next one on each later call. With a filter, a call
+   * reads on past the pages that the filter hides whole. Does nothing while a read runs
+   * or once the list holds every record.
    */
   more: () => void;
   /** Lists the records that match the term. An empty term ends the search. */
   search: (term: string) => void;
+  /**
+   * The search term that data answers. It trails the term given to search until the
+   * list reads that term. Empty while the list has no answer.
+   */
+  searchTerm: string;
 };
+
+/** A window and the search term it answers. */
+interface Answer<E extends record.Keyed<record.Key>> {
+  window: query.list.Window<E, unknown>;
+  searchTerm: string;
+}
 
 const DEFAULT_PAGE_SIZE = 50;
 const DEFAULT_SEARCH_DEBOUNCE = TimeSpan.milliseconds(100);
-const noop = () => {};
 const keyItem = <I>(key: record.Key): I => key as I;
+
+interface Frame {
+  /** Calls the callback at the next animation frame, once however often it queues. */
+  queue: (callback: () => void) => void;
+  /** Takes back a queued callback. */
+  drop: (callback: () => void) => void;
+}
+
+const createFrame = (): Frame => {
+  const queued = new Set<() => void>();
+  let requested = false;
+  const flush = () => {
+    requested = false;
+    const run = [...queued];
+    queued.clear();
+    run.forEach((callback) => callback());
+  };
+  return {
+    queue: (callback) => {
+      queued.add(callback);
+      if (requested) return;
+      requested = true;
+      requestAnimationFrame(flush);
+    },
+    drop: (callback) => queued.delete(callback),
+  };
+};
 
 /**
  * Reads a live list of the records of a domain client: a filter, the client's declared
  * order, and a window that grows by pages. The client cache keeps the window current,
  * so the hook holds no records of its own. The list reads nothing until the first call
- * to `more` or `search`, so a closed select costs no fetch.
+ * to `more` or `search`, so a closed select costs no fetch, unless it is eager.
+ * Changes reach the list and its readers at the next animation frame, so a burst of
+ * them, such as many writes from another client, renders once.
  *
  * @param source - Selects the domain client, e.g. `(client) => client.ranges`.
  */
@@ -119,6 +175,7 @@ export const useList = <Q, E extends record.Keyed<record.Key>, I = E["key"]>(
     filter,
     pageSize = DEFAULT_PAGE_SIZE,
     initialSize = pageSize,
+    eager = false,
     searchDebounce = DEFAULT_SEARCH_DEBOUNCE,
     itemQuery = keyItem,
   }: UseListParams<NoInfer<Q>, E, I>,
@@ -126,7 +183,8 @@ export const useList = <Q, E extends record.Keyed<record.Key>, I = E["key"]>(
   type K = E["key"];
   const op = `retrieve ${name}`;
   const client = Synnax.use();
-  const [started, setStarted] = useState(false);
+  const [started, setStarted] = useState(eager);
+  if (eager && !started) setStarted(true);
   const [term, setTerm] = useState("");
   // The list starts with the term, so the first search reads no unsearched page.
   const debouncedSearch = useDebouncedCallback(
@@ -137,6 +195,8 @@ export const useList = <Q, E extends record.Keyed<record.Key>, I = E["key"]>(
     searchDebounce,
     [],
   );
+  // The debounced call outlives an unmount, so a late search would set state after it.
+  useEffect(() => () => debouncedSearch.cancel(), [debouncedSearch]);
   // Q is left open so it can match each client's overloaded request input.
   const base = q as { order?: unknown } | null;
   let next: Q | null = null;
@@ -149,15 +209,29 @@ export const useList = <Q, E extends record.Keyed<record.Key>, I = E["key"]>(
   const retriever = client == null ? null : source(client);
   const list =
     retriever == null || listQuery == null ? null : retriever.watch(listQuery);
+  const frame = useInitializerRef(createFrame);
   const current = useSyncExternalStore(
-    (callback) => (list == null ? noop : list.onChange(callback)),
+    (callback) => {
+      if (list == null) return destructor.NOOP;
+      const release = list.onChange(() => frame.current.queue(callback));
+      return () => {
+        release();
+        frame.current.drop(callback);
+      };
+    },
     () => list?.getCached(),
   );
   // A new query, such as a new search term, shows the last answer until its own lands.
-  const [last, setLast] = useState(current);
-  if (current != null && current !== last) setLast(current);
+  const [last, setLast] = useState<Answer<E> | undefined>(() =>
+    current == null ? undefined : { window: current, searchTerm: term },
+  );
+  if (current != null && current !== last?.window)
+    setLast({ window: current, searchTerm: term });
   const [status, setStatus] = useState<Result<null>>(() => loadingResult<null>(op));
-  const window = list == null ? undefined : (current ?? last);
+  // Set only while a new query shows the last answer.
+  const shown = list == null || current != null ? undefined : last;
+  const window = current ?? shown?.window;
+  const searchTerm = window == null ? "" : (shown?.searchTerm ?? term);
   const reading = useRef<object | null>(null);
 
   const read = async (step: string, run: () => Promise<unknown>): Promise<void> => {
@@ -178,9 +252,30 @@ export const useList = <Q, E extends record.Keyed<record.Key>, I = E["key"]>(
     setStatus(next);
   };
 
+  // A page that the filter hides whole shows nothing new, so the read goes on to the
+  // next page until a new record shows, the list ends, or a newer read starts.
+  const readShown = async (
+    l: query.list.List<E, unknown>,
+    first: Promise<query.list.Window<E, unknown>>,
+    before: E[] = [],
+  ): Promise<void> => {
+    const token = reading.current;
+    let w = await first;
+    if (filter == null) return;
+    const old = new Set(before.filter(filter).map(({ key }) => key));
+    const showsNew = ({ records }: query.list.Window<E, unknown>): boolean =>
+      records.some((r) => filter(r) && !old.has(r.key));
+    while (w.end != null && reading.current === token && !showsNew(w)) {
+      const { end } = w;
+      w = await l.more(pageSize);
+      // A search at its size cap fetches nothing and leaves the end in place.
+      if (deep.equal(w.end, end)) return;
+    }
+  };
+
   useEffect(() => {
     if (list == null || !started) return;
-    void read(op, async () => await list.retrieve());
+    void read(op, async () => await readShown(list, list.retrieve()));
     return () => {
       reading.current = null;
     };
@@ -190,43 +285,64 @@ export const useList = <Q, E extends record.Keyed<record.Key>, I = E["key"]>(
     if (!started) return setStarted(true);
     if (list == null || reading.current != null) return;
     // A failed first read leaves no window, so the first page reads again.
-    if (current == null) return void read(op, async () => await list.retrieve());
+    if (current == null)
+      return void read(op, async () => await readShown(list, list.retrieve()));
     if (current.end == null) return;
-    void read(`retrieve more ${name}`, async () => await list.more(pageSize));
+    const { records } = current;
+    void read(
+      `retrieve more ${name}`,
+      async () => await readShown(list, list.more(pageSize), records),
+    );
   };
 
   const search = (next: string) => debouncedSearch(next);
 
   const records = window?.records;
+  // getItem keeps one identity for the life of the hook and reads these at call time,
+  // so a new window renders again only the readers whose records it changes.
+  const reads = useSyncedRef({
+    list,
+    shown: shown?.window,
+    retriever,
+    filter,
+    itemQuery,
+  });
   // A window keeps the records that a change leaves, so a reader renders again only for
-  // its own record. One list subscription makes every reader read again.
-  const readers = useInitializerRef(() => new Set<() => void>());
+  // its own record. A list change calls a reader of many keys, such as Store.useItems,
+  // once and not once per key.
+  const readers = useInitializerRef(() => new Map<() => void, number>());
   const membersByWindow = useInitializerRef(
-    () => new WeakMap<query.Window<E, unknown>, Map<K, E>>(),
+    () => new WeakMap<query.list.Window<E, unknown>, Map<K, E>>(),
   );
+  const notifyReaders = () => readers.current.forEach((_, read) => read());
   useEffect(() => {
     if (list == null) return;
-    return list.onChange(() => readers.current.forEach((read) => read()));
+    return list.onChange(() =>
+      readers.current.forEach((_, read) => frame.current.queue(read)),
+    );
   }, [list]);
-  const membersOf = (shown?: query.Window<E, unknown>): Map<K, E> | undefined => {
-    if (shown == null) return undefined;
-    let members = membersByWindow.current.get(shown);
+  // Readers read the values of the last commit, so a new value makes them read again.
+  useLayoutEffect(notifyReaders, [list, shown, retriever, filter, itemQuery]);
+  const membersOf = (answer?: query.list.Window<E, unknown>): Map<K, E> | undefined => {
+    if (answer == null) return undefined;
+    let members = membersByWindow.current.get(answer);
     if (members == null) {
-      members = new Map(shown.records.map((r) => [r.key, r]));
-      membersByWindow.current.set(shown, members);
+      members = new Map(answer.records.map((r) => [r.key, r]));
+      membersByWindow.current.set(answer, members);
     }
     return members;
   };
-  const keep = (record: E | undefined): E | undefined =>
-    record == null || (filter != null && !filter(record)) ? undefined : record;
-  // Set only while a new query shows the last answer, so getItem keeps its identity.
-  const shown = window === current ? undefined : window;
   // A select with no value reads its zero key.
   const getOne = (key: K): E | undefined => {
-    const member = membersOf(shown ?? list?.getCached())?.get(key);
+    const latest = reads.current;
+    const keep = (record: E | undefined): E | undefined =>
+      record == null || (latest.filter != null && !latest.filter(record))
+        ? undefined
+        : record;
+    const member = membersOf(latest.shown ?? latest.list?.getCached())?.get(key);
     if (member != null) return keep(member);
-    if (retriever == null || primitive.isZero(key)) return undefined;
-    const cached = retriever.watch(itemQuery(key)).getCached();
+    if (latest.retriever == null || primitive.isZero(key)) return undefined;
+    const cached = latest.retriever.watch(latest.itemQuery(key)).getCached();
     return keep(query.isLive(cached) ? cached : undefined);
   };
   const getItem = ((keys: K | K[]) => {
@@ -235,18 +351,29 @@ export const useList = <Q, E extends record.Keyed<record.Key>, I = E["key"]>(
   }) as GetItem<K, E>;
 
   const subscribe = (callback: () => void, key: K): destructor.Destructor => {
-    if (retriever == null || primitive.isZero(key)) return noop;
-    const read = () => callback();
-    readers.current.add(read);
+    if (retriever == null || primitive.isZero(key)) return destructor.NOOP;
+    readers.current.set(callback, (readers.current.get(callback) ?? 0) + 1);
     const live = retriever.watch(itemQuery(key));
-    const release = live.onChange(read);
+    const release = live.onChange(() => frame.current.queue(callback));
+    let released = false;
     if (live.getCached() === undefined)
-      live.retrieve().then(callback, (error: unknown) => {
-        // The subscriber reads a missing record from getItem.
-        if (!NotFoundError.matches(error)) console.error(error);
-      });
+      live.retrieve().then(
+        () => {
+          if (!released) frame.current.queue(callback);
+        },
+        (error: unknown) => {
+          // The subscriber reads a missing record from getItem, and a released one
+          // reads nothing.
+          if (!released && !NotFoundError.matches(error)) console.error(error);
+        },
+      );
     return () => {
-      readers.current.delete(read);
+      released = true;
+      const count = readers.current.get(callback) ?? 0;
+      if (count <= 1) {
+        readers.current.delete(callback);
+        frame.current.drop(callback);
+      } else readers.current.set(callback, count - 1);
       release();
     };
   };
@@ -263,6 +390,7 @@ export const useList = <Q, E extends record.Keyed<record.Key>, I = E["key"]>(
     subscribe,
     more,
     search,
+    searchTerm,
   };
   if (client == null) return { ...nullClientResult<K[]>(op), ...rest };
   if (listQuery == null) return { ...noQueryResult<K[]>(op), ...rest };

@@ -33,7 +33,7 @@ class Order(BaseModel):
     """Is a sort of projects.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -52,7 +52,7 @@ class Project(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str
+    name: str = Field(min_length=1)
     group: group_.Key | None = None
 
     @_override
@@ -120,9 +120,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         projects: Are the projects the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     projects: list[Project] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 class RetrieveRequest(BaseModel):
@@ -131,7 +134,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the projects to retrieve. An absent where selects all of them.
         search_term: Keeps the projects that match the term, closest match first.
-        order: Sorts the projects. An absent order sorts them by key.
+        order: Sorts the projects. An absent order returns them in no set order.
         after: Starts the projects strictly past this position in their order.
         limit: Is the most projects to return.
     """

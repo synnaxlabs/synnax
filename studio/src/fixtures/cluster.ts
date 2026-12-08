@@ -7,7 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type status, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/client";
+import {
+  type label,
+  type status,
+  TimeRange,
+  TimeSpan,
+  TimeStamp,
+  user,
+} from "@synnaxlabs/client";
+import { errors } from "@synnaxlabs/x";
 
 import { connect, type ConnectionOptions } from "@/fixtures/client";
 
@@ -56,8 +64,14 @@ export const createRanges = async (
 
 export interface LabelSpec {
   name: string;
+  /** A hex color, stored as a fixed color. */
   color: string;
 }
+
+const toNew = ({ name, color }: LabelSpec): label.New => ({
+  name,
+  color: { type: "fixed", value: color },
+});
 
 /**
  * resetLabels leaves the cluster holding exactly the given labels: a listed
@@ -77,12 +91,16 @@ export const resetLabels = async (
       const color = want.get(l.name);
       if (color != null && !kept.has(l.name)) {
         kept.add(l.name);
-        await client.labels.create({ key: l.key, name: l.name, color });
+        await client.labels.create({
+          key: l.key,
+          name: l.name,
+          color: { type: "fixed", value: color },
+        });
       } else remove.push(l.key);
     }
     if (remove.length > 0) await client.labels.delete(remove);
     const missing = specs.filter((s) => !kept.has(s.name));
-    if (missing.length > 0) await client.labels.create(missing);
+    if (missing.length > 0) await client.labels.create(missing.map(toNew));
   } finally {
     await client.close();
   }
@@ -103,7 +121,8 @@ export const ensureLabels = async (
     );
     const keys: Record<string, string> = {};
     for (const spec of specs)
-      keys[spec.name] = byName.get(spec.name) ?? (await client.labels.create(spec)).key;
+      keys[spec.name] =
+        byName.get(spec.name) ?? (await client.labels.create(toNew(spec))).key;
     return keys;
   } finally {
     await client.close();
@@ -142,7 +161,7 @@ export const ensureRange = async (
         ...(spec.parent != null && { parent: spec.parent }),
       }));
     if (spec.labels != null && spec.labels.length > 0)
-      await client.labels.label(range.resourceID, spec.labels);
+      await range.addLabel(...spec.labels);
     return range.key;
   } finally {
     await client.close();
@@ -200,8 +219,8 @@ export const removeChannels = async (
 export interface UserSpec {
   username: string;
   password?: string;
-  firstName?: string;
-  lastName?: string;
+  /** Display name. Defaults to the username. */
+  name?: string;
   /** Name of the built-in role the user holds. */
   role: string;
 }
@@ -219,13 +238,27 @@ export const createUsers = async (
       if (match == null) throw new Error(`role ${name} not found`);
       return match.key;
     };
-    await client.users.create(
-      specs.map(({ role, ...s }) => ({
-        password: "seldon-demo",
-        ...s,
+    const users = await client.users.create(
+      specs.map(({ username, name = username, role }) => ({
+        name,
         role: roleKey(role),
       })),
     );
+    const passwords = await Promise.allSettled(
+      specs.map(
+        async ({ username, password = "seldon-demo" }, i) =>
+          await client.auth.passwords.create({
+            subject: user.resourceID(users[i].key),
+            username,
+            password,
+          }),
+      ),
+    );
+    const failed = passwords.find((r) => r.status === "rejected");
+    if (failed != null) {
+      await client.users.delete(users.map((u) => u.key));
+      throw errors.fromUnknown(failed.reason);
+    }
   } finally {
     await client.close();
   }

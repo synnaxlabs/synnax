@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v3 holds the version 3 format of a stored rack, which is the current format.
+// It migrates version 2 racks to it.
 package v3
 
 import (
@@ -26,5 +28,4 @@ var MembersMigration = groupv1.NewMembersMigration(groupv1.MembersConfig[Key, Ra
 	Type:         resource.TypeRack,
 	SetGroup:     func(e *Rack, g groupv1.Key) { e.Group = &g },
 	ProjectOwned: false,
-	Holds:        func(_ *Rack, top *resource.ID) bool { return top == nil },
 })

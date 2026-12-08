@@ -8,14 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import {
-  type AttributeValue,
+  type AnyValue,
   context,
   propagation,
   type Span as OtelSpan,
   SpanStatusCode,
   type Tracer as OtelTracer,
 } from "@opentelemetry/api";
-import { type destructor } from "@synnaxlabs/x";
+import type { destructor } from "@synnaxlabs/x";
 
 import {
   type Environment,
@@ -24,14 +24,14 @@ import {
 } from "@/environment";
 import { Meta } from "@/meta";
 
-/** Carrier is an entitty that can carry trace metadata across process bounds */
+/** Carrier is an entity that can carry trace metadata across process bounds */
 export type Carrier = Record<string, string>;
 
 /** Function that executes under the given span */
 export type SpanF = (span: Span) => unknown;
 
 /**
- * Tracer wraps an opentelemetry tracer to provide an opinionated intreface
+ * Tracer wraps an opentelemetry tracer to provide an opinionated interface
  * for tracing within the Synnax stack.
  */
 export class Tracer {
@@ -56,13 +56,7 @@ export class Tracer {
   debug(key: string): destructor.Destructor;
   debug<F extends SpanF>(key: string, f: F): ReturnType<F>;
 
-  /**
-   * Starts a new span in the debug environment. If a span already exists in the current
-   * context, it will be used as the parent span.
-   * @param f - The function to run under the span.
-   * @returns A span that tracks program execution. If the Tracer's environment rejects
-   * the 'debug' environment or the Tracer is noop, a NoopSpan is returned.
-   */
+  /** Starts a span in the debug environment, as trace does. */
   debug<F extends SpanF>(key: string, f?: F): ReturnType<F> | destructor.Destructor {
     return this.trace(key, "debug", f);
   }
@@ -70,13 +64,7 @@ export class Tracer {
   bench(key: string): destructor.Destructor;
   bench<F extends SpanF>(key: string, f: F): ReturnType<F>;
 
-  /**
-   * Starts a new span in the bench environment. If a span already exists in the current
-   * context, it will be used as the parent span.
-   * @param f - The function to run under the span.
-   * @returns A span that tracks program execution. If the Tracer's environment rejects
-   * the 'bench' environment or the Tracer is noop, a NoopSpan is returned.
-   */
+  /** Starts a span in the bench environment, as trace does. */
   bench<F extends SpanF>(key: string, f?: F): ReturnType<F> | destructor.Destructor {
     return this.trace(key, "bench", f);
   }
@@ -84,13 +72,7 @@ export class Tracer {
   prod(key: string): destructor.Destructor;
   prod<F extends SpanF>(key: string, f: F): ReturnType<F>;
 
-  /**
-   * Starts a new span in the prod environment. If a span already exists in the current
-   * context, it will be used as the parent span.
-   * @param f - The function to run under the span.
-   * @returns A span that tracks program execution. If the Tracer's environment rejects
-   * the 'prod' environment or the Tracer is noop, a NoopSpan is returned.
-   */
+  /** Starts a span in the prod environment, as trace does. */
   prod<F extends SpanF>(key: string, f?: F): ReturnType<F> | destructor.Destructor {
     return this.trace(key, "prod", f);
   }
@@ -104,12 +86,13 @@ export class Tracer {
   ): ReturnType<F> | destructor.Destructor;
 
   /**
-   * Stars a new span with the given key and environment. If a span already exists in
+   * Starts a new span with the given key and environment. If a span already exists in
    * the current context, it will be used as the parent span.
    * @param env - The environment to run the span under.
    * @param f - The function to run under the span.
-   * @returns A span that tracks program execution. If the Tracer's environment rejects
-   * the provided span or the Tracer is noop, a NoopSpan is returned.
+   * @returns the result of f, or a function that ends the span when f is omitted. If
+   * the Tracer's environment rejects the span or the Tracer is noop, f runs under a
+   * NoopSpan.
    */
   trace<F extends SpanF>(
     key: string,
@@ -127,7 +110,15 @@ export class Tracer {
     if (skip) return f(new NoopSpan(key)) as ReturnType<F>;
     return this.otelTracer.startActiveSpan(key, (otelSpan) => {
       const span = new _Span(key, otelSpan);
-      const result = f(span);
+      span.start();
+      let result: unknown;
+      try {
+        result = f(span);
+      } finally {
+        if (!(result instanceof Promise)) span.end();
+      }
+      if (result instanceof Promise)
+        return result.finally(() => span.end()) as ReturnType<F>;
       return result as ReturnType<F>;
     });
   }
@@ -154,10 +145,8 @@ export class Tracer {
 /** A span in a trace that can be used to track function execution */
 export interface Span {
   /**
-   * The key identifying the span. This is the name of the key passed into the tracing
-   * method combined with the path of the instrumentation that started the span. For
-   * example, take the instrumentation titled 'synnax' and call to trace with 'test. The
-   * span key would be 'synnax.test'.
+   * The key identifying the span: the key passed to the tracing method that started
+   * it.
    */
   key: string;
   /**
@@ -166,19 +155,20 @@ export interface Span {
    */
   recordError: (error?: Error | null) => void;
   /** Sets the given key-value pair as an attribute on the span. */
-  set: (key: string, value: AttributeValue) => void;
+  set: (key: string, value: AnyValue) => void;
 }
 
 export class _Span implements Span {
   key: string;
   private readonly otel: OtelSpan;
+  private startTime = 0;
 
   constructor(key: string, span: OtelSpan) {
     this.key = key;
     this.otel = span;
   }
 
-  set(key: string, value: AttributeValue): void {
+  set(key: string, value: AnyValue): void {
     this.otel.setAttribute(key, value);
   }
 
@@ -189,22 +179,12 @@ export class _Span implements Span {
   }
 
   start(): void {
-    performance.mark(`alamos.trace.start.${this.key}`);
+    this.startTime = performance.now();
   }
 
   end(): void {
-    try {
-      performance.mark(`alamos.trace.end.${this.key}`);
-      const duration = performance.measure(
-        `alamos.trace.duration.${this.key}`,
-        `alamos.trace.start.${this.key}`,
-        `alamos.trace.end.${this.key}`,
-      );
-      this.set("duration", duration.duration);
-      this.otel.end();
-    } catch (e) {
-      console.error(e);
-    }
+    this.set("duration", performance.now() - this.startTime);
+    this.otel.end();
   }
 }
 

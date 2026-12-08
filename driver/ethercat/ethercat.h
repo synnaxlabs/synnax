@@ -24,10 +24,6 @@ namespace driver::ethercat {
 /// @brief integration name for EtherCAT.
 const std::string INTEGRATION_NAME = "ethercat";
 
-/// @brief device make identifier.
-const std::string DEVICE_MAKE = INTEGRATION_NAME;
-/// @brief device model for slave devices.
-const std::string SLAVE_DEVICE_MODEL = "slave";
 /// @brief task type for read tasks.
 const std::string READ_TASK_TYPE = "ethercat_read";
 /// @brief task type for write tasks.
@@ -55,8 +51,9 @@ class Factory final : public task::Factory {
 
 public:
     /// @brief constructs a Factory with the default manager. Each bus start reads the
-    /// settings of the slave devices saved on rack through client, and stops retrying
-    /// after op_timeout, the timeout of a task operation.
+    /// settings of the slaves of the masters saved on rack through client, and stops
+    /// retrying within three quarters of op_timeout, the step limit of a task
+    /// operation, so its error shows before the start warns that it is slow.
     Factory(
         std::shared_ptr<synnax::Synnax> client,
         synnax::rack::Key rack,
@@ -65,8 +62,9 @@ public:
     );
 
     /// @brief constructs a Factory with a custom manager. Each bus start reads the
-    /// settings of the slave devices saved on rack through client, and stops retrying
-    /// after op_timeout, the timeout of a task operation.
+    /// settings of the slaves of the masters saved on rack through client, and stops
+    /// retrying within three quarters of op_timeout, the step limit of a task
+    /// operation, so its error shows before the start warns that it is slow.
     Factory(
         std::unique_ptr<master::Manager> manager,
         std::shared_ptr<synnax::Synnax> client,
@@ -85,13 +83,15 @@ public:
     std::pair<std::unique_ptr<task::Task>, bool> configure_task(
         const std::shared_ptr<task::Context> &ctx,
         const synnax::task::Task &task,
-        const std::string &cmd_key
+        const std::string &cmd_key,
+        x::breaker::Breaker &cancel
     ) override;
 
     std::vector<std::pair<synnax::task::Task, std::unique_ptr<task::Task>>>
     configure_initial_tasks(
         const std::shared_ptr<task::Context> &ctx,
-        const synnax::rack::Rack &rack
+        const synnax::rack::Rack &rack,
+        x::breaker::Breaker &cancel
     ) override;
 };
 

@@ -7,8 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
+#include <cctype>
 #include <map>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #ifdef _WIN32
@@ -22,6 +25,14 @@
 
 namespace driver::http::device {
 
+/// @brief returns true if name is the Content-Type header name, in any letter case.
+static bool is_content_type(const std::string_view name) {
+    constexpr std::string_view CONTENT_TYPE = "content-type";
+    return std::ranges::equal(name, CONTENT_TYPE, [](const char a, const char b) {
+        return std::tolower(static_cast<unsigned char>(a)) == b;
+    });
+}
+
 /// @brief builds a full URL from base_url + path + query params.
 static std::string build_url(
     const std::string &base_url,
@@ -30,7 +41,16 @@ static std::string build_url(
 ) {
     CURLU *u = curl_url();
     curl_url_set(u, CURLUPART_URL, base_url.c_str(), 0);
-    if (!path.empty()) curl_url_set(u, CURLUPART_PATH, path.c_str(), 0);
+    if (!path.empty()) {
+        char *base_path = nullptr;
+        curl_url_get(u, CURLUPART_PATH, &base_path, 0);
+        std::string joined = base_path == nullptr ? "" : base_path;
+        curl_free(base_path);
+        if (joined.ends_with('/')) joined.pop_back();
+        if (!path.starts_with('/')) joined += '/';
+        joined += path;
+        curl_url_set(u, CURLUPART_PATH, joined.c_str(), 0);
+    }
     for (const auto &[k, v]: query_params) {
         const auto param = k + "=" + v;
         curl_url_set(
@@ -48,6 +68,13 @@ static std::string build_url(
     return result;
 }
 
+bool valid_url(const std::string &url) {
+    CURLU *u = curl_url();
+    const bool valid = curl_url_set(u, CURLUPART_URL, url.c_str(), 0) == CURLUE_OK;
+    curl_url_cleanup(u);
+    return valid;
+}
+
 Request build_request(const ConnectionConfig &conn, const RequestConfig &req) {
     std::map<std::string, std::string> query_params = req.query_params;
     if (conn.auth.type == "api_key" && conn.auth.send_as == "query_param")
@@ -57,9 +84,10 @@ Request build_request(const ConnectionConfig &conn, const RequestConfig &req) {
     r.url = build_url(conn.base_url, req.path, query_params);
     r.base_url = conn.base_url;
     r.max_concurrent_requests = conn.max_concurrent_requests;
+    r.max_response_size = conn.max_response_size;
     r.method = req.method;
     r.timeout = conn.timeout;
-    r.verify_ssl = conn.verify_ssl;
+    r.tls.verification_disabled = !conn.verify_ssl;
 
     // Merge headers into a map first to handle deduplication, then format.
     std::map<std::string, std::string> headers = req.headers;
@@ -75,10 +103,11 @@ Request build_request(const ConnectionConfig &conn, const RequestConfig &req) {
         headers[conn.auth.header] = conn.auth.key;
     }
 
-    if (!req.request_content_type.empty())
+    if (!req.request_content_type.empty() &&
+        std::ranges::none_of(headers, [](const auto &h) {
+            return is_content_type(h.first);
+        }))
         headers["Content-Type"] = req.request_content_type;
-    else
-        headers.erase("Content-Type");
 
     r.headers.reserve(headers.size());
     for (const auto &[k, v]: headers)

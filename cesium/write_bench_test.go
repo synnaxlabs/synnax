@@ -15,14 +15,16 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/testutil"
 )
 
 // BenchmarkWrite writes and commits 100 samples to an index and a data channel per
-// iteration. With contended set, a lower-authority writer retries writes to the same
-// channels for the whole run.
+// iteration. With contended set, a second writer writes the same channels for the whole
+// run with every channel skipped, as the framer writes for a writer without control.
 func BenchmarkWrite(b *testing.B) {
 	for _, fsName := range []string{"mem", "os"} {
 		for _, contended := range []bool{false, true} {
@@ -38,88 +40,15 @@ func BenchmarkWrite(b *testing.B) {
 }
 
 func benchmarkWrite(b *testing.B, mem, contended bool) {
-	ctx := b.Context()
-	opts := []cesium.Option{cesium.WithInstrumentation(alamos.New("bench"))}
-	dir := b.TempDir()
-	if mem {
-		dir = ""
-		opts = append(opts, cesium.WithFS(fs.NewMem()))
-	}
-	db, err := cesium.Open(ctx, dir, opts...)
-	if err != nil {
-		b.Fatal(err)
-	}
-	defer func() {
-		if err := db.Close(); err != nil {
-			b.Error(err)
-		}
-	}()
+	b.Helper()
+	db := openBenchDB(b, mem)
 	keys := []cesium.ChannelKey{1, 2}
-	if err := db.CreateChannel(
-		ctx,
-		cesium.Channel{
-			Key:      keys[0],
-			Name:     "time",
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		},
-		cesium.Channel{
-			Key:      keys[1],
-			Name:     "data",
-			Index:    keys[0],
-			DataType: telem.Float32T,
-		},
-	); err != nil {
-		b.Fatal(err)
-	}
-	const samples = 100
-	frame := func(start telem.TimeStamp) cesium.Frame {
-		ts := make([]telem.TimeStamp, samples)
-		for i := range ts {
-			ts[i] = start + telem.TimeStamp(i)
-		}
-		return telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeries(ts),
-			telem.NewSeries(make([]float32, samples)),
-		})
-	}
-	open := func(a control.Authority) *cesium.Writer {
-		w, err := db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels:    keys,
-			Start:       telem.SecondTS,
-			Authorities: []control.Authority{a},
-			Sync:        new(true),
-		})
-		if err != nil {
-			b.Fatal(err)
-		}
-		return w
-	}
-	w := open(control.AuthorityAbsolute)
-	var (
-		wg   sync.WaitGroup
-		done = make(chan struct{})
-	)
-	stop := sync.OnceFunc(func() {
-		close(done)
-		wg.Wait()
-	})
+	createBenchChannels(b, db, keys)
+	w := openBenchWriter(b, db, keys)
+	stop := func() {}
 	if contended {
-		lw := open(control.AuthorityAbsolute - 1)
-		wg.Go(func() {
-			f := frame(telem.SecondTS)
-			for {
-				select {
-				case <-done:
-					return
-				default:
-				}
-				if _, err := lw.Write(f); err != nil {
-					b.Error(err)
-					return
-				}
-			}
-		})
+		lw := openBenchWriter(b, db, keys)
+		stop = retryWrites(b, lw, keys)
 		defer func() {
 			if err := lw.Close(); err != nil {
 				b.Error(err)
@@ -132,14 +61,126 @@ func benchmarkWrite(b *testing.B, mem, contended bool) {
 	b.ReportAllocs()
 	start := telem.SecondTS
 	for b.Loop() {
-		if _, err := w.Write(frame(start)); err != nil {
+		if _, _, err := w.Write(b.Context(), benchFrame(keys, start), nil); err != nil {
 			b.Fatal(err)
 		}
-		start += samples
+		if _, _, err := w.Commit(b.Context(), nil); err != nil {
+			b.Fatal(err)
+		}
+		start += benchFrameSamples
 	}
 	b.StopTimer()
 	stop()
 	if err := w.Close(); err != nil {
 		b.Error(err)
 	}
+}
+
+// openBenchDB opens a DB with extra on an in-memory file system when mem is true, and
+// in a temporary directory otherwise. The DB runs until the benchmark ends, then
+// closes.
+func openBenchDB(b *testing.B, mem bool, extra ...cesium.Option) *cesium.DB {
+	b.Helper()
+	opts := append(
+		[]cesium.Option{cesium.WithInstrumentation(alamos.New("bench"))},
+		extra...,
+	)
+	dir := b.TempDir()
+	if mem {
+		dir = ""
+		opts = append(opts, cesium.WithFS(fs.NewMem()))
+	}
+	db, err := cesium.Open(b.Context(), dir, opts...)
+	if err != nil {
+		b.Fatal(err)
+	}
+	stop := testutil.GoRun(b.Context(), db.Run)
+	b.Cleanup(func() {
+		if err := errors.Join(stop(), db.Close()); err != nil {
+			b.Error(err)
+		}
+	})
+	return db
+}
+
+// createBenchChannels creates an index channel keys[0] and a float32 data channel
+// keys[1] that it indexes.
+func createBenchChannels(b *testing.B, db *cesium.DB, keys []cesium.ChannelKey) {
+	b.Helper()
+	if err := db.CreateChannel(
+		b.Context(),
+		cesium.Channel{
+			Key:      keys[0],
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+		},
+		cesium.Channel{
+			Key:      keys[1],
+			Index:    keys[0],
+			DataType: telem.Float32T,
+		},
+	); err != nil {
+		b.Fatal(err)
+	}
+}
+
+const benchFrameSamples = 100
+
+// benchFrame returns a frame of benchFrameSamples samples for the channels
+// createBenchChannels creates, with timestamps from start.
+func benchFrame(keys []cesium.ChannelKey, start telem.TimeStamp) cesium.Frame {
+	ts := make([]telem.TimeStamp, benchFrameSamples)
+	for i := range ts {
+		ts[i] = start + telem.TimeStamp(i)
+	}
+	return telem.MultiFrame(keys, []telem.Series{
+		telem.NewSeries(ts),
+		telem.NewSeries(make([]float32, benchFrameSamples)),
+	})
+}
+
+func openBenchWriter(
+	b *testing.B,
+	db *cesium.DB,
+	keys []cesium.ChannelKey,
+) *cesium.Writer {
+	b.Helper()
+	w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
+		Channels: keys,
+		Clock:    keys[0],
+		Start:    telem.SecondTS,
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	return w
+}
+
+// retryWrites writes the same frame to w with every channel skipped, in a loop until
+// the returned function runs.
+func retryWrites(b *testing.B, w *cesium.Writer, keys []cesium.ChannelKey) func() {
+	b.Helper()
+	var (
+		wg   sync.WaitGroup
+		done = make(chan struct{})
+	)
+	wg.Go(func() {
+		f := benchFrame(keys, telem.SecondTS)
+		skip := set.New(keys...)
+		for {
+			select {
+			case <-done:
+				return
+			default:
+			}
+			if _, _, err := w.Write(b.Context(), f, skip.Contains); err != nil {
+				b.Error(err)
+				return
+			}
+		}
+	})
+	return sync.OnceFunc(func() {
+		close(done)
+		wg.Wait()
+	})
 }

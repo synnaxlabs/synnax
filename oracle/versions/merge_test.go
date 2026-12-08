@@ -176,6 +176,71 @@ Channel struct {
 		},
 	)
 
+	It("Should carry live-only annotations on union variants", func(ctx SpecContext) {
+		write("schemas/synnax/versions/channel/v0.oracle", `
+Scale union on type {
+    linear {
+        slope float64
+    }
+    none {}
+
+    @go marshal
+}
+`)
+		liveSource := `@go output "core/pkg/service/channel"
+@pb
+
+Scale union on type {
+    linear {
+        slope float64 {
+            @pb number 2
+        }
+
+        @pb reserved 1
+    }
+    none {}
+}
+`
+		r, chain := resolver()
+		merged := MustSucceed(versions.MergeLive(ctx, r, chain, liveSource))
+		Expect(merged).To(ContainSubstring("@pb reserved 1"))
+		Expect(strings.Count(merged, "@pb reserved 1")).To(Equal(1))
+		Expect(versions.MergeLive(ctx, r, chain, merged)).To(Equal(merged))
+	})
+
+	It("Should drop a variant that a patch omits, with its live annotations", func(
+		ctx SpecContext,
+	) {
+		write("schemas/synnax/versions/channel/v0.oracle", `
+Scale union on type {
+    linear {
+        slope float64
+    }
+    none {}
+
+    @go marshal
+}
+`)
+		write("schemas/synnax/versions/channel/v1.oracle", `
+Scale union on type extends v0.Scale {
+    -none
+}
+`)
+		r, chain := resolver()
+		merged := MustSucceed(versions.MergeLive(ctx, r, chain, `Scale union on type {
+    linear {
+        slope float64
+    }
+    none {
+        @doc value "is a removed variant."
+    }
+}
+`))
+		Expect(merged).To(ContainSubstring("linear"))
+		Expect(merged).ToNot(ContainSubstring("none"))
+		Expect(versions.MergeLive(ctx, r, chain, merged)).To(Equal(merged))
+	})
+
 	It("Should carry live-owned action declarations through the merge", func(
 		ctx SpecContext,
 	) {
@@ -280,6 +345,84 @@ Channel struct {
 		Expect(merged).ToNot(ContainSubstring("extra"))
 	})
 
+	It("Should project the resource type from the chain", func(ctx SpecContext) {
+		write("schemas/synnax/versions/channel/v0.oracle", `
+Channel struct {
+    name string
+
+    @go marshal
+    @resource type "channel"
+}
+`)
+		liveSource := `Channel struct {
+    name string
+
+    @go marshal
+    @resource type "hand_edited"
+}
+`
+		r, chain := resolver()
+		merged := MustSucceed(versions.MergeLive(ctx, r, chain, liveSource))
+		Expect(merged).To(ContainSubstring(`@resource type "channel"`))
+		Expect(merged).ToNot(ContainSubstring("hand_edited"))
+	})
+
+	DescribeTable("Should project the removed members from the chain",
+		func(ctx SpecContext, live string, want, absent []string) {
+			write("schemas/synnax/versions/channel/v0.oracle", `
+Mode enum {
+    read = "read"
+
+    @removed write "v1_drop_write_modes"
+}
+`)
+			r, chain := resolver()
+			merged := MustSucceed(versions.MergeLive(ctx, r, chain, live))
+			for _, w := range want {
+				Expect(merged).To(ContainSubstring(w))
+			}
+			for _, a := range absent {
+				Expect(merged).ToNot(ContainSubstring(a))
+			}
+		},
+		Entry("into a live file that lacks them", `Mode enum {
+    read = "read"
+}
+`, []string{`@removed write "v1_drop_write_modes"`}, nil),
+		Entry("over a live-only removal", `Mode enum {
+    read = "read"
+
+    @removed edit "v1_drop_edit_modes"
+}
+`, []string{`@removed write "v1_drop_write_modes"`}, []string{"edit"}),
+	)
+
+	It("Should reject a live resource type the chain does not have", func(
+		ctx SpecContext,
+	) {
+		write("schemas/synnax/versions/channel/v0.oracle", `
+Channel struct {
+    name string
+
+    @go marshal
+}
+`)
+		liveSource := `Channel struct {
+    name string
+
+    @go marshal
+    @resource type "channel"
+}
+`
+		r, chain := resolver()
+		Expect(versions.MergeLive(ctx, r, chain, liveSource)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(
+				"move @resource of Channel to schemas/synnax/versions/channel/v0.oracle",
+			)),
+		))
+	})
+
 	Describe("Erased docs", func() {
 		const version = `
 Mode enum {
@@ -335,7 +478,7 @@ Where filter Channel {
 				Expect(versions.MergeLive(ctx, r, chain, live)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring("schemas/synnax/channel.oracle")),
-					MatchError(ContainSubstring("move "+path+" to "+file)),
+					MatchError(ContainSubstring("move @doc of "+path+" to "+file)),
 				))
 			},
 			Entry("on a struct", `Channel struct {
@@ -423,7 +566,9 @@ Where filter Channel {
 
     @go marshal
 }
-`)).Error().To(MatchError(ContainSubstring("Channel.name, Channel.uses")))
+`)).Error().To(MatchError(ContainSubstring(
+				"@doc of Channel.name, @doc of Channel.uses",
+			)))
 		})
 
 		It("Should drop a removed declaration and its doc without an error", func(
@@ -563,21 +708,22 @@ Channel struct {
 			To(MatchError(ContainSubstring("failed to parse")))
 	})
 
-	It("Should reject an ambiguous dependency namespace", func(ctx SpecContext) {
+	It("Should import two resources of one namespace that the surface references", func(
+		ctx SpecContext,
+	) {
 		write("schemas/x/versions/status/v0.oracle", "Code = int64\n")
 		write("schemas/synnax/status.oracle", "Info struct {\n\tmessage string\n}\n")
 		write("schemas/synnax/versions/channel/v0.oracle", `
 import "schemas/x/versions/status/v0"
 
-Channel struct {
-	key uuid @key
+Holder struct {
 	code status.Code
-
-	@go marshal
 }
 `)
 		write("schemas/synnax/versions/channel/v1.oracle", `
 import "schemas/synnax/status"
+
+Holder = v0.Holder
 
 Channel struct {
 	key uuid @key
@@ -589,8 +735,187 @@ Channel struct {
 }
 `)
 		r, chain := resolver()
-		Expect(versions.MergeLive(ctx, r, chain, "")).Error().
-			To(MatchError(ContainSubstring("namespace status is ambiguous")))
+		merged := MustSucceed(versions.MergeLive(ctx, r, chain, ""))
+		Expect(merged).To(ContainSubstring(`import "schemas/synnax/status"`))
+		Expect(merged).To(ContainSubstring(`import "schemas/x/status"`))
+	})
+
+	It("Should import each pin of one namespace that a version file imports", func(
+		ctx SpecContext,
+	) {
+		write("schemas/x/versions/status/v0.oracle", "Code = int64\n")
+		write("schemas/synnax/versions/status/v0.oracle", "Level = int32\n")
+		write("schemas/synnax/versions/channel/v0.oracle", `
+import "schemas/synnax/versions/status/v0"
+import "schemas/x/versions/status/v0"
+
+Channel struct {
+	key uuid @key
+	code status.Code
+	level status.Level
+
+	@go marshal
+}
+`)
+		r, chain := resolver()
+		merged := MustSucceed(versions.MergeLive(ctx, r, chain, ""))
+		Expect(merged).To(ContainSubstring(`import "schemas/synnax/status"`))
+		Expect(merged).To(ContainSubstring(`import "schemas/x/status"`))
+	})
+
+	It("Should import only the namespace the current surface references", func(
+		ctx SpecContext,
+	) {
+		write("schemas/x/versions/status/v0.oracle", "Code = int64\n")
+		write("schemas/x/status.oracle", "Code = int64\n")
+		write("schemas/synnax/versions/status/v0.oracle", "Level = int64\n")
+		write("schemas/synnax/status.oracle", "Level = int64\n")
+		write("schemas/synnax/versions/channel/v0.oracle", `
+import "schemas/x/versions/status/v0"
+
+Channel struct {
+	key uuid @key
+	code status.Code
+
+	@go marshal
+}
+`)
+		write("schemas/synnax/versions/channel/v1.oracle", `
+import "schemas/synnax/versions/status/v0"
+
+Channel struct extends v0.Channel {
+	code status.Level
+}
+`)
+		r, chain := resolver()
+		merged := MustSucceed(versions.MergeLive(ctx, r, chain, ""))
+		Expect(merged).To(ContainSubstring(`import "schemas/synnax/status"`))
+		Expect(merged).ToNot(ContainSubstring(`import "schemas/x/status"`))
+		Expect(merged).To(ContainSubstring("code status.Level"))
+	})
+
+	Describe("Live imports", func() {
+		BeforeEach(func() {
+			write("schemas/x/versions/status/v0.oracle", "Code = int64\n")
+			write("schemas/synnax/versions/status/v0.oracle", "Level = int64\n")
+			write("schemas/synnax/status.oracle", "Level = int64\n")
+			write("schemas/synnax/versions/channel/v0.oracle", `
+import "schemas/synnax/versions/status/v0"
+
+Channel struct {
+	key uuid @key
+	level status.Level
+
+	@go marshal
+}
+`)
+		})
+
+		It("Should replace a live import whose namespace a dependency now takes", func(
+			ctx SpecContext,
+		) {
+			live := `import "schemas/x/status"
+
+Channel struct {
+	key uuid @key
+	level status.Code
+}
+`
+			r, chain := resolver()
+			merged := MustSucceed(versions.MergeLive(ctx, r, chain, live))
+			Expect(merged).To(ContainSubstring(`import "schemas/synnax/status"`))
+			Expect(merged).ToNot(ContainSubstring(`import "schemas/x/status"`))
+		})
+
+		It("Should keep a live import that a live-only declaration uses", func(
+			ctx SpecContext,
+		) {
+			live := `import "schemas/x/label"
+import "schemas/x/telem"
+
+Channel struct {
+	key uuid @key
+}
+
+Wire struct {
+	span telem.TimeSpan
+}
+`
+			r, chain := resolver()
+			merged := MustSucceed(versions.MergeLive(ctx, r, chain, live))
+			Expect(merged).To(ContainSubstring(`import "schemas/x/telem"`))
+			Expect(merged).ToNot(ContainSubstring(`import "schemas/x/label"`))
+		})
+
+		It("Should keep two live imports of one namespace that live text uses", func(
+			ctx SpecContext,
+		) {
+			live := `import "schemas/x/telem"
+import "schemas/y/telem"
+
+Channel struct {
+	key uuid @key
+}
+
+Wire struct {
+	span telem.TimeSpan
+}
+`
+			r, chain := resolver()
+			merged := MustSucceed(versions.MergeLive(ctx, r, chain, live))
+			Expect(merged).To(ContainSubstring(`import "schemas/x/telem"`))
+			Expect(merged).To(ContainSubstring(`import "schemas/y/telem"`))
+		})
+
+		It(
+			"Should keep a live import that a live action uses in a taken namespace",
+			func(
+				ctx SpecContext,
+			) {
+				write("schemas/x/status.oracle", "Code = int64\n")
+				live := `import "schemas/x/status"
+
+Channel struct {
+	key uuid @key
+	level status.Level
+
+	action SetCode {
+		code status.Code
+	}
+
+	@go marshal
+}
+`
+				r, chain := resolver()
+				merged := MustSucceed(versions.MergeLive(ctx, r, chain, live))
+				Expect(merged).To(ContainSubstring(`import "schemas/synnax/status"`))
+				Expect(merged).To(ContainSubstring(`import "schemas/x/status"`))
+				Expect(merged).To(ContainSubstring("code status.Code"))
+			},
+		)
+
+		It("Should drop a live import whose live names the dependency declares", func(
+			ctx SpecContext,
+		) {
+			write("schemas/x/status.oracle", "Code = int64\n")
+			live := `import "schemas/x/status"
+
+Channel struct {
+	key uuid @key
+	level status.Level
+
+	action SetLevel {
+		level status.Level
+	}
+
+	@go marshal
+}
+`
+			r, chain := resolver()
+			merged := MustSucceed(versions.MergeLive(ctx, r, chain, live))
+			Expect(merged).To(ContainSubstring(`import "schemas/synnax/status"`))
+			Expect(merged).ToNot(ContainSubstring(`import "schemas/x/status"`))
+		})
 	})
 
 	It("Should carry live-owned enum value annotations", func(ctx SpecContext) {
@@ -730,6 +1055,73 @@ Channel struct {
 		merged := MustSucceed(versions.MergeLive(ctx, r, chain, ""))
 		Expect(merged).To(ContainSubstring(`import "schemas/x/telem"`))
 		Expect(merged).To(ContainSubstring("telem.TimeStamp"))
+	})
+
+	It("Should import the dependency a narrowing enum names", func(
+		ctx SpecContext,
+	) {
+		write("schemas/x/versions/telem/v0.oracle", "Kind enum {\n    a = \"a\"\n}\n")
+		write("schemas/x/telem.oracle", "Kind enum {\n    a = \"a\"\n}\n")
+		write("schemas/synnax/versions/channel/v0.oracle", `
+import "schemas/x/versions/telem/v0"
+
+Kept enum of telem.Kind {
+    a
+}
+
+Channel struct {
+    kind Kept
+
+    @go marshal
+}
+`)
+		r, chain := resolver()
+		merged := MustSucceed(versions.MergeLive(ctx, r, chain, ""))
+		Expect(merged).To(ContainSubstring("Kept enum of telem.Kind"))
+		Expect(merged).To(ContainSubstring(`import "schemas/x/telem"`))
+	})
+
+	It("Should import the dependency an inline union variant extends", func(
+		ctx SpecContext,
+	) {
+		write(
+			"schemas/x/versions/telem/v0.oracle",
+			"Base struct {\n    port uint8\n}\n",
+		)
+		write("schemas/x/telem.oracle", "Base struct {\n    port uint8\n}\n")
+		write("schemas/synnax/versions/channel/v0.oracle", `
+import "schemas/x/versions/telem/v0"
+
+Chan union on type {
+    ai extends telem.Base { units string }
+
+    @go marshal
+}
+`)
+		r, chain := resolver()
+		merged := MustSucceed(versions.MergeLive(ctx, r, chain, ""))
+		Expect(merged).To(ContainSubstring("ai extends telem.Base"))
+		Expect(merged).To(ContainSubstring(`import "schemas/x/telem"`))
+	})
+
+	It("Should qualify a dependency that shares the resource name", func(
+		ctx SpecContext,
+	) {
+		write("schemas/x/versions/channel/v0.oracle", "Code = int64\n")
+		write("schemas/x/channel.oracle", "Code = int64\n")
+		write("schemas/synnax/versions/channel/v0.oracle", `
+import "schemas/x/versions/channel/v0"
+
+Channel struct {
+    code channel.Code
+
+    @go marshal
+}
+`)
+		r, chain := resolver()
+		merged := MustSucceed(versions.MergeLive(ctx, r, chain, ""))
+		Expect(merged).To(ContainSubstring(`import "schemas/x/channel"`))
+		Expect(merged).To(ContainSubstring("code channel.Code"))
 	})
 	It("Should project a filter definition and carry its live annotations", func(
 		ctx SpecContext,

@@ -1,0 +1,19 @@
+{
+  "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy": [
+    "KeysFromResourceIDs"
+  ],
+  "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role": ["KeysFromResourceIDs"],
+  "github.com/synnaxlabs/synnax/pkg/service/arc": ["KeysFromResourceIDs"],
+  "github.com/synnaxlabs/synnax/pkg/service/group": ["KeysFromGroups"],
+  "github.com/synnaxlabs/synnax/pkg/service/legacy/device": [
+    "KeysFromResourceIDs",
+    "ResourceIDs"
+  ],
+  "github.com/synnaxlabs/synnax/pkg/service/rack": ["KeysFromResourceIDs"],
+  "github.com/synnaxlabs/synnax/pkg/service/ranger": ["KeysFromResourceIDs"],
+  "github.com/synnaxlabs/synnax/pkg/service/status": ["KeysFromResourceIDs"],
+  "github.com/synnaxlabs/synnax/pkg/service/view": ["KeysFromResourceIDs"],
+  "github.com/synnaxlabs/x/confluence": ["RecoverWithoutErrOnPanic"],
+  "github.com/synnaxlabs/x/crdt": ["Text.Replica"],
+  "github.com/synnaxlabs/x/crdt_test": ["refText.Replica"]
+}

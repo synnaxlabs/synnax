@@ -48,8 +48,26 @@ func newFactory(queueSize int) driver.Factory {
 		Device:  deviceSvc,
 		Channel: channelSvc,
 		Framer:  framerSvc,
-		DB:      db, Status: statusSvc,
+		DB:      db, Status: statusSvc, ICD: icdSvc,
 		QueueSize: queueSize,
+	}))
+}
+
+// shortSkipHold is the warning hold of a factory from newShortHoldFactory. A spec waits
+// up to 4 times it for a warning to clear, which is still less than the default hold.
+const shortSkipHold = time.Second
+
+// newShortHoldFactory returns a factory whose tasks warn for shortSkipHold after they
+// last skip a message or drop a command.
+func newShortHoldFactory() driver.Factory {
+	GinkgoHelper()
+	return MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
+		Device:  deviceSvc,
+		Channel: channelSvc,
+		Framer:  framerSvc,
+		DB:      db, Status: statusSvc, ICD: icdSvc,
+		QueueSize: 64,
+		SkipHold:  shortSkipHold,
 	}))
 }
 
@@ -97,7 +115,7 @@ func (s *publishStall) factory() driver.Factory {
 		Device:  deviceSvc,
 		Channel: channelSvc,
 		Framer:  framerSvc,
-		DB:      db, Status: statusSvc,
+		DB:      db, Status: statusSvc, ICD: icdSvc,
 		QueueSize: 64,
 		NewClient: func(opts *paho.ClientOptions) paho.Client {
 			return &stallingClient{Client: paho.NewClient(opts), stall: s}
@@ -242,12 +260,23 @@ func newTask(
 	return t
 }
 
+// boot configures t as the Driver does at boot, with no command, and stops the task at
+// the end of the spec.
+func boot(ctx context.Context, f driver.Factory, t task.Task) driver.Task {
+	GinkgoHelper()
+	configured := MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
+	DeferCleanup(func() { Expect(configured.Stop()).To(Succeed()) })
+	StartRun(configured.Run)
+	return configured
+}
+
 // configure configures t with a start command key and stops the task at the end of
 // the spec.
 func configure(ctx context.Context, f driver.Factory, t task.Task) driver.Task {
 	GinkgoHelper()
 	configured := MustSucceed(f.ConfigureTask(ctx, t, "configure"))
-	DeferCleanup(func() { Expect(configured.Stop(false)).To(Succeed()) })
+	DeferCleanup(func() { Expect(configured.Stop()).To(Succeed()) })
+	StartRun(configured.Run)
 	return configured
 }
 
@@ -289,14 +318,22 @@ func answered(ctx context.Context, t task.Task, cmdKey string) task.Status {
 	return stat
 }
 
-// publishUntilDone publishes payload to topic every 10 ms until the spec ends.
+// publishUntilDone publishes payload to topic every 10 ms until the spec ends. It
+// starts once the broker has sent the first network client that subscribes its retained
+// messages, so that client hears them before any message published here.
 func publishUntilDone(b *testBroker, topic, payload string) {
 	GinkgoHelper()
+	b.watching.Store(true)
 	done := make(chan struct{})
 	stopped := make(chan struct{})
 	go func() {
 		defer GinkgoRecover()
 		defer close(stopped)
+		select {
+		case <-done:
+			return
+		case <-b.subscribed:
+		}
 		ticker := time.NewTicker(10 * time.Millisecond)
 		defer ticker.Stop()
 		for {
@@ -345,8 +382,9 @@ func stream(ctx context.Context, keys channel.Keys) testStreamer {
 	})
 	// A streamer misses the frames written before it connects.
 	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-		Keys:  channel.Keys{probe},
-		Start: telem.Now(),
+		Keys:           channel.Keys{probe},
+		Start:          telem.Now(),
+		ControlSubject: testSubject,
 	}))
 	Eventually(func(g Gomega) {
 		g.Expect(w.Write(frame.NewUnary(probe, telem.NewSeriesV[int64](1)))).

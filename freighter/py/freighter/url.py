@@ -13,6 +13,8 @@ from functools import reduce
 from typing import override
 from urllib.parse import urljoin, urlsplit
 
+from x.net import host_port
+
 _DEFAULT_PORTS = {"http": 80, "https": 443, "ws": 80, "wss": 443}
 
 
@@ -86,7 +88,7 @@ class URL:
 
     def stringify(self) -> str:
         """Returns the URL as a string."""
-        return f"{self.protocol}://{self.host}:{self.port}/{self.path}"
+        return f"{self.protocol}://{host_port(self.host, self.port)}/{self.path}"
 
     def _child_prefix(self, path: str) -> str:
         return reduce(urljoin, [self.path, _format_path(path)])
@@ -98,4 +100,4 @@ class URL:
 
 def _format_path(path: str) -> str:
     path = path if path.endswith("/") else f"{path}/"
-    return path[1:] if path.startswith("/") else path
+    return path.removeprefix("/")

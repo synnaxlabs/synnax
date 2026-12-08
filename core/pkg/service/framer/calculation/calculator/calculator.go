@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package calculator runs the compiled expression of a calculated channel on incoming
+// frames.
 package calculator
 
 import (
@@ -30,8 +32,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/channel/calculation/compiler"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io"
@@ -64,6 +66,8 @@ type Calculator struct {
 	err error
 	// failed is true from a failed step until the next clean step with output.
 	failed bool
+	// budget limits the loop iterations and function calls of each step.
+	budget runtime.Budget
 }
 
 type Config struct {
@@ -96,9 +100,7 @@ func (c Config) Validate() error {
 	return v.Error()
 }
 
-// Open opens a new calculator that evaluates the Expression of the provided channel.
-// The requiredChannels provided must include ALL and ONLY the channels corresponding to
-// the keys specified in ch.Requires.
+// Open opens a new calculator that runs the compiled expression in cfg.Module.
 //
 // The calculator must be closed by calling Close() after use, or memory leaks will
 // occur.
@@ -107,113 +109,60 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 	if err != nil {
 		return nil, err
 	}
-
 	var cs calcState
 	cs.channel = stlchannels.NewProgramState(cfg.Module.Dependencies.ChannelDigests)
 	cs.series = series.NewProgramState()
 	cs.strings = stlstrings.NewProgramState()
-
-	channelMod, err := stlchannels.NewHost(ctx, nil, cs.channel, cs.strings)
+	f, err := newHostFactory(ctx, cs)
 	if err != nil {
 		return nil, err
 	}
-
-	mathMod, err := stlmath.NewHost(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	f := node.CompoundFactory{
-		channelMod,
-		selector.NewHost(),
-		constant.NewHost(),
-		variable.NewHost(),
-		stlop.NewHost(),
-		stable.NewHost(),
-		mathMod,
-	}
-
-	var closers io.MultiCloser
+	var (
+		closers io.MultiCloser
+		budget  runtime.Budget
+	)
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, closers.Close())
 		}
 	}()
-
 	if len(cfg.Module.WASM) > 0 {
-		var statefulMod *stateful.Host
-		var stringsMod *stlstrings.Host
-		var errorsMod *stlerrors.Host
-		wasmRT := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler())
-		closers = append(closers, io.CloserFunc(func() error {
-			return wasmRT.Close(ctx)
-		}))
-		if statefulMod, err = stateful.NewHost(
+		var mod *wasm.Module
+		if mod, budget, err = openGuest(
 			ctx,
-			wasmRT,
-			cs.series,
-			cs.strings,
+			cfg.Module.WASM,
+			cs,
+			&closers,
 		); err != nil {
 			return nil, err
 		}
-		if _, err = series.NewHost(ctx, wasmRT, cs.series); err != nil {
-			return nil, err
-		}
-		if stringsMod, err = stlstrings.NewHost(
-			ctx,
-			wasmRT,
-			cs.strings,
-			nil,
-		); err != nil {
-			return nil, err
-		}
-		if _, err = stlmath.NewHost(ctx, wasmRT); err != nil {
-			return nil, err
-		}
-		if errorsMod, err = stlerrors.NewHost(ctx, wasmRT, nil); err != nil {
-			return nil, err
-		}
-
-		guest, guestErr := wasmRT.Instantiate(ctx, cfg.Module.WASM)
-		if guestErr != nil {
-			return nil, guestErr
-		}
-		stringsMod.SetMemory(guest.Memory())
-		errorsMod.SetMemory(guest.Memory())
-		closers = append(closers,
-			io.CloserFunc(func() error {
-				// Pass context.TODO() to the closer here, instead of the ctx passed
-				// into open for safety reasons. WASM says that the context is only
-				// used for tracing purposes.
-				return guest.Close(context.TODO())
-			}),
-		)
-		f = append(f, &wasm.Module{
-			Module:        guest,
-			Memory:        guest.Memory(),
-			Strings:       cs.strings,
-			NodeKeySetter: statefulMod,
-		})
+		f = append(f, mod)
 	}
-
-	cs.nodes = node.New(cfg.Module.IR)
-	nodes := make(map[string]node.Node)
-	for _, irNode := range cfg.Module.Nodes {
-		n, nodeErr := f.Create(node.Config{
-			Node:    irNode,
-			Program: cfg.Module.Program,
-			State:   cs.nodes.Node(irNode.Key),
-		})
-		if nodeErr != nil {
-			return nil, nodeErr
-		}
-		nodes[irNode.Key] = n
+	if cs.nodes, err = node.New(cfg.Module.IR); err != nil {
+		return nil, err
 	}
-
+	nodes, err := createNodes(f, cfg.Module, cs.nodes)
+	if err != nil {
+		return nil, err
+	}
 	sched, err := scheduler.New(cfg.Module.IR, nodes)
 	if err != nil {
 		return nil, err
 	}
+	c := newCalculator(cfg, sched, cs, closers, budget)
+	closers = nil
+	return c, nil
+}
+
+// newCalculator returns a calculator that runs sched and keeps the first error of a
+// step.
+func newCalculator(
+	cfg Config,
+	sched *scheduler.Scheduler,
+	cs calcState,
+	closers io.MultiCloser,
+	budget runtime.Budget,
+) *Calculator {
 	c := &Calculator{
 		cfg:       cfg,
 		scheduler: sched,
@@ -223,6 +172,7 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 		start:     telem.Now(),
 		clock:     telem.MonoClock{Source: cfg.Now},
 		failed:    cfg.Failed,
+		budget:    budget,
 	}
 	sched.SetErrorHandler(scheduler.ErrorHandlerFunc(
 		func(_ context.Context, _ string, err error) {
@@ -231,8 +181,102 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 			}
 		},
 	))
-	closers = nil
-	return c, nil
+	return c
+}
+
+// newHostFactory returns a factory of the nodes that the host modules of the calculator
+// provide.
+func newHostFactory(ctx context.Context, cs calcState) (node.CompoundFactory, error) {
+	channelMod, err := stlchannels.NewHost(ctx, nil, cs.channel, cs.strings)
+	if err != nil {
+		return nil, err
+	}
+	mathMod, err := stlmath.NewHost(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	return node.CompoundFactory{
+		channelMod,
+		selector.NewHost(),
+		constant.NewHost(),
+		variable.NewHost(),
+		stlop.NewHost(),
+		stable.NewHost(),
+		mathMod,
+	}, nil
+}
+
+// createNodes creates each node of mod with f, keyed by node key.
+func createNodes(
+	f node.CompoundFactory,
+	mod compiler.Module,
+	state *node.ProgramState,
+) (map[string]node.Node, error) {
+	nodes := make(map[string]node.Node)
+	for _, irNode := range mod.Nodes {
+		n, err := f.Create(node.Config{
+			Node:    irNode,
+			Program: mod.Program,
+			State:   state.Node(irNode.Key),
+		})
+		if err != nil {
+			return nil, err
+		}
+		nodes[irNode.Key] = n
+	}
+	return nodes, nil
+}
+
+// openGuest instantiates the WASM module wasmBytes in a new runtime with the host
+// modules it imports. It appends the closers of the runtime and the guest to closers,
+// and returns the guest as a node module with its loop budget.
+func openGuest(
+	ctx context.Context,
+	wasmBytes []byte,
+	cs calcState,
+	closers *io.MultiCloser,
+) (*wasm.Module, runtime.Budget, error) {
+	wasmRT := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler())
+	*closers = append(*closers, io.CloserFunc(func() error {
+		return wasmRT.Close(ctx)
+	}))
+	statefulMod, err := stateful.NewHost(ctx, wasmRT, cs.series, cs.strings)
+	if err != nil {
+		return nil, runtime.Budget{}, err
+	}
+	if _, err = series.NewHost(ctx, wasmRT, cs.series); err != nil {
+		return nil, runtime.Budget{}, err
+	}
+	stringsMod, err := stlstrings.NewHost(ctx, wasmRT, cs.strings, nil)
+	if err != nil {
+		return nil, runtime.Budget{}, err
+	}
+	if _, err = stlmath.NewHost(ctx, wasmRT); err != nil {
+		return nil, runtime.Budget{}, err
+	}
+	errorsMod, err := stlerrors.NewHost(ctx, wasmRT, nil)
+	if err != nil {
+		return nil, runtime.Budget{}, err
+	}
+	guest, err := wasmRT.Instantiate(ctx, wasmBytes)
+	if err != nil {
+		return nil, runtime.Budget{}, err
+	}
+	stringsMod.SetMemory(guest.Memory())
+	errorsMod.SetMemory(guest.Memory())
+	*closers = append(*closers, io.CloserFunc(func() error { return guest.Close(ctx) }))
+	budget, err := runtime.NewBudget(guest, runtime.DefaultLoopBudget)
+	if err != nil {
+		return nil, runtime.Budget{}, err
+	}
+	return &wasm.Module{
+		Module:        guest,
+		Memory:        guest.Memory(),
+		Strings:       cs.strings,
+		Channels:      cs.channel,
+		NodeKeySetter: statefulMod,
+		BatchCapacity: wasm.DefaultBatchCapacity,
+	}, budget, nil
 }
 
 func (c *Calculator) WriteTo() channel.Keys { return c.deps.Writes.Slice() }
@@ -265,12 +309,15 @@ func (c *Calculator) String() string {
 // is free to discard the returned value.
 //
 // The first error a node reports during the step is returned, with no new calculations.
+// A step that uses its whole loop budget returns an error marked with
+// runtime.ErrLoopBudget.
 func (c *Calculator) Next(
 	ctx context.Context,
 	input,
 	output framer.Frame,
 ) (framer.Frame, bool, error) {
 	c.state.channel.Ingest(input.ToStorage())
+	c.budget.Reset()
 	var (
 		ofr         = output.ToStorage()
 		currChanged bool
@@ -284,12 +331,12 @@ func (c *Calculator) Next(
 		}
 		c.clock.Advance(c.scheduler.Next(ctx, cycle))
 		var highest telem.TimeStamp
+		flushedFrom := len(ofr.RawKeys())
 		ofr, highest, currChanged = c.state.channel.Flush(ofr, cycle.Now)
+		c.stampClocks(ofr, flushedFrom)
 		c.clock.Advance(highest)
-		// Series and strings must be cleared after every flush, not just at the end
-		// of the loop. On each iteration the scheduler may create new series/string
-		// handles via WASM; if we don't clear them before the next iteration, stale
-		// handles accumulate and the counter keeps growing.
+		// Clear series and strings after every flush: each iteration can create new
+		// WASM handles, and stale handles would accumulate.
 		c.state.series.Clear()
 		c.state.strings.Clear()
 		if !currChanged {
@@ -297,18 +344,32 @@ func (c *Calculator) Next(
 		}
 		changed = true
 	}
-	// ClearReads must run unconditionally, not just when changed is true. Otherwise,
-	// when a required input channel never sends data, consumed series accumulate
-	// indefinitely in channel.reads.
+	// ClearReads runs even when nothing changed, or consumed series accumulate in
+	// channel.reads while a required input channel sends no data.
 	c.state.channel.ClearReads()
-	if err := c.err; err != nil {
-		c.err = nil
+	err := c.err
+	c.err = nil
+	if budgetErr := c.budget.Err(); budgetErr != nil {
+		return framer.Frame{}, false, budgetErr
+	}
+	if err != nil {
 		return framer.Frame{}, false, err
 	}
 	if !changed {
 		return output, false, nil
 	}
 	return frame.NewFromStorage(ofr), true, nil
+}
+
+// stampClocks gives the series of fr from index from on, which the calculation wrote,
+// the clock of the calculated channel.
+func (c *Calculator) stampClocks(fr telem.Frame[uint32], from int) {
+	clock := uint32(c.cfg.Module.Channel.Index())
+	for i := from; i < len(fr.RawKeys()); i++ {
+		s := fr.RawSeriesAt(i)
+		s.Clock = clock
+		fr.SetRawSeriesAt(i, s)
+	}
 }
 
 func (c *Calculator) Close() error {

@@ -15,7 +15,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-from synnax import channel as channel_, ranger
+from synnax import channel as channel_, color as color_, ranger
 from synnax.lineplot.types_gen import (
     Aggregation,
     AxisKey,
@@ -25,10 +25,11 @@ from synnax.lineplot.types_gen import (
     ManualBounds,
     Rule,
     TickType,
+    TimeMode,
     XAxisKey,
     YAxisKey,
 )
-from x import color as color_, patch, spatial, text
+from x import patch, spatial, telem, text
 
 
 class CreatePayload(BaseModel):
@@ -89,7 +90,9 @@ class SetChannelsPayload(BaseModel):
     """
 
     axis_key: YAxisKey
-    channels: list[channel_.Key] = Field(default_factory=list)
+    channels: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=list
+    )
 
 
 class SetXChannelPayload(BaseModel):
@@ -100,16 +103,17 @@ class SetXChannelPayload(BaseModel):
 
 
 class AddRangePayload(BaseModel):
-    """Appends the range reference to the plot's ranges. No-op when an equal reference
-    is already present.
+    """Appends the range reference to the plot's ranges. No-op when a reference to the
+    same range or window is already present.
     """
 
     range: ranger.Ref
 
 
 class RemoveRangePayload(BaseModel):
-    """Removes the reference equal to range from the plot's ranges. No-op when no
-    reference is equal.
+    """Removes the reference to the same range or window as range from the plot's
+    ranges. No-op when there is none. Relative x axes return to absolute time with auto
+    bounds when no range left has a zero.
     """
 
     range: ranger.Ref
@@ -117,10 +121,42 @@ class RemoveRangePayload(BaseModel):
 
 class SetRangesPayload(BaseModel):
     """Replaces the plot's range references with ranges, such as when the user edits a
-    window. Lines style channels, so they are unaffected.
+    window. A reference to a range or window the plot already shows keeps its T0 and
+    color unless the new reference sets them. Lines style channels, so they are
+    unaffected. Relative x axes return to absolute time with auto bounds when no range
+    left has a zero.
     """
 
     ranges: list[ranger.Ref] = Field(default_factory=list)
+
+
+class SetRangeT0Payload(BaseModel):
+    """Sets the zero of the saved range on a relative time axis. Null resets it to the
+    range start. No-op when the plot does not show the range.
+    """
+
+    range: ranger.Key
+    t0: telem.Timestamp | None = Field(
+        default=None, ge=-9223372036854775808, le=9223372036854775807
+    )
+
+
+class SetRangeColorPayload(BaseModel):
+    """Sets the color that a relative time axis draws the reference to the same range or
+    window as range in. No-op when there is none.
+    """
+
+    range: ranger.Ref
+    color: color_.Ref
+
+
+class SetAxisTimeModePayload(BaseModel):
+    """Sets where the x axis named by key draws the ranges. A change of mode returns the
+    axis bounds to auto.
+    """
+
+    key: XAxisKey
+    time_mode: TimeMode | None = None
 
 
 class SetAxisLabelPayload(BaseModel):
@@ -151,7 +187,7 @@ class SetAxisBoundsPayload(BaseModel):
     """
 
     key: AxisKey
-    bounds: spatial.Bounds
+    bounds: spatial.ClosedBounds | None = None
     manual_bounds: ManualBounds
 
 
@@ -181,12 +217,12 @@ class SetLineLabelPayload(BaseModel):
 
 
 class SetLineColorPayload(BaseModel):
-    """Sets the color of the line identified by key. Null resets it to a palette color
-    assigned at render time.
+    """Sets the color of the line identified by key to a named or a fixed color. Null
+    gives the line the series color that the fewest other lines use.
     """
 
     key: str
-    color: color_.Color | None = None
+    color: color_.Ref | None = None
 
 
 class SetLineStrokeWidthPayload(BaseModel):
@@ -236,12 +272,12 @@ class SetRuleLabelPayload(BaseModel):
 
 
 class SetRuleColorPayload(BaseModel):
-    """Sets the color of the rule identified by key. Null resets it to a default color
-    assigned at render time.
+    """Sets the color of the rule identified by key to a named or a fixed color. Null
+    gives the rule the series color that the fewest other rules use.
     """
 
     key: str
-    color: color_.Color | None = None
+    color: color_.Ref | None = None
 
 
 class SetRuleAxisPayload(BaseModel):
@@ -359,6 +395,21 @@ class RemoveRangeAction(BaseModel):
 class SetRangesAction(BaseModel):
     type: Literal["set_ranges"] = "set_ranges"
     set_ranges: SetRangesPayload
+
+
+class SetRangeT0Action(BaseModel):
+    type: Literal["set_range_t0"] = "set_range_t0"
+    set_range_t0: SetRangeT0Payload
+
+
+class SetRangeColorAction(BaseModel):
+    type: Literal["set_range_color"] = "set_range_color"
+    set_range_color: SetRangeColorPayload
+
+
+class SetAxisTimeModeAction(BaseModel):
+    type: Literal["set_axis_time_mode"] = "set_axis_time_mode"
+    set_axis_time_mode: SetAxisTimeModePayload
 
 
 class SetAxisLabelAction(BaseModel):
@@ -500,6 +551,9 @@ Action = Annotated[
     | AddRangeAction
     | RemoveRangeAction
     | SetRangesAction
+    | SetRangeT0Action
+    | SetRangeColorAction
+    | SetAxisTimeModeAction
     | SetAxisLabelAction
     | SetAxisLabelDirectionAction
     | SetAxisLabelLevelAction
@@ -575,6 +629,18 @@ def remove_range(payload: RemoveRangePayload) -> RemoveRangeAction:
 
 def set_ranges(payload: SetRangesPayload) -> SetRangesAction:
     return SetRangesAction(set_ranges=payload)
+
+
+def set_range_t0(payload: SetRangeT0Payload) -> SetRangeT0Action:
+    return SetRangeT0Action(set_range_t0=payload)
+
+
+def set_range_color(payload: SetRangeColorPayload) -> SetRangeColorAction:
+    return SetRangeColorAction(set_range_color=payload)
+
+
+def set_axis_time_mode(payload: SetAxisTimeModePayload) -> SetAxisTimeModeAction:
+    return SetAxisTimeModeAction(set_axis_time_mode=payload)
 
 
 def set_axis_label(payload: SetAxisLabelPayload) -> SetAxisLabelAction:

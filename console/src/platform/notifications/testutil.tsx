@@ -7,15 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type resource, type status, type Synnax } from "@synnaxlabs/client";
+import type { resource, status, Synnax } from "@synnaxlabs/client";
 import { waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
 import { TimeStamp } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { render, screen } from "@testing-library/react";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { Notifications } from "@/platform/notifications";
-import { createConsoleWrapper, uniqueName } from "@/testutil";
+import { Panel } from "@/platform/panel";
+import { createConsoleWrapper } from "@/testutil";
 
 /**
  * Renders every notification. {@link Notifications.Feed} shows only four, and specs
@@ -32,12 +34,17 @@ export const UncappedFeed = (): ReactElement => {
   );
 };
 
-interface ForwardProps {
+export interface ForwardProps {
   rules: Notifications.Rules;
+  keyRules?: Notifications.KeyRules;
 }
 
-const Forward = ({ rules }: ForwardProps): ReactElement => {
-  Notifications.useForward(rules);
+/**
+ * Runs {@link Notifications.useForward} for the rules, as the main window does, and
+ * renders {@link UncappedFeed}.
+ */
+export const Forward = ({ rules, keyRules = {} }: ForwardProps): ReactElement => {
+  Notifications.useForward(rules, keyRules, Panel.useGetIsShown());
   return <UncappedFeed />;
 };
 
@@ -48,10 +55,11 @@ const Forward = ({ rules }: ForwardProps): ReactElement => {
 export const renderForward = async (
   client: Synnax,
   rules: Notifications.Rules,
+  keyRules?: Notifications.KeyRules,
 ): Promise<void> => {
   await waitForStreamLive(client.connection);
   const { wrapper } = await createConsoleWrapper({ client });
-  render(<Forward rules={rules} />, { wrapper });
+  render(<Forward rules={rules} keyRules={keyRules} />, { wrapper });
 };
 
 /**

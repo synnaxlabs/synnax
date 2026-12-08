@@ -7,8 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import json
-import socket
 from pathlib import Path
 from typing import override
 from uuid import UUID, uuid4
@@ -17,11 +15,35 @@ import pytest
 from keyring.errors import KeyringError
 
 import synnax as sy
-from synnax.cli import connect, console
-from synnax.cli.flow import Context
-from synnax.config import DESKTOP_NOT_RUNNING_MSG, Cluster, Clusters, File
+from synnax.cli import connect
+from synnax.config import KEYCHAIN_UNAVAILABLE_MSG, Cluster, Clusters, File
+from synnax.exceptions import ConfigurationError
 from synnax.options import Options
-from tests.memory_keyring import MemoryKeyring
+from tests.cli.scripted import Scripted
+from tests.memory_keyring import MemoryKeyring, NoKeychain
+from tests.user import create_user
+
+
+class WinError(Exception):
+    """Has the shape of pywintypes.error, which only exists on Windows."""
+
+    def __init__(self, winerror: int):
+        super().__init__(winerror, "CredRead", "error")
+        self.winerror = winerror
+
+
+class NoLogonSessionKeyring(MemoryKeyring):
+    """Fails as the Windows backend does in a session with no credential store. 1312
+    is ERROR_NO_SUCH_LOGON_SESSION.
+    """
+
+    def __init__(self, winerror: int = 1312):
+        super().__init__()
+        self._winerror = winerror
+
+    @override
+    def get_password(self, service: str, username: str) -> str | None:
+        raise WinError(self._winerror)
 
 
 class UndeletableKeyring(MemoryKeyring):
@@ -51,9 +73,50 @@ def save_legacy_password(
 
 
 def block_config_writes(clusters: Clusters) -> None:
+    """Replaces the config file with a directory. Opening it for writing then raises
+    IsADirectoryError on POSIX and PermissionError on Windows."""
     path = clusters.internal.config_file
     path.unlink()
     path.mkdir()
+
+
+@pytest.mark.cli
+class TestNoKeychain:
+    def test_get_without_a_saved_login(self, tmp_path: Path) -> None:
+        """Should return None without using the keychain when nothing is saved."""
+        assert Clusters(File(config_dir=tmp_path), NoKeychain()).get() is None
+
+    def test_get_a_saved_login(self, tmp_path: Path) -> None:
+        """Should name the saved Core and point to the environment variables."""
+        config = File(config_dir=tmp_path)
+        Clusters(config, MemoryKeyring()).set(
+            Cluster(options=Options(host="core.lab", port=9090, api_key="syk_k"))
+        )
+        with pytest.raises(ConfigurationError) as e:
+            Clusters(config, NoKeychain()).get()
+        assert str(e.value) == (
+            "Cannot read the login saved for core.lab:9090. " + KEYCHAIN_UNAVAILABLE_MSG
+        )
+
+    def test_set(self, tmp_path: Path) -> None:
+        """Should save nothing, not even to the config file."""
+        clusters = Clusters(File(config_dir=tmp_path), NoKeychain())
+        with pytest.raises(ConfigurationError, match=KEYCHAIN_UNAVAILABLE_MSG):
+            clusters.set(Cluster(options=Options(host="h", port=1, api_key="syk_k")))
+        assert clusters.internal.get("clusters.default") is None
+
+    def test_windows_session_without_a_credential_store(self, tmp_path: Path) -> None:
+        """Should treat the Windows no-logon-session error as no keychain."""
+        clusters = Clusters(File(config_dir=tmp_path), NoLogonSessionKeyring())
+        with pytest.raises(ConfigurationError, match=KEYCHAIN_UNAVAILABLE_MSG):
+            clusters.set(Cluster(options=Options(host="h", port=1, api_key="syk_k")))
+
+    def test_other_windows_errors_propagate(self, tmp_path: Path) -> None:
+        """Should leave a Windows error with another code as it is."""
+        clusters = Clusters(File(config_dir=tmp_path), NoLogonSessionKeyring(5))
+        with pytest.raises(WinError) as e:
+            clusters.set(Cluster(options=Options(host="h", port=1, api_key="syk_k")))
+        assert e.value.winerror == 5
 
 
 @pytest.mark.cli
@@ -110,7 +173,7 @@ class TestClustersConfig:
         """Should keep the old address with its own key when the config write fails."""
         clusters.set(Cluster(options=Options(host="a", port=1, api_key="ka")))
         block_config_writes(clusters)
-        with pytest.raises(IsADirectoryError):
+        with pytest.raises((IsADirectoryError, PermissionError)):
             clusters.set(Cluster(options=Options(host="b", port=1, api_key="kb")))
         assert keyring.values == {("synnax.api_key", "default@a:1"): "ka"}
         got = clusters.get()
@@ -124,7 +187,7 @@ class TestClustersConfig:
         opts = Options(host="h", port=1, username="u", password="p")
         save_legacy_password(clusters, keyring, opts)
         block_config_writes(clusters)
-        with pytest.raises(IsADirectoryError):
+        with pytest.raises((IsADirectoryError, PermissionError)):
             clusters.set(Cluster(options=Options(host="h", port=1, api_key="k")))
         assert keyring.values == {("synnax", "default"): "p"}
         got = clusters.get()
@@ -151,8 +214,8 @@ class TestClustersConfig:
 
 
 def delete_new_keys(client: sy.Synnax, before: set[UUID]) -> None:
-    client.auth.delete_keys(
-        *[k.key for k in client.auth.retrieve_keys() if k.key not in before]
+    client.auth.api_keys.delete(
+        *[k.key for k in client.auth.api_keys.retrieve() if k.key not in before]
     )
 
 
@@ -167,9 +230,12 @@ class TestLogin:
     ) -> None:
         """Should save an API key in place of the password it logged in with."""
         host, port, username, password = login_info
-        before = {k.key for k in client.auth.retrieve_keys()}
-        mock = console.Mock(responses=[host, port, username, password, False])
-        connect.login(Context(console=mock), clusters)
+        before = {k.key for k in client.auth.api_keys.retrieve()}
+        user = Scripted(host, port, username, password, "y")
+        assert connect.log_in(user.prompt, clusters)
+        assert user.out.getvalue().endswith(
+            "\n\nfrom synnax import Synnax\nclient = Synnax()\n\n"
+        )
         saved = clusters.get()
         assert saved is not None
         assert saved.options.api_key.startswith("syk_")
@@ -185,20 +251,16 @@ class TestLogin:
     ) -> None:
         """Should delete the key an earlier login saved once the new one is saved."""
         host, port, username, password = login_info
-        before = {k.key for k in client.auth.retrieve_keys()}
-        responses = [host, port, username, password, False]
-        connect.login(
-            Context(console=console.Mock(responses=list(responses))), clusters
-        )
+        before = {k.key for k in client.auth.api_keys.retrieve()}
+        answers = (host, port, username, password, "y")
+        assert connect.log_in(Scripted(*answers).prompt, clusters)
         first = clusters.get()
         assert first is not None
-        connect.login(
-            Context(console=console.Mock(responses=list(responses))), clusters
-        )
+        assert connect.log_in(Scripted(*answers).prompt, clusters)
         second = clusters.get()
         assert second is not None
         assert second.options.api_key != first.options.api_key
-        remaining = {k.key for k in client.auth.retrieve_keys()} - before
+        remaining = {k.key for k in client.auth.api_keys.retrieve()} - before
         assert remaining == {sy.auth.api_key_id(second.options.api_key)}
         delete_new_keys(client, before)
 
@@ -211,117 +273,50 @@ class TestLogin:
     ) -> None:
         """Should log in as a second account and keep the key the first one saved."""
         host, port, username, password = login_info
-        before = {k.key for k in client.auth.retrieve_keys()}
-        connect.login(
-            Context(
-                console=console.Mock(responses=[host, port, username, password, False])
-            ),
-            clusters,
+        before = {k.key for k in client.auth.api_keys.retrieve()}
+        assert connect.log_in(
+            Scripted(host, port, username, password, "y").prompt, clusters
         )
         first = clusters.get()
         assert first is not None
         other_username = f"cli-{uuid4()}"
-        other = client.users.create(
-            username=other_username, password="password123", role=empty_role.key
-        )
-        connect.login(
-            Context(
-                console=console.Mock(
-                    responses=[host, port, other_username, "password123", False]
-                )
-            ),
-            clusters,
+        other = create_user(client, other_username, "password123", empty_role.key)
+        assert connect.log_in(
+            Scripted(host, port, other_username, "password123", "y").prompt, clusters
         )
         first_key = sy.auth.api_key_id(first.options.api_key)
-        assert first_key in {k.key for k in client.auth.retrieve_keys()}
+        assert first_key in {k.key for k in client.auth.api_keys.retrieve()}
         client.users.delete(other.key)
         delete_new_keys(client, before)
 
-
-@pytest.mark.cli
-class TestFromClusters:
-    def test_prompts_without_saved_options(
+    def test_rejects_invalid_credentials(
         self,
         clusters: Clusters,
-        tmp_path: Path,
         login_info: tuple[str, int, str, str],
     ) -> None:
-        """Should prompt for options and save nothing when none are saved."""
-        host, port, username, password = login_info
-        mock = console.Mock(responses=[host, port, username, password, False])
-        desktop = tmp_path / "desktop.json"
-        assert (
-            connect.from_clusters(Context(console=mock), clusters, desktop) is not None
-        )
+        """Should fail, say why, and save nothing when the password is wrong."""
+        host, port, username, _ = login_info
+        scripted = Scripted(host, port, username, "not-the-password", "y")
+        assert not connect.log_in(scripted.prompt, clusters)
+        assert scripted.err.getvalue() == "Invalid credentials\n"
         assert clusters.get() is None
 
-    def test_connects_to_desktop_without_saved_options(
+    def test_names_the_tls_mismatch(
         self,
         clusters: Clusters,
-        tmp_path: Path,
         login_info: tuple[str, int, str, str],
-        client: sy.Synnax,
     ) -> None:
-        """Should connect with the key Synnax Desktop saved, without a prompt."""
-        host, port, _, _ = login_info
-        token, key = client.auth.create_key(name="Desktop file test")
-        desktop = tmp_path / "desktop.json"
-        desktop.write_text(
-            json.dumps({"host": host, "port": port, "secure": False, "api_key": token})
-        )
-        mock = console.Mock()
-        connected = connect.from_clusters(Context(console=mock), clusters, desktop)
-        assert connected is not None
-        assert connected.auth.session is not None
-        assert connected.auth.session.credential == key.key
-        assert mock.output.entries[0].message == "Using Synnax Desktop."
-        assert clusters.get() is None
-        client.auth.delete_keys(key.key)
-
-    def test_reports_desktop_not_running(
-        self, clusters: Clusters, tmp_path: Path
-    ) -> None:
-        """Should say that Synnax Desktop is not running when its Core is gone."""
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            port = s.getsockname()[1]
-        desktop = tmp_path / "desktop.json"
-        desktop.write_text(
-            json.dumps(
-                {"host": "127.0.0.1", "port": port, "secure": False, "api_key": "k"}
-            )
-        )
-        mock = console.Mock()
-        assert connect.from_clusters(Context(console=mock), clusters, desktop) is None
-        assert mock.output.entries[-1].message == DESKTOP_NOT_RUNNING_MSG
-
-    def test_replaces_saved_password(
-        self,
-        clusters: Clusters,
-        keyring: MemoryKeyring,
-        login_info: tuple[str, int, str, str],
-        client: sy.Synnax,
-    ) -> None:
-        """Should replace a saved password with an API key after connecting."""
+        """Should say that the Core does not use TLS when TLS is on and the Core runs
+        with --insecure.
+        """
         host, port, username, password = login_info
-        before = {k.key for k in client.auth.retrieve_keys()}
-        save_legacy_password(
-            clusters,
-            keyring,
-            Options(host=host, port=port, username=username, password=password),
+        scripted = Scripted(host, port, username, password, "n", "")
+        assert not connect.log_in(scripted.prompt, clusters)
+        assert scripted.err.getvalue().splitlines()[-1] == (
+            f"The Core at {host}:{port} does not use TLS. If it runs with --insecure, "
+            'answer y to "Connect without TLS?".'
         )
-        connected = connect.from_clusters(Context(console=console.Mock()), clusters)
-        assert connected is not None
-        assert ("synnax", "default") not in keyring.values
-        saved = clusters.get()
-        assert saved is not None
-        assert saved.options.api_key.startswith("syk_")
-        keyed = connect.from_clusters(Context(console=console.Mock()), clusters)
-        assert keyed is not None
-        assert keyed.auth.session is not None
-        created = {k.key for k in client.auth.retrieve_keys()} - before
-        assert keyed.auth.session.credential in created
-        delete_new_keys(client, before)
+        assert clusters.get() is None
 
     def test_keeps_password_when_save_fails(
         self,
@@ -330,21 +325,22 @@ class TestFromClusters:
         login_info: tuple[str, int, str, str],
         client: sy.Synnax,
     ) -> None:
-        """Should connect, keep the saved password, and delete the new key when the
-        config write fails.
+        """Should keep the saved password and delete the new key when the config write
+        fails.
         """
         host, port, username, password = login_info
-        before = {k.key for k in client.auth.retrieve_keys()}
+        before = {k.key for k in client.auth.api_keys.retrieve()}
         save_legacy_password(
             clusters,
             keyring,
             Options(host=host, port=port, username=username, password=password),
         )
         block_config_writes(clusters)
-        connected = connect.from_clusters(Context(console=console.Mock()), clusters)
-        assert connected is not None
+        scripted = Scripted(host, port, username, password, "y")
+        assert not connect.log_in(scripted.prompt, clusters)
+        assert scripted.err.getvalue().startswith("Cannot save the API key:")
         assert keyring.values == {("synnax", "default"): password}
-        assert {k.key for k in client.auth.retrieve_keys()} == before
+        assert {k.key for k in client.auth.api_keys.retrieve()} == before
 
     def test_keeps_saved_key_when_cleanup_fails(
         self,
@@ -356,7 +352,7 @@ class TestFromClusters:
         deleted.
         """
         host, port, username, password = login_info
-        before = {k.key for k in client.auth.retrieve_keys()}
+        before = {k.key for k in client.auth.api_keys.retrieve()}
         keyring = UndeletableKeyring()
         clusters = Clusters(File(config_dir=tmp_path), keyring)
         save_legacy_password(
@@ -364,11 +360,189 @@ class TestFromClusters:
             keyring,
             Options(host=host, port=port, username=username, password=password),
         )
-        assert (
-            connect.from_clusters(Context(console=console.Mock()), clusters) is not None
+        scripted = Scripted(host, port, username, password, "y")
+        assert connect.log_in(scripted.prompt, clusters)
+        assert scripted.err.getvalue().startswith(
+            "Saved the API key, but cannot delete the old password: locked"
         )
-        keyed = connect.from_clusters(Context(console=console.Mock()), clusters)
-        assert keyed is not None
-        assert keyed.auth.session is not None
-        assert keyed.auth.session.credential not in before
+        saved = clusters.get()
+        assert saved is not None
+        assert saved.options.api_key.startswith("syk_")
+        assert sy.auth.api_key_id(saved.options.api_key) not in before
         delete_new_keys(client, before)
+
+    def test_fails_without_a_keychain(
+        self,
+        tmp_path: Path,
+        login_info: tuple[str, int, str, str],
+        client: sy.Synnax,
+    ) -> None:
+        """Should print one line that points to the environment variables, and delete
+        the key it could not save.
+        """
+        host, port, username, password = login_info
+        before = {k.key for k in client.auth.api_keys.retrieve()}
+        user = Scripted(host, port, username, password, "y")
+        assert not connect.log_in(
+            user.prompt, Clusters(File(config_dir=tmp_path), NoKeychain())
+        )
+        assert user.err.getvalue().strip() == KEYCHAIN_UNAVAILABLE_MSG
+        assert {k.key for k in client.auth.api_keys.retrieve()} == before
+
+    def test_fails_with_a_saved_login_and_no_keychain(
+        self,
+        tmp_path: Path,
+        login_info: tuple[str, int, str, str],
+        client: sy.Synnax,
+    ) -> None:
+        """Should name the saved Core, point to the environment variables, and make
+        no key.
+        """
+        host, port, username, password = login_info
+        before = {k.key for k in client.auth.api_keys.retrieve()}
+        config = File(config_dir=tmp_path)
+        Clusters(config, MemoryKeyring()).set(
+            Cluster(options=Options(host="core.lab", port=9090, api_key="syk_k"))
+        )
+        user = Scripted(host, port, username, password, "y")
+        assert not connect.log_in(user.prompt, Clusters(config, NoKeychain()))
+        assert user.err.getvalue().strip() == (
+            "Cannot read the login saved for core.lab:9090. " + KEYCHAIN_UNAVAILABLE_MSG
+        )
+        assert {k.key for k in client.auth.api_keys.retrieve()} == before
+
+
+@pytest.mark.cli
+class TestDelete:
+    def test_deletes_options_and_api_key(
+        self, clusters: Clusters, keyring: MemoryKeyring
+    ) -> None:
+        """Should delete the saved options and their API key, and return the
+        address."""
+        clusters.set(Cluster(options=Options(host="h", port=1, api_key="syk_k")))
+        assert clusters.delete() == "h:1"
+        assert clusters.get() is None
+        assert keyring.values == {}
+
+    def test_keeps_other_clusters(
+        self, clusters: Clusters, keyring: MemoryKeyring
+    ) -> None:
+        """Should leave the clusters saved under other keys."""
+        opts = Options(host="other", port=2, api_key="syk_other")
+        clusters.set(Cluster(options=Options(host="h", port=1, api_key="syk_k")))
+        clusters.set(Cluster(options=opts), key="other")
+        clusters.delete()
+        got = clusters.get("other")
+        assert got is not None
+        assert got.options == opts
+
+    def test_deletes_legacy_password(
+        self, clusters: Clusters, keyring: MemoryKeyring
+    ) -> None:
+        """Should delete a password that an older CLI saved."""
+        save_legacy_password(
+            clusters, keyring, Options(host="h", port=1, username="u", password="p")
+        )
+        assert clusters.delete() == "h:1"
+        assert clusters.get() is None
+        assert keyring.values == {}
+
+    def test_nothing_saved(self, tmp_path: Path) -> None:
+        """Should return None without using the keychain when nothing is saved."""
+        assert Clusters(File(config_dir=tmp_path), NoKeychain()).delete() is None
+
+    def test_failed_write_keeps_api_key(
+        self, clusters: Clusters, keyring: MemoryKeyring
+    ) -> None:
+        """Should put the API key back when the config file cannot be written."""
+        opts = Options(host="h", port=1, api_key="syk_k")
+        clusters.set(Cluster(options=opts))
+        block_config_writes(clusters)
+        with pytest.raises((IsADirectoryError, PermissionError)):
+            clusters.delete()
+        assert keyring.values == {("synnax.api_key", "default@h:1"): "syk_k"}
+        got = clusters.get()
+        assert got is not None
+        assert got.options == opts
+
+    def test_without_a_keychain(self, tmp_path: Path) -> None:
+        """Should name the saved Core, tell the user to log out in a session with a
+        keychain, and keep the saved options."""
+        config = File(config_dir=tmp_path)
+        Clusters(config, MemoryKeyring()).set(
+            Cluster(options=Options(host="core.lab", port=9090, api_key="syk_k"))
+        )
+        with pytest.raises(ConfigurationError) as e:
+            Clusters(config, NoKeychain()).delete()
+        assert str(e.value) == (
+            "Cannot delete the login saved for core.lab:9090. No OS keychain is "
+            "available in this session. Run `sy logout` in a session that has one, "
+            "such as a desktop session on this computer."
+        )
+        assert config.get("clusters.default") is not None
+
+    def test_other_errors_propagate(self, tmp_path: Path) -> None:
+        """Should leave a keychain error that is not about availability as it is."""
+        config = File(config_dir=tmp_path)
+        Clusters(config, MemoryKeyring()).set(
+            Cluster(options=Options(host="h", port=1, api_key="syk_k"))
+        )
+        with pytest.raises(WinError):
+            Clusters(config, NoLogonSessionKeyring(5)).delete()
+
+
+def interrupt_config_writes(
+    monkeypatch: pytest.MonkeyPatch, clusters: Clusters
+) -> None:
+    def interrupt(key: str, value: object) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(clusters.internal, "set", interrupt)
+
+
+@pytest.mark.cli
+class TestInterruptedWrite:
+    def test_set_keeps_old_key(
+        self,
+        clusters: Clusters,
+        keyring: MemoryKeyring,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Should put back the old key when Ctrl+C stops the config write of a
+        login."""
+        clusters.set(Cluster(options=Options(host="h", port=1, api_key="old")))
+        interrupt_config_writes(monkeypatch, clusters)
+        with pytest.raises(KeyboardInterrupt):
+            clusters.set(Cluster(options=Options(host="h", port=1, api_key="new")))
+        assert keyring.values == {("synnax.api_key", "default@h:1"): "old"}
+
+    def test_set_deletes_new_key(
+        self,
+        clusters: Clusters,
+        keyring: MemoryKeyring,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Should delete the new key when Ctrl+C stops the config write of a first
+        login."""
+        interrupt_config_writes(monkeypatch, clusters)
+        with pytest.raises(KeyboardInterrupt):
+            clusters.set(Cluster(options=Options(host="h", port=1, api_key="new")))
+        assert keyring.values == {}
+
+    def test_delete_keeps_key(
+        self,
+        clusters: Clusters,
+        keyring: MemoryKeyring,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Should put the key back when Ctrl+C stops the config write of a
+        logout."""
+        opts = Options(host="h", port=1, api_key="syk_k")
+        clusters.set(Cluster(options=opts))
+        interrupt_config_writes(monkeypatch, clusters)
+        with pytest.raises(KeyboardInterrupt):
+            clusters.delete()
+        assert keyring.values == {("synnax.api_key", "default@h:1"): "syk_k"}
+        got = clusters.get()
+        assert got is not None
+        assert got.options == opts

@@ -11,35 +11,25 @@ package cmd
 
 import (
 	"fmt"
-	"os"
+	"io"
+	"strconv"
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
+	"github.com/synnaxlabs/oracle/internal/ansi"
 )
 
 var (
-	// Colors
-	purple  = lipgloss.Color("#9D4EDD")
-	pink    = lipgloss.Color("#FF6B9D")
-	cyan    = lipgloss.Color("#00D9FF")
-	green   = lipgloss.Color("#39FF14")
-	yellow  = lipgloss.Color("#FFE66D")
-	orange  = lipgloss.Color("#FF9F1C")
-	red     = lipgloss.Color("#FF4757")
-	dimGray = lipgloss.Color("#6B7280")
-
-	// Styles
-	successStyle = lipgloss.NewStyle().Bold(true).Foreground(green)
-	errorStyle   = lipgloss.NewStyle().Bold(true).Foreground(red)
-	infoStyle    = lipgloss.NewStyle().Foreground(cyan)
-	dimStyle     = lipgloss.NewStyle().Foreground(dimGray)
-	pluginStyle  = lipgloss.NewStyle().Foreground(pink)
-	fileStyle    = lipgloss.NewStyle().Foreground(orange)
-	countStyle   = lipgloss.NewStyle().Bold(true).Foreground(purple)
+	successStyle = ansi.Green.Bold()
+	errorStyle   = ansi.Red.Bold()
+	infoStyle    = ansi.Cyan
+	dimStyle     = ansi.DimGray
+	pluginStyle  = ansi.Pink
+	fileStyle    = ansi.Orange
+	countStyle   = ansi.Purple.Bold()
 )
 
-// Symbols for output
+// Symbols for output.
 const (
 	symbolSuccess = "✓"
 	symbolError   = "✗"
@@ -50,77 +40,98 @@ const (
 	symbolCheck   = "◆"
 )
 
-func printBanner() {
-	banner := lipgloss.NewStyle().Bold(true).Foreground(purple).Render("oracle")
-	spark := lipgloss.NewStyle().Foreground(yellow).Render(symbolSpark)
-	fmt.Printf("%s %s\n\n", spark, banner)
+// printer writes styled output to out and errors to errOut. It keeps the first write
+// error and skips every write after it.
+type printer struct {
+	out    io.Writer
+	errOut io.Writer
+	err    error
 }
 
-func printSuccess(msg string) {
-	sym := successStyle.Render(symbolSuccess)
-	fmt.Printf("%s %s\n", sym, successStyle.Render(msg))
-}
-
-// printError writes msg to stderr, styling only its first line.
-func printError(msg string) {
-	first, rest, _ := strings.Cut(strings.TrimRight(msg, "\n"), "\n")
-	sym := errorStyle.Render(symbolError)
-	fmt.Fprintf(os.Stderr, "%s %s\n", sym, errorStyle.Render(first))
-	if rest != "" {
-		fmt.Fprintln(os.Stderr, rest)
+func (p *printer) fprintf(w io.Writer, format string, args ...any) {
+	if p.err == nil {
+		_, p.err = fmt.Fprintf(w, format, args...)
 	}
 }
 
-func printInfo(msg string) {
+func (p *printer) printf(
+	format string,
+	args ...any,
+) {
+	p.fprintf(p.out, format, args...)
+}
+
+func (p *printer) banner() {
+	banner := ansi.Purple.Bold().Render("oracle")
+	spark := ansi.Yellow.Render(symbolSpark)
+	p.printf("%s %s\n\n", spark, banner)
+}
+
+func (p *printer) success(msg string) {
+	sym := successStyle.Render(symbolSuccess)
+	p.printf("%s %s\n", sym, successStyle.Render(msg))
+}
+
+// fail writes msg to errOut, styling only its first line.
+func (p *printer) fail(msg string) {
+	first, rest, _ := strings.Cut(strings.TrimRight(msg, "\n"), "\n")
+	sym := errorStyle.Render(symbolError)
+	p.fprintf(p.errOut, "%s %s\n", sym, errorStyle.Render(first))
+	if rest != "" {
+		p.fprintf(p.errOut, "%s\n", rest)
+	}
+}
+
+func (p *printer) info(msg string) {
 	sym := infoStyle.Render(symbolArrow)
-	fmt.Printf("%s %s\n", sym, msg)
+	p.printf("%s %s\n", sym, msg)
 }
 
-func printDim(msg string) {
-	fmt.Println(dimStyle.Render(msg))
+func (p *printer) dim(msg string) {
+	p.printf("%s\n", dimStyle.Render(msg))
 }
 
-func printPluginDone(plugin string, fileCount int) {
-	p := pluginStyle.Render(plugin)
-	c := countStyle.Render(fmt.Sprintf("%d", fileCount))
+func (p *printer) pluginDone(plugin string, fileCount int) {
+	name := pluginStyle.Render(plugin)
+	c := countStyle.Render(strconv.Itoa(fileCount))
 	word := "file"
 	if fileCount != 1 {
 		word = "files"
 	}
-	fmt.Printf("  %s %s %s %s\n", p, symbolArrow, c, word)
+	p.printf("  %s %s %s %s\n", name, symbolArrow, c, word)
 }
 
-func printFileWritten(plugin, path string) {
-	p := pluginStyle.Render(plugin)
+func (p *printer) fileWritten(plugin, path string) {
+	name := pluginStyle.Render(plugin)
 	f := fileStyle.Render(path)
-	fmt.Printf(
+	p.printf(
 		"  %s %s %s %s\n",
 		dimStyle.Render(symbolFile),
-		p,
+		name,
 		dimStyle.Render(symbolArrow),
 		f,
 	)
 }
 
-func printSchemaCount(count int) {
-	c := countStyle.Render(fmt.Sprintf("%d", count))
+func (p *printer) schemaCount(count int) {
+	c := countStyle.Render(strconv.Itoa(count))
 	word := "schema"
 	if count != 1 {
 		word = "schemas"
 	}
-	fmt.Printf("%s %s %s found\n", infoStyle.Render(symbolCheck), c, word)
+	p.printf("%s %s %s found\n", infoStyle.Render(symbolCheck), c, word)
 }
 
-func printSyncedCount(written, unchanged int) {
+func (p *printer) syncedCount(written, unchanged int) {
 	if written == 0 {
-		fmt.Printf(
+		p.printf(
 			"%s %s\n",
 			dimStyle.Render(symbolDot),
 			dimStyle.Render("already up to date"),
 		)
 		return
 	}
-	w := countStyle.Render(fmt.Sprintf("%d", written))
+	w := countStyle.Render(strconv.Itoa(written))
 	word := "file"
 	if written != 1 {
 		word = "files"
@@ -129,10 +140,10 @@ func printSyncedCount(written, unchanged int) {
 	if unchanged > 0 {
 		msg += dimStyle.Render(fmt.Sprintf(" (%d unchanged)", unchanged))
 	}
-	printSuccess(msg)
+	p.success(msg)
 }
 
-func printDiagnostics(diagnosticStr string) {
+func (p *printer) diagnostics(diagnosticStr string) {
 	if diagnosticStr == "" {
 		return
 	}
@@ -140,34 +151,34 @@ func printDiagnostics(diagnosticStr string) {
 		if line == "" {
 			continue
 		}
-		fmt.Printf("  %s %s\n", errorStyle.Render(symbolDot), line)
+		p.printf("  %s %s\n", errorStyle.Render(symbolDot), line)
 	}
 }
 
-func printFormattingStart(count int) {
-	c := countStyle.Render(fmt.Sprintf("%d", count))
+func (p *printer) formattingStart(count int) {
+	c := countStyle.Render(strconv.Itoa(count))
 	word := "schema"
 	if count != 1 {
 		word = "schemas"
 	}
-	fmt.Printf("  %s %s %s\n", dimStyle.Render("formatting"), c, word)
+	p.printf("  %s %s %s\n", dimStyle.Render("formatting"), c, word)
 }
 
-func printFormattingDone(formatted int) {
+func (p *printer) formattingDone(formatted int) {
 	if formatted == 0 {
-		fmt.Printf(
+		p.printf(
 			"    %s %s\n",
 			dimStyle.Render(symbolArrow),
 			dimStyle.Render("all schemas formatted"),
 		)
 		return
 	}
-	c := countStyle.Render(fmt.Sprintf("%d", formatted))
+	c := countStyle.Render(strconv.Itoa(formatted))
 	word := "file"
 	if formatted != 1 {
 		word = "files"
 	}
-	fmt.Printf(
+	p.printf(
 		"    %s %s %s %s\n",
 		infoStyle.Render(symbolArrow),
 		dimStyle.Render("formatted"),
@@ -176,39 +187,27 @@ func printFormattingDone(formatted int) {
 	)
 }
 
-// printFormatPlan announces the format pass: how many generated files
-// need to run through the formatter chain and how many are short-
-// circuited by the on-disk cache. Emitted once, immediately before the
-// format batch runs, so the user sees activity even though the batch
-// itself takes a few seconds and is silent internally.
-func printFormatPlan(toFormat, cached int) {
-	printPlan("formatting", toFormat, "file", cached, "cached")
+// formatPlan announces the format pass: the generated files to format and the files the
+// cache skips.
+func (p *printer) formatPlan(toFormat, cached int) {
+	p.plan("formatting", toFormat, "file", cached, "cached")
 }
 
-// printFormatDone reports duration of the format batch.
-func printFormatDone(d time.Duration) {
-	printArrowDone(d)
-}
-
-// printWritePlan announces the parallel write pass after formatting.
-// Files whose canonical bytes already match the on-disk file are
-// reported as "unchanged" and not rewritten.
-func printWritePlan(toWrite, unchanged int) {
+// writePlan announces the write pass. A file whose formatted bytes match the file on
+// disk counts as unchanged.
+func (p *printer) writePlan(toWrite, unchanged int) {
 	if toWrite == 0 && unchanged == 0 {
 		return
 	}
-	printPlan("writing", toWrite, "file", unchanged, "unchanged")
+	p.plan("writing", toWrite, "file", unchanged, "unchanged")
 }
 
-// printBufGenerateStart announces the start of the buf-generate step.
-// When changedProtos is 0 the cache decides whether to run; the
-// banner is suppressed in that case to avoid noise.
-func printBufGenerateStart(changedProtos int) {
+func (p *printer) bufGenerateStart(changedProtos int) {
 	if changedProtos == 0 {
-		fmt.Printf("  %s\n", dimStyle.Render("buf generate"))
+		p.printf("  %s\n", dimStyle.Render("buf generate"))
 		return
 	}
-	fmt.Printf(
+	p.printf(
 		"  %s %s %s\n",
 		dimStyle.Render("buf generate"),
 		dimStyle.Render("over"),
@@ -216,28 +215,24 @@ func printBufGenerateStart(changedProtos int) {
 	)
 }
 
-// printBufGenerateDone reports the outcome: cache hit or actual run
-// with elapsed time. cached=true means the input-content stamp was
-// unchanged and no protoc plugins were invoked.
-func printBufGenerateDone(cached bool, d time.Duration) {
+// bufGenerateDone reports a cache hit, or else the time buf generate took.
+func (p *printer) bufGenerateDone(cached bool, d time.Duration) {
 	if cached {
-		fmt.Printf(
+		p.printf(
 			"    %s %s\n",
 			infoStyle.Render(symbolArrow),
 			dimStyle.Render("cached"),
 		)
 		return
 	}
-	printArrowDone(d)
+	p.arrowDone(d)
 }
 
-// printPlan renders a "<verb> <n> <noun>(s) (<aux> <m>)" line. The
-// auxiliary clause is omitted when m == 0; when n == 0 the auxiliary
-// drives the message instead. Used for "formatting / writing"
-// announcements that share a shape but differ in nouns.
-func printPlan(verb string, n int, noun string, aux int, auxLabel string) {
+// plan writes "<verb> <n> <noun>(s) (<aux> <auxLabel>)". It leaves out the auxiliary
+// clause when aux is 0, and writes only that clause when n is 0.
+func (p *printer) plan(verb string, n int, noun string, aux int, auxLabel string) {
 	if n == 0 {
-		fmt.Printf(
+		p.printf(
 			"  %s %s\n",
 			dimStyle.Render(verb),
 			dimStyle.Render(fmt.Sprintf("%d %s, nothing to do", aux, auxLabel)),
@@ -248,13 +243,12 @@ func printPlan(verb string, n int, noun string, aux int, auxLabel string) {
 	if aux > 0 {
 		suffix = dimStyle.Render(fmt.Sprintf(" (%d %s)", aux, auxLabel))
 	}
-	fmt.Printf("  %s %s%s\n", dimStyle.Render(verb), countWord(n, noun), suffix)
+	p.printf("  %s %s%s\n", dimStyle.Render(verb), countWord(n, noun), suffix)
 }
 
-// printArrowDone renders the post-step "→ done in <duration>" line
-// shared by every timed phase.
-func printArrowDone(d time.Duration) {
-	fmt.Printf(
+// arrowDone writes the "→ done in <duration>" line that ends a timed step.
+func (p *printer) arrowDone(d time.Duration) {
+	p.printf(
 		"    %s %s %s\n",
 		infoStyle.Render(symbolArrow),
 		dimStyle.Render("done in"),
@@ -270,7 +264,7 @@ func countWord(n int, singular string) string {
 	if n != 1 {
 		noun = singular + "s"
 	}
-	return countStyle.Render(fmt.Sprintf("%d", n)) + " " + noun
+	return countStyle.Render(strconv.Itoa(n)) + " " + noun
 }
 
 // fmtDuration renders a duration in a tight, human-friendly form: ms

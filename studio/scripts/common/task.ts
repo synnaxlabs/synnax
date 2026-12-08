@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Locator, type Page } from "playwright";
+import type { Locator, Page } from "playwright";
 
 import { capture, fixtures } from "@/index";
 
@@ -120,6 +120,9 @@ export const addChannel = async (
   await session.hold(600);
 };
 
+/** The depth of the zoom on the area that adds the channels of a task. */
+export const AREA_ZOOM = 1.35;
+
 export interface TaskShot {
   /** The name of the device in the devices toolbar. */
   device: string;
@@ -133,6 +136,8 @@ export interface TaskShot {
   rates?: Record<string, string>;
   /** Adds and sets the channels of the task. */
   channels: (session: capture.CaptureSession, form: Locator) => Promise<void>;
+  /** The selector of the area of `channels`. Defaults to the channel list. */
+  area?: string;
   /** The shot ends on the channels, with the task not started. */
   unstarted?: boolean;
 }
@@ -152,6 +157,7 @@ export const recordTask = async (
     properties,
     rates = {},
     channels,
+    area = ".console-task-channel-form-container",
     unstarted = false,
   }: TaskShot,
 ): Promise<void> => {
@@ -185,11 +191,7 @@ export const recordTask = async (
 
   // New channels show at the top of the area and "Add channel" sits at its bottom, so
   // the zoom stays shallow enough to frame both.
-  await capture.zoomCenter(
-    session,
-    form.locator(".console-task-channel-form-container"),
-    1.35,
-  );
+  await capture.zoomCenter(session, form.locator(area).first(), AREA_ZOOM);
   await session.hold(400);
   await channels(session, form);
   await session.hold(500);
@@ -219,7 +221,7 @@ export const taskScript =
   async (session: capture.CaptureSession): Promise<void> => {
     const driver = await fixtures.simulatedDriver({ devices: [device] });
     try {
-      await capture.login(session);
+      await capture.logIn(session);
       await capture.clearPanel(session);
       await recordTask(session, { device: device.name, ...shot });
     } finally {

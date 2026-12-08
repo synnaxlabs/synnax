@@ -9,7 +9,7 @@
 
 import "@/feature/embedded/useDiagnosticsModal.css";
 
-import { type status } from "@synnaxlabs/client";
+import type { status } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Description } from "@synnaxlabs/lyra/description";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -64,8 +64,10 @@ const STATE_MESSAGES: Record<SupervisorStatus["state"], string> = {
   starting: "Starting",
   running: "Running",
   restarting: "Restarting",
+  waiting: "Waiting for data folder",
   failed: "Stopped unexpectedly",
   stopping: "Stopping",
+  exiting: "Stopping to exit",
   stopped: "Stopped",
 };
 
@@ -73,8 +75,10 @@ const STATE_VARIANTS: Record<SupervisorStatus["state"], status.Variant> = {
   starting: "loading",
   running: "success",
   restarting: "loading",
+  waiting: "loading",
   failed: "error",
   stopping: "loading",
+  exiting: "loading",
   stopped: "warning",
 };
 

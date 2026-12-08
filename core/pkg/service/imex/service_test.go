@@ -62,11 +62,11 @@ func namelessEnvelope() imex.Envelope {
 }
 
 type testEntry struct {
-	Key      string `json:"key"       msgpack:"key"`
-	Name     string `json:"name"      msgpack:"name"`
-	FieldOne string `json:"field_one" msgpack:"field_one"`
-	FieldTwo int    `json:"field_two" msgpack:"field_two"`
-	Parent   string `json:"parent"    msgpack:"parent"`
+	Key      string `json:"key"`
+	Name     string `json:"name"`
+	FieldOne string `json:"field_one"`
+	FieldTwo int    `json:"field_two"`
+	Parent   string `json:"parent"`
 }
 
 var _ gorp.Entry[string] = testEntry{}
@@ -74,7 +74,7 @@ var _ gorp.Entry[string] = testEntry{}
 func (e testEntry) GorpKey() string { return e.Key }
 
 // EncodeOrc implements orc.SelfEncoder so the entry can persist through the
-// production gorp codec, which requires it.
+// production Gorp codec, which requires it.
 func (e testEntry) EncodeOrc(w *orc.Writer) error {
 	w.String(e.Key)
 	w.String(e.Name)
@@ -128,7 +128,7 @@ func (s *testService) Decode(
 	ctx context.Context,
 	env imex.Envelope,
 ) (imex.Write, error) {
-	r, err := env.Decode[testResource](ctx)
+	r, err := env.Decode[testResource]()
 	if err != nil {
 		return nil, err
 	}
@@ -280,7 +280,7 @@ var _ = Describe("Service", func() {
 			return env
 		}
 
-		It("Should return a non-empty envelope type as-is", func(ctx SpecContext) {
+		It("Should return a non-empty envelope type as-is", func() {
 			Expect(svc.ResolveType(imex.Envelope{Type: "anything"})).To(
 				Equal("anything"),
 			)
@@ -288,7 +288,7 @@ var _ = Describe("Service", func() {
 
 		It(
 			"Should resolve a typeless envelope through the claiming matcher",
-			func(ctx SpecContext) {
+			func() {
 				s := imex.NewService()
 				Expect(s.RegisterImporter("aaa", matchImporter{
 					noopImporter{typ: resource.TypeLog}, "channels",
@@ -304,7 +304,7 @@ var _ = Describe("Service", func() {
 
 		It(
 			"Should offer the body to matchers in sorted type order",
-			func(ctx SpecContext) {
+			func() {
 				s := imex.NewService()
 				Expect(s.RegisterImporter("bbb", matchImporter{
 					noopImporter{typ: resource.TypeLog}, "marker",
@@ -320,7 +320,7 @@ var _ = Describe("Service", func() {
 
 		It(
 			"Should reject a typeless envelope no matcher claims",
-			func(ctx SpecContext) {
+			func() {
 				Expect(svc.ResolveType(
 					typelessEnvelope(`{"version":"1.0.0","foo":1}`),
 				)).Error().To(SatisfyAll(
@@ -341,7 +341,7 @@ var _ = Describe("Service", func() {
 				})).To(Succeed())
 				id := MustSucceed(s.Import(
 					ctx, db, typelessEnvelope(`{"version":"1.0.0","channels":[]}`),
-					imex.ImportOptions{FileName: "Legacy.json"},
+					imex.ImportOptions{Filename: "Legacy.json"},
 				))
 				Expect(id).To(Equal(resource.ID{
 					Type: resource.TypeLog, Key: "noop-key",
@@ -507,11 +507,9 @@ var _ = Describe("Service", func() {
 		It(
 			"Should roll back the transaction when a sibling envelope fails",
 			func(ctx SpecContext) {
-				// Per-envelope atomicity is now the caller's responsibility —
-				// Service.Import takes a single envelope on a single Tx, and the caller
-				// wraps the multi- envelope batch in db.WithTx. This test exercises
-				// that contract: the bad envelope causes the tx callback to return
-				// early, so the good envelope's write is rolled back along with it.
+				// Service.Import takes one envelope on one Tx, so the caller wraps a
+				// batch in db.WithTx. The bad envelope fails the tx, which rolls back
+				// the good one.
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					if _, err := svc.Import(
 						ctx,
@@ -554,7 +552,7 @@ var _ = Describe("Service", func() {
 		)
 
 		It(
-			"Should name a nameless envelope after the file name",
+			"Should name a nameless envelope after the filename",
 			func(ctx SpecContext) {
 				write := MustSucceed(svc.Decode(
 					ctx, namelessEnvelope(), "dir/Decoded Log.json",
@@ -566,7 +564,7 @@ var _ = Describe("Service", func() {
 		)
 
 		It(
-			"Should reject an envelope with neither a name nor a file name",
+			"Should reject an envelope with neither a name nor a filename",
 			func(ctx SpecContext) {
 				Expect(svc.Decode(ctx, namelessEnvelope(), "")).Error().To(SatisfyAll(
 					MatchError(ContainSubstring("name must be a non-empty string")),
@@ -607,16 +605,16 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Import Options", func() {
-		Describe("FileName", func() {
+		Describe("Filename", func() {
 			It(
-				"Should fall back to the extensionless file name when the envelope has no name",
+				"Should fall back to the extensionless filename when the envelope has no name",
 				func(ctx SpecContext) {
 					id := MustSucceed(svc.Import(
 						ctx,
 						db,
 						namelessEnvelope(),
 						imex.ImportOptions{
-							FileName: "Metrics Log.json",
+							Filename: "Metrics Log.json",
 						},
 					))
 					Expect(id.Key).NotTo(BeEmpty())
@@ -626,14 +624,14 @@ var _ = Describe("Service", func() {
 			)
 
 			It(
-				"Should prefer the envelope's name over the file name",
+				"Should prefer the envelope's name over the filename",
 				func(ctx SpecContext) {
 					id := MustSucceed(svc.Import(
 						ctx,
 						db,
 						sampleEnvelope("Body Name", resource.TypeChannel),
 						imex.ImportOptions{
-							FileName: "File Name.json",
+							Filename: "File Name.json",
 						},
 					))
 					entry := MustSucceed(ts.Retrieve(ctx, "Body Name"))
@@ -641,13 +639,13 @@ var _ = Describe("Service", func() {
 				},
 			)
 
-			DescribeTable("Should strip directory segments from the file name",
-				func(ctx SpecContext, fileName, expected string) {
+			DescribeTable("Should strip directory segments from the filename",
+				func(ctx SpecContext, filename, expected string) {
 					id := MustSucceed(svc.Import(
 						ctx,
 						db,
 						namelessEnvelope(),
-						imex.ImportOptions{FileName: fileName},
+						imex.ImportOptions{Filename: filename},
 					))
 					entry := MustSucceed(ts.Retrieve(ctx, expected))
 					Expect(entry.Key).To(Equal(id.Key))
@@ -659,7 +657,7 @@ var _ = Describe("Service", func() {
 			)
 
 			It(
-				"Should reject an envelope with neither a name nor a file name",
+				"Should reject an envelope with neither a name nor a filename",
 				func(ctx SpecContext) {
 					Expect(svc.Import(
 						ctx,
@@ -674,14 +672,14 @@ var _ = Describe("Service", func() {
 			)
 
 			It(
-				"Should reject a file name that is only a directory path",
+				"Should reject a filename that is only a directory path",
 				func(ctx SpecContext) {
 					Expect(svc.Import(
 						ctx,
 						db,
 						namelessEnvelope(),
 						imex.ImportOptions{
-							FileName: "symbols/",
+							Filename: "symbols/",
 						},
 					)).Error().To(
 						MatchError(ContainSubstring("name must be a non-empty string")),
@@ -726,8 +724,9 @@ var _ = Describe("Service", func() {
 				Expect(env.Version).To(Equal(testVersion))
 				Expect(env.Type).To(Equal(string(resource.TypeChannel)))
 				Expect(env.Name).To(Equal("Round Trip"))
+				wire := WireRoundTrip(env)
 				roundTripped := MustSucceed(
-					WireRoundTrip(env).Decode[testResource](ctx),
+					wire.Decode[testResource](),
 				)
 				Expect(roundTripped.FieldOne).To(Equal("value"))
 				Expect(roundTripped.FieldTwo).To(Equal(42))

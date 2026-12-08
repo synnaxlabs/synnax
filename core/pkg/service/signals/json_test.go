@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -49,9 +50,9 @@ var _ = Describe("JSON", func() {
 
 			DescribeTable(
 				"Should fail when a required field is missing",
-				func(clear func(*signals.JSONPublisherConfig[jsonPayload]), field string) {
+				func(unset func(*signals.JSONPublisherConfig[jsonPayload]), field string) {
 					cfg := full()
-					clear(&cfg)
+					unset(&cfg)
 					Expect(cfg.Validate()).To(MatchError(ContainSubstring(field)))
 				},
 				Entry(
@@ -116,7 +117,7 @@ var _ = Describe("JSON", func() {
 				Keys:        channel.Keys{ch.Key()},
 				SendOpenAck: true,
 			}))
-			requests, responses = confluence.Attach(streamer, 2)
+			requests, responses = confluencetestutil.Attach(streamer, 2)
 			sCtx, cancel := signal.Isolated()
 			DeferClose(signal.NewHardShutdown(sCtx, cancel))
 			streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -129,11 +130,11 @@ var _ = Describe("JSON", func() {
 			confluence.Drain(responses)
 		})
 		It(
-			"Should create the set channel as a free, internal, virtual JSON channel",
+			"Should create the set channel as a free, built-in, virtual JSON channel",
 			func() {
 				Expect(ch.Virtual).To(BeTrue())
 				Expect(ch.Free()).To(BeTrue())
-				Expect(ch.Internal).To(BeTrue())
+				Expect(channelSvc.IsBuiltin(ch.Key())).To(BeTrue())
 				Expect(ch.DataType).To(Equal(telem.JSONT))
 			},
 		)

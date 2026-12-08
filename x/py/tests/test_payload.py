@@ -8,14 +8,17 @@
 #  included in the file licenses/APL.txt.
 
 import math
+import re
 
 import pytest
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from x import payload
 
 
 class TestFloat:
+    ADAPTER = TypeAdapter(payload.Float)
+
     @pytest.mark.parametrize(
         ("value", "expected"),
         [(1.5, 1.5), ("Infinity", math.inf), ("-Infinity", -math.inf)],
@@ -34,61 +37,104 @@ class TestFloat:
         with pytest.raises(ValueError, match="cannot parse a float"):
             payload.Float(value)
 
-    def test_round_trip_non_finite_fill(self) -> None:
-        """Should write a non-finite fill as its text and read it back."""
-        read = payload.FloatRead.model_validate({"fill": "-Infinity"})
-        assert read.fill == -math.inf
-        dumped = read.model_dump_json()
-        assert '"fill":"-Infinity"' in dumped
-        assert payload.FloatRead.model_validate_json(dumped).fill == -math.inf
+    def test_round_trip_non_finite_value(self) -> None:
+        """Should write a non-finite value as its text and read it back."""
+        value = self.ADAPTER.validate_python("-Infinity")
+        assert value == -math.inf
+        dumped = self.ADAPTER.dump_json(value)
+        assert dumped == b'"-Infinity"'
+        assert self.ADAPTER.validate_json(dumped) == -math.inf
 
     def test_model_rejects_none(self) -> None:
         """Should raise a validation error for a value that is not a float."""
         with pytest.raises(ValidationError):
-            payload.FloatEntry.model_validate({"label": "a", "value": None})
+            self.ADAPTER.validate_python(None)
 
     def test_python_dump_keeps_float(self) -> None:
         """Should keep a float in a Python-mode dump."""
-        dumped = payload.FloatRead.model_validate({"fill": "NaN"}).model_dump()
-        assert math.isnan(dumped["fill"])
+        assert math.isnan(self.ADAPTER.dump_python(self.ADAPTER.validate_python("NaN")))
 
-    def test_finite_fill_is_a_number(self) -> None:
-        """Should write a finite fill as a JSON number."""
-        read = payload.FloatRead(fill=payload.Float(2.5))
-        assert '"fill":2.5' in read.model_dump_json()
+    def test_finite_value_is_a_number(self) -> None:
+        """Should write a finite value as a JSON number."""
+        assert self.ADAPTER.dump_json(payload.Float(2.5)) == b"2.5"
 
 
 class TestInteger:
+    ADAPTER = TypeAdapter(payload.Integer)
+
     def test_round_trip(self) -> None:
         """Should write every digit of an integer as a string and read it back."""
-        read = payload.IntegerRead.model_validate({"fill": "-9223372036854775808"})
-        assert read.fill == -(2**63)
-        dumped = read.model_dump_json()
-        assert '"fill":"-9223372036854775808"' in dumped
-        assert payload.IntegerRead.model_validate_json(dumped).fill == -(2**63)
+        value = self.ADAPTER.validate_python("-9223372036854775808")
+        assert value == -(2**63)
+        dumped = self.ADAPTER.dump_json(value)
+        assert dumped == b'"-9223372036854775808"'
+        assert self.ADAPTER.validate_json(dumped) == -(2**63)
 
     def test_python_dump_keeps_int(self) -> None:
         """Should keep an int in a Python-mode dump."""
-        read = payload.IntegerRead.model_validate({"fill": "-12"})
-        assert read.model_dump()["fill"] == -12
+        assert self.ADAPTER.dump_python(self.ADAPTER.validate_python("-12")) == -12
 
     @pytest.mark.parametrize(
-        "value", ["9223372036854775808", "1.5", "1_000", "+1", True]
+        ("value", "message"),
+        [
+            ("9223372036854775808", "9223372036854775808 is out of range for Integer"),
+            ("1.5", "cannot parse Integer from '1.5'"),
+            ("1_000", "cannot parse Integer from '1_000'"),
+            ("+1", "cannot parse Integer from '+1'"),
+            (True, "cannot parse Integer from True"),
+        ],
     )
-    def test_invalid(self, value: str | bool) -> None:
+    def test_invalid(self, value: str | bool, message: str) -> None:
         """Should reject a value that is not a signed 64-bit integer."""
-        with pytest.raises(ValidationError):
-            payload.IntegerRead.model_validate({"fill": value})
+        with pytest.raises(ValidationError, match=re.escape(message)):
+            self.ADAPTER.validate_python(value)
 
 
 class TestUnsigned:
+    ADAPTER = TypeAdapter(payload.Unsigned)
+
     def test_round_trip(self) -> None:
         """Should write every digit of an unsigned integer as a string."""
-        read = payload.UnsignedRead.model_validate({"fill": 2**64 - 1})
-        assert '"fill":"18446744073709551615"' in read.model_dump_json()
+        value = self.ADAPTER.validate_python(2**64 - 1)
+        assert self.ADAPTER.dump_json(value) == b'"18446744073709551615"'
 
-    @pytest.mark.parametrize("value", ["-1", "-0", "+1", "18446744073709551616"])
-    def test_invalid(self, value: str) -> None:
+    @pytest.mark.parametrize(
+        ("value", "message"),
+        [
+            ("-1", "cannot parse Unsigned from '-1'"),
+            ("-0", "cannot parse Unsigned from '-0'"),
+            ("+1", "cannot parse Unsigned from '+1'"),
+            (
+                "18446744073709551616",
+                "18446744073709551616 is out of range for Unsigned",
+            ),
+        ],
+    )
+    def test_invalid(self, value: str, message: str) -> None:
         """Should reject a value that is not an unsigned 64-bit integer."""
+        with pytest.raises(ValidationError, match=re.escape(message)):
+            self.ADAPTER.validate_python(value)
+
+
+class TestScalar:
+    """Tests for the JSON scalar union."""
+
+    ADAPTER = TypeAdapter(payload.Scalar)
+
+    @pytest.mark.parametrize(
+        ("data", "variant"),
+        [
+            ({"type": "number", "value": 200}, payload.NumberScalar),
+            ({"type": "string", "value": "ok"}, payload.StringScalar),
+            ({"type": "boolean", "value": True}, payload.BooleanScalar),
+            ({"type": "null"}, payload.NullScalar),
+        ],
+    )
+    def test_parses_each_variant(self, data: dict[str, object], variant: type) -> None:
+        """Should parse each variant by its type."""
+        assert isinstance(self.ADAPTER.validate_python(data), variant)
+
+    def test_rejects_an_unknown_type(self) -> None:
+        """Should reject a type that no variant has."""
         with pytest.raises(ValidationError):
-            payload.UnsignedRead.model_validate({"fill": value})
+            self.ADAPTER.validate_python({"type": "date"})

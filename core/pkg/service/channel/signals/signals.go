@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package signals configures the signal channels that announce each set and delete in
+// the channel table.
 package signals
 
 import (
@@ -18,7 +20,7 @@ import (
 )
 
 // TableConfig returns the configuration of the set and delete channels of the channel
-// table, which sends each channel as its payload.
+// table, which sends each channel as its payload, with builtin true for a built-in.
 func TableConfig(
 	svc *channel.Service,
 ) signals.TableConfig[channel.Key, channel.Channel] {
@@ -26,7 +28,9 @@ func TableConfig(
 		Changes:  svc.Changes,
 		Resource: channel.ResourceID,
 		MarshalSet: func(c channel.Channel) ([]byte, error) {
-			v, err := json.Marshal(c.ToPayload())
+			p := c.ToPayload()
+			p["builtin"] = svc.IsBuiltin(c.Key())
+			v, err := json.Marshal(p)
 			if err != nil {
 				return nil, err
 			}

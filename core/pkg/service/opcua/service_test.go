@@ -14,12 +14,22 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
+	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -28,39 +38,81 @@ var _ = Describe("Service", func() {
 	var (
 		svc        *opcua.Service
 		channelSvc *channel.Service
+		racks      *rack.Service
 		tasks      *tasktestutil.Tasks
 	)
 	BeforeEach(func(ctx SpecContext) {
 		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 			DB: db,
 		}))
+		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        db,
+			NameRules: channeltestutil.NameRules(),
+		}))
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
+			TS:      node.Storage.TS,
+			Framer:  node.Framer,
 			DB:      db,
 			HostKey: node.Identity.HostKey,
 			Status:  statusSvc,
+			Group:   groupSvc,
 		}))
+		secrets := secrettestutil.OpenService(
+			ctx,
+			db,
+			secret.ServiceConfig{EncryptionKey: secretsKey},
+		)
 		svc = MustOpen(opcua.OpenService(ctx, opcua.ServiceConfig{
-			DB: db,
+			DB:     db,
+			Status: statusSvc,
+			Secret: secrets,
+			Certificate: MustOpen(
+				certificate.OpenService(ctx, certificate.ServiceConfig{
+					DB:      db,
+					Secret:  secrets,
+					Status:  statusSvc,
+					Rack:    1,
+					HostKey: node.Identity.HostKey,
+				}),
+			),
+		}))
+		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
+		racks = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+			DB:         db,
+			HostKey:    node.Identity.HostKey,
+			Status:     statusSvc,
+			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roles)),
+			// No Driver reports for the rack, so a check would overwrite statuses.
+			HealthCheckInterval: telem.Hour,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,
 			Status: statusSvc,
+			Rack:   racks,
 			Stores: svc.Stores(),
 		}))
 	})
 
 	Describe("OpenService", func() {
-		It("Should reject a config missing the DB", func(ctx SpecContext) {
-			Expect(opcua.OpenService(ctx, opcua.ServiceConfig{})).Error().
-				To(MatchError(ContainSubstring("db: must be non-nil")))
-		})
+		DescribeTable("Should reject a config missing a required field",
+			func(ctx SpecContext, field string) {
+				Expect(opcua.OpenService(ctx, opcua.ServiceConfig{})).Error().
+					To(MatchError(ContainSubstring(field + ": must be non-nil")))
+			},
+			Entry("db", "db"),
+			Entry("status", "status"),
+			Entry("secret", "secret"),
+			Entry("certificate", "certificate"),
+		)
 	})
 
 	Describe("Normalize", func() {
 		DescribeTable("Should lift an unversioned read config to array sampling",
 			func(ctx SpecContext, in msgpack.EncodedJSON, size int) {
-				out := MustSucceed(svc.Read.Normalize(ctx, db, 0, in))
+				out := MustSucceed(
+					MustSucceed(svc.Read.Decode(ctx, 0, in)).Normalize(ctx, db),
+				)
 				Expect(out["sampling"]).To(And(
 					HaveKeyWithValue("type", "array"),
 					HaveKeyWithValue("size", BeNumerically("==", size)),
@@ -98,7 +150,7 @@ var _ = Describe("Service", func() {
 		It("Should reject an unversioned read config with an unknown sampling", func(
 			ctx SpecContext,
 		) {
-			Expect(svc.Read.Normalize(ctx, db, 0, msgpack.EncodedJSON{
+			Expect(svc.Read.Decode(ctx, 0, msgpack.EncodedJSON{
 				"sampling": map[string]any{"type": "burst"},
 			})).Error().To(MatchError(validate.ErrValidation))
 		})
@@ -106,9 +158,10 @@ var _ = Describe("Service", func() {
 
 	Describe("Stores", func() {
 		It("Should expose one store per OPC UA task type", func() {
-			types := []string{}
-			for _, s := range svc.Stores() {
-				types = append(types, s.Type())
+			stores := svc.Stores()
+			types := make([]string, len(stores))
+			for i, s := range stores {
+				types[i] = s.Type()
 			}
 			Expect(types).To(ConsistOf(
 				"opc_read",
@@ -122,10 +175,20 @@ var _ = Describe("Service", func() {
 		It("Should store a decoded read config under the given key", func(
 			ctx SpecContext,
 		) {
-			Expect(tasks.CreateDevice(ctx, "dev-1")).To(Succeed())
+			var conn server.Connection
+			conn.SetDefaults()
+			conn.Endpoint = "opc.tcp://localhost:4840"
+			srv := server.Server{
+				Rack:       racks.EmbeddedKey,
+				Name:       "Pump PLC",
+				Connection: conn,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Servers.NewWriter(tx).Create(ctx, &srv)
+			})).To(Succeed())
 			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 1))[0]
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
-				"device":      "dev-1",
+				"device":      srv.Key.String(),
 				"sample_rate": 25,
 				"channels": []any{map[string]any{
 					"key":     "chan-1",
@@ -135,7 +198,7 @@ var _ = Describe("Service", func() {
 			}))
 			data := MustSucceed(svc.Read.Read(ctx, db, key))
 			Expect(data["key"]).To(Equal(key.String()))
-			Expect(data["device"]).To(Equal("dev-1"))
+			Expect(data["device"]).To(Equal(srv.Key.String()))
 			Expect(data["sample_rate"]).To(BeNumerically("==", 25))
 		})
 

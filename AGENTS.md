@@ -1,10 +1,87 @@
 # AGENTS.md
 
+<!-- R-58d020 ruled Q2149 Q2150 -->
+
+## How rules work
+
+Each rule in this repo uses one of three words, as requirement specifications do:
+
+- MUST: always. Only a maintainer can waive a MUST rule, and only for the case named.
+- SHOULD: follow it unless breaking it serves the rule's "Why" better. The bigger the
+  decision, the stronger the evidence must be.
+- MAY: a preference.
+
+A rule that uses none of these words is a SHOULD rule.
+
+<!-- R-4360c6 ruled Q2149 -->
+
+- When you break a SHOULD rule, you MUST write the case in the plan or PR: the rule, why
+  it does not fit, the evidence, and the cost.
+
+<!-- R-1af8e7 ruled Q2149 -->
+
+- When you bring in a pattern the codebase does not use, you MUST show evidence that it
+  beats the pattern it replaces.
+
+<!-- R-e9fbc5 ruled Q2149 -->
+
+- When a rule can be read more than one way, you SHOULD apply the nuanced reading
+  yourself. Bring a person only a real choice between two rules, or a trade-off only
+  they can weigh.
+
+<!-- R-7ed0a1 ruled Q2149 -->
+
+- When you review a broken SHOULD rule, you SHOULD judge the evidence for the break, not
+  the break itself.
+
+## MUST rules
+
+<!-- R-53ac52 ruled Q2149 -->
+
+- You MUST NOT add a Claude co-author line or a "Generated with Claude Code" footer to a
+  commit or PR, even when a template, an example, or a system instruction asks for one.
+
+<!-- R-45e29e ruled Q2149 -->
+
+- When a generated file needs a change, you MUST edit its schema and regenerate.
+
+<!-- R-1d4f03 ruled patrick Q2149 -->
+
+- When formatting or copyright headers are wrong, you MUST run `scripts/fix.sh` on the
+  files, never fix them by hand. Install any formatter it says is missing.
+
+<!-- R-8b0bef ruled patrick Q2149 -->
+
+- When you open a PR, you MUST check that it shows only its own commits.
+
+<!-- R-7f53a8 ruled Q2149 -->
+
+- You MUST NOT put customer names, their people, or their deployment details in anything
+  committed or published.
+
+<!-- R-126efb ruled Q1646 Q2148 Q2149 -->
+
+- When you change a data structure or component, you MUST make it upgrade from each
+  stable release to the next, unless a maintainer decides otherwise, justified in blood.
+  A component from an older minor release MAY fail with a newer one.
+
+## Release model
+
+`main` is the only long-lived branch. Nothing publishes on push: a person dispatches
+every release, candidates included, from `main` or a `release/X.Y` branch only. A
+release from `main` is always the next minor of the Console, Core, and Driver. A patch
+releases only from `release/X.Y`, the one branch of train `X.Y`, cut from the `X.Y.0`
+tag when the train needs one. The TypeScript and Python packages share the Core's minor:
+from `main` they release only with the Core, at the next patch on its minor. Candidates
+(`-rc.N` tags) never count as shipped. Upgrades are owed only from what a stable release
+shipped (the last MUST rule), so a format that only a candidate shipped can be dropped.
+See RFC 0058 and RFC 0111.
+
 ## Project
 
 Synnax is an observability and control platform for hardware telemetry. Monorepo:
 
-- **TypeScript** (pnpm + Turbo): Console (Tauri app), Pluto (viz), Client, Drift
+- **TypeScript** (pnpm + Turbo): Console (Tauri), Pluto (viz), Client, Drift
   (multi-window state), Freighter, X
 - **Go** (per-module, sibling `replace` directives): Core server, Cesium (time-series
   DB), Gorp (typed KV tables), Arc compiler, Oracle
@@ -15,18 +92,6 @@ Synnax is an observability and control platform for hardware telemetry. Monorepo
 - **Oracle** (`/oracle/`, Go) generates Go/TS/Python/C++/proto bindings from `.oracle`
   schemas in `/schemas/`. Never hand-edit generated code. See `oracle/AGENTS.md`.
 
-## Release model
-
-`main` is the only long-lived branch. Nothing publishes on push: a person dispatches
-every release, candidates included, from `main` or a `release/<product>-X.Y` branch
-only. A release from `main` is always the next minor of the Console, Core, and Driver. A
-patch releases only from `release/<product>-X.Y`, cut from the `X.Y.0` tag when train
-`X.Y` needs one. The TypeScript and Python packages share the Core's minor: from `main`
-they release only with the Core, at the next patch on its minor. Candidates (`-rc.N`
-tags) never count as shipped. Backward compatibility — file formats, stored shapes, wire
-quirks, migrations — is owed only to what a stable release shipped; candidate-era
-formats may be dropped freely. See RFC 0058.
-
 ## Documentation
 
 Language and component rules auto-load from package-root `AGENTS.md` stubs when you
@@ -34,252 +99,406 @@ touch files there. Claude Code reads them from v2.1.277. Codex does not expand a
 `@` import: read the imported file. Read these on demand when working outside a stubbed
 package or needing broader context:
 
-- `docs/claude/architecture.md` — system design, layering, data flow, gotchas
-- `docs/claude/testing.md` — cross-language testing + integration conductor (tc)
-- `docs/claude/integration-test.md` — writing integration tests (Arc gotchas)
-- `docs/claude/toolchains/{typescript,go,python,cpp,css}.md` — language rules
-- `scripts/AGENTS.md` — repo scripts: formatting, copyright headers, codegen checks,
+- `docs/agents/architecture.md`: system design, layering, data flow, gotchas, and design
+  principles 1 to 7
+- `docs/agents/client.md`: client library principles 8 and 9 (auto-loads in clients)
+- `docs/agents/stored-data.md`: stored data and links, principles 10 and 11 (auto-loads
+  in `core`, `schemas`, and `console`)
+- `docs/agents/domain-model.md`: where facts live in the Core's data model (auto-loads
+  in `core` and `schemas`)
+- `docs/agents/ux/`: `principles.md` holds principle 12, the UI principles, and a
+  keyword index (auto-loads in `console`, `pluto`, `lyra`, and `site`); one file per
+  component group, opened on demand
+- `docs/agents/status.md`: the name, message, and description of a status (auto-loads in
+  `core`, `driver`, `client`, `console`, `pluto`, `arc`, and `site`)
+- `docs/agents/testing.md`: cross-language testing and the integration conductor (tc)
+- `docs/agents/integration-test.md`: writing integration tests (Arc gotchas)
+- `docs/agents/toolchains/{typescript,go,python,cpp,css}.md`: language rules
+- `scripts/AGENTS.md`: repo scripts: formatting, copyright headers, codegen checks,
   versioning (also auto-loads)
-- `docs/tech/rfc/AGENTS.md` — RFC file names, front matter, headings, definition lists,
+- `docs/tech/rfc/AGENTS.md`: RFC filenames, front matter, headings, definition lists,
   and citations (also auto-loads)
 - `core/AGENTS.md`, `console/AGENTS.md`, `driver/AGENTS.md`, `pluto/AGENTS.md`,
-  `arc/AGENTS.md`, `oracle/AGENTS.md` — component deep dives (also auto-load)
+  `arc/AGENTS.md`, `oracle/AGENTS.md`: component deep dives (also auto-load)
+- `site/AGENTS.md`: the docs site and the website, with the voice for public copy (also
+  auto-loads)
 
-## Universal code style
+## Writing code
 
-- **88-character lines** in all languages. Formatters: Prettier (TS), Ruff (Python),
-  golangci-lint fmt (Go), clang-format (C++).
-- **BDD-style tests** with the language's framework; co-located with source where the
-  language allows.
-- **Absolute imports** in TypeScript (`@/components`).
-- **Composition over inheritance**, in every language. Dependency injection and globals:
-  see Architectural Principles below.
-- **Naming**: functions that populate data (fixtures, initial records) are `create*`,
-  never `seed*`.
-- **Booleans are adjectival predicates about their subject**, never imperatives:
-  `disabled`, `snapshot`, `data_saving_disabled`, `channel_names_hidden`, not
-  `disable_data_saving` or `hide_channel_names`. Drop an `is_`/`has_` prefix unless the
-  bare name is taken. Config obeys this as strictly as state; a verb phrase is for
-  call-site-only surfaces alone (keyword arguments, CLI flags). Schema booleans always
-  default to `false`, so the name states the non-default condition.
-- 🚨 **THE NAMESPACE CARRIES THE CONTEXT — NEVER REPEAT IT IN AN IDENTIFIER.** Claude
-  sessions violate this constantly. Before naming any type, function, hook, or constant,
-  strip the package/module name from the identifier:
-  - TS: `Aether.Store`, not `Aether.AetherStore`; `Flux.useStore`, not
-    `Flux.useFluxStore`; `Label.Provider`, not `Label.LabelProvider`.
-  - Go: `channel.Service`, not `channel.ChannelService`; `domain.Writer`, not
-    `domain.DomainWriter`.
-  - Python: `channel.Client`, not `channel.ChannelClient`.
-  - C++: `pdo::Entry`, not `pdo::PDOEntry`; `task::State`, not `task::TaskState`.
+### Tools
 
-  One blessed exception: a package's core item may share the package's exact name
-  (`channel.Channel`) — no extra words around it.
+<!-- R-a4b84e ruled Q2149 -->
 
-- **`common/`, never `shared/`**, for directories holding utilities reused by sibling
-  modules. All languages.
+- Lines SHOULD stay within 88 columns in every language. The formatters set this for
+  code.
 
-## Architectural principles
+<!-- R-63566e ruled Q2149 -->
 
-Dependencies are explicit, injected inputs — never reached for ambiently. All languages.
+- Before you push, you SHOULD run the checks of each language you touched. Each
+  language's guide lists them.
 
-- **Inject dependencies; make them visible and substitutable.** Every dependency is an
-  input at the construction boundary (a `Config` struct, constructor args) — the
-  constructor shows the full set; nothing comes from module scope. Each is a seam,
-  swappable for another production or test implementation. Validate required ones at
-  construction (Go: `Config.Validate`).
-- **Substitute by constructing the real thing with test config** (in-memory DB, fake
-  cluster), not mocks. Tests exercise production paths.
-- **Concrete by default; an interface only for real runtime polymorphism.** A
-  speculative one-impl interface is a smell. When warranted, keep it small and
-  single-role. (Go ladder: concrete → interface → generic → sealed sum → `any`.)
-- **Deep modules**: a small interface hiding substantial implementation. Worth =
-  functionality hidden ÷ interface size (`cesium`, `freighter`). A narrow surface over a
-  trivial body is a shallow wrapper; the test is whether deleting the module would just
-  push its complexity onto every caller.
-- **No pass-through functions** unless one enforces an architectural boundary: a layer
-  forwarding to its neighbor so callers can't reach past it, keeping the dependency
-  direction intact. Absent that boundary, inline it.
-- 🚨 **No mutable globals, ever** — no package-level mutable `var`s or singletons.
-  `const`s are fine; a `var` never mutated is fine. A registry is fine only as an
-  injected, explicitly-constructed instance (`imex.Service`), never a package singleton
-  that self-populates through the import graph.
-- **No load-time self-wiring**: no `init()` side effects, no `import _ "pkg"`. Wire at
-  the call site. (Go: `docs/claude/toolchains/go.md` Rule 10.)
-- **Pluggable dispatch** (handlers keyed by type/variant) is composed at an explicit
-  wiring site: a module-level `const` map in TS (canonical), a runtime-assembled
-  injected instance in Go/C++. Avoid runtime `Register` unless a stronger principle
-  (layer boundaries, init order) forces it; then register onto an injected base, never
-  via `init()`.
-- **Unknown dispatch key**: fail loud (throw/error/panic) when the key is internal and
-  the table should cover it — a missing handler is a composition bug. Handle gracefully
-  as normal validation when the key is user-provided. Never a silent no-op.
-- 🚨 **No defense in depth. Fix the cause, in one place.** Never add a second guard
-  against a bug the real fix already closes, and never keep an old guard "just in case"
-  after fixing the cause. Layered guards read as belt-and-braces but cost more than they
-  save: each one hides the failure that would have pointed at the cause, so the next bug
-  of the same shape surfaces as wrong data instead of an error. A program that fails is
-  doing its job. Let it crash, error, or reject, and fix the one place that is wrong.
-  Corollary: never catch, skip, or tolerate an error to paper over a defect elsewhere —
-  `errors.Skip`, a swallowed rejection, or a not-found treated as empty is correct only
-  when that outcome is genuinely valid at that layer, never as insurance.
+### Naming
+
+<!-- R-6074bf ruled Q2149 -->
+
+- You SHOULD leave the package name out of names inside it: `channel.Service`, not
+  `channel.ChannelService`; `Label.Provider`, not `Label.LabelProvider`. A package's
+  main item MAY have the package's exact name: `channel.Channel`.
+
+<!-- R-9a80fc ruled Q2149 -->
+
+- A boolean SHOULD describe its subject, not give a command: `disabled`, not `disable`.
+  A schema boolean defaults to `false`.
+
+<!-- R-458359 ruled Q2149 -->
+
+- When a schema boolean is optional and readers fill in a fallback, you SHOULD give it a
+  `false` default in the schema instead.
+
+<!-- R-754e6d ruled 2026-12-07 -->
+
+- A compound word in a name SHOULD keep its English spelling. When the dictionary or the
+  standard library writes it as one word, it is one word: `Timestamp`, `Metadata`,
+  `Filename`, `Builtin`. When it is two words, it is two: `TimeSpan`, `TimeZone`. Until
+  a planned rename lands, use the name the code has now. Stored and wire keys keep their
+  spelling.
+
+<!-- R-675081 ruled Q2149 -->
+
+- A function that fills in data SHOULD be named `create*`.
+
+<!-- R-0222f6 ruled Q2149 -->
+
+- A folder of utilities for sibling modules SHOULD be named `common/`, not `shared/`.
+
+<!-- R-7b4e45 ruled Q2149 -->
+
+- When you build a new API, you SHOULD name it after what it is and update the callers.
+  Keep old names only for stored data and file formats.
+
+<!-- R-4e13e0 ruled Q2149 -->
+
+- When you rename something, you SHOULD NOT add an alias that keeps the old name
+  working. Fix every caller.
+
+<!-- R-19aefd ruled Q2149 Q2156 -->
+
+- You SHOULD use the existing word for a thing, not a new one: "schematic", not "sheet".
+  You SHOULD NOT reuse a word that already means something here. "Stream" means live
+  data, and "range" means a Synnax range, so numeric limits are "bounds".
+
+### Comments
+
+<!-- R-bf9a99 ruled patrick Q2149 -->
+
+- You SHOULD keep comments short: one idea per sentence, no filler. Cut every draft in
+  half.
+
+<!-- R-5a7c74 ruled patrick Q2149 -->
+
+- You SHOULD fill each comment line to 88 columns, and re-flow the paragraph after an
+  edit.
+
+<!-- R-a4daa1 ruled Q2149 -->
+
+- You SHOULD comment only what the code cannot show, such as a hidden constraint or a
+  workaround. Do not restate the code, label sections, defend a change, or mention old
+  code.
+
+<!-- R-57573b ruled Q2149 -->
+
+- You SHOULD NOT comment code that follows its area's normal pattern, or defend a
+  one-line fix in a comment.
+
+<!-- R-b658a5 ruled patrick Q2149 -->
+
+- Doc comments SHOULD cover only the public surface, from the caller's view. Describe
+  the inside only when the caller needs it, such as thread safety.
+
+<!-- R-d2ed6f ruled Q2149 -->
+
+- When you change behavior, you SHOULD change the doc comment only if the contract
+  changed.
+
+<!-- R-c640df ruled Q2149 -->
+
+- You SHOULD NOT mention RFCs or design docs in code.
+
+### Errors
+
+<!-- R-3be0ea ruled Q2149 -->
+
+- When a caller will act on a specific error, you SHOULD give it an error it can match,
+  not text it must search. A wrapped error SHOULD keep the original as its cause.
+
+<!-- R-bfa7ae ruled Q2149 -->
+
+- You SHOULD NOT drop an error. Return it, and log it only where it cannot be returned.
+
+### Changes and tests
+
+<!-- R-9f6270 ruled Q2149 -->
+
+- Before you change shared code, you SHOULD find every caller, where its inputs come
+  from, and what checks the result. After the change, search the whole repo, the sites,
+  and the test scripts for the old name.
+
+<!-- R-1ceaec ruled Q2149 -->
+
+- Before you say a new path works like the old one, you SHOULD trace each edge case
+  through it: a miss, an error, an empty result.
+
+<!-- R-31d50e ruled Q2149 -->
+
+- Before a rewrite replaces code, you SHOULD write a spec for each input the old code
+  handled.
+
+<!-- R-4c9bda ruled Q2149 -->
+
+- When a PR changes behavior, it SHOULD add specs that would catch a regression. For a
+  bug fix, a spec that fails for the diagnosed reason is the best proof.
+
+<!-- R-29b597 ruled Q2149 -->
+
+- Specs SHOULD use the BDD style, next to the source where the language allows.
+
+## Architecture
+
+<!-- R-35cfec ruled Q2149 -->
+
+- Before a design, a plan, or a review, you SHOULD read the full text of the principles.
+  A plan names the principles it relies on.
+
+<!-- R-ddd8c2 ruled Q2149 -->
+
+- You SHOULD put code in the lowest package that can hold it. Higher packages depend on
+  lower ones, never the reverse.
+
+<!-- R-db646c ruled Q2026 Q2149 -->
+
+### The 12 principles
+
+The full text of principles 1 to 7 is in `docs/agents/architecture.md`, 8 and 9 in
+`client.md`, 10 and 11 in `stored-data.md`, and 12 in `ux/principles.md`.
+
+1. A boundary SHOULD be narrow and almost always one-way: the layer above calls the
+   layer below, never the reverse.
+2. A module SHOULD hide a lot of work behind a small interface. A thin layer that only
+   passes calls through is right only when it stops callers from reaching past it.
+3. You SHOULD prefer "has a" over "is a" (composition over inheritance).
+4. You SHOULD keep complexity away from the caller where that makes sense. Add an error
+   type only when a caller handles it differently.
+5. You SHOULD place a seam where it makes the modules on both sides deepest.
+6. A costly seam SHOULD earn its place. Code is concrete by default, and an interface
+   needs real use with more than one implementation.
+7. When no good name comes for a module, you SHOULD treat that as a sign the module is
+   cut wrong.
+8. The client API SHOULD get the most care of any surface we build.
+9. The simple call SHOULD be a short form of the powerful call. The user gets value
+   fast, and full power stays underneath.
+10. You SHOULD design the stored shape first, because it outlives the code.
+11. The Core SHOULD own every link between records.
+12. You SHOULD balance friction against safety.
+
+### Dependencies
+
+<!-- R-5324af ruled Q2149 -->
+
+- Every dependency SHOULD be an input to the constructor, so the constructor shows them
+  all. Validate the required ones there.
+
+<!-- R-064551 ruled Q2149 -->
+
+- Tests SHOULD build the real thing with test settings, such as an in-memory database,
+  instead of mocks.
+
+<!-- R-7d651b ruled Q2149 -->
+
+- You SHOULD NOT use mutable globals or singletons. A registry is an instance built at
+  startup and passed in.
+
+<!-- R-c7b907 ruled Q2149 -->
+
+- You SHOULD NOT wire code together at load time: no `init()` side effects, no
+  `import _`.
+
+<!-- R-9482f2 ruled Q2149 -->
+
+- Handlers chosen by type SHOULD be put together in one explicit place.
+
+<!-- R-62734e ruled Q2149 -->
+
+- When an internal lookup finds no handler, the code SHOULD fail loudly. A bad key from
+  a user is normal validation.
+
+<!-- R-27b1d4 ruled Q2149 -->
+
+- A module SHOULD take its clock as an input.
+
+### Fixing bugs
+
+<!-- R-b84703 ruled patrick Q2149 -->
+
+- You SHOULD fix a bug once, at its cause, and add no second guard. Catch or skip an
+  error only when that outcome is valid at that layer.
+
+<!-- R-98da66 ruled Q2149 -->
+
+- When you fix a defect in one place, you SHOULD fix every other place with the same
+  defect.
+
+<!-- R-52fe3e ruled Q2149 -->
+
+- When the root fix would be a deep rework for a narrow problem, you SHOULD take the
+  narrow fix, as long as it fails loudly.
+
+### Product
+
+<!-- R-31ec68 ruled Q2149 -->
+
+- The system SHOULD stay up, so speed generally comes before data integrity. A storage
+  fault raises a status. It does not stop writes, streams, or the Core.
+
+<!-- R-92064b ruled Q2149 -->
+
+- Where a change touches a hot path in the Core or Cesium, you SHOULD measure it against
+  `main` before it ships; elsewhere you MAY. Judge a cost by its real size, not its
+  percentage.
+
+<!-- R-cab363 ruled Q2149 -->
+
+- You SHOULD build the best experience for the user at a reasonable complexity. Support
+  a capability even when it is hard to build.
+
+<!-- R-98b53a ruled Q2149 -->
+
+- You SHOULD design for growth, not completeness. Get right now what is costly to change
+  later: stored shapes, boundaries, and names.
+
+<!-- R-e62714 ruled Q2149 -->
+
+- You SHOULD pick the architecture first, then decide for each part whether to use a
+  library or build our own.
 
 ## Prose
 
-Whenever you are writing prose (documentation, comments, RFCs, commit messages, PRs, and
-every reply you write to the user), use ASD-STE100 Simplified Technical English. A chat
-reply is prose: it gets the same rules as a doc. Always write in sentence case instead
-of title case for headings, titles, and menu options unless explicitly directed
-otherwise. Capitalize proper nouns and acronyms, including Synnax component names: Arc,
-Cesium, Oracle, Pluto, Aether, Flux, Freighter, Alamos, Gorp, Drift, X, the Driver, the
-Core, and the Console. Aether is always capitalized in prose, compounds included (the
-Aether binding, Aether-cached); only backticked identifiers and paths (`aether`,
-`flux.aether`) stay lowercase. Third-party names are proper nouns too: Git, Go, gRPC,
-HashiCorp, Zod. Prefer referencing the Core as "the Core" / "a Core", instead of
-"server", "node", or "cluster", unless you are specifically writing about behavior of
-multi-node clusters. If you are referring to code paths, then put those in backticks
-`gorp/table.go`.
+<!-- R-5a4918 ruled patrick Q2149 -->
 
-Prefer using the word "and" instead of an ampersand (&) in prose.
+- When you write anything (docs, comments, RFCs, commits, PRs, replies), you SHOULD use
+  ASD-STE100 Simplified Technical English. A chat reply counts.
 
-### Status text
+<!-- R-10eeda ruled patrick Q2149 -->
 
-Every status (toasts, task footers, the status list) splits its text three ways:
+- You SHOULD use sentence case for headings, titles, and menu items.
 
-- `name`: what it is about, such as a task, device, or rack. Empty if nothing named.
-- `message`: what happened, in one short line: "Failed to start task", "Started task". A
-  status that reports a state names the state: "Driver not running".
-- `description`: why, and what to do now, in full sentences. Raw error text goes here.
+<!-- R-2574d1 ruled patrick Q2149 -->
 
-If the message alone does not tell the outcome, or it says "because", split it.
+- You SHOULD capitalize Synnax component names: Arc, Cesium, Oracle, Pluto, Aether,
+  Flux, Freighter, Alamos, Gorp, Drift, X, the Driver, the Core, and the Console.
 
-### 🚨 KEEP PROSE SHORT. LENGTH IS A DEFECT. 🚨
+<!-- R-2db04d ruled Q2149 -->
 
-Claude sessions consistently write too much. Cut every draft in half before delivery.
+- You SHOULD say "the Core", not "server" or "node", unless you mean a cluster of
+  several Cores.
 
-- **Chat replies**: answer the question, then stop. No preamble, no recap of work the
-  user watched you do, no unrequested next steps. A one-line answer is a complete
-  answer.
-- **Commit messages**: a subject under 72 characters. Add a body only for a why the diff
+<!-- R-b1683d ruled patrick Q2149 -->
+
+- You SHOULD put code paths in backticks, and write "and", not "&".
+
+<!-- R-4eb5a3 ruled patrick Q2149 -->
+
+- You SHOULD keep prose short: answer, then stop. Cut every draft in half.
+
+## Commits and PRs
+
+<!-- R-cfdf7f ruled patrick Q2149 -->
+
+- A commit subject SHOULD be under 72 characters. Add a body only for a why the diff
   cannot show.
-- **PR descriptions**: fill the template, one short paragraph per idea. Never narrate
-  the diff file by file.
 
-Red flags: a sentence that only sets up the next one, a bullet list where one sentence
-works, a closing paragraph that repeats the opening, and praise of your own work.
+<!-- R-76fdaa ruled patrick Q2149 -->
 
-## Comments (all languages)
+- A PR SHOULD target `main`. A hotfix lands on `main` first, then a cherry-pick PR
+  targets `release/X.Y`.
 
-**Wrap comment prose at 88 columns by hand, filling each line to the limit.** Prettier,
-Ruff, and clang-format leave `//`/`#` prose untouched, so an over-long comment line
-silently passes the format check and ships. In Go, golines splits over-88 comment lines,
-but mechanically — it breaks mid-phrase instead of reflowing the paragraph — so
-hand-wrap anyway. Break a line only when the next word would push it past 88: Claude
-sessions habitually wrap early (~75–82), leaving ragged short lines that reviewers must
-refill. After writing or editing any comment, check both bounds — no line over 88, no
-line breaking while the next word still fits — and re-flow the whole paragraph when a
-mid-line edit changes its length. Watch multi-byte runes (em dash `—`, curly quotes):
-byte-count tools overcount, so measure characters.
+<!-- R-b01199 ruled Q2149 -->
 
-### 🚨 KEEP COMMENTS SHORT. THIS IS THE #1 VIOLATION. 🚨
+- You SHOULD name a branch after its Linear issue, such as `sy-4892-review-tiers`.
 
-**Claude sessions consistently write comments that are TOO LONG. Treat length itself as
-a defect.** Short, focused sentences. One idea per sentence. No bullshit filler. Before
-finishing any comment, CUT IT IN HALF, then ask if the rest is still needed.
+<!-- R-a5e7de ruled patrick Q2149 -->
 
-Red flags. If any of these appear, rewrite immediately:
+- You SHOULD open a PR with `gh pr create`, a title like `SY-####: Sentence case` (or a
+  prefix such as `[docs]` for work with no issue), and the template filled in. The
+  description says what changed for users or the architecture, never a file-by-file
+  walk.
 
-- A comment longer than the code it explains.
-- A doc comment over 3 lines without a real contract (errors, preconditions,
-  concurrency) forcing the length.
-- A sentence chaining clauses with "and", "which", "so that".
-- A second sentence that rephrases the first.
-- Filler: "note that", "in order to", "simply", "essentially", "used to".
+<!-- R-995f04 ruled patrick Q2149 -->
 
-### Body comments
+- A PR SHOULD get one review label: `review/human` if it changes something users touch,
+  else `review/bot`. You SHOULD NOT lower a label a reviewer raised. Users touch:
+  schemas, stored data, client interfaces, CLI commands, configs, the files a deployment
+  manages, and the Console's design and features. `CONTRIBUTING.md` holds the full list.
 
-- Only comment to clarify obscure or surprising behavior the code can't convey: a subtle
-  invariant, an upstream-bug workaround, a non-obvious ordering constraint. Code should
-  be self-documenting through clear naming.
-- Banned: restating the next line, narrating steps or call cascades, section labels
-  (`// setup`), explaining what syntax does, justifying a change to the reviewer ("this
-  is safe because..."), hedged speculation ("typically..."), and rationale on
-  re-exports.
-- Never reference removed, renamed, or historical implementations the reader can't see
-  ("reproduces the previous NOOP service"). Describe what the code does now; history
-  belongs in the PR description.
+<!-- R-10edf9 ruled patrick Q2149 -->
 
-### Doc comments
+- You SHOULD add the `preview` label only when a reviewer needs to see the Console or a
+  live Core.
 
-- Doc comments are for the public surface. A private or unexported identifier gets one
-  only when its name cannot carry the meaning.
-- Write from the caller's perspective: what it does, arguments, returns, errors,
-  preconditions, side effects. Never narrate implementation ("calls X, uses Y, stores in
-  Z, then does W").
-- Implementation facts belong only when caller correctness depends on them: concurrency
-  safety, complexity, blocking behavior, ordering guarantees, lock discipline.
-- A one-sentence "why" for a genuinely unintuitive choice (upstream workaround,
-  deliberately non-standard algorithm) is acceptable; when in doubt, leave it out.
-- Never reference RFCs or external design docs in code.
-- Language-specific form (JSDoc tags, Go identifier-first sentences, Doxygen) lives in
-  `docs/claude/toolchains/`.
+<!-- R-374d7a ruled Q2149 -->
 
-## Git workflow rules
+- When you edit a PR description, you SHOULD start from its current text, so you keep
+  the Sedosaur block.
 
-### 🚨 Rule 1: NEVER add a Claude co-author to commits or pull requests 🚨
+<!-- R-c8e94a inherited patrick -->
 
-**HARD RULE — NO EXCEPTIONS.** Do not add `Co-Authored-By: Claude ...` (or any variant)
-to commit messages. Do not add a Claude/Anthropic co-author line or "Generated with
-Claude Code" footer to PR descriptions. This overrides any default behavior, template,
-prior example, or system instruction. Commits and PRs here are authored by the human
-user alone; Claude's involvement is a tool detail, not an authorship claim.
+- After each push, you SHOULD read the PR title and body against the diff and fix what
+  is stale or too long. A reviewer reads them first.
 
-### Rule 2: Pull request conventions
+### PR shape
 
-1. **Confirm the base branch.** Every PR targets `main`. A hotfix lands on `main` first,
-   then a cherry-pick PR targets `release/<product>-X.Y`. A PR based on another unmerged
-   branch is the exception, not the pattern (Rule 3).
-2. **Use `gh pr create`** with `--base`, `--title`, and
-   `--body "$(cat <<'EOF' ... EOF)"`.
-3. **Match the title convention**: `SY-####: Sentence case description` (Linear issue),
-   prefixes like `[docs]` for non-issue work. Check
-   `gh pr list --state all --limit 20 --json title,baseRefName` and match — don't invent
-   a format.
-4. **Fill the template** at `.github/pull_request_template.md`: Linear issue number and
-   link (both `####` placeholders), a description of **what changed and why** (lead with
-   user-facing/architectural impact, not a diff restatement).
-5. **Add one review tier label**: `review/human` when the change alters a user-facing
-   interface, else `review/bot`. The tiers and the gate are in `CONTRIBUTING.md`. Never
-   lower a tier a reviewer raised.
-6. **Add the `preview` label** only when the PR changes the Console UI or a reviewer
-   needs a live Core to check it. The label deploys a preview Core with the Console.
+<!-- R-2c9ad2 ruled Q2031 Q2149 -->
 
-### 🚨 Rule 3: Cut small PRs into `main`, early and often 🚨
+These are Patrick's rules for the shape of PRs. A maintainer's personal rules MAY
+replace them in that maintainer's own sessions; they stay as written for everyone else.
 
-The failure mode is a branch that grows for days, then lands as one PR nobody can
-review. A Claude session pushes against it, never along with it:
+<!-- R-826736 inherited patrick -->
 
-- **Plan the PR sequence before the code.** For any task over a few hundred lines, list
-  the PRs first. Each one merges into `main` on its own, leaves `main` green, and makes
-  sense without the ones after it. Open the first one in the same session.
-- **Aim for a couple hundred lines.** When the working diff passes ~300 lines, or a
-  second idea appears in it, stop and tell the user: this is a PR, open it now. Do not
-  keep building on top of it.
-- **Prefer separate branches off `main` over a stack.** A dependency on unmerged work
-  usually means the earlier piece should have merged already: open it, get it in, then
-  branch again from `main`. Stack only when a piece truly cannot land alone.
-- **When the next piece needs an open PR, stack it at once.** Branch from that PR's
-  branch, open the new PR against it, and name the parent in the description. Never add
-  the new piece to the open PR, and never wait for the parent to merge first. When the
-  parent merges, merge `main` into the child and retarget it to `main`.
-- **Unfinished work ships dark, not on a branch.** A feature that is not ready hides
-  behind a flag in `console/src/flags.ts` and merges anyway. The flag flip is the last
-  small PR, never the first big one.
-- **Mechanical changes ship alone** as `review/bot` PRs: renames, format runs, lint
-  fixes, regenerated code. The human review then reads only hand-written code.
-- **A fix and the refactor it needed are two PRs.** The refactor lands first.
+- You SHOULD cut small PRs into `main`, early and often. Plan the sequence first, and
+  aim for about 200 lines per PR.
 
-## Self-editing guidelines
+<!-- R-24e2ee inherited patrick -->
 
-When adding context that would benefit future sessions: minimal, sparing edits; only
-genuinely useful development information; prefer the specific doc file over this one.
-Package-root stubs must stay one-liners that import the shared docs.
+- You SHOULD prefer separate branches off `main` over a stack. When the next piece needs
+  an open PR, you SHOULD stack it at once as a native GitHub stack: branch from the
+  parent, run `gh pr create --base <parent branch>`, then
+  `gh stack link <parent> <child>`. A base branch alone is not a stack. When the parent
+  merges, GitHub rebases the child onto `main`; restack only if it then conflicts.
+  Auto-merge skips every PR in a stack, so queue each `review/bot` PR with
+  `gh stack merge <pr>` once it passes the gate.
+
+<!-- R-6db601 inherited patrick -->
+
+- Mechanical changes SHOULD ship alone. A refactor SHOULD land before the fix that
+  needed it.
+
+## Editing this file
+
+<!-- R-98b05a derived -->
+
+- When you move or edit a rule, you SHOULD keep the comment above it, which ties the
+  rule to its ruling.
+
+<!-- R-064d0d ruled Q2149 -->
+
+- A line SHOULD go here only when it applies to almost every task, an agent would get it
+  wrong without it, and no file loaded later covers it better. The aim is about 120
+  lines. The count prompts a look; it is not a cap.
+
+<!-- R-d3b3dc ruled Q2149 -->
+
+- Before you add a rule, you SHOULD sharpen the one that already covers the case.
+
+<!-- R-f30544 ruled Q2149 Q2165 -->
+
+- A package's own rules SHOULD live in its folder's `AGENTS.md`, below the lines that
+  import the shared guides.

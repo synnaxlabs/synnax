@@ -39,15 +39,7 @@ func autoMigrateScanConfig(_ context.Context, old v2.ScanConfig) (ScanConfig, er
 	}, nil
 }
 
-func autoMigrateWriteConfig(_ context.Context, old v2.WriteConfig) (WriteConfig, error) {
-	return WriteConfig{
-		WriteConfig: old.WriteConfig,
-		StateRate:   old.StateRate,
-		Channels:    old.Channels,
-	}, nil
-}
-
-func autoMigrateReadChannel(_ context.Context, old v2.ReadChannel) (ReadChannel, error) {
+func autoMigrateReadChannel(ctx context.Context, old v2.ReadChannel) (ReadChannel, error) {
 	switch variant := old.Variant.(type) {
 	case nil:
 		return ReadChannel{}, nil
@@ -62,16 +54,24 @@ func autoMigrateReadChannel(_ context.Context, old v2.ReadChannel) (ReadChannel,
 			BaseReadChannel: variant.BaseReadChannel,
 		}}, nil
 	case v2.ThermocoupleReadChannel:
+		thermocoupleType, err := autoMigrateThermocoupleType(ctx, variant.ThermocoupleType)
+		if err != nil {
+			return ReadChannel{}, err
+		}
 		return ReadChannel{Variant: ThermocoupleReadChannel{
 			BaseReadChannel:  variant.BaseReadChannel,
-			ThermocoupleType: variant.ThermocoupleType,
-			CjcSource:        variant.CjcSource,
-			CjcSlope:         variant.CjcSlope,
-			CjcOffset:        variant.CjcOffset,
+			ThermocoupleType: thermocoupleType,
+			CJCSource:        variant.CJCSource,
+			CJCSlope:         variant.CJCSlope,
+			CJCOffset:        variant.CJCOffset,
 			Units:            variant.Units,
 			Scale:            variant.Scale,
 		}}, nil
 	default:
 		return ReadChannel{}, errors.Newf("unknown ReadChannel variant %T", variant)
 	}
+}
+
+func autoMigrateThermocoupleType(_ context.Context, old v2.ThermocoupleType) (ThermocoupleType, error) {
+	return ThermocoupleType(old), nil
 }

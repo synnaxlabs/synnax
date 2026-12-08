@@ -44,6 +44,7 @@ static void append_to_write_buffer(Series &dest, const Series &src) {
     }
     if (dest->data_type() != src->data_type())
         throw std::runtime_error("cannot append series with mismatched data types");
+    const auto alignment = dest->empty() ? src->alignment : dest->alignment;
     if (dest->data_type().is_variable()) {
         const auto old_time_range = dest->time_range;
         auto merged = dest->strings();
@@ -66,6 +67,7 @@ static void append_to_write_buffer(Series &dest, const Series &src) {
         }
         dest->write(*src);
     }
+    dest->alignment = alignment;
     if (dest->time_range == x::telem::TimeRange()) {
         dest->time_range = src->time_range;
     } else {
@@ -182,14 +184,18 @@ std::tuple<x::telem::MultiSeries, x::telem::MultiSeries, bool>
 State::read_series(const types::ChannelKey key) {
     auto [data, ok] = this->read_value(key);
     if (!ok) return {x::telem::MultiSeries{}, x::telem::MultiSeries{}, false};
-    const auto index_it = this->indexes.find(key);
-    if (index_it == this->indexes.end() || index_it->second == 0) {
-        const bool has_data = !data.series.empty();
-        return {std::move(data), x::telem::MultiSeries{}, has_data};
+    std::vector<std::uint32_t> clocks;
+    for (const auto &s: data.series)
+        if (s.clock != 0 && std::ranges::find(clocks, s.clock) == clocks.end())
+            clocks.push_back(s.clock);
+    x::telem::MultiSeries time;
+    for (const auto clock: clocks) {
+        auto [t, time_ok] = this->read_value(clock);
+        if (!time_ok) return {x::telem::MultiSeries{}, x::telem::MultiSeries{}, false};
+        for (auto &s: t.series)
+            time.series.push_back(std::move(s));
     }
-    auto [time, time_ok] = this->read_value(index_it->second);
-    if (!time_ok) return {x::telem::MultiSeries{}, x::telem::MultiSeries{}, false};
-    const bool has_data = !data.series.empty() && !time.series.empty();
+    const bool has_data = !data.series.empty();
     return {std::move(data), std::move(time), has_data};
 }
 
@@ -285,7 +291,17 @@ x::telem::TimeStamp State::stamp_indexes(const x::telem::TimeStamp now) {
                                                   : this->stamp_group(key, idx, now);
         if (last > highest) highest = last;
     }
+    for (const auto &[idx, n]: this->writers)
+        if (n > 1) this->record_last_stamp(idx);
     return highest;
+}
+
+void State::record_last_stamp(const types::ChannelKey idx) {
+    const auto it = this->writes.find(idx);
+    if (it == this->writes.end() || it->second == nullptr) return;
+    auto &last = this->last_stamps[idx];
+    for (size_t i = 0; i < it->second->size(); i++)
+        last = std::max(last, it->second->at<int64_t>(static_cast<int>(i)));
 }
 
 x::telem::TimeStamp State::stamp_alone(
@@ -341,16 +357,18 @@ x::telem::TimeStamp State::stamp_group(
     if (has_data(this->writes, idx) || data == nullptr || data->empty())
         return x::telem::TimeStamp(0);
     const auto n = data->size();
+    const auto start = x::telem::TimeStamp(
+        std::max(now.nanoseconds(), this->last_stamps[idx] + 1)
+    );
     const auto last = x::telem::TimeStamp(
-        now.nanoseconds() + static_cast<int64_t>(n) - 1
+        start.nanoseconds() + static_cast<int64_t>(n) - 1
     );
     auto stamps = x::mem::make_local_shared<x::telem::Series>(x::telem::TIMESTAMP_T, n);
-    stamps->write_linspace(now, last, n, true);
+    stamps->write_linspace(start, last, n, true);
     stamps->alignment = data->alignment;
     stamps->time_range = data->time_range;
     this->writes[idx] = std::move(stamps);
     this->active_write_keys.push_back(idx);
-    this->last_stamps[idx] = last.nanoseconds();
     return last;
 }
 

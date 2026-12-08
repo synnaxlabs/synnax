@@ -7,9 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package project exposes Console projects to clients of the Core API. Clients also
+// import and export projects through it.
 package project
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 
@@ -40,11 +43,7 @@ type ServiceConfig struct {
 	Bundle *bundle.Service
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the project API service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
@@ -67,7 +66,7 @@ type Service struct {
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -79,9 +78,14 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 type (
 	CreateRequest struct {
-		Projects []project.Project `json:"projects" msgpack:"projects"`
+		Projects []project.Project `json:"projects"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
 	}
-	CreateResponse = CreateRequest
+	CreateResponse struct {
+		Projects []project.Project `json:"projects"`
+	}
 )
 
 // Create creates the projects. It returns an error wrapping validate.ErrValidation when
@@ -91,10 +95,12 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	if err := s.internal.NewWriter(tx).CreateMany(ctx, &req.Projects); err != nil {
+	if err := s.internal.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		CreateMany(ctx, &req.Projects); err != nil {
 		return CreateResponse{}, err
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Projects: req.Projects}, nil
 }
 
 // DispatchRequest carries an action sequence to apply to a single project. DispatchKey
@@ -102,16 +108,22 @@ func (s *Service) Create(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[project.Key, project.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[project.Action]
+
 // Dispatch applies the action sequence to the target project atomically. Subscribers to
 // the project action signals receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[project.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -131,7 +143,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Projects))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -146,10 +158,10 @@ type (
 	// ExportRequest names the project to export.
 	ExportRequest struct {
 		// Key identifies the project to export.
-		Key project.Key `json:"key" msgpack:"key"`
+		Key project.Key `json:"key"`
 		// Encoding names the serialization member files are written in. "JSON" is the
 		// only supported value.
-		Encoding string `json:"encoding" msgpack:"encoding"`
+		Encoding string `json:"encoding"`
 	}
 	// ExportResponse holds the bundle's contents keyed by path from the bundle root.
 	// The HTTP transport encodes it as a zip archive.
@@ -191,7 +203,7 @@ type (
 	// ImportResponse carries the project the import created.
 	ImportResponse struct {
 		// Project is the created project holding the imported resources.
-		Project project.Project `json:"project" msgpack:"project"`
+		Project project.Project `json:"project"`
 	}
 )
 
@@ -201,11 +213,11 @@ func (s *Service) PrepareImport(
 	ctx context.Context,
 	req ImportRequest,
 ) (bundle.Bundle, error) {
-	fileName, err := parseImportParams(ctx)
+	filename, err := parseImportParams(ctx)
 	if err != nil {
 		return bundle.Bundle{}, err
 	}
-	return s.bundle.Decode(ctx, req, fileName)
+	return s.bundle.Decode(ctx, req, filename)
 }
 
 // Import imports the bundle that PrepareImport decoded into a new project.
@@ -223,15 +235,19 @@ func (s *Service) Import(
 }
 
 type importParams struct {
-	// FileName is the name of the uploaded archive or picked directory, e.g.
+	// Filename is the name of the uploaded archive or picked directory, e.g.
 	// "Test Stand 12.zip". Its extension-stripped form names the project when the
 	// bundle carries no name.
-	FileName string `json:"file_name"`
+	Filename string `json:"filename"`
+	// LegacyFilename is the key that clients before v0.63 send for Filename.
+	//
+	// Deprecated: remove in v0.64.
+	LegacyFilename string `json:"file_name"`
 }
 
 // parseImportParams decodes the required "params" request param — a JSON object
 // carrying the out-of-band import options. A missing param, malformed JSON, or a
-// missing file name returns a validation error scoped to the offending field.
+// missing filename returns a validation error scoped to the offending field.
 func parseImportParams(ctx context.Context) (string, error) {
 	v, ok := freighter.MDFromContext(ctx).Get("params")
 	s, isStr := v.(string)
@@ -245,14 +261,15 @@ func parseImportParams(ctx context.Context) (string, error) {
 			"params",
 		)
 	}
-	if params.FileName == "" {
-		return "", validate.PathedError(validate.ErrRequired, "file_name")
+	filename := cmp.Or(params.Filename, params.LegacyFilename)
+	if filename == "" {
+		return "", validate.PathedError(validate.ErrRequired, "filename")
 	}
-	return params.FileName, nil
+	return filename, nil
 }
 
 type DeleteRequest struct {
-	Keys []project.Key `json:"keys" msgpack:"keys"`
+	Keys []project.Key `json:"keys"`
 }
 
 // Delete deletes the projects with the given keys, and the records each one holds.

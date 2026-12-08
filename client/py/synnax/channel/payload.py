@@ -10,8 +10,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import Literal, TypeAlias
+from typing import TypeAlias
 
 from synnax import resource
 from synnax.channel.types_gen import (
@@ -19,7 +18,6 @@ from synnax.channel.types_gen import (
     Operation as Operation,
     Payload as Payload,
 )
-from x.lists import normalize
 
 _RESOURCE_TYPE = resource.ID(type="channel")
 
@@ -28,69 +26,16 @@ def _resource_id(key: Key) -> resource.ID:
     return resource.ID(type=_RESOURCE_TYPE.type, key=str(key))
 
 
-_OPERATION_TYPES = Literal["min", "max", "avg", "none"]
+Params: TypeAlias = Key | str | Payload | Sequence[Key | str | Payload]
+"""One channel or a list of channels, each named by a key, a path, or a payload."""
+
+Lookup: TypeAlias = Key | str
+"""A channel as a caller names it: a key, or a path that the Core reads."""
 
 
-@dataclass
-class NormalizedKeyResult:
-    single: bool
-    channels: list[Key]
-
-
-@dataclass
-class NormalizedNameResult:
-    single: bool
-    channels: list[str]
-
-
-Params: TypeAlias = (
-    Key | str | Payload | Sequence[Key] | Sequence[str] | Sequence[Payload]
-)
-
-
-def normalize_params(
-    channels: Params,
-) -> NormalizedKeyResult | NormalizedNameResult:
-    """Determine if a list of keys or names is a single key or name."""
-    normalized = normalize(channels)
-    if len(normalized) == 0:
-        return NormalizedKeyResult(single=False, channels=[])
-    single = isinstance(channels, (Key, str))
-    first = normalized[0]
-    if isinstance(first, str):
-        str_list = [s for s in normalized if isinstance(s, str)]
-        if len(str_list) != len(normalized):
-            raise TypeError(
-                "channel params must be all keys or all names, got a mix of both"
-            )
-        try:
-            return NormalizedKeyResult(
-                single=single,
-                channels=[Key(s) for s in str_list],
-            )
-        except (ValueError, TypeError):
-            return NormalizedNameResult(
-                single=single,
-                channels=str_list,
-            )
-    elif isinstance(first, Payload):
-        payload_list = [c.key for c in normalized if isinstance(c, Payload)]
-        if len(payload_list) != len(normalized):
-            raise TypeError(
-                "channel params must be all keys or all names, got a mix of both"
-            )
-        return NormalizedKeyResult(single=single, channels=payload_list)
-    key_list = [k for k in normalized if isinstance(k, int)]
-    if len(key_list) != len(normalized):
-        raise TypeError(
-            "channel params must be all keys or all names, got a mix of both"
-        )
-    return NormalizedKeyResult(single=single, channels=key_list)
-
-
-def has_params(channels: Params | None) -> bool:
-    if channels is None:
-        return False
-    if isinstance(channels, (Key, str, Payload)):
-        return True
-    return len(channels) > 0
+def lookups(channels: Params) -> list[Lookup]:
+    """Returns the lookup of each channel of channels, in order. A payload gives its
+    key, and a string stays a string for the Core to read.
+    """
+    items = [channels] if isinstance(channels, (int, str, Payload)) else channels
+    return [c.key if isinstance(c, Payload) else c for c in items]

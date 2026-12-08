@@ -24,6 +24,8 @@ Before running this example:
 This example reads from two analog input channels at 100 Hz.
 """
 
+import sys
+
 import numpy as np
 
 import synnax as sy
@@ -88,7 +90,7 @@ try:
     print("✓ Task configured successfully")
 except Exception as e:
     print(f"✗ Task configuration failed: {e}")
-    exit(1)
+    sys.exit(1)
 
 print("=" * 70)
 print("Starting LabJack Read Task")
@@ -107,7 +109,7 @@ try:
 
     with tsk.run():
         with client.open_streamer(["labjack_ain0", "labjack_ain1"]) as streamer:
-            start_time = sy.TimeStamp.now()
+            start_time = sy.Timestamp.now()
 
             while True:
                 frame = streamer.read()
@@ -115,7 +117,7 @@ try:
                 if "labjack_ain0" in frame and len(frame["labjack_ain0"]) > 0:
                     val0 = frame["labjack_ain0"].as_(np.float32)[-1]
                     val1 = frame["labjack_ain1"].as_(np.float32)[-1]
-                    elapsed = sy.TimeStamp.now().span(start_time).seconds
+                    elapsed = sy.Timestamp.now().span(start_time).seconds
 
                     sample_count += 1
                     print(

@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/notation"
 	"github.com/synnaxlabs/x/query"
@@ -41,7 +40,7 @@ var _ = Describe("Writer", func() {
 				Channels: []log.ChannelEntry{
 					{
 						Channel: ch1,
-						Color:   MustSucceed(color.FromHex("#ff0000")),
+						Color:   fixedColor("#ff0000"),
 					},
 				},
 			})
@@ -123,14 +122,14 @@ var _ = Describe("Writer", func() {
 		})
 
 		It(
-			"Should reject a log with neither a project nor a range",
+			"Should reject a log with no project",
 			func(ctx SpecContext) {
 				tx := DeferClose(db.OpenTx())
 				l := defaults.Fill(log.Log{Name: "orphan"})
 				Expect(
 					svc.NewWriter(tx).Create(ctx, &l),
 				).To(MatchError(ContainSubstring(
-					"project: must belong to exactly one of a project and a range",
+					"project: must belong to a project",
 				)))
 			},
 		)
@@ -477,7 +476,7 @@ var _ = Describe("Writer", func() {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).Create(ctx, &l)
 					})).To(Succeed())
-					red := color.Color{R: 255, G: 0, B: 0, A: 1}
+					red := fixedColor("#ff0000")
 					Expect(dispatch(ctx, l.Key, "d1", []log.Action{
 						log.NewSetChannelColorAction(
 							log.SetChannelColorPayload{Channel: ch5, Color: red},
@@ -561,6 +560,24 @@ var _ = Describe("Writer", func() {
 					),
 				})).To(Succeed())
 				Expect(retrieve(ctx, l.Key).Channels[0].Precision).To(BeNil())
+			})
+
+			It("Should clear a channel color", func(ctx SpecContext) {
+				red := fixedColor("#ff0000")
+				l := defaults.Fill(log.Log{
+					Project:  &proj.Key,
+					Name:     "test",
+					Channels: []log.ChannelEntry{{Channel: ch5, Color: red}},
+				})
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &l)
+				})).To(Succeed())
+				Expect(dispatch(ctx, l.Key, "d1", []log.Action{
+					log.NewSetChannelColorAction(
+						log.SetChannelColorPayload{Channel: ch5},
+					),
+				})).To(Succeed())
+				Expect(retrieve(ctx, l.Key).Channels[0].Color).To(BeNil())
 			})
 
 			DescribeTable("Should reject an out-of-range channel precision",
@@ -666,11 +683,11 @@ var _ = Describe("Writer", func() {
 					Expect(dispatch(ctx, l.Key, "d1", []log.Action{
 						log.NewSetTimestampPrecisionAction(
 							log.SetTimestampPrecisionPayload{
-								TimestampPrecision: 3,
+								TimestampPrecision: 9,
 							},
 						),
 					})).To(Succeed())
-					Expect(retrieve(ctx, l.Key).TimestampPrecision).To(Equal(uint8(3)))
+					Expect(retrieve(ctx, l.Key).TimestampPrecision).To(Equal(uint8(9)))
 				},
 			)
 
@@ -688,7 +705,7 @@ var _ = Describe("Writer", func() {
 						),
 					})).Error().To(MatchError(ContainSubstring("timestamp_precision")))
 				},
-				Entry("above maximum", uint8(4)),
+				Entry("above maximum", uint8(10)),
 			)
 
 			It("Should reject an action with no payload", func(ctx SpecContext) {

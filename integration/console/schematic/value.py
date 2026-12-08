@@ -7,8 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import re
-
+from console.notifications import click_past
 from console.schematic.symbol import Properties, Symbol
 from x.notation import Notation
 
@@ -32,7 +31,6 @@ class Value(Symbol):
         notation: Notation | None = None,
         precision: int | None = None,
         averaging_window: int | None = None,
-        stale_color: str | None = None,
         stale_timeout: int | None = None,
         symbol_type: str = "Value",
     ):
@@ -43,7 +41,6 @@ class Value(Symbol):
         :param notation: Number notation format (optional)
         :param precision: Decimal precision (optional)
         :param averaging_window: Averaging window size (optional)
-        :param stale_color: Color for stale data (optional)
         :param stale_timeout: Timeout for stale data in milliseconds (optional)
         :param symbol_type: The type of symbol (default: "Value")
         """
@@ -52,7 +49,6 @@ class Value(Symbol):
         self.notation = notation
         self.precision = precision
         self.averaging_window = averaging_window
-        self.stale_color = stale_color
         self.stale_timeout = stale_timeout
 
     def _apply_properties(self) -> None:
@@ -62,7 +58,6 @@ class Value(Symbol):
             notation=self.notation,
             precision=self.precision,
             averaging_window=self.averaging_window,
-            stale_color=self.stale_color,
             stale_timeout=self.stale_timeout,
         )
 
@@ -73,7 +68,6 @@ class Value(Symbol):
         notation: Notation | None = None,
         precision: int | None = None,
         averaging_window: int | None = None,
-        stale_color: str | None = None,
         stale_timeout: int | None = None,
     ) -> None:
         """Set Value symbol properties including channel and telemetry settings."""
@@ -83,16 +77,14 @@ class Value(Symbol):
         if channel_name is not None:
             self.set_label(channel_name)
 
-        # Navigate to Properties > Telemetry tab
         self.open_properties_tab()
-        self.page.get_by_text("Telemetry").click()
+        click_past(self.page.get_by_text("Telemetry"))
 
         if channel_name is not None:
             self.set_channel(section="Source", channel_name=channel_name)
 
         if notation is not None:
             self.layout.click_btn("Notation")
-            # Note to self, check if the next line is redundant
             self.page.get_by_text(_NOTATION_LABELS[notation]).click()
 
         if precision is not None:
@@ -101,14 +93,6 @@ class Value(Symbol):
 
         if averaging_window is not None:
             self.layout.fill_input_field("Averaging window", str(averaging_window))
-            self.page.keyboard.press("Enter")
-
-        if stale_color is not None:
-            if not re.match(r"^#[0-9A-Fa-f]{6}$", stale_color):
-                raise ValueError(
-                    "stale_color must be a valid hex color (e.g., #FF5733)"
-                )
-            self.layout.fill_input_field("Color", stale_color.replace("#", ""))
             self.page.keyboard.press("Enter")
 
         if stale_timeout is not None:
@@ -123,37 +107,26 @@ class Value(Symbol):
             "channel": "",
             "precision": -1,
             "averaging_window": -1,
-            "stale_color": "",
             "stale_timeout": -1,
         }
 
-        # Channel Name
         channel_display = (
             self.page.locator('text="Channel"').locator("..").locator("button")
         )
         if channel_display.count() > 0:
             props["channel"] = channel_display.inner_text().strip()
 
-        # Precision
         props["precision"] = int(self.layout.get_input_field("Precision"))
 
-        # Averaging Window
         props["averaging_window"] = int(self.layout.get_input_field("Averaging window"))
 
-        # Staleness Timeout
         props["stale_timeout"] = int(self.layout.get_time_span_field("Timeout").seconds)
 
-        # Notation
         selected = self.layout.get_selected_button(list(_NOTATION_LABELS.values()))
         props["notation"] = next(
             notation
             for notation, label in _NOTATION_LABELS.items()
             if label == selected
         )
-
-        # The staleness color box is empty while the theme picks the color.
-        hex_value = self.layout.get_input_field("Color")
-        if hex_value:
-            props["stale_color"] = f"#{hex_value.upper()}"
 
         return props

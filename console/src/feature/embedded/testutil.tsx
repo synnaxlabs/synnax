@@ -11,19 +11,21 @@ import { Synnax as Client } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
-  TEST_CLIENT_PARAMS,
+  TEST_USER_PASSWORD,
+  testClientParams,
 } from "@synnaxlabs/client/testutil";
 import { Synnax } from "@synnaxlabs/pluto";
 import { scheduler } from "@synnaxlabs/x";
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, waitFor } from "@testing-library/react";
-import { type FC, type PropsWithChildren, type ReactElement } from "react";
+import type { FC, PropsWithChildren, ReactElement } from "react";
 import { expect, type Mock, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 
 import { Embedded } from "@/feature/embedded";
 import { Modals } from "@/platform/modals";
+import type { Portal } from "@/platform/portal";
 import { Session } from "@/session";
 import {
   createConsoleWrapper,
@@ -60,36 +62,36 @@ export interface DesktopUser {
  */
 export const createDesktopUser = async (): Promise<DesktopUser> => {
   const client = await createTestClientWithRole(createTestClient(), "Owner");
-  const { username = "", password = "" } = client.params;
-  const { host, port } = TEST_CLIENT_PARAMS;
+  const { username = "" } = client.params;
+  const { host, port } = testClientParams();
   return {
     client,
     live: {
       state: "running",
-      connection: { host, port: Number(port), username, password },
+      connection: { host, port: Number(port), username, password: TEST_USER_PASSWORD },
     },
   };
 };
 
 /** Deletes the API keys of the client's user that the test creates, once it ends. */
 export const deleteKeysCreatedByTest = async (client: Client): Promise<void> => {
-  const before = new Set((await client.auth.retrieveKeys()).map((k) => k.key));
+  const before = new Set((await client.auth.apiKeys.retrieve()).map((k) => k.key));
   onTestFinished(async () => {
-    const created = (await client.auth.retrieveKeys()).filter(
+    const created = (await client.auth.apiKeys.retrieve()).filter(
       (k) => !before.has(k.key),
     );
-    await client.auth.deleteKeys(...created.map((k) => k.key));
+    await client.auth.apiKeys.delete(...created.map((k) => k.key));
   });
 };
 
 /** @returns The keys of the API keys of the client's user, sorted. */
 export const retrieveKeyIDs = async (client: Client): Promise<string[]> =>
-  (await client.auth.retrieveKeys()).map((k) => k.key).sort();
+  (await client.auth.apiKeys.retrieve()).map((k) => k.key).sort();
 
 /** Creates a client of the test Core that logs in with an API key, as a script does. */
 export const createScriptClient = (apiKey: string): Client => {
-  const { host, port } = TEST_CLIENT_PARAMS;
-  const script = new Client({ host, port: Number(port), apiKey });
+  const { host, port } = testClientParams();
+  const script = new Client({ host, port: Number(port), apiKey, secure: false });
   onTestFinished(() => script.close());
   return script;
 };
@@ -140,9 +142,12 @@ export const mockSupervisor = (
 export interface DiscoveryFile {
   /** The API key the app saved last, or null before the first save. */
   apiKey: string | null;
+  /** A key that Synnax Desktop 1.1 saved in plaintext, until the app forgets it. */
+  legacy: string | null;
 }
 
 const saveArgsZ = z.object({ apiKey: z.string(), replaces: z.string().nullable() });
+const forgetArgsZ = z.object({ apiKey: z.string() });
 
 /**
  * Creates a discovery file and the supervisor command handlers that read and write it,
@@ -154,11 +159,15 @@ export const createDiscoveryFile = (
   apiKey: string | null = null,
   beforeSave?: (file: DiscoveryFile, apiKey: string) => void | Promise<void>,
 ): { file: DiscoveryFile; handlers: Record<string, CommandHandler> } => {
-  const file: DiscoveryFile = { apiKey };
+  const file: DiscoveryFile = { apiKey, legacy: null };
   return {
     file,
     handlers: {
       supervisor_api_key: () => file.apiKey,
+      supervisor_legacy_api_key: () => file.legacy,
+      supervisor_forget_legacy_api_key: (args) => {
+        if (forgetArgsZ.parse(args).apiKey === file.legacy) file.legacy = null;
+      },
       supervisor_save_api_key: async (args) => {
         const { apiKey, replaces } = saveArgsZ.parse(args);
         await beforeSave?.(file, apiKey);
@@ -175,7 +184,7 @@ export const createDiscoveryFile = (
  */
 export const clearSupervisor = async (): Promise<void> => {
   cleanup();
-  await scheduler.flushTaskQueue();
+  await scheduler.nextTask();
   clearMocks();
 };
 
@@ -185,14 +194,20 @@ const SynnaxProvider = ({ children }: PropsWithChildren): ReactElement => (
 
 /**
  * Creates the provider stack of a Desktop window: the client follows the embedded Core,
- * exactly as the production Pluto context does, and a modal stack is mounted.
+ * exactly as the production Pluto context does, and a modal stack is mounted. The
+ * portal defaults to one that cannot be reached.
  */
-export const createDesktopWrapper = async (): Promise<{
+export const createDesktopWrapper = async (
+  portal?: Portal.Client,
+): Promise<{
   wrapper: FC<PropsWithChildren>;
   store: TestStore;
 }> => {
   disableActEnvironment();
-  const { wrapper: Console, store } = await createConsoleWrapper({ client: null });
+  const { wrapper: Console, store } = await createConsoleWrapper({
+    client: null,
+    portal,
+  });
   const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Embedded.Provider>
       <Console>

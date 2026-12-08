@@ -12,25 +12,20 @@ import { capture, fixtures } from "@/index";
 import { createKey, openCredentials } from "./common/credentials";
 
 /**
- * Docs `reference/enterprise/users` (Manage sign-in): right-click a user in the users
- * toolbar and select Manage sign-in, create an API key, then set a new password.
+ * Docs `reference/enterprise/users` (Manage sign-in): right-click a user on the Users
+ * page of Settings and select Manage sign-in, create an API key, then set a new
+ * password.
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
   await fixtures.createUsers([
-    { username: "grace", firstName: "Grace", lastName: "Hopper", role: "Viewer" },
+    { username: "grace", name: "Grace Hopper", role: "Viewer" },
   ]);
   const { page } = session;
-  await capture.login(session);
+  await capture.logIn(session);
   await capture.clearPanel(session);
 
-  await capture.openToolbar(session, "user");
-  await capture.resizeToolbar(session, 400);
-  // The toolbar groups users by role and the groups start collapsed.
-  const drawer = page.locator(".console-nav__drawer").first();
-  await session.click(drawer.getByText("Viewer", { exact: true }).first(), {
-    text: true,
-  });
-  const item = capture.treeItem(page, "user:", "grace");
+  await capture.openSettings(session, "Users");
+  const item = page.getByRole("option", { name: "Grace Hopper", exact: true });
   await session.waitFor(item);
   await session.moveTo({ x: 800, y: 450 });
 
@@ -40,7 +35,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const modal = await openCredentials(session, item);
   await createKey(session, modal, "Test stand scripts");
 
-  await session.click(modal.getByPlaceholder("New password", { exact: true }));
+  await session.click(modal.getByLabel(/^New password/));
   await session.type("correct-horse", 70);
   await session.hold(400);
   await session.click(modal.getByRole("button", { name: "Set password", exact: true }));

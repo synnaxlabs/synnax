@@ -27,11 +27,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPICertificate(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Certificate Suite", SuiteConfig())
 }
 
@@ -41,35 +43,39 @@ var (
 	db  *gorp.DB
 	svc *service.Layer
 	// The handlers run the routes as the API layer binds them.
-	set freighter.UnaryHandler[
-		apicertificate.SetRequest,
-		apicertificate.SetResponse,
+	create freighter.UnaryHandler[
+		apicertificate.CreateRequest,
+		apicertificate.CreateResponse,
 	]
 	retrieve freighter.UnaryHandler[
 		apicertificate.RetrieveRequest,
 		apicertificate.RetrieveResponse,
 	]
 	del      freighter.UnaryHandler[apicertificate.DeleteRequest, struct{}]
-	dispatch freighter.UnaryHandler[apicertificate.DispatchRequest, struct{}]
+	dispatch freighter.UnaryHandler[apicertificate.DispatchRequest, apicertificate.DispatchResponse]
+	refresh  freighter.UnaryHandler[apicertificate.RefreshRequest, struct{}]
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	apiSvc := MustSucceed(apicertificate.NewService(apicertificate.ServiceConfig{
 		Certificate: svc.Certificate,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   node.DB,
-		RBAC: svc.RBAC,
-		Held: apiauth.HeldTables(),
+		Holders: svc.TaskHolders,
+		DB:      node.DB,
+		RBAC:    svc.RBAC,
+		Held:    apiauth.HeldTables(),
+		Owned:   apicertificate.OwnedTables(),
 	}))
-	set = bind.Write(binder, apiSvc.Set)
+	create = bind.Write(binder, apiSvc.Create)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 	del = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
+	refresh = bind.WriteUnchecked(node.DB, apiSvc.Refresh)
 })
 
 // createUser creates a user whose role allows nothing.

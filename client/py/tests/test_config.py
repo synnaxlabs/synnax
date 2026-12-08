@@ -11,35 +11,95 @@
 import json
 import os
 import socket
+import struct
 import subprocess
 import sys
+import threading
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from freighter.exceptions import Unreachable
 from synnax.config import (
     DESKTOP_NOT_RUNNING_MSG,
-    NO_OPTIONS_MSG,
+    KEYCHAIN_UNAVAILABLE_MSG,
+    NO_CREDENTIALS_MSG,
+    NO_HOME_MSG,
+    NO_KEY_HELPER_MSG,
+    OLD_DESKTOP_MSG,
     Cluster,
     Clusters,
     File,
+    config_dirs,
+    file,
     load_desktop_options,
-    try_load_options_if_none_provided,
+    load_env_options,
+    load_options,
 )
-from synnax.exceptions import ValidationError
+from synnax.exceptions import ConfigurationError, ValidationError
 from synnax.options import Options
-from tests.memory_keyring import MemoryKeyring
+from tests.memory_keyring import MemoryKeyring, NoKeychain
+
+HELPER = Path("/opt/synnax/synnax-desktop-key")
 
 
-def write_desktop_file(path: Path, *, port: int, api_key: str = "syk_k_s") -> None:
-    """Writes the file the way Synnax Desktop does."""
+def write_desktop_file(path: Path, *, port: int, helper: Path = HELPER) -> None:
+    """Saves the address and the key helper the way Synnax Desktop does."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         json.dumps(
-            {"host": "127.0.0.1", "port": port, "secure": False, "api_key": api_key}
-        )
+            {
+                "host": "127.0.0.1",
+                "port": port,
+                "secure": False,
+                "api_key_helper": str(helper),
+            }
+        ),
+        encoding="utf-8",
     )
+
+
+def write_helper(directory: Path) -> Path:
+    """Writes a key helper that prints syk_k_s, and returns its path."""
+    if sys.platform == "win32":
+        helper = directory / "synnax-desktop-key.bat"
+        helper.write_text("@echo syk_k_s\r\n", encoding="utf-8")
+    else:
+        helper = directory / "synnax-desktop-key"
+        helper.write_text("#!/bin/sh\necho syk_k_s\n", encoding="utf-8")
+        helper.chmod(0o755)
+    return helper
+
+
+class FakeHelper:
+    """Stands in for the key helper of Synnax Desktop and records where it ran."""
+
+    def __init__(
+        self, returncode: int = 0, stdout: str = "syk_k_s\n", stderr: str = ""
+    ) -> None:
+        self.result = (returncode, stdout, stderr)
+        self.paths: list[Path] = []
+
+    def __call__(self, path: Path) -> subprocess.CompletedProcess[str]:
+        self.paths.append(path)
+        return subprocess.CompletedProcess([str(path)], *self.result)
+
+
+def time_out(path: Path) -> subprocess.CompletedProcess[str]:
+    raise subprocess.TimeoutExpired(str(path), 60)
+
+
+def home_env(home: Path) -> dict[str, str]:
+    """Returns the variables that point every config directory into home."""
+    return {
+        "HOME": str(home),
+        "USERPROFILE": str(home),
+        "APPDATA": str(home / "AppData" / "Roaming"),
+        "LOCALAPPDATA": str(home / "AppData" / "Local"),
+        "XDG_CONFIG_HOME": str(home / ".config"),
+    }
 
 
 @pytest.fixture
@@ -52,25 +112,740 @@ def desktop_file(tmp_path: Path) -> Path:
     return tmp_path / "desktop.json"
 
 
+class TestConfigDirs:
+    @pytest.mark.parametrize(
+        ("platform", "env", "current"),
+        [
+            ("linux", {}, ".config/synnax"),
+            ("linux", {"XDG_CONFIG_HOME": "xdg"}, "xdg/synnax"),
+            ("linux", {"XDG_CONFIG_HOME": "relative"}, ".config/synnax"),
+            ("linux", {"XDG_CONFIG_HOME": ""}, ".config/synnax"),
+            ("freebsd14", {}, ".config/synnax"),
+            (
+                "darwin",
+                {"XDG_CONFIG_HOME": "xdg"},
+                "Library/Application Support/Synnax",
+            ),
+            ("win32", {}, "AppData/Roaming/Synnax"),
+            ("win32", {"APPDATA": "roaming"}, "roaming/Synnax"),
+            ("win32", {"APPDATA": "relative"}, "AppData/Roaming/Synnax"),
+            ("win32", {"LOCALAPPDATA": "local"}, "AppData/Roaming/Synnax"),
+        ],
+    )
+    def test_dirs(
+        self, platform: str, env: dict[str, str], current: str, tmp_path: Path
+    ) -> None:
+        """Should place the config directory where the operating system keeps config,
+        then ~/.synnax.
+        """
+        # A relative value stays relative, and other values sit in the home.
+        env = {
+            k: v if v in ("", "relative") else str(tmp_path / v) for k, v in env.items()
+        }
+        assert config_dirs(tmp_path, env, platform) == (
+            tmp_path / current,
+            tmp_path / ".synnax",
+        )
+
+    @pytest.mark.parametrize(
+        ("platform", "env", "current"),
+        [
+            ("win32", {}, "AppData/Local/Synnax"),
+            ("win32", {"LOCALAPPDATA": "local"}, "local/Synnax"),
+            ("win32", {"LOCALAPPDATA": "relative"}, "AppData/Local/Synnax"),
+            ("win32", {"APPDATA": "roaming"}, "AppData/Local/Synnax"),
+            ("linux", {"XDG_CONFIG_HOME": "xdg"}, "xdg/synnax"),
+            ("darwin", {}, "Library/Application Support/Synnax"),
+        ],
+    )
+    def test_local_dirs(
+        self, platform: str, env: dict[str, str], current: str, tmp_path: Path
+    ) -> None:
+        """Should place files of this computer in %LOCALAPPDATA% on Windows, and in
+        the config directory elsewhere.
+        """
+        env = {k: v if v == "relative" else str(tmp_path / v) for k, v in env.items()}
+        assert config_dirs(tmp_path, env, platform, local=True) == (
+            tmp_path / current,
+            tmp_path / ".synnax",
+        )
+
+    def test_unknown_home(self) -> None:
+        """Should ask for SYNNAX_HOST when the home is unknown."""
+        with pytest.raises(ConfigurationError) as e:
+            config_dirs(Path("~"), {}, "linux")
+        assert str(e.value) == NO_HOME_MSG
+
+
+class TestFile:
+    def test_login_writes_only_the_config_dir(self, tmp_path: Path) -> None:
+        """Should save a login only in the config directory."""
+        current, legacy = tmp_path / "current", tmp_path / "legacy"
+        keyring = MemoryKeyring()
+        clusters = Clusters(File(config_dir=current, legacy_dir=legacy), keyring)
+        clusters.set(Cluster(options=Options(host="a.lab", port=9090, api_key="syk_a")))
+        assert [p.name for p in current.iterdir()] == ["config.json"]
+        assert not legacy.exists()
+
+    def test_reads_the_legacy_file(self, tmp_path: Path) -> None:
+        """Should load the legacy file when the config directory holds none."""
+        current, legacy = tmp_path / "current", tmp_path / "legacy"
+        keyring = MemoryKeyring()
+        old = Clusters(File(config_dir=legacy), keyring)
+        old.set(Cluster(options=Options(host="old.lab", port=9090, api_key="syk_o")))
+        cluster = Clusters(File(config_dir=current, legacy_dir=legacy), keyring).get()
+        assert cluster is not None
+        assert cluster.options.host == "old.lab"
+        assert cluster.options.api_key == "syk_o"
+        assert not current.exists()
+
+    def test_prefers_the_config_dir(self, tmp_path: Path) -> None:
+        """Should load the file in the config directory over a newer legacy file,
+        and leave the legacy file on a write.
+        """
+        current, legacy = tmp_path / "current", tmp_path / "legacy"
+        File(config_dir=current).set("a", 2)
+        File(config_dir=legacy).set("a", 1)
+        stamp = (current / "config.json").stat().st_mtime_ns
+        os.utime(legacy / "config.json", ns=(stamp + 10**9, stamp + 10**9))
+        config = File(config_dir=current, legacy_dir=legacy)
+        assert config.config == {"a": 2}
+        config.set("a", 3)
+        assert File(config_dir=legacy).config == {"a": 1}
+
+    def test_logout_removes_a_legacy_login(self, tmp_path: Path) -> None:
+        """Should write a new file without a login that only the legacy file holds
+        when a logout deletes it, and leave the legacy file as it was.
+        """
+        current, legacy = tmp_path / "current", tmp_path / "legacy"
+        keyring = MemoryKeyring()
+        old = Clusters(File(config_dir=legacy), keyring)
+        old.set(Cluster(options=Options(host="old.lab", port=9090, api_key="syk_o")))
+        before = (legacy / "config.json").read_bytes()
+        config = File(config_dir=current, legacy_dir=legacy)
+        config.set("clusters", {})
+        assert File(config_dir=current).config == {"clusters": {}}
+        after = Clusters(File(config_dir=current, legacy_dir=legacy), keyring)
+        assert after.get() is None
+        assert (legacy / "config.json").read_bytes() == before
+
+    def test_carries_the_legacy_file_over(self, tmp_path: Path) -> None:
+        """Should write the legacy entries and a new key to the config directory on
+        the first save, and leave the legacy file as it was.
+        """
+        current, legacy = tmp_path / "current", tmp_path / "legacy"
+        File(config_dir=legacy).set("a", 1)
+        before = (legacy / "config.json").read_bytes()
+        File(config_dir=current, legacy_dir=legacy).set("b", 2)
+        assert File(config_dir=current).config == {"a": 1, "b": 2}
+        assert (legacy / "config.json").read_bytes() == before
+
+    def test_missing_files_with_a_legacy_dir(self, tmp_path: Path) -> None:
+        """Should load an empty config, and write nothing, when neither file
+        exists.
+        """
+        current, legacy = tmp_path / "current", tmp_path / "legacy"
+        assert File(config_dir=current, legacy_dir=legacy).config == {}
+        assert list(tmp_path.iterdir()) == []
+
+    def test_does_not_read_the_legacy_file_when_the_config_dir_fails(
+        self, tmp_path: Path
+    ) -> None:
+        """Should name the file in the config directory when it exists but cannot be
+        read, and not load the legacy file.
+        """
+        current, legacy = tmp_path / "current", tmp_path / "legacy"
+        (current / "config.json").mkdir(parents=True)
+        File(config_dir=legacy).set("a", 1)
+        with pytest.raises(ConfigurationError, match="Cannot read") as e:
+            File(config_dir=current, legacy_dir=legacy)
+        assert str(current / "config.json") in str(e.value)
+        assert str(legacy / "config.json") not in str(e.value)
+
+    def test_names_an_unreadable_legacy_file(self, tmp_path: Path) -> None:
+        """Should name the legacy file when only it exists and it cannot be read."""
+        current, legacy = tmp_path / "current", tmp_path / "legacy"
+        (legacy / "config.json").mkdir(parents=True)
+        with pytest.raises(ConfigurationError, match="Cannot read") as e:
+            File(config_dir=current, legacy_dir=legacy)
+        assert str(legacy / "config.json") in str(e.value)
+
+    def test_failed_replace_changes_nothing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should leave the saved file, the legacy file, and no other file when the
+        file cannot be replaced.
+        """
+        current, legacy = tmp_path / "current", tmp_path / "legacy"
+        File(config_dir=legacy).set("a", 1)
+        config = File(config_dir=current, legacy_dir=legacy)
+
+        def fail(src: str, dst: Path) -> None:
+            raise PermissionError("replace")
+
+        monkeypatch.setattr(file, "_replace", fail)
+        with pytest.raises(PermissionError):
+            config.set("a", 2)
+        assert list(current.iterdir()) == []
+        assert File(config_dir=legacy).config == {"a": 1}
+        assert config.config == {"a": 1}
+
+    def test_missing_file(self, tmp_path: Path) -> None:
+        """Should load an empty config, and write nothing, when no file exists."""
+        assert File(config_dir=tmp_path / ".synnax").config == {}
+        assert list(tmp_path.iterdir()) == []
+
+    def test_unreadable_file(self, tmp_path: Path) -> None:
+        """Should name the file and the reason when the file cannot be read."""
+        # A directory at the path cannot be read as a file, on any platform or user.
+        (tmp_path / "config.json").mkdir()
+        with pytest.raises(ConfigurationError, match="Cannot read") as e:
+            File(config_dir=tmp_path)
+        assert str(tmp_path / "config.json") in str(e.value)
+        assert isinstance(e.value.__cause__, OSError)
+
+    @pytest.mark.parametrize("content", [b"{", b"\xff"])
+    def test_corrupt_file(self, content: bytes, tmp_path: Path) -> None:
+        """Should name the file when it is not valid JSON."""
+        (tmp_path / "config.json").write_bytes(content)
+        with pytest.raises(ConfigurationError, match="not valid JSON") as e:
+            File(config_dir=tmp_path)
+        assert str(tmp_path / "config.json") in str(e.value)
+
+    def test_failed_write_keeps_the_file(self, tmp_path: Path) -> None:
+        """Should leave the saved config whole, and no other file, when a write
+        fails.
+        """
+        File(config_dir=tmp_path).set("a", 1)
+        config = File(config_dir=tmp_path)
+        with pytest.raises(TypeError):
+            config.set("b", {"c": 2, "d": object()})
+        assert File(config_dir=tmp_path).config == {"a": 1}
+        assert [p.name for p in tmp_path.iterdir()] == ["config.json"]
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="Windows share modes")
+    def test_write_while_another_handle_is_open(self, tmp_path: Path) -> None:
+        """Should save once another process closes its brief handle on the file."""
+        config = File(config_dir=tmp_path)
+        config.set("a", 1)
+        # Python opens files without FILE_SHARE_DELETE, as a virus scanner does.
+        handle = open(tmp_path / "config.json", encoding="utf-8")
+        threading.Timer(0.05, handle.close).start()
+        config.set("a", 2)
+        assert File(config_dir=tmp_path).config == {"a": 2}
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
+    def test_write_keeps_the_mode(self, tmp_path: Path) -> None:
+        """Should keep the mode of the saved file."""
+        config = File(config_dir=tmp_path)
+        config.set("a", 1)
+        (tmp_path / "config.json").chmod(0o644)
+        config.set("a", 2)
+        assert (tmp_path / "config.json").stat().st_mode & 0o777 == 0o644
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="symlinks need a privilege")
+    def test_write_through_a_symlink(self, tmp_path: Path) -> None:
+        """Should write to the target of a symlinked file and keep the link."""
+        target = tmp_path / "dotfiles" / "config.json"
+        target.parent.mkdir()
+        target.write_text("{}", encoding="utf-8")
+        (tmp_path / "config.json").symlink_to(target)
+        File(config_dir=tmp_path).set("a", 1)
+        assert (tmp_path / "config.json").is_symlink()
+        assert json.loads(target.read_text(encoding="utf-8")) == {"a": 1}
+
+
 class TestLoadDesktopOptions:
-    def test_reads_the_desktop_file(self, desktop_file: Path) -> None:
-        """Should read the address and the API key that Synnax Desktop saved."""
+    @pytest.mark.parametrize("current", [True, False])
+    def test_reads_the_config_dir_then_the_home(
+        self, current: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should read the file in the config directory, or else in ~/.synnax."""
+        for k, v in home_env(tmp_path).items():
+            monkeypatch.setenv(k, v)
+        write_desktop_file(tmp_path / ".synnax" / "desktop.json", port=1)
+        if current:
+            write_desktop_file(config_dirs(local=True)[0] / "desktop.json", port=2)
+        opts = load_desktop_options(run=FakeHelper())
+        assert opts is not None
+        assert opts.port == (2 if current else 1)
+
+    def test_reads_a_newer_desktop_file_in_the_home(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should read ~/.synnax/desktop.json when Synnax Desktop 1.1 wrote it after
+        the file in the config directory.
+        """
+        for k, v in home_env(tmp_path).items():
+            monkeypatch.setenv(k, v)
+        current = config_dirs(local=True)[0] / "desktop.json"
+        legacy = tmp_path / ".synnax" / "desktop.json"
+        write_desktop_file(current, port=2)
+        write_desktop_file(legacy, port=1)
+        stamp = current.stat().st_mtime_ns
+        os.utime(legacy, ns=(stamp + 10**9, stamp + 10**9))
+        opts = load_desktop_options(run=FakeHelper())
+        assert opts is not None
+        assert opts.port == 1
+
+    def test_reads_the_home_when_the_config_dir_fails(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should read ~/.synnax when the file in the config directory cannot be
+        read.
+        """
+        for k, v in home_env(tmp_path).items():
+            monkeypatch.setenv(k, v)
+        write_desktop_file(tmp_path / ".synnax" / "desktop.json", port=1)
+        (config_dirs(local=True)[0] / "desktop.json").mkdir(parents=True)
+        opts = load_desktop_options(run=FakeHelper())
+        assert opts is not None
+        assert opts.port == 1
+
+    def test_reads_the_file_and_the_helper(self, desktop_file: Path) -> None:
+        """Should read the address from the file and the API key from the helper that
+        the file names.
+        """
         write_desktop_file(desktop_file, port=4321)
-        assert load_desktop_options(desktop_file) == Options(
+        helper = FakeHelper()
+        assert load_desktop_options(desktop_file, helper) == Options(
             host="127.0.0.1", port=4321, secure=False, api_key="syk_k_s"
         )
+        assert helper.paths == [HELPER]
+
+    def test_runs_a_real_helper(self, desktop_file: Path, tmp_path: Path) -> None:
+        """Should run the helper program and read the key that it prints."""
+        write_desktop_file(desktop_file, port=4321, helper=write_helper(tmp_path))
+        opts = load_desktop_options(desktop_file)
+        assert opts is not None
+        assert opts.api_key == "syk_k_s"
+
+    def test_reads_utf8_text(self, desktop_file: Path) -> None:
+        """Should decode the file as UTF-8 whatever the locale code page is."""
+        cert = "C:\\Users\\Zoë\\ca.pem"
+        desktop_file.parent.mkdir(parents=True, exist_ok=True)
+        desktop_file.write_bytes(
+            json.dumps(
+                {
+                    "host": "127.0.0.1",
+                    "port": 4321,
+                    "secure": True,
+                    "ca_cert": cert,
+                    "api_key_helper": str(HELPER),
+                },
+                ensure_ascii=False,
+            ).encode("utf-8")
+        )
+        opts = load_desktop_options(desktop_file, FakeHelper())
+        assert opts is not None
+        assert opts.ca_cert == cert
 
     def test_none_without_a_file(self, desktop_file: Path) -> None:
         """Should return None when Synnax Desktop saved nothing."""
-        assert load_desktop_options(desktop_file) is None
+        assert load_desktop_options(desktop_file, FakeHelper()) is None
+
+    def test_unreadable_file(self, desktop_file: Path) -> None:
+        """Should name the file and the reason when the file exists but cannot be
+        read.
+        """
+        # A directory at the path cannot be read as a file, on any platform or user.
+        desktop_file.mkdir()
+        with pytest.raises(ConfigurationError, match="Cannot read") as e:
+            load_desktop_options(desktop_file, FakeHelper())
+        assert str(desktop_file) in str(e.value)
+        assert isinstance(e.value.__cause__, OSError)
+
+    @pytest.mark.parametrize("content", [b"{", b"\xff"])
+    def test_corrupt_file(self, content: bytes, desktop_file: Path) -> None:
+        """Should name the file when it is not valid JSON."""
+        desktop_file.write_bytes(content)
+        with pytest.raises(ConfigurationError, match="not valid JSON") as e:
+            load_desktop_options(desktop_file, FakeHelper())
+        assert str(desktop_file) in str(e.value)
+
+    def test_older_file_with_a_key(self, desktop_file: Path) -> None:
+        """Should ask for a newer Synnax Desktop, and not read a key from the file."""
+        desktop_file.write_text(
+            json.dumps(
+                {"host": "127.0.0.1", "port": 1, "secure": False, "api_key": "syk_k"}
+            ),
+            encoding="utf-8",
+        )
+        with pytest.raises(ConfigurationError, match=OLD_DESKTOP_MSG):
+            load_desktop_options(desktop_file, FakeHelper())
+
+    def test_no_helper(self, desktop_file: Path) -> None:
+        """Should ask for a newer Synnax Desktop when the file names no helper."""
+        desktop_file.write_text(
+            json.dumps({"host": "127.0.0.1", "port": 1, "secure": False}),
+            encoding="utf-8",
+        )
+        with pytest.raises(ConfigurationError, match=NO_KEY_HELPER_MSG):
+            load_desktop_options(desktop_file, FakeHelper())
+
+    def test_missing_helper(self, desktop_file: Path, tmp_path: Path) -> None:
+        """Should say that Synnax Desktop is not running when its helper is gone."""
+        write_desktop_file(desktop_file, port=4321, helper=tmp_path / "missing")
+        with pytest.raises(Unreachable, match=DESKTOP_NOT_RUNNING_MSG) as e:
+            load_desktop_options(desktop_file)
+        assert e.value.target == "127.0.0.1:4321"
+
+    def test_helper_cannot_start(self, desktop_file: Path) -> None:
+        """Should name the helper when it exists but cannot start."""
+        write_desktop_file(desktop_file, port=4321)
+
+        def deny(path: Path) -> subprocess.CompletedProcess[str]:
+            raise PermissionError(13, "Permission denied")
+
+        with pytest.raises(ConfigurationError, match="Cannot run the key helper") as e:
+            load_desktop_options(desktop_file, deny)
+        assert str(HELPER) in str(e.value)
+
+    def test_failed_helper(self, desktop_file: Path) -> None:
+        """Should give the error line of a helper that fails."""
+        write_desktop_file(desktop_file, port=4321)
+        helper = FakeHelper(1, "", "Synnax Desktop has saved no API key.\n")
+        with pytest.raises(
+            ConfigurationError,
+            match="key helper of Synnax Desktop failed: Synnax Desktop has saved no",
+        ):
+            load_desktop_options(desktop_file, helper)
+
+    def test_helper_with_no_key(self, desktop_file: Path) -> None:
+        """Should fail when the helper exits with success and prints no key."""
+        write_desktop_file(desktop_file, port=4321)
+        with pytest.raises(ConfigurationError, match="printed no API key"):
+            load_desktop_options(desktop_file, FakeHelper(stdout="\n"))
+
+    def test_helper_times_out(self, desktop_file: Path) -> None:
+        """Should fail with advice when the helper does not exit."""
+        write_desktop_file(desktop_file, port=4321)
+        with pytest.raises(ConfigurationError, match="did not exit"):
+            load_desktop_options(desktop_file, time_out)
 
 
-class TestTryLoadOptions:
+ENV = {"SYNNAX_HOST": "core.lab", "SYNNAX_API_KEY": "syk_env"}
+
+
+class TestLoadEnvOptions:
+    def test_empty_without_variables(self) -> None:
+        """Should set nothing when no variable is set."""
+        assert load_env_options({}) == {}
+
+    def test_all_variables(self) -> None:
+        """Should read every variable."""
+        assert load_env_options(
+            {
+                **ENV,
+                "SYNNAX_PORT": "9091",
+                "SYNNAX_SECURE": "TRUE",
+                "SYNNAX_CA_CERT": "~/ca.crt",
+            }
+        ) == {
+            "host": "core.lab",
+            "api_key": "syk_env",
+            "port": 9091,
+            "secure": True,
+            "ca_cert": os.path.expanduser("~/ca.crt"),
+        }
+
+    def test_one_variable(self) -> None:
+        """Should read one variable without the others."""
+        assert load_env_options({"SYNNAX_API_KEY": "syk_env"}) == {"api_key": "syk_env"}
+
+    def test_strips_values(self) -> None:
+        """Should strip whitespace, such as the newline that ends a secret file."""
+        assert load_env_options(
+            {"SYNNAX_HOST": " core.lab\n", "SYNNAX_SECURE": "true "}
+        ) == {"host": "core.lab", "secure": True}
+
+    @pytest.mark.parametrize(
+        "name",
+        ["SYNNAX_HOST", "SYNNAX_PORT", "SYNNAX_API_KEY", "SYNNAX_SECURE"],
+    )
+    def test_blank_is_unset(self, name: str) -> None:
+        """Should treat a value of only whitespace as unset."""
+        assert load_env_options({name: "  "}) == {}
+
+    @pytest.mark.parametrize(
+        ("value", "secure"),
+        [("1", True), ("yes", True), ("0", False), ("false", False), ("no", False)],
+    )
+    def test_secure_values(self, value: str, secure: bool) -> None:
+        """Should read the true and false spellings of SYNNAX_SECURE."""
+        assert load_env_options({"SYNNAX_SECURE": value}) == {"secure": secure}
+
+    @pytest.mark.parametrize(
+        ("env", "message"),
+        [
+            ({"SYNNAX_PORT": "abc"}, "SYNNAX_PORT must be a port"),
+            ({"SYNNAX_PORT": "0"}, "SYNNAX_PORT must be a port"),
+            ({"SYNNAX_PORT": "65536"}, "SYNNAX_PORT must be a port"),
+            ({"SYNNAX_SECURE": "maybe"}, "SYNNAX_SECURE must be true or false"),
+        ],
+        ids=["port-text", "port-zero", "port-high", "secure"],
+    )
+    def test_invalid(self, env: dict[str, str], message: str) -> None:
+        """Should name the variable that is wrong."""
+        with pytest.raises(ValidationError, match=message):
+            load_env_options(env)
+
+
+SAVED = Options(
+    host="saved.lab",
+    port=1,
+    api_key="syk_saved",
+    secure=True,
+    ca_cert="/saved/ca.crt",
+)
+
+
+class TestLoadOptions:
+    @pytest.mark.parametrize(
+        ("field", "arg", "env", "expected"),
+        [
+            ("host", "arg.lab", {"SYNNAX_HOST": "env.lab"}, "arg.lab"),
+            ("host", None, {"SYNNAX_HOST": "env.lab"}, "env.lab"),
+            ("port", 1, {"SYNNAX_PORT": "2"}, 1),
+            ("port", None, {"SYNNAX_PORT": "2"}, 2),
+            ("port", None, {}, 9090),
+            ("api_key", "syk_arg", {"SYNNAX_API_KEY": "syk_env"}, "syk_arg"),
+            ("api_key", None, {"SYNNAX_API_KEY": "syk_env"}, "syk_env"),
+            ("secure", False, {"SYNNAX_SECURE": "true"}, False),
+            ("secure", None, {"SYNNAX_SECURE": "true"}, True),
+            ("secure", None, {"SYNNAX_SECURE": "false"}, False),
+            ("secure", None, {}, True),
+            ("ca_cert", "/arg.crt", {"SYNNAX_CA_CERT": "/env.crt"}, "/arg.crt"),
+            ("ca_cert", None, {"SYNNAX_CA_CERT": "/env.crt"}, "/env.crt"),
+            ("ca_cert", "", {"SYNNAX_CA_CERT": "/env.crt"}, "/env.crt"),
+            ("ca_cert", None, {}, None),
+        ],
+    )
+    def test_field_order(
+        self,
+        clusters: Clusters,
+        desktop_file: Path,
+        field: str,
+        arg: object,
+        env: dict[str, str],
+        expected: object,
+    ) -> None:
+        """Should take each field from the argument, then the variable, then the
+        default.
+        """
+        args: dict[str, Any] = {"host": "h", "api_key": "syk_k"}
+        args.pop(field, None)
+        if arg is not None:
+            args[field] = arg
+        opts, _ = load_options(
+            **args, env=env, clusters=clusters, desktop_file=desktop_file
+        )
+        assert getattr(opts, field) == expected
+
+    def test_host_in_code_with_env_key(
+        self, clusters: Clusters, desktop_file: Path
+    ) -> None:
+        """Should connect to the host in code with the key in SYNNAX_API_KEY."""
+        opts, embedded = load_options(
+            host="rig",
+            port=9090,
+            env={"SYNNAX_API_KEY": "syk_env"},
+            clusters=clusters,
+            desktop_file=desktop_file,
+        )
+        assert opts == Options(host="rig", port=9090, api_key="syk_env", secure=True)
+        assert not embedded
+
+    def test_password_replaces_env_key(
+        self, clusters: Clusters, desktop_file: Path
+    ) -> None:
+        """Should log in with the given username and password, not SYNNAX_API_KEY."""
+        opts, _ = load_options(
+            username="u",
+            password="p",
+            env=ENV,
+            clusters=clusters,
+            desktop_file=desktop_file,
+        )
+        assert (opts.username, opts.password, opts.api_key) == ("u", "p", "")
+
+    @pytest.mark.parametrize(
+        ("args", "env", "expected"),
+        [
+            ({}, {}, SAVED),
+            ({"port": 2}, {}, SAVED.model_copy(update={"port": 2})),
+            ({}, {"SYNNAX_PORT": "3"}, SAVED.model_copy(update={"port": 3})),
+            (
+                {"secure": False},
+                {},
+                SAVED.model_copy(update={"secure": False, "ca_cert": None}),
+            ),
+            (
+                {},
+                {"SYNNAX_SECURE": "false"},
+                SAVED.model_copy(update={"secure": False, "ca_cert": None}),
+            ),
+            (
+                {},
+                {"SYNNAX_SECURE": "true", "SYNNAX_CA_CERT": "/env.crt"},
+                SAVED.model_copy(update={"ca_cert": "/env.crt"}),
+            ),
+            (
+                {},
+                {"SYNNAX_CA_CERT": "/env.crt"},
+                SAVED.model_copy(update={"ca_cert": "/env.crt"}),
+            ),
+            (
+                {"ca_cert": "/arg.crt"},
+                {},
+                SAVED.model_copy(update={"ca_cert": "/arg.crt"}),
+            ),
+            (
+                {"api_key": "syk_arg"},
+                {},
+                SAVED.model_copy(update={"api_key": "syk_arg"}),
+            ),
+            (
+                {},
+                {"SYNNAX_API_KEY": "syk_env"},
+                SAVED.model_copy(update={"api_key": "syk_env"}),
+            ),
+            (
+                {"username": "u", "password": "p"},
+                {"SYNNAX_API_KEY": "syk_env"},
+                SAVED.model_copy(
+                    update={"api_key": "", "username": "u", "password": "p"}
+                ),
+            ),
+        ],
+        ids=[
+            "saved",
+            "port-arg",
+            "port-env",
+            "secure-arg",
+            "secure-env",
+            "tls-env",
+            "ca-cert-env",
+            "ca-cert-arg",
+            "key-arg",
+            "key-env",
+            "password-arg",
+        ],
+    )
+    def test_overrides_saved_core(
+        self,
+        clusters: Clusters,
+        desktop_file: Path,
+        args: dict[str, Any],
+        env: dict[str, str],
+        expected: Options,
+    ) -> None:
+        """Should let arguments and variables override the fields of the saved Core."""
+        clusters.set(Cluster(options=SAVED))
+        opts, _ = load_options(
+            **args, env=env, clusters=clusters, desktop_file=desktop_file
+        )
+        assert opts == expected
+
+    def test_password_login_replaced_by_env_key(
+        self, clusters: Clusters, desktop_file: Path
+    ) -> None:
+        """Should drop the saved username and password for SYNNAX_API_KEY."""
+        clusters.set(
+            Cluster(options=Options(host="h", port=1, username="u", password="p"))
+        )
+        opts, _ = load_options(
+            env={"SYNNAX_API_KEY": "syk_env"},
+            clusters=clusters,
+            desktop_file=desktop_file,
+        )
+        assert (opts.username, opts.password, opts.api_key) == ("", "", "syk_env")
+
+    @pytest.mark.parametrize("source", ["key", "password", "desktop"])
+    def test_saved_without_secure(
+        self, clusters: Clusters, desktop_file: Path, source: str
+    ) -> None:
+        """Should connect without TLS to a Core saved with no secure field."""
+        address = {"host": "h", "port": 1}
+        if source == "desktop":
+            desktop_file.write_text(
+                json.dumps({**address, "api_key_helper": str(HELPER)}),
+                encoding="utf-8",
+            )
+        elif source == "key":
+            clusters.internal.set("clusters.default", {"options": address})
+            clusters.keyring.set_password("synnax.api_key", "default@h:1", "syk_k")
+        else:
+            options = {**address, "username": "u"}
+            clusters.internal.set("clusters.default", {"options": options})
+            clusters.keyring.set_password("synnax", "default", "p")
+        opts, _ = load_options(
+            clusters=clusters,
+            desktop_file=desktop_file,
+            run_desktop_helper=FakeHelper(),
+        )
+        assert not opts.secure
+
+    @pytest.mark.parametrize(
+        ("args", "expected"),
+        [
+            ({"secure": True}, (True, None)),
+            ({"secure": False}, (False, None)),
+            ({"secure": True, "ca_cert": "/arg.crt"}, (True, "/arg.crt")),
+            ({"ca_cert": "/arg.crt"}, (True, "/arg.crt")),
+            ({}, (True, "/env.crt")),
+        ],
+        ids=["system-roots", "no-tls", "arg-cert", "arg-cert-alone", "env"],
+    )
+    def test_tls_from_one_source(
+        self,
+        clusters: Clusters,
+        desktop_file: Path,
+        args: dict[str, Any],
+        expected: tuple[bool, str | None],
+    ) -> None:
+        """Should take secure and ca_cert together from the first source that sets
+        one of them.
+        """
+        opts, _ = load_options(
+            host="h",
+            api_key="syk_k",
+            **args,
+            env={"SYNNAX_SECURE": "true", "SYNNAX_CA_CERT": "/env.crt"},
+            clusters=clusters,
+            desktop_file=desktop_file,
+        )
+        assert (opts.secure, opts.ca_cert) == expected
+
+    @pytest.mark.parametrize(
+        ("args", "env"),
+        [
+            ({"host": "h"}, {}),
+            ({}, {"SYNNAX_HOST": "h"}),
+            ({"host": "h", "password": "p"}, {}),
+        ],
+        ids=["host-arg", "host-env", "password-only"],
+    )
+    def test_no_credentials(
+        self,
+        clusters: Clusters,
+        desktop_file: Path,
+        args: dict[str, Any],
+        env: dict[str, str],
+    ) -> None:
+        """Should explain how to log in when no source gives credentials."""
+        with pytest.raises(ValidationError, match=NO_CREDENTIALS_MSG):
+            load_options(**args, env=env, clusters=clusters, desktop_file=desktop_file)
+
     def test_given_options(self, clusters: Clusters, desktop_file: Path) -> None:
         """Should use the given options, which Synnax Desktop did not save."""
         write_desktop_file(desktop_file, port=4321)
-        opts, embedded = try_load_options_if_none_provided(
-            host="h", port=1, clusters=clusters, desktop_file=desktop_file
+        opts, embedded = load_options(
+            host="h",
+            port=1,
+            api_key="syk_k",
+            clusters=clusters,
+            desktop_file=desktop_file,
         )
         assert (opts.host, opts.port, embedded) == ("h", 1, False)
 
@@ -81,7 +856,7 @@ class TestTryLoadOptions:
         as the CLI does.
         """
         write_desktop_file(desktop_file, port=4321)
-        _, embedded = try_load_options_if_none_provided(
+        _, embedded = load_options(
             host="127.0.0.1",
             port=4321,
             api_key="syk_k_s",
@@ -90,11 +865,31 @@ class TestTryLoadOptions:
         )
         assert embedded
 
+    def test_given_desktop_address_without_a_keychain(
+        self, clusters: Clusters, desktop_file: Path, tmp_path: Path
+    ) -> None:
+        """Should know the Synnax Desktop address from the file alone, with no keychain
+        and a key that differs from the saved one.
+        """
+        write_desktop_file(desktop_file, port=4321)
+        _, embedded = load_options(
+            host="127.0.0.1",
+            port=4321,
+            api_key="syk_other_s",
+            clusters=Clusters(File(config_dir=tmp_path / "empty"), NoKeychain()),
+            desktop_file=desktop_file,
+        )
+        assert embedded
+
     @pytest.mark.parametrize(
         "break_file",
         # A directory at the path cannot be read as a file, on any platform or user.
-        [lambda path: path.write_text("not json"), Path.mkdir],
-        ids=["malformed", "unreadable"],
+        [
+            lambda path: path.write_text("not json"),
+            lambda path: path.write_bytes(b"\xff"),
+            Path.mkdir,
+        ],
+        ids=["malformed", "not_utf8", "unreadable"],
     )
     def test_given_options_with_a_broken_desktop_file(
         self,
@@ -106,7 +901,7 @@ class TestTryLoadOptions:
         cannot be read.
         """
         break_file(desktop_file)
-        opts, embedded = try_load_options_if_none_provided(
+        opts, embedded = load_options(
             host="h",
             port=1,
             api_key="syk_k_s",
@@ -121,9 +916,7 @@ class TestTryLoadOptions:
         """Should use the login that `sy login` saved before the Desktop file."""
         clusters.set(Cluster(options=Options(host="h", port=1, api_key="syk_saved")))
         write_desktop_file(desktop_file, port=4321)
-        opts, embedded = try_load_options_if_none_provided(
-            clusters=clusters, desktop_file=desktop_file
-        )
+        opts, embedded = load_options(clusters=clusters, desktop_file=desktop_file)
         assert (opts.api_key, embedded) == ("syk_saved", False)
 
     def test_desktop_without_a_saved_login(
@@ -131,17 +924,132 @@ class TestTryLoadOptions:
     ) -> None:
         """Should use the Desktop file when `sy login` saved nothing."""
         write_desktop_file(desktop_file, port=4321)
-        opts, embedded = try_load_options_if_none_provided(
-            clusters=clusters, desktop_file=desktop_file
+        opts, embedded = load_options(
+            clusters=clusters,
+            desktop_file=desktop_file,
+            run_desktop_helper=FakeHelper(),
         )
         assert (opts.port, opts.api_key, embedded) == (4321, "syk_k_s", True)
 
-    def test_nothing_saved(self, clusters: Clusters, desktop_file: Path) -> None:
-        """Should explain how to connect when nothing is saved."""
-        with pytest.raises(ValidationError, match=NO_OPTIONS_MSG):
-            try_load_options_if_none_provided(
-                clusters=clusters, desktop_file=desktop_file
+    def test_env_host_before_saved_login(
+        self, clusters: Clusters, desktop_file: Path
+    ) -> None:
+        """Should not use a login or Synnax Desktop when SYNNAX_HOST is set."""
+        clusters.set(Cluster(options=SAVED))
+        write_desktop_file(desktop_file, port=4321)
+        opts, embedded = load_options(
+            env=ENV,
+            clusters=clusters,
+            desktop_file=desktop_file,
+        )
+        assert opts == Options(
+            host="core.lab", port=9090, api_key="syk_env", secure=True
+        )
+        assert not embedded
+
+    def test_saved_login_without_a_keychain(
+        self, tmp_path: Path, desktop_file: Path
+    ) -> None:
+        """Should fail, and not connect to Synnax Desktop, when the keychain that holds
+        a saved login is not available.
+        """
+        config = File(config_dir=tmp_path)
+        Clusters(config, MemoryKeyring()).set(
+            Cluster(options=Options(host="h", port=1, api_key="syk_saved"))
+        )
+        write_desktop_file(desktop_file, port=4321)
+        with pytest.raises(ConfigurationError, match=KEYCHAIN_UNAVAILABLE_MSG):
+            load_options(
+                clusters=Clusters(config, NoKeychain()), desktop_file=desktop_file
             )
+
+    def test_desktop_without_a_keychain(
+        self, tmp_path: Path, desktop_file: Path
+    ) -> None:
+        """Should get the key of Synnax Desktop from its helper when Python has no OS
+        keychain.
+        """
+        write_desktop_file(desktop_file, port=4321)
+        opts, _ = load_options(
+            clusters=Clusters(File(config_dir=tmp_path), NoKeychain()),
+            desktop_file=desktop_file,
+            run_desktop_helper=FakeHelper(),
+        )
+        assert opts.api_key == "syk_k_s"
+
+    @pytest.mark.parametrize(
+        ("args", "env"),
+        [
+            ({}, {}),
+            ({"port": 1, "api_key": "syk_k", "secure": True}, {}),
+            ({}, {"SYNNAX_PORT": "1", "SYNNAX_API_KEY": "syk_k"}),
+        ],
+        ids=["nothing", "args-without-host", "env-without-host"],
+    )
+    def test_no_host(
+        self,
+        clusters: Clusters,
+        desktop_file: Path,
+        args: dict[str, Any],
+        env: dict[str, str],
+    ) -> None:
+        """Should explain how to connect, without naming Synnax Desktop, when no source
+        gives a host and Synnax Desktop saved no file.
+        """
+        with pytest.raises(ValidationError) as e:
+            load_options(**args, env=env, clusters=clusters, desktop_file=desktop_file)
+        assert str(e.value) == (
+            "No host was given and no Core is saved. Give a host, set SYNNAX_HOST, or "
+            "log in with `sy login`."
+        )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX home directories")
+class TestHome:
+    def test_read_only_home(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should ask for a host, and write nothing, when the home is read-only."""
+        if sys.platform != "win32" and os.geteuid() == 0:
+            pytest.skip("root writes to a read-only directory")
+        for k, v in home_env(tmp_path).items():
+            monkeypatch.setenv(k, v)
+        tmp_path.chmod(0o500)
+        try:
+            with pytest.raises(ValidationError, match="SYNNAX_HOST"):
+                load_options()
+            assert list(tmp_path.iterdir()) == []
+        finally:
+            tmp_path.chmod(0o700)
+
+    def test_unknown_home(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should ask for SYNNAX_HOST, and write nothing, when the home is unknown."""
+        monkeypatch.delenv("HOME", raising=False)
+        monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+        monkeypatch.setattr("pwd.getpwuid", _no_passwd_entry)
+        monkeypatch.chdir(tmp_path)
+        with pytest.raises(ConfigurationError) as e:
+            load_options()
+        assert str(e.value) == NO_HOME_MSG
+        assert list(tmp_path.iterdir()) == []
+
+    def test_unknown_home_with_a_host(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should connect to a given host when the home is unknown."""
+        monkeypatch.delenv("HOME", raising=False)
+        monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+        monkeypatch.setattr("pwd.getpwuid", _no_passwd_entry)
+        monkeypatch.chdir(tmp_path)
+        opts, embedded = load_options(host="core.lab", api_key="syk_k")
+        assert opts == Options(host="core.lab", port=9090, api_key="syk_k", secure=True)
+        assert not embedded
+
+
+def _no_passwd_entry(uid: int) -> None:
+    raise KeyError(uid)
 
 
 class TestDesktopConnection:
@@ -150,9 +1058,79 @@ class TestDesktopConnection:
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = int(s.getsockname()[1])
-        write_desktop_file(tmp_path / ".synnax" / "desktop.json", port=port)
+        write_desktop_file(
+            tmp_path / ".synnax" / "desktop.json",
+            port=port,
+            helper=write_helper(tmp_path),
+        )
         # A fresh interpreter reads the home directory of the test.
-        env = {**os.environ, "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}
+        env = {
+            **{k: v for k, v in os.environ.items() if not k.startswith("SYNNAX_")},
+            **home_env(tmp_path),
+        }
+        script = "import synnax as sy\nsy.Synnax(max_retries=0)\n"
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert result.returncode != 0
+        assert DESKTOP_NOT_RUNNING_MSG in result.stderr
+
+    def test_reset(self, tmp_path: Path) -> None:
+        """Should not say that Synnax Desktop is not running when its Core accepts
+        the connection and then resets it.
+        """
+        listener = socket.create_server(("127.0.0.1", 0))
+
+        def reset() -> None:
+            conn, _ = listener.accept()
+            with conn:
+                conn.recv(1 << 16)
+                conn.setsockopt(
+                    socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0)
+                )
+
+        thread = threading.Thread(target=reset, daemon=True)
+        thread.start()
+        write_desktop_file(
+            tmp_path / ".synnax" / "desktop.json",
+            port=int(listener.getsockname()[1]),
+            helper=write_helper(tmp_path),
+        )
+        env = {
+            **{k: v for k, v in os.environ.items() if not k.startswith("SYNNAX_")},
+            **home_env(tmp_path),
+        }
+        with listener:
+            result = subprocess.run(
+                [sys.executable, "-c", "import synnax as sy; sy.Synnax(max_retries=0)"],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            thread.join(5)
+        assert result.returncode != 0
+        assert "Unreachable" in result.stderr
+        assert DESKTOP_NOT_RUNNING_MSG not in result.stderr
+
+
+class TestEnvConnection:
+    def test_synnax_reads_the_environment(self, tmp_path: Path) -> None:
+        """Should connect to the Core that the SYNNAX_* variables name."""
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = int(s.getsockname()[1])
+        env = {
+            **{k: v for k, v in os.environ.items() if not k.startswith("SYNNAX_")},
+            **home_env(tmp_path),
+            "SYNNAX_HOST": "127.0.0.1",
+            "SYNNAX_PORT": str(port),
+            "SYNNAX_API_KEY": "syk_env",
+        }
         result = subprocess.run(
             [sys.executable, "-c", "import synnax as sy; sy.Synnax(max_retries=0)"],
             env=env,
@@ -161,4 +1139,4 @@ class TestDesktopConnection:
             timeout=30,
         )
         assert result.returncode != 0
-        assert DESKTOP_NOT_RUNNING_MSG in result.stderr
+        assert f"127.0.0.1:{port}" in result.stderr

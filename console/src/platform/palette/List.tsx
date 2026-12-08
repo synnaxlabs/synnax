@@ -9,14 +9,35 @@
 
 import "@/platform/palette/List.css";
 
-import { type Component } from "@synnaxlabs/lyra/component";
+import type { Component } from "@synnaxlabs/lyra/component";
+import { context } from "@synnaxlabs/lyra/context";
+import { Dialog } from "@synnaxlabs/lyra/dialog";
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { Input } from "@synnaxlabs/lyra/input";
 import { List as Base } from "@synnaxlabs/lyra/list";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
-import { destructor, type record } from "@synnaxlabs/x";
-import { type MouseEvent, type ReactElement } from "react";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { destructor, type record, strings } from "@synnaxlabs/x";
+import { Fragment, type MouseEvent, type ReactElement, useRef } from "react";
 
 import { CSS } from "@/platform/css";
+
+const [Term, useTermContext] = context.create<string>({
+  defaultValue: "",
+  displayName: "Palette.Term",
+});
+
+/** @returns the search term without its prefix, or undefined when it is blank. */
+export const useTerm = (): string | undefined => {
+  const term = useTermContext().trim();
+  return term === "" ? undefined : term;
+};
+
+export interface PaneProps {
+  /** The key of the highlighted result. A new key mounts a new pane. */
+  itemKey: string;
+}
 
 export interface BaseListProps<E extends record.Keyed<string>>
   extends
@@ -29,6 +50,10 @@ export interface BaseListProps<E extends record.Keyed<string>>
   search: (term: string) => void;
   more?: () => void;
   inputPlaceholder: ReactElement;
+  /** Renders the details and actions of the highlighted result beside the list. */
+  pane?: Component.RenderProp<PaneProps>;
+  /** Renders the menu of a result. */
+  menu?: Menu.ContextMenuProps["menu"];
 }
 
 export interface ListProps<E extends record.Keyed<string>> extends Pick<
@@ -53,6 +78,31 @@ export const ListItem = ({ onSelect, itemKey, ...rest }: Select.ItemProps<string
   );
 };
 
+const ITEM_HEIGHT = 36;
+const DISPLAY_ITEMS = 10;
+
+interface PaneFrameProps {
+  pane: Component.RenderProp<PaneProps>;
+}
+
+const PaneFrame = ({ pane }: PaneFrameProps): ReactElement => {
+  const hovered = Select.useHovered<string>();
+  return (
+    <Flex.Box
+      y
+      gap={0}
+      className={CSS.cls(
+        CSS.BE("palette", "pane"),
+        hovered == null && CSS.BEM("palette", "pane", "empty"),
+      )}
+    >
+      {hovered != null && (
+        <Fragment key={hovered}>{pane({ itemKey: hovered })}</Fragment>
+      )}
+    </Flex.Box>
+  );
+};
+
 export const BaseList = <E extends record.Keyed<string>>({
   listItem,
   search,
@@ -62,43 +112,66 @@ export const BaseList = <E extends record.Keyed<string>>({
   emptyContent,
   onChange,
   value,
+  pane,
+  menu,
   ...rest
 }: BaseListProps<E>) => {
+  const menuProps = Menu.useContextMenu();
+  const { close } = Dialog.useContext();
+  // The search field keeps the focus while the palette is open, so the palette's
+  // commands beat the ones of the workspace behind it.
+  const inputRef = useRef<HTMLInputElement>(null);
   const handleSearch = (v: string) => {
     onChange(v);
-    if (v.startsWith(prefix)) v = v.slice(prefix.length);
-    search(v);
+    search(strings.trimPrefix(v, prefix));
   };
   return (
-    <Select.Frame<string, E>
-      {...rest}
-      onChange={destructor.NOOP}
-      onFetchMore={more}
-      itemHeight={36}
-      initialHover={0}
-      closeDialogOnSelect
-      virtual
-    >
-      <Input.Search
-        className={CSS.cls(CSS.BE("palette", "input"))}
-        placeholder={inputPlaceholder}
-        size="huge"
-        flush
-        onChange={handleSearch}
-        borderColor={8}
-        value={value}
-        autoComplete="off"
-        full="x"
-      />
-      <Base.Scroll
-        className={CSS.BE("palette", "list")}
-        bordered
-        borderColor={8}
-        displayItems={10}
-        animateHeight
-      >
-        <Base.Items emptyContent={emptyContent}>{listItem}</Base.Items>
-      </Base.Scroll>
-    </Select.Frame>
+    <Term value={strings.trimPrefix(value, prefix)}>
+      <Shortcut.Area active focus={inputRef}>
+        <Select.Frame<string, E>
+          {...rest}
+          onChange={destructor.NOOP}
+          onFetchMore={more}
+          itemHeight={ITEM_HEIGHT}
+          initialHover={0}
+          closeDialogOnSelect
+          virtual
+        >
+          {menu != null && (
+            <Menu.ContextMenu menu={menu} {...menuProps} onClick={close} />
+          )}
+          <Input.Search
+            ref={inputRef}
+            className={CSS.BE("palette", "input")}
+            placeholder={inputPlaceholder}
+            size="huge"
+            flush
+            bordered={false}
+            onChange={handleSearch}
+            value={value}
+            autoComplete="off"
+            full="x"
+          />
+          <Flex.Box
+            x
+            gap={0}
+            className={CSS.cls(
+              CSS.BE("palette", "body"),
+              pane != null && CSS.BEM("palette", "body", "paned"),
+            )}
+            onContextMenu={menu != null ? menuProps.open : undefined}
+          >
+            <Base.Scroll
+              className={CSS.BE("palette", "list")}
+              displayItems={pane == null ? DISPLAY_ITEMS : undefined}
+              animateHeight={pane == null}
+            >
+              <Base.Items emptyContent={emptyContent}>{listItem}</Base.Items>
+            </Base.Scroll>
+            {pane != null && <PaneFrame pane={pane} />}
+          </Flex.Box>
+        </Select.Frame>
+      </Shortcut.Area>
+    </Term>
   );
 };

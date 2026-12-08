@@ -7,7 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import re
 
 from examples.modbus import ModbusSim
 
@@ -55,12 +54,7 @@ class ConnectNetwork(ModbusCase):
 
         name = f"Toolbar server {random_name()}"
         devices.fill_connect(name=name, host=ModbusSim.host, port=CLOSED_PORT)
-        devices.modal.get_by_text(re.compile("Failed to connect")).wait_for(
-            state="visible", timeout=15000
-        )
-        assert self.client.devices.retrieve(name=name, ignore_not_found=True) is None, (
-            f"'{name}' should not exist after a failed connection"
-        )
+        self.assert_connect_failed(name)
 
         devices.fill_connect(name=name, host=ModbusSim.host, port=ModbusSim.port)
         devices.modal.wait_for(state="hidden", timeout=15000)

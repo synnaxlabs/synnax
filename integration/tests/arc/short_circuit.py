@@ -33,7 +33,12 @@ Phase 2: ss_temp_a=400
 import threading
 
 import synnax as sy
-from framework.utils import create_indexed_pair, create_virtual_channel
+from framework.utils import (
+    create_indexed_channel,
+    create_indexed_pair,
+    create_time_index,
+    create_virtual_channel,
+)
 from synnax.telem import SampleValue
 from tests.arc.arc import ArcCase
 from x.telem import to_int
@@ -52,7 +57,8 @@ sequence main {
         0 -> ss_sim_stage
         1 -> ss_heater_cmd
         // Priority is declaration order, not statement size.
-        interval(1s) -> (ss_temp_a > 290 and ss_temp_b > 290) -> noop() -> noop() -> noop() => off
+        interval(1s) -> (ss_temp_a > 290 and ss_temp_b > 290)
+            -> noop() -> noop() -> noop() => off
         interval(1s) -> ss_temp_b > 300 => pause
     }
     stage pause {
@@ -69,7 +75,7 @@ sequence main {
         ss_start_cmd => on
     }
 }
-"""  # noqa: E501
+"""
 
 
 class ChannelCollector:
@@ -148,23 +154,19 @@ class ShortCircuit(ArcCase):
 
         create_virtual_channel(client, "ss_heater_cmd", data_type=sy.DataType.UINT8)
 
-        self.ss_sensor_time = client.channels.create(
-            name="ss_sensor_time",
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
+        self.ss_sensor_time = create_time_index(client, "ss_sensor_time")
 
-        client.channels.create(
-            name="ss_temp_a",
-            index=self.ss_sensor_time.key,
+        create_indexed_channel(
+            client,
+            "ss_temp_a",
             data_type=sy.DataType.FLOAT32,
-            retrieve_if_name_exists=True,
+            index_key=self.ss_sensor_time.key,
         )
-        client.channels.create(
-            name="ss_temp_b",
-            index=self.ss_sensor_time.key,
+        create_indexed_channel(
+            client,
+            "ss_temp_b",
             data_type=sy.DataType.FLOAT32,
-            retrieve_if_name_exists=True,
+            index_key=self.ss_sensor_time.key,
         )
 
         super().setup()
@@ -180,7 +182,7 @@ class ShortCircuit(ArcCase):
         collector = ChannelCollector(client=self.client, channels=stream_channels)
         with collector as collected:
             with self.client.open_writer(
-                start=sy.TimeStamp.now(),
+                start=sy.Timestamp.now(),
                 channels=["ss_sensor_time", "ss_temp_a", "ss_temp_b"],
                 name="Short Circuit Sensor Writer",
             ) as self._sensor_writer:
@@ -198,7 +200,7 @@ class ShortCircuit(ArcCase):
         self._assert_loop_writes(collected)
 
     def _write_sensors(self) -> None:
-        now = sy.TimeStamp.now()
+        now = sy.Timestamp.now()
         self._sensor_writer.write(
             {
                 "ss_sensor_time": now,

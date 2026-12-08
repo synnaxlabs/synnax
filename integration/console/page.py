@@ -11,17 +11,16 @@ import os
 from typing import Literal, Self
 
 from playwright.sync_api import (
-    Error as PlaywrightError,
     FloatRect,
     Locator,
     Page,
-    TimeoutError as PlaywrightTimeoutError,
     ViewportSize,
 )
 from pydantic import JsonValue
 
 import synnax as sy
 from console.layout import LayoutClient
+from console.notifications import click_past
 from framework.utils import read_json_object, read_latest_value
 
 PageType = (
@@ -41,6 +40,10 @@ PageType = (
         "mqtt_read",
         "mqtt_write",
         "mqtt_sparkplug_edge",
+        "kafka_read",
+        "kafka_write",
+        "tcp_read",
+        "tcp_write",
     ]
 )
 
@@ -63,6 +66,10 @@ _PAGE_LABELS: dict[PageType, str] = {
     "mqtt_read": "MQTT read task",
     "mqtt_write": "MQTT write task",
     "mqtt_sparkplug_edge": "Sparkplug edge node",
+    "kafka_read": "Kafka read task",
+    "kafka_write": "Kafka write task",
+    "tcp_read": "TCP read task",
+    "tcp_write": "TCP write task",
 }
 
 
@@ -119,24 +126,13 @@ class ConsolePage:
     ) -> None:
         """Initialize a page wrapper around an existing UI page.
 
-        IMPORTANT: This constructor wraps an existing page that has already been created
-        in the Console UI via Playwright automation. It does NOT create a new page.
-
-        The separation exists because:
-        - UI page creation: Handled by project.create_page() which clicks buttons
-          and interacts with the Console UI via Playwright
-        - Python wrapper creation: This constructor creates a Python object that
-          provides programmatic access to the already-existing UI page
-
-        Think of this as "wrapping" or "binding" to an existing UI element, similar to
-        how Playwright locators bind to DOM elements.
+        The page must already be open in the Console UI: PagesClient.create() or
+        PagesClient.open() opens it, and this constructor only binds to it.
 
         :param layout: LayoutClient for UI operations (includes notifications)
         :param client: Synnax client instance
         :param page_name: Name of the existing page to wrap
-        :param pane_locator: Playwright locator for the page's pane element. This
-            locator identifies which UI page this Python object represents. Must be
-            provided when creating the wrapper.
+        :param pane_locator: Playwright locator for the pane of the page.
         """
         self.client = client
         self.page = layout.page
@@ -148,7 +144,6 @@ class ConsolePage:
         self.tree = layout.tree
 
     def _get_tab(self) -> Locator:
-        """Get the tab locator for this page."""
         return self.layout.get_tab(self.page_name)
 
     def close(self) -> None:
@@ -188,19 +183,17 @@ class ConsolePage:
         self.page_name = new_name
 
     def _dblclick_canvas(self) -> None:
-        """Double click on canvas."""
         if self.pane_locator and self.pane_locator.count() > 0:
             self.pane_locator.dblclick()
 
     def _click_canvas(self) -> None:
-        """Single click on canvas."""
         if self.pane_locator and self.pane_locator.count() > 0:
             self.pane_locator.click()
 
     def _initialize_from_project(self, tab_locator: Locator, page_id: str) -> None:
         """Initialize page after project creates it.
 
-        This is called by project after create_page() to set up the page instance.
+        PagesClient.create() calls this to set up the page instance.
         """
         self.tab_locator = tab_locator
         self.id = page_id
@@ -259,12 +252,10 @@ class ConsolePage:
         if not self.tab_locator:
             raise RuntimeError("No tab locator available for moving")
 
-        # Get the tab's current position
         tab_box = self.tab_locator.bounding_box()
         if not tab_box:
             raise RuntimeError("Could not get tab bounding box")
 
-        # Calculate drop position based on viewport and direction
         viewport_size = self.page.viewport_size
         if not viewport_size:
             raise RuntimeError("Could not get viewport size")
@@ -278,15 +269,14 @@ class ConsolePage:
         """Calculate the drop position based on direction and viewport."""
         width, height = viewport_size["width"], viewport_size["height"]
 
-        # Define drop zones near the edges for split pane creation
-        margin_tb = 200  # Distance from edge to trigger split
-        margin_lr = 100  # Distance from edge to trigger split
+        # A drop this close to an edge splits the pane.
+        margin_tb = 200
+        margin_lr = 100
         positions = {
             "left": (margin_lr, height // 2),
             "right": (width - margin_lr, height // 2),
             "top": (width // 2, margin_tb),
             "bottom": (width // 2, height - margin_tb),
-            # Corner positions
             "top-left": (margin_lr, margin_tb),
             "top-right": (width - margin_lr, margin_tb),
             "bottom-left": (margin_lr, height - margin_tb),
@@ -299,17 +289,14 @@ class ConsolePage:
         self, tab_box: FloatRect, drop_x: float, drop_y: float
     ) -> None:
         """Perform the actual drag and drop operation."""
-        # Start position (center of tab)
         start_x = tab_box["x"] + tab_box["width"] / 2
         start_y = tab_box["y"] + tab_box["height"] / 2
 
-        # Perform drag and drop
         self.page.mouse.move(start_x, start_y)
         self.page.mouse.down()
         self.page.mouse.move(drop_x, drop_y, steps=10)
         sy.sleep(200 * sy.TimeSpan.MILLISECOND)
         self.page.mouse.up()
-        # Wait for the UI
         sy.sleep(500 * sy.TimeSpan.MILLISECOND)
 
     def get_title(self) -> str:
@@ -328,11 +315,7 @@ class ConsolePage:
         """
         self.layout.show_visualization_toolbar()
         link_button = self.page.get_by_role("button", name="Copy link", exact=True)
-        try:
-            self.notifications.close_all()
-            link_button.click(timeout=5000)
-        except (PlaywrightTimeoutError, PlaywrightError):
-            link_button.dispatch_event("click")
+        click_past(link_button)
         return self.layout.read_clipboard()
 
     def export_json(self) -> dict[str, JsonValue]:
@@ -348,11 +331,7 @@ class ConsolePage:
         )
 
         with self.page.expect_download(timeout=5000) as download_info:
-            try:
-                self.notifications.close_all()
-                export_button.click(timeout=5000)
-            except (PlaywrightTimeoutError, PlaywrightError):
-                export_button.dispatch_event("click")
+            click_past(export_button)
 
         download = download_info.value
         save_path = str(self.layout.results_dir / f"{self.page_name}.json")

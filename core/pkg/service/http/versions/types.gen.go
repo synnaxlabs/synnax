@@ -11,125 +11,65 @@
 
 package versions
 
-import "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
-
-// Method is the HTTP method used when requesting an endpoint.
-type Method = v4.Method
-
-const (
-	// MethodGet reads a resource.
-	MethodGet Method = v4.MethodGet
-	// MethodHead reads the headers of a resource, with no body.
-	MethodHead Method = v4.MethodHead
-	// MethodPost submits data to a resource.
-	MethodPost Method = v4.MethodPost
-	// MethodPut replaces a resource.
-	MethodPut Method = v4.MethodPut
-	// MethodDelete removes a resource.
-	MethodDelete Method = v4.MethodDelete
-	// MethodPatch changes part of a resource.
-	MethodPatch Method = v4.MethodPatch
-	// MethodOptions asks which communication options a resource supports.
-	MethodOptions Method = v4.MethodOptions
-	// MethodTrace asks the server to echo the request it receives.
-	MethodTrace Method = v4.MethodTrace
-	// MethodConnect opens a tunnel to the server.
-	MethodConnect Method = v4.MethodConnect
-)
-
-// TimeFormat is the encoding of a timestamp value within a JSON body.
-type TimeFormat = v4.TimeFormat
-
-const (
-	// TimeFormatISO8601 is an ISO 8601 string.
-	TimeFormatISO8601 TimeFormat = v4.TimeFormatISO8601
-	// TimeFormatUnixSec is a count of seconds since the Unix epoch.
-	TimeFormatUnixSec TimeFormat = v4.TimeFormatUnixSec
-	// TimeFormatUnixMs is a count of milliseconds since the Unix epoch.
-	TimeFormatUnixMs TimeFormat = v4.TimeFormatUnixMs
-	// TimeFormatUnixUs is a count of microseconds since the Unix epoch.
-	TimeFormatUnixUs TimeFormat = v4.TimeFormatUnixUs
-	// TimeFormatUnixNs is a count of nanoseconds since the Unix epoch.
-	TimeFormatUnixNs TimeFormat = v4.TimeFormatUnixNs
-)
-
-// Header is a single HTTP header sent with a request.
-type Header = v4.Header
-
-// QueryParam is a single URL query parameter sent with a request.
-type QueryParam = v4.QueryParam
-
-// EnumEntry maps a string label in a JSON body to a numeric channel value for
-// enum-style parsing (e.g. "ON" -> 1, "OFF" -> 0).
-type EnumEntry = v4.EnumEntry
+import "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 
 // ReadField is a single value extracted from an endpoint's JSON response.
-type ReadField = v4.ReadField
+type ReadField = v5.ReadField
 
 // ReadEndpoint is a single HTTP endpoint polled by a read task.
-type ReadEndpoint = v4.ReadEndpoint
+type ReadEndpoint = v5.ReadEndpoint
 
 // ReadConfig configures an HTTP read task, which polls one or more endpoints on an HTTP
 // server device and writes extracted JSON values to Synnax channels.
-type ReadConfig = v4.ReadConfig
-
-// JSONType is the JSON type a channel value is serialized as in a request body.
-type JSONType = v4.JSONType
-
-const (
-	// JSONTypeNumber writes the value as a JSON number.
-	JSONTypeNumber JSONType = v4.JSONTypeNumber
-	// JSONTypeString writes the value as a JSON string.
-	JSONTypeString JSONType = v4.JSONTypeString
-	// JSONTypeBoolean writes the value as a JSON boolean.
-	JSONTypeBoolean JSONType = v4.JSONTypeBoolean
-)
-
-// GeneratorType is the kind of value produced for a generated write field.
-type GeneratorType = v4.GeneratorType
-
-const (
-	// GeneratorTypeUUID produces a new UUID for each request.
-	GeneratorTypeUUID GeneratorType = v4.GeneratorTypeUUID
-	// GeneratorTypeTimestamp produces the time of the request.
-	GeneratorTypeTimestamp GeneratorType = v4.GeneratorTypeTimestamp
-)
+type ReadConfig = v5.ReadConfig
 
 // ChannelField is the command channel value placed into a write endpoint's body.
-type ChannelField = v4.ChannelField
+type ChannelField = v5.ChannelField
 
 // BaseWriteField carries the fields every write body field shares.
-type BaseWriteField = v4.BaseWriteField
+type BaseWriteField = v5.BaseWriteField
 
 // WriteField is an additional body field on a write endpoint. The type field selects
 // whether the value is fixed or generated per request.
-type WriteField = v4.WriteField
+type WriteField = v5.WriteField
 
 // WriteFieldVariant is implemented by every WriteField variant.
-type WriteFieldVariant = v4.WriteFieldVariant
+type WriteFieldVariant = v5.WriteFieldVariant
 
 // WriteFieldType is the "type" value that selects a variant of WriteField.
-type WriteFieldType = v4.WriteFieldType
+type WriteFieldType = v5.WriteFieldType
 
 const (
 	// StaticWriteFieldType places a fixed value in the request body.
-	StaticWriteFieldType WriteFieldType = v4.StaticWriteFieldType
+	StaticWriteFieldType WriteFieldType = v5.StaticWriteFieldType
 	// GeneratedWriteFieldType places a freshly generated UUID or timestamp in the body.
-	GeneratedWriteFieldType WriteFieldType = v4.GeneratedWriteFieldType
+	GeneratedWriteFieldType WriteFieldType = v5.GeneratedWriteFieldType
 )
 
 // StaticWriteField places a fixed value in the request body.
-type StaticWriteField = v4.StaticWriteField
+type StaticWriteField = v5.StaticWriteField
 
 // GeneratedWriteField places a freshly generated UUID or timestamp in the body.
-type GeneratedWriteField = v4.GeneratedWriteField
+type GeneratedWriteField = v5.GeneratedWriteField
 
 // WriteEndpoint is a single HTTP endpoint written to by a write task.
-type WriteEndpoint = v4.WriteEndpoint
+type WriteEndpoint = v5.WriteEndpoint
 
 // WriteConfig configures an HTTP write task, which sends an HTTP request whenever a
 // value is written to an endpoint's command channel.
-type WriteConfig = v4.WriteConfig
+type WriteConfig = v5.WriteConfig
 
 // ScanConfig configures an HTTP scan task.
-type ScanConfig = v4.ScanConfig
+type ScanConfig = v5.ScanConfig
+
+// InlineEndpoint is an endpoint from before ICDs, which held its fields inline.
+type InlineEndpoint = v5.InlineEndpoint
+
+// InlineRead holds the fields of a read config from before ICDs.
+type InlineRead = v5.InlineRead
+
+// InlineWriteEndpoint is a write endpoint from before ICDs, which held its body inline.
+type InlineWriteEndpoint = v5.InlineWriteEndpoint
+
+// InlineWrite holds the bodies of a write config from before ICDs.
+type InlineWrite = v5.InlineWrite

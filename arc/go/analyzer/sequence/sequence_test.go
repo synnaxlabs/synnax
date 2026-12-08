@@ -10,11 +10,15 @@
 package sequence_test
 
 import (
+	"fmt"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/sequence"
+	"github.com/synnaxlabs/arc/analyzer/testutil"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
@@ -296,7 +300,8 @@ var _ = Describe("Sequence Analyzer", func() {
 			`),
 		)
 
-		DescribeTable("Invalid",
+		DescribeTable(
+			"Invalid",
 			func(bCtx SpecContext, source, expectedError string) {
 				Expect(
 					analyzeAndExpectError(bCtx, source),
@@ -346,6 +351,52 @@ var _ = Describe("Sequence Analyzer", func() {
 					}
 				}
 			`, "conflicts with existing variable"),
+			Entry("a top-level variable after a sequence that declares it", `
+				sequence main {
+					limit := 1.0
+				}
+				limit := 5.0
+			`, "name limit conflicts with existing variable"),
+			Entry("a top-level variable after a nested stage that declares it", `
+				sequence main {
+					stage s1 {
+						limit := 1.0
+					}
+				}
+				limit := 5.0
+			`, "name limit conflicts with existing variable"),
+			Entry("a top-level variable after a top-level stage that declares it", `
+				stage s1 {
+					limit := 1.0
+				}
+				limit := 5.0
+			`, "name limit conflicts with existing variable"),
+			Entry("a sequence variable after a stage that declares it", `
+				sequence main {
+					stage s1 {
+						limit := 1.0
+					}
+					limit := 5.0
+				}
+			`, "name limit conflicts with existing variable"),
+			Entry("a sequence variable after a nested sequence that declares it", `
+				sequence main {
+					sequence inner {
+						limit := 1.0
+					}
+					limit := 5.0
+				}
+			`, "name limit conflicts with existing variable"),
+			Entry("a stage variable after a nested sequence that declares it", `
+				sequence main {
+					stage s1 {
+						sequence inner {
+							limit := 1.0
+						}
+						limit := 5.0
+					}
+				}
+			`, "name limit conflicts with existing variable"),
 			Entry("referencing a variable declared in a sibling sequence", `
 				sequence a {
 					x := 1
@@ -414,7 +465,7 @@ var _ = Describe("Sequence Analyzer", func() {
 					stage s1 {
 					}
 				}
-			`, "compound and indexed assignment"),
+			`, "compound assignment to a variable is not supported"),
 			Entry("reassigning a bare channel with '='", `
 				sequence main {
 					stage s1 {
@@ -663,6 +714,26 @@ var _ = Describe("Sequence Analyzer", func() {
 			`),
 		)
 
+		It(
+			"Should give a named inline routing case body its code",
+			func(bCtx SpecContext) {
+				ast := MustSucceed(parser.Parse(`
+				sequence main {
+					stage hold {
+						start_cmd -> select() -> {
+							true: stage my_stage { 1 -> abort_btn }
+						}
+					}
+				}
+			`))
+				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
+				analyzer.AnalyzeProgram(ctx)
+				Expect(*ctx.Diagnostics).ToNot(BeEmpty())
+				Expect((*ctx.Diagnostics)[0].Code).
+					To(Equal(codes.NamedInlineBody.Code))
+			},
+		)
+
 		DescribeTable("Should reject named inline routing case bodies",
 			func(bCtx SpecContext, source, expectedError string) {
 				msg := analyzeAndExpectError(bCtx, source)
@@ -676,7 +747,7 @@ var _ = Describe("Sequence Analyzer", func() {
 						}
 					}
 				}
-			`, `inline routing case body stages must be anonymous; remove name "my_stage"`),
+			`, `an inline stage or sequence cannot have a name`),
 			Entry("named inline sequence", `
 				sequence main {
 					stage hold {
@@ -685,7 +756,43 @@ var _ = Describe("Sequence Analyzer", func() {
 						}
 					}
 				}
-			`, `inline routing case body sequences must be anonymous; remove name "my_seq"`),
+			`, `an inline stage or sequence cannot have a name`),
+		)
+		DescribeTable(
+			"Should give a fix that removes the name of an inline routing case body",
+			func(bCtx SpecContext, body, fixed string) {
+				const format = "sequence main {\n    stage hold {\n" +
+					"        start_cmd -> select() -> { true: %s }\n    }\n}\n"
+				source := fmt.Sprintf(format, body)
+				ctx := context.NewRoot(
+					bCtx,
+					MustSucceed(parser.Parse(source)),
+					NewRoot(nil, resolver...),
+				)
+				analyzer.AnalyzeProgram(ctx)
+				Expect(*ctx.Diagnostics).ToNot(BeEmpty())
+				fixes := (*ctx.Diagnostics)[0].Fixes
+				Expect(fixes).To(HaveLen(1))
+				Expect(fixes[0].Title).To(Equal("Remove name"))
+				Expect(
+					testutil.ApplyFix(source, fixes[0]),
+				).To(Equal(fmt.Sprintf(format, fixed)))
+			},
+			Entry(
+				"stage",
+				"stage my_stage { 1 -> abort_btn }",
+				"stage { 1 -> abort_btn }",
+			),
+			Entry(
+				"sequence",
+				"sequence my_seq { 1 -> abort_btn }",
+				"sequence { 1 -> abort_btn }",
+			),
+			Entry(
+				"name on the line before the body",
+				"stage my_stage\n{ 1 -> abort_btn }",
+				"stage { 1 -> abort_btn }",
+			),
 		)
 	})
 
@@ -769,26 +876,339 @@ var _ = Describe("Sequence Analyzer", func() {
 						start_cmd -> stage my_stage { 1 -> abort_btn }
 					}
 				}
-			`, `inline routing case body stages must be anonymous; remove name "my_stage"`),
+			`, `an inline stage or sequence cannot have a name`),
 			Entry("named inline sequence", `
 				sequence main {
 					stage hold {
 						start_cmd -> sequence my_seq { 1 -> abort_btn }
 					}
 				}
-			`, `inline routing case body sequences must be anonymous; remove name "my_seq"`),
+			`, `an inline stage or sequence cannot have a name`),
 		)
 	})
 
 	Describe("RejectReactiveAssignment", func() {
-		It("Should point the assignment at a flow write", func() {
-			stmt := MustSucceed(parser.ParseStatement("valve = 1"))
-			var diag diagnostics.Diagnostics
-			sequence.RejectReactiveAssignment(&diag, stmt.Assignment())
+		channelOf := func(value types.Type) *symbol.Symbol {
+			return &symbol.Symbol{
+				Name: "valve",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(value),
+			}
+		}
+		variableOf := func(value types.Type) *symbol.Symbol {
+			return &symbol.Symbol{Name: "total", Kind: symbol.KindVariable, Type: value}
+		}
+		reject := func(
+			bCtx SpecContext,
+			source string,
+			target *symbol.Symbol,
+			module bool,
+		) diagnostics.Diagnostics {
+			GinkgoHelper()
+			stmt := MustSucceed(parser.ParseStatement(source))
+			ctx := context.NewRoot(bCtx, stmt.Assignment(), nil).WithModule(module)
+			sequence.RejectReactiveAssignment(ctx, target)
+			return *ctx.Diagnostics
+		}
+
+		It("Should point the assignment at a flow write", func(bCtx SpecContext) {
+			diag := reject(bCtx, "valve = 1", channelOf(types.I64()), false)
 			Expect(diag).To(HaveLen(1))
 			Expect(diag[0].Message).
-				To(Equal("use '<value> -> valve' to write to 'valve'"))
+				To(Equal("invalid assignment: use '<value> -> valve' to write to 'valve'"))
 		})
+
+		DescribeTable(
+			"Should give a fix that changes the assignment to a flow write",
+			func(bCtx SpecContext, source string, target *symbol.Symbol, fixed string) {
+				diag := reject(bCtx, source, target, false)
+				Expect(diag).To(HaveLen(1))
+				Expect(diag[0].Fixes).To(HaveLen(1))
+				Expect(diag[0].Fixes[0].Title).To(Equal("Change to `" + fixed + "`"))
+				Expect(testutil.ApplyFix(source, diag[0].Fixes[0])).To(Equal(fixed))
+			},
+			Entry("literal", "valve = 1", channelOf(types.I64()), "1 -> valve"),
+			Entry(
+				"expression",
+				"valve = level + 1",
+				channelOf(types.I64()),
+				"level + 1 -> valve",
+			),
+			Entry(
+				"compound assignment",
+				"total += 1",
+				variableOf(types.I64()),
+				"total + 1 -> total",
+			),
+			Entry(
+				"compound with a call",
+				"total -= f(1)",
+				variableOf(types.I64()),
+				"total - f(1) -> total",
+			),
+			Entry(
+				"compound with an index",
+				"total %= a[0]",
+				variableOf(types.I64()),
+				"total % a[0] -> total",
+			),
+			Entry(
+				"compound with an expression",
+				"total *= level + 1",
+				variableOf(types.I64()),
+				"total * (level + 1) -> total",
+			),
+			Entry(
+				"compound with a sign",
+				"total /= -2",
+				variableOf(types.I64()),
+				"total / (-2) -> total",
+			),
+			Entry(
+				"compound with parentheses",
+				"total -= (level + 1)",
+				variableOf(types.I64()),
+				"total - (level + 1) -> total",
+			),
+			Entry(
+				"compound division of a float",
+				"total /= 2.0",
+				variableOf(types.F64()),
+				"total / 2.0 -> total",
+			),
+			Entry(
+				"compound addition to a string",
+				`total += "!"`,
+				variableOf(types.String()),
+				`total + "!" -> total`,
+			),
+		)
+
+		DescribeTable("Should give no fix",
+			func(bCtx SpecContext, source string, target *symbol.Symbol, module bool) {
+				diag := reject(bCtx, source, target, module)
+				Expect(diag).To(HaveLen(1))
+				Expect(diag[0].Fixes).To(BeEmpty())
+			},
+			Entry("indexed assignment", "valve[0] = 1", channelOf(types.I64()), false),
+			Entry(
+				"indexed compound assignment",
+				"total[0] += 1",
+				variableOf(types.Series(types.I64())),
+				false,
+			),
+			Entry("assignment in a module", "valve = 1", channelOf(types.I64()), true),
+			Entry(
+				"compound assignment in a module",
+				"total += 1",
+				variableOf(types.I64()),
+				true,
+			),
+			Entry(
+				"compound assignment to a channel",
+				"valve += 1",
+				channelOf(types.I64()),
+				false,
+			),
+			Entry(
+				"compound assignment to a channel alias",
+				"total += 1",
+				variableOf(types.Chan(types.I64())),
+				false,
+			),
+			Entry("modulo of a float", "total %= 2.0", variableOf(types.F64()), false),
+			Entry(
+				"modulo of a 32-bit float",
+				"total %= 2.0",
+				variableOf(types.F32()),
+				false,
+			),
+			Entry(
+				"subtraction from a string",
+				`total -= "!"`,
+				variableOf(types.String()),
+				false,
+			),
+			Entry(
+				"compound assignment to a bool",
+				"total += true",
+				variableOf(types.Bool()),
+				false,
+			),
+			Entry(
+				"compound assignment to a series",
+				"total += 1.0",
+				variableOf(types.Series(types.F64())),
+				false,
+			),
+		)
+
+		It("Should give no fix at the top level of a module", func(bCtx SpecContext) {
+			ctx := context.NewRoot(
+				bCtx,
+				MustSucceed(parser.Parse("pressure = 1.0\n")),
+				NewRoot(nil, resolver...),
+			).WithModule(true)
+			analyzer.AnalyzeProgram(ctx)
+			Expect(*ctx.Diagnostics).To(HaveLen(1))
+			Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.AssignmentTarget.Code))
+			Expect((*ctx.Diagnostics)[0].Fixes).To(BeEmpty())
+		})
+
+		DescribeTable(
+			"Should give a fix that makes the program valid",
+			func(bCtx SpecContext, format, assignment, write string) {
+				source := fmt.Sprintf(format, assignment)
+				ctx := context.NewRoot(
+					bCtx,
+					MustSucceed(parser.Parse(source)),
+					NewRoot(nil, resolver...),
+				)
+				analyzer.AnalyzeProgram(ctx)
+				Expect(*ctx.Diagnostics).To(HaveLen(1))
+				fixes := (*ctx.Diagnostics)[0].Fixes
+				Expect(fixes).To(HaveLen(1))
+				fixed := testutil.ApplyFix(source, fixes[0])
+				Expect(fixed).To(Equal(fmt.Sprintf(format, write)))
+				analyzeAndExpectSuccess(bCtx, fixed)
+			},
+			Entry(
+				"channel in a stage",
+				"sequence main {\n    stage s1 {\n        %s\n    }\n}\n",
+				"pressure = 1.0",
+				"1.0 -> pressure",
+			),
+			Entry(
+				"channel alias in a sequence",
+				"sequence main {\n    p := pressure\n    %s\n    stage s {\n    }\n}\n",
+				"p = 5.0",
+				"5.0 -> p",
+			),
+			Entry(
+				"channel at the top level",
+				"%s\n",
+				"pressure = 1.0",
+				"1.0 -> pressure",
+			),
+			Entry(
+				"compound assignment to a variable in a stage",
+				"sequence main {\n    v f64 := 1.0\n    stage s1 {\n        %s\n    }\n}\n",
+				"v += 1.0",
+				"v + 1.0 -> v",
+			),
+			Entry(
+				"compound assignment to a variable in a sequence",
+				"sequence main {\n    v f64 := 1.0\n    %s\n    stage s {\n    }\n}\n",
+				"v *= v + 1.0",
+				"v * (v + 1.0) -> v",
+			),
+			Entry(
+				"compound assignment to a stateful variable",
+				"sequence main {\n    v $= 0\n    stage s {\n        %s\n    }\n}\n",
+				"v += 1",
+				"v + 1 -> v",
+			),
+			Entry(
+				"modulo of a variable with an integer literal",
+				"sequence main {\n    v := 1\n    stage s {\n        %s\n    }\n}\n",
+				"v %= 2",
+				"v % 2 -> v",
+			),
+		)
+
+		DescribeTable(
+			"Should name the statement and the kind of its target",
+			func(bCtx SpecContext, source, subject string) {
+				ctx := context.NewRoot(
+					bCtx,
+					MustSucceed(parser.Parse(source)),
+					NewRoot(nil, resolver...),
+				)
+				analyzer.AnalyzeProgram(ctx)
+				Expect(*ctx.Diagnostics).To(HaveLen(1))
+				Expect((*ctx.Diagnostics)[0].Message).To(Equal(
+					"invalid assignment: " + subject + " is not supported",
+				))
+			},
+			Entry(
+				"compound assignment to a variable",
+				"sequence main {\nv f64 := 1.0\nstage s {\nv += 1.0\n}\n}\n",
+				"compound assignment to a variable",
+			),
+			Entry(
+				"compound assignment to a channel",
+				"sequence main {\nstage s {\npressure += 1.0\n}\n}\n",
+				"compound assignment to a channel",
+			),
+			Entry(
+				"compound assignment to a channel alias",
+				"sequence main {\np := pressure\np += 1.0\nstage s {\n}\n}\n",
+				"compound assignment to a channel",
+			),
+			Entry(
+				"indexed assignment to a variable",
+				"sequence main {\nv f64 := 1.0\nstage s {\nv[0] = 1.0\n}\n}\n",
+				"indexed assignment to a variable",
+			),
+			Entry(
+				"indexed assignment to a channel",
+				"sequence main {\nstage s {\npressure[0] = 1.0\n}\n}\n",
+				"indexed assignment to a channel",
+			),
+			Entry(
+				"indexed compound assignment to a channel",
+				"sequence main {\nstage s {\npressure[0] += 1.0\n}\n}\n",
+				"indexed assignment to a channel",
+			),
+		)
+
+		DescribeTable(
+			"Should give no fix for a compound assignment in a reactive scope",
+			func(bCtx SpecContext, source string, module bool) {
+				ctx := context.NewRoot(
+					bCtx,
+					MustSucceed(parser.Parse(source)),
+					NewRoot(nil, resolver...),
+				).WithModule(module)
+				analyzer.AnalyzeProgram(ctx)
+				Expect(*ctx.Diagnostics).To(HaveLen(1))
+				Expect(
+					(*ctx.Diagnostics)[0].Code,
+				).To(Equal(codes.AssignmentTarget.Code))
+				Expect((*ctx.Diagnostics)[0].Fixes).To(BeEmpty())
+			},
+			Entry(
+				"channel",
+				"sequence main {\nstage s {\npressure += 1.0\n}\n}\n",
+				false,
+			),
+			Entry(
+				"channel alias",
+				"sequence main {\np := pressure\np += 1.0\nstage s {\n}\n}\n",
+				false,
+			),
+			Entry("channel at the top level", "pressure -= 1.0\n", false),
+			Entry(
+				"variable in a module",
+				"sequence main {\nv f64 := 1.0\nstage s {\nv += 1.0\n}\n}\n",
+				true,
+			),
+			Entry(
+				"modulo of a float variable",
+				"sequence main {\nv f64 := 1.0\nstage s {\nv %= 2.0\n}\n}\n",
+				false,
+			),
+			Entry(
+				"modulo of a variable with a float literal",
+				"sequence main {\nv := 1.5\nstage s {\nv %= 2.0\n}\n}\n",
+				false,
+			),
+			Entry(
+				"series variable",
+				"sequence main {\nv series f64 := [1.0]\nstage s {\nv += 1.0\n}\n}\n",
+				false,
+			),
+		)
 	})
 })
 

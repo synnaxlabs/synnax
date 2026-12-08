@@ -14,7 +14,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -44,12 +43,11 @@ var _ = Describe("oracle check end-to-end", func() {
 
 	runOracleCheck := func(args ...string) (string, int) {
 		GinkgoHelper()
-		bin := buildOracleBinary()
-		proc := exec.Command(bin, append([]string{"check"}, args...)...)
-		proc.Dir = repoRoot
-		out, err := proc.CombinedOutput()
-		Expect(err).To(Or(Succeed(), BeAssignableToTypeOf(&exec.ExitError{})))
-		return string(out), proc.ProcessState.ExitCode()
+		dir := MustSucceed(os.Getwd())
+		Expect(os.Chdir(repoRoot)).To(Succeed())
+		DeferCleanup(os.Chdir, dir)
+		stdout, stderr, code := run(append([]string{"check"}, args...)...)
+		return stdout + stderr, code
 	}
 
 	It("returns exit 11 (analyzer errors) for an invalid schema", func() {
@@ -71,7 +69,7 @@ Thing struct { other string }
 		writeSchema("warn", `
 @go output "x/go/warn"
 Thing struct {
-    other Missing
+    other filter.Missing
 }
 `)
 		_, code := runOracleCheck("--gates=analyze", "--warnings-as-errors")
@@ -118,7 +116,7 @@ var _ = Describe("check command flag paths", func() {
 
 		It("rejects an invalid --format value", func() {
 			Expect(
-				fail(1, "check", "--format=yaml"),
+				fail("check", "--format=yaml"),
 			).To(printOnce(`invalid --format "yaml"`))
 		})
 
@@ -159,7 +157,7 @@ var _ = Describe("check command flag paths", func() {
 		BeforeEach(func() {
 			_, cleanup = setupMiniRepo(map[string]string{
 				"warn.oracle": "@go output \"x/go/warn\"\n" +
-					"Thing struct {\n    other Missing\n}\n",
+					"Thing struct {\n    other filter.Missing\n}\n",
 			})
 		})
 
@@ -249,7 +247,7 @@ var _ = Describe("check against the shipped release", func() {
 
 		It("Should fail when it cannot list the release tags", func() {
 			Expect(
-				fail(1, "check", "--gates=versions"),
+				fail("check", "--gates=versions"),
 			).To(And(
 				printOnce("list the Core release tags"),
 				ContainSubstring("not a git repository"),
@@ -270,7 +268,7 @@ var _ = Describe("check against the shipped release", func() {
 		It("Should fail when HEAD descends only from release candidates", func() {
 			git("tag", "core/v0.1.0-rc.1")
 			Expect(
-				fail(1, "check", "--gates=versions"),
+				fail("check", "--gates=versions"),
 			).To(printOnce("HEAD descends from no stable Core release tag"))
 		})
 
@@ -294,7 +292,7 @@ var _ = Describe("check against the shipped release", func() {
 
 		It("Should compare main with the newest patch on its newest train", func() {
 			git("tag", "core/v0.1.0")
-			git("checkout", "-q", "-b", "release/core-0.1")
+			git("checkout", "-q", "-b", "release/0.1")
 			commit(channel, keyedChannel)
 			git("tag", "core/v0.1.1")
 			git("checkout", "-q", "main")
@@ -306,59 +304,12 @@ var _ = Describe("check against the shipped release", func() {
 		It("Should compare a release branch with the newest patch on its train",
 			func() {
 				git("tag", "core/v0.1.0")
-				git("branch", "release/core-0.1")
+				git("branch", "release/0.1")
 				commit(channel, keyedChannel)
 				git("tag", "core/v0.2.0")
-				git("checkout", "-q", "release/core-0.1")
+				git("checkout", "-q", "release/0.1")
 				succeed("check", "--gates=versions")
 			},
 		)
 	})
 })
-
-// buildOracleBinary compiles the oracle binary once per test run and
-// caches the path. Cmd-level e2e tests exercise the real binary so flag
-// parsing, exit codes, and output go through the same paths users hit.
-var oracleBinaryPath string
-
-func buildOracleBinary() string {
-	GinkgoHelper()
-	if oracleBinaryPath != "" {
-		return oracleBinaryPath
-	}
-	dir := MustSucceed(os.MkdirTemp("", "oracle-bin"))
-	bin := filepath.Join(dir, "oracle")
-	if runtime.GOOS == "windows" {
-		bin += ".exe"
-	}
-	// -buildvcs=false keeps the build working inside a Git worktree, where VCS stamping
-	// fails ("error obtaining VCS status: exit status 128").
-	proc := exec.Command("go", "build", "-buildvcs=false", "-o", bin, ".")
-	proc.Dir = MustSucceed(findOracleModuleRoot())
-	Expect(proc.CombinedOutput()).ToNot(BeNil())
-	oracleBinaryPath = bin
-	DeferCleanup(func() {
-		Expect(os.RemoveAll(dir)).To(Succeed())
-		oracleBinaryPath = ""
-	})
-	return bin
-}
-
-// findOracleModuleRoot walks upward from cwd looking for the oracle
-// module root (where go.mod lives at oracle/go.mod). Tests run from
-// the cmd/ directory, so the module root is the parent.
-func findOracleModuleRoot() (string, error) {
-	GinkgoHelper()
-	cwd := MustSucceed(os.Getwd())
-	cur := cwd
-	for {
-		if _, err := os.Stat(filepath.Join(cur, "go.mod")); err == nil {
-			return cur, nil
-		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return "", os.ErrNotExist
-		}
-		cur = parent
-	}
-}

@@ -10,49 +10,61 @@
 package cesium
 
 import (
+	crand "crypto/rand"
+	"encoding/binary"
 	jsonv2 "encoding/json/v2"
+	"math/rand/v2"
 	"time"
 
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
+	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 type Option func(*options)
 
-// defaultMetaCodec reads and writes each channel's meta.json. It matches object names
-// case-insensitively because databases written before Channel.Virtual and
-// Channel.Concurrency carried json tags stored them under their Go field names.
-var defaultMetaCodec = json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true))
+// defaultChunkSize keeps a chunk of a fixed-span read at about 64 MB of 8-byte samples.
+const defaultChunkSize = 1 << 23
 
 type options struct {
 	alamos.Instrumentation
-	fs               xfs.FS
-	metaCodec        encoding.Codec
-	dirname          string
-	gcCfg            GCConfig
-	fileSize         telem.Size
-	relayBufferSize  int
-	streamBufferSize int
-	// slowConsumerTimeout bounds how long the relay waits for a streamer to receive a
-	// frame before dropping it.
-	slowConsumerTimeout time.Duration
-	chunkSize           int64
+	fs        xfs.FS
+	metaCodec encoding.Codec
+	dirname   string
+	gcCfg     GCConfig
+	fileSize  telem.Size
+	chunkSize int64
+	// restartInterval is how long the garbage collector waits before it restarts after
+	// a panic.
+	restartInterval time.Duration
+	// errorHandler receives each error that no call returns.
+	errorHandler func(error)
+	// logFileSize is the size of each new log file of the pointer log layout.
+	logFileSize int64
+	clock       xtime.Clock
+	random      rand.Source
+	executor    func(f func())
+	// pointerLog opens the database on the pointer log layout.
+	pointerLog bool
+	// readsChecked makes each data read of the pointer log check its blocks.
+	readsChecked bool
 }
 
 func (o *options) Report() alamos.Report { return alamos.Report{"dirname": o.dirname} }
 
 func newOptions(dirname string, opts ...Option) (*options, error) {
 	o := &options{
-		dirname:             dirname,
-		relayBufferSize:     defaultRelayBufferSize,
-		streamBufferSize:    defaultStreamBufferSize,
-		slowConsumerTimeout: defaultSlowConsumerTimeout,
-		chunkSize:           defaultChunkSize,
+		dirname:         dirname,
+		chunkSize:       defaultChunkSize,
+		restartInterval: time.Second,
 	}
 	for _, opt := range opts {
 		opt(o)
@@ -63,9 +75,51 @@ func newOptions(dirname string, opts ...Option) (*options, error) {
 	return o, nil
 }
 
+// newMetaCodec returns the default codec of channel metadata. It matches object names
+// case-insensitively because databases written before Channel.Virtual and
+// Channel.Concurrency carried json tags stored them under their Go field names.
+func newMetaCodec() encoding.Codec {
+	return json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true))
+}
+
+// maxSegmentSize is the largest file size cap of the pointer log layout. A segment
+// holds at most 4 GiB, and a commit can take a segment past the cap.
+const maxSegmentSize = 1 << 30
+
 func mergeAndValidateOptions(o *options) error {
-	o.metaCodec = override.Nil[encoding.Codec](defaultMetaCodec, o.metaCodec)
+	o.metaCodec = override.Nil[encoding.Codec](newMetaCodec(), o.metaCodec)
 	o.fs = override.Nil(xfs.Default, o.fs)
+	o.clock = override.Nil(xtime.Real, o.clock)
+	if o.random == nil {
+		var entropy [16]byte
+		if _, err := crand.Read(entropy[:]); err != nil {
+			return err
+		}
+		o.random = rand.NewPCG(
+			binary.LittleEndian.Uint64(entropy[:8]),
+			binary.LittleEndian.Uint64(entropy[8:]),
+		)
+	}
+	if o.executor == nil {
+		o.executor = func(f func()) { go f() }
+	}
+	o.logFileSize = override.Numeric(int64(log.FileSize), o.logFileSize)
+	if o.logFileSize < log.MinFileSize || o.logFileSize%log.BlockSize != 0 {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"log file size %d is not a whole number of %d-byte blocks of at least %d "+
+				"bytes",
+			o.logFileSize,
+			log.BlockSize,
+			log.MinFileSize,
+		)
+	}
+	if o.readsChecked && !o.pointerLog {
+		return errors.Wrap(
+			validate.ErrValidation,
+			"read checks need the pointer log layout",
+		)
+	}
 	gcCfg := GCConfig{
 		MaxGoroutine: 10,
 		TryInterval:  30 * time.Second,
@@ -76,17 +130,52 @@ func mergeAndValidateOptions(o *options) error {
 	}
 	o.gcCfg = gcCfg
 	o.fileSize = override.Numeric(1*telem.Gigabyte, o.fileSize)
+	if o.pointerLog && o.fileSize > maxSegmentSize {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"file size cap %d is above the %d-byte limit of the pointer log layout",
+			o.fileSize,
+			maxSegmentSize,
+		)
+	}
+	if o.errorHandler == nil {
+		o.errorHandler = func(err error) {
+			o.L.Error("cesium background error", zap.Error(err))
+		}
+	}
 	v := validate.New("cesium.options")
-	v.Positive("relay_buffer_size", o.relayBufferSize)
-	v.Positive("stream_buffer_size", o.streamBufferSize)
-	v.Positive("slow_consumer_timeout", o.slowConsumerTimeout)
 	v.Positive("chunk_size", o.chunkSize)
 	return v.Error()
 }
 
-// WithFS sets the file system that cesium will use to store data. This defaults to the
+// WithFS sets the file system that Cesium will use to store data. This defaults to the
 // OS file system.
 func WithFS(fs xfs.FS) Option { return func(o *options) { o.fs = fs } }
+
+// WithClock sets the clock that Cesium reads the time from. It must be monotonic. This
+// defaults to the system clock.
+func WithClock(clock xtime.Clock) Option { return func(o *options) { o.clock = clock } }
+
+// WithRandom sets the source of every random choice of the DB, such as its identity.
+// This defaults to a source that starts from random bytes of the operating system.
+func WithRandom(src rand.Source) Option { return func(o *options) { o.random = src } }
+
+// WithExecutor sets the executor that runs each step of the owners of the DB and each
+// sync of its segment files. It must run every function it gets, and no function may
+// wait for another that it runs. This defaults to one goroutine per function.
+func WithExecutor(exec func(f func())) Option {
+	return func(o *options) { o.executor = exec }
+}
+
+// WithPointerLog opens the DB on the pointer log layout, which commits writes through
+// one log and syncs them, in place of the old layout.
+func WithPointerLog() Option { return func(o *options) { o.pointerLog = true } }
+
+// WithReadsChecked makes each data read of the pointer log check every block that it
+// reads against the checksum that the write stored, and refuse a block that fails two
+// reads. Without it, a data read reads only the bytes it needs and checks nothing. Open
+// refuses it without WithPointerLog.
+func WithReadsChecked() Option { return func(o *options) { o.readsChecked = true } }
 
 // WithGCConfig sets the garbage collection configuration for the DB. See the GCConfig
 // struct for more details.
@@ -98,31 +187,26 @@ func WithInstrumentation(i alamos.Instrumentation) Option {
 	return func(o *options) { o.Instrumentation = i }
 }
 
-// WithFileSizeCap sets the FileSize parameter of the database. FileSize is the maximum
-// size, in bytes, for a writer to be created on a file. Note while that a file's size
-// may still exceed this value, it is not likely to exceed by much with frequent
-// commits. Defaults to 1GB
-func WithFileSizeCap(cap telem.Size) Option {
-	return func(o *options) { o.fileSize = cap }
+// WithFileSizeCap sets the size of a file of a channel at which the DB starts another.
+// On the old layout, a writer opens only on a file under the cap, and frequent commits
+// keep a file close to it. On the pointer log layout, a commit seals each segment that
+// reached the cap, and Open refuses a cap above 1 GiB. Defaults to 1 GB.
+func WithFileSizeCap(size telem.Size) Option {
+	return func(o *options) { o.fileSize = size }
 }
 
-// WithRelayBufferSize sets the buffer size, in frames, of the relay's main pipe. Every
-// written frame moves through this pipe, and writers block when it fills. Defaults to
-// 1000 frames.
-func WithRelayBufferSize(size int) Option {
-	return func(o *options) { o.relayBufferSize = size }
+// WithErrorHandler sets the handler of the errors that no call returns, such as a
+// skipped channel directory, a failed removal, or a storage fault of the pointer log
+// that the DB survives. Open and background routines call it, so it must not block or
+// call into the DB. Defaults to logging the error.
+func WithErrorHandler(h func(error)) Option {
+	return func(o *options) { o.errorHandler = h }
 }
 
-// WithStreamBufferSize sets the buffer size, in frames, of each streamer's connection
-// to the relay pipe. Defaults to 100 frames.
-func WithStreamBufferSize(size int) Option {
-	return func(o *options) { o.streamBufferSize = size }
-}
-
-// WithSlowConsumerTimeout sets the maximum amount of time the relay will wait for a
-// streamer to receive a frame before dropping it. Defaults to 20ms.
-func WithSlowConsumerTimeout(timeout time.Duration) Option {
-	return func(o *options) { o.slowConsumerTimeout = timeout }
+// WithLogFileSize sets the size of each new log file of the pointer log layout, a whole
+// number of 4 KiB blocks of at least 8 MiB. Defaults to 64 MiB.
+func WithLogFileSize(size telem.Size) Option {
+	return func(o *options) { o.logFileSize = int64(size) }
 }
 
 // WithChunkSize sets the most samples, summed over an iterator's channels, that one

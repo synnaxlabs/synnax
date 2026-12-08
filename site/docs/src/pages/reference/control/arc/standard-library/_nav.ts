@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Nav } from "@/components/nav";
+import type { Nav } from "@/components/nav";
 
 export const STANDARD_LIBRARY_NAV: Nav.PageNavNode = {
   href: "/reference/control/arc/standard-library",
@@ -20,6 +20,10 @@ export const STANDARD_LIBRARY_NAV: Nav.PageNavNode = {
     {
       href: "/reference/control/arc/standard-library/math",
       name: "`math`",
+    },
+    {
+      href: "/reference/control/arc/standard-library/program",
+      name: "`program`",
     },
     {
       href: "/reference/control/arc/standard-library/ranges",

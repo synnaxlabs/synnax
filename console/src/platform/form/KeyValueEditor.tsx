@@ -9,7 +9,7 @@
 
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
-import { caseconv, type deep, type xy } from "@synnaxlabs/x";
+import { type deep, strings, type xy } from "@synnaxlabs/x";
 import { useEffect } from "react";
 
 export type Entry<K extends string, V extends string | number> = {
@@ -45,12 +45,9 @@ export const KeyValueEditor = <K extends string, V extends string | number>({
   const statuses = Form.useStatuses(path);
 
   useEffect(() => {
-    // weird stuff we have to do to deal with migrations where the previous value is an
-    // object, and the task schema configuration was not applied because the task was
-    // set in Flux via a list retrieve that did not run schema.config.parse on the task.
-    // This means the first time the form is rendered with values from retrieveList, we
-    // get the v0 object instead of the array. So we have to do this jank thing where we
-    // set the value to an empty array as the previous values do not work.
+    // A list retrieve does not parse the task config, so the first render can get the
+    // v0 object in place of the array. Its values do not work, so replace it with an
+    // empty array.
     // https://linear.app/synnax/issue/SY-3943/strongly-type-tasks-and-devices-in-flux
     if (value != null && !Array.isArray(value)) set(path, []);
   }, []);
@@ -86,7 +83,7 @@ export const KeyValueEditor = <K extends string, V extends string | number>({
     );
 
   const keyColumn = (
-    <Input.TableColumn key="key" name={caseconv.capitalize(keyField)} type="string">
+    <Input.TableColumn key="key" name={strings.capitalize(keyField)} type="string">
       {(p) => <Input.Text {...p} placeholder={keyPlaceholder} />}
     </Input.TableColumn>
   );

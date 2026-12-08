@@ -80,7 +80,6 @@ func fromRelease(
 	return cur.apply(ctx, w, staged, to, timeout)
 }
 
-// hostPlatform returns the platform of this computer.
 func hostPlatform() release.Platform {
 	if runtime.GOOS == "darwin" {
 		return release.MacOS

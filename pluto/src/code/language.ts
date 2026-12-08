@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import type * as Monaco from "@codingame/monaco-vscode-editor-api";
-import { type Synnax } from "@synnaxlabs/client";
+import type { Synnax } from "@synnaxlabs/client";
 
-import { type LSPStream } from "@/code/lsp";
+import type { LSPStream } from "@/code/lsp";
 
 /** EditorExtension attaches language-specific behavior to a Monaco editor instance,
  * returning a disposable that detaches it when the editor is torn down. */
@@ -75,7 +75,8 @@ export interface Language {
   languageServer?: (client: Synnax) => Promise<LSPStream>;
 }
 
-const toDataURL = (raw: string): string => `data:application/json;base64,${btoa(raw)}`;
+const toDataURL = (raw: string): string =>
+  `data:application/json,${encodeURIComponent(raw)}`;
 
 const applyTheme = async (theme: LanguageTheme): Promise<void> => {
   try {
@@ -112,7 +113,7 @@ export const registerLanguage = async (language: Language): Promise<void> => {
     await import("@codingame/monaco-vscode-api/extensions");
   const grammarPath = `./${language.name}.tmLanguage.json`;
   const configPath = `./${language.name}.language-configuration.json`;
-  const { registerFileUrl } = registerExtension(
+  const extension = registerExtension(
     {
       name: `${language.name}-language`,
       publisher: "synnaxlabs",
@@ -138,7 +139,10 @@ export const registerLanguage = async (language: Language): Promise<void> => {
     },
     ExtensionHostKind.LocalProcess,
   );
-  registerFileUrl(grammarPath, toDataURL(language.grammar.raw));
-  registerFileUrl(configPath, toDataURL(language.configuration));
+  extension.registerFileUrl(grammarPath, toDataURL(language.grammar.raw));
+  extension.registerFileUrl(configPath, toDataURL(language.configuration));
+  // Until the extension is ready, Monaco does not know the language and shows it as
+  // plain text.
+  await extension.whenReady();
   if (language.theme != null) await applyTheme(language.theme);
 };

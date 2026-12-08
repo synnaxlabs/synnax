@@ -7,23 +7,29 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Menu } from "@synnaxlabs/lyra/menu";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
+import { Menu as Base } from "@synnaxlabs/lyra/menu";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { fireEvent, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { GroupItems, type GroupItemsProps } from "@/vis/diagram/menu/GroupItems";
+import { Diagram } from "@/vis/diagram";
+import { Menu } from "@/vis/diagram/menu";
+import { BINDINGS } from "@/vis/diagram/testutil";
 
-const renderItems = (props: Partial<GroupItemsProps> = {}): ReturnType<typeof render> =>
+const renderItems = (
+  props: Partial<Menu.GroupItemsProps> = {},
+): ReturnType<typeof render> =>
   render(
-    <Menu.Menu>
-      <GroupItems
-        group={props.group ?? vi.fn()}
-        ungroup={props.ungroup ?? vi.fn()}
-        canGroup={props.canGroup ?? true}
-        canUngroup={props.canUngroup ?? true}
-      />
-    </Menu.Menu>,
+    <Shortcut.Provider bindings={BINDINGS} os="Windows">
+      <Base.Menu>
+        <Menu.GroupItems
+          group={props.group ?? vi.fn()}
+          ungroup={props.ungroup ?? vi.fn()}
+          canGroup={props.canGroup ?? true}
+          canUngroup={props.canUngroup ?? true}
+        />
+      </Base.Menu>
+    </Shortcut.Provider>,
   );
 
 describe("Diagram.Menu.GroupItems", () => {
@@ -43,17 +49,17 @@ describe("Diagram.Menu.GroupItems", () => {
     expect(ungroup).toHaveBeenCalledTimes(1);
   });
 
-  it("should advertise the shortcuts its host binds", () => {
+  it("should show the keys bound to the group and ungroup commands", () => {
     const { getAllByLabelText } = renderItems();
-    // The entries never bind the shortcut themselves, so a hint that drifted from
-    // Triggers.GROUP / UNGROUP would advertise keys that do nothing.
-    const [groupHint, ungroupHint] = getAllByLabelText("trigger-indicator");
+    const [groupHint, ungroupHint] = getAllByLabelText("shortcut");
     const caps = (el: HTMLElement): number =>
       el.querySelectorAll(".lyra-text--keyboard").length;
-    expect(caps(groupHint)).toBe(Triggers.GROUP.length);
-    expect(caps(ungroupHint)).toBe(Triggers.UNGROUP.length);
+    const keyCount = (command: string): number =>
+      BINDINGS[command][0].split("+").length;
+    expect(caps(groupHint)).toBe(keyCount(Diagram.GROUP_COMMAND));
+    expect(caps(ungroupHint)).toBe(keyCount(Diagram.UNGROUP_COMMAND));
     expect(groupHint.textContent).toContain("G");
-    expect(ungroupHint.textContent).toContain("U");
+    expect(ungroupHint.textContent).toContain("Shift");
   });
 
   it("should hide each entry when it does not apply", () => {

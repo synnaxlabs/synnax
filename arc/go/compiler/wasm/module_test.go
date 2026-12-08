@@ -15,6 +15,8 @@ import (
 	. "github.com/synnaxlabs/arc/compiler/testutil"
 	"github.com/synnaxlabs/arc/compiler/wasm"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/api"
 )
 
 var _ = Describe("WASM Module", func() {
@@ -277,6 +279,22 @@ var _ = Describe("WASM Module", func() {
 		})
 	})
 
+	Describe("Globals", func() {
+		It("Should export a global with its initial value", func(ctx SpecContext) {
+			mod := wasm.NewModule()
+			idx := mod.AddGlobal(wasm.Global{Mutable: true, Init: -42})
+			mod.AddExport(wasm.LoopBudgetExport, wasm.ExportKindGlobal, idx)
+			rt := wazero.NewRuntime(ctx)
+			DeferCleanup(rt.Close)
+			guest := MustSucceed(rt.Instantiate(ctx, mod.Generate()))
+			global := guest.ExportedGlobal(wasm.LoopBudgetExport)
+			_, mutable := global.(api.MutableGlobal)
+			Expect(mutable).To(BeTrue())
+			Expect(global.Type()).To(Equal(api.ValueTypeI64))
+			Expect(int64(global.Get())).To(Equal(int64(-42)))
+		})
+	})
+
 	Describe("Memory", func() {
 		It("Should enable memory", func() {
 			mod := wasm.NewModule()
@@ -313,20 +331,17 @@ var _ = Describe("WASM Module", func() {
 		It("Should generate complete module with all sections", func() {
 			mod := wasm.NewModule()
 
-			// Add function type
 			ft := wasm.FunctionType{
 				Params:  []wasm.ValueType{wasm.I32, wasm.I32},
 				Results: []wasm.ValueType{wasm.I32},
 			}
 			typeIdx := mod.AddType(ft)
 
-			// Add import
 			mod.AddImport("test", "log", wasm.FunctionType{
 				Params:  []wasm.ValueType{wasm.I32},
 				Results: []wasm.ValueType{},
 			})
 
-			// Add function
 			body := []byte{
 				0x20, 0x00, // local.get 0
 				0x20, 0x01, // local.get 1
@@ -334,10 +349,8 @@ var _ = Describe("WASM Module", func() {
 			}
 			funcIdx := mod.AddFunction(typeIdx, []wasm.ValueType{}, body)
 
-			// Add export
 			mod.AddExport("add", wasm.ExportKindFunc, funcIdx)
 
-			// Enable memory
 			mod.EnableMemory()
 
 			bytes := mod.Generate()
@@ -373,7 +386,6 @@ var _ = Describe("WASM Module", func() {
 			mod.AddFunction(typeIdx, locals, []byte{})
 
 			bytes := mod.Generate()
-			// Verify module generates successfully
 			Expect(bytes).ToNot(BeEmpty())
 		})
 

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v1 holds the version 1 format of Arc types, which is the current format. Its
+// migrations upgrade version 0 types and parameters.
 package v1
 
 import (
@@ -22,14 +24,6 @@ import (
 // Note: For U64, returns math.MaxInt64 for comparison safety since MaxUint64 cannot be
 // represented in int64.
 func (t Type) IntegerMaxValue() int64 {
-	if !t.IsInteger() {
-		panic(
-			fmt.Sprintf(
-				"[type.IntegerMaxValue] attempted to call on non-integer %s",
-				t,
-			),
-		)
-	}
 	switch t.Kind {
 	case KindI8:
 		return math.MaxInt8
@@ -37,7 +31,7 @@ func (t Type) IntegerMaxValue() int64 {
 		return math.MaxInt16
 	case KindI32:
 		return math.MaxInt32
-	case KindI64:
+	case KindI64, KindU64, KindIntegerConstant:
 		return math.MaxInt64
 	case KindU8:
 		return math.MaxUint8
@@ -45,24 +39,23 @@ func (t Type) IntegerMaxValue() int64 {
 		return math.MaxUint16
 	case KindU32:
 		return math.MaxUint32
-	case KindU64:
-		return math.MaxInt64
+	case KindInvalid, KindF32, KindF64, KindString, KindChan, KindSeries, KindVariable,
+		KindNumericConstant, KindFloatConstant, KindExactIntegerFloatConstant,
+		KindFunction, KindSequence, KindStage, KindVarRef, KindBool:
+		fallthrough
 	default:
-		return math.MaxInt64
+		panic(
+			fmt.Sprintf(
+				"[type.IntegerMaxValue] attempted to call on non-integer %s",
+				t,
+			),
+		)
 	}
 }
 
 // IntegerMinValue returns the minimum value representable by this integer type. Panics
 // if the type is not an integer type. Returns 0 for unsigned integer types.
 func (t Type) IntegerMinValue() int64 {
-	if !t.IsInteger() {
-		panic(
-			fmt.Sprintf(
-				"[types.IntegerMinValue] attempted to call on non-integer %s",
-				t,
-			),
-		)
-	}
 	switch t.Kind {
 	case KindI8:
 		return math.MinInt8
@@ -70,58 +63,43 @@ func (t Type) IntegerMinValue() int64 {
 		return math.MinInt16
 	case KindI32:
 		return math.MinInt32
-	case KindI64:
+	case KindI64, KindIntegerConstant:
 		return math.MinInt64
 	case KindU8, KindU16, KindU32, KindU64:
 		return 0
+	case KindInvalid, KindF32, KindF64, KindString, KindChan, KindSeries, KindVariable,
+		KindNumericConstant, KindFloatConstant, KindExactIntegerFloatConstant,
+		KindFunction, KindSequence, KindStage, KindVarRef, KindBool:
+		fallthrough
 	default:
-		return math.MinInt64
+		panic(
+			fmt.Sprintf(
+				"[types.IntegerMinValue] attempted to call on non-integer %s",
+				t,
+			),
+		)
 	}
 }
 
-// String returns the string representation of the type
+// String returns the string representation of the type.
 func (t Type) String() string {
-	var base string
 	switch t.Kind {
-	case KindU8:
-		base = "u8"
-	case KindU16:
-		base = "u16"
-	case KindU32:
-		base = "u32"
-	case KindU64:
-		base = "u64"
-	case KindI8:
-		base = "i8"
-	case KindI16:
-		base = "i16"
-	case KindI32:
-		base = "i32"
-	case KindI64:
-		base = "i64"
-	case KindF32:
-		base = "f32"
-	case KindF64:
-		base = "f64"
+	case KindU8, KindU16, KindU32, KindU64, KindI8, KindI16, KindI32, KindI64,
+		KindF32, KindF64:
+		if t.Unit != nil && t.Unit.Name != "" {
+			return numericName(t.Kind) + " " + t.Unit.Name
+		}
+		return numericName(t.Kind)
 	case KindBool:
 		return "bool"
 	case KindString:
 		return "str"
 	case KindChan:
-		if t.Elem != nil {
-			return "chan " + t.Elem.String()
-		}
-		return "chan <invalid>"
+		return t.elemString("chan")
 	case KindSeries:
-		if t.Elem != nil {
-			return "series " + t.Elem.String()
-		}
-		return "series <invalid>"
+		return t.elemString("series")
 	case KindVarRef:
-		if t.Elem != nil {
-			return "var " + t.Elem.String()
-		}
-		return "var <invalid>"
+		return t.elemString("var")
 	case KindVariable:
 		if t.Constraint != nil {
 			return t.Constraint.String()
@@ -141,14 +119,50 @@ func (t Type) String() string {
 		return "sequence"
 	case KindStage:
 		return "stage"
-	default:
+	case KindInvalid:
 		return "invalid"
+	default:
+		return t.Kind.String()
 	}
+}
 
-	if t.Unit != nil && t.Unit.Name != "" {
-		return base + " " + t.Unit.Name
+func (t Type) elemString(prefix string) string {
+	if t.Elem != nil {
+		return prefix + " " + t.Elem.String()
 	}
-	return base
+	return prefix + " <invalid>"
+}
+
+func numericName(k Kind) string {
+	switch k {
+	case KindU8:
+		return "u8"
+	case KindU16:
+		return "u16"
+	case KindU32:
+		return "u32"
+	case KindU64:
+		return "u64"
+	case KindI8:
+		return "i8"
+	case KindI16:
+		return "i16"
+	case KindI32:
+		return "i32"
+	case KindI64:
+		return "i64"
+	case KindF32:
+		return "f32"
+	case KindF64:
+		return "f64"
+	case KindInvalid, KindString, KindChan, KindSeries, KindVariable,
+		KindNumericConstant, KindIntegerConstant, KindFloatConstant,
+		KindExactIntegerFloatConstant, KindFunction, KindSequence, KindStage,
+		KindVarRef, KindBool:
+		fallthrough
+	default:
+		panic(fmt.Sprintf("[types.numericName] %s is not a numeric kind", k))
+	}
 }
 
 // IsNumeric returns true if the type is a numeric type (integer or float).
@@ -172,8 +186,11 @@ func (t Type) IsNumeric() bool {
 		KindF32, KindF64,
 		KindNumericConstant, KindIntegerConstant, KindFloatConstant, KindExactIntegerFloatConstant:
 		return true
-	default:
+	case KindInvalid, KindString, KindChan, KindSeries, KindVariable, KindFunction,
+		KindSequence, KindStage, KindVarRef, KindBool:
 		return false
+	default:
+		panic("unknown type kind " + unwrapped.Kind.String())
 	}
 }
 
@@ -185,8 +202,12 @@ func (t Type) IsInteger() bool {
 		KindI8, KindI16, KindI32, KindI64,
 		KindIntegerConstant:
 		return true
-	default:
+	case KindInvalid, KindF32, KindF64, KindString, KindChan, KindSeries, KindVariable,
+		KindNumericConstant, KindFloatConstant, KindExactIntegerFloatConstant,
+		KindFunction, KindSequence, KindStage, KindVarRef, KindBool:
 		return false
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
 }
 
@@ -195,8 +216,13 @@ func (t Type) IsSignedInteger() bool {
 	switch t.Kind {
 	case KindI8, KindI16, KindI32, KindI64:
 		return true
-	default:
+	case KindInvalid, KindU8, KindU16, KindU32, KindU64, KindF32, KindF64, KindString,
+		KindChan, KindSeries, KindVariable, KindNumericConstant, KindIntegerConstant,
+		KindFloatConstant, KindExactIntegerFloatConstant, KindFunction, KindSequence,
+		KindStage, KindVarRef, KindBool:
 		return false
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
 }
 
@@ -208,8 +234,13 @@ func (t Type) IsUnsignedInteger() bool {
 	switch t.Kind {
 	case KindU8, KindU16, KindU32, KindU64:
 		return true
-	default:
+	case KindInvalid, KindI8, KindI16, KindI32, KindI64, KindF32, KindF64, KindString,
+		KindChan, KindSeries, KindVariable, KindNumericConstant, KindIntegerConstant,
+		KindFloatConstant, KindExactIntegerFloatConstant, KindFunction, KindSequence,
+		KindStage, KindVarRef, KindBool:
 		return false
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
 }
 
@@ -218,8 +249,13 @@ func (t Type) IsFloat() bool {
 	switch t.Kind {
 	case KindF32, KindF64:
 		return true
-	default:
+	case KindInvalid, KindU8, KindU16, KindU32, KindU64, KindI8, KindI16, KindI32,
+		KindI64, KindString, KindChan, KindSeries, KindVariable, KindNumericConstant,
+		KindIntegerConstant, KindFloatConstant, KindExactIntegerFloatConstant,
+		KindFunction, KindSequence, KindStage, KindVarRef, KindBool:
 		return false
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
 }
 
@@ -237,7 +273,7 @@ func (t Type) Unwrap() Type {
 }
 
 // UnwrapChan returns the effective value type when a type is used as a value. Channels
-// are implicitly read: chan<T> -> T Series stay as series: series<T> -> series<T>
+// are implicitly read: chan<T> -> T Series stay as series: series<T> -> series<T>.
 func (t Type) UnwrapChan() Type {
 	if t.Kind == KindChan && t.Elem != nil {
 		return *t.Elem
@@ -253,8 +289,13 @@ func (t Type) Is64Bit() bool {
 	switch t.Kind {
 	case KindI64, KindU64, KindF64:
 		return true
-	default:
+	case KindInvalid, KindU8, KindU16, KindU32, KindI8, KindI16, KindI32, KindF32,
+		KindString, KindChan, KindSeries, KindVariable, KindNumericConstant,
+		KindIntegerConstant, KindFloatConstant, KindExactIntegerFloatConstant,
+		KindFunction, KindSequence, KindStage, KindVarRef, KindBool:
 		return false
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
 }
 
@@ -266,8 +307,13 @@ func (t Type) IsFixedWidth() bool {
 		KindI8, KindI16, KindI32, KindI64,
 		KindF32, KindF64, KindBool:
 		return true
-	default:
+	case KindInvalid, KindString, KindChan, KindSeries, KindVariable,
+		KindNumericConstant, KindIntegerConstant, KindFloatConstant,
+		KindExactIntegerFloatConstant, KindFunction, KindSequence, KindStage,
+		KindVarRef:
 		return false
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
 }
 
@@ -282,43 +328,53 @@ func (t Type) Density() int {
 		return 4
 	case KindU64, KindI64, KindF64:
 		return 8
+	case KindInvalid, KindString, KindChan, KindSeries, KindVariable,
+		KindNumericConstant, KindIntegerConstant, KindFloatConstant,
+		KindExactIntegerFloatConstant, KindFunction, KindSequence, KindStage,
+		KindVarRef:
+		fallthrough
 	default:
 		panic("Density: type is not a fixed-size primitive: " + t.String())
 	}
 }
 
-// ToTelem converts the Arc type to a telemetry data type.
-func (t Type) ToTelem() telem.DataType {
+// ToTelem converts the Arc type to a telemetry data type. It returns false when the
+// type has no telemetry data type.
+func (t Type) ToTelem() (telem.DataType, bool) {
 	if t.Kind == KindI64 && t.Unit != nil &&
 		t.Unit.Dimensions.Equal(Dimensions{Time: 1}) && t.Unit.Name == "ns" {
-		return telem.TimestampT
+		return telem.TimestampT, true
 	}
 	switch t.Kind {
 	case KindBool:
-		return telem.BooleanT
+		return telem.BooleanT, true
 	case KindU8:
-		return telem.Uint8T
+		return telem.Uint8T, true
 	case KindU16:
-		return telem.Uint16T
+		return telem.Uint16T, true
 	case KindU32:
-		return telem.Uint32T
+		return telem.Uint32T, true
 	case KindU64:
-		return telem.Uint64T
+		return telem.Uint64T, true
 	case KindF32:
-		return telem.Float32T
+		return telem.Float32T, true
 	case KindF64:
-		return telem.Float64T
+		return telem.Float64T, true
 	case KindString:
-		return telem.StringT
+		return telem.StringT, true
 	case KindI8:
-		return telem.Int8T
+		return telem.Int8T, true
 	case KindI16:
-		return telem.Int16T
+		return telem.Int16T, true
 	case KindI32:
-		return telem.Int32T
+		return telem.Int32T, true
 	case KindI64:
-		return telem.Int64T
+		return telem.Int64T, true
+	case KindInvalid, KindChan, KindSeries, KindVariable, KindNumericConstant,
+		KindIntegerConstant, KindFloatConstant, KindExactIntegerFloatConstant,
+		KindFunction, KindSequence, KindStage, KindVarRef:
+		return "", false
 	default:
-		return telem.UnknownT
+		panic("unknown type kind " + t.Kind.String())
 	}
 }

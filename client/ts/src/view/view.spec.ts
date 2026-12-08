@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, uuid } from "@synnaxlabs/x";
+import { color, id, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { NotFoundError, PathError } from "@/index";
@@ -121,12 +121,8 @@ describe("View", () => {
       const prefix = id.create();
       const name = `${prefix} View`;
       await client.views.create({ name, type: "range" });
-      await expect
-        .poll(async () => {
-          const results = await client.views.retrieve({ searchTerm: prefix });
-          return results.find((v) => v.name === name);
-        })
-        .toMatchObject({ type: "range" });
+      const results = await client.views.retrieve({ searchTerm: prefix });
+      expect(results.find((v) => v.name === name)).toMatchObject({ type: "range" });
     });
   });
 
@@ -189,6 +185,24 @@ describe("View", () => {
       const stored = await createTestClient().views.retrieve({ key: v.key });
       expect(stored.where).toEqual(where);
     });
+
+    it("should set the display fields of a range view", async () => {
+      const client = createTestClient();
+      const v = await client.views.create({ name: "view-display", type: "range" });
+      await client.views.dispatch(v.key, [
+        view.set({ path: ["icon"], value: "star" }),
+        view.set({ path: ["color"], value: "#ff0000" }),
+        view.set({ path: ["sort"], value: "oldest" }),
+        view.set({ path: ["layout"], value: "timeline" }),
+      ]);
+      const stored = await createTestClient().views.retrieve({ key: v.key });
+      expect(stored).toMatchObject({
+        icon: "star",
+        color: color.construct("#ff0000"),
+        sort: "oldest",
+        layout: "timeline",
+      });
+    });
   });
 
   describe("delete", () => {
@@ -211,6 +225,38 @@ describe("View", () => {
       const keys = views.map((v) => v.key);
       await client.views.delete(keys);
       expect(await client.views.retrieve({ key: keys })).toEqual([]);
+    });
+  });
+
+  describe("cache", () => {
+    const client = createTestClient();
+    it("should report a view that another client creates", async () => {
+      const other = createTestClient();
+      await other.connect();
+      await waitForStreamLive(other.connection);
+      const seen: string[] = [];
+      const stop = other.views.onSet((v) => seen.push(v.key));
+      const created = await client.views.create({
+        name: `on-set-${id.create()}`,
+        type: "range",
+      });
+      await expect.poll(() => seen).toContain(created.key);
+      stop();
+    });
+
+    it("should report a view that another client deletes", async () => {
+      const created = await client.views.create({
+        name: `on-delete-${id.create()}`,
+        type: "range",
+      });
+      const other = createTestClient();
+      await other.views.retrieve(created.key);
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.views.onDelete((key) => deleted.push(key));
+      await client.views.delete(created.key);
+      await expect.poll(() => deleted).toContain(created.key);
+      stop();
     });
   });
 });

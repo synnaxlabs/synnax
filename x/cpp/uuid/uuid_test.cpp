@@ -7,9 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <sstream>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -58,7 +61,12 @@ TEST(UUID, testParseInvalidString) {
 
 /// @brief it should fail to parse a UUID with wrong length.
 TEST(UUID, testParseWrongLength) {
-    ASSERT_OCCURRED_AS_P(UUID::parse("748d31e2-5732-4cb5-8bc9"), INVALID);
+    const auto [_, err] = UUID::parse("748d31e2-5732-4cb5-8bc9");
+    ASSERT_OCCURRED_AS(err, INVALID);
+    ASSERT_EQ(
+        err.data(),
+        "invalid UUID \"748d31e2-5732-4cb5-8bc9\": dash expected at position 23"
+    );
 }
 
 /// @brief it should generate unique UUIDs.
@@ -212,11 +220,103 @@ TEST(UUID, testDataAccess) {
     ASSERT_EQ(data[1], 0x8d);
 }
 
-/// @brief it should provide access to underlying boost::uuid.
-TEST(UUID, testUnderlyingAccess) {
-    const auto uuid = ASSERT_NIL_P(UUID::parse("748d31e2-5732-4cb5-8bc9-64d4ad51efe8"));
-    const auto &underlying = uuid.underlying();
-    ASSERT_FALSE(underlying.is_nil());
+/// @brief it should parse a UUID wrapped in braces.
+TEST(UUID, testParseBraces) {
+    const auto uuid = ASSERT_NIL_P(
+        UUID::parse("{748d31e2-5732-4cb5-8bc9-64d4ad51efe8}")
+    );
+    ASSERT_EQ(uuid.to_string(), "748d31e2-5732-4cb5-8bc9-64d4ad51efe8");
+}
+
+/// @brief it should parse a UUID with no dashes.
+TEST(UUID, testParseNoDashes) {
+    const auto uuid = ASSERT_NIL_P(UUID::parse("748d31e257324cb58bc964d4ad51efe8"));
+    ASSERT_EQ(uuid.to_string(), "748d31e2-5732-4cb5-8bc9-64d4ad51efe8");
+}
+
+/// @brief it should fail to parse a UUID with a dash in the wrong place.
+TEST(UUID, testParseMisplacedDash) {
+    const auto [_, err] = UUID::parse("748d31e2-57324-cb5-8bc9-64d4ad51efe8");
+    ASSERT_OCCURRED_AS(err, INVALID);
+    ASSERT_EQ(
+        err.data(),
+        "invalid UUID \"748d31e2-57324-cb5-8bc9-64d4ad51efe8\": dash expected at "
+        "position 13"
+    );
+}
+
+/// @brief it should fail to parse a UUID with a character that is not hex.
+TEST(UUID, testParseNonHex) {
+    const auto [_, err] = UUID::parse("748d31e2-5732-4cb5-8bc9-64d4ad51efeg");
+    ASSERT_OCCURRED_AS(err, INVALID);
+    ASSERT_EQ(
+        err.data(),
+        "invalid UUID \"748d31e2-5732-4cb5-8bc9-64d4ad51efeg\": hex digit expected "
+        "at position 35"
+    );
+}
+
+/// @brief it should fail to parse a UUID with an unclosed brace.
+TEST(UUID, testParseUnclosedBrace) {
+    const auto [_, err] = UUID::parse("{748d31e2-5732-4cb5-8bc9-64d4ad51efe8");
+    ASSERT_OCCURRED_AS(err, INVALID);
+    ASSERT_EQ(
+        err.data(),
+        "invalid UUID \"{748d31e2-5732-4cb5-8bc9-64d4ad51efe8\": '}' expected at "
+        "position 37"
+    );
+}
+
+/// @brief it should fail to parse a UUID with extra characters after the last digit.
+TEST(UUID, testParseTrailingInput) {
+    const auto [_, err] = UUID::parse("748d31e2-5732-4cb5-8bc9-64d4ad51efe8a");
+    ASSERT_OCCURRED_AS(err, INVALID);
+    ASSERT_EQ(
+        err.data(),
+        "invalid UUID \"748d31e2-5732-4cb5-8bc9-64d4ad51efe8a\": end of string "
+        "expected at position 36"
+    );
+}
+
+/// @brief it should set the version 4 and RFC 9562 variant bits on a created UUID.
+TEST(UUID, testCreateVersionAndVariant) {
+    for (int i = 0; i < 100; ++i) {
+        const auto uuid = create();
+        ASSERT_EQ(uuid.data()[6] >> 4, 4);
+        ASSERT_EQ(uuid.data()[8] >> 6, 2);
+    }
+}
+
+/// @brief it should create distinct UUIDs across threads.
+TEST(UUID, testCreateAcrossThreads) {
+    std::vector<UUID> a(1000);
+    std::vector<UUID> b(1000);
+    std::thread t([&] { std::ranges::generate(a, create); });
+    std::ranges::generate(b, create);
+    t.join();
+    std::unordered_set<UUID> set(a.begin(), a.end());
+    set.insert(b.begin(), b.end());
+    ASSERT_EQ(set.size(), 2000);
+}
+
+/// @brief it should order UUIDs by their first byte before later bytes.
+TEST(UUID, testOrderingIsBytewise) {
+    const auto uuid1 = ASSERT_NIL_P(
+        UUID::parse("0fffffff-ffff-ffff-ffff-ffffffffffff")
+    );
+    const auto uuid2 = ASSERT_NIL_P(
+        UUID::parse("10000000-0000-0000-0000-000000000000")
+    );
+    ASSERT_LT(uuid1, uuid2);
+    ASSERT_LE(uuid1, uuid1);
+    ASSERT_GE(uuid2, uuid1);
+}
+
+/// @brief it should hash equal UUIDs to equal values.
+TEST(UUID, testHashEqualUUIDs) {
+    const auto uuid = create();
+    const auto copy = ASSERT_NIL_P(UUID::parse(uuid.to_string()));
+    ASSERT_EQ(std::hash<UUID>{}(uuid), std::hash<UUID>{}(copy));
 }
 
 /// @brief it should round-trip through string conversion.

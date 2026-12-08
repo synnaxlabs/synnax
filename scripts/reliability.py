@@ -70,6 +70,7 @@ JOBS: dict[str, tuple[str, str, list[str]]] = {
     "alamos-go": ("core", "go", ["alamos/go"]),
     "arc-go": ("arc", "go", ["arc/go"]),
     "arc-cpp": ("arc", "cpp", ["arc/cpp"]),
+    "arc-ts": ("arc", "ts", ["arc/ts"]),
     "driver": ("driver", "cpp", ["driver"]),
     "x-cpp": ("driver", "cpp", ["x/cpp"]),
     "freighter-cpp": ("driver", "cpp", ["freighter/cpp"]),
@@ -112,7 +113,61 @@ UNLISTED = {
     "portal",
     "protobuf",
     "site-common",
+    "studio",
     "www",
+}
+
+# CI job name -> job key, for the JOBS and UNLISTED jobs. A run of a ci.yaml from before
+# the jobs had names, such as on a release branch, names each job by its key.
+KEYS = {
+    "Alamos (Go)": "alamos-go",
+    "Alamos (Python)": "alamos-py",
+    "Alamos (Python, lowest)": "alamos-py-lowest",
+    "Alamos (TypeScript)": "alamos-ts",
+    "Arc (C++)": "arc-cpp",
+    "Arc (Go)": "arc-go",
+    "Arc (TypeScript)": "arc-ts",
+    "C++ client": "client-cpp",
+    "CI scripts": "ci-scripts",
+    "Cesium": "cesium",
+    "Console": "console",
+    "Core": "core",
+    "Docs": "docs",
+    "Drift": "drift",
+    "Driver": "driver",
+    "Driver (TSan)": "driver-tsan",
+    "ESLint config": "eslint-config",
+    "Foundation": "foundation",
+    "Freighter (C++)": "freighter-cpp",
+    "Freighter (Go)": "freighter-go",
+    "Freighter (Python)": "freighter-py",
+    "Freighter (Python, lowest)": "freighter-py-lowest",
+    "Freighter (TypeScript)": "freighter-ts",
+    "Freighter (integration)": "freighter-integration",
+    "Gorp": "gorp",
+    "Integration lint": "lint-integration",
+    "Lyra": "lyra",
+    "Oracle": "oracle",
+    "Oracle language": "oracle-language",
+    "Pluto": "pluto",
+    "Portal": "portal",
+    "Protobuf": "protobuf",
+    "Python client": "client-py",
+    "Python client (lowest)": "client-py-lowest",
+    "Runners": "runners",
+    "SOEM": "soem",
+    "Scripts": "scripts",
+    "Site common": "site-common",
+    "Studio": "studio",
+    "Stylelint config": "stylelint-config",
+    "TypeScript client": "client-ts",
+    "Vite plugin": "vite-plugin",
+    "Website": "www",
+    "X (C++)": "x-cpp",
+    "X (Go)": "x-go",
+    "X (Python)": "x-py",
+    "X (Python, lowest)": "x-py-lowest",
+    "X (TypeScript)": "x-ts",
 }
 
 # Integration matrix target -> product.
@@ -157,11 +212,11 @@ TC_STATES = {
     "KILLED": "failed",
 }
 
-# Matrix jobs append their runner and any shard, as in "console / Test (ubuntu-latest,
+# Matrix jobs append their runner and any shard, as in "Console / Test (ubuntu-latest,
 # 1/3)"; single jobs do not. The runner's OS comes from the job's labels either way.
-JOB_NAME = re.compile(r"^([a-z0-9-]+) / Test(?: \(.+\))?$")
+JOB_NAME = re.compile(r"^([^/]+) / Test(?: \(.+\))?$")
 # A shard of a suite runs as the job <target>-<index>, as in "console-2".
-TC_JOB_NAME = re.compile(r"^integration / Test \((\w+)\) / ([\w-]+)$")
+TC_JOB_NAME = re.compile(r"^[Ii]ntegration / Test \((\w+)\) / ([\w-]+)$")
 # test-results-<runner>-<job>, as in test-results-windows-test-bot-console-2.
 TC_ARTIFACT = re.compile(
     r"^test-results-(?P<runner>.+)-(?P<job>(?P<target>[a-z]+)(?:-\d+)?)$"
@@ -204,11 +259,14 @@ def suite_jobs(
     shards: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for job in jobs:
         m = JOB_NAME.match(job["name"])
-        if m is None or m.group(1) in UNLISTED:
+        if m is None:
             continue
-        if m.group(1) not in JOBS:
+        key = KEYS.get(m.group(1), m.group(1))
+        if key in UNLISTED:
+            continue
+        if key not in JOBS:
             raise ValueError(f"no JOBS or UNLISTED entry for {job['name']}")
-        shards.setdefault((m.group(1), os_of(job["labels"][0])), []).append(job)
+        shards.setdefault((key, os_of(job["labels"][0])), []).append(job)
     return {
         k: next((j for j in group if j["conclusion"] != "success"), group[0])
         for k, group in shards.items()
@@ -393,10 +451,10 @@ class Cases:
                             skipped.setdefault(os_name, reason)
         tags = [
             "playwright" if "ConsoleCase" in names else "headless",
-            # Simulated devices connect through the Driver, a cRIO case starts one on
-            # the cRIO, and a configured task runs on one.
+            # Simulated devices connect through the Driver, a remote Driver case starts
+            # one on another machine, and a configured task runs on one.
             "driver"
-            if {"SimulatorCase", "CRIOCase"} & names
+            if {"SimulatorCase", "RemoteDriverCase"} & names
             or any(p in self.configures for p, _ in chain)
             else "no-driver",
         ]

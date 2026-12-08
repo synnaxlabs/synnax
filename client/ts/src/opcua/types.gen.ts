@@ -13,7 +13,7 @@ import { id } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { channel } from "@/channel";
-import { device } from "@/device";
+import { opcuaServer } from "@/opcua/server";
 import { task } from "@/task";
 
 /** BaseChannel carries the fields every OPC UA channel shares. */
@@ -80,16 +80,17 @@ export interface WriteChannel extends z.infer<typeof writeChannelZ> {}
 export const readConfigZ = task.readConfigZ
   .omit({ sampleRate: true, streamRate: true })
   .extend({
-    sampleRate: z.number().default(50),
-    streamRate: z.number().default(25),
-    device: device.keyZ.default(""),
+    sampleRate: z.number().gt(0).default(50),
+    streamRate: z.number().min(0).default(25),
+    device: opcuaServer.keyZ.optional(),
     sampling: samplingZ.prefault({ type: "unary" }),
     channels: readChannelZ.array().default(() => []),
     nanFillEnabled: z.boolean().default(false),
   });
 export interface ReadConfig extends z.infer<typeof readConfigZ> {}
 
-export const writeConfigZ = task.writeConfigZ.extend({
+export const writeConfigZ = task.persistConfigZ.extend({
+  device: opcuaServer.keyZ.optional(),
   channels: writeChannelZ.array().default(() => []),
 });
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}

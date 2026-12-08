@@ -13,6 +13,7 @@ import { createPanelProject, createTestClient } from "@synnaxlabs/client/testuti
 import { Drift, MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Panel as Pluto } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import {
   type FC,
@@ -29,12 +30,10 @@ import { Project } from "@/session/project";
 import { Synchronizer } from "@/session/synchronizer";
 import { pickSynchronizer } from "@/session/synchronizer/testutil";
 import {
-  assertDefined,
   createConsoleWrapper,
   createMinimalStore,
   createTestStore,
   type TestStore,
-  uniqueName,
 } from "@/testutil";
 
 const rootReducer = combineReducers({
@@ -153,6 +152,59 @@ describe("panel selectors", () => {
       expect(Panel.selectSelectedTabs(state, PANEL)).toEqual([TAB, OTHER_TAB]);
     });
 
+    it("should show the selected tabs of the selected panel", () => {
+      const state = createState(
+        window({
+          selected: PANEL,
+          panels: { [PANEL]: { selectedTabs: [TAB, OTHER_TAB] } },
+        }),
+      );
+      expect(Panel.selectVisibleTabs(state)).toEqual({
+        panel: PANEL,
+        tabs: [TAB, OTHER_TAB],
+      });
+    });
+
+    it("should show only the focused tab of an overlaid window", () => {
+      const state = createState(
+        window({
+          selected: PANEL,
+          isOverlaid: true,
+          panels: { [PANEL]: { selectedTabs: [TAB, OTHER_TAB] } },
+        }),
+      );
+      expect(Panel.selectVisibleTabs(state)).toEqual({ panel: PANEL, tabs: [TAB] });
+    });
+
+    it("should show no tabs in a window with no selected panel", () => {
+      const state = createState(
+        window({ panels: { [PANEL]: { selectedTabs: [TAB] } } }),
+      );
+      expect(Panel.selectVisibleTabs(state)).toBeNull();
+    });
+
+    it("should read the shown tabs of another window by its key", () => {
+      const base = createState(window({}));
+      const state: TestState = {
+        ...base,
+        [Panel.SLICE_NAME]: {
+          ...base[Panel.SLICE_NAME],
+          windows: {
+            ...base[Panel.SLICE_NAME].windows,
+            other: window({
+              selected: PANEL,
+              panels: { [PANEL]: { selectedTabs: [TAB] } },
+            }),
+          },
+        },
+      };
+      expect(Panel.selectVisibleTabs(state, "other")).toEqual({
+        panel: PANEL,
+        tabs: [TAB],
+      });
+      expect(Panel.selectVisibleTabs(state)).toBeNull();
+    });
+
     it("should return an empty tab list for a panel with no state", () => {
       const state = createState(
         window({ panels: { [PANEL]: { selectedTabs: [TAB] } } }),
@@ -168,10 +220,10 @@ describe("panel selectors", () => {
     client?: Synnax | null;
   }
 
-  // setup mounts the reactive hooks in the production-shaped console stack: the full
-  // session store wired through drift's middleware, nested inside the pluto flux
+  // setup mounts the reactive hooks in the production-shaped Console stack: the full
+  // session store wired through Drift's middleware, nested inside the Pluto Flux
   // provider. The wiring under test is the scope, window-default, and
-  // overlaid/focused/visible resolution the console selectors layer on top.
+  // overlaid/focused/visible resolution the Console selectors layer on top.
   const setup = async ({ scope, tabScope, client = null }: SetupOptions = {}) => {
     const { wrapper: Console, store } = await createConsoleWrapper({ client });
     const Wrapper = ({ children }: PropsWithChildren): ReactElement => {
@@ -441,21 +493,6 @@ describe("panel selectors", () => {
     });
   });
 
-  describe("useGetIsOverlaid", () => {
-    it("should read the overlaid flag on demand across dispatches", async () => {
-      const { Wrapper, store } = await setup();
-      const { result } = renderHook(() => Panel.useGetIsOverlaid(), {
-        wrapper: Wrapper,
-      });
-      const get = result.current;
-      expect(get()).toBe(false);
-      act(() => {
-        store.dispatch(Panel.startOverlaying({}));
-      });
-      expect(get()).toBe(true);
-    });
-  });
-
   describe("useSelectIsTabOverlaid", () => {
     it("should be true only when the window is overlaid and the tab is focused", async () => {
       const { Wrapper, store } = await setup();
@@ -578,9 +615,8 @@ describe("panel selectors", () => {
       expect(renders()).toBe(before);
     });
 
-    // Regression: this previously read only the scoped panel's tab selection, so a
-    // mounted-but-unselected panel's tabs stayed visible and kept rendering into the
-    // shared canvas once panels were kept alive across switches.
+    // Panels stay mounted across switches, so the tabs of an unselected panel must hide
+    // or they render into the shared canvas.
     it("should hide every tab of a panel that is not the window's selected panel", async () => {
       const { Wrapper, store } = await setup({ scope: PANEL });
       const { result } = renderHook(
@@ -606,8 +642,7 @@ describe("panel selectors", () => {
       expect(result.current.foreign).toBe(false);
     });
 
-    // Regression: a leaf whose stored selection named a vanished tab rendered
-    // nothing. The reconcile synchronizer repairs the selection to the live tree.
+    // The reconcile synchronizer repairs a stored selection that names a vanished tab.
     it("should show a leaf's tab when the stored selection names a vanished tab", async () => {
       const client = createTestClient();
       const { Wrapper, store } = await setup({ client });

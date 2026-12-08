@@ -67,6 +67,7 @@ BENCHMARK(BM_InFlightWait)
     ->Arg(10)
     ->Arg(100)
     ->Iterations(3)
+    ->Repetitions(1)
     ->MeasureProcessCPUTime()
     ->UseRealTime()
     ->Unit(benchmark::kMillisecond);
@@ -108,6 +109,7 @@ BENCHMARK(BM_TimeoutOvershoot)
     ->Arg(10)
     ->Arg(100)
     ->Iterations(20)
+    ->Repetitions(1)
     ->UseRealTime()
     ->Unit(benchmark::kMillisecond);
 }

@@ -35,7 +35,10 @@
 package parser
 
 import (
+	"strings"
+
 	"github.com/antlr4-go/antlr/v4"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/x/diagnostics"
 	"go.lsp.dev/protocol"
 )
@@ -139,9 +142,9 @@ func ParseExpressionAt(
 
 // ParseStatement parses a single Arc statement.
 //
-// Useful for line-by-line parsing in interactive environments. Note that
-// some statements (like function declarations) are only valid at the top level
-// of a program and will fail when parsed as standalone statements.
+// Useful for line-by-line parsing in interactive environments. Some statements (like
+// function declarations) are only valid at the top level of a program and fail when
+// parsed as standalone statements.
 //
 // Example:
 //
@@ -177,11 +180,16 @@ func parseWithContext[T any](
 	position Position,
 	parseFn func(*ArcParser) T,
 ) (T, *diagnostics.Diagnostics) {
+	var zeroT T
+	diag := &diagnostics.Diagnostics{}
+	if len(source) > maxSourceSize {
+		diag.Add(sizeDiagnostic(source))
+		return zeroT, diag
+	}
 	var (
 		lexer              = NewLexer(source, cfg)
 		tokens antlr.Lexer = lexer
-		diag               = &diagnostics.Diagnostics{}
-		errLis             = &errorListener{Diagnostics: diag}
+		errLis             = &errorListener{Diagnostics: diag, cfg: cfg}
 		lexLis             = errLis
 	)
 	if position != nil {
@@ -195,28 +203,51 @@ func parseWithContext[T any](
 		stream = antlr.NewCommonTokenStream(tokens, 0)
 		parser = NewArcParser(stream)
 		sllErr = &syntaxErrorFlag{}
+		limit  = &depthLimit{}
 	)
 	lexer.RemoveErrorListeners()
 	lexer.AddErrorListener(lexLis)
 	parser.RemoveErrorListeners()
+	parser.AddParseListener(limit)
 	// SLL prediction is much faster than LL, and when it reports no syntax error it
 	// returns the tree LL would. Only source that fails SLL is parsed again with LL.
 	parser.AddErrorListener(sllErr)
 	parser.GetInterpreter().SetPredictionMode(antlr.PredictionModeSLL)
-	result := parseFn(parser)
-	if sllErr.reported {
+	result, exceeded := parseWithinLimit(parser, limit, parseFn)
+	if exceeded == nil && sllErr.reported {
 		stream.Seek(0)
 		parser.SetTokenStream(stream)
 		parser.RemoveErrorListeners()
 		parser.AddErrorListener(errLis)
 		parser.GetInterpreter().SetPredictionMode(antlr.PredictionModeLL)
-		result = parseFn(parser)
+		result, exceeded = parseWithinLimit(parser, limit, parseFn)
+	}
+	if exceeded != nil {
+		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
 	}
 	if !diag.Ok() {
-		var zeroT T
 		return zeroT, diag
 	}
 	return result, nil
+}
+
+// parseWithinLimit runs parseFn, returning the depth limit's panic as exceeded.
+func parseWithinLimit[T any](
+	parser *ArcParser,
+	limit *depthLimit,
+	parseFn func(*ArcParser) T,
+) (result T, exceeded *depthExceeded) {
+	defer func() {
+		if r := recover(); r != nil {
+			d, ok := r.(depthExceeded)
+			if !ok {
+				panic(r)
+			}
+			exceeded = &d
+		}
+	}()
+	limit.depth = 0
+	return parseFn(parser), nil
 }
 
 // syntaxErrorFlag records whether a parse reported a syntax error.
@@ -245,6 +276,7 @@ type errorListener struct {
 	// position, when set, maps a line and column the lexer counts to the enclosing
 	// source.
 	position func(line, column int) (int, int)
+	cfg      Config
 }
 
 // positionedTokens gives each token the position of its first rune in an enclosing
@@ -286,8 +318,8 @@ func lexerPosition(source []rune, position Position) func(line, column int) (int
 // SyntaxError is called by ANTLR when a syntax error is encountered.
 // It records the error along with its position in the source code.
 func (e *errorListener) SyntaxError(
-	_ antlr.Recognizer,
-	_ any,
+	recognizer antlr.Recognizer,
+	offending any,
 	line,
 	column int,
 	msg string,
@@ -296,17 +328,63 @@ func (e *errorListener) SyntaxError(
 	if e.position != nil {
 		line, column = e.position(line, column)
 	}
-	e.Add(diagnostics.Diagnostic{
-		Severity: protocol.DiagnosticSeverityError,
-		Range: protocol.Range{
-			Start: protocol.Position{Line: uint32(line - 1), Character: uint32(column)},
-			End: protocol.Position{
-				Line:      uint32(line - 1),
-				Character: uint32(column + 1),
-			},
-		},
-		Message: msg,
-	})
+	d := codes.Syntax.Atf(nil, "%s", msg).WithRange(
+		protocol.Position{Line: uint32(line - 1), Character: uint32(column)},
+		protocol.Position{Line: uint32(line - 1), Character: uint32(column + 1)},
+	)
+	if hint := e.pathHint(recognizer, offending); hint != "" {
+		d = d.WithNote(hint)
+	}
+	e.Add(d)
+}
+
+// pathHint returns the rename hint for the dotted name around the offending token when
+// Arc cannot read one of its segments, such as a folder named a keyword.
+func (e *errorListener) pathHint(recognizer antlr.Recognizer, offending any) string {
+	p, isParser := recognizer.(antlr.Parser)
+	t, isToken := offending.(antlr.Token)
+	if !isParser || !isToken {
+		return ""
+	}
+	stream := p.GetTokenStream()
+	first, last := t.GetTokenIndex(), t.GetTokenIndex()
+	for first > 0 && continuesPath(stream.Get(first-1), stream.Get(first)) {
+		first--
+	}
+	for last+1 < stream.Size() && continuesPath(stream.Get(last), stream.Get(last+1)) {
+		last++
+	}
+	var name strings.Builder
+	for i := first; i <= last; i++ {
+		name.WriteString(stream.Get(i).GetText())
+	}
+	path := strings.Trim(name.String(), ".")
+	if !strings.Contains(path, ".") {
+		return ""
+	}
+	hint, _ := UnreadableHint(path, e.cfg)
+	return hint
+}
+
+// continuesPath reports whether next continues a dotted name at prev: a word and a dot
+// in turn, with no space between them.
+func continuesPath(prev, next antlr.Token) bool {
+	if prev.GetStop()+1 != next.GetStart() {
+		return false
+	}
+	return (prev.GetText() == "." && isWord(next.GetText())) ||
+		(isWord(prev.GetText()) && next.GetText() == ".")
+}
+
+// isWord reports whether text has the form of an identifier, as a keyword does.
+func isWord(text string) bool {
+	for i, r := range text {
+		letter := r == '_' || ('a' <= r && r <= 'z') || ('A' <= r && r <= 'Z')
+		if !letter && (i == 0 || r < '0' || r > '9') {
+			return false
+		}
+	}
+	return text != ""
 }
 
 // TokensAdjacent returns true if two tokens are adjacent with no whitespace between

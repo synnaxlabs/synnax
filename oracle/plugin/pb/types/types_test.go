@@ -77,9 +77,9 @@ var _ = Describe("Plugin", func() {
 	})
 
 	Describe("Generate", func() {
-		It("Should generate the recursive Where of a filter", func(ctx SpecContext) {
+		It("Should generate the recursive Where of a filter", func() {
 			AddFilterSchema(loader)
-			resp := MustGenerate(ctx, ThingFilter, "thing", loader, p)
+			resp := MustGenerate(ThingFilter, "thing", loader, p)
 			ExpectContent(resp, "thing/pb/thing.proto").ToContain(
 				"message WhereList {\n  repeated Where values = 1;",
 				"WhereList and = 1;",
@@ -88,11 +88,9 @@ var _ = Describe("Plugin", func() {
 			)
 		})
 
-		It("Should emit a message for each generic use over a plain value", func(
-			ctx SpecContext,
-		) {
+		It("Should emit a message for each generic use over a plain value", func() {
 			AddFilterSchema(loader)
-			resp := MustGenerate(ctx, ThingFilter, "thing", loader, p)
+			resp := MustGenerate(ThingFilter, "thing", loader, p)
 			ExpectContent(resp, "thing/pb/thing.proto").
 				ToContain(
 					"message UuidList {\n  repeated string values = 1;\n}",
@@ -102,9 +100,9 @@ var _ = Describe("Plugin", func() {
 				ToNotContain(".x.filter.pb.Set")
 		})
 
-		It("Should name the list message of each generic use", func(ctx SpecContext) {
+		It("Should name the list message of each generic use", func() {
 			AddFilterSchema(loader)
-			resp := MustGenerate(ctx, `
+			resp := MustGenerate(`
 				import "schemas/x/filter"
 
 				@go output "core/pkg/service/thing"
@@ -124,11 +122,8 @@ var _ = Describe("Plugin", func() {
 				ToNotContain("FilterSetList")
 		})
 
-		It("Should emit no shared message for a generic struct omitted in pb", func(
-			ctx SpecContext,
-		) {
+		It("Should emit no shared message for a generic struct omitted in pb", func() {
 			resp := MustGenerate(
-				ctx,
 				"@go output \"x/go/filter\"\n@pb\n"+FilterSchema,
 				"filter",
 				loader,
@@ -145,9 +140,7 @@ var _ = Describe("Plugin", func() {
 				)
 		})
 
-		It("Should name the list of a key from another namespace for it", func(
-			ctx SpecContext,
-		) {
+		It("Should name the list of a key from another namespace for it", func() {
 			AddFilterSchema(loader)
 			loader.Add("schemas/rk", `
 				@go output "core/pkg/service/rk"
@@ -174,7 +167,7 @@ var _ = Describe("Plugin", func() {
 					rk
 				}
 			`
-			resp := MustGenerate(ctx, source, "dev", loader, p)
+			resp := MustGenerate(source, "dev", loader, p)
 			ExpectContent(resp, "dev/pb/dev.proto").ToContain(
 				"message KeyList {\n  repeated uint64 values = 1;\n}",
 				"message RkKeyList {\n  repeated uint32 values = 1;\n}",
@@ -182,9 +175,98 @@ var _ = Describe("Plugin", func() {
 			)
 		})
 
-		It("Should fail when two generic uses share a message name", func(
-			ctx SpecContext,
-		) {
+		It(
+			"Should give a type-parameter field the array shape of its default",
+			func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/service/thing"
+					@pb
+
+					Box struct<T = uint8[]> {
+						value T
+					}
+
+					Pair struct<T = uint8[2]> {
+						value T
+					}
+				`, "thing", loader, p)
+				ExpectContent(resp, "thing/pb/thing.proto").ToContain(
+					"message Box {\n  repeated uint32 value = 1;\n}",
+					"message Pair {\n  bytes value = 1;\n}",
+				)
+			},
+		)
+
+		It("Should key a map by a string for a string enum key", func() {
+			resp := MustGenerate(`
+				@go output "core/pkg/service/thing"
+				@pb
+
+				Port enum {
+					dio0 = "DIO0"
+					dio1 = "DIO1"
+				}
+
+				Alias = Port
+
+				Thing struct {
+					ports   map<Port, uint32>
+					aliased map<Alias, uint32>
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "thing/pb/thing.proto").ToContain(
+				"map<string, uint32> ports = 1;",
+				"map<string, uint32> aliased = 2;",
+			)
+		})
+
+		It(
+			"Should judge a type-parameter map value by its default",
+			func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/service/thing"
+					@pb
+
+					Box struct<T extends uint8[]> {
+						m map<string, T>
+					}
+				`, "thing", loader, p)
+				ExpectContent(resp, "thing/pb/thing.proto").ToContain(
+					"map<string, google.protobuf.Any> m = 1;",
+				)
+				req := MustGenerateRequest(`
+					@go output "core/pkg/service/thing"
+					@pb
+
+					Lines struct {
+						a string
+					}
+
+					Box struct<T extends Lines = uint8[]> {
+						m map<string, T>
+					}
+				`, "thing", loader)
+				Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+					"protobuf map keys and values cannot be lists",
+				)))
+			},
+		)
+
+		It("Should fail on a list map value", func() {
+			req := MustGenerateRequest(`
+				@go output "core/pkg/service/thing"
+				@pb
+
+				Thing struct {
+					lines map<string, uint8[]>
+				}
+			`, "thing", loader)
+			Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+				"protobuf map keys and values cannot be lists",
+			)))
+		})
+
+		It("Should fail when two generic uses share a message name", func() {
 			for _, ns := range []string{"first", "second"} {
 				loader.Add("schemas/"+ns, `
 					@go output "core/pkg/service/`+ns+`"
@@ -195,7 +277,7 @@ var _ = Describe("Plugin", func() {
 					}
 				`)
 			}
-			req := MustGenerateRequest(ctx, `
+			req := MustGenerateRequest(`
 				import "schemas/first"
 				import "schemas/second"
 
@@ -214,9 +296,7 @@ var _ = Describe("Plugin", func() {
 		})
 
 		Context("field-level omit", func() {
-			It("Should reserve the number of a field omitted in pb", func(
-				ctx SpecContext,
-			) {
+			It("Should reserve the number of a field omitted in pb", func() {
 				source := `
 					@go output "core/pkg/service/auth"
 					@pb
@@ -227,7 +307,7 @@ var _ = Describe("Plugin", func() {
 						subject string
 					}
 				`
-				resp := MustGenerate(ctx, source, "test", loader, p)
+				resp := MustGenerate(source, "test", loader, p)
 				ExpectContent(resp, "test.proto").
 					ToContain(
 						"string key = 1;",
@@ -238,9 +318,300 @@ var _ = Describe("Plugin", func() {
 			})
 		})
 
+		Context("pinned numbers", func() {
+			It("Should give a field its @pb number", func() {
+				source := `
+					@go output "core/pkg/service/auth"
+					@pb
+
+					Session struct {
+						key     string
+						subject string { @pb number 3 }
+						@pb reserved 2
+					}
+				`
+				resp := MustGenerate(source, "test", loader, p)
+				ExpectContent(resp, "test.proto").ToContain(
+					"reserved 2;",
+					"string key = 1;",
+					"string subject = 3;",
+				)
+			})
+
+			It("Should sort reserved numbers with those of omitted fields", func() {
+				source := `
+					@go output "core/pkg/service/auth"
+					@pb
+
+					Session struct {
+						key     string
+						hash    bytes  { @pb omit }
+						subject string { @pb number 5 }
+						@pb reserved 4 3
+					}
+				`
+				resp := MustGenerate(source, "test", loader, p)
+				ExpectContent(resp, "test.proto").ToContain(
+					"reserved 2, 3, 4;",
+					"string subject = 5;",
+				)
+			})
+
+			It("Should pin a number in an inline union variant", func() {
+				source := `
+					@go output "core/pkg/service/arc"
+					@pb
+
+					Change struct { path string }
+
+					Arc union on type {
+						automation {
+							program string?
+							changes Change[] { @pb number 3 }
+							@pb reserved 2
+						}
+					}
+				`
+				resp := MustGenerate(source, "arc", loader, p)
+				ExpectContent(resp, "arc.proto").ToContain(
+					"message ArcAutomationPayload {",
+					"reserved 2;",
+					"optional string program = 1;",
+					"repeated Change changes = 3;",
+				)
+			})
+
+			It("Should fail when a pinned number matches a counted one", func() {
+				req := MustGenerateRequest(`
+					@go output "core/pkg/service/auth"
+					@pb
+
+					Session struct {
+						key     string
+						subject string { @pb number 1 }
+					}
+				`, "test", loader)
+				Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+					`fields "key" and "subject" share protobuf number 1`,
+				)))
+			})
+
+			It("Should number an integer enum by position after a zero", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/service/serial"
+					@pb
+
+					Rate enum {
+						none = 0
+						baud_230400 = 230400
+						huge = 2147483648
+					}
+
+					Port struct {
+						rate Rate
+					}
+				`, "test", loader, p)
+				ExpectContent(resp, ".proto").ToContain(
+					"RATE_UNSPECIFIED = 0;",
+					"RATE_NONE = 1;",
+					"RATE_BAUD_230400 = 2;",
+					"RATE_HUGE = 3;",
+				)
+			})
+
+			It("Should escape an enum value that a platform macro names", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/service/serial"
+					@pb
+
+					Parity enum {
+						none = "none"
+						even = "even"
+					}
+
+					Port struct {
+						parity Parity
+					}
+				`, "test", loader, p)
+				ExpectContent(resp, ".proto").ToContain(
+					"PARITY_UNSPECIFIED = 0;",
+					"PARITY_NONE_VALUE = 1;",
+					"PARITY_EVEN_VALUE = 2;",
+				)
+			})
+
+			DescribeTable("Should keep shipped numbers for @pb legacy_numbers",
+				func(enum string, expected ...string) {
+					resp := MustGenerate(`
+					@go output "core/pkg/service/status"
+					@pb
+
+					`+enum+`
+
+					Status struct {
+						variant Variant
+					}
+				`, "test", loader, p)
+					ExpectContent(resp, ".proto").
+						ToContain(expected...).
+						ToNotContain("VARIANT_UNSPECIFIED")
+				},
+				Entry("a string enum by position", `Variant enum {
+						success = "success"
+						error = "error"
+						@pb legacy_numbers
+					}`, "VARIANT_SUCCESS = 0;", "VARIANT_ERROR = 1;"),
+				Entry("an int enum by value", `Variant enum {
+						success = 0
+						error = 3
+						@pb legacy_numbers
+					}`, "VARIANT_SUCCESS = 0;", "VARIANT_ERROR = 3;"),
+				Entry("a string enum that skips its reserved numbers", `Variant enum {
+						success = "success"
+						error = "error"
+						@pb legacy_numbers
+						@pb reserved 1
+						@removed pending "v1_drop_pending_statuses"
+					}`, "reserved 1;", "VARIANT_SUCCESS = 0;", "VARIANT_ERROR = 2;"),
+			)
+
+			DescribeTable("Should fail @pb reserved on an enum with its own numbers",
+				func(enum string) {
+					req := MustGenerateRequest(`
+					@go output "core/pkg/service/status"
+					@pb
+
+					`+enum+`
+
+					Status struct {
+						variant Variant
+					}
+				`, "test", loader)
+					Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+						"@pb reserved on an enum needs @pb legacy_numbers and string " +
+							"members",
+					)))
+				},
+				Entry("an enum with no legacy numbers", `Variant enum {
+						success = "success"
+						@pb reserved 2
+					}`),
+				Entry("an int enum", `Variant enum {
+						success = 0
+						@pb legacy_numbers
+						@pb reserved 2
+					}`),
+			)
+
+			It("Should fail a legacy string enum that removes an unreserved member",
+				func() {
+					req := MustGenerateRequest(`
+					@go output "core/pkg/service/status"
+					@pb
+
+					Variant enum {
+						success = "success"
+						@pb legacy_numbers
+						@removed error "v1_drop_error_statuses"
+					}
+
+					Status struct {
+						variant Variant
+					}
+				`, "test", loader)
+					Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+						"removes 1 members but reserves 0 protobuf numbers",
+					)))
+				},
+			)
+
+			It("Should keep an enum's own unspecified first member at zero", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/service/arc"
+					@pb
+
+					EdgeKind enum {
+						unspecified = 0
+						continuous = 1
+					}
+
+					Edge struct {
+						kind EdgeKind
+					}
+				`, "test", loader, p)
+				ExpectContent(resp, ".proto").
+					ToContain(
+						"EDGE_KIND_UNSPECIFIED = 0;",
+						"EDGE_KIND_CONTINUOUS = 1;",
+					).
+					ToNotContain("EDGE_KIND_CONTINUOUS = 2;")
+			})
+
+			It("Should fail when a field takes a reserved number", func() {
+				req := MustGenerateRequest(`
+					@go output "core/pkg/service/auth"
+					@pb
+
+					Session struct {
+						key     string
+						subject string
+						@pb reserved 2
+					}
+				`, "test", loader)
+				Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+					`field "subject": protobuf number 2 is reserved`,
+				)))
+			})
+
+			DescribeTable("Should fail on a repeated @pb reserved",
+				func(source string) {
+					_, diag := Analyze(source, "test", loader)
+					Expect(diag.String()).To(ContainSubstring(
+						"repeated @pb reserved: list every number on one line",
+					))
+				},
+				Entry("on a struct", `
+					@go output "core/pkg/service/auth"
+					@pb
+
+					Session struct {
+						key string
+						@pb reserved 2
+						@pb reserved 3
+					}
+				`),
+				Entry("on an inline union variant", `
+					@go output "core/pkg/service/arc"
+					@pb
+
+					Arc union on type {
+						automation {
+							program string
+							@pb reserved 2
+							@pb reserved 3
+						}
+					}
+				`),
+			)
+
+			It("Should fail on a number that is not a positive integer", func() {
+				req := MustGenerateRequest(`
+					@go output "core/pkg/service/auth"
+					@pb
+
+					Session struct {
+						key string { @pb number 0 }
+					}
+				`, "test", loader)
+				Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+					"@pb number takes positive integers",
+				)))
+			})
+		})
+
 		Context("primitive type mappings", func() {
 			DescribeTable("should generate correct proto type",
-				func(ctx SpecContext, oracleType, expectedProtoType string) {
+				func(oracleType, expectedProtoType string) {
 					source := `
 						@go output "core/pkg/api/grpc/v1"
 						@pb
@@ -249,7 +620,7 @@ var _ = Describe("Plugin", func() {
 							field ` + oracleType + `
 						}
 					`
-					resp := MustGenerate(ctx, source, "test", loader, p)
+					resp := MustGenerate(source, "test", loader, p)
 					ExpectContent(
 						resp,
 						"test.proto",
@@ -266,7 +637,7 @@ var _ = Describe("Plugin", func() {
 				Entry("bytes", "bytes", "bytes"),
 			)
 
-			It("Should map uuid to string", func(ctx SpecContext) {
+			It("Should map uuid to string", func() {
 				source := `
 					@go output "core/pkg/api/grpc/v1"
 					@pb
@@ -275,13 +646,13 @@ var _ = Describe("Plugin", func() {
 						key uuid
 					}
 				`
-				resp := MustGenerate(ctx, source, "test", loader, p)
+				resp := MustGenerate(source, "test", loader, p)
 				ExpectContent(resp, "test.proto").ToContain("string key = 1;")
 			})
 
 			It(
 				"Should emit an extending enum as a standalone, proto3-valid enum",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@go output "core/pkg/api/grpc/v1"
 					@pb
@@ -302,17 +673,18 @@ var _ = Describe("Plugin", func() {
 						axis_key AxisKey
 					}
 				`
-					resp := MustGenerate(ctx, source, "test", loader, p)
+					resp := MustGenerate(source, "test", loader, p)
 					content := ExpectContent(resp, "test.proto")
 					content.ToContain("enum AxisKey")
-					// The union enum gets its own positional numbering starting at 0,
-					// so the generated enum satisfies proto3's mandatory zero member.
-					content.ToContain("AXIS_KEY_X_1 = 0;")
-					content.ToContain("AXIS_KEY_Y_2 = 3;")
+					content.ToContain(
+						"AXIS_KEY_UNSPECIFIED = 0;",
+						"AXIS_KEY_X_1 = 1;",
+						"AXIS_KEY_Y_2 = 4;",
+					)
 				},
 			)
 
-			It("Should map record to google.protobuf.Struct", func(ctx SpecContext) {
+			It("Should map record to google.protobuf.Struct", func() {
 				source := `
 					@go output "core/pkg/api/grpc/v1"
 					@pb
@@ -321,7 +693,7 @@ var _ = Describe("Plugin", func() {
 						data record
 					}
 				`
-				resp := MustGenerate(ctx, source, "test", loader, p)
+				resp := MustGenerate(source, "test", loader, p)
 				ExpectContent(resp, "test.proto").
 					ToContain(
 						`import "google/protobuf/struct.proto";`,
@@ -426,10 +798,9 @@ var _ = Describe("Plugin", func() {
 
 				content := string(resp.Files[0].Content)
 				Expect(content).To(ContainSubstring("enum Role"))
-				// Enum values should be prefixed with enum name per protobuf style
-				// guide
-				Expect(content).To(ContainSubstring("ROLE_ADMIN = 0;"))
-				Expect(content).To(ContainSubstring("ROLE_USER = 1;"))
+				Expect(content).To(ContainSubstring("ROLE_UNSPECIFIED = 0;"))
+				Expect(content).To(ContainSubstring("ROLE_ADMIN = 1;"))
+				Expect(content).To(ContainSubstring("ROLE_USER = 2;"))
 			},
 		)
 
@@ -654,7 +1025,7 @@ var _ = Describe("Plugin", func() {
 		})
 
 		Context("@omit directive", func() {
-			It("Should skip types with @pb omit directive", func(ctx SpecContext) {
+			It("Should skip types with @pb omit directive", func() {
 				source := `
 					@go output "core/pkg/api/grpc/v1"
 					@pb
@@ -669,20 +1040,20 @@ var _ = Describe("Plugin", func() {
 						@pb omit
 					}
 				`
-				resp := MustGenerate(ctx, source, "user", loader, p)
+				resp := MustGenerate(source, "user", loader, p)
 				content := string(resp.Files[0].Content)
 				Expect(content).To(ContainSubstring(`message User`))
 				Expect(content).NotTo(ContainSubstring(`InternalState`))
 			})
 
-			It("Should skip enums with @pb omit directive", func(ctx SpecContext) {
+			It("Should skip enums with @pb omit directive", func() {
 				source := `
 					@go output "core/pkg/api/grpc/v1"
 					@pb
 
 					Status enum {
-						active = 1
-						inactive = 2
+						active = 0
+						inactive = 1
 					}
 
 					DebugLevel enum {
@@ -695,15 +1066,36 @@ var _ = Describe("Plugin", func() {
 						status Status
 					}
 				`
-				resp := MustGenerate(ctx, source, "status", loader, p)
+				resp := MustGenerate(source, "status", loader, p)
 				content := string(resp.Files[0].Content)
 				Expect(content).To(ContainSubstring(`enum Status`))
 				Expect(content).NotTo(ContainSubstring(`DebugLevel`))
 			})
 
+			It("Should give an int enum that starts above 0 a zero member", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/api/grpc/v1"
+					@pb
+
+					Size enum {
+						one = 1
+						four = 4
+					}
+
+					Task struct {
+						size Size
+					}
+				`, "size", loader, p)
+				ExpectContent(resp, ".proto").ToContain(
+					"SIZE_UNSPECIFIED = 0;",
+					"SIZE_ONE = 1;",
+					"SIZE_FOUR = 2;",
+				)
+			})
+
 			It(
 				"Should not emit a proto file for an output path whose types are all omitted",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@go output "core/pkg/service/task"
 					@pb
@@ -718,7 +1110,7 @@ var _ = Describe("Plugin", func() {
 						@pb omit
 					}
 				`
-					resp := MustGenerate(ctx, source, "task", loader, p)
+					resp := MustGenerate(source, "task", loader, p)
 					Expect(resp.Files).To(HaveLen(1))
 					Expect(
 						resp.Files[0].Path,
@@ -892,7 +1284,7 @@ var _ = Describe("Plugin", func() {
 		})
 
 		Context("@pb name override", func() {
-			It("Should use @pb name for struct if specified", func(ctx SpecContext) {
+			It("Should use @pb name for struct if specified", func() {
 				source := `
 					@go output "core/pkg/api/grpc/v1"
 					@pb name "MyProtoMessage"
@@ -902,7 +1294,7 @@ var _ = Describe("Plugin", func() {
 						value string
 					}
 				`
-				resp := MustGenerate(ctx, source, "test", loader, p)
+				resp := MustGenerate(source, "test", loader, p)
 				content := string(resp.Files[0].Content)
 				Expect(content).To(ContainSubstring("message MyProtoMessage"))
 				Expect(content).NotTo(ContainSubstring("OriginalName"))
@@ -967,6 +1359,7 @@ var _ = Describe("Plugin", func() {
 					Name:          "Helper",
 					Namespace:     "shared",
 					QualifiedName: "shared.Helper",
+					FilePath:      "shared.oracle",
 					Form: resolution.StructForm{
 						Fields: []resolution.Field{
 							{Name: "dummy", Type: resolution.TypeRef{Name: "string"}},
@@ -978,6 +1371,7 @@ var _ = Describe("Plugin", func() {
 					Name:          "Priority",
 					Namespace:     "shared",
 					QualifiedName: "shared.Priority",
+					FilePath:      "shared.oracle",
 					Form: resolution.EnumForm{
 						Values: []resolution.EnumValue{{Name: "low"}, {Name: "high"}},
 					},
@@ -989,6 +1383,7 @@ var _ = Describe("Plugin", func() {
 					Name:          "Task",
 					Namespace:     "task",
 					QualifiedName: "task.Task",
+					FilePath:      "task.oracle",
 					Form: resolution.StructForm{
 						Fields: []resolution.Field{
 							{
@@ -1102,7 +1497,7 @@ var _ = Describe("Plugin", func() {
 		})
 
 		Context("documentation", func() {
-			It("Should generate proto comments from doc domain", func(ctx SpecContext) {
+			It("Should generate proto comments from doc domain", func() {
 				source := `
 					@go output "core/pkg/api/grpc/v1"
 					@pb
@@ -1121,7 +1516,7 @@ var _ = Describe("Plugin", func() {
 						age int32
 					}
 				`
-				resp := MustGenerate(ctx, source, "user", loader, p)
+				resp := MustGenerate(source, "user", loader, p)
 				content := string(resp.Files[0].Content)
 				Expect(
 					content,
@@ -1138,7 +1533,7 @@ var _ = Describe("Plugin", func() {
 		Context("enum-only @pb schema", func() {
 			It(
 				"Should emit a proto file with the enum and no messages",
-				func(ctx SpecContext) {
+				func() {
 					loader.Add("schemas/text", `
 					@go output "x/go/text"
 					@pb
@@ -1149,7 +1544,7 @@ var _ = Describe("Plugin", func() {
 						small = "small"
 					}
 				`)
-					resp := MustGenerateMulti(ctx, loader, p)
+					resp := MustGenerateMulti(loader, p)
 					Expect(resp.Files).To(HaveLen(1))
 					Expect(resp.Files[0].Path).To(Equal("x/go/text/pb/text.proto"))
 					content := string(resp.Files[0].Content)
@@ -1159,6 +1554,37 @@ var _ = Describe("Plugin", func() {
 					Expect(content).ToNot(ContainSubstring("message "))
 				},
 			)
+		})
+
+		Context("schemas with the same filename", func() {
+			It("Should import the enum of a schema with the same filename", func() {
+				loader.Add("schemas/x/color", `
+					@go output "x/go/color"
+					@pb
+
+					Kind enum {
+						solid    = 0
+						gradient = 1
+					}
+				`)
+				loader.Add("schemas/synnax/color", `
+					import "schemas/x/color"
+
+					@go output "core/pkg/service/color"
+					@pb
+
+					Named struct {
+						kind color.Kind
+					}
+				`)
+				resp := MustGenerateMulti(loader, p)
+				ExpectContent(resp, "core/pkg/service/color/pb/color.proto").
+					ToContain(
+						`import "x/go/color/pb/color.proto";`,
+						".x.color.pb.Kind kind = 1;",
+					).
+					ToNotContain("enum Kind")
+			})
 		})
 	})
 })
@@ -1176,7 +1602,7 @@ var _ = Describe("Protobuf Union Generation", func() {
 
 	It(
 		"Should generate a wrapper message with a oneof of variant messages",
-		func(ctx SpecContext) {
+		func() {
 			source := `
 			@go output "core/pkg/hw/ni"
 			@pb
@@ -1189,7 +1615,7 @@ var _ = Describe("Protobuf Union Generation", func() {
 				none NoneParams
 			}
 		`
-			resp := MustGenerate(ctx, source, "ni", loader, p)
+			resp := MustGenerate(source, "ni", loader, p)
 			ExpectContent(resp, "ni.proto").
 				ToContain(
 					"message Scale {",
@@ -1202,7 +1628,7 @@ var _ = Describe("Protobuf Union Generation", func() {
 
 	It(
 		"Should nest shared bases as message fields outside the oneof",
-		func(ctx SpecContext) {
+		func() {
 			source := `
 			@go output "core/pkg/hw/ni"
 			@pb
@@ -1214,7 +1640,7 @@ var _ = Describe("Protobuf Union Generation", func() {
 				ai_voltage VoltageFields
 			}
 		`
-			resp := MustGenerate(ctx, source, "ni", loader, p)
+			resp := MustGenerate(source, "ni", loader, p)
 			ExpectContent(resp, "ni.proto").
 				ToContain(
 					"message AIChannel {",
@@ -1227,7 +1653,7 @@ var _ = Describe("Protobuf Union Generation", func() {
 
 	It(
 		"Should nest an aliased shared base as a message field",
-		func(ctx SpecContext) {
+		func() {
 			loader.Add("schemas/hw", `
 			@go output "core/pkg/hw"
 			@pb
@@ -1247,7 +1673,7 @@ var _ = Describe("Protobuf Union Generation", func() {
 				ai_voltage VoltageFields
 			}
 		`
-			resp := MustGenerate(ctx, source, "ni", loader, p)
+			resp := MustGenerate(source, "ni", loader, p)
 			ExpectContent(resp, "ni.proto").
 				ToContain(
 					".hw.pb.BaseAIChan base_ai_chan = 1;",
@@ -1258,7 +1684,7 @@ var _ = Describe("Protobuf Union Generation", func() {
 
 	It(
 		"Should error when a variant omits a field from a shared base",
-		func(ctx SpecContext) {
+		func() {
 			source := `
 			@go output "core/pkg/hw/ni"
 			@pb
@@ -1271,7 +1697,7 @@ var _ = Describe("Protobuf Union Generation", func() {
 				}
 			}
 		`
-			req := MustGenerateRequest(ctx, source, "ni", loader)
+			req := MustGenerateRequest(source, "ni", loader)
 			Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
 				`union "AIChannel" variant "ai_temp_builtin" omits inherited field(s) [port], which protobuf cannot express`,
 			)))
@@ -1280,7 +1706,7 @@ var _ = Describe("Protobuf Union Generation", func() {
 
 	It(
 		"Should error when a variant names an alias of a struct that omits a field",
-		func(ctx SpecContext) {
+		func() {
 			source := `
 			@go output "core/pkg/hw/ni"
 			@pb
@@ -1295,7 +1721,7 @@ var _ = Describe("Protobuf Union Generation", func() {
 				temp Builtin
 			}
 		`
-			req := MustGenerateRequest(ctx, source, "ni", loader)
+			req := MustGenerateRequest(source, "ni", loader)
 			Expect(p.Generate(req)).Error().To(MatchError(
 				`failed to generate core/pkg/hw/ni/pb: union "AIChannel" ` +
 					`variant "temp" omits inherited field(s) [port], which ` +
@@ -1304,7 +1730,7 @@ var _ = Describe("Protobuf Union Generation", func() {
 		},
 	)
 
-	It("Should generate messages for inline variant payloads", func(ctx SpecContext) {
+	It("Should generate messages for inline variant payloads", func() {
 		source := `
 			@go output "core/pkg/hw/panel"
 			@pb
@@ -1318,7 +1744,7 @@ var _ = Describe("Protobuf Union Generation", func() {
 				empty {}
 			}
 		`
-		resp := MustGenerate(ctx, source, "panel", loader, p)
+		resp := MustGenerate(source, "panel", loader, p)
 		ExpectContent(resp, "panel.proto").
 			ToContain(
 				"message TabViewPayload {",
@@ -1333,7 +1759,7 @@ var _ = Describe("Protobuf Union Generation", func() {
 
 	It(
 		"Should reference a union message from a union-typed field",
-		func(ctx SpecContext) {
+		func() {
 			source := `
 			@go output "core/pkg/hw/ni"
 			@pb
@@ -1350,12 +1776,12 @@ var _ = Describe("Protobuf Union Generation", func() {
 				customScale Scale
 			}
 		`
-			resp := MustGenerate(ctx, source, "ni", loader, p)
+			resp := MustGenerate(source, "ni", loader, p)
 			ExpectContent(resp, "ni.proto").
 				ToContain("Scale custom_scale = 1;")
 		},
 	)
-	It("Should import a union field from another proto package", func(ctx SpecContext) {
+	It("Should import a union field from another proto package", func() {
 		loader.Add("schemas/scale", `
 			@pb
 			@go output "core/pkg/service/scale"
@@ -1378,7 +1804,7 @@ var _ = Describe("Protobuf Union Generation", func() {
 				custom_scale scale.Scale
 			}
 		`
-		resp := MustGenerate(ctx, source, "ni", loader, p)
+		resp := MustGenerate(source, "ni", loader, p)
 		ExpectContent(resp, "ni.proto").
 			ToContain(
 				`import "core/pkg/service/scale/pb/scale.proto";`,

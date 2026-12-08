@@ -9,7 +9,7 @@
 
 import "@/feature/opcua/device/Browser.css";
 
-import { type rack, status, type Synnax as Client } from "@synnaxlabs/client";
+import { status, type Synnax as Client } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -26,44 +26,45 @@ import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Tree } from "@synnaxlabs/lyra/tree";
 import { Synnax } from "@synnaxlabs/pluto";
 import { array, type optional } from "@synnaxlabs/x";
-import { type KeyboardEvent, type ReactElement, useEffect, useState } from "react";
+import {
+  type DragEvent,
+  type KeyboardEvent,
+  type ReactElement,
+  useEffect,
+  useState,
+} from "react";
 
 import { Details } from "@/feature/opcua/device/Details";
 import { createHaulItem, HAUL_TYPE } from "@/feature/opcua/device/haul";
-import { sendScanCommand } from "@/feature/opcua/device/scanCommand";
-import { type ConnectionConfig, type Device } from "@/feature/opcua/device/types";
+import { HaulPreview, resolveIcon } from "@/feature/opcua/device/HaulPreview";
 import {
   BROWSE_COMMAND_TYPE,
   type BrowseResponse,
   browseResponseZ,
   nodeIdentity,
   type ScannedNode,
-} from "@/feature/opcua/task/types";
+} from "@/feature/opcua/device/scan";
+import {
+  type ScanTarget,
+  sendScanCommand,
+  targetParams,
+} from "@/feature/opcua/device/scanCommand";
 import { CSS } from "@/platform/css";
+import { Section } from "@/platform/section";
 
 /** A node in the browser, with the error of its last browse. */
 interface BrowserNode extends ScannedNode {
   error?: string;
 }
 
-const ICONS: Record<string, ReactElement> = {
-  VariableType: <Icon.Type />,
-  Variable: <Icon.Variable />,
-  ObjectType: <Icon.Type />,
-  Object: <Icon.Group />,
-};
-
 // A node can sit under more than one parent, so its key names the parent too.
 const nodeKey = (node: ScannedNode, parent?: ScannedNode): string =>
   `${nodeIdentity(node)}---${parent == null ? "" : nodeIdentity(parent)}`;
 
 export interface BrowserProps {
-  device: Device;
+  /** The server to browse. */
+  target: ScanTarget;
 }
-
-const ArrayVariableIcon = Icon.createComposite(Icon.Variable, {
-  bottomRight: Icon.Array,
-});
 
 const NodeItem = (props: Tree.ItemRenderProps<string>) => {
   const node = List.useItem<string, BrowserNode>(props.itemKey);
@@ -73,16 +74,18 @@ const NodeItem = (props: Tree.ItemRenderProps<string>) => {
     type: HAUL_TYPE,
     key: node?.key,
   });
-  const handleDragStart = () => {
-    if (node == null) return;
-    const selected = array.toArray(getState().value);
-    if (getItem != null && selected.includes(props.itemKey)) {
-      const nodes = getItem(selected);
-      startDrag(nodes.map(createHaulItem));
-    } else startDrag([createHaulItem(node)]);
-  };
   if (node == null) return null;
-  const icon = node.isArray ? <ArrayVariableIcon /> : ICONS[node.nodeClass];
+  const handleDragStart = (event: DragEvent<HTMLElement>) => {
+    const selected = array.toArray(getState().value);
+    const nodes =
+      getItem != null && selected.includes(props.itemKey) ? getItem(selected) : [node];
+    startDrag({
+      event,
+      items: nodes.map(createHaulItem),
+      preview: <HaulPreview node={node} count={nodes.length} />,
+    });
+  };
+  const icon = resolveIcon(node);
   return (
     <Tree.Item {...props} draggable onDragStart={handleDragStart}>
       <Text.Text color={10} gap="small">
@@ -112,13 +115,14 @@ interface Browse extends BrowseResponse {
 
 const browseNodes = async (
   client: Client,
-  rack: rack.Key,
-  connection: ConnectionConfig,
+  target: ScanTarget,
   parent?: ScannedNode,
 ): Promise<Browse> => {
-  const res = await sendScanCommand(client, rack, {
+  const { args, ...grant } = await targetParams(client, target);
+  const res = await sendScanCommand(client, target.rack, {
     type: BROWSE_COMMAND_TYPE,
-    args: { connection, node_id: parent?.nodeId ?? "", field: parent?.field ?? "" },
+    args: { ...args, node_id: parent?.nodeId ?? "", field: parent?.field ?? "" },
+    ...grant,
   });
   if (res.variant === "error") throw status.toError(res);
   const warning = res.variant === "warning" ? res.description : undefined;
@@ -150,7 +154,7 @@ interface Selection {
   name?: string;
 }
 
-export const Browser = ({ device }: BrowserProps) => {
+export const Browser = ({ target }: BrowserProps) => {
   const [treeNodes, setTreeNodes, treeNodesRef] = useCombinedStateAndRef<Tree.Node[]>(
     [],
   );
@@ -173,12 +177,7 @@ export const Browser = ({ device }: BrowserProps) => {
       let warning: string | undefined;
       let failure: status.Status | null = null;
       try {
-        ({ channels, truncated, warning } = await browseNodes(
-          client,
-          device.rack,
-          device.properties.connection,
-          parent,
-        ));
+        ({ channels, truncated, warning } = await browseNodes(client, target, parent));
       } catch (e) {
         failure = status.fromException(e, "Failed to browse OPC UA nodes");
       }
@@ -192,7 +191,7 @@ export const Browser = ({ device }: BrowserProps) => {
       if (truncated)
         addStatus({
           variant: "warning",
-          name: parent?.name ?? device.name,
+          name: parent?.name ?? target.name,
           message: `Showing the first ${channels.length.toLocaleString()} nodes`,
           description:
             "The Driver stopped at a limit before it loaded every node. Enter a node ID in the search to open a node that is not shown.",
@@ -317,7 +316,7 @@ export const Browser = ({ device }: BrowserProps) => {
     );
   return (
     <Flex.Box empty className={CSS.B("opc-browser")}>
-      <Header.Header>
+      <Section.Header>
         <Header.Title weight={500} color={10}>
           Browser
         </Header.Title>
@@ -332,7 +331,7 @@ export const Browser = ({ device }: BrowserProps) => {
             <Icon.Refresh />
           </Button.Button>
         </Header.Actions>
-      </Header.Header>
+      </Section.Header>
       <Input.Text
         size="small"
         variant="text"
@@ -346,7 +345,7 @@ export const Browser = ({ device }: BrowserProps) => {
       {content}
       {selection != null && (
         <Details
-          device={device}
+          target={target}
           {...selection}
           collapsed={detailsCollapsed}
           onCollapsedChange={setDetailsCollapsed}

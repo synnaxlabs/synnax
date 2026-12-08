@@ -16,9 +16,15 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import group as group_, project as project_, ranger, resource as resource_
+from synnax import (
+    color as color_,
+    group as group_,
+    project as project_,
+    resource as resource_,
+    user,
+)
 from synnax.resource import ID
-from x import color as color_, filter, spatial
+from x import filter, spatial
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -46,7 +52,7 @@ class Order(BaseModel):
     """Is a sort of panels.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -76,8 +82,9 @@ class Where(BaseModel):
         key: Selects by key.
         groups: Matches the panels in any of the given groups.
         grouped: Matches the panels in a group, or in no group when false.
-        projects: Matches the panels owned by any of the given projects.
-        ranges: Matches the panels owned by any of the given ranges.
+        projects: Matches the panels in any of the given projects.
+        owners: Matches the drafts of any of the given users.
+        owned: Matches the drafts, or the shared panels when false.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -89,9 +96,10 @@ class Where(BaseModel):
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
     projects: list[project_.Key] | None = None
-    ranges: list[ranger.Key] | None = None
+    owners: list[user.Key] | None = None
+    owned: bool | None = None
 
-    @field_validator("groups", "projects", "ranges", mode="before")
+    @field_validator("groups", "projects", "owners", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -109,7 +117,8 @@ WhereInput = TypedDict(
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
         "projects": project_.Key | list[project_.Key],
-        "ranges": ranger.Key | list[ranger.Key],
+        "owners": user.Key | list[user.Key],
+        "owned": bool,
     },
     total=False,
 )
@@ -161,7 +170,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the panels to retrieve. An absent where selects all of them.
         search_term: Keeps the panels that match the term, closest match first.
-        order: Sorts the panels. An absent order sorts them by key.
+        order: Sorts the panels. An absent order returns them in no set order.
         after: Starts the panels strictly past this position in their order.
         limit: Is the most panels to return.
     """
@@ -187,7 +196,7 @@ class SplitNode(BaseModel):
 
     variant: Literal["split"] = "split"
     direction: spatial.Direction
-    size: spatial.Decimal
+    size: spatial.Decimal = Field(ge=0, le=1, allow_inf_nan=False)
     first: Node
     last: Node
 
@@ -202,7 +211,7 @@ Node = Annotated[
 
 
 class Panel(BaseModel):
-    """Is a project-owned tree of visualization tabs.
+    """Is a tree of visualization tabs in a project.
 
     Attributes:
         key: Is the unique identifier for this panel.
@@ -210,22 +219,21 @@ class Panel(BaseModel):
         root: Is the root of the panel tree.
         icon: Is the key of the icon that marks the panel in lists. When null, the
             Console draws its default panel icon.
-        color: Is the color of the panel's icon. When null, the theme picks it.
+        color: Is the color of the panel's icon, a named color or a fixed color. When
+            null, the theme picks it.
         group: Is the group the panel sits in, if any.
-        project: Is the project that owns the panel, if any. Exactly one of project and
-            range is set.
-        range: Is the range that owns the panel, if any. Exactly one of project and
-            range is set.
+        project: Is the project that holds the panel.
+        owner: Is the user whose draft the panel is. Nil for a shared panel.
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str
+    name: str = Field(min_length=1)
     root: Node = Field(default_factory=lambda: LeafNode(variant="leaf", tabs=[]))
     icon: str | None = None
-    color: color_.Color | None = None
+    color: color_.Ref | None = None
     group: group_.Key | None = None
     project: project_.Key | None = None
-    range: ranger.Key | None = None
+    owner: user.Key | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -237,9 +245,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         panels: Are the panels the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     panels: list[Panel] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

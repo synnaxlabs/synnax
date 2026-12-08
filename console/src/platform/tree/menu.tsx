@@ -9,25 +9,25 @@
 
 import { resource, type Synnax as Client } from "@synnaxlabs/client";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { type Status } from "@synnaxlabs/lyra/status";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { Tree as Base } from "@synnaxlabs/lyra/tree";
 import { unique } from "@synnaxlabs/x";
-import { type FC, type ReactElement } from "react";
+import type { FC, ReactElement } from "react";
 import { useStore } from "react-redux";
 
 import { ContextMenu } from "@/platform/context-menu";
 import { Errors } from "@/platform/errors";
 import { Panel } from "@/platform/panel";
 import { CopyContextMenuItem } from "@/platform/tree/CopyContextMenuItem";
-import { type Item } from "@/platform/tree/item";
-import { isMoreKey, type Store } from "@/platform/tree/store";
-import {
-  type ContextMenuProps,
-  type RootContextMenuProps,
-  type TreeState,
+import type { Item } from "@/platform/tree/item";
+import { Store } from "@/platform/tree/store";
+import type {
+  ContextMenuProps,
+  RootContextMenuProps,
+  TreeState,
 } from "@/platform/tree/types";
 import { useResources } from "@/platform/tree/useResource";
-import { type Action, type State } from "@/session/store";
+import type { Session } from "@/session";
 
 /** A menu that holds only the reload of the Console. */
 export const FallbackContextMenu = (): ReactElement => (
@@ -40,13 +40,19 @@ export const FallbackContextMenu = (): ReactElement => (
  * A menu that holds Copy and the reload of the Console, for a selection with no menu of
  * its own. Cmd+C copies a resource of any type.
  */
-export const CopyContextMenu = (props: ContextMenuProps): ReactElement => (
-  <ContextMenu.Menu>
-    <CopyContextMenuItem {...props} />
-    <Menu.Divider />
-    <ContextMenu.ReloadConsoleItem />
-  </ContextMenu.Menu>
-);
+export const CopyContextMenu = ({
+  selection: { ids },
+  state,
+}: ContextMenuProps): ReactElement => {
+  const resources = useResources(state, ids);
+  return (
+    <ContextMenu.Menu>
+      <CopyContextMenuItem resources={resources} />
+      <Menu.Divider />
+      <ContextMenu.ReloadConsoleItem />
+    </ContextMenu.Menu>
+  );
+};
 
 interface SelectionContextMenuProps extends ContextMenuProps {
   menu: FC<ContextMenuProps>;
@@ -62,7 +68,7 @@ const SelectionContextMenu = ({ menu: M, ...props }: SelectionContextMenuProps) 
 
 export interface UseMenuProps {
   client: Client;
-  store: Store;
+  store: Store.Store;
   root: resource.ID;
   selected: string[];
   state: TreeState;
@@ -87,12 +93,12 @@ export const useMenu = ({
   handleError,
 }: UseMenuProps): ((props: Menu.ContextMenuMenuProps) => ReactElement) => {
   const openTab = Panel.useOpenTab();
-  const session = useStore<State, Action>();
+  const session = useStore<Session.State, Session.Action>();
 
   const render = ({ keys: targets }: Menu.ContextMenuMenuProps): ReactElement => {
     // The node that loads more names no resource, so it opens the root menu.
-    const clicked = targets.filter((key) => !isMoreKey(key));
-    const chosen = selected.filter((key) => !isMoreKey(key));
+    const clicked = targets.filter((key) => !Store.isMoreKey(key));
+    const chosen = selected.filter((key) => !Store.isMoreKey(key));
     if (clicked.length === 0) return <RootContextMenu root={root} state={state} />;
     const rightClickedButNotSelected = clicked.find((v) => !chosen.includes(v));
     // A right-click outside the selection shows a menu for that item alone. Otherwise

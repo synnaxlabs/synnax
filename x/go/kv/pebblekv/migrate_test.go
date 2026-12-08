@@ -127,7 +127,6 @@ var _ = Describe("Migrate", func() {
 		It("should handle database already at v2 newest format", func() {
 			dbPath := filepath.Join(tempDir, "v2-newest-db")
 
-			// Create a database with v2's newest format
 			db := MustSucceed(pebble.Open(dbPath, &pebble.Options{
 				FS:                 vfs.Default,
 				FormatMajorVersion: pebble.FormatNewest,
@@ -136,16 +135,13 @@ var _ = Describe("Migrate", func() {
 			Expect(db.Set([]byte("test-key"), []byte("test-value"), nil)).To(Succeed())
 			Expect(db.Close()).To(Succeed())
 
-			// Should not require migration
 			requiresMigration := MustSucceed(
 				pebblekv.RequiresMigration(dbPath, vfs.Default),
 			)
 			Expect(requiresMigration).To(BeFalse())
 
-			// Migration should still succeed (no-op)
 			Expect(pebblekv.Migrate(dbPath, alamos.Instrumentation{})).To(Succeed())
 
-			// Verify data is still accessible
 			verifyDB := MustSucceed(pebble.Open(dbPath, &pebble.Options{
 				FS:                 vfs.Default,
 				FormatMajorVersion: pebble.FormatNewest,
@@ -160,8 +156,6 @@ var _ = Describe("Migrate", func() {
 		It("should handle database with v2 supported format but not newest", func() {
 			dbPath := filepath.Join(tempDir, "v2-supported-db")
 
-			// Create a database with an older v2 supported format We'll use
-			// FormatMinSupported to create a database with the minimum v2 format
 			db := MustSucceed(pebble.Open(dbPath, &pebble.Options{
 				FS:                 vfs.Default,
 				FormatMajorVersion: pebble.FormatMinSupported,
@@ -170,10 +164,8 @@ var _ = Describe("Migrate", func() {
 			Expect(db.Set([]byte("data-key"), []byte("data-value"), nil)).To(Succeed())
 			Expect(db.Close()).To(Succeed())
 
-			// Migration should succeed and potentially upgrade format
 			Expect(pebblekv.Migrate(dbPath, alamos.Instrumentation{})).To(Succeed())
 
-			// Verify data is still accessible and database works with newest format
 			verifyDB := MustSucceed(pebble.Open(dbPath, &pebble.Options{
 				FS:                 vfs.Default,
 				FormatMajorVersion: pebble.FormatNewest,
@@ -188,7 +180,6 @@ var _ = Describe("Migrate", func() {
 		It("should handle database with v1 newest format", func() {
 			dbPath := filepath.Join(tempDir, "v1-newest-db")
 
-			// Create a database with v1's newest format
 			oldDB := MustSucceed(pebblev1.Open(dbPath, &pebblev1.Options{
 				FormatMajorVersion: pebblev1.FormatNewest,
 				Logger:             pebblekv.NewNoopLogger(),
@@ -196,16 +187,13 @@ var _ = Describe("Migrate", func() {
 			Expect(oldDB.Set([]byte("v1-key"), []byte("v1-value"), nil)).To(Succeed())
 			Expect(oldDB.Close()).To(Succeed())
 
-			// Should require migration (v1 newest to v2 newest)
 			requiresMigration := MustSucceed(
 				pebblekv.RequiresMigration(dbPath, vfs.Default),
 			)
 			Expect(requiresMigration).To(BeTrue())
 
-			// Migration should succeed
 			Expect(pebblekv.Migrate(dbPath, alamos.Instrumentation{})).To(Succeed())
 
-			// Verify data is accessible with v2
 			verifyDB := MustSucceed(pebble.Open(dbPath, &pebble.Options{
 				FS:                 vfs.Default,
 				FormatMajorVersion: pebble.FormatNewest,
@@ -216,7 +204,6 @@ var _ = Describe("Migrate", func() {
 			Expect(closer.Close()).To(Succeed())
 			Expect(verifyDB.Close()).To(Succeed())
 
-			// Should no longer require migration
 			requiresMigration = MustSucceed(
 				pebblekv.RequiresMigration(dbPath, vfs.Default),
 			)
@@ -226,24 +213,20 @@ var _ = Describe("Migrate", func() {
 		It("should verify format versions during migration", func() {
 			dbPath := filepath.Join(tempDir, "format-verification-db")
 
-			// Create very old format database
 			oldDB := MustSucceed(pebblev1.Open(dbPath, &pebblev1.Options{
-				FormatMajorVersion: pebblev1.FormatMostCompatible, // Very old format
+				FormatMajorVersion: pebblev1.FormatMostCompatible,
 				Logger:             pebblekv.NewNoopLogger(),
 			}))
 			Expect(oldDB.Close()).To(Succeed())
 
-			// Verify initial format is old
 			dbDesc := MustSucceed(pebble.Peek(dbPath, vfs.Default))
 			initialFormat := dbDesc.FormatMajorVersion
 			Expect(
 				uint64(initialFormat),
 			).To(BeNumerically("<", uint64(pebble.FormatMinSupported)))
 
-			// Migrate
 			Expect(pebblekv.Migrate(dbPath, alamos.Instrumentation{})).To(Succeed())
 
-			// Verify final format is newest
 			dbDesc = MustSucceed(pebble.Peek(dbPath, vfs.Default))
 			Expect(dbDesc.FormatMajorVersion).To(Equal(pebble.FormatNewest))
 		})

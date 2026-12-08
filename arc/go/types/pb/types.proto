@@ -18,38 +18,40 @@ option go_package = "github.com/synnaxlabs/arc/types/pb";
 // Kind is the type category for Arc's type system, including primitives, compound
 // types, and meta-types.
 enum Kind {
-  KIND_INVALID = 0;
-  KIND_U_8 = 1;
-  KIND_U_16 = 2;
-  KIND_U_32 = 3;
-  KIND_U_64 = 4;
-  KIND_I_8 = 5;
-  KIND_I_16 = 6;
-  KIND_I_32 = 7;
-  KIND_I_64 = 8;
-  KIND_F_32 = 9;
-  KIND_F_64 = 10;
-  KIND_STRING = 11;
-  KIND_CHAN = 12;
-  KIND_SERIES = 13;
-  KIND_VARIABLE = 14;
-  KIND_NUMERIC_CONSTANT = 15;
-  KIND_INTEGER_CONSTANT = 16;
-  KIND_FLOAT_CONSTANT = 17;
-  KIND_EXACT_INTEGER_FLOAT_CONSTANT = 18;
-  KIND_FUNCTION = 19;
-  KIND_SEQUENCE = 20;
-  KIND_STAGE = 21;
-  KIND_VAR_REF = 22;
-  KIND_BOOL = 23;
+  KIND_UNSPECIFIED = 0;
+  KIND_INVALID = 1;
+  KIND_U_8 = 2;
+  KIND_U_16 = 3;
+  KIND_U_32 = 4;
+  KIND_U_64 = 5;
+  KIND_I_8 = 6;
+  KIND_I_16 = 7;
+  KIND_I_32 = 8;
+  KIND_I_64 = 9;
+  KIND_F_32 = 10;
+  KIND_F_64 = 11;
+  KIND_STRING = 12;
+  KIND_CHAN = 13;
+  KIND_SERIES = 14;
+  KIND_VARIABLE = 15;
+  KIND_NUMERIC_CONSTANT = 16;
+  KIND_INTEGER_CONSTANT = 17;
+  KIND_FLOAT_CONSTANT = 18;
+  KIND_EXACT_INTEGER_FLOAT_CONSTANT = 19;
+  KIND_FUNCTION = 20;
+  KIND_SEQUENCE = 21;
+  KIND_STAGE = 22;
+  KIND_VAR_REF = 23;
+  KIND_BOOL = 24;
 }
 
 // ChanDirection indicates read/write direction for channel-typed parameters.
 enum ChanDirection {
-  CHAN_DIRECTION_NONE = 0;
-  CHAN_DIRECTION_READ = 1;
-  CHAN_DIRECTION_WRITE = 2;
-  CHAN_DIRECTION_READ_WRITE = 3;
+  CHAN_DIRECTION_UNSPECIFIED = 0;
+  CHAN_DIRECTION_NONE = 1;
+  CHAN_DIRECTION_READ = 2;
+  CHAN_DIRECTION_WRITE = 3;
+  CHAN_DIRECTION_READ_WRITE = 4;
 }
 
 // FunctionProperties contains common parameter definitions for function-like types.

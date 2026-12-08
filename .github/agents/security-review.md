@@ -14,7 +14,7 @@ The repository is public. A vulnerability that is not fixed must not become publ
 
 ## Method
 
-1. Read `CLAUDE.md`, `docs/claude/architecture.md`, and the guides for your area.
+1. Read `AGENTS.md`, `docs/agents/architecture.md`, and the guides for your area.
 2. Find each entry point in your area where untrusted data comes in: a network request,
    a file, an IPC message, a deep link, a device or server response, an event payload.
 3. Follow the data to each sink: an access decision, a query, a file path, a shell

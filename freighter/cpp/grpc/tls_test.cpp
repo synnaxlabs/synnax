@@ -7,8 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-#include <thread>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <utility>
+#include <vector>
 
+#include "grpc/grpc_security_constants.h"
+#include "grpcpp/security/auth_context.h"
 #include "gtest/gtest.h"
 
 #include "freighter/cpp/freighter.h"
@@ -30,8 +36,26 @@ const std::string KEY_PATH = "freighter/cpp/grpc/testutil/test_key.pem";
 const std::string LEAF_CERT_PATH = "freighter/cpp/grpc/testutil/test_leaf_cert.pem";
 const std::string LEAF_KEY_PATH = "freighter/cpp/grpc/testutil/test_leaf_key.pem";
 const std::string CA_CERT_PATH = "freighter/cpp/grpc/testutil/test_ca_cert.pem";
-const std::string TLS_TARGET = "localhost:8083";
-const std::string PLAIN_TARGET = "localhost:8084";
+/// ML-DSA-65 certificates, made with Go's crypto/x509 as the Core makes them.
+const std::string ML_DSA_CA_CERT_PATH = "freighter/cpp/grpc/testutil/"
+                                        "test_ml_dsa_ca_cert.pem";
+const std::string RSA_CA_CERT_PATH = "freighter/cpp/grpc/testutil/test_rsa_ca_cert.pem";
+const std::string ML_DSA_LEAF_CERT_PATH = "freighter/cpp/grpc/testutil/"
+                                          "test_ml_dsa_leaf_cert.pem";
+const std::string ML_DSA_LEAF_KEY_PATH = "freighter/cpp/grpc/testutil/"
+                                         "test_ml_dsa_leaf_key.pem";
+const std::string ML_DSA_SIGNED_RSA_LEAF_CERT_PATH = "freighter/cpp/grpc/testutil/"
+                                                     "test_ml_dsa_signed_rsa_leaf_cert"
+                                                     ".pem";
+const std::string ML_DSA_SIGNED_RSA_LEAF_KEY_PATH = "freighter/cpp/grpc/testutil/"
+                                                    "test_ml_dsa_signed_rsa_leaf_key"
+                                                    ".pem";
+const std::string RSA_SIGNED_ML_DSA_LEAF_CERT_PATH = "freighter/cpp/grpc/testutil/"
+                                                     "test_rsa_signed_ml_dsa_leaf_cert"
+                                                     ".pem";
+const std::string RSA_SIGNED_ML_DSA_LEAF_KEY_PATH = "freighter/cpp/grpc/testutil/"
+                                                    "test_rsa_signed_ml_dsa_leaf_key"
+                                                    ".pem";
 
 test::Message message() {
     test::Message m;
@@ -41,77 +65,204 @@ test::Message message() {
 
 const std::string EXPECTED = "Read request: Sending to Server";
 
-/// @brief sends one request over a secure pool that trusts the given PEM file.
-std::pair<RS, x::errors::Error> send_trusting(const std::string &roots_path) {
-    x::env::set(priv::ROOTS_FILE_ENV, roots_path);
-    const auto pool = std::make_shared<Pool>(true);
-    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, TLS_TARGET);
+/// @brief sends one request to target over a pool with the given credentials.
+std::pair<RS, x::errors::Error> send_with(
+    const std::shared_ptr<::grpc::ChannelCredentials> &creds,
+    const std::string &target
+) {
+    const auto pool = std::make_shared<Pool>(creds);
+    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, target);
     auto req = message();
     return client.send("", req);
+}
+
+/// @brief sends one request to target over a secure pool that trusts the given PEM
+/// file.
+std::pair<RS, x::errors::Error>
+send_trusting(const std::string &ca_cert, const std::string &target) {
+    const auto creds = ASSERT_NIL_P(ssl_credentials(ca_cert));
+    return send_with(creds, target);
 }
 
 /// @brief a secure pool completes a request against a TLS server whose self-signed
 /// certificate is the trust anchor.
 TEST(testTLS, secureClientReachesTLSServer) {
-    std::thread s(testutil::tls_server, TLS_TARGET, CERT_PATH, KEY_PATH);
-    testutil::wait_for_servers();
-    const auto res = ASSERT_NIL_P(send_trusting(CERT_PATH));
+    const testutil::Server server(testutil::tls_credentials(CERT_PATH, KEY_PATH));
+    const auto res = ASSERT_NIL_P(send_trusting(CERT_PATH, server.target));
     ASSERT_EQ(res.payload(), EXPECTED);
-    testutil::stop_servers();
-    s.join();
+}
+
+/// @brief the auth context property that holds the TLS version. gRPC gives it no
+/// public name.
+const std::string TLS_VERSION_PROPERTY = "ssl_tls_version";
+
+/// @brief returns the first value of the property name in ctx, or an empty string.
+std::string auth_property(const ::grpc::AuthContext &ctx, const std::string &name) {
+    const auto values = ctx.FindPropertyValues(name);
+    if (values.empty()) return "";
+    return {values.front().data(), values.front().size()};
+}
+
+/// @brief it should agree on the hybrid post-quantum key exchange group
+/// X25519MLKEM768 with a TLS 1.3 server that supports it.
+TEST(testTLS, secureClientNegotiatesHybridPostQuantumKeyExchange) {
+    const testutil::Server server(testutil::tls_credentials(CERT_PATH, KEY_PATH));
+    const auto creds = ASSERT_NIL_P(ssl_credentials(CERT_PATH));
+    Pool pool(creds);
+    const auto channel = ASSERT_NIL_P(pool.get_channel(x::url::URL(server.target)));
+    const auto stub = UNARY_RPC::NewStub(channel);
+    ::grpc::ClientContext ctx;
+    RS res;
+    ASSERT_TRUE(stub->Exec(&ctx, message(), &res).ok());
+    const auto auth = ctx.auth_context();
+    ASSERT_EQ(auth_property(*auth, TLS_VERSION_PROPERTY), "TLSv1.3");
+    ASSERT_EQ(
+        auth_property(*auth, GRPC_SSL_NEGOTIATED_KEY_EXCHANGE_GROUP_PROPERTY_NAME),
+        "X25519MLKEM768"
+    );
 }
 
 /// @brief a secure pool trusts a leaf certificate directly, without its issuing CA.
 TEST(testTLS, leafCertificateIsTrustAnchor) {
-    std::thread s(testutil::tls_server, TLS_TARGET, LEAF_CERT_PATH, LEAF_KEY_PATH);
-    testutil::wait_for_servers();
-    const auto res = ASSERT_NIL_P(send_trusting(LEAF_CERT_PATH));
+    const testutil::Server server(
+        testutil::tls_credentials(LEAF_CERT_PATH, LEAF_KEY_PATH)
+    );
+    const auto res = ASSERT_NIL_P(send_trusting(LEAF_CERT_PATH, server.target));
     ASSERT_EQ(res.payload(), EXPECTED);
-    testutil::stop_servers();
-    s.join();
 }
 
 /// @brief a secure pool trusts a leaf certificate through its issuing CA.
 TEST(testTLS, issuingCAIsTrustAnchor) {
-    std::thread s(testutil::tls_server, TLS_TARGET, LEAF_CERT_PATH, LEAF_KEY_PATH);
-    testutil::wait_for_servers();
-    const auto res = ASSERT_NIL_P(send_trusting(CA_CERT_PATH));
+    const testutil::Server server(
+        testutil::tls_credentials(LEAF_CERT_PATH, LEAF_KEY_PATH)
+    );
+    const auto res = ASSERT_NIL_P(send_trusting(CA_CERT_PATH, server.target));
     ASSERT_EQ(res.payload(), EXPECTED);
-    testutil::stop_servers();
-    s.join();
 }
 
 /// @brief a secure pool rejects a server whose certificate chains to no trust anchor.
 TEST(testTLS, unrelatedTrustAnchorRejectsServer) {
-    std::thread s(testutil::tls_server, TLS_TARGET, LEAF_CERT_PATH, LEAF_KEY_PATH);
-    testutil::wait_for_servers();
-    ASSERT_OCCURRED_AS_P(send_trusting(CERT_PATH), UNREACHABLE);
-    testutil::stop_servers();
-    s.join();
+    const testutil::Server server(
+        testutil::tls_credentials(LEAF_CERT_PATH, LEAF_KEY_PATH)
+    );
+    ASSERT_OCCURRED_AS_P(send_trusting(CERT_PATH, server.target), UNREACHABLE);
+}
+
+/// @brief a secure pool verifies a chain whose CA and leaf both use ML-DSA.
+TEST(testTLS, mlDSAChainIsVerified) {
+    const testutil::Server server(
+        testutil::tls_credentials(ML_DSA_LEAF_CERT_PATH, ML_DSA_LEAF_KEY_PATH)
+    );
+    const auto res = ASSERT_NIL_P(send_trusting(ML_DSA_CA_CERT_PATH, server.target));
+    ASSERT_EQ(res.payload(), EXPECTED);
+}
+
+/// @brief a secure pool verifies an RSA leaf that an ML-DSA CA signed.
+TEST(testTLS, mlDSASignatureIsVerified) {
+    const testutil::Server server(
+        testutil::tls_credentials(
+            ML_DSA_SIGNED_RSA_LEAF_CERT_PATH,
+            ML_DSA_SIGNED_RSA_LEAF_KEY_PATH
+        )
+    );
+    const auto res = ASSERT_NIL_P(send_trusting(ML_DSA_CA_CERT_PATH, server.target));
+    ASSERT_EQ(res.payload(), EXPECTED);
+}
+
+/// @brief a secure pool verifies an ML-DSA leaf that an RSA CA signed.
+TEST(testTLS, mlDSAKeyIsVerified) {
+    const testutil::Server server(
+        testutil::tls_credentials(
+            RSA_SIGNED_ML_DSA_LEAF_CERT_PATH,
+            RSA_SIGNED_ML_DSA_LEAF_KEY_PATH
+        )
+    );
+    const auto res = ASSERT_NIL_P(send_trusting(RSA_CA_CERT_PATH, server.target));
+    ASSERT_EQ(res.payload(), EXPECTED);
+}
+
+/// @brief a secure pool rejects an ML-DSA chain that reaches no trust anchor.
+TEST(testTLS, unrelatedTrustAnchorRejectsMLDSAServer) {
+    const testutil::Server server(
+        testutil::tls_credentials(ML_DSA_LEAF_CERT_PATH, ML_DSA_LEAF_KEY_PATH)
+    );
+    ASSERT_OCCURRED_AS_P(send_trusting(RSA_CA_CERT_PATH, server.target), UNREACHABLE);
 }
 
 /// @brief a plaintext pool cannot reach a TLS server.
 TEST(testTLS, insecureClientFailsAgainstTLSServer) {
-    std::thread s(testutil::tls_server, TLS_TARGET, CERT_PATH, KEY_PATH);
-    testutil::wait_for_servers();
-    const auto pool = std::make_shared<Pool>();
-    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, TLS_TARGET);
-    auto req = message();
-    ASSERT_OCCURRED_AS_P(client.send("", req), UNREACHABLE);
-    testutil::stop_servers();
-    s.join();
+    const testutil::Server server(testutil::tls_credentials(CERT_PATH, KEY_PATH));
+    ASSERT_OCCURRED_AS_P(
+        send_with(::grpc::InsecureChannelCredentials(), server.target),
+        UNREACHABLE
+    );
 }
 
 /// @brief a secure pool cannot reach a plaintext server.
 TEST(testTLS, secureClientFailsAgainstPlaintextServer) {
-    std::thread s(testutil::server, PLAIN_TARGET);
-    testutil::wait_for_servers();
+    const testutil::Server server;
+    const auto creds = ASSERT_NIL_P(ssl_credentials(CERT_PATH));
+    ASSERT_OCCURRED_AS_P(send_with(creds, server.target), UNREACHABLE);
+}
+
+/// @brief with no CA, the credentials trust the file that the gRPC variable names.
+TEST(testTLS, rootsFileVariableIsTrustAnchor) {
+    const testutil::Server server(testutil::tls_credentials(CERT_PATH, KEY_PATH));
     x::env::set(priv::ROOTS_FILE_ENV, CERT_PATH);
-    const auto pool = std::make_shared<Pool>(true);
-    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, PLAIN_TARGET);
+    const auto creds = ASSERT_NIL_P(ssl_credentials(""));
+    x::env::unset(priv::ROOTS_FILE_ENV);
+    const auto res = ASSERT_NIL_P(send_with(creds, server.target));
+    ASSERT_EQ(res.payload(), EXPECTED);
+}
+
+/// @brief the CA argument wins over the file that the gRPC variable names.
+TEST(testTLS, caCertWinsOverRootsFileVariable) {
+    const testutil::Server server(
+        testutil::tls_credentials(LEAF_CERT_PATH, LEAF_KEY_PATH)
+    );
+    x::env::set(priv::ROOTS_FILE_ENV, CERT_PATH);
+    const auto creds = ASSERT_NIL_P(ssl_credentials(CA_CERT_PATH));
+    x::env::unset(priv::ROOTS_FILE_ENV);
+    const auto res = ASSERT_NIL_P(send_with(creds, server.target));
+    ASSERT_EQ(res.payload(), EXPECTED);
+}
+
+/// @brief a CA file that does not exist is an error.
+TEST(testTLS, missingCACertIsError) {
+    ASSERT_OCCURRED_AS_P(
+        ssl_credentials("freighter/cpp/grpc/testutil/missing.pem"),
+        x::fs::NOT_FOUND
+    );
+}
+
+/// @brief a CA file with no certificates is an error, not the system trust store.
+TEST(testTLS, emptyCACertIsError) {
+    const auto dir = std::filesystem::temp_directory_path();
+    for (const auto &[name, contents]: std::vector<std::pair<std::string, std::string>>{
+             {"empty.pem", ""},
+             {"blank.pem", " \n\t\r\n"},
+         }) {
+        const auto path = (dir / name).string();
+        std::ofstream(path) << contents;
+        const auto [creds, err] = ssl_credentials(path);
+        ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+        EXPECT_NE(err.data().find(path), std::string::npos);
+        EXPECT_EQ(creds, nullptr);
+    }
+}
+
+/// @brief a pool built from an error fails unary calls and streams with it.
+TEST(testTLS, errorPoolFailsEveryCall) {
+    const auto err = x::errors::Error(x::errors::VALIDATION, "no credentials");
+    const auto pool = std::make_shared<Pool>(err);
+    auto unary = UnaryClient<RQ, RS, UNARY_RPC>(pool, testutil::UNREACHABLE_TARGET);
     auto req = message();
-    ASSERT_OCCURRED_AS_P(client.send("", req), UNREACHABLE);
-    testutil::stop_servers();
-    s.join();
+    ASSERT_OCCURRED_AS_P(unary.send("", req), x::errors::VALIDATION);
+    auto stream = StreamClient<RQ, RS, test::StreamMessageService>(
+        pool,
+        testutil::UNREACHABLE_TARGET
+    );
+    ASSERT_OCCURRED_AS_P(stream.stream(""), x::errors::VALIDATION);
+    ASSERT_EQ(pool->size(), 0);
 }
 }

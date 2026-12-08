@@ -11,6 +11,7 @@ package framer
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
@@ -35,21 +36,27 @@ type recordSender struct {
 	// held holds each policy that the subject's roles held at a check since the stream
 	// opened.
 	held set.Set[resource.ID]
+	// policies are the policies of the subject's roles at the last check.
+	policies []policy.Policy
+	// missedRequested sets whether a change of access sends a missed marker.
+	missedRequested bool
 }
 
 func (s *Service) newRecordSender(
 	ctx context.Context,
 	subject resource.ID,
+	missedRequested bool,
 	sender freighter.StreamSender[StreamerResponse],
 ) (*recordSender, error) {
 	r := &recordSender{
-		StreamSender: sender,
-		ctx:          ctx,
-		subject:      subject,
-		service:      s,
-		held:         make(set.Set[resource.ID]),
+		StreamSender:    sender,
+		ctx:             ctx,
+		subject:         subject,
+		service:         s,
+		held:            make(set.Set[resource.ID]),
+		missedRequested: missedRequested,
 	}
-	if _, err := r.allowed(); err != nil {
+	if _, _, err := r.allowed(); err != nil {
 		return nil, err
 	}
 	return r, nil
@@ -59,12 +66,14 @@ func (s *Service) newRecordSender(
 // for each frame that holds record samples, so a policy change applies from the next
 // such frame. The delete of a policy that the subject's roles held at any such check is
 // also sent, because the delete removes what let the subject read it. A frame left with
-// no samples is not sent.
+// no samples is not sent. When the policies grant other access than at the last check,
+// Send then sends a missed marker to a stream that asked for one, since the stream did
+// not carry the changes to records that the subject could not read.
 func (s *recordSender) Send(res StreamerResponse) error {
 	if !s.carriesRecords(res.Frame) {
 		return s.StreamSender.Send(res)
 	}
-	allowed, err := s.allowed()
+	allowed, changed, err := s.allowed()
 	if err != nil {
 		return err
 	}
@@ -89,26 +98,50 @@ func (s *recordSender) Send(res StreamerResponse) error {
 		keys = append(keys, key)
 		series = append(series, sr)
 	}
-	if len(keys) == 0 {
+	res.Frame = frame.NewMulti(keys, series)
+	if !res.Frame.Empty() {
+		if err = s.StreamSender.Send(res); err != nil {
+			return err
+		}
+	}
+	if !changed || !s.missedRequested {
 		return nil
 	}
-	res.Frame = frame.NewMulti(keys, series)
-	return s.StreamSender.Send(res)
+	return s.StreamSender.Send(
+		StreamerResponse{Missed: true, MissedRanges: s.missedRanges()},
+	)
 }
 
-// allowed returns the check of the subject's current policies and adds them to held.
-func (s *recordSender) allowed() (func(resource.ID) bool, error) {
+// missedRanges maps each record channel to the zero range, because a change of access
+// can hide a change on any of them, and record channels store no samples.
+func (s *recordSender) missedRanges() map[channel.Key]telem.TimeRange {
+	ranges := make(map[channel.Key]telem.TimeRange, len(s.service.records))
+	for key := range s.service.records {
+		ranges[key] = telem.TimeRange{}
+	}
+	return ranges
+}
+
+// allowed returns the check of the subject's current policies, adds them to held, and
+// returns whether they grant other access than the policies of the last check.
+func (s *recordSender) allowed() (func(resource.ID) bool, bool, error) {
 	var policies []policy.Policy
 	if err := s.service.db.WithSnapshot(s.ctx, func(snap gorp.Snapshot) (err error) {
 		policies, err = s.service.access.NewEnforcer(snap).Policies(s.ctx, s.subject)
 		return err
 	}); err != nil {
-		return nil, err
+		return nil, false, err
 	}
+	// The policies come in no fixed order, and SameAccess compares them in order.
+	slices.SortFunc(policies, func(a, b policy.Policy) int {
+		return a.Key.Compare(b.Key)
+	})
 	for _, p := range policies {
 		s.held.Add(p.ResourceID())
 	}
-	return rbac.Allows(s.subject, policies, access.ActionRetrieve), nil
+	changed := !rbac.SameAccess(s.policies, policies)
+	s.policies = policies
+	return rbac.Allows(s.subject, policies, access.ActionRetrieve), changed, nil
 }
 
 func (s *recordSender) carriesRecords(fr Frame) bool {
@@ -132,6 +165,7 @@ func keepAllowed(
 		DataType:          series.DataType,
 		Alignment:         series.Alignment,
 		AlignmentMultiple: series.AlignmentMultiple,
+		Clock:             series.Clock,
 	}
 	variable := series.DataType.IsVariable()
 	for sample := range series.Samples() {

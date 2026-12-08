@@ -7,12 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type UnaryClient } from "@synnaxlabs/freighter";
+import type { UnaryClient } from "@synnaxlabs/freighter";
 import { array, type destructor, filter } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { actions } from "@/actions";
 import { query } from "@/query";
+import { util } from "@/util";
 import { createOf, reduceAll } from "@/view/actions";
 import {
   type Action,
@@ -44,7 +45,7 @@ import {
 export const ACTION_CHANNEL_NAME = "sy_view_action_set";
 export const DELETE_CHANNEL_NAME = "sy_view_delete";
 
-const createReqZ = z.object({ views: viewZ.array() });
+const createReqZ = z.object({ views: viewZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ views: viewZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
@@ -70,7 +71,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Vi
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
     const store = cache.createTable<Key, View>({
-      name: "views",
+      name: "saved views",
       fetch: async (keys) => await this.execRetrieve(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });
@@ -81,6 +82,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Vi
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(cfg.unary, "/view/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       createOf,
@@ -107,11 +109,17 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Vi
   async create(views: New[]): Promise<View[]>;
   async create(views: New | New[]): Promise<View | View[]> {
     const isMany = Array.isArray(views);
-    const res = await this.cfg.unary.send(
-      "/view/create",
-      { views: array.toArray(views) },
-      createReqZ,
-      createResZ,
+    // Parsed once so the create holds the keys it generated.
+    const parsed = viewZ.array().parse(array.toArray(views));
+    const res = await this.dispatcher.create(
+      parsed.map(({ key }) => key),
+      async (dispatchKey) =>
+        await this.cfg.unary.send(
+          "/view/create",
+          { views: parsed, dispatchKey },
+          createReqZ,
+          createResZ,
+        ),
     );
     this.store.set(res.views);
     return isMany ? res.views : res.views[0];
@@ -134,43 +142,32 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Vi
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/view/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/view/delete", { keys }, deleteReqZ, emptyResZ),
     });
-    drop();
   }
 
   /** Subscribes to every view set delivered to the cache. */
   onSet(handler: (view: View) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value);
-    });
+    return util.onSet(this.store, (value) => handler(value));
   }
 
   /** Subscribes to every view delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
-  private async execRetrieve(req: RetrieveRequest): Promise<View[]> {
+  private async execRetrieve(req: RetrieveRequest): Promise<query.Answer<View>> {
     const res = await this.cfg.unary.send(
       "/view/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.views;
+    return { records: res.views, seq: res.seq };
   }
 }

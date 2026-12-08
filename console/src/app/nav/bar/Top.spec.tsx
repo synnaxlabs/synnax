@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -22,7 +21,7 @@ await vi.hoisted(async () => {
 import { Bar } from "@/app/nav/bar";
 import { renderBar, withActiveProject } from "@/app/nav/bar/testutil";
 import { Session } from "@/session";
-import { type TestStore } from "@/testutil";
+import type { TestStore } from "@/testutil";
 
 const bottom = (store: TestStore) =>
   store.getState()[Session.Nav.SLICE_NAME].windows[MAIN_WINDOW]?.bottom;
@@ -52,17 +51,17 @@ describe("app/nav/bar/Top", () => {
       expect(bottom(store).hover).toBe(false);
     });
 
-    it("should toggle the bottom drawer on the V trigger", async () => {
-      const { store } = await renderBar(
-        <Triggers.Provider>
-          <Bar.Top secondary />
-        </Triggers.Provider>,
-        withActiveProject(),
-      );
+    it("should toggle the bottom drawer on V", async () => {
+      const { store } = await renderBar(<Bar.Top secondary />, withActiveProject());
       await screen.findByText("Controls", {});
-      fireEvent.keyDown(document.body, { code: "KeyV" });
-      fireEvent.keyUp(document.body, { code: "KeyV" });
+      fireEvent.keyDown(document.body, { key: "v", code: "KeyV" });
       await waitFor(() => expect(bottom(store).visible).toBe(true));
+    });
+
+    it("should show V on the controls button", async () => {
+      await renderBar(<Bar.Top secondary />, withActiveProject());
+      const button = await screen.findByRole("button", { name: /Controls/ });
+      expect(button.textContent).toContain("V");
     });
 
     it("should close the drawer on a second click", async () => {

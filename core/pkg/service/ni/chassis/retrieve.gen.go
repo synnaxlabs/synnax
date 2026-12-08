@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -35,6 +36,7 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
+	name         *gorp.SortedIndex[Key, Chassis, string]
 	serial       *gorp.LookupIndex[Key, Chassis, string]
 	resourceName *gorp.LookupIndex[Key, Chassis, string]
 	rack         *gorp.KeyReference[Key, Chassis, rack.Key]
@@ -46,6 +48,10 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
+		name: gorp.NewSortedIndex[Key, Chassis, string](
+			"name",
+			func(e *Chassis) string { return compare.TextKey(string(e.Name)) },
+		),
 		serial: gorp.NewLookupIndex[Key, Chassis, string](
 			"serial",
 			func(e *Chassis) string { return e.Serial },
@@ -62,6 +68,17 @@ func newIndexes() indexes {
 			Targets: func(e *Chassis) []rack.Key {
 				return []rack.Key{e.Rack}
 			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Chassis,
+				to map[rack.Key]rack.Key,
+			) error {
+				if t, ok := to[e.Rack]; ok {
+					e.Rack = t
+				}
+				return nil
+			},
 		}),
 		search: gorp.NewSearchIndex[Key, Chassis](
 			"search",
@@ -76,6 +93,7 @@ func newIndexes() indexes {
 // via gorp.TableConfig.Indexes when opening the underlying table.
 func (i indexes) all() []gorp.Index[Key, Chassis] {
 	return []gorp.Index[Key, Chassis]{
+		i.name,
 		i.serial,
 		i.resourceName,
 		i.search,
@@ -90,11 +108,42 @@ func (i indexes) references() []gorp.Reference[Key, Chassis] {
 	}
 }
 
-// MatchSearch matches the chassises whose text matches term.
+// MatchSearch matches the chassis whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter {
 	return func(r Retrieve) gorp.Filter[Key, Chassis] {
 		return r.indexes.search.Filter(term)
+	}
+}
+
+// Order is a sort that OrderBy applies. An OrderBy function builds one.
+type Order func(r Retrieve) gorp.OrderQuery[Key, Chassis]
+
+// OrderBy walks the chassis in the order o defines.
+func (r Retrieve) OrderBy(o Order) Retrieve {
+	r.gorp = r.gorp.OrderBy(o(r))
+	return r
+}
+
+// OrderByName returns an Order by name in lower case, then in storage order.
+func OrderByName(dir gorp.Direction) Order {
+	return func(r Retrieve) gorp.OrderQuery[Key, Chassis] {
+		return r.indexes.name.Ordered(dir)
+	}
+}
+
+// OrderByNameAfter returns an Order like OrderByName that starts strictly past the
+// position of value and key.
+func OrderByNameAfter(
+	dir gorp.Direction,
+	value string,
+	key Key,
+) Order {
+	return func(r Retrieve) gorp.OrderQuery[Key, Chassis] {
+		return r.indexes.name.Ordered(dir).After(
+			compare.TextKey(string(value)),
+			key,
+		)
 	}
 }
 
@@ -130,7 +179,7 @@ func Not(f Filter) Filter {
 	return gorp.NotBound[Retrieve, Key, Chassis](f)
 }
 
-// Search filters the chassises to those whose text matches
+// Search filters the chassis to those whose text matches
 // term, closest match first. An empty term adds no filter.
 func (r Retrieve) Search(term string) Retrieve {
 	if term == "" {
@@ -140,7 +189,7 @@ func (r Retrieve) Search(term string) Retrieve {
 }
 
 // MatchKeys returns a filter that restricts results to
-// chassises whose key matches any of the provided
+// chassis whose key matches any of the provided
 // values. Composing MatchKeys at the top level of a Where clause (i.e.
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
@@ -150,7 +199,7 @@ func MatchKeys(keys ...Key) Filter {
 	}
 }
 
-// MatchRacks returns a filter for chassises
+// MatchRacks returns a filter for chassis
 // whose Rack matches any of the provided
 // values.
 func MatchRacks(vals ...rack.Key) Filter {
@@ -160,19 +209,26 @@ func MatchRacks(vals ...rack.Key) Filter {
 }
 
 // MatchNames returns a filter for
-// chassises whose Name matches any of the
+// chassis whose Name matches any of the
 // provided values.
 func MatchNames(vals ...string) Filter {
-	return func(Retrieve) gorp.Filter[Key, Chassis] {
+	return func(r Retrieve) gorp.Filter[Key, Chassis] {
+		keys := make([]string, len(vals))
+		for i, v := range vals {
+			keys[i] = compare.TextKey(string(v))
+		}
 		want := set.New(vals...)
-		return gorp.Match(func(_ gorp.Context, e *Chassis) (bool, error) {
-			return want.Contains(e.Name), nil
-		})
+		return gorp.And(
+			r.indexes.name.Filter(keys...),
+			gorp.Match(func(_ gorp.Context, e *Chassis) (bool, error) {
+				return want.Contains(e.Name), nil
+			}),
+		)
 	}
 }
 
 // MatchSerials returns a filter for
-// chassises whose Serial matches any of the
+// chassis whose Serial matches any of the
 // provided values.
 func MatchSerials(vals ...string) Filter {
 	return func(r Retrieve) gorp.Filter[Key, Chassis] {
@@ -181,7 +237,7 @@ func MatchSerials(vals ...string) Filter {
 }
 
 // MatchResourceNames returns a filter for
-// chassises whose ResourceName matches any of the
+// chassis whose ResourceName matches any of the
 // provided values.
 func MatchResourceNames(vals ...string) Filter {
 	return func(r Retrieve) gorp.Filter[Key, Chassis] {
@@ -190,7 +246,7 @@ func MatchResourceNames(vals ...string) Filter {
 }
 
 // MatchModels returns a filter for
-// chassises whose Model matches any of the
+// chassis whose Model matches any of the
 // provided values.
 func MatchModels(vals ...string) Filter {
 	return func(Retrieve) gorp.Filter[Key, Chassis] {
@@ -211,27 +267,34 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 }
 
 // Entry binds the provided chassis as the result container for the
-// query. If multiple chassises match, the first one is
+// query. If multiple chassis match, the first one is
 // used.
 func (r Retrieve) Entry(e *Chassis) Retrieve {
 	r.gorp = r.gorp.Entry(e)
 	return r
 }
 
-// Entries binds the provided slice of chassises as the
+// Entries binds the provided slice of chassis as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]Chassis) Retrieve {
 	r.gorp = r.gorp.Entries(es)
 	return r
 }
 
-// Limit sets the maximum number of chassises to return.
+// Limit sets the maximum number of chassis to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
+	return r
+}
+
+// SkipMissingKeys makes Exec treat a key with no chassis as a
+// non-match instead of returning query.ErrNotFound.
+func (r Retrieve) SkipMissingKeys() Retrieve {
+	r.gorp = r.gorp.SkipMissingKeys()
 	return r
 }
 
@@ -240,13 +303,13 @@ func (r Retrieve) Exec(ctx context.Context, snap gorp.Snapshot) error {
 	return r.gorp.Exec(ctx, snap)
 }
 
-// Count returns the number of chassises in snap that match
+// Count returns the number of chassis in snap that match
 // the query. It panics when snap is nil.
 func (r Retrieve) Count(ctx context.Context, snap gorp.Snapshot) (int, error) {
 	return r.gorp.Count(ctx, snap)
 }
 
-// Exists checks whether any chassises in snap match the
+// Exists checks whether any chassis in snap match the
 // query. It panics when snap is nil.
 func (r Retrieve) Exists(ctx context.Context, snap gorp.Snapshot) (bool, error) {
 	return r.gorp.Exists(ctx, snap)

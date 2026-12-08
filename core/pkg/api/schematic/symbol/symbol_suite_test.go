@@ -10,6 +10,7 @@
 package symbol_test
 
 import (
+	"context"
 	"testing"
 	"uuid"
 
@@ -26,19 +27,24 @@ import (
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 func TestAPISchematicSymbol(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Schematic Symbol Suite", SuiteConfig())
 }
 
@@ -56,7 +62,7 @@ var (
 		apisymbol.CreateRequest,
 		apisymbol.CreateResponse,
 	]
-	dispatch    freighter.UnaryHandler[apisymbol.DispatchRequest, struct{}]
+	dispatch    freighter.UnaryHandler[apisymbol.DispatchRequest, apisymbol.DispatchResponse]
 	del         freighter.UnaryHandler[apisymbol.DeleteRequest, struct{}]
 	deleteGroup freighter.UnaryHandler[apisymbol.DeleteGroupRequest, struct{}]
 	importGroup freighter.UnaryHandler[
@@ -77,13 +83,17 @@ var (
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	db = DeferClose(gorp.Wrap(memkv.New()))
+	StartRun(db.Run)
 	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB: db,
+		NameRules: channeltestutil.NameRules(),
+		DB:        db,
 	}))
-	passwordSvc := MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
+	passwordSvc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+		DB:         db,
+		WeakHashes: new(true),
+	}))
 	userSvc = MustOpen(user.OpenService(ctx, user.ServiceConfig{
-		DB:       db,
-		Password: passwordSvc,
+		DB: db,
 	}))
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: db,
@@ -106,14 +116,19 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:    db,
 		Group: groupSvc,
 		ImEx:  imex.NewService(),
+		Enumeration: MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{
+			DB: db,
+		})),
+		RemoveOrphans: noOrphans,
 	}))
 	apiSvc = MustSucceed(apisymbol.NewService(apisymbol.ServiceConfig{
 		Symbol: symbolSvc,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   db,
-		RBAC: rbacSvc,
-		Held: apiauth.HeldTables(),
+		Holders: taskconfig.NewHolders(),
+		DB:      db,
+		RBAC:    rbacSvc,
+		Held:    apiauth.HeldTables(),
 	}))
 	create = bind.Write(binder, apiSvc.Create)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
@@ -154,7 +169,12 @@ func groupSymbols(ctx SpecContext, key group.Key) []resource.ID {
 // newSymbol returns an unsaved symbol a create request can carry.
 func newSymbol(name string) symbol.Symbol {
 	return defaults.Fill(
-		symbol.Symbol{Name: name, Data: symbol.Spec{SVG: "<svg/>", Variant: "valve"}},
+		symbol.Symbol{
+			Name: name,
+			Data: symbol.Spec{
+				Drawing: symbol.Drawing{Variant: symbol.SVGDrawing{Markup: "<svg/>"}},
+			},
+		},
 	)
 }
 
@@ -212,3 +232,5 @@ func grantDeleteOn(ctx SpecContext, subject resource.ID, objects ...resource.ID)
 	GinkgoHelper()
 	grantOn(ctx, subject, access.ActionDelete, objects...)
 }
+
+func noOrphans(context.Context, gorp.Tx, symbol.Symbol) error { return nil }

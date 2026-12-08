@@ -8,14 +8,24 @@
 // included in the file licenses/APL.txt.
 
 import { Unreachable } from "@synnaxlabs/freighter";
-import { type record, sleep, TimeSpan } from "@synnaxlabs/x";
+import { type record, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { AccessDeniedError, NotFoundError } from "@/index";
+import {
+  AccessDeniedError,
+  ExpiredTokenError,
+  InternalError,
+  InvalidCredentialsError,
+  InvalidTokenError,
+  MissingCredentialsError,
+  NotFoundError,
+  SessionEndedError,
+} from "@/index";
 import { query } from "@/query";
 
 const noopError = (_: Error) => {};
+const TABLE_PARAMS = { name: "documents", onError: noopError };
 
 const setEvents = (listener: ReturnType<typeof vi.fn>) =>
   listener.mock.calls.filter(([e]) => e.variant === "set");
@@ -24,7 +34,7 @@ describe("Table", () => {
   describe("Basic Operations", () => {
     describe("Set and Get", () => {
       it("should set and get a value", () => {
-        const table = new query.Table<string, string>({ onError: noopError });
+        const table = new query.Table<string, string>(TABLE_PARAMS);
         table.set("key1", "value1");
         expect(table.get("key1")).toBe("value1");
       });
@@ -34,7 +44,7 @@ describe("Table", () => {
           key: string;
           value: string;
         }
-        const table = new query.Table<string, KeyedValue>({ onError: noopError });
+        const table = new query.Table<string, KeyedValue>(TABLE_PARAMS);
 
         const item: KeyedValue = { key: "key1", value: "value1" };
         table.set(item.key, item);
@@ -47,7 +57,7 @@ describe("Table", () => {
           key: string;
           value: string;
         }
-        const table = new query.Table<string, KeyedValue>({ onError: noopError });
+        const table = new query.Table<string, KeyedValue>(TABLE_PARAMS);
 
         const items: KeyedValue[] = [
           { key: "key1", value: "value1" },
@@ -62,26 +72,26 @@ describe("Table", () => {
       });
 
       it("should update an existing value", () => {
-        const table = new query.Table<string, string>({ onError: noopError });
+        const table = new query.Table<string, string>(TABLE_PARAMS);
         table.set("key1", "value1");
         table.set("key1", "value2");
         expect(table.get("key1")).toBe("value2");
       });
 
       it("should handle setter functions", () => {
-        const table = new query.Table<string, string>({ onError: noopError });
+        const table = new query.Table<string, string>(TABLE_PARAMS);
         table.set("key1", "initial");
         table.set("key1", (prev) => `${prev}_updated`);
         expect(table.get("key1")).toBe("initial_updated");
       });
 
       it("should return undefined for non-existent keys", () => {
-        const table = new query.Table<string, string>({ onError: noopError });
+        const table = new query.Table<string, string>(TABLE_PARAMS);
         expect(table.get("nonexistent")).toBeUndefined();
       });
 
       it("should get multiple values by keys array", () => {
-        const table = new query.Table<string, string>({ onError: noopError });
+        const table = new query.Table<string, string>(TABLE_PARAMS);
         table.set("key1", "value1");
         table.set("key2", "value2");
         table.set("key3", "value3");
@@ -91,7 +101,7 @@ describe("Table", () => {
       });
 
       it("should filter values using a predicate", () => {
-        const table = new query.Table<string, number>({ onError: noopError });
+        const table = new query.Table<string, number>(TABLE_PARAMS);
         table.set("a", 1);
         table.set("b", 2);
         table.set("c", 3);
@@ -102,7 +112,7 @@ describe("Table", () => {
       });
 
       it("should not set null values", () => {
-        const table = new query.Table<string, string>({ onError: noopError });
+        const table = new query.Table<string, string>(TABLE_PARAMS);
         table.set("key1", "value1");
         table.set("key1", () => null as any);
         expect(table.get("key1")).toBe("value1");
@@ -114,7 +124,7 @@ describe("Table", () => {
           data: number;
         }
 
-        const table = new query.Table<string, ComplexValue>({ onError: noopError });
+        const table = new query.Table<string, ComplexValue>(TABLE_PARAMS);
 
         // set keys the entry by its first argument, not the value's key field.
         table.set("explicitKey", { key: "valueKey", data: 100 });
@@ -138,7 +148,7 @@ describe("Table", () => {
           value: number;
         }
 
-        const table = new query.Table<string, KeyedData>({ onError: noopError });
+        const table = new query.Table<string, KeyedData>(TABLE_PARAMS);
 
         table.set("key1", { key: "key1", value: 100 });
         table.set([{ key: "key2", value: 200 }]);
@@ -161,15 +171,76 @@ describe("Table", () => {
       }
       const ifAbsentTable = () =>
         new query.Table<string, KeyedValue>({
-          onError: noopError,
+          ...TABLE_PARAMS,
           hydrate: "if-absent",
         });
 
       it("should overwrite entries under the default set mode", () => {
-        const table = new query.Table<string, KeyedValue>({ onError: noopError });
+        const table = new query.Table<string, KeyedValue>(TABLE_PARAMS);
         table.set([{ key: "key1", value: "original" }]);
         table.ingest({ key: "key1", value: "replacement" });
         expect(table.get("key1")).toEqual({ key: "key1", value: "replacement" });
+      });
+
+      it("should count an overwrite as a change, not a discovery", () => {
+        const table = new query.Table<string, KeyedValue>(TABLE_PARAMS);
+        table.set([{ key: "key1", value: "original" }]);
+        const listener = vi.fn();
+        table.subscribe(listener);
+        table.ingest({ key: "key1", value: "replacement" });
+        expect(listener).toHaveBeenCalledExactlyOnceWith({
+          variant: "set",
+          key: "key1",
+          value: { key: "key1", value: "replacement" },
+          origin: "fetch",
+        });
+      });
+
+      it("should count a new record as a change when the records changed", () => {
+        const table = new query.Table<string, KeyedValue>(TABLE_PARAMS);
+        const listener = vi.fn();
+        table.subscribe(listener);
+        table.ingest({ key: "key1", value: "value1" }, { changed: true });
+        expect(listener).toHaveBeenCalledExactlyOnceWith({
+          variant: "set",
+          key: "key1",
+          value: { key: "key1", value: "value1" },
+          origin: "fetch",
+          added: true,
+        });
+      });
+
+      it("should count the first equal set after a discovery as a change", () => {
+        const table = new query.Table<string, KeyedValue>(TABLE_PARAMS);
+        const value = { key: "key1", value: "value1" };
+        table.ingest(value);
+        const listener = vi.fn();
+        table.subscribe(listener);
+        table.set(value);
+        table.set(value);
+        expect(listener).toHaveBeenCalledExactlyOnceWith({
+          variant: "set",
+          key: "key1",
+          value,
+          origin: "local",
+        });
+      });
+
+      it("should keep a discovery through an equal fetch", () => {
+        const table = new query.Table<string, KeyedValue>(TABLE_PARAMS);
+        const value = { key: "key1", value: "value1" };
+        table.ingest(value);
+        const listener = vi.fn();
+        table.subscribe(listener);
+        table.ingest(value);
+        expect(listener).not.toHaveBeenCalled();
+        table.set(value);
+        expect(listener).toHaveBeenCalledExactlyOnceWith({
+          variant: "set",
+          key: "key1",
+          value,
+          origin: "local",
+        });
       });
 
       it("should insert a single value when the key is absent", () => {
@@ -212,6 +283,9 @@ describe("Table", () => {
           variant: "set",
           key: "key2",
           value: { key: "key2", value: "value2" },
+          origin: "fetch",
+          discovered: true,
+          added: true,
         });
       });
 
@@ -232,7 +306,7 @@ describe("Table", () => {
         interface Value {
           value: string;
         }
-        const table = () => new query.Table<string, Value>({ onError: noopError });
+        const table = () => new query.Table<string, Value>(TABLE_PARAMS);
 
         it("should write the value under the key", () => {
           const t = table();
@@ -261,7 +335,7 @@ describe("Table", () => {
 
         it("should leave an existing value untouched under if-absent mode", () => {
           const t = new query.Table<string, Value>({
-            onError: noopError,
+            ...TABLE_PARAMS,
             hydrate: "if-absent",
           });
           t.set("key1", { value: "original" });
@@ -274,7 +348,7 @@ describe("Table", () => {
     describe("Rollback Functionality", () => {
       describe("Set Rollback", () => {
         it("should rollback a set operation for new entry", () => {
-          const table = new query.Table<string, string>({ onError: noopError });
+          const table = new query.Table<string, string>(TABLE_PARAMS);
           const rollback = table.set("key1", "value1");
           expect(table.get("key1")).toBe("value1");
 
@@ -283,7 +357,7 @@ describe("Table", () => {
         });
 
         it("should rollback a set operation for existing entry", () => {
-          const table = new query.Table<string, string>({ onError: noopError });
+          const table = new query.Table<string, string>(TABLE_PARAMS);
           table.set("key1", "initial");
           const rollback = table.set("key1", "updated");
           expect(table.get("key1")).toBe("updated");
@@ -297,7 +371,7 @@ describe("Table", () => {
             key: string;
             value: string;
           }
-          const table = new query.Table<string, KeyedString>({ onError: noopError });
+          const table = new query.Table<string, KeyedString>(TABLE_PARAMS);
           const rollback = table.set([
             { key: "key1", value: "value1" },
             { key: "key2", value: "value2" },
@@ -319,7 +393,7 @@ describe("Table", () => {
             key: string;
             value: string;
           }
-          const table = new query.Table<string, KeyedString>({ onError: noopError });
+          const table = new query.Table<string, KeyedString>(TABLE_PARAMS);
 
           const item: KeyedString = { key: "key1", value: "value1" };
           const rollback = table.set([item]);
@@ -335,7 +409,7 @@ describe("Table", () => {
             key: string;
             value: string;
           }
-          const table = new query.Table<string, KeyedString>({ onError: noopError });
+          const table = new query.Table<string, KeyedString>(TABLE_PARAMS);
 
           table.set([{ key: "key1", value: "initial" }]);
           const rollback = table.set([{ key: "key1", value: "updated" }]);
@@ -347,7 +421,7 @@ describe("Table", () => {
         });
 
         it("should notify subscribers of a delete when rolling back new entry", () => {
-          const table = new query.Table<string, string>({ onError: noopError });
+          const table = new query.Table<string, string>(TABLE_PARAMS);
           const listener = vi.fn();
 
           table.subscribe(listener);
@@ -362,7 +436,7 @@ describe("Table", () => {
         });
 
         it("should notify subscribers of a set when rolling back updated entry", () => {
-          const table = new query.Table<string, string>({ onError: noopError });
+          const table = new query.Table<string, string>(TABLE_PARAMS);
           const listener = vi.fn();
 
           table.set("key1", "initial");
@@ -372,6 +446,7 @@ describe("Table", () => {
             variant: "set",
             key: "key1",
             value: "updated",
+            origin: "local",
           });
 
           listener.mockClear();
@@ -380,13 +455,14 @@ describe("Table", () => {
             variant: "set",
             key: "key1",
             value: "initial",
+            origin: "local",
           });
         });
       });
 
       describe("Delete Rollback", () => {
         it("should rollback a delete operation", () => {
-          const table = new query.Table<string, string>({ onError: noopError });
+          const table = new query.Table<string, string>(TABLE_PARAMS);
           table.set("key1", "value1");
           const rollback = table.delete("key1");
           expect(table.get("key1")).toBeUndefined();
@@ -396,7 +472,7 @@ describe("Table", () => {
         });
 
         it("should rollback multiple delete operations", () => {
-          const table = new query.Table<string, string>({ onError: noopError });
+          const table = new query.Table<string, string>(TABLE_PARAMS);
           table.set("key1", "value1");
           table.set("key2", "value2");
           table.set("key3", "value3");
@@ -413,7 +489,7 @@ describe("Table", () => {
         });
 
         it("should rollback filter-based delete", () => {
-          const table = new query.Table<string, number>({ onError: noopError });
+          const table = new query.Table<string, number>(TABLE_PARAMS);
           table.set("a", 1);
           table.set("b", 2);
           table.set("c", 3);
@@ -433,7 +509,7 @@ describe("Table", () => {
         });
 
         it("should notify subscribers of a set when rolling back delete", () => {
-          const table = new query.Table<string, string>({ onError: noopError });
+          const table = new query.Table<string, string>(TABLE_PARAMS);
           const listener = vi.fn();
 
           table.set("key1", "value1");
@@ -446,13 +522,15 @@ describe("Table", () => {
             variant: "set",
             key: "key1",
             value: "value1",
+            origin: "local",
+            added: true,
           });
         });
       });
 
       describe("Complex Rollback Scenarios", () => {
         it("should handle nested rollbacks", () => {
-          const table = new query.Table<string, string>({ onError: noopError });
+          const table = new query.Table<string, string>(TABLE_PARAMS);
           const rollback1 = table.set("key1", "value1");
           const rollback2 = table.set("key1", "value2");
           const rollback3 = table.delete("key1");
@@ -470,7 +548,7 @@ describe("Table", () => {
         });
 
         it("should handle rollback of no-op operations", () => {
-          const table = new query.Table<string, string>({ onError: noopError });
+          const table = new query.Table<string, string>(TABLE_PARAMS);
 
           table.set("key1", "value1");
           const rollback = table.set("key1", "value1");
@@ -480,7 +558,7 @@ describe("Table", () => {
         });
 
         it("should handle rollback of delete on non-existent keys", () => {
-          const table = new query.Table<string, string>({ onError: noopError });
+          const table = new query.Table<string, string>(TABLE_PARAMS);
           const rollback = table.delete("nonexistent");
 
           expect(() => rollback()).not.toThrow();
@@ -491,7 +569,7 @@ describe("Table", () => {
 
     describe("Delete", () => {
       it("should delete an entry", () => {
-        const table = new query.Table<string, string>({ onError: noopError });
+        const table = new query.Table<string, string>(TABLE_PARAMS);
         table.set("key1", "value1");
         expect(table.get("key1")).toBe("value1");
 
@@ -500,12 +578,12 @@ describe("Table", () => {
       });
 
       it("should handle deleting non-existent keys", () => {
-        const table = new query.Table<string, string>({ onError: noopError });
+        const table = new query.Table<string, string>(TABLE_PARAMS);
         expect(() => table.delete("nonexistent")).not.toThrow();
       });
 
       it("should delete entries using a filter function", () => {
-        const table = new query.Table<string, number>({ onError: noopError });
+        const table = new query.Table<string, number>(TABLE_PARAMS);
         table.set("a", 1);
         table.set("b", 2);
         table.set("c", 3);
@@ -522,7 +600,7 @@ describe("Table", () => {
       });
 
       it("should delete entries using a filter with key parameter", () => {
-        const table = new query.Table<string, string>({ onError: noopError });
+        const table = new query.Table<string, string>(TABLE_PARAMS);
         table.set("key1", "value1");
         table.set("key2", "value2");
         table.set("test1", "test1");
@@ -543,7 +621,7 @@ describe("Table", () => {
           age: number;
         }
 
-        const table = new query.Table<string, User>({ onError: noopError });
+        const table = new query.Table<string, User>(TABLE_PARAMS);
 
         table.set("user1", { id: "1", name: "Alice", age: 25 });
         table.set("user2", { id: "2", name: "Bob", age: 35 });
@@ -559,7 +637,7 @@ describe("Table", () => {
       });
 
       it("should delete nothing when filter matches no entries", () => {
-        const table = new query.Table<string, number>({ onError: noopError });
+        const table = new query.Table<string, number>(TABLE_PARAMS);
         table.set("a", 1);
         table.set("b", 2);
         table.set("c", 3);
@@ -572,7 +650,7 @@ describe("Table", () => {
       });
 
       it("should delete all entries when filter matches all", () => {
-        const table = new query.Table<string, number>({ onError: noopError });
+        const table = new query.Table<string, number>(TABLE_PARAMS);
         table.set("a", 1);
         table.set("b", 2);
         table.set("c", 3);
@@ -587,7 +665,7 @@ describe("Table", () => {
 
       it("should combine filter with value and key checks", () => {
         const table = new query.Table<string, { value: number; active: boolean }>({
-          onError: noopError,
+          ...TABLE_PARAMS,
         });
 
         table.set("item1", { value: 10, active: true });
@@ -606,12 +684,12 @@ describe("Table", () => {
 
     describe("Get All", () => {
       it("should return empty array when table is empty", () => {
-        const table = new query.Table<string, string>({ onError: noopError });
+        const table = new query.Table<string, string>(TABLE_PARAMS);
         expect(table.get()).toEqual([]);
       });
 
       it("should return all values in the table", () => {
-        const table = new query.Table<string, string>({ onError: noopError });
+        const table = new query.Table<string, string>(TABLE_PARAMS);
         table.set("key1", "value1");
         table.set("key2", "value2");
         table.set("key3", "value3");
@@ -624,7 +702,7 @@ describe("Table", () => {
       });
 
       it("should return values after deletions", () => {
-        const table = new query.Table<string, string>({ onError: noopError });
+        const table = new query.Table<string, string>(TABLE_PARAMS);
         table.set("key1", "value1");
         table.set("key2", "value2");
         table.set("key3", "value3");
@@ -638,7 +716,7 @@ describe("Table", () => {
       });
 
       it("should return values after updates", () => {
-        const table = new query.Table<string, string>({ onError: noopError });
+        const table = new query.Table<string, string>(TABLE_PARAMS);
         table.set("key1", "value1");
         table.set("key2", "value2");
         table.set("key1", "updated1");
@@ -657,7 +735,7 @@ describe("Table", () => {
           age: number;
         }
 
-        const table = new query.Table<string, User>({ onError: noopError });
+        const table = new query.Table<string, User>(TABLE_PARAMS);
         const user1: User = { id: "1", name: "John", age: 30 };
         const user2: User = { id: "2", name: "Jane", age: 25 };
         const user3: User = { id: "3", name: "Bob", age: 35 };
@@ -675,7 +753,7 @@ describe("Table", () => {
 
       it("should return values after bulk set operations", () => {
         const table = new query.Table<string, { key: string; value: string }>({
-          onError: noopError,
+          ...TABLE_PARAMS,
         });
 
         const items = [
@@ -694,7 +772,7 @@ describe("Table", () => {
       });
 
       it("should return values after bulk delete operations", () => {
-        const table = new query.Table<string, string>({ onError: noopError });
+        const table = new query.Table<string, string>(TABLE_PARAMS);
         table.set("key1", "value1");
         table.set("key2", "value2");
         table.set("key3", "value3");
@@ -709,7 +787,7 @@ describe("Table", () => {
       });
 
       it("should work with number keys", () => {
-        const table = new query.Table<number, string>({ onError: noopError });
+        const table = new query.Table<number, string>(TABLE_PARAMS);
         table.set(1, "value1");
         table.set(2, "value2");
         table.set(3, "value3");
@@ -722,7 +800,7 @@ describe("Table", () => {
       });
 
       it("should handle mixed operations correctly", () => {
-        const table = new query.Table<string, number>({ onError: noopError });
+        const table = new query.Table<string, number>(TABLE_PARAMS);
 
         table.set("a", 1);
         table.set("b", 2);
@@ -741,7 +819,7 @@ describe("Table", () => {
       });
 
       it("should return independent arrays on each call", () => {
-        const table = new query.Table<string, string>({ onError: noopError });
+        const table = new query.Table<string, string>(TABLE_PARAMS);
         table.set("key1", "value1");
         table.set("key2", "value2");
 
@@ -760,7 +838,7 @@ describe("Table", () => {
       it("should preserve values with equal function check", () => {
         const equalFunc = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
         const table = new query.Table<string, string>({
-          onError: noopError,
+          ...TABLE_PARAMS,
           equal: equalFunc,
         });
 
@@ -786,8 +864,8 @@ describe("Table", () => {
           key: string;
           value: number;
         }
-        const bulk = new query.Table<string, Entry>({ onError: noopError });
-        const sequential = new query.Table<string, Entry>({ onError: noopError });
+        const bulk = new query.Table<string, Entry>(TABLE_PARAMS);
+        const sequential = new query.Table<string, Entry>(TABLE_PARAMS);
         const bulkEvents: unknown[] = [];
         const seqEvents: unknown[] = [];
         bulk.subscribe((event) => bulkEvents.push(event));
@@ -808,7 +886,7 @@ describe("Table", () => {
           key: string;
           value: number;
         }
-        const table = new query.Table<string, Entry>({ onError: noopError });
+        const table = new query.Table<string, Entry>(TABLE_PARAMS);
         table.set("a", { key: "a", value: 0 });
         const events: unknown[] = [];
         table.subscribe((event) => events.push(event));
@@ -820,7 +898,7 @@ describe("Table", () => {
         rollback();
         expect(events).toEqual([
           { variant: "delete", key: "b" },
-          { variant: "set", key: "a", value: { key: "a", value: 0 } },
+          { variant: "set", key: "a", value: { key: "a", value: 0 }, origin: "local" },
         ]);
         expect(table.get("a")).toEqual({ key: "a", value: 0 });
         expect(table.get("b")).toBeUndefined();
@@ -829,7 +907,7 @@ describe("Table", () => {
 
     describe("Set Events", () => {
       it("should notify subscribers when a value is set", () => {
-        const table = new query.Table<string, string>({ onError: noopError });
+        const table = new query.Table<string, string>(TABLE_PARAMS);
         const listener = vi.fn();
 
         table.subscribe(listener);
@@ -839,11 +917,13 @@ describe("Table", () => {
           variant: "set",
           key: "key1",
           value: "value1",
+          origin: "local",
+          added: true,
         });
       });
 
       it("should notify only for specific key when key filter is provided", () => {
-        const table = new query.Table<string, string>({ onError: noopError });
+        const table = new query.Table<string, string>(TABLE_PARAMS);
         const listener1 = vi.fn();
         const listener2 = vi.fn();
 
@@ -855,6 +935,8 @@ describe("Table", () => {
           variant: "set",
           key: "key1",
           value: "value1",
+          origin: "local",
+          added: true,
         });
         expect(listener2).not.toHaveBeenCalled();
 
@@ -863,12 +945,14 @@ describe("Table", () => {
           variant: "set",
           key: "key2",
           value: "value2",
+          origin: "local",
+          added: true,
         });
         expect(listener1).toHaveBeenCalledTimes(1);
       });
 
       it("should remove subscriber when destructor is called", () => {
-        const table = new query.Table<string, string>({ onError: noopError });
+        const table = new query.Table<string, string>(TABLE_PARAMS);
         const listener = vi.fn();
 
         const destructor = table.subscribe(listener);
@@ -881,7 +965,7 @@ describe("Table", () => {
       });
 
       it("should notify every subscriber on a set", () => {
-        const table = new query.Table<string, string>({ onError: noopError });
+        const table = new query.Table<string, string>(TABLE_PARAMS);
         const listener1 = vi.fn();
         const listener2 = vi.fn();
 
@@ -890,14 +974,20 @@ describe("Table", () => {
 
         table.set("key1", "value1");
 
-        const event = { variant: "set", key: "key1", value: "value1" };
+        const event = {
+          variant: "set",
+          key: "key1",
+          value: "value1",
+          origin: "local",
+          added: true,
+        };
         expect(listener1).toHaveBeenCalledWith(event);
         expect(listener2).toHaveBeenCalledWith(event);
       });
 
       it("should notify subscribers for every value in a multi-value set", () => {
         const table = new query.Table<string, record.Keyed<string>>({
-          onError: noopError,
+          ...TABLE_PARAMS,
         });
         const listener = vi.fn();
         const keyed = vi.fn();
@@ -910,12 +1000,14 @@ describe("Table", () => {
           variant: "set",
           key: "key1",
           value: { key: "key1" },
+          origin: "local",
+          added: true,
         });
       });
 
       it("should call the error sink when a subscriber throws", () => {
         const onError = vi.fn();
-        const table = new query.Table<string, string>({ onError });
+        const table = new query.Table<string, string>({ name: "documents", onError });
         const error = new Error("Listener error");
         const listener = vi.fn(() => {
           throw error;
@@ -925,14 +1017,21 @@ describe("Table", () => {
         table.set("key1", "value1");
 
         expect(onError).toHaveBeenCalledTimes(1);
-        const reported = onError.mock.calls[0][0] as Error;
-        expect(reported.message).toBe("failed to notify table subscriber");
+        const reported: unknown = onError.mock.calls[0][0];
+        if (!InternalError.matchExact(reported))
+          throw new Error("not an InternalError");
+        expect(reported.message).toBe("Failed to show a change");
+        expect(reported.subject).toBe("Documents");
+        expect(reported.description).toBe(
+          "Views of documents may not show the latest data. Reload the window to " +
+            "refresh them.",
+        );
         expect(reported.cause).toBe(error);
       });
 
       it("should continue notifying other subscribers when one throws", () => {
         const onError = vi.fn();
-        const table = new query.Table<string, string>({ onError });
+        const table = new query.Table<string, string>({ name: "documents", onError });
         const listener1 = vi.fn(() => {
           throw new Error("First listener error");
         });
@@ -945,7 +1044,13 @@ describe("Table", () => {
 
         table.set("key1", "value1");
 
-        const event = { variant: "set", key: "key1", value: "value1" };
+        const event = {
+          variant: "set",
+          key: "key1",
+          value: "value1",
+          origin: "local",
+          added: true,
+        };
         expect(listener1).toHaveBeenCalledWith(event);
         expect(listener2).toHaveBeenCalledWith(event);
         expect(listener3).toHaveBeenCalledWith(event);
@@ -954,7 +1059,7 @@ describe("Table", () => {
 
       it("should handle errors from multiple subscribers", () => {
         const onError = vi.fn();
-        const table = new query.Table<string, string>({ onError });
+        const table = new query.Table<string, string>({ name: "documents", onError });
         const listener1 = vi.fn(() => {
           throw new Error("First error");
         });
@@ -973,6 +1078,8 @@ describe("Table", () => {
           variant: "set",
           key: "key1",
           value: "value1",
+          origin: "local",
+          added: true,
         });
         expect(onError).toHaveBeenCalledTimes(2);
       });
@@ -980,7 +1087,7 @@ describe("Table", () => {
 
     describe("Delete Events", () => {
       it("should notify subscribers when a value is deleted", () => {
-        const table = new query.Table<string, string>({ onError: noopError });
+        const table = new query.Table<string, string>(TABLE_PARAMS);
         const listener = vi.fn();
 
         table.subscribe(listener);
@@ -991,7 +1098,7 @@ describe("Table", () => {
       });
 
       it("should notify only for specific key when key filter is provided", () => {
-        const table = new query.Table<string, string>({ onError: noopError });
+        const table = new query.Table<string, string>(TABLE_PARAMS);
         const listener1 = vi.fn();
         const listener2 = vi.fn();
 
@@ -1011,7 +1118,7 @@ describe("Table", () => {
       });
 
       it("should remove subscriber when destructor is called", () => {
-        const table = new query.Table<string, string>({ onError: noopError });
+        const table = new query.Table<string, string>(TABLE_PARAMS);
         const listener = vi.fn();
 
         table.set("key1", "value1");
@@ -1027,7 +1134,7 @@ describe("Table", () => {
 
       it("should call the error sink when a subscriber throws on delete", () => {
         const onError = vi.fn();
-        const table = new query.Table<string, string>({ onError });
+        const table = new query.Table<string, string>({ name: "documents", onError });
         const error = new Error("Delete listener error");
         table.set("key1", "value1");
         const listener = vi.fn((event: query.TableEvent<string, string>) => {
@@ -1039,13 +1146,13 @@ describe("Table", () => {
 
         expect(onError).toHaveBeenCalledTimes(1);
         const reported = onError.mock.calls[0][0] as Error;
-        expect(reported.message).toBe("failed to notify table subscriber");
+        expect(reported.message).toBe("Failed to show a change");
         expect(reported.cause).toBe(error);
       });
 
       it("should continue notifying other subscribers when one throws", () => {
         const onError = vi.fn();
-        const table = new query.Table<string, string>({ onError });
+        const table = new query.Table<string, string>({ name: "documents", onError });
         table.set("key1", "value1");
         const listener1 = vi.fn((event: query.TableEvent<string, string>) => {
           if (event.variant === "delete") throw new Error("First delete error");
@@ -1067,7 +1174,7 @@ describe("Table", () => {
       });
 
       it("should notify subscribers for each item deleted by filter", () => {
-        const table = new query.Table<string, number>({ onError: noopError });
+        const table = new query.Table<string, number>(TABLE_PARAMS);
         const listener = vi.fn();
 
         table.set("a", 1);
@@ -1084,7 +1191,7 @@ describe("Table", () => {
       });
 
       it("should notify key-specific subscribers only for matching filtered deletes", () => {
-        const table = new query.Table<string, number>({ onError: noopError });
+        const table = new query.Table<string, number>(TABLE_PARAMS);
         const listenerA = vi.fn();
         const listenerB = vi.fn();
         const listenerC = vi.fn();
@@ -1105,7 +1212,7 @@ describe("Table", () => {
       });
 
       it("should not notify any subscribers when filter matches nothing", () => {
-        const table = new query.Table<string, number>({ onError: noopError });
+        const table = new query.Table<string, number>(TABLE_PARAMS);
         const listener = vi.fn();
 
         table.set("a", 1);
@@ -1119,7 +1226,7 @@ describe("Table", () => {
       });
 
       it("should handle filter delete with mixed subscriber types", () => {
-        const table = new query.Table<string, string>({ onError: noopError });
+        const table = new query.Table<string, string>(TABLE_PARAMS);
         const globalListener = vi.fn();
         const specificListener = vi.fn();
 
@@ -1151,7 +1258,7 @@ describe("Table", () => {
 
     describe("version", () => {
       it("should move on every set, delete, and reset", () => {
-        const table = new query.Table<string, { name: string }>({ onError: noopError });
+        const table = new query.Table<string, { name: string }>(TABLE_PARAMS);
         const versions = [table.version()];
         table.set("key1", { name: "a" });
         versions.push(table.version());
@@ -1163,7 +1270,7 @@ describe("Table", () => {
       });
 
       it("should not move when the set value deep-equals the entry", () => {
-        const table = new query.Table<string, { name: string }>({ onError: noopError });
+        const table = new query.Table<string, { name: string }>(TABLE_PARAMS);
         table.set("key1", { name: "a" });
         const version = table.version();
         table.set("key1", { name: "a" });
@@ -1171,7 +1278,7 @@ describe("Table", () => {
       });
 
       it("should move when a fetch ingests a new record", () => {
-        const table = new query.Table<string, { name: string }>({ onError: noopError });
+        const table = new query.Table<string, { name: string }>(TABLE_PARAMS);
         const version = table.version();
         table.ingest("key1", { name: "a" });
         expect(table.version()).not.toBe(version);
@@ -1180,7 +1287,7 @@ describe("Table", () => {
 
     describe("Equality Silencing", () => {
       it("should not notify subscribers when the set value deep-equals the entry", () => {
-        const table = new query.Table<string, { name: string }>({ onError: noopError });
+        const table = new query.Table<string, { name: string }>(TABLE_PARAMS);
         const listener = vi.fn();
 
         table.subscribe(listener);
@@ -1192,7 +1299,7 @@ describe("Table", () => {
       });
 
       it("should notify subscribers when the set value differs", () => {
-        const table = new query.Table<string, { name: string }>({ onError: noopError });
+        const table = new query.Table<string, { name: string }>(TABLE_PARAMS);
         const listener = vi.fn();
 
         table.set("key1", { name: "a" });
@@ -1203,12 +1310,13 @@ describe("Table", () => {
           variant: "set",
           key: "key1",
           value: { name: "b" },
+          origin: "local",
         });
       });
 
       it("should respect a custom equal override", () => {
         const table = new query.Table<string, string>({
-          onError: noopError,
+          ...TABLE_PARAMS,
           equal: (a, b) => a.toLowerCase() === b.toLowerCase(),
         });
         const listener = vi.fn();
@@ -1227,7 +1335,7 @@ describe("Table", () => {
           key: string;
           value: string;
         }
-        const table = new query.Table<string, KeyedValue>({ onError: noopError });
+        const table = new query.Table<string, KeyedValue>(TABLE_PARAMS);
         const listener = vi.fn();
 
         table.set([{ key: "key1", value: "a" }]);
@@ -1242,6 +1350,8 @@ describe("Table", () => {
           variant: "set",
           key: "key2",
           value: { key: "key2", value: "b" },
+          origin: "local",
+          added: true,
         });
       });
     });
@@ -1256,7 +1366,7 @@ describe("Table", () => {
       }
 
       it("should handle object state", () => {
-        const table = new query.Table<string, User>({ onError: noopError });
+        const table = new query.Table<string, User>(TABLE_PARAMS);
         const user: User = { id: "1", name: "John", age: 30 };
 
         table.set("user1", user);
@@ -1264,7 +1374,7 @@ describe("Table", () => {
       });
 
       it("should update nested properties with setter function", () => {
-        const table = new query.Table<string, User>({ onError: noopError });
+        const table = new query.Table<string, User>(TABLE_PARAMS);
         const user: User = { id: "1", name: "John", age: 30 };
 
         table.set("user1", user);
@@ -1284,20 +1394,20 @@ describe("Table", () => {
       }
 
       it("should merge the partial into the existing entry", () => {
-        const table = new query.Table<string, User>({ onError: noopError });
+        const table = new query.Table<string, User>(TABLE_PARAMS);
         table.set("user1", { id: "1", name: "John", age: 30 });
         query.partialUpdate(table, "user1", { age: 31 });
         expect(table.get("user1")).toEqual({ id: "1", name: "John", age: 31 });
       });
 
       it("should be a no-op when the entry is absent", () => {
-        const table = new query.Table<string, User>({ onError: noopError });
+        const table = new query.Table<string, User>(TABLE_PARAMS);
         query.partialUpdate(table, "missing", { age: 31 });
         expect(table.get("missing")).toBeUndefined();
       });
 
       it("should return a rollback that restores the prior value", () => {
-        const table = new query.Table<string, User>({ onError: noopError });
+        const table = new query.Table<string, User>(TABLE_PARAMS);
         table.set("user1", { id: "1", name: "John", age: 30 });
         const rollback = query.partialUpdate(table, "user1", { age: 31 });
         rollback();
@@ -1308,10 +1418,10 @@ describe("Table", () => {
     describe("Table Independence", () => {
       it("keeps entries isolated between separate tables", () => {
         const table1 = new query.Table<string, record.Keyed<string>>({
-          onError: noopError,
+          ...TABLE_PARAMS,
         });
         const table2 = new query.Table<string, record.Keyed<string>>({
-          onError: noopError,
+          ...TABLE_PARAMS,
         });
 
         table1.set([{ key: "key1" }]);
@@ -1333,7 +1443,38 @@ describe("Table", () => {
     const fetchTable = (
       fetch: (keys: string[]) => Promise<Item[]>,
       hydrate?: query.HydrateMode,
-    ) => new query.Table<string, Item>({ onError: noopError, fetch, hydrate });
+    ) => new query.Table<string, Item>({ ...TABLE_PARAMS, fetch, hydrate });
+
+    it("should mark a fetched record new to the table as discovered", async () => {
+      const fetch = vi.fn(async (keys: string[]) => keys.map((k) => item(k, "new")));
+      const table = fetchTable(fetch);
+      const listener = vi.fn();
+      table.subscribe(listener);
+      await table.retrieve(["a"]);
+      expect(listener).toHaveBeenCalledExactlyOnceWith({
+        variant: "set",
+        key: "a",
+        value: item("a", "new"),
+        origin: "fetch",
+        discovered: true,
+        added: true,
+      });
+    });
+
+    it("should count a refreshed record new to the table as a change", async () => {
+      const fetch = vi.fn(async (keys: string[]) => keys.map((k) => item(k, "new")));
+      const table = fetchTable(fetch);
+      const listener = vi.fn();
+      table.subscribe(listener);
+      await table.retrieve(["a"], { refresh: true });
+      expect(listener).toHaveBeenCalledExactlyOnceWith({
+        variant: "set",
+        key: "a",
+        value: item("a", "new"),
+        origin: "fetch",
+        added: true,
+      });
+    });
 
     it("should serve cached entries without touching the fetch", async () => {
       const fetch = vi.fn(async () => []);
@@ -1443,7 +1584,7 @@ describe("Table", () => {
       const results = await table.retrieve(["a", "gone"], { refresh: true });
       expect(results).toEqual([item("a", "a-fresh")]);
       expect(table.get("gone")).toBeUndefined();
-      expect(table.getTombstone("gone")).toBeDefined();
+      expect(table.getTombstone("gone")?.corpse).toEqual(item("gone", "stale"));
     });
 
     it("should not clobber existing entries under if-absent hydration", async () => {
@@ -1458,7 +1599,7 @@ describe("Table", () => {
     });
 
     it("should serve cached entries only when the table has no fetch", async () => {
-      const table = new query.Table<string, Item>({ onError: noopError });
+      const table = new query.Table<string, Item>(TABLE_PARAMS);
       table.set([item("a", "one")]);
       const results = await table.retrieve(["a", "missing"]);
       expect(results.map((i) => i.key)).toEqual(["a"]);
@@ -1498,13 +1639,13 @@ describe("Table", () => {
     it("should fetch even while joins keep arriving", async () => {
       const fetch = vi.fn(async (keys: string[]) => keys.map((k) => item(k, k)));
       const table = new query.Table<string, Item>({
-        onError: noopError,
+        ...TABLE_PARAMS,
         fetch,
         fetchDebounce: TimeSpan.milliseconds(30),
       });
       const pending = [table.retrieve(["k0"])];
       for (let i = 1; i <= 5; i++) {
-        await new Promise((resolve) => setTimeout(resolve, 10));
+        await sleep.sleep(TimeSpan.milliseconds(10));
         pending.push(table.retrieve([`k${i}`]));
       }
       // A timer reset by each join would still be pending here.
@@ -1628,6 +1769,36 @@ describe("Table", () => {
   });
 });
 
+describe("renotify", () => {
+  interface Counter extends record.Keyed<string> {
+    key: string;
+    n: number;
+  }
+
+  it("should send the shown value of the key as a set and count it as a change", () => {
+    const table = new query.Table<string, Counter>(TABLE_PARAMS);
+    table.set("a", { key: "a", n: 1 });
+    const listener = vi.fn();
+    table.subscribe(listener, "a");
+    const before = table.version();
+    table.renotify("a");
+    expect(setEvents(listener)).toEqual([
+      [{ variant: "set", key: "a", value: { key: "a", n: 1 }, origin: "local" }],
+    ]);
+    expect(table.version()).toBeGreaterThan(before);
+  });
+
+  it("should send nothing for a key that the table does not hold", () => {
+    const table = new query.Table<string, Counter>(TABLE_PARAMS);
+    const listener = vi.fn();
+    table.subscribe(listener);
+    const before = table.version();
+    table.renotify("a");
+    expect(listener).not.toHaveBeenCalled();
+    expect(table.version()).toBe(before);
+  });
+});
+
 describe("intercept", () => {
   interface Counter extends record.Keyed<string> {
     key: string;
@@ -1644,33 +1815,46 @@ describe("intercept", () => {
         bases.set(key, value);
         return show(value);
       },
+      keys: () => bases.keys(),
     };
     return { bases, interceptor };
   };
 
   const newTable = (show: (base: Counter) => Counter) => {
-    const table = new query.Table<string, Counter>({ onError: noopError });
+    const table = new query.Table<string, Counter>(TABLE_PARAMS);
     const overlay = createOverlay(show);
     table.intercept(overlay.interceptor);
     return { table, bases: overlay.bases };
   };
 
   it.each([
-    ["set", (t: query.Table<string, Counter>) => t.set("a", counter(1))],
-    ["ingest", (t: query.Table<string, Counter>) => t.ingest(counter(1))],
-  ])("should store and notify the value the interceptor shows on %s", (_, write) => {
-    const { table, bases } = newTable((b) => ({ ...b, n: b.n + 10 }));
-    const listener = vi.fn();
-    table.subscribe(listener);
-    write(table);
-    expect(bases.get("a")).toEqual(counter(1));
-    expect(table.get("a")).toEqual(counter(11));
-    expect(listener).toHaveBeenCalledExactlyOnceWith({
-      variant: "set",
-      key: "a",
-      value: counter(11),
-    });
-  });
+    [
+      "set",
+      (t: query.Table<string, Counter>) => t.set("a", counter(1)),
+      { origin: "local", added: true },
+    ],
+    [
+      "ingest",
+      (t: query.Table<string, Counter>) => t.ingest(counter(1)),
+      { origin: "fetch", discovered: true, added: true },
+    ],
+  ])(
+    "should store and notify the value the interceptor shows on %s",
+    (_, write, flags) => {
+      const { table, bases } = newTable((b) => ({ ...b, n: b.n + 10 }));
+      const listener = vi.fn();
+      table.subscribe(listener);
+      write(table);
+      expect(bases.get("a")).toEqual(counter(1));
+      expect(table.get("a")).toEqual(counter(11));
+      expect(listener).toHaveBeenCalledExactlyOnceWith({
+        variant: "set",
+        key: "a",
+        value: counter(11),
+        ...flags,
+      });
+    },
+  );
 
   it("should pass the base to a setter", () => {
     const { table, bases } = newTable((b) => ({ ...b, n: b.n + 10 }));
@@ -1726,6 +1910,20 @@ describe("intercept", () => {
     },
   );
 
+  it("should list the keys that the interceptor shows over a base as overlaid", () => {
+    const { table, bases } = newTable((b) => ({ ...b, n: b.n + 10 }));
+    table.set("a", counter(1));
+    expect([...table.overlaid()]).toEqual(["a"]);
+    bases.delete("a");
+    expect([...table.overlaid()]).toEqual([]);
+  });
+
+  it("should list no overlaid keys without an interceptor", () => {
+    const table = new query.Table<string, Counter>(TABLE_PARAMS);
+    table.set("a", counter(1));
+    expect([...table.overlaid()]).toEqual([]);
+  });
+
   it("should throw when the table already has an interceptor", () => {
     const { table } = newTable((b) => b);
     expect(() => table.intercept(createOverlay((b) => b).interceptor)).toThrow(
@@ -1744,7 +1942,7 @@ describe("delete rollback", () => {
   const newTable = (
     fetch: (keys: string[]) => Promise<Doc[]>,
     onError: (error: Error) => void = noopError,
-  ) => new query.Table<string, Doc>({ onError, fetch });
+  ) => new query.Table<string, Doc>({ name: "documents", onError, fetch });
 
   it("should fetch the restored entries again", async () => {
     let stored = doc("a");
@@ -1778,16 +1976,23 @@ describe("delete rollback", () => {
       .poll(() => onError.mock.calls[0]?.[0])
       .toEqual(
         expect.objectContaining({
-          message: "failed to refetch entries",
+          message: "Failed to refresh cached data",
           cause: expect.objectContaining({ message: "boom" }),
         }),
       );
   });
 
-  it("should not report a fetch that cannot reach the Core", async () => {
+  it.each([
+    ["cannot reach the Core", () => new Unreachable()],
+    ["runs after a logout", () => new MissingCredentialsError()],
+    ["runs with an invalid token", () => new InvalidTokenError()],
+    ["runs with an expired token", () => new ExpiredTokenError()],
+    ["runs after its session ended", () => new SessionEndedError()],
+    ["runs with rejected credentials", () => new InvalidCredentialsError()],
+  ])("should not report a fetch that %s", async (_, offline) => {
     const onError = vi.fn();
     const fetch = vi.fn(async (): Promise<Doc[]> => {
-      throw new Unreachable();
+      throw offline();
     });
     const table = newTable(fetch, onError);
     table.set("k1", doc("a"));
@@ -1796,6 +2001,107 @@ describe("delete rollback", () => {
     await sleep.sleep(TimeSpan.milliseconds(10));
     expect(onError).not.toHaveBeenCalled();
     expect(table.get("k1")).toEqual(doc("a"));
+  });
+});
+
+describe("seqOf", () => {
+  interface Doc extends record.Keyed<string> {
+    key: string;
+    name: string;
+  }
+  const doc = (name: string): Doc => ({ key: "k1", name });
+
+  it("should return zero for an entry that no read wrote", () => {
+    const table = new query.Table<string, Doc>(TABLE_PARAMS);
+    table.set("k1", doc("a"));
+    expect(table.seqOf("k1")).toBe(0);
+  });
+
+  it("should return the seq of the read that wrote the entry", () => {
+    const table = new query.Table<string, Doc>(TABLE_PARAMS);
+    table.ingest([doc("a")], { seq: 3 });
+    expect(table.seqOf("k1")).toBe(3);
+  });
+
+  it("should take the seq of a read that left the entry as it was", () => {
+    const table = new query.Table<string, Doc>(TABLE_PARAMS);
+    table.ingest([doc("a")], { seq: 3 });
+    table.ingest([doc("a")], { seq: 5 });
+    expect(table.seqOf("k1")).toBe(5);
+  });
+
+  it("should keep the seq when an if-absent read skips the entry", () => {
+    const table = new query.Table<string, Doc>(TABLE_PARAMS);
+    table.ingest([doc("a")], { seq: 3 });
+    table.ingest([doc("b")], { mode: "if-absent", seq: 5 });
+    expect(table.seqOf("k1")).toBe(3);
+  });
+
+  it("should keep the seq when the entry was written since the read began", async () => {
+    const table = new query.Table<string, Doc>(TABLE_PARAMS);
+    table.ingest([doc("a")], { seq: 3 });
+    await table.track(async (since) => {
+      table.set("k1", doc("b"));
+      table.ingest([doc("c")], { since, seq: 5 });
+    });
+    expect(table.seqOf("k1")).toBe(3);
+  });
+
+  it("should forget the seq when the stream opens", async () => {
+    const table = new query.Table<string, Doc>(TABLE_PARAMS);
+    table.ingest([doc("a")], { seq: 3 });
+    await table.track(async (since) => {
+      table.streamOpened();
+      table.ingest([doc("b")], { since, seq: 5 });
+    });
+    expect(table.seqOf("k1")).toBe(0);
+    table.ingest([doc("c")], { seq: 6 });
+    expect(table.seqOf("k1")).toBe(6);
+  });
+
+  it("should forget the seq of a deleted entry", () => {
+    const table = new query.Table<string, Doc>(TABLE_PARAMS);
+    table.ingest([doc("a")], { seq: 3 });
+    table.delete("k1");
+    expect(table.seqOf("k1")).toBe(0);
+  });
+
+  it("should take the seq that a fetch answers", async () => {
+    const fetch = vi.fn(async () => ({ records: [doc("a")], seq: 7 }));
+    const table = new query.Table<string, Doc>({ ...TABLE_PARAMS, fetch });
+    await table.retrieve(["k1"]);
+    expect(table.seqOf("k1")).toBe(7);
+  });
+
+  describe("split fetch", () => {
+    const keyed = (key: string): Doc => ({ key, name: key });
+    const keys = ["k1", "k2", "k3", "gone"];
+
+    it("should take the oldest seq of the halves", async () => {
+      const fetch = vi.fn(async (batch: string[]) => {
+        if (batch.includes("gone")) throw new NotFoundError("gone");
+        return { records: batch.map(keyed), seq: batch.includes("k1") ? 9 : 4 };
+      });
+      const table = new query.Table<string, Doc>({ ...TABLE_PARAMS, fetch });
+      table.ingest(keys.map(keyed), { seq: 2 });
+      await table.reconcile();
+      expect(fetch).toHaveBeenCalledWith(["k1", "k2"]);
+      expect(fetch).toHaveBeenCalledWith(["k3"]);
+      expect(["k1", "k2", "k3"].map((k) => table.seqOf(k))).toEqual([4, 4, 4]);
+    });
+
+    it("should take no seq when one half reports none", async () => {
+      const fetch = vi.fn(async (batch: string[]) => {
+        if (batch.includes("gone")) throw new NotFoundError("gone");
+        if (batch.includes("k3")) return batch.map(keyed);
+        return { records: batch.map(keyed), seq: 9 };
+      });
+      const table = new query.Table<string, Doc>({ ...TABLE_PARAMS, fetch });
+      table.ingest(keys.map(keyed), { seq: 2 });
+      await table.reconcile();
+      expect(fetch).toHaveBeenCalledWith(["k3"]);
+      expect(["k1", "k2", "k3"].map((k) => table.seqOf(k))).toEqual([2, 2, 2]);
+    });
   });
 });
 
@@ -1809,7 +2115,7 @@ describe("refetch", () => {
   it("should not report an entry the Core no longer holds", async () => {
     const onError = vi.fn();
     const fetch = vi.fn(async (): Promise<Doc[]> => []);
-    const table = new query.Table<string, Doc>({ onError, fetch });
+    const table = new query.Table<string, Doc>({ name: "documents", onError, fetch });
     table.set("k1", doc("a"));
     table.refetch(["k1"]);
     await expect.poll(() => fetch.mock.calls.length).toBe(1);
@@ -1825,7 +2131,7 @@ describe("refetch", () => {
           land = resolve;
         }),
     );
-    const table = new query.Table<string, Doc>({ onError: noopError, fetch });
+    const table = new query.Table<string, Doc>({ ...TABLE_PARAMS, fetch });
     table.set("k1", doc("a"));
     const listener = query
       .createFetchListener<z.ZodString, string, Doc>("changes", z.string())
@@ -1836,6 +2142,30 @@ describe("refetch", () => {
     land([doc("b")]);
     await expect.poll(() => table.get("k1")).toEqual(doc("b"));
   });
+
+  it("should fetch the keys again when a reconcile runs during the fetch", async () => {
+    let name = "a";
+    const { promise: released, resolve: release } = Promise.withResolvers<void>();
+    const fetch = vi.fn(async (keys: string[]) => {
+      const fetched = keys.map((key) => ({ key, name }));
+      if (fetch.mock.calls.length === 1) await released;
+      return fetched;
+    });
+    const table = new query.Table<string, Doc>({ ...TABLE_PARAMS, fetch });
+    table.set("k1", doc("a"));
+    table.refetch(["k1", "k2"]);
+    await expect.poll(() => fetch.mock.calls.length).toBe(1);
+    name = "b";
+    await table.reconcile();
+    release();
+    await expect.poll(() => fetch.mock.calls.length).toBe(3);
+    await expect
+      .poll(() => table.get(["k1", "k2"]))
+      .toEqual([
+        { key: "k1", name: "b" },
+        { key: "k2", name: "b" },
+      ]);
+  });
 });
 
 describe("Tombstones", () => {
@@ -1843,7 +2173,7 @@ describe("Tombstones", () => {
     key: string;
     name: string;
   }
-  const newTable = () => new query.Table<string, Doc>({ onError: noopError });
+  const newTable = () => new query.Table<string, Doc>(TABLE_PARAMS);
 
   it("should report unknown for a never-seen key", () => {
     const table = newTable();
@@ -1861,12 +2191,15 @@ describe("Tombstones", () => {
   it("should corpse a deleted entry", () => {
     const table = newTable();
     table.set("k1", { key: "k1", name: "a" });
+    const before = TimeStamp.now();
     table.delete("k1");
+    const after = TimeStamp.now();
     expect(table.get("k1")).toBeUndefined();
     expect(table.status("k1")).toBe("tombstoned");
     const tombstone = table.getTombstone("k1");
     expect(tombstone?.corpse).toEqual({ key: "k1", name: "a" });
-    expect(tombstone?.deletedAt).toBeDefined();
+    expect(tombstone?.deletedAt.afterEq(before)).toBe(true);
+    expect(tombstone?.deletedAt.beforeEq(after)).toBe(true);
   });
 
   it("should not corpse a delete of an absent key", () => {
@@ -1922,7 +2255,7 @@ describe("Tombstones", () => {
 
   it("should keep the tombstone on an if-absent ingest", () => {
     const table = new query.Table<string, Doc>({
-      onError: noopError,
+      ...TABLE_PARAMS,
       hydrate: "if-absent",
     });
     table.set("k1", { key: "k1", name: "a" });
@@ -1934,7 +2267,7 @@ describe("Tombstones", () => {
 
   it("should keep the tombstone on an ingest with an explicit set mode", () => {
     const table = new query.Table<string, Doc>({
-      onError: noopError,
+      ...TABLE_PARAMS,
       hydrate: "if-absent",
     });
     table.set([
@@ -1968,7 +2301,7 @@ describe("Tombstones", () => {
 
     const newRevivable = () => {
       const table = new query.Table<string, Doc>({
-        onError: noopError,
+        ...TABLE_PARAMS,
         revivable: true,
       });
       table.set("k1", { key: "k1", name: "a" });
@@ -2054,7 +2387,7 @@ describe("Tombstones", () => {
     const fetch = vi.fn(
       async () => await new Promise<Doc[]>((resolve) => (release = resolve)),
     );
-    const table = new query.Table<string, Doc>({ onError: noopError, fetch });
+    const table = new query.Table<string, Doc>({ ...TABLE_PARAMS, fetch });
     const read = table.retrieve(["k1"]);
     await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
     table.set("k1", { key: "k1", name: "a" });
@@ -2069,7 +2402,7 @@ describe("Tombstones", () => {
     const fetch = vi.fn(
       async () => await new Promise<Doc[]>((resolve) => (release = resolve)),
     );
-    const table = new query.Table<string, Doc>({ onError: noopError, fetch });
+    const table = new query.Table<string, Doc>({ ...TABLE_PARAMS, fetch });
     table.set("k1", { key: "k1", name: "a" });
     const read = table.retrieve(["k1"], { refresh: true });
     await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
@@ -2118,7 +2451,7 @@ describe("mirror", () => {
   }
   const newTable = () =>
     new query.Table<string, Doc>({
-      onError: noopError,
+      ...TABLE_PARAMS,
       fetch: async (keys) => keys.map((key) => ({ key, name: "a" })),
     });
   const newDeleted = () => {
@@ -2127,6 +2460,49 @@ describe("mirror", () => {
     table.delete("k1");
     return table;
   };
+
+  it("should give a streamed set the stream origin", () => {
+    const table = newTable();
+    const subscriber = vi.fn();
+    table.subscribe(subscriber);
+    table.mirrorSet("k1", { key: "k1", name: "a" });
+    expect(subscriber).toHaveBeenCalledExactlyOnceWith({
+      variant: "set",
+      key: "k1",
+      value: { key: "k1", name: "a" },
+      origin: "stream",
+      added: true,
+    });
+  });
+
+  it("should give a streamed set the stream origin after a discovery", async () => {
+    const table = newTable();
+    await table.retrieve(["k1"]);
+    const subscriber = vi.fn();
+    table.subscribe(subscriber);
+    table.mirrorSet("k1", { key: "k1", name: "a" });
+    expect(subscriber).toHaveBeenCalledExactlyOnceWith({
+      variant: "set",
+      key: "k1",
+      value: { key: "k1", name: "a" },
+      origin: "stream",
+    });
+  });
+
+  it("should give a streamed set the stream origin after a refresh", async () => {
+    const table = newTable();
+    await table.retrieve(["k1"], { refresh: true });
+    const subscriber = vi.fn();
+    table.subscribe(subscriber);
+    table.mirrorSet("k1", { key: "k1", name: "a" });
+    table.mirrorSet("k1", { key: "k1", name: "a" });
+    expect(subscriber).toHaveBeenCalledExactlyOnceWith({
+      variant: "set",
+      key: "k1",
+      value: { key: "k1", name: "a" },
+      origin: "stream",
+    });
+  });
 
   it("should skip a streamed set for a locally deleted key", () => {
     const table = newDeleted();
@@ -2138,7 +2514,7 @@ describe("mirror", () => {
   });
 
   it("should skip a streamed set for a locally deleted key in a table without a fetch", () => {
-    const table = new query.Table<string, Doc>({ onError: noopError });
+    const table = new query.Table<string, Doc>(TABLE_PARAMS);
     table.set("k1", { key: "k1", name: "a" });
     table.delete("k1");
     table.mirrorSet("k1", { key: "k1", name: "a" });
@@ -2149,7 +2525,7 @@ describe("mirror", () => {
   });
 
   it("should skip a fetched value for a revivable key whose local delete is pending", async () => {
-    const table = new query.Table<string, Doc>({ onError: noopError, revivable: true });
+    const table = new query.Table<string, Doc>({ ...TABLE_PARAMS, revivable: true });
     table.set("k1", { key: "k1", name: "a" });
     table.delete("k1");
     await table.track(async (since) => {
@@ -2212,7 +2588,7 @@ describe("mirror", () => {
 
   it("should apply a streamed set after the pending deletes clear", () => {
     const table = newDeleted();
-    table.clearPendingDeletes();
+    table.streamOpened();
     table.mirrorSet("k1", { key: "k1", name: "b" });
     expect(table.get("k1")).toEqual({ key: "k1", name: "b" });
   });
@@ -2227,12 +2603,27 @@ describe("mirror", () => {
   describe("keys the Core no longer holds", () => {
     const newHeld = () => {
       const table = new query.Table<string, Doc>({
-        onError: noopError,
+        ...TABLE_PARAMS,
         fetch: async () => [],
       });
       table.set("k1", { key: "k1", name: "a" });
       return table;
     };
+
+    it("should tombstone a vanished key and refresh the others on a refetch", async () => {
+      const table = new query.Table<string, Doc>({
+        ...TABLE_PARAMS,
+        fetch: async (keys) => {
+          if (keys.includes("k2")) throw new NotFoundError("gone");
+          return keys.map((key) => ({ key, name: "fresh" }));
+        },
+      });
+      table.set("k1", { key: "k1", name: "stale" });
+      table.set("k2", { key: "k2", name: "stale" });
+      table.refetch(["k1", "k2"]);
+      await expect.poll(() => table.status("k2")).toBe("tombstoned");
+      expect(table.get("k1")).toEqual({ key: "k1", name: "fresh" });
+    });
 
     it("should apply a streamed set to a key a refresh found missing", async () => {
       const table = newHeld();
@@ -2240,6 +2631,15 @@ describe("mirror", () => {
       expect(table.status("k1")).toBe("tombstoned");
       table.mirrorSet("k1", { key: "k1", name: "b" });
       expect(table.get("k1")).toEqual({ key: "k1", name: "b" });
+    });
+
+    it("should keep a key whose create is in flight", async () => {
+      const table = newHeld();
+      table.hold({ held: () => [], creating: () => ["k1"] });
+      await table.reconcile();
+      await table.retrieve(["k1"], { refresh: true });
+      await table.track(async (since) => table.ingestDeletes(["k1"], since));
+      expect(table.get("k1")).toEqual({ key: "k1", name: "a" });
     });
 
     it("should apply a streamed set to a key a reconcile found missing", async () => {
@@ -2253,7 +2653,7 @@ describe("mirror", () => {
     it("should apply a streamed set to a key deleted during a reconcile", async () => {
       let release: (docs: Doc[]) => void = () => {};
       const table = new query.Table<string, Doc>({
-        onError: noopError,
+        ...TABLE_PARAMS,
         fetch: async () => await new Promise<Doc[]>((resolve) => (release = resolve)),
       });
       table.set("k1", { key: "k1", name: "a" });
@@ -2266,12 +2666,57 @@ describe("mirror", () => {
     });
 
     it("should apply a streamed set to a deleted key in a table with no fetch once the stream reopens", () => {
-      const table = new query.Table<string, Doc>({ onError: noopError });
+      const table = new query.Table<string, Doc>(TABLE_PARAMS);
       table.set("k1", { key: "k1", name: "a" });
       table.delete("k1");
-      table.clearPendingDeletes();
+      table.streamOpened();
       table.mirrorSet("k1", { key: "k1", name: "b" });
       expect(table.get("k1")).toEqual({ key: "k1", name: "b" });
+    });
+  });
+
+  describe("keys the caller cannot retrieve", () => {
+    /** @returns a table whose fetch refuses a batch that holds a key in denied. */
+    const newDenying = (denied: Set<string>, onError = noopError) => {
+      const table = new query.Table<string, Doc>({
+        name: "documents",
+        onError,
+        fetch: async (keys) => {
+          if (keys.some((key) => denied.has(key)))
+            throw new AccessDeniedError("denied");
+          return keys.map((key) => ({ key, name: "fresh" }));
+        },
+      });
+      ["k1", "k2", "k3"].forEach((key) => table.set(key, { key, name: "stale" }));
+      return table;
+    };
+
+    it("should refresh the other keys and evict a denied key on a reconcile", async () => {
+      const table = newDenying(new Set(["k2"]));
+      await table.reconcile();
+      expect(table.get(["k1", "k3"])).toEqual([
+        { key: "k1", name: "fresh" },
+        { key: "k3", name: "fresh" },
+      ]);
+      expect(table.status("k2")).toBe("unknown");
+    });
+
+    it("should refresh the other keys and evict a denied key on a refetch", async () => {
+      const onError = vi.fn();
+      const table = newDenying(new Set(["k2"]), onError);
+      table.refetch(["k1", "k2", "k3"]);
+      await expect.poll(() => table.get("k1")).toEqual({ key: "k1", name: "fresh" });
+      expect(table.get("k3")).toEqual({ key: "k3", name: "fresh" });
+      expect(table.status("k2")).toBe("unknown");
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it("should hold a denied key again once the caller can retrieve it", async () => {
+      const denied = new Set(["k2"]);
+      const table = newDenying(denied);
+      await table.reconcile();
+      denied.clear();
+      expect(await table.retrieve(["k2"])).toEqual([{ key: "k2", name: "fresh" }]);
     });
   });
 });
@@ -2281,7 +2726,7 @@ describe("reset", () => {
     key: string;
     name: string;
   }
-  const newTable = () => new query.Table<string, Doc>({ onError: noopError });
+  const newTable = () => new query.Table<string, Doc>(TABLE_PARAMS);
 
   it("should drop every entry and tombstone without notifying", () => {
     const table = newTable();
@@ -2314,7 +2759,7 @@ describe("trim", () => {
     name: string;
   }
   const doc = (key: string): Doc => ({ key, name: key });
-  const newTable = () => new query.Table<string, Doc>({ onError: noopError });
+  const newTable = () => new query.Table<string, Doc>(TABLE_PARAMS);
 
   it("should drop the least recently read entries first", () => {
     const table = newTable();
@@ -2403,6 +2848,18 @@ describe("trim", () => {
     expect(table.get("a")).toEqual({ key: "a", name: "old" });
   });
 
+  it("should forget a dropped entry's stamp with no trim after its fetch", async () => {
+    const table = newTable();
+    let stale = 0;
+    await table.track(async (since) => {
+      stale = since;
+      table.set({ key: "a", name: "new" });
+      table.drop(["a"]);
+    });
+    table.ingest([{ key: "a", name: "old" }], { since: stale });
+    expect(table.get("a")).toEqual({ key: "a", name: "old" });
+  });
+
   it("should forget a dropped entry's stamp once a failed fetch settles", async () => {
     const table = newTable();
     let stale = 0;
@@ -2441,5 +2898,146 @@ describe("trim", () => {
     const table = newTable();
     table.set([doc("a")]);
     expect(table.trim(1)).toEqual([]);
+  });
+});
+
+describe("drop", () => {
+  interface Doc extends record.Keyed<string> {
+    key: string;
+    name: string;
+  }
+  const doc = (key: string): Doc => ({ key, name: key });
+  const newTable = () => new query.Table<string, Doc>(TABLE_PARAMS);
+
+  it("should drop the given entries silently and tell each holder", () => {
+    const table = newTable();
+    table.set([doc("a"), doc("b")]);
+    const subscriber = vi.fn();
+    table.subscribeBatch(subscriber);
+    const drop = vi.fn();
+    table.hold({ held: () => [], drop });
+    const version = table.version();
+    table.drop(["a"]);
+    expect(table.keys()).toEqual(["b"]);
+    expect(table.status("a")).toBe("unknown");
+    expect(subscriber).not.toHaveBeenCalled();
+    expect(table.version()).toBe(version);
+    expect(drop).toHaveBeenCalledWith(new Set(["a"]));
+  });
+
+  it("should skip a key the table does not hold", () => {
+    const table = newTable();
+    table.set([doc("a")]);
+    const drop = vi.fn();
+    table.hold({ held: () => [], drop });
+    table.drop(["a", "missing"]);
+    expect(drop).toHaveBeenCalledWith(new Set(["a"]));
+  });
+
+  it("should not tell the holders when nothing drops", () => {
+    const table = newTable();
+    table.set([doc("a")]);
+    const drop = vi.fn();
+    table.hold({ held: () => [], drop });
+    table.drop(["missing"]);
+    table.drop([]);
+    expect(drop).not.toHaveBeenCalled();
+    expect(table.keys()).toEqual(["a"]);
+  });
+
+  it("should not let an older fetch restore a dropped entry", async () => {
+    const table = newTable();
+    await table.track(async (since) => {
+      table.set({ key: "a", name: "new" });
+      table.drop(["a"]);
+      table.ingest([{ key: "a", name: "old" }], { since });
+    });
+    expect(table.get("a")).toBeUndefined();
+  });
+});
+
+describe("written", () => {
+  interface Doc extends record.Keyed<string> {
+    key: string;
+    name: string;
+  }
+  const doc = (key: string, name = key): Doc => ({ key, name });
+  const held = () => {
+    const table = new query.Table<string, Doc>(TABLE_PARAMS);
+    const written = vi.fn();
+    const release = table.hold({ held: () => [], written });
+    return { table, written, release };
+  };
+
+  it("should tell each holder of a set once, with every key it wrote", () => {
+    const { table, written } = held();
+    table.set("a", doc("a"));
+    table.set([doc("b"), doc("c")]);
+    expect(written.mock.calls).toEqual([[["a"]], [["b", "c"]]]);
+  });
+
+  it("should tell each holder of a set that leaves the record as it was", () => {
+    const { table, written } = held();
+    table.set("a", doc("a"));
+    const subscriber = vi.fn();
+    table.subscribeBatch(subscriber);
+    written.mockClear();
+    table.set("a", doc("a"));
+    expect(subscriber).not.toHaveBeenCalled();
+    expect(written).toHaveBeenCalledExactlyOnceWith(["a"]);
+  });
+
+  it("should tell each holder of a stamped write", () => {
+    const { table, written } = held();
+    table.set("a", doc("a"));
+    written.mockClear();
+    table.stampWrite("a");
+    expect(written).toHaveBeenCalledExactlyOnceWith(["a"]);
+  });
+
+  it("should tell each holder of a delete rollback that restores a record", () => {
+    const { table, written } = held();
+    table.set("a", doc("a"));
+    const rollback = table.delete("a");
+    written.mockClear();
+    rollback();
+    expect(table.get("a")).toEqual(doc("a"));
+    expect(written).toHaveBeenCalledExactlyOnceWith(["a"]);
+  });
+
+  it("should tell each holder of the writes of a batch once, after its events", () => {
+    const { table, written } = held();
+    table.set([doc("a"), doc("b")]);
+    written.mockClear();
+    const order: string[] = [];
+    table.subscribeBatch(() => order.push("events"));
+    written.mockImplementation(() => order.push("written"));
+    table.batch(() => {
+      table.mirrorSet("a", doc("a", "x"));
+      table.mirrorSet("b", doc("b", "y"));
+      table.stampWrite("a");
+    });
+    expect(written).toHaveBeenCalledExactlyOnceWith(["a", "b"]);
+    expect(order).toEqual(["events", "written"]);
+  });
+
+  it("should not tell the holders of a key the table does not hold", () => {
+    const { table, written } = held();
+    table.stampWrite("missing");
+    table.set("a", () => undefined);
+    expect(written).not.toHaveBeenCalled();
+  });
+
+  it("should not tell a released holder", () => {
+    const { table, written, release } = held();
+    release();
+    table.set("a", doc("a"));
+    expect(written).not.toHaveBeenCalled();
+  });
+
+  it("should not tell the holders of an ingest", () => {
+    const { table, written } = held();
+    table.ingest([doc("a")]);
+    expect(written).not.toHaveBeenCalled();
   });
 });

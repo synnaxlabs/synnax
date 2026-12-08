@@ -15,13 +15,17 @@
 #include <cstring>
 #include <iostream>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
 #include "x/cpp/binary/binary.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -88,7 +92,7 @@ class Series {
     /// @brief cached_byte_size is an optimization for variable rate channels that
     /// caches the byte size of the series so it doesn't need to be re-calculated.
     size_t cached_byte_size = 0;
-    /// @brief cached_bye_cap is an optimization for variable rate channels that caches
+    /// @brief cached_byte_cap is an optimization for variable rate channels that caches
     /// the byte capacity of the series so it doesn't need to be re-calculated.
     size_t cached_byte_cap = 0;
     /// @brief the size of the series in number of samples.
@@ -108,13 +112,12 @@ class Series {
     /// @brief ensures this Series has exclusive ownership of its data buffer. If the
     /// buffer is shared (use_count > 1), materializes a private copy.
     void ensure_exclusive() const {
-        if (this->buffer && this->buffer.use_count() > 1) {
-            const auto bc = this->byte_cap();
-            auto exclusive = alloc(bc);
-            memcpy(exclusive.get(), this->buffer.get(), this->byte_size());
-            this->buffer = std::move(exclusive);
-        }
+        if (this->buffer.use_count() > 1) [[unlikely]]
+            this->copy_buffer();
     }
+
+    /// @brief replaces the buffer with a private copy of it.
+    void copy_buffer() const;
 
     /// @brief moves the data into a buffer of byte_cap bytes.
     void reserve_bytes(const size_t byte_cap) {
@@ -142,6 +145,8 @@ public:
     /// a logical group. This is typically used to define the location of the series
     /// within a channel's data.
     Alignment alignment;
+    /// @brief the key of the clock that timed the samples. Zero means no clock.
+    std::uint32_t clock = 0;
 
 private:
     /// @brief validates that the count samples from index are within the series. A
@@ -151,12 +156,20 @@ private:
     validate_bounds(const int &index, const size_t count = 1) const {
         auto adjusted = index;
         if (index < 0) adjusted = static_cast<int>(this->size()) + index;
-        if (adjusted < 0 || adjusted + count > this->size())
-            throw std::runtime_error(
-                "index " + std::to_string(index) +
-                " out of bounds for series of size " + std::to_string(this->size())
-            );
+        if (adjusted < 0 || adjusted + count > this->size()) [[unlikely]]
+            this->throw_out_of_bounds(index);
         return adjusted;
+    }
+
+    [[noreturn]] void throw_out_of_bounds(int index) const;
+
+    [[noreturn]] void throw_density_mismatch(size_t size) const;
+
+    /// @brief throws unless each sample of the series is exactly sizeof(T) bytes.
+    template<typename T>
+    void validate_density() const {
+        if (this->data_type().density() != sizeof(T)) [[unlikely]]
+            this->throw_density_mismatch(sizeof(T));
     }
 
     /// @brief Private copy constructor that performs a deep copy.
@@ -169,7 +182,8 @@ private:
         sample_count(other.sample_count),
         buffer(alloc(other.byte_cap())),
         time_range(other.time_range),
-        alignment(other.alignment) {
+        alignment(other.alignment),
+        clock(other.clock) {
         memcpy(this->buffer.get(), other.buffer.get(), other.byte_size());
     }
 
@@ -184,7 +198,54 @@ private:
         sample_count(other.sample_count),
         buffer(other.buffer),
         time_range(other.time_range),
-        alignment(other.alignment) {}
+        alignment(other.alignment),
+        clock(other.clock) {}
+
+    /// @brief division that wraps a signed minimum divided by -1, which would
+    /// otherwise raise SIGFPE on x86-64. The caller handles a zero divisor.
+    template<typename A, typename B>
+    static auto wrapping_div(A a, B b) {
+        using R = decltype(a / b);
+        if constexpr (std::is_integral_v<R> && std::is_signed_v<R>)
+            if (b == -1)
+                return static_cast<R>(0 - static_cast<std::make_unsigned_t<R>>(a));
+        return a / b;
+    }
+
+    /// @brief modulo that returns 0 for a divisor of -1, which would otherwise raise
+    /// SIGFPE on x86-64 for a signed minimum. The caller handles a zero divisor.
+    template<typename A, typename B>
+    static auto wrapping_mod(A a, B b) {
+        using R = decltype(a % b);
+        if constexpr (std::is_signed_v<B>)
+            if (b == -1) return R{0};
+        return a % b;
+    }
+
+    /// @brief division that throws on an integer zero divisor.
+    struct Divide {
+        template<typename A, typename B>
+        auto operator()(A a, B b) const {
+            if constexpr (std::is_integral_v<A>) {
+                if (b == 0) throw std::runtime_error("division by zero");
+                return wrapping_div(a, b);
+            } else
+                return a / b;
+        }
+    };
+
+    /// @brief modulo that throws on an integer zero divisor and uses fmod for
+    /// floating-point types.
+    struct Modulo {
+        template<typename A, typename B>
+        auto operator()(A a, B b) const {
+            if constexpr (std::is_integral_v<A>) {
+                if (b == 0) throw std::runtime_error("modulo by zero");
+                return wrapping_mod(a, b);
+            } else
+                return std::fmod(a, b);
+        }
+    };
 
     template<typename SourceType, typename TargetType, typename Op>
 #ifdef _MSC_VER
@@ -216,7 +277,7 @@ private:
     __declspec(noinline)
 #endif
     void cast_and_apply_numeric_op(const T &rhs, Op op) const {
-        const auto dt = this->data_type();
+        const auto &dt = this->data_type();
         if (dt == FLOAT64_T)
             apply_numeric_op<double, T>(rhs, op);
         else if (dt == FLOAT32_T)
@@ -258,7 +319,7 @@ private:
         auto result = Series(this->data_type(), this->size());
         result.resize(this->size());
 
-        const auto dt = this->data_type();
+        const auto &dt = this->data_type();
         if (dt == FLOAT64_T)
             apply_binary_op_typed<double>(other, result, op);
         else if (dt == FLOAT32_T)
@@ -302,7 +363,7 @@ private:
         auto result = Series(BOOLEAN_T, this->size());
         result.resize(this->size());
 
-        const auto dt = this->data_type();
+        const auto &dt = this->data_type();
         if (dt == FLOAT64_T)
             apply_comparison_op_typed<double>(other, result, op);
         else if (dt == FLOAT32_T)
@@ -340,7 +401,7 @@ private:
         auto result = Series(this->data_type(), this->size());
         result.resize(this->size());
 
-        const auto dt = this->data_type();
+        const auto &dt = this->data_type();
         if (dt == FLOAT64_T)
             apply_unary_op_typed<double>(result, op);
         else if (dt == FLOAT32_T)
@@ -378,7 +439,7 @@ private:
         auto result = Series(BOOLEAN_T, this->size());
         result.resize(this->size());
 
-        const auto dt = this->data_type();
+        const auto &dt = this->data_type();
         if (dt == FLOAT64_T)
             apply_scalar_comparison_op_typed<double>(scalar, result, op);
         else if (dt == FLOAT32_T)
@@ -465,7 +526,7 @@ private:
         auto result = Series(this->data_type(), this->size());
         result.resize(this->size());
 
-        const auto dt = this->data_type();
+        const auto &dt = this->data_type();
         if (dt == FLOAT64_T)
             apply_reverse_scalar_op_typed<double>(scalar, result, op);
         else if (dt == FLOAT32_T)
@@ -504,7 +565,7 @@ public:
     [[nodiscard]] bool empty() const { return this->sample_count == 0; }
 
     /// @brief returns the data type of the series.
-    [[nodiscard]] DataType data_type() const { return this->type; }
+    [[nodiscard]] const DataType &data_type() const { return this->type; }
 
     /// @brief returns the capacity of the series in number of samples. If the
     /// series was not pre-allocated, this is the same as size().
@@ -527,7 +588,8 @@ public:
         sample_count(other.sample_count),
         buffer(std::move(other.buffer)),
         time_range(other.time_range),
-        alignment(other.alignment) {
+        alignment(other.alignment),
+        clock(other.clock) {
         other.buffer = nullptr;
     }
 
@@ -542,6 +604,7 @@ public:
             this->buffer = std::move(other.buffer);
             time_range = other.time_range;
             alignment = other.alignment;
+            clock = other.clock;
             other.buffer = nullptr;
         }
         return *this;
@@ -575,13 +638,21 @@ public:
     }
 
     /// @brief constructs a series from the given array of numeric data and a
+    /// length, inferring the data type from the numeric type.
+    /// @param d the array of numeric data to be used.
+    /// @param size the number of samples to be used.
+    template<typename NumericType>
+    Series(const NumericType *d, const size_t size):
+        Series(d, size, DataType::infer<NumericType>()) {}
+
+    /// @brief constructs a series from the given array of numeric data and a
     /// length.
     /// @param d the array of numeric data to be used.
     /// @param size the number of samples to be used.
     /// @param dt the data type of the series.
     template<typename NumericType>
-    Series(const NumericType *d, const size_t size, const DataType &dt = UNKNOWN_T):
-        type(DataType::infer<NumericType>(dt)),
+    Series(const NumericType *d, const size_t size, DataType dt):
+        type(std::move(dt)),
         capacity(size),
         sample_count(size),
         buffer(alloc(this->size() * this->data_type().density())) {
@@ -592,15 +663,17 @@ public:
         memcpy(this->buffer.get(), d, this->size() * this->data_type().density());
     }
 
-    /// @brief constructs a series from the given vector of numeric data and an
-    /// optional data type.
+    /// @brief constructs a series from the given vector of numeric data, inferring
+    /// the data type from the numeric type.
+    template<typename NumericType>
+    explicit Series(const std::vector<NumericType> &d): Series(d.data(), d.size()) {}
+
+    /// @brief constructs a series from the given vector of numeric data.
     /// @param d the vector of numeric data to be used.
-    /// @param dt the type of data being used. In most cases, this should not
-    /// be specified and the data type will be inferred from the numeric type. If
-    /// you do choose to override the data type, it's up to you to ensure that the
+    /// @param dt the data type of the series. It's up to you to ensure that the
     /// contents of the series are compatible with the data type.
     template<typename NumericType>
-    explicit Series(const std::vector<NumericType> &d, const DataType &dt = UNKNOWN_T):
+    explicit Series(const std::vector<NumericType> &d, const DataType &dt):
         Series(d.data(), d.size(), dt) {}
 
     /// @brief constructs a series with a data type of TIMESTAMP containing the given
@@ -632,15 +705,18 @@ public:
         memcpy(this->buffer.get(), &ov, this->byte_size());
     }
 
+    /// @brief constructs a series of size 1 from the given number, inferring the data
+    /// type from the numeric type.
+    template<typename NumericType>
+    explicit Series(NumericType v): Series(v, DataType::infer<NumericType>()) {}
+
     /// @brief constructs a series of size 1 from the given number.
     /// @param v the number to be used.
-    /// @param override_dt an optional data type to use. If not specified, the data
-    /// type will be inferred from the numeric type. If you do choose to override
-    /// the data type, it's up to you to ensure that the contents of the series are
-    /// compatible with the data type.
+    /// @param dt the data type of the series. It's up to you to ensure that the
+    /// contents of the series are compatible with the data type.
     template<typename NumericType>
-    explicit Series(NumericType v, const DataType &override_dt = UNKNOWN_T):
-        type(DataType::infer<NumericType>(override_dt)),
+    explicit Series(NumericType v, DataType dt):
+        type(std::move(dt)),
         capacity(1),
         sample_count(1),
         buffer(alloc(this->byte_size())) {
@@ -781,7 +857,8 @@ private:
         cached_byte_size(pb.data().size()),
         sample_count(0),
         time_range(tr),
-        alignment(pb.alignment()) {
+        alignment(pb.alignment()),
+        clock(pb.clock()) {
         // Calculate size based on data type
         if (!this->type.is_variable()) {
             this->sample_count = pb.data().size() / this->type.density();
@@ -816,7 +893,7 @@ public:
         );
         this->ensure_exclusive();
         const auto adjusted = this->validate_bounds(index);
-        const auto dt = this->data_type();
+        const auto &dt = this->data_type();
         auto *base_ptr = this->buffer.get() + adjusted * dt.density();
 
         if (dt == FLOAT64_T) {
@@ -962,9 +1039,9 @@ public:
     /// @param d the number or string to be written.
     /// @returns 1 if the sample was written, 0 if the series is at capacity and the
     /// sample was not written.
+    /// @throws std::runtime_error if a number is not as wide as a sample of the series.
     template<typename T>
     size_t write(const T &d) {
-        this->ensure_exclusive();
         if constexpr (
             std::is_same_v<T, std::string> || std::is_same_v<T, const char *> ||
             std::is_same_v<T, char *>
@@ -973,6 +1050,7 @@ public:
                 throw std::runtime_error(
                     "cannot write a string to a series of a fixed-length data type"
                 );
+            this->ensure_exclusive();
 
             const char *str_data = nullptr;
             size_t str_len = 0;
@@ -997,27 +1075,19 @@ public:
             this->sample_count++;
             this->capacity = this->sample_count;
             return 1;
-        } else if constexpr (std::is_same_v<T, TimeStamp>) {
-            if (this->size() >= this->cap()) return 0;
-            const auto v = d.nanoseconds();
-            auto *dest = reinterpret_cast<int64_t *>(
-                this->buffer.get() + this->size() * this->data_type().density()
-            );
-            *dest = v;
-            this->sample_count++;
-            return 1;
-        } else {
+        } else if constexpr (std::is_same_v<T, TimeStamp>)
+            return this->write(d.nanoseconds());
+        else {
             static_assert(
                 std::is_arithmetic_v<T>,
                 "generic argument to write must be a numeric type, string, or "
                 "TimeStamp"
             );
+            this->validate_density<T>();
             if (this->size() >= this->cap()) return 0;
-            const auto density = this->data_type().density();
-            auto *dest = reinterpret_cast<T *>(
-                this->buffer.get() + this->sample_count++ * density
-            );
-            *dest = d;
+            this->ensure_exclusive();
+            constexpr size_t width = sizeof(T);
+            memcpy(this->buffer.get() + this->sample_count++ * width, &d, width);
             return 1;
         }
     }
@@ -1119,6 +1189,8 @@ public:
     /// @brief accesses the number at the given index.
     /// @param index the index to get the number at. If negative, the index is
     /// treated as an offset from the end of the series.
+    /// @throws std::runtime_error if the index is out of bounds or if T is a number
+    /// that is not as wide as a sample of the series.
     template<typename T>
     [[nodiscard]] T at(const int &index) const {
         if constexpr (std::is_same_v<T, std::string>) {
@@ -1157,13 +1229,11 @@ public:
                 std::is_arithmetic_v<T>,
                 "template argument to at must be a numeric type or string"
             );
+            this->validate_density<T>();
             const auto adjusted = this->validate_bounds(index);
             T value;
-            memcpy(
-                &value,
-                this->buffer.get() + adjusted * this->data_type().density(),
-                this->data_type().density()
-            );
+            constexpr size_t width = sizeof(T);
+            memcpy(&value, this->buffer.get() + adjusted * width, width);
             return value;
         }
     }
@@ -1175,7 +1245,7 @@ public:
 
     /// @returns the value at the given index.
     [[nodiscard]] SampleValue at(const int &index) const {
-        const auto dt = this->data_type();
+        const auto &dt = this->data_type();
         if (dt == FLOAT64_T) return this->at<double>(index);
         if (dt == FLOAT32_T) return this->at<float>(index);
         if (dt == INT64_T) return this->at<int64_t>(index);
@@ -1204,7 +1274,7 @@ public:
     }
 
     friend std::ostream &operator<<(std::ostream &os, const Series &s) {
-        const auto dt = s.data_type();
+        const auto &dt = s.data_type();
         os << "Series(type: " << dt.name() << ", size: " << s.size()
            << ", cap: " << s.cap() << ", data: [";
         if (dt == STRING_T || dt == JSON_T)
@@ -1252,10 +1322,10 @@ public:
         const auto write_count = std::min(count, this->cap() - this->size());
         if (write_count == 0) return 0;
 
-        const auto adjusted_count = inclusive ? write_count - 1 : write_count;
+        const auto steps = inclusive ? count - 1 : count;
         const int64_t start_ns = start.nanoseconds();
         const int64_t step_ns = (end - start).nanoseconds() /
-                                static_cast<int64_t>(adjusted_count);
+                                static_cast<int64_t>(steps);
         auto *data_ptr = reinterpret_cast<int64_t *>(
             this->buffer.get() + this->size() * this->data_type().density()
         );
@@ -1343,25 +1413,57 @@ public:
         return s;
     }
 
+    /// @brief returns the number of bytes that len samples of data_type take in
+    /// from_bytes: len for a variable type, one bit for each boolean, and len samples
+    /// of the density otherwise.
+    static size_t byte_count(const DataType &data_type, const size_t len) {
+        if (data_type == BOOLEAN_T) return (len + 7) / 8;
+        if (data_type.is_variable()) return len;
+        return len * data_type.density();
+    }
+
+    /// @brief returns a series of data_type built from bytes, which holds
+    /// byte_count(data_type, len) bytes: len samples of a fixed type, len bytes of
+    /// length-prefixed samples of a variable type, or len booleans packed one to a
+    /// bit, lowest bit first.
+    static Series from_bytes(
+        const DataType &data_type,
+        const size_t len,
+        const std::span<const std::uint8_t> bytes
+    ) {
+        auto s = Series(data_type, len);
+        if (data_type == BOOLEAN_T) {
+            auto *dst = reinterpret_cast<std::uint8_t *>(s.data());
+            for (size_t i = 0; i < len; i++)
+                dst[i] = (bytes[i / 8] >> (i % 8)) & 1;
+            s.sample_count = len;
+            s.cached_byte_size = len;
+            return s;
+        }
+        binary::Reader r(bytes.data(), bytes.size());
+        s.fill_from(r);
+        return s;
+    }
+
     template<typename T>
     void add_inplace(const T &rhs) const noexcept {
-        cast_and_apply_numeric_op(rhs, std::plus<T>());
+        cast_and_apply_numeric_op(rhs, std::plus<>());
     }
 
     template<typename T>
     void sub_inplace(const T &rhs) const noexcept {
-        cast_and_apply_numeric_op(rhs, std::minus<T>());
+        cast_and_apply_numeric_op(rhs, std::minus<>());
     }
 
     template<typename T>
     void multiply_inplace(const T &rhs) const noexcept {
-        cast_and_apply_numeric_op(rhs, std::multiplies<T>());
+        cast_and_apply_numeric_op(rhs, std::multiplies<>());
     }
 
     template<typename T>
     void divide_inplace(const T &rhs) const {
         if (rhs == 0) throw std::runtime_error("division by zero");
-        cast_and_apply_numeric_op(rhs, std::divides<T>());
+        cast_and_apply_numeric_op(rhs, Divide());
     }
 
     /// @brief replaces each value v with f(v). f takes and returns a double, and the
@@ -1369,7 +1471,7 @@ public:
     /// @throws std::runtime_error if the data type of the series is not numeric.
     template<typename F>
     void map_inplace(F f) const {
-        const auto dt = this->data_type();
+        const auto &dt = this->data_type();
         if (dt == FLOAT64_T)
             map_numeric<double>(f);
         else if (dt == FLOAT32_T)
@@ -1415,7 +1517,12 @@ public:
     /// @brief Series-Series division operator. Returns a new Series.
     /// @throws std::runtime_error if series lengths or types don't match.
     Series operator/(const Series &other) const {
-        return apply_binary_op(other, [](auto a, auto b) { return a / b; });
+        return apply_binary_op(other, [](auto a, auto b) {
+            if constexpr (std::is_integral_v<decltype(a)>)
+                return wrapping_div(a, b);
+            else
+                return a / b;
+        });
     }
 
     /// @brief Series-Series modulo operator. Returns a new Series.
@@ -1424,7 +1531,7 @@ public:
     Series operator%(const Series &other) const {
         return apply_binary_op(other, [](auto a, auto b) {
             if constexpr (std::is_integral_v<decltype(a)>) {
-                return a % b;
+                return wrapping_mod(a, b);
             } else {
                 return std::fmod(a, b);
             }
@@ -1434,42 +1541,38 @@ public:
     /// @brief Series + scalar operator. Returns a new Series.
     template<typename T>
     Series operator+(T scalar) const {
-        return apply_scalar_op(scalar, std::plus<T>());
+        return apply_scalar_op(scalar, std::plus<>());
     }
 
     /// @brief Series - scalar operator. Returns a new Series.
     template<typename T>
     Series operator-(T scalar) const {
-        return apply_scalar_op(scalar, std::minus<T>());
+        return apply_scalar_op(scalar, std::minus<>());
     }
 
     /// @brief Series * scalar operator. Returns a new Series.
     template<typename T>
     Series operator*(T scalar) const {
-        return apply_scalar_op(scalar, std::multiplies<T>());
+        return apply_scalar_op(scalar, std::multiplies<>());
     }
 
     /// @brief Series / scalar operator. Returns a new Series.
-    /// @throws std::runtime_error if scalar is zero.
+    /// @throws std::runtime_error if scalar is zero, or if an integer series divides by
+    /// a scalar that truncates to zero.
     template<typename T>
     Series operator/(T scalar) const {
         if (scalar == 0) throw std::runtime_error("division by zero");
-        return apply_scalar_op(scalar, std::divides<T>());
+        return apply_scalar_op(scalar, Divide());
     }
 
     /// @brief Series % scalar operator. Returns a new Series.
     /// Uses % for integer types, std::fmod for floating-point types.
-    /// @throws std::runtime_error if scalar is zero.
+    /// @throws std::runtime_error if scalar is zero, or if an integer series takes the
+    /// modulo of a scalar that truncates to zero.
     template<typename T>
     Series operator%(T scalar) const {
         if (scalar == 0) throw std::runtime_error("modulo by zero");
-        if constexpr (std::is_integral_v<T>) {
-            return apply_scalar_op(scalar, std::modulus<T>());
-        } else {
-            return apply_scalar_op(scalar, [](auto a, auto b) {
-                return std::fmod(a, b);
-            });
-        }
+        return apply_scalar_op(scalar, Modulo());
     }
 
     /// @brief scalar + Series operator (commutative). Returns a new Series.
@@ -1487,26 +1590,22 @@ public:
     /// @brief scalar - Series operator. Computes (scalar - element) for each element.
     template<typename T>
     friend Series operator-(T scalar, const Series &s) {
-        return s.apply_reverse_scalar_op(scalar, std::minus<T>());
+        return s.apply_reverse_scalar_op(scalar, std::minus<>());
     }
 
     /// @brief scalar / Series operator. Computes (scalar / element) for each element.
+    /// @throws std::runtime_error if an element of an integer series is zero.
     template<typename T>
     friend Series operator/(T scalar, const Series &s) {
-        return s.apply_reverse_scalar_op(scalar, std::divides<T>());
+        return s.apply_reverse_scalar_op(scalar, Divide());
     }
 
     /// @brief scalar % Series operator. Computes (scalar % element) for each element.
     /// Uses % for integer types, std::fmod for floating-point types.
+    /// @throws std::runtime_error if an element of an integer series is zero.
     template<typename T>
     friend Series operator%(T scalar, const Series &s) {
-        if constexpr (std::is_integral_v<T>) {
-            return s.apply_reverse_scalar_op(scalar, std::modulus<T>());
-        } else {
-            return s.apply_reverse_scalar_op(scalar, [](auto a, auto b) {
-                return std::fmod(a, b);
-            });
-        }
+        return s.apply_reverse_scalar_op(scalar, Modulo());
     }
 
     /// @brief Series > Series comparison. Returns BOOLEAN_T Series with 0/1 values.
@@ -1647,6 +1746,7 @@ public:
             this->alignment.sample_index() + offset
         );
         out.time_range = this->time_range;
+        out.clock = this->clock;
         return out;
     }
 
@@ -1700,6 +1800,7 @@ public:
                            : this->cached_byte_cap / this->type.density();
         this->time_range = src.time_range;
         this->alignment = src.alignment;
+        this->clock = src.clock;
     }
 
     void resize(size_t new_size) {
@@ -1785,12 +1886,32 @@ public:
         return write_casted(data.data(), data.size());
     }
 
-    /// @brief writes the data from another series to this series
+    /// @brief writes the data from another series to this series. A string or JSON
+    /// series grows its buffer to fit the data.
     /// @param other the series to write from
     /// @returns the number of samples written
     /// @throws std::runtime_error if the data types don't match
     size_t write(const Series &other) {
+        if (other.data_type() != this->data_type())
+            throw std::runtime_error(
+                "cannot write a " + other.data_type().name() + " series to a " +
+                this->data_type().name() + " series"
+            );
         this->ensure_exclusive();
+        if (this->data_type().is_variable()) {
+            const auto needed = this->byte_size() + other.byte_size();
+            if (needed > this->byte_cap())
+                this->reserve_bytes(std::max(needed, 2 * this->byte_cap()));
+            memcpy(
+                this->buffer.get() + this->byte_size(),
+                other.buffer.get(),
+                other.byte_size()
+            );
+            this->cached_byte_size = needed;
+            this->sample_count += other.size();
+            this->capacity = this->sample_count;
+            return other.size();
+        }
         const size_t byte_count = std::min(
             other.byte_size(),
             this->byte_cap() - this->byte_size()
@@ -1891,7 +2012,8 @@ public:
     /// the total number of samples read.
     size_t fill_from(binary::Reader &reader) {
         this->ensure_exclusive();
-        auto n_read = reader.read(this->data() + this->byte_size(), this->byte_cap());
+        const auto room = this->byte_cap() - this->byte_size();
+        auto n_read = reader.read(this->data() + this->byte_size(), room);
         this->cached_byte_size += n_read;
         if (this->data_type().is_variable()) {
             this->sample_count = 0;

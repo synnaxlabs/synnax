@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 gives each stored user a built-in role from its legacy permissions. It
+// reads the mapping that the policy version 0 migration saves.
 package v0
 
 import (
@@ -33,7 +35,7 @@ type MigrationConfig struct {
 	Roles builtin.ProvisionResult
 }
 
-// Migration (Phase 2) reads the persisted user-to-policy mapping from KV (written by
+// NewMigration (Phase 2) reads the persisted user-to-policy mapping from KV (written by
 // Phase 1 in the policy package), queries users for their RootUser flag, determines the
 // appropriate role for each user, and sets it as the user's role. It does nothing for a
 // store that a v0.53 Core already migrated.

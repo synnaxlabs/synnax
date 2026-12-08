@@ -11,17 +11,24 @@ package driver_test
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"sync/atomic"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
 )
@@ -51,15 +58,17 @@ var _ = Describe("Runner", func() {
 	open := func(run func(context.Context) error) *driver.Runner {
 		GinkgoHelper()
 		r := MustSucceed(driver.NewRunner(driver.RunnerConfig{
-			DB:     db,
-			Status: statusSvc,
-			Task:   t,
+			Channel: channelSvc,
+			DB:      db,
+			Status:  statusSvc,
+			Task:    t,
 			Open: func(context.Context) (func(context.Context) error, error) {
 				opened++
 				return run, nil
 			},
 		}))
-		DeferCleanup(func() { Expect(r.Stop(false)).To(Succeed()) })
+		DeferCleanup(func() { Expect(r.Stop()).To(Succeed()) })
+		StartRun(r.Run)
 		return r
 	}
 
@@ -68,13 +77,146 @@ var _ = Describe("Runner", func() {
 		return retrieveStatus[task.StatusDetails](ctx, t.ResourceID())
 	}
 
+	Describe("Run", func() {
+		// openIdle returns a Runner whose Run the spec starts itself.
+		openIdle := func(run func(context.Context) error) *driver.Runner {
+			GinkgoHelper()
+			r := MustSucceed(driver.NewRunner(driver.RunnerConfig{
+				Channel: channelSvc,
+				DB:      db,
+				Status:  statusSvc,
+				Task:    t,
+				Open: func(context.Context) (func(context.Context) error, error) {
+					return run, nil
+				},
+			}))
+			DeferCleanup(func() { Expect(r.Stop()).To(Succeed()) })
+			return r
+		}
+
+		It(
+			"Should run a run that a start opened before Run started",
+			func(ctx SpecContext) {
+				started := make(chan struct{})
+				r := openIdle(func(ctx context.Context) error {
+					close(started)
+					return waitRun(ctx)
+				})
+				Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+				Consistently(started, 20*time.Millisecond).ShouldNot(BeClosed())
+				StartRun(r.Run)
+				Eventually(started).Should(BeClosed())
+			},
+		)
+
+		It(
+			"Should end the run with no status when its ctx ends",
+			func(ctx SpecContext) {
+				var (
+					started = make(chan struct{})
+					ended   = make(chan struct{})
+				)
+				r := openIdle(func(ctx context.Context) error {
+					close(started)
+					<-ctx.Done()
+					close(ended)
+					return ctx.Err()
+				})
+				Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+				stop := StartRun(r.Run)
+				Eventually(started).Should(BeClosed())
+				stop()
+				Expect(ended).To(BeClosed())
+				stat := retrieve(ctx)
+				Expect(stat.Message).To(Equal("Started task"))
+				Expect(stat.Details.Running).To(BeTrue())
+			},
+		)
+
+		It("Should run a run it did not reach on its ended ctx", func(ctx SpecContext) {
+			var released atomic.Bool
+			r := openIdle(func(ctx context.Context) error {
+				released.Store(ctx.Err() != nil)
+				return nil
+			})
+			Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+			runCtx, cancel := context.WithCancelCause(ctx)
+			cancel(errors.New("stopped"))
+			Expect(r.Run(runCtx)).To(Succeed())
+			Expect(released.Load()).To(BeTrue())
+		})
+
+		It(
+			"Should release the run of a start after Run returned",
+			func(ctx SpecContext) {
+				var released atomic.Bool
+				r := openIdle(func(ctx context.Context) error {
+					released.Store(ctx.Err() != nil)
+					return nil
+				})
+				runCtx, cancel := context.WithCancelCause(ctx)
+				cancel(errors.New("stopped"))
+				Expect(r.Run(runCtx)).To(Succeed())
+				Expect(r.Start(ctx, "cmd-1")).
+					To(MatchError(ContainSubstring("the task is stopping")))
+				Expect(released.Load()).To(BeTrue())
+				stat := retrieve(ctx)
+				Expect(stat.Message).To(Equal("Failed to start task"))
+				Expect(stat.Details.Running).To(BeFalse())
+				Expect(r.Stop()).To(Succeed())
+			},
+		)
+
+		DescribeTable(
+			"Should end a run that Run has not claimed",
+			func(ctx SpecContext, stop func(context.Context, *driver.Runner) error) {
+				var released atomic.Bool
+				r := openIdle(func(ctx context.Context) error {
+					released.Store(ctx.Err() != nil)
+					return nil
+				})
+				Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+				stopped := make(chan error, 1)
+				go func() { stopped <- stop(ctx, r) }()
+				Consistently(stopped, 20*time.Millisecond).ShouldNot(Receive())
+				StartRun(r.Run)
+				Eventually(stopped).Should(Receive(Succeed()))
+				Expect(released.Load()).To(BeTrue())
+			},
+			Entry("with Stop", func(_ context.Context, r *driver.Runner) error {
+				return r.Stop()
+			}),
+			Entry(
+				"with a stop command",
+				func(ctx context.Context, r *driver.Runner) error {
+					return r.Exec(
+						ctx,
+						task.Command{Task: t.Key, Type: "stop", Key: "cmd-2"},
+					)
+				},
+			),
+		)
+	})
+
 	Describe("NewRunner", func() {
 		It("Should reject a configuration with no open", func() {
+			Expect(driver.NewRunner(driver.RunnerConfig{
+				Channel: channelSvc,
+				DB:      db,
+				Status:  statusSvc,
+				Task:    t,
+			})).Error().To(MatchError(ContainSubstring("open: must be non-nil")))
+		})
+
+		It("Should reject a configuration with no channel service", func() {
 			Expect(driver.NewRunner(driver.RunnerConfig{
 				DB:     db,
 				Status: statusSvc,
 				Task:   t,
-			})).Error().To(MatchError(ContainSubstring("open: must be non-nil")))
+				Open: func(context.Context) (func(context.Context) error, error) {
+					return func(context.Context) error { return nil }, nil
+				},
+			})).Error().To(MatchError(ContainSubstring("channel: must be non-nil")))
 		})
 	})
 
@@ -113,13 +255,15 @@ var _ = Describe("Runner", func() {
 		It("Should answer the start with the error of a failed open",
 			func(ctx SpecContext) {
 				r := MustSucceed(driver.NewRunner(driver.RunnerConfig{
-					DB:     db,
-					Status: statusSvc,
-					Task:   t,
+					Channel: channelSvc,
+					DB:      db,
+					Status:  statusSvc,
+					Task:    t,
 					Open: func(context.Context) (func(context.Context) error, error) {
 						return nil, errors.New("port is in use")
 					},
 				}))
+				StartRun(r.Run)
 				Expect(r.Start(ctx, "cmd-1")).To(MatchError("port is in use"))
 				stat := retrieve(ctx)
 				Expect(stat.Variant).To(Equal(status.VariantError))
@@ -133,13 +277,15 @@ var _ = Describe("Runner", func() {
 		It("Should return no error from Exec for a start it answered",
 			func(ctx SpecContext) {
 				r := MustSucceed(driver.NewRunner(driver.RunnerConfig{
-					DB:     db,
-					Status: statusSvc,
-					Task:   t,
+					Channel: channelSvc,
+					DB:      db,
+					Status:  statusSvc,
+					Task:    t,
 					Open: func(context.Context) (func(context.Context) error, error) {
 						return nil, errors.New("port is in use")
 					},
 				}))
+				StartRun(r.Run)
 				Expect(r.Exec(ctx, task.Command{Type: "start", Key: "cmd-1"})).
 					To(Succeed())
 				stat := retrieve(ctx)
@@ -157,13 +303,15 @@ var _ = Describe("Runner", func() {
 					return err
 				})
 				r := MustSucceed(driver.NewRunner(driver.RunnerConfig{
-					DB:     db,
-					Status: statusSvc,
-					Task:   t,
+					Channel: channelSvc,
+					DB:      db,
+					Status:  statusSvc,
+					Task:    t,
 					Open: func(context.Context) (func(context.Context) error, error) {
 						return nil, errors.New("port is in use")
 					},
 				}))
+				StartRun(r.Run)
 				Expect(r.Exec(cmdCtx, task.Command{Type: "start", Key: "cmd-1"})).
 					To(Succeed())
 				Expect(cmdCtx.Err()).To(MatchError(context.Canceled))
@@ -314,7 +462,7 @@ var _ = Describe("Runner", func() {
 					func(ctx SpecContext) {
 						r, started, release := failDuringAnswer(ctx)
 						stopped := make(chan error, 1)
-						go func() { stopped <- r.Stop(false) }()
+						go func() { stopped <- r.Stop() }()
 						Consistently(stopped).ShouldNot(Receive())
 						release()
 						Eventually(started).Should(Receive(BeNil()))
@@ -366,6 +514,135 @@ var _ = Describe("Runner", func() {
 				Expect(stat.Details.Data).To(BeNil())
 			},
 		)
+
+		It("Should restore the error status of the run that a warning replaced",
+			func(ctx SpecContext) {
+				r := open(waitRun)
+				Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+				r.ReportError(ctx, "Failed to send event", "outage")
+				r.Report(ctx, "Broker unreachable", errors.New("dial timeout"))
+				r.Report(ctx, "Broker unreachable", errors.New("refused"))
+				r.Report(ctx, "Broker unreachable", nil)
+				stat := retrieve(ctx)
+				Expect(stat.Variant).To(Equal(status.VariantError))
+				Expect(stat.Message).To(Equal("Failed to send event"))
+				Expect(stat.Description).To(Equal("outage"))
+				Expect(stat.Details.Running).To(BeTrue())
+				Expect(stat.Details.Cmd).To(Equal(driver.NoCommand))
+			},
+		)
+
+		It("Should not restore the data of a warning that a later status replaced",
+			func(ctx SpecContext) {
+				r := open(waitRun)
+				Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+				r.Report(ctx, "", driver.Warning{
+					Message: "Skipped 1 of 1 record",
+					Data:    msgpack.EncodedJSON{"stats": "old"},
+				}.Degraded())
+				r.ReportError(ctx, "Failed to send event", "outage")
+				r.Report(ctx, "Node failed", errors.New("details"))
+				r.Report(ctx, "Node failed", nil)
+				Expect(retrieve(ctx).Details.Data).To(BeEmpty())
+			},
+		)
+
+		It("Should clear a warning again after its write failed",
+			func(ctx SpecContext) {
+				r := open(waitRun)
+				Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+				r.Report(ctx, "Broker unreachable", errors.New("dial timeout"))
+				r.Report(hookkv.WithHook(ctx, refuse), "Broker unreachable", nil)
+				Expect(retrieve(ctx).Variant).To(Equal(status.VariantWarning))
+				r.Report(ctx, "Broker unreachable", nil)
+				stat := retrieve(ctx)
+				Expect(stat.Variant).To(Equal(status.VariantSuccess))
+				Expect(stat.Message).To(Equal("Started task"))
+			},
+		)
+
+		It("Should write nothing when no warning is active", func(ctx SpecContext) {
+			r := open(waitRun)
+			Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+			r.Report(ctx, "Failed to read data", nil)
+			Expect(retrieve(ctx).Details.Cmd).To(Equal("cmd-1"))
+		})
+	})
+
+	Describe("Channel errors", func() {
+		var (
+			ch    channel.Channel
+			chErr error
+		)
+		BeforeEach(func(ctx SpecContext) {
+			ch = channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			chErr = cesium.ChannelError{
+				Key: uint32(ch.Key()),
+				Err: errors.New("disk full"),
+			}
+		})
+		named := func() string { return fmt.Sprintf("channel %q: disk full", ch.Name) }
+
+		It("Should name the channel of an error that fails a start",
+			func(ctx SpecContext) {
+				r := MustSucceed(driver.NewRunner(driver.RunnerConfig{
+					Channel: channelSvc,
+					DB:      db,
+					Status:  statusSvc,
+					Task:    t,
+					Open: func(context.Context) (func(context.Context) error, error) {
+						return nil, chErr
+					},
+				}))
+				Expect(r.Start(ctx, "cmd-1")).To(MatchError(chErr))
+				stat := retrieve(ctx)
+				Expect(stat.Message).To(Equal("Failed to start task"))
+				Expect(stat.Description).To(Equal(named()))
+			},
+		)
+
+		It("Should name the channel of an error that ends a run",
+			func(ctx SpecContext) {
+				r := open(func(context.Context) error { return chErr })
+				Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+				Eventually(func(g Gomega) {
+					stat := retrieve(ctx)
+					g.Expect(stat.Message).To(Equal("Failed to run task"))
+					g.Expect(stat.Description).To(Equal(named()))
+				}).Should(Succeed())
+			},
+		)
+
+		It("Should name the channel of an error that a stopped run returns",
+			func(ctx SpecContext) {
+				r := open(func(ctx context.Context) error {
+					<-ctx.Done()
+					return chErr
+				})
+				Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+				Expect(r.Exec(ctx, task.Command{Type: "stop", Key: "cmd-2"})).
+					To(Succeed())
+				stat := retrieve(ctx)
+				Expect(stat.Message).To(Equal("Failed to stop task"))
+				Expect(stat.Description).To(Equal(named()))
+			},
+		)
+
+		It("Should name the channel of an error in a warning", func(ctx SpecContext) {
+			r := open(waitRun)
+			Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+			r.Report(ctx, "Failed to read data", chErr)
+			stat := retrieve(ctx)
+			Expect(stat.Variant).To(Equal(status.VariantWarning))
+			Expect(stat.Description).To(Equal(named()))
+		})
 	})
 
 	Describe("ReportError", func() {

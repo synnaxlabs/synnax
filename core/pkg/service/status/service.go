@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package status stores status messages that report the state of resources across
+// Synnax. Each status has a severity variant and can name the resource that owns it.
 package status
 
 import (
@@ -49,7 +51,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	return c
 }
 
-// Validate implements config.Config
+// Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
 	v := validate.New("service.status")
 	v.NotNil("db", c.DB)
@@ -91,13 +93,13 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			References:      s.indexes.references(),
 			Instrumentation: cfg.Instrumentation,
 			Migrations:      versions.Migrations,
-			// A label delete detaches the label from each status that holds it, which
-			// no status write does, so the service sets the status that remains. The
-			// device, rack, and channel tables need no hook, as a group delete refuses
-			// a group that holds members.
-			OnDetach: func(_ context.Context, tx gorp.Tx, st Status[any]) error {
+			// A delete or retarget of a target rewrites the status, which no status
+			// write does, so the service sets the status as written. The device, rack,
+			// and channel tables need no hook, as a group delete refuses a group that
+			// holds members.
+			OnRewrite: func(_ context.Context, tx gorp.Tx, st Status[any]) error {
 				s.state.Dispatcher().
-					Attach(tx, st.Key, NewSetAction(SetPayload{Status: st}))
+					Attach(tx, st.Key, NewCreateAction(CreatePayload{Status: st}))
 				return nil
 			},
 		},
@@ -118,11 +120,8 @@ func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, Status[any]]] 
 }
 
 // Changes returns the changes that c made to statuses.
-func (s *Service) Changes(
-	ctx context.Context,
-	c gorp.Commit,
-) gorp.TxReader[Key, Status[any]] {
-	return s.table.Changes(ctx, c)
+func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Status[any]] {
+	return s.table.Changes(c)
 }
 
 // Actions returns the action batches that Writer attaches to its transactions.
@@ -164,17 +163,32 @@ func (s *Service) ResolveKeyOrName(
 
 // SetTarget builds the status a by-key-or-name set should write: the first match, or a
 // new UUID-keyed status named keyOrName when nothing matched, with the new fields
-// applied. It clears the description, which explained the previous message.
-func SetTarget(matches []Status[any], keyOrName, message, variant string) Status[any] {
+// applied. It stamps t, or now when t is zero or later than now, and clears the
+// description, which explained the previous message. It returns false when the first
+// match is newer than t, and the caller must then not write the status. A match time
+// later than now never blocks a set.
+func SetTarget(
+	matches []Status[any],
+	keyOrName, message, variant string,
+	t telem.TimeStamp,
+) (Status[any], bool) {
+	// A clock ahead of the Core must not block later sets.
+	now := telem.Now()
+	if t.IsZero() || t.After(now) {
+		t = now
+	}
 	st := Status[any]{Key: uuid.New().String(), Name: keyOrName}
 	if len(matches) > 0 {
 		st = matches[0]
+		if !st.Time.After(now) && st.Time.After(t) {
+			return st, false
+		}
 	}
 	st.Message = message
 	st.Description = ""
 	st.Variant = Variant(variant)
-	st.Time = telem.Now()
-	return st
+	st.Time = t
+	return st, true
 }
 
 // SetByKeyOrName updates the first status matching keyOrName by key or name, creating a
@@ -194,12 +208,10 @@ func (s *Service) SetByKeyOrName(
 		if err != nil {
 			return err
 		}
-		st := SetTarget(matches, keyOrName, message, variant)
-		if err = s.NewWriter(tx).Set(ctx, &st); err != nil {
-			return err
-		}
+		// A zero time is now, which no stored status is newer than.
+		st, _ := SetTarget(matches, keyOrName, message, variant, 0)
 		key, multipleMatches = st.Key, len(matches) > 1
-		return nil
+		return s.NewWriter(tx).Set(ctx, &st)
 	}); err != nil {
 		return "", false, err
 	}

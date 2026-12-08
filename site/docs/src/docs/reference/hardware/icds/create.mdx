@@ -1,0 +1,300 @@
+---
+title: "Create ICDs"
+description: "Create an ICD and its messages in the Console, Python, or TypeScript."
+clients: ["console", "python", "typescript"]
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+import Image from "@/components/media/Image.astro";
+import { mdxOverrides } from "@/components/mdxOverrides";
+export const components = mdxOverrides;
+
+Create an [ICD](/reference/hardware/icds) to describe the messages that a device sends.
+Then a read task can use it to turn each message into samples on channels.
+
+<Divider.Divider x />
+
+## When to create an ICD
+
+| When                                             | Do this                                                                                                                                    |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| You add data to an MQTT read task in the Console | Nothing. The Console creates an ICD named after the device, a message for each topic, and [words](#give-a-field-words) for labeled fields. |
+| You add data to a Kafka read task in the Console | Nothing. The Console creates an ICD named after the device, and [words](#give-a-field-words) for labeled fields.                           |
+| You have a DBC file, or a spreadsheet of fields  | [Import](/reference/hardware/icds/import) it into an ICD.                                                                                  |
+| A script configures the task                     | Create the ICD in the script, before it configures the task.                                                                               |
+
+<Divider.Divider x />
+
+## Create an ICD
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+1. Open the ICD:
+   - Click **Create ICD** on the **ICDs** page of the Library.
+   - Run the "Create ICD" command from the
+     [command palette](/reference/get-started/ui-overview#search-and-command-palette).
+
+   The Console creates an ICD named "ICD", with no messages, and opens it in a tab.
+
+2. Click the name at the top of the tab, and enter a new name.
+3. Click **Add message**. The new message is named "Message 1", in the binary format.
+4. In the message details, enter a **Name** and select the **Format**: **Binary**,
+   **Text**, or **JSON**.
+5. Click **Add field** for each value in the message, and fill in its properties.
+
+Each edit saves at once. There is no save button.
+
+To start a message from one that is like it, right-click the message in the list and
+select **Duplicate**. The copy has the same format and fields, and a name such as
+"Engine copy". It also selects the same payloads. When the message has an identifier, a
+prefix, or a match rule, both messages show a problem until you change it on the copy,
+as a task cannot read both from one source. The copy is a new message, so no task reads
+it until you add it to the task.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+import synnax as sy
+
+client = sy.Synnax()
+
+telemetry = sy.icd.Message(
+    name="Telemetry",
+    payload=sy.icd.JSONPayload(
+        fields=[
+            sy.icd.TimestampJSONField(
+                name="time", pointer="/ts", time_format="unix_ms"
+            ),
+            sy.icd.FloatJSONField(
+                name="temperature", pointer="/temperature", units="degC"
+            ),
+            sy.icd.FloatJSONField(name="pressure", pointer="/pressure", units="kPa"),
+        ],
+    ),
+)
+oven = client.icds.create(name="Oven", messages=[telemetry])
+```
+
+`create` also takes an `ICD`, or a list of them to create many at once.
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const oven = await client.icds.create({
+  name: "Oven",
+  messages: [
+    {
+      name: "Telemetry",
+      payload: {
+        format: "json",
+        fields: [
+          { name: "time", pointer: "/ts", type: "timestamp", timeFormat: "unix_ms" },
+          {
+            name: "temperature",
+            pointer: "/temperature",
+            type: "float",
+            units: "degC",
+          },
+          { name: "pressure", pointer: "/pressure", type: "float", units: "kPa" },
+        ],
+      },
+    },
+  ],
+});
+```
+
+`create` also takes an array of ICDs to create many at once.
+
+  </Fragment>
+
+</Client.Tabs>
+
+Each message and field gets a key when you create it. Tasks refer to messages and fields
+by key, so you can rename them later. The
+[ICD reference](/reference/hardware/icds/reference) gives the properties of each format.
+
+<Divider.Divider x />
+
+## Give a field words
+
+A device can send a state as text, such as `OPEN` or `CLOSED`. To record the state as a
+number, link the field to an
+[enumeration](/reference/visualize/schematics#enumerations), and give the word that the
+device uses for each entry. A read then records `OPEN` as 1, the value of the entry
+**Open**. A float, signed integer, unsigned integer, or boolean JSON field can have
+words. The [words](/reference/hardware/icds/reference#words) reference tells how a read
+and a write use them.
+
+**Add data** in an MQTT or Kafka read task gives words to a field for you. When a field
+holds only text, with 2 to 16 different labels of at most 64 bytes each and a label that
+repeats, Add data makes it a signed integer field. It also creates an enumeration named
+`<ICD name>: <field name>`, such as `Oven: valve`, with one entry for each label. The
+entries take the values 0, 1, 2, and so on, in the sorted order of the labels, and each
+label becomes the word of its entry. Labels that all spell numbers, such as `"1"` and
+`"2"`, read as numbers, with no enumeration.
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+1. Open the ICD and select the message.
+2. In the **Options** column, click the cell of the field.
+3. Under **Enumeration**, select an enumeration. To create one, click **New
+   enumeration**, enter its name and its entries, and click **Create**.
+
+   <Image
+     id="hardware/icds/words/0431d2586d32/picker"
+     extension="webp"
+     alt="The enumeration picker in the options of an ICD field"
+   />
+
+4. For each entry, enter the word that the device uses. To give an entry a second word,
+   click <Icon.Add /> next to its word.
+
+   <Image
+     id="hardware/icds/words/0431d2586d32/words"
+     extension="webp"
+     alt="An ICD field linked to the Valve enumeration, with a word for each entry"
+   />
+
+5. To set a default, turn on **Optional**, then select the **Default** by its word.
+
+The cell of the field then shows the name of the enumeration. The details of a read or
+write task show the same **Enumeration** control for each field. To change the entries
+of an enumeration, right-click it in the list and click **Edit**. The change applies to
+each field and schematic that uses the enumeration.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+gas_valve = client.enumerations.create(
+    name="Gas valve",
+    entries=[
+        sy.enumeration.Entry(key="closed", value=0, name="Closed"),
+        sy.enumeration.Entry(key="open", value=1, name="Open"),
+    ],
+)
+valve = sy.icd.IntegerJSONField(
+    name="valve",
+    pointer="/valve",
+    states=sy.icd.States(
+        enumeration=gas_valve.key,
+        words=[
+            sy.icd.Word(text="CLOSED", entry="closed"),
+            sy.icd.Word(text="OPEN", entry="open"),
+        ],
+    ),
+)
+status = sy.icd.Message(
+    name="Status", payload=sy.icd.JSONPayload(fields=[valve])
+)
+burner = client.icds.create(name="Burner", messages=[status])
+```
+
+Each entry needs a `key`. A word names its entry by that key.
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const gasValve = await client.enumerations.create({
+  name: "Gas valve",
+  entries: [
+    { key: "closed", value: 0, name: "Closed" },
+    { key: "open", value: 1, name: "Open" },
+  ],
+});
+const burner = await client.icds.create({
+  name: "Burner",
+  messages: [
+    {
+      name: "Status",
+      payload: {
+        format: "json",
+        fields: [
+          {
+            name: "valve",
+            pointer: "/valve",
+            type: "integer",
+            states: {
+              enumeration: gasValve.key,
+              words: [
+                { text: "CLOSED", entry: "closed" },
+                { text: "OPEN", entry: "open" },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+});
+```
+
+Each entry needs a `key`. A word names its entry by that key.
+
+  </Fragment>
+
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Check an ICD
+
+A check finds the problems in an ICD, such as two messages with one name. Most problems
+do not stop a save. A value that breaks a rule of the ICD's schema, such as a field with
+no name, does stop the save.
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+The editor checks the ICD shortly after each edit, and marks each problem on its
+property.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+for problem in client.icds.check(oven):
+    print(".".join(problem.path), problem.error)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+for (const { path, error } of await client.icds.check(oven))
+  console.log(path.join("."), error.message);
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+Each problem has a `path`, the keys to the bad value such as
+`["messages", "0", "name"]`, and an `error` that says what is wrong. The path is empty
+for a problem with the whole ICD. The
+[problems](/reference/hardware/icds/reference#problems) in the reference say how to fix
+each one.
+
+<Divider.Divider x />
+
+## Use the ICD in a task
+
+A task selects the messages that it reads and binds their fields to channels. To bind
+fields, see the [MQTT read task](/reference/hardware/mqtt/read-task).

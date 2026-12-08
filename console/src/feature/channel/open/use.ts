@@ -1,0 +1,87 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { type channel, log, panel, type resource } from "@synnaxlabs/client";
+import { Status } from "@synnaxlabs/lyra/status";
+import { Synnax } from "@synnaxlabs/pluto";
+
+import { LinePlot } from "@/platform/lineplot";
+import { Log } from "@/platform/log";
+import { Panel } from "@/platform/panel";
+import { Session } from "@/session";
+
+/**
+ * Returns whether a channel opens in a log instead of a plot. A virtual channel with no
+ * expression has no stored data to plot, and an index plots as a diagonal line, so a
+ * log shows their samples. A calculated channel plots like a stored one.
+ */
+export const opensInLog = ({
+  virtual,
+  expression,
+  isIndex,
+}: Pick<channel.Payload, "virtual" | "expression" | "isIndex">): boolean =>
+  isIndex || (virtual && expression === "");
+
+export interface OpenOptions {
+  /** Opens a new plot or log even when one that fits has focus. */
+  newView?: boolean;
+}
+
+/**
+ * Returns a handler that opens a channel in a visualization: the focused plot or log
+ * that fits it, or a new one.
+ */
+export const use = (): ((
+  resource: resource.Resource,
+  options?: OpenOptions,
+) => void) => {
+  const client = Synnax.use();
+  const openTab = Panel.useOpenTab();
+  const getFocusedTab = Session.Panel.useGetFocusedTab();
+  const getSelectedPanel = Session.Panel.useGetSelected();
+  const getSelectedProject = Session.Project.useGetSelected();
+  const store = Session.useStore();
+  const handleError = Status.useErrorHandler();
+  const createPlot = LinePlot.useCreate();
+  return (item, { newView = false } = {}) => {
+    if (client == null) return;
+    const channelKey = Number(item.id.key);
+    handleError(async () => {
+      const inLog = opensInLog(await client.channels.retrieve(channelKey));
+      const focusedTab = getFocusedTab();
+      const panelKey = getSelectedPanel();
+      if (!newView && focusedTab != null && panelKey != null) {
+        const doc = await client.panels.retrieve(panelKey);
+        const tab = panel.findTab(doc.root, focusedTab);
+        if (tab?.variant === "resource")
+          if (inLog && tab.resource.type === "log") {
+            await Log.addChannelsToActiveLog(client, tab.resource.key, [channelKey]);
+            return;
+          } else if (!inLog && tab.resource.type === "lineplot") {
+            await LinePlot.addChannelsToActivePlot(client, tab.resource.key, [
+              channelKey,
+            ]);
+            return;
+          }
+      }
+      const project = getSelectedProject();
+      if (inLog) {
+        const { key } = await client.logs.create({
+          project,
+          name: "Log",
+          channels: [{ channel: channelKey }],
+        });
+        store.dispatch(Session.Log.create({ key }));
+        openTab({ variant: "resource", resource: log.resourceID(key) });
+        return;
+      }
+      createPlot({ channels: { y1: [channelKey] } });
+    }, "Failed to open channel");
+  };
+};

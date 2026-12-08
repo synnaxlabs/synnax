@@ -8,26 +8,80 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdlib>
+#include <filesystem>
 #include <future>
+#include <limits>
 #include <memory>
+#include <optional>
+#include <set>
+#include <stdexcept>
 #include <thread>
 #include <variant>
+#include <vector>
 
 #include "gtest/gtest.h"
+#include "httplib.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "freighter/cpp/freighter.h"
+#include "freighter/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/sync/list.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/thread/rt/rt.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/loop/loop.h"
 #include "driver/arc/arc.h"
 #include "driver/arc/task.h"
+#include "driver/bypass/bypass.h"
+#include "driver/bypass/pipeline/streamer.h"
+#include "driver/bypass/pipeline/writer.h"
+#include "driver/control/state.h"
+#include "driver/journal/journal.h"
+#include "driver/outbox/outbox.h"
+#include "driver/outbox/testutil/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
 #include "driver/task/task.h"
 
 namespace driver::arc {
+/// @brief points the task at the Arc program and parses the resulting task config.
+arc::TaskConfig configure_task(
+    const std::shared_ptr<synnax::Synnax> &client,
+    synnax::task::Task &task_meta,
+    const synnax::arc::AutomationArc &arc_prog
+) {
+    task_meta.config = nlohmann::json{{"arc_key", arc_prog.key.to_string()}};
+    auto parser = x::json::Parser(task_meta.config);
+    return ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+}
+
+/// @brief returns status keys in a new temporary file, which it removes when the keys
+/// end.
+/// @throws std::runtime_error when the keys fail to open.
+std::pair<std::shared_ptr<status::Keys>, x::errors::Error> test_keys() {
+    const auto path = std::filesystem::temp_directory_path() /
+                      ("status_keys_" + x::uuid::create().to_string());
+    auto [keys, err] = status::Keys::open(path, "cluster");
+    if (err) throw std::runtime_error(err.message());
+    return {
+        std::shared_ptr<status::Keys>(
+            keys.get(),
+            [keys, path](status::Keys *) mutable {
+                keys.reset();
+                std::error_code ec;
+                std::filesystem::remove(path, ec);
+            }
+        ),
+        x::errors::NIL
+    };
+}
+
 /// @brief creates automation in the cluster and assigns its key.
 x::errors::Error create_automation(
     const std::shared_ptr<synnax::Synnax> &client,
@@ -37,6 +91,82 @@ x::errors::Error create_automation(
     if (auto err = client->arcs.create(arc)) return err;
     automation = std::get<synnax::arc::AutomationArc>(arc);
     return x::errors::NIL;
+}
+
+/// @brief an indexed input channel and an indexed output channel of one data type.
+struct IOChannels {
+    synnax::channel::Channel input_idx;
+    synnax::channel::Channel input_ch;
+    synnax::channel::Channel output_idx;
+    synnax::channel::Channel output_ch;
+};
+
+/// @brief creates an input and an output channel of the data type, each with its own
+/// index channel, under unique names built from the given ones.
+IOChannels create_io_channels(
+    const std::shared_ptr<synnax::Synnax> &client,
+    const std::string &input_name,
+    const std::string &output_name,
+    const x::telem::DataType &data_type
+) {
+    IOChannels io{
+        .input_idx =
+            {.name = make_unique_channel_name(input_name + "_idx"),
+             .data_type = x::telem::TIMESTAMP_T,
+             .is_index = true,
+             .index = 0},
+        .output_idx = {
+            .name = make_unique_channel_name(output_name + "_idx"),
+            .data_type = x::telem::TIMESTAMP_T,
+            .is_index = true,
+            .index = 0
+        },
+    };
+    EXPECT_NIL(client->channels.create(io.input_idx));
+    EXPECT_NIL(client->channels.create(io.output_idx));
+    if (::testing::Test::HasFailure()) return io;
+    io.input_ch = {
+        .name = make_unique_channel_name(input_name),
+        .data_type = data_type,
+        .is_index = false,
+        .index = io.input_idx.key
+    };
+    io.output_ch = {
+        .name = make_unique_channel_name(output_name),
+        .data_type = data_type,
+        .is_index = false,
+        .index = io.output_idx.key
+    };
+    EXPECT_NIL(client->channels.create(io.input_ch));
+    EXPECT_NIL(client->channels.create(io.output_ch));
+    return io;
+}
+
+/// @brief creates an automation that passes the input channel of io to its output
+/// channel, under a unique name built from the given one.
+synnax::arc::AutomationArc create_passthrough_automation(
+    const std::shared_ptr<synnax::Synnax> &client,
+    const std::string &name,
+    const IOChannels &io
+) {
+    synnax::arc::AutomationArc automation{{.name = make_unique_channel_name(name)}};
+    automation.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = "func pass() {val f32} f32 { return val }\n" + io.input_ch.name +
+                   " -> pass() -> " + io.output_ch.name + "\n"
+        }
+    };
+    EXPECT_NIL(create_automation(client, automation));
+    return automation;
+}
+
+/// @brief creates a mock task context that holds an open outbox.
+std::shared_ptr<task::MockContext>
+create_context(const std::shared_ptr<synnax::Synnax> &client) {
+    return std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses, client->ranges)
+    );
 }
 
 TEST(TaskConfigParsing, DefaultLoopConfig) {
@@ -75,7 +205,7 @@ TEST(TaskConfigParsing, InvalidPerformance) {
     arc::TaskConfig task_cfg(parser);
     ASSERT_FALSE(parser.ok());
     EXPECT_NE(
-        parser.error().data.find(
+        parser.error().data().find(
             "invalid performance: extreme (must be auto, low, medium, or high)"
         ),
         std::string::npos
@@ -99,40 +229,12 @@ TEST(TaskConfigParsing, Module) {
 TEST(ArcTests, testCalcDoubling) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto input_idx_name = make_unique_channel_name("ox_pt_1_idx");
-    auto input_name = make_unique_channel_name("ox_pt_1");
-    auto output_idx_name = make_unique_channel_name("ox_pt_doubled_idx");
-    auto output_name = make_unique_channel_name("ox_pt_doubled");
-
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = input_idx.key
-    };
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = output_idx.key
-    };
-    ASSERT_NIL(client->channels.create(input_ch));
-    ASSERT_NIL(client->channels.create(output_ch));
+    const auto io = create_io_channels(
+        client,
+        "ox_pt_1",
+        "ox_pt_doubled",
+        x::telem::FLOAT32_T
+    );
 
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("calc_test")}
@@ -142,7 +244,7 @@ TEST(ArcTests, testCalcDoubling) {
             .raw = "func calc() {val f32} f32 {\n"
                    "    return val * 2\n"
                    "}\n" +
-                   input_name + " -> calc() -> " + output_name + "\n"
+                   io.input_ch.name + " -> calc() -> " + io.output_ch.name + "\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -156,11 +258,7 @@ TEST(ArcTests, testCalcDoubling) {
         .name = "arc_calc_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<driver::pipeline::testutil::WriterFactory>();
 
@@ -171,33 +269,114 @@ TEST(ArcTests, testCalcDoubling) {
     input_idx_series.alignment = x::telem::Alignment(1, 0);
     auto input_val_series = x::telem::Series(5.0f);
     input_val_series.alignment = x::telem::Alignment(1, 0);
-    input_fr.emplace(input_idx.key, std::move(input_idx_series));
-    input_fr.emplace(input_ch.key, std::move(input_val_series));
+    input_fr.emplace(io.input_idx.key, std::move(input_idx_series));
+    input_fr.emplace(io.input_ch.key, std::move(input_val_series));
     input_frames->push_back(std::move(input_fr));
 
     auto mock_streamer = driver::pipeline::testutil::simple_streamer_factory(
-        {input_idx.key, input_ch.key},
+        {io.input_idx.key, io.input_ch.key},
         input_frames
     );
 
-    auto ctx = std::make_shared<driver::task::MockContext>(client);
+    auto ctx = create_context(client);
 
     auto task = ASSERT_NIL_P(
-        arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
 
     const auto &output_fr = mock_writer->writes->at(0);
-    ASSERT_TRUE(output_fr.contains(output_ch.key));
-    auto output_val = output_fr.at<float>(output_ch.key, 0);
+    ASSERT_TRUE(output_fr.contains(io.output_ch.key));
+    auto output_val = output_fr.at<float>(io.output_ch.key, 0);
     EXPECT_FLOAT_EQ(output_val, 10.0f);
+}
 
-    task->stop("test_stop", true);
+/// @brief it should take the RT core at start and return it at stop, so a task built
+/// beside a running one gets the core once the running one stops.
+TEST(ArcTests, testRTCoreHeldOnlyWhileRunning) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto idx = synnax::channel::Channel{
+        .name = make_unique_channel_name("rt_idx"),
+        .data_type = x::telem::TIMESTAMP_T,
+        .is_index = true,
+    };
+    ASSERT_NIL(client->channels.create(idx));
+    auto input = synnax::channel::Channel{
+        .name = make_unique_channel_name("rt_in"),
+        .data_type = x::telem::FLOAT32_T,
+        .index = idx.key,
+    };
+    auto output = synnax::channel::Channel{
+        .name = make_unique_channel_name("rt_out"),
+        .data_type = x::telem::FLOAT32_T,
+        .index = idx.key,
+    };
+    ASSERT_NIL(client->channels.create(input));
+    ASSERT_NIL(client->channels.create(output));
+    synnax::arc::AutomationArc arc_prog{{.name = make_unique_channel_name("rt_test")}};
+    arc_prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = "func calc() {val f32} f32 {\n"
+                   "    return val * 2\n"
+                   "}\n" +
+                   input.name + " -> calc() -> " + output.name + "\n"
+        }
+    };
+    ASSERT_NIL(create_automation(client, arc_prog));
+    auto rack = ASSERT_NIL_P(client->racks.create(make_unique_channel_name("rt_rack")));
+    synnax::task::Task task_meta{
+        .rack = rack.key,
+        .name = "arc_rt_test",
+        .type = "arc_runtime",
+    };
+    task_meta.config = nlohmann::json{{"arc_key", arc_prog.key.to_string()}};
+    auto parser = x::json::Parser(task_meta.config);
+    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto ctx = std::make_shared<driver::task::MockContext>(client);
+    auto rt = std::make_shared<x::thread::rt::Manager>(std::vector{0});
+    const auto build = [&] {
+        return ASSERT_NIL_P(
+            arc::Task::create(
+                task_meta,
+                ctx,
+                task_cfg,
+                test_keys(),
+                std::make_shared<driver::pipeline::testutil::WriterFactory>(),
+                driver::pipeline::testutil::simple_streamer_factory(
+                    {idx.key, input.key},
+                    std::make_shared<std::vector<x::telem::Frame>>()
+                ),
+                rt
+            )
+        );
+    };
+    auto running = build();
+    EXPECT_EQ(rt->available_cores(), 1);
+    running->start("start-1");
+    x::defer::defer stop_running([&] { running->stop("stop-1", true); });
+    ASSERT_EVENTUALLY_EQ(rt->available_cores(), 0);
+    auto built = build();
+    EXPECT_EQ(rt->available_cores(), 0);
+    running->stop("stop-1", true);
+    EXPECT_EQ(rt->available_cores(), 1);
+    built->start("start-2");
+    x::defer::defer stop_built([&] { built->stop("stop-2", true); });
+    ASSERT_EVENTUALLY_EQ(rt->available_cores(), 0);
+    built->stop("stop-2", true);
+    EXPECT_EQ(rt->available_cores(), 1);
 }
 
 TEST(ArcTests, testBasicSequence) {
@@ -268,11 +447,7 @@ TEST(ArcTests, testBasicSequence) {
         .name = "arc_sequence_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     // Setup mock writer to capture outputs
     auto mock_writer = std::make_shared<driver::pipeline::testutil::WriterFactory>();
@@ -294,14 +469,22 @@ TEST(ArcTests, testBasicSequence) {
         input_frames
     );
 
-    auto ctx = std::make_shared<driver::task::MockContext>(client);
+    auto ctx = create_context(client);
 
     auto task = ASSERT_NIL_P(
-        arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     // Wait for the sequence to execute and write to valve_cmd
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
@@ -318,8 +501,6 @@ TEST(ArcTests, testBasicSequence) {
         }
     }
     EXPECT_TRUE(found_valve_cmd) << "valve_cmd channel was not written to";
-
-    task->stop("test_stop", true);
 }
 
 /// @brief it should write the key of a range created by a computed initializer.
@@ -396,17 +577,24 @@ TEST(ArcTests, testComputedRangeKeyWrite) {
         {trig_idx.key, trig_ch.key},
         input_frames
     );
-    auto ctx = std::make_shared<driver::task::MockContext>(client);
+    auto ctx = create_context(client);
     auto task = ASSERT_NIL_P(
-        arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
 
-    // The key reaches the channel only after the create node returned it, so
-    // the range exists by the time the first write lands.
+    ASSERT_EVENTUALLY_NIL(client->ranges.retrieve(name).second);
     auto rng = ASSERT_NIL_P(client->ranges.retrieve(name));
     const auto expected = rng.key.to_string();
     bool found = false;
@@ -416,8 +604,6 @@ TEST(ArcTests, testComputedRangeKeyWrite) {
                 for (const auto &v: series.strings())
                     found = found || v == expected;
     EXPECT_TRUE(found) << "the computed range key was not written";
-
-    task->stop("test_stop", true);
 }
 
 TEST(ArcTests, testOneShotTruthiness) {
@@ -490,11 +676,7 @@ TEST(ArcTests, testOneShotTruthiness) {
         .name = "arc_truthiness_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     // Setup mock writer to capture outputs
     auto mock_writer = std::make_shared<driver::pipeline::testutil::WriterFactory>();
@@ -531,14 +713,22 @@ TEST(ArcTests, testOneShotTruthiness) {
         input_frames
     );
 
-    auto ctx = std::make_shared<driver::task::MockContext>(client);
+    auto ctx = create_context(client);
 
     auto task = ASSERT_NIL_P(
-        arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     // Wait for the sequence to execute and write to valve_cmd
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
@@ -559,8 +749,6 @@ TEST(ArcTests, testOneShotTruthiness) {
     EXPECT_TRUE(found_valve_cmd)
         << "valve_cmd channel was not written to - "
            "sequence should have been triggered by truthy value (1)";
-
-    task->stop("test_stop", true);
 }
 
 TEST(ArcTests, testTwoStageSequenceWithTransition) {
@@ -669,11 +857,7 @@ TEST(ArcTests, testTwoStageSequenceWithTransition) {
         .name = "arc_two_stage_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     // Setup mock writer to capture outputs
     auto mock_writer = std::make_shared<driver::pipeline::testutil::WriterFactory>();
@@ -728,14 +912,22 @@ TEST(ArcTests, testTwoStageSequenceWithTransition) {
         input_frames
     );
 
-    auto ctx = std::make_shared<driver::task::MockContext>(client);
+    auto ctx = create_context(client);
 
     auto task = ASSERT_NIL_P(
-        arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     // Wait for multiple writes (at least 2: one from pressurize stage, one from idle
     // stage)
@@ -763,17 +955,31 @@ TEST(ArcTests, testTwoStageSequenceWithTransition) {
         << "valve_cmd should have received value 1 from pressurize stage";
     EXPECT_TRUE(found_idle_output)
         << "valve_cmd should have received value 0 from idle stage after transition";
-
-    task->stop("test_stop", true);
 }
 
-synnax::task::Status *find_status_by_variant(
-    std::vector<synnax::task::Status> &statuses,
+/// @brief returns a copy of the first status in statuses with variant, or null.
+std::shared_ptr<const synnax::task::Status> find_status_by_variant(
+    const std::vector<synnax::task::Status> &statuses,
     const std::string &variant
 ) {
-    for (auto &s: statuses)
-        if (s.variant == variant) return &s;
+    for (const auto &s: statuses)
+        if (s.variant == variant)
+            return std::make_shared<const synnax::task::Status>(s);
     return nullptr;
+}
+
+/// @brief waits for a status with variant in ctx, and returns a copy of it, or null on
+/// timeout. The flusher sends one status per window, so a status can wait a window
+/// behind the scopes status of the program.
+std::shared_ptr<const synnax::task::Status>
+wait_for_status(task::MockContext &ctx, const std::string &variant) {
+    std::shared_ptr<const synnax::task::Status> status;
+    EXPECT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        (status = find_status_by_variant(ctx.snapshot(), variant)) != nullptr,
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(5)
+    );
+    return status;
 }
 
 void expect_status(
@@ -791,43 +997,12 @@ void expect_status(
     }
 }
 
-TEST(ArcErrorHandling, WasmTrapTriggersFatalError) {
+/// @brief it should send a warning and keep the task running when a node traps.
+TEST(ArcErrorHandling, WasmTrapSendsWarning) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto input_idx_name = make_unique_channel_name("trap_input_idx");
-    auto input_name = make_unique_channel_name("trap_input");
-    auto output_idx_name = make_unique_channel_name("trap_output_idx");
-    auto output_name = make_unique_channel_name("trap_output");
-
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::INT32_T,
-        .is_index = false,
-        .index = input_idx.key
-    };
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::INT32_T,
-        .is_index = false,
-        .index = output_idx.key
-    };
-    ASSERT_NIL(client->channels.create(input_ch));
-    ASSERT_NIL(client->channels.create(output_ch));
+    const auto
+        io = create_io_channels(client, "trap_input", "trap_output", x::telem::INT32_T);
 
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("trap_test")}
@@ -835,7 +1010,8 @@ TEST(ArcErrorHandling, WasmTrapTriggersFatalError) {
     arc_prog.source = synnax::arc::TextSource{
         .text = ::arc::text::Text{
             .raw = "func divide_by_zero() {val i32} i32 { return val / 0 }\n" +
-                   input_name + " -> divide_by_zero() -> " + output_name + "\n"
+                   io.input_ch.name + " -> divide_by_zero() -> " + io.output_ch.name +
+                   "\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -849,11 +1025,7 @@ TEST(ArcErrorHandling, WasmTrapTriggersFatalError) {
         .name = "arc_trap_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -864,38 +1036,310 @@ TEST(ArcErrorHandling, WasmTrapTriggersFatalError) {
     trigger_idx_series.alignment = x::telem::Alignment(1, 0);
     auto trigger_val_series = x::telem::Series(static_cast<int32_t>(42));
     trigger_val_series.alignment = x::telem::Alignment(1, 0);
-    trigger_fr.emplace(input_idx.key, std::move(trigger_idx_series));
-    trigger_fr.emplace(input_ch.key, std::move(trigger_val_series));
+    trigger_fr.emplace(io.input_idx.key, std::move(trigger_idx_series));
+    trigger_fr.emplace(io.input_ch.key, std::move(trigger_val_series));
     input_frames->push_back(std::move(trigger_fr));
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
-        {input_idx.key, input_ch.key},
+        {io.input_idx.key, io.input_ch.key},
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = create_context(client);
 
     auto task = ASSERT_NIL_P(
-        arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
+    );
+
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    task->start("test_start");
+    const auto warning = wait_for_status(*ctx, synnax::status::VARIANT_WARNING);
+    ASSERT_NE(warning, nullptr);
+    expect_status(*warning, synnax::status::VARIANT_WARNING, true);
+    EXPECT_EQ(warning->message, "Node failed");
+    EXPECT_TRUE(warning->description.starts_with("The divide_by_zero node failed: "));
+    EXPECT_TRUE(
+        warning->description.ends_with("at sample 0/1: integer divide by zero")
+    );
+    EXPECT_EQ(
+        find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
+        nullptr
+    );
+}
+
+/// @brief it should stop a program whose cycle uses its whole loop budget.
+TEST(ArcErrorHandling, LoopBudgetStopsProgram) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    synnax::arc::AutomationArc arc_prog{
+        {.name = make_unique_channel_name("loop_budget_test")}
+    };
+    arc_prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = "func spin() {\n    for {}\n}\ninterval(period=10ms) -> spin()\n"
+        }
+    };
+    ASSERT_NIL(create_automation(client, arc_prog));
+    auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("arc_loop_budget_rack"))
+    );
+    synnax::task::Task task_meta{
+        .rack = rack.key,
+        .name = "arc_loop_budget_test",
+        .type = "arc_runtime",
+    };
+    task_meta.config = nlohmann::json{{"arc_key", arc_prog.key.to_string()}};
+    auto parser = x::json::Parser(task_meta.config);
+    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto ctx = create_context(client);
+    auto task = ASSERT_NIL_P(
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            std::make_shared<pipeline::testutil::WriterFactory>(),
+            pipeline::testutil::simple_streamer_factory(
+                {},
+                std::make_shared<std::vector<x::telem::Frame>>()
+            )
+        )
+    );
+    task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        [&] {
+            auto statuses = ctx->snapshot();
+            return find_status_by_variant(statuses, synnax::status::VARIANT_ERROR) !=
+                   nullptr;
+        }(),
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(50)
+    );
+    auto statuses = ctx->snapshot();
+    const auto error_status = find_status_by_variant(
+        statuses,
+        synnax::status::VARIANT_ERROR
+    );
+    expect_status(*error_status, synnax::status::VARIANT_ERROR, false);
+    EXPECT_EQ(error_status->message, "Program ran too long");
+    EXPECT_TRUE(error_status->description.starts_with("The spin node failed: "));
+}
+
+/// @brief streams a frame that triggers a channel every 5ms until the pipeline closes.
+class TriggerStreamer final : public pipeline::Streamer {
+    synnax::channel::Key idx;
+    synnax::channel::Key ch;
+    std::atomic<bool> closed = false;
+
+public:
+    TriggerStreamer(const synnax::channel::Key idx, const synnax::channel::Key ch):
+        idx(idx), ch(ch) {}
+
+    std::pair<x::telem::Frame, x::errors::Error> read() override {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        if (this->closed) return {x::telem::Frame{}, freighter::STREAM_CLOSED};
+        x::telem::Frame fr(2);
+        fr.emplace(this->idx, x::telem::Series(x::telem::TimeStamp::now()));
+        fr.emplace(this->ch, x::telem::Series(static_cast<int32_t>(1)));
+        return {std::move(fr), x::errors::NIL};
+    }
+
+    void close_send() override { this->closed = true; }
+
+    x::errors::Error close() override { return x::errors::NIL; }
+
+    x::errors::Error set_channels(const std::vector<synnax::channel::Key> &) override {
+        return x::errors::NIL;
+    }
+};
+
+class TriggerStreamerFactory final : public pipeline::StreamerFactory {
+    synnax::channel::Key idx;
+    synnax::channel::Key ch;
+
+public:
+    TriggerStreamerFactory(
+        const synnax::channel::Key idx,
+        const synnax::channel::Key ch
+    ):
+        idx(idx), ch(ch) {}
+
+    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        return {std::make_unique<TriggerStreamer>(this->idx, this->ch), x::errors::NIL};
+    }
+};
+
+/// @brief it should keep the loop budget status while input keeps arriving after the
+/// program stops.
+TEST(ArcErrorHandling, LoopBudgetStatusSurvivesLaterInput) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto input_idx = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("budget_input_idx"),
+        x::telem::TIMESTAMP_T,
+        0,
+        true
+    ));
+    auto input_ch = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("budget_input"),
+        x::telem::INT32_T,
+        input_idx.key
+    ));
+    synnax::arc::AutomationArc arc_prog{
+        {.name = make_unique_channel_name("budget_input_test")}
+    };
+    arc_prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = "func spin() {val i32} {\n"
+                   "    for {}\n"
+                   "}\n" +
+                   input_ch.name + " -> spin()\n"
+        }
+    };
+    ASSERT_NIL(create_automation(client, arc_prog));
+    auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("arc_budget_input_rack"))
+    );
+    synnax::task::Task task_meta{
+        .rack = rack.key,
+        .name = "arc_budget_input_test",
+        .type = "arc_runtime",
+    };
+    task_meta.config = nlohmann::json{{"arc_key", arc_prog.key.to_string()}};
+    auto parser = x::json::Parser(task_meta.config);
+    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    task_cfg.loop_budget = 1000;
+    auto ctx = create_context(client);
+    auto task = ASSERT_NIL_P(
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            std::make_shared<pipeline::testutil::WriterFactory>(),
+            std::make_shared<TriggerStreamerFactory>(input_idx.key, input_ch.key)
+        )
+    );
+    task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        [&] {
+            auto statuses = ctx->snapshot();
+            return find_status_by_variant(statuses, synnax::status::VARIANT_ERROR) !=
+                   nullptr;
+        }(),
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(50)
+    );
+    // Gives the streamer time to send frames after the runtime stopped.
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    task->stop("test_stop", true);
+    for (const auto &s: ctx->snapshot()) {
+        if (s.variant == synnax::status::VARIANT_ERROR) {
+            EXPECT_EQ(s.message, "Program ran too long");
+        }
+    }
+}
+
+/// @brief it should stop a program that runs an infinite loop, and report a successful
+/// stop with no error.
+TEST(ArcErrorHandling, StopInterruptsInfiniteLoop) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto input_idx = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("spin_input_idx"),
+        x::telem::TIMESTAMP_T,
+        0,
+        true
+    ));
+    auto input_ch = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("spin_input"),
+        x::telem::INT32_T,
+        input_idx.key
+    ));
+    auto output_idx = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("spin_output_idx"),
+        x::telem::TIMESTAMP_T,
+        0,
+        true
+    ));
+    auto output_ch = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("spin_output"),
+        x::telem::INT32_T,
+        output_idx.key
+    ));
+    synnax::arc::AutomationArc arc_prog{
+        {.name = make_unique_channel_name("spin_test")}
+    };
+    arc_prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = "func spin() {val i32} i32 {\n"
+                   "    for { val = val + 1 }\n"
+                   "    return val\n"
+                   "}\n" +
+                   input_ch.name + " -> spin() -> " + output_ch.name + "\n"
+        }
+    };
+    ASSERT_NIL(create_automation(client, arc_prog));
+    auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("arc_spin_test_rack"))
+    );
+    synnax::task::Task task_meta{
+        .rack = rack.key,
+        .name = "arc_spin_test",
+        .type = "arc_runtime",
+    };
+    task_meta.config = nlohmann::json{{"arc_key", arc_prog.key.to_string()}};
+    auto parser = x::json::Parser(task_meta.config);
+    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    task_cfg.loop_budget = std::numeric_limits<std::int64_t>::max();
+    auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
+    x::telem::Frame trigger_fr(2);
+    auto idx_series = x::telem::Series(x::telem::TimeStamp::now());
+    idx_series.alignment = x::telem::Alignment(1, 0);
+    auto val_series = x::telem::Series(static_cast<int32_t>(1));
+    val_series.alignment = x::telem::Alignment(1, 0);
+    trigger_fr.emplace(input_idx.key, std::move(idx_series));
+    trigger_fr.emplace(input_ch.key, std::move(val_series));
+    input_frames->push_back(std::move(trigger_fr));
+    auto ctx = create_context(client);
+    auto task = ASSERT_NIL_P(
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            std::make_shared<pipeline::testutil::WriterFactory>(),
+            pipeline::testutil::simple_streamer_factory(
+                {input_idx.key, input_ch.key},
+                input_frames
+            )
+        )
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
-
-    auto *error_status = find_status_by_variant(
-        ctx->statuses,
-        synnax::status::VARIANT_ERROR
-    );
-    ASSERT_NE(error_status, nullptr) << "Fatal WASM trap should produce error status";
-    expect_status(*error_status, synnax::status::VARIANT_ERROR, false);
-    EXPECT_EQ(error_status->message, "Failed to run Arc program");
-    EXPECT_TRUE(
-        error_status->description.starts_with("The divide_by_zero node failed: ")
-    );
-
+    const auto stopping = std::chrono::steady_clock::now();
     task->stop("test_stop", true);
+    EXPECT_LT(std::chrono::steady_clock::now() - stopping, std::chrono::seconds(1));
+    EXPECT_EQ(
+        find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
+        nullptr
+    );
+    const auto stop_state = ctx->snapshot().back();
+    EXPECT_EQ(stop_state.details.cmd, "test_stop");
+    EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(stop_state.message, "Stopped task");
 }
 
 TEST(ArcErrorHandling, NodeWarningKeepsProgramRunning) {
@@ -976,12 +1420,13 @@ TEST(ArcErrorHandling, NodeWarningKeepsProgramRunning) {
     trigger_fr.emplace(input_ch.key, std::move(val_series));
     input_frames->push_back(std::move(trigger_fr));
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = create_context(client);
     auto task = ASSERT_NIL_P(
         arc::Task::create(
             task_meta,
             ctx,
             task_cfg,
+            test_keys(),
             std::make_shared<pipeline::testutil::WriterFactory>(),
             pipeline::testutil::simple_streamer_factory(
                 {input_idx.key, input_ch.key},
@@ -990,15 +1435,10 @@ TEST(ArcErrorHandling, NodeWarningKeepsProgramRunning) {
         )
     );
 
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     task->start("test_start");
-    ASSERT_EVENTUALLY_TRUE(
-        find_status_by_variant(ctx->statuses, synnax::status::VARIANT_WARNING) !=
-        nullptr
-    );
-    const auto *warning = find_status_by_variant(
-        ctx->statuses,
-        synnax::status::VARIANT_WARNING
-    );
+    const auto warning = wait_for_status(*ctx, synnax::status::VARIANT_WARNING);
+    ASSERT_NE(warning, nullptr);
     expect_status(*warning, synnax::status::VARIANT_WARNING, true);
     EXPECT_EQ(warning->message, "Node failed");
     EXPECT_EQ(
@@ -1006,50 +1446,20 @@ TEST(ArcErrorHandling, NodeWarningKeepsProgramRunning) {
         "The time.wait node failed: The wait duration must be positive, not 0ns."
     );
     EXPECT_EQ(
-        find_status_by_variant(ctx->statuses, synnax::status::VARIANT_ERROR),
+        find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
         nullptr
     );
-
-    task->stop("test_stop", true);
 }
 
 TEST(ArcErrorHandling, RestartAfterWasmTrap) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto input_idx_name = make_unique_channel_name("restart_trap_input_idx");
-    auto input_name = make_unique_channel_name("restart_trap_input");
-    auto output_idx_name = make_unique_channel_name("restart_trap_output_idx");
-    auto output_name = make_unique_channel_name("restart_trap_output");
-
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::INT32_T,
-        .is_index = false,
-        .index = input_idx.key
-    };
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::INT32_T,
-        .is_index = false,
-        .index = output_idx.key
-    };
-    ASSERT_NIL(client->channels.create(input_ch));
-    ASSERT_NIL(client->channels.create(output_ch));
+    const auto io = create_io_channels(
+        client,
+        "restart_trap_input",
+        "restart_trap_output",
+        x::telem::INT32_T
+    );
 
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("restart_trap_test")}
@@ -1060,7 +1470,7 @@ TEST(ArcErrorHandling, RestartAfterWasmTrap) {
                    "    if val == 0 { return 1 / val }\n"
                    "    return val * 2\n"
                    "}\n" +
-                   input_name + " -> maybe_trap() -> " + output_name + "\n"
+                   io.input_ch.name + " -> maybe_trap() -> " + io.output_ch.name + "\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -1074,11 +1484,7 @@ TEST(ArcErrorHandling, RestartAfterWasmTrap) {
         .name = "arc_restart_trap_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
@@ -1089,36 +1495,41 @@ TEST(ArcErrorHandling, RestartAfterWasmTrap) {
     trap_idx.alignment = x::telem::Alignment(1, 0);
     auto trap_val = x::telem::Series(static_cast<int32_t>(0));
     trap_val.alignment = x::telem::Alignment(1, 0);
-    trap_trigger.emplace(input_idx.key, std::move(trap_idx));
-    trap_trigger.emplace(input_ch.key, std::move(trap_val));
+    trap_trigger.emplace(io.input_idx.key, std::move(trap_idx));
+    trap_trigger.emplace(io.input_ch.key, std::move(trap_val));
     input_frames->push_back(std::move(trap_trigger));
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
-        {input_idx.key, input_ch.key},
+        {io.input_idx.key, io.input_ch.key},
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = create_context(client);
 
     auto task = ASSERT_NIL_P(
-        arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
     );
 
+    x::defer::defer stop([&] { task->stop("test_stop_2", true); });
     task->start("test_start_1");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
-
-    auto *error_status = find_status_by_variant(
-        ctx->statuses,
-        synnax::status::VARIANT_ERROR
+    ASSERT_NE(wait_for_status(*ctx, synnax::status::VARIANT_WARNING), nullptr);
+    EXPECT_EQ(
+        find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
+        nullptr
     );
-    EXPECT_NE(error_status, nullptr) << "Should have error status after WASM trap";
 
     task->stop("test_stop_1", true);
 
     mock_writer->writes->clear();
     mock_writer->writer_opens.store(0, std::memory_order_relaxed);
-    ctx->statuses.clear();
+    ctx->clear();
     input_frames->clear();
 
     x::telem::Frame normal_trigger(2);
@@ -1127,73 +1538,43 @@ TEST(ArcErrorHandling, RestartAfterWasmTrap) {
     normal_idx.alignment = x::telem::Alignment(2, 0);
     auto normal_val = x::telem::Series(static_cast<int32_t>(5));
     normal_val.alignment = x::telem::Alignment(2, 0);
-    normal_trigger.emplace(input_idx.key, std::move(normal_idx));
-    normal_trigger.emplace(input_ch.key, std::move(normal_val));
+    normal_trigger.emplace(io.input_idx.key, std::move(normal_idx));
+    normal_trigger.emplace(io.input_ch.key, std::move(normal_val));
     input_frames->push_back(std::move(normal_trigger));
 
     task->start("test_start_2");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
 
     bool found_output = false;
     for (const auto &fr: mock_writer->writes->snapshot()) {
-        if (fr.contains(output_ch.key)) {
-            auto val = fr.at<int32_t>(output_ch.key, 0);
+        if (fr.contains(io.output_ch.key)) {
+            auto val = fr.at<int32_t>(io.output_ch.key, 0);
             EXPECT_EQ(val, 10);
             found_output = true;
             break;
         }
     }
     EXPECT_TRUE(found_output) << "Task should produce output after restart from trap";
-
-    task->stop("test_stop_2", true);
 }
 
 TEST(ArcErrorHandling, MultipleErrorRecoveryCycles) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto input_idx_name = make_unique_channel_name("multi_cycle_input_idx");
-    auto input_name = make_unique_channel_name("multi_cycle_input");
-    auto output_idx_name = make_unique_channel_name("multi_cycle_output_idx");
-    auto output_name = make_unique_channel_name("multi_cycle_output");
-
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = input_idx.key
-    };
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = output_idx.key
-    };
-    ASSERT_NIL(client->channels.create(input_ch));
-    ASSERT_NIL(client->channels.create(output_ch));
+    const auto io = create_io_channels(
+        client,
+        "multi_cycle_input",
+        "multi_cycle_output",
+        x::telem::FLOAT32_T
+    );
 
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("multi_cycle_test")}
     };
     arc_prog.source = synnax::arc::TextSource{
         .text = ::arc::text::Text{
-            .raw = "func double() {val f32} f32 { return val * 2 }\n" + input_name +
-                   " -> double() -> " + output_name + "\n"
+            .raw = "func double() {val f32} f32 { return val * 2 }\n" +
+                   io.input_ch.name + " -> double() -> " + io.output_ch.name + "\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -1207,30 +1588,33 @@ TEST(ArcErrorHandling, MultipleErrorRecoveryCycles) {
         .name = "arc_multi_cycle_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
-        {input_idx.key, input_ch.key},
+        {io.input_idx.key, io.input_ch.key},
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = create_context(client);
 
     auto task = ASSERT_NIL_P(
-        arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
     );
 
     for (int cycle = 0; cycle < 3; cycle++) {
         mock_writer->writes->clear();
         mock_writer->writer_opens.store(0, std::memory_order_relaxed);
-        ctx->statuses.clear();
+        ctx->clear();
         input_frames->clear();
 
         x::telem::Frame input_fr(2);
@@ -1239,77 +1623,45 @@ TEST(ArcErrorHandling, MultipleErrorRecoveryCycles) {
         idx_series.alignment = x::telem::Alignment(cycle + 1, 0);
         auto val_series = x::telem::Series(static_cast<float>(cycle + 1));
         val_series.alignment = x::telem::Alignment(cycle + 1, 0);
-        input_fr.emplace(input_idx.key, std::move(idx_series));
-        input_fr.emplace(input_ch.key, std::move(val_series));
+        input_fr.emplace(io.input_idx.key, std::move(idx_series));
+        input_fr.emplace(io.input_ch.key, std::move(val_series));
         input_frames->push_back(std::move(input_fr));
 
         task->start("test_start_" + std::to_string(cycle));
-        ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+        x::defer::defer stop([&] {
+            task->stop("test_stop_" + std::to_string(cycle), true);
+        });
+        ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
         ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
 
         bool found_output = false;
         for (const auto &fr: mock_writer->writes->snapshot()) {
-            if (fr.contains(output_ch.key)) {
-                auto val = fr.at<float>(output_ch.key, 0);
+            if (fr.contains(io.output_ch.key)) {
+                auto val = fr.at<float>(io.output_ch.key, 0);
                 EXPECT_FLOAT_EQ(val, static_cast<float>((cycle + 1) * 2));
                 found_output = true;
                 break;
             }
         }
         EXPECT_TRUE(found_output) << "Cycle " << cycle << " should produce output";
-
-        task->stop("test_stop_" + std::to_string(cycle), true);
     }
 }
 
 TEST(ArcStatusVerification, StartStatusHasCorrectVariantAndRunning) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto input_idx_name = make_unique_channel_name("status_verify_input_idx");
-    auto input_name = make_unique_channel_name("status_verify_input");
-    auto output_idx_name = make_unique_channel_name("status_verify_output_idx");
-    auto output_name = make_unique_channel_name("status_verify_output");
+    const auto io = create_io_channels(
+        client,
+        "status_verify_input",
+        "status_verify_output",
+        x::telem::FLOAT32_T
+    );
 
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = input_idx.key
-    };
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = output_idx.key
-    };
-    ASSERT_NIL(client->channels.create(input_ch));
-    ASSERT_NIL(client->channels.create(output_ch));
-
-    synnax::arc::AutomationArc arc_prog{
-        {.name = make_unique_channel_name("status_verify_test")}
-    };
-    arc_prog.source = synnax::arc::TextSource{
-        .text = ::arc::text::Text{
-            .raw = "func pass() {val f32} f32 { return val }\n" + input_name +
-                   " -> pass() -> " + output_name + "\n"
-        }
-    };
-    ASSERT_NIL(create_automation(client, arc_prog));
+    const auto arc_prog = create_passthrough_automation(
+        client,
+        "status_verify_test",
+        io
+    );
 
     auto rack = ASSERT_NIL_P(
         client->racks.create(make_unique_channel_name("arc_status_verify_rack"))
@@ -1320,11 +1672,7 @@ TEST(ArcStatusVerification, StartStatusHasCorrectVariantAndRunning) {
         .name = "arc_status_verify_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
@@ -1335,47 +1683,55 @@ TEST(ArcStatusVerification, StartStatusHasCorrectVariantAndRunning) {
     idx_series.alignment = x::telem::Alignment(1, 0);
     auto val_series = x::telem::Series(1.0f);
     val_series.alignment = x::telem::Alignment(1, 0);
-    input_fr.emplace(input_idx.key, std::move(idx_series));
-    input_fr.emplace(input_ch.key, std::move(val_series));
+    input_fr.emplace(io.input_idx.key, std::move(idx_series));
+    input_fr.emplace(io.input_ch.key, std::move(val_series));
     input_frames->push_back(std::move(input_fr));
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
-        {input_idx.key, input_ch.key},
+        {io.input_idx.key, io.input_ch.key},
         input_frames
     );
 
     std::promise<void> open;
     mock_streamer->open_gate = open.get_future().share();
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = create_context(client);
 
     auto task = ASSERT_NIL_P(
-        arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
     );
 
     // An automatic start has no command key. A second start arrives while the first
     // waits for the command streamer.
     task->start("");
     task->start("verify_start");
+    x::defer::defer stop([&] { task->stop("verify_stop", true); });
     // A client that waits for the start status must be able to send commands at once.
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     EXPECT_EQ(
-        find_status_by_variant(ctx->statuses, synnax::status::VARIANT_SUCCESS),
+        find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_SUCCESS),
         nullptr
     );
     open.set_value();
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     for (const std::string key: {"", "verify_start"})
         EXPECT_TRUE(
             std::ranges::any_of(
-                ctx->statuses,
+                ctx->snapshot(),
                 [&](const auto &s) { return s.details.cmd == key && s.details.running; }
             )
         ) << "no running status for start "
           << key;
 
-    auto *start_status = find_status_by_variant(
-        ctx->statuses,
+    const auto start_status = find_status_by_variant(
+        ctx->snapshot(),
         synnax::status::VARIANT_SUCCESS
     );
     ASSERT_NE(start_status, nullptr) << "Should have a success status after start";
@@ -1383,14 +1739,14 @@ TEST(ArcStatusVerification, StartStatusHasCorrectVariantAndRunning) {
 
     task->stop("verify_stop", true);
 
-    auto *stop_status = find_status_by_variant(
-        ctx->statuses,
+    const auto stop_status = find_status_by_variant(
+        ctx->snapshot(),
         synnax::status::VARIANT_SUCCESS
     );
     ASSERT_NE(stop_status, nullptr);
 
     bool found_stopped = false;
-    for (const auto &s: ctx->statuses) {
+    for (const auto &s: ctx->snapshot()) {
         if (s.variant == synnax::status::VARIANT_SUCCESS && !s.details.running) {
             found_stopped = true;
             break;
@@ -1401,53 +1757,17 @@ TEST(ArcStatusVerification, StartStatusHasCorrectVariantAndRunning) {
 }
 
 TEST(ArcStatusVerification, StopCommandStatusCarriesCommandKey) {
+    x::breaker::Breaker cancel;
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto input_idx_name = make_unique_channel_name("stop_cmd_input_idx");
-    auto input_name = make_unique_channel_name("stop_cmd_input");
-    auto output_idx_name = make_unique_channel_name("stop_cmd_output_idx");
-    auto output_name = make_unique_channel_name("stop_cmd_output");
+    const auto io = create_io_channels(
+        client,
+        "stop_cmd_input",
+        "stop_cmd_output",
+        x::telem::FLOAT32_T
+    );
 
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = input_idx.key
-    };
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = output_idx.key
-    };
-    ASSERT_NIL(client->channels.create(input_ch));
-    ASSERT_NIL(client->channels.create(output_ch));
-
-    synnax::arc::AutomationArc arc_prog{
-        {.name = make_unique_channel_name("stop_cmd_test")}
-    };
-    arc_prog.source = synnax::arc::TextSource{
-        .text = ::arc::text::Text{
-            .raw = "func pass() {val f32} f32 { return val }\n" + input_name +
-                   " -> pass() -> " + output_name + "\n"
-        }
-    };
-    ASSERT_NIL(create_automation(client, arc_prog));
+    const auto arc_prog = create_passthrough_automation(client, "stop_cmd_test", io);
 
     auto rack = ASSERT_NIL_P(
         client->racks.create(make_unique_channel_name("arc_stop_cmd_rack"))
@@ -1466,14 +1786,21 @@ TEST(ArcStatusVerification, StopCommandStatusCarriesCommandKey) {
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
-        {input_idx.key, input_ch.key},
+        {io.input_idx.key, io.input_ch.key},
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = create_context(client);
 
     auto task = ASSERT_NIL_P(
-        arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
     );
 
     synnax::task::Command start_cmd{
@@ -1481,18 +1808,23 @@ TEST(ArcStatusVerification, StopCommandStatusCarriesCommandKey) {
         .type = "start",
         .key = "stop_cmd_test_start",
     };
-    task->exec(start_cmd);
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    cancel.start();
+    task->exec(start_cmd, cancel);
+    cancel.stop();
+    x::defer::defer stop([&] { task->stop("", false); });
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     synnax::task::Command stop_cmd{
         .task = task_meta.key,
         .type = "stop",
         .key = "stop_cmd_test_stop",
     };
-    task->exec(stop_cmd);
+    cancel.start();
+    task->exec(stop_cmd, cancel);
+    cancel.stop();
 
     bool found_stop_reply = false;
-    for (const auto &s: ctx->statuses)
+    for (const auto &s: ctx->snapshot())
         if (s.details.cmd == stop_cmd.key && !s.details.running) {
             found_stop_reply = true;
             break;
@@ -1501,54 +1833,281 @@ TEST(ArcStatusVerification, StopCommandStatusCarriesCommandKey) {
         << "The stop status should carry the stop command's key";
 }
 
-TEST(ArcEdgeCases, RapidStartStop) {
+/// @brief it should keep the stopped status when the outbox answers a set after the
+/// task stops.
+TEST(ArcStatusVerification, LateSetResultKeepsStoppedStatus) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
-
-    auto input_idx_name = make_unique_channel_name("rapid_input_idx");
-    auto input_name = make_unique_channel_name("rapid_input");
-    auto output_idx_name = make_unique_channel_name("rapid_output_idx");
-    auto output_name = make_unique_channel_name("rapid_output");
-
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = input_idx.key
-    };
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = output_idx.key
-    };
-    ASSERT_NIL(client->channels.create(input_ch));
-    ASSERT_NIL(client->channels.create(output_ch));
-
     synnax::arc::AutomationArc arc_prog{
-        {.name = make_unique_channel_name("rapid_test")}
+        {.name = make_unique_channel_name("late_set_test")}
     };
     arc_prog.source = synnax::arc::TextSource{
         .text = ::arc::text::Text{
-            .raw = "func pass() {val f32} f32 { return val }\n" + input_name +
-                   " -> pass() -> " + output_name + "\n"
+            .raw = "import status\n\n"
+                   "interval(period=50ms) -> status.set(\n"
+                   "    key_or_name=\"late_set_status\",\n"
+                   "    message=\"late\",\n"
+                   "    variant=\"info\"\n"
+                   ")\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
+    auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("arc_late_set_rack"))
+    );
+    synnax::task::Task task_meta{
+        .rack = rack.key,
+        .name = "arc_late_set_test",
+        .type = "arc_runtime",
+    };
+    task_meta.config = nlohmann::json{{"arc_key", arc_prog.key.to_string()}};
+    auto parser = x::json::Parser(task_meta.config);
+    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+
+    // The first send finds the Core unreachable, and every later one is rejected.
+    std::vector<x::errors::Error> errors(1000, x::errors::VALIDATION);
+    errors.front() = freighter::UNREACHABLE;
+    const auto sets = std::make_shared<freighter::testutil::UnaryClient<
+        ::grpc::status::SetByKeyOrNameRequest,
+        ::grpc::status::SetByKeyOrNameResponse>>(
+        std::vector<::grpc::status::SetByKeyOrNameResponse>(errors.size()),
+        errors
+    );
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("late_set_" + x::uuid::create().to_string());
+    x::defer::defer remove([&] { std::filesystem::remove_all(dir); });
+    outbox::Config outbox_cfg{
+        .dir = dir,
+        .statuses = synnax::status::Client(nullptr, nullptr, nullptr, sets),
+    };
+    outbox_cfg.retry.base_interval = 500 * x::telem::MILLISECOND;
+    outbox_cfg.retry.max_interval = 500 * x::telem::MILLISECOND;
+    const std::shared_ptr outbox = ASSERT_NIL_P(outbox::Outbox::open(outbox_cfg));
+    auto ctx = std::make_shared<task::MockContext>(client, outbox);
+    auto task = ASSERT_NIL_P(
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            std::make_shared<pipeline::testutil::WriterFactory>(),
+            pipeline::testutil::simple_streamer_factory(
+                {},
+                std::make_shared<std::vector<x::telem::Frame>>()
+            )
+        )
+    );
+    task->start("test_start");
+    ASSERT_EVENTUALLY_GE(outbox->size(), 1);
+    task->stop("test_stop", true);
+    const auto stopped = ctx->snapshot().size();
+    ASSERT_EVENTUALLY_GE(outbox->dropped(), 1);
+    ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
+    const auto statuses = ctx->snapshot();
+    ASSERT_EQ(statuses.size(), stopped);
+    EXPECT_FALSE(statuses.back().details.running);
+    EXPECT_EQ(statuses.back().details.cmd, "test_stop");
+}
+
+/// @brief returns the config of a task that runs source, compiled by the Core.
+TaskConfig set_status_task(
+    const std::shared_ptr<synnax::Synnax> &client,
+    synnax::task::Task &task_meta,
+    const std::string &source
+) {
+    synnax::arc::AutomationArc arc_prog{
+        {.name = make_unique_channel_name("no_outbox_test")}
+    };
+    arc_prog.source = synnax::arc::TextSource{.text = ::arc::text::Text{.raw = source}};
+    if (const auto err = create_automation(client, arc_prog))
+        throw std::runtime_error(err.message());
+    task_meta = synnax::task::Task{.name = "arc_no_outbox", .type = "arc_runtime"};
+    task_meta.config = nlohmann::json{{"arc_key", arc_prog.key.to_string()}};
+    auto parser = x::json::Parser(task_meta.config);
+    auto [cfg, err] = TaskConfig::parse(client, parser);
+    if (err) throw std::runtime_error(err.message());
+    return std::move(cfg);
+}
+
+const auto NO_OUTBOX = x::errors::Error(
+    outbox::CORRUPT,
+    "The Driver cannot open its outbox. Move it aside, then restart the Driver."
+);
+
+/// @brief it should fail to start a task whose flow sets a status when the outbox did
+/// not open, and give the reason the outbox did not open.
+TEST(ArcNoOutbox, FailsToStartFlowSet) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    synnax::task::Task task_meta;
+    const auto task_cfg = set_status_task(
+        client,
+        task_meta,
+        "import status\n\n"
+        "interval(period=50ms) -> status.set(\n"
+        "    key_or_name=\"no_outbox_flow\",\n"
+        "    message=\"m\",\n"
+        "    variant=\"info\"\n"
+        ")\n"
+    );
+    const auto ctx = std::make_shared<task::MockContext>(client, NO_OUTBOX);
+    const auto err = Task::create(task_meta, ctx, task_cfg, test_keys()).second;
+    ASSERT_OCCURRED_AS(err, outbox::CORRUPT);
+    ASSERT_EQ(err.data(), NO_OUTBOX.data());
+}
+
+/// @brief it should fail to start a task whose function sets a status when the outbox
+/// did not open.
+TEST(ArcNoOutbox, FailsToStartFunctionSet) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    synnax::task::Task task_meta;
+    const auto task_cfg = set_status_task(
+        client,
+        task_meta,
+        "import status\n\n"
+        "func set_it() {\n"
+        "    k := status.set(\"no_outbox_func\", \"m\", \"info\")\n"
+        "}\n"
+        "interval(period=50ms) -> set_it()\n"
+    );
+    const auto ctx = std::make_shared<task::MockContext>(client, NO_OUTBOX);
+    ASSERT_OCCURRED_AS_P(
+        Task::create(task_meta, ctx, task_cfg, test_keys()),
+        outbox::CORRUPT
+    );
+}
+
+/// @brief it should fail to start a task whose flow creates a range when the outbox
+/// did not open.
+TEST(ArcNoOutbox, FailsToStartFlowRange) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    synnax::task::Task task_meta;
+    const auto task_cfg = set_status_task(
+        client,
+        task_meta,
+        "import ranges\n\n"
+        "interval(period=50ms) -> ranges.create(name=\"no_outbox_range\")\n"
+    );
+    const auto ctx = std::make_shared<task::MockContext>(client, NO_OUTBOX);
+    ASSERT_OCCURRED_AS_P(
+        Task::create(task_meta, ctx, task_cfg, test_keys()),
+        outbox::CORRUPT
+    );
+}
+
+/// @brief it should fail to start a task whose function ends a range when the outbox
+/// did not open.
+TEST(ArcNoOutbox, FailsToStartFunctionRange) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    synnax::task::Task task_meta;
+    const auto task_cfg = set_status_task(
+        client,
+        task_meta,
+        "import ranges\n\n"
+        "func end_it() {\n"
+        "    k := ranges.end(\"00000000-0000-0000-0000-000000000000\")\n"
+        "}\n"
+        "interval(period=50ms) -> end_it()\n"
+    );
+    const auto ctx = std::make_shared<task::MockContext>(client, NO_OUTBOX);
+    ASSERT_OCCURRED_AS_P(
+        Task::create(task_meta, ctx, task_cfg, test_keys()),
+        outbox::CORRUPT
+    );
+}
+
+/// @brief it should start a task that sets no statuses when the outbox did not open.
+TEST(ArcNoOutbox, StartsTaskWithoutSets) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    synnax::task::Task task_meta;
+    const auto task_cfg = set_status_task(
+        client,
+        task_meta,
+        "func tick() {\n"
+        "    x := 1\n"
+        "}\n"
+        "interval(period=50ms) -> tick()\n"
+    );
+    const auto ctx = std::make_shared<task::MockContext>(client, NO_OUTBOX);
+    ASSERT_NIL_P(Task::create(task_meta, ctx, task_cfg, test_keys()));
+}
+
+/// @brief it should fail to start a task that sets a status when its keys did not
+/// load.
+TEST(ArcNoOutbox, FailsToStartSetWithoutKeys) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    synnax::task::Task task_meta;
+    const auto task_cfg = set_status_task(
+        client,
+        task_meta,
+        "import status\n\n"
+        "interval(period=50ms) -> status.set(\n"
+        "    key_or_name=\"no_keys_flow\",\n"
+        "    message=\"m\",\n"
+        "    variant=\"info\"\n"
+        ")\n"
+    );
+    const auto ctx = std::make_shared<task::MockContext>(
+        client,
+        outbox::testutil::open(client->statuses)
+    );
+    const auto keys_err = x::errors::Error(journal::CORRUPT, "keys are damaged");
+    ASSERT_OCCURRED_AS_P(
+        Task::create(task_meta, ctx, task_cfg, {nullptr, keys_err}),
+        journal::CORRUPT
+    );
+}
+
+/// @brief it should fail to configure a task that sets a status when the Driver cannot
+/// read the keys file, and tell the user what to do.
+TEST(ArcNoOutbox, FactoryReportsUnreadableKeys) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto keys_path = std::filesystem::temp_directory_path() /
+                           ("status_keys_" + x::uuid::create().to_string());
+    synnax::task::Task task_meta;
+    set_status_task(
+        client,
+        task_meta,
+        "import status\n\n"
+        "interval(period=50ms) -> status.set(\n"
+        "    key_or_name=\"damaged_keys\",\n"
+        "    message=\"m\",\n"
+        "    variant=\"info\"\n"
+        ")\n"
+    );
+    task_meta.type = TASK_TYPE;
+    const auto ctx = std::make_shared<task::MockContext>(
+        client,
+        outbox::testutil::open(client->statuses)
+    );
+    const auto keys_err = x::errors::Error(journal::BASE_ERROR, "permission denied");
+    Factory factory(nullptr, {nullptr, status::keys_failure(keys_path, keys_err)});
+    x::breaker::Breaker cancel;
+    const auto [tsk, handled] = factory.configure_task(
+        ctx,
+        task_meta,
+        task::NO_COMMAND,
+        cancel
+    );
+    EXPECT_TRUE(handled);
+    EXPECT_EQ(tsk, nullptr);
+    const auto statuses = ctx->snapshot();
+    ASSERT_EQ(statuses.size(), 1);
+    EXPECT_NE(
+        statuses[0].description.find("can read " + keys_path.string()),
+        std::string::npos
+    ) << statuses[0].description;
+}
+
+TEST(ArcEdgeCases, RapidStartStop) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+
+    const auto io = create_io_channels(
+        client,
+        "rapid_input",
+        "rapid_output",
+        x::telem::FLOAT32_T
+    );
+
+    const auto arc_prog = create_passthrough_automation(client, "rapid_test", io);
 
     auto rack = ASSERT_NIL_P(
         client->racks.create(make_unique_channel_name("arc_rapid_test_rack"))
@@ -1559,24 +2118,27 @@ TEST(ArcEdgeCases, RapidStartStop) {
         .name = "arc_rapid_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
-        {input_idx.key, input_ch.key},
+        {io.input_idx.key, io.input_ch.key},
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = create_context(client);
 
     auto task = ASSERT_NIL_P(
-        arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
     );
 
     for (int i = 0; i < 5; i++) {
@@ -1585,66 +2147,28 @@ TEST(ArcEdgeCases, RapidStartStop) {
     }
 
     task->start("final_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    x::defer::defer stop([&] { task->stop("final_stop", true); });
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
-    auto *final_status = find_status_by_variant(
-        ctx->statuses,
+    const auto final_status = find_status_by_variant(
+        ctx->snapshot(),
         synnax::status::VARIANT_SUCCESS
     );
     ASSERT_NE(final_status, nullptr);
     EXPECT_TRUE(final_status->details.running);
-
-    task->stop("final_stop", true);
 }
 
 TEST(ArcEdgeCases, StopWithoutStart) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto input_idx_name = make_unique_channel_name("nostart_input_idx");
-    auto input_name = make_unique_channel_name("nostart_input");
-    auto output_idx_name = make_unique_channel_name("nostart_output_idx");
-    auto output_name = make_unique_channel_name("nostart_output");
+    const auto io = create_io_channels(
+        client,
+        "nostart_input",
+        "nostart_output",
+        x::telem::FLOAT32_T
+    );
 
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = input_idx.key
-    };
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = output_idx.key
-    };
-    ASSERT_NIL(client->channels.create(input_ch));
-    ASSERT_NIL(client->channels.create(output_ch));
-
-    synnax::arc::AutomationArc arc_prog{
-        {.name = make_unique_channel_name("nostart_test")}
-    };
-    arc_prog.source = synnax::arc::TextSource{
-        .text = ::arc::text::Text{
-            .raw = "func pass() {val f32} f32 { return val }\n" + input_name +
-                   " -> pass() -> " + output_name + "\n"
-        }
-    };
-    ASSERT_NIL(create_automation(client, arc_prog));
+    const auto arc_prog = create_passthrough_automation(client, "nostart_test", io);
 
     auto rack = ASSERT_NIL_P(
         client->racks.create(make_unique_channel_name("arc_nostart_test_rack"))
@@ -1655,38 +2179,40 @@ TEST(ArcEdgeCases, StopWithoutStart) {
         .name = "arc_nostart_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
-        {input_idx.key, input_ch.key},
+        {io.input_idx.key, io.input_ch.key},
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = create_context(client);
 
     auto task = ASSERT_NIL_P(
-        arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
     );
 
     task->stop("stop_without_start", true);
 
     task->start("start_after_cold_stop");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    x::defer::defer stop([&] { task->stop("final_stop", true); });
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
-    auto *status = find_status_by_variant(
-        ctx->statuses,
+    const auto status = find_status_by_variant(
+        ctx->snapshot(),
         synnax::status::VARIANT_SUCCESS
     );
     ASSERT_NE(status, nullptr);
-
-    task->stop("final_stop", true);
 }
 
 TEST(ArcTests, testChannelConfigParam) {
@@ -1770,11 +2296,7 @@ TEST(ArcTests, testChannelConfigParam) {
         .name = "arc_cfg_ch_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -1804,14 +2326,22 @@ TEST(ArcTests, testChannelConfigParam) {
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = create_context(client);
 
     auto task = ASSERT_NIL_P(
-        arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
@@ -1829,8 +2359,6 @@ TEST(ArcTests, testChannelConfigParam) {
     EXPECT_TRUE(
         found_output
     ) << "Output channel should have been written with the config param channel value";
-
-    task->stop("test_stop", true);
 }
 
 TEST(ArcTests, testChannelConfigParamReadWrite) {
@@ -1927,11 +2455,7 @@ TEST(ArcTests, testChannelConfigParamReadWrite) {
         .name = "arc_crw_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -1961,14 +2485,22 @@ TEST(ArcTests, testChannelConfigParamReadWrite) {
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = create_context(client);
 
     auto task = ASSERT_NIL_P(
-        arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
@@ -1989,58 +2521,23 @@ TEST(ArcTests, testChannelConfigParamReadWrite) {
     EXPECT_TRUE(
         found_output
     ) << "counter_ch should have been written with the counter value";
-
-    task->stop("test_stop", true);
 }
 
 TEST(ArcEdgeCases, DoubleStart) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto input_idx_name = make_unique_channel_name("double_start_input_idx");
-    auto input_name = make_unique_channel_name("double_start_input");
-    auto output_idx_name = make_unique_channel_name("double_start_output_idx");
-    auto output_name = make_unique_channel_name("double_start_output");
+    const auto io = create_io_channels(
+        client,
+        "double_start_input",
+        "double_start_output",
+        x::telem::FLOAT32_T
+    );
 
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = input_idx.key
-    };
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = output_idx.key
-    };
-    ASSERT_NIL(client->channels.create(input_ch));
-    ASSERT_NIL(client->channels.create(output_ch));
-
-    synnax::arc::AutomationArc arc_prog{
-        {.name = make_unique_channel_name("double_start_test")}
-    };
-    arc_prog.source = synnax::arc::TextSource{
-        .text = ::arc::text::Text{
-            .raw = "func pass() {val f32} f32 { return val }\n" + input_name +
-                   " -> pass() -> " + output_name + "\n"
-        }
-    };
-    ASSERT_NIL(create_automation(client, arc_prog));
+    const auto arc_prog = create_passthrough_automation(
+        client,
+        "double_start_test",
+        io
+    );
 
     auto rack = ASSERT_NIL_P(
         client->racks.create(make_unique_channel_name("arc_double_start_rack"))
@@ -2051,11 +2548,7 @@ TEST(ArcEdgeCases, DoubleStart) {
         .name = "arc_double_start_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
@@ -2066,68 +2559,46 @@ TEST(ArcEdgeCases, DoubleStart) {
     idx.alignment = x::telem::Alignment(1, 0);
     auto val = x::telem::Series(5.0f);
     val.alignment = x::telem::Alignment(1, 0);
-    fr.emplace(input_idx.key, std::move(idx));
-    fr.emplace(input_ch.key, std::move(val));
+    fr.emplace(io.input_idx.key, std::move(idx));
+    fr.emplace(io.input_ch.key, std::move(val));
     input_frames->push_back(std::move(fr));
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
-        {input_idx.key, input_ch.key},
+        {io.input_idx.key, io.input_ch.key},
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = create_context(client);
 
     auto task = ASSERT_NIL_P(
-        arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
     );
 
     task->start("first_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    x::defer::defer stop([&] { task->stop("final_stop", true); });
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     task->start("second_start");
 
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
-
-    task->stop("final_stop", true);
 }
 
 TEST(ArcTests, testRestartResetsState) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto input_idx_name = make_unique_channel_name("restart_input_idx");
-    auto input_name = make_unique_channel_name("restart_input");
-    auto output_idx_name = make_unique_channel_name("restart_output_idx");
-    auto output_name = make_unique_channel_name("restart_output");
-
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::INT64_T,
-        .is_index = false,
-        .index = input_idx.key
-    };
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::INT64_T,
-        .is_index = false,
-        .index = output_idx.key
-    };
-    ASSERT_NIL(client->channels.create(input_ch));
-    ASSERT_NIL(client->channels.create(output_ch));
+    const auto io = create_io_channels(
+        client,
+        "restart_input",
+        "restart_output",
+        x::telem::INT64_T
+    );
 
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("restart_test")}
@@ -2139,7 +2610,7 @@ TEST(ArcTests, testRestartResetsState) {
                    "    count = count + trigger\n"
                    "    return count\n"
                    "}\n" +
-                   input_name + " -> counter() -> " + output_name + "\n"
+                   io.input_ch.name + " -> counter() -> " + io.output_ch.name + "\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -2153,11 +2624,7 @@ TEST(ArcTests, testRestartResetsState) {
         .name = "arc_restart_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -2168,36 +2635,44 @@ TEST(ArcTests, testRestartResetsState) {
     input_idx_series.alignment = x::telem::Alignment(1, 0);
     auto input_val_series = x::telem::Series(static_cast<int64_t>(1));
     input_val_series.alignment = x::telem::Alignment(1, 0);
-    input_fr.emplace(input_idx.key, std::move(input_idx_series));
-    input_fr.emplace(input_ch.key, std::move(input_val_series));
+    input_fr.emplace(io.input_idx.key, std::move(input_idx_series));
+    input_fr.emplace(io.input_ch.key, std::move(input_val_series));
     input_frames->push_back(std::move(input_fr));
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
-        {input_idx.key, input_ch.key},
+        {io.input_idx.key, io.input_ch.key},
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = create_context(client);
 
     auto task = ASSERT_NIL_P(
-        arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
     );
 
     task->start("test_start_1");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    x::defer::defer stop([&] { task->stop("test_stop_2", true); });
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
 
     const auto &output_fr_1 = mock_writer->writes->at(0);
-    ASSERT_TRUE(output_fr_1.contains(output_ch.key));
-    auto output_val_1 = output_fr_1.at<int64_t>(output_ch.key, 0);
+    ASSERT_TRUE(output_fr_1.contains(io.output_ch.key));
+    auto output_val_1 = output_fr_1.at<int64_t>(io.output_ch.key, 0);
     EXPECT_EQ(output_val_1, 1);
 
     task->stop("test_stop_1", true);
 
     mock_writer->writes->clear();
     mock_writer->writer_opens.store(0, std::memory_order_relaxed);
-    ctx->statuses.clear();
+    ctx->clear();
 
     input_frames->clear();
     x::telem::Frame input_fr_2(2);
@@ -2206,56 +2681,30 @@ TEST(ArcTests, testRestartResetsState) {
     input_idx_series_2.alignment = x::telem::Alignment(2, 0);
     auto input_val_series_2 = x::telem::Series(static_cast<int64_t>(1));
     input_val_series_2.alignment = x::telem::Alignment(2, 0);
-    input_fr_2.emplace(input_idx.key, std::move(input_idx_series_2));
-    input_fr_2.emplace(input_ch.key, std::move(input_val_series_2));
+    input_fr_2.emplace(io.input_idx.key, std::move(input_idx_series_2));
+    input_fr_2.emplace(io.input_ch.key, std::move(input_val_series_2));
     input_frames->push_back(std::move(input_fr_2));
 
     task->start("test_start_2");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
 
     const auto &output_fr_2 = mock_writer->writes->at(0);
-    ASSERT_TRUE(output_fr_2.contains(output_ch.key));
-    auto output_val_2 = output_fr_2.at<int64_t>(output_ch.key, 0);
+    ASSERT_TRUE(output_fr_2.contains(io.output_ch.key));
+    auto output_val_2 = output_fr_2.at<int64_t>(io.output_ch.key, 0);
     EXPECT_EQ(output_val_2, 1) << "State should be reset on restart, count should be 1";
-
-    task->stop("test_stop_2", true);
 }
 
 TEST(ArcTests, testStaticAuthorityConfig) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto input_idx_name = make_unique_channel_name("auth_input_idx");
-    auto input_name = make_unique_channel_name("auth_input");
-    auto output_idx_name = make_unique_channel_name("auth_output_idx");
-    auto output_name = make_unique_channel_name("auth_output");
-
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client->channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client->channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::FLOAT32_T,
-        .index = input_idx.key,
-    };
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::FLOAT32_T,
-        .index = output_idx.key,
-    };
-    ASSERT_NIL(client->channels.create(input_ch));
-    ASSERT_NIL(client->channels.create(output_ch));
+    const auto io = create_io_channels(
+        client,
+        "auth_input",
+        "auth_output",
+        x::telem::FLOAT32_T
+    );
 
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("auth_test")}
@@ -2266,7 +2715,7 @@ TEST(ArcTests, testStaticAuthorityConfig) {
                    "func calc() {val f32} f32 {\n"
                    "    return val * 2\n"
                    "}\n" +
-                   input_name + " -> calc() -> " + output_name + "\n"
+                   io.input_ch.name + " -> calc() -> " + io.output_ch.name + "\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -2280,11 +2729,7 @@ TEST(ArcTests, testStaticAuthorityConfig) {
         .name = "arc_auth_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -2295,19 +2740,26 @@ TEST(ArcTests, testStaticAuthorityConfig) {
     input_idx_series.alignment = x::telem::Alignment(1, 0);
     auto input_val_series = x::telem::Series(5.0f);
     input_val_series.alignment = x::telem::Alignment(1, 0);
-    input_fr.emplace(input_idx.key, std::move(input_idx_series));
-    input_fr.emplace(input_ch.key, std::move(input_val_series));
+    input_fr.emplace(io.input_idx.key, std::move(input_idx_series));
+    input_fr.emplace(io.input_ch.key, std::move(input_val_series));
     input_frames->push_back(std::move(input_fr));
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
-        {input_idx.key, input_ch.key},
+        {io.input_idx.key, io.input_ch.key},
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = create_context(client);
 
     auto task = ASSERT_NIL_P(
-        arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
     );
 
     ASSERT_TRUE(task_cfg.program.authorities.default_.has_value())
@@ -2315,6 +2767,7 @@ TEST(ArcTests, testStaticAuthorityConfig) {
     EXPECT_EQ(task_cfg.program.authorities.default_.value(), 200);
 
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
 
     ASSERT_FALSE(mock_writer->config.authorities.empty());
@@ -2322,7 +2775,6 @@ TEST(ArcTests, testStaticAuthorityConfig) {
         EXPECT_EQ(a, 200);
 
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
-    task->stop("test_stop", true);
 }
 
 TEST(ArcTests, testPerChannelAuthorityConfig) {
@@ -2400,11 +2852,7 @@ TEST(ArcTests, testPerChannelAuthorityConfig) {
         .name = "arc_pca_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     ASSERT_TRUE(task_cfg.program.authorities.default_.has_value());
     EXPECT_EQ(task_cfg.program.authorities.default_.value(), 100);
@@ -2429,13 +2877,21 @@ TEST(ArcTests, testPerChannelAuthorityConfig) {
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = create_context(client);
 
     auto task = ASSERT_NIL_P(
-        arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
     );
 
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
 
     ASSERT_EQ(
@@ -2452,7 +2908,6 @@ TEST(ArcTests, testPerChannelAuthorityConfig) {
     }
 
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
-    task->stop("test_stop", true);
 }
 
 /// @brief it should forward dynamic authority changes from a set_authority call
@@ -2518,11 +2973,7 @@ TEST(ArcTests, testDynamicSetAuthorityInSequence) {
         .name = "arc_dyn_auth_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -2542,23 +2993,34 @@ TEST(ArcTests, testDynamicSetAuthorityInSequence) {
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = create_context(client);
 
     auto task = ASSERT_NIL_P(
-        arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->authority_changes->size(), 1);
 
     const auto &change = mock_writer->authority_changes->at(0);
-    ASSERT_EQ(change.authorities.size(), 1);
-    EXPECT_EQ(change.authorities[0], 150);
-    EXPECT_TRUE(change.keys.empty());
-
-    task->stop("test_stop", true);
+    EXPECT_EQ(
+        std::set(change.keys.begin(), change.keys.end()),
+        (std::set{valve_cmd_ch.key, valve_cmd_idx.key})
+    );
+    EXPECT_EQ(
+        change.authorities,
+        std::vector<x::control::Authority>(change.keys.size(), 150)
+    );
 }
 
 /// @brief it should forward per-channel dynamic authority changes from a
@@ -2626,11 +3088,7 @@ TEST(ArcTests, testDynamicPerChannelSetAuthority) {
         .name = "arc_dpc_auth_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -2650,14 +3108,22 @@ TEST(ArcTests, testDynamicPerChannelSetAuthority) {
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = create_context(client);
 
     auto task = ASSERT_NIL_P(
-        arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->authority_changes->size(), 1);
 
@@ -2666,8 +3132,114 @@ TEST(ArcTests, testDynamicPerChannelSetAuthority) {
     EXPECT_EQ(change.authorities[0], 200);
     ASSERT_EQ(change.keys.size(), 1);
     EXPECT_EQ(change.keys[0], valve_cmd_ch.key);
+}
 
-    task->stop("test_stop", true);
+/// @brief it should apply a global and a per-channel set_authority call that run in
+/// the same cycle, expanding the global call to each write channel.
+TEST(ArcTests, testGlobalAndPerChannelSetAuthorityInOneCycle) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+
+    auto start_cmd_idx = synnax::channel::Channel{
+        .name = make_unique_channel_name("mix_auth_start_cmd_idx"),
+        .data_type = x::telem::TIMESTAMP_T,
+        .is_index = true,
+    };
+    ASSERT_NIL(client->channels.create(start_cmd_idx));
+    auto start_cmd_ch = synnax::channel::Channel{
+        .name = make_unique_channel_name("mix_auth_start_cmd"),
+        .data_type = x::telem::UINT8_T,
+        .index = start_cmd_idx.key,
+    };
+    ASSERT_NIL(client->channels.create(start_cmd_ch));
+    auto valve_cmd_idx = synnax::channel::Channel{
+        .name = make_unique_channel_name("mix_auth_valve_cmd_idx"),
+        .data_type = x::telem::TIMESTAMP_T,
+        .is_index = true,
+    };
+    ASSERT_NIL(client->channels.create(valve_cmd_idx));
+    auto valve_cmd_ch = synnax::channel::Channel{
+        .name = make_unique_channel_name("mix_auth_valve_cmd"),
+        .data_type = x::telem::UINT8_T,
+        .index = valve_cmd_idx.key,
+    };
+    ASSERT_NIL(client->channels.create(valve_cmd_ch));
+
+    synnax::arc::AutomationArc arc_prog{
+        {.name = make_unique_channel_name("mix_auth_test")}
+    };
+    arc_prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = "sequence main {\n"
+                   "    stage run {\n"
+                   "        1 -> " +
+                   valve_cmd_ch.name +
+                   "\n"
+                   "        set_authority(value=150)\n"
+                   "        set_authority(value=200, channel=" +
+                   valve_cmd_ch.name +
+                   ")\n"
+                   "    }\n"
+                   "}\n"
+                   "\n" +
+                   start_cmd_ch.name + " => main\n"
+        }
+    };
+    ASSERT_NIL(create_automation(client, arc_prog));
+
+    auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("arc_mix_auth_rack"))
+    );
+    synnax::task::Task task_meta{
+        .rack = rack.key,
+        .name = "arc_mix_auth_test",
+        .type = "arc_runtime",
+    };
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
+    auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
+
+    auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
+    x::telem::Frame trigger_fr(2);
+    auto trigger_idx_series = x::telem::Series(x::telem::TimeStamp::now());
+    trigger_idx_series.alignment = x::telem::Alignment(1, 0);
+    auto trigger_val_series = x::telem::Series(static_cast<uint8_t>(1));
+    trigger_val_series.alignment = x::telem::Alignment(1, 0);
+    trigger_fr.emplace(start_cmd_idx.key, std::move(trigger_idx_series));
+    trigger_fr.emplace(start_cmd_ch.key, std::move(trigger_val_series));
+    input_frames->push_back(std::move(trigger_fr));
+    auto mock_streamer = pipeline::testutil::simple_streamer_factory(
+        {start_cmd_idx.key, start_cmd_ch.key},
+        input_frames
+    );
+
+    auto ctx = create_context(client);
+    auto task = ASSERT_NIL_P(
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
+    );
+
+    task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(mock_writer->authority_changes->size(), 1);
+
+    const auto change = mock_writer->authority_changes->at(0);
+    ASSERT_NIL(change.validate());
+    ASSERT_EQ(change.keys.size(), change.authorities.size());
+    const auto has = [&](const synnax::channel::Key key,
+                         const x::control::Authority authority) {
+        for (size_t i = 0; i < change.keys.size(); i++)
+            if (change.keys[i] == key && change.authorities[i] == authority)
+                return true;
+        return false;
+    };
+    EXPECT_TRUE(has(valve_cmd_idx.key, 150));
+    EXPECT_TRUE(has(valve_cmd_ch.key, 150));
+    EXPECT_TRUE(has(valve_cmd_ch.key, 200));
 }
 
 /// @brief it should process data and set authority in the same execution cycle
@@ -2675,36 +3247,12 @@ TEST(ArcTests, testDynamicPerChannelSetAuthority) {
 TEST(ArcTests, testSetAuthorityWithCalcInTopLevelFlow) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto input_idx_name = make_unique_channel_name("auth_calc_input_idx");
-    auto input_name = make_unique_channel_name("auth_calc_input");
-    auto output_idx_name = make_unique_channel_name("auth_calc_output_idx");
-    auto output_name = make_unique_channel_name("auth_calc_output");
-
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client->channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client->channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::UINT8_T,
-        .index = input_idx.key,
-    };
-    ASSERT_NIL(client->channels.create(input_ch));
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::UINT8_T,
-        .index = output_idx.key,
-    };
-    ASSERT_NIL(client->channels.create(output_ch));
+    const auto io = create_io_channels(
+        client,
+        "auth_calc_input",
+        "auth_calc_output",
+        x::telem::UINT8_T
+    );
 
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("auth_calc_test")}
@@ -2714,8 +3262,8 @@ TEST(ArcTests, testSetAuthorityWithCalcInTopLevelFlow) {
             .raw = "func double() {val u8} u8 {\n"
                    "    return val * 2\n"
                    "}\n" +
-                   input_name + " -> double() -> " + output_name + "\n" + input_name +
-                   " -> set_authority(value=100)\n"
+                   io.input_ch.name + " -> double() -> " + io.output_ch.name + "\n" +
+                   io.input_ch.name + " -> set_authority(value=100)\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -2729,11 +3277,7 @@ TEST(ArcTests, testSetAuthorityWithCalcInTopLevelFlow) {
         .name = "arc_auth_calc_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -2744,31 +3288,39 @@ TEST(ArcTests, testSetAuthorityWithCalcInTopLevelFlow) {
     input_idx_series.alignment = x::telem::Alignment(1, 0);
     auto input_val_series = x::telem::Series(static_cast<uint8_t>(5));
     input_val_series.alignment = x::telem::Alignment(1, 0);
-    input_fr.emplace(input_idx.key, std::move(input_idx_series));
-    input_fr.emplace(input_ch.key, std::move(input_val_series));
+    input_fr.emplace(io.input_idx.key, std::move(input_idx_series));
+    input_fr.emplace(io.input_ch.key, std::move(input_val_series));
     input_frames->push_back(std::move(input_fr));
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
-        {input_idx.key, input_ch.key},
+        {io.input_idx.key, io.input_ch.key},
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = create_context(client);
 
     auto task = ASSERT_NIL_P(
-        arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->authority_changes->size(), 1);
 
     bool found_output = false;
     for (const auto &fr: mock_writer->writes->snapshot()) {
-        if (fr.contains(output_ch.key)) {
-            EXPECT_EQ(fr.at<uint8_t>(output_ch.key, 0), 10);
+        if (fr.contains(io.output_ch.key)) {
+            EXPECT_EQ(fr.at<uint8_t>(io.output_ch.key, 0), 10);
             found_output = true;
             break;
         }
@@ -2776,11 +3328,14 @@ TEST(ArcTests, testSetAuthorityWithCalcInTopLevelFlow) {
     EXPECT_TRUE(found_output);
 
     const auto &change = mock_writer->authority_changes->at(0);
-    ASSERT_EQ(change.authorities.size(), 1);
-    EXPECT_EQ(change.authorities[0], 100);
-    EXPECT_TRUE(change.keys.empty());
-
-    task->stop("test_stop", true);
+    EXPECT_EQ(
+        std::set(change.keys.begin(), change.keys.end()),
+        (std::set{io.output_ch.key, io.output_idx.key})
+    );
+    EXPECT_EQ(
+        change.authorities,
+        std::vector<x::control::Authority>(change.keys.size(), 100)
+    );
 }
 
 /// @brief Arc tasks should open their writer with err_on_unauthorized = false so that
@@ -2789,36 +3344,8 @@ TEST(ArcTests, testSetAuthorityWithCalcInTopLevelFlow) {
 TEST(ArcTests, testWriterOpensWithErrOnUnauthorizedFalse) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto input_idx_name = make_unique_channel_name("eou_input_idx");
-    auto input_name = make_unique_channel_name("eou_input");
-    auto output_idx_name = make_unique_channel_name("eou_output_idx");
-    auto output_name = make_unique_channel_name("eou_output");
-
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client->channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client->channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::FLOAT32_T,
-        .index = input_idx.key,
-    };
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::FLOAT32_T,
-        .index = output_idx.key,
-    };
-    ASSERT_NIL(client->channels.create(input_ch));
-    ASSERT_NIL(client->channels.create(output_ch));
+    const auto
+        io = create_io_channels(client, "eou_input", "eou_output", x::telem::FLOAT32_T);
 
     synnax::arc::AutomationArc arc_prog{{.name = make_unique_channel_name("eou_test")}};
     arc_prog.source = synnax::arc::TextSource{
@@ -2826,7 +3353,7 @@ TEST(ArcTests, testWriterOpensWithErrOnUnauthorizedFalse) {
             .raw = "func calc() {val f32} f32 {\n"
                    "    return val * 2\n"
                    "}\n" +
-                   input_name + " -> calc() -> " + output_name + "\n"
+                   io.input_ch.name + " -> calc() -> " + io.output_ch.name + "\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -2840,11 +3367,7 @@ TEST(ArcTests, testWriterOpensWithErrOnUnauthorizedFalse) {
         .name = "arc_eou_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -2855,72 +3378,55 @@ TEST(ArcTests, testWriterOpensWithErrOnUnauthorizedFalse) {
     input_idx_series.alignment = x::telem::Alignment(1, 0);
     auto input_val_series = x::telem::Series(5.0f);
     input_val_series.alignment = x::telem::Alignment(1, 0);
-    input_fr.emplace(input_idx.key, std::move(input_idx_series));
-    input_fr.emplace(input_ch.key, std::move(input_val_series));
+    input_fr.emplace(io.input_idx.key, std::move(input_idx_series));
+    input_fr.emplace(io.input_ch.key, std::move(input_val_series));
     input_frames->push_back(std::move(input_fr));
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
-        {input_idx.key, input_ch.key},
+        {io.input_idx.key, io.input_ch.key},
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = create_context(client);
 
     auto task = ASSERT_NIL_P(
-        arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
     );
 
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_FALSE(mock_writer->config.err_on_unauthorized)
         << "Arc tasks must open writers with err_on_unauthorized = false to allow "
            "authority handoff between competing writers";
 
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
-    task->stop("test_stop", true);
 }
 
 TEST(ArcErrorHandling, WriterFailurePropagatesErrorStatus) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto input_idx_name = make_unique_channel_name("writer_fail_input_idx");
-    auto input_name = make_unique_channel_name("writer_fail_input");
-    auto output_idx_name = make_unique_channel_name("writer_fail_output_idx");
-    auto output_name = make_unique_channel_name("writer_fail_output");
-
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client->channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client->channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::INT32_T,
-        .index = input_idx.key,
-    };
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::INT32_T,
-        .index = output_idx.key,
-    };
-    ASSERT_NIL(client->channels.create(input_ch));
-    ASSERT_NIL(client->channels.create(output_ch));
+    const auto io = create_io_channels(
+        client,
+        "writer_fail_input",
+        "writer_fail_output",
+        x::telem::INT32_T
+    );
 
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("writer_fail_test")}
     };
     arc_prog.source = synnax::arc::TextSource{
         .text = ::arc::text::Text{
-            .raw = "func double() {val i32} i32 { return val * 2 }\n" + input_name +
-                   " -> double() -> " + output_name + "\n"
+            .raw = "func double() {val i32} i32 { return val * 2 }\n" +
+                   io.input_ch.name + " -> double() -> " + io.output_ch.name + "\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -2934,11 +3440,7 @@ TEST(ArcErrorHandling, WriterFailurePropagatesErrorStatus) {
         .name = "arc_writer_fail_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     // Configure mock writer factory to fail when opening the writer.
     // Writer open errors are propagated through stopped_with_err.
@@ -2954,72 +3456,53 @@ TEST(ArcErrorHandling, WriterFailurePropagatesErrorStatus) {
     trigger_idx_series.alignment = x::telem::Alignment(1, 0);
     auto trigger_val_series = x::telem::Series(static_cast<int32_t>(42));
     trigger_val_series.alignment = x::telem::Alignment(1, 0);
-    trigger_fr.emplace(input_idx.key, std::move(trigger_idx_series));
-    trigger_fr.emplace(input_ch.key, std::move(trigger_val_series));
+    trigger_fr.emplace(io.input_idx.key, std::move(trigger_idx_series));
+    trigger_fr.emplace(io.input_ch.key, std::move(trigger_val_series));
     input_frames->push_back(std::move(trigger_fr));
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
-        {input_idx.key, input_ch.key},
+        {io.input_idx.key, io.input_ch.key},
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = create_context(client);
 
     auto task = ASSERT_NIL_P(
-        arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    // stopped_with_err stops from the pipeline thread, which does not join it.
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
 
-    auto *error_status = find_status_by_variant(
-        ctx->statuses,
+    const auto error_status = find_status_by_variant(
+        ctx->snapshot(),
         synnax::status::VARIANT_ERROR
     );
     EXPECT_NE(error_status, nullptr)
         << "Writer failure should propagate error status via stopped_with_err";
     if (error_status != nullptr) { EXPECT_FALSE(error_status->details.running); }
-
-    // Explicit stop to join pipeline threads (stopped_with_err calls stop from within
-    // the acquisition thread which skips the thread join).
-    task->stop("test_stop", true);
 }
 
 TEST(ArcTests, testWriterOpensEagerlyBeforeFirstFrame) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto input_idx_name = make_unique_channel_name("eager_input_idx");
-    auto input_name = make_unique_channel_name("eager_input");
-    auto output_idx_name = make_unique_channel_name("eager_output_idx");
-    auto output_name = make_unique_channel_name("eager_output");
-
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client->channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client->channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::FLOAT32_T,
-        .index = input_idx.key,
-    };
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::FLOAT32_T,
-        .index = output_idx.key,
-    };
-    ASSERT_NIL(client->channels.create(input_ch));
-    ASSERT_NIL(client->channels.create(output_ch));
+    const auto io = create_io_channels(
+        client,
+        "eager_input",
+        "eager_output",
+        x::telem::FLOAT32_T
+    );
 
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("eager_open_test")}
@@ -3029,7 +3512,7 @@ TEST(ArcTests, testWriterOpensEagerlyBeforeFirstFrame) {
             .raw = "func calc() {val f32} f32 {\n"
                    "    return val * 2\n"
                    "}\n" +
-                   input_name + " -> calc() -> " + output_name + "\n"
+                   io.input_ch.name + " -> calc() -> " + io.output_ch.name + "\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -3043,33 +3526,35 @@ TEST(ArcTests, testWriterOpensEagerlyBeforeFirstFrame) {
         .name = "arc_eager_open_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
     auto empty_input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
-        {input_idx.key, input_ch.key},
+        {io.input_idx.key, io.input_ch.key},
         empty_input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = create_context(client);
 
     auto task = ASSERT_NIL_P(
-        arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
     );
 
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
 
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_EQ(mock_writer->writes->size(), 0)
         << "Writer should open before any frames are produced";
-
-    task->stop("test_stop", true);
 }
 
 /// @brief it should store an output stamped before the task started.
@@ -3133,6 +3618,9 @@ TEST(ArcTests, ForwardsStampFromBeforeStart) {
     input_idx_series.alignment = x::telem::Alignment(1, 0);
     auto input_val_series = x::telem::Series(5.0f);
     input_val_series.alignment = x::telem::Alignment(1, 0);
+    // The mock streamer stands in for the Core, which stamps each series' clock.
+    input_idx_series.clock = input_idx.key;
+    input_val_series.clock = input_idx.key;
     input_fr.emplace(input_idx.key, std::move(input_idx_series));
     input_fr.emplace(input_ch.key, std::move(input_val_series));
     input_frames->push_back(std::move(input_fr));
@@ -3144,12 +3632,13 @@ TEST(ArcTests, ForwardsStampFromBeforeStart) {
     auto streamer = ASSERT_NIL_P(client->telem.open_streamer(
         synnax::framer::StreamerConfig{.channels = {output_idx.key, output_ch.key}}
     ));
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = create_context(client);
     auto task = ASSERT_NIL_P(
         arc::Task::create(
             task_meta,
             ctx,
             task_cfg,
+            test_keys(),
             std::make_shared<pipeline::SynnaxWriterFactory>(client),
             mock_streamer
         )
@@ -3160,7 +3649,7 @@ TEST(ArcTests, ForwardsStampFromBeforeStart) {
     EXPECT_FLOAT_EQ(output_fr.at<float>(output_ch.key, 0), 10.0f);
     task->stop("test_stop", true);
     EXPECT_EQ(
-        find_status_by_variant(ctx->statuses, synnax::status::VARIANT_ERROR),
+        find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
         nullptr
     );
     ASSERT_NIL(streamer.close());
@@ -3232,11 +3721,7 @@ TEST(ArcTests, testReadOnlyNoWriteChannels) {
         .name = "arc_read_only_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -3256,19 +3741,25 @@ TEST(ArcTests, testReadOnlyNoWriteChannels) {
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = create_context(client);
 
     auto task = ASSERT_NIL_P(
-        arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     EXPECT_EQ(mock_writer->writer_opens.load(std::memory_order_acquire), 0)
         << "Writer should not open when there are no write channels";
-
-    task->stop("test_stop", true);
 }
 
 TEST(ArcTests, testWriteOnlyNoReadChannels) {
@@ -3316,29 +3807,1950 @@ TEST(ArcTests, testWriteOnlyNoReadChannels) {
         .name = "arc_write_only_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto empty_frames = std::make_shared<std::vector<x::telem::Frame>>();
     auto mock_streamer = pipeline::testutil::simple_streamer_factory({}, empty_frames);
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = create_context(client);
 
     auto task = ASSERT_NIL_P(
-        arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
+}
 
+/// @brief it should run the first cycle after the command streamer opens, so that the
+/// program reads its own first write.
+TEST(ArcTests, ReadsItsOwnFirstWrite) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+
+    auto first = synnax::channel::Channel{
+        .name = make_unique_channel_name("own_write_first"),
+        .data_type = x::telem::UINT8_T,
+        .is_virtual = true,
+    };
+    ASSERT_NIL(client->channels.create(first));
+    auto second = synnax::channel::Channel{
+        .name = make_unique_channel_name("own_write_second"),
+        .data_type = x::telem::UINT8_T,
+        .is_virtual = true,
+    };
+    ASSERT_NIL(client->channels.create(second));
+
+    synnax::arc::AutomationArc arc_prog{
+        {.name = make_unique_channel_name("own_write_test")}
+    };
+    arc_prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = "1 -> " + first.name + "\n" + first.name + " -> " + second.name +
+                   "\n"
+        }
+    };
+    ASSERT_NIL(create_automation(client, arc_prog));
+
+    auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("arc_own_write_rack"))
+    );
+
+    synnax::task::Task task_meta{
+        .rack = rack.key,
+        .name = "arc_own_write_test",
+        .type = "arc_runtime",
+    };
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
+
+    auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
+    auto mock_streamer = pipeline::testutil::simple_streamer_factory(
+        {first.key},
+        std::make_shared<std::vector<x::telem::Frame>>()
+    );
+    std::promise<void> open;
+    mock_streamer->open_gate = open.get_future().share();
+
+    auto bus = std::make_shared<bypass::Bus>();
+    auto ctx = create_context(client);
+
+    auto task = ASSERT_NIL_P(
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            std::make_shared<bypass::pipeline::WriterFactory>(
+                mock_writer,
+                bus,
+                std::make_shared<control::States>(),
+                0,
+                [client](
+                    const std::vector<synnax::channel::Key> &keys,
+                    const std::shared_ptr<freighter::Canceler> &canceler
+                ) { return client->channels.retrieve(keys, canceler); }
+            ),
+            std::make_shared<bypass::pipeline::StreamerFactory>(
+                mock_streamer,
+                bus,
+                x::control::Subject{},
+                x::breaker::default_config("arc_test")
+            )
+        )
+    );
+
+    task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    EXPECT_EQ(mock_writer->writes->size(), 0);
+    open.set_value();
+    ASSERT_EVENTUALLY_TRUE(
+        std::ranges::any_of(mock_writer->writes->snapshot(), [&](const auto &fr) {
+            return fr.contains(second.key);
+        })
+    );
+}
+
+/// @brief the state of a pipeline thread that a HeldFailure holds in its catch block.
+struct Hold {
+    std::atomic<bool> entered{false};
+    std::atomic<bool> released{false};
+};
+
+/// @brief a failure that holds the thread that caught it until its Hold is released.
+class HeldFailure final : public std::runtime_error {
+    std::shared_ptr<Hold> hold;
+
+public:
+    explicit HeldFailure(std::shared_ptr<Hold> hold):
+        std::runtime_error("held failure"), hold(std::move(hold)) {}
+
+    ~HeldFailure() override {
+        if (this->hold == nullptr || this->hold->entered.exchange(true)) return;
+        this->hold->released.wait(false);
+    }
+};
+
+/// @brief a streamer factory whose open throws a HeldFailure.
+class HeldFailureFactory final : public pipeline::StreamerFactory {
+    std::shared_ptr<Hold> hold;
+
+public:
+    explicit HeldFailureFactory(std::shared_ptr<Hold> hold): hold(std::move(hold)) {}
+
+    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        throw HeldFailure(this->hold);
+    }
+};
+
+/// @brief it should answer a start that arrives while the pipeline of a failed start is
+/// still on its way out.
+TEST(ArcTests, AnswersStartWhileFailedStartExits) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+
+    auto input = synnax::channel::Channel{
+        .name = make_unique_channel_name("failed_start_input"),
+        .data_type = x::telem::UINT8_T,
+        .is_virtual = true,
+    };
+    ASSERT_NIL(client->channels.create(input));
+    auto output = synnax::channel::Channel{
+        .name = make_unique_channel_name("failed_start_output"),
+        .data_type = x::telem::UINT8_T,
+        .is_virtual = true,
+    };
+    ASSERT_NIL(client->channels.create(output));
+
+    synnax::arc::AutomationArc arc_prog{
+        {.name = make_unique_channel_name("failed_start_test")}
+    };
+    arc_prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{.raw = input.name + " -> " + output.name + "\n"}
+    };
+    ASSERT_NIL(create_automation(client, arc_prog));
+
+    auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("arc_failed_start_rack"))
+    );
+
+    synnax::task::Task task_meta{
+        .rack = rack.key,
+        .name = "arc_failed_start_test",
+        .type = "arc_runtime",
+    };
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
+
+    auto hold = std::make_shared<Hold>();
+    auto ctx = create_context(client);
+    auto task = ASSERT_NIL_P(
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            std::make_shared<pipeline::testutil::WriterFactory>(),
+            std::make_shared<HeldFailureFactory>(hold)
+        )
+    );
+    // The release comes first, because the stop joins the held thread.
+    x::defer::defer cleanup([&] {
+        hold->released.store(true);
+        hold->released.notify_all();
+        task->stop("test_stop", true);
+    });
+
+    task->start("failed_start");
+    ASSERT_EVENTUALLY_TRUE(hold->entered.load());
+    task->start("next_start");
+    ASSERT_EVENTUALLY_TRUE(std::ranges::any_of(ctx->snapshot(), [](const auto &s) {
+        return s.details.cmd == "next_start" && !s.details.running;
+    }));
+}
+
+/// @brief it should write the error of a boot configure that fails, so a status that
+/// the Core wrote while the Driver was down does not stay.
+TEST(ArcFactory, BootConfigureErrorWritesStatus) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto ctx = create_context(client);
+    synnax::task::Task task{.name = "arc_missing", .type = TASK_TYPE};
+    task.config = nlohmann::json{{"arc_key", x::uuid::create().to_string()}};
+    Factory factory(nullptr, test_keys());
+    x::breaker::Breaker cancel;
+    auto [tsk, handled] = factory.configure_task(ctx, task, task::NO_COMMAND, cancel);
+    EXPECT_TRUE(handled);
+    EXPECT_EQ(tsk, nullptr);
+    const auto statuses = ctx->snapshot();
+    ASSERT_EQ(statuses.size(), 1);
+    EXPECT_EQ(statuses[0].variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(statuses[0].message, "Failed to configure task");
+    EXPECT_FALSE(statuses[0].details.running);
+}
+
+/// @brief it should write an error status for a flow over a bytes channel, whose node
+/// output the runtime cannot hold, instead of stopping the Driver.
+TEST(ArcFactory, BytesFlowWritesAnErrorStatus) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto in = synnax::channel::Channel{
+        .name = make_unique_channel_name("bytes_flow_in"),
+        .data_type = x::telem::BYTES_T,
+        .is_virtual = true,
+    };
+    ASSERT_NIL(client->channels.create(in));
+    auto out = synnax::channel::Channel{
+        .name = make_unique_channel_name("bytes_flow_out"),
+        .data_type = x::telem::BYTES_T,
+        .is_virtual = true,
+    };
+    ASSERT_NIL(client->channels.create(out));
+    synnax::arc::AutomationArc arc_prog{
+        {.name = make_unique_channel_name("bytes_flow")}
+    };
+    arc_prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{.raw = in.name + " -> " + out.name}
+    };
+    ASSERT_NIL(create_automation(client, arc_prog));
+    const auto ctx = std::make_shared<driver::task::MockContext>(client);
+    synnax::task::Task task{.name = "arc_bytes_flow", .type = TASK_TYPE};
+    task.config = nlohmann::json{{"arc_key", arc_prog.key.to_string()}};
+    Factory factory(nullptr, test_keys());
+    x::breaker::Breaker cancel;
+    auto [tsk, handled] = factory.configure_task(ctx, task, task::NO_COMMAND, cancel);
+    EXPECT_TRUE(handled);
+    EXPECT_EQ(tsk, nullptr);
+    const auto statuses = ctx->snapshot();
+    ASSERT_EQ(statuses.size(), 1);
+    EXPECT_EQ(statuses[0].variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(statuses[0].message, "Failed to configure task");
+    EXPECT_EQ(
+        statuses[0].description,
+        "node on_" + in.name +
+            "_0 output output has type invalid, which has no data type"
+    );
+    EXPECT_FALSE(statuses[0].details.running);
+}
+
+namespace scope_status {
+/// @brief replaces every from in s with to.
+std::string replace(std::string s, const std::string &from, const std::string &to) {
+    for (auto at = s.find(from); at != std::string::npos; at = s.find(from, at))
+        s.replace(at, from.size(), to);
+    return s;
+}
+
+/// @brief an Arc task that runs, and the context that holds its statuses.
+struct Run {
+    std::shared_ptr<driver::task::MockContext> ctx;
+    std::shared_ptr<driver::pipeline::testutil::WriterFactory> writer;
+    synnax::channel::Key out = 0;
+    std::unique_ptr<arc::Task> task;
+
+    Run() = default;
+    Run(Run &&) = default;
+    Run(const Run &) = delete;
+    Run &operator=(const Run &) = delete;
+    ~Run() {
+        if (this->task != nullptr) this->task->stop("stop", true);
+    }
+};
+
+/// @brief runs source, in which %start%, %pt%, and %out% name a start command, a
+/// pressure, and an output channel, through an Arc task. The task gets a start command,
+/// then each pressure in order.
+Run run(const std::string &source, const std::vector<float> &pressures) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto start = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("scope_start"),
+        x::telem::UINT8_T
+    ));
+    auto pt = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("scope_pt"),
+        x::telem::FLOAT32_T
+    ));
+    auto out = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("scope_out"),
+        x::telem::UINT8_T
+    ));
+    const auto raw = replace(
+        replace(replace(source, "%start%", start.name), "%pt%", pt.name),
+        "%out%",
+        out.name
+    );
+    synnax::arc::AutomationArc prog{{.name = make_unique_channel_name("scope_status")}};
+    prog.source = synnax::arc::TextSource{.text = ::arc::text::Text{.raw = raw}};
+    EXPECT_NIL(create_automation(client, prog));
+    auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("scope_rack"))
+    );
+    synnax::task::Task meta{
+        .rack = rack.key,
+        .name = "scope_status",
+        .type = "arc_runtime",
+    };
+    meta.config = nlohmann::json{{"arc_key", prog.key.to_string()}};
+    auto parser = x::json::Parser(meta.config);
+    auto cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+
+    auto frames = std::make_shared<std::vector<x::telem::Frame>>();
+    x::telem::Frame trigger(1);
+    trigger.emplace(start.key, x::telem::Series(std::uint8_t(1)));
+    frames->push_back(std::move(trigger));
+    // A source skips a series whose alignment is below the last one it read, as a
+    // streamer never sends one, so each pressure gets the next alignment.
+    for (std::uint32_t i = 0; i < pressures.size(); i++) {
+        x::telem::Frame fr(1);
+        auto series = x::telem::Series(pressures[i]);
+        series.alignment = x::telem::Alignment(1, i);
+        fr.emplace(pt.key, std::move(series));
+        frames->push_back(std::move(fr));
+    }
+    auto ctx = std::make_shared<driver::task::MockContext>(client);
+    auto writer = std::make_shared<driver::pipeline::testutil::WriterFactory>();
+    auto tsk = ASSERT_NIL_P(
+        arc::Task::create(
+            meta,
+            ctx,
+            cfg,
+            test_keys(),
+            writer,
+            driver::pipeline::testutil::simple_streamer_factory(
+                {start.key, pt.key},
+                frames
+            )
+        )
+    );
+    tsk->start("start");
+    Run r;
+    r.ctx = std::move(ctx);
+    r.writer = std::move(writer);
+    r.out = out.key;
+    r.task = std::move(tsk);
+    return r;
+}
+
+/// @brief returns the last status in ctx, or a default status when there is none.
+synnax::task::Status last(const std::shared_ptr<driver::task::MockContext> &ctx) {
+    const auto statuses = ctx->snapshot();
+    return statuses.empty() ? synnax::task::Status{} : statuses.back();
+}
+
+/// @brief returns the scopes in the data of status.
+synnax::arc::task::StatusData data_of(const synnax::task::Status &status) {
+    return synnax::arc::task::StatusData::parse(
+        x::json::Parser(
+            x::json::json(status.details.data.value_or(x::json::json::object_t{}))
+        )
+    );
+}
+}
+
+/// @brief it should show the stage that a running sequence is in.
+TEST(ArcScopeStatus, ShowsTheActiveStage) {
+    const auto r = scope_status::run(
+        R"(
+sequence main {
+    stage pressurize {
+        %pt% > 50 => next
+    }
+    stage hold {
+        %pt% > 80 => pressurize
+    }
+}
+%start% => main
+)",
+        {10, 60}
+    );
+    const auto &ctx = r.ctx;
+    // The flusher sends one status per window, so a change can wait a window.
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        scope_status::last(ctx).message,
+        "Running main › hold",
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(5)
+    );
+    const auto status = scope_status::last(ctx);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_TRUE(status.details.running);
+    const auto data = scope_status::data_of(status);
+    ASSERT_EQ(data.scopes.size(), 1);
+    EXPECT_EQ(data.scopes[0].path, (std::vector<std::string>{"main", "hold"}));
+    r.task->stop("stop", true);
+    const auto stopped = scope_status::last(ctx);
+    EXPECT_EQ(stopped.message, "Stopped task");
+    EXPECT_FALSE(stopped.details.data.has_value());
+}
+
+/// @brief it should show that the program is idle after its sequence ends.
+TEST(ArcScopeStatus, ShowsIdleAfterTheSequenceEnds) {
+    // The stage holds longer than the status window, so its status is sent before the
+    // end of the sequence.
+    const auto r = scope_status::run(
+        R"(
+import time
+
+sequence main {
+    stage pressurize {
+        time.wait(duration=1500ms) => next
+    }
+    0 -> %out%
+}
+%start% => main
+)",
+        {}
+    );
+    const auto &ctx = r.ctx;
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        scope_status::last(ctx).message,
+        "Running main › pressurize",
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(5)
+    );
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        scope_status::last(ctx).message,
+        "Idle",
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(5)
+    );
+    const auto status = scope_status::last(ctx);
+    EXPECT_TRUE(status.details.running);
+    EXPECT_TRUE(scope_status::data_of(status).scopes.empty());
+    // The writer thread and the status thread do not share an order.
+    ASSERT_EVENTUALLY_TRUE(
+        std::ranges::any_of(r.writer->writes->snapshot(), [&r](const auto &fr) {
+            return fr.contains(r.out);
+        })
+    );
+}
+
+/// @brief runs Arc programs that call exit. A mock streamer sends each value of the
+/// trigger channel in its own frame, and the task writes to the Core.
+class ArcExit : public ::testing::Test {
+protected:
+    std::shared_ptr<synnax::Synnax> client = std::make_shared<synnax::Synnax>(
+        new_test_client()
+    );
+    std::shared_ptr<task::MockContext> ctx = std::make_shared<task::MockContext>(
+        client
+    );
+    synnax::channel::Channel trig{
+        .name = make_unique_channel_name("exit_trig"),
+        .data_type = x::telem::UINT8_T,
+        .is_virtual = true,
+    };
+    synnax::channel::Channel out{
+        .name = make_unique_channel_name("exit_out"),
+        .data_type = x::telem::UINT8_T,
+        .is_virtual = true,
+    };
+    std::unique_ptr<arc::Task> task;
+
+    void SetUp() override {
+        ASSERT_NIL(this->client->channels.create(this->trig));
+        ASSERT_NIL(this->client->channels.create(this->out));
+    }
+
+    void TearDown() override {
+        if (this->task != nullptr) this->task->stop("test_stop", true);
+    }
+
+    /// @brief starts a task that runs src and reads values from the trigger channel.
+    /// A read_err fails the command streamer after the last value.
+    void start(
+        const std::string &src,
+        const std::vector<uint8_t> &values,
+        std::shared_ptr<pipeline::WriterFactory> writers = nullptr,
+        const x::errors::Error &read_err = x::errors::NIL
+    ) {
+        if (writers == nullptr)
+            writers = std::make_shared<pipeline::SynnaxWriterFactory>(this->client);
+        synnax::arc::AutomationArc prog{{.name = make_unique_channel_name("exit")}};
+        prog.source = synnax::arc::TextSource{
+            .text = ::arc::text::Text{.raw = "import program\n" + src}
+        };
+        ASSERT_NIL(create_automation(this->client, prog));
+        const auto rack = ASSERT_NIL_P(
+            this->client->racks.create(make_unique_channel_name("arc_exit_rack"))
+        );
+        synnax::task::Task meta{
+            .rack = rack.key,
+            .name = "arc_exit_test",
+            .type = "arc_runtime",
+        };
+        meta.config = nlohmann::json{{"arc_key", prog.key.to_string()}};
+        auto parser = x::json::Parser(meta.config);
+        auto cfg = ASSERT_NIL_P(arc::TaskConfig::parse(this->client, parser));
+        auto frames = std::make_shared<std::vector<x::telem::Frame>>();
+        // A source skips a series whose alignment is below the last one it read, so
+        // each value gets the next alignment.
+        for (std::uint32_t i = 0; i < values.size(); i++) {
+            auto series = x::telem::Series(values[i]);
+            series.alignment = x::telem::Alignment(1, i);
+            frames->emplace_back(this->trig.key, std::move(series));
+        }
+        // The streamer ends after the values, and its close returns read_err.
+        std::shared_ptr<std::vector<x::errors::Error>> read_errs;
+        if (read_err) {
+            read_errs = std::make_shared<std::vector<x::errors::Error>>(values.size());
+            read_errs->push_back(read_err);
+            frames->emplace_back();
+        }
+        this->task = ASSERT_NIL_P(
+            arc::Task::create(
+                meta,
+                this->ctx,
+                cfg,
+                test_keys(),
+                writers,
+                std::make_shared<pipeline::testutil::StreamerFactory>(
+                    std::vector<x::errors::Error>{},
+                    std::make_shared<std::vector<pipeline::testutil::StreamerConfig>>(
+                        std::vector{pipeline::testutil::StreamerConfig{
+                            frames,
+                            read_errs,
+                            read_err,
+                        }}
+                    )
+                )
+            )
+        );
+        this->task->start("test_start");
+    }
+
+    /// @brief returns the status that an exit call wrote, or null.
+    [[nodiscard]] std::shared_ptr<const synnax::task::Status> exited() const {
+        for (const auto &s: this->ctx->snapshot())
+            if (!s.details.running && s.description == EXIT_DESCRIPTION)
+                return std::make_shared<const synnax::task::Status>(s);
+        return nullptr;
+    }
+};
+
+/// @brief it should stop the task from a stage with the status that program.exit
+/// sets.
+TEST_F(ArcExit, StopsFromStage) {
+    this->start(
+        "sequence main {\n"
+        "    stage burn {\n"
+        "        " +
+            this->trig.name +
+            " == 2 => program.exit(message=\"Burn complete\", variant=\"info\")\n"
+            "    }\n"
+            "}\n" +
+            this->trig.name + " == 1 => main\n",
+        {1, 2}
+    );
+    ASSERT_EVENTUALLY_TRUE(this->exited() != nullptr);
+    const auto status = this->exited();
+    EXPECT_EQ(status->variant, synnax::status::VARIANT_INFO);
+    EXPECT_EQ(status->message, "Burn complete");
+    EXPECT_FALSE(this->task->stop("test_stop", false));
+}
+
+/// @brief it should stop the task from a step of a sequence.
+TEST_F(ArcExit, StopsFromSequenceStep) {
+    this->start(
+        "sequence main {\n"
+        "    stage hold {\n"
+        "        " +
+            this->trig.name +
+            " == 2 => next\n"
+            "    }\n"
+            "    program.exit(message=\"Sequence done\", variant=\"warning\")\n"
+            "}\n" +
+            this->trig.name + " == 1 => main\n",
+        {1, 2}
+    );
+    ASSERT_EVENTUALLY_TRUE(this->exited() != nullptr);
+    const auto status = this->exited();
+    EXPECT_EQ(status->variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(status->message, "Sequence done");
+}
+
+/// @brief it should skip a falsy value, write the outputs of the exiting cycle, then
+/// stop with the default status and release control of its channels.
+TEST_F(ArcExit, DeliversWritesThenReleasesControl) {
+    auto streamer = ASSERT_NIL_P(this->client->telem.open_streamer(
+        synnax::framer::StreamerConfig{.channels = {this->out.key}}
+    ));
+    this->start(
+        this->trig.name + " -> " + this->out.name + "\n" + this->trig.name +
+            " => program.exit()\n",
+        {0, 7}
+    );
+    std::vector<uint8_t> written;
+    while (written.size() < 2) {
+        auto fr = ASSERT_NIL_P(streamer.read());
+        if (fr.contains(this->out.key))
+            written.push_back(fr.at<uint8_t>(this->out.key, 0));
+    }
+    EXPECT_EQ(written, (std::vector<uint8_t>{0, 7}));
+    ASSERT_EVENTUALLY_TRUE(this->exited() != nullptr);
+    const auto status = this->exited();
+    EXPECT_EQ(status->variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(status->message, "Stopped task");
+    auto writer = ASSERT_NIL_P(this->client->telem.open_writer(
+        synnax::framer::WriterConfig{
+            .channels = {this->out.key},
+            .start = x::telem::TimeStamp::now(),
+            .authorities = {x::control::AUTHORITY_ABSOLUTE},
+            .subject = x::control::Subject{"exit_test_writer"},
+            .err_on_unauthorized = true,
+        }
+    ));
+    ASSERT_NIL(writer.close());
+    streamer.close_send();
+    ASSERT_NIL(streamer.close());
+}
+
+/// @brief it should start again after an exit, with no wait on the past exit thread.
+TEST_F(ArcExit, StartsAgainAfterExit) {
+    this->start(this->trig.name + " == 1 => program.exit()\n", {1});
+    ASSERT_EVENTUALLY_TRUE(this->exited() != nullptr);
+    const auto exits = this->ctx->snapshot().size();
+    synnax::task::Command start_cmd{.type = "start", .key = "exit_restart"};
+    x::breaker::Breaker breaker;
+    this->task->exec(start_cmd, breaker);
+    ASSERT_EVENTUALLY_TRUE([&] {
+        const auto statuses = this->ctx->snapshot();
+        for (size_t i = exits; i < statuses.size(); i++)
+            if (statuses[i].details.running) return true;
+        return false;
+    }());
+}
+
+/// @brief it should keep the error of a pipeline that fails while it writes the
+/// exiting cycle, and start again without a wait on the cancelled exit.
+TEST_F(ArcExit, PipelineErrorCancelsExit) {
+    auto writers = std::make_shared<pipeline::testutil::WriterFactory>(
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::vector<x::errors::Error>{},
+        std::vector<x::errors::Error>{
+            x::errors::Error(x::errors::VALIDATION, "rejected")
+        },
+        std::vector<int>{0}
+    );
+    this->start(
+        this->trig.name + " -> " + this->out.name + "\n" + this->trig.name +
+            " == 1 => program.exit()\n",
+        {1},
+        writers
+    );
+    ASSERT_EVENTUALLY_TRUE(
+        find_status_by_variant(this->ctx->snapshot(), synnax::status::VARIANT_ERROR) !=
+        nullptr
+    );
+    const auto exits = this->ctx->snapshot().size();
+    synnax::task::Command start_cmd{.type = "start", .key = "exit_error_restart"};
+    x::breaker::Breaker breaker;
+    this->task->exec(start_cmd, breaker);
+    EXPECT_EQ(this->exited(), nullptr);
+    ASSERT_EVENTUALLY_TRUE([&] {
+        const auto statuses = this->ctx->snapshot();
+        for (size_t i = exits; i < statuses.size(); i++)
+            if (statuses[i].details.running) return true;
+        return false;
+    }());
+}
+
+/// @brief it should keep an error of the command streamer as the final status of a
+/// later exit.
+TEST_F(ArcExit, KeepsStreamerErrorAfterExit) {
+    const std::string message = "Failed to stream commands to the Arc program";
+    this->start(
+        "import time\n"
+        "sequence main {\n"
+        "    stage hold {\n"
+        "        time.wait(duration=500ms) => next\n"
+        "    }\n"
+        "    program.exit(message=\"Done\", variant=\"info\")\n"
+        "}\n" +
+            this->trig.name + " == 1 => main\n",
+        {1},
+        nullptr,
+        x::errors::Error(x::errors::VALIDATION, "stream lost")
+    );
+    const auto stream_errors = [&] {
+        size_t n = 0;
+        for (const auto &s: this->ctx->snapshot())
+            if (s.variant == synnax::status::VARIANT_ERROR && s.message == message) n++;
+        return n;
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        this->exited() != nullptr || stream_errors() >= 2,
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    EXPECT_EQ(this->exited(), nullptr);
+    const auto last = this->ctx->snapshot().back();
+    EXPECT_EQ(last.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_FALSE(last.details.running);
+    EXPECT_EQ(last.message, message);
+    EXPECT_EQ(last.description, "stream lost");
+}
+
+/// @brief it should stop once, with the writer error as the final status, when the
+/// writer fails to close after an exit drains the outputs.
+TEST_F(ArcExit, WriterCloseErrorDuringExitStopsOnce) {
+    for (int i = 0; i < 30; i++) {
+        this->ctx = std::make_shared<task::MockContext>(this->client);
+        auto writers = std::make_shared<pipeline::testutil::WriterFactory>(
+            std::make_shared<x::sync::List<x::telem::Frame>>(),
+            std::vector<x::errors::Error>{},
+            std::vector<x::errors::Error>{
+                x::errors::Error(x::errors::VALIDATION, "close rejected")
+            }
+        );
+        this->start(
+            this->trig.name + " -> " + this->out.name + "\n" + this->trig.name +
+                " == 1 => program.exit()\n",
+            {1},
+            writers
+        );
+        ASSERT_EVENTUALLY_TRUE(
+            find_status_by_variant(
+                this->ctx->snapshot(),
+                synnax::status::VARIANT_ERROR
+            ) != nullptr
+        ) << "iteration "
+          << i;
+        EXPECT_FALSE(this->task->stop("test_stop", false)) << "iteration " << i;
+        const auto last = this->ctx->snapshot().back();
+        EXPECT_EQ(last.variant, synnax::status::VARIANT_ERROR) << "iteration " << i;
+        EXPECT_FALSE(last.details.running) << "iteration " << i;
+        EXPECT_EQ(last.description, "close rejected") << "iteration " << i;
+        this->task.reset();
+    }
+}
+
+/// @brief it should stop in one valid final state when a stop command races an exit
+/// call. The stop command's status always comes last, and the exit status, if any,
+/// comes before it. The spec cannot force the cancel branch of a pending exit.
+TEST_F(ArcExit, StopRacingExitEndsInOneValidState) {
+    for (int i = 0; i < 50; i++) {
+        this->ctx = std::make_shared<task::MockContext>(this->client);
+        this->start(this->trig.name + " == 1 => program.exit()\n", {1});
+        std::this_thread::sleep_for(std::chrono::microseconds(i * 100));
+        const auto key = "race_stop_" + std::to_string(i);
+        auto stopped = std::async(std::launch::async, [&] {
+            synnax::task::Command cmd{.type = "stop", .key = key};
+            x::breaker::Breaker breaker;
+            this->task->exec(cmd, breaker);
+        });
+        if (stopped.wait_for(std::chrono::seconds(10)) != std::future_status::ready) {
+            ADD_FAILURE() << "stop deadlocked on iteration " << i;
+            std::abort();
+        }
+        const auto statuses = this->ctx->snapshot();
+        ASSERT_FALSE(statuses.empty()) << "iteration " << i;
+        const auto &last = statuses.back();
+        EXPECT_EQ(last.details.cmd, key) << "iteration " << i;
+        EXPECT_FALSE(last.details.running) << "iteration " << i;
+        EXPECT_EQ(last.variant, synnax::status::VARIANT_SUCCESS) << "iteration " << i;
+        EXPECT_EQ(last.message, "Stopped task") << "iteration " << i;
+        EXPECT_NE(last.description, EXIT_DESCRIPTION) << "iteration " << i;
+        size_t exits = 0;
+        for (const auto &s: statuses) {
+            EXPECT_NE(s.variant, synnax::status::VARIANT_ERROR) << "iteration " << i;
+            if (s.description == EXIT_DESCRIPTION) exits++;
+        }
+        EXPECT_LE(exits, 1) << "iteration " << i;
+        this->task.reset();
+    }
+}
+
+/// @brief it should report an unknown variant as an error.
+TEST(ArcExitStatus, UnknownVariantIsError) {
+    const auto s = exit_status({.message = "", .variant = "bogus"});
+    EXPECT_EQ(s.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(s.message, "Stopped task");
+    EXPECT_EQ(
+        s.description,
+        "The program stopped the task with the unknown variant \"bogus\"."
+    );
+}
+
+/// @brief it should keep a known variant and default an empty one to success.
+TEST(ArcExitStatus, KnownAndEmptyVariants) {
+    EXPECT_EQ(
+        exit_status({.message = "m", .variant = "warning"}).variant,
+        synnax::status::VARIANT_WARNING
+    );
+    const auto s = exit_status({});
+    EXPECT_EQ(s.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(s.description, EXIT_DESCRIPTION);
+}
+
+namespace blocked_writes {
+/// @brief returns a program that writes the data channel, and so its index, only after
+/// an hour. header goes after the import, and body at the end.
+std::string no_write(const std::string &header = "", const std::string &body = "") {
+    return "import time\n" + header +
+           "func write_cmd() {\n    %cmd% = 1\n}\n"
+           "time.wait(duration=1h) -> write_cmd()\n" +
+           body;
+}
+
+/// @brief an Arc task that writes an index and a data channel, or one virtual channel,
+/// and another writer that can control them.
+struct Run {
+    std::shared_ptr<synnax::Synnax> client;
+    synnax::channel::Channel idx;
+    synnax::channel::Channel cmd;
+    std::unique_ptr<synnax::framer::Writer> holder;
+    std::shared_ptr<control::States> states;
+    std::shared_ptr<task::MockContext> ctx;
+    std::unique_ptr<arc::Task> task;
+
+    /// @brief returns the channels that the task writes.
+    [[nodiscard]] std::vector<synnax::channel::Key> keys() const {
+        if (this->cmd.is_virtual) return {this->cmd.key};
+        return {this->idx.key, this->cmd.key};
+    }
+
+    /// @brief reads the control state of the Core into states, as the stream of
+    /// control updates does in the Driver.
+    void read_control() const {
+        this->states->set(ASSERT_NIL_P(this->client->control.retrieve(this->keys())));
+    }
+
+    /// @brief opens a writer named "Schematic 1" on the channels at authority.
+    void open_holder(const x::control::Authority authority) {
+        this->holder = std::make_unique<synnax::framer::Writer>(
+            ASSERT_NIL_P(this->client->telem.open_writer(
+                synnax::framer::WriterConfig{
+                    .channels = this->keys(),
+                    .authorities = {authority},
+                    .subject = x::control::Subject{
+                        .key = "holder",
+                        .name = "Schematic 1",
+                    },
+                }
+            ))
+        );
+    }
+
+    [[nodiscard]] synnax::task::Status last() const {
+        const auto statuses = this->ctx->snapshot();
+        return statuses.empty() ? synnax::task::Status{} : statuses.back();
+    }
+
+    [[nodiscard]] long warnings() const {
+        return std::ranges::count_if(this->ctx->snapshot(), [](const auto &s) {
+            return s.message == "Writes blocked";
+        });
+    }
+
+    /// @brief returns the description of a warning for holder at authority on each
+    /// channel.
+    [[nodiscard]] std::string blocked_by(
+        const std::string &holder,
+        const int idx_auth,
+        const int cmd_auth
+    ) const {
+        return holder + " controls " + this->idx.name + "[" + std::to_string(idx_auth) +
+               "], " + this->cmd.name + "[" + std::to_string(cmd_auth) +
+               "]. Release these channels or raise the authority of the task.";
+    }
+
+    /// @brief waits for the last status to have message.
+    void wait_for(const std::string &message) const {
+        ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+            this->last().message,
+            message,
+            std::chrono::seconds(5),
+            std::chrono::milliseconds(5)
+        );
+    }
+};
+
+/// @brief starts an Arc task that runs source, in which %cmd% names the data channel.
+/// With a holder authority, another writer takes the channels at that authority first.
+/// The task writes at absolute authority unless source declares another. A virtual
+/// task writes one virtual channel instead of an index and a data channel.
+void start(
+    Run &r,
+    const std::string &source,
+    const std::optional<x::control::Authority> holder_authority =
+        x::control::AUTHORITY_ABSOLUTE,
+    const bool is_virtual = false
+) {
+    r.client = std::make_shared<synnax::Synnax>(new_test_client());
+    if (is_virtual) {
+        r.cmd = synnax::channel::Channel{
+            .name = make_unique_channel_name("blocked_cmd"),
+            .data_type = x::telem::INT64_T,
+            .is_virtual = true,
+        };
+        ASSERT_NIL(r.client->channels.create(r.cmd));
+    } else {
+        r.idx = ASSERT_NIL_P(r.client->channels.create(
+            make_unique_channel_name("blocked_idx"),
+            x::telem::TIMESTAMP_T,
+            0,
+            true
+        ));
+        r.cmd = ASSERT_NIL_P(r.client->channels.create(
+            make_unique_channel_name("blocked_cmd"),
+            x::telem::INT64_T,
+            r.idx.key,
+            false
+        ));
+    }
+    if (holder_authority.has_value()) {
+        ASSERT_NO_FATAL_FAILURE(r.open_holder(*holder_authority));
+    }
+    synnax::arc::AutomationArc prog{{.name = make_unique_channel_name("blocked")}};
+    prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = scope_status::replace(source, "%cmd%", r.cmd.name)
+        }
+    };
+    ASSERT_NIL(create_automation(r.client, prog));
+    auto rack = ASSERT_NIL_P(
+        r.client->racks.create(make_unique_channel_name("blocked_rack"))
+    );
+    synnax::task::Task meta{
+        .rack = rack.key,
+        .name = "blocked_arc",
+        .type = "arc_runtime",
+    };
+    meta.config = nlohmann::json{{"arc_key", prog.key.to_string()}};
+    auto parser = x::json::Parser(meta.config);
+    auto cfg = ASSERT_NIL_P(arc::TaskConfig::parse(r.client, parser));
+    r.states = std::make_shared<control::States>();
+    r.read_control();
+    r.ctx = std::make_shared<task::MockContext>(
+        r.client,
+        ::driver::outbox::testutil::open(r.client->statuses),
+        r.states
+    );
+    r.task = ASSERT_NIL_P(
+        arc::Task::create(
+            meta,
+            r.ctx,
+            cfg,
+            test_keys(),
+            std::make_shared<bypass::pipeline::WriterFactory>(
+                std::make_shared<pipeline::SynnaxWriterFactory>(r.client),
+                std::make_shared<bypass::Bus>(),
+                r.states,
+                0,
+                [client = r.client](
+                    const std::vector<synnax::channel::Key> &keys,
+                    const std::shared_ptr<freighter::Canceler> &canceler
+                ) { return client->channels.retrieve(keys, canceler); }
+            ),
+            pipeline::testutil::simple_streamer_factory(
+                {},
+                std::make_shared<std::vector<x::telem::Frame>>()
+            )
+        )
+    );
+    r.task->start("start");
+}
+}
+
+/// @brief it should warn while another writer at equal authority controls the channels
+/// of the task, and clear the warning when that writer releases control.
+TEST(ArcBlockedWrites, WarnsUntilTheTaskGetsControl) {
+    blocked_writes::Run r;
+    ASSERT_NO_FATAL_FAILURE(
+        blocked_writes::start(
+            r,
+            "func write_cmd() {\n    %cmd% = 1\n}\ninterval(period=20ms) -> write_cmd()\n"
+        )
+    );
+    ASSERT_NO_FATAL_FAILURE(r.wait_for("Writes blocked"));
+    const auto blocked = r.last();
+    EXPECT_EQ(blocked.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_TRUE(blocked.details.running);
+    EXPECT_EQ(blocked.description, r.blocked_by("Schematic 1", 255, 255));
+    EXPECT_EQ(r.warnings(), 1);
+
+    ASSERT_NIL(r.holder->close());
+    r.read_control();
+    ASSERT_NO_FATAL_FAILURE(r.wait_for("Started task"));
+    EXPECT_EQ(r.last().variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(r.warnings(), 1);
+    r.task->stop("stop", true);
+}
+
+/// @brief it should warn at start, before any write, when another writer already
+/// controls the channels of the task.
+TEST(ArcBlockedWrites, WarnsAtStartBeforeAWrite) {
+    blocked_writes::Run r;
+    ASSERT_NO_FATAL_FAILURE(blocked_writes::start(r, blocked_writes::no_write()));
+    ASSERT_NO_FATAL_FAILURE(r.wait_for("Writes blocked"));
+    EXPECT_TRUE(r.last().details.running);
+    EXPECT_EQ(r.last().description, r.blocked_by("Schematic 1", 255, 255));
+    EXPECT_EQ(r.warnings(), 1);
+    r.task->stop("stop", true);
+}
+
+/// @brief it should warn when another writer takes control while the task runs, with
+/// no write from the task.
+TEST(ArcBlockedWrites, WarnsWhenAnotherWriterTakesControl) {
+    blocked_writes::Run r;
+    ASSERT_NO_FATAL_FAILURE(
+        blocked_writes::start(
+            r,
+            blocked_writes::no_write("authority 100\n"),
+            std::nullopt
+        )
+    );
+    ASSERT_NO_FATAL_FAILURE(r.wait_for("Started task"));
+    ASSERT_NO_FATAL_FAILURE(r.open_holder(200));
+    r.read_control();
+    ASSERT_NO_FATAL_FAILURE(r.wait_for("Writes blocked"));
+    EXPECT_EQ(r.last().description, r.blocked_by("Schematic 1", 200, 200));
+    r.task->stop("stop", true);
+}
+
+/// @brief it should update the warning when the task gets control of one channel and
+/// another writer keeps the other.
+TEST(ArcBlockedWrites, UpdatesWhenOneChannelClears) {
+    blocked_writes::Run r;
+    ASSERT_NO_FATAL_FAILURE(blocked_writes::start(r, blocked_writes::no_write()));
+    ASSERT_NO_FATAL_FAILURE(r.wait_for("Writes blocked"));
+    ASSERT_NIL(r.holder->set_authority(r.idx.key, 100));
+    r.read_control();
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        r.last().description,
+        "Schematic 1 controls " + r.cmd.name +
+            "[255]. Release these channels or raise the authority of the task.",
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(5)
+    );
+    EXPECT_EQ(r.last().message, "Writes blocked");
+    EXPECT_EQ(r.warnings(), 2);
+    r.task->stop("stop", true);
+}
+
+/// @brief it should clear the warning when the task stops, so a later start that is
+/// not blocked shows no warning.
+TEST(ArcBlockedWrites, StopClearsTheWarning) {
+    blocked_writes::Run r;
+    ASSERT_NO_FATAL_FAILURE(blocked_writes::start(r, blocked_writes::no_write()));
+    ASSERT_NO_FATAL_FAILURE(r.wait_for("Writes blocked"));
+    r.task->stop("stop", true);
+    ASSERT_NO_FATAL_FAILURE(r.wait_for("Stopped task"));
+    EXPECT_FALSE(r.last().details.running);
+
+    ASSERT_NIL(r.holder->close());
+    r.read_control();
+    r.task->start("start");
+    ASSERT_NO_FATAL_FAILURE(r.wait_for("Started task"));
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    EXPECT_EQ(r.last().variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(r.warnings(), 1);
+    r.task->stop("stop", true);
+}
+
+/// @brief it should clear the warning when the program raises its authority above the
+/// holder, with no update from the Core.
+TEST(ArcBlockedWrites, ClearsWhenTheTaskRaisesItsAuthority) {
+    blocked_writes::Run r;
+    ASSERT_NO_FATAL_FAILURE(
+        blocked_writes::start(
+            r,
+            blocked_writes::no_write(
+                "authority 100\n",
+                "time.wait(duration=500ms) -> set_authority(value=200)\n"
+            ),
+            150
+        )
+    );
+    ASSERT_NO_FATAL_FAILURE(r.wait_for("Writes blocked"));
+    EXPECT_EQ(r.last().description, r.blocked_by("Schematic 1", 150, 150));
+    ASSERT_NO_FATAL_FAILURE(r.wait_for("Started task"));
+    EXPECT_EQ(r.last().variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_TRUE(r.last().details.running);
+    EXPECT_EQ(r.warnings(), 1);
+    r.task->stop("stop", true);
+}
+
+/// @brief it should not warn when the task opens above the authority of the holder,
+/// since the Core gives it control at once.
+TEST(ArcBlockedWrites, NoWarningAboveTheHolder) {
+    blocked_writes::Run r;
+    ASSERT_NO_FATAL_FAILURE(
+        blocked_writes::start(
+            r,
+            "func write_cmd() {\n    %cmd% = 1\n}\ninterval(period=20ms) -> write_cmd()\n",
+            100
+        )
+    );
+    ASSERT_EVENTUALLY_EQ(r.last().message, std::string("Started task"));
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    EXPECT_EQ(r.warnings(), 0);
+    EXPECT_EQ(r.last().variant, synnax::status::VARIANT_SUCCESS);
+    r.task->stop("stop", true);
+}
+
+/// @brief it should not warn when another writer at equal authority holds a virtual
+/// channel of the task, since the Core lets both writers write a shared channel.
+TEST(ArcBlockedWrites, NoWarningForAnEqualHolderOfAVirtualChannel) {
+    blocked_writes::Run r;
+    ASSERT_NO_FATAL_FAILURE(
+        blocked_writes::start(r, blocked_writes::no_write("authority 100\n"), 100, true)
+    );
+    ASSERT_NO_FATAL_FAILURE(r.wait_for("Started task"));
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    EXPECT_EQ(r.warnings(), 0);
+    EXPECT_EQ(r.last().variant, synnax::status::VARIANT_SUCCESS);
+    r.task->stop("stop", true);
+}
+
+/// @brief opens streamers through another factory, except while down, when the Core is
+/// unreachable.
+class SwitchedStreamerFactory final : public pipeline::StreamerFactory {
+    std::shared_ptr<pipeline::StreamerFactory> factory;
+
+public:
+    std::atomic<bool> down = true;
+
+    explicit SwitchedStreamerFactory(
+        std::shared_ptr<pipeline::StreamerFactory> factory
+    ):
+        factory(std::move(factory)) {}
+
+    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
+        const synnax::framer::StreamerConfig config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
+        if (this->down) return {nullptr, freighter::UNREACHABLE};
+        return this->factory->open_streamer(config, canceler);
+    }
+};
+
+/// @brief opens a control streamer that rejects every channel set and fails its read
+/// once fail is set, and then streamers that accept every channel set. Each streamer
+/// reads the frames that push queues.
+class RejectingStreamerFactory final : public pipeline::StreamerFactory {
+    class Streamer final : public pipeline::Streamer {
+        RejectingStreamerFactory &factory;
+        bool rejects;
+        std::atomic<bool> closed = false;
+
+    public:
+        Streamer(RejectingStreamerFactory &factory, const bool rejects):
+            factory(factory), rejects(rejects) {}
+
+        std::pair<x::telem::Frame, x::errors::Error> read() override {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            if (this->closed) return {x::telem::Frame{}, freighter::STREAM_CLOSED};
+            if (this->rejects && this->factory.fail)
+                return {x::telem::Frame{}, freighter::UNREACHABLE};
+            std::lock_guard lock(this->factory.mu);
+            if (this->factory.frames.empty())
+                return {x::telem::Frame{}, x::errors::NIL};
+            auto fr = std::move(this->factory.frames.front());
+            this->factory.frames.erase(this->factory.frames.begin());
+            return {std::move(fr), x::errors::NIL};
+        }
+
+        x::errors::Error close() override {
+            return this->rejects ? freighter::UNREACHABLE : x::errors::NIL;
+        }
+
+        void close_send() override { this->closed = true; }
+
+        x::errors::Error
+        set_channels(const std::vector<synnax::channel::Key> &channels) override {
+            if (this->rejects) return freighter::UNREACHABLE;
+            this->factory.sets->push(channels);
+            return x::errors::NIL;
+        }
+    };
+
+    std::mutex mu;
+    std::vector<x::telem::Frame> frames;
+
+public:
+    std::atomic<int> opens = 0;
+    std::atomic<bool> fail = false;
+
+    void push(x::telem::Frame frame) {
+        std::lock_guard lock(this->mu);
+        this->frames.push_back(std::move(frame));
+    }
+    std::shared_ptr<pipeline::testutil::ChannelSets>
+        sets = std::make_shared<pipeline::testutil::ChannelSets>();
+
+    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        return {std::make_unique<Streamer>(*this, ++this->opens == 1), x::errors::NIL};
+    }
+};
+
+/// @brief opens control streamers that read the frames that push queues, each in a new
+/// alignment domain. Once hold is called, the next channel set waits for release and
+/// returns its error.
+class HeldSetStreamerFactory final : public pipeline::StreamerFactory {
+    class Streamer final : public pipeline::Streamer {
+        HeldSetStreamerFactory &factory;
+        std::atomic<bool> closed = false;
+
+    public:
+        explicit Streamer(HeldSetStreamerFactory &factory): factory(factory) {}
+
+        std::pair<x::telem::Frame, x::errors::Error> read() override {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            if (this->closed) return {x::telem::Frame{}, freighter::STREAM_CLOSED};
+            std::lock_guard lock(this->factory.mu);
+            if (this->factory.frames.empty())
+                return {x::telem::Frame{}, x::errors::NIL};
+            auto fr = std::move(this->factory.frames.front());
+            this->factory.frames.erase(this->factory.frames.begin());
+            return {std::move(fr), x::errors::NIL};
+        }
+
+        x::errors::Error close() override { return x::errors::NIL; }
+
+        void close_send() override { this->closed = true; }
+
+        x::errors::Error
+        set_channels(const std::vector<synnax::channel::Key> &channels) override {
+            std::unique_lock lock(this->factory.mu);
+            this->factory.sets.push_back(channels);
+            if (!this->factory.holding) return x::errors::NIL;
+            while (!this->factory.released.has_value())
+                this->factory.cv.wait(lock);
+            const auto err = *this->factory.released;
+            this->factory.holding = false;
+            this->factory.released.reset();
+            return err;
+        }
+    };
+
+    mutable std::mutex mu;
+    std::condition_variable cv;
+    std::vector<x::telem::Frame> frames;
+    std::vector<std::vector<synnax::channel::Key>> sets;
+    bool holding = false;
+    std::optional<x::errors::Error> released;
+    std::uint32_t domain = 0;
+
+public:
+    void push(x::telem::Frame frame) {
+        std::lock_guard lock(this->mu);
+        ++this->domain;
+        for (size_t i = 0; i < frame.size(); i++)
+            frame.series->at(i).alignment = x::telem::Alignment(this->domain, 0);
+        this->frames.push_back(std::move(frame));
+    }
+
+    /// @brief makes the next channel set wait for release.
+    void hold() {
+        std::lock_guard lock(this->mu);
+        this->holding = true;
+    }
+
+    /// @brief ends the held channel set with err.
+    void release(const x::errors::Error &err) {
+        {
+            std::lock_guard lock(this->mu);
+            this->released = err;
+        }
+        this->cv.notify_all();
+    }
+
+    /// @returns true if a channel set asked for channels.
+    [[nodiscard]] bool set_to(const std::vector<synnax::channel::Key> &channels) const {
+        std::lock_guard lock(this->mu);
+        return std::ranges::find(this->sets, channels) != this->sets.end();
+    }
+
+    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        return {std::make_unique<Streamer>(*this), x::errors::NIL};
+    }
+};
+
+/// @brief runs Arc tasks whose Core streamer is always unreachable, so their input
+/// comes only from the bypass bus.
+class OutageTest : public ::testing::Test {
+protected:
+    std::shared_ptr<synnax::Synnax> client;
+    std::shared_ptr<bypass::Bus> bus;
+    std::shared_ptr<pipeline::testutil::WriterFactory> mock_writer;
+    std::shared_ptr<pipeline::testutil::StreamerFactory> unreachable;
+    std::shared_ptr<task::MockContext> ctx;
+
+    void SetUp() override {
+        this->client = std::make_shared<synnax::Synnax>(new_test_client());
+        this->bus = std::make_shared<bypass::Bus>();
+        this->mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
+        this->unreachable = std::make_shared<pipeline::testutil::StreamerFactory>(
+            std::vector(10000, freighter::UNREACHABLE),
+            std::make_shared<std::vector<pipeline::testutil::StreamerConfig>>(
+                std::vector<pipeline::testutil::StreamerConfig>{
+                    {std::make_shared<std::vector<x::telem::Frame>>(),
+                     {},
+                     x::errors::NIL}
+                }
+            )
+        );
+        this->ctx = std::make_shared<task::MockContext>(this->client);
+    }
+
+    /// @brief creates a virtual channel.
+    [[nodiscard]] synnax::channel::Channel
+    create_channel(const std::string &name, const x::telem::DataType &data_type) const {
+        return ASSERT_NIL_P(
+            this->client->channels.create(make_unique_channel_name(name), data_type)
+        );
+    }
+
+    /// @brief creates a calculated float32 channel that returns expression.
+    [[nodiscard]] synnax::channel::Channel
+    create_calculated(const std::string &name, const std::string &expression) const {
+        synnax::channel::Channel ch{
+            .name = make_unique_channel_name(name),
+            .data_type = x::telem::FLOAT32_T,
+            .is_virtual = true,
+            .expression = "return " + expression,
+        };
+        EXPECT_NIL(this->client->channels.create(ch));
+        return ch;
+    }
+
+    /// @brief creates a task that runs source and reads inputs from the bus.
+    [[nodiscard]] std::unique_ptr<arc::Task> create_task(
+        const std::string &source,
+        const std::vector<synnax::channel::Key> &inputs,
+        const std::int64_t loop_budget = ::arc::runtime::wasm::DEFAULT_LOOP_BUDGET,
+        std::shared_ptr<pipeline::StreamerFactory> watch_factory = nullptr,
+        std::shared_ptr<pipeline::StreamerFactory> control_factory = nullptr
+    ) const {
+        synnax::arc::AutomationArc arc_prog{
+            {.name = make_unique_channel_name("outage_test")}
+        };
+        arc_prog.source = synnax::arc::TextSource{
+            .text = ::arc::text::Text{.raw = source}
+        };
+        EXPECT_NIL(create_automation(this->client, arc_prog));
+        const auto rack = ASSERT_NIL_P(
+            this->client->racks.create(make_unique_channel_name("arc_outage_rack"))
+        );
+        synnax::task::Task task_meta{
+            .rack = rack.key,
+            .name = "arc_outage_test",
+            .type = "arc_runtime",
+        };
+        task_meta.config = nlohmann::json{{"arc_key", arc_prog.key.to_string()}};
+        auto parser = x::json::Parser(task_meta.config);
+        auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(this->client, parser));
+        task_cfg.loop_budget = loop_budget;
+        this->bus->register_channels(
+            ASSERT_NIL_P(this->client->channels.retrieve(inputs))
+        );
+        if (control_factory == nullptr)
+            control_factory = std::make_shared<bypass::pipeline::StreamerFactory>(
+                this->unreachable,
+                this->bus,
+                x::control::Subject{},
+                x::breaker::Config{
+                    .name = "arc_test",
+                    .base_interval = x::telem::MILLISECOND,
+                    .max_retries = 2,
+                    .scale = 1,
+                    .max_interval = x::telem::MILLISECOND,
+                }
+            );
+        return ASSERT_NIL_P(
+            arc::Task::create(
+                task_meta,
+                this->ctx,
+                task_cfg,
+                test_keys(),
+                std::make_shared<bypass::pipeline::WriterFactory>(
+                    this->mock_writer,
+                    this->bus,
+                    std::make_shared<control::States>(),
+                    0,
+                    [client = this->client](
+                        const std::vector<synnax::channel::Key> &keys,
+                        const std::shared_ptr<freighter::Canceler> &canceler
+                    ) { return client->channels.retrieve(keys, canceler); }
+                ),
+                std::move(control_factory),
+                nullptr,
+                std::move(watch_factory)
+            )
+        );
+    }
+
+    /// @brief sends body to the Core's HTTP API at path, as the test user. The C++
+    /// client cannot edit or delete a channel.
+    static void post(const std::string &path, const nlohmann::json &body) {
+        const auto cfg = test_client_config();
+        httplib::Client http(cfg.host, cfg.port);
+        const httplib::Headers accept{{"Accept", "application/json"}};
+        const auto login = http.Post(
+            "/api/v1/auth/session/create",
+            accept,
+            nlohmann::json{
+                {"proof",
+                 {{"method", "password"},
+                  {"username", cfg.username},
+                  {"password", cfg.password}}}
+            }.dump(),
+            "application/json"
+        );
+        ASSERT_TRUE(login);
+        ASSERT_EQ(login->status, 200) << login->body;
+        auto headers = accept;
+        headers.emplace(
+            "Authorization",
+            "Bearer " +
+                nlohmann::json::parse(login->body).at("token").get<std::string>()
+        );
+        const auto
+            res = http.Post("/api/v1" + path, headers, body.dump(), "application/json");
+        ASSERT_TRUE(res);
+        ASSERT_EQ(res->status, 200) << res->body;
+    }
+
+    /// @brief applies action to the channel ch.
+    static void dispatch(const synnax::channel::Channel &ch, nlohmann::json action) {
+        post(
+            "/channel/dispatch",
+            {{"key", ch.key}, {"actions", nlohmann::json::array({std::move(action)})}}
+        );
+    }
+
+    /// @brief sets the expression of the calculated channel ch.
+    static void
+    set_expression(const synnax::channel::Channel &ch, const std::string &expression) {
+        nlohmann::json set = {
+            {"path", nlohmann::json::array({"expression"})},
+            {"value", "return " + expression},
+        };
+        dispatch(ch, {{"type", "set"}, {"set", std::move(set)}});
+    }
+
+    /// @brief returns the message of the first warning that the task sent, or an
+    /// empty string.
+    [[nodiscard]] std::string warning() const {
+        auto statuses = this->ctx->snapshot();
+        const auto found = find_status_by_variant(
+            statuses,
+            synnax::status::VARIANT_WARNING
+        );
+        return found == nullptr ? "" : found->message;
+    }
+
+    /// @returns the number of warnings with message that the task sent.
+    [[nodiscard]] std::size_t warnings(const std::string &message) const {
+        const auto statuses = this->ctx->snapshot();
+        return std::ranges::count_if(statuses, [&](const auto &status) {
+            return status.variant == synnax::status::VARIANT_WARNING &&
+                   status.message == message;
+        });
+    }
+
+    /// @brief starts task and waits until its streamer reads the bus.
+    void start(arc::Task &task) const {
+        const auto opens = this->unreachable->streamer_opens.load();
+        task.start("test_start");
+        ASSERT_EVENTUALLY_GE(this->unreachable->streamer_opens.load(), opens + 5);
+    }
+
+    /// @brief publishes a single sample of key to the bus.
+    template<typename T>
+    void publish(const synnax::channel::Key key, const T value) const {
+        this->bus->publish(x::telem::Frame(key, x::telem::Series(value)));
+    }
+
+    /// @brief returns true if the task wrote value to key.
+    template<typename T>
+    [[nodiscard]] bool wrote(const synnax::channel::Key key, const T value) const {
+        return std::ranges::any_of(
+            this->mock_writer->writes->snapshot(),
+            [&](const auto &fr) {
+                return fr.contains(key) && fr.template at<T>(key, 0) == value;
+            }
+        );
+    }
+};
+
+/// @brief it should move a stage on a calculated channel that it computes from base
+/// inputs while the Core is unreachable.
+TEST_F(OutageTest, MovesStageOnCalculatedChannel) {
+    const auto start = this->create_channel("start", x::telem::UINT8_T);
+    const auto pressure = this->create_channel("pressure", x::telem::FLOAT32_T);
+    const auto valve = this->create_channel("valve", x::telem::INT64_T);
+    const auto doubled = this->create_calculated("doubled", pressure.name + " * 2");
+    const auto task = this->create_task(
+        "sequence main {\n"
+        "    stage pressurize {\n"
+        "        1 -> " +
+            valve.name + "\n        " + doubled.name + " -> " + doubled.name +
+            " > 50 => next\n"
+            "    }\n"
+            "    stage idle {\n"
+            "        0 -> " +
+            valve.name + "\n    }\n}\n" + start.name + " => main\n",
+        {start.key, pressure.key}
+    );
+    this->start(*task);
+    this->publish(start.key, static_cast<uint8_t>(1));
+    ASSERT_EVENTUALLY_TRUE(this->wrote(valve.key, int64_t{1}));
+    this->publish(pressure.key, 10.0f);
+    this->publish(pressure.key, 30.0f);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(valve.key, int64_t{0}));
     task->stop("test_stop", true);
 }
 
+/// @brief it should compute a calculated channel only from inputs read since the last
+/// start.
+TEST_F(OutageTest, RestartClearsCalculations) {
+    const auto a = this->create_channel("a", x::telem::FLOAT32_T);
+    const auto b = this->create_channel("b", x::telem::FLOAT32_T);
+    const auto out = this->create_channel("out", x::telem::FLOAT32_T);
+    const auto sum = this->create_calculated("sum", a.name + " + " + b.name);
+    const auto task = this->create_task(sum.name + " -> " + out.name, {a.key, b.key});
+    this->start(*task);
+    this->publish(a.key, 40.0f);
+    this->publish(b.key, 5.0f);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 45.0f));
+    task->stop("test_stop", true);
+    this->start(*task);
+    this->publish(b.key, 20.0f);
+    this->publish(a.key, 1.0f);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 21.0f));
+    ASSERT_FALSE(this->wrote(out.key, 60.0f));
+    task->stop("test_stop", true);
+}
+
+/// @brief it should warn and keep running when a calculation fails.
+TEST_F(OutageTest, WarnsOnFailedCalculation) {
+    const auto a = this->create_channel("a", x::telem::FLOAT32_T);
+    const auto out = this->create_channel("out", x::telem::FLOAT32_T);
+    const auto doubled = this->create_calculated("doubled", a.name + " * 2");
+    const auto task = this->create_task(doubled.name + " -> " + out.name, {a.key}, 1);
+    this->start(*task);
+    this->publish(a.key, 1.0f);
+    ASSERT_EVENTUALLY_TRUE([&] {
+        auto statuses = this->ctx->snapshot();
+        return find_status_by_variant(statuses, synnax::status::VARIANT_WARNING) !=
+               nullptr;
+    }());
+    auto statuses = this->ctx->snapshot();
+    const auto warning = find_status_by_variant(
+        statuses,
+        synnax::status::VARIANT_WARNING
+    );
+    expect_status(*warning, synnax::status::VARIANT_WARNING, true);
+    EXPECT_EQ(warning->message, "Failed to run calculation");
+    EXPECT_EQ(find_status_by_variant(statuses, synnax::status::VARIANT_ERROR), nullptr);
+    task->stop("test_stop", true);
+}
+
+/// @brief it should compute calculations after two stops that run at once.
+TEST_F(OutageTest, ComputesAfterConcurrentStops) {
+    const auto a = this->create_channel("a", x::telem::FLOAT32_T);
+    const auto out = this->create_channel("out", x::telem::FLOAT32_T);
+    const auto doubled = this->create_calculated("doubled", a.name + " * 2");
+    const auto task = this->create_task(doubled.name + " -> " + out.name, {a.key});
+    this->start(*task);
+    this->publish(a.key, 1.0f);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 2.0f));
+    std::thread other([&] { task->stop("", true); });
+    task->stop("test_stop", true);
+    other.join();
+    this->start(*task);
+    this->publish(a.key, 3.0f);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 6.0f));
+    task->stop("test_stop", true);
+}
+
+/// @brief it should apply an edit of a calculated channel's expression while the task
+/// runs, and keep the state of the Arc.
+TEST_F(OutageTest, ReloadsEditedExpression) {
+    const auto start = this->create_channel("start", x::telem::UINT8_T);
+    const auto pressure = this->create_channel("pressure", x::telem::FLOAT32_T);
+    const auto valve = this->create_channel("valve", x::telem::INT64_T);
+    const auto scaled = this->create_calculated("scaled", pressure.name + " * 2");
+    const auto task = this->create_task(
+        "sequence main {\n"
+        "    stage pressurize {\n"
+        "        1 -> " +
+            valve.name + "\n        " + scaled.name + " -> " + scaled.name +
+            " > 50 => next\n"
+            "    }\n"
+            "    stage idle {\n"
+            "        0 -> " +
+            valve.name + "\n    }\n}\n" + start.name + " => main\n",
+        {start.key, pressure.key}
+    );
+    this->start(*task);
+    this->publish(start.key, static_cast<uint8_t>(1));
+    ASSERT_EVENTUALLY_TRUE(this->wrote(valve.key, int64_t{1}));
+    this->publish(pressure.key, 6.0f);
+    this->set_expression(scaled, pressure.name + " * 10");
+    // The sequence leaves its first stage only if the runtime kept its state.
+    ASSERT_EVENTUALLY_TRUE([&] {
+        this->publish(pressure.key, 6.0f);
+        return this->wrote(valve.key, int64_t{0});
+    }());
+    task->stop("test_stop", true);
+}
+
+/// @brief it should apply an edit of a nested calculated channel that changes the
+/// channels the task streams.
+TEST_F(OutageTest, ReloadsEditedNestedCalculation) {
+    const auto a = this->create_channel("a", x::telem::FLOAT32_T);
+    const auto b = this->create_channel("b", x::telem::FLOAT32_T);
+    const auto out = this->create_channel("out", x::telem::FLOAT32_T);
+    const auto inner = this->create_calculated("inner", a.name + " * 2");
+    const auto outer = this->create_calculated("outer", inner.name + " + 1");
+    const auto task = this->create_task(outer.name + " -> " + out.name, {a.key, b.key});
+    this->start(*task);
+    this->publish(a.key, 1.0f);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 3.0f));
+    this->set_expression(inner, b.name + " * 3");
+    ASSERT_EVENTUALLY_TRUE([&] {
+        this->publish(b.key, 2.0f);
+        return this->wrote(out.key, 7.0f);
+    }());
+    task->stop("test_stop", true);
+}
+
+/// @brief it should stream a calculated channel that reads a deleted one, instead of
+/// computing it, as the Core cannot compute it either, and compute it again once a
+/// nested channel is fixed.
+TEST_F(OutageTest, StreamsCalculationOfDeletedChannel) {
+    const auto a = this->create_channel("a", x::telem::FLOAT32_T);
+    const auto out = this->create_channel("out", x::telem::FLOAT32_T);
+    const auto inner = this->create_calculated("inner", a.name + " * 2");
+    const auto middle = this->create_calculated("middle", inner.name + " * 1");
+    const auto outer = this->create_calculated("outer", middle.name + " + 1");
+    const auto task = this->create_task(
+        outer.name + " -> " + out.name,
+        {a.key, outer.key, outer.index}
+    );
+    this->start(*task);
+    this->publish(a.key, 1.0f);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 3.0f));
+    this->post("/channel/delete", {{"keys", nlohmann::json::array({inner.key})}});
+    ASSERT_EVENTUALLY_TRUE([&] {
+        x::telem::Frame frame(2);
+        frame.emplace(outer.index, x::telem::Series(x::telem::TimeStamp::now()));
+        frame.emplace(outer.key, x::telem::Series(42.0f));
+        this->bus->publish(frame);
+        return this->wrote(out.key, 42.0f);
+    }());
+    this->set_expression(middle, a.name + " * 5");
+    ASSERT_EVENTUALLY_TRUE([&] {
+        this->publish(a.key, 1.0f);
+        return this->wrote(out.key, 6.0f);
+    }());
+    task->stop("test_stop", true);
+}
+
+/// @brief it should keep its calculations and warn when it cannot load them again.
+TEST_F(OutageTest, KeepsCalculationsWhenReloadFails) {
+    const auto a = this->create_channel("a", x::telem::FLOAT32_T);
+    const auto out = this->create_channel("out", x::telem::FLOAT32_T);
+    const auto doubled = this->create_calculated("doubled", a.name + " * 2");
+    const auto task = this->create_task(doubled.name + " -> " + out.name, {a.key});
+    this->start(*task);
+    this->publish(a.key, 1.0f);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 2.0f));
+    // The Arc names the channel, so it no longer compiles.
+    this->dispatch(
+        doubled,
+        {{"type", "rename"},
+         {"rename", {{"name", make_unique_channel_name("renamed")}}}}
+    );
+    ASSERT_EVENTUALLY_EQ(this->warning(), "Failed to reload calculations");
+    this->publish(a.key, 4.0f);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 8.0f));
+    task->stop("test_stop", true);
+}
+
+/// @brief it should drop a nested calculation that an edit leaves unread.
+TEST_F(OutageTest, DropsCalculationNoLongerRead) {
+    const auto a = this->create_channel("a", x::telem::FLOAT32_T);
+    const auto out = this->create_channel("out", x::telem::FLOAT32_T);
+    const auto inner = this->create_calculated("inner", a.name + " * 2");
+    const auto outer = this->create_calculated("outer", inner.name + " + 1");
+    const auto task = this->create_task(outer.name + " -> " + out.name, {a.key});
+    this->start(*task);
+    this->publish(a.key, 1.0f);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 3.0f));
+    this->set_expression(outer, a.name + " * 5");
+    ASSERT_EVENTUALLY_TRUE([&] {
+        this->publish(a.key, 1.0f);
+        return this->wrote(out.key, 5.0f);
+    }());
+    EXPECT_EQ(this->warning(), "");
+    task->stop("test_stop", true);
+}
+
+/// @brief it should keep a calculation and warn when the Core can no longer compile it,
+/// as the Core keeps computing its last good version.
+TEST_F(OutageTest, KeepsCalculationThatNoLongerCompiles) {
+    const auto a = this->create_channel("a", x::telem::FLOAT32_T);
+    const auto out = this->create_channel("out", x::telem::FLOAT32_T);
+    const auto doubled = this->create_calculated("doubled", a.name + " * 2");
+    const auto task = this->create_task(doubled.name + " -> " + out.name, {a.key});
+    this->start(*task);
+    this->publish(a.key, 1.0f);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 2.0f));
+    // The expression names the input, so it no longer compiles.
+    this->dispatch(
+        a,
+        {{"type", "rename"},
+         {"rename", {{"name", make_unique_channel_name("renamed")}}}}
+    );
+    ASSERT_EVENTUALLY_EQ(this->warning(), "Failed to reload calculations");
+    this->publish(a.key, 4.0f);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 8.0f));
+    task->stop("test_stop", true);
+}
+
+/// @brief it should retry a failed reload when the control streamer opens again.
+TEST_F(OutageTest, RetriesFailedReloadWhenControlReopens) {
+    const auto a = this->create_channel("a", x::telem::FLOAT32_T);
+    const auto b = this->create_channel("b", x::telem::FLOAT32_T);
+    const auto out = this->create_channel("out", x::telem::FLOAT32_T);
+    const auto inner = this->create_calculated("inner", a.name + " * 2");
+    const auto outer = this->create_calculated("outer", inner.name + " + 1");
+    const auto control = std::make_shared<RejectingStreamerFactory>();
+    const auto task = this->create_task(
+        outer.name + " -> " + out.name,
+        {a.key, b.key},
+        ::arc::runtime::wasm::DEFAULT_LOOP_BUDGET,
+        nullptr,
+        control
+    );
+    task->start("test_start");
+    ASSERT_EVENTUALLY_GE(control->opens.load(), 1);
+    this->set_expression(inner, b.name + " * 3");
+    ASSERT_EVENTUALLY_EQ(this->warning(), "Failed to reload calculations");
+    // The failed reload keeps the old calculations.
+    ASSERT_EVENTUALLY_TRUE([&] {
+        control->push(x::telem::Frame(a.key, x::telem::Series(1.0f)));
+        return this->wrote(out.key, 3.0f);
+    }());
+    control->fail = true;
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        [&] {
+            const auto sets = control->sets->snapshot();
+            return std::ranges::find(sets, std::vector{b.key}) != sets.end();
+        }(),
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(50)
+    );
+    task->stop("test_stop", true);
+}
+
+/// @brief it should not retry a reload that the Core rejected when the control streamer
+/// opens again.
+TEST_F(OutageTest, DoesNotRetryRejectedReloadWhenControlReopens) {
+    const auto a = this->create_channel("a", x::telem::FLOAT32_T);
+    const auto out = this->create_channel("out", x::telem::FLOAT32_T);
+    const auto doubled = this->create_calculated("doubled", a.name + " * 2");
+    const auto control = std::make_shared<RejectingStreamerFactory>();
+    const auto task = this->create_task(
+        doubled.name + " -> " + out.name,
+        {a.key},
+        ::arc::runtime::wasm::DEFAULT_LOOP_BUDGET,
+        nullptr,
+        control
+    );
+    task->start("test_start");
+    ASSERT_EVENTUALLY_GE(control->opens.load(), 1);
+    // The expression names the input, so it no longer compiles.
+    this->dispatch(
+        a,
+        {{"type", "rename"},
+         {"rename", {{"name", make_unique_channel_name("renamed")}}}}
+    );
+    ASSERT_EVENTUALLY_EQ(this->warnings("Failed to reload calculations"), 1);
+    control->fail = true;
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        [&] {
+            control->push(x::telem::Frame(a.key, x::telem::Series(5.0f)));
+            return this->wrote(out.key, 10.0f);
+        }(),
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(50)
+    );
+    // A retry would follow the reopen after the 100 ms reload delay.
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    EXPECT_EQ(this->warnings("Failed to reload calculations"), 1);
+    task->stop("test_stop", true);
+}
+
+/// @brief it should put the old calculations back when a channel change fails after
+/// the control thread took the new ones.
+TEST_F(OutageTest, RestoresTakenReloadWhenChannelChangeFails) {
+    const auto a = this->create_channel("a", x::telem::FLOAT32_T);
+    const auto b = this->create_channel("b", x::telem::FLOAT32_T);
+    const auto out = this->create_channel("out", x::telem::FLOAT32_T);
+    const auto inner = this->create_calculated("inner", a.name + " * 2");
+    const auto outer = this->create_calculated("outer", inner.name + " + 1");
+    const auto control = std::make_shared<HeldSetStreamerFactory>();
+    const auto task = this->create_task(
+        outer.name + " -> " + out.name,
+        {a.key, b.key},
+        ::arc::runtime::wasm::DEFAULT_LOOP_BUDGET,
+        nullptr,
+        control
+    );
+    task->start("test_start");
+    ASSERT_EVENTUALLY_TRUE([&] {
+        control->push(x::telem::Frame(a.key, x::telem::Series(1.0f)));
+        return this->wrote(out.key, 3.0f);
+    }());
+    control->hold();
+    this->set_expression(inner, b.name + " * 3");
+    ASSERT_EVENTUALLY_TRUE(control->set_to({b.key}));
+    ASSERT_EVENTUALLY_TRUE([&] {
+        control->push(x::telem::Frame(b.key, x::telem::Series(1.0f)));
+        return this->wrote(out.key, 4.0f);
+    }());
+    control->release(freighter::UNREACHABLE);
+    ASSERT_EVENTUALLY_EQ(this->warning(), "Failed to reload calculations");
+    ASSERT_EVENTUALLY_TRUE([&] {
+        control->push(x::telem::Frame(a.key, x::telem::Series(2.0f)));
+        return this->wrote(out.key, 5.0f);
+    }());
+    task->stop("test_stop", true);
+}
+
+/// @brief it should keep the calculations that match the streamed channels when a
+/// channel change fails after the control thread took a reload that replaced one it
+/// never took.
+TEST_F(OutageTest, RestoresUntakenReloadWhenChannelChangeFails) {
+    const auto a = this->create_channel("a", x::telem::FLOAT32_T);
+    const auto b = this->create_channel("b", x::telem::FLOAT32_T);
+    const auto c = this->create_channel("c", x::telem::FLOAT32_T);
+    const auto out = this->create_channel("out", x::telem::FLOAT32_T);
+    const auto inner = this->create_calculated("inner", a.name + " * 2");
+    const auto outer = this->create_calculated("outer", inner.name + " + 1");
+    const auto control = std::make_shared<HeldSetStreamerFactory>();
+    const auto task = this->create_task(
+        outer.name + " -> " + out.name,
+        {a.key, b.key, c.key},
+        ::arc::runtime::wasm::DEFAULT_LOOP_BUDGET,
+        nullptr,
+        control
+    );
+    task->start("test_start");
+    ASSERT_EVENTUALLY_TRUE([&] {
+        control->push(x::telem::Frame(a.key, x::telem::Series(1.0f)));
+        return this->wrote(out.key, 3.0f);
+    }());
+    // No frame comes after this reload, so the control thread never takes it.
+    this->set_expression(inner, b.name + " * 3");
+    ASSERT_EVENTUALLY_TRUE(control->set_to({b.key}));
+    control->hold();
+    this->set_expression(inner, c.name + " * 4");
+    ASSERT_EVENTUALLY_TRUE(control->set_to({c.key}));
+    ASSERT_EVENTUALLY_TRUE([&] {
+        control->push(x::telem::Frame(c.key, x::telem::Series(1.0f)));
+        return this->wrote(out.key, 5.0f);
+    }());
+    control->release(freighter::UNREACHABLE);
+    ASSERT_EVENTUALLY_EQ(this->warning(), "Failed to reload calculations");
+    // The streamer still has the channels of the first reload.
+    ASSERT_EVENTUALLY_TRUE([&] {
+        control->push(x::telem::Frame(b.key, x::telem::Series(1.0f)));
+        return this->wrote(out.key, 4.0f);
+    }());
+    task->stop("test_stop", true);
+}
+
+/// @brief it should apply an edit made while the Core was unreachable once it is
+/// reachable again.
+TEST_F(OutageTest, AppliesEditMadeDuringOutage) {
+    const auto a = this->create_channel("a", x::telem::FLOAT32_T);
+    const auto out = this->create_channel("out", x::telem::FLOAT32_T);
+    const auto scaled = this->create_calculated("scaled", a.name + " * 2");
+    const auto watch = std::make_shared<SwitchedStreamerFactory>(
+        std::make_shared<pipeline::SynnaxStreamerFactory>(this->client)
+    );
+    const auto task = this->create_task(
+        scaled.name + " -> " + out.name,
+        {a.key},
+        ::arc::runtime::wasm::DEFAULT_LOOP_BUDGET,
+        watch
+    );
+    this->start(*task);
+    this->publish(a.key, 1.0f);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 2.0f));
+    this->set_expression(scaled, a.name + " * 10");
+    watch->down = false;
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        [&] {
+            this->publish(a.key, 1.0f);
+            return this->wrote(out.key, 10.0f);
+        }(),
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(50)
+    );
+    task->stop("test_stop", true);
+}
 }

@@ -34,7 +34,7 @@ for os in "${OS_NAMES[@]}"; do
     CORE_ARTIFACTS+=("synnax-core-${os}")
     DRIVER_ARTIFACTS+=("synnax-driver-${os}")
 done
-# Binary checks download the driver from the reused run, so a full skip needs both.
+# Binary checks download the Driver from the reused run, so a full skip needs both.
 FULL_ARTIFACTS=("${CORE_ARTIFACTS[@]}" "${DRIVER_ARTIFACTS[@]}")
 
 # A component's artifacts are reusable from a run that matches on its path set.
@@ -76,8 +76,8 @@ declare -A BUILD_STEP=(
     [core]="Build Core"
 )
 declare -A TOOLCHAIN=(
-    [driver]="bazel-contrib/setup-bazel actions-rust-lang/setup-rust-toolchain"
-    [console]="pnpm/setup"
+    [driver]="bazel-contrib/setup-bazel"
+    [console]="pnpm/setup actions/setup-node"
     [core]="actions/setup-go"
 )
 WORKFLOW=.github/workflows/build.synnax.yaml
@@ -192,12 +192,16 @@ paths_clean() {
     git diff --quiet "${sha}" "${COMPARE_REF}" -- "${set_paths[@]}" 2> /dev/null
 }
 
-# Prints run_id:sha for every live artifact of the name, newest first.
+# Prints run_id:sha for the newest RECENT_RUN_LIMIT artifacts of the name that are
+# live, newest first. The search reads no older run, so older pages are not fetched.
 # Expired artifacts still appear in the API listing but cannot be downloaded.
 artifact_rows() {
-    gh api --paginate "repos/:owner/:repo/actions/artifacts?name=$1&per_page=100" \
-        --jq '.artifacts[] | select(.expired == false)
-            | "\(.workflow_run.id):\(.workflow_run.head_sha)"' 2> /dev/null || true
+    local page
+    for ((page = 1; page <= (RECENT_RUN_LIMIT + 99) / 100; page++)); do
+        gh api "repos/:owner/:repo/actions/artifacts?name=$1&per_page=100&page=$page" \
+            --jq '.artifacts[] | select(.expired == false)
+                | "\(.workflow_run.id):\(.workflow_run.head_sha)"' 2> /dev/null || true
+    done
 }
 
 runs_at_sha() {
@@ -302,7 +306,7 @@ step_block() {
 }
 
 # Resolves the debug ternaries in workflow text for this build. The Go tags are pinned
-# because a core candidate must already hold the driver and console artifacts.
+# because a Core candidate must already hold the Driver and Console artifacts.
 resolve_expressions() {
     local plain neg
     if [ "${DEBUG}" = true ]; then

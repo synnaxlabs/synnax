@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	apigroup "github.com/synnaxlabs/synnax/pkg/api/group"
@@ -37,19 +36,6 @@ var (
 	groups       = resource.ID{Type: resource.TypeGroup}
 )
 
-// denied matches an error that denies u the action on object.
-func denied(u user.User, action access.Action, object resource.ID) types.GomegaMatcher {
-	return SatisfyAll(
-		MatchError(access.ErrDenied),
-		MatchError(ContainSubstring(
-			"%s cannot %s %s",
-			u.ResourceID(),
-			action,
-			object,
-		)),
-	)
-}
-
 func retrieve(ctx SpecContext, key group.Key) group.Group {
 	GinkgoHelper()
 	var g group.Group
@@ -69,7 +55,8 @@ func exists(ctx SpecContext, key group.Key) bool {
 
 func newGroup(ctx SpecContext, scope resource.Type, parent *group.Group) group.Group {
 	GinkgoHelper()
-	g := group.Group{Name: "group", Scope: scope}
+	// Names in a channel group are unique, so each group takes its own.
+	g := group.Group{Name: "group-" + uuid.New().String(), Scope: scope}
 	if parent != nil {
 		g.Parent = new(parent.ResourceID())
 	}
@@ -87,16 +74,20 @@ func keys(gs []group.Group) []group.Key {
 	return out
 }
 
+func ancestorsOf(keys ...group.Key) apigroup.RetrieveRequest {
+	return apigroup.RetrieveRequest{Where: &group.Where{AncestorsOf: keys}}
+}
+
 var _ = Describe("Group", func() {
 	Describe("Create", func() {
 		It("Should need create access on the group", func(ctx SpecContext) {
 			u := newUser(ctx)
 			key := uuid.New()
 			Expect(create(AuthedCtx(ctx, u), apigroup.CreateRequest{
-				Key:   key,
-				Name:  "denied",
-				Scope: resource.TypeChannel,
-			})).Error().To(denied(u, access.ActionCreate, group.ResourceID(key)))
+				Groups: []group.Group{
+					{Key: key, Name: "denied", Scope: resource.TypeChannel},
+				},
+			})).Error().To(Denied(u, access.ActionCreate, group.ResourceID(key)))
 			Expect(exists(ctx, key)).To(BeFalse())
 		})
 
@@ -104,9 +95,10 @@ var _ = Describe("Group", func() {
 			parent := newGroup(ctx, resource.TypeChannel, nil)
 			u := newUser(ctx, grant(createAction, groups))
 			Expect(create(AuthedCtx(ctx, u), apigroup.CreateRequest{
-				Name:   "child",
-				Parent: new(parent.ResourceID()),
-			})).Error().To(denied(u, access.ActionUpdate, parent.ResourceID()))
+				Groups: []group.Group{
+					{Name: "child", Parent: new(parent.ResourceID())},
+				},
+			})).Error().To(Denied(u, access.ActionUpdate, parent.ResourceID()))
 		})
 
 		It(
@@ -121,14 +113,51 @@ var _ = Describe("Group", func() {
 				res := MustSucceed(create(
 					AuthedCtx(ctx, u),
 					apigroup.CreateRequest{
-						Name:   "child",
-						Parent: new(parent.ResourceID()),
+						Groups: []group.Group{
+							{Name: "child", Parent: new(parent.ResourceID())},
+						},
 					},
 				))
-				Expect(res.Group.Parent).To(Equal(new(parent.ResourceID())))
-				Expect(res.Group.Scope).To(Equal(resource.TypeChannel))
+				Expect(res.Groups).To(HaveLen(1))
+				Expect(res.Groups[0].Parent).To(Equal(new(parent.ResourceID())))
+				Expect(res.Groups[0].Scope).To(Equal(resource.TypeChannel))
 			},
 		)
+
+		It("Should reject a request that holds no groups", func(ctx SpecContext) {
+			u := newUser(ctx, grant(createAction, groups))
+			Expect(create(AuthedCtx(ctx, u), apigroup.CreateRequest{})).
+				Error().To(MatchError(validate.ErrRequired))
+		})
+
+		It("Should create every group in the request", func(ctx SpecContext) {
+			u := newUser(ctx, grant(createAction, groups))
+			res := MustSucceed(create(AuthedCtx(ctx, u), apigroup.CreateRequest{
+				Groups: []group.Group{
+					{Name: "first", Scope: resource.TypeChannel},
+					{Name: "second", Scope: resource.TypeChannel},
+				},
+			}))
+			Expect(res.Groups).To(HaveLen(2))
+			for _, g := range res.Groups {
+				Expect(retrieve(ctx, g.Key)).To(Equal(g))
+			}
+		})
+
+		It("Should create no group when one in the request fails", func(
+			ctx SpecContext,
+		) {
+			existing := newGroup(ctx, resource.TypeChannel, nil)
+			u := newUser(ctx, grant(createAction, groups))
+			key := uuid.New()
+			Expect(create(AuthedCtx(ctx, u), apigroup.CreateRequest{
+				Groups: []group.Group{
+					{Key: key, Name: "new", Scope: resource.TypeChannel},
+					{Key: existing.Key, Name: "taken", Scope: resource.TypeChannel},
+				},
+			})).Error().To(MatchError(validate.ErrValidation))
+			Expect(exists(ctx, key)).To(BeFalse())
+		})
 
 		It("Should refuse a group whose key exists", func(ctx SpecContext) {
 			parent := newGroup(ctx, resource.TypeChannel, nil)
@@ -141,9 +170,9 @@ var _ = Describe("Group", func() {
 			Expect(create(
 				AuthedCtx(ctx, u),
 				apigroup.CreateRequest{
-					Key:   g.Key,
-					Name:  "renamed",
-					Scope: resource.TypeChannel,
+					Groups: []group.Group{
+						{Key: g.Key, Name: "renamed", Scope: resource.TypeChannel},
+					},
 				},
 			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -170,14 +199,14 @@ var _ = Describe("Group", func() {
 		It("Should need delete access on the group", func(ctx SpecContext) {
 			u := newUser(ctx, grant(update, parent.ResourceID()))
 			Expect(deleteAs(ctx, u, g.Key)).
-				Error().To(denied(u, access.ActionDelete, g.ResourceID()))
+				Error().To(Denied(u, access.ActionDelete, g.ResourceID()))
 			Expect(exists(ctx, g.Key)).To(BeTrue())
 		})
 
 		It("Should need update access on the parent", func(ctx SpecContext) {
 			u := newUser(ctx, grant(remove, g.ResourceID()))
 			Expect(deleteAs(ctx, u, g.Key)).
-				Error().To(denied(u, access.ActionUpdate, parent.ResourceID()))
+				Error().To(Denied(u, access.ActionUpdate, parent.ResourceID()))
 			Expect(exists(ctx, g.Key)).To(BeTrue())
 		})
 
@@ -204,23 +233,28 @@ var _ = Describe("Group", func() {
 					grant(update, parent.ResourceID(), g.ResourceID()),
 				)
 				Expect(deleteAs(ctx, u, g.Key, nested.Key)).
-					Error().To(denied(u, access.ActionDelete, nested.ResourceID()))
+					Error().To(Denied(u, access.ActionDelete, nested.ResourceID()))
 				Expect(exists(ctx, nested.Key)).To(BeTrue())
 			},
 		)
 	})
 
 	Describe("Dispatch rename", func() {
-		var g group.Group
+		var (
+			g       group.Group
+			renamed string
+		)
 		BeforeEach(func(ctx SpecContext) {
 			g = newGroup(ctx, resource.TypeChannel, nil)
+			// Names in a channel group are unique, so each rename takes its own.
+			renamed = "renamed-" + uuid.New().String()
 		})
-		renameAs := func(ctx SpecContext, u user.User) (struct{}, error) {
+		renameAs := func(ctx SpecContext, u user.User) (apigroup.DispatchResponse, error) {
 			return dispatch(AuthedCtx(ctx, u), apigroup.DispatchRequest{
 				Key: g.Key,
 				Actions: []group.Action{group.NewSetAction(group.SetPayload{
 					Path:  []string{"name"},
-					Value: "renamed",
+					Value: renamed,
 				})},
 			})
 		}
@@ -228,14 +262,14 @@ var _ = Describe("Group", func() {
 		It("Should need update access on the group", func(ctx SpecContext) {
 			u := newUser(ctx)
 			Expect(renameAs(ctx, u)).
-				Error().To(denied(u, access.ActionUpdate, g.ResourceID()))
-			Expect(retrieve(ctx, g.Key).Name).To(Equal("group"))
+				Error().To(Denied(u, access.ActionUpdate, g.ResourceID()))
+			Expect(retrieve(ctx, g.Key).Name).To(Equal(g.Name))
 		})
 
 		It("Should rename a group the user can update", func(ctx SpecContext) {
 			u := newUser(ctx, grant(update, g.ResourceID()))
 			MustSucceed(renameAs(ctx, u))
-			Expect(retrieve(ctx, g.Key).Name).To(Equal("renamed"))
+			Expect(retrieve(ctx, g.Key).Name).To(Equal(renamed))
 		})
 	})
 
@@ -246,7 +280,7 @@ var _ = Describe("Group", func() {
 			dest = newGroup(ctx, resource.TypeChannel, nil)
 			moved = newGroup(ctx, resource.TypeChannel, &source)
 		})
-		setParentAs := func(ctx SpecContext, u user.User) (struct{}, error) {
+		setParentAs := func(ctx SpecContext, u user.User) (apigroup.DispatchResponse, error) {
 			return dispatch(AuthedCtx(ctx, u), apigroup.DispatchRequest{
 				Key: moved.Key,
 				Actions: []group.Action{group.NewSetParentAction(
@@ -258,13 +292,13 @@ var _ = Describe("Group", func() {
 		It("Should need update access on the destination", func(ctx SpecContext) {
 			u := newUser(ctx, grant(update, moved.ResourceID(), source.ResourceID()))
 			Expect(setParentAs(ctx, u)).
-				Error().To(denied(u, access.ActionUpdate, dest.ResourceID()))
+				Error().To(Denied(u, access.ActionUpdate, dest.ResourceID()))
 		})
 
 		It("Should need update access on the source parent", func(ctx SpecContext) {
 			u := newUser(ctx, grant(update, moved.ResourceID(), dest.ResourceID()))
 			Expect(setParentAs(ctx, u)).
-				Error().To(denied(u, access.ActionUpdate, source.ResourceID()))
+				Error().To(Denied(u, access.ActionUpdate, source.ResourceID()))
 		})
 
 		It(
@@ -314,7 +348,7 @@ var _ = Describe("Group", func() {
 				dest.ResourceID(),
 			}
 		}
-		move := func(ctx SpecContext, u user.User) (struct{}, error) {
+		move := func(ctx SpecContext, u user.User) (apigroup.DispatchResponse, error) {
 			return dispatch(AuthedCtx(ctx, u), apigroup.DispatchRequest{
 				Key: nested.Key,
 				Actions: []group.Action{group.NewSetParentAction(
@@ -357,7 +391,7 @@ var _ = Describe("Group", func() {
 					refused := refusedOn()
 					u := newUser(ctx, grant(update, lo.Without(objects, refused)...))
 					Expect(move(ctx, u)).
-						Error().To(denied(u, access.ActionUpdate, refused))
+						Error().To(Denied(u, access.ActionUpdate, refused))
 					var stored schematic.Schematic
 					Expect(svc.Schematic.NewRetrieve().
 						Where(schematic.MatchKeys(sc.Key)).
@@ -456,15 +490,15 @@ var _ = Describe("Group", func() {
 		)
 	})
 
-	Describe("RetrieveAncestors", func() {
+	Describe("Retrieve ancestors_of", func() {
 		It("Should return the groups above the given groups", func(ctx SpecContext) {
 			top := newGroup(ctx, resource.TypeChannel, nil)
 			mid := newGroup(ctx, resource.TypeChannel, &top)
 			leaf := newGroup(ctx, resource.TypeChannel, &mid)
 			u := newUser(ctx, grant([]access.Action{access.ActionRetrieve}, groups))
-			res := MustSucceed(retrieveAncestors(
+			res := MustSucceed(retrieveGroups(
 				AuthedCtx(ctx, u),
-				apigroup.RetrieveAncestorsRequest{Keys: []group.Key{leaf.Key}},
+				ancestorsOf(leaf.Key),
 			))
 			Expect(keys(res.Groups)).To(ConsistOf(top.Key, mid.Key))
 		})
@@ -474,11 +508,38 @@ var _ = Describe("Group", func() {
 			func(ctx SpecContext) {
 				top := newGroup(ctx, resource.TypeChannel, nil)
 				leaf := newGroup(ctx, resource.TypeChannel, &top)
-				Expect(retrieveAncestors(
+				Expect(retrieveGroups(
 					AuthedCtx(ctx, newUser(ctx)),
-					apigroup.RetrieveAncestorsRequest{Keys: []group.Key{leaf.Key}},
+					ancestorsOf(leaf.Key),
 				)).Error().To(MatchError(access.ErrDenied))
 			},
+		)
+
+		DescribeTable(
+			"Should reject ancestors_of below the top level of Where when retrieve "+
+				"is not granted on the named group",
+			func(ctx SpecContext, wrap func(group.Where) group.Where) {
+				top := newGroup(ctx, resource.TypeChannel, nil)
+				leaf := newGroup(ctx, resource.TypeChannel, &top)
+				u := newUser(ctx, grant(
+					[]access.Action{access.ActionRetrieve},
+					top.ResourceID(),
+				))
+				where := wrap(group.Where{AncestorsOf: []group.Key{leaf.Key}})
+				Expect(retrieveGroups(
+					AuthedCtx(ctx, u),
+					apigroup.RetrieveRequest{Where: &where},
+				)).Error().To(MatchError(access.ErrDenied))
+			},
+			Entry("and", func(w group.Where) group.Where {
+				return group.Where{And: []group.Where{w}}
+			}),
+			Entry("or", func(w group.Where) group.Where {
+				return group.Where{Or: []group.Where{w}}
+			}),
+			Entry("not", func(w group.Where) group.Where {
+				return group.Where{Not: &w}
+			}),
 		)
 
 		It(
@@ -492,9 +553,9 @@ var _ = Describe("Group", func() {
 					leaf.ResourceID(),
 					mid.ResourceID(),
 				))
-				res := MustSucceed(retrieveAncestors(
+				res := MustSucceed(retrieveGroups(
 					AuthedCtx(ctx, u),
-					apigroup.RetrieveAncestorsRequest{Keys: []group.Key{leaf.Key}},
+					ancestorsOf(leaf.Key),
 				))
 				Expect(keys(res.Groups)).To(Equal([]group.Key{mid.Key}))
 			},

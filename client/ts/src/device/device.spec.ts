@@ -7,19 +7,29 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, record, TimeStamp, unique } from "@synnaxlabs/x";
+import {
+  caseconv,
+  id,
+  record,
+  sleep,
+  TimeSpan,
+  TimeStamp,
+  unique,
+} from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { device } from "@/device";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
+import { rack } from "@/rack";
 import { status } from "@/status";
 import {
+  countRequests,
   createTestClient,
   expectLive,
   holdResponses,
-  spyOnSend,
+  RECONCILE_RETRY,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -27,6 +37,69 @@ const client = createTestClient();
 
 describe("Device", async () => {
   const testRack = await client.racks.create({ name: "test" });
+  describe("onSet", () => {
+    const create = async () =>
+      await client.devices.create({
+        rack: testRack.key,
+        location: "Dev1",
+        key: id.create(),
+        name: "on-set",
+        make: "ni",
+        model: "dog",
+        properties: {},
+      });
+
+    it("should give a device from another client the stream origin", async () => {
+      const fresh = createTestClient();
+      await fresh.connect();
+      await waitForStreamLive(fresh.connection);
+      const seen: Array<[string, query.SetOrigin, boolean]> = [];
+      const stop = fresh.devices.onSet((d, origin, added) =>
+        seen.push([d.key, origin, added]),
+      );
+      const d = await create();
+      await expect.poll(() => seen).toContainEqual([d.key, "stream", true]);
+      stop();
+    });
+
+    it("should not mark a stream set of a cached device as added", async () => {
+      const d = await create();
+      const fresh = createTestClient();
+      await fresh.devices.retrieve({ key: d.key });
+      await waitForStreamLive(fresh.connection);
+      const seen: Array<[query.SetOrigin, boolean]> = [];
+      // Other spec files create devices on the same Core at the same time.
+      const stop = fresh.devices.onSet((device, origin, added) => {
+        if (device.key === d.key) seen.push([origin, added]);
+      });
+      await client.devices.rename(d.key, "renamed");
+      await expect.poll(() => seen).toContainEqual(["stream", false]);
+      expect(seen.some(([, added]) => added)).toBe(false);
+      stop();
+    });
+
+    it("should report a device that a fetch reads with the fetch origin", async () => {
+      const d = await create();
+      const fresh = createTestClient();
+      const seen: Array<[string, query.SetOrigin]> = [];
+      const stop = fresh.devices.onSet((dev, origin) => seen.push([dev.key, origin]));
+      await fresh.devices.retrieve({ key: d.key });
+      expect(seen).toEqual([[d.key, "fetch"]]);
+      stop();
+    });
+
+    it("should report a rename by this client with the local origin", async () => {
+      const d = await create();
+      const seen: query.SetOrigin[] = [];
+      const stop = client.devices.onSet((device, origin) => {
+        if (device.key === d.key) seen.push(origin);
+      });
+      await client.devices.rename(d.key, "renamed");
+      expect(seen[0]).toBe("local");
+      stop();
+    });
+  });
+
   describe("create", () => {
     it("should create a device on a rack", async () => {
       const key = id.create();
@@ -75,6 +148,43 @@ describe("Device", async () => {
       expect(retrieved.status?.message).toBe("Custom device status");
       expect(retrieved.status?.description).toBe("Device is connected");
       expect(retrieved.status?.owner).toEqual(device.resourceID(d.key));
+    });
+    it("should cache a device that another client creates without its status", async () => {
+      const local = createTestClient();
+      await local.connect();
+      await waitForStreamLive(local.connection);
+      const key = id.create();
+      await client.devices.create({
+        rack: testRack.key,
+        location: "Dev1",
+        key,
+        name: "device-created-remotely",
+        make: "ni",
+        model: "dog",
+        properties: { cat: "dog" },
+        status: {
+          key: "",
+          name: "",
+          variant: "success",
+          message: "Remote device status",
+          description: "Device is connected",
+          time: TimeStamp.now(),
+          labels: [],
+          details: { rack: 0, connected: true },
+        },
+      });
+      await expect
+        .poll(() => query.isLive(local.devices.watch(key).getCached()))
+        .toBe(true);
+      const cached = expectLive(local.devices.watch(key).getCached());
+      expect(cached.name).toBe("device-created-remotely");
+      // A status-free list answers with the stored record as it is.
+      const [listed] = expectLive(local.devices.watch([key]).getCached());
+      expect(listed.name).toBe("device-created-remotely");
+      expect("status" in listed).toBe(false);
+      await expect
+        .poll(() => local.devices.watch({ key, includeStatus: true }).getCached())
+        .toMatchObject({ status: { message: "Remote device status" } });
     });
     it("should answer a cached status query for new devices", async () => {
       const local = createTestClient();
@@ -222,14 +332,25 @@ describe("Device", async () => {
         created.name,
       );
     });
+
+    it("should apply a rename sent before the create resolves", async () => {
+      const dev = createNew();
+      const created = client.devices.create(dev, undefined, {
+        onOptimistic: async () => await sleep.sleep(TimeSpan.milliseconds(50)),
+      });
+      const renamed = client.devices.rename(dev.key, "right after");
+      await created;
+      await renamed;
+      expect((await client.devices.retrieve(dev.key)).name).toEqual("right after");
+    });
   });
 
-  it("should properly encode and decode properties", async () => {
+  it("should keep the properties of a device without schemas as given", async () => {
     const properties = {
       rate: 10,
-      stateIndexChannel: 234,
-      inputChannels: { port1: 34214 },
-      outputChannels: [{ port2: 232 }],
+      state_index_channel: 234,
+      input_channels: { port_1: 34214 },
+      output_channels: [{ port_2: 232 }],
     };
     const d = await client.devices.create({
       key: id.create(),
@@ -243,6 +364,82 @@ describe("Device", async () => {
     const retrieved = await client.devices.retrieve(d.key);
     expect(retrieved.key).toEqual(d.key);
     expect(retrieved.properties).toEqual(properties);
+  });
+
+  describe("schemas", () => {
+    const SCHEMAS = {
+      properties: z.object({
+        baudRate: z.number(),
+        read: caseconv.preserveKeys(
+          z.record(
+            z.string(),
+            z.object({
+              channels: caseconv.preserveKeys(z.record(z.string(), z.number())),
+            }),
+          ),
+        ),
+      }),
+      make: z.string(),
+      model: z.string(),
+    };
+    const properties = {
+      baudRate: 9600,
+      read: { "entry_1#message": { channels: { "/flow_rate": 8 } } },
+    };
+    const stored = {
+      baud_rate: 9600,
+      read: { "entry_1#message": { channels: { "/flow_rate": 8 } } },
+    };
+    const create = async () =>
+      await client.devices.create(
+        {
+          key: id.create(),
+          rack: testRack.key,
+          location: "Dev1",
+          name: "typed",
+          make: "typed",
+          model: "typed",
+          properties,
+        },
+        SCHEMAS,
+      );
+
+    it("should cache the properties in the form that the Core stores them in", async () => {
+      const d = await create();
+      expect(d.properties).toEqual(properties);
+      const cached = expectLive(client.devices.watch(d.key).getCached());
+      expect(cached.properties).toEqual(stored);
+      expect((await createTestClient().devices.retrieve(d.key)).properties).toEqual(
+        stored,
+      );
+    });
+
+    it("should cache a typed create of another client in the form that the Core stores it in", async () => {
+      const local = createTestClient();
+      await local.connect();
+      await waitForStreamLive(local.connection);
+      const d = await create();
+      await expect
+        .poll(() => query.isLive(local.devices.watch(d.key).getCached()))
+        .toBe(true);
+      const cached = expectLive(local.devices.watch(d.key).getCached());
+      expect(cached.properties).toEqual(stored);
+    });
+
+    it("should retrieve the properties with their keys kept", async () => {
+      const d = await create();
+      const retrieved = await createTestClient().devices.retrieve({
+        key: d.key,
+        schemas: SCHEMAS,
+      });
+      expect(retrieved.properties).toEqual(properties);
+    });
+
+    it("should decode a cached device with schemas", async () => {
+      const d = await create();
+      const cached = expectLive(client.devices.watch(d.key).getCached());
+      expect(device.decode(cached, SCHEMAS).properties).toEqual(properties);
+    });
   });
 
   describe("rename", () => {
@@ -359,47 +556,94 @@ describe("Device", async () => {
         name: "device-dispatch-properties",
         make: "ni",
         model: "dog",
-        properties: { readIndex: 1, identifier: "dev" },
+        properties: { read_index: 1, identifier: "dev" },
       });
       await client.devices.dispatch(d.key, [
         device.set({ path: ["configured"], value: true }),
         device.set({ path: ["properties", "read_index"], value: 2 }),
+        device.set({ path: ["properties", "write_state"], value: { state_index: 3 } }),
       ]);
+      const properties = {
+        read_index: 2,
+        identifier: "dev",
+        write_state: { state_index: 3 },
+      };
       const cached = expectLive(client.devices.watch(d.key).getCached());
       expect(cached.configured).toBe(true);
-      expect(cached.properties).toEqual({ readIndex: 2, identifier: "dev" });
+      expect(cached.properties).toEqual(properties);
       const stored = await createTestClient().devices.retrieve(d.key);
-      expect(stored.properties).toEqual({ readIndex: 2, identifier: "dev" });
+      expect(stored.properties).toEqual(properties);
+    });
+
+    it("should move a device under a parent on another rack and out of its group", async () => {
+      const other = await client.racks.create({ name: "other" });
+      const g = await client.groups.create({
+        name: `group-${id.create()}`,
+        parent: rack.resourceID(testRack.key),
+      });
+      const d = await client.devices.create({
+        rack: testRack.key,
+        location: "Dev1",
+        key: id.create(),
+        name: "device-dispatch-rack",
+        make: "ni",
+        model: "dog",
+        properties: {},
+      });
+      const parent = await client.devices.create({
+        rack: other.key,
+        location: "Dev0",
+        key: id.create(),
+        name: "device-dispatch-parent",
+        make: "ni",
+        model: "dog",
+        properties: {},
+      });
+      await client.batch.send(client.devices.setGroupRequest(d.key, g.key));
+      expect((await client.devices.retrieve(d.key)).group).toEqual(g.key);
+      await client.devices.dispatch(
+        d.key,
+        device.setRack({ rack: other.key, parent: parent.key }),
+      );
+      const cached = expectLive(client.devices.watch(d.key).getCached());
+      expect(cached.rack).toEqual(other.key);
+      expect(cached.parent).toEqual(parent.key);
+      expect(cached.group).toBeUndefined();
+      const stored = await createTestClient().devices.retrieve(d.key);
+      expect(stored.rack).toEqual(other.key);
+      expect(stored.parent).toEqual(parent.key);
+      expect(stored.group).toBeUndefined();
     });
   });
 
   describe("retrieve", () => {
-    it("coalesces concurrent single retrieves into one request", async () => {
-      const created = await Promise.all(
-        [id.create(), id.create()].map(
-          async (key) =>
-            await client.devices.create({
-              key,
-              rack: testRack.key,
-              location: `coalesce_${key}`,
-              name: `coalesce-${key}`,
-              make: "ni",
-              model: "dog",
-              properties: {},
-            }),
-        ),
-      );
-      const local = createTestClient();
-      await local.connect();
-      const send = spyOnSend(local);
-      const res = await Promise.all(
-        created.map(async ({ key }) => await local.devices.retrieve(key)),
-      );
-      expect(res.map(({ key }) => key)).toEqual(created.map(({ key }) => key));
-      expect(
-        send.mock.calls.filter(([target]) => target === "/device/retrieve"),
-      ).toHaveLength(1);
-    });
+    it(
+      "coalesces concurrent single retrieves into one request",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const created = await Promise.all(
+          [id.create(), id.create()].map(
+            async (key) =>
+              await client.devices.create({
+                key,
+                rack: testRack.key,
+                location: `coalesce_${key}`,
+                name: `coalesce-${key}`,
+                make: "ni",
+                model: "dog",
+                properties: {},
+              }),
+          ),
+        );
+        const local = createTestClient();
+        const count = await countRequests(local);
+        const res = await Promise.all(
+          created.map(async ({ key }) => await local.devices.retrieve(key)),
+        );
+        expect(res.map(({ key }) => key)).toEqual(created.map(({ key }) => key));
+        expect(count.to("/device/retrieve")).toHaveLength(1);
+      },
+    );
 
     it("does not reject concurrent retrieves when a key in the window is missing", async () => {
       const d = await client.devices.create({
@@ -670,7 +914,12 @@ describe("Device", async () => {
         });
 
         it("should keep the answer of a fetch that found no status", async () => {
-          const d = await client.devices.create(createNew("no-status-row"));
+          // A rack of its own, as the outage of the shared rack writes the status back.
+          const { key: rack } = await client.racks.create({ name: "no-status-row" });
+          const d = await client.devices.create({
+            ...createNew("no-status-row"),
+            rack,
+          });
           const [st] = await client.statuses.retrieve({
             owners: [device.resourceID(d.key)],
           });
@@ -693,35 +942,38 @@ describe("Device", async () => {
         });
       });
 
-      it("should fetch the statuses of several devices in one request", async () => {
-        const devices = await Promise.all(
-          ["batched_1", "batched_2", "batched_3"].map(
-            async (name) =>
-              await client.devices.create({
-                key: id.create(),
-                rack: testRack.key,
-                location: "Dev1",
-                name,
-                make: "ni",
-                model: "dog",
-                properties: {},
-              }),
-          ),
-        );
-        const local = createTestClient();
-        const send = spyOnSend(local);
-        const retrieved = await Promise.all(
-          devices.map(
-            async ({ key }) =>
-              await local.devices.retrieve({ key, includeStatus: true }),
-          ),
-        );
-        expect(retrieved.map((d) => d.status?.owner)).toEqual(
-          devices.map(({ key }) => device.resourceID(key)),
-        );
-        const retrieves = send.mock.calls.filter(([t]) => t === "/device/retrieve");
-        expect(retrieves).toHaveLength(1);
-      });
+      it(
+        "should fetch the statuses of several devices in one request",
+        { retry: RECONCILE_RETRY },
+        async () => {
+          const devices = await Promise.all(
+            ["batched_1", "batched_2", "batched_3"].map(
+              async (name) =>
+                await client.devices.create({
+                  key: id.create(),
+                  rack: testRack.key,
+                  location: "Dev1",
+                  name,
+                  make: "ni",
+                  model: "dog",
+                  properties: {},
+                }),
+            ),
+          );
+          const local = createTestClient();
+          const count = await countRequests(local);
+          const retrieved = await Promise.all(
+            devices.map(
+              async ({ key }) =>
+                await local.devices.retrieve({ key, includeStatus: true }),
+            ),
+          );
+          expect(retrieved.map((d) => d.status?.owner)).toEqual(
+            devices.map(({ key }) => device.resourceID(key)),
+          );
+          expect(count.to("/device/retrieve")).toHaveLength(1);
+        },
+      );
 
       it("should include status for multiple devices", async () => {
         const d1 = await client.devices.create({
@@ -776,7 +1028,7 @@ describe("Device", async () => {
             });
             return (
               retrieved.status !== undefined &&
-              retrieved.status.variant === "warning" &&
+              retrieved.status.variant === "disabled" &&
               retrieved.status.owner?.key === key
             );
           })
@@ -857,12 +1109,11 @@ describe("Device", async () => {
 
       it("should retrieve devices by search term", async () => {
         const sensor1 = testDevices.find((d) => d.name === "sensor1")!;
-        await expect
-          .poll(async () => {
-            const result = await client.devices.retrieve({ searchTerm: "sensor1" });
-            return result.find((d) => d.key === sensor1.key);
-          })
-          .toMatchObject({ name: "sensor1", key: sensor1.key });
+        const result = await client.devices.retrieve({ searchTerm: "sensor1" });
+        expect(result.find((d) => d.key === sensor1.key)).toMatchObject({
+          name: "sensor1",
+          key: sensor1.key,
+        });
       });
 
       it("should page with a limit and a cursor", async () => {
@@ -940,6 +1191,29 @@ describe("Device", async () => {
         });
         expect(retrieved.properties.rate).toBe(1000);
         expect(retrieved.properties.channels).toEqual(["ai0", "ai1"]);
+      });
+
+      it("should keep an edit of a retrieved device out of the cache", async () => {
+        const d = await client.devices.create(
+          {
+            key: id.create(),
+            rack: testRack.key,
+            location: "Dev1",
+            name: "edited-device",
+            make: "ni",
+            model: "pxi",
+            properties: { rate: 100, channels: ["ai0"] },
+          },
+          schemas,
+        );
+        // A client that has not cached the device stores the record it fetches.
+        const local = createTestClient();
+        await local.connect();
+        const retrieved = await local.devices.retrieve({ key: d.key, schemas });
+        retrieved.properties.rate = 200;
+        retrieved.properties.channels.push("ai1");
+        const cached = expectLive(local.devices.watch({ key: d.key }).getCached());
+        expect(cached.properties).toEqual({ rate: 100, channels: ["ai0"] });
       });
 
       it("should retrieve devices by a flat filter with schemas", async () => {
@@ -1185,6 +1459,28 @@ describe("Device", async () => {
       await client.devices.retrieve({ key: [dev.key] });
       expect(client.devices.watch({ make, limit: 1 }).getCached()).toBeUndefined();
       expect(client.devices.watch({ searchTerm: make }).getCached()).toBeUndefined();
+    });
+  });
+
+  describe("cache", () => {
+    it("should report a device that another client deletes", async () => {
+      const created = await client.devices.create({
+        rack: testRack.key,
+        location: "Dev1",
+        key: id.create(),
+        name: "on-delete",
+        make: "ni",
+        model: "dog",
+        properties: {},
+      });
+      const other = createTestClient();
+      await other.devices.retrieve({ key: created.key });
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.devices.onDelete((key) => deleted.push(key));
+      await client.devices.delete(created.key);
+      await expect.poll(() => deleted).toContain(created.key);
+      stop();
     });
   });
 });

@@ -11,6 +11,7 @@ package certificate
 
 import (
 	"context"
+	"slices"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -41,17 +42,14 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
-// Set creates the certificate, or replaces the one with the same key, and writes its
-// expiry status. It returns a validation error for an invalid certificate or key.
+// Create creates the certificate and writes its expiry status. It returns a validation
+// error for an invalid certificate or key, or when a certificate with the key exists.
 //
-// For a stored certificate, Set reads the details from the PEM and keeps only its
-// certificate blocks. An optional PEM privateKey must match the leaf, and replaces the
-// value of the certificate's key secret. Without one, a replacement keeps the old key
-// only when the public key is unchanged, and renames its secret after a new name. A
-// file certificate takes no privateKey, and replacing a stored certificate with one
-// deletes the old key secret. The commit carries a create action that holds the
-// certificate.
-func (w Writer) Set(ctx context.Context, c *Certificate, privateKey []byte) error {
+// For a stored certificate, Create reads the details from the PEM and keeps only its
+// certificate blocks. An optional PEM privateKey must match the leaf, and Create saves
+// it in a new secret that the certificate uses. A file certificate takes no privateKey.
+// The commit carries a create action that holds the certificate.
+func (w Writer) Create(ctx context.Context, c *Certificate, privateKey []byte) error {
 	if c.Variant == nil {
 		v := validate.New("certificate")
 		v.Ternary("source", true, "required")
@@ -65,67 +63,96 @@ func (w Writer) Set(ctx context.Context, c *Certificate, privateKey []byte) erro
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	var prev Certificate
-	err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Certificate](base.Key)).
-		Entry(&prev).
-		Exec(ctx, w.tx)
-	if errors.Skip(err, query.ErrNotFound) != nil {
-		return err
-	}
-	prevStored, _ := prev.Variant.(StoredCertificate)
-	var orphanedKey *secret.Key
 	switch variant := c.Variant.(type) {
 	case StoredCertificate:
-		if variant, err = w.prepareStored(
-			ctx,
-			variant,
-			privateKey,
-			prevStored,
-		); err != nil {
+		variant, err := w.prepareStored(ctx, variant, privateKey)
+		if err != nil {
 			return err
 		}
 		c.Variant = variant
 	case FileCertificate:
-		v := validate.New("certificate")
-		v.NotEmptyString("certificate_path", variant.CertificatePath)
-		if variant.PrivateKeyFile != nil {
-			secret.ValidateFileName(v, "private_key_file", *variant.PrivateKeyFile)
-		}
-		v.Ternary(
-			"private_key_pem",
-			len(privateKey) != 0,
-			"must be empty for a file certificate",
-		)
-		if err = v.Error(); err != nil {
+		if err := checkFile(variant, privateKey); err != nil {
 			return err
 		}
-		orphanedKey = prevStored.PrivateKey
 	}
-	if err = w.table.NewCreate().Entry(c).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Entry(c).Exclusive().Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, base.Key, NewCreateAction(CreatePayload{Certificate: *c}))
-	if orphanedKey != nil {
-		if err = w.secrets.Delete(ctx, *orphanedKey); err != nil {
-			return err
-		}
-	}
-	return w.writeStatus(ctx, *c)
+	return w.writeStatus(ctx, Certificate{}, *c)
 }
 
-func (w Writer) writeStatus(ctx context.Context, c Certificate) error {
-	if st, ok := expiryStatus(c, w.now()); ok {
+// Refresh saves the details that a rack read from the file of the file certificate
+// with the given key, and rewrites its expiry status. It returns a validation error
+// for a stored certificate, whose details the Core reads, and an error wrapping
+// query.ErrNotFound when no certificate has the key.
+func (w Writer) Refresh(ctx context.Context, key Key, details Details) error {
+	var prev, next Certificate
+	if err := w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, Certificate](key)).
+		ChangeErr(func(_ gorp.Context, c Certificate) (Certificate, error) {
+			file, ok := c.Variant.(FileCertificate)
+			if !ok {
+				v := validate.New("refresh")
+				v.Ternaryf(
+					"key",
+					true,
+					"certificate %q is stored, so the Core reads its details",
+					c.Base().Name,
+				)
+				return Certificate{}, v.Error()
+			}
+			prev = c
+			file.Details = &details
+			next = Certificate{Variant: file}
+			return next, nil
+		}).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, NewCreateAction(CreatePayload{Certificate: next}))
+	return w.writeStatus(ctx, prev, next)
+}
+
+func checkFile(f FileCertificate, privateKey []byte) error {
+	v := validate.New("certificate")
+	v.NotEmptyString("path", f.Path)
+	if f.PrivateKeyFile != nil {
+		secret.ValidateFilename(v, "private_key_file", *f.PrivateKeyFile)
+	}
+	v.Ternary(
+		"private_key_pem",
+		len(privateKey) != 0,
+		"must be empty for a file certificate",
+	)
+	return v.Error()
+}
+
+// writeStatus writes the expiry status of next, which replaces prev. A certificate with
+// no details keeps the status it owns, such as a migration warning, under its new name.
+// When prev had details, writeStatus deletes that status, a stale expiry status.
+func (w Writer) writeStatus(ctx context.Context, prev, next Certificate) error {
+	if st, ok := expiryStatus(next, w.now()); ok {
 		return w.statuses.Set(ctx, &st)
 	}
-	return w.statuses.DeleteOwned(ctx, c.ResourceID())
+	if _, ok := prev.Details(); ok {
+		return w.statuses.DeleteOwned(ctx, next.ResourceID())
+	}
+	name := next.Base().Name
+	if prev.Variant == nil || prev.Base().Name == name {
+		return nil
+	}
+	// A certificate with no details may own no status.
+	return errors.Skip(
+		w.statuses.RenameOwned(ctx, next.ResourceID(), name),
+		query.ErrNotFound,
+	)
 }
 
 func (w Writer) prepareStored(
 	ctx context.Context,
 	c StoredCertificate,
 	privateKey []byte,
-	prev StoredCertificate,
 ) (StoredCertificate, error) {
 	chain, leaf, err := parseChain(c.Pem)
 	if err != nil {
@@ -133,40 +160,20 @@ func (w Writer) prepareStored(
 	}
 	c.Pem = chain
 	c.Details = newDetails(leaf)
-	c.PrivateKey = prev.PrivateKey
-	if len(privateKey) != 0 {
-		if err = checkPrivateKey(leaf, privateKey); err != nil {
-			return StoredCertificate{}, err
-		}
-		key := secret.Secret{Variant: secret.StoredSecret{Base: secret.Base{
-			Key:  lo.FromPtr(c.PrivateKey),
-			Name: keyName(c.Name),
-		}}}
-		if err = w.secrets.Set(ctx, &key, privateKey); err != nil {
-			return StoredCertificate{}, err
-		}
-		c.PrivateKey = new(key.Base().Key)
+	c.PrivateKey = nil
+	if len(privateKey) == 0 {
 		return c, nil
 	}
-	if c.PrivateKey == nil {
-		return c, nil
-	}
-	_, prevLeaf, err := parseChain(prev.Pem)
-	if err != nil {
+	if err = checkPrivateKey(leaf, privateKey); err != nil {
 		return StoredCertificate{}, err
 	}
-	if !samePublicKey(prevLeaf.PublicKey, leaf.PublicKey) {
-		v := validate.New("certificate")
-		v.Ternary(
-			"private_key_pem",
-			true,
-			"required, because the new certificate does not match the saved key",
-		)
-		return StoredCertificate{}, v.Error()
-	}
-	if err = w.renameKey(ctx, c, prev.Name); err != nil {
+	key := secret.Secret{Variant: secret.StoredSecret{
+		Base: secret.Base{Name: keyName(c.Name)},
+	}}
+	if err = w.secrets.Create(ctx, &key, privateKey); err != nil {
 		return StoredCertificate{}, err
 	}
+	c.PrivateKey = new(key.Base().Key)
 	return c, nil
 }
 
@@ -183,19 +190,40 @@ func (w Writer) renameKey(ctx context.Context, c StoredCertificate, prev string)
 
 // Apply applies the actions to the certificate with the given key, renames its key
 // secret after a new name, rewrites its expiry status, and attaches the actions to the
-// transaction of w, so its commit broadcasts them with the dispatch key of w. Apply
-// returns an error wrapping validate.ErrValidation when an action is a create or the
-// result fails to validate, and an error wrapping query.ErrNotFound when no certificate
-// has the key.
-func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
-	var prev, next Certificate
+// transaction of w, so its commit broadcasts them with the dispatch key of w. The
+// broadcast of a PEM replace is a PEM change that holds the new PEM and its details.
+// Apply returns an error wrapping validate.ErrValidation when an action is a create or
+// a PEM change, or the result fails to validate, and an error wrapping
+// query.ErrNotFound when no certificate has the key. Apply returns the PEM changes it
+// broadcasts, which the caller did not send.
+func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
+	var (
+		prev, next Certificate
+		added      []Action
+	)
+	broadcast := slices.Clone(acts)
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, Certificate](key)).
 		ChangeErr(func(_ gorp.Context, c Certificate) (Certificate, error) {
 			var err error
-			prev = c
-			if next, err = Reduce(c, acts...); err != nil {
-				return Certificate{}, err
+			prev, next, added = c, c, nil
+			for i, a := range acts {
+				if next, err = Reduce(next, a); err != nil {
+					return Certificate{}, err
+				}
+				if a.Type == ActionTypeReplacePem {
+					s, ok := next.Variant.(StoredCertificate)
+					if !ok {
+						return Certificate{}, errors.Newf(
+							"cannot replace the PEM of a %T certificate",
+							next.Variant,
+						)
+					}
+					broadcast[i] = NewPemChangedAction(
+						PemChangedPayload{Pem: s.Pem, Details: s.Details},
+					)
+					added = append(added, broadcast[i])
+				}
 			}
 			if err = next.Validate(); err != nil {
 				return Certificate{}, err
@@ -203,25 +231,29 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			return next, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return nil, err
 	}
 	if stored, ok := next.Variant.(StoredCertificate); ok {
 		if err := w.renameKey(ctx, stored, prev.Base().Name); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	w.dispatcher.Attach(w.tx, key, acts...)
-	return w.writeStatus(ctx, next)
+	w.dispatcher.Attach(w.tx, key, broadcast...)
+	if err := w.writeStatus(ctx, prev, next); err != nil {
+		return nil, err
+	}
+	return added, nil
 }
 
 // Rename renames the certificate with the given key, its key secret, and its expiry
 // status by applying a set of the name.
 func (w Writer) Rename(ctx context.Context, key Key, name string) error {
-	return w.Apply(
+	_, err := w.Apply(
 		ctx,
 		key,
 		NewSetAction(SetPayload{Path: []string{"name"}, Value: name}),
 	)
+	return err
 }
 
 // Delete deletes the certificates with the given keys, the secrets that hold their

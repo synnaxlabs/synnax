@@ -13,6 +13,8 @@ import (
 	"math"
 	"os"
 	"strconv"
+	"sync/atomic"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -25,6 +27,42 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// openGate parks the first open of 1.domain after it is armed until release closes,
+// and reports each later open of 1.domain on opened.
+type openGate struct {
+	fs.FS
+	armed   atomic.Bool
+	parked  atomic.Bool
+	entered chan struct{}
+	release chan struct{}
+	opened  chan struct{}
+}
+
+func newOpenGate(base fs.FS) *openGate {
+	return &openGate{
+		FS:      base,
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+		opened:  make(chan struct{}, 1),
+	}
+}
+
+func (g *openGate) Open(name string, flag int) (fs.File, error) {
+	if name == "1.domain" {
+		if g.armed.CompareAndSwap(true, false) {
+			g.parked.Store(true)
+			close(g.entered)
+			<-g.release
+		} else if g.parked.Load() {
+			select {
+			case g.opened <- struct{}{}:
+			default:
+			}
+		}
+	}
+	return g.FS.Open(name, flag)
+}
+
 var _ = Describe("Garbage Collection", Ordered, func() {
 	for fsName, openFS := range FileSystems {
 		Context("FS: "+fsName, func() {
@@ -34,6 +72,110 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 			)
 			BeforeEach(func() {
 				fs = openFS()
+			})
+
+			Context("An iterator seeks before the collection", func() {
+				var (
+					i      *domain.Iterator
+					gate   *openGate
+					first  = (10 * telem.SecondTS).Range(14 * telem.SecondTS)
+					second = (20 * telem.SecondTS).Range(26 * telem.SecondTS)
+					data   = []byte{20, 21, 22, 23, 24, 25}
+				)
+				BeforeEach(func(ctx SpecContext) {
+					gate = newOpenGate(fs)
+					db = MustOpen(domain.Open(domain.Config{
+						FS:              gate,
+						FileSize:        9 * telem.Byte,
+						GCThreshold:     math.SmallestNonzeroFloat32,
+						Instrumentation: PanicLogger(),
+					}))
+					Expect(
+						testutil.WriteDomain(ctx, db, first, []byte{10, 11, 12, 13}),
+					).To(Succeed())
+					Expect(testutil.WriteDomain(ctx, db, second, data)).To(Succeed())
+					i = DeferClose(
+						db.OpenIterator(domain.IterRange(telem.TimeRangeMax)),
+					)
+					Expect(i.SeekGE(ctx, second.Start)).To(BeTrue())
+					MustSucceed(db.Delete(
+						ctx,
+						first,
+						fixedOffset(0),
+						fixedOffset(4),
+					))
+				})
+				expectRead := func(ctx SpecContext, want []byte) {
+					GinkgoHelper()
+					r := MustOpen(i.OpenReader(ctx))
+					Expect(r.Size()).To(Equal(telem.Size(len(want))))
+					read := make([]byte, len(want))
+					MustSucceed(r.ReadAt(read, 0))
+					Expect(read).To(Equal(want))
+				}
+
+				It("Should read its domain at the new offset", func(ctx SpecContext) {
+					Expect(db.GarbageCollect(ctx)).To(Succeed())
+					Expect(MustSucceed(fs.Stat("1.domain")).Size()).To(Equal(int64(6)))
+					expectRead(ctx, data)
+				})
+
+				It("Should read the old offset if no collection ran", func(
+					ctx SpecContext,
+				) {
+					MustSucceed(db.Delete(
+						ctx,
+						(23 * telem.SecondTS).Range(26*telem.SecondTS),
+						fixedOffset(3),
+						fixedOffset(6),
+					))
+					expectRead(ctx, data)
+				})
+
+				It("Should fail after a delete cuts the end of the domain", func(
+					ctx SpecContext,
+				) {
+					MustSucceed(db.Delete(
+						ctx,
+						(23 * telem.SecondTS).Range(26*telem.SecondTS),
+						fixedOffset(3),
+						fixedOffset(6),
+					))
+					Expect(db.GarbageCollect(ctx)).To(Succeed())
+					Expect(i.OpenReader(ctx)).Error().To(
+						MatchError(ContainSubstring("domain changed")),
+					)
+					Expect(i.SeekGE(ctx, second.Start)).To(BeTrue())
+					expectRead(ctx, data[:3])
+				})
+
+				It("Should open the current file for a reader during GC", func(
+					ctx SpecContext,
+				) {
+					gate.armed.Store(true)
+					collected := make(chan error, 1)
+					go func() { collected <- db.GarbageCollect(ctx) }()
+					Eventually(gate.entered).Should(BeClosed())
+					type result struct {
+						r   domain.RangeReader
+						err error
+					}
+					opened := make(chan result, 1)
+					go func() {
+						r, err := i.OpenReader(ctx)
+						opened <- result{r: r, err: err}
+					}()
+					// A reader that waits for GC before its open never enters it.
+					Consistently(gate.opened, 100*time.Millisecond).ShouldNot(Receive())
+					close(gate.release)
+					Eventually(collected).Should(Receive(BeNil()))
+					var res result
+					Eventually(opened).Should(Receive(&res))
+					r := MustOpen(res.r, res.err)
+					read := make([]byte, len(data))
+					MustSucceed(r.ReadAt(read, 0))
+					Expect(read).To(Equal(data))
+				})
 			})
 
 			Context("Happy path - one file", func() {
@@ -52,7 +194,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 							[]byte{10, 11, 12, 13, 14, 15, 16, 17, 18, 19},
 						),
 					).To(Succeed())
-					Expect(db.Delete(
+					MustSucceed(db.Delete(
 						ctx,
 						telem.TimeRange{
 							Start: 12*telem.SecondTS + 1,
@@ -60,7 +202,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 						},
 						fixedOffset(3),
 						fixedOffset(7),
-					)).To(Succeed())
+					))
 
 					By("Garbage collecting and asserting the file got smaller")
 					Expect(MustSucceed(fs.Stat("1.domain")).Size()).To(Equal(int64(10)))
@@ -144,7 +286,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 							[]byte{30, 31, 32, 33, 34, 35, 36},
 						),
 					).To(Succeed())
-					Expect(db.Delete(
+					MustSucceed(db.Delete(
 						ctx,
 						telem.TimeRange{
 							Start: 12*telem.SecondTS + 1,
@@ -152,7 +294,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 						},
 						fixedOffset(3),
 						fixedOffset(4),
-					)).To(Succeed())
+					))
 
 					By("Garbage collecting and asserting the file got smaller")
 					Expect(MustSucceed(fs.Stat("1.domain")).Size()).To(Equal(int64(21)))
@@ -176,17 +318,17 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 					)
 					MustSucceed(w2.Write([]byte{50, 51, 52}))
 					Expect(MustSucceed(fs.Stat("1.domain")).Size()).To(Equal(int64(9)))
-					Expect(w2.Commit(ctx, 52*telem.SecondTS+1)).To(Succeed())
+					Expect(w2.Commit(ctx, 52*telem.SecondTS+1, nil)).To(Succeed())
 					Expect(w2.Close()).To(Succeed())
 					Expect(w1.Close()).To(Succeed())
 
 					By("Asserting that we can still delete data")
-					Expect(db.Delete(
+					MustSucceed(db.Delete(
 						ctx,
 						(11 * telem.SecondTS).Range(35*telem.SecondTS),
 						fixedOffset(2),
 						fixedOffset(1),
-					)).To(Succeed())
+					))
 
 					By("Asserting that the data did not change", func() {
 						i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
@@ -258,7 +400,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 								[]byte{30, 31, 32, 33, 34, 35, 36},
 							),
 						).To(Succeed())
-						Expect(db.Delete(
+						MustSucceed(db.Delete(
 							ctx,
 							telem.TimeRange{
 								Start: 12*telem.SecondTS + 1,
@@ -266,7 +408,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 							},
 							fixedOffset(3),
 							fixedOffset(4),
-						)).To(Succeed())
+						))
 
 						By(
 							"Garbage collecting and asserting the file did not get smaller as the threshold is not reached.",
@@ -280,7 +422,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 						).To(Equal(int64(21)))
 
 						By("Deleting more data to reach the threshold")
-						Expect(db.Delete(
+						MustSucceed(db.Delete(
 							ctx,
 							telem.TimeRange{
 								Start: 10*telem.SecondTS + 1,
@@ -288,7 +430,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 							},
 							fixedOffset(1),
 							fixedOffset(3),
-						)).To(Succeed())
+						))
 						Expect(db.GarbageCollect(ctx)).To(Succeed())
 						Expect(
 							MustSucceed(fs.Stat("1.domain")).Size(),
@@ -339,12 +481,12 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 								[]byte{1, 2, 3, 4, 5, 6, 7},
 							),
 						).To(Succeed())
-						Expect(db.Delete(
+						MustSucceed(db.Delete(
 							ctx,
 							(1 * telem.SecondTS).Range(3*telem.SecondTS),
 							fixedOffset(0),
 							fixedOffset(2),
-						)).To(Succeed())
+						))
 						w := MustSucceed(
 							db.OpenWriter(
 								ctx,
@@ -365,7 +507,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 						By(
 							"Closing the writer and expecting garbage collection to occur",
 						)
-						Expect(w.Commit(ctx, 14*telem.SecondTS+1)).To(Succeed())
+						Expect(w.Commit(ctx, 14*telem.SecondTS+1, nil)).To(Succeed())
 						Expect(w.Close()).To(Succeed())
 
 						Expect(db.GarbageCollect(ctx)).To(Succeed())
@@ -418,7 +560,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 								[]byte{10, 11, 12, 13, 14, 15, 16, 17, 18, 19},
 							),
 						).To(Succeed())
-						Expect(db.Delete(
+						MustSucceed(db.Delete(
 							ctx,
 							telem.TimeRange{
 								Start: 12*telem.SecondTS + 1,
@@ -426,7 +568,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 							},
 							fixedOffset(3),
 							fixedOffset(7),
-						)).To(Succeed())
+						))
 
 						iter := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
 						Expect(iter.SeekFirst(ctx)).To(BeTrue())
@@ -513,7 +655,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 							[]byte{30, 31, 32, 33, 34, 35, 36},
 						),
 					).To(Succeed())
-					Expect(db.Delete(
+					MustSucceed(db.Delete(
 						ctx,
 						telem.TimeRange{
 							Start: 12*telem.SecondTS + 1,
@@ -521,7 +663,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 						},
 						fixedOffset(3),
 						fixedOffset(4),
-					)).To(Succeed())
+					))
 
 					By("Garbage collecting and asserting the file got smaller")
 					Expect(MustSucceed(fs.Stat("1.domain")).Size()).To(Equal(int64(10)))
@@ -642,7 +784,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 							),
 						).To(Succeed())
 						// file 3
-						Expect(db.Delete(
+						MustSucceed(db.Delete(
 							ctx,
 							telem.TimeRange{
 								Start: 23 * telem.SecondTS,
@@ -650,7 +792,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 							},
 							fixedOffset(3),
 							fixedOffset(1),
-						)).To(Succeed())
+						))
 
 						By("Garbage collecting and asserting the files got smaller")
 						Expect(
@@ -772,7 +914,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 							),
 						).To(Succeed())
 						// file 3
-						Expect(db.Delete(
+						MustSucceed(db.Delete(
 							ctx,
 							telem.TimeRange{
 								Start: 23 * telem.SecondTS,
@@ -780,7 +922,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 							},
 							fixedOffset(3),
 							fixedOffset(1),
-						)).To(Succeed())
+						))
 
 						By("Garbage collecting and asserting the file got smaller")
 						Expect(
@@ -883,7 +1025,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 							),
 						).To(Succeed())
 						// file 3
-						Expect(db.Delete(
+						MustSucceed(db.Delete(
 							ctx,
 							telem.TimeRange{
 								Start: 23 * telem.SecondTS,
@@ -891,7 +1033,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 							},
 							fixedOffset(3),
 							fixedOffset(1),
-						)).To(Succeed())
+						))
 
 						By("Reopening the DB")
 						Expect(db.Close()).To(Succeed())
@@ -982,9 +1124,8 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 			})
 
 			Context("Regression", func() {
-				// This regression test is used to verify that when GC is run, there is
-				// no readers on the old file that is still symlinking to the old file,
-				// causing the reading of incorrect data.
+				// GC must leave no reader on the old file, which would read incorrect
+				// data.
 				Specify("Reader should be recycled", func(ctx SpecContext) {
 					db = MustOpen(domain.Open(domain.Config{
 						FS:              fs,
@@ -1035,7 +1176,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 					r := MustSucceed(i.OpenReader(ctx))
 					Expect(r.Close()).To(Succeed())
 
-					Expect(db.Delete(
+					MustSucceed(db.Delete(
 						ctx,
 						telem.TimeRange{
 							Start: 23 * telem.SecondTS,
@@ -1043,7 +1184,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 						},
 						fixedOffset(3),
 						fixedOffset(1),
-					)).To(Succeed())
+					))
 					Expect(db.GarbageCollect(ctx)).To(Succeed())
 
 					Expect(i.SeekLE(ctx, 43*telem.SecondTS)).To(BeTrue())
@@ -1055,10 +1196,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 					Expect(i.Close()).To(Succeed())
 				})
 
-				// This regression test is used to verify that when calling gcReaders()
-				// in garbage collection, the slice will be popped correctly.
-				// Previously, the slice was being popped while iterated, causing
-				// out-of-bounds errors.
+				// gcReaders must not pop the reader slice while it iterates it.
 				Specify("Reader gc", func(ctx SpecContext) {
 					db = MustOpen(domain.Open(domain.Config{
 						FS:              fs,
@@ -1119,7 +1257,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 						(10 * telem.SecondTS).Range(19*telem.SecondTS+1),
 						[]byte{10, 11, 12, 13, 14, 15, 16, 17, 18, 19},
 					)).To(Succeed())
-					Expect(db.Delete(
+					MustSucceed(db.Delete(
 						ctx,
 						telem.TimeRange{
 							Start: 12*telem.SecondTS + 1,
@@ -1127,7 +1265,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 						},
 						fixedOffset(3),
 						fixedOffset(7),
-					)).To(Succeed())
+					))
 				})
 
 				// A rewrite that keeps its handles open blocks every later rename of
@@ -1152,6 +1290,39 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 					Entry("writing the copy", WithFailWrite("1.domain_gc")),
 				)
 
+				It("Should keep the data readable when the copy fails to rename",
+					func(ctx SpecContext) {
+						faulty.SetOptions(WithFailRename("1.domain_gc"))
+						Expect(db.GarbageCollect(ctx)).To(MatchError(ErrFault))
+						faulty.SetOptions()
+						Expect(
+							testutil.ReadDomain(ctx, db, telem.TimeRangeMax),
+						).To(Equal([]byte{10, 11, 12, 17, 18, 19}))
+					})
+
+				It("Should not keep stale bytes from a copy that failed to rename",
+					func(ctx SpecContext) {
+						faulty.SetOptions(WithFailRename("1.domain_gc"))
+						Expect(db.GarbageCollect(ctx)).To(MatchError(ErrFault))
+						faulty.SetOptions()
+						MustSucceed(db.Delete(
+							ctx,
+							telem.TimeRange{
+								Start: 10*telem.SecondTS + 1,
+								End:   12*telem.SecondTS + 1,
+							},
+							fixedOffset(1),
+							fixedOffset(3),
+						))
+						Expect(db.GarbageCollect(ctx)).To(Succeed())
+						Expect(
+							MustSucceed(fs.Stat("1.domain")).Size(),
+						).To(Equal(int64(4)))
+						Expect(
+							testutil.ReadDomain(ctx, db, telem.TimeRangeMax),
+						).To(Equal([]byte{10, 17, 18, 19}))
+					})
+
 				It("Should surface a failed rename", func(ctx SpecContext) {
 					faulty.SetOptions(WithFailRename("1.domain"))
 					Expect(db.GarbageCollect(ctx)).To(MatchError(ErrFault))
@@ -1166,7 +1337,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 							(30 * telem.SecondTS).Range(39*telem.SecondTS+1),
 							[]byte{30, 31, 32, 33, 34, 35, 36, 37, 38, 39},
 						)).To(Succeed())
-						Expect(db.Delete(
+						MustSucceed(db.Delete(
 							ctx,
 							telem.TimeRange{
 								Start: 32*telem.SecondTS + 1,
@@ -1174,7 +1345,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 							},
 							fixedOffset(3),
 							fixedOffset(7),
-						)).To(Succeed())
+						))
 						faulty.SetOptions(fail)
 						Expect(db.GarbageCollect(ctx)).To(MatchError(ErrFault))
 						faulty.SetOptions()
@@ -1232,4 +1403,23 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 		}))
 		Expect(db.GarbageCollect(ctx)).To(Succeed())
 	})
+	It(
+		"Should collect a DB whose counter names keys with no file",
+		func(ctx SpecContext) {
+			memFS := fs.NewMem()
+			createCounter(memFS, 3)
+			db := MustOpen(domain.Open(domain.Config{
+				FS:              memFS,
+				FileSize:        4 * telem.Byte,
+				GCThreshold:     math.SmallestNonzeroFloat32,
+				Instrumentation: PanicLogger(),
+			}))
+			tr := (10 * telem.SecondTS).Range(14 * telem.SecondTS)
+			Expect(testutil.WriteDomain(ctx, db, tr, []byte{1, 2, 3, 4})).To(Succeed())
+			MustSucceed(db.Delete(ctx, tr, fixedOffset(0), fixedOffset(4)))
+			Expect(db.GarbageCollect(ctx)).To(Succeed())
+			Expect(MustSucceed(memFS.Stat("4.domain")).Size()).To(BeZero())
+			Expect(db.Close()).To(Succeed())
+		},
+	)
 })

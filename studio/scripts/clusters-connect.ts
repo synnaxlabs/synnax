@@ -33,7 +33,7 @@ const coreItem = (session: capture.CaptureSession, name: string) =>
 
 /**
  * removeCore drops a Core from the list off camera. The session ships with a
- * "Local" and a "Demo" entry, neither of which answers on the capture's port.
+ * "Local" entry, which does not answer on the capture's port.
  */
 const removeCore = async (
   session: capture.CaptureSession,
@@ -66,11 +66,10 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await page.reload();
 
   const addCore = page
-    .locator(".console-create-list-item")
+    .locator(".lyra-create-list-item")
     .filter({ hasText: "Add a Core" })
     .first();
   await session.waitFor(addCore);
-  await removeCore(session, "Demo");
   await removeCore(session, "Local");
   await session.settle(1500);
   await session.moveTo({ x: 756, y: 760 });
@@ -85,10 +84,10 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await session.hold(600);
   await session.zoom(modal);
 
-  await session.click(modal.getByPlaceholder("Synnax Core").first());
+  await session.click(modal.getByPlaceholder("Core name").first());
   await session.type(CORE_NAME);
   await session.hold(300);
-  await session.click(modal.getByPlaceholder("localhost").first());
+  await session.click(modal.getByLabel(/^Host/).first());
   await session.type("localhost");
   // The port field defaults to 9090, the port this shot's Core runs on.
   await session.hold(800);

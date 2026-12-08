@@ -16,9 +16,14 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import channel as channel_, group as group_, project as project_, ranger
+from synnax import (
+    channel as channel_,
+    color as color_,
+    group as group_,
+    project as project_,
+)
 from synnax.resource import ID
-from x import color as color_, filter, notation as notation_, telem
+from x import filter, notation as notation_, telem
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -45,7 +50,7 @@ class Order(BaseModel):
     """Is a sort of logs.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -63,8 +68,7 @@ class Where(BaseModel):
         key: Selects by key.
         groups: Matches the logs in any of the given groups.
         grouped: Matches the logs in a group, or in no group when false.
-        projects: Matches the logs owned by any of the given projects.
-        ranges: Matches the logs owned by any of the given ranges.
+        projects: Matches the logs in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -76,9 +80,8 @@ class Where(BaseModel):
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
     projects: list[project_.Key] | None = None
-    ranges: list[ranger.Key] | None = None
 
-    @field_validator("groups", "projects", "ranges", mode="before")
+    @field_validator("groups", "projects", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -96,7 +99,6 @@ WhereInput = TypedDict(
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
         "projects": project_.Key | list[project_.Key],
-        "ranges": ranger.Key | list[ranger.Key],
     },
     total=False,
 )
@@ -119,7 +121,8 @@ class ChannelEntry(BaseModel):
 
     Attributes:
         channel: Is the channel this entry references.
-        color: Is the display color for the channel.
+        color: Is the display color for the channel, a named color or a fixed color.
+            Absent uses the text color of the log.
         notation: Is the numeric notation used to render samples.
         precision: Is the number of digits after the decimal point, from 0 to 17. Absent
             shows each sample as it arrives.
@@ -128,8 +131,8 @@ class ChannelEntry(BaseModel):
             line times.
     """
 
-    channel: channel_.Key = Field(ge=0, le=4294967295)
-    color: color_.Color
+    channel: channel_.Key = Field(gt=0, le=4294967295)
+    color: color_.Ref | None = None
     notation: notation_.Notation = "standard"
     precision: int | None = Field(default=None, ge=0, le=17)
     alias: str = Field(max_length=64, default="")
@@ -144,7 +147,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the logs to retrieve. An absent where selects all of them.
         search_term: Keeps the logs that match the term, closest match first.
-        order: Sorts the logs. An absent order sorts them by key.
+        order: Sorts the logs. An absent order returns them in no set order.
         after: Starts the logs strictly past this position in their order.
         limit: Is the most logs to return.
     """
@@ -166,27 +169,23 @@ class Log(BaseModel):
         key: Is the unique identifier for this log.
         name: Is a human-readable name for the log.
         channels: Are the channels displayed in this log.
-        timestamp_precision: Is the precision of displayed timestamps (0-3).
+        timestamp_precision: Is the precision of displayed timestamps (0-9).
         channel_names_hidden: Is true when channel names are hidden.
         timestamps_hidden: Is true when entry timestamps are hidden.
         time_zone: Is the time zone of the line times and day rows of the log.
         group: Is the group the log sits in, if any.
-        project: Is the project that owns the log, if any. Exactly one of project and
-            range is set.
-        range: Is the range that owns the log, if any. Exactly one of project and range
-            is set.
+        project: Is the project that holds the log.
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str
+    name: str = Field(min_length=1)
     channels: list[ChannelEntry] = Field(default_factory=list)
-    timestamp_precision: int = Field(default=0, ge=0, le=3)
+    timestamp_precision: int = Field(default=0, ge=0, le=9)
     channel_names_hidden: bool = False
     timestamps_hidden: bool = False
     time_zone: telem.TimeZone = "local"
     group: group_.Key | None = None
     project: project_.Key | None = None
-    range: ranger.Key | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -198,9 +197,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         logs: Are the logs the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     logs: list[Log] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

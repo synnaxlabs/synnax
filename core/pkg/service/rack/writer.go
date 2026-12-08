@@ -25,7 +25,7 @@ import (
 
 // Writer is used to create, update, and delete racks within a Synnax cluster.
 type Writer struct {
-	// tx is the underlying gorp transaction that rack operations will be executed
+	// tx is the underlying Gorp transaction that rack operations will be executed
 	// against.
 	tx gorp.Tx
 	// newKey returns a new key for a rack.
@@ -34,10 +34,13 @@ type Writer struct {
 	status status.Writer
 	// statuses retrieves the status that a rack holds.
 	statuses *status.Service
-	// table is the gorp table for rack entries.
+	// table is the Gorp table for rack entries.
 	table *gorp.Table[Key, Rack]
 	// driverRole is the role each new rack receives.
 	driverRole role.Key
+	// deletableEmbedded is the one embedded rack that Delete accepts: the rack of a
+	// disabled embedded Driver.
+	deletableEmbedded Key
 	// dispatcher attaches the actions of each write to tx.
 	dispatcher actions.Dispatcher[Key, Action]
 }
@@ -52,9 +55,12 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // storedDetails returns the details of a stored rack status. A stored status can hold
 // any details, and details without a running flag read as not running.
 func storedDetails(details any) StatusDetails {
-	fields, _ := details.(map[string]any)
-	running, _ := fields["running"].(bool)
-	return StatusDetails{Running: running}
+	fields, ok := details.(map[string]any)
+	if !ok {
+		return StatusDetails{}
+	}
+	running, ok := fields["running"].(bool)
+	return StatusDetails{Running: ok && running}
 }
 
 // resolveStatus returns the status to persist for r. The owner selects the status, so a
@@ -66,7 +72,7 @@ func resolveStatus(r *Rack) *Status {
 			Name:    r.Name,
 			Time:    telem.Now(),
 			Variant: status.VariantWarning,
-			Message: "Rack status unknown",
+			Message: "Driver status unknown",
 		}
 	}
 	stat := *r.Status
@@ -227,7 +233,8 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 }
 
 // Delete deletes the racks with keys, their statuses, and every task they hold. It
-// returns a validation error when a rack is embedded, holds a device, or fails guard.
+// returns a validation error when a rack holds a device or fails guard, or when it is
+// embedded and is not the rack of a disabled embedded Driver.
 // Delete racks through task.Writer.DeleteRacks, which keeps the tasks of users.
 func (w Writer) Delete(
 	ctx context.Context,
@@ -236,18 +243,18 @@ func (w Writer) Delete(
 ) error {
 	return w.table.NewDelete().
 		Where(gorp.MatchKeys[Key, Rack](keys...)).
-		Guard(guardEmbedded).
+		Guard(w.guardEmbedded).
 		Guard(guard).
 		Exec(ctx, w.tx)
 }
 
-func guardEmbedded(_ gorp.Context, r Rack) error {
-	if !r.Embedded {
+func (w Writer) guardEmbedded(_ gorp.Context, r Rack) error {
+	if !r.Embedded || r.Key == w.deletableEmbedded {
 		return nil
 	}
 	return errors.Wrapf(
 		validate.ErrValidation,
-		"cannot delete embedded rack %s",
+		"cannot delete embedded Driver %s",
 		r.Name,
 	)
 }

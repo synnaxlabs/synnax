@@ -32,6 +32,10 @@ export const OPERATION_TYPES = ["min", "max", "avg", "none", "derivative"] as co
 export const operationTypeZ = z.enum(OPERATION_TYPES);
 export type OperationType = z.infer<typeof operationTypeZ>;
 
+export const DIRECTIONS = ["read", "write"] as const;
+export const directionZ = z.enum(DIRECTIONS);
+export type Direction = z.infer<typeof directionZ>;
+
 export const ORDER_FIELDS = ["name"] as const;
 export const orderFieldZ = z.enum(ORDER_FIELDS);
 export type OrderField = z.infer<typeof orderFieldZ>;
@@ -57,6 +61,34 @@ export const operationZ = z.object({
 });
 export interface Operation extends z.infer<typeof operationZ> {}
 
+/** CommandStatePair is the pair of channels that writes to one port. */
+export const commandStatePairZ = z.object({
+  /** command is the channel that commands the port. */
+  command: keyZ.refine((v) => v !== 0, "Command is required"),
+  /** state is the channel that holds the state of the port. */
+  state: keyZ.optional(),
+});
+export interface CommandStatePair extends z.infer<typeof commandStatePairZ> {}
+
+/** Use is a record that reads or writes a channel. */
+export const useZ = z.object({
+  /** id is the record that uses the channel. */
+  id: resource.idZ,
+  /** direction is how the record uses the channel. */
+  direction: directionZ,
+});
+export interface Use extends z.infer<typeof useZ> {}
+
+/**
+ * CountLimitedResponse holds the count of the channels that count against the license
+ * channel limit (not built-in, not virtual).
+ */
+export const countLimitedResponseZ = z.object({
+  /** count is how many channels count against the license channel limit. */
+  count: z.uint32(),
+});
+export interface CountLimitedResponse extends z.infer<typeof countLimitedResponseZ> {}
+
 /** Where is a filter that selects channels. */
 export type Where = {
   and?: Where[];
@@ -67,8 +99,9 @@ export type Where = {
   leaseholder?: filter.Set<typeof node.keyZ>;
   dataType?: filter.Set<typeof telem.dataTypeZ>;
   isIndex?: filter.Bool;
-  internal?: filter.Bool;
+  builtin?: filter.Bool;
   virtual?: boolean;
+  path?: filter.Set<z.ZodString>;
   groups?: group.Key[];
   grouped?: boolean;
 };
@@ -95,13 +128,18 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
   dataType: filter.setZ(telem.dataTypeZ).optional(),
   /** isIndex selects by is_index. */
   isIndex: filter.boolZ.optional(),
-  /** internal selects by internal. */
-  internal: filter.boolZ.optional(),
+  /** builtin matches the built-in channels, or every other channel when false. */
+  builtin: filter.boolZ.optional(),
   /**
    * virtual matches virtual channels that are not calculated, or every other channel
    * when false.
    */
   virtual: z.boolean().optional(),
+  /**
+   * path matches the channels at full paths: the names of the folders from the top,
+   * then the channel's name, joined by '.'.
+   */
+  path: filter.setZ(z.string()).optional(),
   /** groups matches the channels in any of the given groups. */
   groups: zod.nullToUndefined(group.keyZ.array()),
   /** grouped matches the channels in a group, or in no group when false. */
@@ -110,7 +148,7 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
 
 /** Order is a sort of channels. */
 export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
+  /** field is the field to sort by. Records with equal values sort in storage order. */
   field: orderFieldZ,
   /** descending sorts from the greatest value to the least. */
   descending: z.boolean().default(false),
@@ -168,15 +206,13 @@ export const payloadZ = z.object({
    * with a timestamp.
    */
   index: keyZ.default(0),
-  /** alias is an optional alternate name for the channel within a specific context. */
-  alias: z.string().optional(),
   /**
    * virtual is true if this channel does not store data in the database but can still
    * be used for streaming purposes.
    */
   virtual: z.boolean().default(false),
-  /** internal is true if this is a system channel hidden from normal user queries. */
-  internal: z.boolean().default(false),
+  /** builtin is true for a channel that a Core service makes for its own work. */
+  builtin: z.boolean().default(false),
   /**
    * expression is an Arc expression for calculated channels. If set, the channel is
    * automatically configured as virtual.
@@ -196,6 +232,20 @@ export const payloadZ = z.object({
   status: statusZ.optional(),
   /** group is the group the channel sits in, if any. */
   group: group.keyZ.optional(),
+  /**
+   * uses are the records that read or write the channel and that the caller can
+   * retrieve, filled only when a retrieve request asks for them. A task config shows as
+   * its task.
+   */
+  uses: zod.nullToUndefined(useZ.array()),
+  /**
+   * path is the names of the channel's folders from the top, then its name, joined by
+   * '.'. It is filled only when a retrieve request asks for it, and only when the
+   * caller can retrieve every folder on it.
+   */
+  path: z.string().optional(),
+  /** description is free text that says what the channel holds. */
+  description: z.string().check(zod.maxLength(1024)).default(""),
 });
 export interface Payload extends z.infer<typeof payloadZ> {}
 
@@ -205,7 +255,7 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the channels that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the channels. An absent order sorts them by key. */
+  /** order sorts the channels. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the channels strictly past this position in their order. */
   after: cursorZ.optional(),
@@ -213,14 +263,30 @@ export const retrieveRequestZ = z.strictObject({
   limit: z.uint32().optional(),
   /** includeStatus includes the status of each record. */
   includeStatus: z.boolean().optional(),
+  /** includeUses includes the uses of each record. */
+  includeUses: z.boolean().optional(),
+  /** includePath includes the path of each record. */
+  includePath: z.boolean().optional(),
+  /**
+   * strict looks up each key, name, and path of the where as the Core does: a name is
+   * the channel of that name at the top level, and a missing one fails as not found. A
+   * strict where holds only key, name, and path matches, at the top level or as the
+   * branches of one or. A strict retrieve takes no search term, order, cursor, or
+   * limit.
+   */
+  strict: z.boolean().optional(),
 });
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
-export interface New extends z.input<typeof payloadZ> {}
 
 /** RetrieveResponse holds the channels a RetrieveRequest selects. */
 export const retrieveResponseZ = z.object({
   /** channels are the channels the request selects. */
   channels: payloadZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

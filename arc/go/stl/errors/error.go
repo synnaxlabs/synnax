@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package errors defines the internal panic host function of Arc. Lowering passes call
+// it on failures such as an index out of bounds. It traps the WebAssembly call.
 package errors
 
 import (

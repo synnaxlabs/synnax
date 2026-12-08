@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Literal, NoReturn, TypeAlias, cast, overload, override
+from typing import Literal, NoReturn, TypeAlias, overload, override
 from uuid import uuid4
 
 from pydantic import BaseModel
@@ -20,7 +20,7 @@ from freighter import (
     EOF,
     ExceptionPayload,
     Stream,
-    WebsocketClient,
+    StreamClient,
 )
 from freighter.transport import P
 from freighter.websocket import Message
@@ -31,8 +31,8 @@ from synnax.framer.codec import (
     WSCodec,
 )
 from synnax.framer.frame import CrudeFrame, FramePayload, K
-from synnax.telem import CrudeSeries, CrudeTimeStamp, TimeSpan, TimeStamp
-from x.control import Authority, CrudeAuthority, Subject
+from synnax.telem import CrudeSeries, CrudeTimestamp, TimeSpan, Timestamp
+from x.control import Authority, CrudeAuthority
 from x.exceptions import Error, Registry
 from x.lists import normalize
 from x.params import deprecate_positional
@@ -60,10 +60,19 @@ CrudeWriterMode: TypeAlias = (
 )
 
 
+class WriterSubject(BaseModel):
+    """The control subject that a writer opens with. The Core names a subject that has
+    no name after the user or API key that the client logged in with."""
+
+    key: str
+    name: str = ""
+    group: int = 0
+
+
 class WriterConfig(BaseModel):
     authorities: list[int] = [Authority.ABSOLUTE]
-    control_subject: Subject = Subject(name="", key=str(uuid4()))
-    start: TimeStamp | None = None
+    control_subject: WriterSubject | None = None
+    start: Timestamp | None = None
     keys: list[channel.Key]
     mode: WriterMode = WriterMode.PERSIST_STREAM
     err_on_unauthorized: bool = False
@@ -80,7 +89,7 @@ class WriterRequest(BaseModel):
 
 class WriterResponse(BaseModel):
     command: WriterCommand
-    end: TimeStamp
+    end: Timestamp
     err: ExceptionPayload
     authorized: bool
 
@@ -88,7 +97,7 @@ class WriterResponse(BaseModel):
 class CommitResult(BaseModel):
     """The result of a commit."""
 
-    end: TimeStamp
+    end: Timestamp
     """The end of the committed time range. Zero if the commit lacked control or if the
     writer writes only virtual channels."""
     authorized: bool
@@ -115,12 +124,11 @@ class _WSWriterCodec(WSCodec):
 
     @override
     def decode(self, data: bytes, pld_t: type[P]) -> P:
-        if data[0] == LOW_PERF_SPECIAL_CHAR:
-            return self.lower_perf_codec.decode(data[1:], pld_t)
-        frame = self.codec.decode(data, offset=1)
-        msg: Message[WriterRequest] = Message(type="data")
-        msg.payload = WriterRequest(command=WriterCommand.WRITE, frame=frame)
-        return cast(P, msg)
+        if data[0] != LOW_PERF_SPECIAL_CHAR:
+            raise ValueError(
+                "received a high-performance data frame on the writer response stream"
+            )
+        return self.lower_perf_codec.decode(data[1:], pld_t)
 
 
 def _parse_writer_mode(mode: CrudeWriterMode) -> WriterMode:
@@ -138,9 +146,6 @@ def _parse_writer_mode(mode: CrudeWriterMode) -> WriterMode:
         except ValueError:
             pass
     raise ValueError(f"invalid writer mode {mode}")
-
-
-_ALWAYS_INDEX_PERSIST_ON_AUTO_COMMIT: TimeSpan = TimeSpan(-1)
 
 
 class WriterClosed(Error): ...
@@ -193,13 +198,13 @@ class Writer:
     _registry: Registry
     _close_exc: Exception | None = None
 
-    start: CrudeTimeStamp | None
+    start: CrudeTimestamp | None
 
     def __init__(
         self,
         *,
-        start: CrudeTimeStamp | None,
-        client: WebsocketClient,
+        start: CrudeTimestamp | None,
+        client: StreamClient,
         registry: Registry,
         adapter: WriteFrameAdapter,
         name: str = "",
@@ -217,9 +222,9 @@ class Writer:
         client = client.with_codec(_WSWriterCodec(adapter.codec))
         self._stream = client.stream("/frame/write", WriterRequest, WriterResponse)
         config = WriterConfig(
-            control_subject=Subject(name=name, key=str(uuid4()), group=group),
+            control_subject=WriterSubject(name=name, key=str(uuid4()), group=group),
             keys=self._adapter.keys,
-            start=None if self.start is None else TimeStamp(self.start),
+            start=None if self.start is None else Timestamp(self.start),
             authorities=normalize(authorities),
             mode=_parse_writer_mode(mode),
             err_on_unauthorized=err_on_unauthorized,
@@ -278,7 +283,7 @@ class Writer:
             1. Have exactly one array for each key in the list of keys provided to the
             writer's open method.
             2. Have equal length arrays for each key.
-            3. When writing to an index (i.e. TimeStamp) channel, the values must be
+            3. When writing to an index (i.e. Timestamp) channel, the values must be
             monotonically increasing.
 
         :raises: If the writer has accumulated an error. Once write throws,
@@ -395,7 +400,7 @@ class Writer:
             )
         self._exec(WriterRequest(command=WriterCommand.SET_AUTHORITY, config=cfg))
 
-    def commit(self) -> TimeStamp:
+    def commit(self) -> Timestamp:
         """Commits the written frames to the database. Commit is synchronous, meaning
         that it will not return until all frames have been committed to the database.
 
@@ -470,5 +475,5 @@ class Writer:
     def __enter__(self) -> Writer:
         return self
 
-    def __exit__(self, exc_type: object, exc_value: object, traceback: object) -> None:
+    def __exit__(self, *_: object) -> None:
         self.close()

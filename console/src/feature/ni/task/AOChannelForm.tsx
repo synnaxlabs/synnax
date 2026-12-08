@@ -11,15 +11,16 @@ import { Component } from "@synnaxlabs/lyra/component";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Select } from "@synnaxlabs/lyra/select";
-import { type deep } from "@synnaxlabs/x";
-import { type FC } from "react";
+import type { deep } from "@synnaxlabs/x";
+import type { FC } from "react";
 
-import { useFromConfig } from "@/feature/ni/device/queries";
+import { Device } from "@/feature/ni/device";
 import { createTypeFields } from "@/feature/ni/task/createTypeFields";
 import { CustomScaleSection } from "@/feature/ni/task/CustomScaleForm";
 import { MinMaxValueFields } from "@/feature/ni/task/MinMaxValueFields";
 import { PortField } from "@/feature/ni/task/PortField";
 import { ANALOG_OUTPUT } from "@/feature/ni/task/ports";
+import { aoRangeUnits } from "@/feature/ni/task/rangeUnits";
 import {
   channelTypeItems,
   SelectAOChannelTypeField,
@@ -33,7 +34,7 @@ import {
   type AOChannelType,
   type WaveType,
 } from "@/feature/ni/task/types";
-import { allowedTypes } from "@/feature/ni/task/usePort";
+import { allowedTypes, useChannelDevice } from "@/feature/ni/task/usePort";
 
 interface SelectWaveTypeProps extends Select.ButtonsProps<WaveType> {}
 
@@ -64,8 +65,16 @@ interface FormProps<K extends AOChannelType = AOChannelType> {
   path: deep.Path<Variant<K>>;
 }
 
+const CurrentRangeFields: FC<FormProps<typeof AO_CURRENT_CHAN_TYPE>> = ({ path }) => (
+  <MinMaxValueFields path={path} {...aoRangeUnits(Form.useFieldValue(path))} />
+);
+
+const VoltageRangeFields: FC<FormProps<typeof AO_VOLTAGE_CHAN_TYPE>> = ({ path }) => (
+  <MinMaxValueFields path={path} {...aoRangeUnits(Form.useFieldValue(path))} />
+);
+
 const CHANNEL_FORMS: { [K in AOChannelType]: FC<FormProps<K>> } = {
-  [AO_CURRENT_CHAN_TYPE]: ({ path }) => <MinMaxValueFields path={path} />,
+  [AO_CURRENT_CHAN_TYPE]: CurrentRangeFields,
   [AO_FUNC_GEN_CHAN_TYPE]: ({ path }) => (
     <>
       <Form.Field path={path.waveType} label="Wave">
@@ -88,12 +97,12 @@ const CHANNEL_FORMS: { [K in AOChannelType]: FC<FormProps<K>> } = {
       />
     </>
   ),
-  [AO_VOLTAGE_CHAN_TYPE]: ({ path }) => <MinMaxValueFields path={path} />,
+  [AO_VOLTAGE_CHAN_TYPE]: VoltageRangeFields,
 };
 
-const HZ_END_CONTENT_INPUT_PROPS = { endContent: "Hz" } as const;
+const HZ_END_CONTENT_INPUT_PROPS = { endContent: "Hz", unit: "Hz" } as const;
 
-const V_END_CONTENT_INPUT_PROPS = { endContent: "V" } as const;
+const V_END_CONTENT_INPUT_PROPS = { endContent: "V", unit: "V" } as const;
 
 const selectWaveType = Component.renderProp(SelectWaveType);
 
@@ -106,25 +115,29 @@ export interface AOChannelFormProps {
 
 const TypeFields = createTypeFields<AOChannel>(CHANNEL_FORMS);
 
+const deviceOf = (c: AOChannel) => c.device;
+
 export const AOChannelForm = ({ type, path, channelsPath }: AOChannelFormProps) => {
-  const device = useFromConfig();
+  const device = useChannelDevice(path);
   const port = Form.useFieldValue(path.port);
-  const entry = device?.properties.hardware?.analogOutputs.find((p) => p.port === port);
+  const entry = device?.hardware?.analogOutputs.find((p) => p.port === port);
   const types = allowedTypes(AO_CHANNEL_TYPES, type, entry);
   return (
     <Form.Sections>
       <Form.Section title="Source">
+        <Device.Select path={path.device} />
         <PortField
           path={path}
           channelsPath={channelsPath}
           device={device}
           kind={ANALOG_OUTPUT}
-          deviceOf={() => device?.key ?? ""}
+          deviceOf={deviceOf}
         />
       </Form.Section>
       <Form.Section title="Signal">
         <SelectAOChannelTypeField
           path={path}
+          hardware={device?.hardware}
           inputProps={{ children: channelTypeItems(types) }}
         />
         <TypeFields type={type} path={path} />

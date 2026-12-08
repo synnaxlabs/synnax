@@ -12,7 +12,13 @@ from playwright.sync_api import expect
 import synnax as sy
 from console.case import ConsoleCase
 from console.table import Table
-from framework.utils import assert_envelope, assert_link_format, get_fixture_path
+from framework.utils import (
+    assert_envelope,
+    assert_link_format,
+    create_indexed_channel,
+    create_time_index,
+    get_fixture_path,
+)
 from x import random_name
 
 
@@ -47,16 +53,12 @@ class TableLifecycle(ConsoleCase):
         self.idx_name = f"table_test_idx_{self.suffix}"
         self.data_name = f"table_test_data_{self.suffix}"
 
-        index_ch = self.client.channels.create(
-            name=self.idx_name,
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
-        self.client.channels.create(
-            name=self.data_name,
+        index_ch = create_time_index(self.client, self.idx_name)
+        create_indexed_channel(
+            self.client,
+            self.data_name,
             data_type=sy.DataType.FLOAT32,
-            index=index_ch.key,
-            retrieve_if_name_exists=True,
+            index_key=index_ch.key,
         )
 
     def run(self) -> None:
@@ -111,12 +113,12 @@ class TableLifecycle(ConsoleCase):
             self.test_edit_toggle_gates_editing(interaction)
             self.test_multi_cell_variant_swap(interaction)
             self.test_multi_cell_color_grouping(interaction)
+            self.test_multi_cell_mixed_and_selection_recolor(interaction)
             self.test_multi_cell_level_bulk_apply(interaction)
             self.test_multi_cell_level_empty_when_disagreed(interaction)
         finally:
             interaction.close()
 
-        # Cleanup channels
         self.client.channels.delete([self.idx_name, self.data_name])
 
     def test_add_rows_and_columns(self, table: Table) -> None:
@@ -150,13 +152,11 @@ class TableLifecycle(ConsoleCase):
         assert table.get_row_count() == rows_before + 1
         assert table.get_column_count() == cols_before + 1
 
-        # Delete the last row
         table.delete_row(table.get_row_count() - 1)
         assert table.get_row_count() == rows_before, (
             f"Expected {rows_before} rows after delete, got {table.get_row_count()}"
         )
 
-        # Delete the last column
         table.delete_column(table.get_column_count() - 1)
         assert table.get_column_count() == cols_before, (
             f"Expected {cols_before} cols after delete, got {table.get_column_count()}"
@@ -666,6 +666,40 @@ class TableLifecycle(ConsoleCase):
         expect(swatches).to_have_count(0)
         table.colors.set("Fill", "ff0000")
         expect(swatches).to_have_count(1)
+
+    def test_multi_cell_mixed_and_selection_recolor(self, table: Table) -> None:
+        """Test that differing fills show Mixed, and that a Selection swatch recolors
+        only the cells that hold its color."""
+        self.log("Testing Mixed and a Selection swatch recolor on cells")
+        while table.get_row_count() < 1:
+            table.add_row()
+        while table.get_column_count() < 3:
+            table.add_column()
+        for col in range(3):
+            table.set_cell_text(0, col, f"recolor-{col}")
+        table.layout.show_visualization_toolbar()
+        colors = table.colors
+
+        table.select_cell(0, 0)
+        table.shift_select_cell(0, 2)
+        colors.set("Fill", "ff0000")
+        table.select_cell(0, 1)
+        table.shift_select_cell(0, 2)
+        colors.set("Fill", "0000ff")
+        table.expect_fill(0, 0, (255, 0, 0))
+        table.expect_fill(0, 1, (0, 0, 255))
+        table.expect_fill(0, 2, (0, 0, 255))
+
+        table.select_cell(0, 0)
+        table.shift_select_cell(0, 2)
+        expect(colors.field("Fill")).to_have_attribute("placeholder", "Mixed")
+        expect(colors.selection_swatches()).to_have_count(2)
+        red = colors.selection_colors().index("#ff0000")
+
+        colors.recolor(colors.selection_swatches().nth(red), "00ff00")
+        table.expect_fill(0, 0, (0, 255, 0))
+        table.expect_fill(0, 1, (0, 0, 255))
+        table.expect_fill(0, 2, (0, 0, 255))
 
     def test_multi_cell_level_bulk_apply(self, table: Table) -> None:
         """Test that the toolbar's Size selector bulk-applies a level to

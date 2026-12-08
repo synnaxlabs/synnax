@@ -16,20 +16,22 @@
 #include "driver/labjack/ljm/LabJackM.h"
 
 namespace driver::labjack::ljm {
-#ifdef __APPLE__
+#if defined(__APPLE__)
 const std::string LJM_LIBRARY_NAME = "/usr/local/lib/libLabJackM.dylib";
-#else
+#elif defined(_WIN32)
 const std::string LJM_LIBRARY_NAME = "LabjackM.dll";
+#else
+const std::string LJM_LIBRARY_NAME = "libLabJackM.so";
 #endif
 
-const LibraryInfo LIBRARY_INFO = {
+inline const LibraryInfo LIBRARY_INFO = {
     .name = "LabJack LJM shared",
     .url = "https://support.labjack.com/docs/"
            "ljm-software-installer-downloads-t4-t7-t8-digit",
     .lazy = true,
 };
 
-const auto LOAD_ERROR = errors::missing_lib(LIBRARY_INFO);
+inline const auto LOAD_ERROR = errors::missing_lib(LIBRARY_INFO);
 
 /// @brief API wrapped on top of LJM functions that the Synnax driver requires.
 class API {
@@ -51,6 +53,7 @@ class API {
         decltype(&LJM_eStreamStart) eStreamStart;
         decltype(&LJM_TCVoltsToTemp) TCVoltsToTemp;
         decltype(&LJM_ReadLibraryConfigS) ReadLibraryConfigS;
+        decltype(&LJM_WriteLibraryConfigS) WriteLibraryConfigS;
     };
 
     /// @brief Shared library handle.
@@ -111,6 +114,10 @@ public:
         func_ptrs
             .ReadLibraryConfigS = reinterpret_cast<decltype(&LJM_ReadLibraryConfigS)>(
             const_cast<void *>(lib->get_func_ptr("LJM_ReadLibraryConfigS"))
+        );
+        func_ptrs
+            .WriteLibraryConfigS = reinterpret_cast<decltype(&LJM_WriteLibraryConfigS)>(
+            const_cast<void *>(lib->get_func_ptr("LJM_WriteLibraryConfigS"))
         );
     }
 
@@ -256,6 +263,11 @@ public:
     [[nodiscard]] LJM_ERROR_RETURN
     read_library_config(const char *parameter, double *value) const {
         return this->func_ptrs.ReadLibraryConfigS(parameter, value);
+    }
+
+    [[nodiscard]] LJM_ERROR_RETURN
+    write_library_config(const char *parameter, const double value) const {
+        return this->func_ptrs.WriteLibraryConfigS(parameter, value);
     }
 };
 }

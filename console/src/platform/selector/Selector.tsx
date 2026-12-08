@@ -9,8 +9,8 @@
 
 import "@/platform/selector/Selector.css";
 
-import { type panel } from "@synnaxlabs/client";
-import { type CSS as PCSS } from "@synnaxlabs/lyra/css";
+import type { panel } from "@synnaxlabs/client";
+import type { CSS as PCSS } from "@synnaxlabs/lyra/css";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -30,7 +30,7 @@ import {
 import { CSS } from "@/platform/css";
 import { Panel } from "@/platform/panel";
 import { Item } from "@/platform/selector/Item";
-import { type Group, type Section, type Selectable } from "@/platform/selector/types";
+import type { Group, Section, Selectable } from "@/platform/selector/types";
 
 export interface CreateParams {
   sections: Section[];
@@ -138,7 +138,7 @@ const Body = ({
       scrollTo: (type) => find(type)?.scrollIntoView({ block: "nearest" }),
     },
     initialHover: searching ? 0 : -1,
-    enableTriggers: () => document.activeElement === searchRef.current,
+    keysActive: () => document.activeElement === searchRef.current,
   });
   const dimmed = (selectables: Selectable[]): boolean =>
     searching && !selectables.some((s) => matched.has(s.type));
@@ -233,28 +233,35 @@ const Body = ({
         <div key={section.key} className={sectionClass(section)}>
           {heading(section)}
           <div className={CSS.BE("layout-selector", "groups")}>
-            {section.groups?.map((group) => (
-              <div
-                key={group.key}
-                className={CSS.cls(
-                  CSS.BE("layout-selector", "group"),
-                  dimmed(group.selectables) && CSS.M("dimmed"),
-                )}
-              >
-                <Text.Text
-                  level="p"
-                  color={10}
-                  className={CSS.BE("layout-selector", "group-name")}
-                  overflow="fade"
+            {section.groups?.map((group) => {
+              const groupDimmed = dimmed(group.selectables);
+              return (
+                <div
+                  key={group.key}
+                  className={CSS.cls(
+                    CSS.BE("layout-selector", "group"),
+                    groupDimmed && CSS.M("dimmed"),
+                  )}
                 >
-                  {group.icon}
-                  {group.title}
-                </Text.Text>
-                <div className={CSS.BE("layout-selector", "actions")}>
-                  {group.selectables.map((s) => item(s, "action"))}
+                  <Text.Text
+                    level="p"
+                    color={10}
+                    className={CSS.BE("layout-selector", "group-name")}
+                    overflow="fade"
+                  >
+                    {groupDimmed ? (
+                      group.icon
+                    ) : (
+                      <Icon.Colored>{group.icon}</Icon.Colored>
+                    )}
+                    {group.title}
+                  </Text.Text>
+                  <div className={CSS.BE("layout-selector", "actions")}>
+                    {group.selectables.map((s) => item(s, "action"))}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       ))}
@@ -285,5 +292,5 @@ export const create = ({ tabTitle, icon, ...rest }: CreateParams): Panel.Tab => 
   };
   Content.displayName = `${tabTitle}.Selector`;
   const Name = Panel.createStaticTabName({ name: tabTitle, icon });
-  return { Content, Name, Icon: TabIcon };
+  return { title: tabTitle, Content, Name, Icon: TabIcon };
 };

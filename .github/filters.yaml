@@ -21,7 +21,7 @@ actionlint:
 
 bazel: &bazel
   - .bazelignore
-  - .bazeliskrc
+  - .bazelversion
   - .bazelrc
   - .gitmodules
   - MODULE.bazel
@@ -32,6 +32,8 @@ cpp: &cpp
   - .clang-format
   - .clang-format-ignore
   - .clang-tidy
+  - .github/actions/setup-uv/**
+  - .github/scripts/apt_install.sh
   - .github/workflows/test.cpp.yaml
   - BUILD.bazel
   - scripts/check_clang_format.sh
@@ -48,6 +50,7 @@ go: &go
   - scripts/check_go_generate.sh
 
 py: &py
+  - .github/actions/setup-uv/**
   - .github/workflows/test.py.yaml
   - .python-version
   - pyproject.toml
@@ -106,7 +109,6 @@ gorp: &gorp
 freighter_go: &freighter_go
   - *alamos_go
   - *go
-  - *gorp
   - *x_go
   - freighter/go/**
 
@@ -158,6 +160,8 @@ oracle_language:
 x_ts: &x_ts
   - *ts
   - x/ts/**
+  # The data type specs read the widening vectors that x_py shares.
+  - x/testdata/telem/**
 
 alamos_ts: &alamos_ts
   - *ts
@@ -186,8 +190,12 @@ client_ts: &client_ts
   - *ts
   - *x_ts
   - client/ts/**
-  # The client's filter specs read the Core's shared filter cases.
+  # The client's filter, orphan, and path specs read the Core's shared vectors.
   - core/testdata/filter/**
+  - core/testdata/orphans/**
+  - core/testdata/paths/**
+  # The codec specs read the golden frames that all four codecs share.
+  - core/testdata/framecodec/**
 
 pluto: &pluto
   - *alamos_ts
@@ -216,6 +224,13 @@ console: &console
   - *ts
   - *x_ts
   - console/**
+  # The data type and route specs read the Core's shared tables.
+  - core/pkg/service/icd/testdata/data_types.json
+  - core/pkg/service/icd/testdata/routes.json
+
+desktop_shell:
+  - *console
+  - .github/scripts/apt_install.sh
 
 site_common: &site_common
   - *lyra
@@ -248,10 +263,18 @@ www:
   - .github/workflows/build.site.yaml
   - site/www/**
 
+studio:
+  - *client_ts
+  - *lyra
+  - *ts
+  - *x_ts
+  - studio/**
+
 knip:
   - *arc_ts
   - *console
   - *ts
+  - oracle/format/typescript.mjs
   - oracle/lsp/extensions/vscode/**
   - scripts/check_exports_ts.py
   - site/common/**
@@ -268,6 +291,8 @@ alamos_py: &alamos_py
 x_py: &x_py
   - *py
   - x/py/**
+  # The data type tests read the widening vectors that x_ts shares.
+  - x/testdata/telem/**
 
 freighter_py: &freighter_py
   - *alamos_py
@@ -281,22 +306,44 @@ client_py: &client_py
   - *py
   - *x_py
   - client/py/**
+  # The codec tests read the golden frames that all four codecs share.
+  - core/testdata/framecodec/**
+
+dead_code_go:
+  - *core
+  - *freighter_integration
+  - *oracle
+  - .github/actions/setup-uv/**
+  - .github/dead-code-go.json
+  - scripts/check_dead_code_go.py
+
+dead_code_py:
+  - "**/*.py"
+  - .github/actions/setup-uv/**
+  - .github/dead-code-py.json
+  - pyproject.toml
 
 exports_go:
   - *core
   - *freighter_integration
   - *oracle
+  - .github/exports-go.json
+  - .github/scripts/go_affected.py
 
 exports_py:
   - *client_py
   - *py
+  - .github/exports-py.json
   - integration/**
   - scripts/check_exports_py.py
 
 py_packages:
   - *client_py
+  - .github/scripts/build_py.sh
   - .github/scripts/pin_internal_deps.sh
   - .github/workflows/test.py.packages.yaml
+  - scripts/check_wheels_py.sh
+  - "*/py/hatch_build.py"
 
 lint_integration:
   - *client_py
@@ -338,6 +385,8 @@ client_cpp: &client_cpp
   - core/**/*.proto
   - core/**/BUILD.bazel
   - vendor/wasmtime/**
+  # The codec tests read the golden frames that all four codecs share.
+  - core/testdata/framecodec/**
 
 driver: &driver
   - *arc_cpp
@@ -345,16 +394,72 @@ driver: &driver
   - *cpp
   - *freighter_cpp
   - *x_cpp
+  - core/pkg/service/bus/testdata/task/**
+  - core/pkg/service/icd/testdata/decode/**
+  - core/pkg/service/icd/testdata/encode/**
+  - core/pkg/service/icd/testdata/fixtures/**
+  - core/pkg/service/icd/testdata/task/**
   - driver/**
   - vendor/**
-
-soem:
-  - *cpp
-  - vendor/soem/**
 
 # Every path that changes a C++ CodeQL analysis.
 codeql_cpp:
   - *driver
+  - .github/workflows/codeql.yaml
+
+# Every path that changes a Go CodeQL analysis.
+codeql_go:
+  - "**/*.go"
+  - "**/go.mod"
+  - "**/go.sum"
+  - "**/go.work"
+  - "**/go.work.sum"
+  - .github/workflows/codeql.yaml
+
+# Every path that changes a JavaScript and TypeScript CodeQL analysis.
+codeql_ts:
+  - "**/*.astro"
+  - "**/*.cjs"
+  - "**/*.cts"
+  - "**/*.htm"
+  - "**/*.html"
+  - "**/*.js"
+  - "**/*.jsx"
+  - "**/*.mjs"
+  - "**/*.mts"
+  - "**/*.svelte"
+  - "**/*.ts"
+  - "**/*.tsx"
+  - "**/*.vue"
+  - "**/.npmrc"
+  - "**/package.json"
+  - "**/pnpm-lock.yaml"
+  - "**/pnpm-workspace.yaml"
+  - "**/tsconfig*.json"
+  - .github/workflows/codeql.yaml
+
+# Every path that changes a Python CodeQL analysis.
+codeql_python:
+  - "**/*.py"
+  - "**/*.pyi"
+  - "**/pyproject.toml"
+  - "**/requirements*.txt"
+  - "**/setup.cfg"
+  - "**/uv.lock"
+  - .github/workflows/codeql.yaml
+
+# Every path that changes a GitHub Actions CodeQL analysis.
+codeql_actions:
+  - "**/action.yaml"
+  - "**/action.yml"
+  - .github/actions/**
+  - .github/workflows/**
+
+# Every path that changes a Rust CodeQL analysis.
+codeql_rust:
+  - "**/*.rs"
+  - "**/Cargo.lock"
+  - "**/Cargo.toml"
   - .github/workflows/codeql.yaml
 
 buildifier:
@@ -374,6 +479,7 @@ oracle_check:
   - .clang-format
   - .clang-format-ignore
   - .github/actions/setup-pnpm/**
+  - .github/actions/setup-uv/**
   - .github/workflows/check.oracle.yaml
   - .prettierignore
   - .prettierrc
@@ -396,19 +502,38 @@ protobuf:
 
 ci_scripts:
   - *py
+  - .agents/skills/**
+  - .github/agents/**
   - .github/scripts/**
-  - .github/workflows/ci.yaml
+  - .github/workflows/**
   - deploy/preview/**
+  - scripts/agent/**
   - scripts/common/**
 
 scripts:
   - *py
+  - .github/workflows/ci.yaml
   - client/py/**
   - scripts/**
+
+suppressions_py:
+  - "**/*.py"
+  - .github/actions/setup-uv/**
 
 runners:
   - *py
   - scripts/runners/**
+
+tls:
+  - *client_py
+  - *client_ts
+  - .github/workflows/build.core.cross.yaml
+  - .github/workflows/test.tls.yaml
+
+console_deps:
+  - console/src-tauri/.cargo/audit.toml
+  - console/src-tauri/Cargo.lock
+  - console/src-tauri/Cargo.toml
 
 console_build: &console_build
   - *console
@@ -427,11 +552,17 @@ integration:
   - *driver_build
   - *py
   - *x_py
+  - .github/scripts/apt_install.sh
   - .github/scripts/check_artifact_cache.sh
   - .github/workflows/build.synnax.yaml
   - .github/workflows/test.integration.worker.yaml
   - .github/workflows/test.integration.yaml
   - integration/**
+
+cpp_bench:
+  - *driver
+  - .github/scripts/compare_cpp_bench.py
+  - .github/workflows/bench.cpp.yaml
 
 core_image:
   - *arc_cpp
@@ -442,10 +573,12 @@ core_image:
   - *core
   - *driver
   - *pluto
+  - .github/scripts/docker_source_tag.sh
   - .github/workflows/build.docker.yaml
 
 freighter_image:
   - *freighter_integration
   - *freighter_py
   - *freighter_ts
+  - .github/scripts/docker_source_tag.sh
   - .github/workflows/build.docker.yaml

@@ -7,48 +7,53 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  EOF,
-  type Stream,
-  Unreachable,
-  type WebSocketClient,
-} from "@synnaxlabs/freighter";
-import { errors, Rate, sync, TimeSpan, zod } from "@synnaxlabs/x";
+/// <reference lib="esnext.disposable" preserve="true" />
+
+import { EOF, type Stream, type WebSocketClient } from "@synnaxlabs/freighter";
+import { array, disposable, errors, Rate, TimeRange, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { channel } from "@/channel";
 import { UnexpectedError } from "@/errors";
 import { type ChannelRetriever, ReadAdapter } from "@/framer/adapter";
 import { WSStreamerCodec } from "@/framer/codec";
-import { Frame, frameZ } from "@/framer/frame";
+import { Frame, frameZ, seriesFromPayload } from "@/framer/frame";
 import { StreamProxy } from "@/framer/streamProxy";
 
 const reqZ = z.object({
   keys: z.number().array(),
+  untimedKeys: z.number().array().optional(),
   downsampleFactor: z.uint32(),
   throttleRate: Rate.z.optional(),
   excludeGroups: z.uint32().array().optional(),
-  keepAlive: TimeSpan.z.optional(),
   ackRequested: z.boolean().optional(),
+  missedRequested: z.boolean().optional(),
 });
 
-/**
- * Request interface for streaming frames from a Synnax cluster.
- * Contains the keys of channels to stream from and a downsample factor.
- */
+/** A request that opens or updates a streamer on the Core. */
 export interface StreamerRequest extends z.infer<typeof reqZ> {}
 
 const resZ = z.object({
   frame: frameZ,
-  /** Marks an empty response the Core emits so a dead connection is detectable. */
-  keepAlive: z.boolean().optional(),
   /** Marks the empty response that answers a request with ackRequested set. */
   ack: z.boolean().optional(),
+  /**
+   * Marks the empty response the Core sends after it drops frames for the streamer or
+   * after the caller's access changes.
+   */
+  missed: z.boolean().optional(),
+  /** Maps each channel that lost samples in a missed marker to their time range. */
+  missedRanges: z
+    .record(z.string(), TimeRange.z)
+    .transform(
+      (ranges) => new Map(Object.entries(ranges).map(([key, tr]) => [Number(key), tr])),
+    )
+    .optional(),
 });
 
 /**
- * Response interface for streaming frames from a Synnax cluster.
- * Contains a frame of telemetry data.
+ * A response from the Core to a streamer: a frame of telemetry, an ack, or a missed
+ * marker.
  */
 export interface StreamerResponse extends z.infer<typeof resZ> {}
 
@@ -65,10 +70,11 @@ const intermediateStreamerConfigZ = z.object({
   /** excludeGroups sets writer group IDs whose frames should be filtered out by the
    Core. Used for telemetry bypass deduplication. */
   excludeGroups: z.uint32().array().default([]),
-  /** Interval at which the Core emits keep-alive responses so a silently dead
-   connection fails reads instead of hanging forever. TimeSpan.ZERO disables
-   detection. Defaults to 5 seconds. */
-  keepAlive: TimeSpan.z.default(TimeSpan.seconds(5)),
+  /**
+   * The keys among the channels whose samples the stream sends with no time. Every
+   * other channel's samples come with the time series of their clock.
+   */
+  untimedKeys: channel.keyZ.array().default([]),
 });
 
 /** Zod schema for {@link StreamerConfig}. A bare channel list parses as a config. */
@@ -78,8 +84,28 @@ export const streamerConfigZ = intermediateStreamerConfigZ.or(
   ),
 );
 
-/** Config for a streamer. Pass it to `client.telem.openStreamer`. */
-export type StreamerConfig = z.input<typeof streamerConfigZ>;
+/** Callbacks a streamer config can carry beside its schema fields. */
+export interface StreamerCallbacks {
+  /**
+   * Called when the streamer misses changes, because the Core dropped frames when the
+   * streamer fell behind or because the caller's access changed. The missed changes
+   * never arrive, so state built from the stream must be read again. Called once for
+   * each run of drops, and once each time the Core finds that the access changed, which
+   * can cover several access changes. The stream continues.
+   * @param ranges - Maps each channel that lost samples to their time range. The zero
+   * range means the time of the lost samples is unknown. Undefined when the Core sends
+   * no ranges.
+   */
+  onMissed?: MissedHandler;
+}
+
+/** Receives a missed marker. See {@link StreamerCallbacks.onMissed}. */
+export type MissedHandler = (ranges?: Map<channel.Key, TimeRange>) => void;
+
+/** Config for a streamer. Pass it to `client.openStreamer`. */
+export type StreamerConfig =
+  | (z.input<typeof intermediateStreamerConfigZ> & StreamerCallbacks)
+  | z.input<typeof channel.paramsZ>;
 
 /** Options for {@link Streamer.update}. */
 export interface StreamerUpdateOptions {
@@ -90,16 +116,23 @@ export interface StreamerUpdateOptions {
    * Core that supports it.
    */
   waitForAck?: boolean;
+  /**
+   * The keys among the channels whose samples the stream sends with no time. Defaults
+   * to none.
+   */
+  untimedKeys?: channel.Key[];
 }
 
 /**
  * Streams frames of telemetry from a Synnax cluster in real time. Open one with the
  * client's openStreamer method, never directly. Read frames with `read` or by
- * iterating the streamer. Close it in a `finally` block to free its resources.
+ * iterating the streamer. Declare it with `using` or close it in a `finally` block to
+ * free its resources.
  *
  * @see https://docs.synnaxlabs.com/reference/client/stream-data
  */
-export interface Streamer extends AsyncIterator<Frame>, AsyncIterable<Frame> {
+export interface Streamer
+  extends AsyncIterator<Frame>, AsyncIterable<Frame>, Disposable, AsyncDisposable {
   /** The keys of the channels currently being streamed from. */
   keys: channel.Key[];
   /**
@@ -113,8 +146,8 @@ export interface Streamer extends AsyncIterator<Frame>, AsyncIterable<Frame> {
   close: () => void;
   /**
    * Read the next frame of telemetry.
-   * @throws {Unreachable} if keep-alives were flowing and the stream then stays silent
-   * past the keep-alive deadline: the connection is presumed dead.
+   * @throws {Unreachable} if the stream receives no keep-alive that the Core sent
+   * within the client's keep-alive timeout, even while frames arrive.
    * @throws {UnexpectedError} if the Core sends an ack that answers no update.
    */
   read: () => Promise<Frame>;
@@ -138,25 +171,31 @@ export const createStreamOpener =
     const adapter = await ReadAdapter.open(retrieveChannels, cfg.channels);
     client = client.withCodec(new WSStreamerCodec(adapter.codec));
     const stream = await client.stream("/frame/stream", reqZ, resZ);
+    const onMissed =
+      typeof config === "object" && "onMissed" in config ? config.onMissed : undefined;
     const streamer = new BaseStreamer(
       stream,
       adapter,
       cfg.downsampleFactor,
       cfg.throttleRate,
       cfg.excludeGroups,
-      cfg.keepAlive,
+      onMissed,
+      cfg.untimedKeys,
     );
     await stream.send({
       keys: Array.from(adapter.keys),
+      untimedKeys: cfg.untimedKeys,
       downsampleFactor: cfg.downsampleFactor,
       throttleRate: cfg.throttleRate,
       excludeGroups: cfg.excludeGroups,
-      keepAlive: cfg.keepAlive,
+      missedRequested: onMissed != null,
     });
-    // A keep-alive can beat the open ack onto the wire, so the ack is the first
-    // non-keep-alive response.
-    let res = await stream.receive();
-    while (res.keepAlive === true) res = await stream.receive();
+    try {
+      await stream.receive();
+    } catch (e) {
+      streamer.close();
+      throw errors.fromUnknown(e);
+    }
     return streamer;
   };
 
@@ -172,20 +211,20 @@ export const openStreamer = async (
   config: StreamerConfig,
 ): Promise<Streamer> => await createStreamOpener(retrieveChannels, client)(config);
 
-// Missing this many keep-alive intervals in a row fails the pending read: one is normal
-// jitter, three is a dead connection.
-const KEEP_ALIVE_DEADLINE_FACTOR = 3;
-
 class BaseStreamer implements Streamer {
+  declare [Symbol.dispose]: () => void;
+  declare [Symbol.asyncDispose]: () => Promise<void>;
+  static {
+    disposable.implement(this);
+  }
+
   private readonly stream: StreamProxy<typeof reqZ, typeof resZ>;
   private readonly adapter: ReadAdapter;
   private readonly downsampleFactor: number;
   private readonly throttleRate: Rate;
   private readonly excludeGroups: number[];
-  private readonly deadline: TimeSpan;
-  // Set once the Core proves keep-alive support by sending one, so the deadline never
-  // arms against a Core that will not send them.
-  private armed = false;
+  private readonly onMissed?: MissedHandler;
+  private untimedKeys: channel.Key[];
   // Updates waiting on an ack, oldest first. The Core acks in request order.
   private readonly pendingAcks: PromiseWithResolvers<void>[] = [];
   private failure?: Error;
@@ -196,16 +235,16 @@ class BaseStreamer implements Streamer {
     downsampleFactor: number = 1,
     throttleRate: Rate = new Rate(0),
     excludeGroups: number[] = [],
-    keepAlive: TimeSpan = TimeSpan.ZERO,
+    onMissed?: MissedHandler,
+    untimedKeys: channel.Key[] = [],
   ) {
     this.stream = new StreamProxy("Streamer", stream);
     this.adapter = adapter;
     this.downsampleFactor = downsampleFactor;
     this.throttleRate = throttleRate;
     this.excludeGroups = excludeGroups;
-    this.deadline = TimeSpan.milliseconds(
-      keepAlive.milliseconds * KEEP_ALIVE_DEADLINE_FACTOR,
-    );
+    this.onMissed = onMissed;
+    this.untimedKeys = untimedKeys;
   }
 
   get keys(): channel.Key[] {
@@ -226,16 +265,12 @@ class BaseStreamer implements Streamer {
     while (true) {
       let res: z.infer<typeof resZ>;
       try {
-        res = await this.receiveWithDeadline();
+        res = await this.stream.receive();
       } catch (e) {
         const err = errors.fromUnknown(e);
         this.failure = err;
         this.pendingAcks.splice(0).forEach(({ reject }) => reject(err));
         throw err;
-      }
-      if (res.keepAlive === true) {
-        if (!this.deadline.isZero) this.armed = true;
-        continue;
       }
       if (res.ack === true) {
         const ack = this.pendingAcks.shift();
@@ -244,34 +279,29 @@ class BaseStreamer implements Streamer {
         ack.resolve();
         continue;
       }
-      return this.adapter.adapt(new Frame(res.frame));
+      if (res.missed === true) {
+        this.onMissed?.(res.missedRanges);
+        continue;
+      }
+      const { keys, series } = res.frame;
+      return this.adapter.adapt(new Frame(keys, series.map(seriesFromPayload)));
     }
-  }
-
-  private async receiveWithDeadline(): Promise<z.infer<typeof resZ>> {
-    const received = this.stream.receive();
-    if (!this.armed) return await received;
-    return await sync.withTimeout(
-      received,
-      this.deadline,
-      () =>
-        new Unreachable({
-          message: `streamer received no response for ${this.deadline.toString()}`,
-        }),
-    );
   }
 
   async update(
     channels: channel.Params,
-    { waitForAck = false }: StreamerUpdateOptions = {},
+    { waitForAck = false, untimedKeys = [] }: StreamerUpdateOptions = {},
   ): Promise<void> {
     const hasChanged = await this.adapter.update(channels);
     // A read that failed while the channels resolved left no reader for the ack.
     if (this.failure != null) throw this.failure;
-    if (!hasChanged && !waitForAck) return;
+    const untimedChanged = !array.equalAsSets(untimedKeys, this.untimedKeys);
+    if (!hasChanged && !untimedChanged && !waitForAck) return;
+    this.untimedKeys = untimedKeys;
     this.adapter.advance();
     const sent = this.stream.send({
       keys: Array.from(this.adapter.keys),
+      untimedKeys,
       downsampleFactor: this.downsampleFactor,
       throttleRate: this.throttleRate,
       excludeGroups: this.excludeGroups,

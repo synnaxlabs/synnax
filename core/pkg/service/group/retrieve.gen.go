@@ -62,6 +62,19 @@ func newIndexes() indexes {
 				}
 				return []gorp.Target{resourceTarget(*e.Parent)}
 			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Group,
+				to map[gorp.Target]gorp.Target,
+			) error {
+				if e.Parent != nil {
+					if t, ok := to[gorp.Target{Table: string((*e.Parent).Type), Key: (*e.Parent).Key}]; ok {
+						e.Parent.Key = t.Key
+					}
+				}
+				return nil
+			},
 		}),
 		search: gorp.NewSearchIndex[Key, Group](
 			"search",
@@ -111,7 +124,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 	return r
 }
 
-// OrderByName returns an Order by name in lower case, then by key.
+// OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, Group] {
 		return r.indexes.name.Ordered(dir)
@@ -264,8 +277,8 @@ func (r Retrieve) Entries(es *[]Group) Retrieve {
 // Limit sets the maximum number of groups to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

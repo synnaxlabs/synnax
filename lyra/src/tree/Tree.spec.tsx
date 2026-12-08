@@ -8,26 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import { type KeyboardEvent, type MouseEvent } from "react";
+import type { KeyboardEvent, MouseEvent } from "react";
 import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { type Haul } from "@/haul";
+import type { Haul } from "@/haul";
 import { List } from "@/list";
-import { mockGeometry } from "@/testutil/dom";
-import { createRenderCounter } from "@/testutil/renders";
-import { type Node } from "@/tree/base";
-import { Item } from "@/tree/Item";
-import {
-  canDropHaulItem,
-  createHaulItem,
-  filterHaulItems,
-  HAUL_TYPE,
-  isHaulItem,
-  type ToggleOn,
-  Tree,
-  use,
-} from "@/tree/Tree";
-import { Triggers } from "@/triggers";
+import { createRenderCounter, mockGeometry } from "@/testutil";
+import { Tree } from "@/tree";
 
 const KEY = "node-1";
 const OTHER: Haul.Item = { type: "other_type", key: "other" };
@@ -35,40 +22,43 @@ const OTHER: Haul.Item = { type: "other_type", key: "other" };
 describe("tree haul utilities", () => {
   describe("createHaulItem", () => {
     it("creates an item with the tree HAUL_TYPE", () => {
-      expect(createHaulItem(KEY).type).toEqual(HAUL_TYPE);
+      expect(Tree.createHaulItem(KEY).type).toEqual(Tree.HAUL_TYPE);
     });
 
     it("creates an item with the provided key", () => {
-      expect(createHaulItem(KEY).key).toEqual(KEY);
+      expect(Tree.createHaulItem(KEY).key).toEqual(KEY);
     });
   });
 
   describe("isHaulItem", () => {
     it("returns true for an item of the tree kind", () => {
-      expect(isHaulItem(createHaulItem(KEY))).toBe(true);
+      expect(Tree.isHaulItem(Tree.createHaulItem(KEY))).toBe(true);
     });
 
     it("returns false for an item of another kind", () => {
-      expect(isHaulItem(OTHER)).toBe(false);
+      expect(Tree.isHaulItem(OTHER)).toBe(false);
     });
   });
 
   describe("filterHaulItems", () => {
     it("keeps tree items and drops items of other kinds", () => {
-      const item = createHaulItem(KEY);
-      expect(filterHaulItems([item, OTHER])).toEqual([item]);
+      const item = Tree.createHaulItem(KEY);
+      expect(Tree.filterHaulItems([item, OTHER])).toEqual([item]);
     });
   });
 
   describe("canDropHaulItem", () => {
     it("returns true when at least one item is a tree item", () => {
       expect(
-        canDropHaulItem({ source: OTHER, items: [createHaulItem(KEY), OTHER] }),
+        Tree.canDropHaulItem({
+          source: OTHER,
+          items: [Tree.createHaulItem(KEY), OTHER],
+        }),
       ).toBe(true);
     });
 
     it("returns false when no item is a tree item", () => {
-      expect(canDropHaulItem({ source: OTHER, items: [OTHER] })).toBe(false);
+      expect(Tree.canDropHaulItem({ source: OTHER, items: [OTHER] })).toBe(false);
     });
   });
 });
@@ -76,7 +66,7 @@ describe("tree haul utilities", () => {
 describe("Tree", () => {
   beforeAll(() => mockGeometry(100, 100));
 
-  const NODES: Node[] = Array.from({ length: 200 }, (_, i) => ({
+  const NODES: Tree.Node[] = Array.from({ length: 200 }, (_, i) => ({
     key: `node-${String(i).padStart(3, "0")}`,
   }));
 
@@ -90,15 +80,15 @@ describe("Tree", () => {
   }
 
   const Component = ({ pinned }: ComponentProps) => {
-    const props = use({ nodes: NODES });
+    const props = Tree.use({ nodes: NODES });
     return (
-      <Tree {...props} getItem={getItem} pinned={pinned}>
+      <Tree.Tree {...props} getItem={getItem} pinned={pinned}>
         {({ key, ...rest }) => (
-          <Item key={key} {...rest}>
+          <Tree.Item key={key} {...rest}>
             {key}
-          </Item>
+          </Tree.Item>
         )}
-      </Tree>
+      </Tree.Tree>
     );
   };
 
@@ -139,7 +129,7 @@ describe("Tree", () => {
 describe("Tree toggling", () => {
   beforeAll(() => mockGeometry(100, 100));
 
-  const NODES: Node[] = [
+  const NODES: Tree.Node[] = [
     { key: "parent", children: [{ key: "child" }] },
     { key: "second", children: [{ key: "second-child" }] },
   ];
@@ -149,16 +139,16 @@ describe("Tree toggling", () => {
     (keys: string[]) => keys.map((key) => ({ key, name: key })),
   );
 
-  const Component = ({ toggleOn }: { toggleOn?: ToggleOn }) => {
-    const props = use({ nodes: NODES, toggleOn });
+  const Component = ({ toggleOn }: { toggleOn?: Tree.ToggleOn }) => {
+    const props = Tree.use({ nodes: NODES, toggleOn });
     return (
-      <Tree {...props} getItem={getItem}>
+      <Tree.Tree {...props} getItem={getItem}>
         {({ key, ...rest }) => (
-          <Item key={key} {...rest}>
+          <Tree.Item key={key} {...rest}>
             {key}
-          </Item>
+          </Tree.Item>
         )}
-      </Tree>
+      </Tree.Tree>
     );
   };
 
@@ -221,14 +211,14 @@ describe("Tree toggling", () => {
 });
 
 describe("Tree expansion", () => {
-  const NODES: Node[] = [
+  const NODES: Tree.Node[] = [
     { key: "a", children: [{ key: "a1" }] },
     { key: "b", children: [{ key: "b1" }] },
   ];
 
   it("should report the expanded keys after an expand", () => {
     const onExpand = vi.fn();
-    const { result } = renderHook(() => use({ nodes: NODES, onExpand }));
+    const { result } = renderHook(() => Tree.use({ nodes: NODES, onExpand }));
     act(() => result.current.expand("a"));
     act(() => result.current.expand("b"));
     expect(onExpand).toHaveBeenLastCalledWith({
@@ -241,7 +231,7 @@ describe("Tree expansion", () => {
   it("should show the expanded keys its caller holds", () => {
     const onExpandedChange = vi.fn();
     const { result } = renderHook(() =>
-      use({ nodes: NODES, expanded: ["a"], onExpandedChange }),
+      Tree.use({ nodes: NODES, expanded: ["a"], onExpandedChange }),
     );
     act(() => result.current.expand("b"));
     expect(onExpandedChange).toHaveBeenLastCalledWith(["a", "b"]);
@@ -252,7 +242,10 @@ describe("Tree expansion", () => {
   it("should toggle a node that its collapsed parent hides", () => {
     const onExpand = vi.fn();
     const { result } = renderHook(() =>
-      use({ nodes: [{ key: "a", children: [{ key: "a1", children: [] }] }], onExpand }),
+      Tree.use({
+        nodes: [{ key: "a", children: [{ key: "a1", children: [] }] }],
+        onExpand,
+      }),
     );
     act(() => result.current.toggle("a1"));
     expect(onExpand).toHaveBeenLastCalledWith({
@@ -265,7 +258,7 @@ describe("Tree expansion", () => {
   it("should report the expanded keys after a contract", () => {
     const onExpand = vi.fn();
     const { result } = renderHook(() =>
-      use({ nodes: NODES, onExpand, initialExpanded: ["a", "b"] }),
+      Tree.use({ nodes: NODES, onExpand, initialExpanded: ["a", "b"] }),
     );
     act(() => result.current.contract("a"));
     expect(onExpand).toHaveBeenLastCalledWith({
@@ -279,7 +272,7 @@ describe("Tree expansion", () => {
 describe("Tree keys", () => {
   beforeAll(() => mockGeometry(100, 100));
 
-  const NODES: Node[] = [
+  const NODES: Tree.Node[] = [
     { key: "a", children: [{ key: "a1" }, { key: "a2" }] },
     { key: "b" },
     { key: "c" },
@@ -291,7 +284,7 @@ describe("Tree keys", () => {
   );
 
   interface ComponentProps {
-    nodes?: Node[];
+    nodes?: Tree.Node[];
     onKeyDown?: (e: KeyboardEvent<HTMLDivElement>) => void;
     onDoubleClick?: (key: string) => void;
     onContextMenu?: (e: MouseEvent<HTMLDivElement>) => void;
@@ -303,23 +296,21 @@ describe("Tree keys", () => {
     onDoubleClick,
     onContextMenu,
   }: ComponentProps) => {
-    const props = use({ nodes });
+    const props = Tree.use({ nodes });
     return (
-      <Triggers.Provider>
-        <Tree
-          {...props}
-          getItem={getItem}
-          onKeyDown={onKeyDown}
-          onContextMenu={onContextMenu}
-        >
-          {({ key, ...rest }) => (
-            <Item key={key} {...rest} onDoubleClick={() => onDoubleClick?.(key)}>
-              {key}
-              {key === "b" && <input aria-label="b name" />}
-            </Item>
-          )}
-        </Tree>
-      </Triggers.Provider>
+      <Tree.Tree
+        {...props}
+        getItem={getItem}
+        onKeyDown={onKeyDown}
+        onContextMenu={onContextMenu}
+      >
+        {({ key, ...rest }) => (
+          <Tree.Item key={key} {...rest} onDoubleClick={() => onDoubleClick?.(key)}>
+            {key}
+            {key === "b" && <input aria-label="b name" />}
+          </Tree.Item>
+        )}
+      </Tree.Tree>
     );
   };
 
@@ -468,10 +459,10 @@ describe("Tree keys", () => {
     const onDoubleClick = vi.fn();
     render(<Component onDoubleClick={onDoubleClick} />);
     fireEvent.click(row("b"));
-    fireEvent.keyDown(window, { code: "Control" });
-    fireEvent.click(row("c"));
-    fireEvent.click(row("c"));
-    fireEvent.keyUp(window, { code: "Control" });
+    fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
+    fireEvent.click(row("c"), { ctrlKey: true });
+    fireEvent.click(row("c"), { ctrlKey: true });
+    fireEvent.keyUp(window, { key: "Control" });
     expect(selected()).toEqual(["b"]);
     press("Enter");
     expect(onDoubleClick).toHaveBeenCalledExactlyOnceWith("b");
@@ -518,19 +509,20 @@ describe("Tree keys", () => {
       <Component nodes={[{ key: "a" }, { key: "b" }, { key: "c" }, { key: "d" }]} />,
     );
     fireEvent.click(row("a"));
-    fireEvent.keyDown(window, { code: "Control" });
-    fireEvent.click(row("c"));
-    fireEvent.click(row("c"));
-    fireEvent.keyUp(window, { code: "Control" });
+    fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
+    fireEvent.click(row("c"), { ctrlKey: true });
+    fireEvent.click(row("c"), { ctrlKey: true });
+    fireEvent.keyUp(window, { key: "Control" });
     expect(selected()).toEqual(["a"]);
     press("ArrowDown");
     expect(selected()).toEqual(["d"]);
   });
 
-  it("should open the selection out of view after a modifier click deselects", () => {
-    const onDoubleClick = vi.fn();
+  // Selects row 0 of 300 rows, scrolls it out of view, and selects and deselects row
+  // 200 with a modifier click.
+  const deselectOutOfView = (props: Omit<ComponentProps, "nodes">) => {
     const nodes = Array.from({ length: 300 }, (_, i) => ({ key: `${i}` }));
-    const c = render(<Component nodes={nodes} onDoubleClick={onDoubleClick} />);
+    const c = render(<Component nodes={nodes} {...props} />);
     fireEvent.click(row("0"));
     const scroller = c.container.querySelector<HTMLElement>(".lyra-list__scroll");
     if (scroller == null) throw new Error("scroll container not found");
@@ -540,11 +532,16 @@ describe("Tree keys", () => {
         fireEvent.scroll(scroller);
       });
     scrollTo(200);
-    fireEvent.keyDown(window, { code: "Control" });
-    fireEvent.click(row("200"));
-    fireEvent.click(row("200"));
-    fireEvent.keyUp(window, { code: "Control" });
+    fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
+    fireEvent.click(row("200"), { ctrlKey: true });
+    fireEvent.click(row("200"), { ctrlKey: true });
+    fireEvent.keyUp(window, { key: "Control" });
     scrollTo(201);
+  };
+
+  it("should open the selection out of view after a modifier click deselects", () => {
+    const onDoubleClick = vi.fn();
+    deselectOutOfView({ onDoubleClick });
     expect(screen.queryByText("1", { exact: true })).toBeNull();
     press("Enter");
     expect(onDoubleClick).toHaveBeenCalledExactlyOnceWith("0");
@@ -552,22 +549,7 @@ describe("Tree keys", () => {
 
   it("should open the menu of the selection out of view after a deselect", () => {
     const onContextMenu = vi.fn();
-    const nodes = Array.from({ length: 300 }, (_, i) => ({ key: `${i}` }));
-    const c = render(<Component nodes={nodes} onContextMenu={onContextMenu} />);
-    fireEvent.click(row("0"));
-    const scroller = c.container.querySelector<HTMLElement>(".lyra-list__scroll");
-    if (scroller == null) throw new Error("scroll container not found");
-    const scrollTo = (index: number) =>
-      act(() => {
-        scroller.scrollTop = index * 27;
-        fireEvent.scroll(scroller);
-      });
-    scrollTo(200);
-    fireEvent.keyDown(window, { code: "Control" });
-    fireEvent.click(row("200"));
-    fireEvent.click(row("200"));
-    fireEvent.keyUp(window, { code: "Control" });
-    scrollTo(201);
+    deselectOutOfView({ onContextMenu });
     fireEvent.keyDown(tree(), { key: "F10", code: "F10", shiftKey: true });
     expect(onContextMenu).toHaveBeenCalledOnce();
     expect(onContextMenu.mock.calls[0][0].target).toBe(row("0"));
@@ -577,17 +559,15 @@ describe("Tree keys", () => {
     const { Counted, counts, reset } = createRenderCounter();
     const nodes = Array.from({ length: 30 }, (_, i) => ({ key: `${i}` }));
     const Counter = () => {
-      const props = use({ nodes });
+      const props = Tree.use({ nodes });
       return (
-        <Triggers.Provider>
-          <Tree {...props} getItem={getItem}>
-            {({ key, ...rest }) => (
-              <Counted key={key} id={key}>
-                <Item {...rest}>{key}</Item>
-              </Counted>
-            )}
-          </Tree>
-        </Triggers.Provider>
+        <Tree.Tree {...props} getItem={getItem}>
+          {({ key, ...rest }) => (
+            <Counted key={key} id={key}>
+              <Tree.Item {...rest}>{key}</Tree.Item>
+            </Counted>
+          )}
+        </Tree.Tree>
       );
     };
     render(<Counter />);
@@ -607,7 +587,7 @@ describe("Tree keys", () => {
     fireEvent.click(row("a"));
     press("ArrowDown");
     press("ArrowDown");
-    fireEvent.keyDown(window, { code: "Shift" });
+    fireEvent.keyDown(window, { key: "Shift", shiftKey: true });
     fireEvent.click(row("d"), { shiftKey: true });
     expect(selected()).toEqual(["c", "d"]);
   });

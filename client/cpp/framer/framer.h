@@ -9,9 +9,11 @@
 
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <set>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -65,9 +67,9 @@ using WriterStream = freighter::
 using WriterClient = freighter::
     StreamClient<grpc::framer::WriterRequest, grpc::framer::WriterResponse>;
 
-const auto FRAMER_ERROR = x::errors::Error("framer");
-const x::errors::Error FRAMER_CLOSED = FRAMER_ERROR.sub("closed");
-const x::errors::Error WRITER_CLOSED = FRAMER_CLOSED.sub("writer");
+inline const auto FRAMER_ERROR = x::errors::Error("framer");
+inline const x::errors::Error FRAMER_CLOSED = FRAMER_ERROR.sub("closed");
+inline const x::errors::Error WRITER_CLOSED = FRAMER_CLOSED.sub("writer");
 
 /// @brief Bit positions for flags in the frame codec
 enum class FlagPosition : uint8_t {
@@ -100,8 +102,7 @@ struct CodecFlags {
     /// @brief whether each series carries an alignment multiple. The codec does not
     /// support multiples, so decode rejects frames that set this flag.
     bool multiples_present = false;
-    /// @brief whether a second flags byte follows. Reserved; decode rejects frames that
-    /// set it.
+    /// @brief whether the extension flags follow the sequence number.
     bool extended = false;
 
     /// @brief Encodes the flags into a byte
@@ -117,17 +118,50 @@ struct CodecFlags {
 /// @brief Codec for encoding and decoding frames efficiently using the Frame Flight
 /// Protocol.
 class Codec {
-    struct State {
-        /// @brief the ordered set of channel keys for the codec.
-        std::set<channel::Key> keys;
-        /// @brief the data types for each channel in keys.
-        std::unordered_map<channel::Key, x::telem::DataType> key_data_types;
-        /// @brief whether the codec has any channels with variable density data types.
-        bool has_variable_data_types = false;
+    /// @brief the values that the frames of one state agree on, as one side sees them.
+    struct Agreement {
+        /// @brief true once a frame of the state declared the agreed types.
+        bool types_declared = false;
+        /// @brief true once a frame of the state failed to decode.
+        bool dropped = false;
+        /// @brief the agreed type of each requested key, in key order.
+        std::vector<x::telem::DataType> data_types;
+        /// @brief the agreed clock of each requested key, in key order. Zero is no
+        /// clock.
+        std::vector<std::uint32_t> clocks;
+        /// @brief the declared clock keys, ascending.
+        std::vector<channel::Key> declared;
+        /// @brief the ascending union of the requested and the declared keys.
+        std::vector<channel::Key> all;
     };
-    /// @brief a cached set of sorting indices for ensuring that encoded/decoded
-    /// frames are properly sorted.
-    std::vector<std::pair<channel::Key, size_t>> sorting_indices;
+    struct State {
+        /// @brief the requested keys, ascending.
+        std::vector<channel::Key> keys;
+        /// @brief the position of each requested key in keys.
+        std::unordered_map<channel::Key, std::size_t> index;
+        Agreement enc, dec;
+
+        State() = default;
+        /// @brief builds the state of the given keys and their data types, in any
+        /// order. The data types are the encoder's agreed types; the decoder reads its
+        /// own from the first frame of the state.
+        State(
+            const std::vector<channel::Key> &keys,
+            const std::vector<x::telem::DataType> &data_types
+        );
+    };
+    /// @brief one series of a frame being encoded.
+    struct Entry {
+        channel::Key key;
+        std::size_t raw;
+        /// @brief the position of key in the requested keys, or -1 for a declared
+        /// clock.
+        std::int64_t index;
+    };
+    /// @brief the series of the frame being encoded, in key order.
+    std::vector<Entry> entries;
+    /// @brief the declared clocks of the frame being encoded.
+    std::vector<channel::Key> declared;
 
     /// @brief the current sequence number for the codec. This is used to identify
     /// which codec state to use when encoding/decoding frames.
@@ -168,7 +202,12 @@ public:
     /// @brief updates the codec to use the given channels. An empty list leaves the
     /// codec unchanged. If the channels do not exist, the codec will return a
     /// query::NOT_FOUND error.
-    x::errors::Error update(const std::vector<channel::Key> &keys);
+    /// @param canceler ends the channel retrieve from another thread, which then
+    /// returns x::errors::CANCELLED. Null means the update cannot be cancelled.
+    x::errors::Error update(
+        const std::vector<channel::Key> &keys,
+        const std::shared_ptr<freighter::Canceler> &canceler = nullptr
+    );
 
     /// @brief Encodes a frame into a byte array
     /// @param frame The frame to encode
@@ -199,6 +238,12 @@ public:
     /// @brief writer group IDs whose frames should be filtered out by the server. Used
     /// for telemetry bypass deduplication.
     std::vector<std::uint32_t> exclude_groups;
+    /// @brief called by read() when the streamer missed changes, because the Core
+    /// dropped frames when the streamer fell behind or because the caller's access
+    /// changed. It runs on the thread that calls read(), and that read() then returns
+    /// an empty frame. The stream continues, and the missed changes never arrive. The
+    /// Core reports misses only to a streamer opened with this set.
+    std::function<void()> on_missed;
 
 private:
     /// @brief binds the configuration fields to it's protobuf representation.
@@ -355,9 +400,9 @@ private:
 
 /// @brief the result of a commit.
 struct CommitResult {
-    /// @brief the end of the committed time range. When the commit itself had control,
-    /// this is the real end, even if authorized is false because of an earlier refused
-    /// write.
+    /// @brief the end of the committed time range, the latest across the writer's index
+    /// groups. A commit right after a refused write commits nothing in a group that the
+    /// refusal reached, and that group counts the end of its last commit.
     x::telem::TimeStamp end;
     /// @brief false if this commit lacked control of a channel, or if a write since the
     /// last reported commit was refused. Each refusal is reported once.
@@ -498,8 +543,13 @@ public:
     /// if the writer could not be opened. In the case where ok() is false, the
     /// writer will be in an invalid state and does not need to be closed. If ok()
     /// is true, The writer must be closed after use to avoid leaking resources.
-    [[nodiscard]] std::pair<Writer, x::errors::Error>
-    open_writer(const WriterConfig &cfg) const;
+    /// @param canceler ends the open, and the writer after it, from another thread.
+    /// A cancelled open returns x::errors::CANCELLED. Null means the writer cannot be
+    /// cancelled.
+    [[nodiscard]] std::pair<Writer, x::errors::Error> open_writer(
+        const WriterConfig &cfg,
+        const std::shared_ptr<freighter::Canceler> &canceler = nullptr
+    ) const;
 
     /// @brief opens a new frame streamer using the given configuration. For
     /// information on configuration parameters, see StreamerConfig.
@@ -508,14 +558,19 @@ public:
     /// the streamer will be in an invalid state and does not need to be closed. If
     /// ok() is true, the streamer must be closed after use to avoid leaking
     /// resources.
-    [[nodiscard]] std::pair<Streamer, x::errors::Error>
-    open_streamer(const StreamerConfig &config) const;
+    /// @param canceler ends the open, and the streamer after it, from another thread.
+    /// A cancelled open returns x::errors::CANCELLED. Null means the streamer cannot
+    /// be cancelled.
+    [[nodiscard]] std::pair<Streamer, x::errors::Error> open_streamer(
+        const StreamerConfig &config,
+        const std::shared_ptr<freighter::Canceler> &canceler = nullptr
+    ) const;
 
 private:
-    /// @brief freighter transport implementation for opening streamers to the
+    /// @brief Freighter transport implementation for opening streamers to the
     /// Synnax cluster.
     std::unique_ptr<StreamerClient> streamer_client;
-    /// @brief freighter transport implementation for opening writers to the Synnax
+    /// @brief Freighter transport implementation for opening writers to the Synnax
     /// cluster.
     std::unique_ptr<WriterClient> writer_client;
     /// @brief a utility function used to retrieve information about channels from the

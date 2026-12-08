@@ -46,12 +46,7 @@ class ConnectGateway(ModbusCase):
         devices.fill_connect(
             name=name, host=ModbusGatewaySim.host, port=ModbusGatewaySim.port
         )
-        devices.modal.get_by_text(re.compile("Failed to connect")).wait_for(
-            state="visible", timeout=15000
-        )
-        assert self.client.devices.retrieve(name=name, ignore_not_found=True) is None, (
-            f"'{name}' should not exist after a failed connection"
-        )
+        self.assert_connect_failed(name)
 
     def test_connect_unit(self, name: str) -> None:
         """Unit 2 answers, and the device keeps the unit, byte order, and timeout."""

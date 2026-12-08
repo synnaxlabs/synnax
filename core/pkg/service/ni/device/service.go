@@ -7,13 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package device stores the NI devices, such as chassis modules and standalone USB or
+// PCIe devices, with their statuses and port channels. The Driver reads them to run
+// NI-DAQmx tasks.
 package device
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/ni/device/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
@@ -26,15 +33,20 @@ import (
 // ServiceConfig is the configuration for opening a Service.
 type ServiceConfig struct {
 	// DB is the database devices are stored in.
+	//
 	// [REQUIRED]
 	DB *gorp.DB
 	// Status stores each device's status.
+	//
 	// [REQUIRED]
 	Status *status.Service
-	// Signals publishes sy_ni_device_set and sy_ni_device_delete.
+	// Signals publishes sy_ni_device_set, sy_ni_device_delete, and
+	// sy_ni_device_action_set.
+	//
 	// [OPTIONAL]
 	Signals *signals.Provider
 	// Instrumentation is used for logging, tracing, and metrics.
+	//
 	// [OPTIONAL]
 	alamos.Instrumentation
 }
@@ -64,6 +76,7 @@ type Service struct {
 	closer  xio.MultiCloser
 	table   *gorp.Table[Key, Device]
 	indexes indexes
+	state   *actions.State[Key, Action]
 }
 
 // OpenService opens a Service. The service must be closed by calling Close.
@@ -72,28 +85,40 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if err != nil {
 		return nil, err
 	}
-	s = &Service{cfg: cfg, indexes: newIndexes()}
+	s = &Service{
+		cfg:     cfg,
+		indexes: newIndexes(),
+		state:   actions.NewState[Key, Action](cfg.DB),
+	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
+	migrations := append(
+		slices.Clone(versions.Migrations),
+		newSerialMigration(cfg.Status),
+		gorp.DanglingMigration("v63_ni_device_dangling_channels"),
+		cfg.Status.NewPendingMigration(
+			"v63_ni_device_pending_status",
+			resource.TypeNIDevice,
+		),
+	)
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Device]{
 		DB:              cfg.DB,
 		Name:            tableName,
+		Migrations:      migrations,
 		Indexes:         s.indexes.all(),
 		References:      s.indexes.references(),
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
 		return nil, err
 	}
-	if cfg.Signals != nil {
-		if err = cfg.Signals.PublishTable(
-			ctx,
-			signals.TableConfig[Key, Device]{
-				Changes:  s.table.Changes,
-				Resource: ResourceID,
-			},
-		); !ok(err, nil) {
-			return nil, err
-		}
+	if err = cfg.Signals.PublishEntries(
+		ctx,
+		"sy_ni_device_action_set",
+		s.table.Changes,
+		s.state,
+		ResourceID,
+	); !ok(err, nil) {
+		return nil, err
 	}
 	return s, nil
 }
@@ -102,13 +127,24 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 // call concurrently with any other service methods.
 func (s *Service) Close() error { return s.closer.Close() }
 
+// DropDangling removes from d each channel that does not exist in tx. It reports
+// whether it removed one.
+func (s *Service) DropDangling(
+	ctx context.Context,
+	tx gorp.Tx,
+	d *Device,
+) (bool, error) {
+	return s.table.DropDangling(ctx, tx, d)
+}
+
 // NewWriter opens a writer that runs its operations in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
-		tx:       tx,
-		status:   s.cfg.Status.NewWriter(tx),
-		statuses: s.cfg.Status,
-		table:    s.table,
+		tx:         tx,
+		status:     s.cfg.Status.NewWriter(tx),
+		statuses:   s.cfg.Status,
+		table:      s.table,
+		dispatcher: s.state.Dispatcher(),
 	}
 }
 

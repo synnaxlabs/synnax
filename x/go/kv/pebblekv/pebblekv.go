@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
@@ -47,7 +48,7 @@ type logger struct{ alamos.Instrumentation }
 var _ pebble.Logger = (*logger)(nil)
 
 // NewLogger wraps the provided instrumentation to create a pebble compatible logger for
-// communicating events through the alamos logging infrastructure as opposed to the
+// communicating events through the Alamos logging infrastructure as opposed to the
 // internal pebble logger.
 func NewLogger(ins alamos.Instrumentation) pebble.Logger {
 	ins.L = ins.L.WithOptions(zap.AddCallerSkip(2))
@@ -94,7 +95,7 @@ func (d db) Set(ctx context.Context, key, value []byte) error {
 }
 
 // Get implement kv.DB.
-func (d db) Get(_ context.Context, key []byte, _ ...any) ([]byte, io.Closer, error) {
+func (d db) Get(key []byte, _ ...any) ([]byte, io.Closer, error) {
 	b, c, err := d.DB.Get(key)
 	return b, c, translateError(err)
 }
@@ -134,7 +135,7 @@ func (d db) Report() alamos.Report {
 }
 
 // Size implements kv.DB.
-func (d db) Size() telem.Size { return telem.Size(d.DB.Metrics().DiskSpaceUsage()) }
+func (d db) Size() telem.Size { return xmath.MustNarrow[telem.Size](d.DB.Metrics().DiskSpaceUsage()) }
 
 // Close implement io.Closer.
 func (d db) Close() error { return d.DB.Close() }
@@ -152,12 +153,8 @@ func (txn *tx) Set(_ context.Context, key, value []byte) error {
 	return translateError(txn.Batch.Set(key, value, nil))
 }
 
-// Get implements kv.Writer.
-func (txn *tx) Get(
-	_ context.Context,
-	key []byte,
-	_ ...any,
-) ([]byte, io.Closer, error) {
+// Get implements kv.Reader.
+func (txn *tx) Get(key []byte, _ ...any) ([]byte, io.Closer, error) {
 	b, closer, err := txn.Batch.Get(key)
 	return b, closer, translateError(err)
 }
@@ -167,21 +164,20 @@ func (txn *tx) Delete(_ context.Context, key []byte) error {
 	return translateError(txn.Batch.Delete(key, nil))
 }
 
-// OpenIterator implements kv.Writer.
+// OpenIterator implements kv.Reader.
 func (txn *tx) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
 	return txn.NewIter(parseIterOpts(opts))
 }
 
-// Commit implements kv.Writer.
+// Commit implements kv.Tx.
 func (txn *tx) Commit(_ context.Context, opts ...any) error {
 	txn.committed = true
 	return txn.db.apply(txn, opts)
 }
 
 func (txn *tx) Close() error {
-	// In our codebase, Close should be called regardless of whether the transaction was
-	// committed or not. Pebble does not follow the same semantics, so we need to make
-	// sure that we don't close the underlying batch if it was already committed.
+	// Callers close every transaction, committed or not, but Pebble must not close a
+	// committed batch.
 	if !txn.committed {
 		return txn.Batch.Close()
 	}

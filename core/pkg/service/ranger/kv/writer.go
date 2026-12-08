@@ -17,7 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 )
 
-// Writer is used to create, change, and delete key-value pairs.
+// Writer creates, changes, and deletes key-value pairs.
 type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[string, Pair]
@@ -31,9 +31,14 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
-// SetMany sets multiple key-value pairs on the specified range.
-func (w Writer) SetMany(ctx context.Context, pairs []Pair) error {
-	if err := w.table.NewCreate().Entries(&pairs).Exec(ctx, w.tx); err != nil {
+// Create creates the pairs. It returns an error wrapping validate.ErrValidation when a
+// pair with the same range and key exists. After the transaction commits, Create
+// broadcasts a create action for each pair.
+func (w Writer) Create(ctx context.Context, pairs ...Pair) error {
+	if err := w.table.NewCreate().
+		Exclusive().
+		Entries(&pairs).
+		Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	for _, p := range pairs {

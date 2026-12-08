@@ -30,14 +30,13 @@ class ConnectionPoolTest : public ::testing::Test {
 protected:
     void SetUp() override {
         server_cfg = testutil::ServerConfig::create_default();
-        server_cfg.port = 4845;
         this->server = std::make_unique<testutil::Server>(server_cfg);
         this->server->start();
         ASSERT_TRUE(this->server->wait_until_ready());
+        // Servers made again from server_cfg keep the port.
+        server_cfg.port = this->server->port();
 
-        conn_cfg.endpoint = "opc.tcp://localhost:4845";
-        conn_cfg.security_mode = "None";
-        conn_cfg.security_policy = "None";
+        conn_cfg.endpoint = server->endpoint();
     }
 
     void TearDown() override {
@@ -98,13 +97,12 @@ TEST_F(ConnectionPoolTest, MultipleSimultaneousConnections) {
 /// @brief it should create separate connections for different endpoints.
 TEST_F(ConnectionPoolTest, DifferentEndpoints) {
     testutil::ServerConfig server2_cfg = testutil::ServerConfig::create_default();
-    server2_cfg.port = 4846;
     testutil::Server server2(server2_cfg);
     server2.start();
     ASSERT_TRUE(server2.wait_until_ready());
 
     Config cfg2 = conn_cfg;
-    cfg2.endpoint = "opc.tcp://localhost:4846";
+    cfg2.endpoint = server2.endpoint();
 
     Pool pool(testutil::create_store());
 
@@ -320,7 +318,6 @@ TEST_F(ConnectionPoolTest, ServerStopsDuringAcquire) {
 
     EXPECT_EQ(pool.available_count(conn_cfg.endpoint), 1);
 
-    // Stop server
     this->server->stop();
     this->server.reset();
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -335,7 +332,6 @@ TEST_F(ConnectionPoolTest, ServerStopsDuringAcquire) {
 TEST_F(ConnectionPoolTest, ServerRestartRecovery) {
     Pool pool(testutil::create_store());
 
-    // Create and hold connection
     auto conn1 = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
 
     // Restart server while connection is held
@@ -384,7 +380,6 @@ TEST_F(ConnectionPoolTest, ErrorStatusPropagation) {
 TEST_F(ConnectionPoolTest, ConcurrentRecoveryAfterFailure) {
     Pool pool(testutil::create_store());
 
-    // Create initial connections
     {
         auto conn1 = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
         auto conn2 = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
@@ -448,13 +443,12 @@ TEST_F(ConnectionPoolTest, ConcurrentRecoveryAfterFailure) {
 ///   update: thread B runs concurrently, completes quickly   → PASS
 TEST_F(ConnectionPoolTest, HealthyEndpointNotBlockedBySlowProbe) {
     testutil::ServerConfig server2_cfg = testutil::ServerConfig::create_default();
-    server2_cfg.port = 4846;
     testutil::Server server2(server2_cfg);
     server2.start();
     ASSERT_TRUE(server2.wait_until_ready());
 
     Config cfg2 = conn_cfg;
-    cfg2.endpoint = "opc.tcp://localhost:4846";
+    cfg2.endpoint = server2.endpoint();
 
     Pool pool(testutil::create_store());
 
@@ -757,6 +751,77 @@ TEST_F(ConnectionPoolTest, BrowseStopsAtChildLimit) {
     EXPECT_FALSE(again[0].truncated);
 }
 
+/// @brief it should stop sending the parts of a read once its deadline passes.
+TEST_F(ConnectionPoolTest, ReadStopsAtDeadline) {
+    server_cfg.max_nodes_per_read = 1;
+    restart_server();
+    Pool pool(testutil::create_store());
+    const auto conn = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
+    const auto id = ASSERT_NIL_P(types::NodeId::parse("ns=1;s=TestDouble"));
+    types::ReadRequestBuilder builder;
+    for (int i = 0; i < 20; ++i)
+        builder.add_node(id.resolve({}).value());
+    const auto req = builder.build();
+    server->probe_delay = 100 * x::telem::MILLISECOND;
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::milliseconds(300);
+    ASSERT_OCCURRED_AS_P(conn.read(req, deadline), errors::DEADLINE_EXCEEDED);
+    server->probe_delay = x::telem::TimeSpan{};
+    ASSERT_NIL_P(conn.read(req));
+}
+
+/// @brief it should not try to connect once its deadline passes.
+TEST_F(ConnectionPoolTest, AcquireFailsAfterDeadline) {
+    Pool pool(testutil::create_store());
+    const auto sessions = server->sessions_created.load();
+    ASSERT_OCCURRED_AS_P(
+        pool.acquire(conn_cfg, "[test] ", std::chrono::steady_clock::now()),
+        errors::DEADLINE_EXCEEDED
+    );
+    EXPECT_EQ(server->sessions_created.load(), sessions);
+    ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
+}
+
+/// @brief it should keep a connection that opens after its deadline, so the next
+/// caller uses it without a new session.
+TEST_F(ConnectionPoolTest, AcquireKeepsConnectionOpenedAfterDeadline) {
+    Pool pool(testutil::create_store());
+    server->probe_delay = 50 * x::telem::MILLISECOND;
+    const auto sessions = server->sessions_created.load();
+    ASSERT_NIL_P(pool.acquire(
+        conn_cfg,
+        "[test] ",
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(20)
+    ));
+    server->probe_delay = x::telem::TimeSpan{};
+    ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
+    EXPECT_EQ(server->sessions_created.load(), sessions + 1);
+}
+
+/// @brief it should stop waiting for the connection attempt of another caller once its
+/// deadline passes.
+TEST_F(ConnectionPoolTest, AcquireStopsWaitingAtDeadline) {
+    Pool pool(testutil::create_store());
+    server->probe_delay = 200 * x::telem::MILLISECOND;
+    std::jthread first([&] { ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] ")); });
+    // A created session shows that the first caller is mid-connect, which the slow
+    // server keeps it in for several more requests.
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
+        server->sessions_created.load(),
+        size_t{1},
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(1)
+    );
+    ASSERT_OCCURRED_AS_P(
+        pool.acquire(
+            conn_cfg,
+            "[test] ",
+            std::chrono::steady_clock::now() + std::chrono::milliseconds(50)
+        ),
+        errors::DEADLINE_EXCEEDED
+    );
+}
+
 /// @brief it should stop following continuation points once its deadline passes, and
 /// mark each node that it cut short.
 TEST_F(ConnectionPoolTest, BrowseStopsAtDeadline) {
@@ -800,7 +865,7 @@ TEST_F(ConnectionPoolTest, BrowseSplitsAtServerLimit) {
     EXPECT_EQ(names(results[0]), std::vector<std::string>({"V0", "Inner"}));
     ASSERT_OCCURRED_AS(results[1].err, errors::CRITICAL.sub("BadNodeIdUnknown"));
     EXPECT_EQ(
-        results[1].err.data,
+        results[1].err.data(),
         "The node id refers to a node that does not exist in the server address space."
     );
     EXPECT_TRUE(results[1].references.empty());
@@ -811,15 +876,14 @@ class SessionLimitPoolTest : public ::testing::Test {
 protected:
     void SetUp() override {
         server_cfg = testutil::ServerConfig::create_default();
-        server_cfg.port = 4860;
         server_cfg.max_sessions = 2;
         this->server = std::make_unique<testutil::Server>(server_cfg);
         this->server->start();
         ASSERT_TRUE(this->server->wait_until_ready());
+        // Servers made again from server_cfg keep the port.
+        server_cfg.port = this->server->port();
 
-        conn_cfg.endpoint = "opc.tcp://localhost:4860";
-        conn_cfg.security_mode = "None";
-        conn_cfg.security_policy = "None";
+        conn_cfg.endpoint = server->endpoint();
     }
 
     void TearDown() override {
@@ -899,7 +963,6 @@ TEST_F(SessionLimitPoolTest, ReconnectKeepsSessionCount) {
     // Both should work since we're within the limit
     EXPECT_EQ(pool.size(), 2);
 
-    // Release both
     conn1 = Pool::Connection(nullptr, nullptr, "");
     conn2 = Pool::Connection(nullptr, nullptr, "");
 
@@ -938,7 +1001,7 @@ TEST_F(SessionLimitPoolTest, DroppedConnectionStaysLost) {
         UA_Client_run_iterate(conn.get(), 50);
     const auto err = lost(conn.get());
     ASSERT_OCCURRED_AS(err, errors::NO_CONNECTION);
-    EXPECT_EQ(err.data, "The connection to the server is lost.");
+    EXPECT_EQ(err.data(), "The connection to the server is lost.");
 }
 
 /// @brief it should double the cooldown each time the breaker opens again.
@@ -956,7 +1019,7 @@ TEST_F(SessionLimitPoolTest, CooldownDoubles) {
     ASSERT_OCCURRED_AS_P(pool.acquire(conn_cfg, "[test] "), errors::UNREACHABLE);
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
     auto [conn, err] = pool.acquire(conn_cfg, "[test] ");
-    EXPECT_EQ(err.data, BREAKER_OPEN_TEXT);
+    EXPECT_EQ(err.data(), BREAKER_OPEN_TEXT);
 }
 
 /// @brief it should close a connection that no one used for the idle timeout, with no
@@ -1056,7 +1119,7 @@ TEST_F(SessionLimitPoolTest, CircuitBreakerTripsAfterFailures) {
         << "Breaker should reject instantly, but took " << elapsed.count() << "ms";
 
     // Error message should mention circuit breaker
-    EXPECT_EQ(err.data, BREAKER_OPEN_TEXT);
+    EXPECT_EQ(err.data(), BREAKER_OPEN_TEXT);
 }
 
 /// @brief it should reject an acquire at once after the breaker opens, even when the
@@ -1090,7 +1153,7 @@ TEST_F(SessionLimitPoolTest, CircuitBreakerSkipsCleanupWhenTripped) {
     EXPECT_LT(elapsed.count(), 500)
         << "Breaker should reject before reconnecting, but took " << elapsed.count()
         << "ms";
-    EXPECT_EQ(err.data, BREAKER_OPEN_TEXT);
+    EXPECT_EQ(err.data(), BREAKER_OPEN_TEXT);
 }
 
 /// @brief After the circuit breaker trips and the cooldown expires, a
@@ -1114,11 +1177,10 @@ TEST_F(SessionLimitPoolTest, CircuitBreakerResetsOnSuccess) {
     for (int i = 0; i < 3; ++i)
         ASSERT_OCCURRED_AS_P(pool.acquire(conn_cfg, "[test] "), errors::UNREACHABLE);
 
-    // Verify breaker is tripped
     {
         auto [conn, err] = pool.acquire(conn_cfg, "[test] ");
         ASSERT_OCCURRED_AS(err, errors::NO_CONNECTION);
-        EXPECT_EQ(err.data, BREAKER_OPEN_TEXT);
+        EXPECT_EQ(err.data(), BREAKER_OPEN_TEXT);
     }
 
     // Restart server

@@ -31,6 +31,7 @@ package parser
 import (
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/x/diagnostics"
+	xmath "github.com/synnaxlabs/x/math"
 	"go.lsp.dev/protocol"
 )
 
@@ -103,10 +104,13 @@ func (e *errorListener) SyntaxError(
 	e.Add(diagnostics.Diagnostic{
 		Severity: protocol.DiagnosticSeverityError,
 		Range: protocol.Range{
-			Start: protocol.Position{Line: uint32(line - 1), Character: uint32(column)},
+			Start: protocol.Position{
+				Line:      xmath.MustNarrow[uint32](line - 1),
+				Character: xmath.MustNarrow[uint32](column),
+			},
 			End: protocol.Position{
-				Line:      uint32(line - 1),
-				Character: uint32(column + 1),
+				Line:      xmath.MustNarrow[uint32](line - 1),
+				Character: xmath.MustNarrow[uint32](column + 1),
 			},
 		},
 		Message: msg,

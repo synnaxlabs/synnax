@@ -9,41 +9,29 @@
 
 import { channel, NotFoundError } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
-import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access } from "@synnaxlabs/pluto";
-import { caseconv, deep, errors, primitive } from "@synnaxlabs/x";
-import { type FC } from "react";
+import { deep, errors, primitive } from "@synnaxlabs/x";
+import type { FC } from "react";
 
-import { Select } from "@/feature/opcua/device/Select";
-import {
-  type Device,
-  MAKE,
-  migrateProperties,
-  type Properties as DeviceProperties,
-  SCHEMAS,
-} from "@/feature/opcua/device/types";
+import { Device } from "@/feature/opcua/device";
 import { type ChannelKeyAndIDGetter, createForm } from "@/feature/opcua/task/Form";
 import {
   deployWriteConfigZ,
-  type ScannedNode,
   WRITE_SCHEMAS,
-  WRITE_TYPE,
   type WriteChannel,
   type WriteSchemas,
 } from "@/feature/opcua/task/types";
 import { ContextMenu } from "@/platform/context-menu";
-import { Device as PlatformDevice } from "@/platform/device";
-import { type Selector } from "@/platform/selector";
 import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<WriteSchemas>>();
 
-const Properties = () => <Select />;
+const Properties = () => <Device.Select />;
 
 // A write goes to a whole node, so a member of a structure is not a write channel.
-const convertNodeToChannel = (node: ScannedNode): WriteChannel | null =>
+const convertNodeToChannel = (node: Device.ScannedNode): WriteChannel | null =>
   node.field !== ""
     ? null
     : {
@@ -66,13 +54,17 @@ const getChannelKeyAndID: ChannelKeyAndIDGetter<WriteChannel> = ({
 
 interface ContextMenuItemProps extends Task.ContextMenuItemProps<WriteChannel> {}
 
-const ContextMenuItem: React.FC<ContextMenuItemProps> = ({ channels, keys }) => {
+const ContextMenuItem: React.FC<ContextMenuItemProps> = ({
+  channels,
+  keys,
+  target,
+}) => {
   const canRename = Access.useUpdateGranted(channel.TYPE_RESOURCE_ID);
   if (keys.length !== 1 || !canRename) return null;
   const key = keys[0];
   const cmdChannel = channels.find((ch) => ch.key === key)?.cmdChannel;
   if (cmdChannel == null) return null;
-  const handleRename = () => Text.edit(Task.getChannelNameID(key, "cmd"));
+  const handleRename = () => Text.edit(Task.getChannelNameID(key, "cmd"), target);
   return (
     <>
       <ContextMenu.RenameItem onClick={handleRename} />
@@ -83,11 +75,8 @@ const ContextMenuItem: React.FC<ContextMenuItemProps> = ({ channels, keys }) => 
 
 const contextMenuItems = Component.renderProp(ContextMenuItem);
 
-const getChannelByNodeID = (props: DeviceProperties, nodeId: string) =>
-  props.write.channels[nodeId] ?? props.write.channels[caseconv.snakeToCamel(nodeId)];
-
-const resolve = (device: Device, { nodeId }: WriteChannel) => ({
-  cmdChannel: getChannelByNodeID(device.properties, nodeId) ?? 0,
+const resolve = (bindings: Device.Bindings, ch: WriteChannel) => ({
+  cmdChannel: Device.commandChannel(bindings, ch),
 });
 
 const TaskForm: FC = createForm<WriteChannel>({
@@ -98,29 +87,17 @@ const TaskForm: FC = createForm<WriteChannel>({
   resolve,
 });
 
-const getInitialValues: Task.GetInitialValues<WriteSchemas> = ({
-  deviceKey,
-  config,
-}) => {
-  const cfg = WRITE_SCHEMAS.config.parse(config ?? {});
-  if (deviceKey != null) cfg.device = deviceKey;
-  return { name: "OPC UA write task", type: WRITE_TYPE, config: cfg };
-};
-
 const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
 ) => {
-  let dev = await client.devices.retrieve({
-    key: config.device,
-    schemas: SCHEMAS,
-  });
-  const before = deep.copy(dev.properties);
+  if (config.device == null) throw new Error("Select a server for the task");
+  const target = await Device.retrieveTarget(client, config.device);
+  const before = deep.copy(target.bindings);
   try {
-    dev = { ...dev, properties: migrateProperties(dev.properties) };
     const commandsToCreate: WriteChannel[] = [];
     for (const channel of config.channels) {
-      const key = getChannelByNodeID(dev.properties, channel.nodeId);
+      const key = Device.commandChannel(target.bindings, channel);
       if (!key) {
         commandsToCreate.push(channel);
         continue;
@@ -133,11 +110,6 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
       }
     }
     if (commandsToCreate.length > 0) {
-      if (
-        dev.properties.write.channels == null ||
-        Array.isArray(dev.properties.write.channels)
-      )
-        dev.properties.write.channels = {};
       const commandIndexes = await client.channels.create(
         commandsToCreate.map(({ name, nodeName }) => ({
           name: primitive.isNonZero(name)
@@ -156,19 +128,18 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
           index: commandIndexes[i].key,
         })),
       );
-      commands.forEach(({ key }, i) => {
-        const nodeID = commandsToCreate[i].nodeId;
-        dev.properties.write.channels[nodeID] = key;
-      });
+      commands.forEach(({ key }, i) =>
+        Device.bindCommand(target.bindings, commandsToCreate[i], key),
+      );
     }
     config.channels = config.channels.map((c) => ({
       ...c,
-      cmdChannel: getChannelByNodeID(dev.properties, c.nodeId),
+      cmdChannel: Device.commandChannel(target.bindings, c),
     }));
   } finally {
-    await PlatformDevice.setProperties(client, dev, before, SCHEMAS);
+    await Device.writeBindings(client, target.key, before, target.bindings);
   }
-  return [config, dev.rack];
+  return [config, target.rack];
 };
 
 export const Write = Task.wrapForm({
@@ -179,16 +150,3 @@ export const Write = Task.wrapForm({
   type: "opc_write",
   onConfigure,
 });
-
-export const useCreateWrite = Task.createUseCreate({
-  getInitialValues,
-  deviceMake: MAKE,
-});
-
-export const WriteSelectable: Selector.Selectable = {
-  type: WRITE_TYPE,
-  title: "OPC UA write task",
-  label: "Write",
-  icon: <Icon.Logo.OPCUA />,
-  useOnSelect: useCreateWrite,
-};

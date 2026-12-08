@@ -25,7 +25,7 @@ from synnax.access.policy.types_gen import (
     WhereInput,
 )
 from synnax.resource import ID
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 from x.params import deprecate_positional
@@ -36,13 +36,6 @@ class _CreateRequest(BaseModel):
 
 
 _CreateResponse = _CreateRequest
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
-
-
-_RESOURCE_TYPE = ID(type="policy")
 
 
 class Client:
@@ -162,7 +155,7 @@ class Client:
         :param keys: Keeps policies with one of these keys.
         :param search_term: A fuzzy search term matched against policy names.
         :param limit: The maximum number of policies to retrieve.
-        :param order: The order of the policies. Defaults to key order.
+        :param order: The order of the policies. Defaults to no set order.
         :param after: Retrieves the policies past this position in the order: the key of
             the last policy of the page before, and its value of the order field.
         :param one: Returns one policy for any filter.
@@ -186,5 +179,5 @@ class Client:
         return sole("policy", req, res.policies) if single else res.policies
 
     def delete(self, keys: Key | list[Key]) -> None:
-        req = _DeleteRequest(keys=normalize(keys))
+        req = DeleteRequest[Key](keys=normalize(keys))
         self._client.send("/access/policy/delete", req, Empty)

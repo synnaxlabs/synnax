@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Action, type UnknownAction } from "@reduxjs/toolkit";
+import type { Action, UnknownAction } from "@reduxjs/toolkit";
 import { NoopRuntime, type Runtime, type StoreState } from "@synnaxlabs/drift";
-import { TauriRuntime } from "@synnaxlabs/drift/tauri";
+import { TauriRuntime, type TauriRuntimeProps } from "@synnaxlabs/drift/tauri";
 import { isTauri } from "@tauri-apps/api/core";
 
 export type Engine = "tauri" | "web";
@@ -18,14 +18,22 @@ export const ENGINE: Engine = isTauri() ? "tauri" : "web";
 
 // The same as the main window's in tauri.conf.json.
 const TRAFFIC_LIGHT_POSITION = { x: 12, y: 23 };
+// The same as the main window's in tauri.conf.json. A suspended window stops its
+// streams and their stall detection until the user shows it again.
+const BACKGROUND_THROTTLING = "disabled";
+
+export interface CreateDriftProps extends Pick<TauriRuntimeProps, "beforeClose"> {}
 
 /** Creates the Drift runtime for the engine the Console runs in. */
-export const createDrift = <
-  S extends StoreState,
-  A extends Action = UnknownAction,
->(): Runtime<S, A> =>
+export const createDrift = <S extends StoreState, A extends Action = UnknownAction>({
+  beforeClose,
+}: CreateDriftProps = {}): Runtime<S, A> =>
   ENGINE === "tauri"
-    ? new TauriRuntime<S, A>({ trafficLightPosition: TRAFFIC_LIGHT_POSITION })
+    ? new TauriRuntime<S, A>({
+        trafficLightPosition: TRAFFIC_LIGHT_POSITION,
+        backgroundThrottling: BACKGROUND_THROTTLING,
+        beforeClose,
+      })
     : new NoopRuntime<S, A>();
 
 /** True when the app opens no `synnax://` links, so a copied link opens nothing. */
@@ -33,3 +41,9 @@ export const LINKS_DISABLED = DESKTOP;
 
 /** True when the app runs its own Core, so it has no login and no Core to pick. */
 export const CORE_EMBEDDED = DESKTOP;
+
+/**
+ * True when the user adds, edits, and switches between Cores: on desktop and on the
+ * dev server. A page that a Core serves talks to that Core alone.
+ */
+export const CORE_SELECTABLE = ENGINE === "tauri" || IS_DEV;

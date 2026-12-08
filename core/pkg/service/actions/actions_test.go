@@ -85,6 +85,27 @@ var _ = Describe("DispatchResponse", func() {
 		Expect(json.Unmarshal(b, &decoded)).To(Succeed())
 		Expect(decoded).To(HaveKeyWithValue("actions", HaveLen(1)))
 	})
+	It("Should send an empty list when the Core added no actions", func() {
+		res := MustSucceed(actions.NoneAdded[testAction](nil))
+		Expect(string(MustSucceed(json.Marshal(res)))).To(Equal(`{"actions":[]}`))
+	})
+	It("Should return a zero response and the error of a failed dispatch", func() {
+		err := errors.New("failed")
+		Expect(actions.NoneAdded[testAction](err)).Error().To(MatchError(err))
+	})
+	It("Should send the actions the Core added", func() {
+		added := []testAction{{Type: "x", Payload: "y"}}
+		res := MustSucceed(actions.Added(added, nil))
+		Expect(res.Actions).To(Equal(added))
+	})
+	It(
+		"Should return a zero response and the error of a failed added dispatch",
+		func() {
+			err := errors.New("failed")
+			Expect(actions.Added([]testAction{{Type: "x"}}, err)).
+				Error().To(MatchError(err))
+		},
+	)
 })
 
 var _ = Describe("State", func() {
@@ -95,6 +116,7 @@ var _ = Describe("State", func() {
 	)
 	BeforeEach(func() {
 		db = DeferClose(gorptestutil.OpenGorpMsgpackDB())
+		StartRun(db.Run)
 		state = actions.NewState[uuid.UUID, testAction](db)
 		rec = &Recorder[uuid.UUID, testAction]{}
 		DeferCleanup(state.OnChange(rec.Record))
@@ -138,7 +160,7 @@ var _ = Describe("State", func() {
 	})
 
 	It(
-		"Should deliver the batches of one transaction in order with rising Seq values",
+		"Should deliver the batches of one transaction in order with its Seq",
 		func(ctx SpecContext) {
 			a, b := uuid.New(), uuid.New()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -150,50 +172,35 @@ var _ = Describe("State", func() {
 			})).To(Succeed())
 			Expect(rec.Snapshot()).To(Equal([]actions.Scoped[uuid.UUID, testAction]{
 				{Key: a, DispatchKey: "dk", Seq: 1, Actions: []testAction{{Type: "a"}}},
-				{Key: b, Seq: 2, Actions: []testAction{{Type: "b"}}},
+				{Key: b, Seq: 1, Actions: []testAction{{Type: "b"}}},
 			}))
 		},
 	)
 
-	It(
-		"Should number two batches for one key in one commit so a client keeps both",
-		func(ctx SpecContext) {
-			key := uuid.New()
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				state.Dispatcher().
-					WithDispatchKey("dk").
-					Attach(tx, key, testAction{Type: "edit"})
-				state.Dispatcher().Attach(tx, key, testAction{Type: "sweep"})
-				return nil
-			})).To(Succeed())
-			var (
-				last uint64
-				kept []string
-			)
-			for _, b := range rec.Snapshot() {
-				// A client drops a batch whose Seq does not exceed the last it applied.
-				if b.Seq <= last {
-					continue
-				}
-				last = b.Seq
-				kept = append(kept, b.Actions[0].Type)
-			}
-			Expect(kept).To(Equal([]string{"edit", "sweep"}))
-		},
-	)
+	It("Should give each batch the Seq of its commit", func(ctx SpecContext) {
+		var commits []gorp.Commit
+		DeferCleanup(db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+			commits = append(commits, c)
+		}))
+		other := actions.NewState[uuid.UUID, testAction](db)
+		attach(ctx, other.Dispatcher(), uuid.New())
+		attach(ctx, state.Dispatcher(), uuid.New())
+		Expect(commits).To(HaveLen(2))
+		Expect(rec.Snapshot()).To(HaveExactElements(
+			HaveField("Seq", commits[1].Seq),
+		))
+		Expect(commits[1].Seq).To(Equal(uint64(2)))
+	})
 
-	It(
-		"Should skip the numbers that an aborted transaction took",
-		func(ctx SpecContext) {
-			txErr := errors.New("abort")
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				state.Dispatcher().Attach(tx, uuid.New())
-				return txErr
-			})).To(MatchError(txErr))
-			attach(ctx, state.Dispatcher(), uuid.New())
-			Expect(rec.Snapshot()).To(HaveExactElements(HaveField("Seq", uint64(2))))
-		},
-	)
+	It("Should take no number for an aborted transaction", func(ctx SpecContext) {
+		txErr := errors.New("abort")
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			state.Dispatcher().Attach(tx, uuid.New())
+			return txErr
+		})).To(MatchError(txErr))
+		attach(ctx, state.Dispatcher(), uuid.New())
+		Expect(rec.Snapshot()).To(HaveExactElements(HaveField("Seq", uint64(1))))
+	})
 
 	It("Should deliver nothing when the transaction aborts", func(ctx SpecContext) {
 		txErr := errors.New("abort")
@@ -250,6 +257,7 @@ var _ = Describe("Dispatcher", func() {
 	)
 	BeforeEach(func() {
 		db = DeferClose(gorptestutil.OpenGorpMsgpackDB())
+		StartRun(db.Run)
 		state = actions.NewState[uuid.UUID, testAction](db)
 		rec = &Recorder[uuid.UUID, testAction]{}
 		DeferCleanup(state.OnChange(rec.Record))
@@ -283,6 +291,48 @@ var _ = Describe("Dispatcher", func() {
 	Describe("Attach", func() {
 		It("Should panic when the transaction is a DB", func() {
 			Expect(func() { state.Dispatcher().Attach(db, uuid.New()) }).To(Panic())
+		})
+	})
+
+	Describe("Drop", func() {
+		It(
+			"Should leave out each batch on a dropped key, before and after the drop",
+			func(
+				ctx SpecContext,
+			) {
+				d := state.Dispatcher()
+				dropped, kept := uuid.New(), uuid.New()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					d.Attach(tx, dropped, testAction{Type: "before"})
+					d.Attach(tx, kept, testAction{Type: "kept"})
+					d.Drop(tx, dropped)
+					d.Attach(tx, dropped, testAction{Type: "after"})
+					return nil
+				})).To(Succeed())
+				Expect(rec.Snapshot()).To(HaveExactElements(SatisfyAll(
+					HaveField("Key", kept),
+					HaveField("Actions", []testAction{{Type: "kept"}}),
+				)))
+			},
+		)
+
+		It("Should leave the batches of a later commit alone", func(ctx SpecContext) {
+			d := state.Dispatcher()
+			key := uuid.New()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				d.Attach(tx, uuid.New())
+				d.Drop(tx, key)
+				return nil
+			})).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				d.Attach(tx, key)
+				return nil
+			})).To(Succeed())
+			Expect(rec.Snapshot()).To(ContainElement(HaveField("Key", key)))
+		})
+
+		It("Should panic when the transaction is a DB", func() {
+			Expect(func() { state.Dispatcher().Drop(db, uuid.New()) }).To(Panic())
 		})
 	})
 })

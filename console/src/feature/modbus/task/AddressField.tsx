@@ -9,8 +9,8 @@
 
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
-import { type deep } from "@synnaxlabs/x";
-import { type CSSProperties, type ReactElement } from "react";
+import type { deep } from "@synnaxlabs/x";
+import type { CSSProperties, ReactElement } from "react";
 
 import { parseAddress, toModicon } from "@/feature/modbus/task/address";
 import { addressSpan, type Channel } from "@/feature/modbus/task/types";
@@ -36,6 +36,7 @@ export const AddressField = ({
 }: AddressFieldProps): ReactElement => {
   const channel = Form.useFieldValue(path);
   const field = Form.useField(path.address);
+  Form.useStatusDisplay(path.address);
   const invalid = field.status.variant !== "success";
   const [lo, hi] = addressSpan(channel);
   return (

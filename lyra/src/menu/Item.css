@@ -16,14 +16,14 @@
 
     /* A menu prints its shortcuts as plain text, a step dimmer than the label. The
        widest item sets the menu width, so a gutter keeps its keys off its label. */
-    &:not(.lyra--square) .lyra-trigger-indicator {
+    &:not(.lyra--square) .lyra-btn__shortcut {
         --pluto-keycap-bg: none;
         --pluto-keycap-border-color: transparent;
         --pluto-keycap-color: var(--pluto-gray-l8);
 
         padding-left: 2rem;
 
-        & .lyra-triggers__keys {
+        & .lyra-shortcut__keys {
             gap: 0;
             height: auto;
             padding: 0;
@@ -40,6 +40,13 @@
         --pluto-btn-border-color: var(--pluto-hover-border-color);
 
         outline: none;
+    }
+
+    /* While the pointer travels toward an open submenu, the items it crosses do not
+       light. */
+    &.lyra-btn.lyra-menu-item--aiming {
+        --pluto-hover-bg: transparent;
+        --pluto-active-bg: transparent;
     }
 
     /* Menu items are rows: they speak the list selection tier, not the

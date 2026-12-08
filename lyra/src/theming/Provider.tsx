@@ -7,14 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { caseconv, deep, zod } from "@synnaxlabs/x";
+import { deep, strings, zod } from "@synnaxlabs/x";
 import {
   type PropsWithChildren,
   type ReactElement,
   useEffect,
   useLayoutEffect,
+  useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 
 import { context } from "@/context";
 import { CSS } from "@/css";
@@ -66,18 +68,17 @@ const parseThemes = (
   themes: Record<string, baseTheme.ThemeSpec>,
 ): Record<string, baseTheme.Theme> => {
   if (theme != null) {
-    // The override applies to both variants and each keeps its own key, since
-    // consumers tell light from dark by key. The caller's key pins a variant when it
-    // names one and is otherwise ignored.
-    const { key: _, ...override } = theme;
+    // The override applies to both variants, and each keeps its own key and mode. The
+    // caller's key pins a variant when it names one and is otherwise ignored.
+    const { key: _, dark: __, ...override } = theme;
     const synnaxLight = zod.parse(
       baseTheme.themeZ,
-      deep.override(deep.copy(baseTheme.SYNNAX_LIGHT), override),
+      deep.override(baseTheme.SYNNAX_LIGHT, override),
       { label: "theme" },
     );
     const synnaxDark = zod.parse(
       baseTheme.themeZ,
-      deep.override(deep.copy(baseTheme.SYNNAX_DARK), override),
+      deep.override(baseTheme.SYNNAX_DARK, override),
       { label: "theme" },
     );
     return { synnaxLight, synnaxDark };
@@ -126,8 +127,9 @@ export const useProvider = ({
   useEffect(() => {
     if (theme != null) return;
     const listener = (): void => setSelected(isDarkMode() ? darkTheme : lightTheme);
-    prefersDark()?.addEventListener("change", listener);
-    return () => prefersDark()?.removeEventListener("change", listener);
+    const query = prefersDark();
+    query?.addEventListener("change", listener);
+    return () => query?.removeEventListener("change", listener);
   }, [theme]);
 
   return {
@@ -150,9 +152,20 @@ const CLASS_PREFIX = "lyra-theme-";
 const setThemeClass = (el: HTMLElement, theme: baseTheme.Theme): void => {
   const existing = Array.from(el.classList).find((c) => c.startsWith(CLASS_PREFIX));
   if (existing != null) el.classList.remove(existing);
-  el.classList.add(`${CLASS_PREFIX}${caseconv.toKebab(theme.key)}`);
+  el.classList.add(`${CLASS_PREFIX}${strings.toKebab(theme.key)}`);
 };
 
+// Colors that ease into the new theme would trail the crossfade.
+const finishTransitions = (): void =>
+  document.getAnimations().forEach((animation) => {
+    if (animation instanceof CSSTransition) animation.finish();
+  });
+
+/**
+ * Provides the theme and applies its CSS variables to el, or to the document root when
+ * el is undefined. A theme change on the document root crossfades the whole page, or
+ * switches at once where view transitions are missing.
+ */
 export const Provider = ({
   children,
   applyCSSVars = true,
@@ -160,16 +173,34 @@ export const Provider = ({
   ...rest
 }: ProviderProps): ReactElement => {
   const ret = useProvider(rest);
-  // The ret.theme.key dep will not trigger a re-render if the theme properties change
-  // but not the key. This reduces re-renders, but should be corrected once the user
-  // has the ability to edit the theme themselves.
+  const [shown, setShown] = useState(ret.theme);
+  const theme = shown.key === ret.theme.key ? ret.theme : shown;
+
+  // A transition's callback applies the latest theme, even if the key changed again.
+  const latest = useRef(ret.theme);
+  useLayoutEffect(() => {
+    latest.current = ret.theme;
+    if (shown.key === ret.theme.key) return;
+    if (el !== undefined || !("startViewTransition" in document)) {
+      setShown(ret.theme);
+      return;
+    }
+    document.startViewTransition(() => {
+      flushSync(() => setShown(latest.current));
+      finishTransitions();
+    });
+  }, [ret.theme.key]);
+
+  // The theme.key dep will not trigger a re-render if the theme properties change but
+  // not the key. This reduces re-renders, but should be corrected once the user has the
+  // ability to edit the theme themselves.
   useLayoutEffect(() => {
     const target = el === undefined ? document.documentElement : el;
     if (target == null) return;
-    setThemeClass(target, ret.theme);
-    if (applyCSSVars) CSS.applyVars(target, toCSSVars(ret.theme));
+    setThemeClass(target, theme);
+    if (applyCSSVars) CSS.applyVars(target, toCSSVars(theme));
     else CSS.removeVars(target, "--pluto");
-  }, [ret.theme.key, el]);
+  }, [theme.key, el]);
 
-  return <Context value={ret}>{children}</Context>;
+  return <Context value={{ ...ret, theme }}>{children}</Context>;
 };

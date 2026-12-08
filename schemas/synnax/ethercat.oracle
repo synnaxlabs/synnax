@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
-import "schemas/synnax/device"
+import "schemas/synnax/ethercat_slave"
 import "schemas/synnax/task"
 import "schemas/x/telem"
 
@@ -30,11 +30,12 @@ BaseReadChannel struct {
     }
     channel  channel.Key = 0 {
         @doc value     "is the Synnax channel that raw samples are written to."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
-    device   device.Key = "" {
-        @doc value     "is the key of the slave device the channel reads from."
+    device   ethercat_slave.Key? {
+        @doc value     "is the key of the slave the channel reads from, if any."
         @ref kind      use
         @ref on_delete restrict
     }
@@ -45,15 +46,18 @@ BaseReadChannel struct {
 
 ReadChannel union on type extends BaseReadChannel {
     entry {
-        index      uint16         {
+        index      uint16          {
             @doc value "is the CoE object dictionary index of the PDO entry."
         }
-        sub_index  uint8          {
+        sub_index  uint8           {
             @doc value "is the CoE object dictionary sub-index of the PDO entry."
         }
-        data_type  telem.DataType {
-            @doc value "is the data type of the PDO entry."
-            @ts type   "string"
+        data_type  telem.DataType? {
+            @doc value           """
+                is the data type of the PDO entry. Absent until an entry is picked.
+            """
+            @ts type             "string"
+            @validate min_length 1
         }
         calibrated bool = false {
             @doc value """
@@ -101,11 +105,13 @@ BaseWriteChannel struct {
     }
     cmd_channel        channel.Key = 0 {
         @doc value     "is the Synnax channel commands are read from."
+        @ref direction read
         @ref kind      use
         @ref on_delete restrict
     }
     state_channel      channel.Key = 0 {
         @doc value     "is the Synnax channel the output state is written to."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -115,8 +121,8 @@ BaseWriteChannel struct {
     state_channel_name string = "" {
         @doc value "is the human-readable name of the state channel."
     }
-    device             device.Key = "" {
-        @doc value     "is the key of the slave device the channel writes to."
+    device             ethercat_slave.Key? {
+        @doc value     "is the key of the slave the channel writes to, if any."
         @ref kind      use
         @ref on_delete restrict
     }
@@ -127,15 +133,18 @@ BaseWriteChannel struct {
 
 WriteChannel union on type extends BaseWriteChannel {
     entry {
-        index      uint16         {
+        index      uint16          {
             @doc value "is the CoE object dictionary index of the PDO entry."
         }
-        sub_index  uint8          {
+        sub_index  uint8           {
             @doc value "is the CoE object dictionary sub-index of the PDO entry."
         }
-        data_type  telem.DataType {
-            @doc value "is the data type of the PDO entry."
-            @ts type   "string"
+        data_type  telem.DataType? {
+            @doc value           """
+                is the data type of the PDO entry. Absent until an entry is picked.
+            """
+            @ts type             "string"
+            @validate min_length 1
         }
         stop_value float64 = 0 {
             @doc value """
@@ -176,6 +185,7 @@ ReadConfig struct extends task.ReadConfig {
         configures an EtherCAT read task. Each channel addresses a PDO entry on its own
         slave; all slaves must share one network interface.
     """
+    @go entry            "ethercat_read_config"
     @go imex             body
     @go marshal
     @go migrate
@@ -184,17 +194,13 @@ ReadConfig struct extends task.ReadConfig {
 }
 
 WriteConfig struct extends task.PersistConfig {
-    state_rate     telem.Rate = 25 {
-        @doc value   """
-            is the rate at which output state is reported to Synnax, in Hertz.
-        """
-        @ts type     "number"
-        @validate gt 0
+    state_rate     telem.Rate = 25Hz {
+        @doc value "is the rate at which output state is reported to Synnax, in Hertz."
+        @ts type   "number"
     }
-    execution_rate telem.Rate = 1000 {
-        @doc value   "is the rate at which commands are applied to the bus, in Hertz."
-        @ts type     "number"
-        @validate gt 0
+    execution_rate telem.Rate = 1kHz {
+        @doc value "is the rate at which commands are applied to the bus, in Hertz."
+        @ts type   "number"
     }
     channels       WriteChannel[] {
         @doc value "are the channels the task drives."
@@ -204,6 +210,7 @@ WriteConfig struct extends task.PersistConfig {
         configures an EtherCAT write task. Each channel addresses a PDO entry on its own
         slave; all slaves must share one network interface.
     """
+    @go entry            "ethercat_write_config"
     @go imex             body
     @go marshal
     @go migrate
@@ -213,6 +220,7 @@ WriteConfig struct extends task.PersistConfig {
 
 ScanConfig struct extends task.ScanConfig {
     @doc value  "configures an EtherCAT scan task."
+    @go entry   "ethercat_scan_config"
     @go imex    body
     @go marshal
     @go migrate
@@ -245,8 +253,8 @@ StartupParameter struct {
 }
 
 SlaveStartupParameters struct {
-    device     device.Key = "" {
-        @doc value     "is the key of the slave device the parameters are written to."
+    device     ethercat_slave.Key? {
+        @doc value     "is the key of the slave the parameters are written to, if any."
         @ref kind      use
         @ref on_delete restrict
     }

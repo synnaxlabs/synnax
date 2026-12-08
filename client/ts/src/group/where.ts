@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Lines } from "@/group/where.gen";
+import type { Lines } from "@/group/where.gen";
 import { resource } from "@/resource";
 
 /** The typed lines of a group Where. */
@@ -15,4 +15,5 @@ export const LINES: Lines = {
   parents: ({ parent }, ids) =>
     parent != null && ids.some((id) => resource.idsEqual(id, parent)),
   nested: ({ parent }, nested) => (parent != null) === nested,
+  ancestorsOf: null,
 };

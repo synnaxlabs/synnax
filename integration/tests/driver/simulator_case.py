@@ -24,14 +24,19 @@ Usage:
         sim_classes = [OPCUASim, ModbusSim]
 """
 
+import os
 from multiprocessing.process import BaseProcess
 
+from examples.opcua.sim import OPCUASim
 from examples.simulators.device_sim import DeviceSim
 
 import synnax as sy
 from framework import resources
 from framework.hardware_case import HardwareCase
 from framework.test_case import Config
+
+# MQTT and Kafka tasks run on the Driver inside the Core, which has its own rack.
+CORE_RACK_NAME = os.environ.get("SYNNAX_CORE_RACK", "Node 1")
 
 
 class SimulatorCase(HardwareCase):
@@ -126,17 +131,67 @@ class SimulatorCase(HardwareCase):
         finally:
             super().teardown()
 
+    def device_rack(self) -> sy.Rack:
+        """Return the rack that holds the devices of the simulators."""
+        return self.client.racks.retrieve(name=self.rack_name)
+
     def _connect_device_for(self, sim_cls: type[DeviceSim]) -> None:
         """Get or create the hardware device for a given simulator class."""
-        rack = self.client.racks.retrieve(name=self.rack_name)
-        device_instance = sim_cls.create_device(rack.key)
+        rack = self.device_rack().key
+        if issubclass(sim_cls, OPCUASim):
+            self._connect_server_for(sim_cls, rack)
+            return
+        device_instance = sim_cls.create_device(self.client, rack)
         try:
             existing = self.client.devices.retrieve(name=device_instance.name)
             # A sim device only exists for its sim, so one found here is a leftover from
-            # a killed teardown; adopt it so this run's teardown reclaims it.
+            # a killed teardown; adopt it so this run's teardown reclaims it. Its rack
+            # can be the rack of a Driver that is gone.
+            if existing.rack != rack:
+                self.client.devices.dispatch(
+                    existing.key,
+                    sy.device.set_rack(sy.device.SetRackPayload(rack=rack)),
+                )
             self.track_test_devices([existing])
         except sy.NotFoundError:
             self.create_test_devices([device_instance])
+
+    def _connect_server_for(self, sim_cls: type[OPCUASim], rack: sy.rack.Key) -> None:
+        """Get or create the OPC UA server for a given simulator class."""
+        server = sim_cls.create_server(self.client, rack)
+        try:
+            existing = self.client.opcua.servers.retrieve(name=server.name)
+            # A sim server only exists for its sim, so one found here is a leftover
+            # from a killed teardown; adopt it so this run's teardown reclaims it. Its
+            # bindings keep the channels that _reclaim_channels deletes.
+            bindings = [
+                *(("reads", b.key) for b in existing.reads),
+                *(("writes", b.key) for b in existing.writes),
+                *(("unresolved", b.key) for b in existing.unresolved),
+            ]
+            self.client.opcua.servers.dispatch(
+                existing.key,
+                [
+                    sy.opcua.server.set(
+                        sy.opcua.server.SetPayload(path=["rack"], value=rack)
+                    ),
+                    sy.opcua.server.set(
+                        sy.opcua.server.SetPayload(
+                            path=["connection"],
+                            value=server.connection.model_dump(mode="json"),
+                        )
+                    ),
+                    *(
+                        sy.opcua.server.remove(
+                            sy.opcua.server.RemovePayload(path=[path], key=key)
+                        )
+                        for path, key in bindings
+                    ),
+                ],
+            )
+            self.track_test_servers([existing.key])
+        except sy.NotFoundError:
+            self.track_test_servers([self.client.opcua.servers.create(server).key])
 
     def _reclaim_channels(self, sim_cls: type[DeviceSim]) -> None:
         """Delete channels an earlier test left behind under the sim's names."""

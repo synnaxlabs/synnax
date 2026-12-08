@@ -20,10 +20,15 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Device as PDevice, type Flux } from "@synnaxlabs/pluto";
 import { deep, Density } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { ByteOrderOption } from "@/feature/modbus/device/ByteOrder";
 import { MENU_PROPS, TRIGGER_PROPS } from "@/feature/modbus/device/Option";
+import {
+  SCAN_SCHEMAS,
+  SCAN_TYPE,
+  TEST_CONNECTION_COMMAND_TYPE,
+} from "@/feature/modbus/device/scan";
 import {
   BAUD_RATES,
   BYTE_ORDERS,
@@ -43,14 +48,10 @@ import {
   ZERO_CONNECTIONS,
   ZERO_PROPERTIES,
 } from "@/feature/modbus/device/types";
-import {
-  SCAN_SCHEMAS,
-  SCAN_TYPE,
-  TEST_CONNECTION_COMMAND_TYPE,
-} from "@/feature/modbus/task/types";
 import { Analytics } from "@/platform/analytics";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
+import { Rack } from "@/platform/rack";
 
 const path = deep.path<Device>();
 const connectionPath = path.properties.connection;
@@ -101,10 +102,7 @@ const beforeValidate = ({
     set(path.location, connection.serialPort);
     return;
   }
-  const { host, port } = connection;
-  // Brackets keep the colons of an IPv6 host apart from the port's.
-  const shown = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
-  set(path.location, `${shown}:${port}`);
+  set(path.location, PlatformDevice.formatAddress(connection.host, connection.port));
 };
 
 const beforeSave = async ({
@@ -168,7 +166,7 @@ export const Connect = ({
     },
   });
   const rackKey = Form.useFieldValue(path.rack, { ctx: form });
-  const reason = PlatformDevice.useBlockedReason({
+  const reason = Rack.useBlockedReason({
     integration: INTEGRATION_KEY,
     name: "Modbus",
     rack: rackKey,
@@ -326,6 +324,7 @@ export const Connect = ({
         variant={variant}
         message={stat.description}
         onConnect={() => save()}
+        onCancel={() => close()}
         onBack={onBack}
       />
     </PlatformDevice.ConnectFrame>
@@ -344,35 +343,40 @@ const SECTIONS_CLASS = CSS.BE("modbus-connect", "sections");
 const NAME_INPUT_PROPS = {
   level: "h2",
   variant: "text",
-  placeholder: "Modbus server",
+  placeholder: "Server name",
   "aria-label": "Name",
 } as const;
 
-const HOST_INPUT_PROPS = { autoFocus: true, placeholder: "localhost" } as const;
+const HOST_INPUT_PROPS = { autoFocus: true } as const;
 
-const PORT_INPUT_PROPS = { bounds: { lower: 1, upper: 65535 } } as const;
-
-const SERIAL_PORT_INPUT_PROPS = {
-  autoFocus: true,
-  placeholder: "/dev/ttyUSB0",
+const PORT_INPUT_PROPS = {
+  bounds: { lower: 1, upper: 65535 },
+  integer: true,
+  showDragHandle: false,
 } as const;
 
+const SERIAL_PORT_INPUT_PROPS = { autoFocus: true } as const;
+
 const UNIT_ID_INPUT_PROPS = {
-  tcp: { bounds: { lower: 0, upper: 255 } },
-  rtu: { bounds: { lower: 1, upper: 247 } },
+  tcp: { bounds: { lower: 0, upper: 255 }, integer: true },
+  rtu: { bounds: { lower: 1, upper: 247 }, integer: true },
 } as const;
 
 const TIMEOUT_BOUNDS = { lower: TimeSpan.MILLISECOND, upper: TimeSpan.MINUTE };
 
-const RETRIES_INPUT_PROPS = { bounds: { lower: 0, upper: 10 } } as const;
+const RETRIES_INPUT_PROPS = { bounds: { lower: 0, upper: 10 }, integer: true } as const;
 
 const DELAY_BOUNDS = { upper: TimeSpan.seconds(5) };
 
 const MAX_REGISTERS_INPUT_PROPS = {
   bounds: { lower: 1, upper: 125 },
+  integer: true,
 } as const;
 
-const MAX_GAP_INPUT_PROPS = { bounds: { lower: 0, upper: 65535 } } as const;
+const MAX_GAP_INPUT_PROPS = {
+  bounds: { lower: 0, upper: 65535 },
+  integer: true,
+} as const;
 
 const formatResponse = (span: TimeSpan): string => `${span.milliseconds.toFixed(1)} ms`;
 
@@ -440,7 +444,7 @@ const ByteOrderField = (): ReactElement => {
   );
 };
 
-const SelectTransport = (props: Select.ButtonsProps<Transport>) => (
+export const SelectTransport = (props: Select.ButtonsProps<Transport>) => (
   <Select.Buttons<Transport> {...props}>
     <Select.Item<Transport> itemKey="tcp">
       <Icon.Network />
@@ -460,7 +464,7 @@ const numberItems = (values: readonly number[]): ReactElement[] =>
     </Select.Item>
   ));
 
-const BaudRateField = Form.buildSelectField<number>({
+export const BaudRateField = Form.buildSelectField<number>({
   fieldProps: { label: "Baud rate", padHelpText: false },
   inputProps: {
     resourceName: "baud rate",
@@ -475,7 +479,7 @@ const PARITY_NAMES: Record<Parity, string> = {
   odd: "Odd",
 };
 
-const ParityField = Form.buildSelectField<Parity>({
+export const ParityField = Form.buildSelectField<Parity>({
   fieldProps: { label: "Parity", padHelpText: false },
   inputProps: {
     resourceName: "parity",
@@ -488,7 +492,7 @@ const ParityField = Form.buildSelectField<Parity>({
   },
 });
 
-const StopBitsField = Form.buildSelectField<number>({
+export const StopBitsField = Form.buildSelectField<number>({
   fieldProps: { label: "Stop bits", padHelpText: false },
   inputProps: {
     resourceName: "stop bits",
@@ -497,7 +501,7 @@ const StopBitsField = Form.buildSelectField<number>({
   },
 });
 
-const SelectWriteCodes = (props: Select.ButtonsProps<WriteCodes>) => (
+export const SelectWriteCodes = (props: Select.ButtonsProps<WriteCodes>) => (
   <Select.Buttons<WriteCodes> {...props}>
     <Select.Item<WriteCodes>
       itemKey="multiple"

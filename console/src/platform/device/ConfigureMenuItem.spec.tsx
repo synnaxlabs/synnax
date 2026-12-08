@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type device, type Synnax } from "@synnaxlabs/client";
+import type { device, Synnax } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, type Mock, vi } from "vitest";
 
-import { Device } from "@/platform/device";
 import {
+  ChangeIdentifierMenuItem,
+  ConfigureMenuItem,
   createDeviceResource,
   createTestDevice,
   renderMenuItem,
@@ -30,7 +31,7 @@ const renderItem = async (
   const onConfigure = vi.fn();
   const resources = devices.map(createDeviceResource);
   await renderMenuItem(
-    <Device.ConfigureMenuItem
+    <ConfigureMenuItem
       onConfigure={onConfigure}
       selection={createSelection({ ids: resources.map((r) => r.id) })}
     />,
@@ -52,11 +53,11 @@ describe("ConfigureMenuItem", () => {
     const resources = [a, b].map(createDeviceResource);
     await renderMenuItem(
       <>
-        <Device.ConfigureMenuItem
+        <ConfigureMenuItem
           onConfigure={vi.fn()}
           selection={createSelection({ ids: [resources[0].id] })}
         />
-        <Device.ConfigureMenuItem
+        <ConfigureMenuItem
           onConfigure={vi.fn()}
           selection={createSelection({ ids: resources.map((r) => r.id) })}
         />
@@ -73,12 +74,8 @@ describe("ConfigureMenuItem", () => {
     const selection = createSelection({ ids: [resource.id] });
     await renderMenuItem(
       <>
-        <Device.ChangeIdentifierMenuItem
-          icon="Hardware"
-          selection={selection}
-          handleError={() => {}}
-        />
-        <Device.ConfigureMenuItem onConfigure={vi.fn()} selection={selection} />
+        <ChangeIdentifierMenuItem selection={selection} handleError={() => {}} />
+        <ConfigureMenuItem onConfigure={vi.fn()} selection={selection} />
       </>,
       { client },
     );

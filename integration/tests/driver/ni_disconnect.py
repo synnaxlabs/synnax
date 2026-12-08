@@ -21,21 +21,22 @@ Covers multiple device types: analog read (cDAQ module), digital read
 
 import ctypes
 import os
+import platform
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
-import nidaqmx.system
-import nisyscfg
-
 import synnax as sy
+from framework.utils import hold
+from tests.driver import ni_syscfg
 from tests.driver.ni_read import NIDigitalRead, NIReadCurrentVoltage
 from tests.driver.ni_task import retrieve_present_device
 from tests.driver.ni_write import NIDigitalWrite
 from tests.driver.task import (
+    ReadTask,
     ReadTaskCase,
-    ReadTaskT,
-    TaskT,
+    Task,
     WriteTaskCase,
     send_and_verify_commands,
 )
@@ -44,49 +45,49 @@ from tests.driver.task import (
 _STATUS_TIMEOUT = 30 * sy.TimeSpan.SECOND
 
 
+def _reset_device(name: str) -> None:
+    """Resets an NI-DAQmx device, as DAQmxResetDevice does.
+
+    :raises RuntimeError: If NI-DAQmx returns an error status.
+    """
+    windows = platform.system() == "Windows"
+    lib = ctypes.CDLL("nicaiu.dll" if windows else "libnidaqmx.so.1")
+    lib.DAQmxResetDevice.argtypes = [ctypes.c_char_p]
+    lib.DAQmxResetDevice.restype = ctypes.c_int32
+    status = lib.DAQmxResetDevice(name.encode())
+    if status >= 0:
+        return
+    lib.DAQmxGetExtendedErrorInfo.argtypes = [ctypes.c_char_p, ctypes.c_uint32]
+    lib.DAQmxGetExtendedErrorInfo.restype = ctypes.c_int32
+    # A zero buffer size returns the size the message needs.
+    size = lib.DAQmxGetExtendedErrorInfo(None, 0)
+    message = ctypes.create_string_buffer(size)
+    lib.DAQmxGetExtendedErrorInfo(message, len(message))
+    raise RuntimeError(
+        f"DAQmxResetDevice({name}) failed with status {status}: "
+        f"{message.value.decode(errors='replace')}"
+    )
+
+
 def _export_ni_config() -> str:
     """Export the full NI MAX config to a temp file, return the path."""
     fd, path = tempfile.mkstemp(suffix=".ini")
     os.close(fd)
-    with nisyscfg.Session() as session:
-        session._library.ExportConfiguration(
-            session._session,
-            path.encode(),
-            b"",
-            1,  # overwriteIfExists = True
-        )
+    with ni_syscfg.Session() as session:
+        session.export_config(path)
     return path
 
 
 def _import_ni_config(ini_path: str) -> None:
     """Import an NI MAX config from a file."""
-    with nisyscfg.Session() as session:
-        detailed_result = ctypes.POINTER(ctypes.c_char)()
-        status = session._library.ImportConfiguration(
-            session._session,
-            ini_path.encode(),
-            b"",
-            nisyscfg.enums.ImportMode.MERGE_ITEMS,
-            ctypes.byref(detailed_result),
-        )
-        if status != 0:
-            raise RuntimeError(
-                f"NISysCfgImportConfiguration failed with status {status}"
-            )
+    with ni_syscfg.Session() as session:
+        session.import_config(ini_path)
 
 
 def _delete_ni_device(device_name: str) -> None:
     """Delete a simulated device from NI MAX via NI System Configuration."""
-    with nisyscfg.Session() as session:
-        filt = session.create_filter()
-        filt.is_simulated = True
-        for resource in session.find_hardware(filt):
-            if resource.expert_user_alias[0] == device_name:
-                resource.delete(
-                    nisyscfg.enums.DeleteValidationMode.DELETE_ITEM_AND_ANY_DEPENDENCIES
-                )
-                return
-    raise RuntimeError(f"Simulated device '{device_name}' not found in NI MAX")
+    with ni_syscfg.Session() as session:
+        session.delete_simulated(device_name)
 
 
 @dataclass
@@ -113,7 +114,7 @@ def _wait_for_device_status(
     message: str,
     timeout: sy.TimeSpan = _STATUS_TIMEOUT,
     *,
-    device_key: str = "",
+    device_key: sy.ni.device.Key | None = None,
     device_name: str = "",
 ) -> list[sy.status.Status]:
     """Wait until a device emits a status with the given message.
@@ -140,9 +141,9 @@ def _wait_for_device_status(
         for raw in frame["sy_status_set"]:
             s = sy.status.Status.model_validate(raw)
             diag.owners.append(str(s.owner))
-            if s.owner is None or s.owner.type != "device":
+            if s.owner is None or s.owner.type != "ni_device":
                 continue
-            if device_key and s.owner != sy.device.resource_id(device_key):
+            if device_key and s.owner != sy.ni.device.resource_id(device_key):
                 continue
             if device_name and s.name != device_name:
                 continue
@@ -150,7 +151,7 @@ def _wait_for_device_status(
             if s.message == message:
                 return matched
 
-    label = device_key or device_name
+    label = str(device_key) if device_key else device_name
     lines = [f"  {s.variant}: {s.message}" for s in matched]
     detail = "\n".join(lines) if lines else "  (no matching statuses)"
     raise AssertionError(
@@ -176,7 +177,7 @@ def _remove_device_and_wait(
     client: sy.Synnax,
     log: Callable[[str], None],
     device_name: str,
-    device_key: str,
+    device_key: sy.ni.device.Key,
 ) -> None:
     """Delete a device from NI MAX and wait for the driver to report it gone."""
     with client.open_streamer(["sy_status_set"]) as streamer:
@@ -211,19 +212,39 @@ def _restore_device_and_wait(
         log(f"Warning: restore failed: {e}")
 
 
-def _delete_replaced_device(client: sy.Synnax, location: str, key: str) -> None:
+@contextmanager
+def _device_removed(
+    client: sy.Synnax,
+    log: Callable[[str], None],
+    alias: str,
+    device: sy.ni.device.Device,
+) -> Iterator[None]:
+    """Remove a device from NI MAX for the body of the block. The NI MAX config is
+    always restored, even if the removal or the body fails."""
+    saved_config = _export_ni_config()
+    try:
+        _remove_device_and_wait(client, log, alias, device.key)
+        yield
+    finally:
+        _restore_device_and_wait(client, log, saved_config, device.name)
+        os.unlink(saved_config)
+
+
+def _delete_replaced_device(
+    client: sy.Synnax, alias: str, key: sy.ni.device.Key
+) -> None:
     """Delete the device that a re-import of the NI MAX config replaced.
 
-    NI MAX gives a re-imported simulated device a new resource name, and the Driver
-    keys a simulated device by that name. The Driver then creates a second device at
-    the same location, and a retrieve by that location finds two.
+    NI MAX gives a re-imported simulated device a new resource name, so the Driver
+    creates a second device with the same alias, and a retrieve by that alias finds
+    two.
     """
-    devices = client.devices.retrieve(location=location)
+    devices = client.ni.devices.retrieve(alias=alias)
     if any(d.key != key for d in devices):
-        client.devices.delete([key])
+        client.ni.devices.delete([key])
 
 
-class _NIReadDisconnectMixin(ReadTaskCase[ReadTaskT]):
+class _NIReadDisconnectMixin[ReadTaskT: ReadTask](ReadTaskCase[ReadTaskT]):
     """Reset + remove/re-add disconnect test logic for read tasks.
 
     Subclasses set ``disconnect_device`` to the NI MAX alias of the device
@@ -234,7 +255,7 @@ class _NIReadDisconnectMixin(ReadTaskCase[ReadTaskT]):
     """
 
     disconnect_device: str
-    _original: sy.Device | None = None
+    _original: sy.ni.device.Device | None = None
 
     def teardown(self) -> None:
         # The Core refuses to delete a device that a task uses, so this runs after the
@@ -258,29 +279,14 @@ class _NIReadDisconnectMixin(ReadTaskCase[ReadTaskT]):
         self.assert_sample_count(task=tsk)
 
         self.log(f"Test 2 - Reset {dev} via DAQmxResetDevice")
-        nidaqmx.system.Device(dev).reset_device()
+        _reset_device(dev)
 
         self.log("Test 3 - Assert samples resume after reset")
         self.assert_sample_count(task=tsk, strict=False)
 
         # Phase 2: Device removal and recovery (always restores config)
-        saved_config = _export_ni_config()
-        try:
-            _remove_device_and_wait(
-                self.client,
-                self.log,
-                dev,
-                device.key,
-            )
+        with _device_removed(self.client, self.log, dev, device):
             self._assert_no_samples_after_removal(tsk)
-        finally:
-            _restore_device_and_wait(
-                self.client,
-                self.log,
-                saved_config,
-                device.name,
-            )
-            os.unlink(saved_config)
 
         # Phase 3: Verify task recovers after re-add
         self.log("Test 4 - Reconfigure and assert samples resume")
@@ -289,9 +295,9 @@ class _NIReadDisconnectMixin(ReadTaskCase[ReadTaskT]):
 
     def _assert_no_samples_after_removal(self, tsk: ReadTaskT) -> None:
         self.log("Assert no new samples after removal")
-        start = sy.TimeStamp.now()
-        sy.sleep(0.5)  # noqa: TID251 hold: checks that no sample arrives
-        end = sy.TimeStamp.now()
+        start = sy.Timestamp.now()
+        hold(0.5, reason="checks that no sample arrives")
+        end = sy.Timestamp.now()
         tr = sy.TimeRange(start, end)
         for key in self._channel_keys(tsk):
             ch = self.client.channels.retrieve(key)
@@ -327,7 +333,7 @@ class NIDigitalReadDisconnect(
     disconnect_device = "E102Mod3"
 
 
-class _NIWriteDisconnectMixin(WriteTaskCase[TaskT]):
+class _NIWriteDisconnectMixin[TaskT: Task](WriteTaskCase[TaskT]):
     """Reset + remove/re-add disconnect test logic for write tasks.
 
     Subclasses set ``disconnect_device`` to the NI MAX alias of the device
@@ -338,7 +344,7 @@ class _NIWriteDisconnectMixin(WriteTaskCase[TaskT]):
     """
 
     disconnect_device: str
-    _original: sy.Device | None = None
+    _original: sy.ni.device.Device | None = None
 
     def teardown(self) -> None:
         # The Core refuses to delete a device that a task uses, so this runs after the
@@ -359,58 +365,29 @@ class _NIWriteDisconnectMixin(WriteTaskCase[TaskT]):
 
         # Phase 1: Verify normal operation and reset recovery
         self.log(f"Test 1 - Send commands ({dev})")
-        with tsk.run():
-            send_and_verify_commands(
-                self.client,
-                cmd_keys=self._channel_keys(tsk),
-                writer_name=f"{self.task_name}_pre_reset",
-                task_name=tsk.name,
-                task_key=tsk.key,
-                command_values=self.command_values,
-                state_keys=self._state_keys(tsk),
-            )
+        self._send_commands(tsk, "pre_reset")
 
         self.log(f"Test 2 - Reset {dev} via DAQmxResetDevice")
-        nidaqmx.system.Device(dev).reset_device()
+        _reset_device(dev)
 
         self.log("Test 3 - Send commands after reset")
-        with tsk.run():
-            send_and_verify_commands(
-                self.client,
-                cmd_keys=self._channel_keys(tsk),
-                writer_name=f"{self.task_name}_post_reset",
-                task_name=tsk.name,
-                task_key=tsk.key,
-                command_values=self.command_values,
-                state_keys=self._state_keys(tsk),
-            )
+        self._send_commands(tsk, "post_reset")
 
         # Phase 2: Device removal and recovery (always restores config)
-        saved_config = _export_ni_config()
-        try:
-            _remove_device_and_wait(
-                self.client,
-                self.log,
-                dev,
-                device.key,
-            )
-        finally:
-            _restore_device_and_wait(
-                self.client,
-                self.log,
-                saved_config,
-                device.name,
-            )
-            os.unlink(saved_config)
+        with _device_removed(self.client, self.log, dev, device):
+            pass
 
         # Phase 3: Verify task recovers after re-add
         self.log("Test 4 - Reconfigure and send commands after re-add")
         self.client.tasks.configure(tsk)
+        self._send_commands(tsk, "post_readd")
+
+    def _send_commands(self, tsk: TaskT, phase: str) -> None:
         with tsk.run():
             send_and_verify_commands(
                 self.client,
                 cmd_keys=self._channel_keys(tsk),
-                writer_name=f"{self.task_name}_post_readd",
+                writer_name=f"{self.task_name}_{phase}",
                 task_name=tsk.name,
                 task_key=tsk.key,
                 command_values=self.command_values,

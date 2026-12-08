@@ -18,7 +18,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Literal, NoReturn, NotRequired, TypedDict, TypeVar, overload
+from typing import Literal, NoReturn, NotRequired, TypedDict, overload
 
 from pydantic import JsonValue
 
@@ -57,10 +57,9 @@ def _numeric(value: int | float | str) -> float:
     return value
 
 
-_Param = TypeVar("_Param", bool, int, float, str)
-
-
-def param(params: Mapping[str, JsonValue], key: str, default: _Param) -> _Param:
+def param[Param: (bool, int, float, str)](
+    params: Mapping[str, JsonValue], key: str, default: Param
+) -> Param:
     """Returns the test definition parameter named key, or default if params does not
     hold it. An int parameter passes for a float default, but a bool never passes for an
     int or float default.
@@ -145,7 +144,7 @@ class TestCase(ABC):
         self.options = options
         self.results_dir = results_dir
         self.params = {} if params is None else params
-        self.start_time: sy.TimeStamp = sy.TimeStamp.now()
+        self.start_time: sy.Timestamp = sy.Timestamp.now()
         self._manual_timeout: sy.CrudeTimeSpan | None = self.DEFAULT_MANUAL_TIMEOUT
         self.read_timeout: sy.CrudeTimeSpan = self.DEFAULT_READ_TIMEOUT
 
@@ -190,7 +189,7 @@ class TestCase(ABC):
         self.time_index = create_time_index(self.client, self._ch_time)
 
         self.tlm: dict[str, Sample] = {
-            self._ch_time: sy.TimeStamp.now(),
+            self._ch_time: sy.Timestamp.now(),
         }
 
         self.add_channel(name="uptime", data_type=sy.DataType.UINT32, initial_value=0)
@@ -199,7 +198,7 @@ class TestCase(ABC):
         )
 
     def _update_tlm(
-        self, tlm: dict[str, Sample], now: sy.TimeStamp, uptime: float
+        self, tlm: dict[str, Sample], now: sy.Timestamp, uptime: float
     ) -> None:
         tlm[self._ch_time] = now
         tlm[self._ch_uptime] = uptime
@@ -542,6 +541,16 @@ class TestCase(ABC):
             raise RuntimeError("task_is_running requires collect_task_status = True")
         return self._task_status.is_running(task_key)
 
+    def task_status(self, task_key: sy.task.Key) -> sy.task.Status | None:
+        """Return the latest recorded status of task_key, or None.
+
+        Requires collect_task_status = True so the base lifecycle records task
+        status updates for the duration of the test.
+        """
+        if self._task_status is None:
+            raise RuntimeError("task_status requires collect_task_status = True")
+        return self._task_status.latest(task_key)
+
     @property
     def name(self) -> str:
         """Get the name of the test case."""
@@ -595,7 +604,7 @@ class TestCase(ABC):
     @property
     def should_stop(self) -> bool:
         self.loop.wait()  # Rate limit checks to avoid busy loops
-        timed_out = self._manual_timeout is not None and sy.TimeStamp.since(
+        timed_out = self._manual_timeout is not None and sy.Timestamp.since(
             self.start_time
         ) > sy.TimeSpan.from_seconds(self._manual_timeout)
         return timed_out or self._should_stop
@@ -647,19 +656,17 @@ class TestCase(ABC):
 
     def execute(self) -> None:
         """Execute complete test lifecycle: setup -> run -> teardown."""
-        phase_started = sy.TimeStamp.now()
+        phase_started = sy.Timestamp.now()
 
         def log_phase(phase: str) -> None:
             nonlocal phase_started
-            now = sy.TimeStamp.now()
+            now = sy.Timestamp.now()
             self.log(f"{phase} took {sy.TimeSpan(now - phase_started)}")
             phase_started = now
 
         try:
-            # Set STATUS at the top level as opposed to within
-            # the override methods. Ensures that the status is set
-            # Even if the child classes don't call super()
-
+            # The status is set here, not in the overrides, so it is set even when
+            # a subclass does not call super().
             self.STATUS = STATUS.INITIALIZING
             self.setup()
             log_phase("setup")
@@ -678,7 +685,6 @@ class TestCase(ABC):
             self.run()
             log_phase("run")
 
-            # Set to PENDING only if not in final state
             if self._status not in [STATUS.FAILED, STATUS.TIMEOUT, STATUS.KILLED]:
                 self.STATUS = STATUS.PENDING
 
@@ -698,7 +704,7 @@ class TestCase(ABC):
             # A conductor timeout can interrupt teardown, so the client threads stop
             # in a finally of their own.
             try:
-                phase_started = sy.TimeStamp.now()
+                phase_started = sy.Timestamp.now()
                 try:
                     self.teardown()
                 except Exception as teardown_error:

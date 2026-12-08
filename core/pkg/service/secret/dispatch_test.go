@@ -17,8 +17,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
+
+func set(path string, value any) secret.Action {
+	return secret.NewSetAction(secret.SetPayload{Path: []string{path}, Value: value})
+}
 
 var _ = Describe("Dispatch", func() {
 	type frame = actions.Scoped[secret.Key, secret.Action]
@@ -31,14 +36,10 @@ var _ = Describe("Dispatch", func() {
 			return fn(w.WithDispatchKey("dk"))
 		})
 	}
-	set := func(path string, value any) secret.Action {
-		return secret.NewSetAction(
-			secret.SetPayload{Path: []string{path}, Value: value},
-		)
-	}
 	apply := func(ctx context.Context, acts ...secret.Action) error {
 		return write(ctx, func(w secret.Writer) error {
-			return w.Apply(ctx, s.Base().Key, acts...)
+			_, err := w.Apply(ctx, s.Base().Key, acts...)
+			return err
 		})
 	}
 	record := func() *Recorder[secret.Key, secret.Action] {
@@ -55,8 +56,11 @@ var _ = Describe("Dispatch", func() {
 		Expect(apply(ctx, set("name", "After"))).To(Succeed())
 		got := e.retrieve(ctx, s.Base().Key)
 		Expect(got.Base().Name).To(Equal("After"))
-		Expect(got.Variant.(secret.StoredSecret).Value).
-			To(Equal(s.Variant.(secret.StoredSecret).Value))
+		gotStored, ok := got.Variant.(secret.StoredSecret)
+		Expect(ok).To(BeTrue())
+		stored, ok := s.Variant.(secret.StoredSecret)
+		Expect(ok).To(BeTrue())
+		Expect(gotStored.Value).To(Equal(stored.Value))
 	})
 
 	DescribeTable(
@@ -102,6 +106,74 @@ var _ = Describe("Dispatch", func() {
 		),
 	)
 
+	Describe("Value replace", func() {
+		replace := func(value string) secret.Action {
+			return secret.NewReplaceValueAction(
+				secret.ReplaceValuePayload{Value: value},
+			)
+		}
+
+		It("Should encrypt the new value and set updated", func(ctx SpecContext) {
+			e.now += telem.SecondTS
+			Expect(apply(ctx, replace("hunter3"))).To(Succeed())
+			Expect(e.svc.Reveal(ctx, e.db, s.Base().Key)).To(Equal(
+				map[secret.Key][]byte{s.Base().Key: []byte("hunter3")},
+			))
+			got := e.retrieve(ctx, s.Base().Key)
+			Expect(got.Base().Updated).To(Equal(e.now))
+			Expect(got.Base().Name).To(Equal("Before"))
+		})
+
+		It("Should broadcast a value change in place of the replace",
+			func(ctx SpecContext) {
+				rec := record()
+				var added []secret.Action
+				Expect(write(ctx, func(w secret.Writer) error {
+					var err error
+					added, err = w.Apply(
+						ctx,
+						s.Base().Key,
+						set("name", "After"),
+						replace("hunter3"),
+					)
+					return err
+				})).To(Succeed())
+				frames := rec.Snapshot()
+				Expect(frames).To(HaveLen(1))
+				changed := secret.NewValueChangedAction(secret.ValueChangedPayload{
+					Updated: e.retrieve(ctx, s.Base().Key).Base().Updated,
+				})
+				Expect(frames[0].Actions).To(Equal(
+					[]secret.Action{set("name", "After"), changed},
+				))
+				Expect(added).To(Equal([]secret.Action{changed}))
+			},
+		)
+
+		DescribeTable("Should refuse a replace",
+			func(ctx SpecContext, act secret.Action, matcher string) {
+				Expect(apply(ctx, act)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(matcher)),
+				))
+				Expect(e.retrieve(ctx, s.Base().Key)).To(Equal(s))
+			},
+			Entry("with an empty value", replace(""), "value: required"),
+			Entry(
+				"that a client sends as a value change",
+				secret.NewValueChangedAction(secret.ValueChangedPayload{}),
+				"a value change",
+			),
+		)
+
+		It("Should refuse a replace of a file secret", func(ctx SpecContext) {
+			s = e.createFile(ctx, "File", "token", otherRack)
+			Expect(apply(ctx, replace("hunter3"))).To(MatchError(ContainSubstring(
+				"source: must be stored to replace the value",
+			)))
+		})
+	})
+
 	It("Should refuse an empty name", func(ctx SpecContext) {
 		Expect(
 			apply(ctx, set("name", "")),
@@ -115,14 +187,16 @@ var _ = Describe("Dispatch", func() {
 			Base: secret.Base{Name: "Created"},
 		}}
 		Expect(write(ctx, func(w secret.Writer) error {
-			return w.Set(ctx, &created, []byte("hunter2"))
+			return w.Create(ctx, &created, []byte("hunter2"))
 		})).To(Succeed())
 		frames := rec.Snapshot()
 		Expect(frames).To(HaveLen(1))
 		Expect(frames[0].Actions).To(HaveLen(1))
 		payload := frames[0].Actions[0].Create.Secret
 		Expect(payload.Base()).To(Equal(created.Base()))
-		Expect(payload.Variant.(secret.StoredSecret).Value).To(BeNil())
+		stored, ok := payload.Variant.(secret.StoredSecret)
+		Expect(ok).To(BeTrue())
+		Expect(stored.Value).To(BeNil())
 	})
 
 	It(

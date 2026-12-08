@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type xy } from "@synnaxlabs/x";
+import type { xy } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Path } from "@/schematic/edge/common/path";
@@ -32,42 +32,29 @@ describe("Path.rounded", () => {
     ).toEqual("M0,0L94,0Q100,0 100,6L100,100");
   });
 
-  // A jump exactly on the line and one a few pixels off both hop at the same place: the
-  // off-line jump snaps onto the run (the polyline is reconstructed from the flow store
-  // and can sit slightly off the drawn line).
-  it.each([
-    { name: "on the line", jump: { x: 50, y: 50 } },
-    { name: "a few pixels off the line", jump: { x: 50, y: 54 } },
-  ])("hops up over a jump $name on a horizontal run", ({ jump }) => {
-    expect(Path.rounded(HORIZONTAL, [jump])).toContain(
-      "L43,50Q45,50 45,48A5,5 0 0 1 55,48Q55,50 57,50L100,50",
-    );
-  });
-
-  it("hops left over a jump on a vertical run", () => {
-    expect(
-      Path.rounded(
-        [
-          { x: 0, y: 0 },
-          { x: 0, y: 100 },
-        ],
-        [{ x: 0, y: 50 }],
-      ),
-    ).toContain("L0,43Q0,45 -2,45A5,5 0 0 0 -2,55Q0,55 0,57L0,100");
-  });
-
-  it.each([
-    { name: "is not on the path", jump: { x: 50, y: 50 } },
-    { name: "is too close to a run's end", jump: { x: 2, y: 0 } },
-  ])("ignores a jump that $name", ({ jump }) => {
+  it("rounds corners with a larger radius", () => {
     expect(
       Path.rounded(
         [
           { x: 0, y: 0 },
           { x: 100, y: 0 },
+          { x: 100, y: 100 },
         ],
-        [jump],
+        20,
       ),
-    ).toEqual("M0,0L100,0");
+    ).toEqual("M0,0L80,0Q100,0 100,20L100,100");
+  });
+
+  it("rounds less where a run is too short for the radius", () => {
+    expect(
+      Path.rounded(
+        [
+          { x: 0, y: 0 },
+          { x: 10, y: 0 },
+          { x: 10, y: 100 },
+        ],
+        20,
+      ),
+    ).toEqual("M0,0L5,0Q10,0 10,5L10,100");
   });
 });

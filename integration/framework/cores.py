@@ -18,6 +18,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import psutil
+
 from framework.models import SynnaxConnection
 
 _READY_TIMEOUT = 60.0
@@ -41,25 +43,93 @@ class Core:
 
 
 class Process:
-    """A Core that the conductor started."""
+    """A Core that the conductor or a test started."""
 
-    def __init__(self, *, binary: Path, core: Core) -> None:
+    def __init__(
+        self,
+        *,
+        binary: Path,
+        core: Core,
+        persisted: bool = False,
+        driver_disabled: bool = False,
+    ) -> None:
+        """:param persisted: Keeps the data on disk, so it outlives a restart.
+        :param driver_disabled: Starts the Core without its embedded Driver.
+        """
         self.core = core
         self._data = Path(tempfile.mkdtemp(prefix="synnax-core-"))
         core.log_path.parent.mkdir(parents=True, exist_ok=True)
         self._log = open(core.log_path, "wb")
-        # Only the first Core's Driver reads the NI devices.
-        args = [str(binary), "start", "-mi", "-l", core.address, "-d", str(self._data)]
+        secrets = self._data / "secrets"
+        secrets.mkdir()
+        args = [str(binary), "start", "-l", core.address, "-d", str(self._data), "-i"]
+        args += ["--secrets-dir", str(secrets)]
+        if not persisted:
+            args.append("-m")
+        if driver_disabled:
+            args.append("--no-driver")
         args += ["--username", core.connection.username]
         args += ["--password", core.connection.password]
+        # Only the first Core's Driver reads the NI devices.
         args += ["--disable-integrations", "ni"]
+        self._args = args
+        self._launch()
+
+    def _launch(self) -> None:
+        self._log_start = self.core.log_path.stat().st_size
         flags = 0
         if sys.platform == "win32":
             # Windows sends CTRL_BREAK_EVENT only to a new process group.
             flags = subprocess.CREATE_NEW_PROCESS_GROUP
         self._popen = subprocess.Popen(
-            args, stdout=self._log, stderr=subprocess.STDOUT, creationflags=flags
+            self._args, stdout=self._log, stderr=subprocess.STDOUT, creationflags=flags
         )
+
+    def stop(self) -> None:
+        """Interrupts the Core so it stops its Driver, and kills it if it does not exit
+        in time. Keeps the log and the data directory for start."""
+        self._interrupt()
+        self._wait_exited()
+
+    def kill(self) -> None:
+        """Kills the Core and its embedded Driver with no clean close: SIGKILL, or
+        TerminateProcess on Windows. Keeps the log and the data directory for start."""
+        if self._popen.poll() is not None:
+            return
+        # The Driver runs in a process group of its own, so it outlives the Core
+        # unless it is killed by itself.
+        children = psutil.Process(self._popen.pid).children(recursive=True)
+        self._popen.kill()
+        for child in children:
+            try:
+                child.kill()
+            except psutil.NoSuchProcess:
+                pass
+        self._popen.wait()
+        psutil.wait_procs(children, timeout=_STOP_TIMEOUT)
+
+    def start(self, binary: Path | None = None) -> None:
+        """Starts the stopped Core on the same address and data directory, and blocks
+        until it runs. A Core that is not persisted starts empty.
+
+        :param binary: Runs another Core binary on the same data, as an upgrade does.
+            Defaults to the binary that ran last.
+        :raises RuntimeError: If the Core still runs, or does not start.
+        """
+        if self._popen.poll() is None:
+            raise RuntimeError(f"Core at {self.core.address} is still running")
+        if binary is not None:
+            self._args[0] = str(binary)
+        self._launch()
+        self.wait_ready()
+
+    def restart(self) -> None:
+        """Stops the Core, then starts it again as start does.
+
+        :raises RuntimeError: If the Core does not start again.
+        """
+        self.stop()
+        self.start()
 
     def wait_ready(self) -> None:
         """Blocks until the Core and its Driver are running.
@@ -74,7 +144,7 @@ class Process:
                     f"Core at {self.core.address} exited with code "
                     f"{self._popen.returncode}. See {self.core.log_path}"
                 )
-            log = self.core.log_path.read_bytes()
+            log = self.core.log_path.read_bytes()[self._log_start :]
             if _READY_LINE in log:
                 if _LICENSE_LINE not in log:
                     raise RuntimeError(
@@ -97,12 +167,15 @@ class Process:
         else:
             self._popen.send_signal(signal.SIGINT)
 
-    def _wait_stopped(self) -> None:
+    def _wait_exited(self) -> None:
         try:
             self._popen.wait(timeout=_STOP_TIMEOUT)
         except subprocess.TimeoutExpired:
             self._popen.kill()
             self._popen.wait()
+
+    def _wait_stopped(self) -> None:
+        self._wait_exited()
         self._log.close()
         shutil.rmtree(self._data, ignore_errors=True)
 

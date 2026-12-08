@@ -8,13 +8,17 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <chrono>
+#include <memory>
 #include <random>
 #include <string>
+#include <vector>
 
 #include <include/gtest/gtest.h>
 
 #include "client/cpp/synnax.h"
 #include "client/cpp/testutil/testutil.h"
+#include "freighter/cpp/testutil/testutil.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -241,7 +245,23 @@ TEST(RangerTests, testRetrieveOneWhereNotFound) {
     const auto name = std::to_string(gen_rand());
     const auto [_, err] = client.ranges.retrieve({.name = name}, x::filter::one);
     ASSERT_MATCHES(err, x::errors::NOT_FOUND);
-    ASSERT_EQ(err.data, "Found no range where name = \"" + name + "\"");
+    ASSERT_EQ(err.data(), "Found no range where name = \"" + name + "\"");
+}
+
+/// @brief it should name the search term in the error when no range matches it.
+TEST(RangerTests, testRetrieveOneSearchTermNotFound) {
+    const auto client = new_test_client();
+    const auto name = std::to_string(gen_rand());
+    const auto [_, err] = client.ranges.retrieve(
+        {.name = name},
+        x::filter::one,
+        {.search_term = name}
+    );
+    ASSERT_MATCHES(err, x::errors::NOT_FOUND);
+    ASSERT_EQ(
+        err.data(),
+        "Found no range matching \"" + name + "\" where name = \"" + name + "\""
+    );
 }
 
 /// @brief it should return an error when more than one range matches a filter.
@@ -270,7 +290,7 @@ TEST(RangerTests, testRetrieveRejectsPage) {
                   .second}) {
             ASSERT_MATCHES(err, x::errors::VALIDATION);
             ASSERT_EQ(
-                err.data,
+                err.data(),
                 "a query for one record takes no limit or cursor, since a page could "
                 "hide a second match"
             );
@@ -323,54 +343,161 @@ TEST(RangerTests, testRetrieveSearchTerm) {
     ASSERT_EVENTUALLY_EQ_F(only_match, true);
 }
 
-/// @brief it should set a key-value pair on the range.
-TEST(RangerTests, testSet) {
+/// @brief it should mark a range that has a nested range when it retrieves it.
+TEST(RangerTests, testHasChildren) {
     const auto client = new_test_client();
-    const auto range = ASSERT_NIL_P(client.ranges.create(
-        "test",
-        x::telem::TimeRange(x::telem::TimeStamp(30), x::telem::TimeStamp(100))
-    ));
-    ASSERT_NIL(range.kv.set("test", "test"));
+    const auto tr = x::telem::TimeRange(
+        x::telem::TimeStamp(10),
+        x::telem::TimeStamp(100)
+    );
+    const auto parent = ASSERT_NIL_P(client.ranges.create("parent", tr));
+    auto child = Range{.name = "child", .time_range = tr, .parent = parent.key};
+    ASSERT_NIL(client.ranges.create(child));
+    ASSERT_TRUE(ASSERT_NIL_P(client.ranges.retrieve(parent.key)).has_children);
+    ASSERT_FALSE(ASSERT_NIL_P(client.ranges.retrieve(child.key)).has_children);
 }
 
-/// @brief it should get a key-value pair on the range.
-TEST(RangerTests, testGet) {
+/// @brief it should keep the nested ranges, or the top-level ranges when false.
+TEST(RangerTests, testRetrieveNested) {
     const auto client = new_test_client();
-    const auto range = ASSERT_NIL_P(client.ranges.create(
-        "test",
-        x::telem::TimeRange(x::telem::TimeStamp(30), x::telem::TimeStamp(100))
-    ));
-    ASSERT_NIL(range.kv.set("test", "test"));
-    const auto val = ASSERT_NIL_P(range.kv.get("test"));
-    ASSERT_EQ(val, "test");
+    const auto tr = x::telem::TimeRange(
+        x::telem::TimeStamp(10),
+        x::telem::TimeStamp(100)
+    );
+    const auto parent = ASSERT_NIL_P(client.ranges.create("parent", tr));
+    auto child = Range{.name = "child", .time_range = tr, .parent = parent.key};
+    ASSERT_NIL(client.ranges.create(child));
+    const auto both = Where{.key = {parent.key, child.key}};
+    const auto nested = ASSERT_NIL_P(
+        client.ranges.retrieve(both && Where{.nested = true})
+    );
+    ASSERT_EQ(nested.size(), 1);
+    ASSERT_EQ(nested[0].key, child.key);
+    const auto top = ASSERT_NIL_P(
+        client.ranges.retrieve(both && Where{.nested = false})
+    );
+    ASSERT_EQ(top.size(), 1);
+    ASSERT_EQ(top[0].key, parent.key);
 }
 
-/// @brief it should retrieve a key-value pair from a retrieved range.
-TEST(RangerTests, testGetFromRetrieved) {
-    auto client = new_test_client();
-    const auto range = ASSERT_NIL_P(client.ranges.create(
-        "test",
-        x::telem::TimeRange(x::telem::TimeStamp(30), x::telem::TimeStamp(100))
-    ));
-    ASSERT_NIL(range.kv.set("test", "test"));
-    const auto got = ASSERT_NIL_P(client.ranges.retrieve(range.key));
-    const auto val = ASSERT_NIL_P(got.kv.get("test"));
-    ASSERT_EQ(val, "test");
-}
-
-/// @brief it should delete a key-value pair on the range.
-TEST(RangerTests, testKVDelete) {
+/// @brief it should keep a range with no label only when labeled is false.
+TEST(RangerTests, testRetrieveLabeled) {
     const auto client = new_test_client();
     const auto range = ASSERT_NIL_P(client.ranges.create(
-        "test",
-        x::telem::TimeRange(
-            x::telem::TimeStamp(30),
-            x::telem::TimeStamp(10 * x::telem::SECOND)
-        )
+        "unlabeled",
+        x::telem::TimeRange(x::telem::TimeStamp(10), x::telem::TimeStamp(100))
     ));
-    ASSERT_NIL(range.kv.set("test", "test"));
-    ASSERT_NIL(range.kv.del("test"));
-    ASSERT_OCCURRED_AS_P(range.kv.get("test"), x::errors::NOT_FOUND);
+    const auto key = Where{.key = range.key};
+    ASSERT_TRUE(
+        ASSERT_NIL_P(client.ranges.retrieve(key && Where{.labeled = true})).empty()
+    );
+    const auto bare = ASSERT_NIL_P(
+        client.ranges.retrieve(key && Where{.labeled = false})
+    );
+    ASSERT_EQ(bare.size(), 1);
+    ASSERT_EQ(bare[0].key, range.key);
+}
+
+namespace {
+/// @brief creates a range that ended an hour ago, one that is running, and one that
+/// starts in an hour.
+std::vector<Range> create_staged(const Client &ranges) {
+    const auto now = x::telem::TimeStamp::now();
+    const auto hour = x::telem::HOUR;
+    std::vector<Range> staged{
+        {.name = "done", .time_range = {now - hour * 2, now - hour}},
+        {.name = "running", .time_range = {now - hour, now + hour}},
+        {.name = "planned", .time_range = {now + hour, now + hour * 2}},
+    };
+    if (const auto err = ranges.create(staged)) ADD_FAILURE() << err;
+    return staged;
+}
+
+/// @brief returns the keys of ranges, sorted.
+std::vector<Key> keys_of(const std::vector<Range> &ranges) {
+    std::vector<Key> keys;
+    keys.reserve(ranges.size());
+    for (const auto &r: ranges)
+        keys.push_back(r.key);
+    std::ranges::sort(keys);
+    return keys;
+}
+}
+
+/// @brief it should keep the ranges in the given stages at the Core's clock.
+TEST(RangerTests, testRetrieveStages) {
+    const auto client = new_test_client();
+    const auto staged = create_staged(client.ranges);
+    const auto all = Where{.key = {staged[0].key, staged[1].key, staged[2].key}};
+    const auto running = ASSERT_NIL_P(client.ranges.retrieve(
+        all && Where{.stages = std::vector<std::string>{STAGE_IN_PROGRESS}}
+    ));
+    ASSERT_EQ(keys_of(running), keys_of({staged[1]}));
+    const auto others = ASSERT_NIL_P(client.ranges.retrieve(
+        all && Where{.stages = std::vector<std::string>{STAGE_TO_DO, STAGE_COMPLETED}}
+    ));
+    ASSERT_EQ(keys_of(others), keys_of({staged[0], staged[2]}));
+}
+
+/// @brief it should keep the ranges that overlap the span ending now, or starting now
+/// when the span is negative.
+TEST(RangerTests, testRetrieveRecent) {
+    const auto client = new_test_client();
+    const auto staged = create_staged(client.ranges);
+    const auto all = Where{.key = {staged[0].key, staged[1].key, staged[2].key}};
+    const auto span = x::telem::MINUTE * 90;
+    const auto past = ASSERT_NIL_P(
+        client.ranges.retrieve(all && Where{.recent = span})
+    );
+    ASSERT_EQ(keys_of(past), keys_of({staged[0], staged[1]}));
+    const auto ahead = ASSERT_NIL_P(
+        client.ranges.retrieve(all && Where{.recent = x::telem::TimeSpan(0) - span})
+    );
+    ASSERT_EQ(keys_of(ahead), keys_of({staged[1], staged[2]}));
+}
+
+/// @brief it should page ranges by the end of their time range from a cursor.
+TEST(RangerTests, testRetrieveByEndCursor) {
+    const auto client = new_test_client();
+    const auto name = std::to_string(gen_rand());
+    std::vector<Key> keys;
+    for (int i = 1; i <= 3; ++i)
+        keys.push_back(ASSERT_NIL_P(client.ranges.create(
+                                        name,
+                                        x::telem::TimeRange(
+                                            x::telem::TimeStamp(10),
+                                            x::telem::TimeStamp(10 + i * 10)
+                                        )
+                                    ))
+                           .key);
+    const auto where = Where{.name = name};
+    const auto order = Order{.field = ORDER_FIELD_TIME_RANGE_END};
+    const auto first = ASSERT_NIL_P(
+        client.ranges.retrieve(where, {.order = order, .limit = 2})
+    );
+    ASSERT_EQ(first.size(), 2);
+    ASSERT_EQ(first[0].key, keys[0]);
+    ASSERT_EQ(first[1].key, keys[1]);
+    const auto after = Cursor{
+        .key = first[1].key,
+        .time_range_end = first[1].time_range.end,
+    };
+    const auto rest = ASSERT_NIL_P(
+        client.ranges.retrieve(where, {.order = order, .after = after})
+    );
+    ASSERT_EQ(rest.size(), 1);
+    ASSERT_EQ(rest[0].key, keys[2]);
+}
+
+/// @brief it should carry each stage through its protobuf value and back.
+TEST(RangerTests, testStageProtoRoundTrip) {
+    for (const std::string stage: {STAGE_TO_DO, STAGE_IN_PROGRESS, STAGE_COMPLETED}) {
+        const auto pb = ASSERT_NIL_P(stage_to_pb(stage));
+        ASSERT_EQ(ASSERT_NIL_P(stage_from_pb(pb)), stage);
+    }
+    const auto [_, err] = stage_to_pb("bogus");
+    ASSERT_OCCURRED_AS(err, x::errors::Error("unrecognized Stage value: bogus"));
+    ASSERT_EQ(err.type(), "unrecognized Stage value: bogus");
 }
 
 /// @brief it should convert a range key to a resource ID
@@ -381,5 +508,85 @@ TEST(RangerTests, testRangeResourceID) {
     const auto id = resource_id(key);
     ASSERT_EQ(id.type, "range");
     ASSERT_EQ(id.key, "748d31e2-5732-4cb5-8bc9-64d4ad51efe8");
+}
+
+namespace {
+using Creates = freighter::testutil::
+    UnaryClient<::grpc::ranger::CreateRequest, ::grpc::ranger::CreateResponse>;
+using Retrieves = freighter::testutil::
+    UnaryClient<::grpc::ranger::RetrieveRequest, ::api::ranger::pb::RetrieveResponse>;
+using Dispatches = freighter::testutil::
+    UnaryClient<::grpc::ranger::DispatchRequest, google::protobuf::Empty>;
+
+/// @brief the fakes of a client whose calls each succeed once with range.
+struct Fakes {
+    std::shared_ptr<Creates> creates;
+    std::shared_ptr<Retrieves> retrieves;
+    std::shared_ptr<Dispatches> dispatches;
+
+    explicit Fakes(const Range &range) {
+        ::grpc::ranger::CreateResponse created;
+        *created.add_ranges() = ASSERT_NIL_P(range.to_proto());
+        ::api::ranger::pb::RetrieveResponse found;
+        *found.add_ranges() = ASSERT_NIL_P(range.to_proto());
+        this->creates = std::make_shared<Creates>(created, x::errors::NIL);
+        this->retrieves = std::make_shared<Retrieves>(found, x::errors::NIL);
+        this->dispatches = std::make_shared<Dispatches>(
+            google::protobuf::Empty(),
+            x::errors::NIL
+        );
+    }
+
+    [[nodiscard]] Client client() const {
+        return {this->retrieves, this->creates, this->dispatches};
+    }
+};
+
+Range timeout_range() {
+    Range range;
+    range.key = x::uuid::create();
+    range.name = "timeout";
+    return range;
+}
+}
+
+/// @brief it should send a create, a retrieve, and a set of the end with the deadline
+/// of their timeout.
+TEST(RangerTimeoutTests, SendsWithDeadline) {
+    auto range = timeout_range();
+    const Fakes fakes(range);
+    const auto client = fakes.client();
+    const auto timeout = 5 * x::telem::SECOND;
+    const auto start = std::chrono::system_clock::now();
+    ASSERT_NIL(client.create(range, timeout));
+    ASSERT_NIL_P(client.retrieve(range.key, {}, timeout));
+    ASSERT_NIL(client.set_end(range.key, x::telem::TimeStamp(1), timeout));
+    const auto end = std::chrono::system_clock::now();
+    for (const auto &deadlines:
+         {fakes.creates->deadlines,
+          fakes.retrieves->deadlines,
+          fakes.dispatches->deadlines}) {
+        ASSERT_EQ(deadlines.size(), 1);
+        ASSERT_TRUE(deadlines[0].has_value());
+        EXPECT_GE(deadlines[0].value(), start + timeout.chrono());
+        EXPECT_LE(deadlines[0].value(), end + timeout.chrono());
+    }
+}
+
+/// @brief it should send calls with no deadline when they have no timeout.
+TEST(RangerTimeoutTests, SendsWithoutDeadline) {
+    auto range = timeout_range();
+    const Fakes fakes(range);
+    const auto client = fakes.client();
+    ASSERT_NIL(client.create(range));
+    ASSERT_NIL_P(client.retrieve(range.key));
+    ASSERT_NIL(client.set_end(range.key, x::telem::TimeStamp(1)));
+    for (const auto &deadlines:
+         {fakes.creates->deadlines,
+          fakes.retrieves->deadlines,
+          fakes.dispatches->deadlines}) {
+        ASSERT_EQ(deadlines.size(), 1);
+        EXPECT_FALSE(deadlines[0].has_value());
+    }
 }
 }

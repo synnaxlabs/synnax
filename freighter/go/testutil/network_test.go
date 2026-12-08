@@ -19,10 +19,13 @@ import (
 
 var _ = Describe("Network", func() {
 	Describe("Report", func() {
-		mockReport := alamos.Report{
-			"protocol":  "golang-mock",
-			"encodings": []string{"in-memory"},
-		}
+		var mockReport alamos.Report
+		BeforeEach(func() {
+			mockReport = alamos.Report{
+				"protocol":  "golang-mock",
+				"encodings": []string{"in-memory"},
+			}
+		})
 
 		DescribeTable(
 			"Should describe the mock protocol for every transport it builds",

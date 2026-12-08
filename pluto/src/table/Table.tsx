@@ -12,7 +12,8 @@ import "@/table/Table.css";
 import { table } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { isInputOrContentEditable } from "@synnaxlabs/lyra/util";
 import { box, id, math, xy } from "@synnaxlabs/x";
 import {
   type ComponentPropsWithRef,
@@ -22,7 +23,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { type z } from "zod";
+import type { z } from "zod";
 
 import { Aether } from "@/aether";
 import { CSS } from "@/css";
@@ -30,13 +31,15 @@ import { AddCountControl } from "@/table/AddCountControl";
 import { table as aetherTable } from "@/table/aether";
 import { Cell } from "@/table/cells";
 import { useClipboard } from "@/table/clipboard";
-import { DefaultContextMenu, ERASE_TRIGGER } from "@/table/ContextMenu";
-import { ColumnIndicators, INDICATOR_SIZE } from "@/table/Indicator";
-import { Overlay, shifts, steps, useMove } from "@/table/move";
+import { ERASE_COMMAND } from "@/table/commands";
+import { ContextMenu } from "@/table/contextMenu";
+import { Indicator } from "@/table/indicator";
+import { Move } from "@/table/move";
 import {
   cellsInRegion,
   findCellPosition,
   nextCellPosition,
+  type RowLayout,
   useColumns,
   useDispatch,
   useRedo,
@@ -48,17 +51,7 @@ import { Selection } from "@/table/selection";
 import { useKey } from "@/table/Suspended";
 import { Canvas } from "@/vis/canvas";
 
-export { getCellColumn } from "@/table/Indicator";
-
-const ERASE_TRIGGERS: Triggers.Trigger[] = [ERASE_TRIGGER, ["Backspace"]];
-
-const NAV_KEYS = new Set<Triggers.Key>([
-  "Tab",
-  "ArrowLeft",
-  "ArrowRight",
-  "ArrowUp",
-  "ArrowDown",
-]);
+const NAV_KEYS = new Set(["Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
 
 // The base sizes come from the schema, which declares the default size of a row and a
 // column.
@@ -67,7 +60,7 @@ const BASE_COL_SIZE = table.columnZ.parse({}).size;
 const NONE_HIDDEN: string[] = [];
 
 // fullySelectedRows returns the keys of the rows whose every cell is selected.
-const fullySelectedRows = (rows: table.Row[], selected: string[]): string[] => {
+const fullySelectedRows = (rows: RowLayout[], selected: string[]): string[] => {
   const set = new Set(selected);
   return rows.flatMap((row) =>
     row.cells.length > 0 && row.cells.every((k) => set.has(k)) ? [row.key] : [],
@@ -76,7 +69,7 @@ const fullySelectedRows = (rows: table.Row[], selected: string[]): string[] => {
 
 // fullySelectedCols returns the keys of the columns whose every cell is selected.
 const fullySelectedCols = (
-  rows: table.Row[],
+  rows: RowLayout[],
   columns: table.Column[],
   selected: string[],
 ): string[] => {
@@ -88,7 +81,7 @@ const fullySelectedCols = (
 
 // displacedCells returns the keys of the cells a move shifts out of place.
 const displacedCells = (
-  rows: table.Row[],
+  rows: RowLayout[],
   rowShifts: number[] | undefined,
   colShifts: number[] | undefined,
 ): string[] => {
@@ -149,9 +142,6 @@ export interface TableProps
   // extraMenuItems is appended to the default context menu items so
   // consumers can add app-specific entries (e.g. "Reload Console").
   extraMenuItems?: ReactNode;
-  // enableTriggers gates the in-table keyboard shortcuts (Delete/Backspace
-  // to clear, Cmd+Z to undo, Cmd+Shift+Z to redo). Defaults to true.
-  enableTriggers?: Triggers.Condition;
 }
 
 export const Table = ({
@@ -164,7 +154,6 @@ export const Table = ({
   centered = false,
   onCenteredChange,
   extraMenuItems,
-  enableTriggers = true,
   visible,
   className,
   ...rest
@@ -242,7 +231,7 @@ export const Table = ({
 
   const menuProps = Menu.useContextMenu();
   const renderMenu = ({ keys }: Menu.ContextMenuMenuProps) => (
-    <DefaultContextMenu
+    <ContextMenu.Default
       resourceKey={key}
       targetID={keys[0] ?? null}
       selected={selected}
@@ -296,7 +285,7 @@ export const Table = ({
     lastSelectedRef.current = cells.at(-1) ?? null;
     onSelectionChange?.(cells);
   };
-  const rowMove = useMove({
+  const rowMove = Move.use({
     direction: "y",
     items: rows,
     selected: selectedRows,
@@ -304,10 +293,12 @@ export const Table = ({
     onMove: (move) =>
       finishMove(
         move.indices.flatMap((y) => rows[y].cells),
-        steps(move).map(({ from, to }) => table.moveRow({ key: rows[from].key, to })),
+        Move.steps(move).map(({ from, to }) =>
+          table.moveRow({ key: rows[from].key, to }),
+        ),
       ),
   });
-  const colMove = useMove({
+  const colMove = Move.use({
     direction: "x",
     items: columns,
     selected: selectedCols,
@@ -315,7 +306,7 @@ export const Table = ({
     onMove: (move) =>
       finishMove(
         rows.flatMap((row) => move.indices.flatMap((x) => row.cells[x] ?? [])),
-        steps(move).map(({ from, to }) =>
+        Move.steps(move).map(({ from, to }) =>
           table.moveCol({ key: columns[from].key, to }),
         ),
       ),
@@ -325,32 +316,19 @@ export const Table = ({
   const consumeColMoved = colMove.consumeMoved;
 
   const rowSizes = rows.map((r) => r.size);
-  const totalRow = rowSizes.reduce((a, s) => a + s, 0);
+  const totalRow = math.sum(rowSizes);
   const colSizes = columns.map((c) => c.size);
-  const totalCol = colSizes.reduce((a, s) => a + s, 0);
-  const rowShifts = rowMove.move == null ? undefined : shifts(rows, rowMove.move);
-  const colShifts = colMove.move == null ? undefined : shifts(columns, colMove.move);
+  const totalCol = math.sum(colSizes);
+  const rowShifts = rowMove.move == null ? undefined : Move.shifts(rows, rowMove.move);
+  const colShifts =
+    colMove.move == null ? undefined : Move.shifts(columns, colMove.move);
   // The canvas does not slide, so value cells a move displaces draw nothing until it
   // ends.
   const hidden = displacedCells(rows, rowShifts, colShifts);
   useEffect(() => setState((s) => ({ ...s, hidden })), [hidden]);
 
-  // Erase stays bound to the table's own region so Delete pressed elsewhere in the tab
-  // cannot wipe cells. Undo and redo are tab-wide, matching the other visualizations.
-  Triggers.use({
-    triggers: ERASE_TRIGGERS,
-    region: tableElRef,
-    enabled: enableTriggers,
-    callback: ({ stage }: Triggers.UseEvent) => {
-      if (stage !== "start" || !editable || selected.length === 0) return;
-      eraseSelected(selected);
-    },
-  });
-  Triggers.useUndoRedo({
-    undo,
-    redo,
-    enabled: () => editable && Triggers.resolveCondition(enableTriggers),
-  });
+  const tableHasFocus = (): boolean =>
+    tableElRef.current?.contains(document.activeElement) === true;
 
   const handleCellSelect = (cellKey: string, ev: React.MouseEvent) => {
     if (!editable) return;
@@ -396,7 +374,7 @@ export const Table = ({
         const cells: string[] = [];
         for (let y = minY; y <= maxY; y++)
           for (const k of rowsRef.current[y]?.cells ?? []) cells.push(k);
-        lastSelectedRef.current = row.cells[row.cells.length - 1] ?? null;
+        lastSelectedRef.current = row.cells.at(-1) ?? null;
         onSelectionChange?.(cells);
         return;
       }
@@ -404,11 +382,11 @@ export const Table = ({
     if (ctrlKey || metaKey) {
       const next = new Set(selectedRef.current);
       for (const k of row.cells) next.add(k);
-      lastSelectedRef.current = row.cells[row.cells.length - 1] ?? null;
+      lastSelectedRef.current = row.cells.at(-1) ?? null;
       onSelectionChange?.(Array.from(next));
       return;
     }
-    lastSelectedRef.current = row.cells[row.cells.length - 1] ?? null;
+    lastSelectedRef.current = row.cells.at(-1) ?? null;
     onSelectionChange?.(row.cells);
   };
 
@@ -435,7 +413,7 @@ export const Table = ({
             const k = row.cells[x];
             if (k != null) cells.push(k);
           }
-        lastSelectedRef.current = colCells[colCells.length - 1] ?? null;
+        lastSelectedRef.current = colCells.at(-1) ?? null;
         onSelectionChange?.(cells);
         return;
       }
@@ -443,11 +421,11 @@ export const Table = ({
     if (ctrlKey || metaKey) {
       const next = new Set(selectedRef.current);
       for (const k of colCells) next.add(k);
-      lastSelectedRef.current = colCells[colCells.length - 1] ?? null;
+      lastSelectedRef.current = colCells.at(-1) ?? null;
       onSelectionChange?.(Array.from(next));
       return;
     }
-    lastSelectedRef.current = colCells[colCells.length - 1] ?? null;
+    lastSelectedRef.current = colCells.at(-1) ?? null;
     onSelectionChange?.(colCells);
   };
 
@@ -464,14 +442,19 @@ export const Table = ({
     tableElRef.current?.focus({ preventScroll: true });
     const all: string[] = [];
     for (const row of rowsRef.current) for (const k of row.cells) all.push(k);
-    lastSelectedRef.current = all[all.length - 1] ?? null;
+    lastSelectedRef.current = all.at(-1) ?? null;
     onSelectionChange?.(all);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTableElement>) => {
     if (!editable) return;
-    const key = Triggers.eventKey(e);
-    if (key == null || !NAV_KEYS.has(key)) return;
+    const { key } = e;
+    if (!NAV_KEYS.has(key)) return;
+    if (isInputOrContentEditable(e)) {
+      // Arrow keys move the caret. Tab commits the edit and moves to the next cell.
+      if (key !== "Tab") return;
+      tableElRef.current?.focus({ preventScroll: true });
+    }
     const anchor = lastSelectedRef.current;
     if (anchor == null) return;
     const pos = findCellPosition(rowsRef.current, anchor);
@@ -495,7 +478,7 @@ export const Table = ({
 
   const tableStyle = { width: totalCol, height: totalRow };
 
-  const indicatorSize = showIndicators ? INDICATOR_SIZE : 0;
+  const indicatorSize = showIndicators ? Indicator.SIZE : 0;
   // One offset feeds the frame's translate and the canvas cell boxes.
   const liveOffset = centered
     ? centerOffset(region, totalCol + indicatorSize, totalRow + indicatorSize)
@@ -533,6 +516,22 @@ export const Table = ({
       {...rest}
     >
       <div ref={canvasRef} className={CSS.BE("table-surface", "canvas")} />
+      {editable && (
+        <>
+          <Shortcut.Handler command={Shortcut.UNDO_COMMAND} onRun={undo} />
+          <Shortcut.Handler command={Shortcut.REDO_COMMAND} onRun={redo} />
+          {/* Erase keys act only from the table, so Delete elsewhere in the tab cannot
+          wipe cells. */}
+          {selected.length > 0 && (
+            <Shortcut.Area active keysActive={tableHasFocus}>
+              <Shortcut.Handler
+                command={ERASE_COMMAND}
+                onRun={() => eraseSelected(selected)}
+              />
+            </Shortcut.Area>
+          )}
+        </>
+      )}
       <div className={CSS.BE("table-surface", "scroll")} onScroll={handleScroll}>
         <div
           className={CSS.cls(
@@ -557,7 +556,7 @@ export const Table = ({
                 <Aether.Composite path={path}>
                   <Selection.Context value={selected}>
                     {showIndicators && (
-                      <ColumnIndicators
+                      <Indicator.Columns
                         columns={columns}
                         rows={rows}
                         selected={selected}
@@ -597,7 +596,7 @@ export const Table = ({
             </table>
           </Menu.ContextMenu>
           {rowMove.move != null && rowShifts != null && (
-            <Overlay
+            <Move.Overlay
               direction="y"
               move={rowMove.move}
               sizes={rowSizes}
@@ -606,7 +605,7 @@ export const Table = ({
             />
           )}
           {colMove.move != null && colShifts != null && (
-            <Overlay
+            <Move.Overlay
               direction="x"
               move={colMove.move}
               sizes={colSizes}
@@ -633,3 +632,5 @@ export const Table = ({
     </div>
   );
 };
+
+export const getCellColumn = Indicator.getCellColumn;

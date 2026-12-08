@@ -7,42 +7,43 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Color } from "@synnaxlabs/lyra/color";
 import { Form } from "@synnaxlabs/lyra/form";
-import { Theming } from "@synnaxlabs/lyra/theming";
-import { type color, deep, TimeSpan } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import { Input } from "@synnaxlabs/lyra/input";
+import { deep, TimeSpan } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
-import { staleness } from "@/vis/staleness/aether";
+const path = deep.path<{ stalenessTimeout?: number }>();
 
-const path = deep.path<{ stalenessColor?: color.Color; stalenessTimeout?: number }>();
+// The Core stores the timeout as int64 nanoseconds, and a client holds it as a float64,
+// so the Core and the client bound it at 2^53 - 1 ns.
+const MAX_TIMEOUT = new TimeSpan(Number.MAX_SAFE_INTEGER);
 
-/**
- * Fields edits the color a component takes on, and the delay before it does, once its
- * source stops sending. It renders as a pair of siblings, so the caller places it in a
- * row of its own choosing. An unchosen color is absent, so the swatch shows the theme
- * color it resolves to until a pick writes one.
- */
-export const Fields = (): ReactElement => {
-  const theme = Theming.use();
-  return (
-    <>
-      <Color.Field
-        path={path.stalenessColor}
-        fallback={staleness.resolveColor(undefined, theme)}
-      />
-      <Form.TimeSpanField
-        path={path.stalenessTimeout}
-        label="Timeout"
-        unit={TimeSpan.SECOND}
-        bounds={BOUNDS}
-        padHelpText={false}
-        inputProps={INPUT_PROPS}
-      />
-    </>
-  );
+/** @returns why a staleness timeout is out of bounds, or null when it is valid. */
+export const checkTimeout = (span: TimeSpan): string | null => {
+  if (span.lessThan(TimeSpan.SECOND)) return "Timeout must be 1s or more";
+  if (span.greaterThan(MAX_TIMEOUT))
+    return `Timeout must be ${MAX_TIMEOUT.toString()} or less`;
+  return null;
 };
 
-const BOUNDS = { lower: TimeSpan.SECOND };
-
-const INPUT_PROPS = { style: { maxWidth: "18rem" } } as const;
+/**
+ * Edits the delay after which a component reads stale once its source stops sending. A
+ * number typed alone is seconds.
+ */
+export const TimeoutField = (): ReactElement => (
+  <Form.Field<number | undefined>
+    path={path.stalenessTimeout}
+    label="Timeout"
+    padHelpText={false}
+  >
+    {({ value, onChange, ...p }) => (
+      <Input.TimeSpan
+        {...p}
+        inline
+        value={value}
+        onChange={onChange}
+        check={checkTimeout}
+      />
+    )}
+  </Form.Field>
+);

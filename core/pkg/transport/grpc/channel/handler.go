@@ -7,44 +7,36 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package channel serves the channel API routes over gRPC. It translates requests and
+// responses between protobuf and API types.
 package channel
 
 import (
 	"context"
-	"uuid"
 
 	"github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/api/channel/pb"
+	"github.com/synnaxlabs/x/errors"
 	xpb "github.com/synnaxlabs/x/pb"
-	"github.com/synnaxlabs/x/unsafe"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 type (
-	createRequestTranslator    struct{}
-	createResponseTranslator   struct{}
-	retrieveRequestTranslator  struct{}
-	retrieveResponseTranslator struct{}
-	deleteRequestTranslator    struct{}
-	createServer               = grpc.UnaryServer[
+	createRequestTranslator   struct{}
+	createResponseTranslator  struct{}
+	retrieveRequestTranslator struct{}
+	createServer              = grpc.UnaryServer[
 		channel.CreateRequest,
 		*CreateRequest,
 		channel.CreateResponse,
 		*CreateResponse,
 	]
 	retrieveServer = grpc.UnaryServer[
-		channel.AliasedRetrieveRequest,
+		channel.RetrieveRequest,
 		*RetrieveRequest,
 		channel.RetrieveResponse,
 		*pb.RetrieveResponse,
-	]
-	deleteServer = grpc.UnaryServer[
-		channel.DeleteRequest,
-		*DeleteRequest,
-		struct{},
-		*emptypb.Empty,
 	]
 )
 
@@ -55,13 +47,7 @@ var (
 	_ grpc.Translator[channel.CreateResponse, *CreateResponse] = (*createResponseTranslator)(
 		nil,
 	)
-	_ grpc.Translator[channel.AliasedRetrieveRequest, *RetrieveRequest] = (*retrieveRequestTranslator)(
-		nil,
-	)
-	_ grpc.Translator[channel.RetrieveResponse, *pb.RetrieveResponse] = (*retrieveResponseTranslator)(
-		nil,
-	)
-	_ grpc.Translator[channel.DeleteRequest, *DeleteRequest] = (*deleteRequestTranslator)(
+	_ grpc.Translator[channel.RetrieveRequest, *RetrieveRequest] = (*retrieveRequestTranslator)(
 		nil,
 	)
 )
@@ -118,95 +104,43 @@ func (createResponseTranslator) Backward(
 
 func (retrieveRequestTranslator) Forward(
 	_ context.Context,
-	msg channel.AliasedRetrieveRequest,
+	msg channel.RetrieveRequest,
 ) (*RetrieveRequest, error) {
-	req, err := pb.RetrieveRequestToPB(msg.Request)
+	req, err := pb.RetrieveRequestToPB(msg)
 	if err != nil {
 		return nil, err
 	}
-	res := &RetrieveRequest{Request: req}
-	if msg.RangeKey != nil {
-		res.RangeKey = new(msg.RangeKey.String())
-	}
-	return res, nil
+	return &RetrieveRequest{Request: req}, nil
 }
 
 func (retrieveRequestTranslator) Backward(
 	_ context.Context,
 	msg *RetrieveRequest,
-) (channel.AliasedRetrieveRequest, error) {
+) (channel.RetrieveRequest, error) {
 	// A client older than the Core sends the reserved fields, which would otherwise
 	// select every channel.
 	if err := xpb.RejectUnknown(msg); err != nil {
-		return channel.AliasedRetrieveRequest{}, err
+		return channel.RetrieveRequest{}, err
 	}
-	req, err := pb.RetrieveRequestFromPB(msg.Request)
-	if err != nil {
-		return channel.AliasedRetrieveRequest{}, err
-	}
-	res := channel.AliasedRetrieveRequest{Request: req}
-	if msg.RangeKey != nil {
-		key, err := uuid.Parse(*msg.RangeKey)
-		if err != nil {
-			return channel.AliasedRetrieveRequest{}, err
-		}
-		res.RangeKey = &key
-	}
-	return res, nil
+	return pb.RetrieveRequestFromPB(msg.Request)
 }
 
-func (retrieveResponseTranslator) Forward(
-	_ context.Context,
-	msg channel.RetrieveResponse,
-) (*pb.RetrieveResponse, error) {
-	return pb.RetrieveResponseToPB(msg)
-}
-
-func (retrieveResponseTranslator) Backward(
-	_ context.Context,
-	msg *pb.RetrieveResponse,
-) (channel.RetrieveResponse, error) {
-	return pb.RetrieveResponseFromPB(msg)
-}
-
-func (deleteRequestTranslator) Forward(
-	_ context.Context,
-	msg channel.DeleteRequest,
-) (*DeleteRequest, error) {
-	return &DeleteRequest{
-		Keys:  unsafe.ReinterpretSlice[channel.Key, uint32](msg.Keys),
-		Names: msg.Names,
-	}, nil
-}
-
-func (deleteRequestTranslator) Backward(
-	_ context.Context,
-	msg *DeleteRequest,
-) (channel.DeleteRequest, error) {
-	return channel.DeleteRequest{
-		Keys:  unsafe.ReinterpretSlice[uint32, channel.Key](msg.Keys),
-		Names: msg.Names,
-	}, nil
-}
-
-func New(t *api.Transport) grpc.BindableTransport {
+func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	c := &createServer{
 		RequestTranslator:  createRequestTranslator{},
 		ResponseTranslator: createResponseTranslator{},
 		ServiceDesc:        &ChannelCreateService_ServiceDesc,
+		Errors:             errs,
 	}
 	r := &retrieveServer{
-		RequestTranslator:  retrieveRequestTranslator{},
-		ResponseTranslator: retrieveResponseTranslator{},
-		ServiceDesc:        &ChannelRetrieveService_ServiceDesc,
-	}
-	d := &deleteServer{
-		RequestTranslator:  deleteRequestTranslator{},
-		ResponseTranslator: grpc.EmptyTranslator{},
-		ServiceDesc:        &ChannelDeleteService_ServiceDesc,
+		RequestTranslator: retrieveRequestTranslator{},
+		ResponseTranslator: grpc.ForwardFunc[channel.RetrieveResponse, *pb.RetrieveResponse](
+			pb.RetrieveResponseToPB,
+		),
+		ServiceDesc: &ChannelRetrieveService_ServiceDesc,
+		Errors:      errs,
 	}
 	t.ChannelCreate = c
 	t.ChannelRetrieve = r
-	t.ChannelDelete = d
-	return grpc.CompoundBindableTransport{c, r, d}
+	return grpc.CompoundBindableTransport{c, r}
 }

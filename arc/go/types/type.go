@@ -30,7 +30,7 @@
 //   - Type variables with optional constraints (numeric, integer, float)
 //
 // Function Types:
-//   - Functions with named inputs, outputs, and configuration parameters
+//   - Functions with named inputs and outputs
 //
 // # Usage
 //
@@ -62,7 +62,7 @@
 // Converting to/from telemetry types:
 //
 //	arcType := types.FromTelem(telem.Float64T)
-//	telemType := types.F64().ToTelem()
+//	telemType, ok := types.F64().ToTelem()
 package types
 
 import (
@@ -161,6 +161,18 @@ func Function(props FunctionProperties) Type {
 	return Type{Kind: KindFunction, FunctionProperties: props}
 }
 
+// Concrete returns t with the type of an untyped literal resolved to i64 or f64.
+func Concrete(t Type) Type {
+	if t.Kind != KindVariable {
+		return t
+	}
+	kind := KindF64
+	if c := t.Constraint; c != nil && c.Kind == KindIntegerConstant {
+		kind = KindI64
+	}
+	return Type{Kind: kind, Unit: t.Unit}
+}
+
 // StructuralMatch returns true if both types have the same wrapper structure.
 func StructuralMatch(t1, t2 Type) bool {
 	return (t1.Kind == KindSeries) == (t2.Kind == KindSeries) &&
@@ -256,6 +268,8 @@ func FromTelem(t telem.DataType) Type {
 		return String()
 	case telem.TimestampT:
 		return TimeStamp()
+	case telem.BytesT:
+		fallthrough
 	default:
 		return Type{Kind: KindInvalid}
 	}
@@ -289,7 +303,11 @@ func Zero(t Type) any {
 		return ""
 	case KindBool:
 		return false
-	default:
+	case KindInvalid, KindChan, KindSeries, KindVariable, KindNumericConstant,
+		KindIntegerConstant, KindFloatConstant, KindExactIntegerFloatConstant,
+		KindFunction, KindSequence, KindStage, KindVarRef:
 		return nil
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
 }

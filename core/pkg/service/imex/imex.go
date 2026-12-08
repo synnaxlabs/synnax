@@ -119,7 +119,7 @@ type Envelope struct {
 	// Service.Import routes through Match.
 	Type string
 	// Name is the resource's human-readable name. Encode requires it on export. On
-	// import it may be empty until Service.Import applies the opts.FileName fallback.
+	// import it may be empty until Service.Import applies the opts.Filename fallback.
 	Name string
 
 	codec encoding.Codec
@@ -154,8 +154,7 @@ var Codec = xjson.NewCodec(decodeOptions)
 func (e *Envelope) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	raw, err := dec.ReadValue()
 	if err != nil {
-		var syntactic *jsontext.SyntacticError
-		if errors.As(err, &syntactic) {
+		if _, ok := errors.AsType[*jsontext.SyntacticError](err); ok {
 			return errors.Wrapf(validate.ErrValidation, "invalid JSON: %s", err)
 		}
 		return err
@@ -208,7 +207,7 @@ func (e *Envelope) unmarshal(m map[string]any, raw []byte, codec encoding.Codec)
 // Decode materializes the envelope body as T using the codec bound when the envelope
 // was unmarshaled. T may name only the fields it needs. Envelopes built by Encode have
 // no codec bound and must be marshaled and unmarshaled before Decode.
-func (e Envelope) Decode[T any](ctx context.Context) (T, error) {
+func (e *Envelope) Decode[T any]() (T, error) {
 	var t T
 	if e.codec == nil {
 		return t, errors.New(
@@ -234,16 +233,16 @@ type BodyExporter interface {
 	ExportBody() any
 }
 
-// Encode reduces data to a flat map and stamps it onto env as the body, merging in the
+// Encode reduces data to a flat map and stamps it onto e as the body, merging in the
 // Version, Type, and Name headers. data wins for `type` and `name`; both must end up
 // non-empty. A top-level `key` is always dropped — importers mint a fresh one. On any
-// error env is left untouched.
+// error e is left untouched.
 //
 // data may be a map[string]any, which is merged flat; any other value must be a struct.
 // A BodyExporter is reduced through ExportBody instead of directly. references names
 // the top-level fields that hold Gorp references. Encode leaves them out, since they
 // hold keys local to this Core.
-func (env *Envelope) Encode[T any](data T, references ...string) error {
+func (e *Envelope) Encode[T any](data T, references ...string) error {
 	value := any(data)
 	if b, ok := value.(BodyExporter); ok {
 		value = b.ExportBody()
@@ -264,7 +263,7 @@ func (env *Envelope) Encode[T any](data T, references ...string) error {
 	// Importers mint a fresh key, so a key on the wire is noise at best and a collision
 	// hazard at worst.
 	delete(body, "key")
-	typ := env.Type
+	typ := e.Type
 	if v, ok := body["type"]; ok {
 		s, ok := v.(string)
 		if !ok {
@@ -275,7 +274,7 @@ func (env *Envelope) Encode[T any](data T, references ...string) error {
 	if typ == "" {
 		return newFieldError("type", "type must be a non-empty string")
 	}
-	name := env.Name
+	name := e.Name
 	if v, ok := body["name"]; ok {
 		s, ok := v.(string)
 		if !ok {
@@ -286,12 +285,12 @@ func (env *Envelope) Encode[T any](data T, references ...string) error {
 	if name == "" {
 		return newFieldError("name", "name must be a non-empty string")
 	}
-	body["version"] = env.Version
+	body["version"] = e.Version
 	body["type"] = typ
 	body["name"] = name
-	env.Type = typ
-	env.Name = name
-	env.body = body
+	e.Type = typ
+	e.Name = name
+	e.body = body
 	return nil
 }
 
@@ -312,7 +311,7 @@ func versionFromAny(v any) (Version, error) {
 		if err != nil {
 			return 0, err
 		}
-		return Version(n), nil
+		return n, nil
 	default:
 		return 0, errors.Newf("version must be a number or semver string, got %T", v)
 	}
@@ -391,19 +390,23 @@ func flattenStruct(rv reflect.Value, m map[string]any) {
 // ImportOptions carries the per-request settings for an import that arrive out-of-band
 // from the envelope body: the source file's name, the parent resource, and the group.
 type ImportOptions struct {
-	// FileName is the name of the file the envelope was read from, possibly carrying
+	// Filename is the name of the file the envelope was read from, possibly carrying
 	// directory segments. When the envelope body has no `name` field, the file's base
 	// name — with any trailing extension stripped — becomes the envelope's name. A
 	// `name` in the body always wins. Service.Import applies the fallback before the
 	// envelope reaches an Importer, and a Write ignores the field.
-	FileName string
+	Filename string
 	// Parent is the resource to create the imported resource under, such as the project
-	// of a workspace item. The registry passes it through untouched; each Importer
+	// of a schematic. The registry passes it through untouched; each Importer
 	// decides how the parent applies to its resource type, and whether it needs one.
 	Parent resource.ID
 	// Group is the group a groupable resource sits in, or nil for none. An importer
 	// ignores any group the envelope carries.
 	Group *group.Key
+	// Retrievable reports whether the importer can retrieve a stored record. An import
+	// reuses only such records. Nil means none: a bundle import leaves it nil, so its
+	// members reuse no stored record.
+	Retrievable func(resource.ID) bool
 }
 
 // Write persists a decoded envelope on tx, under opts.Parent and opts.Group when the
@@ -417,14 +420,14 @@ type Importer interface {
 	// data, so it needs no transaction. It returns the Write that persists the
 	// resource. The registry resolves the envelope's Name before Decode, so importers
 	// treat it as the resource's name rather than re-deriving one from the body.
-	Decode(context.Context, Envelope) (Write, error)
+	Decode(ctx context.Context, env Envelope) (Write, error)
 	// Match reports whether the envelope body, decoded as a flat map, is this
 	// importer's resource. It routes envelopes carrying no `type` header: some legacy
 	// Console state files never carried one, so Service.ResolveType offers the body to
 	// every registered importer's Match in sorted type order, first claim winning. The
 	// markers Match tests are frozen — they describe historical file shapes. Importers
 	// with no typeless legacy formats return false.
-	Match(map[string]any) bool
+	Match(data map[string]any) bool
 }
 
 // Exporter serializes a stored resource as an Envelope, stamping its own per-schema
@@ -432,7 +435,7 @@ type Importer interface {
 type Exporter interface {
 	// Export retrieves the resource identified by id from the snapshot and serializes
 	// it, stamping the exporter's per-schema Version.
-	Export(context.Context, gorp.Snapshot, resource.ID) (Envelope, error)
+	Export(ctx context.Context, snap gorp.Snapshot, id resource.ID) (Envelope, error)
 	// Type returns the resource type this exporter handles.
 	Type() resource.Type
 }

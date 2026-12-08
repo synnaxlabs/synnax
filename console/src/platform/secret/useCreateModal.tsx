@@ -7,28 +7,42 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type secret, status } from "@synnaxlabs/client";
+import { type rack, type secret, status } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { type Input } from "@synnaxlabs/lyra/input";
+import type { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
-import { Triggers as PTriggers } from "@synnaxlabs/lyra/triggers";
+import { Select } from "@synnaxlabs/lyra/select";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Secret, Synnax } from "@synnaxlabs/pluto";
-import { deep } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import { deep, primitive } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 import { z } from "zod";
 
+import { FileBrowser } from "@/platform/file-browser";
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
 
-const formZ = z.object({
+// The form holds the fields of both sources, so a switch keeps what was entered.
+const fieldsZ = z.object({
   name: z.string().trim().min(1, "Name is required"),
-  value: z.string().min(1, "Value is required"),
+  value: z.string(),
+  filename: z.string(),
 });
 
-const valueFormZ = formZ.pick({ value: true });
+const formZ = z.discriminatedUnion("source", [
+  fieldsZ.extend({
+    source: z.literal("stored"),
+    value: z.string().min(1, "Value is required"),
+  }),
+  fieldsZ.extend({
+    source: z.literal("file"),
+    filename: z.string().min(1, "File is required"),
+  }),
+]);
+
+const valueFormZ = z.object({ value: z.string().min(1, "Value is required") });
 
 const path = deep.path<z.infer<typeof formZ>>();
 
@@ -68,6 +82,8 @@ export interface CreateModalParams {
   replace?: secret.Key;
   /** The name a created secret starts with. */
   name?: string;
+  /** The rack whose secrets folder a created secret can read. Zero offers no file. */
+  rack?: rack.Key;
 }
 
 interface FooterProps {
@@ -79,13 +95,16 @@ interface FooterProps {
 
 const Footer = ({ label, variant, onCancel, onSave }: FooterProps): ReactElement => {
   const client = Synnax.use();
+  const busy = variant === "loading";
+  Modals.useBusy(busy);
   return (
     <Modal.Footer>
       <Nav.Bar.End x align="center">
         <Button.Button
           variant="outlined"
           onClick={onCancel}
-          triggerIndicator={PTriggers.ESCAPE}
+          disabled={busy}
+          shortcut={Shortcut.CANCEL_COMMAND}
         >
           Cancel
         </Button.Button>
@@ -94,8 +113,8 @@ const Footer = ({ label, variant, onCancel, onSave }: FooterProps): ReactElement
           status={status.keepVariants(variant, "loading")}
           disabled={client == null}
           onClick={onSave}
-          trigger={Triggers.SAVE}
-          triggerIndicator
+          command={Shortcut.SUBMIT_COMMAND}
+          shortcut
         >
           {label}
         </Button.Button>
@@ -110,17 +129,23 @@ interface BodyProps {
 
 interface CreateProps extends BodyProps {
   name: string;
+  rack: rack.Key;
 }
 
-const Create = ({ close, name: initialName }: CreateProps): ReactElement => {
-  const form = Form.use({ values: { name: initialName, value: "" }, schema: formZ });
+const Create = ({ close, name: initialName, rack }: CreateProps): ReactElement => {
+  const form = Form.use({
+    values: { name: initialName, source: "stored", value: "", filename: "" },
+    schema: formZ,
+  });
+  const source = Form.useFieldValue<secret.Source>(path.source, { ctx: form });
   const { update, variant } = Secret.useCreate({
     afterSuccess: ({ data }) => close(data.key),
   });
   const handleSave = () => {
     if (!form.validate()) return;
-    const { name, value } = form.value();
-    update({ name: name.trim(), source: "stored", value });
+    const { name, source, value, filename } = form.value();
+    if (source === "stored") update({ name: name.trim(), source, value });
+    else update({ name: name.trim(), source, filename, rack });
   };
   // A given name moves focus to the value.
   const named = initialName.length > 0;
@@ -135,11 +160,39 @@ const Create = ({ close, name: initialName }: CreateProps): ReactElement => {
             padHelpText={false}
             inputProps={named ? NAME_INPUT_PROPS : FOCUSED_NAME_INPUT_PROPS}
           />
-          <Form.TextField
-            path={path.value}
-            label="Value"
-            inputProps={named ? FOCUSED_VALUE_INPUT_PROPS : VALUE_INPUT_PROPS}
-          />
+          {primitive.isNonZero(rack) && (
+            <Form.Field<secret.Source> path={path.source} label="Source">
+              {({ value, onChange }) => (
+                <Select.Buttons<secret.Source> value={value} onChange={onChange}>
+                  <Select.Item itemKey="stored">
+                    <Icon.Secret />
+                    Value
+                  </Select.Item>
+                  <Select.Item itemKey="file">
+                    <Icon.Rack />
+                    File on Driver
+                  </Select.Item>
+                </Select.Buttons>
+              )}
+            </Form.Field>
+          )}
+          {source === "file" ? (
+            <Form.Field<string> path={path.filename} label="File" emptiable>
+              {({ value, onChange }) => (
+                <FileBrowser.SelectSecretFile
+                  rack={rack}
+                  value={value}
+                  onChange={onChange}
+                />
+              )}
+            </Form.Field>
+          ) : (
+            <Form.TextField
+              path={path.value}
+              label="Value"
+              inputProps={named ? FOCUSED_VALUE_INPUT_PROPS : VALUE_INPUT_PROPS}
+            />
+          )}
         </Form.Form>
       </Modal.Body>
       <Footer
@@ -156,16 +209,16 @@ interface ReplaceProps extends BodyProps {
   secretKey: secret.Key;
 }
 
-/** Reads the name live, so the replacement keeps a rename made while it is open. */
+/** Shows the name live, so the header follows a rename made while it is open. */
 const Replace = ({ close, secretKey }: ReplaceProps): ReactElement => {
   const { name } = Secret.use({ key: secretKey });
   const form = Form.use({ values: { value: "" }, schema: valueFormZ });
-  const { update, variant } = Secret.useCreate({
+  const { update, variant } = Secret.useReplaceValue({
     afterSuccess: ({ data }) => close(data.key),
   });
   const handleSave = () => {
     if (!form.validate()) return;
-    update({ key: secretKey, name, source: "stored", value: form.value().value });
+    update({ key: secretKey, value: form.value().value });
   };
   return (
     <Modal.Frame>
@@ -193,9 +246,10 @@ const Content = ({
   close,
   replace,
   name = "",
+  rack = 0,
 }: Modals.ContentProps<CreateModalParams, secret.Key>): ReactElement =>
   replace == null ? (
-    <Create close={close} name={name} />
+    <Create close={close} name={name} rack={rack} />
   ) : (
     <Replace close={close} secretKey={replace} />
   );

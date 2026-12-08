@@ -23,6 +23,8 @@ Before running this example:
    This example reads from two input registers.
 """
 
+import sys
+
 import numpy as np
 
 import synnax as sy
@@ -84,7 +86,7 @@ try:
     print("✓ Task configured successfully")
 except Exception as e:
     print(f"✗ Task configuration failed: {e}")
-    exit(1)
+    sys.exit(1)
 
 print("=" * 70)
 print("Starting Modbus Read Task")
@@ -103,7 +105,7 @@ try:
 
     with tsk.run():
         with client.open_streamer(["input_register_0", "input_register_1"]) as streamer:
-            start_time = sy.TimeStamp.now()
+            start_time = sy.Timestamp.now()
 
             while True:
                 frame = streamer.read()
@@ -111,7 +113,7 @@ try:
                 if "input_register_0" in frame and len(frame["input_register_0"]) > 0:
                     val0 = frame["input_register_0"].as_(np.uint8)[-1]
                     val1 = frame["input_register_1"].as_(np.uint8)[-1]
-                    elapsed = sy.TimeStamp.now().span(start_time).seconds
+                    elapsed = sy.Timestamp.now().span(start_time).seconds
 
                     sample_count += 1
                     print(

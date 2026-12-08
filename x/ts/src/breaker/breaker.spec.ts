@@ -46,9 +46,9 @@ describe("breaker", () => {
       sleepFn: mockSleep,
     });
 
-    await brk.wait(); // First attempt - 1s
-    await brk.wait(); // Second attempt - 1s * 2 = 2s;
-    await brk.wait(); // Third attempt - 2s *2 = 4s;
+    await brk.wait();
+    await brk.wait();
+    await brk.wait();
 
     expect(mockSleep).toHaveBeenNthCalledWith(1, TimeSpan.seconds(1));
     expect(mockSleep).toHaveBeenNthCalledWith(2, TimeSpan.seconds(2));
@@ -105,6 +105,26 @@ describe("breaker", () => {
     }
     expect(slept.some((ms) => ms < TimeSpan.seconds(1).milliseconds)).toBe(true);
     expect(slept.some((ms) => ms > TimeSpan.seconds(1).milliseconds)).toBe(true);
+  });
+
+  it("should back off on an exempt wait without using the budget", async () => {
+    const mockSleep = vi.fn();
+    const brk = new breaker.Breaker({
+      baseInterval: TimeSpan.seconds(1),
+      maxInterval: TimeSpan.seconds(4),
+      maxRetries: 0,
+      scale: 2,
+      sleepFn: mockSleep,
+    });
+
+    expect(await brk.wait({ exempt: true })).toBe(true);
+    expect(await brk.wait({ exempt: true })).toBe(true);
+    expect(await brk.wait({ exempt: true })).toBe(true);
+    expect(await brk.wait()).toBe(false);
+
+    expect(mockSleep).toHaveBeenNthCalledWith(1, TimeSpan.seconds(1));
+    expect(mockSleep).toHaveBeenNthCalledWith(2, TimeSpan.seconds(2));
+    expect(mockSleep).toHaveBeenNthCalledWith(3, TimeSpan.seconds(4));
   });
 
   it("should support unbounded retries", async () => {

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package runtime holds what Arc tasks and calculated channels need to run a compiled
+// Arc program: the channels it reads and writes, and its loop budget.
 package runtime
 
 import (
@@ -18,6 +20,7 @@ import (
 	stlchannels "github.com/synnaxlabs/arc/stl/channels"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -33,6 +36,11 @@ type Dependencies struct {
 	// ChannelDigests holds the key, data type, and index for every channel the program
 	// touches.
 	ChannelDigests []stlchannels.Digest
+	// Names holds the name of every channel the program touches.
+	Names map[channel.Key]string
+	// Shared holds each channel the program touches whose writers share control: every
+	// virtual channel, and each channel of shared concurrency.
+	Shared set.Set[channel.Key]
 }
 
 func retrieveChannels(
@@ -98,9 +106,16 @@ func NewDependencies(
 		return Dependencies{}, err
 	}
 	channelDigests := make([]stlchannels.Digest, 0, len(channels))
+	names := make(map[channel.Key]string, len(channels))
+	shared := make(set.Set[channel.Key])
 	for _, ch := range channels {
+		names[ch.Key()] = ch.Name
+		if ch.Virtual || ch.Concurrency == control.ConcurrencyShared {
+			shared.Add(ch.Key())
+		}
 		channelDigests = append(channelDigests, stlchannels.Digest{
 			Key:      uint32(ch.Key()),
+			Name:     ch.Name,
 			DataType: ch.DataType,
 			Index:    uint32(ch.Index()),
 		})
@@ -115,5 +130,7 @@ func NewDependencies(
 		Reads:          reads,
 		Writes:         writes,
 		ChannelDigests: lo.Uniq(channelDigests),
+		Names:          names,
+		Shared:         shared,
 	}, nil
 }

@@ -16,10 +16,25 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import channel as channel_, group as group_, project as project_, ranger
+from synnax import (
+    channel as channel_,
+    color as color_,
+    enumeration as enumeration_,
+    group as group_,
+    project as project_,
+)
 from synnax.resource import ID
 from synnax.schematic import symbol
-from x import border, color as color_, filter, notation as notation_, spatial, text
+from x import (
+    border,
+    color as color__,
+    control as control_,
+    filter,
+    notation as notation_,
+    spatial,
+    telem,
+    text as text_,
+)
 from x.filter import shorthand
 
 FLEX_ALIGNMENT_START: Literal["start"] = "start"
@@ -74,22 +89,6 @@ ButtonMode = Literal["fire", "momentary", "pulse"]
 Key: TypeAlias = UUID
 
 
-class Node(BaseModel):
-    """Is a diagram node representing a symbol in the schematic.
-
-    Attributes:
-        key: Is the unique node identifier within the schematic.
-        position: Is the top-left position of the node.
-        z_index: Is the stacking order of the node within the schematic. Higher values
-            render above lower values. Set by the user via send-to-back / bring-to-front
-            actions.
-    """
-
-    key: str
-    position: spatial.XY
-    z_index: int = Field(default=0, ge=-32768, le=32767)
-
-
 class Handle(BaseModel):
     """Is a reference to a specific connection point on a specific node. For schematics,
     param is the symbol handle key (e.g. inlet, outlet).
@@ -129,10 +128,10 @@ class LabelConfig(BaseModel):
     """
 
     label: str = ""
-    level: text.Level = "h5"
+    level: text_.Level = "h5"
     orientation: spatial.Location = "top"
     direction: spatial.Direction = "x"
-    max_inline_size: float = 150
+    max_inline_size: int = Field(default=150, ge=1, le=65535)
     align: FlexAlignment = "center"
 
 
@@ -149,27 +148,11 @@ class ControlStateConfig(BaseModel):
             symbol.
     """
 
-    authority: int | None = Field(default=None, ge=0, le=255)
+    authority: control_.Authority | None = Field(default=None, ge=0, le=255)
     hidden: bool = False
     chip_hidden: bool = False
     indicator_hidden: bool = False
     orientation: spatial.Location = "bottom"
-
-
-class StateMapping(BaseModel):
-    """Maps a numeric channel value to a named, colored state.
-
-    Attributes:
-        key: Is the unique identifier for the mapping entry.
-        name: Is the display name for this state.
-        value: Is the channel value this state corresponds to.
-        color: Is the display color associated with this state.
-    """
-
-    key: str
-    name: str
-    value: float
-    color: color_.Color | None = None
 
 
 class Page(BaseModel):
@@ -188,13 +171,12 @@ class StalenessConfig(BaseModel):
     """Is the staleness detection shared by every symbol that reads a channel.
 
     Attributes:
-        staleness_timeout: Is the duration in seconds after which the value is
-            considered stale.
-        staleness_color: Is the color applied when the value is stale.
+        staleness_timeout: Is the span after which the value is considered stale.
     """
 
-    staleness_timeout: float = 5
-    staleness_color: color_.Color | None = None
+    staleness_timeout: telem.TimeSpan = Field(
+        default=telem.TimeSpan(5000000000), ge=1000000000, le=9007199254740991
+    )
 
 
 class NumericTelemConfig(BaseModel):
@@ -202,15 +184,16 @@ class NumericTelemConfig(BaseModel):
     value as a number.
 
     Attributes:
-        channel: Is the channel whose value the symbol displays.
-        rolling_average: Is the sample window for rolling-average smoothing.
-        precision: Is the number of decimal places shown.
+        channel: Is the channel whose value the symbol displays, or 0 when it displays
+            none.
+        rolling_average: Is the number of samples in the rolling average.
+        precision: Is the number of decimal places shown, from 0 to 17. Absent shows 2.
         notation: Is the numeric notation used to format the value.
     """
 
-    channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    rolling_average: int | None = Field(default=None, ge=-2147483648, le=2147483647)
-    precision: float = 2
+    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+    rolling_average: int = Field(default=1, ge=1, le=65535)
+    precision: int | None = Field(default=None, ge=0, le=17)
     notation: notation_.Notation = "standard"
 
 
@@ -221,19 +204,81 @@ class ScaledConfig(BaseModel):
         scale: Is the rendered scale multiplier of the symbol.
     """
 
-    scale: float = 1
+    scale: float = Field(default=1, gt=0, allow_inf_nan=False)
+
+
+class FormatConfig(BaseModel):
+    """Is how a node shows a number.
+
+    Attributes:
+        units: Is the unit suffix shown after the value. Absent shows none.
+        precision: Is the number of decimal places shown, from 0 to 17. Absent shows 2.
+        notation: Is the notation of the value. Absent shows standard notation.
+    """
+
+    units: str | None = None
+    precision: int | None = Field(default=None, ge=0, le=17)
+    notation: notation_.Notation | None = None
+
+
+class CommandBinding(BaseModel):
+    """Is the channel of a command that has no state.
+
+    Attributes:
+        key: Is the key of the command of the symbol.
+        channel: Is the channel that the command writes to.
+    """
+
+    key: str
+    channel: channel_.Key = Field(ge=0, le=4294967295)
+
+
+class EdgeLabelPosition(BaseModel):
+    """Is where one copy of an edge's label sits.
+
+    Attributes:
+        along: Is where the copy sits along the edge, from 0 at the source to 1 at the
+            target.
+        below: Is true when the copy sits below the edge as its text reads, which is the
+            right side of a vertical edge.
+    """
+
+    along: float = Field(ge=0, le=1, allow_inf_nan=False)
+    below: bool = False
 
 
 class Order(BaseModel):
     """Is a sort of schematics.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
     field: OrderField
     descending: bool = False
+
+
+class ChannelSource(BaseModel):
+    """Reads a channel."""
+
+    type: Literal["channel"] = "channel"
+    key: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
+    command: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
+
+
+class LocalSource(BaseModel):
+    """Holds a value in the node."""
+
+    type: Literal["local"] = "local"
+    value: float
+
+
+# Is where a state reads its value.
+Source = Annotated[
+    ChannelSource | LocalSource,
+    Field(discriminator="type"),
+]
 
 
 class Where(BaseModel):
@@ -244,11 +289,9 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
-        snapshot: Selects by snapshot.
         groups: Matches the schematics in any of the given groups.
         grouped: Matches the schematics in a group, or in no group when false.
-        projects: Matches the schematics owned by any of the given projects.
-        ranges: Matches the schematics owned by any of the given ranges.
+        projects: Matches the schematics in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -257,13 +300,11 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
-    snapshot: filter.Bool | None = None
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
     projects: list[project_.Key] | None = None
-    ranges: list[ranger.Key] | None = None
 
-    @field_validator("groups", "projects", "ranges", mode="before")
+    @field_validator("groups", "projects", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -278,11 +319,9 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
-        "snapshot": filter.BoolInput,
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
         "projects": project_.Key | list[project_.Key],
-        "ranges": ranger.Key | list[ranger.Key],
     },
     total=False,
 )
@@ -299,33 +338,6 @@ class Cursor(BaseModel):
 
     key: Key
     name: str | None = None
-
-
-class Edge(BaseModel):
-    """Is a connection between two nodes in the schematic.
-
-    Attributes:
-        key: Is the unique edge identifier within the schematic.
-        source: Is the source endpoint of the edge.
-        target: Is the target endpoint of the edge.
-    """
-
-    key: str
-    source: Handle
-    target: Handle
-
-
-class SegmentedEdgeConfig(BaseModel):
-    """Is the configuration shared by every segmented edge variant.
-
-    Attributes:
-        stroke_color: Is the stroke color of the edge.
-        segments: Is the ordered list of orthogonal runs that trace the connector path
-            from the source handle to the target handle.
-    """
-
-    stroke_color: color_.Color | None = None
-    segments: list[Segment] = Field(default_factory=list)
 
 
 class LabeledConfig(BaseModel):
@@ -347,9 +359,10 @@ class ScaleIndicatorConfig(NumericTelemConfig, StalenessConfig):
     Attributes:
         bounds: Is the numeric range the indicator maps onto its extent.
         level_color: Is the color of the filled portion, the caret, and the value
-            readout border.
-        axis_color: Is the color of the axis and its ticks.
-        text_color: Is the color of the tick labels.
+            readout border, a named color or a fixed color.
+        axis_color: Is the color of the axis and its ticks, a named color or a fixed
+            color.
+        text_color: Is the color of the tick labels, a named color or a fixed color.
         units: Is the unit suffix displayed after each tick label.
         level_hidden: Hides the filled portion.
         caret_hidden: Hides the caret marking the current value.
@@ -359,19 +372,54 @@ class ScaleIndicatorConfig(NumericTelemConfig, StalenessConfig):
         level: Is the typography level of the tick labels.
     """
 
-    bounds: spatial.Bounds = Field(
-        default_factory=lambda: spatial.Bounds(lower=0, upper=100)
+    bounds: spatial.Endpoints = Field(
+        default_factory=lambda: spatial.Endpoints(lower=0, upper=100)
     )
-    level_color: color_.Color | None = None
-    axis_color: color_.Color | None = None
-    text_color: color_.Color | None = None
+    level_color: color_.Ref | None = None
+    axis_color: color_.Ref | None = None
+    text_color: color_.Ref | None = None
     units: str = ""
     level_hidden: bool = False
     caret_hidden: bool = False
     scale_hidden: bool = False
     side: spatial.OuterLocation = "right"
     caret_side: spatial.OuterLocation = "right"
-    level: text.Level = "small"
+    level: text_.Level = "small"
+
+
+class EdgeLabel(BaseModel):
+    """Is the text written along an edge.
+
+    Attributes:
+        text: Is the text of the label. Empty shows no label.
+        level: Is the typography level, and so the size, of the label text.
+        positions: Are the copies of the label that a person placed. Empty places one
+            copy automatically.
+    """
+
+    text: str = ""
+    level: text_.Level = "small"
+    positions: list[EdgeLabelPosition] = Field(default_factory=list)
+
+
+class StateBinding(FormatConfig):
+    """Is how one node reads one state of its symbol.
+
+    Attributes:
+        key: Is the key of the state of the symbol that the binding sets.
+        source: Is where the state reads its value, or nowhere.
+        enumeration: Replaces the enumeration of the state.
+        match: Replaces the match of the state.
+        bounds: Replaces the bounds of a number state.
+        default: Replaces the default of the state.
+    """
+
+    key: str
+    source: Source | None = None
+    enumeration: enumeration_.Key | None = None
+    match: symbol.Matcher | None = None
+    bounds: spatial.ClosedBounds | None = None
+    default: float | None = None
 
 
 class RetrieveRequest(BaseModel):
@@ -380,7 +428,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the schematics to retrieve. An absent where selects all of them.
         search_term: Keeps the schematics that match the term, closest match first.
-        order: Sorts the schematics. An absent order sorts them by key.
+        order: Sorts the schematics. An absent order returns them in no set order.
         after: Starts the schematics strictly past this position in their order.
         limit: Is the most schematics to return.
     """
@@ -394,214 +442,39 @@ class RetrieveRequest(BaseModel):
     limit: int | None = Field(default=None, ge=0, le=4294967295)
 
 
-class PipeEdgeConfig(SegmentedEdgeConfig):
-    variant: Literal["pipe"] = "pipe"
-
-
-class ElectricEdgeConfig(SegmentedEdgeConfig):
-    variant: Literal["electric"] = "electric"
-
-
-class SecondaryEdgeConfig(SegmentedEdgeConfig):
-    variant: Literal["secondary"] = "secondary"
-
-
-class JacketedEdgeConfig(SegmentedEdgeConfig):
-    variant: Literal["jacketed"] = "jacketed"
-
-
-class HydraulicEdgeConfig(SegmentedEdgeConfig):
-    variant: Literal["hydraulic"] = "hydraulic"
-
-
-class PneumaticEdgeConfig(SegmentedEdgeConfig):
-    variant: Literal["pneumatic"] = "pneumatic"
-
-
-class DataEdgeConfig(SegmentedEdgeConfig):
-    variant: Literal["data"] = "data"
-
-
-# Is the per-edge configuration stored in the schematic configs map. The variant
-# selects the visual style of the connection.
-EdgeConfig = Annotated[
-    PipeEdgeConfig
-    | ElectricEdgeConfig
-    | SecondaryEdgeConfig
-    | JacketedEdgeConfig
-    | HydraulicEdgeConfig
-    | PneumaticEdgeConfig
-    | DataEdgeConfig,
-    Field(discriminator="variant"),
-]
-
-
-class ToggleConfig(LabeledConfig, ScaledConfig, StalenessConfig):
-    """Is the base configuration for symbols actuated through a boolean telemetry pair.
+class SegmentedEdgeConfig(BaseModel):
+    """Is the configuration shared by every segmented edge variant.
 
     Attributes:
-        state_channel: Is the channel whose value drives the symbol's active state.
-        command_channel: Is the channel actuation commands are written to.
-        control: Is the control state display configuration.
-        on_click_delay: Is the debounce delay applied to clicks, in milliseconds.
+        stroke_color: Is the stroke color of the edge, a named color or a fixed color.
+        segments: Is a path dragged before bends existed, as orthogonal runs from the
+            source handle to the target handle. It draws only when bends is empty.
+        stroke_width: Is the stroke width of the edge in pixels.
+        bends: Are the corners of a path a person drew, in order, in schematic space.
+            The legs from each handle to its nearest corner are routed. Empty means the
+            edge follows segments, or the router draws the whole edge when segments is
+            empty too.
+        label: Is the text written along the edge.
     """
 
-    state_channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    command_channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    control: ControlStateConfig | None = None
-    on_click_delay: float = 0
-
-
-class StaticSymbolConfig(LabeledConfig, ScaledConfig):
-    """Is the configuration for non-interactive labeled symbols.
-
-    Attributes:
-        stroke_color: Is the stroke color of the symbol.
-    """
-
-    stroke_color: color_.Color | None = None
-
-
-class DummyToggleSymbolConfig(LabeledConfig, ScaledConfig):
-    """Is the configuration for symbols that toggle their appearance from local state
-    without binding to telemetry.
-
-    Attributes:
-        enabled: Indicates whether the symbol renders in its active state.
-        clickable: Indicates whether clicking the symbol toggles its state.
-        stroke_color: Is the stroke color of the symbol, which also fills it while it is
-            active.
-    """
-
-    enabled: bool = False
-    clickable: bool = False
-    stroke_color: color_.Color | None = None
-
-
-class ToggleSymbolConfig(ToggleConfig):
-    """Is the configuration for telemetry-actuated toggle symbols.
-
-    Attributes:
-        stroke_color: Is the stroke color of the symbol, which also fills it while it is
-            active.
-    """
-
-    stroke_color: color_.Color | None = None
-
-
-class CapNodeConfig(StaticSymbolConfig):
-    variant: Literal["cap"] = "cap"
-
-
-class FilterNodeConfig(StaticSymbolConfig):
-    variant: Literal["filter"] = "filter"
-
-
-class FlowStraightenerNodeConfig(StaticSymbolConfig):
-    variant: Literal["flow_straightener"] = "flow_straightener"
-
-
-class HeaterElementNodeConfig(StaticSymbolConfig):
-    variant: Literal["heater_element"] = "heater_element"
-
-
-class IsoCapNodeConfig(StaticSymbolConfig):
-    variant: Literal["iso_cap"] = "iso_cap"
-
-
-class IsoFilterNodeConfig(StaticSymbolConfig):
-    variant: Literal["iso_filter"] = "iso_filter"
-
-
-class NozzleNodeConfig(StaticSymbolConfig):
-    variant: Literal["nozzle"] = "nozzle"
-
-
-class OrificeNodeConfig(StaticSymbolConfig):
-    variant: Literal["orifice"] = "orifice"
-
-
-class OrificePlateNodeConfig(StaticSymbolConfig):
-    variant: Literal["orifice_plate"] = "orifice_plate"
-
-
-class StrainerNodeConfig(StaticSymbolConfig):
-    variant: Literal["strainer"] = "strainer"
-
-
-class StrainerConeNodeConfig(StaticSymbolConfig):
-    variant: Literal["strainer_cone"] = "strainer_cone"
-
-
-class ThrusterNodeConfig(ToggleSymbolConfig):
-    variant: Literal["thruster"] = "thruster"
-
-
-class VentNodeConfig(StaticSymbolConfig):
-    variant: Literal["vent"] = "vent"
-
-
-class FlowmeterGeneralNodeConfig(StaticSymbolConfig):
-    variant: Literal["flowmeter_general"] = "flowmeter_general"
-
-
-class FlowmeterElectromagneticNodeConfig(StaticSymbolConfig):
-    variant: Literal["flowmeter_electromagnetic"] = "flowmeter_electromagnetic"
-
-
-class FlowmeterVariableAreaNodeConfig(StaticSymbolConfig):
-    variant: Literal["flowmeter_variable_area"] = "flowmeter_variable_area"
-
-
-class FlowmeterCoriolisNodeConfig(StaticSymbolConfig):
-    variant: Literal["flowmeter_coriolis"] = "flowmeter_coriolis"
-
-
-class FlowmeterNozzleNodeConfig(StaticSymbolConfig):
-    variant: Literal["flowmeter_nozzle"] = "flowmeter_nozzle"
-
-
-class FlowmeterVenturiNodeConfig(StaticSymbolConfig):
-    variant: Literal["flowmeter_venturi"] = "flowmeter_venturi"
-
-
-class FlowmeterRingPistonNodeConfig(StaticSymbolConfig):
-    variant: Literal["flowmeter_ring_piston"] = "flowmeter_ring_piston"
-
-
-class FlowmeterPositiveDisplacementNodeConfig(StaticSymbolConfig):
-    variant: Literal["flowmeter_positive_displacement"] = (
-        "flowmeter_positive_displacement"
-    )
-
-
-class FlowmeterTurbineNodeConfig(StaticSymbolConfig):
-    variant: Literal["flowmeter_turbine"] = "flowmeter_turbine"
-
-
-class FlowmeterPulseNodeConfig(StaticSymbolConfig):
-    variant: Literal["flowmeter_pulse"] = "flowmeter_pulse"
-
-
-class FlowmeterFloatSensorNodeConfig(StaticSymbolConfig):
-    variant: Literal["flowmeter_float_sensor"] = "flowmeter_float_sensor"
-
-
-class FlowmeterOrificeNodeConfig(StaticSymbolConfig):
-    variant: Literal["flowmeter_orifice"] = "flowmeter_orifice"
+    stroke_color: color_.Ref | None = None
+    segments: list[Segment] = Field(default_factory=list)
+    stroke_width: int = Field(default=2, ge=1, le=20)
+    bends: list[spatial.XY] = Field(default_factory=list)
+    label: EdgeLabel = Field(default_factory=lambda: EdgeLabel())
 
 
 class BoxNodeConfig(LabeledConfig):
     """Is the configuration for box annotation symbols."""
 
     variant: Literal["box"] = "box"
-    stroke_color: color_.Color | None = None
-    fill_color: color_.Color | None = None
+    stroke_color: color_.Ref | None = None
+    fill_color: color_.Ref | None = None
     dimensions: spatial.Dimensions = Field(
         default_factory=lambda: spatial.Dimensions(width=125, height=200)
     )
-    border_radius: float = 3
-    stroke_width: float = 2
+    border_radius: int | None = Field(default=None, ge=0, le=65535)
+    stroke_width: int | None = Field(default=None, ge=0, le=20)
 
 
 class ButtonNodeConfig(LabeledConfig):
@@ -609,39 +482,40 @@ class ButtonNodeConfig(LabeledConfig):
 
     variant: Literal["button"] = "button"
     size: ComponentSize = "medium"
-    level: text.Level | None = None
-    on_click_delay: float = 0
-    command_channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
+    on_click_delay: telem.TimeSpan = Field(
+        default=telem.TimeSpan(0), ge=0, le=2147483647000000
+    )
+    command_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     mode: ButtonMode = "fire"
-    fill_color: color_.Color | None = None
-    control: ControlStateConfig | None = None
+    fill_color: color_.Ref | None = None
+    control: ControlStateConfig = Field(default_factory=lambda: ControlStateConfig())
 
 
 class CircleNodeConfig(LabeledConfig):
     """Is the configuration for circle annotation symbols."""
 
     variant: Literal["circle"] = "circle"
-    radius: float = 20
-    stroke_color: color_.Color | None = None
-    fill_color: color_.Color | None = None
-    stroke_width: float = 2
+    radius: int = Field(default=20, ge=1, le=65535)
+    stroke_color: color_.Ref | None = None
+    fill_color: color_.Ref | None = None
+    stroke_width: int | None = Field(default=None, ge=0, le=20)
 
 
 class GaugeNodeConfig(LabeledConfig, NumericTelemConfig, StalenessConfig):
     """Is the configuration for gauge symbols."""
 
     variant: Literal["gauge"] = "gauge"
-    position: spatial.XY | None = None
-    stroke_color: color_.Color | None = None
-    bounds: spatial.Bounds = Field(
-        default_factory=lambda: spatial.Bounds(lower=0, upper=100)
+    position: spatial.XY = Field(default_factory=lambda: spatial.XY(x=0, y=0))
+    stroke_color: color_.Ref | None = None
+    bounds: spatial.Endpoints = Field(
+        default_factory=lambda: spatial.Endpoints(lower=0, upper=100)
     )
-    bar_width: float = 10
+    bar_width: int = Field(default=10, ge=1, le=65535)
     location: spatial.LocationXY = Field(
         default_factory=lambda: spatial.LocationXY(x="left", y="center")
     )
     units: str = ""
-    level: text.Level = "h5"
+    level: text_.Level = "h5"
 
 
 class InputNodeConfig(LabeledConfig, StalenessConfig):
@@ -649,34 +523,28 @@ class InputNodeConfig(LabeledConfig, StalenessConfig):
 
     variant: Literal["input"] = "input"
     size: ComponentSize = "medium"
-    command_channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    state_channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    dimensions: spatial.Dimensions | None = None
-    fill_color: color_.Color | None = None
+    command_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+    state_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+    dimensions: spatial.Dimensions = Field(
+        default_factory=lambda: spatial.Dimensions(width=0, height=0)
+    )
+    fill_color: color_.Ref | None = None
     disabled: bool = False
-    inline_size: float = 150
-    on_click_delay: float = 0
-    control: ControlStateConfig | None = None
-
-
-class LightNodeConfig(LabeledConfig, ScaledConfig, StalenessConfig):
-    """Is the configuration for indicator light symbols."""
-
-    variant: Literal["light"] = "light"
-    channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    threshold: spatial.Bounds | None = None
-    stroke_color: color_.Color | None = None
-    on_color: color_.Color | None = None
+    inline_size: int = Field(default=150, ge=1, le=65535)
+    on_click_delay: telem.TimeSpan = Field(
+        default=telem.TimeSpan(0), ge=0, le=2147483647000000
+    )
+    control: ControlStateConfig = Field(default_factory=lambda: ControlStateConfig())
 
 
 class LineNodeConfig(BaseModel):
     """Is the configuration for straight line symbols."""
 
     variant: Literal["line"] = "line"
-    stroke_color: color_.Color | None = None
+    stroke_color: color_.Ref | None = None
     start: spatial.XY = Field(default_factory=lambda: spatial.XY(x=0, y=0))
     end: spatial.XY = Field(default_factory=lambda: spatial.XY(x=100, y=0))
-    stroke_width: float = 2
+    stroke_width: int = Field(default=2, ge=1, le=20)
 
 
 class OffPageReferenceNodeConfig(LabeledConfig):
@@ -684,22 +552,22 @@ class OffPageReferenceNodeConfig(LabeledConfig):
 
     variant: Literal["off_page_reference"] = "off_page_reference"
     orientation: spatial.OuterLocation = "right"
-    fill_color: color_.Color | None = None
-    page: Page | None = None
-    dbl_click_nav_disabled: bool = False
+    fill_color: color_.Ref | None = None
+    page: Page = Field(default_factory=lambda: Page(type="schematic", key=""))
+    double_click_navigation_disabled: bool = False
 
 
 class PolygonNodeConfig(LabeledConfig):
     """Is the configuration for polygon annotation symbols."""
 
     variant: Literal["polygon"] = "polygon"
-    num_sides: float = 6
-    side_length: float = 20
+    num_sides: int = Field(default=6, ge=3, le=255)
+    side_length: int = Field(default=20, ge=1, le=65535)
     rotation: float = 0
-    corner_rounding: float = 0
-    stroke_color: color_.Color | None = None
-    fill_color: color_.Color | None = None
-    stroke_width: float = 2
+    border_radius: int = Field(default=0, ge=0, le=65535)
+    stroke_color: color_.Ref | None = None
+    fill_color: color_.Ref | None = None
+    stroke_width: int | None = Field(default=None, ge=0, le=20)
 
 
 class SelectNodeConfig(LabeledConfig, StalenessConfig):
@@ -707,14 +575,16 @@ class SelectNodeConfig(LabeledConfig, StalenessConfig):
 
     variant: Literal["select"] = "select"
     size: ComponentSize = "medium"
-    command_channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    state_channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    fill_color: color_.Color | None = None
-    inline_size: float = 100
-    options: list[StateMapping] = Field(default_factory=list)
+    command_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+    state_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+    fill_color: color_.Ref | None = None
+    enumeration: enumeration_.Key | None = None
+    inline_size: int = Field(default=100, ge=1, le=65535)
     disabled: bool = False
-    on_click_delay: float = 0
-    control: ControlStateConfig | None = None
+    on_click_delay: telem.TimeSpan = Field(
+        default=telem.TimeSpan(0), ge=0, le=2147483647000000
+    )
+    control: ControlStateConfig = Field(default_factory=lambda: ControlStateConfig())
 
 
 class ScaleNodeConfig(LabeledConfig, ScaleIndicatorConfig):
@@ -722,7 +592,7 @@ class ScaleNodeConfig(LabeledConfig, ScaleIndicatorConfig):
 
     variant: Literal["scale"] = "scale"
     orientation: spatial.OuterLocation = "top"
-    position: spatial.XY | None = None
+    position: spatial.XY = Field(default_factory=lambda: spatial.XY(x=0, y=0))
     dimensions: spatial.Dimensions = Field(
         default_factory=lambda: spatial.Dimensions(width=34, height=160)
     )
@@ -733,25 +603,29 @@ class SetpointNodeConfig(LabeledConfig, StalenessConfig):
 
     variant: Literal["setpoint"] = "setpoint"
     size: ComponentSize = "medium"
-    command_channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    state_channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    dimensions: spatial.Dimensions | None = None
-    fill_color: color_.Color | None = None
+    command_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+    state_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+    dimensions: spatial.Dimensions = Field(
+        default_factory=lambda: spatial.Dimensions(width=0, height=0)
+    )
+    fill_color: color_.Ref | None = None
     units: str = ""
     disabled: bool = False
-    inline_size: float = 100
-    on_click_delay: float = 0
-    control: ControlStateConfig | None = None
+    inline_size: int = Field(default=100, ge=1, le=65535)
+    on_click_delay: telem.TimeSpan = Field(
+        default=telem.TimeSpan(0), ge=0, le=2147483647000000
+    )
+    control: ControlStateConfig = Field(default_factory=lambda: ControlStateConfig())
 
 
 class StateIndicatorNodeConfig(LabeledConfig, StalenessConfig):
     """Is the configuration for multi-state indicator symbols."""
 
     variant: Literal["state_indicator"] = "state_indicator"
-    channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    stroke_color: color_.Color | None = None
-    inline_size: float = 100
-    options: list[StateMapping] = Field(default_factory=list)
+    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+    stroke_color: color_.Ref | None = None
+    enumeration: enumeration_.Key | None = None
+    inline_size: int = Field(default=100, ge=1, le=65535)
     size: ComponentSize = "medium"
 
 
@@ -759,277 +633,42 @@ class StringDisplayNodeConfig(LabeledConfig, StalenessConfig):
     """Is the configuration for live string display symbols."""
 
     variant: Literal["string_display"] = "string_display"
-    stroke_color: color_.Color | None = None
-    text_color: color_.Color | None = None
+    stroke_color: color_.Ref | None = None
+    text_color: color_.Ref | None = None
     tooltip: list[str] = Field(default_factory=list)
-    inline_size: float = 100
-    channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    level: text.Level = "h4"
-
-
-class SwitchNodeConfig(ToggleSymbolConfig):
-    variant: Literal["switch"] = "switch"
+    inline_size: int = Field(default=100, ge=1, le=65535)
+    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+    level: text_.Level = "h4"
 
 
 class TextBoxNodeConfig(LabeledConfig):
     """Is the configuration for text box annotation symbols."""
 
     variant: Literal["text_box"] = "text_box"
-    text_color: color_.Color | None = None
-    width: float = 75
+    text_color: color_.Ref | None = None
+    inline_size: int = Field(default=75, ge=1, le=65535)
     align: FlexAlignment = "center"
     auto_fit_disabled: bool = False
-    level: text.Level = "p"
-    value: str = "Text box"
+    level: text_.Level = "p"
+    value: str = ""
 
 
 class ValueNodeConfig(LabeledConfig, NumericTelemConfig, StalenessConfig):
     """Is the configuration for live telemetry value symbols."""
 
     variant: Literal["value"] = "value"
-    position: spatial.XY | None = None
-    stroke_color: color_.Color | None = None
-    text_color: color_.Color | None = None
-    fill_color: color_.Color | None = None
+    position: spatial.XY = Field(default_factory=lambda: spatial.XY(x=0, y=0))
+    stroke_color: color_.Ref | None = None
+    text_color: color_.Ref | None = None
+    fill_color: color_.Ref | None = None
     tooltip: list[str] = Field(default_factory=list)
-    redline: color_.Scale = Field(default_factory=lambda: color_.Scale())
+    redline: color__.Scale = Field(default_factory=lambda: color__.Scale())
     units: str = ""
-    inline_size: float = 70
-    level: text.Level = "h4"
+    inline_size: int = Field(default=70, ge=1, le=65535)
+    level: text_.Level = "h4"
     location: spatial.LocationXY = Field(
         default_factory=lambda: spatial.LocationXY(x="left", y="center")
     )
-
-
-class AgitatorNodeConfig(ToggleSymbolConfig):
-    variant: Literal["agitator"] = "agitator"
-
-
-class CrossBeamAgitatorNodeConfig(ToggleSymbolConfig):
-    variant: Literal["cross_beam_agitator"] = "cross_beam_agitator"
-
-
-class FlatBladeAgitatorNodeConfig(ToggleSymbolConfig):
-    variant: Literal["flat_blade_agitator"] = "flat_blade_agitator"
-
-
-class HeatExchangerGeneralNodeConfig(StaticSymbolConfig):
-    variant: Literal["heat_exchanger_general"] = "heat_exchanger_general"
-
-
-class HeatExchangerMNodeConfig(StaticSymbolConfig):
-    variant: Literal["heat_exchanger_m"] = "heat_exchanger_m"
-
-
-class HeatExchangerStraightTubeNodeConfig(StaticSymbolConfig):
-    variant: Literal["heat_exchanger_straight_tube"] = "heat_exchanger_straight_tube"
-
-
-class HelicalAgitatorNodeConfig(ToggleSymbolConfig):
-    variant: Literal["helical_agitator"] = "helical_agitator"
-
-
-class PaddleAgitatorNodeConfig(ToggleSymbolConfig):
-    variant: Literal["paddle_agitator"] = "paddle_agitator"
-
-
-class PropellerAgitatorNodeConfig(ToggleSymbolConfig):
-    variant: Literal["propeller_agitator"] = "propeller_agitator"
-
-
-class RotaryMixerNodeConfig(ToggleSymbolConfig):
-    variant: Literal["rotary_mixer"] = "rotary_mixer"
-
-
-class StaticMixerNodeConfig(StaticSymbolConfig):
-    variant: Literal["static_mixer"] = "static_mixer"
-
-
-class CavityPumpNodeConfig(ToggleSymbolConfig):
-    variant: Literal["cavity_pump"] = "cavity_pump"
-
-
-class CentrifugalCompressorNodeConfig(ToggleSymbolConfig):
-    variant: Literal["centrifugal_compressor"] = "centrifugal_compressor"
-
-
-class CompressorNodeConfig(ToggleSymbolConfig):
-    variant: Literal["compressor"] = "compressor"
-
-
-class DiaphragmPumpNodeConfig(ToggleSymbolConfig):
-    variant: Literal["diaphragm_pump"] = "diaphragm_pump"
-
-
-class EjectionPumpNodeConfig(ToggleSymbolConfig):
-    variant: Literal["ejection_pump"] = "ejection_pump"
-
-
-class EjectorCompressorNodeConfig(ToggleSymbolConfig):
-    variant: Literal["ejector_compressor"] = "ejector_compressor"
-
-
-class LiquidRingCompressorNodeConfig(ToggleSymbolConfig):
-    variant: Literal["liquid_ring_compressor"] = "liquid_ring_compressor"
-
-
-class PistonPumpNodeConfig(ToggleSymbolConfig):
-    variant: Literal["piston_pump"] = "piston_pump"
-
-
-class PumpNodeConfig(ToggleSymbolConfig):
-    variant: Literal["pump"] = "pump"
-
-
-class RollerVaneCompressorNodeConfig(ToggleSymbolConfig):
-    variant: Literal["roller_vane_compressor"] = "roller_vane_compressor"
-
-
-class ScrewPumpNodeConfig(ToggleSymbolConfig):
-    variant: Literal["screw_pump"] = "screw_pump"
-
-
-class TurboCompressorNodeConfig(ToggleSymbolConfig):
-    variant: Literal["turbo_compressor"] = "turbo_compressor"
-
-
-class VacuumPumpNodeConfig(ToggleSymbolConfig):
-    variant: Literal["vacuum_pump"] = "vacuum_pump"
-
-
-class BurstDiscNodeConfig(StaticSymbolConfig):
-    variant: Literal["burst_disc"] = "burst_disc"
-
-
-class FlameArrestorNodeConfig(StaticSymbolConfig):
-    variant: Literal["flame_arrestor"] = "flame_arrestor"
-
-
-class FlameArrestorDetonationNodeConfig(StaticSymbolConfig):
-    variant: Literal["flame_arrestor_detonation"] = "flame_arrestor_detonation"
-
-
-class FlameArrestorExplosionNodeConfig(StaticSymbolConfig):
-    variant: Literal["flame_arrestor_explosion"] = "flame_arrestor_explosion"
-
-
-class FlameArrestorFireResNodeConfig(StaticSymbolConfig):
-    variant: Literal["flame_arrestor_fire_res"] = "flame_arrestor_fire_res"
-
-
-class FlameArrestorFireResDetonationNodeConfig(StaticSymbolConfig):
-    variant: Literal["flame_arrestor_fire_res_detonation"] = (
-        "flame_arrestor_fire_res_detonation"
-    )
-
-
-class IsoBurstDiscNodeConfig(StaticSymbolConfig):
-    variant: Literal["iso_burst_disc"] = "iso_burst_disc"
-
-
-class AngledValveNodeConfig(ToggleSymbolConfig):
-    variant: Literal["angled_valve"] = "angled_valve"
-
-
-class AngledReliefValveNodeConfig(DummyToggleSymbolConfig):
-    variant: Literal["angled_relief_valve"] = "angled_relief_valve"
-
-
-class AngledSpringLoadedReliefValveNodeConfig(DummyToggleSymbolConfig):
-    variant: Literal["angled_spring_loaded_relief_valve"] = (
-        "angled_spring_loaded_relief_valve"
-    )
-
-
-class BallValveNodeConfig(ToggleSymbolConfig):
-    variant: Literal["ball_valve"] = "ball_valve"
-
-
-class BreatherValveNodeConfig(DummyToggleSymbolConfig):
-    variant: Literal["breather_valve"] = "breather_valve"
-
-
-class ButterflyValveOneNodeConfig(ToggleSymbolConfig):
-    variant: Literal["butterfly_valve_one"] = "butterfly_valve_one"
-
-
-class ButterflyValveTwoNodeConfig(ToggleSymbolConfig):
-    variant: Literal["butterfly_valve_two"] = "butterfly_valve_two"
-
-
-class CheckValveNodeConfig(StaticSymbolConfig):
-    variant: Literal["check_valve"] = "check_valve"
-
-
-class CheckValveWithArrowNodeConfig(StaticSymbolConfig):
-    variant: Literal["check_valve_with_arrow"] = "check_valve_with_arrow"
-
-
-class ElectricRegulatorNodeConfig(StaticSymbolConfig):
-    variant: Literal["electric_regulator"] = "electric_regulator"
-
-
-class ElectricRegulatorMotorizedNodeConfig(StaticSymbolConfig):
-    variant: Literal["electric_regulator_motorized"] = "electric_regulator_motorized"
-
-
-class FourWayValveNodeConfig(ToggleSymbolConfig):
-    variant: Literal["four_way_valve"] = "four_way_valve"
-
-
-class GateValveNodeConfig(ToggleSymbolConfig):
-    variant: Literal["gate_valve"] = "gate_valve"
-
-
-class IsoCheckValveNodeConfig(StaticSymbolConfig):
-    variant: Literal["iso_check_valve"] = "iso_check_valve"
-
-
-class ManualValveNodeConfig(DummyToggleSymbolConfig):
-    variant: Literal["manual_valve"] = "manual_valve"
-
-
-class NeedleValveNodeConfig(DummyToggleSymbolConfig):
-    variant: Literal["needle_valve"] = "needle_valve"
-
-
-class RegulatorNodeConfig(StaticSymbolConfig):
-    variant: Literal["regulator"] = "regulator"
-
-
-class RegulatorManualNodeConfig(StaticSymbolConfig):
-    variant: Literal["regulator_manual"] = "regulator_manual"
-
-
-class ReliefValveNodeConfig(DummyToggleSymbolConfig):
-    variant: Literal["relief_valve"] = "relief_valve"
-
-
-class SolenoidValveNodeConfig(ToggleSymbolConfig):
-    """Is the configuration for solenoid valve symbols."""
-
-    variant: Literal["solenoid_valve"] = "solenoid_valve"
-    normally_open: bool = False
-
-
-class SpringLoadedReliefValveNodeConfig(DummyToggleSymbolConfig):
-    variant: Literal["spring_loaded_relief_valve"] = "spring_loaded_relief_valve"
-
-
-class ThreeWayValveNodeConfig(ToggleSymbolConfig):
-    variant: Literal["three_way_valve"] = "three_way_valve"
-
-
-class ThreeWayBallValveNodeConfig(ToggleSymbolConfig):
-    variant: Literal["three_way_ball_valve"] = "three_way_ball_valve"
-
-
-class ValveNodeConfig(ToggleSymbolConfig):
-    variant: Literal["valve"] = "valve"
-
-
-class CrossJunctionNodeConfig(StaticSymbolConfig):
-    variant: Literal["cross_junction"] = "cross_junction"
 
 
 class CylinderNodeConfig(LabeledConfig, ScaledConfig):
@@ -1040,67 +679,41 @@ class CylinderNodeConfig(LabeledConfig, ScaledConfig):
         default_factory=lambda: spatial.Dimensions(width=66, height=181)
     )
     border_radius: border.Radius | None = None
-    stroke_color: color_.Color | None = None
-    fill_color: color_.Color | None = None
+    stroke_color: color_.Ref | None = None
+    fill_color: color_.Ref | None = None
 
 
 class TankNodeConfig(LabeledConfig):
     """Is the configuration for tank vessel symbols."""
 
     variant: Literal["tank"] = "tank"
-    channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    rolling_average: int | None = Field(default=None, ge=-2147483648, le=2147483647)
-    precision: float = 2
+    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+    rolling_average: int = Field(default=1, ge=1, le=65535)
+    precision: int | None = Field(default=None, ge=0, le=17)
     notation: notation_.Notation = "standard"
-    staleness_timeout: float = 5
-    staleness_color: color_.Color | None = None
-    bounds: spatial.Bounds = Field(
-        default_factory=lambda: spatial.Bounds(lower=0, upper=100)
+    staleness_timeout: telem.TimeSpan = Field(
+        default=telem.TimeSpan(5000000000), ge=1000000000, le=9007199254740991
     )
-    level_color: color_.Color | None = None
-    axis_color: color_.Color | None = None
-    text_color: color_.Color | None = None
+    bounds: spatial.Endpoints = Field(
+        default_factory=lambda: spatial.Endpoints(lower=0, upper=100)
+    )
+    level_color: color_.Ref | None = None
+    axis_color: color_.Ref | None = None
+    text_color: color_.Ref | None = None
     units: str = ""
     level_hidden: bool = False
     caret_side: spatial.OuterLocation = "right"
-    level: text.Level = "small"
-    position: spatial.XY | None = None
-    stroke_color: color_.Color | None = None
-    fill_color: color_.Color | None = None
+    level: text_.Level = "small"
+    position: spatial.XY = Field(default_factory=lambda: spatial.XY(x=0, y=0))
+    stroke_color: color_.Ref | None = None
+    fill_color: color_.Ref | None = None
     dimensions: spatial.Dimensions = Field(
         default_factory=lambda: spatial.Dimensions(width=125, height=200)
     )
-    border_radius: border.Radius = Field(
-        default_factory=lambda: border.Radius(
-            top_left=spatial.XY(x=50, y=10),
-            top_right=spatial.XY(x=50, y=10),
-            bottom_left=spatial.XY(x=50, y=10),
-            bottom_right=spatial.XY(x=50, y=10),
-        )
-    )
+    border_radius: border.Radius | None = None
     caret_visible: bool = False
     scale_visible: bool = False
     side: spatial.OuterLocation = "left"
-
-
-class TJunctionNodeConfig(StaticSymbolConfig):
-    variant: Literal["t_junction"] = "t_junction"
-
-
-class CustomActuatorNodeConfig(ToggleConfig):
-    """Is the configuration for user-defined actuator symbols."""
-
-    variant: Literal["custom_actuator"] = "custom_actuator"
-    spec_key: str
-    state_overrides: list[symbol.State] = Field(default_factory=list)
-
-
-class CustomStaticNodeConfig(LabeledConfig, ScaledConfig):
-    """Is the configuration for user-defined static symbols."""
-
-    variant: Literal["custom_static"] = "custom_static"
-    spec_key: str
-    state_overrides: list[symbol.State] = Field(default_factory=list)
 
 
 class GroupBoxNodeConfig(BaseModel):
@@ -1109,44 +722,34 @@ class GroupBoxNodeConfig(BaseModel):
     """
 
     variant: Literal["group_box"] = "group_box"
-    members: list[str] = Field(default_factory=list)
-    locked: bool = False
+    name: str = ""
 
 
-# Is the per-node configuration stored in the schematic configs map. The variant
-# selects the symbol rendered for the node and the fields that accompany it.
+class SymbolNodeConfig(LabeledConfig, ScaledConfig, StalenessConfig):
+    """Is the configuration for a node that draws a symbol."""
+
+    variant: Literal["symbol"] = "symbol"
+    spec: symbol.Ref
+    color: color_.Ref | None = None
+    disabled: bool = False
+    motion_disabled: bool = False
+    on_click_delay: telem.TimeSpan = Field(
+        default=telem.TimeSpan(0), ge=0, le=2147483647000000
+    )
+    states: list[StateBinding] = Field(default_factory=list)
+    commands: list[CommandBinding] = Field(default_factory=list)
+    control: ControlStateConfig | None = None
+    mirrored: bool = False
+
+
+# Is the configuration of one node. The variant selects the symbol rendered for
+# the node and the fields that accompany it.
 NodeConfig = Annotated[
-    CapNodeConfig
-    | FilterNodeConfig
-    | FlowStraightenerNodeConfig
-    | HeaterElementNodeConfig
-    | IsoCapNodeConfig
-    | IsoFilterNodeConfig
-    | NozzleNodeConfig
-    | OrificeNodeConfig
-    | OrificePlateNodeConfig
-    | StrainerNodeConfig
-    | StrainerConeNodeConfig
-    | ThrusterNodeConfig
-    | VentNodeConfig
-    | FlowmeterGeneralNodeConfig
-    | FlowmeterElectromagneticNodeConfig
-    | FlowmeterVariableAreaNodeConfig
-    | FlowmeterCoriolisNodeConfig
-    | FlowmeterNozzleNodeConfig
-    | FlowmeterVenturiNodeConfig
-    | FlowmeterRingPistonNodeConfig
-    | FlowmeterPositiveDisplacementNodeConfig
-    | FlowmeterTurbineNodeConfig
-    | FlowmeterPulseNodeConfig
-    | FlowmeterFloatSensorNodeConfig
-    | FlowmeterOrificeNodeConfig
-    | BoxNodeConfig
+    BoxNodeConfig
     | ButtonNodeConfig
     | CircleNodeConfig
     | GaugeNodeConfig
     | InputNodeConfig
-    | LightNodeConfig
     | LineNodeConfig
     | OffPageReferenceNodeConfig
     | PolygonNodeConfig
@@ -1155,843 +758,132 @@ NodeConfig = Annotated[
     | SetpointNodeConfig
     | StateIndicatorNodeConfig
     | StringDisplayNodeConfig
-    | SwitchNodeConfig
     | TextBoxNodeConfig
     | ValueNodeConfig
-    | AgitatorNodeConfig
-    | CrossBeamAgitatorNodeConfig
-    | FlatBladeAgitatorNodeConfig
-    | HeatExchangerGeneralNodeConfig
-    | HeatExchangerMNodeConfig
-    | HeatExchangerStraightTubeNodeConfig
-    | HelicalAgitatorNodeConfig
-    | PaddleAgitatorNodeConfig
-    | PropellerAgitatorNodeConfig
-    | RotaryMixerNodeConfig
-    | StaticMixerNodeConfig
-    | CavityPumpNodeConfig
-    | CentrifugalCompressorNodeConfig
-    | CompressorNodeConfig
-    | DiaphragmPumpNodeConfig
-    | EjectionPumpNodeConfig
-    | EjectorCompressorNodeConfig
-    | LiquidRingCompressorNodeConfig
-    | PistonPumpNodeConfig
-    | PumpNodeConfig
-    | RollerVaneCompressorNodeConfig
-    | ScrewPumpNodeConfig
-    | TurboCompressorNodeConfig
-    | VacuumPumpNodeConfig
-    | BurstDiscNodeConfig
-    | FlameArrestorNodeConfig
-    | FlameArrestorDetonationNodeConfig
-    | FlameArrestorExplosionNodeConfig
-    | FlameArrestorFireResNodeConfig
-    | FlameArrestorFireResDetonationNodeConfig
-    | IsoBurstDiscNodeConfig
-    | AngledValveNodeConfig
-    | AngledReliefValveNodeConfig
-    | AngledSpringLoadedReliefValveNodeConfig
-    | BallValveNodeConfig
-    | BreatherValveNodeConfig
-    | ButterflyValveOneNodeConfig
-    | ButterflyValveTwoNodeConfig
-    | CheckValveNodeConfig
-    | CheckValveWithArrowNodeConfig
-    | ElectricRegulatorNodeConfig
-    | ElectricRegulatorMotorizedNodeConfig
-    | FourWayValveNodeConfig
-    | GateValveNodeConfig
-    | IsoCheckValveNodeConfig
-    | ManualValveNodeConfig
-    | NeedleValveNodeConfig
-    | RegulatorNodeConfig
-    | RegulatorManualNodeConfig
-    | ReliefValveNodeConfig
-    | SolenoidValveNodeConfig
-    | SpringLoadedReliefValveNodeConfig
-    | ThreeWayValveNodeConfig
-    | ThreeWayBallValveNodeConfig
-    | ValveNodeConfig
-    | CrossJunctionNodeConfig
     | CylinderNodeConfig
     | TankNodeConfig
-    | TJunctionNodeConfig
-    | CustomActuatorNodeConfig
-    | CustomStaticNodeConfig
-    | GroupBoxNodeConfig,
+    | GroupBoxNodeConfig
+    | SymbolNodeConfig,
     Field(discriminator="variant"),
 ]
 
 
-class CapElementConfig(StaticSymbolConfig):
-    variant: Literal["cap"] = "cap"
+class PipeEdgeConfig(SegmentedEdgeConfig):
+    """Is the configuration for pipe edges."""
 
-
-class FilterElementConfig(StaticSymbolConfig):
-    variant: Literal["filter"] = "filter"
-
-
-class FlowStraightenerElementConfig(StaticSymbolConfig):
-    variant: Literal["flow_straightener"] = "flow_straightener"
-
-
-class HeaterElementElementConfig(StaticSymbolConfig):
-    variant: Literal["heater_element"] = "heater_element"
-
-
-class IsoCapElementConfig(StaticSymbolConfig):
-    variant: Literal["iso_cap"] = "iso_cap"
-
-
-class IsoFilterElementConfig(StaticSymbolConfig):
-    variant: Literal["iso_filter"] = "iso_filter"
-
-
-class NozzleElementConfig(StaticSymbolConfig):
-    variant: Literal["nozzle"] = "nozzle"
-
-
-class OrificeElementConfig(StaticSymbolConfig):
-    variant: Literal["orifice"] = "orifice"
-
-
-class OrificePlateElementConfig(StaticSymbolConfig):
-    variant: Literal["orifice_plate"] = "orifice_plate"
-
-
-class StrainerElementConfig(StaticSymbolConfig):
-    variant: Literal["strainer"] = "strainer"
-
-
-class StrainerConeElementConfig(StaticSymbolConfig):
-    variant: Literal["strainer_cone"] = "strainer_cone"
-
-
-class ThrusterElementConfig(ToggleSymbolConfig):
-    variant: Literal["thruster"] = "thruster"
-
-
-class VentElementConfig(StaticSymbolConfig):
-    variant: Literal["vent"] = "vent"
-
-
-class FlowmeterGeneralElementConfig(StaticSymbolConfig):
-    variant: Literal["flowmeter_general"] = "flowmeter_general"
-
-
-class FlowmeterElectromagneticElementConfig(StaticSymbolConfig):
-    variant: Literal["flowmeter_electromagnetic"] = "flowmeter_electromagnetic"
-
-
-class FlowmeterVariableAreaElementConfig(StaticSymbolConfig):
-    variant: Literal["flowmeter_variable_area"] = "flowmeter_variable_area"
-
-
-class FlowmeterCoriolisElementConfig(StaticSymbolConfig):
-    variant: Literal["flowmeter_coriolis"] = "flowmeter_coriolis"
-
-
-class FlowmeterNozzleElementConfig(StaticSymbolConfig):
-    variant: Literal["flowmeter_nozzle"] = "flowmeter_nozzle"
-
-
-class FlowmeterVenturiElementConfig(StaticSymbolConfig):
-    variant: Literal["flowmeter_venturi"] = "flowmeter_venturi"
-
-
-class FlowmeterRingPistonElementConfig(StaticSymbolConfig):
-    variant: Literal["flowmeter_ring_piston"] = "flowmeter_ring_piston"
-
-
-class FlowmeterPositiveDisplacementElementConfig(StaticSymbolConfig):
-    variant: Literal["flowmeter_positive_displacement"] = (
-        "flowmeter_positive_displacement"
-    )
-
-
-class FlowmeterTurbineElementConfig(StaticSymbolConfig):
-    variant: Literal["flowmeter_turbine"] = "flowmeter_turbine"
-
-
-class FlowmeterPulseElementConfig(StaticSymbolConfig):
-    variant: Literal["flowmeter_pulse"] = "flowmeter_pulse"
-
-
-class FlowmeterFloatSensorElementConfig(StaticSymbolConfig):
-    variant: Literal["flowmeter_float_sensor"] = "flowmeter_float_sensor"
-
-
-class FlowmeterOrificeElementConfig(StaticSymbolConfig):
-    variant: Literal["flowmeter_orifice"] = "flowmeter_orifice"
-
-
-class BoxElementConfig(LabeledConfig):
-    """Is the configuration for box annotation symbols."""
-
-    variant: Literal["box"] = "box"
-    stroke_color: color_.Color | None = None
-    fill_color: color_.Color | None = None
-    dimensions: spatial.Dimensions = Field(
-        default_factory=lambda: spatial.Dimensions(width=125, height=200)
-    )
-    border_radius: float = 3
-    stroke_width: float = 2
-
-
-class ButtonElementConfig(LabeledConfig):
-    """Is the configuration for button symbols."""
-
-    variant: Literal["button"] = "button"
-    size: ComponentSize = "medium"
-    level: text.Level | None = None
-    on_click_delay: float = 0
-    command_channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    mode: ButtonMode = "fire"
-    fill_color: color_.Color | None = None
-    control: ControlStateConfig | None = None
-
-
-class CircleElementConfig(LabeledConfig):
-    """Is the configuration for circle annotation symbols."""
-
-    variant: Literal["circle"] = "circle"
-    radius: float = 20
-    stroke_color: color_.Color | None = None
-    fill_color: color_.Color | None = None
-    stroke_width: float = 2
-
-
-class GaugeElementConfig(LabeledConfig, NumericTelemConfig, StalenessConfig):
-    """Is the configuration for gauge symbols."""
-
-    variant: Literal["gauge"] = "gauge"
-    position: spatial.XY | None = None
-    stroke_color: color_.Color | None = None
-    bounds: spatial.Bounds = Field(
-        default_factory=lambda: spatial.Bounds(lower=0, upper=100)
-    )
-    bar_width: float = 10
-    location: spatial.LocationXY = Field(
-        default_factory=lambda: spatial.LocationXY(x="left", y="center")
-    )
-    units: str = ""
-    level: text.Level = "h5"
-
-
-class InputElementConfig(LabeledConfig, StalenessConfig):
-    """Is the configuration for free-form input symbols."""
-
-    variant: Literal["input"] = "input"
-    size: ComponentSize = "medium"
-    command_channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    state_channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    dimensions: spatial.Dimensions | None = None
-    fill_color: color_.Color | None = None
-    disabled: bool = False
-    inline_size: float = 150
-    on_click_delay: float = 0
-    control: ControlStateConfig | None = None
-
-
-class LightElementConfig(LabeledConfig, ScaledConfig, StalenessConfig):
-    """Is the configuration for indicator light symbols."""
-
-    variant: Literal["light"] = "light"
-    channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    threshold: spatial.Bounds | None = None
-    stroke_color: color_.Color | None = None
-    on_color: color_.Color | None = None
-
-
-class LineElementConfig(BaseModel):
-    """Is the configuration for straight line symbols."""
-
-    variant: Literal["line"] = "line"
-    stroke_color: color_.Color | None = None
-    start: spatial.XY = Field(default_factory=lambda: spatial.XY(x=0, y=0))
-    end: spatial.XY = Field(default_factory=lambda: spatial.XY(x=100, y=0))
-    stroke_width: float = 2
-
-
-class OffPageReferenceElementConfig(LabeledConfig):
-    """Is the configuration for off-page reference symbols."""
-
-    variant: Literal["off_page_reference"] = "off_page_reference"
-    orientation: spatial.OuterLocation = "right"
-    fill_color: color_.Color | None = None
-    page: Page | None = None
-    dbl_click_nav_disabled: bool = False
-
-
-class PolygonElementConfig(LabeledConfig):
-    """Is the configuration for polygon annotation symbols."""
-
-    variant: Literal["polygon"] = "polygon"
-    num_sides: float = 6
-    side_length: float = 20
-    rotation: float = 0
-    corner_rounding: float = 0
-    stroke_color: color_.Color | None = None
-    fill_color: color_.Color | None = None
-    stroke_width: float = 2
-
-
-class SelectElementConfig(LabeledConfig, StalenessConfig):
-    """Is the configuration for select symbols."""
-
-    variant: Literal["select"] = "select"
-    size: ComponentSize = "medium"
-    command_channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    state_channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    fill_color: color_.Color | None = None
-    inline_size: float = 100
-    options: list[StateMapping] = Field(default_factory=list)
-    disabled: bool = False
-    on_click_delay: float = 0
-    control: ControlStateConfig | None = None
-
-
-class ScaleElementConfig(LabeledConfig, ScaleIndicatorConfig):
-    """Is the configuration for standalone scale symbols."""
-
-    variant: Literal["scale"] = "scale"
-    orientation: spatial.OuterLocation = "top"
-    position: spatial.XY | None = None
-    dimensions: spatial.Dimensions = Field(
-        default_factory=lambda: spatial.Dimensions(width=34, height=160)
-    )
-
-
-class SetpointElementConfig(LabeledConfig, StalenessConfig):
-    """Is the configuration for numeric setpoint symbols."""
-
-    variant: Literal["setpoint"] = "setpoint"
-    size: ComponentSize = "medium"
-    command_channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    state_channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    dimensions: spatial.Dimensions | None = None
-    fill_color: color_.Color | None = None
-    units: str = ""
-    disabled: bool = False
-    inline_size: float = 100
-    on_click_delay: float = 0
-    control: ControlStateConfig | None = None
-
-
-class StateIndicatorElementConfig(LabeledConfig, StalenessConfig):
-    """Is the configuration for multi-state indicator symbols."""
-
-    variant: Literal["state_indicator"] = "state_indicator"
-    channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    stroke_color: color_.Color | None = None
-    inline_size: float = 100
-    options: list[StateMapping] = Field(default_factory=list)
-    size: ComponentSize = "medium"
-
-
-class StringDisplayElementConfig(LabeledConfig, StalenessConfig):
-    """Is the configuration for live string display symbols."""
-
-    variant: Literal["string_display"] = "string_display"
-    stroke_color: color_.Color | None = None
-    text_color: color_.Color | None = None
-    tooltip: list[str] = Field(default_factory=list)
-    inline_size: float = 100
-    channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    level: text.Level = "h4"
-
-
-class SwitchElementConfig(ToggleSymbolConfig):
-    variant: Literal["switch"] = "switch"
-
-
-class TextBoxElementConfig(LabeledConfig):
-    """Is the configuration for text box annotation symbols."""
-
-    variant: Literal["text_box"] = "text_box"
-    text_color: color_.Color | None = None
-    width: float = 75
-    align: FlexAlignment = "center"
-    auto_fit_disabled: bool = False
-    level: text.Level = "p"
-    value: str = "Text box"
-
-
-class ValueElementConfig(LabeledConfig, NumericTelemConfig, StalenessConfig):
-    """Is the configuration for live telemetry value symbols."""
-
-    variant: Literal["value"] = "value"
-    position: spatial.XY | None = None
-    stroke_color: color_.Color | None = None
-    text_color: color_.Color | None = None
-    fill_color: color_.Color | None = None
-    tooltip: list[str] = Field(default_factory=list)
-    redline: color_.Scale = Field(default_factory=lambda: color_.Scale())
-    units: str = ""
-    inline_size: float = 70
-    level: text.Level = "h4"
-    location: spatial.LocationXY = Field(
-        default_factory=lambda: spatial.LocationXY(x="left", y="center")
-    )
-
-
-class AgitatorElementConfig(ToggleSymbolConfig):
-    variant: Literal["agitator"] = "agitator"
-
-
-class CrossBeamAgitatorElementConfig(ToggleSymbolConfig):
-    variant: Literal["cross_beam_agitator"] = "cross_beam_agitator"
-
-
-class FlatBladeAgitatorElementConfig(ToggleSymbolConfig):
-    variant: Literal["flat_blade_agitator"] = "flat_blade_agitator"
-
-
-class HeatExchangerGeneralElementConfig(StaticSymbolConfig):
-    variant: Literal["heat_exchanger_general"] = "heat_exchanger_general"
-
-
-class HeatExchangerMElementConfig(StaticSymbolConfig):
-    variant: Literal["heat_exchanger_m"] = "heat_exchanger_m"
-
-
-class HeatExchangerStraightTubeElementConfig(StaticSymbolConfig):
-    variant: Literal["heat_exchanger_straight_tube"] = "heat_exchanger_straight_tube"
-
-
-class HelicalAgitatorElementConfig(ToggleSymbolConfig):
-    variant: Literal["helical_agitator"] = "helical_agitator"
-
-
-class PaddleAgitatorElementConfig(ToggleSymbolConfig):
-    variant: Literal["paddle_agitator"] = "paddle_agitator"
-
-
-class PropellerAgitatorElementConfig(ToggleSymbolConfig):
-    variant: Literal["propeller_agitator"] = "propeller_agitator"
-
-
-class RotaryMixerElementConfig(ToggleSymbolConfig):
-    variant: Literal["rotary_mixer"] = "rotary_mixer"
-
-
-class StaticMixerElementConfig(StaticSymbolConfig):
-    variant: Literal["static_mixer"] = "static_mixer"
-
-
-class CavityPumpElementConfig(ToggleSymbolConfig):
-    variant: Literal["cavity_pump"] = "cavity_pump"
-
-
-class CentrifugalCompressorElementConfig(ToggleSymbolConfig):
-    variant: Literal["centrifugal_compressor"] = "centrifugal_compressor"
-
-
-class CompressorElementConfig(ToggleSymbolConfig):
-    variant: Literal["compressor"] = "compressor"
-
-
-class DiaphragmPumpElementConfig(ToggleSymbolConfig):
-    variant: Literal["diaphragm_pump"] = "diaphragm_pump"
-
-
-class EjectionPumpElementConfig(ToggleSymbolConfig):
-    variant: Literal["ejection_pump"] = "ejection_pump"
-
-
-class EjectorCompressorElementConfig(ToggleSymbolConfig):
-    variant: Literal["ejector_compressor"] = "ejector_compressor"
-
-
-class LiquidRingCompressorElementConfig(ToggleSymbolConfig):
-    variant: Literal["liquid_ring_compressor"] = "liquid_ring_compressor"
-
-
-class PistonPumpElementConfig(ToggleSymbolConfig):
-    variant: Literal["piston_pump"] = "piston_pump"
-
-
-class PumpElementConfig(ToggleSymbolConfig):
-    variant: Literal["pump"] = "pump"
-
-
-class RollerVaneCompressorElementConfig(ToggleSymbolConfig):
-    variant: Literal["roller_vane_compressor"] = "roller_vane_compressor"
-
-
-class ScrewPumpElementConfig(ToggleSymbolConfig):
-    variant: Literal["screw_pump"] = "screw_pump"
-
-
-class TurboCompressorElementConfig(ToggleSymbolConfig):
-    variant: Literal["turbo_compressor"] = "turbo_compressor"
-
-
-class VacuumPumpElementConfig(ToggleSymbolConfig):
-    variant: Literal["vacuum_pump"] = "vacuum_pump"
-
-
-class BurstDiscElementConfig(StaticSymbolConfig):
-    variant: Literal["burst_disc"] = "burst_disc"
-
-
-class FlameArrestorElementConfig(StaticSymbolConfig):
-    variant: Literal["flame_arrestor"] = "flame_arrestor"
-
-
-class FlameArrestorDetonationElementConfig(StaticSymbolConfig):
-    variant: Literal["flame_arrestor_detonation"] = "flame_arrestor_detonation"
-
-
-class FlameArrestorExplosionElementConfig(StaticSymbolConfig):
-    variant: Literal["flame_arrestor_explosion"] = "flame_arrestor_explosion"
-
-
-class FlameArrestorFireResElementConfig(StaticSymbolConfig):
-    variant: Literal["flame_arrestor_fire_res"] = "flame_arrestor_fire_res"
-
-
-class FlameArrestorFireResDetonationElementConfig(StaticSymbolConfig):
-    variant: Literal["flame_arrestor_fire_res_detonation"] = (
-        "flame_arrestor_fire_res_detonation"
-    )
-
-
-class IsoBurstDiscElementConfig(StaticSymbolConfig):
-    variant: Literal["iso_burst_disc"] = "iso_burst_disc"
-
-
-class AngledValveElementConfig(ToggleSymbolConfig):
-    variant: Literal["angled_valve"] = "angled_valve"
-
-
-class AngledReliefValveElementConfig(DummyToggleSymbolConfig):
-    variant: Literal["angled_relief_valve"] = "angled_relief_valve"
-
-
-class AngledSpringLoadedReliefValveElementConfig(DummyToggleSymbolConfig):
-    variant: Literal["angled_spring_loaded_relief_valve"] = (
-        "angled_spring_loaded_relief_valve"
-    )
-
-
-class BallValveElementConfig(ToggleSymbolConfig):
-    variant: Literal["ball_valve"] = "ball_valve"
-
-
-class BreatherValveElementConfig(DummyToggleSymbolConfig):
-    variant: Literal["breather_valve"] = "breather_valve"
-
-
-class ButterflyValveOneElementConfig(ToggleSymbolConfig):
-    variant: Literal["butterfly_valve_one"] = "butterfly_valve_one"
-
-
-class ButterflyValveTwoElementConfig(ToggleSymbolConfig):
-    variant: Literal["butterfly_valve_two"] = "butterfly_valve_two"
-
-
-class CheckValveElementConfig(StaticSymbolConfig):
-    variant: Literal["check_valve"] = "check_valve"
-
-
-class CheckValveWithArrowElementConfig(StaticSymbolConfig):
-    variant: Literal["check_valve_with_arrow"] = "check_valve_with_arrow"
-
-
-class ElectricRegulatorElementConfig(StaticSymbolConfig):
-    variant: Literal["electric_regulator"] = "electric_regulator"
-
-
-class ElectricRegulatorMotorizedElementConfig(StaticSymbolConfig):
-    variant: Literal["electric_regulator_motorized"] = "electric_regulator_motorized"
-
-
-class FourWayValveElementConfig(ToggleSymbolConfig):
-    variant: Literal["four_way_valve"] = "four_way_valve"
-
-
-class GateValveElementConfig(ToggleSymbolConfig):
-    variant: Literal["gate_valve"] = "gate_valve"
-
-
-class IsoCheckValveElementConfig(StaticSymbolConfig):
-    variant: Literal["iso_check_valve"] = "iso_check_valve"
-
-
-class ManualValveElementConfig(DummyToggleSymbolConfig):
-    variant: Literal["manual_valve"] = "manual_valve"
-
-
-class NeedleValveElementConfig(DummyToggleSymbolConfig):
-    variant: Literal["needle_valve"] = "needle_valve"
-
-
-class RegulatorElementConfig(StaticSymbolConfig):
-    variant: Literal["regulator"] = "regulator"
-
-
-class RegulatorManualElementConfig(StaticSymbolConfig):
-    variant: Literal["regulator_manual"] = "regulator_manual"
-
-
-class ReliefValveElementConfig(DummyToggleSymbolConfig):
-    variant: Literal["relief_valve"] = "relief_valve"
-
-
-class SolenoidValveElementConfig(ToggleSymbolConfig):
-    """Is the configuration for solenoid valve symbols."""
-
-    variant: Literal["solenoid_valve"] = "solenoid_valve"
-    normally_open: bool = False
-
-
-class SpringLoadedReliefValveElementConfig(DummyToggleSymbolConfig):
-    variant: Literal["spring_loaded_relief_valve"] = "spring_loaded_relief_valve"
-
-
-class ThreeWayValveElementConfig(ToggleSymbolConfig):
-    variant: Literal["three_way_valve"] = "three_way_valve"
-
-
-class ThreeWayBallValveElementConfig(ToggleSymbolConfig):
-    variant: Literal["three_way_ball_valve"] = "three_way_ball_valve"
-
-
-class ValveElementConfig(ToggleSymbolConfig):
-    variant: Literal["valve"] = "valve"
-
-
-class CrossJunctionElementConfig(StaticSymbolConfig):
-    variant: Literal["cross_junction"] = "cross_junction"
-
-
-class CylinderElementConfig(LabeledConfig, ScaledConfig):
-    """Is the configuration for cylinder vessel symbols."""
-
-    variant: Literal["cylinder"] = "cylinder"
-    dimensions: spatial.Dimensions = Field(
-        default_factory=lambda: spatial.Dimensions(width=66, height=181)
-    )
-    border_radius: border.Radius | None = None
-    stroke_color: color_.Color | None = None
-    fill_color: color_.Color | None = None
-
-
-class TankElementConfig(LabeledConfig):
-    """Is the configuration for tank vessel symbols."""
-
-    variant: Literal["tank"] = "tank"
-    channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    rolling_average: int | None = Field(default=None, ge=-2147483648, le=2147483647)
-    precision: float = 2
-    notation: notation_.Notation = "standard"
-    staleness_timeout: float = 5
-    staleness_color: color_.Color | None = None
-    bounds: spatial.Bounds = Field(
-        default_factory=lambda: spatial.Bounds(lower=0, upper=100)
-    )
-    level_color: color_.Color | None = None
-    axis_color: color_.Color | None = None
-    text_color: color_.Color | None = None
-    units: str = ""
-    level_hidden: bool = False
-    caret_side: spatial.OuterLocation = "right"
-    level: text.Level = "small"
-    position: spatial.XY | None = None
-    stroke_color: color_.Color | None = None
-    fill_color: color_.Color | None = None
-    dimensions: spatial.Dimensions = Field(
-        default_factory=lambda: spatial.Dimensions(width=125, height=200)
-    )
-    border_radius: border.Radius = Field(
-        default_factory=lambda: border.Radius(
-            top_left=spatial.XY(x=50, y=10),
-            top_right=spatial.XY(x=50, y=10),
-            bottom_left=spatial.XY(x=50, y=10),
-            bottom_right=spatial.XY(x=50, y=10),
-        )
-    )
-    caret_visible: bool = False
-    scale_visible: bool = False
-    side: spatial.OuterLocation = "left"
-
-
-class TJunctionElementConfig(StaticSymbolConfig):
-    variant: Literal["t_junction"] = "t_junction"
-
-
-class CustomActuatorElementConfig(ToggleConfig):
-    """Is the configuration for user-defined actuator symbols."""
-
-    variant: Literal["custom_actuator"] = "custom_actuator"
-    spec_key: str
-    state_overrides: list[symbol.State] = Field(default_factory=list)
-
-
-class CustomStaticElementConfig(LabeledConfig, ScaledConfig):
-    """Is the configuration for user-defined static symbols."""
-
-    variant: Literal["custom_static"] = "custom_static"
-    spec_key: str
-    state_overrides: list[symbol.State] = Field(default_factory=list)
-
-
-class GroupBoxElementConfig(BaseModel):
-    """Is the configuration for a group box, the symbol that bounds a set of grouped
-    symbols. Groups nest: a member may itself be a group.
-    """
-
-    variant: Literal["group_box"] = "group_box"
-    members: list[str] = Field(default_factory=list)
-    locked: bool = False
-
-
-class PipeElementConfig(SegmentedEdgeConfig):
     variant: Literal["pipe"] = "pipe"
 
 
-class ElectricElementConfig(SegmentedEdgeConfig):
+class ElectricEdgeConfig(SegmentedEdgeConfig):
+    """Is the configuration for electrical edges."""
+
     variant: Literal["electric"] = "electric"
 
 
-class SecondaryElementConfig(SegmentedEdgeConfig):
-    variant: Literal["secondary"] = "secondary"
+class JacketedEdgeConfig(SegmentedEdgeConfig):
+    """Is the configuration for jacketed edges."""
 
-
-class JacketedElementConfig(SegmentedEdgeConfig):
     variant: Literal["jacketed"] = "jacketed"
 
 
-class HydraulicElementConfig(SegmentedEdgeConfig):
+class HydraulicEdgeConfig(SegmentedEdgeConfig):
+    """Is the configuration for hydraulic edges."""
+
     variant: Literal["hydraulic"] = "hydraulic"
 
 
-class PneumaticElementConfig(SegmentedEdgeConfig):
+class PneumaticEdgeConfig(SegmentedEdgeConfig):
+    """Is the configuration for pneumatic edges."""
+
     variant: Literal["pneumatic"] = "pneumatic"
 
 
-class DataElementConfig(SegmentedEdgeConfig):
+class DataEdgeConfig(SegmentedEdgeConfig):
+    """Is the configuration for data edges."""
+
     variant: Literal["data"] = "data"
 
 
-# Is the per-element configuration stored in the schematic configs map: a node
-# config or an edge config, discriminated by variant.
-ElementConfig = Annotated[
-    CapElementConfig
-    | FilterElementConfig
-    | FlowStraightenerElementConfig
-    | HeaterElementElementConfig
-    | IsoCapElementConfig
-    | IsoFilterElementConfig
-    | NozzleElementConfig
-    | OrificeElementConfig
-    | OrificePlateElementConfig
-    | StrainerElementConfig
-    | StrainerConeElementConfig
-    | ThrusterElementConfig
-    | VentElementConfig
-    | FlowmeterGeneralElementConfig
-    | FlowmeterElectromagneticElementConfig
-    | FlowmeterVariableAreaElementConfig
-    | FlowmeterCoriolisElementConfig
-    | FlowmeterNozzleElementConfig
-    | FlowmeterVenturiElementConfig
-    | FlowmeterRingPistonElementConfig
-    | FlowmeterPositiveDisplacementElementConfig
-    | FlowmeterTurbineElementConfig
-    | FlowmeterPulseElementConfig
-    | FlowmeterFloatSensorElementConfig
-    | FlowmeterOrificeElementConfig
-    | BoxElementConfig
-    | ButtonElementConfig
-    | CircleElementConfig
-    | GaugeElementConfig
-    | InputElementConfig
-    | LightElementConfig
-    | LineElementConfig
-    | OffPageReferenceElementConfig
-    | PolygonElementConfig
-    | SelectElementConfig
-    | ScaleElementConfig
-    | SetpointElementConfig
-    | StateIndicatorElementConfig
-    | StringDisplayElementConfig
-    | SwitchElementConfig
-    | TextBoxElementConfig
-    | ValueElementConfig
-    | AgitatorElementConfig
-    | CrossBeamAgitatorElementConfig
-    | FlatBladeAgitatorElementConfig
-    | HeatExchangerGeneralElementConfig
-    | HeatExchangerMElementConfig
-    | HeatExchangerStraightTubeElementConfig
-    | HelicalAgitatorElementConfig
-    | PaddleAgitatorElementConfig
-    | PropellerAgitatorElementConfig
-    | RotaryMixerElementConfig
-    | StaticMixerElementConfig
-    | CavityPumpElementConfig
-    | CentrifugalCompressorElementConfig
-    | CompressorElementConfig
-    | DiaphragmPumpElementConfig
-    | EjectionPumpElementConfig
-    | EjectorCompressorElementConfig
-    | LiquidRingCompressorElementConfig
-    | PistonPumpElementConfig
-    | PumpElementConfig
-    | RollerVaneCompressorElementConfig
-    | ScrewPumpElementConfig
-    | TurboCompressorElementConfig
-    | VacuumPumpElementConfig
-    | BurstDiscElementConfig
-    | FlameArrestorElementConfig
-    | FlameArrestorDetonationElementConfig
-    | FlameArrestorExplosionElementConfig
-    | FlameArrestorFireResElementConfig
-    | FlameArrestorFireResDetonationElementConfig
-    | IsoBurstDiscElementConfig
-    | AngledValveElementConfig
-    | AngledReliefValveElementConfig
-    | AngledSpringLoadedReliefValveElementConfig
-    | BallValveElementConfig
-    | BreatherValveElementConfig
-    | ButterflyValveOneElementConfig
-    | ButterflyValveTwoElementConfig
-    | CheckValveElementConfig
-    | CheckValveWithArrowElementConfig
-    | ElectricRegulatorElementConfig
-    | ElectricRegulatorMotorizedElementConfig
-    | FourWayValveElementConfig
-    | GateValveElementConfig
-    | IsoCheckValveElementConfig
-    | ManualValveElementConfig
-    | NeedleValveElementConfig
-    | RegulatorElementConfig
-    | RegulatorManualElementConfig
-    | ReliefValveElementConfig
-    | SolenoidValveElementConfig
-    | SpringLoadedReliefValveElementConfig
-    | ThreeWayValveElementConfig
-    | ThreeWayBallValveElementConfig
-    | ValveElementConfig
-    | CrossJunctionElementConfig
-    | CylinderElementConfig
-    | TankElementConfig
-    | TJunctionElementConfig
-    | CustomActuatorElementConfig
-    | CustomStaticElementConfig
-    | GroupBoxElementConfig
-    | PipeElementConfig
-    | ElectricElementConfig
-    | SecondaryElementConfig
-    | JacketedElementConfig
-    | HydraulicElementConfig
-    | PneumaticElementConfig
-    | DataElementConfig,
+class ConnectionEdgeConfig(SegmentedEdgeConfig):
+    """Is the configuration for connection edges, the thin plain lines that join an
+    instrument to the process it measures.
+    """
+
+    variant: Literal["connection"] = "connection"
+
+
+class HoseEdgeConfig(SegmentedEdgeConfig):
+    """Is the configuration for hose edges, flexible lines that carry fluid."""
+
+    variant: Literal["hose"] = "hose"
+
+
+class CapillaryEdgeConfig(SegmentedEdgeConfig):
+    """Is the configuration for capillary edges, the filled tubes that join a remote
+    seal or thermal bulb to its instrument.
+    """
+
+    variant: Literal["capillary"] = "capillary"
+
+
+# Is the configuration of one edge. The variant selects the visual style of the
+# connection.
+EdgeConfig = Annotated[
+    PipeEdgeConfig
+    | ElectricEdgeConfig
+    | JacketedEdgeConfig
+    | HydraulicEdgeConfig
+    | PneumaticEdgeConfig
+    | DataEdgeConfig
+    | ConnectionEdgeConfig
+    | HoseEdgeConfig
+    | CapillaryEdgeConfig,
     Field(discriminator="variant"),
 ]
+
+
+class Node(BaseModel):
+    """Is a diagram node representing a symbol in the schematic.
+
+    Attributes:
+        key: Is the key of the node, unique among the nodes and edges of the schematic.
+        position: Is the top-left position of the node.
+        z_index: Is the level the node draws at. Nodes at 0 and above draw over the
+            edges, group boxes draw at -1, and nodes at -2 and below draw under the
+            edges. Higher values draw above lower values.
+        config: Is the symbol the node draws and its settings.
+        parent: Is the key of the group box node that contains the node. Absent when the
+            node is at the top level.
+        locked: Is true when the node stays in place. A locked group box also holds its
+            members in place.
+    """
+
+    key: str
+    position: spatial.XY
+    z_index: int = Field(default=0, ge=-32768, le=32767)
+    config: NodeConfig
+    parent: str | None = None
+    locked: bool = False
+
+
+class Edge(BaseModel):
+    """Is a connection between two nodes in the schematic.
+
+    Attributes:
+        key: Is the key of the edge, unique among the nodes and edges of the schematic.
+        source: Is the source endpoint of the edge.
+        target: Is the target endpoint of the edge.
+        z_index: Is the stacking rank of the edge among the other edges. Where two edges
+            cross, the edge of higher rank passes over. Between edges of equal rank, the
+            wider edge passes over, then the flatter one.
+        config: Is the style of the connection and the path it traces.
+    """
+
+    key: str
+    source: Handle
+    target: Handle
+    z_index: int = Field(default=0, ge=-32768, le=32767)
+    config: EdgeConfig
 
 
 class Schematic(BaseModel):
@@ -2002,27 +894,18 @@ class Schematic(BaseModel):
     Attributes:
         key: Is the unique identifier for this schematic.
         name: Is a human-readable name for the schematic.
-        snapshot: Is true if this schematic is an immutable snapshot copy.
         nodes: Contains all diagram nodes in the schematic.
         edges: Contains all connections between nodes.
-        configs: Contains per-element configuration keyed by node or edge key. The
-            variant of each value selects the symbol or edge style it configures.
         group: Is the group the schematic sits in, if any.
-        project: Is the project that owns the schematic, if any. Exactly one of project
-            and range is set.
-        range: Is the range that owns the schematic, if any. Exactly one of project and
-            range is set.
+        project: Is the project that holds the schematic.
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str
-    snapshot: bool = False
+    name: str = Field(min_length=1)
     nodes: list[Node] = Field(default_factory=list)
     edges: list[Edge] = Field(default_factory=list)
-    configs: dict[str, ElementConfig] = Field(default_factory=dict)
     group: group_.Key | None = None
     project: project_.Key | None = None
-    range: ranger.Key | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -2034,9 +917,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         schematics: Are the schematics the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     schematics: list[Schematic] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

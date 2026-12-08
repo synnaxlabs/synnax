@@ -14,32 +14,10 @@ from __future__ import annotations
 from typing import Annotated, Literal, override as _override
 from uuid import uuid4
 
-from pydantic import BaseModel, Field, JsonValue
+from pydantic import BaseModel, Field
 
-from synnax import channel as channel_, device as device_, task
-from x import telem
-
-TIME_FORMAT_ISO8601: Literal["iso8601"] = "iso8601"
-
-TIME_FORMAT_UNIX_SEC: Literal["unix_sec"] = "unix_sec"
-
-TIME_FORMAT_UNIX_MS: Literal["unix_ms"] = "unix_ms"
-
-TIME_FORMAT_UNIX_US: Literal["unix_us"] = "unix_us"
-
-TIME_FORMAT_UNIX_NS: Literal["unix_ns"] = "unix_ns"
-
-
-TimeFormat = Literal["iso8601", "unix_sec", "unix_ms", "unix_us", "unix_ns"]
-
-JSON_TYPE_NUMBER: Literal["number"] = "number"
-
-JSON_TYPE_STRING: Literal["string"] = "string"
-
-JSON_TYPE_BOOLEAN: Literal["boolean"] = "boolean"
-
-
-JSONType = Literal["number", "string", "boolean"]
+from synnax import channel as channel_, device as device_, icd as icd_, task
+from x import control, telem
 
 SPARKPLUG_DATA_TYPE_INT8: Literal["int8"] = "int8"
 
@@ -93,26 +71,6 @@ QO_S_EXACTLY_ONCE: Literal["exactly_once"] = "exactly_once"
 
 QoS = Literal["at_most_once", "at_least_once", "exactly_once"]
 
-GENERATOR_TYPE_UUID: Literal["uuid"] = "uuid"
-
-GENERATOR_TYPE_TIMESTAMP: Literal["timestamp"] = "timestamp"
-
-
-GeneratorType = Literal["uuid", "timestamp"]
-
-
-class EnumEntry(BaseModel):
-    """Maps a string label in a JSON payload to a numeric channel value for enum-style
-    parsing (e.g. "ON" -> 1, "OFF" -> 0).
-
-    Attributes:
-        label: Is the string label in the JSON payload.
-        value: Is the numeric channel value the label maps to.
-    """
-
-    label: str = ""
-    value: float = 0
-
 
 class BaseReadEntry(BaseModel):
     """Carries the fields every read entry shares.
@@ -124,22 +82,6 @@ class BaseReadEntry(BaseModel):
 
     key: str = Field(default_factory=lambda: str(uuid4()))
     disabled: bool = False
-
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
-
-
-class BaseWriteField(BaseModel):
-    """Carries the fields every write payload field shares.
-
-    Attributes:
-        key: Uniquely identifies the field within the target.
-        pointer: Is the JSON Pointer where the value is placed in the payload.
-    """
-
-    key: str = Field(default_factory=lambda: str(uuid4()))
-    pointer: str = ""
 
     @_override
     def __hash__(self) -> int:
@@ -199,119 +141,15 @@ class EdgeTag(BaseModel):
         return hash(self.key)
 
 
-class ReadField(BaseModel):
-    """Is a single value extracted from the JSON payload of a topic.
-
-    Attributes:
-        key: Uniquely identifies the field within the entry.
-        name: Is the human-readable field name.
-        disabled: Is true when the field is excluded from the task.
-        channel: Is the Synnax channel the extracted value is written to.
-        pointer: Is the JSON Pointer to the value within the payload. An empty pointer
-            takes the whole payload.
-        data_type: Is the data type of the extracted value.
-        time_format: Is the encoding of the JSON value when the target channel holds
-            timestamps. Required for timestamp channels.
-        enum_values: Maps string labels in the payload to numeric channel values.
-    """
-
-    key: str = Field(default_factory=lambda: str(uuid4()))
-    name: str = ""
-    disabled: bool = False
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    pointer: str = ""
-    data_type: telem.DataType = telem.DataType("float64")
-    time_format: TimeFormat | None = None
-    enum_values: list[EnumEntry] = Field(default_factory=list)
-
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
-
-
-class ChannelField(BaseModel):
-    """Is the command channel value placed into the payload of a target.
-
-    Attributes:
-        pointer: Is the JSON Pointer where the channel value is placed in the payload.
-            An empty pointer sends the bare value as the entire payload, in which case
-            the target may not declare any additional fields.
-        json_type: Is the JSON type the channel value is serialized as.
-        channel: Is the Synnax command channel that triggers the publish.
-        name: Is the human-readable name of the command channel.
-        data_type: Is the data type of the command channel.
-        time_format: Is the output encoding when the command channel holds timestamps.
-            An unset format is ISO 8601.
-        enum_values: Maps numeric channel values to string labels. Only valid when
-            json_type is 'string'.
-    """
-
-    pointer: str = ""
-    json_type: JSONType = "number"
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    name: str = ""
-    data_type: telem.DataType = telem.DataType("float64")
-    time_format: TimeFormat | None = None
-    enum_values: list[EnumEntry] = Field(default_factory=list)
-
-
-class StaticWriteField(BaseWriteField):
-    """Places a fixed value in the payload."""
-
-    type: Literal["static"] = "static"
-    json_type: JSONType = "number"
-    value: JsonValue
-
-
-class GeneratedWriteField(BaseWriteField):
-    """Places a freshly generated UUID or timestamp in the payload."""
-
-    type: Literal["generated"] = "generated"
-    generator: GeneratorType = "uuid"
-    time_format: TimeFormat | None = None
-
-
-# Is an additional payload field on a plain write target. The type field selects
-# whether the value is fixed or generated per publish.
-WriteField = Annotated[
-    StaticWriteField | GeneratedWriteField,
-    Field(discriminator="type"),
-]
-
-
-class EdgeConfig(task.StartConfig):
-    """Configures a Sparkplug B edge node task, which publishes Synnax channels as the
-    tags of one edge node and writes inbound tag commands to Synnax channels.
-
-    Attributes:
-        device: Is the key of the broker device to publish to.
-        group: Is the Sparkplug group ID of the edge node.
-        edge_node: Is the Sparkplug edge node ID.
-        authority: Is the control authority, from 0 to 255, of the writes that inbound
-            tag commands make.
-        tags: Contains the tags the edge node publishes.
-    """
-
-    device: device_.Key = ""
-    group: str = ""
-    edge_node: str = ""
-    authority: int = Field(default=0, ge=0, le=255)
-    tags: list[EdgeTag] = Field(default_factory=list)
-
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
-
-
 class PlainReadEntry(BaseReadEntry):
-    """Reads JSON payloads from one topic."""
+    """Reads the JSON payloads of one topic as the messages of an ICD."""
 
     type: Literal["plain"] = "plain"
     topic: str = ""
     qos: QoS = "at_most_once"
     retained_ignored: bool = False
-    fields: list[ReadField] = Field(default_factory=list)
-    index: str = ""
+    icd: icd_.Key
+    messages: list[icd_.ReadMessage] = Field(default_factory=list)
 
 
 class SparkplugReadEntry(BaseReadEntry):
@@ -336,14 +174,14 @@ ReadEntry = Annotated[
 
 
 class PlainWriteTarget(BaseWriteTarget):
-    """Publishes a JSON payload to one topic."""
+    """Publishes the JSON, text, or binary payloads of one ICD message to one topic."""
 
     type: Literal["plain"] = "plain"
     topic: str = ""
     qos: QoS = "at_least_once"
     retained: bool = False
-    channel: ChannelField = Field(default_factory=lambda: ChannelField())
-    fields: list[WriteField] = Field(default_factory=list)
+    icd: icd_.Key
+    message: icd_.WriteMessage
 
 
 class SparkplugWriteTarget(BaseWriteTarget):
@@ -360,11 +198,35 @@ class SparkplugWriteTarget(BaseWriteTarget):
 
 
 # Is a single destination of an MQTT write task. The type field selects a plain
-# topic with a JSON payload or a Sparkplug B tag command.
+# topic that publishes an ICD message or a Sparkplug B tag command.
 WriteTarget = Annotated[
     PlainWriteTarget | SparkplugWriteTarget,
     Field(discriminator="type"),
 ]
+
+
+class EdgeConfig(task.StartConfig):
+    """Configures a Sparkplug B edge node task, which publishes Synnax channels as the
+    tags of one edge node and writes inbound tag commands to Synnax channels.
+
+    Attributes:
+        device: Is the key of the broker device to publish to.
+        group: Is the Sparkplug group ID of the edge node.
+        edge_node: Is the Sparkplug edge node ID.
+        authority: Is the control authority, from 0 to 255, of the writes that inbound
+            tag commands make.
+        tags: Contains the tags the edge node publishes.
+    """
+
+    device: device_.Key = ""
+    group: str = ""
+    edge_node: str = ""
+    authority: control.Authority = Field(default=control.Authority(0), ge=0, le=255)
+    tags: list[EdgeTag] = Field(default_factory=list)
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
 
 
 class ReadConfig(task.PersistConfig):

@@ -7,18 +7,24 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import http.client
+import io
+import json
 import sys
 import urllib.parse
+import urllib.request
 from email.message import Message
 from typing import Any
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 import pytest
 
 import wait_for_turn
-from wait_for_turn import GATE, INTEGRATION, GitHub, Http, Transient
+from wait_for_turn import GitHub, Http, Transient
 
-CONSOLE = "integration / Test (windows) / console"
+INTEGRATION = "Integration"
+GATE = "Integration / Wait for turn"
+CONSOLE = "Integration / Test (ubuntu) / console"
 
 
 def entry(position: int, *, sha: str, state: str = "AWAITING_CHECKS") -> dict[str, Any]:
@@ -116,6 +122,28 @@ class TestReady:
         api.set_job("a", name=GATE, status="completed", conclusion="cancelled")
         assert wait_for_turn.ready(github(api), sha="b", slots=0)
 
+    def test_should_hold_a_group_behind_one_that_runs_the_old_job_names(
+        self,
+    ) -> None:
+        api = FakeAPI([entry(1, sha="a"), entry(2, sha="b")])
+        api.set_job(
+            "a",
+            name="integration / Wait for turn",
+            status="completed",
+            conclusion="success",
+        )
+        api.set_job("a", name="integration / Test (ubuntu) / console", status="pending")
+        assert not wait_for_turn.ready(github(api), sha="b", slots=0)
+        api.set_job("a", name="integration / Test (ubuntu) / console", status="queued")
+        assert wait_for_turn.ready(github(api), sha="b", slots=0)
+
+    def test_should_admit_a_group_behind_one_with_no_old_integration_job(
+        self,
+    ) -> None:
+        api = FakeAPI([entry(1, sha="a"), entry(2, sha="b")])
+        api.set_job("a", name="integration", status="completed", conclusion="skipped")
+        assert wait_for_turn.ready(github(api), sha="b", slots=0)
+
     def test_should_admit_a_group_behind_one_with_no_integration_suite(self) -> None:
         api = FakeAPI([entry(1, sha="a"), entry(2, sha="b")])
         api.set_job("a", name=INTEGRATION, status="completed", conclusion="skipped")
@@ -184,6 +212,34 @@ class TestWait:
         wait_for_turn.wait(github(api), sha="a", slots=1, sleep=sleeps.append)
         assert sleeps == [60, 120]
 
+    def test_should_keep_waiting_after_a_server_error_and_a_broken_read(
+        self,
+    ) -> None:
+        api = FakeAPI([entry(1, sha="a"), entry(2, sha="b")])
+        api.pass_gate("a")
+        failures: list[Exception] = [
+            HTTPError("url", 502, "Bad Gateway", Message(), None),
+            http.client.IncompleteRead(b"", 298067),
+        ]
+
+        class Response(io.BytesIO):
+            def read(self, *args: Any) -> bytes:
+                if failures:
+                    raise failures.pop(0)
+                return super().read(*args)
+
+        def urlopen(req: urllib.request.Request, **_: object) -> Response:
+            if failures and isinstance(failures[0], HTTPError):
+                raise failures.pop(0)
+            body: dict[str, Any] | None = {} if req.data is not None else None
+            return Response(json.dumps(api(req.full_url, body)).encode())
+
+        request = Http(token="token", urlopen=urlopen)
+        gh = GitHub(repository="synnaxlabs/synnax", request=request)
+        sleeps: list[float] = []
+        wait_for_turn.wait(gh, sha="b", slots=0, sleep=sleeps.append)
+        assert sleeps == [60, 120]
+
     def test_should_raise_an_error_that_is_not_transient(self) -> None:
         api = FakeAPI([entry(1, sha="a")])
         api.failures = [HTTPError("url", 401, "Unauthorized", Message(), None)]
@@ -215,12 +271,67 @@ class TestHttp:
         with pytest.raises(Transient):
             Http(token="token", urlopen=urlopen)("https://api.github.com", None)
 
-    def test_should_raise_a_forbidden_error_that_is_not_a_rate_limit(self) -> None:
+    @pytest.mark.parametrize("code", [401, 403, 404, 422])
+    def test_should_raise_a_client_error_that_is_not_a_rate_limit(
+        self, code: int
+    ) -> None:
         def urlopen(*_: object, **__: object) -> None:
-            raise HTTPError("url", 403, "Forbidden", Message(), None)
+            raise HTTPError("url", code, "error", Message(), None)
 
         with pytest.raises(HTTPError):
             Http(token="token", urlopen=urlopen)("https://api.github.com", None)
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            URLError("Name or service not known"),
+            TimeoutError("timed out"),
+            ConnectionResetError("Connection reset by peer"),
+            http.client.RemoteDisconnected("Remote end closed connection"),
+        ],
+    )
+    def test_should_treat_a_failed_connection_as_transient(
+        self, error: Exception
+    ) -> None:
+        def urlopen(*_: object, **__: object) -> None:
+            raise error
+
+        with pytest.raises(Transient, match="network error"):
+            Http(token="token", urlopen=urlopen)("https://api.github.com", None)
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            http.client.IncompleteRead(b"", 298067),
+            ConnectionResetError("Connection reset by peer"),
+        ],
+    )
+    def test_should_treat_a_body_that_ends_early_as_transient(
+        self, error: Exception
+    ) -> None:
+        class Response(io.BytesIO):
+            def read(self, *_: object) -> bytes:
+                raise error
+
+        def urlopen(*_: object, **__: object) -> Response:
+            return Response()
+
+        with pytest.raises(Transient, match="network error"):
+            Http(token="token", urlopen=urlopen)("https://api.github.com", None)
+
+    def test_should_treat_a_truncated_body_as_transient(self) -> None:
+        def urlopen(*_: object, **__: object) -> io.BytesIO:
+            return io.BytesIO(b'{"jobs": [')
+
+        with pytest.raises(Transient, match="network error"):
+            Http(token="token", urlopen=urlopen)("https://api.github.com", None)
+
+    def test_should_decode_a_full_body(self) -> None:
+        def urlopen(*_: object, **__: object) -> io.BytesIO:
+            return io.BytesIO(b'{"jobs": []}')
+
+        resp = Http(token="token", urlopen=urlopen)("https://api.github.com", None)
+        assert resp == {"jobs": []}
 
 
 class TestMain:

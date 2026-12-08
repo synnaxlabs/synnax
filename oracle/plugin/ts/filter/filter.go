@@ -22,6 +22,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/domain/doc"
+	refdomain "github.com/synnaxlabs/oracle/domain/ref"
 	"github.com/synnaxlabs/oracle/paths"
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/domain"
@@ -35,12 +36,12 @@ import (
 
 // Options configures the ts/filter plugin.
 type Options struct {
-	// FileNamePattern is the basename written for each output package.
-	FileNamePattern string
+	// FilenamePattern is the basename written for each output package.
+	FilenamePattern string
 }
 
 // DefaultOptions returns the default plugin options.
-func DefaultOptions() Options { return Options{FileNamePattern: "where.gen.ts"} }
+func DefaultOptions() Options { return Options{FilenamePattern: "where.gen.ts"} }
 
 // Plugin generates the TypeScript matcher of each filter definition.
 type Plugin struct {
@@ -63,7 +64,10 @@ func (p *Plugin) Requires() []string { return []string{"ts/types"} }
 // Generate emits a where.gen.ts next to each filter definition with a TypeScript
 // output. A filter in a version file gets none.
 func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
-	req = req.OmitFields("ts")
+	req, err := tstypes.Request(req)
+	if err != nil {
+		return nil, err
+	}
 	resp := &plugin.Response{}
 	for _, typ := range req.Resolutions.StructTypes() {
 		if typ.Filter == nil || output.IsOmitted(typ, "ts") {
@@ -81,7 +85,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			return nil, err
 		}
 		resp.Files = append(resp.Files, plugin.File{
-			Path:    outputPath + "/" + p.Options.FileNamePattern,
+			Path:    outputPath + "/" + p.Options.FilenamePattern,
 			Content: content,
 		})
 	}
@@ -125,7 +129,6 @@ type templateData struct {
 	Orders []orderData
 	// KeyCompare is the function that orders two record keys.
 	KeyCompare string
-	sorts      []resolution.Sort
 }
 
 // listFields returns the wire names of the fields that a bare line, a filter, a
@@ -134,7 +137,7 @@ func listFields(fields, lines []resolution.Field) []string {
 	return lo.FilterMap(fields, func(f resolution.Field, _ int) (string, bool) {
 		read := domain.HasDomainFromField(f, "filter") ||
 			domain.HasDomainFromField(f, "search") ||
-			domain.HasDomainFromField(f, "ref") ||
+			refdomain.Declares(f) ||
 			domain.HasExprFromField(f, "index", "sorted") ||
 			lo.ContainsBy(lines, func(l resolution.Field) bool {
 				return !l.HasType() && l.Name == f.Name
@@ -161,6 +164,8 @@ type lineData struct {
 	Check string
 	// Field is the record field a bare line reads.
 	Field string
+	// Optional is true when the record field can be absent, which no operator matches.
+	Optional bool
 	// Regex is true when the line's operator has a regex, which only the Core checks.
 	Regex bool
 	// Input is the Zod schema that reads the line from a partial record.
@@ -179,218 +184,65 @@ func generateFile(
 	outputPath string,
 	req *plugin.Request,
 ) ([]byte, error) {
-	table := req.Resolutions
-	fail := func(format string, args ...any) ([]byte, error) {
-		return nil, errors.Newf(
-			"filter %s: "+format,
-			append([]any{where.QualifiedName}, args...)...,
-		)
+	data, err := buildData(where, outputPath, req)
+	if err != nil {
+		return nil, errors.Wrapf(err, "filter %s", where.QualifiedName)
 	}
-	// The cache holds the records the response returns, so bare lines read those.
-	response, ok := table.Get(where.Filter.Response)
-	if !ok {
-		return fail("has no derived retrieve response")
+	var buf bytes.Buffer
+	if err := fileTemplate.Execute(&buf, data); err != nil {
+		return nil, err
 	}
-	elem := response.Form.(resolution.StructForm).Fields[0].Type.TypeArgs[0]
-	record, _, ok := resolution.Dealias(elem, table)
-	if !ok {
-		return fail("unknown response type %s", elem.Name)
-	}
-	// The matcher names the record with no type arguments, as the client cache does.
-	if tp, ok := lo.Find(
-		resolution.TypeParams(record.Form),
-		func(tp resolution.TypeParam) bool { return !tp.Optional && !tp.HasDefault() },
-	); ok {
-		return fail(
-			"the type parameter %s of %s needs a default, since the matcher names %s "+
-				"with no type arguments",
-			tp.Name,
-			record.Name,
-			record.Name,
-		)
-	}
-	fields, ok := resolution.RecordFields(record, table)
-	if !ok {
-		return fail("the response type %s must be a struct or a union", record.Name)
-	}
+	return buf.Bytes(), nil
+}
 
+func buildData(
+	where resolution.Type,
+	outputPath string,
+	req *plugin.Request,
+) (templateData, error) {
+	table := req.Resolutions
+	record, fields, err := cachedRecord(where, table)
+	if err != nil {
+		return templateData{}, err
+	}
 	data := templateData{
 		Manager: imports.NewManager(),
 		Record:  domain.GetName(record, "ts"),
 	}
-	fp := &tstypes.FieldProcessor{
-		Imports:    data.Manager,
-		Namespace:  where.Namespace,
-		OutputPath: outputPath,
-		Request:    req,
+	lb := lineBuilder{
+		where:  where,
+		table:  table,
+		record: record,
+		fields: fields,
+		fp: &tstypes.FieldProcessor{
+			Imports:    data.Manager,
+			Namespace:  where.Namespace,
+			OutputPath: outputPath,
+			Request:    req,
+		},
 	}
-	// zodOf returns the Zod schema of a plain, required value of ref.
-	zodOf := func(ref resolution.TypeRef) string {
-		fp.CollectTypeImports(&ref)
-		return fp.ProcessField(resolution.Field{Type: ref}, where).ZodType
-	}
-	form := where.Form.(resolution.StructForm)
-	var key *resolution.TypeRef
-	named := false
-	for _, line := range where.Filter.Lines {
-		field := lo.Must(form.Field(line.Name))
-		ld := lineData{Name: tstypes.FieldName(line.Name), Doc: doc.Get(field.Domains)}
-		if line.HasType() {
-			ld.Input = zodOf(field.Type)
-			if field.Type.Name == "Array" && field.Type.ArraySize == nil {
-				ld.Input = "filter.listInputZ(" + zodOf(field.Type.TypeArgs[0]) + ")"
-			}
-		} else {
-			recordField, ok := lo.Find(fields, func(f resolution.Field) bool {
-				return f.Name == line.Name
-			})
-			if !ok {
-				return fail(
-					"the bare line %s names no field of %s, which the cache holds",
-					line.Name,
-					record.Name,
-				)
-			}
-			opRef := field.Type
-			op, ok := table.Get(opRef.Name)
-			if !ok {
-				return fail(
-					"line %s has the unknown operator %s",
-					line.Name,
-					opRef.Name,
-				)
-			}
-			opForm, ok := op.Form.(resolution.StructForm)
-			if !ok {
-				return fail(
-					"line %s: the operator %s is not a struct",
-					line.Name,
-					op.Name,
-				)
-			}
-			known, isOperator := resolution.OperatorMembers(op.QualifiedName)
-			ld.Check, ok = checks[op.QualifiedName]
-			if !ok || !isOperator {
-				return fail(
-					"line %s: ts/filter has no check for the operator %s",
-					line.Name,
-					op.QualifiedName,
-				)
-			}
-			ms := lo.Map(opForm.Fields, func(f resolution.Field, _ int) string {
-				return f.Name
-			})
-			for _, m := range ms {
-				if !lo.Contains(known, m) {
-					return fail(
-						"line %s: ts/filter cannot check the member %s of %s",
-						line.Name,
-						m,
-						op.Name,
-					)
-				}
-			}
-			ld.Field = tstypes.FieldName(recordField.Name)
-			ld.Regex = lo.Contains(ms, "regex")
-			ld.Input = "filter." + inputs[op.QualifiedName]
-			if len(opRef.TypeArgs) == 1 {
-				ld.Input += "(" + zodOf(opRef.TypeArgs[0]) + ")"
-			}
-			switch {
-			case line.Name == "key" && len(opRef.TypeArgs) == 1:
-				key = &opRef.TypeArgs[0]
-			case line.Name == "name" && op.QualifiedName == resolution.OperatorString:
-				named = true
-			}
-		}
-		data.Lines = append(data.Lines, ld)
+	key, named, err := lb.addLines(&data)
+	if err != nil {
+		return templateData{}, err
 	}
 	// A name could look like a free-text key, so a name needs another key type.
 	if key != nil && named && resolution.PrimitiveBase(*key, table) != "string" {
-		data.ShortcutKey = zodOf(*key)
+		data.ShortcutKey = lb.zodOf(*key)
 	}
-
 	// The analyzer derives a Cursor for a target with a key, and its sorts from the
 	// target's marks.
 	if cursor, ok := table.Get(where.Namespace + ".Cursor"); ok {
-		target, _, _ := resolution.Dealias(where.Filter.Target, table)
-		targetFields, _ := resolution.RecordFields(target, table)
-		sorts, err := resolution.Sorts(targetFields, table)
-		if err != nil {
-			return fail("%v", err)
+		if err := addCursor(
+			&data,
+			where,
+			cursor,
+			record,
+			fields,
+			outputPath,
+			table,
+		); err != nil {
+			return templateData{}, err
 		}
-		for _, sort := range sorts {
-			if !lo.ContainsBy(fields, func(f resolution.Field) bool {
-				return f.Name == sort.Path[0].Name
-			}) {
-				return fail(
-					"%s sorts by %s, which the cache's %s does not hold",
-					target.Name,
-					sort.Path[0].Name,
-					record.Name,
-				)
-			}
-		}
-		keyField := lo.Must(cursor.Form.(resolution.StructForm).Field("key"))
-		switch keyType := resolution.PrimitiveBase(keyField.Type, table); {
-		case keyType == "string":
-			data.KeyCompare = "compare.codePoints"
-		case keyType == "uuid":
-			data.KeyCompare = "compare.uuids"
-		case resolution.IsNumberPrimitive(keyType):
-			data.KeyCompare = "compareNumbers"
-		default:
-			return fail("cannot order the %s key of %s", keyType, record.Name)
-		}
-		data.Cursor = true
-		// Only a type that changes through actions needs them: a patch names the field.
-		if len(target.Actions()) > 0 {
-			data.ListFields = listFields(targetFields, where.Filter.Lines)
-		}
-		data.AddImport(
-			tspaths.CalculateImport(outputPath, "x/ts/src/compare"),
-			"compare",
-		)
-		data.AddImport(
-			tspaths.CalculateImport(outputPath, outputPath)+"/types.gen",
-			"Cursor",
-		)
-		if len(sorts) > 0 {
-			data.AddImport(
-				tspaths.CalculateImport(outputPath, outputPath)+"/types.gen",
-				"Order",
-			)
-			data.AddImport(
-				tspaths.CalculateImport(outputPath, outputPath)+"/types.gen",
-				"OrderField",
-			)
-		}
-		data.sorts = sorts
-	}
-	for _, sort := range data.sorts {
-		od := orderData{
-			Name:   sort.Name,
-			Cursor: tstypes.FieldName(sort.Name),
-			Access: strings.Join(
-				lo.Map(sort.Path, func(f resolution.Field, _ int) string {
-					return tstypes.FieldName(f.Name)
-				}),
-				".",
-			),
-		}
-		switch {
-		case sort.Textual:
-			od.Compare = "compare.text"
-		case sort.Type.Name == "telem.TimeStamp":
-			od.Compare = "telem.TimeStamp.sort"
-			data.AddImport(
-				tspaths.CalculateImport(outputPath, "x/ts/src/telem"),
-				"telem",
-			)
-		default:
-			od.Compare = "compareNumbers"
-		}
-		data.Orders = append(data.Orders, od)
 	}
 
 	data.AddImport("zod", "z")
@@ -403,11 +255,233 @@ func generateFile(
 		tspaths.CalculateImport(outputPath, output.GetPath(record, "ts"))+"/types.gen",
 		data.Record,
 	)
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
+	return data, nil
+}
+
+// cachedRecord returns the record type that the client cache holds for where, and the
+// fields of that record.
+func cachedRecord(
+	where resolution.Type,
+	table *resolution.Table,
+) (resolution.Type, []resolution.Field, error) {
+	record, fields := tstypes.CachedRecord(where, table)
+	// The matcher names the record with no type arguments, as the client cache does.
+	if tp, ok := lo.Find(
+		resolution.TypeParams(record.Form),
+		func(tp resolution.TypeParam) bool { return !tp.Optional && !tp.HasDefault() },
+	); ok {
+		return resolution.Type{}, nil, errors.Newf(
+			"the type parameter %s of %s needs a default, since the matcher names %s "+
+				"with no type arguments",
+			tp.Name,
+			record.Name,
+			record.Name,
+		)
 	}
-	return buf.Bytes(), nil
+	return record, fields, nil
+}
+
+// lineBuilder builds the lines of a filter. Bare lines read the fields of record,
+// which the client cache holds.
+type lineBuilder struct {
+	where  resolution.Type
+	table  *resolution.Table
+	fp     *tstypes.FieldProcessor
+	record resolution.Type
+	fields []resolution.Field
+}
+
+// zodOf returns the Zod schema of a plain, required value of ref.
+func (b lineBuilder) zodOf(ref resolution.TypeRef) string {
+	b.fp.CollectTypeImports(&ref)
+	return b.fp.ProcessField(resolution.Field{Type: ref}, b.where).ZodType
+}
+
+// addLines adds the lines of the filter to data. It returns the key type of a bare
+// key line, and whether a bare name line checks a string.
+func (b lineBuilder) addLines(
+	data *templateData,
+) (key *resolution.TypeRef, named bool, err error) {
+	form := resolution.MustForm[resolution.StructForm](b.where)
+	for _, line := range b.where.Filter.Lines {
+		field := lo.Must(form.Field(line.Name))
+		ld := lineData{Name: tstypes.FieldName(line.Name), Doc: doc.Get(field.Domains)}
+		if line.HasType() {
+			ld.Input = b.zodOf(field.Type)
+			if resolution.IsOperator(field.Type) {
+				ld.Input = b.operatorInput(field.Type)
+			}
+			if field.Type.Name == "Array" && field.Type.ArraySize == nil {
+				ld.Input = "filter.listInputZ(" + b.zodOf(field.Type.TypeArgs[0]) + ")"
+			}
+			data.Lines = append(data.Lines, ld)
+			continue
+		}
+		op, err := b.bareLine(&ld, line, field)
+		if err != nil {
+			return nil, false, err
+		}
+		opRef := field.Type
+		switch {
+		case line.Name == "key" && len(opRef.TypeArgs) == 1:
+			key = &opRef.TypeArgs[0]
+		case line.Name == "name" && op.QualifiedName == resolution.OperatorString:
+			named = true
+		}
+		data.Lines = append(data.Lines, ld)
+	}
+	return key, named, nil
+}
+
+// bareLine fills ld for a bare line, which checks the record field of the same name
+// with the operator that field's type names. It returns the operator.
+func (b lineBuilder) bareLine(
+	ld *lineData,
+	line, field resolution.Field,
+) (resolution.Type, error) {
+	recordField, ok := lo.Find(b.fields, func(f resolution.Field) bool {
+		return f.Name == line.Name
+	})
+	if !ok {
+		return resolution.Type{}, errors.Newf(
+			"the bare line %s names no field of %s, which the cache holds",
+			line.Name,
+			b.record.Name,
+		)
+	}
+	opRef := field.Type
+	op, ok := b.table.Get(opRef.Name)
+	if !ok {
+		return resolution.Type{}, errors.Newf(
+			"line %s has the unknown operator %s",
+			line.Name,
+			opRef.Name,
+		)
+	}
+	opForm, ok := op.Form.(resolution.StructForm)
+	if !ok {
+		return resolution.Type{}, errors.Newf(
+			"line %s: the operator %s is not a struct",
+			line.Name,
+			op.Name,
+		)
+	}
+	known, isOperator := resolution.OperatorMembers(op.QualifiedName)
+	ld.Check, ok = checks[op.QualifiedName]
+	if !ok || !isOperator {
+		return resolution.Type{}, errors.Newf(
+			"line %s: ts/filter has no check for the operator %s",
+			line.Name,
+			op.QualifiedName,
+		)
+	}
+	ms := lo.Map(opForm.Fields, func(f resolution.Field, _ int) string {
+		return f.Name
+	})
+	if m, ok := lo.Find(ms, func(m string) bool { return !lo.Contains(known, m) }); ok {
+		return resolution.Type{}, errors.Newf(
+			"line %s: ts/filter cannot check the member %s of %s",
+			line.Name,
+			m,
+			op.Name,
+		)
+	}
+	ld.Field = tstypes.FieldName(recordField.Name)
+	ld.Optional = recordField.Optional
+	ld.Regex = lo.Contains(ms, "regex")
+	ld.Input = b.operatorInput(opRef)
+	return op, nil
+}
+
+// operatorInput returns the Zod schema that reads the operator op from a partial
+// record, which takes a plain value or a list in its place.
+func (b lineBuilder) operatorInput(op resolution.TypeRef) string {
+	input := "filter." + inputs[op.Name]
+	if len(op.TypeArgs) == 1 {
+		input += "(" + b.zodOf(op.TypeArgs[0]) + ")"
+	}
+	return input
+}
+
+// addCursor sets up data to order records by the fields of cursor, the Cursor that the
+// analyzer derives for the target of where.
+func addCursor(
+	data *templateData,
+	where resolution.Type,
+	cursor resolution.Type,
+	record resolution.Type,
+	fields []resolution.Field,
+	outputPath string,
+	table *resolution.Table,
+) error {
+	target, _, _ := resolution.Dealias(where.Filter.Target, table)
+	targetFields, _ := resolution.RecordFields(target, table)
+	sorts, err := resolution.Sorts(targetFields, table)
+	if err != nil {
+		return err
+	}
+	for _, sort := range sorts {
+		if !lo.ContainsBy(fields, func(f resolution.Field) bool {
+			return f.Name == sort.Path[0].Name
+		}) {
+			return errors.Newf(
+				"%s sorts by %s, which the cache's %s does not hold",
+				target.Name,
+				sort.Path[0].Name,
+				record.Name,
+			)
+		}
+	}
+	keyField := lo.Must(resolution.MustForm[resolution.StructForm](cursor).Field("key"))
+	switch keyType := resolution.PrimitiveBase(keyField.Type, table); {
+	case keyType == "string":
+		data.KeyCompare = "compare.codePoints"
+	case keyType == "uuid":
+		data.KeyCompare = "compare.uuids"
+	case resolution.IsNumberPrimitive(keyType):
+		data.KeyCompare = "compareNumbers"
+	default:
+		return errors.Newf("cannot order the %s key of %s", keyType, record.Name)
+	}
+	data.Cursor = true
+	// Only a type that changes through actions needs them: a patch names the field.
+	if len(target.Actions()) > 0 {
+		data.ListFields = listFields(targetFields, where.Filter.Lines)
+	}
+	typesPath := tspaths.CalculateImport(outputPath, outputPath) + "/types.gen"
+	data.AddImport(tspaths.CalculateImport(outputPath, "x/ts/src/compare"), "compare")
+	data.AddImport(typesPath, "Cursor")
+	if len(sorts) > 0 {
+		data.AddImport(typesPath, "Order")
+		data.AddImport(typesPath, "OrderField")
+	}
+	for _, sort := range sorts {
+		data.Orders = append(data.Orders, orderOf(sort, data, outputPath))
+	}
+	return nil
+}
+
+func orderOf(sort resolution.Sort, data *templateData, outputPath string) orderData {
+	od := orderData{
+		Name:   sort.Name,
+		Cursor: tstypes.FieldName(sort.Name),
+		Access: strings.Join(
+			lo.Map(sort.Path, func(f resolution.Field, _ int) string {
+				return tstypes.FieldName(f.Name)
+			}),
+			".",
+		),
+	}
+	switch {
+	case sort.Textual:
+		od.Compare = "compare.text"
+	case sort.Type.Name == "telem.TimeStamp":
+		od.Compare = "telem.TimeStamp.sort"
+		data.AddImport(tspaths.CalculateImport(outputPath, "x/ts/src/telem"), "telem")
+	default:
+		od.Compare = "compareNumbers"
+	}
+	return od
 }
 
 var fileTemplate = template.Must(
@@ -461,7 +535,11 @@ export const matches = ({{ if .HasTyped }}lines: Lines, {{ end }}record: {{ .Rec
   if (where.not != null && matches({{ $lines }}record, where.not)) return false;
 {{- range .Lines }}
 {{- if .Check }}
+{{- if .Optional }}
+  if (where.{{ .Name }} != null && (record.{{ .Field }} == null || !filter.{{ .Check }}(where.{{ .Name }}, record.{{ .Field }}))) return false;
+{{- else }}
   if (where.{{ .Name }} != null && !filter.{{ .Check }}(where.{{ .Name }}, record.{{ .Field }})) return false;
+{{- end }}
 {{- else }}
   if (where.{{ .Name }} != null) {
     if (lines.{{ .Name }} == null) throw new Error("only the Core can check {{ .Name }}");
@@ -553,7 +631,9 @@ const compareNumbers = (a: number | bigint, b: number | bigint): number =>
 {{- end }}
 {{- if .Orders }}
 
-/** @returns the position of record in order, or in key order when order is absent. */
+/**
+ * @returns the position of record in order, or in storage order when order is absent.
+ */
 export const cursor = (record: {{ .Record }}, order?: Order): Cursor => {
   if (order == null) return { key: record.key };
   switch (order.field) {
@@ -576,8 +656,8 @@ const compareValues = (field: OrderField, a: Cursor, b: Cursor): number => {
 };
 
 /**
- * Orders two positions as the Core walks them: by the order's field, then by key, or
- * by key alone when order is absent.
+ * Orders two positions as the Core walks them: by the order's field, then in storage
+ * order, or in storage order alone when order is absent.
  *
  * @returns a negative number if a comes before b, a positive number if after, and 0 if
  * they are the same position.
@@ -590,11 +670,11 @@ export const compareCursors = (a: Cursor, b: Cursor, order?: Order): number => {
 };
 {{- else }}
 
-/** @returns the position of record in key order. */
+/** @returns the position of record in storage order. */
 export const cursor = (record: {{ .Record }}): Cursor => ({ key: record.key });
 
 /**
- * Orders two positions by key, as the Core walks them.
+ * Orders two positions in storage order, as the Core walks them.
  *
  * @returns a negative number if a comes before b, a positive number if after, and 0 if
  * they are the same position.

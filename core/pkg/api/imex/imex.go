@@ -7,9 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package imex lets clients of the Core API import resources from files and export
+// resources to files.
 package imex
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -67,12 +70,7 @@ type ServiceConfig struct {
 	ImEx *imex.Service
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the import and export API
-	// service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
@@ -94,7 +92,7 @@ type Service struct {
 
 // NewService creates a new ImEx API service.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -109,22 +107,28 @@ type (
 )
 
 // Import imports a resource from an envelope. An envelope with no type goes to the
-// importer that claims its body.
+// importer that claims its body. The import reuses only stored records in retrievable.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,
+	retrievable bind.Retrievable,
 	req ImportRequest,
 ) (ImportResponse, error) {
 	opts, err := parseImportOptions(ctx)
 	if err != nil {
 		return ImportResponse{}, err
 	}
+	opts.Retrievable = retrievable
 	return s.internal.Import(ctx, tx, req, opts)
 }
 
 type importParams struct {
-	// FileName is the name of the file the envelope was read from, e.g. "table.json".
-	FileName string `json:"file_name"`
+	// Filename is the name of the file the envelope was read from, e.g. "table.json".
+	Filename string `json:"filename"`
+	// LegacyFilename is the key that clients before v0.63 send for Filename.
+	//
+	// Deprecated: remove in v0.64.
+	LegacyFilename string `json:"file_name"`
 	// Parent carries the compact "type:key" string form clients send, or is empty for
 	// none.
 	Parent string `json:"parent"`
@@ -134,7 +138,7 @@ type importParams struct {
 
 // parseImportOptions decodes the required "params" request param — a JSON object
 // carrying the out-of-band import options. A missing param, malformed JSON, a missing
-// file name, or an invalid field returns a validation error scoped to the offending
+// filename, or an invalid field returns a validation error scoped to the offending
 // field.
 func parseImportOptions(ctx context.Context) (imex.ImportOptions, error) {
 	v, ok := freighter.MDFromContext(ctx).Get("params")
@@ -152,12 +156,13 @@ func parseImportOptions(ctx context.Context) (imex.ImportOptions, error) {
 			"params",
 		)
 	}
-	if params.FileName == "" {
+	filename := cmp.Or(params.Filename, params.LegacyFilename)
+	if filename == "" {
 		return imex.ImportOptions{}, validate.PathedError(
-			validate.ErrRequired, "file_name",
+			validate.ErrRequired, "filename",
 		)
 	}
-	opts := imex.ImportOptions{FileName: params.FileName, Group: params.Group}
+	opts := imex.ImportOptions{Filename: filename, Group: params.Group}
 	if params.Parent == "" {
 		return opts, nil
 	}

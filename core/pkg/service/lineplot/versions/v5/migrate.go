@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v5 holds the frozen version 5 format of a line plot. Migrations read it to
+// upgrade stored and imported line plots.
 package v5
 
 import (
@@ -17,7 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/legacy"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v0"
-	"github.com/synnaxlabs/x/color"
+	color "github.com/synnaxlabs/x/color/versions/v0"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/text"
 )
@@ -25,7 +27,7 @@ import (
 // MigrateLinePlot transforms the previous line plot snapshot (v0) into the v5
 // strongly-typed LinePlot. autoMigrateLinePlot handles the trivially-copyable
 // gorp-entry fields (Key, Name); the body fields are sourced from the per-plot blob the
-// Console used to persist alongside those gorp fields, after legacy.MigrateData walks
+// Console used to persist alongside those Gorp fields, after legacy.MigrateData walks
 // the legacy migration chain up to v4.Data. UI-only fields (viewport, selection, mode,
 // control, toolbar, measure, annotations, the wire-format key, remoteCreated) are
 // dropped; they live on the Console slice and never reach the server. v0 is the last

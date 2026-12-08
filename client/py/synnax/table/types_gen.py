@@ -16,9 +16,9 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import channel as channel_, group as group_, project as project_, ranger
+from synnax import channel as channel_, color, group as group_, project as project_
 from synnax.resource import ID
-from x import color, filter, notation as notation_, text
+from x import color as color_, filter, notation as notation_, telem, text
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -40,21 +40,6 @@ FlexAlignment = Literal["start", "center", "end", "stretch"]
 Key: TypeAlias = UUID
 
 
-class Row(BaseModel):
-    """Is a single row in a table, with a key, height, and ordered cell keys.
-
-    Attributes:
-        key: Is the unique identifier for this row within the table.
-        size: Is the height of the row in pixels.
-        cells: Is the ordered list of cell keys in this row from left to right. Each key
-            points at an entry in the table's cells map.
-    """
-
-    key: str = Field(default_factory=lambda: str(uuid4()))
-    size: float = Field(default=36, ge=1)
-    cells: list[str] = Field(default_factory=list)
-
-
 class Column(BaseModel):
     """Is a single column in a table, with a key and width.
 
@@ -63,15 +48,15 @@ class Column(BaseModel):
         size: Is the width of the column in pixels.
     """
 
-    key: str = Field(default_factory=lambda: str(uuid4()))
-    size: float = Field(default=72, ge=1)
+    key: str = Field(min_length=1, default_factory=lambda: str(uuid4()))
+    size: float = Field(default=72, ge=1, allow_inf_nan=False)
 
 
 class Order(BaseModel):
     """Is a sort of tables.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -85,10 +70,10 @@ class TextCellConfig(BaseModel):
     variant: Literal["text"] = "text"
     value: str = ""
     level: text.Level = "h5"
-    weight: float = Field(default=400, ge=1, le=1000)
+    weight: float = Field(default=400, ge=1, le=1000, allow_inf_nan=False)
     align: FlexAlignment = "center"
-    fill_color: color.Color | None = None
-    text_color: color.Color | None = None
+    fill_color: color.Ref | None = None
+    text_color: color.Ref | None = None
 
 
 class ValueCellConfig(BaseModel):
@@ -99,17 +84,19 @@ class ValueCellConfig(BaseModel):
     rolling_average: int = Field(default=1, ge=1, le=2147483647)
     precision: int | None = Field(default=None, ge=-2147483648, le=2147483647)
     notation: notation_.Notation = "standard"
-    redline: color.Scale = Field(default_factory=lambda: color.Scale())
-    fill_color: color.Color | None = None
+    redline: color_.Scale = Field(default_factory=lambda: color_.Scale())
+    fill_color: color.Ref | None = None
     level: text.Level = "h5"
-    text_color: color.Color | None = None
+    text_color: color.Ref | None = None
     units: str = ""
-    staleness_timeout: float = Field(default=5, ge=1)
-    staleness_color: color.Color | None = None
+    staleness_timeout: telem.TimeSpan = Field(
+        default=telem.TimeSpan(5000000000), ge=1000000000, le=9007199254740991
+    )
+    staleness_color: color.Ref | None = None
 
 
-# Is the per-cell configuration stored in the table cells map. The variant selects
-# which Pluto cell component renders the cell.
+# Is the configuration of one cell. The variant selects which Pluto cell component
+# renders the cell.
 CellConfig = Annotated[
     TextCellConfig | ValueCellConfig,
     Field(discriminator="variant"),
@@ -126,8 +113,7 @@ class Where(BaseModel):
         key: Selects by key.
         groups: Matches the tables in any of the given groups.
         grouped: Matches the tables in a group, or in no group when false.
-        projects: Matches the tables owned by any of the given projects.
-        ranges: Matches the tables owned by any of the given ranges.
+        projects: Matches the tables in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -139,9 +125,8 @@ class Where(BaseModel):
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
     projects: list[project_.Key] | None = None
-    ranges: list[ranger.Key] | None = None
 
-    @field_validator("groups", "projects", "ranges", mode="before")
+    @field_validator("groups", "projects", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -159,7 +144,6 @@ WhereInput = TypedDict(
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
         "projects": project_.Key | list[project_.Key],
-        "ranges": ranger.Key | list[ranger.Key],
     },
     total=False,
 )
@@ -178,50 +162,15 @@ class Cursor(BaseModel):
 
 
 class Cell(BaseModel):
-    """Is a keyed cell configuration used by actions that address cells explicitly.
-    Inside the table state itself, cell configurations are stored in the cells map keyed
-    by cell key.
+    """Is one cell of a row, with its key and config.
 
     Attributes:
         key: Is the unique identifier for this cell within the table.
-        config: Is the cell's variant-discriminated configuration.
+        config: Is the content the cell draws and its settings.
     """
 
     key: str
     config: CellConfig
-
-
-class Table(BaseModel):
-    """Is a tabular data display component for viewing structured telemetry data. Tables
-    support multiple columns, channel data sources, and customizable formatting options.
-
-    Attributes:
-        key: Is the unique identifier for this table.
-        name: Is a human-readable name for the table.
-        rows: Are the table rows in display order, top to bottom.
-        columns: Are the table columns in display order, left to right.
-        cells: Contains all cells in the table, keyed by cell key. Cell positions are
-            derived from rows[*].cells[*] references; cells not referenced by any row
-            are orphaned and will be pruned on the next structural edit.
-        group: Is the group the table sits in, if any.
-        project: Is the project that owns the table, if any. Exactly one of project and
-            range is set.
-        range: Is the range that owns the table, if any. Exactly one of project and
-            range is set.
-    """
-
-    key: Key = Field(default_factory=uuid4)
-    name: str
-    rows: list[Row] = Field(default_factory=list)
-    columns: list[Column] = Field(default_factory=list)
-    cells: dict[str, CellConfig] = Field(default_factory=dict)
-    group: group_.Key | None = None
-    project: project_.Key | None = None
-    range: ranger.Key | None = None
-
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
 
 
 class RetrieveRequest(BaseModel):
@@ -230,7 +179,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the tables to retrieve. An absent where selects all of them.
         search_term: Keeps the tables that match the term, closest match first.
-        order: Sorts the tables. An absent order sorts them by key.
+        order: Sorts the tables. An absent order returns them in no set order.
         after: Starts the tables strictly past this position in their order.
         limit: Is the most tables to return.
     """
@@ -244,14 +193,56 @@ class RetrieveRequest(BaseModel):
     limit: int | None = Field(default=None, ge=0, le=4294967295)
 
 
+class Row(BaseModel):
+    """Is a single row in a table, with a key, height, and cells.
+
+    Attributes:
+        key: Is the unique identifier for this row within the table.
+        size: Is the height of the row in pixels.
+        cells: Are the cells of the row, from left to right.
+    """
+
+    key: str = Field(min_length=1, default_factory=lambda: str(uuid4()))
+    size: float = Field(default=36, ge=1, allow_inf_nan=False)
+    cells: list[Cell] = Field(default_factory=list)
+
+
+class Table(BaseModel):
+    """Is a tabular data display component for viewing structured telemetry data. Tables
+    support multiple columns, channel data sources, and customizable formatting options.
+
+    Attributes:
+        key: Is the unique identifier for this table.
+        name: Is a human-readable name for the table.
+        rows: Are the table rows in display order, top to bottom.
+        columns: Are the table columns in display order, left to right.
+        group: Is the group the table sits in, if any.
+        project: Is the project that holds the table.
+    """
+
+    key: Key = Field(default_factory=uuid4)
+    name: str = Field(min_length=1)
+    rows: list[Row] = Field(default_factory=list)
+    columns: list[Column] = Field(default_factory=list)
+    group: group_.Key | None = None
+    project: project_.Key | None = None
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
+
+
 class RetrieveResponse(BaseModel):
     """Holds the tables a RetrieveRequest selects.
 
     Attributes:
         tables: Are the tables the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     tables: list[Table] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

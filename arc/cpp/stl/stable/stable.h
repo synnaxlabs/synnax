@@ -68,7 +68,9 @@ class StableFor : public runtime::node::Node {
         const auto [i, err] = this->state.resolve_input("duration");
         if (err || !this->state.ref_sourced(i)) return;
         if (const auto v = this->state.ref_input(i); v != nullptr && !v->empty())
-            this->duration = x::telem::TimeSpan(v->at<int64_t>(-1));
+            this->duration = x::telem::TimeSpan(
+                this->state.numeric_input<int64_t>("duration")
+            );
     }
 
 public:
@@ -130,6 +132,11 @@ public:
 
     [[nodiscard]] bool handles(const std::string &node_type) const override {
         return node_type == "stable_for" || node_type == "for";
+    }
+
+    /// @brief handles the deprecated bare stable_for.
+    [[nodiscard]] bool handles_bare(const std::string &node_type) const override {
+        return node_type == "stable_for";
     }
 
     std::pair<std::unique_ptr<runtime::node::Node>, x::errors::Error>

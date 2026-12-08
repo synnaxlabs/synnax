@@ -24,7 +24,7 @@ const mocks = vi.hoisted((): { engine: "web" | "tauri"; coreEmbedded?: boolean }
   engine: "tauri",
 }));
 
-vi.mock("@/session/runtime/runtime", async (importOriginal) => {
+vi.mock("@/session/runtime", async (importOriginal) => {
   const { mockRuntimeEngine } = await import("@/testutil/runtime");
   return await mockRuntimeEngine(importOriginal, mocks);
 });
@@ -125,6 +125,22 @@ describe("version Provider", () => {
     expect(result.current).toMatchObject({ available: { variant: "downgrade" } });
   });
 
+  it("should block a release with no ML-DSA signature", async () => {
+    const ipc = mockUpdater({ version: "1.5.0", served: "1.4.2", unsigned: true });
+    const { result } = await renderCheck({ coreVersion: "1.4.1", secure: true });
+    await waitFor(() =>
+      expect(result.current).toMatchObject({
+        variant: "blocked",
+        status: {
+          variant: "warning",
+          name: "Console",
+          message: "Cannot install Console 1.4.2 automatically",
+        },
+      }),
+    );
+    expect(callsOf(ipc, "plugin:resources|close")).toHaveLength(1);
+  });
+
   it("should block a downgrade over an insecure connection", async () => {
     const ipc = mockUpdater({ version: "1.5.0", served: "1.4.2" });
     const { result } = await renderCheck({ coreVersion: "1.4.1" });
@@ -176,7 +192,7 @@ describe("version Provider", () => {
       if (cmd === "plugin:app|version") return "1.5.0";
       throw new Error("offline");
     });
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       const { result } = await renderCheck();
       await act(async () => {

@@ -19,15 +19,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Service", func() {
 	Describe("ShouldValidateNames", func() {
-		It("Should report true by default", func(ctx SpecContext) {
+		It("Should report true by default", func() {
 			Expect(svc.ShouldValidateNames()).To(BeTrue())
 		})
 		It(
@@ -175,55 +173,6 @@ var _ = Describe("Service", func() {
 				To(ConsistOf(base.Key()))
 			Expect(inputs(ctx, calc)).To(BeEmpty())
 		})
-		It("Should return the error of a channel read that fails", func(
-			ctx SpecContext,
-		) {
-			var (
-				errLimit = errors.New("channel limit exceeded")
-				limited  atomic.Bool
-			)
-			node := testutil.NewNode(ctx)
-			limitSvc := openService(ctx, node, channel.ServiceConfig{
-				Limit: func(types.Uint20) error {
-					if limited.Load() {
-						return errLimit
-					}
-					return nil
-				},
-			})
-			idx := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
-				Leaseholder: 1,
-			}
-			data := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.Int64T,
-				Leaseholder: 1,
-			}
-			calc := channel.Channel{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Int64T,
-				Virtual:    true,
-				Expression: "return " + data.Name + " * 2",
-			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				w := limitSvc.NewWriter(tx)
-				if err := w.Create(ctx, &idx); err != nil {
-					return err
-				}
-				data.LocalIndex = idx.LocalKey
-				if err := w.Create(ctx, &data); err != nil {
-					return err
-				}
-				return w.Create(ctx, &calc)
-			})).To(Succeed())
-			limited.Store(true)
-			channels := []channel.Channel{calc}
-			Expect(limitSvc.CalculationInputs(ctx, node.DB, channels)).
-				Error().To(MatchError(errLimit))
-		})
 		DescribeTable(
 			"Should return nothing",
 			func(ctx SpecContext, channels func(SpecContext) []channel.Channel) {
@@ -286,8 +235,64 @@ var _ = Describe("Service", func() {
 		)
 	})
 
+	Describe("CountLimited", func() {
+		It(
+			"Should count the committed channels that are neither built-in nor virtual",
+			func(ctx SpecContext) {
+				node := testutil.NewNode(ctx)
+				countSvc := openService(ctx, node)
+				base := countSvc.CountLimited()
+				idx := channel.Channel{
+					Name:        UniqueChannelName(),
+					DataType:    telem.TimestampT,
+					IsIndex:     true,
+					Leaseholder: 1,
+				}
+				data := channel.Channel{
+					Name:        UniqueChannelName(),
+					DataType:    telem.Float64T,
+					Leaseholder: 1,
+				}
+				virtual := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float64T,
+					Virtual:  true,
+				}
+				builtin := channel.Channel{
+					Name:        UniqueChannelName(),
+					DataType:    telem.TimestampT,
+					IsIndex:     true,
+					Leaseholder: 1,
+				}
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					w := countSvc.NewWriter(tx)
+					if err := w.Create(ctx, &idx); err != nil {
+						return err
+					}
+					data.LocalIndex = idx.LocalKey
+					if err := w.Create(ctx, &data); err != nil {
+						return err
+					}
+					if err := w.Create(ctx, &virtual); err != nil {
+						return err
+					}
+					if err := w.Declare(ctx, &builtin); err != nil {
+						return err
+					}
+					Expect(countSvc.CountLimited()).To(Equal(base))
+					return nil
+				})).To(Succeed())
+				Expect(countSvc.CountLimited()).To(Equal(base + 2))
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return countSvc.NewWriter(tx).Delete(ctx, data.Key(), false)
+				})).To(Succeed())
+				Expect(countSvc.CountLimited()).To(Equal(base + 1))
+			},
+		)
+	})
+
 	Describe("Observe", func() {
-		It("Should return a non-nil observable", func(ctx SpecContext) {
+		It("Should return a non-nil observable", func() {
 			obs := svc.Observe()
 			Expect(obs).ToNot(BeNil())
 		})
@@ -317,7 +322,7 @@ var _ = Describe("Service", func() {
 			var names []string
 			DeferCleanup(
 				db.Observe().OnChange(func(ctx context.Context, c gorp.Commit) {
-					for ch := range svc.Changes(ctx, c) {
+					for ch := range svc.Changes(c) {
 						names = append(names, ch.Value.Name)
 					}
 				}),

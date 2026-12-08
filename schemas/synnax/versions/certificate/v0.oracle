@@ -44,7 +44,8 @@ Base struct {
         @key
     }
     name string {
-        @doc value "is a human-readable name for the certificate."
+        @doc value         "is a human-readable name for the certificate."
+        @validate required
     }
 
     @doc value  "carries the fields shared by every certificate."
@@ -82,10 +83,12 @@ Certificate union on source secret.Source extends Base {
         @doc value "is a certificate in files on the computer that uses it."
     }
 
-    @doc value  """
+    @doc value     """
         is a public certificate that a device uses to secure a connection, with the
         private key that proves it when there is one.
     """
+    @go entry
     @go marshal
     @go migrate
+    @resource type "certificate"
 }

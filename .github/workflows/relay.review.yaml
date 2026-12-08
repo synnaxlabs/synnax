@@ -7,9 +7,9 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Tells Check - Review that a pull request got a review. It runs the workflow file of
-# the pull request, so it can only dispatch, and only for a branch of this repository.
-# The run name carries the pull request number.
+# Tells Check - Review that a pull request got a review, and wakes Agent - Shepherd. It
+# runs the workflow file of the pull request, so it can only dispatch, and only for a
+# branch of this repository. The run name carries the pull request number.
 
 name: Relay - Review
 run-name: ${{ github.event.pull_request.number }}
@@ -29,6 +29,7 @@ jobs:
     permissions:
       actions: write
       contents: read
+    timeout-minutes: 10
     steps:
       - name: Checkout the default branch scripts
         if: github.event.pull_request.head.repo.full_name == github.repository
@@ -48,4 +49,45 @@ jobs:
         run: |
           .github/scripts/gh_api.sh \
             "repos/$GH_REPO/actions/workflows/check.review.yaml/dispatches" \
+            -X POST -f ref="$REF" -f "inputs[pr]=$PR"
+
+  shepherd:
+    name: Wake Agent - Shepherd
+    # Skips reviews from bots other than Sedosaur, so an agent's own replies never wake
+    # it.
+    if:
+      github.event.action == 'submitted' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.review.state != 'approved' && (github.event.review.user.type != 'Bot'
+      || github.event.review.user.login == 'sedosaur[bot]')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+      issues: read
+      pull-requests: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the default branch scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Start Agent - Shepherd
+        env:
+          AGENT_LOGINS: ${{ vars.AGENT_LOGINS }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REF: ${{ github.event.repository.default_branch }}
+          REVIEWER: ${{ github.event.review.user.login }}
+        run: |
+          echo "Review from $REVIEWER"
+          verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd 1)
+          echo "Gate: $verdict"
+          [ "${verdict%% *}" != skip ] || exit 0
+          .github/scripts/gh_api.sh \
+            "repos/$GH_REPO/actions/workflows/agent.shepherd.yaml/dispatches" \
             -X POST -f ref="$REF" -f "inputs[pr]=$PR"

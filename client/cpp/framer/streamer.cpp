@@ -19,20 +19,27 @@ void StreamerConfig::to_proto(grpc::framer::StreamerRequest &f) const {
         this->exclude_groups.begin(),
         this->exclude_groups.end()
     );
+    f.set_missed_requested(static_cast<bool>(this->on_missed));
 }
 
-std::pair<Streamer, x::errors::Error>
-Client::open_streamer(const StreamerConfig &config) const {
-    auto [net_stream, err] = streamer_client->stream("/frame/stream");
+std::pair<Streamer, x::errors::Error> Client::open_streamer(
+    const StreamerConfig &config,
+    const std::shared_ptr<freighter::Canceler> &canceler
+) const {
+    auto [net_stream, err] = this->streamer_client->stream_cancellable(
+        "/frame/stream",
+        canceler
+    );
     if (err) return {Streamer(), err};
     grpc::framer::StreamerRequest req;
     config.to_proto(req);
     if (!net_stream->send(req).ok()) net_stream->close_send();
+    Codec codec(this->channel_client);
+    if (const auto codec_err = codec.update(config.channels, canceler))
+        return {Streamer(), codec_err};
     auto [_, res_err] = net_stream->receive();
     auto streamer = Streamer(std::move(net_stream), config);
-    streamer.codec = Codec(this->channel_client);
-    if (const auto codec_err = streamer.codec.update(config.channels))
-        return {Streamer(), codec_err};
+    streamer.codec = std::move(codec);
     return {std::move(streamer), res_err};
 }
 
@@ -42,6 +49,10 @@ Streamer::Streamer(std::unique_ptr<StreamerStream> stream, StreamerConfig config
 std::pair<x::telem::Frame, x::errors::Error> Streamer::read() {
     this->assert_open();
     auto [fr, exc] = this->stream->receive();
+    if (!exc && fr.missed()) {
+        if (this->cfg.on_missed) this->cfg.on_missed();
+        return {x::telem::Frame(), x::errors::NIL};
+    }
     if (!fr.buffer().empty())
         return this->codec.decode(
             reinterpret_cast<const std::uint8_t *>(fr.buffer().data()),
@@ -59,8 +70,9 @@ void Streamer::close_send() const {
 
 x::errors::Error Streamer::close() const {
     this->close_send();
-    auto [_, err] = this->stream->receive();
-    return err.skip(freighter::ERR_EOF);
+    while (true)
+        if (auto [_, err] = this->stream->receive(); err)
+            return err.skip(freighter::ERR_EOF);
 }
 
 x::errors::Error Streamer::set_channels(const std::vector<channel::Key> &channels) {

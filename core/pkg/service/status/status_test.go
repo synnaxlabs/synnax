@@ -47,6 +47,7 @@ var _ = Describe("Status", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		store = memkv.New()
 		db = DeferClose(gorp.Wrap(store))
+		StartRun(db.Run)
 		labelSvc = MustOpen(label.OpenService(ctx, label.ServiceConfig{
 			DB: db,
 		}))
@@ -71,7 +72,7 @@ var _ = Describe("Status", Ordered, func() {
 	}
 	createLabel := func(ctx SpecContext, name string) label.Key {
 		GinkgoHelper()
-		l := &label.Label{Name: name}
+		l := &label.Label{Name: name, Color: labelColor}
 		Expect(labelSvc.NewWriter(tx).Create(ctx, l)).To(Succeed())
 		return l.Key
 	}
@@ -98,7 +99,7 @@ var _ = Describe("Status", Ordered, func() {
 			"Should rename a status stored as msgpack, keeping every other field",
 			func(ctx SpecContext) {
 				type details struct {
-					Count int64 `json:"count" msgpack:"count"`
+					Count int64 `json:"count"`
 				}
 				s := status.Status[details]{
 					Name:    "Before",
@@ -307,7 +308,7 @@ var _ = Describe("Status", Ordered, func() {
 					err := w.Set(ctx, &s)
 					Expect(err).To(BeAssignableToTypeOf(validate.PathError{}))
 					Expect(err).To(MatchError(
-						"labels: label " + missing.String() + " does not exist: validation error",
+						"labels.0: label " + missing.String() + " does not exist: validation error",
 					))
 				})
 				It(
@@ -323,60 +324,6 @@ var _ = Describe("Status", Ordered, func() {
 						).To(Equal([]label.Key{b}))
 					},
 				)
-			})
-		})
-
-		Describe("AddLabels", func() {
-			It("Should add labels to a status", func(ctx SpecContext) {
-				a, b := createLabel(ctx, "A"), createLabel(ctx, "B")
-				s := newStatus("set-labels-key")
-				s.Labels = []label.Key{a}
-				Expect(w.Set(ctx, &s)).To(Succeed())
-				Expect(w.AddLabels(ctx, "set-labels-key", []label.Key{b})).
-					To(Succeed())
-				Expect(retrieve(ctx, "set-labels-key").Labels).To(ConsistOf(a, b))
-			})
-			It(
-				"Should return a not found error for a missing status",
-				func(ctx SpecContext) {
-					Expect(w.AddLabels(ctx, "missing-key", nil)).
-						To(MatchError(query.ErrNotFound))
-				},
-			)
-		})
-
-		Describe("ReplaceLabels", func() {
-			It("Should replace the labels of a status", func(ctx SpecContext) {
-				a, b := createLabel(ctx, "A"), createLabel(ctx, "B")
-				s := newStatus("replace-labels-key")
-				s.Labels = []label.Key{a}
-				Expect(w.Set(ctx, &s)).To(Succeed())
-				Expect(w.ReplaceLabels(ctx, "replace-labels-key", []label.Key{b})).
-					To(Succeed())
-				Expect(
-					retrieve(ctx, "replace-labels-key").Labels,
-				).To(Equal([]label.Key{b}))
-			})
-			It(
-				"Should return a not found error for a missing status",
-				func(ctx SpecContext) {
-					Expect(w.ReplaceLabels(ctx, "missing-key", nil)).
-						To(MatchError(query.ErrNotFound))
-				},
-			)
-		})
-
-		Describe("RemoveLabels", func() {
-			It("Should remove labels from a status", func(ctx SpecContext) {
-				a, b := createLabel(ctx, "A"), createLabel(ctx, "B")
-				s := newStatus("remove-labels-key")
-				s.Labels = []label.Key{a, b}
-				Expect(w.Set(ctx, &s)).To(Succeed())
-				Expect(w.RemoveLabels(ctx, "remove-labels-key", []label.Key{a})).
-					To(Succeed())
-				Expect(
-					retrieve(ctx, "remove-labels-key").Labels,
-				).To(Equal([]label.Key{b}))
 			})
 		})
 
@@ -451,10 +398,10 @@ var _ = Describe("Status", Ordered, func() {
 				func(ctx SpecContext) {
 					type details struct {
 						// Device is the key of the device the status reports on.
-						Device string `json:"device" msgpack:"device"`
+						Device string `json:"device"`
 						// Count is past float64 precision, so a lossy rename changes
 						// it.
-						Count int64 `json:"count" msgpack:"count"`
+						Count int64 `json:"count"`
 					}
 					s := &status.Status[details]{
 						Name:        "Before",
@@ -477,20 +424,22 @@ var _ = Describe("Status", Ordered, func() {
 					Expect(res).To(Equal(expected))
 				},
 			)
-			It(
-				"Should return a validation error for an empty name",
-				func(ctx SpecContext) {
-					s := &status.Status[any]{
-						Name:    "Before",
-						Key:     "rename-empty-key",
-						Variant: status.VariantSuccess,
-						Time:    telem.Now(),
-					}
-					Expect(w.Set(ctx, s)).To(Succeed())
-					Expect(w.Rename(ctx, "rename-empty-key", "")).
-						To(MatchError(ContainSubstring("name: required")))
-				},
-			)
+			It("Should clear the name of a status", func(ctx SpecContext) {
+				s := &status.Status[any]{
+					Name:    "Before",
+					Key:     "rename-empty-key",
+					Variant: status.VariantSuccess,
+					Time:    telem.Now(),
+				}
+				Expect(w.Set(ctx, s)).To(Succeed())
+				Expect(w.Rename(ctx, "rename-empty-key", "")).To(Succeed())
+				var res status.Status[any]
+				Expect(svc.NewRetrieve[any]().
+					Where(status.MatchKeys[any]("rename-empty-key")).
+					Entry(&res).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(res.Name).To(BeEmpty())
+			})
 			It(
 				"Should return a not found error for a missing status",
 				func(ctx SpecContext) {
@@ -798,6 +747,38 @@ var _ = Describe("Status", Ordered, func() {
 			})
 		})
 
+		Describe("WherePrefix", func() {
+			It("Should retrieve the statuses whose key has the prefix",
+				func(ctx SpecContext) {
+					var statuses []status.Status[any]
+					Expect(
+						svc.NewRetrieve[any]().
+							WherePrefix("retrieve-").
+							Where(status.MatchNames[any]("Status A", "Status B")).
+							Entries(&statuses).
+							Exec(ctx, tx),
+					).To(Succeed())
+					Expect(statuses).To(ConsistOf(
+						HaveField("Key", "retrieve-a"),
+						HaveField("Key", "retrieve-b"),
+					))
+				})
+
+			It(
+				"Should retrieve nothing for a prefix no key has",
+				func(ctx SpecContext) {
+					var statuses []status.Status[any]
+					Expect(
+						svc.NewRetrieve[any]().
+							WherePrefix("missing-").
+							Entries(&statuses).
+							Exec(ctx, tx),
+					).To(Succeed())
+					Expect(statuses).To(BeEmpty())
+				},
+			)
+		})
+
 		Describe("MatchNames", func() {
 			It("Should retrieve a status with a single name", func(ctx SpecContext) {
 				var statuses []status.Status[any]
@@ -882,7 +863,7 @@ var _ = Describe("Status", Ordered, func() {
 			It(
 				"Should return empty when no statuses have the specified label",
 				func(ctx SpecContext) {
-					l := &label.Label{Name: "status-unused-label"}
+					l := &label.Label{Name: "status-unused-label", Color: labelColor}
 					Expect(labelSvc.NewWriter(tx).Create(ctx, l)).To(Succeed())
 					var statuses []status.Status[any]
 					Expect(svc.NewRetrieve[any]().
@@ -940,8 +921,8 @@ var _ = Describe("Status", Ordered, func() {
 
 	Describe("Generic Type Behavior", func() {
 		BeforeEach(openTx)
-		// This test suite documents how generic types work with Status[D] in gorp.
-		// All Status[D] types share the same gorp namespace because CustomTypeName()
+		// This test suite documents how generic types work with Status[D] in Gorp.
+		// All Status[D] types share the same Gorp namespace because CustomTypeName()
 		// returns "Status" regardless of the type parameter D. This means:
 		// 1. Statuses stored with different D types are stored in the same namespace
 		// 2. Retrieval does not filter by the generic type parameter
@@ -994,7 +975,7 @@ var _ = Describe("Status", Ordered, func() {
 				Expect(typedWriter.Set(ctx, s)).To(Succeed())
 
 				// Retrieve using any type - this works because all Status[D] share
-				// the same gorp namespace
+				// the same Gorp namespace
 				var retrieved status.Status[any]
 				Expect(
 					svc.NewRetrieve[any]().
@@ -1030,7 +1011,7 @@ var _ = Describe("Status", Ordered, func() {
 					Details: TypeB{ValueB: "test"}, Time: telem.Now(),
 				})).To(Succeed())
 
-				// Retrieve both using any - demonstrates that gorp doesn't filter by
+				// Retrieve both using any - demonstrates that Gorp doesn't filter by
 				// generic type parameter
 				var statuses []status.Status[any]
 				Expect(
@@ -1152,7 +1133,10 @@ var _ = Describe("Status", Ordered, func() {
 				})).To(Succeed())
 				labels := make([]label.Key, 10)
 				for i := range labels {
-					l := &label.Label{Name: fmt.Sprintf("Concurrent %d", i)}
+					l := &label.Label{
+						Name:  fmt.Sprintf("Concurrent %d", i),
+						Color: labelColor,
+					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return labelSvc.NewWriter(tx).Create(ctx, l)
 					})).To(Succeed())
@@ -1163,11 +1147,7 @@ var _ = Describe("Status", Ordered, func() {
 					wg.Go(func() {
 						defer GinkgoRecover()
 						Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-							return svc.NewWriter(tx).AddLabels(
-								ctx,
-								s.Key,
-								[]label.Key{l},
-							)
+							return svc.NewWriter(tx).Apply(ctx, s.Key, insertLabel(l))
 						})).To(Succeed())
 					})
 				}
@@ -1207,7 +1187,7 @@ var _ = Describe("Status", Ordered, func() {
 			var keys []status.Key
 			DeferCleanup(
 				db.Observe().OnChange(func(ctx context.Context, c gorp.Commit) {
-					for ch := range svc.Changes(ctx, c) {
+					for ch := range svc.Changes(c) {
 						keys = append(keys, ch.Key)
 					}
 				}),
@@ -1263,3 +1243,11 @@ var _ = Describe("Status", Ordered, func() {
 		})
 	})
 })
+
+// insertLabel returns the action that adds the label to a status.
+func insertLabel(l label.Key) status.Action {
+	return status.NewInsertAction(status.InsertPayload{
+		Path:  []string{"labels"},
+		Value: l.String(),
+	})
+}
