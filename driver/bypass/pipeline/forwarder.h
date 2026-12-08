@@ -794,7 +794,7 @@ class Forwarder {
     }
 
     /// @brief closes the held spool writer of run, if any, into run.keys.
-    void close_spill_writer(Spill &run) {
+    void close_spill_writer(Spill &run) const {
         if (run.writer == nullptr) return;
         if (const auto err = run.writer->close())
             LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name

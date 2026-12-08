@@ -19,6 +19,9 @@
 #include <vector>
 
 #ifndef _WIN32
+#include <csignal>
+
+#include <sys/resource.h>
 #include <unistd.h>
 #endif
 
@@ -124,6 +127,30 @@ std::string header_payload(const std::function<void(pb::Header &)> &edit) {
     edit(pb);
     return pb.SerializeAsString();
 }
+
+#ifndef _WIN32
+/// @brief makes each write of the process past limit bytes of a file fail with EFBIG
+/// until it is destroyed.
+class FileSizeLimit {
+    rlimit prev{};
+    void (*prev_handler)(int);
+
+public:
+    explicit FileSizeLimit(const rlim_t limit): prev_handler(signal(SIGXFSZ, SIG_IGN)) {
+        getrlimit(RLIMIT_FSIZE, &this->prev);
+        const rlimit next{.rlim_cur = limit, .rlim_max = this->prev.rlim_max};
+        setrlimit(RLIMIT_FSIZE, &next);
+    }
+
+    FileSizeLimit(const FileSizeLimit &) = delete;
+    FileSizeLimit &operator=(const FileSizeLimit &) = delete;
+
+    ~FileSizeLimit() {
+        setrlimit(RLIMIT_FSIZE, &this->prev);
+        signal(SIGXFSZ, this->prev_handler);
+    }
+};
+#endif
 
 x::telem::Frame frame_of(const float value) {
     return {1, x::telem::Series(std::vector<float>{value})};
@@ -878,6 +905,29 @@ TEST_F(SpoolTest, KeepsLastCommitOfTwoReaders) {
     const auto frame = ASSERT_NIL_P(reader->read());
     ASSERT_EQ(value_of(frame.value()), 1);
 }
+
+#ifndef _WIN32
+/// @brief it should count each frame in the buffer of a held segment as refused when
+/// the write of the buffer fails, and remove the segment when no frame is left.
+TEST_F(SpoolTest, RefusesTheBufferedFramesOfAFailedWrite) {
+    const auto spool = this->open_spool();
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true));
+    const x::telem::Frame frame{1, x::telem::Series(std::vector<float>(25000, 1.5f))};
+    int written = 0;
+    x::errors::Error err;
+    {
+        FileSizeLimit limit(journal::HEADER_SIZE);
+        for (; written < 20 && !err; written++)
+            err = writer->write(frame);
+    }
+    ASSERT_TRUE(err);
+    EXPECT_GT(written, 1);
+    EXPECT_EQ(spool->refused(), written);
+    EXPECT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
+    ASSERT_NIL(writer->close());
+    EXPECT_TRUE(spool->segments().empty());
+}
+#endif
 
 #ifndef _WIN32
 /// @brief it should commit from an open reader after a remove of its segment fails.
