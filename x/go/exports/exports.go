@@ -559,11 +559,14 @@ func load(
 
 // goroot returns the root of the Go toolchain that loads the packages of work.
 func goroot(ctx context.Context, work string) (string, error) {
+	var stderr strings.Builder
 	cmd := exec.CommandContext(ctx, "go", "env", "GOROOT")
-	cmd.Env = append(os.Environ(), "GOWORK="+work)
+	cmd.Env, cmd.Stderr = append(os.Environ(), "GOWORK="+work), &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return "", errors.Wrap(err, "exports: find GOROOT")
+		return "", errors.Wrapf(
+			err, "exports: find GOROOT: %s", strings.TrimSpace(stderr.String()),
+		)
 	}
 	return strings.TrimSpace(string(out)), nil
 }
