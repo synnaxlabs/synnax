@@ -20,7 +20,7 @@ const client = createTestClient();
 
 describe("UDP.Socket.useLink", () => {
   it("should let the tree copy a link to a socket", () => {
-    expect(UDP.Socket.TREE_ITEMS.udp_socket.linkable).toBe(true);
+    expect(UDP.TREE_ITEMS.udp_socket.linkable).toBe(true);
   });
 
   it("should open the connect form of the linked socket", async () => {

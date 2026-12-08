@@ -90,7 +90,7 @@ Python does not create channels. Create the channels and the ICD first.
 import synnax as sy
 from synnax import udp
 
-dev = client.devices.retrieve(name="Flow controller")
+socket = client.udp.sockets.retrieve(name="Flow controller")
 time = client.channels.create(
     name="controller_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -109,7 +109,7 @@ ic = client.icds.create(sy.icd.ICD(name="Flow controller", messages=[status]))
 
 task = udp.ReadTask(
     name="Flow controller",
-    device=dev.key,
+    device=socket.key,
     entries=[
         sy.bus.ReadEntry(
             icd=ic.key,
@@ -162,7 +162,7 @@ In Python, set `poll=sy.bus.Poll(query=b"\x01\x03", rate=2 * sy.Rate.HZ)` on the
 
 | Console label | Python field           | Default | Notes                                                     |
 | ------------- | ---------------------- | ------- | --------------------------------------------------------- |
-| UDP device    | `device`               |         | The key of the device.                                    |
+| UDP socket    | `device`               |         | The key of the socket.                                    |
 | Data saving   | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |
 | Auto start    | `auto_start`           | Off     | Starts the task each time the Driver starts.              |
 
@@ -214,7 +214,7 @@ Add the entries to that task, or delete one of the tasks.
 
 <Problem.Item
   message={
-    "The device '<name>' has no remote to send to. Set a remote on the device."
+    "The socket '<name>' has no remote to send to. Set a remote on the socket."
   }
 >
 <Problem.Cause>
