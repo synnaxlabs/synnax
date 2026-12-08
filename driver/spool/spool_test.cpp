@@ -371,6 +371,31 @@ TEST_F(SpoolTest, ClosesWriter) {
     ASSERT_NIL(writer->close());
 }
 
+/// @brief it should keep the segments of a held writer out of segments() until each
+/// is shared, and list them all after a reopen.
+TEST_F(SpoolTest, HoldsSegmentsUntilShared) {
+    {
+        const auto spool = this->open_spool();
+        const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true));
+        ASSERT_NIL(writer->write(frame_of(1)));
+        ASSERT_NIL(writer->close());
+        ASSERT_EQ(writer->segments(), std::vector<std::uint64_t>{0});
+        ASSERT_TRUE(spool->segments().empty());
+        const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+        ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+        this->write_frames(*spool, header_of(1), 1);
+        ASSERT_EQ(spool->segments(), std::vector<std::uint64_t>{1});
+        spool->share(0);
+        ASSERT_EQ(spool->segments(), (std::vector<std::uint64_t>{0, 1}));
+    }
+    {
+        const auto spool = this->open_spool();
+        const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true));
+        ASSERT_NIL(writer->write(frame_of(1)));
+    }
+    ASSERT_EQ(this->open_spool()->segments().size(), 3);
+}
+
 /// @brief it should reject a header with a data type it does not know.
 TEST_F(SpoolTest, RejectsUnknownDataType) {
     const auto spool = this->open_spool();

@@ -49,7 +49,7 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
     public:
         explicit Writer(GatedFactory &factory): factory(factory) {}
 
-        x::errors::Error write(const x::telem::Frame &) override {
+        x::errors::Error write(const x::telem::Frame &fr) override {
             std::unique_lock lock(this->factory.mu);
             this->factory.started++;
             this->factory.cv.wait(lock, [this] {
@@ -57,6 +57,7 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
             });
             if (this->factory.unreachable) return freighter::UNREACHABLE;
             this->factory.credits--;
+            this->factory.values.push_back(fr.at<float>(1, 0));
             this->factory.written++;
             return x::errors::NIL;
         }
@@ -69,6 +70,16 @@ public:
     std::atomic<size_t> started = 0;
     std::atomic<size_t> written = 0;
 
+    /// @returns the values of the written frames, in order.
+    std::vector<float> written_values() {
+        std::lock_guard lock(this->mu);
+        return this->values;
+    }
+
+private:
+    std::vector<float> values;
+
+public:
     void allow(const size_t frames) {
         {
             std::lock_guard lock(this->mu);
@@ -1388,14 +1399,17 @@ protected:
         std::filesystem::remove_all(this->dir);
     }
 
-    [[nodiscard]] OpenSegment open_segment() const {
-        return [spool = this->spool] {
-            return spool->open_writer({
-                .cluster = x::uuid::create(),
-                .channels = {1},
-                .indexes = {0},
-                .data_types = {x::telem::FLOAT32_T},
-            });
+    [[nodiscard]] static SegmentHeader segment_header() {
+        return [] {
+            return std::pair<spool::Header, x::errors::Error>{
+                {
+                    .cluster = x::uuid::create(),
+                    .channels = {1},
+                    .indexes = {0},
+                    .data_types = {x::telem::FLOAT32_T},
+                },
+                x::errors::NIL,
+            };
         };
     }
 
@@ -1424,7 +1438,8 @@ TEST_F(ForwarderSpoolTest, SpoolsItsQueueWhenItStopsDuringABackoff) {
         server,
         {.channels = {1}},
         {.breaker = {.base_interval = x::telem::HOUR},
-         .open_segment = this->open_segment()}
+         .spool = this->spool,
+         .segment_header = segment_header()}
     );
     ASSERT_NIL(forwarder.opened());
     for (int i = 0; i < 3; i++)
@@ -1532,7 +1547,8 @@ TEST_F(ForwarderSpoolTest, SpoolsAnOutageBeforeTheNextLiveWriter) {
         server,
         {.channels = {1}},
         {.breaker = {.base_interval = x::telem::MILLISECOND},
-         .open_segment = this->open_segment()}
+         .spool = this->spool,
+         .segment_header = segment_header()}
     );
     for (int i = 0; i < 3; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
@@ -1555,11 +1571,10 @@ TEST_F(ForwarderSpoolTest, CountsFramesItCannotSpool) {
     Forwarder forwarder(
         server,
         {.channels = {1}},
-        {.breaker = {.base_interval = x::telem::HOUR}, .open_segment = [] {
-             return std::pair<std::unique_ptr<spool::Writer>, x::errors::Error>{
-                 nullptr,
-                 spool::FULL,
-             };
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = [] {
+             return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
          }}
     );
     ASSERT_NIL(forwarder.opened());
@@ -1577,7 +1592,8 @@ TEST_F(ForwarderSpoolTest, SpoolsOnlyWhatItsFilterKeeps) {
         server,
         {.channels = {1}},
         {.breaker = {.base_interval = x::telem::HOUR},
-         .open_segment = this->open_segment(),
+         .spool = this->spool,
+         .segment_header = segment_header(),
          .filter = [](const x::telem::Frame &fr) {
              if (fr.at<float>(1, 0) == 1) return x::telem::Frame();
              return fr.shallow_copy();
@@ -1671,7 +1687,8 @@ TEST_F(ForwarderSpoolTest, StartsANewSegmentAfterARefusedFrame) {
         server,
         {.channels = {1}},
         {.breaker = {.base_interval = x::telem::HOUR},
-         .open_segment = this->open_segment()}
+         .spool = this->spool,
+         .segment_header = segment_header()}
     );
     ASSERT_NIL(forwarder.opened());
     ASSERT_NIL(forwarder.write(frame(0)));
@@ -1695,7 +1712,8 @@ TEST_F(ForwarderSpoolTest, KeepsItsQueueWhileTheSubjectIsTaken) {
         server,
         {.channels = {1}},
         {.breaker = {.base_interval = x::telem::MILLISECOND},
-         .open_segment = this->open_segment()}
+         .spool = this->spool,
+         .segment_header = segment_header()}
     );
     for (int i = 0; i < 3; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
@@ -1718,7 +1736,8 @@ TEST_F(ForwarderSpoolTest, OpensWithTheAuthoritiesOfASpooledBackoff) {
         {.channels = {1}},
         {.on_open = [&] { opens++; },
          .breaker = {.base_interval = x::telem::MILLISECOND},
-         .open_segment = this->open_segment()}
+         .spool = this->spool,
+         .segment_header = segment_header()}
     );
     ASSERT_NIL(forwarder.write(frame(0)));
     ASSERT_NIL(forwarder.set_authority({.keys = {1}, .authorities = {100}}));
@@ -1752,7 +1771,8 @@ TEST_F(ForwarderSpoolTest, SyncsItsSegmentBeforeEachReopen) {
         server,
         {.channels = {1}},
         {.breaker = {.base_interval = 20 * x::telem::MILLISECOND},
-         .open_segment = this->open_segment()}
+         .spool = this->spool,
+         .segment_header = segment_header()}
     );
     ASSERT_NIL(forwarder.write(frame(0)));
     ASSERT_EVENTUALLY_GE(syncs->load(), 1);
@@ -1770,7 +1790,8 @@ TEST_F(ForwarderSpoolTest, SpoolsWhatIsLeftAtTheDrainTimeout) {
         server,
         {.channels = {1}},
         {.drain_timeout = 100 * x::telem::MILLISECOND,
-         .open_segment = this->open_segment()}
+         .spool = this->spool,
+         .segment_header = segment_header()}
     );
     constexpr size_t frames = 100;
     for (size_t i = 0; i < frames; i++)
@@ -1780,6 +1801,103 @@ TEST_F(ForwarderSpoolTest, SpoolsWhatIsLeftAtTheDrainTimeout) {
     ASSERT_FALSE(spooled.empty());
     ASSERT_EQ(server->written.load() + spooled.size(), frames);
     ASSERT_EQ(spooled.back(), static_cast<float>(frames - 1));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should send the frames past a full queue to the spool instead of
+/// dropping them, and deliver every frame to the Core in order once it catches up.
+TEST_F(ForwarderSpoolTest, SpillsAFullQueueAndDeliversInOrder) {
+    const auto server = std::make_shared<GatedFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .forward_interval = x::telem::TimeSpan(0),
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    constexpr int frames = 50;
+    for (int i = 1; i < frames; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+    server->allow(frames);
+    ASSERT_EVENTUALLY_EQ(server->written.load(), frames);
+    std::vector<float> expected(frames);
+    for (int i = 0; i < frames; i++)
+        expected[i] = static_cast<float>(i);
+    ASSERT_EQ(server->written_values(), expected);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+    ASSERT_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(this->spooled(), std::vector<float>{});
+}
+
+/// @brief it should give the spilled frames to the drainer of the spool when it stops
+/// before it sends them.
+TEST_F(ForwarderSpoolTest, SharesItsSpillWhenItStops) {
+    const auto server = std::make_shared<StuckFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(2 * FRAME_SIZE),
+         .drain_timeout = SHORT_DRAIN,
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    for (int i = 0; i < 10; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    ASSERT_TRUE(this->spool->segments().empty());
+    ASSERT_NIL(forwarder.close());
+    auto spooled = this->spooled();
+    std::ranges::sort(spooled);
+    ASSERT_EQ(spooled, (std::vector<float>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should make a write wait while the spill holds spill_size bytes that the
+/// disk has not taken, and lose no frame once the disk catches up.
+TEST_F(ForwarderSpoolTest, WaitsForTheDiskWhenTheSpillIsFull) {
+    const auto server = std::make_shared<GatedFactory>();
+    std::promise<void> disk;
+    const auto disk_ready = disk.get_future().share();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .forward_interval = x::telem::TimeSpan(0),
+         .spool = this->spool,
+         .segment_header =
+             [disk_ready] {
+                 disk_ready.wait();
+                 return segment_header()();
+             },
+         .spill_size = 2 * FRAME_SIZE}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    constexpr int frames = 20;
+    std::atomic<int> returned = 1;
+    std::thread writer([&] {
+        for (int i = 1; i < frames; i++) {
+            ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+            returned++;
+        }
+    });
+    ASSERT_EVENTUALLY_EQ(returned.load(), 6);
+    ASSERT_EQ(returned.load(), 6);
+    disk.set_value();
+    server->allow(frames);
+    writer.join();
+    ASSERT_EVENTUALLY_EQ(server->written.load(), frames);
+    std::vector<float> expected(frames);
+    for (int i = 0; i < frames; i++)
+        expected[i] = static_cast<float>(i);
+    ASSERT_EQ(server->written_values(), expected);
+    ASSERT_NIL(forwarder.close());
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 }
