@@ -63,7 +63,8 @@ void expect_converts(const S v, const DataType &dt, const T want) {
 }
 }
 
-/// @brief each integer type takes its own limits and refuses one past them.
+/// @brief it should convert the limits of each integer type and refuse a value one past
+/// them.
 TEST(ConvertCheck, IntegerRangeEdges) {
     expect_converts<std::int8_t>(std::int64_t{127}, INT8_T, 127);
     expect_converts<std::int8_t>(std::int64_t{-128}, INT8_T, -128);
@@ -94,7 +95,7 @@ TEST(ConvertCheck, IntegerRangeEdges) {
     expect_out_of_range<std::uint64_t>(std::int32_t{-1}, UINT64_T);
 }
 
-/// @brief a uint64 above the int64 maximum fits no signed type.
+/// @brief it should refuse a uint64 above the int64 maximum for every signed type.
 TEST(ConvertCheck, Uint64AboveInt64) {
     constexpr auto max = static_cast<std::uint64_t>(
         std::numeric_limits<std::int64_t>::max()
@@ -118,7 +119,8 @@ TEST(ConvertCheck, Uint64AboveInt64) {
     );
 }
 
-/// @brief a float truncates toward zero, and the truncated value must fit.
+/// @brief it should truncate a float toward zero and refuse a truncated value that does
+/// not fit.
 TEST(ConvertCheck, FloatToIntegerEdges) {
     expect_converts<std::int8_t>(127.9, INT8_T, 127);
     expect_converts<std::int8_t>(-128.9, INT8_T, -128);
@@ -150,7 +152,8 @@ TEST(ConvertCheck, FloatToIntegerEdges) {
     expect_converts<std::int32_t>(-2147483648.0F, INT32_T, -2147483648);
 }
 
-/// @brief NaN and infinity fit no integer type, from a float64 or a float32.
+/// @brief it should refuse NaN and infinity for every integer type, from a float64 or a
+/// float32.
 TEST(ConvertCheck, NaNAndInfinityToIntegers) {
     for (const auto &dt: INTEGER_TYPES)
         for (const double v: {NaN, INF, -INF}) {
@@ -169,7 +172,7 @@ TEST(ConvertCheck, NaNAndInfinityToIntegers) {
     expect_out_of_range<std::int64_t>(NaN, TIMESTAMP_T);
 }
 
-/// @brief a float32 refuses a finite float64 past its range and keeps NaN and
+/// @brief it should refuse a finite float64 past the float32 range and keep NaN and
 /// infinity.
 TEST(ConvertCheck, Float64ToFloat32) {
     expect_out_of_range<float>(1e39, FLOAT32_T);
@@ -184,7 +187,7 @@ TEST(ConvertCheck, Float64ToFloat32) {
     EXPECT_TRUE(std::isnan(nan.at<float>(0)));
 }
 
-/// @brief a uuid, a string, or JSON is not a number: the refusal is a conversion
+/// @brief it should refuse a uuid, a string, or JSON as a number with a conversion
 /// error, not a range error.
 TEST(ConvertCheck, TextAndUUIDToNumbers) {
     const auto uuids = ASSERT_NIL_P(
@@ -215,7 +218,7 @@ TEST(ConvertCheck, TextAndUUIDToNumbers) {
     EXPECT_TRUE(str_err.matches(CONVERSION_ERROR)) << str_err;
 }
 
-/// @brief one sample out of range refuses the whole series.
+/// @brief it should refuse the whole series when one sample is out of range.
 TEST(ConvertCheck, OneSampleRefusesTheSeries) {
     const Series s(std::vector<std::int64_t>{1, 2, 300});
     const auto [converted, err] = convert(s, UINT8_T);
@@ -226,7 +229,8 @@ TEST(ConvertCheck, OneSampleRefusesTheSeries) {
     EXPECT_TRUE(last_err.matches(OUT_OF_RANGE)) << last_err;
 }
 
-/// @brief a number is true as a boolean unless it is 0, NaN included, as in Go.
+/// @brief it should make a number true as a boolean unless it is 0, NaN included, as in
+/// Go.
 TEST(ConvertCheck, NumbersToBoolean) {
     const auto check = [](const Series &s, const std::uint8_t want) {
         SCOPED_TRACE(testing::Message() << s);

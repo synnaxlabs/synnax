@@ -90,7 +90,8 @@ binary_byte(BinaryEncoder &enc, const double v) {
 }
 }
 
-/// @brief a JSON integer field rounds half away from zero, as Go's math.Round does.
+/// @brief it should round a JSON integer field half away from zero, as Go's math.Round
+/// does.
 TEST(RoundCheck, JSONIntegerRoundsToNearest) {
     auto enc = json_encoder<synnax::icd::IntegerJSONField>();
     const std::vector<std::pair<double, std::string>> cases = {
@@ -112,7 +113,7 @@ TEST(RoundCheck, JSONIntegerRoundsToNearest) {
     }
 }
 
-/// @brief a JSON unsigned field takes a value that rounds to 0 and refuses one that
+/// @brief it should take a JSON unsigned value that rounds to 0 and refuse one that
 /// rounds below it.
 TEST(RoundCheck, JSONUnsignedRoundsBeforeTheRangeCheck) {
     auto enc = json_encoder<synnax::icd::UnsignedJSONField>();
@@ -126,7 +127,7 @@ TEST(RoundCheck, JSONUnsignedRoundsBeforeTheRangeCheck) {
     }
 }
 
-/// @brief a JSON integer field refuses NaN, infinity, and 2^63.
+/// @brief it should refuse NaN, infinity, and 2^63 for a JSON integer field.
 TEST(RoundCheck, JSONIntegerRefusesNonFiniteAndOverflow) {
     auto enc = json_encoder<synnax::icd::IntegerJSONField>();
     for (const double v: {NaN, INF, -INF, 0x1p63, -0x1p64}) {
@@ -137,7 +138,8 @@ TEST(RoundCheck, JSONIntegerRefusesNonFiniteAndOverflow) {
     EXPECT_EQ(min, "-9223372036854775808");
 }
 
-/// @brief a scaled JSON integer field rounds the raw value, not the scaled one.
+/// @brief it should round the raw value of a scaled JSON integer field, not the scaled
+/// one.
 TEST(RoundCheck, JSONScaledIntegerRoundsTheRawValue) {
     auto enc = json_encoder<synnax::icd::IntegerJSONField>(0.5, 1);
     const std::vector<std::pair<double, std::string>> cases = {
@@ -153,8 +155,8 @@ TEST(RoundCheck, JSONScaledIntegerRoundsTheRawValue) {
     }
 }
 
-/// @brief an 8-bit signed binary field rounds half away from zero and refuses a value
-/// that rounds past its bits.
+/// @brief it should round an 8-bit signed binary field half away from zero and refuse a
+/// value that rounds past its bits.
 TEST(RoundCheck, BinarySignedRoundsToNearestWithinBits) {
     auto enc = binary_encoder<synnax::icd::IntegerBinaryField>();
     const std::vector<std::pair<double, std::uint8_t>> cases = {
@@ -176,8 +178,8 @@ TEST(RoundCheck, BinarySignedRoundsToNearestWithinBits) {
     }
 }
 
-/// @brief an 8-bit unsigned binary field takes 255.4 and -0.4 and refuses 255.5 and
-/// -0.5.
+/// @brief it should take 255.4 and -0.4 in an 8-bit unsigned binary field and refuse
+/// 255.5 and -0.5.
 TEST(RoundCheck, BinaryUnsignedRoundsToNearestWithinBits) {
     auto enc = binary_encoder<synnax::icd::UnsignedBinaryField>();
     for (const auto &[v, want]: std::vector<std::pair<double, std::uint8_t>>{
@@ -195,8 +197,8 @@ TEST(RoundCheck, BinaryUnsignedRoundsToNearestWithinBits) {
     }
 }
 
-/// @brief a scaled binary field rounds the raw value: at scale 0.5, 0.75 is a raw 1.5,
-/// which sends 2.
+/// @brief it should round the raw value of a scaled binary field: at scale 0.5, 0.75 is
+/// a raw 1.5, which sends 2.
 TEST(RoundCheck, BinaryScaledRoundsTheRawValue) {
     auto enc = binary_encoder<synnax::icd::IntegerBinaryField>(0.5);
     const auto b = ASSERT_NIL_P(binary_byte(enc, 0.75));
