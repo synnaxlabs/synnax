@@ -120,7 +120,8 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 // Authenticate implements [auth.Authenticator]. An unknown username and a wrong
 // password both return [auth.ErrInvalidCredentials]. A hash made by an algorithm the
 // service does not accept also fails with it, and names the algorithm. A password
-// whose hash is not current is stored again with the current algorithm.
+// whose hash is not current, or takes less work than a current hash, is stored again
+// with the current algorithm.
 func (s *Service) Authenticate(
 	ctx context.Context,
 	proof auth.Proof,
@@ -137,7 +138,7 @@ func (s *Service) Authenticate(
 	if err != nil {
 		return auth.Identity{}, err
 	}
-	if h != s.current {
+	if h != s.current || s.current.weaker(p.Hash) {
 		if err := s.rehash(ctx, p.Key, p.Hash, creds.Password); err != nil {
 			return auth.Identity{}, err
 		}

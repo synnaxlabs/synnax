@@ -349,6 +349,51 @@ var _ = Describe("Hash strength", func() {
 	)
 })
 
+var _ = Describe("Weak hashes", func() {
+	DescribeTable(
+		"Should store a weak hash again at the current parameters",
+		func(ctx SpecContext, fips bool, params string) {
+			weak := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+				DB:         db,
+				FIPS:       new(fips),
+				WeakHashes: new(true),
+			}))
+			svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+				DB:   db,
+				FIPS: new(fips),
+			}))
+			alice := subject()
+			name := uuid.New().String()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return weak.NewWriter(tx).Set(ctx, alice, name, hash(weak, "p"))
+			})).To(Succeed())
+			MustSucceed(svc.Authenticate(ctx, proof(name, "p")))
+			parts := strings.Split(string(storedHash(ctx, svc, alice)), "$")
+			Expect(parts[len(parts)-3]).To(Equal(params))
+		},
+		Entry("Argon2id", false, "m=19456,t=2,p=1"),
+		Entry("PBKDF2", true, "i=600000"),
+	)
+
+	It("Should keep a hash that takes more work than a current one", func(
+		ctx SpecContext,
+	) {
+		strong := MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
+		weak := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			DB:         db,
+			WeakHashes: new(true),
+		}))
+		alice := subject()
+		name := uuid.New().String()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return strong.NewWriter(tx).Set(ctx, alice, name, hash(strong, "p"))
+		})).To(Succeed())
+		stored := storedHash(ctx, weak, alice)
+		MustSucceed(weak.Authenticate(ctx, proof(name, "p")))
+		Expect(storedHash(ctx, weak, alice)).To(Equal(stored))
+	})
+})
+
 var _ = Describe("Service with FIPS", func() {
 	var svc *password.Service
 	BeforeEach(func(ctx SpecContext) {
