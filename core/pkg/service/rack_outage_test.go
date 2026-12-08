@@ -25,7 +25,6 @@ import (
 	udpsocket "github.com/synnaxlabs/synnax/pkg/service/udp/socket"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Rack outages", func() {
@@ -33,12 +32,11 @@ var _ = Describe("Rack outages", func() {
 		ctx SpecContext,
 	) {
 		node := testutil.NewNode(ctx)
-		// The embedded Driver beats every second, slower than the interval.
-		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node, service.LayerConfig{
+		layer := svctestutil.StartLayer(ctx, node, service.LayerConfig{
 			EmbeddedDriverDisabled:  true,
+			DriverHeartbeatInterval: 50 * telem.Millisecond,
 			RackHealthCheckInterval: 250 * telem.Millisecond,
-		}))
-		StartRun(layer.Run)
+		})
 		r := rack.Rack{Name: "Remote rack"}
 		server := tcpserver.Server{
 			Name:    "PLC",
