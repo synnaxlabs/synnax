@@ -134,7 +134,7 @@ export class DataType
 
   /**
    * @returns the density of the DataType.
-   * @example DataType.INT16.density // Density.BIT32
+   * @example DataType.INT16.density // Density.BIT16
    * @example DataType.FLOAT32.density // Density.BIT32
    */
   get density(): Density {

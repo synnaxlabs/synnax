@@ -846,8 +846,8 @@ stage abort {
 				)
 
 				abort := findTopLevelScope(mod, "abort")
-				// Top-level stages are now parallel scopes directly under root,
-				// not wrapped in a single-step sequence.
+				// A top-level stage is a parallel scope directly under the root, not a
+				// single-step sequence.
 				Expect(abort.Mode).To(Equal(ir.ScopeModeParallel))
 				Expect(abort.Key).To(Equal("abort"))
 				Expect(scopeNodeRefs(abort)).ToNot(BeEmpty())
