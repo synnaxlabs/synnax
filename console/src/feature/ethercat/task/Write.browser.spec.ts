@@ -82,8 +82,6 @@ const createDraft = async (
   config: z.infer<EtherCAT.Task.WriteSchemas["config"]>,
 ) => await client.tasks.create({ ...ZERO_DRAFT, config }, EtherCAT.Task.WRITE_SCHEMAS);
 
-// The form renders read-only until the update grant lands, and a preview field renders
-// no input, so wait for it to become editable before querying fields.
 const writeConfig = (
   channels: EtherCAT.Task.WriteChannel[],
 ): z.infer<EtherCAT.Task.WriteSchemas["config"]> => ({
@@ -91,6 +89,8 @@ const writeConfig = (
   channels,
 });
 
+// The form renders read-only until the update grant lands, and a preview field renders
+// no input, so wait for it to become editable before querying fields.
 const renderWrite = async (config: z.infer<EtherCAT.Task.WriteSchemas["config"]>) => {
   const draft = await createDraft(client, config);
   const statuses: Status.NotificationSpec[] = [];
