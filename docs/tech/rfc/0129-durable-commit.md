@@ -94,15 +94,17 @@ writer call that waits. `EndDomain` and `Close` queue their records and return, 
 round still makes them durable.
 
 **Wait by sequence**: `Write`, `EndDomain`, and `Close` each return the DB sequence of
-the records they queued, and take an owner key from the caller, such as a Core session.
+the records they queued, and take an owner key. A writer gets a default owner at open,
+and a call may name another, such as a Core session on a shared writer.
 `DB.Wait(seq, owner)` returns when no record at or below `seq` is still pending or in a
 round, and needs no writer handle. The mark is the lowest sequence not yet done, not the
 highest that a round covered, so a record that took its sequence but is not yet in a
 list holds the mark back. A round that takes back records keeps their owner. The wait
 returns that owner's take-back error once, and other owners' waits go on. Since the key
 is the owner, not the writer, the error reaches the right caller after a handoff or a
-close. After a failed log sync, every wait returns the error. `Commit` is `DB.Wait` on
-the writer's last sequence, with the writer as owner.
+close. After a failed log sync, every wait returns the error. `Commit` takes an owner
+too, the writer's default if none, and is `DB.Wait` on the last sequence that owner
+queued through the writer.
 
 **Failure**: A failed segment sync takes back the writes of that clock write (RFC 0121
 §5.4 step 4). A failed log sync fails the log for every writer until a restart
