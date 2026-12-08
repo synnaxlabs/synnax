@@ -7,30 +7,35 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type resource, status, task } from "@synnaxlabs/client";
-import { Flex } from "@synnaxlabs/lyra/flex";
+import { type resource, task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Text } from "@synnaxlabs/lyra/text";
-import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { Access, type Flux, Status } from "@synnaxlabs/pluto";
+import { Access, type Flux, type Location, type Status } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
 
 import { ContextMenu } from "@/platform/context-menu";
 import type { TaskContextMenuItem } from "@/platform/device/TaskContextMenuItems";
+import { TreeItemContent } from "@/platform/device/TreeItemContent";
 import type { ConnectParams } from "@/platform/device/types";
 import type { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
 
-export interface CreateStatusTreeItemParams {
+interface StatusRecord {
+  status?: Status.IndicatorProps["status"];
+}
+
+export interface StatusTreeItemLocation<R> {
+  /** @returns where the resource sits, such as "10.0.0.5:502". Hidden when empty. */
+  value: (record: R) => string;
+  format?: Location.Format;
+}
+
+export interface CreateStatusTreeItemParams<R extends StatusRecord> {
   /** What the resource is called in a menu, such as "Modbus server". */
   typeName: string;
   icon: Icon.ReactElement;
   resourceID: (key: string) => resource.ID;
-  useRetrieve: (query: { key: string }) => {
-    data?: { status?: Status.IndicatorProps["status"] };
-  };
+  useRetrieve: (query: { key: string }) => { data?: R };
   useDelete: Flux.UseUpdate<string | string[]>;
   /** Renames the resource. Without it, the item has no rename. */
   useRename?: Flux.UseUpdate<record.KeyedNamed<string>>;
@@ -39,13 +44,16 @@ export interface CreateStatusTreeItemParams {
   /** Items that create a task for the resource when one resource is selected. */
   taskItems?: TaskContextMenuItem[];
   linkable?: boolean;
+  /** Shows where the resource sits, as a device row does. */
+  location: StatusTreeItemLocation<R>;
 }
 
 /**
  * Returns the tree item of a resource that owns a status. It shows the logo, the name,
- * and the status, and has a menu to copy, delete, and optionally rename the resource.
+ * the location, and the status, and has a menu to copy, delete, and optionally rename
+ * the resource.
  */
-export const createStatusTreeItem = ({
+export const createStatusTreeItem = <R extends StatusRecord>({
   typeName,
   icon,
   resourceID,
@@ -55,7 +63,8 @@ export const createStatusTreeItem = ({
   useConnectModal,
   taskItems = [],
   linkable,
-}: CreateStatusTreeItemParams): Tree.Item => {
+  location,
+}: CreateStatusTreeItemParams<R>): Tree.Item => {
   const useDeleteResource = Tree.createUseDelete({
     type: typeName,
     useUpdate: useDelete,
@@ -124,26 +133,17 @@ export const createStatusTreeItem = ({
   };
 
   const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
-    const { itemKey } = rest;
     const { data } = useRetrieve({ key: resource.id.key });
-    const highlight = Tree.useHighlight();
     return (
-      <PTree.Item {...rest}>
-        <Flex.Box x grow align="center">
-          {icon}
-          <Text.MaybeEditable
-            id={List.itemNameID(itemKey)}
-            allowDoubleClick={false}
-            value={resource.name}
-            onChange={renamable}
-            overflow="fade"
-            status={status.keepVariants(data?.status?.variant, "disabled")}
-            highlight={highlight}
-          />
-          <Tree.MatchGroup id={resource.id} />
-        </Flex.Box>
-        <Status.Indicator status={data?.status} />
-      </PTree.Item>
+      <TreeItemContent
+        {...rest}
+        resource={resource}
+        logo={icon}
+        deviceStatus={data?.status}
+        location={data == null ? "" : location.value(data)}
+        locationFormat={location.format}
+        renamable={renamable}
+      />
     );
   };
 

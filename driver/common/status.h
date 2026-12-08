@@ -27,6 +27,46 @@
 
 namespace driver::common {
 const std::string SCAN_CMD_TYPE = "scan";
+
+/// @brief the field errors of a parser validation error.
+struct FieldErrors {
+    /// @brief the status data that holds the errors, as
+    /// {"errors": [{"path", "message"}]}.
+    x::json::json::object_t data;
+    /// @brief each error on its own line, as "path: message".
+    std::string description;
+};
+
+/// @brief returns the field errors of a parser validation error, or nothing for any
+/// other error.
+inline std::optional<FieldErrors> field_errors(const x::errors::Error &err) {
+    if (!err.matches(x::errors::VALIDATION)) return std::nullopt;
+    // Task destructors send statuses through here, so no JSON error may escape. A
+    // malformed shape is plain error text.
+    try {
+        auto parsed = x::json::json::parse(err.data(), nullptr, false);
+        if (!parsed.is_object() || !parsed.contains("errors") ||
+            !parsed["errors"].is_array())
+            return std::nullopt;
+        std::vector<std::string> lines;
+        for (const auto &field: parsed["errors"])
+            lines.push_back(
+                field.value("path", "") + ": " + field.value("message", "")
+            );
+        return FieldErrors{
+            .data = parsed.get<x::json::json::object_t>(),
+            .description = x::strings::join(lines, "\n"),
+        };
+    } catch (const x::json::json::exception &) { return std::nullopt; }
+}
+
+/// @brief returns the text of a configuration error, with each field error of a parser
+/// validation error on its own line as "path: message".
+inline std::string config_err_description(const x::errors::Error &err) {
+    const auto fields = field_errors(err);
+    return fields.has_value() ? fields->description : err.data();
+}
+
 /// @brief a utility structure for managing the state of tasks. A status that answers no
 /// command is sent at most once per window, and only when it changes. Safe to call from
 /// any thread.
@@ -94,8 +134,7 @@ struct StatusHandler {
         std::unique_lock lock(this->mu);
         if (!this->error_locked(err, message)) return;
         this->status.details.running = false;
-        this->status.details.data.reset();
-        this->set_text(message, err.data());
+        this->set_err_text(message, err);
         this->maybe_set_status(lock);
     }
 
@@ -107,7 +146,7 @@ struct StatusHandler {
             this->status.variant = synnax::status::VARIANT_WARNING;
             this->set_text(message, description);
         } else
-            this->set_text(this->accumulated_msg, this->accumulated_err.data());
+            this->set_err_text(this->accumulated_msg, this->accumulated_err);
         this->maybe_set_status(lock);
     }
 
@@ -177,7 +216,7 @@ struct StatusHandler {
         } else {
             this->status.variant = synnax::status::VARIANT_ERROR;
             this->status.details.running = false;
-            this->set_text(this->accumulated_msg, this->accumulated_err.data());
+            this->set_err_text(this->accumulated_msg, this->accumulated_err);
         }
         this->set_status(lock);
     }
@@ -193,7 +232,7 @@ struct StatusHandler {
         this->status.details.running = false;
         if (this->accumulated_err) {
             this->status.variant = synnax::status::VARIANT_ERROR;
-            this->set_text(this->accumulated_msg, this->accumulated_err.data());
+            this->set_err_text(this->accumulated_msg, this->accumulated_err);
         } else {
             this->status.variant = synnax::status::VARIANT_SUCCESS;
             this->set_text("Stopped task");
@@ -213,7 +252,7 @@ struct StatusHandler {
         this->status.details.running = false;
         if (this->accumulated_err) {
             this->status.variant = synnax::status::VARIANT_ERROR;
-            this->set_text(this->accumulated_msg, this->accumulated_err.data());
+            this->set_err_text(this->accumulated_msg, this->accumulated_err);
         } else {
             this->status.variant = variant;
             this->set_text(message, description);
@@ -277,6 +316,8 @@ private:
 
     /// @brief implements reset. Requires mu.
     void reset_locked() {
+        // An error clears the data, so its field errors leave with it.
+        if (this->accumulated_err) this->status.details.data.reset();
         this->status.variant = synnax::status::VARIANT_SUCCESS;
         this->accumulated_err = x::errors::NIL;
         this->accumulated_msg.clear();
@@ -296,6 +337,16 @@ private:
     void set_text(const std::string &message, const std::string &description = "") {
         this->status.message = message;
         this->status.description = description;
+    }
+
+    /// @brief sets the status text for err, and replaces the data with its field
+    /// errors. Requires mu.
+    void set_err_text(const std::string &message, const x::errors::Error &err) {
+        auto fields = field_errors(err);
+        this->set_text(message, fields.has_value() ? fields->description : err.data());
+        this->status.details.data = fields.has_value()
+                                      ? std::optional(std::move(fields->data))
+                                      : std::nullopt;
     }
 
     [[nodiscard]] static bool
@@ -437,19 +488,6 @@ private:
     }
 };
 
-/// @brief returns the text of a configuration error, with each field error of a parser
-/// validation error on its own line as "path: message".
-inline std::string config_err_description(const x::errors::Error &err) {
-    const auto parsed = x::json::json::parse(err.data(), nullptr, false);
-    if (!err.matches(x::errors::VALIDATION) || !parsed.is_object() ||
-        !parsed.contains("errors") || !parsed["errors"].is_array())
-        return err.data();
-    std::vector<std::string> lines;
-    for (const auto &field: parsed["errors"])
-        lines.push_back(field.value("path", "") + ": " + field.value("message", ""));
-    return x::strings::join(lines, "\n");
-}
-
 /// @brief a utility function that appropriately handles configuration errors and
 /// communicates them back to Synnax in the standard format. cmd_key is the start
 /// command driving the deploy, NO_COMMAND at boot, or REDEPLOY. A failed configure
@@ -481,15 +519,19 @@ inline std::pair<std::unique_ptr<task::Task>, bool> handle_config_err(
         status.details.running = false;
         status.variant = synnax::status::VARIANT_ERROR;
         status.message = "Failed to configure task";
-        status.description = config_err_description(res.second);
+        auto fields = field_errors(res.second);
+        status.description = fields.has_value() ? fields->description
+                                                : res.second.data();
         if (const auto live = ctx->latest_status(task.key);
             live.has_value() && live->details.running) {
             status.details = live->details;
-            status.details.data.reset();
             status.message = "Failed to deploy changes";
             status.description = "The task still runs its last deployed config. " +
                                  status.description;
         }
+        status.details.data = fields.has_value()
+                                ? std::optional(std::move(fields->data))
+                                : std::nullopt;
         // Ack the start so a waiting caller resolves with the failure, not a timeout. A
         // redeploy answers no command, so its status shows as the state of the task.
         const bool redeploy = cmd_key == driver::task::REDEPLOY;

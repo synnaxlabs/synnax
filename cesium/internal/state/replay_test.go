@@ -176,8 +176,14 @@ var _ = Describe("Run", func() {
 })
 
 var _ = Describe("Replay", func() {
-	var s *state.State
-	BeforeEach(func() { s = MustSucceed(state.Open(config(&appended{}), sample())) })
+	var (
+		a *appended
+		s *state.State
+	)
+	BeforeEach(func() {
+		a = &appended{}
+		s = MustSucceed(state.Open(config(a), sample()))
+	})
 
 	replay := func(records ...log.Record) error { return s.Replay(10, records) }
 
@@ -250,11 +256,9 @@ var _ = Describe("Replay", func() {
 			Expect(replay(create(7, 9, 5), sealing)).To(Succeed())
 			run(s)
 			Expect(MustSucceed(s.Snapshot()).Channels).To(HaveLen(2))
-			Expect(s.Channel(9)).To(BeNil())
-			Expect(s.HasDead()).To(BeTrue())
-			Expect(s.TakeDead()).
-				To(Equal([]state.Dead{{Segment: 7, Key: 9, Sequence: 10}}))
-			Expect(s.HasDead()).To(BeFalse())
+			Expect(s.Channel(9)).To(emptyChannel())
+			Expect(a.takeDead(s)).To(HaveExactElements(deadSegment(7, 9, 10)))
+			Expect(a.takeDead(s)).To(BeEmpty())
 		},
 		Entry("a Seal", &log.Seal{Segment: 7}),
 		Entry("a Restart", &log.Restart{}),
@@ -378,8 +382,6 @@ var _ = Describe("Replay", func() {
 			refused(), "drop of key 5, the clock of segment 3 of key 6"),
 		Entry("a clear of a key with no intent", &log.Intent{Key: 9, Cleared: true},
 			refused(), "intent of key 9 cleared, but it has none"),
-		Entry("a tombstone", &log.Tombstone{Key: 5}, MatchError(log.ErrUnknown),
-			"Tombstone"),
 		Entry("a replace", &log.Replace{Old: 2, New: 5}, MatchError(log.ErrUnknown),
 			"Replace"),
 		Entry("a check", &log.Check{Segment: 2}, MatchError(log.ErrUnknown), "Check"),

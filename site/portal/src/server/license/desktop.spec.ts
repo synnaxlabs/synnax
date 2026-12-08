@@ -22,6 +22,7 @@ import {
   mintSecret,
   renew,
   resolve,
+  setBanned,
   setChannels,
   superseded,
   TERM_MS,
@@ -603,6 +604,129 @@ describe("desktop ledger", () => {
         status: 404,
         message: "Personal organization not found",
       });
+    });
+  });
+
+  describe("setBanned", () => {
+    const RENEWED = new Date(NOW.getTime() + 20 * 24 * 60 * 60 * 1000);
+    const ban = async (banned = true, userID = "user_a", now = LATER) =>
+      await setBanned(store, { userID, banned, actor: STAFF, now });
+
+    const linkAs = async (userID: string, fingerprint: string[], now = NOW) =>
+      await link(store, signer(), {
+        userID,
+        userName: userID,
+        fingerprint,
+        machineName: "stand-2",
+        now,
+      });
+
+    const bannedAt = async (org: string) =>
+      (
+        await store.query
+          .select({ bannedAt: schema.organization.bannedAt })
+          .from(schema.organization)
+          .where(eq(schema.organization.key, org))
+      )[0].bannedAt;
+
+    const LOGGED_OUT = {
+      status: 403,
+      message: "This machine was logged out. Log in again.",
+      code: "unlinked",
+    };
+
+    const CONCEALED = { status: 500, message: "Internal error", code: undefined };
+
+    it("should ban the user and record the ban", async () => {
+      const linked = await linkMachine();
+      await ban();
+      expect(await bannedAt(linked.license.organization)).toEqual(LATER);
+      expect(await eventsOf("ban")).toEqual([
+        expect.objectContaining({
+          at: LATER,
+          actor: STAFF,
+          organization: linked.license.organization,
+          license: null,
+          activation: null,
+          detail: {},
+        }),
+      ]);
+    });
+
+    it("should lift the ban and record it", async () => {
+      const linked = await linkMachine();
+      await ban();
+      await ban(false);
+      expect(await bannedAt(linked.license.organization)).toBeNull();
+      expect(await eventsOf("unban")).toHaveLength(1);
+    });
+
+    it("should record nothing when the ban does not change", async () => {
+      const linked = await linkMachine();
+      await ban(false);
+      await ban();
+      await ban(true, "user_a", RENEWED);
+      expect(await bannedAt(linked.license.organization)).toEqual(LATER);
+      expect(await eventsOf("ban")).toHaveLength(1);
+      expect(await eventsOf("unban")).toHaveLength(0);
+    });
+
+    it("should leave the machines and licenses of the user as they were", async () => {
+      const linked = await linkMachine();
+      await ban();
+      expect((await licenseRow(linked.license.key)).revokedAt).toBeNull();
+      expect((await activationRow(linked.activation.key)).releasedAt).toBeNull();
+      expect(await eventsOf("unlink")).toHaveLength(0);
+    });
+
+    it("should throw a 404 for a user with no personal organization", async () => {
+      await expect(ban(true, "user_gone")).rejects.toMatchObject({
+        status: 404,
+        message: "Personal organization not found",
+      });
+    });
+
+    it("should refuse a banned user's log-in as an unexpected failure", async () => {
+      await linkMachine([HASH_A]);
+      await ban();
+      await expect(linkMachine([HASH_C], RENEWED)).rejects.toMatchObject(CONCEALED);
+      expect(await eventsOf("link")).toHaveLength(1);
+      expect(await store.query.select().from(schema.license)).toHaveLength(1);
+    });
+
+    it("should let another account log in on the banned user's machine", async () => {
+      await linkMachine([HASH_A]);
+      await ban();
+      const other = await linkAs("user_b", [HASH_A], RENEWED);
+      expect(other.license.revokedAt).toBeNull();
+    });
+
+    it("should let the user log in again once the ban is lifted", async () => {
+      await linkMachine([HASH_A]);
+      await ban();
+      await ban(false);
+      const again = await linkMachine([HASH_A], RENEWED);
+      expect(again.license.revokedAt).toBeNull();
+    });
+
+    it("should log out a banned user's machine at its next renewal", async () => {
+      const linked = await linkMachine();
+      const machine = await resolve(store, linked.secret);
+      await ban();
+      await expect(
+        renew(store, signer(), { machine, now: RENEWED }),
+      ).rejects.toMatchObject(LOGGED_OUT);
+      expect((await licenseRow(linked.license.key)).expiresAt).toEqual(expiryFrom(NOW));
+      expect(await eventsOf("renew")).toHaveLength(0);
+    });
+
+    it("should renew another account's machine that the banned user also linked", async () => {
+      const theirs = await linkAs("user_b", [HASH_A]);
+      await linkMachine([HASH_A]);
+      await ban();
+      const machine = await resolve(store, theirs.secret);
+      const { license: lic } = await renew(store, signer(), { machine, now: RENEWED });
+      expect(lic.expiresAt).toEqual(expiryFrom(RENEWED));
     });
   });
 });

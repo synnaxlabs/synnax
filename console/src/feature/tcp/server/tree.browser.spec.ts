@@ -10,7 +10,7 @@
 import { tcp } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { TCP } from "@/feature/tcp";
@@ -19,6 +19,7 @@ import { Tree } from "@/platform/tree";
 import {
   createHostItems,
   createResource,
+  findTreeRow,
   HOST_ID,
   openTreeRowContextMenu,
   renderLiveTree,
@@ -67,5 +68,32 @@ describe("TCP server tree context menu", async () => {
     });
     await screen.findByText("Delete");
     expect(screen.queryByText("Edit connection")).toBeNull();
+  });
+});
+
+describe("TCP server tree row", () => {
+  it("should show the address of the server", async () => {
+    const rack = await client.racks.create({ name: uniqueName("tcp_rack") });
+    const server = await client.tcp.servers.create({
+      rack: rack.key,
+      name: uniqueName("tcp_server"),
+      address: { host: "fe80::1", port: 5030 },
+    });
+    await renderLiveTree({
+      client,
+      root: HOST_ID,
+      items: {
+        ...createHostItems((c) => [
+          Tree.createSource(
+            c.tcp.servers,
+            { where: { key: { eq: server.key } } },
+            Tree.toResource("tcp_server"),
+          ),
+        ]),
+        ...TCP.Server.TREE_ITEMS,
+      },
+    });
+    const row = await findTreeRow(server.name);
+    await waitFor(() => expect(row.textContent).toContain("[fe80::1]:5030"));
   });
 });

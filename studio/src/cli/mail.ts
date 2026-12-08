@@ -8,8 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
@@ -18,13 +17,14 @@ import { z } from "zod";
 
 import { bucket, CDN, OUT_ROOT, ROOT, run, select } from "@/cli/common";
 import { versionOf } from "@/cli/hash";
-import { type MailHero, runMailHeroes, runMailShot } from "@/cli/pipeline";
+import { type MailStill, runMailShot, runMailStills } from "@/cli/pipeline";
 import { type Entry, stillKey } from "@/manifest";
-import type { Region } from "@/remotion/Mail";
+import { type Region, SHOT } from "@/remotion/Mail";
 
-const usage = `usage: pnpm mail <id>[@seconds[:x,y,width]]... [options]
+const usage = `usage: pnpm mail <id>[@seconds][:x,y,width]... [options]
 Makes the mail copies of the docs media that a release notes letter shows, as 2x JPEGs.
-A hero still becomes a window on the docs hero gradient: give its id alone. A video
+A hero still becomes a window on the docs hero gradient: give its id alone. Give a
+region, in CSS pixels of the still, to make a feature image of that box instead. A video
 becomes a sharp shot of one frame: give the time of the frame, and optionally the region
 to show, in pixels of the docs video (by default, the full width from the top). Shots
 render from the light capture in out/<id>/light, so run
@@ -38,10 +38,12 @@ const IMAGES = path.resolve(ROOT, "../site/portal/src/letters/images.json");
 
 const stillZ = z.object({
   version: z.string(),
+  width: z.number(),
+  height: z.number(),
   stills: z.object({ window: z.unknown() }),
 });
 
-const ARG = /^([^@]+)(?:@(\d+(?:\.\d+)?)(?::(\d+),(\d+),(\d+))?)?$/;
+const ARG = /^([^@:]+)(?:@(\d+(?:\.\d+)?))?(?::(\d+),(\d+),(\d+))?$/;
 
 interface Copy {
   id: string;
@@ -51,7 +53,7 @@ interface Copy {
 
 const parseCopy = (arg: string): Copy => {
   const m = ARG.exec(arg);
-  if (m == null) throw new Error(`${arg} is not <id>[@seconds[:x,y,width]]`);
+  if (m == null) throw new Error(`${arg} is not <id>[@seconds][:x,y,width]`);
   const [, id, seconds, x, y, width] = m;
   return {
     id,
@@ -60,12 +62,21 @@ const parseCopy = (arg: string): Copy => {
   };
 };
 
-/** heroSource returns the CDN URL of the light render of a still. */
-const heroSource = async ({ id, stills }: Entry): Promise<string> => {
+interface Source {
+  url: string;
+  width: number;
+  height: number;
+}
+
+/** stillSource returns the CDN URL and the CSS size of the light render of a still. */
+const stillSource = async ({ id, stills }: Entry): Promise<Source> => {
   if (stills == null) throw new Error(`${id} is a video. Give the time of a frame`);
   const regions = await readFile(path.resolve(ROOT, stills.regions), "utf8");
-  const { version } = stillZ.parse(JSON.parse(regions));
-  return `${CDN}/${stillKey(id, `${version}/window-light.webp`)}`;
+  const { version, width, height, stills: names } = stillZ.parse(JSON.parse(regions));
+  if (names.window == null)
+    throw new Error(`${id} has no window still, and pnpm mail renders only that still`);
+  const url = `${CDN}/${stillKey(id, `${version}/window-light.webp`)}`;
+  return { url, width, height };
 };
 
 const outputOf = async (id: string): Promise<string> => {
@@ -74,23 +85,26 @@ const outputOf = async (id: string): Promise<string> => {
   return output;
 };
 
-const renderHeroes = async (entries: Entry[]): Promise<void> => {
-  if (entries.length === 0) return;
-  const dir = await mkdtemp(path.join(tmpdir(), "studio-mail-"));
-  try {
-    const heroes: MailHero[] = [];
-    for (const [i, entry] of entries.entries()) {
-      const url = await heroSource(entry);
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`${url} answered ${res.status}`);
-      const source = `${i}${path.extname(url)}`;
-      await writeFile(path.join(dir, source), Buffer.from(await res.arrayBuffer()));
-      heroes.push({ source, output: await outputOf(entry.id) });
+interface StillCopy {
+  entry: Entry;
+  region: Region | null;
+}
+
+const renderStills = async (copies: StillCopy[]): Promise<void> => {
+  if (copies.length === 0) return;
+  const stills: MailStill[] = [];
+  for (const { entry, region } of copies) {
+    const { url, width, height } = await stillSource(entry);
+    if (region != null) {
+      const { x, y, width: w } = region;
+      if (w <= 0 || x + w > width || y + (w * SHOT.height) / SHOT.width > height)
+        throw new Error(
+          `region ${x},${y},${w} falls outside the ${width}x${height} still`,
+        );
     }
-    await runMailHeroes(dir, heroes);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
+    stills.push({ source: url, width, region, output: await outputOf(entry.id) });
   }
+  await runMailStills(stills);
 };
 
 const renderShot = async (
@@ -129,13 +143,13 @@ const main = async (): Promise<void> => {
   }
   const copies = new Map(positionals.map(parseCopy).map((c) => [c.id, c]));
   const entries = await select([...copies.keys()].join(","), true);
-  const heroes: Entry[] = [];
+  const stills: StillCopy[] = [];
   for (const entry of entries) {
     const { seconds, region } = copies.get(entry.id) as Copy;
-    if (seconds == null) heroes.push(entry);
+    if (seconds == null) stills.push({ entry, region });
     else await renderShot(entry, seconds, region);
   }
-  await renderHeroes(heroes);
+  await renderStills(stills);
   const outputs = await Promise.all(entries.map(async ({ id }) => await outputOf(id)));
   if (values["dry-run"]) {
     for (const output of outputs) console.log(path.relative(ROOT, output));

@@ -129,3 +129,64 @@ class TestProcess:
         process._popen.wait()
         process.stop()
         assert process._popen.returncode == 0
+
+    def test_outage(self, binary: Path, tmp_path: Path) -> None:
+        """Should write the outage settings into the config file."""
+        process = drivers.Process(
+            binary=binary,
+            connection=CONNECTION,
+            log_path=tmp_path / "driver.log",
+            outage={"outbox_size": "1MiB", "outbox_max_calls": 500},
+        )
+        config = json.loads((process._state / "config.json").read_text())
+        process.stop()
+        assert config["outage"] == {"outbox_size": "1MiB", "outbox_max_calls": 500}
+
+    def test_no_outage(self, binary: Path, tmp_path: Path) -> None:
+        """Should leave the outage settings out of the config file by default."""
+        process = start(binary, tmp_path / "driver.log")
+        config = json.loads((process._state / "config.json").read_text())
+        process.stop()
+        assert "outage" not in config
+
+    def test_restart(self, binary: Path, tmp_path: Path) -> None:
+        """Should stop the Driver and start it again with the same arguments and
+        state directory."""
+        log_path = tmp_path / "driver.log"
+        process = start(binary, log_path)
+        kept = process._state / "kept"
+        kept.touch()
+        first = process._popen
+        process.restart()
+        try:
+            assert first.returncode == 0
+            assert process._popen.poll() is None
+            assert kept.exists()
+        finally:
+            process.stop()
+        lines = log_path.read_text().splitlines()
+        args = [line for line in lines if line.startswith("start")]
+        assert len(args) == 2
+        assert args[0] == args[1]
+        assert lines.count("stopped") == 2
+        assert not kept.exists()
+
+    def test_restart_binary(self, binary: Path, tmp_path: Path) -> None:
+        """Should start another binary on the same state directory."""
+        log_path = tmp_path / "driver.log"
+        other = tmp_path / "synnax-driver-next"
+        other.write_text(FAKE_DRIVER.replace("import os", "import os\nprint('next')"))
+        other.chmod(0o755)
+        process = start(binary, log_path)
+        process.restart(binary=other)
+        process.stop()
+        assert log_path.read_text().splitlines().count("next") == 1
+
+    def test_stop_after_failed_restart(self, binary: Path, tmp_path: Path) -> None:
+        """Should clean up on stop after a restart that failed to launch."""
+        process = start(binary, tmp_path / "driver.log")
+        state = process._state
+        with pytest.raises(FileNotFoundError):
+            process.restart(binary=tmp_path / "missing")
+        process.stop()
+        assert not state.exists()

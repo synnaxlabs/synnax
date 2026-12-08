@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel as channelClient, DataType, lineplot } from "@synnaxlabs/client";
+import {
+  channel as channelClient,
+  DataType,
+  lineplot,
+  type resource,
+  task as taskClient,
+} from "@synnaxlabs/client";
 import {
   createEmptyRole,
   createTestClient,
@@ -96,16 +102,20 @@ const retrieveBuiltinChannel = async (): Promise<channelClient.Channel> => {
 };
 
 /**
- * Creates a user whose role may retrieve and delete ch, and returns its client. A spec
- * deletes the retrieve policy to make the next plan fail, and grants it again to retry.
+ * Creates a user whose role may retrieve and delete ch and others, and returns its
+ * client. A spec deletes the retrieve policy to make the next plan fail, and grants it
+ * again to retry.
  */
-const createChannelUser = async (ch: channelClient.Channel) => {
+const createChannelUser = async (
+  ch: channelClient.Channel,
+  ...others: resource.ID[]
+) => {
   const role = await createEmptyRole(client);
   const grant = async (action: "retrieve" | "delete") =>
     await client.access.policies.create({
       name: uniqueName("impact"),
       role: role.key,
-      objects: [channelClient.resourceID(ch.key)],
+      objects: [channelClient.resourceID(ch.key), ...others],
       actions: [action],
     });
   await grant("delete");
@@ -315,10 +325,11 @@ describe("channel/tree", () => {
         dataType: DataType.FLOAT32,
         virtual: true,
       });
-      await createReadTask(client, [ch.key]);
+      const task = await createReadTask(client, [ch.key]);
+      // A task delete also needs update on the task's rack, which the user lacks.
       const userClient = await createTestClientWithPolicy(client, {
         name: uniqueName("impact"),
-        objects: [channelClient.resourceID(ch.key)],
+        objects: [channelClient.resourceID(ch.key), taskClient.resourceID(task.key)],
         actions: ["retrieve", "delete"],
       });
       await openDelete(userClient, [ch]);
@@ -333,11 +344,7 @@ describe("channel/tree", () => {
       expect(insideSurface(await screen.findByText(`Delete channel ${ch.name}`))).toBe(
         true,
       );
-      fireEvent.click(
-        await screen.findByRole("checkbox", {
-          name: "1 record you cannot see Delete too",
-        }),
-      );
+      await pickChoice(task.name, "Delete task");
       await clickDelete();
       const denied = await screen.findByText(`Cannot delete channel ${ch.name}`);
       expect(insideSurface(denied)).toBe(true);
@@ -452,35 +459,6 @@ describe("channel/tree", () => {
       expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
     });
 
-    it("tells the user to pick a hidden task that blocks the delete", async () => {
-      const ch = await createChannel();
-      await createReadTask(client, [ch.key]);
-      const userClient = await createTestClientWithPolicy(client, {
-        name: uniqueName("impact"),
-        objects: [channelClient.resourceID(ch.key)],
-        actions: ["retrieve", "delete"],
-      });
-      assertDefined(Item.ContextMenu);
-      await renderTreeContextMenu(Item.ContextMenu, {
-        client: userClient,
-        resources: [createResource(channelClient.resourceID(ch.key), ch.name)],
-      });
-      fireEvent.click(await screen.findByText("Delete"));
-      const blocks = await screen.findByRole("region", { name: "Blocks the delete" });
-      const hidden = within(blocks).getByRole("checkbox", {
-        name: "1 record you cannot see Delete too",
-      });
-      await clickDelete();
-      const blocked = "1 record blocks the delete";
-      await screen.findByText(blocked);
-      screen.getByText('Check "Delete too", or cancel.');
-      expect(hidden).toHaveAccessibleDescription("Uses the channel");
-      expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
-      fireEvent.click(hidden);
-      await waitFor(() => expect(screen.queryByText(blocked)).toBeNull());
-      expect(screen.queryByText("Uses the channel")).toBeNull();
-    });
-
     it("offers no Delete too for a blocker that the delete cannot remove", async () => {
       const index = await createChannel();
       const device = await createLabJack(index);
@@ -491,29 +469,6 @@ describe("channel/tree", () => {
       await clickDelete();
       await screen.findByText("1 record blocks the delete");
       screen.getByText("Remove the channel from it, or cancel.");
-      expect((await client.channels.retrieve(index.key)).key).toBe(index.key);
-    });
-
-    it("says what to do when a blocker the user cannot see has no delete", async () => {
-      const index = await createChannel();
-      await createLabJack(index);
-      const userClient = await createTestClientWithPolicy(client, {
-        name: uniqueName("impact"),
-        objects: [channelClient.resourceID(index.key)],
-        actions: ["retrieve", "delete"],
-      });
-      await openDelete(userClient, [index]);
-      fireEvent.click(
-        await screen.findByRole("checkbox", {
-          name: "1 record you cannot see Delete too",
-        }),
-      );
-      await clickDelete();
-      await screen.findByText(`Cannot delete channel ${index.name}`);
-      screen.getByText(
-        "A record that you cannot see uses the channel and cannot be deleted with it. " +
-          "Ask someone who can see it to remove the channel from it.",
-      );
       expect((await client.channels.retrieve(index.key)).key).toBe(index.key);
     });
 
@@ -580,51 +535,6 @@ describe("channel/tree", () => {
       expect(getComputedStyle(body).overscrollBehaviorY).toBe("contain");
     });
 
-    it("lists a hidden plot with no check when nothing blocks", async () => {
-      const ch = await createChannel();
-      const proj = await client.projects.create({ name: uniqueName("proj") });
-      await client.lineplots.create({
-        project: proj.key,
-        name: uniqueName("plot"),
-        channels: { y1: [ch.key] },
-      });
-      const userClient = await createTestClientWithPolicy(client, {
-        name: uniqueName("impact"),
-        objects: [channelClient.resourceID(ch.key)],
-        actions: ["retrieve", "delete"],
-      });
-      assertDefined(Item.ContextMenu);
-      await renderTreeContextMenu(Item.ContextMenu, {
-        client: userClient,
-        resources: [createResource(channelClient.resourceID(ch.key), ch.name)],
-      });
-      fireEvent.click(await screen.findByText("Delete"));
-      const loses = await screen.findByRole("region", { name: "Loses the channel" });
-      within(loses).getByText("1 record you cannot see");
-      expect(within(loses).queryByRole("checkbox")).toBeNull();
-      expect(screen.queryByRole("region", { name: "Blocks the delete" })).toBeNull();
-    });
-
-    it("marks a hidden count that a changed plan grows as New", async () => {
-      const ch = await createVirtualChannel(client);
-      await createPlot(client, ch.key);
-      const userClient = await createTestClientWithPolicy(client, {
-        name: uniqueName("impact"),
-        objects: [channelClient.resourceID(ch.key)],
-        actions: ["retrieve", "delete"],
-      });
-      await openDelete(userClient, [ch]);
-      const loses = await screen.findByRole("region", { name: "Loses the channel" });
-      within(loses).getByText("1 record you cannot see");
-      expect(within(loses).queryByText("New")).toBeNull();
-      await createPlot(client, ch.key);
-      await waitForDelete();
-      fireEvent.click(findLastButton("Delete"));
-      await screen.findByText("These records changed. Check them again.");
-      await within(loses).findByText("2 records you cannot see");
-      within(loses).getByText("New");
-    });
-
     it("plans again when the user presses Try again", async () => {
       const ch = await createChannel();
       const { userClient, retrieve, grantRetrieve } = await createChannelUser(ch);
@@ -656,24 +566,31 @@ describe("channel/tree", () => {
 
     it("keeps the records listed when a plan after a pick fails", async () => {
       const ch = await createChannel();
-      await createReadTask(client, [ch.key]);
-      const { userClient, retrieve, grantRetrieve } = await createChannelUser(ch);
+      const data = await createChannel({
+        isIndex: false,
+        index: ch.key,
+        dataType: DataType.FLOAT32,
+      });
+      const { userClient, retrieve, grantRetrieve } = await createChannelUser(
+        ch,
+        channelClient.resourceID(data.key),
+      );
       assertDefined(Item.ContextMenu);
       await renderTreeContextMenu(Item.ContextMenu, {
         client: userClient,
         resources: [createResource(channelClient.resourceID(ch.key), ch.name)],
       });
       fireEvent.click(await screen.findByText("Delete"));
-      const hidden = await screen.findByRole("checkbox", {
-        name: "1 record you cannot see Delete too",
+      const pick = await screen.findByRole("checkbox", {
+        name: `${data.name} Delete too`,
       });
       // The plan needs retrieve on the channel, so losing it fails the next plan.
       await client.access.policies.delete(retrieve.key);
-      hidden.focus();
-      fireEvent.click(hidden);
+      pick.focus();
+      fireEvent.click(pick);
       const failed = "Failed to update the records";
       await screen.findByText(failed);
-      expect(hidden).toHaveFocus();
+      expect(pick).toHaveFocus();
       expect(findLastButton("Delete")).toHaveAttribute("aria-disabled", "true");
       await grantRetrieve();
       fireEvent.click(findLastButton("Try again"));
@@ -681,7 +598,7 @@ describe("channel/tree", () => {
       await waitFor(() =>
         expect(findLastButton("Delete").getAttribute("aria-disabled")).toBeNull(),
       );
-      expect(hidden).toBeChecked();
+      expect(pick).toBeChecked();
     });
 
     it("keeps the records listed while the names of new records load", async () => {

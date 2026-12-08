@@ -286,17 +286,17 @@ var _ = Describe("Writer", func() {
 				msg string,
 			) {
 				c := certificate.Certificate{Variant: certificate.FileCertificate{
-					Base:            certificate.Base{Name: "Plant"},
-					CertificatePath: path,
-					Rack:            coreRack,
-					PrivateKeyFile:  keyFile,
+					Base:           certificate.Base{Name: "Plant"},
+					Path:           path,
+					Rack:           coreRack,
+					PrivateKeyFile: keyFile,
 				}}
 				Expect(e.write(ctx, func(w certificate.Writer) error {
 					return w.Create(ctx, &c, privateKey)
 				})).
 					To(MatchError(ContainSubstring(msg)))
 			},
-			Entry("no path", "", nil, nil, "certificate_path: required"),
+			Entry("no path", "", nil, nil, "path: required"),
 			Entry(
 				"a private key",
 				"/c.pem",

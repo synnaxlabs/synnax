@@ -289,6 +289,11 @@ var _ = Describe("MigrateCJC", func() {
 		Expect(got.Variant).To(Equal(v4.CJCVariant(v4.ChanCJC{Port: math.MaxUint16})))
 	})
 
+	It("Should rename the built_in source to builtin", func(ctx SpecContext) {
+		got := MustSucceed(v4.MigrateCJC(ctx, v3.CJC{Variant: v3.BuiltInCJC{}}))
+		Expect(got.Variant).To(Equal(v4.CJCVariant(v4.BuiltinCJC{})))
+	})
+
 	It("Should keep a constant source", func(ctx SpecContext) {
 		got := MustSucceed(
 			v4.MigrateCJC(ctx, v3.CJC{Variant: v3.ConstValCJC{Val: 25}}),

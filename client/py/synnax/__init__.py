@@ -49,6 +49,7 @@ __lazy_modules__ = [
 from synnax import (
     bus,
     calculation,
+    can,
     color,
     enumeration,
     ethercat,
@@ -273,6 +274,7 @@ __all__ = [
     "WriterMode",
     "bus",
     "calculation",
+    "can",
     "color",
     "convert_time_units",
     "elapsed_seconds",

@@ -25,4 +25,6 @@ void configure_ni(const Config &, FactoryList &factories) {
         )
     );
 }
+
+void configure_can(const Config &, FactoryList &) {}
 }

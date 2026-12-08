@@ -99,6 +99,12 @@ cc_library(
     }) + select({
         "@platforms//os:macos": [],
         "//conditions:default": ["//driver/ni"],
+    }) + select({
+        "@platforms//os:linux": [
+            "//driver/can:socketcan",
+            "//driver/can:tasks",
+        ],
+        "//conditions:default": [],
     }),
 )
 
@@ -131,6 +137,20 @@ cc_test(
         "//driver/task",
         "//driver/tcp:tasks",
         "//driver/udp:tasks",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "factories_linux_test",
+    srcs = ["factories_linux_test.cpp"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        "//driver/can:tasks",
+        "//driver/rack",
+        "//driver/task",
+        "//x/cpp/breaker",
+        "//x/cpp/thread/rt",
         "@googletest//:gtest_main",
     ],
 )
