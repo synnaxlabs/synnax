@@ -234,8 +234,6 @@ TEST_F(TestScanTask, testBasicScan) {
 
     connection::Config conn_cfg;
     conn_cfg.endpoint = server->endpoint();
-    conn_cfg.security_mode = "None";
-    conn_cfg.security_policy = "None";
 
     x::json::json scan_cmd{
         {"connection", testutil::connection_json(conn_cfg)},
@@ -320,8 +318,6 @@ TEST_F(TestScanTask, testConnectionPooling) {
 
     connection::Config conn_cfg;
     conn_cfg.endpoint = server->endpoint();
-    conn_cfg.security_mode = "None";
-    conn_cfg.security_policy = "None";
 
     x::json::json scan_cmd{
         {"connection", testutil::connection_json(conn_cfg)},
@@ -363,8 +359,6 @@ TEST_F(TestScanTask, testTestConnection) {
 
     connection::Config conn_cfg;
     conn_cfg.endpoint = server->endpoint();
-    conn_cfg.security_mode = "None";
-    conn_cfg.security_policy = "None";
 
     x::json::json test_conn_cmd{
         {"connection", testutil::connection_json(conn_cfg)},
@@ -447,8 +441,6 @@ TEST_F(TestScanTask, testInvalidConnection) {
 
     connection::Config conn_cfg;
     conn_cfg.endpoint = "opc.tcp://localhost:9999";
-    conn_cfg.security_mode = "None";
-    conn_cfg.security_policy = "None";
 
     x::json::json scan_cmd{
         {"connection", testutil::connection_json(conn_cfg)},
@@ -1388,8 +1380,6 @@ synnax::task::Status browse_node(
 ) {
     connection::Config conn_cfg;
     conn_cfg.endpoint = endpoint;
-    conn_cfg.security_mode = "None";
-    conn_cfg.security_policy = "None";
     Scanner scanner(
         ctx,
         task,
