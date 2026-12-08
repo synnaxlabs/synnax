@@ -381,7 +381,6 @@ class DriverNIDigitalWrite(Latency):
             fig.add_subplot(gs[2, 1]), latencies_loop_ms, stats_loop, "Loop", "red"
         )
 
-        # Get machine information
         machine_name = get_machine_info()
         memory_info = get_memory_info()
         cpu_cores = get_cpu_cores()
