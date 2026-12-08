@@ -959,11 +959,12 @@ func (r *switchRequest) run(s *State) {
 func (*switchRequest) fail(error) {}
 
 // atBound returns true when seg, which no writer holds, is at a bound of s, or when its
-// first stamp is more than the span bound from now, before or after it.
+// first stamp is more than the span bound from now, before or after it. A segment with
+// no pointer is at a bound: it holds no sample for a later writer to go on from.
 func (s *State) atBound(seg Segment, now telem.TimeStamp) bool {
 	last, ok := seg.Pointers.Last()
 	if !ok {
-		return s.cfg.Bounds.Reached(seg, 0)
+		return true
 	}
 	away := telem.TimeSpan(now - seg.Pointers.At(0).First)
 	return s.cfg.Bounds.Reached(seg, last.Last) || max(away, -away) > s.cfg.Bounds.Span

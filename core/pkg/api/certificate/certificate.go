@@ -94,8 +94,8 @@ type Input struct {
 	// PrivateKeyPem is the PEM private key of a stored certificate. The Core saves it
 	// as a secret, and no endpoint returns it.
 	PrivateKeyPem string `json:"private_key_pem"`
-	// CertificatePath is the path of a file certificate on the computer that uses it.
-	CertificatePath string `json:"certificate_path"`
+	// Path is the path of a file certificate on the computer that uses it.
+	Path string `json:"path"`
 	// Key is the key of the new certificate, and create fails when it exists. A zero
 	// key gives the certificate a new one.
 	Key Key `json:"key"`
@@ -110,18 +110,18 @@ func (in Input) certificate() (Certificate, error) {
 	switch in.Source {
 	case secret.SourceStored:
 		const msg = "must be empty for a stored certificate"
-		v.Ternary("certificate_path", in.CertificatePath != "", msg)
+		v.Ternary("path", in.Path != "", msg)
 		v.Ternary("private_key_file", in.PrivateKeyFile != nil, msg)
 		v.Ternary("rack", in.Rack != 0, msg)
 		c.Variant = certificate.StoredCertificate{Base: base, Pem: in.Pem}
 	case secret.SourceFile:
 		v.Ternary("pem", in.Pem != "", "must be empty for a file certificate")
 		c.Variant = certificate.FileCertificate{
-			Base:            base,
-			CertificatePath: in.CertificatePath,
-			PrivateKeyFile:  in.PrivateKeyFile,
-			Details:         in.Details,
-			Rack:            in.Rack,
+			Base:           base,
+			Path:           in.Path,
+			PrivateKeyFile: in.PrivateKeyFile,
+			Details:        in.Details,
+			Rack:           in.Rack,
 		}
 	default:
 		v.Ternaryf("source", true, "must be stored or file, not %q", in.Source)

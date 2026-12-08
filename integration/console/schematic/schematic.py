@@ -51,6 +51,17 @@ DistributionType = Literal[
 ]
 
 
+def stored_node(stored: sy.Schematic, key: str) -> sy.schematic.Node:
+    """Returns the node with the key in a stored schematic.
+
+    :raises AssertionError: If the schematic has no node with the key.
+    """
+    node = next((n for n in stored.nodes if n.key == key), None)
+    if node is None:
+        raise AssertionError(f"No node {key}")
+    return node
+
+
 class Schematic(ConsolePage):
     """Schematic page management interface"""
 

@@ -155,15 +155,7 @@ class TestScaler:
         self, client: Client
     ) -> None:
         s = scaler(client)
-        cycle(
-            s,
-            known={A},
-            status={A: IDLE},
-            labels={A: LABELS},
-            queued={},
-            found={"i-0aaa": instance("running")},
-            running=set(),
-        )
+        cycle(s, status={A: IDLE}, **idle_poll())
         assert runner_commands(client) == [True, False]
         assert instance_commands(client) == []
 
@@ -277,14 +269,7 @@ class TestScaler:
         self, client: Client
     ) -> None:
         s = scaler(client)
-        poll: dict[str, Any] = {
-            "known": {A},
-            "status": {A: OFFLINE},
-            "labels": {A: LABELS},
-            "queued": {},
-            "found": {"i-0aaa": instance("running")},
-            "running": set(),
-        }
+        poll = idle_poll() | {"status": {A: OFFLINE}}
         cycle(s, **poll)
         assert instance_commands(client) == []
         cycle(s, **poll)
@@ -370,44 +355,19 @@ class TestScaler:
         self, client: Client
     ) -> None:
         s = scaler(client)
-        cycle(
-            s,
-            known={A},
-            status={A: IDLE},
-            labels={A: LABELS},
-            queued={},
-            found={"i-0aaa": instance("running")},
-            running=set(),
-            stops=False,
-        )
+        cycle(s, status={A: IDLE}, stops=False, **idle_poll())
         assert runner_commands(client) == [True]
 
     def test_should_keep_idle_runners_while_their_pool_has_jobs(
         self, client: Client
     ) -> None:
         s = scaler(client)
-        cycle(
-            s,
-            known={A},
-            status={A: IDLE},
-            labels={A: LABELS},
-            queued={POOL: 1},
-            found={"i-0aaa": instance("running")},
-            running=set(),
-        )
+        cycle(s, status={A: IDLE}, **(idle_poll() | {"queued": {POOL: 1}}))
         assert runner_commands(client) == [True]
 
     def test_should_keep_runners_with_a_job_in_progress(self, client: Client) -> None:
         s = scaler(client)
-        cycle(
-            s,
-            known={A},
-            status={A: OFFLINE},
-            labels={A: LABELS},
-            queued={},
-            found={"i-0aaa": instance("running")},
-            running={A},
-        )
+        cycle(s, status={A: OFFLINE}, **(idle_poll() | {"running": {A}}))
         assert runner_commands(client) == [True]
 
     def test_should_clear_the_idle_timer_when_a_job_starts(
@@ -438,14 +398,7 @@ class TestScaler:
         self, client: Client
     ) -> None:
         s = scaler(client)
-        poll: dict[str, Any] = {
-            "known": {A},
-            "status": {A: IDLE},
-            "labels": {A: LABELS},
-            "queued": {},
-            "found": {"i-0aaa": instance("running")},
-            "running": set(),
-        }
+        poll = idle_poll() | {"status": {A: IDLE}}
         cycle(s, **poll)
         cycle(s, **poll)
         assert runner_commands(client) == [True, False]
@@ -506,14 +459,7 @@ class TestScaler:
     def test_should_log_a_drain_once_while_disabled(self, client: Client) -> None:
         s = scaler(client)
         s.enabled = False
-        poll: dict[str, Any] = {
-            "known": {A},
-            "status": {A: IDLE},
-            "labels": {A: LABELS},
-            "queued": {},
-            "found": {"i-0aaa": instance("running")},
-            "running": set(),
-        }
+        poll = idle_poll() | {"status": {A: IDLE}}
         cycle(s, **poll)
         cycle(s, **poll)
         assert runner_commands(client) == [True]

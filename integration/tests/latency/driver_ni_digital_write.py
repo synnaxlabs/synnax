@@ -101,7 +101,7 @@ class DriverNIDigitalWrite(Latency):
     def run(self) -> None:
         client = self.client
 
-        time_index: deque[sy.TimeStamp] = deque()
+        time_index: deque[sy.Timestamp] = deque()
         latencies_core: deque[float] = deque()
         latencies_loop: deque[float] = deque()
 
@@ -154,24 +154,24 @@ class DriverNIDigitalWrite(Latency):
                 write=[do_1_cmd.key],
                 write_authorities=sy.Authority.ABSOLUTE,
             ) as ctrl:
-                start_time = sy.TimeStamp.now()
+                start_time = sy.Timestamp.now()
                 cmd_state: bool = False
 
                 self.log("Begin latency test")
-                while (sy.TimeStamp.now() - start_time) < sy.TimeSpan.SECOND * 3:
+                while (sy.Timestamp.now() - start_time) < sy.TimeSpan.SECOND * 3:
                     cmd_state = not cmd_state
 
                     ctrl[do_1_cmd.key] = int(cmd_state)
-                    write_time = sy.TimeStamp.now()
+                    write_time = sy.Timestamp.now()
 
                     ctrl.wait_until(
                         _equals(do_1_state.key, int(cmd_state)),
                         timeout=1,
                     )
-                    state_timestamp_loop = sy.TimeStamp.now()
+                    state_timestamp_loop = sy.Timestamp.now()
 
                     # Get the Core timestamp from the last received value
-                    state_timestamp_core = sy.TimeStamp(int(ctrl[do_state_time.key]))
+                    state_timestamp_core = sy.Timestamp(int(ctrl[do_state_time.key]))
 
                     latency_core = sy.TimeSpan(
                         state_timestamp_core - write_time
@@ -208,7 +208,7 @@ class DriverNIDigitalWrite(Latency):
         memory_info = get_memory_info()
         cpu_cores = get_cpu_cores()
 
-        latency_range.meta_data.create(
+        latency_range.metadata.create(
             {
                 "machine": machine_name,
                 "memory": memory_info or "",
@@ -381,7 +381,6 @@ class DriverNIDigitalWrite(Latency):
             fig.add_subplot(gs[2, 1]), latencies_loop_ms, stats_loop, "Loop", "red"
         )
 
-        # Get machine information
         machine_name = get_machine_info()
         memory_info = get_memory_info()
         cpu_cores = get_cpu_cores()

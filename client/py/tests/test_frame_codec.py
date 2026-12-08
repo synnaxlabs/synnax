@@ -606,7 +606,7 @@ class TestCodec:
             type="data",
             payload=WriterResponse(
                 command=WriterCommand.COMMIT,
-                end=sy.TimeStamp(5),
+                end=sy.Timestamp(5),
                 err=ExceptionPayload(type=None, data=None),
                 authorized=True,
             ),
@@ -617,7 +617,7 @@ class TestCodec:
         )
         assert decoded.payload is not None
         assert decoded.payload.command == WriterCommand.COMMIT
-        assert decoded.payload.end == sy.TimeStamp(5)
+        assert decoded.payload.end == sy.Timestamp(5)
 
     def test_writer_ws_codec_rejects_data_frame(self) -> None:
         """Should fail on a high-performance data frame, which the Core never sends

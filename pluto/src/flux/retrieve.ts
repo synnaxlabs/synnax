@@ -102,12 +102,25 @@ const subscribeToCache = <Query extends query.Params, Data extends query.Data>(
   locals: WeakMap<Client, Suspend.LocalCache<Data>>,
   client: Client,
   memoQuery: Query,
-  onChange: CreateRetrieveParams<Query, Data>["onChange"],
+  {
+    onChange,
+    getCached,
+  }: Pick<CreateRetrieveParams<Query, Data>, "onChange" | "getCached">,
   notify: () => void,
 ): destructor.Destructor => {
   const local = Suspend.localFor(locals, client);
-  const releaseReader = Suspend.subscribeReader(local, query.hash(memoQuery), notify);
-  const release = onChange?.({ client, query: memoQuery }, () => notify());
+  const hash = query.hash(memoQuery);
+  const params = { client, query: memoQuery };
+  // The cache can start to serve the query while no reader is subscribed.
+  const dropIfServed = () => {
+    if (getCached?.(params) !== undefined) Suspend.dropServed(local, hash);
+  };
+  dropIfServed();
+  const releaseReader = Suspend.subscribeReader(local, hash, notify);
+  const release = onChange?.(params, () => {
+    dropIfServed();
+    notify();
+  });
   return () => {
     releaseReader();
     release?.();
@@ -147,7 +160,13 @@ const useCachedSnapshot = <Query extends query.Params, Data extends query.Data>(
   return useSyncExternalStore(
     (notify) => {
       if (client == null || memoQuery == null) return NOOP_SUBSCRIBE();
-      return subscribeToCache(locals, client, memoQuery, onChange, notify);
+      return subscribeToCache(
+        locals,
+        client,
+        memoQuery,
+        { onChange, getCached },
+        notify,
+      );
     },
     () => {
       if (client == null || memoQuery == null) return undefined;
@@ -627,19 +646,28 @@ const createSelector = <
     const memoQuery = Suspend.useMemoQuery<ExtendedQuery>(q, normalizeQuery);
     const client = Synnax.use();
     const held = useRef<Held<Query, Data> | null>(null);
+    /** missing is the Core's error from a push that says nothing matches. */
+    const missing = useRef<Held<Query, Error> | null>(null);
     const computed = useRef<(Held<Query, Data> & { out: Selected }) | null>(null);
     const subscribe = (notify: () => void) => {
       if (onChange == null || client == null) return NOOP_SUBSCRIBE();
-      return onChange({ client, query: memoQuery }, () => notify());
+      return onChange({ client, query: memoQuery }, (_, error) => {
+        missing.current =
+          error == null ? null : { query: memoQuery, client, value: error };
+        notify();
+      });
     };
     const getSnapshot = (): query.Cached<Data> | undefined => {
       if (client == null) return undefined;
       const next = getCached({ client, query: memoQuery });
       const prev = held.current;
       // An invalidated entry repairs under its own subscription; serve the held
-      // answer across the gap.
+      // answer across the gap. A push that says nothing matches ends the gap.
       if (next === undefined)
-        return isHeld(prev, memoQuery, client) ? prev.value : undefined;
+        return isHeld(prev, memoQuery, client) &&
+          !isHeld(missing.current, memoQuery, client)
+          ? prev.value
+          : undefined;
       if (!isLive<Data>(next)) return next;
       if (isHeld(prev, memoQuery, client) && equal(prev.value, next)) return prev.value;
       held.current = { query: memoQuery, client, value: next };
@@ -648,10 +676,13 @@ const createSelector = <
     const selector = (raw: query.Cached<Data> | undefined): Selected => {
       if (client == null)
         throw new DisconnectedError(`Cannot select ${name}: no Core connected.`);
-      if (raw === undefined)
+      if (raw === undefined) {
+        const gone = missing.current;
+        if (isHeld(gone, memoQuery, client)) throw gone.value;
         throw new NotFoundError(
           `Cannot select ${name}: nothing cached. A parent must retrieve it first.`,
         );
+      }
       if (Deleted.matches<Data>(raw))
         throw new DeletedError(`${strings.capitalize(name)} was deleted`, raw.corpse);
       const cached = computed.current;
@@ -713,7 +744,13 @@ const createResultSelector = <
     const held = useRef<Held<Query, Data> | null>(null);
     const subscribe = (notify: () => void) => {
       if (client == null || memoQuery == null) return NOOP_SUBSCRIBE();
-      return subscribeToCache(locals, client, memoQuery, onChange, notify);
+      return subscribeToCache(
+        locals,
+        client,
+        memoQuery,
+        { onChange, getCached },
+        notify,
+      );
     };
     const getSnapshot = (): query.Cached<Data> | undefined => {
       if (client == null || memoQuery == null) return undefined;

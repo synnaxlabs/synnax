@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -52,7 +53,8 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		defer mu.Unlock()
 		return handled
 	}
-	open := func(ctx context.Context, opts ...cesium.Option) {
+	// openOnly opens db on fs and does not run it.
+	openOnly := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = MustOpen(cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(fs),
@@ -63,12 +65,20 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 				handled = append(handled, err)
 			}),
 		}, opts...)...))
+	}
+	open := func(ctx context.Context, opts ...cesium.Option) {
+		GinkgoHelper()
+		openOnly(ctx, opts...)
 		stop = StartRun(db.Run)
 	}
-	reopen := func(ctx context.Context, opts ...cesium.Option) {
+	closeDB := func() {
 		GinkgoHelper()
 		stop()
 		Expect(db.Close()).To(Succeed())
+	}
+	reopen := func(ctx context.Context, opts ...cesium.Option) {
+		GinkgoHelper()
+		closeDB()
 		open(ctx, opts...)
 	}
 	BeforeEach(func(ctx SpecContext) {
@@ -255,40 +265,50 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		Entry("after a clean reopen", true),
 	)
 
-	It("Should close the segments it took over when a later takeover fails", func(
-		ctx SpecContext,
-	) {
+	It("Should seal a segment whose file it cannot open, report the error, and start "+
+		"a new segment that the next writer takes over", func(ctx SpecContext) {
 		session(ctx, 10*telem.SecondTS, 100)
 		before := opens.open.Load()
 		opens.err = xerrors.New("open failed")
 		opens.resumes.Store(0)
-		opens.failAt.Store(int64(len(keys)))
-		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    idx,
-			Start:    20 * telem.SecondTS,
-		})).Error().To(MatchError(opens.err))
+		// The second key of the writer, fixed, resumes second.
+		opens.failAt.Store(2)
+		session(ctx, 20*telem.SecondTS, 100)
+		Expect(errs()).To(ConsistOf(SatisfyAll(
+			MatchError(opens.err),
+			MatchError(ContainSubstring(fmt.Sprintf(
+				"of channel %d, whose file cannot be opened",
+				fixed,
+			))),
+		)))
+		Expect(segments(fixed)).To(HaveLen(2))
+		Expect(segments(idx)).To(HaveLen(1))
+		Expect(segments(text)).To(HaveLen(1))
 		Expect(opens.open.Load()).To(Equal(before))
+		opens.failAt.Store(0)
+		session(ctx, 30*telem.SecondTS, 100)
+		Expect(segments(fixed)).To(HaveLen(2))
+		Expect(errs()).To(HaveLen(1))
+		expectWritten(ctx, 0)
 	})
 
-	It("Should neither seal nor report a damaged tail when a later takeover of the "+
-		"open fails", func(ctx SpecContext) {
-		session(ctx, 10*telem.SecondTS, 100)
-		damageTail(fixed)
-		opens.err = xerrors.New("open failed")
-		opens.resumes.Store(0)
-		opens.failAt.Store(int64(len(keys)))
-		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    idx,
-			Start:    20 * telem.SecondTS,
-		})).Error().To(MatchError(opens.err))
-		Expect(errs()).To(BeEmpty())
-		opens.failAt.Store(0)
+	It("Should log no segment whose file it cannot create, so the next writer neither "+
+		"takes it over nor reports it", func(ctx SpecContext) {
+		opens.err = xerrors.New("create failed")
+		opens.failCreate.Store(true)
+		w := openWriter(ctx, 10*telem.SecondTS)
+		Expect(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(10),
+			telem.NewSeriesV[int64](10),
+			telem.NewSeriesV("a"),
+		}), nil)).Error().To(MatchError(opens.err))
+		Expect(w.Close()).To(MatchError(opens.err))
+		opens.failCreate.Store(false)
+		reopen(ctx)
 		session(ctx, 20*telem.SecondTS, 100)
-		Expect(errs()).To(HaveLen(1))
-		Expect(segments(fixed)).To(HaveLen(2))
-		expectWritten(ctx, 3)
+		Expect(errs()).To(BeEmpty())
+		expectSegments(1)
+		expectWritten(ctx, 0)
 	})
 
 	It("Should roll a segment at the commit that reaches 7 days from its first stamp",
@@ -354,13 +374,59 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		Expect(errs()).To(BeEmpty())
 		expectWritten(ctx, 0)
 	})
+
+	It("Should take over an open segment only after the orphan pass cuts it", func(
+		ctx SpecContext,
+	) {
+		session(ctx, 10*telem.SecondTS, 32)
+		gate := rootListGateFS{
+			FS:      fs,
+			armed:   &atomic.Bool{},
+			held:    make(chan struct{}),
+			once:    &sync.Once{},
+			release: make(chan struct{}),
+		}
+		release := sync.OnceFunc(func() { close(gate.release) })
+		DeferCleanup(release)
+		closeDB()
+		fs = gate
+		openOnly(ctx)
+		gate.armed.Store(true)
+		stop = StartRun(db.Run)
+		Eventually(gate.held).WithTimeout(10 * time.Second).Should(BeClosed())
+		closed := make(chan error, 1)
+		go func() {
+			defer GinkgoRecover()
+			start := 20 * telem.SecondTS
+			w := openWriter(ctx, start)
+			write(ctx, w, 32, start, start+telem.SecondTS, start+2*telem.SecondTS)
+			closed <- w.Close()
+		}()
+		Consistently(closed).WithTimeout(200 * time.Millisecond).ShouldNot(Receive())
+		release()
+		Eventually(closed).WithTimeout(10 * time.Second).Should(Receive(Succeed()))
+		expectSegments(1)
+		expectWritten(ctx, 0)
+		size := func() int64 {
+			GinkgoHelper()
+			dir := strconv.Itoa(int(fixed))
+			return MustSucceed(fs.Stat(dir + "/" + segments(fixed)[0])).Size()
+		}
+		before := size()
+		reopen(ctx)
+		Expect(size()).To(Equal(before))
+		expectWritten(ctx, 0)
+		Expect(errs()).To(BeEmpty())
+	})
 })
 
 // segmentOpens counts the open segment files of a segmentOpenFS, and the opens of
 // existing segment files, the open numbered failAt of which fails with err.
 type segmentOpens struct {
 	open, resumes, failAt atomic.Int64
-	err                   error
+	// failCreate makes every create of a segment file fail with err.
+	failCreate atomic.Bool
+	err        error
 }
 
 type segmentOpenFS struct {
@@ -379,6 +445,9 @@ func (f segmentOpenFS) Sub(name string) (xfs.FS, error) {
 func (f segmentOpenFS) Open(name string, flag int) (xfs.File, error) {
 	if !strings.HasSuffix(name, ".seg") {
 		return f.FS.Open(name, flag)
+	}
+	if flag&os.O_CREATE != 0 && f.opens.failCreate.Load() {
+		return nil, f.opens.err
 	}
 	if flag&os.O_CREATE == 0 && f.opens.resumes.Add(1) == f.opens.failAt.Load() {
 		return nil, f.opens.err

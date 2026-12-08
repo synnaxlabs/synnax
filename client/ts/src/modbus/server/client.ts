@@ -99,7 +99,7 @@ export class Client extends query.Retriever<
       statuses.ownerKeys(event, "modbus_server");
     // The status table is the single home of statuses.
     const store = cache.createTable<Key, Stored>({
-      name: "modbus.servers",
+      name: "Modbus servers",
       fetch: async (keys) =>
         (
           await this.fetchThrough({ ...query.keysRequest(keys), includeStatus: true })
@@ -128,7 +128,7 @@ export class Client extends query.Retriever<
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     const composed = cache.derive<Key, Stored, Server>({
-      name: "modbus.server.composed",
+      name: "Modbus servers",
       source: store,
       compose: (record) => this.compose(record, true),
       triggers: [query.deriveTrigger(statusStore, (event) => affectedKeys(event))],

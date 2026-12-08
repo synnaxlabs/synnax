@@ -518,10 +518,11 @@ describe("Tree keys", () => {
     expect(selected()).toEqual(["d"]);
   });
 
-  it("should open the selection out of view after a modifier click deselects", () => {
-    const onDoubleClick = vi.fn();
+  // Selects row 0 of 300 rows, scrolls it out of view, and selects and deselects row
+  // 200 with a modifier click.
+  const deselectOutOfView = (props: Omit<ComponentProps, "nodes">) => {
     const nodes = Array.from({ length: 300 }, (_, i) => ({ key: `${i}` }));
-    const c = render(<Component nodes={nodes} onDoubleClick={onDoubleClick} />);
+    const c = render(<Component nodes={nodes} {...props} />);
     fireEvent.click(row("0"));
     const scroller = c.container.querySelector<HTMLElement>(".lyra-list__scroll");
     if (scroller == null) throw new Error("scroll container not found");
@@ -536,6 +537,11 @@ describe("Tree keys", () => {
     fireEvent.click(row("200"), { ctrlKey: true });
     fireEvent.keyUp(window, { key: "Control" });
     scrollTo(201);
+  };
+
+  it("should open the selection out of view after a modifier click deselects", () => {
+    const onDoubleClick = vi.fn();
+    deselectOutOfView({ onDoubleClick });
     expect(screen.queryByText("1", { exact: true })).toBeNull();
     press("Enter");
     expect(onDoubleClick).toHaveBeenCalledExactlyOnceWith("0");
@@ -543,22 +549,7 @@ describe("Tree keys", () => {
 
   it("should open the menu of the selection out of view after a deselect", () => {
     const onContextMenu = vi.fn();
-    const nodes = Array.from({ length: 300 }, (_, i) => ({ key: `${i}` }));
-    const c = render(<Component nodes={nodes} onContextMenu={onContextMenu} />);
-    fireEvent.click(row("0"));
-    const scroller = c.container.querySelector<HTMLElement>(".lyra-list__scroll");
-    if (scroller == null) throw new Error("scroll container not found");
-    const scrollTo = (index: number) =>
-      act(() => {
-        scroller.scrollTop = index * 27;
-        fireEvent.scroll(scroller);
-      });
-    scrollTo(200);
-    fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
-    fireEvent.click(row("200"), { ctrlKey: true });
-    fireEvent.click(row("200"), { ctrlKey: true });
-    fireEvent.keyUp(window, { key: "Control" });
-    scrollTo(201);
+    deselectOutOfView({ onContextMenu });
     fireEvent.keyDown(tree(), { key: "F10", code: "F10", shiftKey: true });
     expect(onContextMenu).toHaveBeenCalledOnce();
     expect(onContextMenu.mock.calls[0][0].target).toBe(row("0"));

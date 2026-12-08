@@ -15,7 +15,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
 import { Device } from "@/platform/device";
-import { RackProbe, renderWithDeviceForm } from "@/platform/device/testutil";
+import { renderSelectInForm, renderWithDeviceForm } from "@/platform/device/testutil";
 import { findDialogTrigger } from "@/testutil";
 
 const client = createTestClient();
@@ -24,18 +24,15 @@ const renderSelect = async (
   onConfigure: (key: string) => void,
   variant?: Device.SelectProps["variant"],
 ) =>
-  await renderWithDeviceForm(
-    <>
-      <Device.Select
-        make={OPCUA.Device.MAKE}
-        icon={OPCUA.Device.NETWORK.icon}
-        onConfigure={onConfigure}
-        variant={variant}
-        source={OPCUA.Server.TYPED_SOURCE}
-      />
-      <RackProbe />
-    </>,
-    { deviceKey: "", client },
+  await renderSelectInForm(
+    {
+      make: OPCUA.Device.MAKE,
+      icon: OPCUA.Device.NETWORK.icon,
+      onConfigure,
+      variant,
+      source: OPCUA.Server.TYPED_SOURCE,
+    },
+    { client },
   );
 
 // Other specs share the Core, so the first page of the list can leave the server out.

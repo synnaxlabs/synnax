@@ -32,7 +32,7 @@ var _ = Describe("Damage", func() {
 	commit := func(c segment.Config, stream []byte) (int64, uint32) {
 		GinkgoHelper()
 		h := MustSucceed(budget.CreateHeld(fs, "3.seg"))
-		w := segment.NewWriter(h, c)
+		w := MustSucceed(segment.NewWriter(h, c))
 		Expect(w.Write(stream)).To(Succeed())
 		length, crc := w.Commit()
 		Expect(h.Close()).To(Succeed())

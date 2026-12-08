@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { connection, Synnax as Client } from "@synnaxlabs/client";
+import { type Clock, ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import type { aether } from "@synnaxlabs/pluto/ether";
-import { deep } from "@synnaxlabs/x";
+import { deep, TimeStamp } from "@synnaxlabs/x";
 import {
   act,
   fireEvent,
@@ -163,6 +164,8 @@ export interface RenderModalOpenerOptions extends Pick<RenderOptions, "onCaughtE
   createWrapper?: typeof createConsoleWrapper;
   /** The keys of the commands the modal provides, for its Shortcut.Provider. */
   bindings?: Record<string, string[]>;
+  /** The clock that the hook and the modals read; the real clock by default. */
+  clock?: Clock;
 }
 
 export interface ModalOpenerHandle<R> {
@@ -197,6 +200,7 @@ export const renderModalOpener = async <Args extends unknown[], R>(
     provider: HookProvider,
     createWrapper = createConsoleWrapper,
     bindings,
+    clock = () => TimeStamp.now(),
   } = options;
   const { wrapper: Console, store: resolvedStore } = await createWrapper({
     client,
@@ -207,11 +211,13 @@ export const renderModalOpener = async <Args extends unknown[], R>(
   });
   const wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Console>
-      <Analytics.Provider sink={analytics}>
-        {HookProvider == null ? children : <HookProvider>{children}</HookProvider>}
-        <Modals.Stack />
-        {extra}
-      </Analytics.Provider>
+      <ClockProvider value={clock}>
+        <Analytics.Provider sink={analytics}>
+          {HookProvider == null ? children : <HookProvider>{children}</HookProvider>}
+          <Modals.Stack />
+          {extra}
+        </Analytics.Provider>
+      </ClockProvider>
     </Console>
   );
   const { result, unmount } = renderHook(useOpen, { wrapper, onCaughtError });
@@ -237,7 +243,7 @@ export const renderModalOpener = async <Args extends unknown[], R>(
 
 export interface OpenModalOptions<P> extends Pick<
   RenderModalOpenerOptions,
-  "extra" | "createWrapper"
+  "extra" | "createWrapper" | "clock"
 > {
   client?: Client | null;
   params?: P;
@@ -251,12 +257,13 @@ export interface OpenModalOptions<P> extends Pick<
  */
 export const openModal = async <P,>(
   useOpen: () => Modals.Opener<P>,
-  { client = null, params, extra, createWrapper }: OpenModalOptions<P> = {},
+  { client = null, params, extra, createWrapper, clock }: OpenModalOptions<P> = {},
 ): Promise<ModalOpenerHandle<void>> =>
   await renderModalOpener(useOpen as () => (params?: P) => void, [params], {
     client,
     extra,
     createWrapper,
+    clock,
   });
 
 /**

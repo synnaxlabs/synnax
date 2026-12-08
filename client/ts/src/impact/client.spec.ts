@@ -13,25 +13,17 @@ import { describe, expect, it } from "vitest";
 import { channel } from "@/channel";
 import { group } from "@/group";
 import { impact } from "@/impact";
-import { NotFoundError, PlanChangedError, ValidationError } from "@/index";
+import {
+  AccessDeniedError,
+  NotFoundError,
+  PlanChangedError,
+  ValidationError,
+} from "@/index";
 import { lineplot } from "@/lineplot";
 import { task } from "@/task";
 import { createTestClient, createTestClientWithPolicy } from "@/testutil";
 
 const client = createTestClient();
-
-// NO_HIDDEN is the hidden count of a plan whose every record the caller can see.
-const NO_HIDDEN: impact.Hidden = {
-  restrict: 0,
-  cascade: 0,
-  detach: 0,
-  rename: 0,
-  delete: 0,
-  drop: 0,
-  retarget: 0,
-  keep: 0,
-  updateText: 0,
-};
 
 const createChannel = async (): Promise<channel.Channel> =>
   await client.channels.create({
@@ -91,7 +83,6 @@ describe("impact", () => {
     expect(plan.entries).toEqual([
       { record: lineplot.resourceID(plot.key), effect: "detach", choices: [] },
     ]);
-    expect(plan.hidden).toEqual(NO_HIDDEN);
     const applied = await client.impact.apply(deleteOf(ch.key), {
       token: plan.token,
     });
@@ -153,17 +144,23 @@ describe("impact", () => {
       .toBe(true);
   });
 
-  it("should count a record that the caller cannot see as hidden", async () => {
+  it("should refuse a plan that holds a record that the caller cannot retrieve", async () => {
     const ch = await createChannel();
-    await createReadTask(ch.key);
+    const t = await createReadTask(ch.key);
     const userClient = await createTestClientWithPolicy(client, {
       name: "impact",
       objects: [channel.resourceID(ch.key)],
       actions: ["retrieve", "delete"],
     });
-    const plan = await userClient.impact.plan(deleteOf(ch.key));
-    expect(plan.entries).toEqual([]);
-    expect(plan.hidden).toEqual({ ...NO_HIDDEN, restrict: 1 });
+    const refused = (e: unknown): boolean =>
+      AccessDeniedError.matches(e) && !(e as Error).message.includes(t.key);
+    await expect(userClient.impact.plan(deleteOf(ch.key))).rejects.toSatisfy(refused);
+    await expect(
+      userClient.impact.apply(deleteOf(ch.key), {
+        picks: [{ record: task.resourceID(t.key), effect: "delete" }],
+      }),
+    ).rejects.toSatisfy(refused);
+    expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
   });
 
   describe("folder delete", () => {

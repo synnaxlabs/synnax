@@ -597,10 +597,10 @@ var _ = Describe("Service", func() {
 		createFileCertificate := func(ctx SpecContext, r rack.Key) certificate.Key {
 			GinkgoHelper()
 			c := certificate.Certificate{Variant: certificate.FileCertificate{
-				Base:            certificate.Base{Name: "Client"},
-				CertificatePath: "/pki/client.pem",
-				PrivateKeyFile:  new("client.key"),
-				Rack:            r,
+				Base:           certificate.Base{Name: "Client"},
+				Path:           "/pki/client.pem",
+				PrivateKeyFile: new("client.key"),
+				Rack:           r,
 			}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Certificate.NewWriter(tx).Create(ctx, &c, nil)

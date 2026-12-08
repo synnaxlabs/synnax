@@ -348,8 +348,6 @@ export const Frame = ({
       if (roomAbove !== roomBelow)
         prefer = [...(roomAbove > roomBelow ? ABOVE : BELOW), ...prefer];
     }
-    // In the connected or floating case, we use a more sophisticated positioning
-    // algorithm.
     const { adjustedDialog, ...locations } = position.position({
       target,
       dialog,

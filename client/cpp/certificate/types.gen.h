@@ -207,9 +207,6 @@ struct StoredCertificate : public Base {
 /// @brief FileCertificate is a certificate in files on the computer that uses it.
 struct FileCertificate : public Base {
     std::string source = ::synnax::secret::SOURCE_FILE;
-    /// @brief certificate_path is the path of the certificate on the computer that uses
-    /// it.
-    std::string certificate_path;
     /// @brief private_key_file is the name of the private key file in the secrets
     /// folder of the rack, when there is one.
     std::optional<std::string> private_key_file;
@@ -217,6 +214,8 @@ struct FileCertificate : public Base {
     std::optional<Details> details;
     /// @brief rack is the rack that reads the files.
     ::synnax::rack::Key rack = 0;
+    /// @brief path is the path of the certificate on the computer that uses it.
+    std::string path;
 
     static FileCertificate parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

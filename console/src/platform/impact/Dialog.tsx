@@ -17,7 +17,6 @@ import {
   PlanChangedError,
   resource,
   type Synnax as Client,
-  ValidationError,
 } from "@synnaxlabs/client";
 import { Timeout, Unreachable } from "@synnaxlabs/freighter";
 import { Badge } from "@synnaxlabs/lyra/badge";
@@ -68,7 +67,7 @@ const SPINNER_DELAY = TimeSpan.milliseconds(150);
 /** A spinner that shows stays at least this long, so it never flashes. */
 const SPINNER_MIN = TimeSpan.milliseconds(300);
 
-/** The effects that the dialog groups its entries by. Each has a hidden count. */
+/** The effects that the dialog groups its entries by. */
 type GroupEffect = "restrict" | "cascade" | "detach" | "delete";
 
 interface GroupSpec {
@@ -109,7 +108,6 @@ const kindOf = (e: impact.Entry): PickKind => {
   return "stuck";
 };
 
-/** Reports whether the caller may pick to delete the record of e with the change. */
 const deletable = (e: impact.Entry): boolean => e.choices.includes("delete");
 
 const picksOf = (picks: Picks): impact.Pick[] =>
@@ -138,15 +136,6 @@ const deniedOf = (names: string[]): string =>
   names.length === 1
     ? `Cannot delete channel ${names[0]}`
     : `Cannot delete ${names.length} channels`;
-
-/** Returns the next step when a blocker that the user cannot see has no delete. */
-const hiddenBlocksOf = (plural: boolean): string => {
-  const channel = plural ? "the channels" : "the channel";
-  return (
-    `A record that you cannot see uses ${channel} and cannot be deleted with it. ` +
-    `Ask someone who can see it to remove ${channel} from it.`
-  );
-};
 
 /** Returns the line for count records that keep a display link to the channel. */
 const keptOf = (count: number, plural: boolean): string => {
@@ -190,11 +179,11 @@ type Step = "plan" | "apply";
 
 const DENIED: Record<Step, string> = {
   plan:
-    "Your role cannot see a record that this delete names. Ask an admin for access, " +
-    "then try again.",
+    "Your role cannot see a record that this delete touches. Ask an admin for " +
+    "access, then try again.",
   apply:
-    "Your role cannot change a record that this delete changes. Ask an admin for " +
-    "access or to delete it for you, or cancel.",
+    "Your role cannot see or change a record that this delete touches. Ask an admin " +
+    "for access or to delete it for you, or cancel.",
 };
 
 const UNREACHABLE: Record<Step, string> = {
@@ -229,11 +218,7 @@ interface View {
   resources: Map<string, resource.Resource>;
   /** fresh holds each record that the plan lists and the plan before it did not. */
   fresh: Set<string>;
-  /** freshHidden holds each effect whose hidden count grew since the plan before. */
-  freshHidden: Set<GroupEffect>;
 }
-
-const GROUP_EFFECTS: GroupEffect[] = ["restrict", "cascade", "detach", "delete"];
 
 /**
  * Returns the view of plan, with the records that its entries name. An entry with a
@@ -248,19 +233,15 @@ const createView = async (
   const ids = plan.entries.filter((e) => e.path == null).map((e) => e.record);
   const found = ids.length === 0 ? [] : await client.resources.retrieve(ids);
   const fresh = new Set<string>();
-  const freshHidden = new Set<GroupEffect>();
   if (previous != null) {
     const listed = new Set(previous.entries.map(recordKey));
     for (const e of plan.entries)
       if (!listed.has(recordKey(e))) fresh.add(recordKey(e));
-    for (const effect of GROUP_EFFECTS)
-      if (plan.hidden[effect] > previous.hidden[effect]) freshHidden.add(effect);
   }
   return {
     plan,
     resources: new Map(found.map((r) => [resource.idToString(r.id), r])),
     fresh,
-    freshHidden,
   };
 };
 
@@ -338,12 +319,6 @@ const TASK_NOTES: Partial<Record<impact.Effect, string>> = {
   drop: STAYS_STOPPED,
   delete: STOPS,
 };
-
-/** Returns the stop note of the hidden check, which may delete count hidden tasks. */
-const hiddenStopsOf = (count: number): string =>
-  count === 1
-    ? "If it is a running task, it stops first."
-    : "A running task among them stops first.";
 
 /** Says why the record of a pick control blocks, or what else its pick does. */
 interface PickNotes {
@@ -611,49 +586,6 @@ const Entry = ({
   );
 };
 
-/** The list key of the item for a group's records that the user cannot see. */
-const HIDDEN_KEY = "hidden";
-
-interface HiddenEntryProps {
-  index: number;
-  translate?: number;
-  count: number;
-  /** fresh is true when the count grew since the plan before. */
-  fresh: boolean;
-  /** pick is the check for the records, absent when the user picks nothing for them. */
-  pick?: Omit<CheckProps, "label" | "nameID" | "indeterminate">;
-}
-
-/** The item for the records of a group that the user cannot see. */
-const HiddenEntry = ({
-  index,
-  translate,
-  count,
-  fresh,
-  pick,
-}: HiddenEntryProps): ReactElement => {
-  const id = useId();
-  return (
-    <List.Item<string>
-      itemKey={HIDDEN_KEY}
-      index={index}
-      translate={translate}
-      className={CSS.BE("impact", "entry")}
-      align="center"
-      gap="medium"
-    >
-      <span className={CSS.BE("impact", "icon")}>
-        <Icon.Hidden />
-      </span>
-      <Text.Text id={`${id}-name`} overflow="fade" grow>
-        {count === 1 ? "1 record you cannot see" : `${count} records you cannot see`}
-      </Text.Text>
-      {fresh && <Badge.Badge status="warning">New</Badge.Badge>}
-      {pick != null && <Check label={PICK_LABEL} nameID={`${id}-name`} {...pick} />}
-    </List.Item>
-  );
-};
-
 interface GroupProps {
   title: string;
   note?: string;
@@ -667,22 +599,8 @@ interface GroupProps {
   onPick: (keys: string[], effect: impact.Effect) => void;
   /** onPickAll picks delete on the records of keys, or puts back their picks. */
   onPickAll: (keys: string[], picked: boolean) => void;
-  /** hidden is the number of the group's records that the user cannot see. */
-  hidden: number;
-  /** hiddenFresh is true when the hidden count grew since the plan before. */
-  hiddenFresh: boolean;
-  /** hiddenCheck is the check for the hidden records of a pickable group. */
-  hiddenCheck: HiddenCheck;
   /** disabled locks every check of the group. */
   disabled: boolean;
-}
-
-/** The check for the hidden records that block the delete. */
-interface HiddenCheck {
-  picked: boolean;
-  /** unpicked is true after a delete that the unpicked hidden records blocked. */
-  unpicked: boolean;
-  onChange: (picked: boolean) => void;
 }
 
 const Group = ({
@@ -696,26 +614,17 @@ const Group = ({
   plural,
   onPick,
   onPickAll,
-  hidden,
-  hiddenFresh,
-  hiddenCheck,
   disabled,
 }: GroupProps): ReactElement => {
   const [open, setOpen] = useState(initiallyOpen);
   const byKey = new Map(entries.map((e) => [e.key, e]));
-  const items: record.Keyed<string>[] =
-    hidden > 0 ? [...entries, { key: HIDDEN_KEY }] : entries;
   const { data, getItem } = List.useStaticData<string, record.Keyed<string>>({
-    data: items,
+    data: entries,
   });
-  // The hidden records share one check, so they count as one pick.
-  const hiddenPicks = pickable && hidden > 0 ? 1 : 0;
   const checkable = pickable ? entries.filter((e) => deletable(e.entry)) : [];
-  const pickCount = checkable.length + hiddenPicks;
-  const pickedCount =
-    checkable.filter((e) => picks[e.key] === "delete").length +
-    (hiddenPicks > 0 && hiddenCheck.picked ? 1 : 0);
-  const scrolls = items.length > DISPLAY_ITEMS;
+  const pickCount = checkable.length;
+  const pickedCount = checkable.filter((e) => picks[e.key] === "delete").length;
+  const scrolls = entries.length > DISPLAY_ITEMS;
   const scrollsClass = scrolls && CSS.M("scrolls");
   const choices = pickable && entries.some((e) => kindOf(e.entry) === "choice");
   return (
@@ -726,7 +635,7 @@ const Group = ({
       <Header.Group size="large" open={open} onOpenChange={setOpen}>
         {title}
         <Text.Text level="tiny" color={9}>
-          {entries.length + hidden}
+          {entries.length}
         </Text.Text>
       </Header.Group>
       {open && pickable && pickCount > 1 && (
@@ -742,13 +651,12 @@ const Group = ({
             picked={pickedCount === pickCount}
             indeterminate={pickedCount > 0 && pickedCount < pickCount}
             disabled={disabled}
-            onChange={(v) => {
+            onChange={(v) =>
               onPickAll(
                 checkable.map((e) => e.key),
                 v,
-              );
-              if (hiddenPicks > 0) hiddenCheck.onChange(v);
-            }}
+              )
+            }
           />
         </Flex.Box>
       )}
@@ -765,50 +673,23 @@ const Group = ({
             {...(scrolls && {
               tabIndex: 0,
               role: "region",
-              "aria-label": `${title}, ${entries.length + hidden} records`,
+              "aria-label": `${title}, ${entries.length} records`,
             })}
           >
             <List.Items<string>>
-              {({ key, index, translate }) =>
-                key === HIDDEN_KEY ? (
-                  <HiddenEntry
-                    key={key}
-                    index={index}
-                    translate={translate}
-                    count={hidden}
-                    fresh={hiddenFresh}
-                    pick={
-                      pickable
-                        ? {
-                            picked: hiddenCheck.picked,
-                            mark: hiddenCheck.unpicked
-                              ? hidden === 1
-                                ? USES
-                                : "Use the channel"
-                              : undefined,
-                            note: hiddenCheck.picked
-                              ? hiddenStopsOf(hidden)
-                              : undefined,
-                            disabled,
-                            onChange: hiddenCheck.onChange,
-                          }
-                        : undefined
-                    }
-                  />
-                ) : (
-                  <Entry
-                    key={key}
-                    resolved={byKey.get(key) as ResolvedEntry}
-                    index={index}
-                    translate={translate}
-                    pick={picks[key] ?? "cancel"}
-                    unpicked={unpicked.has(key)}
-                    plural={plural}
-                    disabled={disabled}
-                    onPick={onPick}
-                  />
-                )
-              }
+              {({ key, index, translate }) => (
+                <Entry
+                  key={key}
+                  resolved={byKey.get(key) as ResolvedEntry}
+                  index={index}
+                  translate={translate}
+                  pick={picks[key] ?? "cancel"}
+                  unpicked={unpicked.has(key)}
+                  plural={plural}
+                  disabled={disabled}
+                  onPick={onPick}
+                />
+              )}
             </List.Items>
           </List.Scroll>
         </List.Frame>
@@ -824,7 +705,7 @@ const Group = ({
 
 interface EntriesProps extends Pick<
   GroupProps,
-  "picks" | "unpicked" | "onPick" | "onPickAll" | "hiddenCheck" | "disabled"
+  "picks" | "unpicked" | "onPick" | "onPickAll" | "disabled"
 > {
   view: View;
   plural: boolean;
@@ -833,10 +714,8 @@ interface EntriesProps extends Pick<
 const Entries = ({ view, plural, ...rest }: EntriesProps): ReactElement => {
   const many = view.plan.entries.length > MANY_ENTRIES;
   const groups = groupsOf(plural);
-  const first = groups.find(
-    ({ effect }) =>
-      view.plan.hidden[effect] > 0 ||
-      view.plan.entries.some((e) => e.effect === effect),
+  const first = groups.find(({ effect }) =>
+    view.plan.entries.some((e) => e.effect === effect),
   );
   return (
     <Flex.Box y gap="small" className={CSS.BE("impact", "entries")}>
@@ -850,8 +729,7 @@ const Entries = ({ view, plural, ...rest }: EntriesProps): ReactElement => {
             fresh: view.fresh.has(recordKey(entry)),
           }))
           .toSorted(ENTRY_ORDER);
-        const hidden = view.plan.hidden[effect];
-        if (entries.length === 0 && hidden === 0) return null;
+        if (entries.length === 0) return null;
         const initiallyOpen = !many || effect === first?.effect;
         return (
           <Group
@@ -861,8 +739,6 @@ const Entries = ({ view, plural, ...rest }: EntriesProps): ReactElement => {
             entries={entries}
             pickable={effect === "restrict"}
             plural={plural}
-            hidden={hidden}
-            hiddenFresh={view.freshHidden.has(effect)}
             initiallyOpen={initiallyOpen}
             {...rest}
           />
@@ -875,8 +751,6 @@ const Entries = ({ view, plural, ...rest }: EntriesProps): ReactElement => {
 /** Request is the input of a plan. */
 interface Request {
   picks: Picks;
-  /** hiddenPick is the pick for the hidden records that block the delete. */
-  hiddenPick?: impact.Effect;
 }
 
 /** Settled is the request that a plan answered, with why the plan failed. */
@@ -888,8 +762,6 @@ interface Settled {
 /** Selection is what the user picked, and the plan request that the picks make. */
 interface Selection {
   picks: Picks;
-  /** hiddenPicked is true when the user checked the hidden records that block. */
-  hiddenPicked: boolean;
   /** saved holds the picks that "Delete all too" replaced, for its uncheck. */
   saved: Picks;
   /**
@@ -907,23 +779,12 @@ type SelectionAction =
    * restores the saved picks.
    */
   | { type: "pickAll"; keys: string[]; picked: boolean }
-  | { type: "pickHidden"; picked: boolean }
   /** keep drops each pick whose record the plan does not list. */
   | { type: "keep"; plan: impact.Plan }
   /** request plans again with the current picks. */
   | { type: "request" };
 
-const INITIAL_SELECTION: Selection = {
-  picks: {},
-  hiddenPicked: false,
-  saved: {},
-  request: { picks: {} },
-};
-
-const requestOf = (picks: Picks, hiddenPicked: boolean): Request => ({
-  picks,
-  hiddenPick: hiddenPicked ? "delete" : undefined,
-});
+const INITIAL_SELECTION: Selection = { picks: {}, saved: {}, request: { picks: {} } };
 
 const updateSelection = (s: Selection, action: SelectionAction): Selection => {
   switch (action.type) {
@@ -935,7 +796,7 @@ const updateSelection = (s: Selection, action: SelectionAction): Selection => {
         else picks[key] = action.effect;
         delete saved[key];
       }
-      return { ...s, picks, saved, request: requestOf(picks, s.hiddenPicked) };
+      return { ...s, picks, saved, request: { picks } };
     }
     case "pickAll": {
       const picks = { ...s.picks };
@@ -951,36 +812,25 @@ const updateSelection = (s: Selection, action: SelectionAction): Selection => {
           else picks[key] = prior;
           delete saved[key];
         }
-      return { ...s, picks, saved, request: requestOf(picks, s.hiddenPicked) };
+      return { ...s, picks, saved, request: { picks } };
     }
-    case "pickHidden":
-      return {
-        ...s,
-        hiddenPicked: action.picked,
-        request: requestOf(s.picks, action.picked),
-      };
     case "keep": {
       const listed = new Set(action.plan.entries.map(recordKey));
       const kept = Object.entries(s.picks).filter(([key]) => listed.has(key));
       const keptSaved = Object.entries(s.saved).filter(([key]) => listed.has(key));
-      // A plan with no hidden blocker drops the hidden pick, so the hidden pick goes
-      // out only while a hidden record blocks.
-      const hiddenPicked = s.hiddenPicked && action.plan.hidden.restrict > 0;
       if (
         kept.length === Object.keys(s.picks).length &&
-        keptSaved.length === Object.keys(s.saved).length &&
-        hiddenPicked === s.hiddenPicked
+        keptSaved.length === Object.keys(s.saved).length
       )
         return s;
       return {
         ...s,
         picks: Object.fromEntries(kept),
         saved: Object.fromEntries(keptSaved),
-        hiddenPicked,
       };
     }
     case "request":
-      return { ...s, request: requestOf(s.picks, s.hiddenPicked) };
+      return { ...s, request: { picks: s.picks } };
   }
 };
 
@@ -993,7 +843,7 @@ const Dialog = ({
   const addStatus = Status.useAdder();
   const [change] = useState(() => impact.deleteChannels(channels));
   const [selection, dispatch] = useReducer(updateSelection, INITIAL_SELECTION);
-  const { picks, hiddenPicked, request } = selection;
+  const { picks, request } = selection;
   // shownPlan is the plan that the user saw when the Core refused a stale token, which
   // the next plan marks its new entries against.
   const shownPlan = useRef<impact.Plan | null>(null);
@@ -1008,7 +858,6 @@ const Dialog = ({
   const [unpicked, setUnpicked] = useState<Set<string>>(() => new Set());
   const [applying, setApplying] = useState(false);
   const [footer, setFooter] = useState<FooterStatus | null>(null);
-  const [hiddenUnpicked, setHiddenUnpicked] = useState(false);
   const frameRef = useRef<HTMLDivElement>(null);
   const focused = useRef(false);
   const titleID = useId();
@@ -1051,7 +900,6 @@ const Dialog = ({
       try {
         const planned = await client.impact.plan(change, {
           picks: picksOf(request.picks),
-          hidden: request.hiddenPick,
         });
         next = await createView(client, planned, shown);
       } catch (e) {
@@ -1068,7 +916,7 @@ const Dialog = ({
       dispatch({ type: "keep", plan: planned.plan });
       setView((prev) => {
         if (prev == null || shown != null) return planned;
-        return { ...planned, fresh: prev.fresh, freshHidden: prev.freshHidden };
+        return { ...planned, fresh: prev.fresh };
       });
     },
     [client, change, request],
@@ -1101,32 +949,19 @@ const Dialog = ({
     dispatch({ type: "pickAll", keys, picked });
   };
 
-  const handleHidden = (picked: boolean) => {
-    setHiddenUnpicked(false);
-    setFooter(null);
-    dispatch({ type: "pickHidden", picked });
-  };
-
   const handleDelete = async () => {
     if (client == null || view == null) return;
     // Each pick but cancel clears its entry as a blocker, and cancel leaves no pick.
     const blockers = view.plan.entries.filter(
       (e) => e.effect === "restrict" && picks[recordKey(e)] == null,
     );
-    const hiddenBlockers = hiddenPicked ? 0 : view.plan.hidden.restrict;
-    const blocking = blockers.length + hiddenBlockers;
-    if (blocking > 0) {
-      const kinds: Record<PickKind, number> = {
-        choice: 0,
-        check: hiddenBlockers,
-        stuck: 0,
-      };
+    if (blockers.length > 0) {
+      const kinds: Record<PickKind, number> = { choice: 0, check: 0, stuck: 0 };
       for (const e of blockers) kinds[kindOf(e)]++;
       setUnpicked(new Set(blockers.map(recordKey)));
-      setHiddenUnpicked(hiddenBlockers > 0);
       setFooter({
         variant: "error",
-        message: blockedOf(blocking),
+        message: blockedOf(blockers.length),
         description: blockedNextOf(kinds, plural),
       });
       return;
@@ -1141,7 +976,6 @@ const Dialog = ({
       applied = await client.impact.apply(change, {
         token: view.plan.token,
         picks: picksOf(picks),
-        hidden: requestOf(picks, hiddenPicked).hiddenPick,
       });
     } catch (e) {
       failure = e;
@@ -1158,20 +992,6 @@ const Dialog = ({
               "Removed each entry that used a deleted channel. Start the task to use the change.",
           });
       close();
-      return;
-    }
-    // Every listed blocker is picked by now, so a refused apply that carries the hidden
-    // pick comes from a hidden blocker with no delete. The Core's text names its key.
-    if (
-      hiddenPicked &&
-      view.plan.hidden.restrict > 0 &&
-      ValidationError.matches(failure)
-    ) {
-      setFooter({
-        variant: "error",
-        message: deniedOf(names),
-        description: hiddenBlocksOf(plural),
-      });
       return;
     }
     if (!(failure instanceof PlanChangedError)) {
@@ -1209,11 +1029,7 @@ const Dialog = ({
     focused.current = true;
     frameRef.current?.querySelector<HTMLElement>(PICK_CONTROLS)?.focus();
   }, [painted, shown]);
-  const empty =
-    plan != null &&
-    plan.entries.length === 0 &&
-    plan.kept === 0 &&
-    Object.values(plan.hidden).every((count) => count === 0);
+  const empty = plan != null && plan.entries.length === 0 && plan.kept === 0;
 
   return (
     <Modal.Frame
@@ -1270,11 +1086,6 @@ const Dialog = ({
             unpicked={unpicked}
             onPick={handlePick}
             onPickAll={handlePickAll}
-            hiddenCheck={{
-              picked: hiddenPicked,
-              unpicked: hiddenUnpicked,
-              onChange: handleHidden,
-            }}
             disabled={applying}
           />
         )}

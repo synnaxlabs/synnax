@@ -128,8 +128,6 @@ export interface StoredCertificate extends z.infer<typeof storedCertificateZ> {}
 /** FileCertificate is a certificate in files on the computer that uses it. */
 export const fileCertificateZ = baseZ.extend({
   source: z.literal("file"),
-  /** certificatePath is the path of the certificate on the computer that uses it. */
-  certificatePath: z.string(),
   /**
    * privateKeyFile is the name of the private key file in the secrets folder of the
    * rack, when there is one.
@@ -139,6 +137,8 @@ export const fileCertificateZ = baseZ.extend({
   details: detailsZ.optional(),
   /** rack is the rack that reads the files. */
   rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
+  /** path is the path of the certificate on the computer that uses it. */
+  path: z.string(),
 });
 export interface FileCertificate extends z.infer<typeof fileCertificateZ> {}
 

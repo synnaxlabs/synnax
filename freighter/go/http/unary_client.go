@@ -135,6 +135,9 @@ func (u *unaryClient[RQ, RS]) Send(
 			Context:  ctx,
 			Protocol: unaryProtocol,
 			Target:   target,
+			Params:   make(freighter.Params),
+			Role:     freighter.RoleClient,
+			Variant:  freighter.VariantUnary,
 		},
 		freighter.FinalizerFunc(func(
 			inCtx freighter.Context,
@@ -144,7 +147,7 @@ func (u *unaryClient[RQ, RS]) Send(
 				return freighter.Context{}, err
 			}
 			httpReq, err := http.NewRequestWithContext(
-				ctx,
+				inCtx,
 				http.MethodPost,
 				"http://"+target.String(),
 				bytes.NewReader(b),

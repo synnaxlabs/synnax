@@ -203,7 +203,7 @@ func (c *checker) checkBinaryPayload(path []string, p BinaryPayload) {
 // the Driver for CAN identifiers. A message with no rule claims nothing.
 type claims struct {
 	identifiers map[identifierClaim]int
-	cans        []canClaim
+	cans        CANClaims
 	prefixes    map[string]int
 	// values holds the JSON value rules at each pointer.
 	values map[string]*JSONClaims
@@ -221,13 +221,6 @@ type pointerClaim struct {
 type identifierClaim struct {
 	bits BitRange
 	raw  uint64
-}
-
-// canClaim is a CAN identifier under its mask, as the Driver matches it.
-type canClaim struct {
-	id, mask uint32
-	extended bool
-	message  int
 }
 
 // clash is a rule of one message that meets the payloads of an earlier message.
@@ -287,7 +280,7 @@ func (cl *claims) addIdentifier(p BinaryPayload, i int) (clash, bool) {
 	}
 	switch id := p.Identifier.Variant.(type) {
 	case CANIdentifier:
-		taken, shared, ok := cl.claimCAN(id, i)
+		taken, shared, ok := cl.cans.Claim(id, i)
 		if !ok {
 			return clash{}, false
 		}
@@ -395,36 +388,6 @@ func overlap(a, b pointerClaim) (xjson.Pointer, bool) {
 		return a.pointer, true
 	}
 	return nil, false
-}
-
-// claimCAN adds the CAN identifier of message i. It returns the earliest message whose
-// identifier meets a frame that id meets, and the identifier of such a frame. ok is
-// false when there is none, or id exceeds the maximum of its kind.
-func (cl *claims) claimCAN(
-	id CANIdentifier,
-	i int,
-) (taken int, shared uint32, ok bool) {
-	limit := uint32(maxStandardCANID)
-	if id.Extended {
-		limit = maxExtendedCANID
-	}
-	if id.ID > limit {
-		return 0, 0, false
-	}
-	mask := limit
-	if id.Mask != nil {
-		mask = *id.Mask & limit
-	}
-	rule := canClaim{id: id.ID & mask, mask: mask, extended: id.Extended, message: i}
-	for _, other := range cl.cans {
-		if other.extended == rule.extended &&
-			(other.id^rule.id)&other.mask&rule.mask == 0 {
-			taken, shared, ok = other.message, other.id&other.mask|rule.id&rule.mask, true
-			break
-		}
-	}
-	cl.cans = append(cl.cans, rule)
-	return taken, shared, ok
 }
 
 func extendedLabel(id CANIdentifier) string {

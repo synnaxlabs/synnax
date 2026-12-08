@@ -286,7 +286,6 @@ class Symbol(ABC):
         target_x = start_x + delta_x
         target_y = start_y + delta_y
 
-        # Move
         self.page.mouse.move(start_x, start_y)
         self.page.mouse.down()
         self.page.mouse.move(target_x, target_y, steps=10)

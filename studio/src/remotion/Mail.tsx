@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { ReactElement } from "react";
-import { AbsoluteFill, Img, staticFile } from "remotion";
+import { AbsoluteFill, Img } from "remotion";
 
 import { StudioVideo, type StudioVideoProps } from "@/remotion/StudioVideo";
 
@@ -19,7 +19,7 @@ export const HERO = { width: 576, height: 320 };
 export const SHOT = { width: 512, height: 288 };
 
 export type HeroProps = {
-  /** source is the still, in the public dir, that the window shows. */
+  /** source is the URL of the still that the window shows. */
   source: string;
 };
 
@@ -57,7 +57,7 @@ export const Hero = ({ source }: HeroProps): ReactElement => (
           "0 0 0 1px rgb(255 255 255 / 18%), 0 24px 56px -20px rgb(10 12 40 / 40%)",
       }}
     >
-      <Img src={staticFile(source)} style={{ display: "block", width: "100%" }} />
+      <Img src={source} style={{ display: "block", width: "100%" }} />
     </div>
   </AbsoluteFill>
 );
@@ -73,7 +73,7 @@ export interface Region {
 }
 
 export type StillShotProps = {
-  /** source is the still, in the public dir, that the shot shows. */
+  /** source is the URL of the still that the shot shows. */
   source: string;
   /** width is the width of the still in CSS pixels. */
   width: number;
@@ -87,7 +87,7 @@ export const StillShot = ({ source, width, region }: StillShotProps): ReactEleme
   return (
     <AbsoluteFill style={{ overflow: "hidden" }}>
       <Img
-        src={staticFile(source)}
+        src={source}
         style={{
           position: "absolute",
           left: -region.x * scale,

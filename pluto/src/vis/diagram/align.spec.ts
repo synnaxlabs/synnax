@@ -816,11 +816,9 @@ describe("rotateNodesAroundCenter", () => {
     ];
     const outputs = Diagram.rotateNodesAroundCenter(inputs, "clockwise");
 
-    // Verify all nodes have moved to new positions
     expect(outputs).toHaveLength(3);
     const positions = outputs.map((r) => box.topLeft(r.box));
 
-    // After rotation, positions should be different from original
     expect(positions[0]).not.toEqual({ x: 0, y: 0 });
     expect(positions[1]).not.toEqual({ x: 100, y: 0 });
     expect(positions[2]).not.toEqual({ x: 0, y: 100 });
