@@ -368,10 +368,8 @@ describe("http", () => {
     });
 
     test("throws a timeout that the breaker does not retry", async () => {
-      let requests = 0;
-      const c = await serve(() => {
-        requests++;
-      });
+      const c = await serve(() => {});
+      const send = vi.spyOn(c, "send");
       const unary = unaryWithBreaker(c, {
         maxRetries: 2,
         baseInterval: TimeSpan.milliseconds(1),
@@ -382,8 +380,7 @@ describe("http", () => {
       expect(Timeout.matches(err)).toBe(true);
       expect(Unreachable.matches(err)).toBe(false);
       expect((err as Error).cause).toMatchObject({ name: "TimeoutError" });
-      // A slow runner can time out the client before the server's handler runs.
-      await expect.poll(() => requests).toBe(1);
+      expect(send).toHaveBeenCalledTimes(1);
     });
 
     test("rejects a send whose response body never ends", async () => {
