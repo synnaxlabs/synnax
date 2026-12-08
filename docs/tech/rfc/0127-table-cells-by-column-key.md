@@ -10,10 +10,10 @@
 
 A table row stores its cells in a sparse map from column key to cell, and rows and
 columns are maps ordered by a fractional index position. Inserts, removes, and moves
-then move no cell, and undo puts a row or column back at its own position, so undo and
-redo stay correct after layout edits from another session. An undo that would drop a
-cell goes stale instead. The change edits the unshipped table v7 in place, and v6 tables
-from v0.62 upgrade at Core start.
+then move no cell, and undo puts a row or column back at its own position. Undo and redo
+always run, as in Google Sheets, and stay correct after layout edits from another
+session. The change edits the unshipped table v7 in place, and v6 tables from v0.62
+upgrade at Core start.
 
 ## 1 Motivation
 
@@ -74,9 +74,8 @@ Table struct {
 be one more identity to keep in step.
 
 The map is sparse. A column with no entry in a row shows an empty text cell. A dense map
-would make each `addCol` carry a default cell per row, and the stale rule (§3.3) would
-then need to tell defaults from content. The cost: an empty cell follows the current
-default, not the default at the time of the add.
+would make each `addCol` and its inverse carry a default cell per row. The cost: an
+empty cell follows the current default, not the default at the time of the add.
 
 A path writes only into an entry that exists, as today. `table.setChanged`, which the
 cell form, `Row.tsx`, and the Console toolbar use, sends `setCell` with the default
@@ -84,7 +83,7 @@ config plus the change when the entry is absent, and paths after that.
 
 The writer checks that each map key names a column. This replaces the row length and
 cell key checks (`core/pkg/service/table/writer.go:126-158`). `map<K, Struct>` with
-`@patch` exists (`schemas/synnax/ni_device.oracle:103`); Phase 4 adds a spec for a patch
+`@patch` exists (`schemas/synnax/ni_device.oracle:103`); Phase 3 adds a spec for a patch
 path into one map entry, and extends Oracle if it fails. The writer also checks that
 each position is a valid fractional index.
 
@@ -93,7 +92,7 @@ each position is a valid fractional index.
 `fractional.keyBetween` (`x/ts/src/fractional/fractional.ts:82`) and checked by
 `validatePosition` (`core/pkg/service/color/position.go:24`). Readers sort by position
 by code point, then by key (`core/pkg/service/color/builtin.go:60`). No Go port of
-`keyBetween` exists, so Phase 2 writes one with `keysBetween` in `x/go/fractional`,
+`keyBetween` exists, so Phase 1 writes one with `keysBetween` in `x/go/fractional`,
 moves the check there, and checks against shared cases that the Go and TypeScript keys
 match byte for byte. Unlike a color, a row always has a position, so the field is
 required. Grist orders rows and columns the same way, by a position number apart from
@@ -126,8 +125,7 @@ by column ID", sparse), and Notion and Airtable key fields by a stable ID the sa
 
 Each action except `eraseCells` reads only the rows and columns it names. Each inverse
 is built at apply time from what the action changed, so it names the right keys at redo.
-An add skips each cell whose row or column is gone, and §3.3 makes such an undo stale
-first.
+An add skips each cell whose row or column is gone (§3.3).
 
 | Action                                | Effect                                                      | Inverse                                               |
 | ------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------- |
@@ -161,32 +159,23 @@ Other clients must do the same. `eraseCells` keeps today's rule, decided at appl
 it removes a row only when the selection covers every column of the current table, so a
 cell that another session wrote in a new column stays.
 
-### 3.3 Undo staleness
+### 3.3 Undo across sessions
 
-Two conflicts stay. The undo of an add removes a whole row or column, so it must not run
-after another session writes a cell in it. The undo of a remove puts cells back, so it
-must not run after another session removes the other axis of one of those cells. Each
-handler returns `targets` (checked and marked, as today) and two new lists: `marks`
-(marked on a remote apply, never checked) and `checks` (checked, never marked). Only an
-add or a remove marks a `live:` key.
+An undo or redo always runs, as in Google Sheets. It applies the inverse of the user's
+own action to the current table, even when another session changed the same row, column,
+or cell since. The table controller sets `runsStale`, a new `ControllerParams` boolean
+(default `false`), so it skips no entry; other documents keep their stale checks. Keys
+put each cell back in its column, and positions put each row and column back in its
+place, so a remote insert, move, or resize does not shift an undo.
 
-| Action                       | Targets                  | Marks                        | Checks                      |
-| ---------------------------- | ------------------------ | ---------------------------- | --------------------------- |
-| `addRow r`                   | `r`, `cells:r`, `live:r` | `cells:c` for each cell held | `live:c` for each cell held |
-| `addCol c`                   | `c`, `cells:c`, `live:c` | `cells:r` for each cell held | `live:r` for each cell held |
-| `removeRow r`                | `r`, `cells:r`, `live:r` | -                            | `live:c` for each cell held |
-| `removeCol c`                | `c`, `cells:c`, `live:c` | -                            | `live:r` for each cell held |
-| resize or move of `r` or `c` | `r` or `c`               | -                            | -                           |
-| `setCell`, a path            | `r/c`                    | `cells:r`, `cells:c`         | -                           |
-| `eraseCells`                 | the union of its parts   | the union of its parts       | the union of its parts      |
-
-A remote cell write marks `cells:r` and `cells:c`, so a local add of that row or column
-goes stale. If session A removes row r and session B then removes column c, B marks
-`live:c`, so A's undo of the row is stale in either undo order, and the cell r/c is not
-dropped in silence. The cost: if B undoes first, A's undo could run but skips. A remote
-insert, move, or resize marks no `cells:` or `live:` key, so undo and redo still run,
-and keys put each cell in place. `eraseCells` builds its inverse at apply time, so no
-layout keys or drop marks are needed.
+The cost is the same as in Google Sheets. An undo can overwrite a later edit from
+another session, and the undo of an add removes cells that another session wrote in that
+row or column. Crossing removes lose the shared cell with no warning: if session A
+removes row r and session B removes column c, A's `addRow` skips the cell r/c because c
+is gone, and B's `addCol` holds no cell for r. A test of Google Sheets with two sessions
+on 2026-12-08 showed both: A wrote B2, B overwrote it, and A's undo left B2 empty; after
+crossing removes of row 5 and column B and both undos, the row and column came back
+without the cell at B5.
 
 ### 3.4 Readers
 
@@ -219,22 +208,22 @@ them.
 
 ## 4 Implementation phases
 
-Phase 4 is about 650 lines and Phase 5 about 400, over the 200-line aim. The generated
+Phase 3 is about 650 lines and Phase 4 about 400, over the 200-line aim. The generated
 types change in Go, TypeScript, and Python at once, so the reducers, Pluto, and the
-Console change in one PR per shape change. Phase 3 first moves each positional read in
-Pluto behind accessors, so Phases 4 and 5 change only their bodies. Phases 4 and 5 both
-edit v7 in place, so both must land before v0.63 ships; if not, Phase 5 mints v8. Phase
-6 ports the 14 two-session specs of PR #10395, where a remote insert, remove, or move
-now lets the undo and redo run, and adds specs for crossing removes in both undo orders.
+Console change in one PR per shape change. Phase 2 first moves each positional read in
+Pluto behind accessors, so Phases 3 and 4 change only their bodies. Phases 3 and 4 both
+edit v7 in place, so both must land before v0.63 ships; if not, Phase 4 mints v8. Phase
+5 turns off stale skips only after keys and positions place each cell, and replaces the
+14 two-session specs of PR #10395 with specs that undo and redo run after remote edits,
+the two Google Sheets cases included.
 
 | Phase | Scope                                             | Touches                                                                                                                                                             | Depends on |
 | ----- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Add mark and check keys to undo handler results   | `client/ts/src/actions`                                                                                                                                             | -          |
-| 2     | Add fractional index helpers to `x/go/fractional` | `x/go/fractional`, `core/pkg/service/color`                                                                                                                         | -          |
-| 3     | Address table cells and order through accessors   | `pluto/src/table`, `console/src/feature/table`, `console/src/session/table`                                                                                         | -          |
-| 4     | Store table cells by column key                   | `schemas/synnax`, `core/pkg/service/table`, `client/ts/src/table`, `client/py`, `pluto/src/table`, `console/src/feature/table`, `console/scripts`, `studio/scripts` | 3          |
-| 5     | Order table rows and columns by position          | `schemas/synnax`, `core/pkg/service/table`, `client/ts/src/table`, `client/py`, `pluto/src/table`, `console/scripts`, `studio/scripts`                              | 2, 4       |
-| 6     | Keep table undo safe across sessions              | `client/ts/src/table`                                                                                                                                               | 1, 5       |
+| 1     | Add fractional index helpers to `x/go/fractional` | `x/go/fractional`, `core/pkg/service/color`                                                                                                                         | -          |
+| 2     | Address table cells and order through accessors   | `pluto/src/table`, `console/src/feature/table`, `console/src/session/table`                                                                                         | -          |
+| 3     | Store table cells by column key                   | `schemas/synnax`, `core/pkg/service/table`, `client/ts/src/table`, `client/py`, `pluto/src/table`, `console/src/feature/table`, `console/scripts`, `studio/scripts` | 2          |
+| 4     | Order table rows and columns by position          | `schemas/synnax`, `core/pkg/service/table`, `client/ts/src/table`, `client/py`, `pluto/src/table`, `console/scripts`, `studio/scripts`                              | 1, 3       |
+| 5     | Run table undo after edits from other sessions    | `client/ts/src/actions`, `client/ts/src/table`                                                                                                                      | 4          |
 
 ## 5 Out of scope
 
