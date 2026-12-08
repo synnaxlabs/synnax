@@ -97,9 +97,13 @@ void Drainer::run() {
     while (true) {
         x::errors::Error err;
         for (const auto key: this->cfg.spool->segments()) {
-            err = this->check_cluster();
-            if (!err) err = this->drain(key);
-            if (err) break;
+            auto seg_err = this->check_cluster();
+            if (!seg_err) seg_err = this->drain(key);
+            if (!seg_err) continue;
+            err = seg_err;
+            // A live writer that holds the channels of one segment leaves the
+            // segments of other tasks free to drain.
+            if (!seg_err.matches(x::errors::UNAUTHORIZED)) break;
         }
         const auto lost = this->lost();
         const auto bad = this->cfg.spool->bad_segments();
