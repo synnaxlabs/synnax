@@ -169,7 +169,7 @@ var _ = Describe("Signals", Ordered, func() {
 			HaveField("Key", d.Key),
 			HaveField("DispatchKey", ""),
 			HaveField("Actions", ContainElement(
-				HaveField("Set", PointTo(HaveField("Path", Equal([]string{"group"})))),
+				HaveField("Set.Path", Equal([]string{"group"})),
 			)),
 		)))
 		Expect(frames).To(ContainElement(HaveField("DispatchKey", "dk-2")))
