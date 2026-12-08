@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "client/cpp/framer/framer.h"
+#include "x/cpp/defer/defer.h"
 
 namespace synnax::framer {
 /// @brief enumeration of possible writer commands.
@@ -152,12 +153,32 @@ x::errors::Error Writer::close(const x::errors::Error &err) {
 void Writer::wait() {
     std::lock_guard lock(*this->recv_mu);
     grpc::framer::WriterResponse res;
-    while (!this->end_err && this->stream->read(res))
+    while (!this->end_err && this->stream->read(res)) {
         this->end_err = x::errors::Error(res.error());
+        if (this->end_err) break;
+        std::lock_guard ack_lock(this->pending->mu);
+        if (this->pending->command == res.command()) {
+            this->pending->res = res;
+            this->pending->cv.notify_all();
+        }
+    }
+    std::lock_guard ack_lock(this->pending->mu);
+    this->pending->done = true;
+    this->pending->cv.notify_all();
 }
 
 std::pair<grpc::framer::WriterResponse, x::errors::Error>
 Writer::exec(grpc::framer::WriterRequest &req, const bool ack) {
+    if (ack) {
+        std::lock_guard ack_lock(this->pending->mu);
+        this->pending->command = req.command();
+        this->pending->res.reset();
+    }
+    x::defer::defer clear([this, ack] {
+        if (!ack) return;
+        std::lock_guard ack_lock(this->pending->mu);
+        this->pending->command.reset();
+    });
     if (const auto err = this->stream->send(req); err) {
         // A send fails once the stream has ended. The stream status holds the cause,
         // such as an unreachable Core. A stream that ended with no error keeps the
@@ -167,12 +188,31 @@ Writer::exec(grpc::framer::WriterRequest &req, const bool ack) {
         this->close_err = err;
         return {grpc::framer::WriterResponse(), err};
     }
-    while (ack) {
+    if (!ack) return {grpc::framer::WriterResponse(), x::errors::NIL};
+    std::unique_lock read_lock(*this->recv_mu, std::try_to_lock);
+    if (!read_lock.owns_lock()) {
+        // wait() reads the stream, so it hands over the response.
+        std::unique_lock ack_lock(this->pending->mu);
+        this->pending->cv.wait(ack_lock, [this] {
+            return this->pending->res.has_value() || this->pending->done;
+        });
+        if (this->pending->res)
+            return {*std::exchange(this->pending->res, std::nullopt), x::errors::NIL};
+        ack_lock.unlock();
+        if (const auto err = this->close(x::errors::NIL)) return {{}, err};
+        return {{}, WRITER_CLOSED};
+    }
+    while (true) {
         auto [res, res_err] = stream->receive();
-        if (res_err) return {res, this->close(res_err)};
-        if (auto err = x::errors::Error(res.error())) return {res, this->close(err)};
+        if (res_err) {
+            read_lock.unlock();
+            return {res, this->close(res_err)};
+        }
+        if (auto err = x::errors::Error(res.error())) {
+            read_lock.unlock();
+            return {res, this->close(err)};
+        }
         if (res.command() == req.command()) return {res, x::errors::NIL};
     }
-    return {grpc::framer::WriterResponse(), x::errors::NIL};
 }
 }
