@@ -637,6 +637,32 @@ TEST(stateTests, HealthOverridesAlerts) {
     EXPECT_EQ(with_alerts(Health{}, {first, second}).message, "Driver is running");
 }
 
+/// @brief it should report a raised notice over a success, add its description to an
+/// error, and keep a warning.
+TEST(stateTests, ReportsNoticesByHealth) {
+    const auto notice = std::make_shared<Alert>();
+    const Health error{
+        .variant = synnax::status::VARIANT_ERROR,
+        .message = "e",
+        .description = "Why.",
+    };
+    const Health warning{.variant = synnax::status::VARIANT_WARNING, .message = "w"};
+    EXPECT_EQ(with_notices(error, {notice}).description, "Why.");
+    notice->raise(
+        Health{
+            .variant = synnax::status::VARIANT_WARNING,
+            .message = "n",
+            .description = "Notice.",
+        }
+    );
+    EXPECT_EQ(with_notices(Health{}, {notice}).message, "n");
+    const auto added = with_notices(error, {notice});
+    EXPECT_EQ(added.message, "e");
+    EXPECT_EQ(added.description, "Why. Notice.");
+    EXPECT_EQ(with_notices(warning, {notice}).message, "w");
+    EXPECT_EQ(with_notices(warning, {notice}).description, "");
+}
+
 /// @brief it should warn while the clock skew to the Core exceeds the threshold, and
 /// return to its health once the skew is back under it.
 TEST(stateTests, WarnsOnClockSkew) {
