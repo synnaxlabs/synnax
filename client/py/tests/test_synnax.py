@@ -18,8 +18,8 @@ from typing import Any
 import pytest
 import trustme
 
+import freighter
 import synnax as sy
-from freighter.exceptions import NoTLS
 from synnax import config
 from synnax.config import Cluster, Clusters, File, config_dirs
 from synnax.options import Options
@@ -78,13 +78,17 @@ class TestSubClients:
 
 
 class TestTLS:
+    def test_exports_no_tls(self) -> None:
+        """Should export the NoTLS of freighter."""
+        assert sy.NoTLS is freighter.NoTLS
+
     @pytest.fixture(autouse=True)
     def clear_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
         for name in [n for n in os.environ if n.startswith("SYNNAX_")]:
             monkeypatch.delenv(name)
 
     def _fix(self, core: tuple[str, int], **kwargs: Any) -> str:
-        with pytest.raises(NoTLS) as e:
+        with pytest.raises(sy.NoTLS) as e:
             sy.Synnax(max_retries=0, **kwargs)
         host, port = core
         prefix = (

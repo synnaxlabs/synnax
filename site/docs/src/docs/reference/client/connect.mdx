@@ -456,8 +456,8 @@ Both clients connect with TLS by default. For how to give the Core a certificate
 [Set up TLS](/reference/enterprise/tls). A Core that runs with `--insecure` does not
 serve TLS. To connect to it, set `insecure` to `True` in Python or `secure` to `false`
 in TypeScript. When a client uses TLS and the Core does not, the Python client and the
-TypeScript client in Node.js raise `NoTLS`, which names the fix. In Python, `NoTLS`
-comes from the `freighter` package and is a subclass of `Unreachable`.
+TypeScript client in Node.js raise `NoTLS`, which names the fix. In Python, it is
+`sy.NoTLS`, a subclass of `Unreachable`.
 
 <Client.Tabs exclude={["console"]}>
 
