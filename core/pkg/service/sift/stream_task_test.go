@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -841,6 +842,8 @@ var _ = Describe("Stream task", func() {
 			cfg := factoryConfig()
 			// The writes below must arrive before the engine waits for Sift to confirm.
 			cfg.CheckpointInterval = 500 * telem.Millisecond
+			// The engine must retry only after the server pauses.
+			cfg.Retry = breaker.Config{BaseInterval: time.Second}
 			f = MustOpen(sift.OpenFactory(cfg))
 			other := createData(ctx, idx)
 			taskCfg := streamConfig()
