@@ -413,9 +413,13 @@ baseline, HTTP/1.1 the fallback, and HTTP/3 an upgrade that a client finds throu
   than it sent (`ack_mystery`, `net/http/internal/http2/server.go:1624`). So the
   listener that `net/http` serves wraps each HTTP/2 connection and drops the first
   SETTINGS acknowledgement from the client. It reads frame headers only until that
-  frame, then passes bytes through. grpc-go accepts the extra acknowledgement, as the
-  cmux README setup shows. A spec opens HTTP/2 through the matcher as a browser does,
-  with ALPN `h2` and `http/1.1`, and sends 100 requests on it.
+  frame, then passes bytes through. The wrapper keeps the `*cmux.MuxConn` it wraps, and
+  `ConnContext` unwraps it first, so each HTTP/2 request still carries the TLS state
+  that the session cookie reads for its name and `Secure`
+  (`core/pkg/transport/http/cookie.go:80`, `120`). grpc-go accepts the extra
+  acknowledgement, as the cmux README setup shows. A spec opens HTTP/2 through the
+  matcher as a browser does, with ALPN `h2` and `http/1.1`, and sends 100 requests on
+  it.
 - **gRPC through `net/http`**: gRPC's `ServeHTTP` on the `net/http` server would remove
   the matcher. grpc-go marks it experimental with no plan to make it stable (grpc-go
   issue 7566) and measured it about 2 times slower (grpc-go issue 586), and the gRPC
@@ -666,7 +670,8 @@ The `net/http` and HTTP version phases are done when:
 - **Phase 23**: The Console and the TypeScript client in a browser negotiate `h2`. The
   Driver's C++ gRPC client and the Go gRPC client connect through the matcher. A spec
   opens a connection that sends no headers until it gets SETTINGS and sees gRPC answer.
-  Each §2.8.2 limit has a spec, such as 251 open streams on one connection.
+  Each §2.8.2 limit has a spec, such as 251 open streams on one connection. A secure
+  HTTP/2 request sets a `Secure` session cookie with the same name as on HTTP/1.1.
 - **Phase 24**: On an insecure Core, a Go client with prior knowledge gets HTTP/2, the
   Driver's C++ gRPC client still connects, and an HTTP/1.1 client still works.
 - **Phase 25**: The Core builds with Go 1.28. A Go client opens each stream route over
