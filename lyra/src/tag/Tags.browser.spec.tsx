@@ -92,6 +92,35 @@ const overflows = (frame: HTMLElement): boolean => {
   return tags.getBoundingClientRect().right > frame.getBoundingClientRect().right + 0.5;
 };
 
+// Renders the tags in a wide frame and in a narrow one, and waits for the narrow frame
+// to stack them.
+const renderWideAndNarrow = async (
+  props: Omit<Tag.TagsProps, "children">,
+): Promise<HTMLElement[]> => {
+  const group = (width: number): ReactElement => (
+    <div data-testid="frame" style={{ display: "flex", width: `${width}px` }}>
+      <Tag.Tags {...props}>
+        {LABELS.map((label) => (
+          <Tag.Tag key={label} color="#3774d0">
+            {label}
+          </Tag.Tag>
+        ))}
+      </Tag.Tags>
+    </div>
+  );
+  const { container } = await renderThemed(
+    <>
+      {group(1000)}
+      {group(330)}
+    </>,
+  );
+  const frames = Array.from(
+    container.querySelectorAll<HTMLElement>("[data-testid=frame]"),
+  );
+  await expect.poll(() => stacked(frames[1])).toBe(true);
+  return frames;
+};
+
 describe("Tags", () => {
   it("should show every tag when they fit", async () => {
     const frame = await renderTags();
@@ -144,27 +173,7 @@ describe("Tags", () => {
   );
 
   it("should keep the outline of an outlined group as its tags stack", async () => {
-    const group = (width: number): ReactElement => (
-      <div data-testid="frame" style={{ display: "flex", width: `${width}px` }}>
-        <Tag.Tags variant="outlined">
-          {LABELS.map((label) => (
-            <Tag.Tag key={label} color="#3774d0">
-              {label}
-            </Tag.Tag>
-          ))}
-        </Tag.Tags>
-      </div>
-    );
-    const { container } = await renderThemed(
-      <>
-        {group(1000)}
-        {group(330)}
-      </>,
-    );
-    const [wide, narrow] = Array.from(
-      container.querySelectorAll<HTMLElement>("[data-testid=frame]"),
-    );
-    await expect.poll(() => stacked(narrow)).toBe(true);
+    const [wide, narrow] = await renderWideAndNarrow({ variant: "outlined" });
     const outline = (frame: HTMLElement): string =>
       getComputedStyle(frame.querySelector(`.${CSS.B("tags")}`)!).borderTopColor;
     expect(outline(wide)).not.toBe(resolve("transparent"));
@@ -277,27 +286,7 @@ describe("Tags", () => {
   });
 
   it("should give a stacked tag the hover of a full tag", async () => {
-    const group = (width: number): ReactElement => (
-      <div data-testid="frame" style={{ display: "flex", width: `${width}px` }}>
-        <Tag.Tags onCountClick={() => {}}>
-          {LABELS.map((label) => (
-            <Tag.Tag key={label} color="#3774d0">
-              {label}
-            </Tag.Tag>
-          ))}
-        </Tag.Tags>
-      </div>
-    );
-    const { container } = await renderThemed(
-      <>
-        {group(1000)}
-        {group(330)}
-      </>,
-    );
-    const [wide, narrow] = Array.from(
-      container.querySelectorAll<HTMLElement>("[data-testid=frame]"),
-    );
-    await expect.poll(() => stacked(narrow)).toBe(true);
+    const [wide, narrow] = await renderWideAndNarrow({ onCountClick: () => {} });
     // A stacked tag paints its face and outline on a pseudo-element.
     const look = (tag: HTMLElement, face: boolean): string[] => {
       const box = getComputedStyle(tag, face ? "::before" : undefined);
