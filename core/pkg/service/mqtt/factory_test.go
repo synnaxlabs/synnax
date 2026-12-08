@@ -48,10 +48,12 @@ var _ = Describe("Factory", func() {
 
 		It("Should reject a negative skip hold", func() {
 			Expect(mqtt.OpenFactory(mqtt.FactoryConfig{
-				Device:  deviceSvc,
-				Channel: channelSvc,
-				Framer:  framerSvc,
-				DB:      db, Status: statusSvc, ICD: icdSvc,
+				Brokers:     mqttSvc.Brokers,
+				Secret:      secretSvc,
+				Certificate: certSvc,
+				Channel:     channelSvc,
+				Framer:      framerSvc,
+				DB:          db, Status: statusSvc, ICD: icdSvc,
 				SkipHold: -time.Second,
 			})).Error().To(MatchError(ContainSubstring("skip_hold")))
 		})
