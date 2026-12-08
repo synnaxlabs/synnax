@@ -38,12 +38,16 @@ var _ = Describe("Cmd", func() {
 
 	It("Should run the command named by the process arguments", func() {
 		args, stdout := os.Args, os.Stdout
-		out := MustSucceed(os.Create(filepath.Join(GinkgoT().TempDir(), "out")))
+		dir := GinkgoT().TempDir()
+		cfg := filepath.Join(dir, "empty.yaml")
+		Expect(os.WriteFile(cfg, nil, 0o600)).To(Succeed())
+		out := MustSucceed(os.Create(filepath.Join(dir, "out")))
 		DeferCleanup(func() {
 			os.Args, os.Stdout = args, stdout
 			Expect(out.Close()).To(Succeed())
 		})
-		os.Args, os.Stdout = []string{"synnax", "--version"}, out
+		os.Args = []string{"synnax", "--version", "--config", cfg}
+		os.Stdout = out
 		cmd.RunMain(start.Options{})
 		Expect(os.ReadFile(out.Name())).
 			To(BeEquivalentTo("Synnax " + version.Full() + "\n"))
