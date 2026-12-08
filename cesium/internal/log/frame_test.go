@@ -10,7 +10,9 @@
 package log_test
 
 import (
+	"bytes"
 	"encoding/binary"
+	"math/rand/v2"
 	"os"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -141,6 +143,91 @@ var _ = Describe("Frame", func() {
 			concat(le32(0x464C5043, 0, log.MaxFrame-31, 0), make([]byte, 16)),
 		),
 	)
+
+	DescribeTable(
+		"Should find the first frame magic at a multiple of 8",
+		func(b []byte, base, at, want int64) {
+			Expect(log.NextMagic(b, base, at)).To(Equal(want))
+		},
+		Entry("no magic", make([]byte, 64), int64(0), int64(0), int64(-1)),
+		Entry(
+			"a magic at the start",
+			le32(0x464C5043, 0),
+			int64(0),
+			int64(0),
+			int64(0),
+		),
+		Entry(
+			"a magic before at",
+			le32(0x464C5043, 0, 0x464C5043, 0),
+			int64(0),
+			int64(1),
+			int64(8),
+		),
+		Entry(
+			"a magic off the grid before one on it",
+			concat(make([]byte, 4), le32(0x464C5043, 0x464C5043)),
+			int64(0),
+			int64(0),
+			int64(8),
+		),
+		Entry(
+			"a magic off the grid alone",
+			concat(make([]byte, 4), le32(0x464C5043, 0)),
+			int64(0),
+			int64(0),
+			int64(-1),
+		),
+		Entry(
+			"offsets from a base",
+			concat(make([]byte, 4), le32(0x464C5043, 0x464C5043)),
+			int64(4),
+			int64(4),
+			int64(8),
+		),
+		Entry(
+			"a magic off the grid at the end",
+			concat(make([]byte, 4), le32(0x464C5043)),
+			int64(0),
+			int64(0),
+			int64(-1),
+		),
+		Entry("a cut magic", []byte{0x43, 0x50, 0x4C}, int64(0), int64(0), int64(-1)),
+	)
+
+	It("Should find the offset that a check of each offset on the grid finds", func() {
+		rng := rand.New(rand.NewPCG(1, 2))
+		magic := le32(0x464C5043)
+		// Bytes of the magic and zeros make many near misses.
+		alphabet := append([]byte{0, 0}, magic...)
+		for range 2_000 {
+			b := make([]byte, rng.IntN(256))
+			for i := range b {
+				b[i] = alphabet[rng.IntN(len(alphabet))]
+			}
+			for range rng.IntN(6) {
+				if len(b) >= len(magic) {
+					copy(b[rng.IntN(len(b)-len(magic)+1):], magic)
+				}
+			}
+			base := int64(rng.IntN(64))
+			at := base + int64(rng.IntN(len(b)+1))
+			want := int64(-1)
+			for off := (at + 7) &^ 7; off-base+4 <= int64(len(b)); off += 8 {
+				if bytes.Equal(b[off-base:off-base+4], magic) {
+					want = off
+					break
+				}
+			}
+			Expect(log.NextMagic(b, base, at)).To(
+				Equal(want),
+				"base %d, at %d, bytes % x",
+				base,
+				at,
+				b,
+			)
+		}
+	})
 })
 
 var _ = Describe("Header", func() {
