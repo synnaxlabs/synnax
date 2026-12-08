@@ -751,7 +751,7 @@ describe("Latest", () => {
           }),
         ),
       );
-    const stampAt = (seconds: number): TimeStamp =>
+    const stampAt = (seconds: number): Timestamp =>
       START.add(TimeSpan.seconds(seconds));
 
     it("should time a channel with no index by the stamps of its writes", async () => {
