@@ -39,6 +39,8 @@ export interface MockUpdaterParams {
    * serves none. An older release reaches the Console only over a secure connection.
    */
   served?: string | null;
+  /** True when the served release has no ML-DSA signature. */
+  unsigned?: boolean;
   /** The newest release on the docs site, or null when none is newer. */
   latest?: string | null;
   /** Runs the download and sends its events. Resolves at once by default. */
@@ -55,6 +57,7 @@ export type IPC = Mock<(cmd: string, args?: unknown) => Promise<unknown>>;
 export const mockUpdater = ({
   version = "1.5.0",
   served = null,
+  unsigned = false,
   latest = null,
   download = async () => {},
 }: MockUpdaterParams = {}): IPC => {
@@ -64,6 +67,7 @@ export const mockUpdater = ({
     currentVersion: version,
     version: next,
     downgrade: semver.newer(version, next),
+    mlDsaSigned: !unsigned,
     rawJson: {},
   });
   const ipc: IPC = vi.fn(async (cmd: string, args?: unknown) => {
@@ -78,7 +82,7 @@ export const mockUpdater = ({
       }
       case "plugin:updater|check":
         return latest == null ? null : createMetadata(latest);
-      case "plugin:updater|download": {
+      case "updater_download": {
         const { onEvent } = args as { onEvent: Channel<DownloadEvent> };
         await download((event) => onEvent.onmessage(event));
         return ++rid;

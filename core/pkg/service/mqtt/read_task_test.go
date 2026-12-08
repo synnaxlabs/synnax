@@ -430,6 +430,25 @@ var _ = Describe("Read task", func() {
 			},
 		)
 
+		It("Should clear the warning of a skipped message after the skip hold",
+			func(ctx SpecContext) {
+				factory = newShortHoldFactory()
+				_, data := createIndexed(ctx, telem.Float64T)
+				t := start(ctx, readConfig(ctx, dev, plainEntry(
+					"plant/hold", field("v", data[0], "/v"),
+				)))
+				broker.publish("plant/hold", `{}`, false)
+				Eventually(func() status.Variant { return taskStatus(ctx, t).Variant }).
+					Should(Equal(status.VariantWarning))
+				broker.publish("plant/hold", `{"v":1}`, false)
+				Eventually(func() int64 { return stored(ctx, data[0]).Len() }).
+					Should(BeEquivalentTo(1))
+				Eventually(func() status.Variant { return taskStatus(ctx, t).Variant }).
+					WithTimeout(4 * shortSkipHold).
+					Should(Equal(status.VariantSuccess))
+			},
+		)
+
 		DescribeTable("Should warn and write nothing for a value that does not convert",
 			func(ctx SpecContext, dt telem.DataType, payload, message string) {
 				_, data := createIndexed(ctx, dt)

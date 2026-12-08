@@ -55,7 +55,7 @@ def run_loopback(
             write.run(timeout=case.COMMAND_TIMEOUT),
             case.client.open_streamer(inputs) as streamer,
             case.client.open_writer(
-                sy.TimeStamp.now(), [*commands, cmd_index], enable_auto_commit=True
+                sy.Timestamp.now(), [*commands, cmd_index], enable_auto_commit=True
             ) as writer,
         ):
             for level in levels:
@@ -63,7 +63,7 @@ def run_loopback(
                 writer.write(
                     {
                         **dict(zip(commands, level, strict=True)),
-                        cmd_index: sy.TimeStamp.now(),
+                        cmd_index: sy.Timestamp.now(),
                     }
                 )
                 means = _read_level(streamer, inputs, level, tolerance)

@@ -99,7 +99,7 @@ export class Client extends query.Retriever<
       statuses.ownerKeys(event, "ethercat_master");
     // The status table is the single home of statuses.
     const store = cache.createTable<Key, Stored>({
-      name: "ethercat.master",
+      name: "EtherCAT masters",
       fetch: async (keys) =>
         (
           await this.fetchThrough({ ...query.keysRequest(keys), includeStatus: true })
@@ -128,7 +128,7 @@ export class Client extends query.Retriever<
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     const composed = cache.derive<Key, Stored, Master>({
-      name: "ethercat.master.composed",
+      name: "EtherCAT masters",
       source: store,
       compose: (record) => this.compose(record, true),
       triggers: [query.deriveTrigger(statusStore, (event) => affectedKeys(event))],

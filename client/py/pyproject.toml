@@ -10,11 +10,25 @@
 [project]
 name = "synnax"
 version = "0.0.0"
+# hatch_build.py sets license-files.
+dynamic = ["license-files"]
 readme = "README.md"
-description = "Synnax Client Library"
-keywords = ["Synnax", "Synnax Python Client"]
-authors = [{ name = "Emiliano Bonilla", email = "ebonilla@synnaxlabs.com" }]
+description = "Python client and CLI for Synnax"
+keywords = ["synnax", "telemetry", "data acquisition", "hardware", "control"]
+authors = [{ name = "Synnax Labs", email = "support@synnaxlabs.com" }]
 requires-python = ">=3.13,<4"
+license = "BUSL-1.1"
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Programming Language :: Python :: Free Threading :: 2 - Beta",
+    "Typing :: Typed",
+]
 dependencies = [
     "alamos",
     "synnax-freighter",
@@ -32,12 +46,17 @@ sy = "synnax.cli.synnax:synnax"
 
 [project.urls]
 Homepage = "https://synnaxlabs.com"
+Documentation = "https://docs.synnaxlabs.com/reference/client"
 Repository = "https://github.com/synnaxlabs/synnax"
+Issues = "https://github.com/synnaxlabs/synnax/issues"
 
 [dependency-groups]
+# asyncua, confluent-kafka, and trustme have no Windows ARM wheel, nor does
+# cryptography, which asyncua and trustme need.
 dev = [
-    "asyncua>=2.1.0,<3",
-    "confluent-kafka>=2.16.1,<3",
+    "hatchling>=1.33.0,<2",
+    "asyncua>=2.1.0,<3; sys_platform != 'win32' or platform_machine != 'ARM64'",
+    "confluent-kafka>=2.16.1,<3; sys_platform != 'win32' or platform_machine != 'ARM64'",
     "flask>=3.1.3,<4",
     "mypy>=2.4.1,<3",
     "ruff>=0.17.6,<1",
@@ -54,7 +73,7 @@ dev = [
     "protobuf>=7.36.2,<8",
     "types-protobuf>=7.35.1.20260906,<8",
     "nptdms>=1.14.0,<2",
-    "trustme>=1.2.1,<2",
+    "trustme>=1.2.1,<2; sys_platform != 'win32' or platform_machine != 'ARM64'",
 ]
 # Only the CI dependency check installs it: it has no free-threaded wheel.
 deptry = ["deptry>=0.25.1,<1"]
@@ -63,11 +82,13 @@ deptry = ["deptry>=0.25.1,<1"]
 packages = ["synnax"]
 
 [tool.hatch.build.targets.sdist]
-exclude = ["examples"]
+only-include = ["synnax", "hatch_build.py"]
 
 [tool.hatch.build.hooks.version]
 path = "synnax/version.py"
 pattern = true
+
+[tool.hatch.metadata.hooks.custom]
 
 [tool.ruff]
 extend = "../../pyproject.toml"
@@ -88,7 +109,8 @@ known-first-party = ["synnax", "alamos", "freighter", "x"]
 [tool.deptry]
 package_module_name_map = { synnax-freighter = "freighter", synnax-x = "x" }
 # The examples are not part of the package. The dev group holds their dependencies.
-extend_exclude = ["examples"]
+# The build runs hatch_build.py, so its hatchling import is a build dependency.
+extend_exclude = ["examples", "hatch_build.py"]
 # pydantic pins the exact pydantic-core release, so a range of our own could only
 # conflict with it.
 per_rule_ignores = { DEP003 = ["pydantic_core"] }

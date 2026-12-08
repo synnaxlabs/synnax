@@ -72,7 +72,6 @@ class Button(Symbol):
         if channel_name is not None:
             self.set_label(channel_name)
 
-        # Navigate to Properties > Control tab
         self.open_properties_tab()
         click_past(self.page.get_by_text("Control").last)
 
@@ -103,20 +102,18 @@ class Button(Symbol):
 
         props: Properties = {"channel": "", "show_control_chip": False}
 
-        # Channel name
         channel_display = self.channel_trigger("Command")
         if channel_display.count() > 0:
             props["channel"] = channel_display.inner_text().strip()
 
-        # Activation delay; the form hides the field for momentary mode, where
-        # the hold is the actuation.
+        # The form hides the delay in momentary mode, where the hold is the
+        # actuation.
         delay_field = self.page.locator("text=Delay")
         if delay_field.count() > 0:
             props["activation_delay"] = (
                 self.layout.get_time_span_field("Delay") / sy.TimeSpan.MILLISECOND
             )
 
-        # Control chip
         chip_toggle = (
             self.page.locator("text=Control chip")
             .locator("..")
@@ -125,7 +122,6 @@ class Button(Symbol):
         if chip_toggle.count() > 0:
             props["show_control_chip"] = chip_toggle.is_checked()
 
-        # Mode
         for mode, label in _MODE_LABELS.items():
             try:
                 button = self.page.get_by_text(label).first

@@ -39,7 +39,6 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 	pb := &Channel{
 		Key:         uint32(r.Key),
 		Name:        r.Name,
-		Leaseholder: uint32(r.Leaseholder),
 		DataType:    string(r.DataType),
 		IsIndex:     r.IsIndex,
 		Index:       uint32(r.Index),
@@ -48,6 +47,7 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 		Expression:  r.Expression,
 		Description: r.Description,
 		Calculated:  r.Calculated,
+		Leaseholder: uint32(r.Leaseholder),
 		Operations:  operationsVal,
 		Concurrency: concurrencyVal,
 	}
@@ -83,6 +83,10 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	}
 	defaults.Prefill(&r)
 	var err error
+	r.Leaseholder, err = xpb.Narrow[node.Key](pb.Leaseholder)
+	if err != nil {
+		return channel.Channel{}, err
+	}
 	r.Operations, err = channelpb.OperationsFromPB(pb.Operations)
 	if err != nil {
 		return channel.Channel{}, err
@@ -93,7 +97,6 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	}
 	r.Key = servicechannel.Key(pb.Key)
 	r.Name = pb.Name
-	r.Leaseholder = node.Key(pb.Leaseholder)
 	r.DataType = telem.DataType(pb.DataType)
 	r.IsIndex = pb.IsIndex
 	r.Index = servicechannel.Key(pb.Index)

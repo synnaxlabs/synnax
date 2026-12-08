@@ -46,6 +46,8 @@ func checkModuleRules(ctx acontext.Context[parser.IProgramContext]) {
 		if decl, name := exportedDeclaration(item); name == nil {
 			ctx.Diagnostics.Add(codes.UnnamedExport.Atf(
 				decl, "an exported declaration needs a name",
+			).WithEdits(
+				"Remove export", formatter.RemoveToken(item.EXPORT().GetSymbol()),
 			))
 		}
 	}

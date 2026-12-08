@@ -39,8 +39,8 @@ import {
 } from "@/testutil";
 
 // Fields render once the caller's permissions load, so wait for them.
-const type = async (placeholder: string, value: string): Promise<void> => {
-  fireEvent.change(await screen.findByPlaceholderText(placeholder), {
+const type = async (label: string, value: string): Promise<void> => {
+  fireEvent.change(await screen.findByLabelText(new RegExp(`^${label}`)), {
     target: { value },
   });
 };
@@ -326,7 +326,7 @@ describe("useModal", () => {
     await createKey(name);
     expect(findButton("Cancel").getAttribute("aria-disabled")).toBe("true");
     await pressEscape();
-    expect(screen.queryByPlaceholderText("Key name")).not.toBeNull();
+    expect(screen.queryByLabelText(/^Key name/)).not.toBeNull();
     release();
     await screen.findByText(`Copy the key for ${name}`);
     await pressEscape();
@@ -339,7 +339,7 @@ describe("useModal", () => {
     const id = rack.resourceID(r.key);
     await openModal(Credential.useModal, { client, params: { subject: id } });
     await screen.findByText("No API keys");
-    expect(screen.queryByPlaceholderText("New password")).toBeNull();
+    expect(screen.queryByLabelText(/^New password/)).toBeNull();
     const name = uniqueName("key");
     await createKey(name);
     await screen.findByText(`Copy the key for ${name}`);
@@ -414,7 +414,7 @@ describe("useModal", () => {
     await type("New password", "changed123");
     fireEvent.click(findButton("Set password"));
     await pressEscape();
-    expect(screen.queryByPlaceholderText("New password")).not.toBeNull();
+    expect(screen.queryByLabelText(/^New password/)).not.toBeNull();
     release();
     expect(await screen.findByText("Successfully changed password")).toBeTruthy();
   });
@@ -430,7 +430,7 @@ describe("useModal", () => {
       client,
       params: { subject: user.resourceID(subject.key) },
     });
-    expect(screen.queryByPlaceholderText("Current password")).toBeNull();
+    expect(screen.queryByLabelText(/^Current password/)).toBeNull();
     await type("New password", "changed123");
     fireEvent.click(findButton("Set password"));
     expect(await screen.findByText("Successfully changed password")).toBeTruthy();
@@ -454,7 +454,7 @@ describe("useModal", () => {
     await type("Username", uniqueName("renamed"));
     fireEvent.click(findButton("Set username"));
     await screen.findByText("Successfully changed username");
-    expect(screen.getByPlaceholderText("New password")).toHaveProperty(
+    expect(screen.getByLabelText(/^New password/)).toHaveProperty(
       "value",
       "changed123",
     );
@@ -487,7 +487,7 @@ describe("useModal", () => {
     await type("Username", username);
     await type("Password", "created123");
     fireEvent.click(findButton("Create password"));
-    await screen.findByPlaceholderText("New password");
+    await screen.findByLabelText(/^New password/);
     expect(screen.queryByText("Create password")).toBeNull();
     expect(await screen.findByText("Successfully created password")).toBeTruthy();
     const [created] = await client.auth.passwords.retrieve({ subjects: [id] });
@@ -514,7 +514,7 @@ describe("useModal", () => {
     const id = user.resourceID(subject.key);
     await openModal(Credential.useModal, { client, params: { subject: id } });
     // the password form shows once the methods answer arrives
-    await screen.findByPlaceholderText("Password");
+    await screen.findByLabelText(/^Password/);
     expect(screen.queryByText("Provider accounts")).toBeNull();
   });
 
@@ -536,8 +536,8 @@ describe("useModal", () => {
     const { subject } = self.auth;
     if (subject == null) throw new Error("not logged in");
     await openModal(Credential.useModal, { client: self, params: { subject } });
-    await screen.findByPlaceholderText("New password");
-    expect(screen.queryByPlaceholderText("Username")).toBeNull();
+    await screen.findByLabelText(/^New password/);
+    expect(screen.queryByLabelText(/^Username/)).toBeNull();
   });
 
   it("should show the username to a viewer who may update the user", async () => {
@@ -553,7 +553,7 @@ describe("useModal", () => {
       update: [id],
     });
     await openModal(Credential.useModal, { client: viewer, params: { subject: id } });
-    expect(await screen.findByPlaceholderText("Username")).toBeTruthy();
+    expect(await screen.findByLabelText(/^Username/)).toBeTruthy();
   });
 
   it("should update the stored Core username when users rename their own", async () => {

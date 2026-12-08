@@ -119,6 +119,12 @@
       "caller": "sy-5127-device-migration-cut"
     },
     {
+      "module": "core",
+      "package": "github.com/synnaxlabs/synnax/pkg/release",
+      "name": "VerifyStatement",
+      "caller": "sy-7345-require-both-signatures-in-synnax-update"
+    },
+    {
       "module": "x/go",
       "package": "github.com/synnaxlabs/x/analyzers/wrapverb",
       "name": "Analyzer",

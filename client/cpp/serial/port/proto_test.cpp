@@ -28,9 +28,7 @@ Port new_port() {
 }
 
 void expect_line_round_trips(const Line &line) {
-    const auto pb = ASSERT_NIL_P(line.to_proto());
-    const auto parsed = ASSERT_NIL_P(Line::from_proto(pb));
-    ASSERT_EQ(parsed.to_json(), line.to_json());
+    x::testutil::expect_proto_round_trip(line);
 }
 }
 
@@ -44,9 +42,7 @@ TEST(Port, RoundTripsProto) {
         .stop_bits = STOP_BITS_TWO,
         .flow_control = FLOW_CONTROL_SOFTWARE,
     };
-    const auto pb = ASSERT_NIL_P(p.to_proto());
-    const auto parsed = ASSERT_NIL_P(Port::from_proto(pb));
-    ASSERT_EQ(parsed.to_json(), p.to_json());
+    x::testutil::expect_proto_round_trip(p);
 }
 
 /// @brief it should round trip each parity through protobuf.
@@ -109,9 +105,7 @@ TEST(Line, RejectsUnspecifiedProto) {
 TEST(Where, RoundTripsProto) {
     const auto where = (Where{.name = "GPS"} && Where{.rack = 1}) ||
                        !Where{.key = x::uuid::create()};
-    const auto pb = ASSERT_NIL_P(where.to_proto());
-    const auto parsed = ASSERT_NIL_P(Where::from_proto(pb));
-    ASSERT_EQ(parsed.to_json(), where.to_json());
+    x::testutil::expect_proto_round_trip(where);
 }
 
 /// @brief it should round trip a retrieve request with every option through protobuf.
@@ -127,9 +121,7 @@ TEST(RetrieveRequest, RoundTripsProto) {
             .include_status = true,
         }
     );
-    const auto pb = ASSERT_NIL_P(req.to_proto());
-    const auto parsed = ASSERT_NIL_P(RetrieveRequest::from_proto(pb));
-    ASSERT_EQ(parsed.to_json(), req.to_json());
+    x::testutil::expect_proto_round_trip(req);
 }
 
 /// @brief it should round trip a retrieve response with a status through protobuf.
@@ -142,8 +134,6 @@ TEST(RetrieveResponse, RoundTripsProto) {
     status.details = StatusDetails{.rack = 1, .port = p.key};
     p.status = status;
     const RetrieveResponse res{.ports = {p}};
-    const auto pb = ASSERT_NIL_P(res.to_proto());
-    const auto parsed = ASSERT_NIL_P(RetrieveResponse::from_proto(pb));
-    ASSERT_EQ(parsed.to_json(), res.to_json());
+    x::testutil::expect_proto_round_trip(res);
 }
 }

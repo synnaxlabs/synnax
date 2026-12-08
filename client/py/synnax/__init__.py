@@ -11,6 +11,7 @@
 # exports, so `import synnax` loads only what a script uses. Older versions ignore
 # this list.
 __lazy_modules__ = [
+    "freighter.exceptions",
     "synnax",
     "synnax.access.policy",
     "synnax.access.role",
@@ -46,6 +47,7 @@ __lazy_modules__ = [
     "x.exceptions",
 ]
 
+from freighter.exceptions import Timeout, Unreachable
 from synnax import (
     bus,
     calculation,
@@ -152,6 +154,7 @@ from synnax.telem import (
     CrudeSeries,
     CrudeTimeSpan,
     CrudeTimeStamp,
+    CrudeTimestamp,
     DataType,
     Density,
     LimitReduction,
@@ -166,6 +169,7 @@ from synnax.telem import (
     TimeSpan,
     TimeSpanUnits,
     TimeStamp,
+    Timestamp,
     convert_time_units,
     elapsed_seconds,
 )
@@ -205,6 +209,7 @@ __all__ = [
     "CrudeSeries",
     "CrudeTimeSpan",
     "CrudeTimeStamp",
+    "CrudeTimestamp",
     "DataType",
     "Density",
     "Device",
@@ -263,9 +268,12 @@ __all__ = [
     "TimeSpan",
     "TimeSpanUnits",
     "TimeStamp",
+    "Timeout",
     "Timer",
+    "Timestamp",
     "UnauthorizedError",
     "UnexpectedError",
+    "Unreachable",
     "User",
     "ValidationError",
     "View",

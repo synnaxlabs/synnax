@@ -226,6 +226,13 @@ func newFactory(cfgs ...kafka.FactoryConfig) driver.Factory {
 	}}, cfgs...)...))
 }
 
+// newShortStageFactory returns a factory whose stage timeout is 1 s, for a spec that
+// waits out a stage.
+func newShortStageFactory() driver.Factory {
+	GinkgoHelper()
+	return newFactory(kafka.FactoryConfig{StageTimeout: telem.Second})
+}
+
 // clusterProperties are device properties pointing at the suite's fake cluster.
 func clusterProperties() kafka.Properties {
 	return kafka.Properties{Brokers: cluster.ListenAddrs()}
