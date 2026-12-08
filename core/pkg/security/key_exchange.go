@@ -54,9 +54,9 @@ func (k KeyExchange) groups() []tls.CurveID {
 		}
 	case KeyExchangeCNSA2:
 		return []tls.CurveID{tls.SecP384r1MLKEM1024, tls.MLKEM1024}
-	default:
-		return nil
+	case KeyExchangeAny:
 	}
+	return nil
 }
 
 // groupNames joins the names of groups with commas.

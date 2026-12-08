@@ -140,6 +140,7 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 
 		DescribeTable("Should accept a known mode", func(mode string) {
 			viper.Set(start.FlagInsecure, false)
+			viper.Set(start.FlagNoDriver, true)
 			viper.Set("key-exchange", mode)
 			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
 			Expect(cfg.Validate()).ToNot(MatchError(ContainSubstring("key_exchange")))
@@ -148,6 +149,22 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 			Entry("hybrid", "hybrid"),
 			Entry("cnsa2", "cnsa2"),
 		)
+
+		It("Should reject cnsa2 while the embedded Driver is on", func() {
+			viper.Set(start.FlagInsecure, false)
+			viper.Set("key-exchange", "cnsa2")
+			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			Expect(cfg.Validate()).To(MatchError(ContainSubstring(
+				"cannot be cnsa2 while the embedded Driver is on",
+			)))
+		})
+
+		It("Should accept hybrid while the embedded Driver is on", func() {
+			viper.Set(start.FlagInsecure, false)
+			viper.Set("key-exchange", "hybrid")
+			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			Expect(cfg.Validate()).ToNot(MatchError(ContainSubstring("key_exchange")))
+		})
 
 		It("Should use any when the flag is unset", func() {
 			viper.Set(start.FlagInsecure, true)
