@@ -148,7 +148,7 @@ var _ = Describe("Budget", func() {
 						held[i] = MustSucceed(b.OpenHeld(fs, fmt.Sprintf("w%d.seg", i)))
 					}
 					first := MustSucceed(b.Create(fs, "r0.seg"))
-					for _, h := range append(held, first) {
+					for _, h := range slices.Concat(held, []*segment.Handle{first}) {
 						Expect(h.Close()).To(Succeed())
 					}
 					Expect(fs.MaxOpen()).To(Equal(4))
