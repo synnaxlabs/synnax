@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
 from synnax import group as group_, project as project_
+from synnax.table import actions_gen
 from synnax.table.types_gen import (
     Key,
     RetrieveRequest,
@@ -32,16 +33,6 @@ class _CreateRequest(BaseModel):
 
 class _CreateResponse(BaseModel):
     tables: list[Table]
-
-
-class _SetPayload(BaseModel):
-    path: list[str]
-    value: Any
-
-
-class _SetAction(BaseModel):
-    type: Literal["set"] = "set"
-    set: _SetPayload
 
 
 class Client:
@@ -178,8 +169,8 @@ class Client:
         :param key: The key of the table to rename.
         :param name: The new name for the table.
         """
-        action = _SetAction(set=_SetPayload(path=["name"], value=name))
-        req = DispatchRequest[Key, _SetAction](key=key, actions=[action])
+        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
+        req = DispatchRequest[Key, actions_gen.SetAction](key=key, actions=[action])
         self._client.send("/table/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:

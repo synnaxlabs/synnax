@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
 from synnax import group as group_, project as project_
-from synnax.schematic import symbol
+from synnax.schematic import actions_gen, symbol
 from synnax.schematic.types_gen import (
     Key,
     RetrieveRequest,
@@ -33,16 +33,6 @@ class _CreateRequest(BaseModel):
 
 class _CreateResponse(BaseModel):
     schematics: list[Schematic]
-
-
-class _SetPayload(BaseModel):
-    path: list[str]
-    value: Any
-
-
-class _SetAction(BaseModel):
-    type: Literal["set"] = "set"
-    set: _SetPayload
 
 
 class Client:
@@ -187,12 +177,9 @@ class Client:
         :param name: The new name for the schematic.
         :raises NotFoundError: If no schematic exists for key.
         """
-        action = _SetAction(set=_SetPayload(path=["name"], value=name))
-        self._client.send(
-            "/schematic/dispatch",
-            DispatchRequest[Key, _SetAction](key=key, actions=[action]),
-            Empty,
-        )
+        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
+        req = DispatchRequest[Key, actions_gen.SetAction](key=key, actions=[action])
+        self._client.send("/schematic/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
         """Deletes one or more schematics by key.
