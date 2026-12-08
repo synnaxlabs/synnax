@@ -50,7 +50,7 @@ func AnalyzeSingleFunction(ctx context.Context[parser.IFunctionContext]) {
 		return
 	}
 	freshType := types.Freshen(funcType.Type, freshenKey(ctx.AST, name))
-	args := inputArguments(ctx, ctx.AST)
+	args := inputArguments(ctx, ctx.AST, freshType, funcType.Trigger.Target)
 	AnalyzeComputedArgs(ctx, args)
 	expression.AnalyzeCall(
 		ctx,
@@ -166,7 +166,7 @@ func parseFunction(
 	}
 
 	freshType := types.Freshen(funcType.Type, freshenKey(ctx.AST, name))
-	args := inputArguments(ctx, ctx.AST)
+	args := inputArguments(ctx, ctx.AST, freshType, funcType.Trigger.Target)
 	AnalyzeComputedArgs(ctx, args)
 
 	var externallySatisfied []string
@@ -606,14 +606,26 @@ func resolveFuncOutput[T antlr.ParserRuleContext](
 	return types.Type{}
 }
 
-// inputArguments analyzes each argument of a flow function node and returns them.
+// inputArguments analyzes each argument of a flow function node of type fnType and
+// returns them. trigger is the parameter that positional arguments skip.
 func inputArguments[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	fn parser.IFunctionContext,
+	fnType types.Type,
+	trigger string,
 ) []symbol.Argument {
 	args := symbol.FunctionArguments(fn)
+	positional := fnType.Inputs.Positional(trigger)
 	for _, arg := range args {
-		expression.Analyze(ctx.Child(arg.Expr))
+		argCtx := ctx.Child(arg.Expr)
+		param, ok := fnType.Inputs.Get(arg.Name)
+		if arg.Name == "" && arg.Index < len(positional) {
+			param, ok = positional[arg.Index], true
+		}
+		if ok && parser.ExpressionName(arg.Expr).Head != "" {
+			argCtx.KeyOnly = atypes.KeyOnly(fnType, param.Name)
+		}
+		expression.Analyze(argCtx)
 	}
 	return args
 }
@@ -1012,7 +1024,7 @@ func analyzeRoutingTargetWithParam(
 		}
 
 		freshType := types.Freshen(fnType.Type, freshenKey(fn, fnName))
-		args := inputArguments(ctx, fn)
+		args := inputArguments(ctx, fn, freshType, fnType.Trigger.Target)
 		AnalyzeComputedArgs(ctx, args)
 		var externallySatisfied []string
 		if fnType.Trigger.Target != "" {

@@ -58,3 +58,62 @@ var _ = Describe("CheckChannel", func() {
 		Entry("a value of no type", symbol.KindVariable, types.Type{}),
 	)
 })
+
+var _ = Describe("KeyOnly", func() {
+	t := types.Variable("T", nil)
+	channel := types.Param{Name: "channel", Type: types.WriteChan(t)}
+	DescribeTable("Should report whether a function uses a channel only by key",
+		func(fn types.FunctionProperties, name string, keyOnly bool) {
+			Expect(atypes.KeyOnly(types.Function(fn), name)).To(Equal(keyOnly))
+		},
+		Entry("a channel whose type no other parameter uses",
+			types.FunctionProperties{Inputs: types.Params{
+				{Name: "value", Type: types.U8()},
+				channel,
+			}},
+			"channel",
+			true,
+		),
+		Entry("a channel whose type an input uses",
+			types.FunctionProperties{Inputs: types.Params{
+				{Name: "input", Type: t},
+				channel,
+			}},
+			"channel",
+			false,
+		),
+		Entry("a channel whose type an output uses",
+			types.FunctionProperties{
+				Inputs:  types.Params{channel},
+				Outputs: types.Params{{Name: "output", Type: t}},
+			},
+			"channel",
+			false,
+		),
+		Entry("a channel whose type a series output uses",
+			types.FunctionProperties{
+				Inputs:  types.Params{channel},
+				Outputs: types.Params{{Name: "output", Type: types.Series(t)}},
+			},
+			"channel",
+			false,
+		),
+		Entry("a channel of a concrete type",
+			types.FunctionProperties{Inputs: types.Params{
+				{Name: "v", Type: types.Chan(types.F32())},
+			}},
+			"v",
+			false,
+		),
+		Entry("a name that no input has",
+			types.FunctionProperties{Inputs: types.Params{channel}},
+			"missing",
+			false,
+		),
+		Entry("a parameter that is not a channel",
+			types.FunctionProperties{Inputs: types.Params{{Name: "v", Type: t}}},
+			"v",
+			false,
+		),
+	)
+})

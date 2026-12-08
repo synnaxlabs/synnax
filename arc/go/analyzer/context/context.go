@@ -122,6 +122,9 @@ type Context[AST antlr.ParserRuleContext] struct {
 	TypeHint types.Type
 	// InTypeInferenceMode indicates whether type inference is active.
 	InTypeInferenceMode bool
+	// KeyOnly marks a channel argument that the callee uses only by its key, so the
+	// data type of the channel need not have an Arc type.
+	KeyOnly bool
 	// Config carries per-parse language settings (e.g. dashed channel names).
 	Config parser.Config
 	// Module analyzes the program as a module, under the module rules.
@@ -387,6 +390,7 @@ func (ctx Context[P]) Child[N antlr.ParserRuleContext](next N) Context[N] {
 		AST:                 next,
 		TypeHint:            ctx.TypeHint,
 		InTypeInferenceMode: ctx.InTypeInferenceMode,
+		KeyOnly:             ctx.KeyOnly,
 		Config:              ctx.Config,
 		Module:              ctx.Module,
 	}

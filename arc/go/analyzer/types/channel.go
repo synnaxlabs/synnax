@@ -31,3 +31,32 @@ func CheckChannel[T antlr.ParserRuleContext](
 		"Arc has no type for the data type of channel '%s'", sym.Name))
 	return false
 }
+
+// KeyOnly reports whether fn uses the channel of its input name only by key. It does
+// when the data type of the channel is a type variable that no other input or output
+// of fn uses, so no value of the channel enters or leaves fn.
+func KeyOnly(fn types.Type, name string) bool {
+	param, ok := fn.Inputs.Get(name)
+	elem := param.Type.Unwrap()
+	if !ok || param.Type.Kind != types.KindChan || elem.Kind != types.KindVariable {
+		return false
+	}
+	for _, p := range fn.Inputs {
+		if p.Name != name && usesVariable(p.Type, elem.Name) {
+			return false
+		}
+	}
+	for _, p := range fn.Outputs {
+		if usesVariable(p.Type, elem.Name) {
+			return false
+		}
+	}
+	return true
+}
+
+func usesVariable(t types.Type, name string) bool {
+	if t.Kind == types.KindVariable {
+		return t.Name == name
+	}
+	return t.Elem != nil && usesVariable(*t.Elem, name)
+}

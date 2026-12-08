@@ -49,6 +49,12 @@ var _ = Describe("Channel", func() {
 			Type: types.Chan(types.F32()),
 			ID:   954,
 		},
+		{
+			Name: "trig",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.U8()),
+			ID:   955,
+		},
 	}
 	analyze := func(ctx SpecContext, source string) (ir.IR, *xdiagnostics.Diagnostics) {
 		GinkgoHelper()
@@ -105,6 +111,26 @@ var _ = Describe("Channel", func() {
 			2,
 			4,
 		),
+	)
+
+	DescribeTable(
+		"Should accept a channel that Arc has no type for where code uses its key",
+		func(ctx SpecContext, source string) {
+			inter, diagnostics := analyze(ctx, "import control\n"+source)
+			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(inter.Nodes).To(ContainElement(SatisfyAll(
+				HaveField("Type", "control.set_authority"),
+				HaveField("Channels.Write", HaveKey(uint32(952))),
+			)))
+			Expect(inter.Nodes).ToNot(ContainElement(
+				HaveField("Channels.Read", HaveKey(uint32(952))),
+			))
+		},
+		Entry("a named argument",
+			"trig -> control.set_authority(value=255, channel=frame_out)"),
+		Entry("a positional argument", "trig -> control.set_authority(255, frame_out)"),
+		Entry("an argument in a stage",
+			inStage("control.set_authority(value=255, channel=frame_out)")),
 	)
 
 	It(

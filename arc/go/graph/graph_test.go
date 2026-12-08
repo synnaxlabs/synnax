@@ -265,6 +265,28 @@ var _ = Describe("Graph", func() {
 			Entry("a write node", 2, 1),
 		)
 
+		It("Should accept a set_authority node on a channel that Arc has no type for",
+			func(ctx SpecContext) {
+				nodes, inputs := buildNodes(nodeSpec{
+					key: "set_auth",
+					typ: "control.set_authority",
+					cfg: map[string]any{"value": 200, "channel": 1},
+				})
+				g := MustSucceed(graph.Parse(arc.Graph{Nodes: nodes, Inputs: inputs}))
+				channels := StaticResolver{{
+					Name: "frame",
+					Type: types.Chan(types.FromTelem(telem.BytesT)),
+					Kind: symbol.KindChannel,
+					ID:   1,
+				}}
+				inter, diags := graph.Analyze(ctx, g, NewGraphRoot(channels))
+				Expect(diags.Ok()).To(BeTrue(), diags.String())
+				Expect(inter.Nodes).To(ConsistOf(
+					HaveField("Channels.Write", HaveKey(uint32(1))),
+				))
+			},
+		)
+
 		It("Should correctly analyze a complete program", func(ctx SpecContext) {
 			nodes, inputs := buildNodes(
 				nodeSpec{key: "first", typ: "on", cfg: map[string]any{"channel": 12}},
