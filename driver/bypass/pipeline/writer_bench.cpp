@@ -38,13 +38,6 @@ public:
     }
 };
 
-x::telem::Frame make_frame(const synnax::channel::Key base, const uint32_t channels) {
-    x::telem::Frame frame(channels);
-    for (uint32_t ch = 0; ch < channels; ch++)
-        frame.emplace(base + ch, x::telem::Series(std::vector<float>{1.0f}));
-    return frame;
-}
-
 x::control::Update<synnax::channel::Key>
 transfer(const synnax::channel::Key key, const x::control::Subject &to) {
     return {
@@ -153,38 +146,9 @@ public:
 };
 }
 
-/// @brief the cost of a local bus write when the writer holds every channel. Args:
-/// channels per frame, control updates per second, and whether a subscriber reads.
-BENCHMARK_DEFINE_F(WriterBench, Write)(benchmark::State &state) {
-    const auto rig = this->current();
-    const auto t = state.thread_index();
-    const synnax::framer::WriterConfig cfg{.subject = writer_subject(t)};
-    driver::bypass::pipeline::Writer writer(
-        std::make_unique<driver::bypass::pipeline::Forwarder>(
-            std::make_shared<NullFactory>(),
-            cfg
-        ),
-        rig->bus,
-        rig->states,
-        cfg
-    );
-    const auto frame = make_frame(base_key(t), static_cast<uint32_t>(state.range(0)));
-    for (auto _: state) {
-        auto err = writer.write(frame);
-        benchmark::DoNotOptimize(err);
-    }
-    state.SetItemsProcessed(state.iterations());
-}
-
-BENCHMARK_REGISTER_F(WriterBench, Write)
-    ->ArgsProduct({{10, 100}, {0, 100}, {0, 1}})
-    ->Threads(1)
-    ->Threads(4)
-    ->Threads(16)
-    ->UseRealTime();
-
 /// @brief the cost of a write that hands its frame to the writer, as the acquisition
-/// pipeline does. Each iteration fills the frame with new series. Args as for Write.
+/// pipeline does. Each iteration fills the frame with new series. Args: channels per
+/// frame, control updates per second, and whether a subscriber reads.
 BENCHMARK_DEFINE_F(WriterBench, WriteAndClear)(benchmark::State &state) {
     const auto rig = this->current();
     const auto t = state.thread_index();
