@@ -9,6 +9,7 @@
 
 import type { ComponentType } from "react";
 
+import { CAN } from "@/feature/can";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
@@ -60,6 +61,7 @@ export const NETWORK: Network[] = [
   { ...Serial.Device.NETWORK, ContextMenuItems: Serial.ContextMenuItems },
   { ...TCP.Device.NETWORK, ContextMenuItems: TCP.ContextMenuItems },
   { ...UDP.Device.NETWORK, ContextMenuItems: UDP.ContextMenuItems },
+  { ...CAN.Device.NETWORK, ContextMenuItems: CAN.ContextMenuItems },
 ];
 
 const withNIMenus = (hardware: PlatformDevice.Hardware): Hardware => ({
@@ -112,12 +114,16 @@ const TYPED_CONNECTS: Record<string, Network["Connect"]> = {
   ...(FLAGS.typedTCPServers
     ? { [TCP.Device.INTEGRATION_KEY]: TCP.Server.Connect }
     : {}),
+  ...(FLAGS.typedSerialPorts
+    ? { [Serial.Device.INTEGRATION_KEY]: Serial.Port.Connect }
+    : {}),
 };
 
 /**
  * The integrations that the connect picker connects by address. With
  * `typedModbusServers` or `typedTCPServers` on, a new Modbus or TCP server goes to its
- * typed server table.
+ * typed server table, and with `typedSerialPorts` on, a new serial port goes to its
+ * typed port table.
  */
 export const CONNECT_NETWORK: Network[] = NETWORK.map((n) => {
   const Connect = TYPED_CONNECTS[n.key];

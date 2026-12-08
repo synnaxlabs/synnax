@@ -46,8 +46,8 @@ func (p PinPayload) Handle(s Server) (Server, error) {
 		)
 	}
 	switch v := channel.ServerTrust.Variant.(type) {
-	case FirstUseServerTrust:
-	case PinnedServerTrust:
+	case FirstUseTrust:
+	case PinnedTrust:
 		if v.Certificate == p.Certificate {
 			return s, nil
 		}
@@ -61,22 +61,22 @@ func (p PinPayload) Handle(s Server) (Server, error) {
 			"does not trust the first certificate",
 		)
 	}
-	return withTrust(s, channel, PinnedServerTrust{Certificate: p.Certificate}), nil
+	return withTrust(s, channel, PinnedTrust{Certificate: p.Certificate}), nil
 }
 
 // Handle makes the secured connection of s accept any server certificate. It returns
 // a validation error when the connection is not secured.
 func (DisableValidationPayload) Handle(s Server) (Server, error) {
-	return setTrust(s, ValidationDisabledServerTrust{})
+	return setTrust(s, ValidationDisabledTrust{})
 }
 
 // Handle makes the secured connection of s trust the first certificate it receives. It
 // returns a validation error when the connection is not secured.
 func (ResetTrustPayload) Handle(s Server) (Server, error) {
-	return setTrust(s, FirstUseServerTrust{})
+	return setTrust(s, FirstUseTrust{})
 }
 
-func setTrust(s Server, trust ServerTrustVariant) (Server, error) {
+func setTrust(s Server, trust TrustVariant) (Server, error) {
 	channel, ok := securedChannel(s.Connection)
 	if !ok {
 		return Server{}, trustError("connection.security", "is not secured")
@@ -84,8 +84,8 @@ func setTrust(s Server, trust ServerTrustVariant) (Server, error) {
 	return withTrust(s, channel, trust), nil
 }
 
-func withTrust(s Server, channel SecuredChannel, trust ServerTrustVariant) Server {
-	channel.ServerTrust = ServerTrust{Variant: trust}
+func withTrust(s Server, channel SecuredChannel, trust TrustVariant) Server {
+	channel.ServerTrust = Trust{Variant: trust}
 	if _, ok := s.Connection.Security.Variant.(SignSecurity); ok {
 		s.Connection.Security.Variant = SignSecurity{SecuredChannel: channel}
 	} else {
@@ -161,7 +161,7 @@ func apply[A patch.Action](s Server, a A) (Server, error) {
 		return Server{}, err
 	}
 	after, secured := securedChannel(s.Connection)
-	_, firstUse := after.ServerTrust.Variant.(FirstUseServerTrust)
+	_, firstUse := after.ServerTrust.Variant.(FirstUseTrust)
 	switch {
 	case !secured:
 	case wasSecured && after.ServerTrust == before.ServerTrust:

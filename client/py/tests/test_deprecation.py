@@ -193,3 +193,17 @@ class TestPositionalArguments:
                 pass
         finally:
             client.tasks.delete(tsk.key)
+
+
+@pytest.mark.deprecation
+class TestRangeMetaData:
+    """Range.meta_data should still work and warn."""
+
+    def test_meta_data(self, client: sy.Synnax) -> None:
+        rng = client.ranges.create(
+            name="meta_data",
+            time_range=sy.TimeStamp.now().span_range(sy.TimeSpan.SECOND),
+        )
+        rng.metadata["key"] = "value"
+        with pytest.warns(DeprecationWarning, match="Use Range.metadata"):
+            assert rng.meta_data["key"] == "value"

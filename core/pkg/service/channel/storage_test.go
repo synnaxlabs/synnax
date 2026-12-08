@@ -12,6 +12,8 @@ package channel_test
 import (
 	"context"
 	"fmt"
+	"path"
+	"strconv"
 	"strings"
 	"uuid"
 
@@ -169,6 +171,33 @@ var _ = Describe("Storage", func() {
 			Expect(node.Storage.TS.Delete([]cesium.ChannelKey{uint32(key)})).
 				To(Succeed())
 			reopen()
+			Expect(keptData(ctx)).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should raise no warning for an empty channel directory with no channel "+
+			"record", func(ctx SpecContext) {
+			key := distchannel.NewKey(1, 950)
+			tsFS := xfs.NewMem()
+			MustSucceed(tsFS.Sub(path.Join(
+				"data",
+				"cesium",
+				strconv.FormatUint(uint64(key), 10),
+			)))
+			store := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+				Dirname: "data",
+				Version: "0.0.0",
+				KVFS:    vfs.NewMem(),
+				TSFS:    tsFS,
+			}))
+			StartRun(store.Run)
+			node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
+			Expect(node.Storage.TS.Keys()).To(ContainElement(SatisfyAll(
+				HaveField("Key", uint32(key)),
+				HaveField("Size", BeZero()),
+				HaveField("Deleted", BeFalse()),
+			)))
+			cfg, _ := serviceConfig(ctx, node, node.DB)
+			Expect(MustSucceed(channel.OpenService(ctx, cfg)).Close()).To(Succeed())
 			Expect(keptData(ctx)).Error().To(MatchError(query.ErrNotFound))
 		})
 	})

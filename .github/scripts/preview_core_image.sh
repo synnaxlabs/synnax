@@ -46,7 +46,7 @@ for commit in $(git rev-list --first-parent -n "$max" HEAD^1); do
     tag=$(.github/scripts/docker_source_tag.sh core/Dockerfile "$commit")
     if [[ $seen == *" $tag "* ]]; then continue; fi
     seen+="$tag "
-    if docker manifest inspect "$repository:$tag" > /dev/null 2>&1; then
+    if docker manifest inspect "$repository:$tag" > /dev/null; then
         echo "Main built $repository:$tag at $commit."
         {
             echo "image=$repository:$tag"

@@ -82,18 +82,18 @@ func MigrateBaseCIChannel(
 	return base, nil
 }
 
-// MigrateCJC lifts a v3 cold-junction source to v4. A port above 65535 clamps.
-// MigrateAnalogReadConfig disables the channel that holds it.
+// MigrateCJC lifts a v3 cold-junction source to v4. The built_in source becomes
+// builtin. A port above 65535 clamps. MigrateAnalogReadConfig disables the channel
+// that holds it.
 func MigrateCJC(ctx context.Context, old v3.CJC) (CJC, error) {
-	cjc, err := autoMigrateCJC(ctx, old)
-	if err != nil {
-		return CJC{}, err
-	}
-	if c, ok := old.Variant.(v3.ChanCJC); ok {
+	switch c := old.Variant.(type) {
+	case v3.BuiltInCJC:
+		return CJC{Variant: BuiltinCJC{}}, nil
+	case v3.ChanCJC:
 		port, _ := narrowPort(c.Port)
-		cjc.Variant = ChanCJC{Port: port}
+		return CJC{Variant: ChanCJC{Port: port}}, nil
 	}
-	return cjc, nil
+	return autoMigrateCJC(ctx, old)
 }
 
 // MigrateTerminal lifts a v3 terminal to v4. The NI device schema now defines its

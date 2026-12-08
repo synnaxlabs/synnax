@@ -242,7 +242,7 @@ const Create = ({
     update({
       name,
       source: "file",
-      certificatePath,
+      path: certificatePath,
       privateKeyFile: values.privateKeyFile === "" ? undefined : values.privateKeyFile,
       details: picked?.path === certificatePath ? picked.certificate : undefined,
       rack,

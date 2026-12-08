@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -233,6 +234,27 @@ var _ = Describe("Tombstone", Ordered, func() {
 		})
 	})
 
+	Describe("TombstonesOf", func() {
+		It("Should return the tombstones of the named deleted channels only", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx)
+			dead := deleteHeld(ctx, channel.Channel{Group: &g.Key})
+			deleteHeld(ctx, channel.Channel{Group: &g.Key})
+			Expect(MustSucceed(svc.TombstonesOf(ctx, db, dead.Key()))).To(ConsistOf(
+				SatisfyAll(HaveField("Key", dead.Key()), HaveField("Group", &g.Key)),
+			))
+		})
+
+		It("Should fail with not found for a channel with no tombstone", func(
+			ctx SpecContext,
+		) {
+			live := create(ctx, channel.Channel{})
+			Expect(svc.TombstonesOf(ctx, db, live.Key())).Error().
+				To(MatchError(query.ErrNotFound))
+		})
+	})
+
 	Describe("MoveTombstones", func() {
 		keysOf := func(ts []channel.Tombstone) channel.Keys {
 			keys := make(channel.Keys, len(ts))
@@ -370,9 +392,9 @@ var _ = Describe("Tombstone", Ordered, func() {
 			name := UniqueChannelName()
 			dead := deleteHeld(ctx, channel.Channel{Name: name + "_2"})
 			user := create(ctx, channel.Channel{Name: name})
-			builtIn := channel.Channel{Name: name, DataType: telem.JSONT, Virtual: true}
+			builtin := channel.Channel{Name: name, DataType: telem.JSONT, Virtual: true}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Declare(ctx, &builtIn)
+				return svc.NewWriter(tx).Declare(ctx, &builtin)
 			})).To(Succeed())
 			var renamed channel.Channel
 			Expect(svc.NewRetrieve().
@@ -390,9 +412,9 @@ var _ = Describe("Tombstone", Ordered, func() {
 			name := UniqueChannelName()
 			deleteHeld(ctx, channel.Channel{Name: name + "_2"})
 			user := create(ctx, channel.Channel{Name: name, Group: &g.Key})
-			builtIn := channel.Channel{Name: name, DataType: telem.JSONT, Virtual: true}
+			builtin := channel.Channel{Name: name, DataType: telem.JSONT, Virtual: true}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Declare(ctx, &builtIn)
+				return svc.NewWriter(tx).Declare(ctx, &builtin)
 			})).To(Succeed())
 			var renamed channel.Channel
 			Expect(svc.NewRetrieve().

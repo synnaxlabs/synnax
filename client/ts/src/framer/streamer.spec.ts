@@ -47,16 +47,15 @@ import {
   SessionEndedError,
 } from "@/index";
 import {
+  countRequests,
   createProxiedTestClient,
   createTestClient,
   FAST_RETRY,
   newIndexedPair,
   newVirtualBoolChannel,
   newVirtualChannel,
-  requestsTo,
+  RECONCILE_RETRY,
   secondsLinspace,
-  spyOnSend,
-  waitForStreamLive,
 } from "@/testutil";
 
 const quiet = (): void => {};
@@ -137,15 +136,18 @@ describe("Streamer", () => {
       expect(Array.from(fr.get(path))).toEqual([2]);
     });
 
-    test("should open on cached keys with no channel retrieve", async () => {
-      const ch = await newVirtualChannel(client);
-      const local = createTestClient();
-      await waitForStreamLive(local.connection);
-      await local.channels.retrieve([ch.key]);
-      const send = spyOnSend(local);
-      await using _ = await local.openStreamer([ch.key]);
-      expect(requestsTo(send, "/channel/retrieve")).toHaveLength(0);
-    });
+    test(
+      "should open on cached keys with no channel retrieve",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const ch = await newVirtualChannel(client);
+        const local = createTestClient();
+        await local.channels.retrieve([ch.key]);
+        const count = await countRequests(local);
+        await using _ = await local.openStreamer([ch.key]);
+        expect(count.to("/channel/retrieve")).toHaveLength(0);
+      },
+    );
 
     describe("dispose", () => {
       test("should close the streamer once at the end of a using block", async () => {

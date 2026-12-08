@@ -66,7 +66,7 @@ from synnax.ni.types_gen import (
     BaseAOChannel,
     BaseCIChannel,
     BridgeConfig,
-    BuiltInCJC,
+    BuiltinCJC,
     ChanCJC,
     CIAngularPositionUnits,
     CIAngularVelocityUnits,
@@ -124,6 +124,9 @@ from synnax.ni.types_gen import (
     ZIndexPhase,
 )
 
+# Deprecated: use BuiltinCJC. Removed in v0.64.
+BuiltInCJC = BuiltinCJC
+
 __all__ = [
     "CJC",
     "MAKE",
@@ -174,6 +177,7 @@ __all__ = [
     "BaseCIChannel",
     "BridgeConfig",
     "BuiltInCJC",
+    "BuiltinCJC",
     "CIAngularPositionUnits",
     "CIAngularVelocityUnits",
     "CIChannel",

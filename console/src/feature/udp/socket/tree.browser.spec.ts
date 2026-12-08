@@ -10,7 +10,7 @@
 import { udp } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { UDP } from "@/feature/udp";
@@ -19,6 +19,7 @@ import { Tree } from "@/platform/tree";
 import {
   createHostItems,
   createResource,
+  findTreeRow,
   HOST_ID,
   openTreeRowContextMenu,
   renderLiveTree,
@@ -55,8 +56,7 @@ describe("UDP socket tree context menu", async () => {
     expect(screen.queryByText("Rename")).toBeNull();
   });
 
-  it("should rename the socket from the tree", async () => {
-    const socket = await createTypedSocket(client, rack.key);
+  const renderSocketTree = async (socket: udp.socket.Socket) =>
     await renderLiveTree({
       client,
       root: HOST_ID,
@@ -71,6 +71,10 @@ describe("UDP socket tree context menu", async () => {
         ...UDP.Socket.TREE_ITEMS,
       },
     });
+
+  it("should rename the socket from the tree", async () => {
+    const socket = await createTypedSocket(client, rack.key);
+    await renderSocketTree(socket);
     await openTreeRowContextMenu(socket.name);
     fireEvent.click(await screen.findByText("Rename"));
     const renamed = uniqueName("renamed");
@@ -80,5 +84,68 @@ describe("UDP socket tree context menu", async () => {
         renamed,
       ),
     );
+  });
+
+  it("should open the connect form from Edit connection", async () => {
+    const socket = await createTypedSocket(client, rack.key);
+    await renderSocketTree(socket);
+    await openTreeRowContextMenu(socket.name);
+    const edit = await screen.findByText("Edit connection");
+    await act(async () => fireEvent.click(edit));
+    expect(await screen.findByDisplayValue("5032")).toBeTruthy();
+  });
+
+  it("should not offer Edit connection for several sockets", async () => {
+    await renderMenu([
+      await createTypedSocket(client, rack.key),
+      await createTypedSocket(client, rack.key),
+    ]);
+    await screen.findByText("Delete");
+    expect(screen.queryByText("Edit connection")).toBeNull();
+  });
+});
+
+describe("UDP socket tree row", async () => {
+  const rack = await createRack(client);
+  const renderRow = async (socket: udp.socket.Socket): Promise<Element> => {
+    await renderLiveTree({
+      client,
+      root: HOST_ID,
+      items: {
+        ...createHostItems((c) => [
+          Tree.createSource(
+            c.udp.sockets,
+            { where: { key: { eq: socket.key } } },
+            Tree.toResource("udp_socket"),
+          ),
+        ]),
+        ...UDP.Socket.TREE_ITEMS,
+      },
+    });
+    return await findTreeRow(socket.name);
+  };
+
+  it("should show the remote of a socket that has one", async () => {
+    const row = await renderRow(
+      await client.udp.sockets.create({
+        rack: rack.key,
+        name: uniqueName("udp_socket"),
+        local: { port: 5032 },
+        remote: { host: "10.0.0.9", port: 6000 },
+      }),
+    );
+    await waitFor(() => expect(row.textContent).toContain("10.0.0.9:6000"));
+    expect(row.textContent).not.toContain("5032");
+  });
+
+  it("should show the local address of a socket with no remote", async () => {
+    const row = await renderRow(
+      await client.udp.sockets.create({
+        rack: rack.key,
+        name: uniqueName("udp_socket"),
+        local: { host: "127.0.0.1", port: 5033 },
+      }),
+    );
+    await waitFor(() => expect(row.textContent).toContain("127.0.0.1:5033"));
   });
 });

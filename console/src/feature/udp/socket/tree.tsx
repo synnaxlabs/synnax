@@ -10,6 +10,8 @@
 import { udp } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
+import { Device as UDPDevice } from "@/feature/udp/device";
+import { useConnectModal } from "@/feature/udp/socket/Connect";
 import { useDelete, useRename, useRetrieve } from "@/feature/udp/socket/queries";
 import { Device } from "@/platform/device";
 import type { Tree } from "@/platform/tree";
@@ -21,6 +23,14 @@ const TreeItem = Device.createStatusTreeItem({
   useRetrieve,
   useDelete,
   useRename,
+  useConnectModal,
+  location: {
+    value: ({ local, remote }) =>
+      remote == null
+        ? Device.formatAddress(local.host ?? "", local.port)
+        : Device.formatAddress(remote.host, remote.port),
+    format: UDPDevice.NETWORK.location,
+  },
 });
 
 export const TREE_ITEMS = { udp_socket: TreeItem } satisfies Tree.Items;

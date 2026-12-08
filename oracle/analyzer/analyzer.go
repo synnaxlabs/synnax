@@ -464,6 +464,8 @@ func finalizeOwnTypes(c *analysisCtx) {
 		validateTypeParams(c, typ)
 		validateUnion(c, typ)
 		validateIntEnum(c, typ)
+		validateRemovedMembers(c, typ)
+		validateImexRemovedReach(c, typ)
 		validateFieldOverrides(c, typ)
 	}
 
@@ -2910,6 +2912,13 @@ func validateUnionEnum(c *analysisCtx, typ resolution.Type, form resolution.Unio
 		))
 		return
 	}
+	if _, removes := enumType.Domains["removed"]; removes {
+		c.report(diagnostics.Errorf(ruleCtx(typ.AST),
+			"union %s borrows enum %s, which has @removed; stored values of the "+
+				"removed variant would not decode, so mint a new version instead",
+			typ.Name, enumType.Name))
+		return
+	}
 	members := set.New[string]()
 	for _, v := range enumForm.Values {
 		members.Add(v.StringValue())
@@ -2951,6 +2960,110 @@ func validateIntEnum(c *analysisCtx, typ resolution.Type) {
 		}
 		byValue[n] = v.Name
 	}
+}
+
+// validateRemovedMembers checks the `@removed` expressions of typ. Only an enum can
+// remove a member. Each names a member the enum no longer declares and the keys of the
+// Core migrations that delete its stored values.
+func validateRemovedMembers(c *analysisCtx, typ resolution.Type) {
+	dom, ok := typ.Domains["removed"]
+	if !ok {
+		return
+	}
+	form, ok := typ.Form.(resolution.EnumForm)
+	if !ok {
+		c.report(diagnostics.Errorf(ruleCtx(typ.AST),
+			"%s has @removed, but only an enum can remove a member", typ.Name))
+		return
+	}
+	for _, expr := range dom.Expressions {
+		if slices.ContainsFunc(form.Values, func(v resolution.EnumValue) bool {
+			return v.Name == expr.Name
+		}) {
+			c.report(diagnostics.Errorf(
+				ruleCtx(typ.AST),
+				"enum %s removes member %s, but still declares it",
+				typ.Name, expr.Name,
+			))
+		}
+		if len(expr.Values) == 0 || slices.ContainsFunc(
+			expr.Values,
+			func(v resolution.ExpressionValue) bool {
+				return v.Kind != resolution.ValueKindString || v.StringValue == ""
+			},
+		) {
+			c.report(diagnostics.Errorf(ruleCtx(typ.AST),
+				"enum %s removes member %s, but names no migration key that deletes "+
+					"its stored values", typ.Name, expr.Name))
+		}
+	}
+}
+
+// validateImexRemovedReach refuses an `@go imex` type that reaches an enum with
+// `@removed` through an exported field. An export file that an earlier release wrote
+// can hold the removed member, and no Core migration rewrites a file.
+func validateImexRemovedReach(c *analysisCtx, typ resolution.Type) {
+	dom, ok := typ.Domains["go"]
+	if !ok {
+		return
+	}
+	if _, ok = dom.Expressions.Find("imex"); !ok {
+		return
+	}
+	visited := make(set.Set[string])
+	var walk func(ref resolution.TypeRef) string
+	walk = func(ref resolution.TypeRef) string {
+		for _, arg := range ref.TypeArgs {
+			if name := walk(arg); name != "" {
+				return name
+			}
+		}
+		t, _, ok := resolution.Dealias(ref, c.table)
+		if !ok || visited.Contains(t.QualifiedName) {
+			return ""
+		}
+		visited.Add(t.QualifiedName)
+		if _, removes := t.Domains["removed"]; removes {
+			return t.QualifiedName
+		}
+		for _, r := range storedRefs(t) {
+			if name := walk(r); name != "" {
+				return name
+			}
+		}
+		return ""
+	}
+	if name := walk(resolution.TypeRef{Name: typ.QualifiedName}); name != "" {
+		c.report(diagnostics.Errorf(ruleCtx(typ.AST),
+			"%s has @go imex and reaches enum %s, which has @removed; an export file "+
+				"can hold the removed member, so mint a new version instead",
+			typ.Name, name))
+	}
+}
+
+// storedRefs returns the types that t's stored bytes reference directly.
+func storedRefs(t resolution.Type) []resolution.TypeRef {
+	var refs []resolution.TypeRef
+	switch form := t.Form.(type) {
+	case resolution.StructForm:
+		for _, f := range form.Fields {
+			// The Core never stores an omit field, so no export holds one.
+			if m, ok := f.Domains["go"].Expressions.Find("marshal"); ok &&
+				len(m.Values) == 1 && m.Values[0].IdentValue == "omit" {
+				continue
+			}
+			refs = append(refs, f.Type)
+		}
+		refs = append(refs, form.Extends...)
+	case resolution.UnionForm:
+		for _, v := range form.Variants {
+			refs = append(refs, v.Type)
+		}
+		refs = append(refs, form.Extends...)
+	case resolution.DistinctForm:
+		refs = append(refs, form.Base)
+	}
+	return refs
 }
 
 // validateUnion checks the structural constraints on a discriminated union:

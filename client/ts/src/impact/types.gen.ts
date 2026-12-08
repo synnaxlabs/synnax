@@ -49,32 +49,6 @@ export const entryZ = z.object({
 });
 export interface Entry extends z.infer<typeof entryZ> {}
 
-/**
- * Hidden counts, by effect, the entries that the caller cannot see: their records, or a
- * folder on their paths. Counts name no record.
- */
-export const hiddenZ = z.object({
-  /** restrict is the number of hidden entries that stop the change. */
-  restrict: z.uint32(),
-  /** cascade is the number of hidden entries that the change deletes. */
-  cascade: z.uint32(),
-  /** detach is the number of hidden entries that lose a record. */
-  detach: z.uint32(),
-  /** rename is the number of hidden entries that the change renames. */
-  rename: z.uint32(),
-  /** delete is the number of hidden entries whose effect is delete. */
-  delete: z.uint32(),
-  /** drop is the number of hidden entries whose effect is drop. */
-  drop: z.uint32(),
-  /** retarget is the number of hidden entries whose effect is retarget. */
-  retarget: z.uint32(),
-  /** keep is the number of hidden entries whose effect is keep. */
-  keep: z.uint32(),
-  /** updateText is the number of hidden entries whose effect is update_text. */
-  updateText: z.uint32(),
-});
-export interface Hidden extends z.infer<typeof hiddenZ> {}
-
 /** DeleteChange deletes records. */
 export const deleteChangeZ = z.object({
   type: z.literal("delete"),
@@ -204,13 +178,8 @@ export const planZ = z.object({
    */
   kept: z.uint32(),
   /**
-   * hidden counts the entries that the caller cannot see: their records, or a folder on
-   * their paths. One pick covers each of them that offers it.
-   */
-  hidden: hiddenZ,
-  /**
-   * token is the hex form of a hash of the change, each visible entry, and the hidden
-   * counts, with the caller's picks. Apply refuses a token that no longer matches.
+   * token is the hex form of a hash of the change and each entry, with the caller's
+   * picks. Apply refuses a token that no longer matches.
    */
   token: z.string(),
   /** records are the records that the change names. */
@@ -222,10 +191,8 @@ export interface Plan extends z.infer<typeof planZ> {}
 export const planRequestZ = z.object({
   /** change is the change to plan. */
   change: changeZ,
-  /** picks maps the text form of the record of a visible entry to the pick for it. */
+  /** picks maps the text form of the record of an entry to the pick for it. */
   picks: caseconv.preserveKeys(z.record(z.string(), effectZ).default(() => ({}))),
-  /** hidden is the pick for every hidden entry that offers it. */
-  hidden: effectZ.optional(),
 });
 export interface PlanRequest extends z.infer<typeof planRequestZ> {}
 
@@ -235,10 +202,8 @@ export const applyRequestZ = z.object({
   change: changeZ,
   /** token is the token of the plan that the caller saw. Empty skips the check. */
   token: z.string().default(""),
-  /** picks maps the text form of the record of a visible entry to the pick for it. */
+  /** picks maps the text form of the record of an entry to the pick for it. */
   picks: caseconv.preserveKeys(z.record(z.string(), effectZ).default(() => ({}))),
-  /** hidden is the pick for every hidden entry that offers it. */
-  hidden: effectZ.optional(),
 });
 export interface ApplyRequest extends z.infer<typeof applyRequestZ> {}
 

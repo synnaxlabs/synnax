@@ -10,7 +10,7 @@
 import { modbus } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
@@ -18,6 +18,7 @@ import { Tree } from "@/platform/tree";
 import {
   createHostItems,
   createResource,
+  findTreeRow,
   HOST_ID,
   openTreeRowContextMenu,
   renderLiveTree,
@@ -69,5 +70,46 @@ describe("Modbus server tree context menu", async () => {
     });
     await screen.findByText("Delete");
     expect(screen.queryByText("Edit connection")).toBeNull();
+  });
+});
+
+describe("Modbus server tree row", async () => {
+  const rack = await client.racks.create({ name: uniqueName("modbus_rack") });
+  const renderRow = async (
+    connection: modbus.server.New["connection"],
+  ): Promise<Element> => {
+    const server = await client.modbus.servers.create({
+      rack: rack.key,
+      name: uniqueName("modbus_server"),
+      connection,
+    });
+    await renderLiveTree({
+      client,
+      root: HOST_ID,
+      items: {
+        ...createHostItems((c) => [
+          Tree.createSource(
+            c.modbus.servers,
+            { where: { key: { eq: server.key } } },
+            Tree.toResource("modbus_server"),
+          ),
+        ]),
+        ...Modbus.Server.TREE_ITEMS,
+      },
+    });
+    return await findTreeRow(server.name);
+  };
+
+  it("should show the host and port of a TCP server", async () => {
+    const row = await renderRow({
+      transport: "tcp",
+      address: { host: "fe80::1", port: 5020 },
+    });
+    await waitFor(() => expect(row.textContent).toContain("[fe80::1]:5020"));
+  });
+
+  it("should show the serial port of an RTU server", async () => {
+    const row = await renderRow({ transport: "rtu", serialPort: "/dev/ttyUSB0" });
+    await waitFor(() => expect(row.textContent).toContain("/dev/ttyUSB0"));
   });
 });

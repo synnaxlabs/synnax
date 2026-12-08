@@ -238,18 +238,18 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 					Where(channel.MatchBuiltin(true)).
 					Entries(&internal).
 					Exec(ctx, db)).To(Succeed())
-				builtIns := channel.KeysFromChannels(internal)
-				Expect(builtIns).ToNot(BeEmpty())
-				builtIn := builtIns[0]
-				tsk := createTask(ctx, builtIn)
+				builtins := channel.KeysFromChannels(internal)
+				Expect(builtins).ToNot(BeEmpty())
+				builtin := builtins[0]
+				tsk := createTask(ctx, builtin)
 				DeferCleanup(func(ctx SpecContext) {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return layer.Task.NewWriter(tx).Delete(ctx, tsk.Key, false)
 					})).To(Succeed())
 				})
-				want := deleteManyErr(ctx, builtIn)
+				want := deleteManyErr(ctx, builtin)
 				Expect(want).To(MatchError(ContainSubstring("can't delete built-in")))
-				Expect(apply(ctx, nil, builtIn)).Error().To(MatchError(want.Error()))
+				Expect(apply(ctx, nil, builtin)).Error().To(MatchError(want.Error()))
 			})
 
 		It("Should leave a task picked for delete in place when Apply through the DB "+
@@ -259,8 +259,8 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 				Where(channel.MatchBuiltin(true)).
 				Entries(&internal).
 				Exec(ctx, db)).To(Succeed())
-			builtIn := channel.KeysFromChannels(internal)[0]
-			tsk := createTask(ctx, builtIn)
+			builtin := channel.KeysFromChannels(internal)[0]
+			tsk := createTask(ctx, builtin)
 			DeferCleanup(func(ctx SpecContext) {
 				if taskExists(ctx, tsk.Key) {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -272,9 +272,9 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 			Expect(apply(
 				ctx,
 				map[string]impact.Effect{id: impact.EffectDelete},
-				builtIn,
+				builtin,
 			)).Error().To(MatchError(ContainSubstring("can't delete built-in channel")))
-			Expect(exists(ctx, builtIn)).To(BeTrue())
+			Expect(exists(ctx, builtin)).To(BeTrue())
 			Expect(taskExists(ctx, tsk.Key)).To(BeTrue())
 		})
 	})

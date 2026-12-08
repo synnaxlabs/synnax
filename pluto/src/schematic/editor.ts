@@ -65,7 +65,7 @@ const defaultLabel = (client: Client, config: Node.Config): string | undefined =
   }
   switch (config.spec.type) {
     case "builtin":
-      return Node.builtInLabel(config.spec.name);
+      return Node.builtinLabel(config.spec.name);
     case "custom":
       return customName(client, config.spec.key);
     case "missing":
