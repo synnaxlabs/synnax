@@ -46,7 +46,7 @@ const createRange = async () =>
 
 // The device list pages, so a search finds the device however many the Core holds.
 const selectDevice = async (name: string) => {
-  fireEvent.click(await findDialogTriggerByText("Select connection"));
+  fireEvent.click(await findDialogTriggerByText("Select environment"));
   await pickOption(name, "Search environments...");
 };
 
