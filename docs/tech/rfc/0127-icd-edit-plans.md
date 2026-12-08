@@ -228,6 +228,11 @@ On screen:
 - The plan dialog is written for channel deletes: its header, title, status text, and
   effect words name a delete (`Dialog.tsx:81-120`, `:308-320`, `:417-428`). Phase 1
   takes each of them from the change kind, through a `const` map keyed by kind.
+- After the confirm, each task that cannot start also shows its own error notice, as
+  every task error does (`console/src/platform/notifications/useForward.ts`). The
+  Console keeps it. To hide it would need a way to skip one notice and keep the task's
+  later ones, because `silence` mutes a status key for the rest of the session
+  (`Aggregator.tsx:199-213`).
 - "Delete from ICD" in a task's ICD tree (`shared-items.md:50-53`) uses the same plan.
 - `console/src/platform/icd/Confirm.tsx` goes. One dialog shows every plan.
 - `shared-items.md:33-41` changes to say this.
@@ -299,11 +304,18 @@ with no flag.
    a new Gorp pattern, a new index, and new Oracle tags for the one link to a part that
    the census of 2026-11-27 confirmed. The trade is real: a retrieve reads N configs,
    where an index answers at once.
-3. **Ask before a field delete that reaches a task**: The rejected option removes the
-   field at once and shows a notice after, as `shared-items.md:40-41` says today. Its
-   downside: `confirms.md` item 2 asks before a change to a dependent that runs
-   hardware, and the next Driver start deploys the edit. The trade: one more click on a
-   field that tasks use. A field that no task binds still goes at once.
+3. **Ask before an edit that reaches a task**: The rejected option applies the edit at
+   once, then shows a notice that names the changed tasks and offers Undo, as
+   `shared-items.md:40-41` says today for a field delete. A prototype of both flows on a
+   local Core (2026-12-08) found its downsides. `confirms.md` item 2 asks before a
+   change to a dependent that runs hardware, and the next Driver start deploys the edit.
+   A notice closes after 7 s (`lyra/src/status/core/Aggregator.tsx:134`) and hover does
+   not hold it, so the Undo is often gone before the user reads it. An Undo that lasts
+   needs a history of ICDs and task configs, which the Git work owns (ruled 2026-11-27).
+   The Undo writes back a copy of the messages and of each task config, so it erases an
+   edit made after the first. The trade is real: one more click on each edit that
+   reaches a task, with the dialog open about 60 ms after the click. An edit that
+   reaches no task still applies at once.
 4. **No new effect values**: `drop` and `keep` already mean "loses the part" and "keeps
    a link to what is gone". A new value would add a wire enum and Console text for the
    same meaning.
@@ -327,6 +339,8 @@ with no flag.
 
 ## 7 Open questions
 
-1. The words of the two groups in the dialog, set in phase 1 with screenshots.
+1. The words of the two groups in the dialog, set in phase 1 with screenshots. The
+   groups carry the words: the status text of the Core reads as code ("kind string",
+   "data type float64"), as the prototype showed.
 2. Whether the ICD clients get a short form of the dry run, such as
    `client.icds.plan_import`, in phase 1.
