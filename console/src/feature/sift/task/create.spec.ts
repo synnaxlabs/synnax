@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { Sift } from "@/feature/sift";
@@ -33,6 +34,30 @@ describe("Sift.Task create", () => {
     const tsk = await createWithHook(
       Sift.Task.useCreateStream,
       Sift.Task.STREAM_SCHEMAS,
+    );
+    expect(tsk.config.device).toBeUndefined();
+  });
+
+  it("should take the only environment on the rack", async () => {
+    const rack = await client.racks.create({ name: uniqueName("sift_rack") });
+    const env = await createSiftEnvironment(client, { rack: rack.key });
+    await createSiftEnvironment(client);
+    const tsk = await createWithHook(
+      Sift.Task.useCreateStream,
+      Sift.Task.STREAM_SCHEMAS,
+      { rackKey: rack.key },
+    );
+    expect(tsk.config.device).toBe(env.key);
+  });
+
+  it("should leave the environment empty when the rack has several", async () => {
+    const rack = await client.racks.create({ name: uniqueName("sift_rack") });
+    await createSiftEnvironment(client, { rack: rack.key });
+    await createSiftEnvironment(client, { rack: rack.key });
+    const tsk = await createWithHook(
+      Sift.Task.useCreateStream,
+      Sift.Task.STREAM_SCHEMAS,
+      { rackKey: rack.key },
     );
     expect(tsk.config.device).toBeUndefined();
   });
