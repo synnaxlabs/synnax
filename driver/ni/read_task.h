@@ -276,7 +276,7 @@ public:
     using MakeHardware = std::function<
         std::pair<std::unique_ptr<Hardware>, x::errors::Error>(const ReadTaskConfig &)>;
 
-    /// @brief constructs a source bound to the provided parent read task.
+    /// @brief constructs a source that reads with the hardware that make_hw creates.
     explicit ReadTaskSource(ReadTaskConfig cfg, MakeHardware make_hw):
         cfg(std::move(cfg)),
         buf(this->cfg.samples_per_chan * this->cfg.channels.size()),
@@ -296,8 +296,8 @@ private:
     /// @brief interface used to read data from the hardware. Populated on start
     /// and released on stop.
     std::unique_ptr<Hardware> hw_reader;
-    /// @brief the timestamp at which the hardware task was started. We use this to
-    /// interpolate the correct timestamps of recorded samples.
+    /// @brief paces the reads, and gives the start and end time of each read, which
+    /// set the timestamps of its samples.
     std::unique_ptr<common::SampleClock> sample_clock;
     /// @brief the error accumulated from the latest read. Primarily used to
     /// determine whether we've just recovered from an error state.

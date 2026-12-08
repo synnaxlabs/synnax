@@ -39,7 +39,8 @@ the page with the steps.
 8. **Backups** -> you copy the data folder on a schedule while the Core is stopped, and
    before each upgrade. See [Back up the Core](#back-up-the-core).
 9. **Clock** -> the computer syncs its clock with NTP. A clock that moves back more than
-   24 hours stops a license with an expiry date from applying.
+   24 hours stops a license with an expiry date from applying, unless its version cap
+   covers the Core.
 
 <Divider.Divider x />
 
@@ -71,7 +72,7 @@ To find the data folder of a running Core, look for this line near the start of 
 A relative path is relative to the folder where the Core started:
 
 ```
-storage/layer.go:272  starting in directory  {"dirname": "synnax-data"}
+storage/layer.go:310  starting in directory  {"dirname": "synnax-data"}
 ```
 
 For a service, `synnax service status` also prints the data folder.

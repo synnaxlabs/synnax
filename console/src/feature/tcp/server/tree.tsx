@@ -12,7 +12,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 
 import { Device as TCPDevice } from "@/feature/tcp/device";
 import { useConnectModal } from "@/feature/tcp/server/Connect";
-import { useDelete, useRetrieve } from "@/feature/tcp/server/queries";
+import { useDelete, useRename, useRetrieve } from "@/feature/tcp/server/queries";
 import { Device } from "@/platform/device";
 import type { Tree } from "@/platform/tree";
 
@@ -20,9 +20,11 @@ const TreeItem = Device.createStatusTreeItem({
   typeName: "TCP server",
   icon: <Icon.Network />,
   resourceID: tcp.server.resourceID,
+  retrieve: async (client, key) => await client.tcp.servers.retrieve({ key }),
   useRetrieve,
   useDelete,
   useConnectModal,
+  useRename,
   linkable: true,
   location: {
     value: ({ address }) => Device.formatAddress(address.host, address.port),

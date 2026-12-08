@@ -26,6 +26,7 @@ import {
   SelectSecurityPolicy,
 } from "@/feature/opcua/device/SelectSecurityPolicy";
 import type { SecurityPolicy } from "@/feature/opcua/device/types";
+import { Endpoints } from "@/feature/opcua/server/Endpoints";
 import type { FormValues } from "@/feature/opcua/server/form";
 import { Certificate } from "@/platform/certificate";
 
@@ -50,14 +51,17 @@ const toMode = (prev: opcua.server.Security, mode: Mode): opcua.server.Security 
 };
 
 const ModeField = ({ value, onChange }: Input.Control<opcua.server.Security>) => (
-  <Select.Buttons<Mode>
-    value={value.mode}
-    onChange={(mode: Mode) => onChange(toMode(value, mode))}
-  >
-    <Select.Item<Mode> itemKey="none">None</Select.Item>
-    <Select.Item<Mode> itemKey="sign">Sign</Select.Item>
-    <Select.Item<Mode> itemKey="sign_and_encrypt">Sign and encrypt</Select.Item>
-  </Select.Buttons>
+  <Flex.Box x justify="between" align="start" grow>
+    <Select.Buttons<Mode>
+      value={value.mode}
+      onChange={(mode: Mode) => onChange(toMode(value, mode))}
+    >
+      <Select.Item<Mode> itemKey="none">None</Select.Item>
+      <Select.Item<Mode> itemKey="sign">Sign</Select.Item>
+      <Select.Item<Mode> itemKey="sign_and_encrypt">Sign and encrypt</Select.Item>
+    </Select.Buttons>
+    <Endpoints onSelect={onChange} />
+  </Flex.Box>
 );
 
 const renderMode = Component.renderProp(ModeField);

@@ -95,7 +95,7 @@ print("-" * 70)
 with (
     tsk.run(),
     client.open_writer(
-        start=sy.TimeStamp.now(),
+        start=sy.Timestamp.now(),
         channels=[http_cmd_time.key, setpoint_cmd.key],
         enable_auto_commit=True,
     ) as writer,
@@ -105,7 +105,7 @@ with (
         print(f"{i + 1:<8} {setpoint_val:>12.1f}")
         writer.write(
             {
-                http_cmd_time.key: sy.TimeStamp.now(),
+                http_cmd_time.key: sy.Timestamp.now(),
                 setpoint_cmd.key: setpoint_val,
             }
         )

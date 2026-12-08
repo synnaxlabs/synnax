@@ -63,7 +63,7 @@ func GetStringFromEnumValue(
 }
 
 // getAllStrings collects string values from ALL expressions with the given name.
-// Unlike GetStrings which only finds the first matching expression, this function
+// Unlike getString which only finds the first matching expression, this function
 // finds all expressions with the name and collects all their string values.
 // This is useful for directives that can appear multiple times like @go field.
 func getAllStrings(h holder, domainName, exprName string) []string {

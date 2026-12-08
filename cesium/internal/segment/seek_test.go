@@ -37,7 +37,7 @@ var _ = Describe("Seek", func() {
 				h = MustSucceed(b.Create(makeFS(), "3.seg"))
 				DeferCleanup(func() { Expect(h.Close()).To(Succeed()) })
 				stream, starts := samples(sizes...)
-				w := segment.NewWriter(h, varCfg)
+				w := MustSucceed(segment.NewWriter(h, varCfg))
 				Expect(w.Write(stream)).To(Succeed())
 				_, tail = w.Commit()
 				return stream, starts

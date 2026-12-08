@@ -41,7 +41,7 @@ describe("Kafka.Device.Select", () => {
     );
     fireEvent.click(await findDialogTrigger());
     fireEvent.click(await screen.findByText("Connect Kafka cluster"));
-    expect(await screen.findByPlaceholderText("localhost:9092")).toBeTruthy();
+    expect(await screen.findByLabelText("Broker")).toBeTruthy();
   });
 
   it("should open the connect modal when an unconfigured cluster is selected", async () => {
