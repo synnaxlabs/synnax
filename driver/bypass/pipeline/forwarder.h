@@ -1150,6 +1150,7 @@ class Forwarder {
             !this->expired())
             return true;
         const bool transient = err.matches(SPILL_UNREAD) || err.matches(SPILL_SHARED) ||
+                               err.matches(SPILL_STORED) ||
                                synnax::errors::classify(err) ==
                                    synnax::errors::Kind::TRANSIENT;
         // A refusal for the subject keeps the queue for the Core.
