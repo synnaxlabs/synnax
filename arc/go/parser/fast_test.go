@@ -311,15 +311,6 @@ func specSources() []string {
 	return sources
 }
 
-// programs are the Arc programs that the repository ships as examples.
-var programs = []string{
-	"client/py/examples/control/tpc/abort_sequence.arc",
-	"client/py/examples/control/tpc/control_sequence.arc",
-	"client/py/examples/control/tpc/valve_timing.arc",
-	"console/src/feature/project/sampleSequence.arc",
-	"console/src/feature/project/sampleSimulator.arc",
-}
-
 var _ = Describe("Fast parse differential", func() {
 	It(
 		"Should give the tree and errors of the exact parse for every spec source",
@@ -334,13 +325,22 @@ var _ = Describe("Fast parse differential", func() {
 		},
 	)
 
-	It("Should give the tree of the exact parse for the example programs", func() {
-		for _, path := range programs {
+	DescribeTable(
+		"Should give the tree of the exact parse for the example programs",
+		func(path string) {
 			src := string(MustSucceed(os.ReadFile(filepath.Join("../../..", path))))
 			MustSucceed(parser.Parse(src))
 			expectSameAsExact(entries[0], src)
-		}
-	})
+		},
+		Entry("abort sequence", "client/py/examples/control/tpc/abort_sequence.arc"),
+		Entry(
+			"control sequence",
+			"client/py/examples/control/tpc/control_sequence.arc",
+		),
+		Entry("valve timing", "client/py/examples/control/tpc/valve_timing.arc"),
+		Entry("sample sequence", "console/src/feature/project/sampleSequence.arc"),
+		Entry("sample simulator", "console/src/feature/project/sampleSimulator.arc"),
+	)
 
 	DescribeTable(
 		"Should give the tree and errors of the exact parse",
