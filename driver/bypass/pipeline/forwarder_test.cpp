@@ -75,6 +75,13 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
             this->factory.canceled_writer = true;
         }
 
+        [[nodiscard]] x::errors::Error commit() override {
+            std::lock_guard lock(this->factory.mu);
+            if (this->factory.unreachable) return freighter::UNREACHABLE;
+            this->factory.committed = this->factory.values.size();
+            return x::errors::NIL;
+        }
+
         x::errors::Error close() override { return x::errors::NIL; }
     };
 
@@ -85,6 +92,8 @@ public:
     /// @brief the writes that began, including one that waits.
     std::atomic<size_t> started = 0;
     std::atomic<size_t> written = 0;
+    /// @brief the number of written_values at the last commit.
+    std::atomic<size_t> committed = 0;
 
     /// @returns the values of the written frames, in order.
     std::vector<float> written_values() {
@@ -2110,6 +2119,42 @@ TEST_F(ForwarderSpoolTest, StopsAReplayAtAnUnreadSegment) {
     std::set<float> delivered(written.begin(), written.end());
     for (const auto v: this->spooled())
         delivered.insert(v);
+    ASSERT_EQ(delivered.size(), frames);
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should commit a replay on the Core after each forward_size bytes, so the
+/// rest of the replay starts after the frames that the Core confirmed.
+TEST_F(ForwarderSpoolTest, ResumesAReplayAfterItsLastCommit) {
+    const auto server = std::make_shared<GatedFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .forward_interval = x::telem::TimeSpan(0),
+         .forward_size = 2 * FRAME_SIZE,
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    constexpr int frames = 20;
+    for (int i = 1; i < frames; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    server->allow(12);
+    ASSERT_EVENTUALLY_EQ(server->written.load(), 12);
+    server->lose();
+    ASSERT_NIL(forwarder.close());
+    const auto written = server->written_values();
+    const auto committed = server->committed.load();
+    ASSERT_GT(committed, 0);
+    const std::set<float> confirmed(written.begin(), written.begin() + committed);
+    std::set<float> delivered(written.begin(), written.end());
+    for (const auto v: this->spooled()) {
+        ASSERT_FALSE(confirmed.contains(v)) << v;
+        delivered.insert(v);
+    }
     ASSERT_EQ(delivered.size(), frames);
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }

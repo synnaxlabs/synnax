@@ -830,12 +830,13 @@ class Forwarder {
         return x::errors::NIL;
     }
 
-    /// @brief sends the frames of run to writer in order, and removes each segment
-    /// once sent. Gives what is left to the drainer once the drain timeout passes. It
-    /// commits no read offset, so after a Core error the drainer sends the segment
-    /// from its start, and drops the frames that the Core already has.
+    /// @brief sends the frames of run to writer in order. After each forward_size
+    /// bytes, and at the end of each segment, it commits on the Core, then stores the
+    /// read offset, so a reader of the segment starts after the frames the Core
+    /// confirmed. It removes each segment once the Core confirms all of it, and gives
+    /// what is left to the drainer once the drain timeout passes.
     /// @returns the Core error or SPILL_UNREAD that stopped it. run keeps the unsent
-    /// segments then.
+    /// segments then, and the spool marks the unconfirmed frames as sent.
     x::errors::Error replay(::driver::pipeline::Writer &writer, Spill &run) {
         this->end_spill(run);
         while (!run.keys.empty()) {
@@ -850,6 +851,7 @@ class Forwarder {
                 run.keys.pop_front();
                 continue;
             }
+            size_t unconfirmed = 0;
             while (true) {
                 auto [fr, read_err] = reader->read();
                 if (read_err) {
@@ -857,16 +859,36 @@ class Forwarder {
                     if (auto un_err = this->unreadable(key, read_err)) return un_err;
                     break;
                 }
-                if (!fr) {
-                    reader.reset();
-                    if (const auto rm_err = this->spool->remove(key))
+                if (fr) {
+                    if (const auto w_err = writer.write(*fr)) {
+                        reader->mark_sent();
+                        return w_err;
+                    }
+                    unconfirmed += frame_bytes(*fr);
+                    if (unconfirmed < this->forward_size) continue;
+                }
+                if (const auto c_err = writer.commit()) {
+                    reader->mark_sent();
+                    return c_err;
+                }
+                unconfirmed = 0;
+                if (fr) {
+                    if (const auto o_err = reader->commit()) {
                         LOG(WARNING)
                             << "[bypass.forwarder] " << this->config.subject.name
-                            << " failed to remove spill segment " << key << ": "
-                            << rm_err;
-                    break;
+                            << " failed to store the read offset of spill segment "
+                            << key << ": " << o_err;
+                        // A later reader then sends confirmed frames again.
+                        reader->mark_sent();
+                    }
+                    continue;
                 }
-                if (const auto w_err = writer.write(*fr)) return w_err;
+                reader.reset();
+                if (const auto rm_err = this->spool->remove(key))
+                    LOG(WARNING)
+                        << "[bypass.forwarder] " << this->config.subject.name
+                        << " failed to remove spill segment " << key << ": " << rm_err;
+                break;
             }
             run.keys.pop_front();
         }

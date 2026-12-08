@@ -255,6 +255,15 @@ public:
 
     /// @returns the read offset after the last frame read.
     [[nodiscard]] std::uint64_t offset() const;
+
+    /// @brief records that a writer sent the frames up to offset() to the Core with no
+    /// confirmed commit, so the Core may hold them. The mark lasts until the spool
+    /// removes the segment or closes.
+    void mark_sent();
+
+    /// @returns true when the frame that ends at end is at or before the mark of
+    /// mark_sent, so a refusal of it as an overlap means the Core holds it.
+    [[nodiscard]] bool sent(std::uint64_t end) const;
 };
 
 /// @brief stores frames that a Driver cannot deliver to the Core in segments on disk,
@@ -286,6 +295,8 @@ class Spool {
     std::atomic<std::uint64_t> cut_count = 0;
     /// @brief the keys of the segments whose cut bytes are in cut_count.
     std::set<std::uint64_t> cut_segments;
+    /// @brief the offset of Reader::mark_sent of each segment.
+    std::map<std::uint64_t, std::uint64_t> sent;
     std::vector<BadSegment> bad;
 
     Spool(Config cfg, std::unique_ptr<x::fs::Lock> lock);
