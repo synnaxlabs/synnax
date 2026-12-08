@@ -26,7 +26,7 @@ from synnax.status.types_gen import (
     Where,
     WhereInput,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 from x.params import require_named_params
@@ -38,16 +38,6 @@ class _SetRequest[D](BaseModel):
 
 class _SetResponse(BaseModel):
     statuses: list[Status[JsonValue]]
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 _SET_ENDPOINT = "/status/set"
@@ -253,7 +243,9 @@ class Client:
         :raises NotFoundError: If no status has the given key.
         :raises ValidationError: If an action is invalid.
         """
-        req = _DispatchRequest(key=key, actions=normalize(actions))
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self.client.send("/status/dispatch", req, Empty)
 
     def rename(self, key: Key, name: str) -> None:
@@ -308,4 +300,6 @@ class Client:
             Delete multiple statuses:
                 >>> client.statuses.delete(["status-1", "status-2", "status-3"])
         """
-        self.client.send(_DELETE_ENDPOINT, _DeleteRequest(keys=normalize(keys)), Empty)
+        self.client.send(
+            _DELETE_ENDPOINT, DeleteRequest[Key](keys=normalize(keys)), Empty
+        )

@@ -167,67 +167,64 @@ to_proto(const Auth &value);
 std::pair<Auth, x::errors::Error>
 auth_from_proto(const ::service::opcua_server::pb::Auth &pb);
 
-/// @brief FirstUseServerTrust trusts the first certificate that the server presents,
-/// which the scanner then pins.
-struct FirstUseServerTrust {
+/// @brief FirstUseTrust trusts the first certificate that the server presents, which
+/// the scanner then pins.
+struct FirstUseTrust {
     std::string type = "first_use";
 
-    static FirstUseServerTrust parse(x::json::Parser parser);
+    static FirstUseTrust parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 
-    using proto_type = ::service::opcua_server::pb::ServerTrustFirstUsePayload;
+    using proto_type = ::service::opcua_server::pb::TrustFirstUsePayload;
     [[nodiscard]] std::
-        pair<::service::opcua_server::pb::ServerTrustFirstUsePayload, x::errors::Error>
+        pair<::service::opcua_server::pb::TrustFirstUsePayload, x::errors::Error>
         to_proto() const;
-    static std::pair<FirstUseServerTrust, x::errors::Error>
-    from_proto(const ::service::opcua_server::pb::ServerTrustFirstUsePayload &pb);
+    static std::pair<FirstUseTrust, x::errors::Error>
+    from_proto(const ::service::opcua_server::pb::TrustFirstUsePayload &pb);
 };
 
-/// @brief PinnedServerTrust trusts one stored server certificate.
-struct PinnedServerTrust {
+/// @brief PinnedTrust trusts one stored server certificate.
+struct PinnedTrust {
     std::string type = "pinned";
     /// @brief certificate is the only server certificate that the Driver trusts.
     ::synnax::certificate::Key certificate;
 
-    static PinnedServerTrust parse(x::json::Parser parser);
+    static PinnedTrust parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 
-    using proto_type = ::service::opcua_server::pb::ServerTrustPinnedPayload;
+    using proto_type = ::service::opcua_server::pb::TrustPinnedPayload;
     [[nodiscard]] std::
-        pair<::service::opcua_server::pb::ServerTrustPinnedPayload, x::errors::Error>
+        pair<::service::opcua_server::pb::TrustPinnedPayload, x::errors::Error>
         to_proto() const;
-    static std::pair<PinnedServerTrust, x::errors::Error>
-    from_proto(const ::service::opcua_server::pb::ServerTrustPinnedPayload &pb);
+    static std::pair<PinnedTrust, x::errors::Error>
+    from_proto(const ::service::opcua_server::pb::TrustPinnedPayload &pb);
 };
 
-/// @brief ValidationDisabledServerTrust accepts any server certificate.
-struct ValidationDisabledServerTrust {
+/// @brief ValidationDisabledTrust accepts any server certificate.
+struct ValidationDisabledTrust {
     std::string type = "validation_disabled";
 
-    static ValidationDisabledServerTrust parse(x::json::Parser parser);
+    static ValidationDisabledTrust parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 
-    using proto_type = ::service::opcua_server::pb::
-        ServerTrustValidationDisabledPayload;
+    using proto_type = ::service::opcua_server::pb::TrustValidationDisabledPayload;
     [[nodiscard]] std::pair<
-        ::service::opcua_server::pb::ServerTrustValidationDisabledPayload,
+        ::service::opcua_server::pb::TrustValidationDisabledPayload,
         x::errors::Error>
     to_proto() const;
-    static std::pair<ValidationDisabledServerTrust, x::errors::Error> from_proto(
-        const ::service::opcua_server::pb::ServerTrustValidationDisabledPayload &pb
-    );
+    static std::pair<ValidationDisabledTrust, x::errors::Error>
+    from_proto(const ::service::opcua_server::pb::TrustValidationDisabledPayload &pb);
 };
 
-/// @brief ServerTrust is which server certificates the Driver trusts.
-using ServerTrust = std::
-    variant<FirstUseServerTrust, PinnedServerTrust, ValidationDisabledServerTrust>;
+/// @brief Trust is which server certificates the Driver trusts.
+using Trust = std::variant<FirstUseTrust, PinnedTrust, ValidationDisabledTrust>;
 
-ServerTrust parse_server_trust(x::json::Parser parser);
-[[nodiscard]] x::json::json to_json(const ServerTrust &value);
-[[nodiscard]] std::pair<::service::opcua_server::pb::ServerTrust, x::errors::Error>
-to_proto(const ServerTrust &value);
-std::pair<ServerTrust, x::errors::Error>
-server_trust_from_proto(const ::service::opcua_server::pb::ServerTrust &pb);
+Trust parse_trust(x::json::Parser parser);
+[[nodiscard]] x::json::json to_json(const Trust &value);
+[[nodiscard]] std::pair<::service::opcua_server::pb::Trust, x::errors::Error>
+to_proto(const Trust &value);
+std::pair<Trust, x::errors::Error>
+trust_from_proto(const ::service::opcua_server::pb::Trust &pb);
 
 /// @brief StatusDetails identifies the server and rack that a status pertains to.
 struct StatusDetails {
@@ -368,7 +365,7 @@ struct SecuredChannel {
     /// for the Driver certificate.
     std::optional<::synnax::certificate::Key> client_certificate;
     /// @brief server_trust is which server certificates the Driver trusts.
-    ServerTrust server_trust = ServerTrust{std::in_place_type<FirstUseServerTrust>};
+    Trust server_trust = Trust{std::in_place_type<FirstUseTrust>};
 
     static SecuredChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

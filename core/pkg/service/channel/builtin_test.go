@@ -91,7 +91,7 @@ var _ = Describe("Built-in channels", func() {
 		ch := command()
 		Expect(declare(ctx, &ch)).To(Succeed())
 		Expect(ch.Key()).ToNot(BeZero())
-		Expect(svc.IsBuiltIn(ch.Key())).To(BeTrue())
+		Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
 		Expect(retrieve(ctx, ch.Name)).To(HaveLen(1))
 	})
 
@@ -117,10 +117,10 @@ var _ = Describe("Built-in channels", func() {
 		Expect(free.Free()).To(BeTrue())
 		Expect(leased.Free()).To(BeFalse())
 		for _, ch := range []channel.Channel{free, leased} {
-			Expect(svc.IsBuiltIn(ch.Key())).To(BeTrue())
+			Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
 		}
 		for _, ch := range []channel.Channel{before, beforeIndex, after, afterIndex} {
-			Expect(svc.IsBuiltIn(ch.Key())).To(BeFalse())
+			Expect(svc.IsBuiltin(ch.Key())).To(BeFalse())
 		}
 	})
 
@@ -133,7 +133,7 @@ var _ = Describe("Built-in channels", func() {
 		ch.Name = held.Name
 		Expect(declare(ctx, &ch)).To(Succeed())
 		Expect(ch.Key()).To(Equal(held.Key()))
-		Expect(svc.IsBuiltIn(held.Key())).To(BeTrue())
+		Expect(svc.IsBuiltin(held.Key())).To(BeTrue())
 	})
 
 	It("Should take an adopted channel out of the license count", func(
@@ -298,7 +298,7 @@ var _ = Describe("Built-in channels", func() {
 				create(ctx, &member)
 				take(ctx, ch.Name+"_2")
 				Expect(declare(ctx, &ch)).To(Succeed())
-				Expect(svc.IsBuiltIn(ch.Key())).To(BeTrue())
+				Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
 				Expect(ch.Group).To(BeNil())
 				Expect(retrieveFolder(ctx, held.Key).Name).To(Equal(ch.Name + suffix))
 				members := retrieve(ctx, member.Name)
@@ -357,7 +357,7 @@ var _ = Describe("Built-in channels", func() {
 			inner.Parent = new(group.ResourceID(parent.Key))
 			createFolder(ctx, &inner)
 			Expect(declare(ctx, &ch)).To(Succeed())
-			Expect(svc.IsBuiltIn(ch.Key())).To(BeTrue())
+			Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
 			Expect(retrieveFolder(ctx, inner.Key).Name).To(Equal(ch.Name))
 		})
 	})
@@ -432,7 +432,7 @@ var _ = Describe("Built-in channels", func() {
 					create(ctx, &held)
 				}
 				rollBack(ctx, &ch, end)
-				Expect(svc.IsBuiltIn(ch.Key())).To(BeFalse())
+				Expect(svc.IsBuiltin(ch.Key())).To(BeFalse())
 			},
 			Entry(
 				"a new channel whose transaction returns an error",
@@ -468,7 +468,7 @@ var _ = Describe("Built-in channels", func() {
 			again.Name = ch.Name
 			rollBack(ctx, &again, laterHookFails)
 			Expect(again.Key()).To(Equal(ch.Key()))
-			Expect(svc.IsBuiltIn(ch.Key())).To(BeTrue())
+			Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
 		})
 	})
 
@@ -548,7 +548,7 @@ var _ = Describe("Built-in channels across restarts", func() {
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Declare(ctx, &ch)
 			})).To(Succeed())
-			Expect(svc.IsBuiltIn(ch.Key())).To(BeTrue())
+			Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
 			return ch.Key()
 		}
 		first := declare()

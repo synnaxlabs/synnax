@@ -16,7 +16,7 @@ import type { AIChannel } from "@/feature/ni/task/types";
  */
 export const getAIChannelDeviceKey = (channel: AIChannel): string =>
   channel.type === "ai_temp_builtin"
-    ? Device.BUILT_IN_TEMP_KEY
+    ? Device.BUILTIN_TEMP_KEY
     : channel.port.toString();
 
 /** Names an analog input channel that the user left unnamed. */
