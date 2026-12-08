@@ -14,6 +14,8 @@ The Core moves its HTTP API to resource URLs under `/api/v2`: `GET /channels/{ke
 table and the client bindings. Errors get real status codes and
 `application/problem+json`. The `/api/v1` routes stay, with `Deprecation` and `Sunset`
 headers, until the first minor after their `Sunset` date, so each client breaks once.
+Freighter moves from Fiber to `net/http`, and the Core serves HTTP/1.1, HTTP/2, and
+HTTP/3, with streams over each.
 
 ## 1 Motivation
 
@@ -398,15 +400,17 @@ baseline, HTTP/1.1 the fallback, and HTTP/3 an upgrade that a client finds throu
   insecure Core put gRPC first, through
   `cmux.HTTP2MatchHeaderFieldPrefixSendSettings("content-type", "application/grpc")`,
   and send the rest to `net/http` with `cmux.Any()`. The `SendSettings` form writes the
-  server SETTINGS before it reads the headers, so a client that waits for them does not
-  stall (cmux README). The Core's fork, `cockroachdb/cmux`, has only `HTTP2HeaderField`,
-  an exact match that writes nothing (`matchers.go:109`), so Phase 23 moves to
-  `soheilhy/cmux`, which has `MatchWithWriters`. gRPC's `ServeHTTP` on the `net/http`
-  server is the other option. grpc-go marks it experimental and slower, and the gRPC
-  keepalive policy that the Driver relies on (`core/pkg/server/grpc.go:84`) would not
-  apply. With `cmux.Any()` last, the `HTTP1Fast` method list no longer gates `QUERY` and
-  `PATCH` on these muxes. The plain HTTP/1.1 redirect of a secure Core keeps
-  `HTTP1Fast`.
+  server SETTINGS before it reads the headers. gRPC C++ waits for them before it calls a
+  connection ready (`chttp2_connector.cc:270`), and so does grpc-go, so the Driver needs
+  this form (cmux README). The Core's fork, `cockroachdb/cmux`, has only
+  `HTTP2HeaderField`, an exact match that writes nothing (`matchers.go:109`), so Phase
+  23 moves to `soheilhy/cmux` v0.1.5, which has `MatchWithWriters`. gRPC's `ServeHTTP`
+  on the `net/http` server is the other option. grpc-go marks it experimental with no
+  plan to make it stable (grpc-go issue 7566), measured it about 2 times slower (grpc-go
+  issue 586), and the gRPC keepalive policy that the Driver relies on
+  (`core/pkg/server/grpc.go:82`) would not apply. With `cmux.Any()` last, the
+  `HTTP1Fast` method list no longer gates `QUERY` and `PATCH` on these muxes. The plain
+  HTTP/1.1 redirect of a secure Core keeps `HTTP1Fast`.
 - **ALPN**: `core/pkg/security/secure.go:139` lists `http/1.1` then `h2`, and Go picks
   the server's first match (`crypto/tls` `negotiateALPN`). Phase 23 puts `h2` first in
   the same PR as the gRPC matcher, or browser HTTP/2 reaches gRPC. The `net/http` server
@@ -422,8 +426,9 @@ baseline, HTTP/1.1 the fallback, and HTTP/3 an upgrade that a client finds throu
 - **HTTP/3**: Each listener also binds UDP on its port and runs an `http3.Server` with a
   clone of its TLS config, `NextProtos` `h3` (RFC 9114 §3.1). The TLS 1.3 minimum and
   the hybrid key exchange setting carry over. HTTP/3 is always on for a secure Core.
-  Each TCP response sends `Alt-Svc: h3=":<port>"; ma=86400` (RFC 7838 §3), through
-  quic-go `SetQUICHeaders`. A client that cannot reach UDP stays on TCP.
+  Each TCP response sends `Alt-Svc: h3=":<port>"; ma=86400` (RFC 7838 §3). The router
+  sets it, not quic-go `SetQUICHeaders`, whose 30 days would keep a moved port cached
+  for a month (`http3/server.go:399`). A client that cannot reach UDP stays on TCP.
 
 #### 2.8.1 Streams
 
@@ -436,19 +441,30 @@ clients' stream code stay. Only the handshake changes.
 | HTTP/2   | `CONNECT` with `:protocol` `websocket` (RFC 8441 §4) | The request body and response    |
 | HTTP/3   | `CONNECT` with `:protocol` `websocket` (RFC 9220 §3) | The QUIC stream (`HTTPStreamer`) |
 
-- **Go**: Go 1.27 `net/http` sends `SETTINGS_ENABLE_CONNECT_PROTOCOL` only when the
-  environment holds `GODEBUG=http2xconnect=1` (`net/http/internal/http2/http2.go:59`,
-  golang/go issue 71128). The package reads `os.Getenv` in its `init`, so a `//go:debug`
-  line cannot set it. quic-go always sends it on HTTP/3 (`http3/server.go:504`), and
-  `http3.HTTPStreamer` hands the handler the stream.
-- **Library**: `coder/websocket` v1.8.15, `gorilla/websocket`, and `fasthttp/websocket`
-  accept only a `GET` and need `http.Hijacker` (`coder/websocket` `accept.go:130`,
-  `202`). None builds a connection over an `io.ReadWriteCloser` in its public API. The
-  stream server moves to a library that frames over any reader and writer, and handles
-  the three handshakes itself.
-- **Fallback**: A client that does not see the setting, or whose extended `CONNECT`
-  fails, opens a new HTTP/1.1 connection for the WebSocket. Browsers that do not support
-  RFC 9220 do the same on HTTP/3. So the TCP HTTP/1.1 WebSocket stays for every client.
+- **Go**: Go 1.27 sends `SETTINGS_ENABLE_CONNECT_PROTOCOL` only when the process starts
+  with `GODEBUG=http2xconnect=1`. The package reads `os.Getenv` in its `init`
+  (`net/http/internal/http2/http2.go:48`), and the build rejects it as a `//go:debug`
+  setting. Go 1.28 adds `HTTP2Config.EnableConnectProtocol` (golang/go issue 53208, CL
+  776300). Phase 25 waits for the Core to move to Go 1.28 and sets that field, so no
+  launcher has to set the environment. The handler sees `r.Method` `CONNECT` and the
+  `:protocol` header, and reads and writes `r.Body` and `w` at the same time.
+- **quic-go**: `http3.Server` always sends the setting (v0.66.0 `http3/server.go:505`).
+  The handler sees `CONNECT` with `r.Proto` `websocket`, and `http3.HTTPStreamer` hands
+  it the QUIC stream after a `Flush`.
+- **Library**: `coder/websocket` v1.8.16, `gorilla/websocket`, and `fasthttp/websocket`
+  accept only an HTTP/1.1 `GET` and need `http.Hijacker` (`coder/websocket`
+  `accept.go:129`). None builds a connection over a stream in its public API. HTTP/2
+  support in `coder/websocket` is an open experimental PR (#539). `gobwas/ws` v1.5.0
+  reads and writes frames on any `io.Reader` and `io.Writer` (`wsutil/helper.go:212`),
+  so the stream server moves to it and does the three handshakes itself.
+- **Fallback**: Chromium sends a WebSocket over HTTP/2 only on an HTTP/2 connection that
+  is already open and sent the setting, and opens a new HTTP/1.1 connection otherwise
+  (chromestatus 6251293127475200). It retries over HTTP/1.1 only after `RST_STREAM` with
+  `HTTP_1_1_REQUIRED`, and fails the WebSocket on any other answer
+  (`http_network_transaction.cc`, `websocket_http2_handshake_stream.cc`). So the stream
+  server answers an extended `CONNECT` it cannot serve with that reset, never with a
+  status. Browsers without RFC 9220 never send a WebSocket over HTTP/3. So the HTTP/1.1
+  WebSocket on TCP stays for every client.
 
 #### 2.8.2 Limits
 
@@ -471,7 +487,12 @@ is (`core/pkg/server/grpc.go:45`), not a flag:
 Go runs at most the stream limit of handlers on one connection, queues four times as
 many, and closes the connection past that with `ENHANCE_YOUR_CALM`
 (`net/http/internal/http2/server.go:2253`). A stream reset before its handler ends still
-holds its slot. TLS 1.3 stays the only version (`core/pkg/security/secure.go:139`).
+holds its slot, so MadeYouReset finds no gap (CERT VU#767506 lists Go as not affected).
+quic-go frees a stream's credit when the stream ends, even while its handler runs, and
+`http3.Server` does not use `RequireStreamCreditRelease` (v0.65.0). So the Core's HTTP/3
+handler holds a slot of its own, 250 for each QUIC connection, and answers a request
+past it with `H3_REQUEST_REJECTED` (RFC 9114 §8.1). TLS 1.3 stays the only version
+(`core/pkg/security/secure.go:139`).
 
 #### 2.8.3 Measurement
 
@@ -519,6 +540,12 @@ methods, and `google.api.http` declares routes in the schema, as §2.4 does. Mic
 uses `PATCH` with JSON Merge Patch. Zalando requires verb-free URLs (rule 141), problem
 JSON (rule 176), and `Deprecation` and `Sunset` (rule 189).
 
+Caddy v2.11 serves h1, h2, and h3 by default, sends `Alt-Svc` through quic-go, and
+accepts WebSockets over HTTP/2 (with `GODEBUG=http2xconnect=1`) and HTTP/3
+(`modules/caddyhttp/server.go:546`, Caddy issue 7309), as §2.8 does. nginx limits HTTP/2
+to 128 streams, calls its HTTP/3 module experimental, and carries WebSockets only over
+HTTP/1.1 (nginx Trac 1992).
+
 ## 5 Implementation phases
 
 Phases 1 and 2 move Freighter and the Core from Fiber to `net/http` (§2.8): Phase 1 adds
@@ -555,7 +582,7 @@ after its §2.8.3 measurement.
 | 22    | Answer `507` when the disk is full                    | `x/go/io/fs`, `core/pkg/api`, `site/docs`                                                                                                                                                                                                                                                                                                                                             | 8          |
 | 23    | Serve HTTP/2 and route gRPC by content type           | `core/pkg/server`, `core/pkg/security`, `core/go.mod`                                                                                                                                                                                                                                                                                                                                 | 2, 20      |
 | 24    | Serve HTTP/2 with prior knowledge on an insecure Core | `core/pkg/server`                                                                                                                                                                                                                                                                                                                                                                     | 23         |
-| 25    | Carry streams over HTTP/2 extended CONNECT            | `freighter/go/http`, `core/pkg/server`, `core/cmd/start`                                                                                                                                                                                                                                                                                                                              | 23         |
+| 25    | Carry streams over HTTP/2 extended CONNECT            | `freighter/go/http`, `core/pkg/server`, `core/go.mod`                                                                                                                                                                                                                                                                                                                                 | 23         |
 | 26    | Serve HTTP/3 over QUIC and advertise it in Alt-Svc    | `core/pkg/server`, `core/pkg/security`, `core/cmd/start`, `freighter/go/http`                                                                                                                                                                                                                                                                                                         | 23         |
 | 27    | Carry streams over HTTP/3 extended CONNECT            | `freighter/go/http`, `core/pkg/server`                                                                                                                                                                                                                                                                                                                                                | 25, 26     |
 
@@ -572,9 +599,9 @@ The `net/http` and HTTP version phases are done when:
   Each §2.8.2 limit has a spec, such as 251 open streams on one connection.
 - **Phase 24**: On an insecure Core, a Go client with prior knowledge gets HTTP/2, the
   Driver's C++ gRPC client still connects, and an HTTP/1.1 client still works.
-- **Phase 25**: A Go client opens each stream route over HTTP/2 extended `CONNECT`, a
-  Chromium page does the same, and a Core without the `GODEBUG` falls back to HTTP/1.1
-  WebSockets.
+- **Phase 25**: The Core builds with Go 1.28. A Go client opens each stream route over
+  HTTP/2 extended `CONNECT`, a Chromium page does the same, and a client that sends an
+  HTTP/1.1 upgrade still gets a WebSocket.
 - **Phase 26**: A Go HTTP/3 client gets every unary route over UDP, each TCP response
   sends `Alt-Svc`, and a client with UDP blocked still works over TCP.
 - **Phase 27**: A Go HTTP/3 client opens each stream route over RFC 9220.
