@@ -117,14 +117,15 @@ func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
 
 // undoPointerLog renames each file of the pointer log layout in fs to
 // <name>.<identity>.undone. It renames the files of the channel directories, then the
-// logs, then the heads, and syncs each directory after its renames, so an undo that a
-// crash cuts short reads the same identity again from a head that is left.
+// logs and heads, then the file it read the identity from, and syncs each directory
+// after its renames. So an undo that a crash cuts short reads the same identity again
+// from that file.
 func undoPointerLog(fs xfs.FS) error {
 	r := &recovery{fs: fs}
 	if _, err := r.list(); err != nil {
 		return err
 	}
-	db, err := r.identity()
+	db, source, err := r.identity()
 	if err != nil {
 		return err
 	}
@@ -150,12 +151,18 @@ func undoPointerLog(fs xfs.FS) error {
 			return err
 		}
 	}
-	logs := lo.Map(r.logs, func(g uint64, _ int) string { return log.Name(g) })
-	if err = renameAll(fs, "", logs, suffix); err != nil {
+	root := lo.Map(r.logs, func(g uint64, _ int) string { return log.Name(g) })
+	for _, g := range r.heads {
+		root = append(root, checkpoint.Name(g))
+	}
+	root = lo.Without(root, source)
+	if err = renameAll(fs, "", root, suffix); err != nil {
 		return err
 	}
-	heads := lo.Map(r.heads, func(g uint64, _ int) string { return checkpoint.Name(g) })
-	return renameAll(fs, "", heads, suffix)
+	if source == "" {
+		return nil
+	}
+	return renameAll(fs, "", []string{source}, suffix)
 }
 
 // renameAll renames each of names, in directory dir of fs, to the name with suffix

@@ -460,12 +460,17 @@ var _ = Describe("Meta backup", func() {
 			expectOld(ctx, fs)
 		})
 
-		It("Should rename again at the next restore after a crash in the middle of "+
-			"the renames", func(ctx SpecContext) {
+		DescribeTable("Should rename again with the same identity at the next restore "+
+			"after a crash in the middle of the renames", func(
+			ctx SpecContext,
+			damage func(fs xfs.FS),
+		) {
 			base := MustSucceed(fault.New(fault.Config{}))
 			data := MustSucceed(base.Sub("db"))
 			writeOld(ctx, data)
-			want := undone(convert(ctx, data, rand.NewPCG(1, 2), 10), rand.NewPCG(1, 2))
+			convert(ctx, data, rand.NewPCG(1, 2), 10)
+			damage(data)
+			want := undone(logFiles(data), rand.NewPCG(1, 2))
 			base.Writeback()
 			// Fail the first sync, then the second, and so on, until RestoreMeta
 			// succeeds. A crash at each failure keeps each rename since the last
@@ -492,7 +497,18 @@ var _ = Describe("Meta backup", func() {
 				}
 				Expect(err).To(MatchError(syscall.EIO))
 			}
-		})
+		},
+			Entry("when every head passes", func(xfs.FS) {}),
+			Entry("when only an older head passes", func(fs xfs.FS) {
+				Expect(xfs.WriteFile(fs, "0000000000000002.head", make([]byte, 4096))).
+					To(Succeed())
+			}),
+			Entry("when no head passes", func(fs xfs.FS) {
+				head := MustSucceed(fs.Open("0000000000000001.head", os.O_RDWR))
+				MustSucceed(head.WriteAt(make([]byte, 64), 0))
+				Expect(head.Close()).To(Succeed())
+			}),
+		)
 	})
 
 	Describe("ClearDeletes", func() {
