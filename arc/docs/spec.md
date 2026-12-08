@@ -701,7 +701,8 @@ parameter list, and the list cannot be empty.
 - A `chan` parameter takes a channel, a top-level variable that holds a channel, or a
   `chan` parameter of the caller.
 - Any other parameter takes a literal, or a variable or an expression that reads no
-  channel. The parameter follows the variables in its argument.
+  channel. The parameter takes the value of its argument when its sequence or stage
+  starts.
 - A value parameter cannot be reassigned. A `chan` parameter can be read and written,
   but a variable cannot alias it.
 - A sequence or stage cannot hold an inline copy of itself, directly or through other

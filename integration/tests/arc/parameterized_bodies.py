@@ -658,8 +658,8 @@ class ParameterizedBodies(ArcCase):
     17. Two top-level flows start one stage, and two start one sequence. Each flow
         starts its own copy.
     18. A stage holds two inline calls of a sequence. One argument is a variable of
-        the stage, and one is an expression over that variable. Each copy follows
-        the variable while it runs.
+        the stage, and one is an expression over that variable. Each copy keeps
+        the value that its argument has when the copy starts.
     19. A line of a stage and of a sequence names a top-level stage and a top-level
         sequence, by name and by call. The holder stops, and the named body starts.
     20. A line of a sequence and of a stage names its own body. The body starts
@@ -925,15 +925,15 @@ class ParameterizedBodies(ArcCase):
         self.log("Writing pb_follow_amount=20 for the variable of the holder")
         self.writer.write("pb_follow_amount", 20.0)
         self.wait_for_eq("pb_follow_seen", 20)
-        self.log("Each copy must add the new value of its argument")
+        self.log("Each copy must add the value that its argument had at its start")
         self.writer.write("pb_follow_level", 6.0)
-        self.wait_for_eq("pb_follow_echo_a", 26)
-        self.wait_for_eq("pb_follow_echo_b", 46)
-        self.log("Each copy must close its valve above the new limit only")
-        self.writer.write("pb_follow_level", 30.0)
+        self.wait_for_eq("pb_follow_echo_a", 16)
+        self.wait_for_eq("pb_follow_echo_b", 26)
+        self.log("Each copy must close its valve above the limit from its start only")
+        self.writer.write("pb_follow_level", 15.0)
         self.wait_for_eq("pb_follow_valve_a", 0)
         if self.read_tlm("pb_follow_valve_b") != 1:
-            self.fail("The copy with a limit of 40 closed its valve at a level of 30")
+            self.fail("The copy with a limit of 20 closed its valve at a level of 15")
 
     def _verify_exits(self) -> None:
         self.log("Writing pb_exit_probe=1 for each holder to show that it runs")

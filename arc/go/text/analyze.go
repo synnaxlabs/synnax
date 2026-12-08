@@ -151,8 +151,10 @@ type varEntry struct {
 type argument struct {
 	// value is the constant of a value parameter.
 	value any
-	// variable is the node that holds a value parameter that can change.
+	// variable is the node that holds a value parameter that is not a constant.
 	variable *ir.Node
+	// init is the node that sets variable when the copy starts, nil for an exit.
+	init *ir.Node
 	// channel is the key of the channel bound to a channel parameter.
 	channel uint32
 }
@@ -222,8 +224,8 @@ func (s *shellBuilder) enter(key string, args map[*symbol.Symbol]argument) func(
 			s.args[param] = arg
 			continue
 		}
-		// The body reads a parameter that can change as it reads a variable.
-		s.varNodes[param] = varEntry{register: arg.variable}
+		// The body reads a parameter that is not a constant as it reads a variable.
+		s.varNodes[param] = varEntry{init: arg.init, register: arg.variable}
 	}
 	return func() { s.instanceKey, s.args, s.varNodes = outerKey, outerArgs, outerVars }
 }
@@ -738,7 +740,7 @@ func exitTo[T antlr.ParserRuleContext](
 	if !hasSteps(ctx, body) {
 		return flowNodeResult{}, false
 	}
-	args, ok := bindUse(ctx, body, kg, shell)
+	args, ok := bindUse(ctx, body, false, kg, shell)
 	if !ok {
 		return flowNodeResult{}, false
 	}
@@ -807,7 +809,7 @@ func lowerUse[T antlr.ParserRuleContext](
 	if !hasSteps(ctx, body) {
 		return ir.Scope{}, false
 	}
-	args, ok := bindUse(ctx, body, kg, shell)
+	args, ok := bindUse(ctx, body, true, kg, shell)
 	if !ok {
 		return ir.Scope{}, false
 	}
@@ -849,6 +851,7 @@ func hasSteps[T antlr.ParserRuleContext](
 func bindUse[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	body *symbol.Symbol,
+	inPlace bool,
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (map[*symbol.Symbol]argument, bool) {
@@ -856,13 +859,14 @@ func bindUse[T antlr.ParserRuleContext](
 	if !ok {
 		return nil, true
 	}
-	return bindArgs(ctx.Child(call), body, kg, shell)
+	return bindArgs(ctx.Child(call), body, inPlace, kg, shell)
 }
 
 // bindArgs returns the argument that the call binds to each parameter of body.
 func bindArgs(
 	ctx acontext.Context[parser.IFunctionContext],
 	body *symbol.Symbol,
+	inPlace bool,
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (map[*symbol.Symbol]argument, bool) {
@@ -879,7 +883,7 @@ func bindArgs(
 		arg := argument{value: param.Value}
 		if expr, bound := exprs[param.Name]; bound {
 			var ok bool
-			if arg, ok = bindArg(ctx, expr, body, param, kg, shell); !ok {
+			if arg, ok = bindArg(ctx, expr, body, param, inPlace, kg, shell); !ok {
 				return nil, false
 			}
 		}
@@ -894,6 +898,7 @@ func bindArg(
 	expr parser.IExpressionContext,
 	body *symbol.Symbol,
 	param types.Param,
+	inPlace bool,
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (argument, bool) {
@@ -909,17 +914,18 @@ func bindArg(
 		if param.Type.Kind == types.KindChan {
 			return argument{channel: shell.channelKey(named)}, true
 		}
-		return bindVariable(ctx, expr, named, sym, kg, shell)
+		return bindVariable(ctx, expr, named, sym, inPlace, kg, shell)
 	}
 	if value, ok := ctx.FloatConstant(expr); ok {
 		return argument{value: types.EncodeFloat(value)}, true
 	}
 	if !parser.IsNegatedLiteral(expr) && !literal.IsConstant(expr) {
-		res, ok := analyzeExpression(ctx.Child(expr), kg, shell, false)
+		// In place, the expression reads its variables one time and nothing wakes it.
+		res, ok := analyzeExpression(ctx.Child(expr), kg, shell, inPlace)
 		if !ok {
 			return argument{}, false
 		}
-		return follow(ctx, expr, res, sym, kg, shell)
+		return hold(ctx, expr, res, sym, inPlace, kg, shell)
 	}
 	parsed, err := literal.ParseConst(expr, param.Type)
 	if err != nil {
@@ -968,6 +974,7 @@ func bindVariable(
 	ctx acontext.Context[parser.IFunctionContext],
 	expr parser.IExpressionContext,
 	sym, param *symbol.Symbol,
+	inPlace bool,
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (argument, bool) {
@@ -978,17 +985,28 @@ func bindVariable(
 	)
 	outer, constant := shell.args[sym]
 	if register := shell.varNodes[sym].register; !constant && register != nil {
-		if !converts {
+		if !converts && !inPlace {
+			// The holder stops at the exit, so its variable keeps the value.
 			return argument{variable: register}, true
+		}
+		if !converts {
+			read := buildVarReadNode(sym, register, kg)
+			return hold(ctx, expr, read, param, true, kg, shell)
 		}
 		expression.CheckUnits(ctx, write)
 		scale := buildScaleNode(from, param.Type, kg)
-		shell.edges = append(shell.edges, ir.Edge{
-			Source: ir.Handle{Node: register.Key, Param: ir.DefaultOutputParam},
-			Target: scale.input,
-			Kind:   ir.EdgeKindContinuous,
-		})
-		return follow(ctx, expr, scale, param, kg, shell)
+		if inPlace {
+			// Cloned so the stamp stays off the params that the scale function shares.
+			scale.node.Inputs = slices.Clone(scale.node.Inputs)
+			scale.node.Inputs[0].Type = types.VarRef(from, register.Key)
+		} else {
+			shell.edges = append(shell.edges, ir.Edge{
+				Source: ir.Handle{Node: register.Key, Param: ir.DefaultOutputParam},
+				Target: scale.input,
+				Kind:   ir.EdgeKindContinuous,
+			})
+		}
+		return hold(ctx, expr, scale, param, inPlace, kg, shell)
 	}
 	value := sym.DefaultValue
 	if constant {
@@ -1011,12 +1029,13 @@ func bindVariable(
 	return argument{value: parsed.Value}, true
 }
 
-// follow returns the argument that holds each value res emits for the parameter param.
-func follow(
+// hold returns the argument that holds the value res emits for the parameter param.
+func hold(
 	ctx acontext.Context[parser.IFunctionContext],
 	expr parser.IExpressionContext,
 	res nodeResult,
 	param *symbol.Symbol,
+	inPlace bool,
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (argument, bool) {
@@ -1026,15 +1045,21 @@ func follow(
 			"parameter '%s' of type %s takes only a constant", param.Name, param.Type))
 		return argument{}, false
 	}
-	variable := buildVariableNode(param, kg, "f0", zero)
-	// Both nodes stay live, so the parameter follows what res reads.
-	shell.rootNodes = append(shell.rootNodes, variable, &res.node)
+	arg := argument{variable: buildVariableNode(param, kg, "f0", zero)}
+	shell.rootNodes = append(shell.rootNodes, arg.variable)
+	if inPlace {
+		// The copy owns res, so res runs one time when the copy starts.
+		arg.init = &res.node
+	} else {
+		// res stays live, so the parameter has the last value before the exit.
+		shell.rootNodes = append(shell.rootNodes, &res.node)
+	}
 	shell.edges = append(shell.edges, ir.Edge{
 		Source: res.output,
-		Target: varFeederRef(variable).input,
+		Target: varFeederRef(arg.variable).input,
 		Kind:   ir.EdgeKindContinuous,
 	})
-	return argument{variable: variable}, true
+	return arg, true
 }
 
 // instantiate lowers a copy of the named stage or sequence body, keyed key, with args
@@ -1056,6 +1081,11 @@ func instantiate[T antlr.ParserRuleContext](
 	}
 	scope.Key, scope.Label = key, body.QualifiedName()
 	finishDispatchers(ctx.WithScope(body), bodyDispatchers(body, shell), kg, shell)
+	for _, param := range body.Type.Inputs {
+		if init := args[body.FindChild(param.Name)].init; init != nil {
+			shell.bodyNodes = append(shell.bodyNodes, *init)
+		}
+	}
 	shell.bodyNodes = append(shell.bodyNodes, nodes...)
 	shell.edges = append(shell.edges, edges...)
 	return scope, true
@@ -1341,10 +1371,13 @@ func buildIndirectRegister(
 func scopeVarMembers(scopeSym *symbol.Symbol, shell *shellBuilder) ir.Members {
 	var members ir.Members
 	for _, c := range scopeSym.Children() {
-		if c.Kind != symbol.KindVariable && c.Kind != symbol.KindStatefulVariable {
+		e := shell.varNodes[c]
+		// A copy owns the nodes of a parameter only when it sets it at its start.
+		held := c.Kind == symbol.KindInput && e.init != nil
+		if c.Kind != symbol.KindVariable && c.Kind != symbol.KindStatefulVariable &&
+			!held {
 			continue
 		}
-		e := shell.varNodes[c]
 		for _, n := range []*ir.Node{e.init, e.register, e.deref} {
 			if n != nil {
 				members = append(members, ir.Member{NodeKey: new(n.Key)})

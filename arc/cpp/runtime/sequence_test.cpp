@@ -5335,13 +5335,14 @@ TEST(ParametersTest, ShowsAValueParameterInAFormatString) {
     );
 }
 
-/// @brief it should follow a variable of the holder while an inline copy runs.
-TEST(ParametersTest, FollowsAVariableOfTheHolderWhileAnInlineCopyRuns) {
+/// @brief it should keep the value that an argument has when an inline copy starts.
+TEST(ParametersTest, KeepsTheValueThatAnArgumentHasWhenAnInlineCopyStarts) {
     using namespace parameters;
     const std::vector<std::pair<std::string, float>> lines = {
         {"%gate% == 1 => inline fill(l, %valve_a%)", 1.0f},
         {"%gate% == 1 => inline fill(l * 2, %valve_a%)", 2.0f},
         {"inline fill(l, %valve_a%)", 1.0f},
+        {"inline fill(l * 2, %valve_a%)", 2.0f},
     };
     for (const auto &[line, scale]: lines) {
         SCOPED_TRACE(line);
@@ -5357,6 +5358,32 @@ TEST(ParametersTest, FollowsAVariableOfTheHolderWhileAnInlineCopyRuns) {
         EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("valve_a")), 1);
 
         h.push("override", x::telem::Series(20.0f));
+        level(h, 15 * scale);
+        EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("valve_a")), 0);
+    }
+}
+
+/// @brief it should take the value that an argument has after a write to its variable.
+TEST(ParametersTest, TakesTheValueThatAnArgumentHasAfterAWriteToItsVariable) {
+    using namespace parameters;
+    const std::vector<std::pair<std::string, float>> lines = {
+        {"%gate% == 1 => inline fill(l, %valve_a%)", 1.0f},
+        {"%gate% == 1 => inline fill(l * 2, %valve_a%)", 2.0f},
+    };
+    for (const auto &[line, scale]: lines) {
+        SCOPED_TRACE(line);
+        auto h = new_h(FILL + R"(
+    stage arm {
+        l f32 := 10
+        %override% -> l
+        )" + line + R"(
+    }
+    %start_a% == 1 => arm)");
+        h.trigger("start_a");
+        h.push("override", x::telem::Series(20.0f));
+        h.trigger("gate");
+        EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("valve_a")), 1);
+
         level(h, 15 * scale);
         EXPECT_FALSE(written(h, h.flush(), "valve_a"));
 

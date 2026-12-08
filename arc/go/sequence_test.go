@@ -11337,26 +11337,40 @@ var _ = Describe("Sequence", func() {
 			Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
 		})
 
-		// arm holds line in a stage that writes override to its variable l.
-		arm := func(line string) string {
+		// armed holds line in a stage that writes override to its variable l.
+		armed := func(declaration, line string) string {
 			return `
 			stage arm {
-			    l f32 := 10
+			    ` + declaration + `
 			    override -> l
 			    ` + line + `
 			}
 			start_a == 1 => arm`
 		}
-		// raise sets l to 20 while the copy that reads it runs.
+		// arm is armed with a variable l that starts at 10.
+		arm := func(line string) string { return armed("l f32 := 10", line) }
+		// raise sets l to 20.
 		raise := func(h *runtimeHarness, ctx SpecContext) {
 			h.Ingest(override, telem.NewSeriesV[float32](20))
 			for range 5 {
 				advance(h, ctx, telem.Millisecond)
 			}
 		}
+		// doubled is fill with a limit that its body doubles.
+		const doubled = `
+		sequence fill(limit f32, valve chan u8) {
+		    stage open {
+		        1 -> valve
+		        tank > limit * 2 => next
+		    }
+		    stage close {
+		        0 -> valve
+		    }
+		}`
 
 		DescribeTable(
-			"Should follow a variable of the holder while an inline copy runs",
+			"Should keep the value that a variable of the holder has when an inline "+
+				"copy starts",
 			func(ctx SpecContext, source string, scale float32) {
 				h := open(ctx, source)
 				trigger(h, ctx, startA)
@@ -11365,6 +11379,46 @@ var _ = Describe("Sequence", func() {
 				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
 
 				raise(h, ctx)
+				level(h, ctx, 15*scale)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			},
+			Entry("as the argument",
+				fill+arm("gate == 1 => inline fill(l, valve_a)"), float32(1)),
+			Entry("in an expression argument",
+				fill+arm("gate == 1 => inline fill(l * 2, valve_a)"), float32(2)),
+			Entry("in the same expression in the body",
+				doubled+arm("gate == 1 => inline fill(l, valve_a)"), float32(2)),
+			Entry("with no trigger", fill+arm("inline fill(l, valve_a)"), float32(1)),
+			Entry("in an expression argument with no trigger",
+				fill+arm("inline fill(l * 2, valve_a)"), float32(2)),
+			Entry(
+				"with no trigger, for a variable that the holder computes",
+				fill+armed(
+					"l f32 := 5.0 * 2.0",
+					"inline fill(l, valve_a)",
+				),
+				float32(1),
+			),
+			Entry("in an expression argument with no trigger, for a variable that the "+
+				"holder computes",
+				fill+armed("l f32 := 5.0 * 2.0", "inline fill(l * 2, valve_a)"),
+				float32(2)),
+			Entry("in a routing table entry", fill+arm(`gate == 1 -> select() -> {
+			        true: true => inline fill(l, valve_a)
+			    }`), float32(1)),
+		)
+
+		DescribeTable(
+			"Should take the value that a variable of the holder has after a write",
+			func(ctx SpecContext, source string, scale float32) {
+				h := open(ctx, source)
+				trigger(h, ctx, startA)
+				raise(h, ctx)
+				trigger(h, ctx, gate)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
 				level(h, ctx, 15*scale)
 				out, _ = h.Flush()
 				Expect(written(out, valveA)).To(BeFalse())
@@ -11377,30 +11431,53 @@ var _ = Describe("Sequence", func() {
 				fill+arm("gate == 1 => inline fill(l, valve_a)"), float32(1)),
 			Entry("in an expression argument",
 				fill+arm("gate == 1 => inline fill(l * 2, valve_a)"), float32(2)),
-			Entry("in the same expression in the body", `
-			sequence fill(limit f32, valve chan u8) {
-			    stage open {
-			        1 -> valve
-			        tank > limit * 2 => next
-			    }
-			    stage close {
-			        0 -> valve
-			    }
-			}`+arm("gate == 1 => inline fill(l, valve_a)"), float32(2)),
-			Entry("with no trigger", fill+arm("inline fill(l, valve_a)"), float32(1)),
+			Entry("in the same expression in the body",
+				doubled+arm("gate == 1 => inline fill(l, valve_a)"), float32(2)),
 			Entry("in a routing table entry", fill+arm(`gate == 1 -> select() -> {
 			        true: true => inline fill(l, valve_a)
 			    }`), float32(1)),
 		)
 
-		DescribeTable("Should follow a variable of the holder through a nested copy",
+		DescribeTable(
+			"Should take the value again when the holder starts again",
+			func(ctx SpecContext, line string, scale float32) {
+				h := open(ctx, fill+armed("l f32 $= 10", line))
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				raise(h, ctx)
+				trigger(h, ctx, startA)
+				level(h, ctx, 15*scale)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				level(h, ctx, 25*scale)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			},
+			Entry("as the argument", "inline fill(l, valve_a)", float32(1)),
+			Entry(
+				"in an expression argument",
+				"inline fill(l * 2, valve_a)",
+				float32(2),
+			),
+		)
+
+		// relay holds a copy of fill that starts on start_b, in a copy that arm holds.
+		relay := func(call string) string {
+			return fill + `
+			sequence relay(limit f32, valve chan u8) {
+			    stage wait {
+			        start_b == 1 => inline ` + call + `
+			    }
+			}` + arm("gate == 1 => inline relay(l, valve_a)")
+		}
+
+		DescribeTable(
+			"Should keep the value of a parameter that a nested copy takes at its start",
 			func(ctx SpecContext, call string, scale float32) {
-				h := open(ctx, fill+`
-				sequence relay(limit f32, valve chan u8) {
-				    stage wait {
-				        start_b == 1 => inline `+call+`
-				    }
-				}`+arm("gate == 1 => inline relay(l, valve_a)"))
+				h := open(ctx, relay(call))
 				trigger(h, ctx, startA)
 				trigger(h, ctx, gate)
 				trigger(h, ctx, startB)
@@ -11410,14 +11487,71 @@ var _ = Describe("Sequence", func() {
 				raise(h, ctx)
 				level(h, ctx, 15*scale)
 				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			},
+			Entry("as the argument", "fill(limit, valve)", float32(1)),
+			Entry("in an expression argument", "fill(limit * 2, valve)", float32(2)),
+		)
+
+		DescribeTable(
+			"Should give a nested copy the value that its holder took at its own start",
+			func(ctx SpecContext, call string, scale float32) {
+				h := open(ctx, relay(call))
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				raise(h, ctx)
+				trigger(h, ctx, startB)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				level(h, ctx, 15*scale)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			},
+			Entry("as the argument", "fill(limit, valve)", float32(1)),
+			Entry("in an expression argument", "fill(limit * 2, valve)", float32(2)),
+		)
+
+		DescribeTable("Should give an exit the value that its argument has at the exit",
+			func(ctx SpecContext, call string, scale float32) {
+				h := open(ctx, fill+arm("gate == 1 => "+call))
+				trigger(h, ctx, startA)
+				raise(h, ctx)
+				trigger(h, ctx, gate)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				level(h, ctx, 15*scale)
+				out, _ = h.Flush()
 				Expect(written(out, valveA)).To(BeFalse())
 
 				level(h, ctx, 25*scale)
 				out, _ = h.Flush()
 				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
 			},
-			Entry("as the argument", "fill(limit, valve)", float32(1)),
-			Entry("in an expression argument", "fill(limit * 2, valve)", float32(2)),
+			Entry("as the argument", "fill(l, valve_a)", float32(1)),
+			Entry("in an expression argument", "fill(l * 2, valve_a)", float32(2)),
+		)
+
+		It(
+			"Should give an exit the value that a parameter of an inline copy holds",
+			func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, fill+`
+			stage watch(limit f32) {
+			    gate == 1 => fill(limit, valve_a)
+			}`+arm("inline watch(l)"))
+				trigger(h, ctx, startA)
+				raise(h, ctx)
+				trigger(h, ctx, gate)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				level(h, ctx, 15)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			},
 		)
 
 		// form is a stage or a sequence, with the text that uses it.
@@ -12107,6 +12241,10 @@ var _ = Describe("Sequence", func() {
 			start_a == 1 => report(t)`, "d 2000"),
 			Entry("a variable that changes", timed("report(t)"), "d 2000"),
 			Entry("an expression", timed("report(t * 2)"), "d 4000"),
+			Entry("a variable that changes, for an inline copy",
+				timed("inline report(t)"), "d 2000"),
+			Entry("an expression, for an inline copy",
+				timed("inline report(t * 2)"), "d 4000"),
 		)
 	})
 })
