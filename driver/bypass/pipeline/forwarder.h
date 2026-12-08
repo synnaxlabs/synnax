@@ -540,7 +540,8 @@ class Forwarder {
         };
         bool reserved = fits();
         if (!reserved && this->reachable) {
-            this->budget->wait([&] {
+            const auto need = bytes > this->budget->size() ? 0 : bytes;
+            this->budget->wait(need, [&] {
                 reserved = fits();
                 return reserved || !this->reachable || this->interrupted;
             });

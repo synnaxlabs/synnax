@@ -13,8 +13,10 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <mutex>
 #include <ostream>
+#include <set>
 #include <string>
 
 #include "x/cpp/log/log.h"
@@ -106,8 +108,11 @@ class Budget {
     std::atomic<size_t> held = 0;
     std::atomic<size_t> stranded = 0;
     std::atomic<size_t> waiters = 0;
+    /// @brief the smallest bytes that a caller of wait needs. Changed only under mu.
+    std::atomic<size_t> smallest = std::numeric_limits<size_t>::max();
     std::mutex mu;
     std::condition_variable cv;
+    std::multiset<size_t> needs;
 
 public:
     explicit Budget(const size_t size): cap(size) {}
@@ -153,24 +158,31 @@ public:
     void unstrand(const size_t bytes) { this->stranded.fetch_sub(bytes); }
 
     /// @brief gives back bytes that reserve took. Wakes the callers of wait once the
-    /// bytes that are not stranded drop to three quarters of the size, so a full budget
-    /// wakes a waiter once per quarter that drains, not once per release.
+    /// smallest bytes that one of them needs fit beside the bytes that are not
+    /// stranded.
     void release(const size_t bytes) {
         const auto current = this->held.fetch_sub(bytes) - bytes;
         if (this->waiters.load() == 0) return;
         const auto strand = this->stranded.load();
         const auto live = current > strand ? current - strand : 0;
-        if (live <= this->cap - this->cap / 4) this->wake();
+        const auto need = this->smallest.load();
+        if (need <= this->cap && live + need <= this->cap) this->wake();
     }
 
     /// @brief blocks until done returns true. It checks done again after each wake,
-    /// and after each release that drains the budget to three quarters of its size.
+    /// and after each release that frees need bytes beside the bytes that are not
+    /// stranded. A need of 0 checks done after every release.
     template<typename Done>
-    void wait(Done done) {
+    void wait(const size_t need, Done done) {
         std::unique_lock lock(this->mu);
+        const auto it = this->needs.insert(need);
+        this->smallest = *this->needs.begin();
         this->waiters.fetch_add(1);
         this->cv.wait(lock, done);
         this->waiters.fetch_sub(1);
+        this->needs.erase(it);
+        this->smallest = this->needs.empty() ? std::numeric_limits<size_t>::max()
+                                             : *this->needs.begin();
     }
 
     /// @brief makes the callers of wait check done again. Call it after a change that

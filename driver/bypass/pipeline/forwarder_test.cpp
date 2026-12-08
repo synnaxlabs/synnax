@@ -246,6 +246,93 @@ TEST(ForwarderTest, BlocksAWriteToAFullQueueUntilTheCoreTakesAFrame) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
+/// @brief it should resume a write to a mostly full queue as soon as the Core takes one
+/// frame.
+TEST(ForwarderTest, ResumesABlockedWriteOnceItsFrameFits) {
+    const auto server = std::make_shared<GatedFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(8 * FRAME_SIZE)}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.opened());
+    for (int i = 0; i < 8; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    auto blocked = std::async(std::launch::async, [&] {
+        return forwarder.write(frame(8));
+    });
+    ASSERT_EQ(blocked.wait_for(BLOCKED), std::future_status::timeout);
+    server->allow(1);
+    ASSERT_EQ(blocked.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+    ASSERT_NIL(blocked.get());
+    server->allow(8);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->written, 9);
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should wake a waiter once a release frees the bytes it needs, and not
+/// before.
+TEST(BudgetTest, WakesAWaiterOnceItsBytesFit) {
+    Budget budget(10);
+    ASSERT_TRUE(budget.reserve(10));
+    std::atomic<size_t> checks = 0;
+    auto waiter = std::async(std::launch::async, [&] {
+        budget.wait(3, [&] {
+            checks++;
+            return budget.reserve(3);
+        });
+    });
+    ASSERT_EVENTUALLY_EQ(checks.load(), 1);
+    budget.release(2);
+    ASSERT_EQ(waiter.wait_for(BLOCKED), std::future_status::timeout);
+    ASSERT_EQ(checks.load(), 1);
+    budget.release(1);
+    ASSERT_EQ(waiter.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+    ASSERT_EQ(budget.used(), 10);
+}
+
+/// @brief it should send each copy of a const frame with only that frame's channels and
+/// data once it reuses frames that already went to the Core, and leave the caller's
+/// frame unchanged.
+TEST(ForwarderTest, ReusesSentFramesForCopies) {
+    const auto server = factory();
+    Forwarder forwarder(server, {.channels = {1, 2}});
+    for (int i = 0; i < 3; i++) {
+        const auto fr = frame(static_cast<float>(i));
+        ASSERT_NIL(forwarder.write(fr));
+    }
+    ASSERT_EVENTUALLY_EQ(server->writes->size(), 3);
+    x::telem::Frame two;
+    two.emplace(2, x::telem::Series(20.0f));
+    two.emplace(1, x::telem::Series(10.0f));
+    for (int i = 0; i < 3; i++) {
+        const auto &fr = two;
+        ASSERT_NIL(forwarder.write(fr));
+    }
+    ASSERT_EVENTUALLY_EQ(server->writes->size(), 6);
+    const auto last = frame(30);
+    ASSERT_NIL(forwarder.write(last));
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->writes->size(), 7);
+    for (size_t i = 0; i < 3; i++) {
+        ASSERT_EQ(server->writes->at(i).size(), 1);
+        EXPECT_EQ(server->writes->at(i).at<float>(1, 0), static_cast<float>(i));
+    }
+    for (size_t i = 3; i < 6; i++) {
+        const auto &written = server->writes->at(i);
+        ASSERT_EQ(written.size(), 2);
+        EXPECT_EQ(*written.channels, (std::vector<std::uint32_t>{2, 1}));
+        EXPECT_EQ(written.at<float>(2, 0), 20.0f);
+        EXPECT_EQ(written.at<float>(1, 0), 10.0f);
+    }
+    ASSERT_EQ(server->writes->at(6).size(), 1);
+    EXPECT_EQ(server->writes->at(6).at<float>(1, 0), 30.0f);
+    ASSERT_EQ(two.size(), 2);
+    EXPECT_EQ(two.at<float>(2, 0), 20.0f);
+}
+
 /// @brief it should not wait for space that another forwarder holds through a Core
 /// outage.
 TEST(ForwarderTest, IgnoresTheBytesOfAnOutageWhenItWaits) {
