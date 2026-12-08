@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"unsafe"
 
 	"github.com/synnaxlabs/alamos"
@@ -53,11 +54,12 @@ func trustedSIDs(extra ...*windows.SID) ([]string, error) {
 // protectedDescriptor returns a security descriptor with a protected DACL that gives
 // full access to sids and to no one else.
 func protectedDescriptor(sids []string) (*windows.SECURITY_DESCRIPTOR, error) {
-	sddl := "D:P"
+	var sddl strings.Builder
+	sddl.WriteString("D:P")
 	for _, sid := range sids {
-		sddl += "(A;;FA;;;" + sid + ")"
+		sddl.WriteString("(A;;FA;;;" + sid + ")")
 	}
-	return windows.SecurityDescriptorFromString(sddl)
+	return windows.SecurityDescriptorFromString(sddl.String())
 }
 
 // createTemp creates a new file in dir whose name starts with prefix. From the moment
