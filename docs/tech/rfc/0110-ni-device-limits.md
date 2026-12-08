@@ -131,7 +131,10 @@ The tolerance is one step of that division, rate² / `DAQmx_SampClk_Timebase_Rat
 at most 0.1 % of the rate. If the read back differs from the configured rate by more,
 the start fails with a `sample_rate` field error that gives the rate the device would
 use. This check replaces the Driver minimum rate check
-(`driver/ni/read_task.h:196-225`).
+(`driver/ni/read_task.h:196-225`). Like that check, it never blocks a start when DAQmx
+cannot report a value: when the rate read back fails, the Driver logs a warning and
+skips the check, and when the timebase read fails, the tolerance is 0.1 % of the rate
+alone.
 
 | Device       | Timebase   | Configured | Read back       | Result |
 | ------------ | ---------- | ---------- | --------------- | ------ |
@@ -172,7 +175,7 @@ knows nothing about NI or Synnax. The NI minimum and maximum fields show it when
 device reports ranges for the channel, that is, when the list is not empty:
 
 - AI voltage with no custom scale: `ai_voltage_ranges`.
-- AI current with no custom scale: `ai_current_ranges`.
+- AI current with no custom scale and no external shunt: `ai_current_ranges`.
 - AO voltage and current with no custom scale: `ao_voltage_ranges` and
   `ao_current_ranges`.
 
@@ -224,4 +227,4 @@ and no new probe.
 5. **Per-channel Verify only after a failure**: A Verify after each channel names the
    channel at once, but every good start then pays one Verify for each channel.
 6. **`Bounds`, not `Range`**: A range is a Synnax domain object. The component is named
-   for its value type, as `Notation.Select` and `Component.SelectSize` are.
+   for its value type, as `Notation.Select` and `Direction.Select` are.
