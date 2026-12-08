@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"context"
+	"encoding/binary"
 	"math/rand/v2"
 	"os"
 	"sync/atomic"
@@ -185,6 +186,23 @@ var _ = Describe("Check: the second read of a frame at open", func() {
 				ContainSubstring("holds a valid frame at %d", spans[bad+1].start),
 			),
 		))
+	})
+
+	It("Should open a log whose tail holds a frame header with a size past the end "+
+		"of the file", func(ctx SpecContext) {
+		fs, samples := filled(ctx, 3)
+		spans := frames(fs)
+		b := MustSucceed(xfs.ReadFile(fs, log.Name(1)))
+		tail := spans[len(spans)-1].end
+		Expect(tail + log.FrameHeaderSize).To(BeNumerically("<=", len(b)))
+		header := make([]byte, log.FrameHeaderSize)
+		copy(header, b[spans[0].start:spans[0].start+4])
+		binary.LittleEndian.PutUint32(header[8:], log.MaxFrame-log.FrameHeaderSize)
+		f := MustSucceed(fs.Open(log.Name(1), os.O_RDWR))
+		MustSucceed(f.WriteAt(header, tail))
+		Expect(f.Close()).To(Succeed())
+		Expect(MustBeOk(log.FrameSize(header))).To(BeNumerically(">", len(b)))
+		Expect(opened(ctx, fs)).To(samples)
 	})
 
 	It(
