@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, primitive, scale, xy } from "@synnaxlabs/x";
+import { box, scale, xy } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { aether } from "@/aether/aether";
@@ -20,7 +20,6 @@ export const diagramStateZ = z.object({
   region: box.box,
   clearOverScan: xy.crudeZ.default(5),
   visible: z.boolean().default(true),
-  autoRenderInterval: z.number().optional(),
 });
 
 interface ElementProps {
@@ -35,7 +34,6 @@ interface InternalState {
   renderCtx: render.Context;
   viewportScale: scale.XY;
   handleError: status.ErrorHandler;
-  autoRenderInterval: ReturnType<typeof setInterval>;
 }
 
 const CANVASES: render.CanvasVariant[] = ["upper2d", "lower2d"];
@@ -52,11 +50,6 @@ export class Diagram extends aether.Composite<
   override afterUpdate(ctx: aether.Context): void {
     this.internal.renderCtx = render.Context.use(ctx);
     this.internal.handleError = status.useErrorHandler(ctx);
-    if (primitive.isNonZero(this.state.autoRenderInterval))
-      this.internal.autoRenderInterval ??= setInterval(() => {
-        if (this.state.visible) this.requestRender("low");
-      }, this.state.autoRenderInterval);
-
     render.control(ctx, () => {
       if (!this.state.visible) return;
       this.requestRender("low");
@@ -69,8 +62,6 @@ export class Diagram extends aether.Composite<
   }
 
   override afterDelete(): void {
-    if (this.internal.autoRenderInterval != null)
-      clearInterval(this.internal.autoRenderInterval);
     this.requestRender("high");
   }
 

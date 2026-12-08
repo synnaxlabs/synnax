@@ -19,7 +19,6 @@ export const tableStateZ = z.object({
   scroll: xy.xyZ.default(xy.ZERO),
   clearOverScan: xy.crudeZ.default(0),
   visible: z.boolean().default(true),
-  autoRenderInterval: z.number().default(1000),
   /** Keys of cells that draw nothing, such as the ones a row or column move slides. */
   hidden: z.array(z.string()).default([]),
 });
@@ -37,7 +36,6 @@ export interface Cell extends aether.Component {
 interface InternalState {
   renderCtx: render.Context;
   handleError: status.ErrorHandler;
-  autoRenderInterval: ReturnType<typeof setInterval>;
 }
 
 const CANVASES: render.CanvasVariant[] = ["upper2d", "lower2d"];
@@ -51,10 +49,6 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState, C
     const { internal: i } = this;
     i.renderCtx = render.Context.use(ctx);
     i.handleError = status.useErrorHandler(ctx);
-    i.autoRenderInterval ??= setInterval(
-      () => this.state.visible && this.requestRender("low"),
-      this.state.autoRenderInterval,
-    );
     render.control(ctx, () => {
       if (!this.state.visible) return;
       this.requestRender("low");
@@ -64,8 +58,6 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState, C
   }
 
   override afterDelete(): void {
-    if (this.internal.autoRenderInterval != null)
-      clearInterval(this.internal.autoRenderInterval);
     this.requestRender("high");
   }
 

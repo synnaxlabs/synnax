@@ -62,7 +62,6 @@ export const STUB_REGISTRY: aether.ComponentRegistry = {
   tooltip: leafStub("tooltip"),
   measure: leafStub("measure"),
   "range-provider": leafStub("range-provider"),
-  "range-annotation": leafStub("range-annotation"),
   [canvas.Pointer.TYPE]: leafStub(canvas.Pointer.TYPE),
 };
 

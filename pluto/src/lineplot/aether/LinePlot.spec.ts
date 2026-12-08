@@ -238,6 +238,7 @@ describe("LinePlot", () => {
           key: `${lineplot.LinePlot.TYPE}-plot`,
           priority: "high",
           canvases: ["upper2d", "lower2d", "gl"],
+          reason: "layout",
         }),
       ]);
       m.remove();
