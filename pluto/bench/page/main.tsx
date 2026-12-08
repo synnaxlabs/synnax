@@ -17,6 +17,7 @@ import { createRoot } from "react-dom/client";
 
 import { Pluto } from "@/pluto";
 import { Canvas } from "@/vis/canvas";
+import type { render } from "@/vis/render";
 
 import { Case } from "./Case";
 import { parseCase } from "./cases";
@@ -81,10 +82,18 @@ const Page = (): ReactElement => {
   useEffect(() => {
     let stopped = false;
     bench.stats = async (reset) => (await ref.current?.renderStats({ reset })) ?? null;
-    // The case mounts once stats are on, so they record its first frame.
+    // The case mounts once stats are on, so they record its first frame. A call times
+    // out while the worker loads on a busy host, so the loop calls again.
     const enable = async (): Promise<void> => {
       while (!stopped) {
-        const report = await ref.current?.renderStats({ enabled: true });
+        const canvas = ref.current;
+        let report: render.StatsReport | null = null;
+        if (canvas != null)
+          try {
+            report = await canvas.renderStats({ enabled: true });
+          } catch (e) {
+            console.error(e);
+          }
         if (report != null) return setReady(true);
         await sleep.sleep(POLL_MS);
       }

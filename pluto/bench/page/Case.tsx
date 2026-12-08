@@ -9,7 +9,7 @@
 
 import type { channel } from "@synnaxlabs/client";
 import { box, dynamicWindow, staticWindow, xy } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { type ReactElement, useEffect, useState } from "react";
 
 import { Aether } from "@/aether";
 import { LinePlot } from "@/lineplot";
@@ -33,19 +33,41 @@ import {
 // Core. The bench has no Core, so it mounts the parts that build the same kinds of
 // worker components.
 
-const PLOT_STYLE = { width: box.width(CANVAS), height: box.height(CANVAS) };
+const PLOT_WIDTH = box.width(CANVAS);
+const PLOT_HEIGHT = box.height(CANVAS);
 const COLORS = ["#3774d0", "#e5484d", "#30a46c", "#f76b15", "#8e4ec6"];
+
+// A static plot draws only when its data or layout changes. While resizing, the plot's
+// width moves by one pixel on each animation frame, as when a user drags the edge of
+// its pane, so each frame draws the plot again from the data it holds.
+const useWidth = (resizing: boolean): number => {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    if (!resizing) return;
+    let frame = 0;
+    const step = (): void => {
+      setNarrow((n) => !n);
+      frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [resizing]);
+  return narrow ? PLOT_WIDTH - 1 : PLOT_WIDTH;
+};
 
 interface PlotProps {
   live: boolean;
   hover: boolean;
+  /** True when the plot's width changes on each animation frame. */
+  resizing: boolean;
   keys: channel.Key[];
 }
 
-const Plot = ({ live, hover, keys }: PlotProps): ReactElement => {
+const Plot = ({ live, hover, resizing, keys }: PlotProps): ReactElement => {
   const window = live ? dynamicWindow(LIVE_SPAN) : staticWindow(WEEK);
+  const width = useWidth(resizing);
   return (
-    <LinePlot.Frame aetherKey="plot" style={PLOT_STYLE}>
+    <LinePlot.Frame aetherKey="plot" style={{ width, height: PLOT_HEIGHT }}>
       <LinePlot.XAxis axisKey="x1" location="bottom" type="time">
         <LinePlot.YAxis axisKey="y1" location="left">
           {keys.map((key, i) => (
@@ -160,5 +182,12 @@ export interface CaseProps {
 export const Case = ({ spec: { name }, keys }: CaseProps): ReactElement => {
   if (name === "values") return <Values keys={keys} />;
   if (name === "table") return <Table keys={keys} />;
-  return <Plot live={name === "live"} hover={name === "hover"} keys={keys} />;
+  return (
+    <Plot
+      live={name === "live"}
+      hover={name === "hover"}
+      resizing={name === "static"}
+      keys={keys}
+    />
+  );
 };
