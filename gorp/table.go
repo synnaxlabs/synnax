@@ -125,9 +125,12 @@ func OpenTable[K Key, E Entry[K]](
 	cfg TableConfig[K, E],
 ) (*Table[K, E], error) {
 	typeName := types.Name[E]()
-	if strings.HasPrefix(string(key.NamedPrefix(typeName)), key.IdempotencyPrefix) {
+	if prefix := string(key.NamedPrefix(typeName)); strings.HasPrefix(
+		prefix,
+		key.IdempotencyPrefix,
+	) || strings.HasPrefix(key.IdempotencyPrefix, prefix) {
 		return nil, errors.Newf(
-			"[gorp] - table %q stores under the prefix of idempotency records",
+			"[gorp] - table %q overlaps the prefix of idempotency records",
 			typeName,
 		)
 	}

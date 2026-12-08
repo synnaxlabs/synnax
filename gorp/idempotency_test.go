@@ -25,6 +25,20 @@ type uuidEntry struct{ ID uuid.UUID }
 
 func (e uuidEntry) GorpKey() uuid.UUID { return e.ID }
 
+// prefixedEntry is an entry whose table name sits under the idempotency prefix.
+type prefixedEntry struct{ ID int32 }
+
+func (prefixedEntry) CustomTypeName() string { return "idempotency.entry" }
+
+func (e prefixedEntry) GorpKey() int32 { return e.ID }
+
+// coveringEntry is an entry whose table prefix covers the idempotency prefix.
+type coveringEntry struct{ ID int32 }
+
+func (coveringEntry) CustomTypeName() string { return "idem" }
+
+func (e coveringEntry) GorpKey() int32 { return e.ID }
+
 var _ = Describe("Idempotency", func() {
 	var (
 		db      *gorp.DB
@@ -47,6 +61,22 @@ var _ = Describe("Idempotency", func() {
 			CreatedAt: at,
 		}
 	}
+
+	Describe("OpenTable", func() {
+		It("Should refuse a table under the idempotency prefix", func(ctx SpecContext) {
+			Expect(gorp.OpenTable(ctx, gorp.TableConfig[int32, prefixedEntry]{DB: db})).
+				Error().
+				To(MatchError(ContainSubstring("prefix of idempotency records")))
+		})
+
+		It("Should refuse a table whose prefix covers idempotency records", func(
+			ctx SpecContext,
+		) {
+			Expect(gorp.OpenTable(ctx, gorp.TableConfig[int32, coveringEntry]{DB: db})).
+				Error().
+				To(MatchError(ContainSubstring("prefix of idempotency records")))
+		})
+	})
 
 	Describe("Get", func() {
 		It("Should return a not found error for a missing record", func() {

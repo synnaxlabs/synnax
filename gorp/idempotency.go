@@ -63,20 +63,22 @@ func (i IdempotencyIndex[K]) Get(
 	if err != nil {
 		return rec, err
 	}
-	defer func() { err = errors.Combine(err, closer.Close()) }()
 	var stored storedIdempotencyRecord
-	if err = msgpack.Unmarshal(b, &stored); err != nil {
+	err = msgpack.Unmarshal(b, &stored)
+	if err = errors.Combine(err, closer.Close()); err != nil {
 		return rec, err
 	}
-	rec.Hash = stored.Hash
-	rec.CreatedAt = telem.TimeStamp(stored.CreatedAt)
-	rec.Keys = make([]K, len(stored.Keys))
+	keys := make([]K, len(stored.Keys))
 	for j, s := range stored.Keys {
-		if rec.Keys[j], err = key.Parse[K](s); err != nil {
+		if keys[j], err = key.Parse[K](s); err != nil {
 			return rec, err
 		}
 	}
-	return rec, nil
+	return IdempotencyRecord[K]{
+		Keys:      keys,
+		Hash:      stored.Hash,
+		CreatedAt: telem.TimeStamp(stored.CreatedAt),
+	}, nil
 }
 
 // Set writes the record of scope and k in tx, replacing any record of the same scope
