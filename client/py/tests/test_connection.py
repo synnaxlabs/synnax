@@ -54,17 +54,17 @@ class _InSyncClient(MockUnaryClient):
     def send[RQ: BaseModel, RS: BaseModel](
         self, target: str, req: RQ, res_t: type[RS]
     ) -> RS:
-        start = int(TimeStamp.now())
+        start = int(Timestamp.now())
         with self._lock:
             self._calls += 1
             call = self._calls
         if call == 2:
             self.second_entered.set()
             self._third_done.wait()
-        end = int(TimeStamp.now())
+        end = int(Timestamp.now())
         with self._lock:
             self.responses.append(
-                _make_response(node_time=TimeStamp(start + (end - start) // 2))
+                _make_response(node_time=Timestamp(start + (end - start) // 2))
             )
             res = super().send(target, req, res_t)
         if call == 3:
