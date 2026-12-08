@@ -164,9 +164,14 @@ cell that another session wrote in a new column stays.
 An undo or redo always runs, as in Google Sheets. It applies the inverse of the user's
 own action to the current table, even when another session changed the same row, column,
 or cell since. The table controller sets `runsStale`, a new `ControllerParams` boolean
-(default `false`), so it skips no entry; other documents keep their stale checks. Keys
-put each cell back in its column, and positions put each row and column back in its
-place, so a remote insert, move, or resize does not shift an undo.
+(default `false`), so it skips no entry; other documents keep their stale checks. Today
+an undo or redo replays the actions the entry recorded at its first apply. With stale
+checks off, that inverse can be wrong after a remote edit: a redo of an `eraseCells`
+that removed row r keeps r once another session adds a column, and the next undo replays
+`addRow r`, a no-op. So each undo or redo stores the inverse that its own `reduce`
+returns as the entry's opposite side, and the remake after a failed send keeps the same
+entry. Keys put each cell back in its column, and positions put each row and column back
+in its place, so a remote insert, move, or resize does not shift an undo.
 
 The cost is the same as in Google Sheets. An undo can overwrite a later edit from
 another session, and the undo of an add removes cells that another session wrote in that
@@ -213,9 +218,10 @@ types change in Go, TypeScript, and Python at once, so the reducers, Pluto, and 
 Console change in one PR per shape change. Phase 2 first moves each positional read in
 Pluto behind accessors, so Phases 3 and 4 change only their bodies. Phases 3 and 4 both
 edit v7 in place, so both must land before v0.63 ships; if not, Phase 4 mints v8. Phase
-5 turns off stale skips only after keys and positions place each cell, and replaces the
-14 two-session specs of PR #10395 with specs that undo and redo run after remote edits,
-the two Google Sheets cases included.
+5 turns off stale skips only after keys and positions place each cell, makes undo and
+redo store their own inverse, and replaces the 14 two-session specs of PR #10395 with
+specs that undo and redo run after remote edits: the two Google Sheets cases and an
+undo, redo, and undo of `eraseCells` around a remote column add and remove.
 
 | Phase | Scope                                             | Touches                                                                                                                                                             | Depends on |
 | ----- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
