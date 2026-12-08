@@ -187,8 +187,7 @@ x::errors::Error Drainer::flush_each(
         else if (err) {
             if (retries(err)) return err;
             // A live writer sent the frame before a Core error, so the Core holds it.
-            const bool stored = err.matches(x::errors::VALIDATION) &&
-                                reader.sent(ends[i]);
+            const bool stored = err.matches(x::errors::OVERLAP) && reader.sent(ends[i]);
             if (!stored) {
                 LOG(WARNING) << "[spool.drainer] the Core refused a frame of "
                              << header.subject.name << ": " << err;
