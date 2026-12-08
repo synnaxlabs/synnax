@@ -516,16 +516,55 @@ var _ = Describe("Meta backup", func() {
 				db := open()
 				Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
 				writeSamples(ctx, db, 1, keys...)
-				Expect(
-					MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key)).Len(),
-				).
-					To(BeEquivalentTo(3))
+				frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))
+				Expect(frame.Len()).To(BeEquivalentTo(3))
 				drop(db)
 				mu.Lock()
 				defer mu.Unlock()
 				Expect(reported).To(BeEmpty())
 			},
 		)
+
+		It("Should keep the files of an undo at a failed create of a channel with "+
+			"the key", func(ctx SpecContext) {
+			writeOld(ctx, fs)
+			files := undone(convert(ctx, fs, rand.NewPCG(1, 2), 10), rand.NewPCG(1, 2))
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+			db := openDBOnFS(ctx, fs)
+			Expect(db.Delete([]cesium.ChannelKey{metaIndexCh.Key, metaDataCh.Key})).
+				To(Succeed())
+			Expect(db.Close()).To(Succeed())
+			// A file in place of the directory of key 5 fails its create.
+			Expect(MustSucceed(fs.Open("5", os.O_CREATE)).Close()).To(Succeed())
+			blocked := cesium.Channel{Key: 5, IsIndex: true, DataType: telem.TimestampT}
+			db = openDBOnFS(ctx, fs)
+			Expect(db.CreateChannel(ctx, blocked, metaIndexCh, metaDataCh)).
+				To(MatchError(ContainSubstring("not a directory")))
+			Expect(db.Close()).To(Succeed())
+			expectUndone(fs, files)
+		})
+
+		It("Should keep the files of an undo of a channel whose delete RestoreMeta "+
+			"finishes", func(ctx SpecContext) {
+			writeOld(ctx, fs)
+			files := undone(convert(ctx, fs, rand.NewPCG(1, 2), 10), rand.NewPCG(1, 2))
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+			db := openDBOnFS(ctx, fs)
+			i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				Bounds:   telem.TimeRangeMax,
+				Channels: []cesium.ChannelKey{metaDataCh.Key},
+			}))
+			Expect(db.Delete([]cesium.ChannelKey{metaDataCh.Key})).To(Succeed())
+			Expect(db.Close()).To(MatchError(cesium.ErrOpen))
+			Expect(i.Close()).To(Succeed())
+			Expect(db.Close()).To(Succeed())
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+			expectUndone(fs, files)
+			db = openDBOnFS(ctx, fs)
+			frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))
+			Expect(frame.Len()).To(BeZero())
+			Expect(db.Close()).To(Succeed())
+		})
 
 		It("Should take the next identity up when the files of an earlier undo have "+
 			"the names of its identity", func(ctx SpecContext) {

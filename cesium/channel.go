@@ -115,7 +115,7 @@ func (db *DB) releaseNewChannels(ch []Channel) {
 func (db *DB) keepDirs(ch []Channel, n int) error {
 	var err error
 	for _, c := range ch[n:] {
-		err = errors.Combine(err, db.fs.Remove(keyToDirName(c.Key)))
+		err = errors.Combine(err, removeUncreated(db.fs, keyToDirName(c.Key)))
 	}
 	return errors.Combine(err, db.fs.SyncDir(""))
 }

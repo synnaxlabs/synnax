@@ -33,7 +33,8 @@ import (
 // Open opens a Cesium database on the specified directory. If the directory is not
 // empty, Open attempts to parse its subdirectories into Cesium channels. Open skips a
 // channel directory whose metadata is missing or invalid, reports it to the error
-// handler, and continues. Open finishes each delete that a crash or a Close cut short.
+// handler, and continues. It does not report a directory that holds only files that
+// RestoreMeta renamed. Open finishes each delete that a crash or a Close cut short.
 // Open refuses a root of the other layout with errors.ErrUnsupported, and writes
 // nothing to it. ctx covers only the open.
 func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error) {

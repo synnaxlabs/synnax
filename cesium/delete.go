@@ -12,6 +12,7 @@ package cesium
 import (
 	"cmp"
 	"context"
+	"os"
 	"path"
 	"slices"
 	"strconv"
@@ -246,6 +247,31 @@ func undoneOnly(fs xfs.FS, name string) (bool, error) {
 		}
 	}
 	return len(entries) > 0, nil
+}
+
+// removeUncreated removes name from fs. When name is a directory that holds files of an
+// undone pointer log layout, it keeps those files, as a delete does.
+func removeUncreated(fs xfs.FS, name string) error {
+	info, err := fs.Stat(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fs.Remove(name)
+	}
+	entries, err := fs.List(name)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(entries, func(e xfs.FileInfo) bool {
+		return strings.HasSuffix(e.Name(), undoneSuffix)
+	}) {
+		return removeChannelDir(fs, name)
+	}
+	return fs.Remove(name)
 }
 
 // deletedDirInfix marks a channel directory that a delete of an older Core renamed and
