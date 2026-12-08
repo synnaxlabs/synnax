@@ -430,6 +430,7 @@ var _ = Describe(
 					db,
 					[]channel.Key{live.Key()},
 					&g.Key,
+					nil,
 					impact.PlanOptions{},
 				))
 				Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
@@ -492,6 +493,7 @@ var _ = Describe(
 					db,
 					live.Key(),
 					name,
+					nil,
 					impact.PlanOptions{},
 				))
 				Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
