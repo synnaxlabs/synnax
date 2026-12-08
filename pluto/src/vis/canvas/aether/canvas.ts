@@ -30,17 +30,56 @@ export const canvasStateZ = z.object({
   os: runtime.osZ,
 });
 
+export const canvasMethodsZ = {
+  /**
+   * Turns render stats on or off, and returns what they recorded. Stats stay off until
+   * a call turns them on. Returns null before the canvas has a render context.
+   */
+  renderStats: z.function({
+    input: z.tuple([
+      z.object({
+        enabled: z.boolean().optional(),
+        /** Clears the stats after the read. */
+        reset: z.boolean().optional(),
+      }),
+    ]),
+    output: render.statsReportZ.nullable(),
+  }),
+};
+
 const createCanvases = () => ({
   glCanvas: new OffscreenCanvas(0, 0),
   lower2dCanvas: new OffscreenCanvas(0, 0),
   upper2dCanvas: new OffscreenCanvas(0, 0),
 });
 
-export class Canvas extends aether.Composite<typeof canvasStateZ> {
+export class Canvas
+  extends aether.Composite<
+    typeof canvasStateZ,
+    {},
+    aether.Component,
+    typeof canvasMethodsZ
+  >
+  implements aether.HandlersFromSchema<typeof canvasMethodsZ>
+{
   static readonly TYPE = "Canvas";
 
   override schema = canvasStateZ;
+  override methods = canvasMethodsZ;
   renderCtx: render.Context | null = null;
+
+  renderStats({
+    enabled,
+    reset,
+  }: {
+    enabled?: boolean;
+    reset?: boolean;
+  }): render.StatsReport | null {
+    const { renderCtx } = this;
+    if (renderCtx == null) return null;
+    if (enabled != null) renderCtx.enableStats(enabled);
+    return renderCtx.stats.read(reset);
+  }
 
   override afterUpdate(ctx: aether.Context): void {
     if (this.renderCtx == null) {

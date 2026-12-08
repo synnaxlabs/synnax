@@ -1,0 +1,284 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { GLBufferController } from "@synnaxlabs/x";
+import { z } from "zod";
+
+import { type RenderReason, renderReasonZ } from "@/vis/render/controller";
+import type { GPUTimer } from "@/vis/render/gpu";
+
+/** The number of drawn frames that stats keep: ten seconds at 60 frames a second. */
+const FRAMES = 600;
+
+const REASON_BITS: Record<RenderReason, number> = { layout: 1, data: 2, tool: 4 };
+
+export const requestStatsZ = z.object({
+  /** The number of times the request drew. */
+  renders: z.number(),
+  /** The CPU time of the renders, in milliseconds. */
+  cpu: z.number(),
+  /** The number of GL draw calls. */
+  draws: z.number(),
+  /** The number of vertices that the draw calls processed, over all instances. */
+  vertices: z.number(),
+  /** The number of GL buffer uploads. An allocation of a size with no data counts. */
+  uploads: z.number(),
+  /** The number of bytes that the uploads sent to or allocated on the GPU. */
+  bytes: z.number(),
+  /** The number of GL buffers created. */
+  created: z.number(),
+  /** The number of GL buffers deleted. */
+  deleted: z.number(),
+  /** The number of 2D text draws. */
+  text: z.number(),
+});
+export type RequestStats = z.infer<typeof requestStatsZ>;
+
+const createRequestStats = (): RequestStats => ({
+  renders: 0,
+  cpu: 0,
+  draws: 0,
+  vertices: 0,
+  uploads: 0,
+  bytes: 0,
+  created: 0,
+  deleted: 0,
+  text: 0,
+});
+
+export const frameStatsZ = z.object({
+  /** The time the frame started, in milliseconds on the loop's clock. */
+  start: z.number(),
+  /** The CPU time of the frame's cleanups and renders, in milliseconds. */
+  cpu: z.number(),
+  /** The number of requests that the frame drew. */
+  requests: z.number(),
+  /** The reasons of the requests that the frame drew. */
+  reasons: z.array(renderReasonZ),
+  /** True when the GPU timer timed the frame. */
+  gpuTimed: z.boolean(),
+  /** The GPU time of the frame in milliseconds. Null until the timed result arrives. */
+  gpu: z.number().nullable(),
+});
+export type FrameStats = z.infer<typeof frameStatsZ>;
+
+export const statsReportZ = z.object({
+  enabled: z.boolean(),
+  /** The number of loop frames that drew nothing. */
+  idleFrames: z.number(),
+  /** The last frames that drew, oldest first. */
+  frames: z.array(frameStatsZ),
+  /** The totals of each request, by request key. */
+  requests: z.record(z.string(), requestStatsZ),
+  /** The counts made outside every request, such as buffers deleted between frames. */
+  outside: requestStatsZ,
+});
+export type StatsReport = z.infer<typeof statsReportZ>;
+
+/**
+ * Records what each frame of the render loop draws. Every count is a no-op while stats
+ * are off, and the loop times nothing.
+ */
+export class Stats {
+  /** While false, stats count nothing. */
+  enabled = false;
+  /** Times the GPU work of some frames. Null when stats are off or GL cannot time. */
+  gpu: GPUTimer | null = null;
+  private drawn = 0;
+  private first = 0;
+  private idle = 0;
+  private frameStart = 0;
+  private frameTimed = false;
+  private reasons = 0;
+  private readonly starts = new Float64Array(FRAMES);
+  private readonly cpus = new Float64Array(FRAMES);
+  private readonly requestCounts = new Uint32Array(FRAMES);
+  private readonly frameReasons = new Uint8Array(FRAMES);
+  private readonly timed = new Uint8Array(FRAMES);
+  private readonly gpuTimes = new Float64Array(FRAMES);
+  private readonly requests = new Map<string, RequestStats>();
+  private outside = createRequestStats();
+  private current = this.outside;
+
+  /** Notes the reason of a request that waits for the next frame that draws. */
+  addReason(reason: RenderReason): void {
+    this.reasons |= REASON_BITS[reason];
+  }
+
+  /** Counts a loop frame that drew nothing. */
+  idleFrame(): void {
+    this.idle++;
+    this.pollGPU();
+  }
+
+  /** Starts a frame that draws. */
+  beginFrame(start: number): void {
+    this.pollGPU();
+    this.frameStart = start;
+    this.frameTimed = this.gpu != null && this.gpu.begin(this.drawn);
+  }
+
+  /** Sends the counts made from now until {@link endRequest} to the request of key. */
+  beginRequest(key: string): void {
+    let s = this.requests.get(key);
+    if (s == null) {
+      s = createRequestStats();
+      this.requests.set(key, s);
+    }
+    s.renders++;
+    this.current = s;
+  }
+
+  /** Ends the request that {@link beginRequest} started, which took `cpu` ms. */
+  endRequest(cpu: number): void {
+    this.current.cpu += cpu;
+    this.current = this.outside;
+  }
+
+  /** Ends the frame that {@link beginFrame} started, which drew the given requests. */
+  endFrame(end: number, requests: number): void {
+    if (this.frameTimed) this.gpu?.end();
+    const i = this.drawn % FRAMES;
+    this.starts[i] = this.frameStart;
+    this.cpus[i] = end - this.frameStart;
+    this.requestCounts[i] = requests;
+    this.frameReasons[i] = this.reasons;
+    this.timed[i] = this.frameTimed ? 1 : 0;
+    this.gpuTimes[i] = NaN;
+    this.reasons = 0;
+    this.drawn++;
+  }
+
+  /** Counts a GL draw call that processed the given vertices over all instances. */
+  addDraw(vertices: number): void {
+    if (!this.enabled) return;
+    this.current.draws++;
+    this.current.vertices += vertices;
+  }
+
+  /** Counts a GL buffer upload of the given bytes. */
+  addUpload(bytes: number): void {
+    if (!this.enabled) return;
+    this.current.uploads++;
+    this.current.bytes += bytes;
+  }
+
+  /** Counts a GL buffer created. */
+  addCreate(): void {
+    if (this.enabled) this.current.created++;
+  }
+
+  /** Counts a GL buffer deleted. */
+  addDelete(): void {
+    if (this.enabled) this.current.deleted++;
+  }
+
+  /** Counts a 2D text draw. */
+  addText(): void {
+    if (this.enabled) this.current.text++;
+  }
+
+  /**
+   * @param reset - Clears the counts and the frames after the read, so the next read
+   * holds only what happened after this one.
+   * @returns the stats recorded since the last reset.
+   */
+  read(reset: boolean = false): StatsReport {
+    this.pollGPU();
+    const frames: FrameStats[] = [];
+    for (let f = Math.max(this.first, this.drawn - FRAMES); f < this.drawn; f++) {
+      const i = f % FRAMES;
+      const gpu = this.gpuTimes[i];
+      frames.push({
+        start: this.starts[i],
+        cpu: this.cpus[i],
+        requests: this.requestCounts[i],
+        reasons: renderReasonZ.options.filter(
+          (r) => (this.frameReasons[i] & REASON_BITS[r]) !== 0,
+        ),
+        gpuTimed: this.timed[i] === 1,
+        gpu: Number.isNaN(gpu) ? null : gpu,
+      });
+    }
+    const report: StatsReport = {
+      enabled: this.enabled,
+      idleFrames: this.idle,
+      frames,
+      requests: Object.fromEntries(
+        [...this.requests].map(([key, s]) => [key, { ...s }]),
+      ),
+      outside: { ...this.outside },
+    };
+    if (reset) this.reset();
+    return report;
+  }
+
+  private reset(): void {
+    this.requests.clear();
+    this.outside = createRequestStats();
+    this.current = this.outside;
+    this.idle = 0;
+    this.first = this.drawn;
+  }
+
+  private readonly reportGPU = (frame: number, ms: number): void => {
+    if (frame < this.first || frame < this.drawn - FRAMES) return;
+    this.gpuTimes[frame % FRAMES] = ms;
+  };
+
+  private pollGPU(): void {
+    this.gpu?.poll(this.reportGPU);
+  }
+}
+
+/**
+ * Wraps gl in a buffer controller that counts each buffer it creates, uploads to, and
+ * deletes in stats.
+ * @param generation - Returns the generation of the context that owns gl.
+ */
+export const createBufferController = (
+  stats: Stats,
+  gl: WebGL2RenderingContext,
+  generation: () => number,
+): GLBufferController => ({
+  gl: {
+    createBuffer: () => {
+      stats.addCreate();
+      return gl.createBuffer();
+    },
+    bufferData: (
+      target: number,
+      data: AllowSharedBufferSource | number,
+      usage: number,
+    ): void => {
+      if (typeof data === "number") {
+        stats.addUpload(data);
+        gl.bufferData(target, data, usage);
+        return;
+      }
+      stats.addUpload(data.byteLength);
+      gl.bufferData(target, data, usage);
+    },
+    bufferSubData: (target, offset, data) => {
+      stats.addUpload(data.byteLength);
+      gl.bufferSubData(target, offset, data);
+    },
+    bindBuffer: (target, buffer) => gl.bindBuffer(target, buffer),
+    deleteBuffer: (buffer) => {
+      stats.addDelete();
+      gl.deleteBuffer(buffer);
+    },
+    ARRAY_BUFFER: gl.ARRAY_BUFFER,
+    STATIC_DRAW: gl.STATIC_DRAW,
+    DYNAMIC_DRAW: gl.DYNAMIC_DRAW,
+  },
+  get generation() {
+    return generation();
+  },
+});
