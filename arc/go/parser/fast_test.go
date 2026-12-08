@@ -14,6 +14,7 @@ import (
 	"go/ast"
 	goparser "go/parser"
 	"go/token"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -27,6 +28,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/x/diagnostics"
+	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -255,7 +257,7 @@ func treeString(tree antlr.Tree) string {
 
 // diagnosticStrings writes each diagnostic as its position and message.
 func diagnosticStrings(diag *diagnostics.Diagnostics) []string {
-	out := []string{}
+	out := make([]string, 0, len(*diag))
 	for _, d := range *diag {
 		out = append(out, fmt.Sprintf(
 			"%d:%d %s",
@@ -291,7 +293,7 @@ func specSources() []string {
 	GinkgoHelper()
 	files := MustSucceed(filepath.Glob("*_test.go"))
 	Expect(files).ToNot(BeEmpty())
-	seen := map[string]bool{}
+	seen := set.New[string]()
 	var sources []string
 	for _, name := range files {
 		file := MustSucceed(goparser.ParseFile(token.NewFileSet(), name, nil, 0))
@@ -301,8 +303,8 @@ func specSources() []string {
 				return true
 			}
 			src := MustSucceed(strconv.Unquote(lit.Value))
-			if !seen[src] {
-				seen[src] = true
+			if !seen.Contains(src) {
+				seen.Add(src)
 				sources = append(sources, src)
 			}
 			return true
@@ -328,7 +330,7 @@ var _ = Describe("Fast parse differential", func() {
 	DescribeTable(
 		"Should give the tree of the exact parse for the example programs",
 		func(path string) {
-			src := string(MustSucceed(os.ReadFile(filepath.Join("../../..", path))))
+			src := string(MustSucceed(fs.ReadFile(os.DirFS("../../.."), path)))
 			MustSucceed(parser.Parse(src))
 			expectSameAsExact(entries[0], src)
 		},
