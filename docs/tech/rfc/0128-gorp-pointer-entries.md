@@ -13,7 +13,7 @@ adding its own copy of the Gorp query, index, and writer code. Stored keys and c
 names do not change. Generated service APIs keep value types, and Gorp decodes straight
 into the caller's values, so reads copy less than today. One PR switches the whole Core,
 so `main` never holds both forms. At the end Gorp takes pointer entries only. This RFC
-plans 10 PRs, and each one must not be slower than `main` on any benchmark.
+plans 10 PRs, and none may regress a benchmark under the gate of §4.1.
 
 ## 1 Motivation
 
@@ -57,8 +57,8 @@ plans 10 PRs, and each one must not be slower than `main` on any benchmark.
    entry, and value types at the service APIs.
 3. **Gorp hides the pointer work** (principles 2 and 4): Gorp allocates or reuses the
    value it decodes into. Callers neither allocate for Gorp nor copy its results.
-4. **Faster at every phase**: no benchmark gets slower in time or allocations, and the
-   plan names the gains it must show (§4.2).
+4. **No regression at any phase**: no benchmark gets more allocations, or slower in time
+   or bytes past the floor of §4.1, and the plan names the gains it must show (§4.2).
 5. **Generate, never hand-edit**: the Oracle `query` plugin writes the generated half.
 
 ## 3 Design
@@ -110,10 +110,12 @@ Gorp-only fix would rename those stored channels.
   entry reuses its slot, which Gorp zeroes before the next decode, so a block holds only
   returned entries. A key read sizes its last block to the keys left. A kept entry pins
   at most its 31 neighbors, which the caller also received.
-- **Reads that keep nothing reuse one value**, as on `main` (`gorp/retrieve.go:479`,
-  `:496`): count, exists, reference checks, and rejected candidates decode into one
-  scratch value, which Gorp zeroes before each decode, because a generated decoder
-  leaves an absent optional field as it was
+- **Reads that keep nothing reuse one value**: count, exists, reference checks, and
+  rejected candidates decode into one scratch value, as `Iterator.Value` does on `main`
+  (`gorp/reader.go:163`). On `main`, count and exists by keys build a slice of the key
+  count (`gorp/retrieve.go:298`, `:345`); Phase 4 drops it. Count with a validator still
+  keeps its matches (`:371`). Gorp zeroes the scratch value before each decode, because
+  a generated decoder leaves an absent optional field as it was
   (`core/pkg/service/channel/versions/v2/codec.gen.go:99`). A spec rejects a candidate
   with an optional field set, then keeps one without it, and checks the field is empty.
 - **Deletes**: `EntryChange.Value` is nil for a delete. The switch audits each reader of
@@ -127,10 +129,10 @@ not. An update change gets the decoded pointer, so it edits in place with no cop
 out. Create and set return a validation error for a nil entry, with its index.
 
 A single write builds a one-element slice in `Entries.All` (`gorp/entries.go:116`) in
-both forms, and with a pointer `E` the caller writes `Entry(&l)`, which moves `l` to the
-heap (`core/pkg/service/label/writer.go:44`). Phase 4 makes `All` return
-`unsafe.Slice(e.entry, 1)`, a view of the bound entry with no allocation. Phase 9 makes
-`Create.Entry` take `E`, so `Entry(l)` moves nothing to the heap.
+both forms. Phase 4 gives `Create` and `Update` with one bound entry a single-entry path
+to the writer that builds no slice. The Phase 4 benchmark shows whether the bound
+variable still moves to the heap; the gain is claimed only as that benchmark measures
+it.
 
 ### 3.4 One form at a time
 
@@ -159,9 +161,11 @@ type arguments and `gorp.BindValues`. The generated `Match` keeps
 
 Phase 9 passes `E` to the callbacks that take `*E` today (filters, index and reference
 functions, `Iterator.Value`): about 240 sites, so no caller writes `**T` and each filter
-call loses one dereference. Phase 10 makes `OpenTable`, `WrapReader`, and `WrapWriter`
-panic on a value `E`, a programming fault, so no new table brings the per-type copy
-back. Gorp has no outside callers, so neither phase keeps a compatibility layer.
+call loses one dereference. It also makes `Create.Entry` take `E` (112 sites in 79 Core
+files), and `Entries` holds a single entry by value, so a caller writes `Entry(l)`.
+Phase 10 makes `OpenTable`, `WrapReader`, and `WrapWriter` panic on a value `E`, a
+programming fault, so no new table brings the per-type copy back. Gorp has no outside
+callers, so neither phase keeps a compatibility layer.
 
 ## 4 Performance
 
@@ -203,15 +207,15 @@ change.
 
 ### 4.2 Expected gains
 
-| Gain                                              | Expected                                       | Phase |
-| ------------------------------------------------- | ---------------------------------------------- | ----- |
-| One shared copy of Gorp code per key shape        | 12 to 90 s compile CPU per `-race` build       | 7     |
-| Value binds decode into the caller's elements     | one entry copy less per read entry             | 4, 7  |
-| A one-key read decodes into the caller's variable | one allocation less per one-key read           | 4, 7  |
-| No boxing in the writer                           | one allocation less per entry in a batch write | 4, 7  |
-| No slice for a single write                       | one allocation less per single write           | 4     |
-| `Create.Entry` takes `E`                          | one more allocation less per single write      | 9     |
-| Update edits in place                             | two entry copies less per update               | 7     |
+| Gain                                              | Expected                                          | Phase |
+| ------------------------------------------------- | ------------------------------------------------- | ----- |
+| One shared copy of Gorp code per key shape        | 12 to 90 s compile CPU per `-race` build          | 7     |
+| Value binds decode into the caller's elements     | one entry copy less per read entry                | 4, 7  |
+| A one-key read decodes into the caller's variable | one allocation less per one-key read              | 4, 7  |
+| No boxing in the writer                           | one allocation less per entry in a batch write    | 4, 7  |
+| No slice for a single write                       | one allocation less per single write, as measured | 4     |
+| No slice for count and exists by keys             | one allocation less per call                      | 4     |
+| Update edits in place                             | two entry copies less per update                  | 7     |
 
 The prototype already shows the batch write gain: create of 100 is level in allocations,
 although its pointer benchmark allocates its 100 entries itself. Phase 8 gives no
@@ -264,9 +268,10 @@ both forms. Phases 2 and 6 can start at once.
    wrapper pays: 24.6 kB more per 1,000 small entries in the prototype.
 3. **One switch PR** (user decision): per-package switches would leave both forms on
    `main` between PRs, and a writer of one form would miss the indexes of the other.
-4. **Pointer-only Gorp** (user decision): Phases 9 and 10 cost about 2,000 mechanical
-   lines (1,560 Gorp spec uses in Phase 6, about 240 callback sites in Phase 9). They
-   remove `**T` from the API and keep new tables from compiling their own copy.
+4. **Pointer-only Gorp** (user decision): Phases 6, 9, and 10 cost about 2,100
+   mechanical lines (1,560 Gorp spec uses in Phase 6, about 240 callback sites and 112
+   `Create.Entry` sites in Phase 9). They remove `**T` from the API and keep new tables
+   from compiling their own copy.
 5. **Value-facing Gorp over a pointer core rejected**: Go cannot reach the methods of
    `*E` from a type parameter `E` without a second type argument.
 6. **Names fixed in `types.Name`, not in Gorp**: the signal channel names come from it.
