@@ -11,7 +11,7 @@ import json
 import os
 import subprocess
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from pathlib import Path
 from typing import Any, TypedDict
 
@@ -246,14 +246,14 @@ _ENV_ALIASES = (
 
 
 def _deprecated_msg(alias: str, name: str) -> str:
-    return f"{alias} is deprecated and stops working in Synnax 0.64. Use {name}."
+    return f"{alias} is deprecated and goes in 0.64. Use {name}."
 
 
 # The shell of a Core that serves TLS can hold its SYNNAX_CA_CERT, so a client without
 # TLS ignores that name instead of failing.
 _OLD_CA_IGNORED_MSG = (
-    f"{_deprecated_msg('SYNNAX_CA_CERT', 'SYNNAX_CLIENT_CA_CERT')} The client ignored "
-    "SYNNAX_CA_CERT because it connects without TLS."
+    f"{_deprecated_msg('SYNNAX_CA_CERT', 'SYNNAX_CLIENT_CA_CERT')} The client is "
+    "insecure, so it ignores SYNNAX_CA_CERT."
 )
 
 
@@ -275,12 +275,14 @@ _ALIAS_FIELDS = {
 
 
 def _load_env(
-    env: Mapping[str, str],
+    env: Mapping[str, str], given: Collection[str] = ()
 ) -> tuple[PartialOptions, str | None, dict[str, str]]:
     """Returns the options that the variables set, except a CA certificate from
     SYNNAX_CA_CERT, which it returns on its own. It also returns the message to warn
     with for each option that a deprecated name supplies, so that the caller warns only
-    for the values it uses.
+    for the values it uses. It does not read the port variables when given holds port,
+    or the TLS variables when given holds insecure or ca_cert, because the arguments
+    replace them.
     """
     values = {name: _env_value(env, name, alias) for name, alias in _ENV_ALIASES}
     deprecated = {
@@ -294,7 +296,7 @@ def _load_env(
     if api_key := values["SYNNAX_CLIENT_API_KEY"][1]:
         opts["api_key"] = api_key
     variable, raw_port = values["SYNNAX_CLIENT_PORT"]
-    if raw_port:
+    if raw_port and "port" not in given:
         try:
             port = int(raw_port)
         except ValueError:
@@ -304,6 +306,8 @@ def _load_env(
                 f"{variable} must be a port from 1 to 65535, not {raw_port!r}"
             )
         opts["port"] = port
+    if "insecure" in given or "ca_cert" in given:
+        return opts, None, deprecated
     if (insecure := _env_bool(env, "SYNNAX_CLIENT_INSECURE")) is not None:
         opts["insecure"] = insecure
     # The Core reads SYNNAX_ variables as its own flags, so in a shared shell the old
@@ -458,17 +462,8 @@ def load_options(
         if secure is False:
             raise ValidationError(_CA_NEEDS_TLS_MSG.format("secure", "True"))
     args = without_secure(given, warn_always=True)
-    from_env, old_ca, deprecated = _load_env(env or {})
-    # The TLS group comes whole from the arguments when they set any of it, so the
-    # variables of the group go unused, give no deprecation warning, and are not
-    # checked.
-    if "insecure" in args or "ca_cert" in args:
-        from_env.pop("insecure", None)
-        from_env.pop("secure", None)
-        from_env.pop("ca_cert", None)
-        old_ca = None
-    else:
-        _check_env_tls(from_env)
+    from_env, old_ca, deprecated = _load_env(env or {}, args.keys())
+    _check_env_tls(from_env)
     for field, msg in deprecated.items():
         group = _CREDENTIALS if field in _CREDENTIALS else (field,)
         if not any(k in args for k in group):

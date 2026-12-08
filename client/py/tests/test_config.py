@@ -644,7 +644,7 @@ class TestLoadEnvOptions:
         self, tls: dict[str, str], expected: dict[str, Any]
     ) -> None:
         """Should ignore SYNNAX_CA_CERT without TLS, since it can be the Core's."""
-        with pytest.warns(DeprecationWarning, match="ignored SYNNAX_CA_CERT"):
+        with pytest.warns(DeprecationWarning, match="so it ignores SYNNAX_CA_CERT"):
             assert load_env_options({**tls, "SYNNAX_CA_CERT": "/ca.crt"}) == expected
 
     @pytest.mark.parametrize(
@@ -1001,7 +1001,9 @@ class TestLoadOptions:
         turns TLS off.
         """
         write_desktop_file(desktop_file, port=1)
-        with pytest.warns(DeprecationWarning, match="ignored SYNNAX_CA_CERT") as record:
+        with pytest.warns(
+            DeprecationWarning, match="so it ignores SYNNAX_CA_CERT"
+        ) as record:
             opts, _ = load_options(
                 env={"SYNNAX_CA_CERT": "/old.crt"},
                 clusters=clusters,
@@ -1027,6 +1029,50 @@ class TestLoadOptions:
                 run_desktop_helper=FakeHelper(),
             )
         assert (opts.insecure, opts.ca_cert) == (False, "/new.crt")
+
+    @pytest.mark.parametrize("name", ["SYNNAX_CLIENT_PORT", "SYNNAX_PORT"])
+    def test_port_argument_skips_the_port_variable(
+        self, clusters: Clusters, desktop_file: Path, name: str
+    ) -> None:
+        """Should not read a port variable, even one that is not valid, when the
+        argument gives the port.
+        """
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            opts, _ = load_options(
+                host="h",
+                port=5,
+                api_key="k",
+                env={name: "abc"},
+                clusters=clusters,
+                desktop_file=desktop_file,
+            )
+        assert opts.port == 5
+
+    @pytest.mark.parametrize("name", ["SYNNAX_CLIENT_INSECURE", "SYNNAX_SECURE"])
+    @pytest.mark.parametrize(
+        "tls", [{"insecure": True}, {"ca_cert": "/a"}], ids=["insecure", "ca-cert"]
+    )
+    def test_tls_arguments_skip_the_tls_variables(
+        self, clusters: Clusters, desktop_file: Path, name: str, tls: dict[str, Any]
+    ) -> None:
+        """Should not read a TLS variable, even one that is not valid, when the
+        arguments set TLS.
+        """
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            opts, _ = load_options(
+                host="h",
+                api_key="k",
+                **tls,
+                env={name: "maybe"},
+                clusters=clusters,
+                desktop_file=desktop_file,
+            )
+        assert (opts.insecure, opts.ca_cert) == (
+            tls.get("insecure", False),
+            tls.get("ca_cert"),
+        )
 
     @pytest.mark.parametrize("name", ["SYNNAX_CLIENT_CA_CERT", "SYNNAX_CA_CERT"])
     def test_arguments_skip_the_env_tls_check(
@@ -1068,7 +1114,7 @@ class TestLoadOptions:
     @pytest.mark.parametrize(
         ("args", "saved_insecure", "expected", "warning"),
         [
-            ({}, True, (True, None), "ignored SYNNAX_CA_CERT"),
+            ({}, True, (True, None), "so it ignores SYNNAX_CA_CERT"),
             ({}, False, (False, "/old.crt"), "SYNNAX_CA_CERT is deprecated"),
         ],
         ids=["insecure-saved", "tls"],
