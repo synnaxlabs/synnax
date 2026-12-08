@@ -55,7 +55,7 @@ var _ = Describe("Cache", func() {
 		GinkgoHelper()
 		h := MustSucceed(budget.Create(xfs.NewMem(), "3.seg"))
 		DeferCleanup(func() { Expect(h.Close()).To(Succeed()) })
-		w := segment.NewWriter(h, c)
+		w := MustSucceed(segment.NewWriter(h, c))
 		Expect(w.Write(b)).To(Succeed())
 		length, tail := w.Commit()
 		return h, segment.Committed{Config: c, Length: int64(length), TailCRC: tail}
