@@ -50,8 +50,8 @@ const holdsRegex = (op: unknown): boolean =>
   typeof op === "object" && op != null && "regex" in op && op.regex != null;
 
 /**
- * @returns a matcher for a Where whose bare lines B are the keys of bare. A record field
- * that is absent matches no operator, and a bare line that holds a regex is
+ * @returns a matcher for a Where whose bare lines B are the keys of bare. A record
+ * field that is absent matches no operator, and a bare line that holds a regex is
  * server-computed. The typed lines K are checked by the lines given to each call.
  */
 export const createMatcher = <

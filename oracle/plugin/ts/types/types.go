@@ -343,8 +343,7 @@ func (p *Plugin) renderFile(
 		return nil, nil, err
 	}
 	// A shared Where helper holds the and, or, and not schemas, so the file can lose
-	// the
-	// last use of the x zod import that their schemas added.
+	// the last use of the x zod import that their schemas added.
 	if data.sharedWhere && !usesZodNamespace.Match(stripImports(buf.Bytes())) {
 		data.RemoveImport(xImportPath(data, "zod"), "zod")
 		buf.Reset()

@@ -39,7 +39,9 @@ export const whereZ = <S extends z.core.$ZodShape, W>(
 /** @returns the schema of an order that sorts by one of the given fields. */
 export const orderZ = <F extends z.ZodType>(field: F) =>
   z.object({
-    /** field is the field to sort by. Records with equal values sort in storage order. */
+    /**
+     * field is the field to sort by. Records with equal values sort in storage order.
+     */
     field,
     /** descending sorts from the greatest value to the least. */
     descending: z.boolean().default(false),
