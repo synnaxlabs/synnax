@@ -247,10 +247,10 @@ func (c *core) tombstone(t *log.Tombstone) error {
 }
 
 // growPending returns dur, the durable pointers of s with a Tombstone applied, with the
-// visible samples of s that no durable record covers grown on, in a new array. A sample
-// that extended a durable pointer extends the cut pointer only when it follows it, as a
-// replay of its record does. BeginDelete refuses a range that reaches these samples. It
-// returns an error when s lacks the first stamp of the commit after its durable view.
+// visible samples of s that no durable record covers grown on. A sample that extended a
+// durable pointer extends the cut pointer only when it follows it, as a replay of its
+// record does. BeginDelete refuses a range that reaches these samples. It returns an
+// error when s lacks the first stamp of the commit after its durable view.
 func (s *segEntry) growPending(dur Pointers) (Pointers, error) {
 	vis := dur.clip()
 	n := s.dur.pointers.Len()
