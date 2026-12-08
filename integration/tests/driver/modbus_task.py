@@ -49,8 +49,13 @@ def _wait_for_sim[T](
             raise AssertionError(f"{what} should be {expected}, got {got}")
 
 
-def assert_sim_registers(address: int, expected: list[int]) -> None:
-    """Assert the simulator's holding registers from ``address`` become ``expected``."""
+def assert_sim_registers(
+    address: int,
+    expected: list[int],
+    timeout: sy.CrudeTimeSpan = 2 * sy.TimeSpan.SECOND,
+) -> None:
+    """Assert the simulator's holding registers from ``address`` become ``expected``
+    within timeout."""
 
     def read(sim: ModbusTcpClient) -> list[int]:
         res = sim.read_holding_registers(
@@ -59,7 +64,7 @@ def assert_sim_registers(address: int, expected: list[int]) -> None:
         assert not res.isError(), res
         return list(res.registers)
 
-    _wait_for_sim(read, expected, f"Holding registers from {address}")
+    _wait_for_sim(read, expected, f"Holding registers from {address}", timeout)
 
 
 def set_sim_register(address: int, value: int) -> None:
