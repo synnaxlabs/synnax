@@ -102,12 +102,25 @@ const subscribeToCache = <Query extends query.Params, Data extends query.Data>(
   locals: WeakMap<Client, Suspend.LocalCache<Data>>,
   client: Client,
   memoQuery: Query,
-  onChange: CreateRetrieveParams<Query, Data>["onChange"],
+  {
+    onChange,
+    getCached,
+  }: Pick<CreateRetrieveParams<Query, Data>, "onChange" | "getCached">,
   notify: () => void,
 ): destructor.Destructor => {
   const local = Suspend.localFor(locals, client);
-  const releaseReader = Suspend.subscribeReader(local, query.hash(memoQuery), notify);
-  const release = onChange?.({ client, query: memoQuery }, () => notify());
+  const hash = query.hash(memoQuery);
+  const params = { client, query: memoQuery };
+  // The cache can start to serve the query while no reader is subscribed.
+  const dropIfServed = () => {
+    if (getCached?.(params) !== undefined) Suspend.dropServed(local, hash);
+  };
+  dropIfServed();
+  const releaseReader = Suspend.subscribeReader(local, hash, notify);
+  const release = onChange?.(params, () => {
+    dropIfServed();
+    notify();
+  });
   return () => {
     releaseReader();
     release?.();
@@ -147,7 +160,13 @@ const useCachedSnapshot = <Query extends query.Params, Data extends query.Data>(
   return useSyncExternalStore(
     (notify) => {
       if (client == null || memoQuery == null) return NOOP_SUBSCRIBE();
-      return subscribeToCache(locals, client, memoQuery, onChange, notify);
+      return subscribeToCache(
+        locals,
+        client,
+        memoQuery,
+        { onChange, getCached },
+        notify,
+      );
     },
     () => {
       if (client == null || memoQuery == null) return undefined;
@@ -725,7 +744,13 @@ const createResultSelector = <
     const held = useRef<Held<Query, Data> | null>(null);
     const subscribe = (notify: () => void) => {
       if (client == null || memoQuery == null) return NOOP_SUBSCRIBE();
-      return subscribeToCache(locals, client, memoQuery, onChange, notify);
+      return subscribeToCache(
+        locals,
+        client,
+        memoQuery,
+        { onChange, getCached },
+        notify,
+      );
     };
     const getSnapshot = (): query.Cached<Data> | undefined => {
       if (client == null || memoQuery == null) return undefined;
