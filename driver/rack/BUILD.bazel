@@ -197,6 +197,7 @@ cc_test(
         ":rack",
         "//driver/journal",
         "//driver/outbox",
+        "//driver/spool",
         "//freighter/cpp:freighter",
         "//x/cpp/fs:file",
         "//x/cpp/testutil",
