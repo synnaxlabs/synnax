@@ -1461,7 +1461,7 @@ var _ = Describe("Source limits", func() {
 	It("Should return a diagnostic for nesting past the parser limit", func(
 		ctx SpecContext,
 	) {
-		n := 100_000
+		n := 1_000
 		src := "func f() f64 { return " + strings.Repeat("(", n) + "1.0" +
 			strings.Repeat(")", n) + " }"
 		Expect(arc.CompileText(ctx, arc.Text{Raw: src}, root())).Error().

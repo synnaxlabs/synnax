@@ -50,17 +50,25 @@ const BLOCK = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile: 100 });
 // Returns the stamp count of the clock of series that name none.
 const countsOf = (count: number): Map<number, number> => new Map([[0, count]]);
 
-// Returns a piece of float32 values at the block offset, stamped one second apart from
-// the start of raw block 100.
-const createPiece = (offset: number, values: number[]): Series =>
-  new Series({
+// Returns a piece of float32 values at the block offset of raw block tile, stamped one
+// second apart from the start of the block.
+const createPiece = (
+  offset: number,
+  values: number[],
+  clock = 0,
+  tile = 100,
+): Series => {
+  const { start } = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile });
+  return new Series({
     data: new Float32Array(values),
-    alignment: cacheBlock.alignmentOf(100, offset),
+    alignment: cacheBlock.alignmentOf(tile, offset),
     timeRange: new TimeRange(
-      BLOCK.start.add(TimeSpan.seconds(offset)),
-      BLOCK.start.add(TimeSpan.seconds(offset + values.length)),
+      start.add(TimeSpan.seconds(offset)),
+      start.add(TimeSpan.seconds(offset + values.length)),
     ),
+    clock,
   });
+};
 
 describe("Store", () => {
   it("should return the block set under a key", () => {
@@ -407,6 +415,32 @@ describe("Store", () => {
       expect(first.joined).toBe(false);
       expect(first.coveredEnd).toEqual(BLOCK.end);
       expect(Array.from(first.fetched[0])).toEqual([1, 2]);
+    });
+
+    describe("a channel on another clock", () => {
+      // Appends a piece of channel 2 on the clock of channel 1 to raw block 100, then
+      // one to block 101, which seals block 100.
+      const sealPast = (store: cacheStore.Store): cacheBlock.Raw => {
+        const first = store.raw(2, 100);
+        store.append(first, createPiece(0, [1, 2], 1));
+        store.append(store.raw(2, 101), createPiece(0, [3], 1, 101));
+        return first;
+      };
+
+      it("should count every stamp of the clock when the channel paused at the block end", () => {
+        const store = new cacheStore.Store({ dynamicBufferSize: 100 });
+        store.raw(1, 100).fill([], BLOCK.end, new Map([[1, 5]]));
+        const first = sealPast(store);
+        expect(first.coveredEnd).toEqual(BLOCK.end);
+        expect(first.count(1)).toBe(5);
+      });
+
+      it("should not seal the block complete when no stamp block covers it", () => {
+        const store = new cacheStore.Store({ dynamicBufferSize: 100 });
+        const first = sealPast(store);
+        expect(first.coveredEnd).toEqual(BLOCK.start.add(TimeSpan.seconds(2)));
+        expect(first.count(1)).toBe(2);
+      });
     });
 
     describe("runs", () => {

@@ -24,6 +24,9 @@ oracle/lsp/extensions/vscode/out/
 .eslintcache
 .vercel
 .astro
+# Copied by scripts/pack_licenses_ts.mjs before each pack.
+/*/ts/LICENSE
+/*/ts/licenses/
 
 # |||| GO / COMPILED ||||
 

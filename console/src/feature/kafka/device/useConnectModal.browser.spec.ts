@@ -45,25 +45,21 @@ describe("Kafka.Device.useConnectModal", () => {
   it("should add and remove broker inputs", async () => {
     await renderModalOpener(Kafka.Device.useConnectModal, [{}], { client });
     await screen.findByRole("dialog");
-    expect(screen.getAllByPlaceholderText("localhost:9092")).toHaveLength(1);
+    expect(screen.getAllByLabelText("Broker")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Add broker" }));
-    await waitFor(() =>
-      expect(screen.getAllByPlaceholderText("localhost:9092")).toHaveLength(2),
-    );
+    await waitFor(() => expect(screen.getAllByLabelText("Broker")).toHaveLength(2));
     fireEvent.click(screen.getAllByRole("button", { name: "Remove broker" })[0]);
-    await waitFor(() =>
-      expect(screen.getAllByPlaceholderText("localhost:9092")).toHaveLength(1),
-    );
+    await waitFor(() => expect(screen.getAllByLabelText("Broker")).toHaveLength(1));
   });
 
   it("should reveal the credential fields for a SASL mechanism", async () => {
     await renderModalOpener(Kafka.Device.useConnectModal, [{}], { client });
     await screen.findByRole("dialog");
-    expect(screen.queryByPlaceholderText("username")).toBeNull();
+    expect(screen.queryByLabelText(/^Username/)).toBeNull();
     await selectFromDropdown("None", "SCRAM-SHA-256");
-    await screen.findByPlaceholderText("username");
+    await screen.findByLabelText(/^Username/);
     await selectFromDropdown("SCRAM-SHA-256", "None");
-    await waitFor(() => expect(screen.queryByPlaceholderText("username")).toBeNull());
+    await waitFor(() => expect(screen.queryByLabelText(/^Username/)).toBeNull());
   });
 
   it("should start with an empty, focused name", async () => {
@@ -76,7 +72,7 @@ describe("Kafka.Device.useConnectModal", () => {
   it("should show the CA certificate only with TLS on and clear it when TLS turns off", async () => {
     await renderModalOpener(Kafka.Device.useConnectModal, [{}], { client });
     await screen.findByRole("dialog");
-    const caPlaceholder = "-----BEGIN CERTIFICATE-----";
+    const caPlaceholder = "System roots";
     expect(screen.queryByPlaceholderText(caPlaceholder)).toBeNull();
     fireEvent.click(getSwitchInput("TLS"));
     const ca = await screen.findByPlaceholderText(caPlaceholder);
@@ -107,7 +103,7 @@ describe("Kafka.Device.useConnectModal", () => {
     fireEvent.change(screen.getByPlaceholderText("Cluster name"), {
       target: { value: uniqueName("kafka_cluster") },
     });
-    fireEvent.change(screen.getByPlaceholderText("localhost:9092"), {
+    fireEvent.change(screen.getByLabelText("Broker"), {
       target: { value: "localhost:9092" },
     });
     const { answered } = await answerNextCommand(client, scan);
@@ -135,7 +131,7 @@ describe("Kafka.Device.useConnectModal", () => {
     fireEvent.change(screen.getByPlaceholderText("Cluster name"), {
       target: { value: uniqueName("kafka_cluster") },
     });
-    fireEvent.change(screen.getByPlaceholderText("localhost:9092"), {
+    fireEvent.change(screen.getByLabelText("Broker"), {
       target: { value: "localhost:9092" },
     });
     const { answered } = await answerNextCommand(client, scan);
@@ -160,7 +156,7 @@ describe("Kafka.Device.useConnectModal", () => {
     fireEvent.change(screen.getByPlaceholderText("Cluster name"), {
       target: { value: uniqueName("kafka_cluster") },
     });
-    fireEvent.change(screen.getByPlaceholderText("localhost:9092"), {
+    fireEvent.change(screen.getByLabelText("Broker"), {
       target: { value: "localhost:9092" },
     });
     const { answered } = await answerNextCommand(client, scan, {

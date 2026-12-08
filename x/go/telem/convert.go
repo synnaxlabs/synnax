@@ -363,7 +363,6 @@ func uuidsOfText(data []byte) ([]byte, error) {
 	return b, nil
 }
 
-// isTrue returns the boolean of the number v.
 func isTrue[S NumericSample](v S) bool { return v != 0 }
 
 func valueAs[S, T NumericSample](v S, from DataType, t target) (T, error) {

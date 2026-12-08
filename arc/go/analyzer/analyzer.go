@@ -589,7 +589,7 @@ func analyzeTopLevelAssignment(ctx acontext.Context[parser.IAssignmentContext]) 
 		return
 	}
 	if !ctx.RejectTopLevel(sym, name) {
-		body.RejectReactiveAssignment(ctx)
+		body.RejectReactiveAssignment(ctx, sym)
 	}
 }
 

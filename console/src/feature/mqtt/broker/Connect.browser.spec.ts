@@ -60,7 +60,7 @@ describe("MQTT.Broker.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("Broker name"), {
       target: { value: name },
     });
-    fireEvent.change(screen.getByPlaceholderText("broker.example.com"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "mqtt.example.com" },
     });
     pressSubmit();
@@ -119,7 +119,7 @@ describe("MQTT.Broker.useConnectModal", () => {
     await openEdit(broker.key);
     await screen.findByDisplayValue(broker.name);
     await selectFromDropdown("None", "Username");
-    fireEvent.change(await screen.findByPlaceholderText("username"), {
+    fireEvent.change(await screen.findByRole("textbox", { name: /^Username/ }), {
       target: { value: "operator" },
     });
     fireEvent.click(await findDialogTriggerByText("No secret"));
@@ -138,7 +138,7 @@ describe("MQTT.Broker.useConnectModal", () => {
     await openEdit(broker.key);
     await screen.findByDisplayValue(broker.name);
     await selectFromDropdown("None", "Username");
-    fireEvent.change(await screen.findByPlaceholderText("username"), {
+    fireEvent.change(await screen.findByRole("textbox", { name: /^Username/ }), {
       target: { value: "operator" },
     });
     pressSubmit();
@@ -156,7 +156,7 @@ describe("MQTT.Broker.useConnectModal", () => {
     await openEdit(broker.key);
     await screen.findByDisplayValue(broker.name);
     await selectFromDropdown("Passive", "Primary host");
-    fireEvent.change(await screen.findByPlaceholderText("primary-host"), {
+    fireEvent.change(await screen.findByLabelText(/^Host ID/), {
       target: { value: "scada" },
     });
     pressSubmit();

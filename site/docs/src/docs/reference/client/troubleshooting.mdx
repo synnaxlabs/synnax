@@ -92,6 +92,9 @@ The shell cannot find the `sy` command that the Python client installs.
 </Problem.Cause>
 <Problem.Fix>
 
+Run the command through the Python that has the client: `python -m synnax login`. To
+make `sy` work, find the cause:
+
 - **The client is in a virtual environment** -> activate the environment, or run the
   command through your environment manager, such as `uv run sy login` or
   `poetry run sy login`.

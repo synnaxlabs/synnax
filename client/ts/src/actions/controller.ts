@@ -25,7 +25,13 @@ import type { z } from "zod";
 
 import type { DispatchPayload } from "@/actions/actions";
 import type { batch } from "@/batch";
-import { AuthError, isConnectionError, NotCachedError, NotFoundError } from "@/errors";
+import {
+  AuthError,
+  InternalError,
+  isConnectionError,
+  NotCachedError,
+  NotFoundError,
+} from "@/errors";
 import { query } from "@/query";
 
 const DEFAULT_COALESCE_WINDOW = TimeSpan.milliseconds(500);
@@ -489,6 +495,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     // Undo states are rebuilt objects on every update; comparing them would
     // be pure waste, so equality is disabled.
     this.undos = new query.Table<Key, UndoState<Action>>({
+      name: this.docs.name,
       onError: this.params.onError,
       equal: () => false,
     });
@@ -814,7 +821,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       applied = this.params.reduce(r.base, actions);
     } catch (exc) {
       this.params.onError(
-        new Error("failed to apply a dispatch that the Core applied", { cause: exc }),
+        new InternalError("documentChange", { cause: exc, records: this.docs.name }),
       );
       this.refetch(key);
     }
@@ -1537,7 +1544,9 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     try {
       this.applyFrame(key, dispatchKey, actions);
     } catch (exc) {
-      this.params.onError(new Error("failed to apply a remote frame", { cause: exc }));
+      this.params.onError(
+        new InternalError("remoteChange", { cause: exc, records: this.docs.name }),
+      );
       this.refetch(key);
     }
   }
@@ -1653,7 +1662,9 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         isConnectionError(exc)
       )
         return;
-      this.params.onError(new Error("failed to fetch a document", { cause: exc }));
+      this.params.onError(
+        new InternalError("documentFetch", { cause: exc, records: this.docs.name }),
+      );
     } finally {
       this.fetching.delete(key);
     }
@@ -1683,6 +1694,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   ): query.Listener<z.ZodType<Frame<Key, Action>>> {
     return {
       channel,
+      records: this.docs.name,
       schema,
       onChange: (frames) => {
         this.docs.batch(() =>

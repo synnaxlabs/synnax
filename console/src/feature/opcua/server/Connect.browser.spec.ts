@@ -30,8 +30,6 @@ const client = createTestClient();
 
 const TEST_CONNECTION = { type: OPCUA.Device.TEST_CONNECTION_COMMAND_TYPE };
 
-const ENDPOINT_PLACEHOLDER = "opc.tcp://localhost:4840";
-
 const DEPRECATED_POLICY_WARNING =
   "This policy uses SHA-1, which is not safe. Select a SHA-256 policy if the server supports one.";
 
@@ -51,7 +49,7 @@ const openOnRunningRack = async (
     [await createParams(running.key)],
     { client },
   );
-  const endpoint = await screen.findByPlaceholderText(ENDPOINT_PLACEHOLDER);
+  const endpoint = await screen.findByLabelText(/^Endpoint/);
   fireEvent.change(endpoint, { target: { value: "opc.tcp://plc:4840" } });
   return { scan, result };
 };
@@ -159,7 +157,7 @@ describe("OPCUA.Server.useConnectModal", () => {
   it("should log in with a user name", async () => {
     const { scan, result } = await openOnRunningRack();
     fireEvent.click(screen.getByText("User name"));
-    fireEvent.change(await screen.findByPlaceholderText("User name"), {
+    fireEvent.change(await screen.findByLabelText(/^User name/), {
       target: { value: "operator" },
     });
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
@@ -259,7 +257,7 @@ describe("OPCUA.Server.useConnectModal", () => {
       return { rack: key, deviceKey: stored.key };
     });
     await screen.findByDisplayValue(name);
-    fireEvent.change(screen.getByPlaceholderText(ENDPOINT_PLACEHOLDER), {
+    fireEvent.change(screen.getByLabelText(/^Endpoint/), {
       target: { value: "opc.tcp://new:4840" },
     });
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
@@ -284,7 +282,7 @@ describe("OPCUA.Server.useConnectModal", () => {
         scan.key,
         OPCUA.Device.TEST_CONNECTION_COMMAND_TYPE,
       );
-      fireEvent.change(screen.getByPlaceholderText(ENDPOINT_PLACEHOLDER), {
+      fireEvent.change(screen.getByLabelText(/^Endpoint/), {
         target: { value: "opc.tcp://other:4840" },
       });
       await answerCommand(client, scan, cmd);
@@ -482,7 +480,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     pressSubmit();
     await offered.answered;
     await screen.findByText(SERVER_CERTIFICATE.subject);
-    fireEvent.change(screen.getByPlaceholderText(ENDPOINT_PLACEHOLDER), {
+    fireEvent.change(screen.getByLabelText(/^Endpoint/), {
       target: { value: "opc.tcp://other:4840" },
     });
     await waitFor(() =>
@@ -492,7 +490,7 @@ describe("OPCUA.Server.useConnectModal", () => {
 
   it("should show every field error when no client certificate is picked", async () => {
     await openOnRunningRack();
-    fireEvent.change(screen.getByPlaceholderText(ENDPOINT_PLACEHOLDER), {
+    fireEvent.change(screen.getByLabelText(/^Endpoint/), {
       target: { value: "" },
     });
     fireEvent.click(screen.getByText("Sign"));
@@ -500,6 +498,16 @@ describe("OPCUA.Server.useConnectModal", () => {
     pressSubmit();
     await screen.findByText("Certificate is required");
     await screen.findByText("Endpoint is required");
+  });
+
+  it("should start the endpoint with the scheme and reject one with no host", async () => {
+    await openOnRunningRack();
+    const endpoint = screen.getByLabelText<HTMLInputElement>(/^Endpoint/);
+    fireEvent.change(endpoint, { target: { value: "opc.tcp://" } });
+    pressSubmit();
+    await screen.findByText(
+      "Endpoint must be opc.tcp://host:port, for example opc.tcp://localhost:4840",
+    );
   });
 
   it("should require a pinned certificate before the test", async () => {

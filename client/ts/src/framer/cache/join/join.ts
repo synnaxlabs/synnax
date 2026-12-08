@@ -116,7 +116,6 @@ class Join {
   readonly members = new Map<channel.Key, Member>();
   readonly indexMember: Member;
   private recent: Mapped[] = [];
-  private last: Series | null = null;
 
   constructor(
     readonly index: channel.Key,
@@ -126,25 +125,8 @@ class Join {
     this.members.set(index, this.indexMember);
   }
 
-  // Returns false when the series does not continue the last one in Core alignment,
-  // which means the relay dropped frames between them. A new Core domain starts at
-  // sample 0.
-  continues(s: Series): boolean {
-    const { last } = this;
-    if (last == null) return true;
-    if (cacheBlock.domainOf(s.alignment) === cacheBlock.domainOf(last.alignment))
-      return s.alignment <= last.alignment + BigInt(last.length);
-    return cacheBlock.offsetOf(s.alignment) === 0;
-  }
-
   remember(mapped: Mapped): void {
-    this.last = mapped.series;
     this.recent = keep(this.recent, mapped);
-  }
-
-  // Forgets the last index series, so the next one starts a new run.
-  restart(): void {
-    this.last = null;
   }
 
   // Returns the remembered index series that holds the Core alignment, and the
@@ -171,9 +153,10 @@ class Join {
  * the streamed series of its index channel and of the data channels on it while it
  * catches up with a read. Then index samples get block offsets in time order, and data
  * samples take the offsets of the index samples that share their Core alignment, from
- * the same frame or an earlier one. A gap in the stream or a change to the history of
- * an open block sends a join back to wait. Every method that can do so returns the
- * index channels of the joins that wait.
+ * the same frame or an earlier one. A data series that starts past its block's samples
+ * follows a pause, and leaves a hole. Dropped frames and changes to the history of an
+ * open block reach the join as invalidations, which send it back to wait. Every method
+ * that can do so returns the index channels of the joins that wait.
  */
 export class Joins {
   private readonly joins = new Map<channel.Key, Join>();
@@ -256,19 +239,11 @@ export class Joins {
     return m != null && !m.joined && m.fresh;
   }
 
-  // Returns true when the join of the index holds a calculated channel.
-  private calculated(index: channel.Key): boolean {
-    const j = this.joins.get(index);
-    if (j == null) return false;
-    for (const k of j.members.keys()) if (this.store.isCalculated(k)) return true;
-    return false;
-  }
-
   /**
    * @returns the first raw block a catch-up read of the channel must fetch: the block
-   * of a gap its stream hit, of its first held sample, or of at, whichever is first. A
-   * stream drop never moves it back, since windows read the raw blocks they need before
-   * it.
+   * of samples its read missed, of its first held sample, or of at, whichever is first.
+   * A stream drop never moves it back, since windows read the raw blocks they need
+   * before it.
    */
   catchUpFrom(ch: channel.Key, at: TimeStamp): number {
     let from = cacheBlock.rawTile(at);
@@ -359,7 +334,8 @@ export class Joins {
   /**
    * Drops the cached samples of the channel over the time range, or of every channel
    * when the channel is null. A joined channel whose open block the span touches waits
-   * for a new catch-up read.
+   * for a new catch-up read. A channel that waits when the stream missed its samples
+   * begins its wait again, since its read in flight began before the span dropped.
    * @returns the index channels of the joins that wait.
    */
   invalidate(
@@ -371,7 +347,11 @@ export class Joins {
     else {
       const m = this.members.get(ch);
       const open = this.store.open(ch);
-      if (m != null && open?.joined === true && open.range.overlapsWith(tr))
+      if (
+        m != null &&
+        ((missed && !this.joined(ch)) ||
+          (open?.joined === true && open.range.overlapsWith(tr)))
+      )
         this.waitMember(m);
     }
     this.store.invalidate(ch, tr, missed);
@@ -421,10 +401,8 @@ export class Joins {
   // whole join with it.
   private waitMember(m: Member): void {
     const j = m.join;
-    if (m === j.indexMember) {
-      j.restart();
-      j.members.forEach((other) => this.unjoin(other));
-    } else this.unjoin(m);
+    if (m === j.indexMember) j.members.forEach((other) => this.unjoin(other));
+    else this.unjoin(m);
     this.waits.add(j.index);
   }
 
@@ -523,13 +501,6 @@ export class Joins {
         im.hold(s);
         continue;
       }
-      // The Core sums the alignments of a calculation's inputs, so the stream of a
-      // calculated channel skips alignments where it skips no samples.
-      if (!j.continues(s) && !this.calculated(j.index)) {
-        this.waitJoin(j);
-        im.hold(s);
-        continue;
-      }
       const runs = this.runs(j.index, s);
       const fresh = runs.filter((r) => r.fresh < r.to);
       for (const { from, fresh: at, to, block, offset } of fresh)
@@ -578,8 +549,8 @@ export class Joins {
         continue;
       }
       const at = j.locate(s.alignment);
-      // The stream carried the series before its index. The catch-up read fetched its
-      // span, or the gap check of the next series finds the hole.
+      // The stream carried the series before its index, and the catch-up read fetched
+      // its span.
       if (at == null && j.precedes(s)) continue;
       if (
         at == null ||
@@ -592,8 +563,11 @@ export class Joins {
     }
   }
 
-  // Writes the samples of a data series into the blocks its index samples went into.
-  // Returns false on a gap: the series skips samples its blocks have not taken.
+  // Writes the samples of a data series into the blocks its index samples went into. A
+  // series that starts past its blocks' samples follows a pause, and leaves a hole. A
+  // hole at the member's first placement after a landing holds samples the read missed
+  // and the stream did not carry, as when the Core committed the index past the
+  // channel, so it returns false.
   private place(
     m: Member,
     s: Series,
@@ -605,13 +579,12 @@ export class Joins {
       const block = this.store.raw(m.key, span.block);
       let { from, offset } = span;
       const { to } = span;
-      const count = block.count(s.clock);
-      const held = count - offset;
+      const held = block.count(s.clock) - offset;
       if (held >= to - from) continue;
-      if (held >= 0) {
+      if (held > 0) {
         from += held;
         offset += held;
-      } else if (!m.historyless || count !== 0) {
+      } else if (held < 0 && m.fresh && !m.historyless) {
         m.from = Math.min(m.from ?? span.block, span.block);
         return false;
       }

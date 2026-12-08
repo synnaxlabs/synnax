@@ -5,8 +5,7 @@
   "sideEffects": [
     "./dist/zod/parse.js"
   ],
-  "description": "Common Utilities for Synnax Labs",
-  "repository": "https://github.com/synnaxlabs/synnax/tree/main/x/ts",
+  "description": "Common utilities for Synnax",
   "keywords": [
     "synnax",
     "utilities",
@@ -15,10 +14,21 @@
     "telemetry",
     "control systems"
   ],
+  "homepage": "https://github.com/synnaxlabs/synnax/tree/main/x/ts",
+  "bugs": {
+    "url": "https://github.com/synnaxlabs/synnax/issues"
+  },
+  "license": "BUSL-1.1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/synnaxlabs/synnax.git",
+    "directory": "x/ts"
+  },
   "engines": {
     "node": "^22.20 || >=24.5"
   },
   "scripts": {
+    "prepack": "node ../../scripts/pack_licenses_ts.mjs",
     "build": "vite build",
     "check-types": "tsc --noEmit",
     "test": "vitest",
@@ -52,10 +62,11 @@
   },
   "files": [
     "dist",
+    "licenses",
     "src",
     "!**/*.spec.*",
     "!**/*.bench.*",
-    "!dist/eslint.config.*"
+    "!**/testutil/setup.*"
   ],
   "exports": {
     ".": {
@@ -71,5 +82,9 @@
       "default": "./dist/testutil/index.js"
     },
     "./dist/*": "./dist/*"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   }
 }

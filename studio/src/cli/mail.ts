@@ -8,8 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
@@ -93,28 +92,19 @@ interface StillCopy {
 
 const renderStills = async (copies: StillCopy[]): Promise<void> => {
   if (copies.length === 0) return;
-  const dir = await mkdtemp(path.join(tmpdir(), "studio-mail-"));
-  try {
-    const stills: MailStill[] = [];
-    for (const [i, { entry, region }] of copies.entries()) {
-      const { url, width, height } = await stillSource(entry);
-      if (region != null) {
-        const { x, y, width: w } = region;
-        if (w <= 0 || x + w > width || y + (w * SHOT.height) / SHOT.width > height)
-          throw new Error(
-            `region ${x},${y},${w} falls outside the ${width}x${height} still`,
-          );
-      }
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`${url} answered ${res.status}`);
-      const source = `${i}${path.extname(url)}`;
-      await writeFile(path.join(dir, source), Buffer.from(await res.arrayBuffer()));
-      stills.push({ source, width, region, output: await outputOf(entry.id) });
+  const stills: MailStill[] = [];
+  for (const { entry, region } of copies) {
+    const { url, width, height } = await stillSource(entry);
+    if (region != null) {
+      const { x, y, width: w } = region;
+      if (w <= 0 || x + w > width || y + (w * SHOT.height) / SHOT.width > height)
+        throw new Error(
+          `region ${x},${y},${w} falls outside the ${width}x${height} still`,
+        );
     }
-    await runMailStills(dir, stills);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
+    stills.push({ source: url, width, region, output: await outputOf(entry.id) });
   }
+  await runMailStills(stills);
 };
 
 const renderShot = async (

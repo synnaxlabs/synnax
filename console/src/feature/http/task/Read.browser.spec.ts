@@ -229,7 +229,7 @@ describe("Read", () => {
     expect(screen.getAllByText("New endpoint").map(treatment)).not.toContain("code");
     expect(screen.getByRole("button", { name: "GET" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "POST" })).toBeTruthy();
-    expect(screen.getByPlaceholderText("/api/data")).toBeTruthy();
+    expect(screen.getByLabelText<HTMLInputElement>(/^Path/).placeholder).toBe("None");
     expect(screen.getByText("Headers")).toBeTruthy();
     expect(screen.getByText("Query parameters")).toBeTruthy();
     expect(screen.queryByText("No endpoint selected")).toBeNull();
@@ -485,13 +485,11 @@ describe("Read", () => {
   it("should reveal the request body field when the method switches to POST", async () => {
     await renderWithDevice();
     await addEndpoint();
-    expect(screen.queryByPlaceholderText('{"query": "latest"}')).toBeNull();
+    expect(screen.queryByLabelText(/^Body/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "POST" }));
-    await screen.findByPlaceholderText('{"query": "latest"}');
+    await screen.findByLabelText(/^Body/);
     fireEvent.click(screen.getByRole("button", { name: "GET" }));
-    await waitFor(() =>
-      expect(screen.queryByPlaceholderText('{"query": "latest"}')).toBeNull(),
-    );
+    await waitFor(() => expect(screen.queryByLabelText(/^Body/)).toBeNull());
   });
 
   it("should disable and enable an endpoint through the context menu", async () => {

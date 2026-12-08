@@ -50,6 +50,8 @@ cc_library(
         "//client/cpp/rack",
         "//client/cpp/ranger",
         "//client/cpp/secret",
+        "//client/cpp/serial:client",
+        "//client/cpp/serial/port",
         "//client/cpp/status",
         "//client/cpp/tcp:client",
         "//client/cpp/tcp/server",

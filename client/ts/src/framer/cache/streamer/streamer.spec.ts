@@ -1203,6 +1203,46 @@ describe("Multiplexed", () => {
       await streamer.close();
     });
 
+    it("should wake the joins once every span of a marker applies", async () => {
+      const cache = createCache();
+      const { store, joins } = cache;
+      joins.join(2, 1);
+      store.setChannel(
+        new channel.Channel({
+          key: 1,
+          name: "time",
+          dataType: DataType.TIMESTAMP,
+          isIndex: true,
+        }).payload,
+      );
+      store.setChannel(
+        new channel.Channel({
+          key: 2,
+          name: "data",
+          dataType: DataType.FLOAT32,
+          index: 1,
+        }).payload,
+      );
+      const hooks: cacheStreamer.Hooks[] = [];
+      const woken: join.Wait[][] = [];
+      const streamer = new cacheStreamer.Multiplexed({
+        ...cache,
+        onWait: (indexes) => {
+          if (indexes.size > 0) woken.push(joins.waiting(1));
+        },
+        openStreamer: createStreamOpener([pendingStreamer([1, 2])], hooks),
+      });
+      const sub = streamer.demand([1, 2], () => {});
+      await vi.advanceTimersByTimeAsync(200);
+      hooks[0].onMissed(
+        new Map([[1, new TimeRange(TimeStamp.seconds(5), TimeStamp.seconds(6))]]),
+      );
+      await vi.advanceTimersByTimeAsync(10);
+      expect(woken).toEqual([joins.waiting(1)]);
+      sub.close();
+      await streamer.close();
+    });
+
     it("should outdate from the block a marker found after the block closes", async () => {
       const cache = createJoined(1);
       const { store, joins } = cache;

@@ -71,7 +71,7 @@ describe("createMoveRequest", () => {
   });
 
   it("should not revert a later move when the echo of an earlier one arrives", async () => {
-    const docs = new query.Table<string, Doc>({ onError: () => {} });
+    const docs = new query.Table<string, Doc>({ name: "documents", onError: () => {} });
     docs.set([{ key: "a", name: "A" }]);
     const epochs = new observe.Observer<number>();
     const controller = new actions.Controller<string, Doc, patch.Action>({

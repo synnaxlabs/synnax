@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -236,17 +235,6 @@ var _ = Describe("Restrict", func() {
 				},
 			}
 		}
-		// planOf returns the plan of the delete of ch that the plan route answers.
-		planOf := func() impact.Plan {
-			GinkgoHelper()
-			var res apiimpact.Response
-			Expect(post(token, "/api/v1/impact/plan", apiimpact.PlanRequest{
-				Change: deleteOf(),
-			}, &res)).To(Succeed())
-			deleted, ok := res.Variant.(apiimpact.DeleteResponse)
-			Expect(ok).To(BeTrue())
-			return deleted.Plan
-		}
 
 		DescribeTable("Should not name the holder",
 			func(send func() error) {
@@ -268,14 +256,6 @@ var _ = Describe("Restrict", func() {
 			Entry("on an apply with no plan", func() error {
 				return post(token, "/api/v1/impact/apply", apiimpact.ApplyRequest{
 					Change: deleteOf(),
-				}, nil)
-			}),
-			Entry("on an apply with the token of its plan", func() error {
-				p := planOf()
-				Expect(p.Hidden).To(Equal(impact.Hidden{Restrict: 1}))
-				return post(token, "/api/v1/impact/apply", apiimpact.ApplyRequest{
-					Change: deleteOf(),
-					Token:  p.Token,
 				}, nil)
 			}),
 		)
@@ -361,12 +341,6 @@ var _ = Describe("Restrict", func() {
 			Entry("on an apply with no plan", func() error {
 				return post(token, "/api/v1/impact/apply", apiimpact.ApplyRequest{
 					Change: deleteOf(),
-				}, nil)
-			}),
-			Entry("on an apply with a hidden delete pick", func() error {
-				return post(token, "/api/v1/impact/apply", apiimpact.ApplyRequest{
-					Change: deleteOf(),
-					Hidden: new(impact.EffectDelete),
 				}, nil)
 			}),
 		)

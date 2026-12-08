@@ -58,9 +58,10 @@ var _ = Describe("Running task deletes", Ordered, func() {
 		db = node.DB
 		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 		svc = MustSucceed(apiimpact.NewService(apiimpact.ServiceConfig{
-			RBAC:   layer.RBAC,
-			Impact: layer.Impact,
-			Tree:   layer.Tree,
+			RBAC:    layer.RBAC,
+			Impact:  layer.Impact,
+			Tree:    layer.Tree,
+			Channel: layer.Channel,
 		}))
 		binder = MustSucceed(bind.NewService(bind.ServiceConfig{
 			Holders: layer.TaskHolders,
@@ -266,7 +267,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 		},
 	)
 
-	It("Should stop nothing for a caller that cannot delete a hidden task", func(
+	It("Should stop nothing for a caller that picks a task it cannot retrieve", func(
 		ctx SpecContext,
 	) {
 		ch := createChannel(ctx)
@@ -277,7 +278,9 @@ var _ = Describe("Running task deletes", Ordered, func() {
 		commands := streamCommands(ctx)
 		Expect(svc.ApplyHandler(binder)(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
 			Change: deleteOf(ch),
-			Hidden: new(impact.EffectDelete),
+			Picks: map[string]impact.Effect{
+				t.ResourceID().String(): impact.EffectDelete,
+			},
 		})).Error().To(SatisfyAll(
 			MatchError(access.ErrDenied),
 			MatchError(ContainSubstring("a record that it cannot retrieve")),

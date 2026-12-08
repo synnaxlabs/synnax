@@ -60,19 +60,19 @@ export const answerMethods = (
 
 /** The name field of the open connect modal. */
 export const connectNameInput = (): HTMLInputElement =>
-  screen.getByPlaceholderText<HTMLInputElement>("Synnax Core");
+  screen.getByLabelText<HTMLInputElement>(/^Name/);
 
-// The port field carries its default rather than a placeholder, so it is reached by
-// the field class instead.
+/** The host field of the open connect modal. */
+export const connectHostInput = (): HTMLInputElement =>
+  screen.getByLabelText<HTMLInputElement>(/^Host/);
+
 const connectPortInput = (): HTMLInputElement =>
   getBySelector<HTMLInputElement>(document.body, ".lyra-field__port input");
 
 /** Fills the open connect modal's name, host, and port fields. */
 export const fillConnectForm = (name: string, host: string, port: string): void => {
   fireEvent.change(connectNameInput(), { target: { value: name } });
-  fireEvent.change(screen.getByPlaceholderText("localhost"), {
-    target: { value: host },
-  });
+  fireEvent.change(connectHostInput(), { target: { value: host } });
   fireEvent.change(connectPortInput(), { target: { value: port } });
   // A numeric input commits on blur, not per keystroke.
   fireEvent.blur(connectPortInput());
