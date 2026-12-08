@@ -287,14 +287,17 @@ class Forwarder {
     /// when the forwarder thread must wake for it: it waits with no time limit, or the
     /// queue just passed forward_size.
     bool push_locked(Entry entry) {
-        if (this->queue.empty()) this->first_queued = std::chrono::steady_clock::now();
+        const bool first = this->queue.empty();
+        if (first) this->first_queued = std::chrono::steady_clock::now();
         const bool below = this->pending_bytes < this->forward_size;
         if (!this->reachable) this->budget->strand(entry.bytes);
         this->pending_bytes += entry.bytes;
         this->queue_bytes.fetch_add(entry.bytes, std::memory_order_relaxed);
         this->queue.push_back(std::move(entry));
+        // A waiting loop takes its deadline from the first frame.
         return this->idle ||
-               (this->waiting && below && this->pending_bytes >= this->forward_size);
+               (this->waiting &&
+                (first || (below && this->pending_bytes >= this->forward_size)));
     }
 
     [[nodiscard]] std::chrono::steady_clock::time_point deadline() const {
@@ -548,14 +551,22 @@ class Forwarder {
                 std::chrono::steady_clock::now() +
                     this->segment->sync_interval().chrono()
             );
-        if (spooled && !this->queue.empty())
-            wake = std::min(wake, this->first_queued + this->forward_interval);
-        this->waiting = spooled;
-        this->cv.wait_until(lock, wake, [this, spooled] {
+        const auto woken = [this, spooled] {
             return this->closing || this->retrying ||
                    (spooled &&
                     (this->urgent || this->pending_bytes >= this->forward_size));
-        });
+        };
+        this->waiting = spooled;
+        while (!woken()) {
+            const bool queued = !this->queue.empty();
+            auto at = wake;
+            if (spooled && queued)
+                at = std::min(at, this->first_queued + this->forward_interval);
+            if (std::chrono::steady_clock::now() >= at) break;
+            this->cv.wait_until(lock, at, [&] {
+                return woken() || (spooled && !queued && !this->queue.empty());
+            });
+        }
         this->waiting = false;
         if (this->closing) return Woke::STOP;
         if (spooled) {
