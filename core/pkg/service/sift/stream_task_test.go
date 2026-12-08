@@ -728,9 +728,9 @@ var _ = Describe("Stream task", func() {
 				HaveField("Message", "Failed to set Sift run"),
 				HaveField("Description", ContainSubstring("runs are down")),
 			))
-			advanceUntil(clock, func(g Gomega) {
+			Eventually(advancing(clock, func(g Gomega) {
 				g.Expect(server.Runs()).To(HaveLen(1))
-			}).Should(Succeed())
+			})).WithTimeout(10 * time.Second).Should(Succeed())
 			Eventually(taskStatus).WithArguments(ctx, t).Should(SatisfyAll(
 				HaveField("Variant", status.VariantSuccess),
 				HaveField("Message", "Started task"),
@@ -839,10 +839,10 @@ var _ = Describe("Stream task", func() {
 				HaveField("Message", "Failed to send data to Sift"),
 				HaveField("Description", ContainSubstring("Sift is down")),
 			))
-			advanceUntil(clock, func(g Gomega) {
+			Eventually(advancing(clock, func(g Gomega) {
 				g.Expect(taskStatus(ctx, t)).
 					To(HaveField("Variant", status.VariantSuccess))
-			}).Should(Succeed())
+			})).WithTimeout(10 * time.Second).Should(Succeed())
 			Expect(values()).To(ConsistOf(1.0, 2.0))
 		})
 
@@ -869,9 +869,9 @@ var _ = Describe("Stream task", func() {
 			server.Pause()
 			DeferCleanup(server.Resume)
 			streams := server.Streams()
-			advanceUntil(clock, func(g Gomega) {
+			Eventually(advancing(clock, func(g Gomega) {
 				g.Expect(server.Streams()).To(BeNumerically(">", streams))
-			}).Should(Succeed())
+			})).WithTimeout(10 * time.Second).Should(Succeed())
 			keys := channel.Keys{other.Key()}
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 				Keys:           keys,
@@ -898,10 +898,10 @@ var _ = Describe("Stream task", func() {
 				HaveField("Message", "Failed to send data to Sift"),
 			))
 			server.Resume()
-			advanceUntil(clock, func(g Gomega) {
+			Eventually(advancing(clock, func(g Gomega) {
 				g.Expect(taskStatus(ctx, t)).
 					To(HaveField("Variant", status.VariantSuccess))
-			}).WithTimeout(2 * time.Second).Should(Succeed())
+			})).WithTimeout(2 * time.Second).Should(Succeed())
 			Eventually(values).WithTimeout(2 * time.Second).
 				Should(HaveExactElements(sent...))
 		})
@@ -917,10 +917,10 @@ var _ = Describe("Stream task", func() {
 			StartRun(dt.Run)
 			Eventually(taskStatus).WithArguments(ctx, t).
 				Should(HaveField("Message", "Failed to send data to Sift"))
-			advanceUntil(clock, func(g Gomega) {
+			Eventually(advancing(clock, func(g Gomega) {
 				g.Expect(taskStatus(ctx, t)).
 					To(HaveField("Variant", status.VariantSuccess))
-			}).Should(Succeed())
+			})).WithTimeout(10 * time.Second).Should(Succeed())
 			Expect(server.Streams()).To(BeZero())
 		})
 

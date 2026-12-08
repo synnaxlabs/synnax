@@ -184,14 +184,13 @@ func heldRetryConfig(clock *timetestutil.Clock) sift.FactoryConfig {
 	return cfg
 }
 
-// advanceUntil moves clock an hour at each poll until check passes, so each retry that
-// waits on clock runs.
-func advanceUntil(clock *timetestutil.Clock, check func(g Gomega)) AsyncAssertion {
-	GinkgoHelper()
-	return Eventually(func(g Gomega) {
+// advancing returns check after a move of clock by an hour, so each retry that waits
+// on clock runs before check.
+func advancing(clock *timetestutil.Clock, check func(g Gomega)) func(g Gomega) {
+	return func(g Gomega) {
 		clock.Advance(time.Hour)
 		check(g)
-	}).WithTimeout(10 * time.Second)
+	}
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

@@ -366,9 +366,9 @@ var _ = Describe("Upload", func() {
 			// waits for the delete to commit.
 			tx := DeferClose(db.OpenTx())
 			Expect(statusSvc.NewWriter(tx).Delete(ctx, key)).To(Succeed())
-			advanceUntil(clock, func(g Gomega) {
+			Eventually(advancing(clock, func(g Gomega) {
 				g.Expect(server.Runs()).To(HaveLen(1))
-			}).Should(Succeed())
+			})).WithTimeout(10 * time.Second).Should(Succeed())
 			// Lets the upload reach the final status write.
 			Consistently(server.Runs, 100*time.Millisecond).Should(HaveLen(1))
 			Expect(tx.Commit(ctx)).To(Succeed())
@@ -405,10 +405,10 @@ var _ = Describe("Upload", func() {
 			HaveField("Message", "Retrying upload to Sift"),
 			HaveField("Description", ContainSubstring("Sift is down")),
 		))
-		advanceUntil(clock, func(g Gomega) {
+		Eventually(advancing(clock, func(g Gomega) {
 			g.Expect(uploadStatus(ctx, key)).
 				To(HaveField("Variant", status.VariantSuccess))
-		}).Should(Succeed())
+		})).WithTimeout(10 * time.Second).Should(Succeed())
 		Expect(server.Points("stand", ch.Name)).To(HaveLen(4))
 	})
 
@@ -465,12 +465,12 @@ var _ = Describe("Upload", func() {
 			))
 			received := server.Received()
 			configure(ctx)
-			advanceUntil(clock, func(g Gomega) {
+			Eventually(advancing(clock, func(g Gomega) {
 				g.Expect(uploadStatus(ctx, key)).To(SatisfyAll(
 					HaveField("Variant", status.VariantSuccess),
 					HaveField("Description", "Sent 4 samples to asset stand."),
 				))
-			}).Should(Succeed())
+			})).WithTimeout(10 * time.Second).Should(Succeed())
 			Expect(server.Received()).To(Equal(received))
 			Expect(server.Runs()).To(HaveLen(1))
 		})
