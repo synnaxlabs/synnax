@@ -22,6 +22,7 @@ import (
 	"encoding/pem"
 	"net"
 	"os"
+	"slices"
 
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
@@ -455,7 +456,7 @@ func (f *Factory) writePEM(p string, block *pem.Block, multi bool) error {
 			p,
 		)
 	}
-	return f.replacePEM(p, append(existing, block))
+	return f.replacePEM(p, slices.Concat(existing, []*pem.Block{block}))
 }
 
 // replacePEM writes blocks beside p and renames them over p, so a failed write leaves
