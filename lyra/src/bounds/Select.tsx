@@ -70,6 +70,9 @@ export const Select = ({
       resourceName={resourceName}
       value={picked == null ? undefined : toKey(picked)}
       onChange={handleChange}
+      // The label is a few characters, so the select keeps its width beside fields that
+      // grow.
+      shrink={0}
       {...rest}
     >
       {options.map((b) => (

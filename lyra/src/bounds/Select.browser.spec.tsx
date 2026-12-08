@@ -9,9 +9,10 @@
 
 import type { closedBounds } from "@synnaxlabs/x";
 import { fireEvent, render } from "@testing-library/react";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { Bounds } from "@/bounds";
+import { renderThemed } from "@/styletest";
 import { mockBoundingClientRect } from "@/testutil";
 
 const RANGES: closedBounds.ClosedBounds[] = [
@@ -112,6 +113,19 @@ describe("Bounds", () => {
       );
       fireEvent.click(c.getByText("Input range"));
       expect(c.getAllByText("0 to 5")).toHaveLength(1);
+    });
+
+    it("should show its whole label beside a field that grows", async () => {
+      const c = await renderThemed(
+        <div style={{ display: "flex", width: "20rem" }}>
+          <Bounds.Select data={RANGES} value={RANGES[0]} onChange={vi.fn()} units="V" />
+          <input aria-label="Minimum value" style={{ flex: "1 1 100rem" }} />
+        </div>,
+      );
+      const label = c.container.querySelector(".lyra-select__label");
+      assert(label != null);
+      await vi.waitFor(() => expect(label.textContent).toBe("±10 V"));
+      expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
     });
   });
 });
