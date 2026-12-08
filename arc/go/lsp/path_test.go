@@ -10,13 +10,18 @@
 package lsp_test
 
 import (
+	"context"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/lsp"
 	. "github.com/synnaxlabs/arc/lsp/testutil"
+	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/lsp/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/protocol"
@@ -117,5 +122,183 @@ var _ = Describe("Bare channel paths in the LSP", func() {
 			{Line: 0, StartChar: 14, Length: 5, TokenType: tokenTypeChannel},
 			{Line: 0, StartChar: 20, Length: 4, TokenType: tokenTypeChannel},
 		}))
+	})
+})
+
+var _ = Describe("A member of the body that a variable names in the LSP", func() {
+	const (
+		body = `sequence pressurize(press_vlv chan u8, vent_vlv chan u8) {
+    stage press {
+        1 -> press_vlv
+    }
+    stage vent {
+        1 -> vent_vlv
+    }
+}
+`
+		declaration = "tank_a := pressurize(press_a_cmd, vent_a_cmd)\n"
+		local       = body + declaration + `start_cmd == 1 => tank_a
+vent_cmd == 1 => tank_a.vent
+stage safe {
+    inline tank_a.vent
+}
+`
+		imported = `import lib
+start_cmd == 1 => lib.tank_a
+vent_cmd == 1 => lib.tank_a.vent
+`
+	)
+	var (
+		server *lsp.Server
+		docURI uri.URI
+	)
+	BeforeEach(func() {
+		names := []string{"start_cmd", "vent_cmd", "press_a_cmd", "vent_a_cmd"}
+		channels := make(StaticResolver, 0, len(names))
+		for i, name := range names {
+			channels = append(channels, symbol.Symbol{
+				Name: name, Kind: symbol.KindChannel,
+				Type: types.Chan(types.U8()), ID: i + 1,
+			})
+		}
+		server, docURI = SetupTestServer(lsp.Config{
+			NewRoot: func() *symbol.Symbol {
+				loader := text.NewLoader(text.LoaderConfig{
+					Source: func(_ context.Context, path string) (text.Text, error) {
+						if path != "lib" {
+							return text.Text{}, errors.Wrapf(
+								symbol.ErrModuleNotFound, "%q", path,
+							)
+						}
+						return text.Text{
+							Raw: "export " + body + "export " + declaration,
+						}, nil
+					},
+					Channels: channels,
+					Ambient:  stl.NewSymbols,
+				})
+				return symbol.NewRoot(
+					channels, stl.NewSymbols(), symbol.WithModules(loader),
+				)
+			},
+		})
+	})
+	position := func(line, char uint32) protocol.TextDocumentPositionParams {
+		return protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
+			Position:     protocol.Position{Line: line, Character: char},
+		}
+	}
+
+	DescribeTable("Should color the member as a stage",
+		func(ctx SpecContext, content string, line, char uint32) {
+			OpenArcDocument(server, ctx, docURI, content)
+			tokens := decodeSemanticTokens(SemanticTokens(server, ctx, docURI).Data)
+			Expect(tokens).To(ContainElement(decodedToken{
+				Line:      line,
+				StartChar: char,
+				Length:    4,
+				TokenType: lsp.SemanticTokenTypeFunction,
+			}))
+		},
+		Entry("after a flow", local, uint32(10), uint32(24)),
+		Entry("after inline", local, uint32(12), uint32(18)),
+		Entry("of a variable that a module exports", imported, uint32(2), uint32(28)),
+	)
+
+	DescribeTable("Should hover the stage",
+		func(ctx SpecContext, content string, line, char uint32, title string) {
+			OpenArcDocument(server, ctx, docURI, content)
+			h := MustSucceed(server.Hover(ctx, &protocol.HoverParams{
+				TextDocumentPositionParams: position(line, char),
+			}))
+			Expect(h).ToNot(BeNil())
+			Expect(HoverContents(h)).To(ContainSubstring(title))
+			Expect(HoverContents(h)).To(ContainSubstring("Stage"))
+		},
+		Entry("after a flow", local, uint32(10), uint32(25), "tank_a.vent"),
+		Entry("after inline", local, uint32(12), uint32(19), "tank_a.vent"),
+		Entry("of a variable that a module exports",
+			imported, uint32(2), uint32(29), "lib.tank_a.vent"),
+	)
+
+	DescribeTable("Should go to the declaration of the stage",
+		func(ctx SpecContext, line, char uint32) {
+			OpenArcDocument(server, ctx, docURI, local)
+			locations := Definition(server, ctx, docURI, line, char)
+			Expect(locations).To(HaveLen(1))
+			Expect(locations[0].Range.Start.Line).To(Equal(uint32(4)))
+		},
+		Entry("after a flow", uint32(10), uint32(25)),
+		Entry("after inline", uint32(12), uint32(19)),
+	)
+
+	It("Should not go to the text of a module", func(ctx SpecContext) {
+		OpenArcDocument(server, ctx, docURI, imported)
+		Expect(Definition(server, ctx, docURI, 2, 29)).To(BeNil())
+	})
+
+	DescribeTable("Should complete the stages of the body",
+		func(ctx SpecContext, content, typed string, labels, absent []string) {
+			OpenArcDocument(server, ctx, docURI, content+typed)
+			line := uint32(9)
+			if content == "import lib\n" {
+				line = 1
+			}
+			items := Completion(server, ctx, docURI, line, uint32(len(typed))).Items
+			for _, label := range labels {
+				Expect(HasCompletion(items, label)).To(BeTrue(), label)
+			}
+			for _, label := range absent {
+				Expect(HasCompletion(items, label)).To(BeFalse(), label)
+			}
+		},
+		Entry("after the dot",
+			body+declaration, "vent_cmd == 1 => tank_a.",
+			[]string{"press", "vent"}, nil),
+		Entry("after the first letter of a stage",
+			body+declaration, "vent_cmd == 1 => tank_a.v",
+			[]string{"vent"}, []string{"press"}),
+		Entry("of a variable that a module exports",
+			"import lib\n", "vent_cmd == 1 => lib.tank_a.",
+			[]string{"press", "vent"}, nil),
+	)
+
+	It("Should keep the variable in the text of a completion", func(ctx SpecContext) {
+		typed := "vent_cmd == 1 => tank_a.v"
+		OpenArcDocument(server, ctx, docURI, body+declaration+typed)
+		items := Completion(server, ctx, docURI, 9, uint32(len(typed))).Items
+		item := MustBeOk(FindCompletion(items, "vent"))
+		Expect(ItemTextEdit(item).NewText).To(Equal("tank_a.vent"))
+	})
+
+	DescribeTable("Should rename the stage in its declaration and in each member",
+		func(ctx SpecContext, line, char uint32) {
+			OpenArcDocument(server, ctx, docURI, local)
+			edit := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
+				TextDocumentPositionParams: position(line, char),
+				NewName:                    "relief",
+			}))
+			Expect(edit).ToNot(BeNil())
+			starts := make([]protocol.Position, 0, 3)
+			for _, e := range edit.Changes[docURI] {
+				Expect(e.NewText).To(Equal("relief"))
+				starts = append(starts, e.Range.Start)
+			}
+			Expect(starts).To(Equal([]protocol.Position{
+				{Line: 4, Character: 10},
+				{Line: 10, Character: 24},
+				{Line: 12, Character: 18},
+			}))
+		},
+		Entry("from the declaration", uint32(4), uint32(11)),
+		Entry("from a member", uint32(10), uint32(25)),
+	)
+
+	It("Should not rename a stage of a module", func(ctx SpecContext) {
+		OpenArcDocument(server, ctx, docURI, imported)
+		Expect(server.PrepareRename(ctx, &protocol.PrepareRenameParams{
+			TextDocumentPositionParams: position(2, 29),
+		})).To(BeNil())
 	})
 })

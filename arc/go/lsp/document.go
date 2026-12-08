@@ -256,6 +256,13 @@ func (d *document) resolveSymbolAtPosition(
 		if err == nil && sym.Kind == symbol.KindChannel {
 			return sym, nil
 		}
+		if member := copyMember(ctx, scope, p.prefixAt(pos)); member != nil {
+			// The declaration of a member of a module is in the text of the module.
+			if member.Root() != d.IR.Symbols {
+				return nil, nil
+			}
+			return member, nil
+		}
 	}
 	word := d.getWordAtPosition(pos)
 	if word == "" {

@@ -923,6 +923,11 @@ func (s *Symbol) copyVariable(
 	return variable, path, err
 }
 
+// BodyMembers returns the named stages and sequences that the body s holds.
+func (s *Symbol) BodyMembers() []*Symbol {
+	return lo.Filter(s.children, func(c *Symbol, _ int) bool { return c.isNamedBody() })
+}
+
 // bodyMember returns the named stage or sequence at the dotted path under s, or nil.
 func (s *Symbol) bodyMember(path string) *Symbol {
 	for segment := range strings.SplitSeq(path, ".") {

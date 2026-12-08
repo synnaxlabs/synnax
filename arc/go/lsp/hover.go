@@ -65,6 +65,15 @@ func (s *Server) Hover(
 		if h := s.channelHover(ctx, scope, p.name); h != nil {
 			return h, nil
 		}
+		name := p.prefixAt(params.Position)
+		if member := copyMember(ctx, scope, name); member != nil {
+			return &protocol.Hover{
+				Contents: &protocol.MarkupContent{
+					Kind:  protocol.MarkupKindMarkdown,
+					Value: s.symbolHover(member, name.String()),
+				},
+			}, nil
+		}
 		if !importsModule(ctx, scope, p.name.Head) {
 			return nil, nil
 		}

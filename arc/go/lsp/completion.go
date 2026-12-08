@@ -479,6 +479,12 @@ func (s *Server) getCompletionItems(
 		}
 	}
 
+	if doc.IR.Symbols == nil && doc.metadata != nil && strings.HasSuffix(prefix, ".") {
+		// A trailing dot does not parse, so the text before it gives the symbols.
+		if content, ok := withoutDotBefore(doc.displayContent(), pos); ok {
+			_, doc.IR, _ = s.analyze(ctx, content, *doc.metadata)
+		}
+	}
 	nesting := detectCursorNesting(doc, pos, cfg)
 	items := keywordCompletions(allowedCategories(completionCtx, nesting), prefix)
 	if completionCtx == ContextTypeAnnotation {
@@ -513,6 +519,11 @@ func symbolCompletions(
 		End: pos,
 	}
 	if qualified {
+		if items, ok := copyMemberCompletions(
+			ctx, doc, moduleName, memberPrefix, replace,
+		); ok {
+			return items
+		}
 		return qualifiedCompletions(
 			ctx, doc, root, moduleName, memberPrefix, replace, execFilter, cfg,
 		)
@@ -634,6 +645,55 @@ func qualifiedCompletions(
 		items = append(items, item)
 	}
 	return items
+}
+
+// withoutDotBefore returns content with the dot that ends at pos removed.
+func withoutDotBefore(content string, pos protocol.Position) (string, bool) {
+	offset := 0
+	for i, line := range strings.SplitAfter(content, "\n") {
+		if uint32(i) != pos.Line {
+			offset += len(line)
+			continue
+		}
+		col := lsp.CharacterToByte(line, pos.Character)
+		if col == 0 || col > len(line) || line[col-1] != '.' {
+			return "", false
+		}
+		return content[:offset+col-1] + content[offset+col:], true
+	}
+	return "", false
+}
+
+// copyMemberCompletions returns the members of the body that holder names, if any.
+func copyMemberCompletions(
+	ctx context.Context,
+	doc *document,
+	holder, prefix string,
+	replace protocol.Range,
+) ([]protocol.CompletionItem, bool) {
+	scope := doc.findScopeAtPosition(replace.End)
+	head, tail, _ := strings.Cut(holder, ".")
+	name := parser.Name{Head: head, Tail: tail}
+	variable, path, err := scope.CopyVariable(ctx, name, symbol.WithoutUsageTracking)
+	if err != nil || variable == nil {
+		return nil, false
+	}
+	body := variable.Target
+	if path != "" {
+		if body = copyMember(ctx, scope, name); body == nil {
+			return nil, false
+		}
+	}
+	var items []protocol.CompletionItem
+	for _, member := range body.BodyMembers() {
+		if strings.HasPrefix(member.Name, prefix) {
+			items = append(
+				items,
+				qualifiedMemberItem(member, holder+"."+member.Name, replace),
+			)
+		}
+	}
+	return items, true
 }
 
 func resolveCompletionModule(

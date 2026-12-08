@@ -162,6 +162,32 @@ calls run at the same time, each with its own channels and limit. The nested sta
 
 <Divider.Divider x />
 
+## Named instances
+
+A `:=` variable can name one instance of a stage or sequence. Each flow that names the
+variable uses that instance.
+
+```arc channels="start_cmd, press_cmd, vent_cmd, tank_a_pt, press_a_cmd, vent_a_cmd" bodies="pressurize, press, vent"
+sequence pressurize(pressure chan f32, press_vlv chan bool, vent_vlv chan bool) {
+    stage press {
+        true -> press_vlv
+        pressure > 300 => next
+    }
+    stage vent {
+        false -> press_vlv
+        true -> vent_vlv
+    }
+}
+
+tank_a := pressurize(tank_a_pt, press_a_cmd, vent_a_cmd)
+
+start_cmd => tank_a          // Starts the instance, or starts it again.
+press_cmd => tank_a.press    // Starts the instance at press, or moves it there.
+vent_cmd => tank_a.vent      // Starts the instance at vent, or moves it there.
+```
+
+<Divider.Divider x />
+
 ## Routing tables
 
 ### Output routing

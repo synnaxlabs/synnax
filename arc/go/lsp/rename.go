@@ -165,6 +165,7 @@ func (s *Server) tokenRenameEdits(
 	}
 	imports := importContextIdents(tokens)
 	channels := pathChannelIdents(ctx, tokens, imports, doc.IR)
+	members := pathMemberIdents(ctx, tokens, imports, doc.IR.Symbols)
 	var edits []protocol.TextEdit
 	if channel {
 		edits = pathRenameEdits(ctx, doc, tokens, imports, targetSym, name, newName)
@@ -182,12 +183,15 @@ func (s *Server) tokenRenameEdits(
 			Line:      uint32(t.GetLine() - 1),
 			Character: uint32(t.GetColumn()),
 		}
-		scope := doc.findScopeAtPosition(start)
-		sym, err := scope.ResolveName(
-			ctx,
-			parser.Name{Head: tokenText, Callee: calleeAt(tokens, i)},
-			symbol.WithoutUsageTracking,
-		)
+		sym, member := members[i]
+		var err error
+		if !member {
+			sym, err = doc.findScopeAtPosition(start).ResolveName(
+				ctx,
+				parser.Name{Head: tokenText, Callee: calleeAt(tokens, i)},
+				symbol.WithoutUsageTracking,
+			)
+		}
 		if !isRenameable(sym, err) {
 			continue
 		}
