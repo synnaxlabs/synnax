@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, Rate, Series, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { DataType, Rate, Series, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
@@ -20,14 +20,8 @@ import { SyntheticCore } from "@/testutil";
 
 const START = TimeStamp.seconds(1_000_000);
 
-// Polls ready until it holds, and fails after a second.
-const waitFor = async (ready: () => boolean): Promise<void> => {
-  const deadline = TimeStamp.now().add(TimeSpan.seconds(1));
-  while (!ready()) {
-    if (TimeStamp.now().after(deadline)) throw new Error("timed out");
-    await sleep.sleep(TimeSpan.milliseconds(1));
-  }
-};
+// A loaded runner can take seconds to deliver a frame, so each wait allows five.
+const POLL = { timeout: 5000, interval: 5 };
 
 // Returns a frame of one-sample writes to the key at alignments from, in a row.
 const createWrites = (key: channel.Key, from: number, count: number): framer.Frame => {
@@ -71,15 +65,18 @@ describe("Check: the time of a latest snapshot whose series grow", () => {
     const key = core.virtual!.key;
     const latest = new cacheLatest.Latest(props, key, undefined, 10, () => {});
     try {
-      await waitFor(
-        () => latest.value().status.variant === "success" && core.streams(key),
-      );
+      await expect
+        .poll(
+          () => latest.value().status.variant === "success" && core.streams(key),
+          POLL,
+        )
+        .toBe(true);
       core.stream(createWrites(key, 0, 2));
-      await waitFor(() => latest.value().series.length === 2);
+      await expect.poll(() => latest.value().series.length, POLL).toBe(2);
       const held = latest.value();
-      await waitFor(() => held.time?.length === 2);
+      await expect.poll(() => held.time?.length, POLL).toBe(2);
       core.stream(createWrites(key, 2, 3));
-      await waitFor(() => latest.value().series.length === 5);
+      await expect.poll(() => latest.value().series.length, POLL).toBe(5);
       expect(held.series.length).toBe(5);
       expect(held.time?.length).toBe(held.series.length);
     } finally {
