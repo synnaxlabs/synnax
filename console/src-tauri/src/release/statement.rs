@@ -322,6 +322,36 @@ mod tests {
     }
 
     #[test]
+    fn rejects_a_payload_whose_hash_is_not_base64() {
+        let keys = Keys::new();
+        let statement = sign(
+            &keys.pair,
+            &header("1"),
+            &json!({"file": FILE.name, "version": FILE.version, "sha512": "!!!"}),
+        );
+        assert_eq!(
+            verify(&statement, &keys.trusted("1"), &FILE),
+            Err(Error::Invalid)
+        );
+    }
+
+    #[test]
+    fn describes_each_error() {
+        let errors = [
+            Error::Missing,
+            Error::Untrusted,
+            Error::Invalid,
+            Error::Mismatch,
+        ];
+        let messages: Vec<String> = errors.iter().map(ToString::to_string).collect();
+        assert!(messages[0].contains("Install it by hand"));
+        for (i, message) in messages.iter().enumerate() {
+            assert!(message.starts_with("The "), "{message}");
+            assert!(!messages[..i].contains(message), "{message}");
+        }
+    }
+
+    #[test]
     fn passes_when_one_of_several_statements_is_valid() {
         let old = Keys::new();
         let new = Keys::new();
