@@ -79,9 +79,9 @@ class Renewer {
     /// @brief null when the Driver cannot save a new key, so it only warns before the
     /// key expires.
     Save save;
+    std::shared_ptr<status::Alert> alert;
     x::breaker::Breaker breaker;
     std::thread thread;
-    std::shared_ptr<status::Alert> alert;
 
     void run();
     void set_health(std::optional<status::Health> health);

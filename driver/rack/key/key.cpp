@@ -115,7 +115,7 @@ Renewer::rotate(const synnax::auth::apikey::APIKey &key) {
                     status::Health{
                         .variant = synnax::status::VARIANT_WARNING,
                         .message = "Failed to rotate API key",
-                        .description = err.message() + ". The Driver tries again. " +
+                        .description = err.data() + ". The Driver tries again. " +
                                        expiry_text(key),
                     }
                 );
@@ -132,7 +132,7 @@ Renewer::rotate(const synnax::auth::apikey::APIKey &key) {
                 status::Health{
                     .variant = synnax::status::VARIANT_ERROR,
                     .message = "Failed to save API key",
-                    .description = err.message() +
+                    .description = err.data() +
                                    ". The Driver rotated its API key and tries again "
                                    "to save it. If the Driver stops first, it cannot "
                                    "log in. " +
