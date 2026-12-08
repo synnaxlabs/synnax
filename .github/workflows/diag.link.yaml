@@ -1,0 +1,98 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Temporary: times a Core relink on the build bots. Removed before the PR merges.
+
+name: Diag - Link
+
+on:
+  push:
+    branches: [sy-7442-windows-bot-bazel-and-defender]
+    paths: [.github/workflows/diag.link.yaml]
+
+permissions:
+  contents: read
+
+jobs:
+  link:
+    name: Link (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-build-bot, ubuntu-build-bot]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache: false
+
+      - name: Move the Go build scratch off the OS disk
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\gotmp" | Out-Null
+          Add-Content $env:GITHUB_ENV "GOTMPDIR=$env:RUNNER_TEMP\gotmp"
+          $s = Get-MpComputerStatus
+          "RealTimeProtection=$($s.RealTimeProtectionEnabled)"
+          "Exclusions=$((Get-MpPreference).ExclusionPath -join ';')"
+
+      - name: Warm the Go cache
+        working-directory: core
+        shell: bash
+        run: |
+          go env GOCACHE GOTMPDIR
+          time go build -p 4 -o "$RUNNER_TEMP/warm$(go env GOEXE)" .
+
+      - name: Time three relinks
+        working-directory: core
+        shell: bash
+        run: |
+          for i in 1 2 3; do
+            start=$(date +%s%N)
+            go build -p 4 -ldflags="-w -s -X main.diag=$i$RANDOM" \
+              -o "$RUNNER_TEMP/link$i$(go env GOEXE)" .
+            end=$(date +%s%N)
+            echo "relink $i: $(( (end - start) / 1000000 )) ms"
+          done
+
+      - name: Time the linker phases
+        working-directory: core
+        shell: bash
+        run: |
+          go build -p 4 -ldflags="-w -s -benchmark=cpu -X main.diag=b$RANDOM" \
+            -o "$RUNNER_TEMP/bench$(go env GOEXE)" .
+
+      - name: Record Defender scans during a relink
+        if: runner.os == 'Windows'
+        working-directory: core
+        shell: powershell
+        run: |
+          $rec = "$env:RUNNER_TEMP\defender.etl"
+          $job = Start-Job {
+            New-MpPerformanceRecording -RecordTo $using:rec -Seconds 300
+          }
+          Start-Sleep -Seconds 10
+          $t = Measure-Command {
+            go build -p 4 -ldflags="-w -s -X main.diag=d$(Get-Random)" `
+              -o "$env:RUNNER_TEMP\defender.exe" .
+          }
+          "relink under recording: $($t.TotalSeconds) s"
+          Wait-Job $job | Out-Null
+          Receive-Job $job
+          Get-MpPerformanceReport -Path $rec -TopProcesses 10 -TopPaths 15 `
+            -TopPathsDepth 4 -TopExtensions 10 -TopFiles 15 |
+            Format-List | Out-String -Width 200
