@@ -1,0 +1,304 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+#include <chrono>
+#include <limits>
+#include <memory>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "gtest/gtest.h"
+
+#include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
+
+#include "driver/common/write_task.h"
+#include "driver/pipeline/testutil/pipeline.h"
+
+namespace driver::common {
+namespace {
+constexpr synnax::channel::Key VALVE = 1;
+constexpr synnax::channel::Key SETPOINT = 2;
+constexpr synnax::channel::Key PUMP = 3;
+constexpr synnax::channel::Key VALVE_STATE = 11;
+constexpr synnax::channel::Key SETPOINT_STATE = 12;
+constexpr synnax::channel::Key PUMP_STATE = 13;
+
+/// @brief one write the sink received: each channel with its data type and last
+/// sample.
+using Write = std::vector<
+    std::tuple<synnax::channel::Key, x::telem::DataType, x::telem::SampleValue>>;
+
+/// @brief a sink that records each write and echoes its state.
+class RecordingSink final : public Sink {
+    std::mutex mu;
+    std::vector<Write> writes;
+
+public:
+    explicit RecordingSink(const std::vector<Output> &outputs):
+        Sink(x::telem::Rate(200), outputs, false) {}
+
+    x::errors::Error write(x::telem::Frame &frame) override {
+        Write w;
+        for (const auto &[key, s]: frame)
+            w.emplace_back(key, s.data_type(), s.at(-1));
+        {
+            std::lock_guard lock(this->mu);
+            this->writes.push_back(std::move(w));
+        }
+        this->set_state(frame);
+        return x::errors::NIL;
+    }
+
+    std::vector<Write> recorded() {
+        std::lock_guard lock(this->mu);
+        return this->writes;
+    }
+};
+
+synnax::channel::Channel
+state_channel(const synnax::channel::Key key, const x::telem::DataType &dt) {
+    synnax::channel::Channel ch;
+    ch.key = key;
+    ch.name = "state_" + std::to_string(key);
+    ch.data_type = dt;
+    ch.is_virtual = true;
+    return ch;
+}
+
+std::vector<Sink::Output> outputs() {
+    return {
+        {.command = VALVE,
+         .state = state_channel(VALVE_STATE, x::telem::UINT8_T),
+         .data_type = x::telem::UINT8_T,
+         .name = "valve_a"},
+        {.command = SETPOINT,
+         .state = state_channel(SETPOINT_STATE, x::telem::FLOAT64_T),
+         .data_type = x::telem::FLOAT64_T,
+         .name = "setpoint_b"},
+        {.command = PUMP,
+         .state = state_channel(PUMP_STATE, x::telem::INT16_T),
+         .data_type = x::telem::INT16_T,
+         .name = "pump_c"},
+    };
+}
+
+/// @brief a write task over a RecordingSink that reads frames from a mock streamer.
+struct Harness {
+    synnax::task::Task task;
+    std::shared_ptr<task::MockContext> ctx;
+    std::shared_ptr<pipeline::testutil::WriterFactory> writer_factory;
+    RecordingSink *sink;
+    std::unique_ptr<WriteTask> write_task;
+
+    explicit Harness(std::vector<x::telem::Frame> frames):
+        ctx(std::make_shared<task::MockContext>(nullptr)),
+        writer_factory(std::make_shared<pipeline::testutil::WriterFactory>()) {
+        this->task.key = x::uuid::create();
+        this->task.name = "check write task";
+        this->task.type = "check";
+        auto reads = std::make_shared<std::vector<x::telem::Frame>>(std::move(frames));
+        auto owned = std::make_unique<RecordingSink>(outputs());
+        this->sink = owned.get();
+        this->write_task = std::make_unique<WriteTask>(
+            this->task,
+            this->ctx,
+            x::breaker::default_config(this->task.name),
+            std::move(owned),
+            this->writer_factory,
+            pipeline::testutil::simple_streamer_factory({VALVE, SETPOINT, PUMP}, reads)
+        );
+        synnax::task::Command cmd;
+        cmd.task = this->task.key;
+        cmd.type = synnax::task::START_CMD_TYPE;
+        cmd.key = "start";
+        x::breaker::Breaker cancel;
+        this->write_task->exec(cmd, cancel);
+    }
+
+    ~Harness() { this->write_task->stop(false); }
+
+    [[nodiscard]] std::optional<synnax::task::Status> latest() const {
+        return this->ctx->latest_status(this->task.key);
+    }
+
+    /// @brief true when the latest status is a running warning whose description
+    /// holds each of parts.
+    [[nodiscard]] bool warns(const std::vector<std::string> &parts) const {
+        const auto s = this->latest();
+        if (!s.has_value() || s->variant != synnax::status::VARIANT_WARNING ||
+            s->message != "Skipped invalid command" || !s->details.running)
+            return false;
+        for (const auto &p: parts)
+            if (s->description.find(p) == std::string::npos) return false;
+        return true;
+    }
+
+    /// @brief returns each state value written for key.
+    std::vector<x::telem::SampleValue> states(const synnax::channel::Key key) {
+        std::vector<x::telem::SampleValue> out;
+        for (const auto &fr: this->writer_factory->writes->snapshot())
+            for (const auto &[k, s]: fr)
+                if (k == key) out.push_back(s.at(-1));
+        return out;
+    }
+};
+
+x::telem::Frame
+frame(std::vector<std::pair<synnax::channel::Key, x::telem::Series>> &&entries) {
+    x::telem::Frame fr(entries.size());
+    for (auto &[key, s]: entries)
+        fr.emplace(key, std::move(s));
+    return fr;
+}
+
+template<typename... Entries>
+x::telem::Frame frame_of(Entries &&...entries) {
+    std::vector<std::pair<synnax::channel::Key, x::telem::Series>> v;
+    (v.emplace_back(std::forward<Entries>(entries)), ...);
+    return frame(std::move(v));
+}
+
+constexpr auto TIMEOUT = std::chrono::seconds(5);
+constexpr auto INTERVAL = std::chrono::milliseconds(5);
+}
+
+/// @brief an output without a data type is a programmer bug that fails at
+/// construction.
+TEST(WriteTaskCheck, OutputWithoutDataTypeThrows) {
+    EXPECT_THROW(
+        RecordingSink({{.command = VALVE, .name = "valve_a"}}),
+        std::invalid_argument
+    );
+    auto outs = outputs();
+    outs[2].data_type = x::telem::DataType();
+    EXPECT_THROW(RecordingSink{outs}, std::invalid_argument);
+}
+
+/// @brief a refused first command leaves the frame. The others are converted to their
+/// output's type and written, the task warns with the channel and value, and the
+/// refused command's state is not echoed.
+TEST(WriteTaskCheck, RefusedFirstCommandKeepsTheOthers) {
+    std::vector<x::telem::Frame> frames;
+    frames.push_back(frame_of(
+        std::pair{VALVE, x::telem::Series(300.0)},
+        std::pair{SETPOINT, x::telem::Series(std::int64_t{5})},
+        std::pair{PUMP, x::telem::Series(-2.7)}
+    ));
+    Harness h(std::move(frames));
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        h.warns({"channel valve_a", "300"}),
+        TIMEOUT,
+        INTERVAL
+    );
+    const auto writes = h.sink->recorded();
+    ASSERT_EQ(writes.size(), 1);
+    const Write want = {
+        {SETPOINT, x::telem::FLOAT64_T, 5.0},
+        {PUMP, x::telem::INT16_T, std::int16_t{-2}},
+    };
+    EXPECT_EQ(writes[0], want);
+    for (const auto &v: h.states(VALVE_STATE))
+        EXPECT_EQ(x::telem::cast<std::uint8_t>(v), 0);
+    EXPECT_FALSE(h.latest()->description.find("setpoint_b") != std::string::npos);
+    EXPECT_FALSE(h.latest()->description.find("pump_c") != std::string::npos);
+}
+
+/// @brief a refused command in the middle of the frame keeps the commands on each
+/// side.
+TEST(WriteTaskCheck, RefusedMiddleCommandKeepsTheOthers) {
+    std::vector<x::telem::Frame> frames;
+    frames.push_back(frame_of(
+        std::pair{VALVE, x::telem::Series(1.0)},
+        std::pair{SETPOINT, x::telem::Series(std::string("abc"))},
+        std::pair{PUMP, x::telem::Series(std::int64_t{7})}
+    ));
+    Harness h(std::move(frames));
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        h.warns({"channel setpoint_b"}),
+        TIMEOUT,
+        INTERVAL
+    );
+    const auto writes = h.sink->recorded();
+    ASSERT_EQ(writes.size(), 1);
+    const Write want = {
+        {VALVE, x::telem::UINT8_T, std::uint8_t{1}},
+        {PUMP, x::telem::INT16_T, std::int16_t{7}},
+    };
+    EXPECT_EQ(writes[0], want);
+}
+
+/// @brief a refused last command keeps the commands before it.
+TEST(WriteTaskCheck, RefusedLastCommandKeepsTheOthers) {
+    std::vector<x::telem::Frame> frames;
+    frames.push_back(frame_of(
+        std::pair{SETPOINT, x::telem::Series(2.5)},
+        std::pair{PUMP, x::telem::Series(1e6)}
+    ));
+    Harness h(std::move(frames));
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(h.warns({"channel pump_c"}), TIMEOUT, INTERVAL);
+    const auto writes = h.sink->recorded();
+    ASSERT_EQ(writes.size(), 1);
+    const Write want = {{SETPOINT, x::telem::FLOAT64_T, 2.5}};
+    EXPECT_EQ(writes[0], want);
+    for (const auto &v: h.states(PUMP_STATE))
+        EXPECT_EQ(x::telem::cast<std::int16_t>(v), 0);
+}
+
+/// @brief a frame whose every command is refused skips the write, warns with each
+/// channel, and leaves the task running, so the next good command is written and
+/// clears the warning.
+TEST(WriteTaskCheck, AllRefusedSkipsTheWriteAndTheTaskRunsOn) {
+    std::vector<x::telem::Frame> frames;
+    frames.push_back(frame_of(
+        std::pair{VALVE, x::telem::Series(std::numeric_limits<double>::quiet_NaN())},
+        std::pair{PUMP, x::telem::Series(40000.0)}
+    ));
+    Harness h(std::move(frames));
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        h.warns({"channel valve_a", "channel pump_c", "40000"}),
+        TIMEOUT,
+        INTERVAL
+    );
+    EXPECT_TRUE(h.sink->recorded().empty());
+    for (const auto &v: h.states(PUMP_STATE))
+        EXPECT_EQ(x::telem::cast<std::int16_t>(v), 0);
+}
+
+/// @brief after a refused frame, a good command is written and the warning clears.
+TEST(WriteTaskCheck, GoodCommandAfterRefusedFrameClearsTheWarning) {
+    std::vector<x::telem::Frame> frames;
+    frames.push_back(frame_of(std::pair{PUMP, x::telem::Series(-40000.0)}));
+    frames.push_back(frame_of(std::pair{PUMP, x::telem::Series(std::uint64_t{12})}));
+    Harness h(std::move(frames));
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        [&] {
+            const auto s = h.latest();
+            return h.sink->recorded().size() == 1 && s.has_value() &&
+                   s->variant == synnax::status::VARIANT_SUCCESS && s->details.running;
+        }(),
+        TIMEOUT,
+        INTERVAL
+    );
+    const auto writes = h.sink->recorded();
+    const Write want = {{PUMP, x::telem::INT16_T, std::int16_t{12}}};
+    EXPECT_EQ(writes[0], want);
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        [&] {
+            const auto states = h.states(PUMP_STATE);
+            return !states.empty() && x::telem::cast<std::int16_t>(states.back()) == 12;
+        }(),
+        TIMEOUT,
+        INTERVAL
+    );
+}
+}

@@ -73,6 +73,7 @@ cc_test(
         "alignment_test.cpp",
         "clock_skew_test.cpp",
         "code_test.cpp",
+        "convert_check_test.cpp",
         "convert_test.cpp",
         "data_type_test.cpp",
         "frame_test.cpp",
