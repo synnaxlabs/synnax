@@ -1,0 +1,50 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+#include <memory>
+
+#include "gtest/gtest.h"
+
+#include "client/cpp/testutil/testutil.h"
+#include "x/cpp/errors/errors.h"
+#include "x/cpp/testutil/testutil.h"
+
+#include "driver/pipeline/acquisition.h"
+
+namespace driver::pipeline {
+/// @brief it should return UNAUTHORIZED from a commit that lacks control of a channel,
+/// and NIL from one that has control.
+TEST(SynnaxWriter, CommitReportsALackOfControl) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto [index, data] = create_indexed_pair(*client);
+    SynnaxWriterFactory factory(client);
+    const auto start = x::telem::TimeStamp::now();
+    synnax::framer::WriterConfig cfg;
+    cfg.channels = {index.key, data.key};
+    cfg.start = start;
+    cfg.err_on_unauthorized = false;
+    cfg.authorities = {200};
+    cfg.subject = {.key = "high", .name = "high"};
+    auto [high, high_err] = factory.open_writer(cfg, nullptr);
+    ASSERT_NIL(high_err);
+    cfg.authorities = {100};
+    cfg.subject = {.key = "low", .name = "low"};
+    auto [low, low_err] = factory.open_writer(cfg, nullptr);
+    ASSERT_NIL(low_err);
+    x::telem::Frame fr(2);
+    fr.emplace(index.key, x::telem::Series(start));
+    fr.emplace(data.key, x::telem::Series(1.5f));
+    ASSERT_NIL(low->write(fr));
+    ASSERT_OCCURRED_AS(low->commit(), x::errors::UNAUTHORIZED);
+    ASSERT_NIL(high->write(fr));
+    ASSERT_NIL(high->commit());
+    ASSERT_NIL(low->close());
+    ASSERT_NIL(high->close());
+}
+}

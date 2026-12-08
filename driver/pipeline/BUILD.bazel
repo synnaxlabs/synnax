@@ -38,6 +38,19 @@ cc_library(
 )
 
 cc_test(
+    name = "pipeline_core_test",
+    srcs = ["acquisition_core_test.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        "//client/cpp/testutil",
+        "//driver/pipeline",
+        "//x/cpp/errors",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "pipeline_test",
     srcs = [
         "acquisition_test.cpp",
