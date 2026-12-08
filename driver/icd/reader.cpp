@@ -436,7 +436,7 @@ std::pair<std::optional<std::size_t>, x::errors::Error> Reader::read(
     const std::uint32_t id,
     const bool extended,
     const std::span<const std::uint8_t> payload,
-    const x::telem::TimeStamp received,
+    const x::telem::Timestamp received,
     x::telem::Frame &fr,
     const std::size_t cap,
     const bool nan_filled
@@ -459,7 +459,7 @@ std::pair<std::optional<std::size_t>, x::errors::Error> Reader::read(
 
 void Reader::add(
     const std::size_t msg,
-    const x::telem::TimeStamp received,
+    const x::telem::Timestamp received,
     x::telem::Frame &fr,
     const std::size_t cap,
     const bool nan_filled

@@ -92,7 +92,7 @@ private:
     /// @brief adds to fr the samples of the last decode of message msg, as read does.
     void
     add(std::size_t msg,
-        x::telem::TimeStamp received,
+        x::telem::Timestamp received,
         x::telem::Frame &fr,
         std::size_t cap,
         bool nan_filled);
@@ -174,7 +174,7 @@ public:
         std::uint32_t id,
         bool extended,
         std::span<const std::uint8_t> payload,
-        x::telem::TimeStamp received,
+        x::telem::Timestamp received,
         x::telem::Frame &fr,
         std::size_t cap = 1,
         bool nan_filled = false
