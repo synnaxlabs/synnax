@@ -1883,6 +1883,30 @@ var _ = Describe("Channel", func() {
 			)
 
 			It(
+				"Should pair a stored session with its own stretch after a skipped session",
+				func(ctx SpecContext) {
+					src := newSource("s0", 10)
+					writeData(10, 99, 1, 100, st(3, 0))
+					expectFire(ctx, src, 1)
+					channelState.ClearReads()
+					writeData(12, 99, 9, 200, st(4, 0))
+					writeData(10, 99, 2, 300, st(telem.LeadingDomain, 0))
+					expectFire(ctx, src, 2)
+					for i := range uint32(2) {
+						writeData(
+							10,
+							99,
+							float32(3+i),
+							telem.TimeStamp(400+i),
+							st(5, i),
+						)
+						expectFire(ctx, src, float32(3+i))
+						Expect(emittedTS("s0")).To(Equal(telem.TimeStamp(400 + i)))
+					}
+				},
+			)
+
+			It(
 				"Should fire on a later series of a lower stretch after a Reset",
 				func(ctx SpecContext) {
 					src := newSource("s0", 30)
