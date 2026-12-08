@@ -61,15 +61,14 @@ func (c ServiceConfig) Validate() error {
 	return v.Error()
 }
 
-// Service is the core authentication service for the Synnax API.
+// Service is the API that creates, changes, retrieves, and deletes users.
 type Service struct {
 	db       *gorp.DB
 	access   *rbac.Service
 	internal *user.Service
 }
 
-// NewService creates a new Service that allows for registering, updating, and removing
-// users.
+// NewService opens a Service with the given configurations.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
