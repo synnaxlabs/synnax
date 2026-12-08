@@ -56,6 +56,12 @@ fn statements(manifest: &Value, signature: &str) -> String {
         .join("\n")
 }
 
+/// Returns true when the manifest of update has an ML-DSA statement for its file.
+#[cfg(not(feature = "desktop"))]
+pub fn ml_dsa_signed(update: &Update) -> bool {
+    !statements(&update.raw_json, &update.signature).is_empty()
+}
+
 /// Checks the ML-DSA half of the signature of bytes, the file of update.
 fn verify(update: &Update, bytes: &[u8]) -> Result<(), statement::Error> {
     let name = update
@@ -288,6 +294,17 @@ mod tests {
                 json!({"event": "Finished"}),
             ]
         );
+    }
+
+    #[test]
+    #[cfg(not(feature = "desktop"))]
+    fn reports_whether_the_manifest_signs_the_file_with_ml_dsa() {
+        let console = Console::new();
+        let signed = console.update(&serve(SIGNED, Some("a.b.c")));
+        let unsigned = console.update(&serve(SIGNED, None));
+        let table = console.webview.resources_table();
+        assert!(ml_dsa_signed(&table.get::<Update>(signed).unwrap()));
+        assert!(!ml_dsa_signed(&table.get::<Update>(unsigned).unwrap()));
     }
 
     #[test]
