@@ -171,7 +171,6 @@ var _ = Describe("Service", func() {
 				done <- true
 			}()
 
-			// Wait for all goroutines
 			for range 3 {
 				Eventually(done, time.Second*5).Should(Receive())
 			}

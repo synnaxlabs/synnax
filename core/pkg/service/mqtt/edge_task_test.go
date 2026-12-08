@@ -592,7 +592,7 @@ var _ = Describe("Edge task", func() {
 		It("Should write the commands that it holds when the connection drops",
 			func(ctx SpecContext) {
 				_, cmdData := createIndexed(ctx, telem.Float64T)
-				start(ctx, edgeConfig(dev, commandTag(
+				_, t := start(ctx, edgeConfig(dev, commandTag(
 					createVirtual(ctx, telem.Float64T), cmdData[0],
 				)))
 				values := make([]float64, 16)
@@ -608,6 +608,10 @@ var _ = Describe("Edge task", func() {
 				broker.stop()
 				Eventually(func() telem.Series { return stored(ctx, cmdData[0]) }).
 					Should(MatchSeriesData(telem.NewSeriesV(values...)))
+				// A stop that comes before the task sees the drop publishes an NDEATH
+				// on the dropped connection, which can hold the stop for the write
+				// timeout of the client.
+				expectStatus(ctx, t, status.VariantWarning, "broker is not connected")
 			},
 		)
 

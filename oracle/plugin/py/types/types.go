@@ -389,7 +389,7 @@ func extractResource(
 func processEnum(typ resolution.Type, data *templateData) enumData {
 	form, ok := typ.Form.(resolution.EnumForm)
 	if !ok {
-		return enumData{Name: typ.Name}
+		return enumData{Name: getPyName(typ)}
 	}
 	values := make([]enumValueData, 0, len(form.Values))
 	var literalValues []string
@@ -410,7 +410,7 @@ func processEnum(typ resolution.Type, data *templateData) enumData {
 		data.imports.addTyping("Literal")
 	}
 	return enumData{
-		Name:          typ.Name,
+		Name:          getPyName(typ),
 		Values:        values,
 		IsIntEnum:     form.IsIntEnum,
 		LiteralValues: strings.Join(literalValues, ", "),
@@ -506,7 +506,7 @@ func processTypeDef(
 	case resolution.DistinctForm:
 		data.imports.addTyping("TypeAlias")
 		return typeDefData{
-			Name:       typ.Name,
+			Name:       getPyName(typ),
 			BaseType:   typeDefBaseToPython(form.Base, table, data),
 			IsDistinct: false,
 		}, nil
@@ -516,20 +516,24 @@ func processTypeDef(
 		// status.Status[StatusDetails])
 		data.imports.addTyping("TypeAlias")
 		if err := declareTypeVars(
-			typ.Name,
+			getPyName(typ),
 			processTypeParams(form.TypeParams, table, data),
 			data,
 		); err != nil {
 			return typeDefData{}, err
 		}
 		return typeDefData{
-			Name:       typ.Name,
+			Name:       getPyName(typ),
 			BaseType:   typeRefToPythonAlias(form.Target, table, data),
 			IsDistinct: false,
 		}, nil
 	default:
 		data.imports.addTyping("TypeAlias")
-		return typeDefData{Name: typ.Name, BaseType: "Any", IsDistinct: false}, nil
+		return typeDefData{
+			Name:       getPyName(typ),
+			BaseType:   "Any",
+			IsDistinct: false,
+		}, nil
 	}
 }
 
@@ -627,9 +631,14 @@ func constraintToPython(
 				outputPath = resolved.Namespace
 			}
 			modulePath := toPythonModulePath(outputPath)
-			return addCrossNamespaceImport(resolved, modulePath, resolved.Name, data)
+			return addCrossNamespaceImport(
+				resolved,
+				modulePath,
+				getPyName(resolved),
+				data,
+			)
 		}
-		return resolved.Name
+		return getPyName(resolved)
 	}
 	// Handle structs
 	if _, isStruct := resolved.Form.(resolution.StructForm); isStruct {
@@ -639,9 +648,14 @@ func constraintToPython(
 				outputPath = resolved.Namespace
 			}
 			modulePath := toPythonModulePath(outputPath)
-			return addCrossNamespaceImport(resolved, modulePath, resolved.Name, data)
+			return addCrossNamespaceImport(
+				resolved,
+				modulePath,
+				getPyName(resolved),
+				data,
+			)
 		}
-		return resolved.Name
+		return getPyName(resolved)
 	}
 	data.imports.addTyping("Any")
 	return "Any"
@@ -674,9 +688,9 @@ func typeDefBaseToPython(
 			}
 			modulePath := toPythonModulePath(outputPath)
 			data.imports.addNamespace(ns, modulePath)
-			return fmt.Sprintf("%s.%s", ns, resolved.Name)
+			return fmt.Sprintf("%s.%s", ns, getPyName(resolved))
 		}
-		return resolved.Name
+		return getPyName(resolved)
 	}
 	data.imports.addTyping("Any")
 	return "Any"
@@ -1906,10 +1920,10 @@ func boundedArgToPython(
 		return pyType
 	}
 	data.imports.addTyping("Annotated")
-	data.imports.addPydantic("Field")
 	return fmt.Sprintf(
-		"Annotated[%s, Field(%s)]",
+		"Annotated[%s, %s(%s)]",
 		pyType,
+		data.imports.addField(),
 		strings.Join(constraints, ", "),
 	)
 }

@@ -14,11 +14,13 @@ namespace synnax::opcua::server {
 Client::Client(
     std::unique_ptr<CreateClient> create_client,
     std::unique_ptr<RetrieveClient> retrieve_client,
-    std::unique_ptr<DispatchClient> dispatch_client
+    std::unique_ptr<DispatchClient> dispatch_client,
+    std::unique_ptr<DeleteClient> delete_client
 ):
     create_client(std::move(create_client)),
     retrieve_client(std::move(retrieve_client)),
-    dispatch_client(std::move(dispatch_client)) {}
+    dispatch_client(std::move(dispatch_client)),
+    delete_client(std::move(delete_client)) {}
 
 x::errors::Error Client::create(Server &server) const {
     ::grpc::opcua_server::CreateRequest req;
@@ -86,5 +88,12 @@ std::pair<Server, x::errors::Error> Client::retrieve(
         ))
         return {Server{}, one_err};
     return {std::move(servers[0]), x::errors::NIL};
+}
+
+x::errors::Error Client::del(const std::vector<Key> &keys) const {
+    ::grpc::opcua_server::DeleteRequest req;
+    for (const auto &key: keys)
+        req.add_keys(key.to_string());
+    return this->delete_client->send("/opcua/server/delete", req).second;
 }
 }

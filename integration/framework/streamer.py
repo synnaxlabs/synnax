@@ -95,11 +95,11 @@ class Streamer:
         names = [channels] if isinstance(channels, str) else channels
 
         loop = sy.Loop(200 * sy.TimeSpan.MILLISECOND)
-        time_start = sy.TimeStamp.now()
+        time_start = sy.Timestamp.now()
         found = False
 
         while loop.wait():
-            elapsed = sy.TimeStamp.now() - time_start
+            elapsed = sy.Timestamp.now() - time_start
             if elapsed > timeout_span:
                 break
             try:

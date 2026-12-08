@@ -148,7 +148,7 @@ func checkLiveDrift(r *GateReport, env Env, chain versions.Chain, merged []byte)
 		),
 	}
 	if env.IncludeDiffs {
-		finding.Diff = unifiedDiff(filePath, string(merged), string(onDisk), 200)
+		finding.Diff = unifiedDiff(filePath, string(onDisk), string(merged), 200)
 	}
 	r.fail(finding)
 }

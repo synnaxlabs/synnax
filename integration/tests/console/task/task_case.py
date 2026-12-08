@@ -256,4 +256,12 @@ class ConsoleTaskCase(SimulatorCase, ConsoleCase):
                 keys.update(_keys_in(device.properties.get(group, {})))
         except sy.NotFoundError:
             pass
+        name = self.sim_classes[0].device_name
+        for server in self.client.opcua.servers.retrieve(name=[name]):
+            bindings = [*server.reads, *server.writes, *server.unresolved]
+            keys.update(b.channel for b in bindings)
+            keys.update(
+                b.index for b in bindings if isinstance(b, sy.opcua.server.Read)
+            )
+        self.delete_test_servers()
         delete_channels(self.client, list(keys))

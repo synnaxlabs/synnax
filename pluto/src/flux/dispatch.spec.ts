@@ -43,7 +43,10 @@ interface Harness {
 // Binds the production dispatch controller to a controllable network send,
 // exposed through the same Domain surface client.schematics implements.
 const createHarness = (send: SendFn): Harness => {
-  const docs = new query.Table<schematic.Key, schematic.Schematic>({ onError });
+  const docs = new query.Table<schematic.Key, schematic.Schematic>({
+    name: "schematics",
+    onError,
+  });
   const controller = new actions.Controller<
     schematic.Key,
     schematic.Schematic,

@@ -11,7 +11,6 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import type { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
@@ -41,10 +40,6 @@ const ZERO_VALUES: z.infer<typeof FORM_SCHEMA> = {
   host: "",
   port: 9090,
   secure: false,
-};
-
-const HOST_FIELD_PROPS: Partial<Input.TextProps> = {
-  placeholder: "localhost",
 };
 
 const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, void>) => {
@@ -94,12 +89,12 @@ const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, voi
               autoFocus: true,
               variant: "text",
               level: "h2",
-              placeholder: "Synnax Core",
+              placeholder: "Core name",
               grow: true,
             }}
           />
           <Flex.Box x align="stretch">
-            <Form.TextField path={path.host} grow inputProps={HOST_FIELD_PROPS} />
+            <Form.TextField path={path.host} grow />
             <Form.NumericField path={path.port} />
             <Form.CheckboxField path={path.secure} />
           </Flex.Box>
