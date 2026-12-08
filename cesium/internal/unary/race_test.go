@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -44,10 +43,8 @@ var _ = Describe("Unary racing", func() {
 					fs.Sub("data"),
 				)
 				indexDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        indexFS,
-					MetaCodec: json.Codec,
+					FS: indexFS,
 					Channel: channel.Channel{
-						Name:     "Anker",
 						Key:      indexKey,
 						IsIndex:  true,
 						DataType: telem.TimestampT,
@@ -56,10 +53,8 @@ var _ = Describe("Unary racing", func() {
 					Instrumentation: PanicLogger(),
 				}))
 				dataDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        dataFS,
-					MetaCodec: json.Codec,
+					FS: dataFS,
 					Channel: channel.Channel{
-						Name:     "Jimmy",
 						Key:      dataKey,
 						DataType: telem.Int64T,
 						Index:    indexKey,
@@ -124,16 +119,18 @@ var _ = Describe("Unary racing", func() {
 							defer GinkgoRecover()
 							defer wg.Done()
 							Expect(
-								dataDB.Delete(
+								deleteRange(
 									ctx,
+									dataDB,
 									(telem.TimeStamp(11+i) * telem.SecondTS).Range(
 										telem.TimeStamp(12+i)*telem.SecondTS,
 									),
 								),
 							).To(Succeed())
 							Expect(
-								dataDB.Delete(
+								deleteRange(
 									ctx,
+									dataDB,
 									(telem.TimeStamp(16+i) * telem.SecondTS).Range(
 										telem.TimeStamp(17+i)*telem.SecondTS,
 									),

@@ -16,6 +16,18 @@ import { createTestClient, createTestClientWithPolicy } from "@/testutil";
 
 const client = createTestClient();
 
+const createSymbol = async (): Promise<symbol.Symbol> => {
+  const symbolGroup = await client.groups.create({
+    name: "Test Symbols",
+    scope: "schematic_symbol",
+  });
+  return await client.schematics.symbols.create({
+    name: "test",
+    data: { drawing: { type: "svg", markup: "<svg></svg>" }, handles: [] },
+    group: symbolGroup.key,
+  });
+};
+
 describe("schematic_symbol", () => {
   describe("access control", () => {
     it("should deny access when no retrieve policy exists", async () => {
@@ -24,20 +36,7 @@ describe("schematic_symbol", () => {
         objects: [],
         actions: [],
       });
-      const symbolGroup = await client.groups.create({
-        name: "Test Symbols",
-        scope: "schematic_symbol",
-      });
-      const randomSymbol = await client.schematics.symbols.create({
-        name: "test",
-        data: {
-          svg: "<svg></svg>",
-          states: [],
-          handles: [],
-          variant: "sensor",
-        },
-        group: symbolGroup.key,
-      });
+      const randomSymbol = await createSymbol();
       await expect(
         userClient.schematics.symbols.retrieve(randomSymbol.key),
       ).rejects.toSatisfy(AccessDeniedError.matches);
@@ -49,20 +48,7 @@ describe("schematic_symbol", () => {
         objects: [symbol.resourceID("")],
         actions: ["retrieve"],
       });
-      const symbolGroup = await client.groups.create({
-        name: "Test Symbols",
-        scope: "schematic_symbol",
-      });
-      const randomSymbol = await client.schematics.symbols.create({
-        name: "test",
-        data: {
-          svg: "<svg></svg>",
-          states: [],
-          handles: [],
-          variant: "sensor",
-        },
-        group: symbolGroup.key,
-      });
+      const randomSymbol = await createSymbol();
       const retrieved = await userClient.schematics.symbols.retrieve(randomSymbol.key);
       expect(retrieved.key).toBe(randomSymbol.key);
       expect(retrieved.name).toBe(randomSymbol.name);
@@ -81,10 +67,8 @@ describe("schematic_symbol", () => {
       await userClient.schematics.symbols.create({
         name: "test",
         data: {
-          svg: "<svg></svg>",
-          states: [],
+          drawing: { type: "svg", markup: "<svg></svg>" },
           handles: [],
-          variant: "sensor",
         },
         group: symbolGroup.key,
       });
@@ -104,10 +88,8 @@ describe("schematic_symbol", () => {
         userClient.schematics.symbols.create({
           name: "test",
           data: {
-            svg: "<svg></svg>",
-            states: [],
+            drawing: { type: "svg", markup: "<svg></svg>" },
             handles: [],
-            variant: "sensor",
           },
           group: symbolGroup.key,
         }),
@@ -123,20 +105,7 @@ describe("schematic_symbol", () => {
         },
         { name: "test", objects: [group.TYPE_RESOURCE_ID], actions: ["update"] },
       ]);
-      const symbolGroup = await client.groups.create({
-        name: "Test Symbols",
-        scope: "schematic_symbol",
-      });
-      const randomSymbol = await client.schematics.symbols.create({
-        name: "test",
-        data: {
-          svg: "<svg></svg>",
-          states: [],
-          handles: [],
-          variant: "sensor",
-        },
-        group: symbolGroup.key,
-      });
+      const randomSymbol = await createSymbol();
       await userClient.schematics.symbols.delete(randomSymbol.key);
       await expect(
         userClient.schematics.symbols.retrieve(randomSymbol.key),
@@ -149,20 +118,7 @@ describe("schematic_symbol", () => {
         objects: [symbol.resourceID("")],
         actions: ["delete"],
       });
-      const symbolGroup = await client.groups.create({
-        name: "Test Symbols",
-        scope: "schematic_symbol",
-      });
-      const randomSymbol = await client.schematics.symbols.create({
-        name: "test",
-        data: {
-          svg: "<svg></svg>",
-          states: [],
-          handles: [],
-          variant: "sensor",
-        },
-        group: symbolGroup.key,
-      });
+      const randomSymbol = await createSymbol();
       await expect(
         userClient.schematics.symbols.delete(randomSymbol.key),
       ).rejects.toSatisfy(AccessDeniedError.matches);
@@ -174,20 +130,7 @@ describe("schematic_symbol", () => {
         objects: [symbol.resourceID("")],
         actions: [],
       });
-      const symbolGroup = await client.groups.create({
-        name: "Test Symbols",
-        scope: "schematic_symbol",
-      });
-      const randomSymbol = await client.schematics.symbols.create({
-        name: "test",
-        data: {
-          svg: "<svg></svg>",
-          states: [],
-          handles: [],
-          variant: "sensor",
-        },
-        group: symbolGroup.key,
-      });
+      const randomSymbol = await createSymbol();
       await expect(
         userClient.schematics.symbols.delete(randomSymbol.key),
       ).rejects.toSatisfy(AccessDeniedError.matches);

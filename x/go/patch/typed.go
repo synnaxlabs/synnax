@@ -13,18 +13,41 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"fmt"
 	"math"
 	"slices"
 	"unicode/utf8"
 
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 )
 
 // maxGuards bounds the guards of an action, as a Cursor tracks them in one word.
 const maxGuards = 64
+
+// patcher is a pointer to a typed document whose Patch method applies the action that
+// a cursor walks.
+type patcher[T any] interface {
+	*T
+	Patch(c Cursor) error
+}
+
+// Apply returns doc with a applied, through the Patch method of the document. It
+// returns the zero T and the error of Begin or of Patch when either fails.
+func Apply[T any, P patcher[T], A Action](doc T, a A) (T, error) {
+	c, err := Begin(a)
+	if err == nil {
+		err = P(&doc).Patch(c)
+	}
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+	return doc, nil
+}
 
 // Begin returns the cursor at the start of the action's path, for the Patch method of a
 // typed document. It returns an error wrapping validate.ErrValidation for an empty
@@ -248,8 +271,10 @@ func whole[T any](dst *T, c Cursor) error {
 		return decode(dst, c)
 	case kindRemove:
 		return zero(dst, c)
-	default:
+	case kindInsert, kindMove:
 		return c.notList()
+	default:
+		panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 	}
 }
 
@@ -290,8 +315,10 @@ func optional[T any](dst **T, c Cursor) error {
 	case kindRemove:
 		*dst = nil
 		return nil
-	default:
+	case kindInsert, kindMove:
 		return c.notList()
+	default:
+		panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 	}
 }
 
@@ -363,7 +390,8 @@ func sameJSON(v any, b []byte) bool {
 }
 
 // missingFrom returns the path of a member that the JSON form of v holds and the object
-// b lacks, or nil when b holds every member.
+// b lacks, or nil when b holds every member. A v whose JSON form is not an object, such
+// as a color that writes a hex string, has no members to lack.
 func missingFrom(v any, b []byte) ([]string, error) {
 	var got, want map[string]any
 	if err := json.Unmarshal(b, &got); err != nil {
@@ -372,6 +400,9 @@ func missingFrom(v any, b []byte) ([]string, error) {
 	encoded, err := json.Marshal(v)
 	if err != nil {
 		return nil, err
+	}
+	if encoded[0] != '{' {
+		return nil, nil
 	}
 	if err = json.Unmarshal(encoded, &want); err != nil {
 		return nil, err
@@ -401,7 +432,7 @@ func setExact[T any](dst *T, v any) bool {
 		return ok
 	case *float64:
 		f, ok := v.(float64)
-		if ok = ok && !math.IsInf(f, 0) && !math.IsNaN(f); ok {
+		if ok = ok && xmath.Finite(f); ok {
 			*d = f
 		}
 		return ok

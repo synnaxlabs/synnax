@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Locator } from "playwright";
+import type { Locator } from "playwright";
 
 import { capture, fixtures } from "@/index";
 
@@ -114,7 +114,7 @@ export const createStand = async (
   let ready = false;
   try {
     const { page } = session;
-    await capture.login(session);
+    await capture.logIn(session);
     if (name !== NEW_PANEL) await renamePanel(session, NEW_PANEL, name);
 
     await capture.createComponent(session, "Line plot");

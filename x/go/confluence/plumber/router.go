@@ -15,7 +15,7 @@ import (
 	cfs "github.com/synnaxlabs/x/confluence"
 )
 
-// Stitch is the method a Router  uses to stitch together the segments specified in its
+// Stitch is the method a router uses to stitch together the segments specified in its
 // route.
 type Stitch byte
 
@@ -31,12 +31,6 @@ const (
 	StitchConvergent
 )
 
-type Router[V cfs.Value] interface {
-	Route(p *Pipeline) error
-	PreRoute(p *Pipeline) func() error
-	capacity() int
-}
-
 type UnaryRouter[V cfs.Value] struct {
 	SourceTarget address.Address
 	SinkTarget   address.Address
@@ -51,11 +45,14 @@ func (u UnaryRouter[V]) MustRoute(p *Pipeline) {
 	lo.Must0(u.Route(p))
 }
 
-func (p *Pipeline) MustConnect[V cfs.Value](source, sink address.Address, cap int) {
+func (p *Pipeline) MustConnect[V cfs.Value](
+	source, sink address.Address,
+	capacity int,
+) {
 	UnaryRouter[V]{
 		SourceTarget: source,
 		SinkTarget:   sink,
-		Capacity:     cap,
+		Capacity:     capacity,
 	}.MustRoute(p)
 }
 
@@ -74,8 +71,9 @@ func (m MultiRouter[V]) Route(p *Pipeline) error {
 		return m.weave(p)
 	case StitchConvergent:
 		return m.convergent(p)
+	default:
+		panic("[confluence.Router] - invalid stitch provided")
 	}
-	panic("[confluence.Router] - invalid stitch provided")
 }
 
 func (m MultiRouter[V]) MustRoute(p *Pipeline) {

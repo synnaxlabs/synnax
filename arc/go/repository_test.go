@@ -12,7 +12,6 @@ package arc_test
 import (
 	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -20,11 +19,13 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/symbol"
+	symboltestutil "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-const repositoryRoot = "../.."
+// repository is the root of the monorepo.
+var repository = os.DirFS("../..")
 
 // repositoryChannels holds the channels that the .arc files in the repository use. A
 // new file that uses a new channel adds it here.
@@ -55,18 +56,19 @@ var repositoryChannels = map[string]types.Type{
 
 func findRepositoryPrograms() ([]string, error) {
 	var paths []string
-	err := filepath.WalkDir(
-		repositoryRoot,
+	err := fs.WalkDir(
+		repository,
+		".",
 		func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
 			name := d.Name()
-			if d.IsDir() && path != repositoryRoot &&
+			if d.IsDir() && path != "." &&
 				(strings.HasPrefix(name, ".") || name == "node_modules") {
-				return filepath.SkipDir
+				return fs.SkipDir
 			}
-			if !d.IsDir() && filepath.Ext(name) == ".arc" {
+			if !d.IsDir() && strings.HasSuffix(name, ".arc") {
 				paths = append(paths, path)
 			}
 			return nil
@@ -79,10 +81,10 @@ func findRepositoryPrograms() ([]string, error) {
 }
 
 func newRepositoryRoot() *symbol.Symbol {
-	channels := make([]*symbol.Symbol, 0, len(repositoryChannels))
+	channels := make([]symbol.Symbol, 0, len(repositoryChannels))
 	id := 1
 	for name, t := range repositoryChannels {
-		channels = append(channels, &symbol.Symbol{
+		channels = append(channels, symbol.Symbol{
 			Name: name,
 			Kind: symbol.KindChannel,
 			Type: types.Chan(t),
@@ -90,7 +92,7 @@ func newRepositoryRoot() *symbol.Symbol {
 		})
 		id++
 	}
-	return arc.NewRoot(nil, channels...)
+	return symboltestutil.NewRoot(nil, channels...)
 }
 
 var _ = Describe("Repository programs", func() {
@@ -101,7 +103,7 @@ var _ = Describe("Repository programs", func() {
 	DescribeTable(
 		"should compile",
 		func(ctx SpecContext, path string) {
-			raw := string(MustSucceed(os.ReadFile(path)))
+			raw := string(MustSucceed(fs.ReadFile(repository, path)))
 			MustSucceed(arc.CompileText(ctx, arc.Text{Raw: raw}, newRepositoryRoot()))
 		},
 		lo.Map(paths, func(path string, _ int) TableEntry { return Entry(path, path) }),

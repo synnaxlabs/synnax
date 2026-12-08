@@ -1,0 +1,66 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/rack/v3"
+import "schemas/synnax/versions/status/v2"
+import "schemas/x/versions/net/v0"
+
+Key = uuid {
+    @doc value "uniquely identifies a UDP socket."
+}
+
+StatusDetails struct {
+    rack   rack.Key {
+        @doc value "is the key of the rack the socket belongs to."
+    }
+    socket Key      {
+        @doc value "is the key of the socket."
+    }
+
+    @doc value "identifies the socket and rack that a status pertains to."
+}
+
+Status = status.Status<StatusDetails> {
+    @doc value "is the status of a socket."
+}
+
+Socket struct {
+    key    Key = create {
+        @doc value "uniquely identifies the socket."
+        @key
+    }
+    rack   rack.Key        {
+        @doc value "is the key of the rack whose Driver opens the socket."
+    }
+    name   string          {
+        @doc value "is a human-readable name for the socket."
+    }
+    local  net.BindAddress = {} {
+        @doc value """
+            is the local address and port to bind. An absent port is valid only on a
+            socket with a remote.
+        """
+    }
+    remote net.Endpoint?   {
+        @doc value """
+            is where the socket sends datagrams, and the only host it receives from.
+            Absent when the socket only receives.
+        """
+    }
+    status Status?         {
+        @doc value  "is the current status of the socket."
+        @go marshal omit
+    }
+
+    @doc value     "is a UDP socket that a rack's Driver opens."
+    @go entry      "udp_socket"
+    @go marshal
+    @go migrate
+    @resource type "udp_socket"
+}

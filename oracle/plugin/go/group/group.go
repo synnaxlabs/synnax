@@ -27,12 +27,12 @@ import (
 
 // Options configures the go/group plugin.
 type Options struct {
-	// FileNamePattern is the basename written next to the group record.
-	FileNamePattern string
+	// FilenamePattern is the basename written next to the group record.
+	FilenamePattern string
 }
 
 // DefaultOptions returns the default plugin options.
-func DefaultOptions() Options { return Options{FileNamePattern: "members.gen.go"} }
+func DefaultOptions() Options { return Options{FilenamePattern: "members.gen.go"} }
 
 // Plugin generates the Go table of group members.
 type Plugin struct {
@@ -81,13 +81,14 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	}
 	td.Enum = qualifier + naming.GetGoName(data.Enum)
 	constant := func(v resolution.EnumValue) string {
-		return td.Enum + naming.ToPascalCase(v.Name)
+		return td.Enum + naming.GetEnumValueName(v)
 	}
 	for _, m := range data.Members {
 		td.Members = append(td.Members, memberData{
-			Type:   constant(m.Type),
-			Scope:  constant(m.Scope),
-			Pinned: m.Pinned,
+			Type:       constant(m.Type),
+			Scope:      constant(m.Scope),
+			Pinned:     m.Pinned,
+			Namespaced: m.Namespaced,
 		})
 	}
 	var buf bytes.Buffer
@@ -95,7 +96,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		return nil, err
 	}
 	resp.Files = append(resp.Files, plugin.File{
-		Path:    outputPath + "/" + p.Options.FileNamePattern,
+		Path:    outputPath + "/" + p.Options.FilenamePattern,
 		Content: buf.Bytes(),
 	})
 	return resp, nil
@@ -118,6 +119,8 @@ type memberData struct {
 	Scope string
 	// Pinned is true when the top parent of the group must be the record's holder.
 	Pinned bool
+	// Namespaced is true when the names in one group are unique.
+	Namespaced bool
 }
 
 var fileTemplate = template.Must(
@@ -144,12 +147,17 @@ type memberRule struct {
 	// pinned is true when the top parent of the group must be the record's holder, or
 	// none when the record has no holder.
 	pinned bool
+	// namespaced is true when the names of the records and the groups in one group are
+	// unique.
+	namespaced bool
 }
 
 // memberRules holds the rule of each type that can sit in a group.
 var memberRules = map[{{.Enum}}]memberRule{
 {{- range .Members}}
-	{{.Type}}: {scope: {{.Scope}}{{if .Pinned}}, pinned: true{{end}}},
+	{{.Type}}: {scope: {{.Scope}}
+{{- if .Pinned}}, pinned: true{{end}}
+{{- if .Namespaced}}, namespaced: true{{end}}},
 {{- end}}
 }
 `),

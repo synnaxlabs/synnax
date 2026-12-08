@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
-import "schemas/synnax/device"
+import "schemas/synnax/opcua_server"
 import "schemas/synnax/task"
 import "schemas/x/telem"
 
@@ -46,6 +46,7 @@ BaseChannel struct {
 ReadChannel struct extends BaseChannel {
     channel  channel.Key = 0 {
         @doc value     "is the Synnax channel that samples are written to."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -66,6 +67,7 @@ ReadChannel struct extends BaseChannel {
 WriteChannel struct extends BaseChannel {
     cmd_channel channel.Key = 0 {
         @doc value     "is the Synnax channel commands are read from."
+        @ref direction read
         @ref kind      use
         @ref on_delete restrict
     }
@@ -75,23 +77,23 @@ WriteChannel struct extends BaseChannel {
 }
 
 ReadConfig struct extends task.ReadConfig {
-    sample_rate      telem.Rate = 50 {
+    sample_rate      telem.Rate = 50Hz {
         @doc value "is the per-channel hardware sample rate, in Hertz."
         @ts type   "number"
     }
-    stream_rate      telem.Rate = 25 {
+    stream_rate      telem.Rate = 25Hz {
         @doc value "is the rate at which samples are streamed to Synnax, in Hertz."
         @ts type   "number"
     }
-    device           device.Key = "" {
-        @doc value     "is the key of the device representing the OPC UA server."
+    device           opcua_server.Key? {
+        @doc value     "is the key of the OPC UA server the task reads from, if any."
         @ref kind      use
         @ref on_delete restrict
     }
     sampling         Sampling = unary {
         @doc value "is how the task samples each node."
     }
-    channels         ReadChannel[] {
+    channels         ReadChannel[]     {
         @doc value "are the OPC UA nodes the task acquires."
     }
     nan_fill_enabled bool = false {
@@ -102,6 +104,7 @@ ReadConfig struct extends task.ReadConfig {
     }
 
     @doc value           "configures an OPC UA read task."
+    @go entry            "opc_read_config"
     @go imex             body
     @go marshal
     @go migrate
@@ -109,12 +112,18 @@ ReadConfig struct extends task.ReadConfig {
     @retrieve references
 }
 
-WriteConfig struct extends task.WriteConfig {
-    channels WriteChannel[] {
+WriteConfig struct extends task.PersistConfig {
+    device   opcua_server.Key? {
+        @doc value     "is the key of the OPC UA server the task writes to, if any."
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    channels WriteChannel[]    {
         @doc value "are the OPC UA nodes the task drives."
     }
 
     @doc value           "configures an OPC UA write task."
+    @go entry            "opc_write_config"
     @go imex             body
     @go marshal
     @go migrate
@@ -124,6 +133,7 @@ WriteConfig struct extends task.WriteConfig {
 
 ScanConfig struct extends task.ScanConfig {
     @doc value  "configures an OPC UA scan task."
+    @go entry   "opc_scan_config"
     @go imex    body
     @go marshal
     @go migrate
@@ -136,8 +146,7 @@ Sampling union on type {
     }
     array {
         size uint32 = 1 {
-            @doc value    "is the number of samples in each array the node returns."
-            @validate min 1
+            @doc value "is the number of samples in each array the node returns."
         }
 
         @doc value "reads an array of samples from each node on each read."

@@ -11,18 +11,22 @@ package channel
 
 import (
 	"context"
-	"slices"
 	"sync"
+	"sync/atomic"
+	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/diagnostics"
@@ -45,11 +49,19 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
 	alamos.Instrumentation
-	// Channel is the distribution-layer channel service the service drives to assign
-	// local keys and create, rename, and delete storage channels.
+	// Channel is the distribution-layer channel allocator, which assigns local keys.
 	//
 	// [REQUIRED]
 	Channel *channel.Service
+	// TS is the time-series database that holds the storage channels.
+	//
+	// [REQUIRED]
+	TS *cesium.DB
+	// Framer claims the leased virtual channels of a delete, so that no writer holds
+	// them while they go. OpenService registers the Service as its channel resolver.
+	//
+	// [REQUIRED]
+	Framer *framer.Service
 	// DB is the metadata database backing the channel table.
 	//
 	// [REQUIRED]
@@ -58,7 +70,7 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	HostKey node.Key
-	// Limit enforces the cap on external (non-internal, non-virtual) channels.
+	// Limit enforces the cap on external (not built-in, not virtual) channels.
 	//
 	// [OPTIONAL] - Defaults to no cap.
 	Limit LimitChecker
@@ -66,11 +78,22 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
+	// Group is the service of the channel folders. Declare renames a folder that holds
+	// the name of a built-in channel through it.
+	//
+	// [REQUIRED]
+	Group *group.Service
 	// ValidateNames sets whether to validate channel names during creation and
-	// renaming.
+	// renaming. A Core that does not still refuses a name that holds a '.' or invalid
+	// UTF-8.
 	//
 	// [OPTIONAL] - Defaults to true.
 	ValidateNames *bool
+	// Retargets reports whether a heal moves the links of a reference to a channel
+	// from the deleted channel of a tombstone onto the channel that takes its path.
+	//
+	// [OPTIONAL] - Defaults to moving no link.
+	Retargets func(gorp.ReferenceID) bool
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -79,10 +102,13 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 func (c ServiceConfig) Validate() error {
 	v := validate.New("service.channel")
 	v.NotNil("channel", c.Channel)
+	v.NotNil("ts", c.TS)
+	v.NotNil("framer", c.Framer)
 	v.NotNil("db", c.DB)
 	v.NonZero("host_key", c.HostKey)
 	v.NotNil("limit", c.Limit)
 	v.NotNil("status", c.Status)
+	v.NotNil("group", c.Group)
 	v.NotNil("validate_names", c.ValidateNames)
 	return v.Error()
 }
@@ -91,38 +117,60 @@ func (c ServiceConfig) Validate() error {
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.TS = override.Nil(c.TS, other.TS)
+	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.HostKey = override.Numeric(c.HostKey, other.HostKey)
 	c.Limit = override.Nil(c.Limit, other.Limit)
 	c.Status = override.Nil(c.Status, other.Status)
+	c.Group = override.Nil(c.Group, other.Group)
 	c.ValidateNames = override.Nil(c.ValidateNames, other.ValidateNames)
+	c.Retargets = override.Nil(c.Retargets, other.Retargets)
 	return c
 }
 
 // Service is the top-level channel service. It owns the channel metadata table,
-// retrieval, search integration, and the create/delete/rename orchestration, driving
-// the distribution-layer allocator for key assignment and storage. It also infers
-// DataTypes for calculated channels on write.
+// retrieval, search integration, and the create/delete/rename orchestration. It takes
+// keys from the distribution-layer allocator and creates and deletes the storage
+// channels. It also infers DataTypes for calculated channels on write.
 type Service struct {
-	cfg     ServiceConfig
-	db      *gorp.DB
-	closer  io.MultiCloser
-	table   *gorp.Table[Key, Channel]
-	indexes indexes
-	index   *gorp.KeyReference[Key, Channel, Key]
-	state   *actions.State[Key, Action]
-	// renames holds the renames of each transaction. The hook of the last one sends all
-	// of them to storage in one call.
-	renames *gorp.Attachment[rename]
-	mu      struct {
+	cfg    ServiceConfig
+	db     *gorp.DB
+	closer io.MultiCloser
+	drops  *drops
+	table  *gorp.Table[Key, Channel]
+	// pendingDrops holds the channel deletes whose storage drop has not finished.
+	pendingDrops *gorp.Table[uuid.UUID, PendingDrop]
+	indexes      indexes
+	names        *gorp.UniqueIndex[Key, Channel, string]
+	index        *gorp.KeyReference[Key, Channel, Key]
+	state        *actions.State[Key, Action]
+	// builtins holds the keys that Writer.Declare declared. A Declare adds its key
+	// before its commit and takes it out again when the commit fails. Each change
+	// replaces the set under mu, so a read takes no lock.
+	builtins atomic.Pointer[builtinSet]
+	// builtinFilters holds the filters of MatchBuiltin.
+	builtinFilters builtinFilters
+	// tombstones holds the paths of deleted channels that a display still holds.
+	tombstones *tombstones
+	// healing is true once Heal runs, so each create heals at once.
+	healing atomic.Bool
+	// overLimit is true while the status of ReportLimit is raised.
+	overLimit atomic.Bool
+	mu        struct {
 		sync.RWMutex
-		// externalNonVirtualSet holds the keys of external (non-internal, non-virtual)
-		// channels, which count toward the channel limit.
+		// externalNonVirtualSet holds the keys of the non-virtual channels that are not
+		// built-in, which count toward the channel limit. It never holds fewer keys
+		// than the committed channels. A write adds keys under the write lock of the DB
+		// and takes them out again when its commit fails. A write removes keys only
+		// after its commit.
 		externalNonVirtualSet set.Integer[Key]
 	}
 }
 
-// OpenService opens a channel service using the provided configuration(s).
+// OpenService opens a channel service using the provided configuration(s). It registers
+// the service as the channel resolver of cfg.Framer, which uses it for the records of
+// free and virtual channels.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{
 		ValidateNames: new(true),
@@ -135,49 +183,85 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		cfg:     cfg,
 		db:      cfg.DB,
 		indexes: newIndexes(),
+		names:   newNameIndex(),
 		index:   indexReference(),
 		state:   actions.NewState[Key, Action](cfg.DB),
-		renames: gorp.NewAttachment[rename](),
 	}
+	s.builtins.Store(&builtinSet{})
+	s.builtinFilters = newBuiltinFilters(&s.builtins)
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Channel]{
-		DB:   cfg.DB,
-		Name: tableName,
-		Migrations: append(
-			slices.Clone(versions.Migrations),
-			gorp.DanglingMigration("v61_dangling_references"),
-		),
-		Indexes:         s.indexes.all(),
-		References:      append(s.indexes.references(), s.index),
-		Instrumentation: cfg.Instrumentation,
-	}); !ok(err, s.table) {
+	if s.table, err = s.openTable(ctx); !ok(err, s.table) {
 		return nil, err
 	}
-	// Seed the external/non-virtual key set by scanning the table once at startup. This
-	// is the only call site that unavoidably walks the table — there is no index for
-	// (Internal, Virtual) and the cost is bounded by how many channels the Core has
-	// accumulated.
+	if s.pendingDrops, err = gorp.OpenTable(
+		ctx,
+		gorp.TableConfig[uuid.UUID, PendingDrop]{
+			DB:              cfg.DB,
+			Instrumentation: cfg.Instrumentation,
+		},
+	); !ok(err, s.pendingDrops) {
+		return nil, err
+	}
+	if err = s.checkStorage(ctx); !ok(err, nil) {
+		return nil, err
+	}
+	s.drops = openDrops(cfg.Instrumentation, s.deleteStorage)
+	ok(nil, s.drops)
+	if s.tombstones, err = openTombstones(
+		ctx,
+		cfg.DB,
+		cfg.Instrumentation,
+	); err != nil || !ok(nil, s.tombstones.table) {
+		return nil, err
+	}
+	// The channel limit counts each non-virtual channel. Declare takes the built-ins
+	// out after the scan. This is the only walk of the table: no index holds Virtual.
 	var externalNonVirtualChannels []Channel
 	if err = s.table.NewRetrieve().
 		Where(gorp.Match(func(_ gorp.Context, c *Channel) (bool, error) {
-			return !c.Internal && !c.Virtual, nil
+			return !c.Virtual, nil
 		})).
 		Entries(&externalNonVirtualChannels).
 		Exec(ctx, cfg.DB); !ok(err, nil) {
 		return nil, err
 	}
 	s.mu.externalNonVirtualSet.Insert(KeysFromChannels(externalNonVirtualChannels)...)
+	cfg.Framer.SetChannelResolver(distributionResolver{svc: s})
 	return s, nil
 }
 
-// newRetrieve returns a Retrieve without the channel limit validator. The create,
-// delete, and rename paths use it because they hold the lock validateChannels blocks
-// on, and they check the limit at commit time.
-func (s *Service) newRetrieve() Retrieve {
+// openTable opens the channel table with its migrations, indexes, and references.
+func (s *Service) openTable(ctx context.Context) (*gorp.Table[Key, Channel], error) {
+	return gorp.OpenTable(ctx, gorp.TableConfig[Key, Channel]{
+		DB:   s.cfg.DB,
+		Name: tableName,
+		Migrations: append(
+			versions.NewMigrations(
+				s.cfg.HostKey,
+				parser.Config{AllowDashedNames: !*s.cfg.ValidateNames},
+			),
+			gorp.DanglingMigration("v61_dangling_references"),
+		),
+		// The name index runs first, so a clash of two channels names the rule that
+		// holds across the Core.
+		Indexes: append(
+			[]gorp.Index[Key, Channel]{s.names},
+			s.indexes.all()...,
+		),
+		References:      append(s.indexes.references(), s.index),
+		Issued:          s.cfg.Channel.Issued,
+		Instrumentation: s.cfg.Instrumentation,
+	})
+}
+
+// NewRetrieve opens a retrieve query for channels.
+func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{
 		gorp:    s.table.NewRetrieve(),
 		indexes: s.indexes,
+		folders: &folderAccess{},
+		builtin: &s.builtinFilters,
 	}
 }
 
@@ -187,51 +271,37 @@ func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, Channel]] {
 }
 
 // Changes returns the changes that c made to channels.
-func (s *Service) Changes(
-	ctx context.Context,
-	c gorp.Commit,
-) gorp.TxReader[Key, Channel] {
-	return s.table.Changes(ctx, c)
+func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Channel] {
+	return s.table.Changes(c)
 }
 
-// NewRetrieve opens a retrieve query that fails when a retrieved external channel is
-// past the channel limit.
-func (s *Service) NewRetrieve() Retrieve {
-	r := s.newRetrieve()
-	r.gorp = r.gorp.Validate(s.validateChannels)
-	return r
+// CountLimited returns how many channels count against the license channel limit (not
+// built-in, not virtual).
+func (s *Service) CountLimited() uint32 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return uint32(s.mu.externalNonVirtualSet.Size())
 }
 
 // Close releases the resources held by the Service.
 func (s *Service) Close() error { return s.closer.Close() }
 
-// validateChannels fails a NewRetrieve query when a retrieved external non-virtual
-// channel is past the channel limit.
-func (s *Service) validateChannels(_ gorp.Context, channels []Channel) error {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for _, ch := range channels {
-		key := ch.Key()
-		if !s.mu.externalNonVirtualSet.Contains(key) {
-			continue
-		}
-		channelNumber := s.mu.externalNonVirtualSet.NumLessThan(key) + 1
-		if err := s.cfg.Limit(types.Uint20(channelNumber)); err != nil {
-			return err
-		}
-	}
-	return nil
+// NewArcSymbolResolver returns a resolver that maps channels to Arc symbols by path,
+// name, or key, for analyzing and compiling Arc expressions such as calculated
+// channels. The resolver looks up channels in snap.
+func (s *Service) NewArcSymbolResolver(snap gorp.Snapshot) arc.SymbolResolver {
+	return &symbolResolver{svc: s, snap: snap}
 }
 
-// NewArcSymbolResolver returns a resolver that maps channels to Arc symbols by name or
-// numeric key, for analyzing and compiling Arc expressions such as calculated channels.
-// The resolver looks up channels in snap and sees only the channels that every filter
-// matches.
-func (s *Service) NewArcSymbolResolver(
+// NewSubjectResolver returns a resolver like NewArcSymbolResolver that sees only the
+// channels that a subject can retrieve. A name or a key finds a channel in any folder,
+// and a path passes only folders that the subject can retrieve. access returns whether
+// the subject can retrieve a record, and the resolver calls it at each lookup.
+func (s *Service) NewSubjectResolver(
 	snap gorp.Snapshot,
-	filters ...Filter,
+	access func(context.Context) (func(resource.ID) bool, error),
 ) arc.SymbolResolver {
-	return &symbolResolver{svc: s, snap: snap, filters: filters}
+	return &symbolResolver{svc: s, snap: snap, access: access}
 }
 
 // CalculationInputs returns the stored channels that the calculated channels among
@@ -261,21 +331,9 @@ func (s *Service) CalculationInputs(
 	for len(channels) > 0 {
 		var next Keys
 		for _, ch := range channels {
-			if !ch.IsCalculated() {
-				continue
-			}
-			result, err := analyzer.Analyze(ctx, ch)
-			if errors.As(err, new(*diagnostics.Diagnostics)) {
-				continue
-			}
+			reads, err := calculationReads(ctx, analyzer, ch)
 			if err != nil {
 				return nil, err
-			}
-			reads := result.Deps
-			for _, op := range ch.Operations {
-				if op.ResetChannel != 0 {
-					reads = append(reads, op.ResetChannel)
-				}
 			}
 			for _, k := range reads {
 				// A channel among channels that is not stored yet has no local key.
@@ -301,36 +359,55 @@ func (s *Service) CalculationInputs(
 	return inputs.Unique(), nil
 }
 
-// freeIndexResolver adapts the Service to the distribution framer writer's
-// FreeIndexResolver interface without exposing resolution on the Service itself.
-type freeIndexResolver struct{ svc *Service }
-
-func (r freeIndexResolver) ResolveFreeIndexes(
+// calculationReads returns the channels that ch reads, including the channels that
+// reset its operations. It returns none when ch is not calculated or its expression
+// fails analysis.
+func calculationReads(
 	ctx context.Context,
-	keys Keys,
-) (map[Key]Key, error) {
-	var channels []Channel
-	if err := r.svc.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return r.svc.NewRetrieve().
-			Where(MatchKeys(keys...)).
-			Entries(&channels).
-			Exec(ctx, snap)
-	}); err != nil {
+	analyzer *CalculationAnalyzer,
+	ch Channel,
+) (Keys, error) {
+	if !ch.IsCalculated() {
+		return nil, nil
+	}
+	result, err := analyzer.Analyze(ctx, ch)
+	if _, ok := errors.AsType[*diagnostics.Diagnostics](err); ok {
+		return nil, nil
+	}
+	if err != nil {
 		return nil, err
 	}
-	indexes := make(map[Key]Key)
-	for _, ch := range channels {
-		if ch.Free() && ch.Index() != 0 {
-			indexes[ch.Key()] = ch.Index()
+	reads := result.Deps
+	for _, op := range ch.Operations {
+		if op.ResetChannel != 0 {
+			reads = append(reads, op.ResetChannel)
 		}
 	}
-	return indexes, nil
+	return reads, nil
 }
 
-// FreeIndexResolver returns the resolver the distribution framer writer uses to stamp
-// free frames with per-index alignments.
-func (s *Service) FreeIndexResolver() writer.FreeIndexResolver {
-	return freeIndexResolver{svc: s}
+// distributionResolver adapts the Service to the distribution channel.Resolver
+// interface without exposing resolution on the Service itself.
+type distributionResolver struct{ svc *Service }
+
+// Resolve implements channel.Resolver.
+func (r distributionResolver) Resolve(
+	ctx context.Context,
+	keys Keys,
+) (map[Key]channel.Channel, error) {
+	// The read takes no lock of the DB, since a caller can hold a transaction.
+	var channels []Channel
+	if err := r.svc.NewRetrieve().
+		Where(MatchKeys(keys...)).
+		Entries(&channels).
+		Exec(ctx, r.svc.db); err != nil {
+		return nil, err
+	}
+	records := make(map[Key]channel.Channel, len(channels))
+	for _, ch := range channels {
+		records[ch.Key()] = ch.Distribution()
+	}
+	return records, nil
 }
 
 // NewWriter returns a Writer scoped to tx.

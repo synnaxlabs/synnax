@@ -9,15 +9,14 @@
 
 import "@/code/Editor.css";
 
-import { type ILanguageFeaturesService } from "@codingame/monaco-vscode-api/services";
+import type { ILanguageFeaturesService } from "@codingame/monaco-vscode-api/services";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Theming } from "@synnaxlabs/lyra/theming";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { scheduler, TimeSpan, url } from "@synnaxlabs/x";
+import { binary, id, scheduler, TimeSpan } from "@synnaxlabs/x";
 import {
   type ReactNode,
   type Ref,
@@ -28,15 +27,17 @@ import {
   useState,
 } from "react";
 
-import { BASE_THEMES, type EditorExtension } from "@/code/language";
+import type { EditorExtension } from "@/code/language";
 import { type Monaco, useLanguage, useMonaco } from "@/code/Provider";
-import { diff, utf16Offset } from "@/code/text";
+import { text } from "@/code/text";
+import { useTheme } from "@/code/theme";
 import { CSS } from "@/css";
 import { Errors } from "@/errors";
 
-const ESCAPE_TRIGGERS: Triggers.Trigger[] = [Triggers.ESCAPE];
-const RENAME_TRIGGER: Triggers.Trigger = ["F2"];
-const FORMAT_TRIGGER: Triggers.Trigger = ["Shift", "Alt", "F"];
+/** Renames the symbol at the cursor. */
+export const RENAME_COMMAND = "code_rename";
+/** Formats the code. */
+export const FORMAT_COMMAND = "code_format";
 
 const ZERO_OPTIONS: Monaco.editor.IEditorConstructionOptions = {
   automaticLayout: true,
@@ -59,62 +60,15 @@ const ZERO_OPTIONS: Monaco.editor.IEditorConstructionOptions = {
   autoClosingQuotes: "always",
 };
 
-const disableMonacoCommandPalette = (
-  mon: Pick<typeof Monaco, "editor" | "KeyMod" | "KeyCode">,
-): void => {
-  const NOOP_COMMAND = "noop";
-  mon.editor.addKeybindingRule({
-    keybinding: mon.KeyMod.CtrlCmd | mon.KeyCode.KeyP,
-    command: NOOP_COMMAND,
-  });
-  mon.editor.addKeybindingRule({
-    keybinding: mon.KeyMod.CtrlCmd | mon.KeyCode.KeyP | mon.KeyMod.Shift,
-    command: NOOP_COMMAND,
-  });
-};
-
-const hasGlobalModifier = (e: KeyboardEvent): boolean =>
-  e.ctrlKey || e.metaKey || e.altKey;
-
-const redispatchToWindow = (e: KeyboardEvent): void => {
-  const synthetic = new KeyboardEvent(e.type, {
-    key: e.key,
-    code: e.code,
-    ctrlKey: e.ctrlKey,
-    shiftKey: e.shiftKey,
-    altKey: e.altKey,
-    metaKey: e.metaKey,
-    bubbles: true,
-  });
-  window.dispatchEvent(synthetic);
-};
-
-const forwardGlobalTriggers = (
-  editor: Monaco.editor.IStandaloneCodeEditor,
-): Monaco.IDisposable => {
-  const downDispose = editor.onKeyDown((e) => {
-    if (hasGlobalModifier(e.browserEvent)) redispatchToWindow(e.browserEvent);
-  });
-  const upDispose = editor.onKeyUp((e) => {
-    if (hasGlobalModifier(e.browserEvent)) redispatchToWindow(e.browserEvent);
-  });
-  return {
-    dispose: () => {
-      downDispose.dispose();
-      upDispose.dispose();
-    },
-  };
-};
-
 // applyMinimalEdit reflects next into the model as the single contiguous edit that
 // turns its current value into it, so the local cursor and selection survive a
 // programmatic set.
 const applyMinimalEdit = (model: Monaco.editor.ITextModel, next: string): void => {
   const old = model.getValue();
   if (old === next) return;
-  const d = diff(old, next);
-  const start = model.getPositionAt(utf16Offset(old, d.index));
-  const end = model.getPositionAt(utf16Offset(old, d.index + d.deleteCount));
+  const d = text.diff(old, next);
+  const start = model.getPositionAt(text.utf16Offset(old, d.index));
+  const end = model.getPositionAt(text.utf16Offset(old, d.index + d.deleteCount));
   model.applyEdits([
     {
       range: {
@@ -134,7 +88,8 @@ const applyMinimalEdit = (model: Monaco.editor.ITextModel, next: string): void =
 export interface EditorHandle {
   /** setValue reconciles the editor's model to next as a minimal edit, preserving the
    * local cursor and selection. It is a no-op when the model already holds next, and
-   * does not fire onChange, since the edit did not originate from the user. */
+   * does not call onValueChange or onEdit, since the edit did not come from the user.
+   */
   setValue: (next: string) => void;
 }
 
@@ -209,8 +164,14 @@ const focusNextFrame: EditorExtension = (editor) => {
   return { dispose: () => cancelAnimationFrame(frame) };
 };
 
-// Monaco's hover gives a marker row no severity, only the text `source(code)`. A row
-// with no code counts as an error. The most severe row colors every row.
+// The text of the source and code that Monaco's hover gives a marker's row.
+const hoverDetail = ({ source = "", code }: Monaco.editor.IMarker): string | null => {
+  if (code == null) return null;
+  return typeof code === "string" ? `${source}(${code})` : `${source}${code.value}`;
+};
+
+// Monaco's hover gives a marker row no severity, only the text of its source and code.
+// A row with no code counts as an error. The most severe row colors every row.
 const tagHoverSeverity =
   (mon: Pick<typeof Monaco, "editor" | "MarkerSeverity">): EditorExtension =>
   (editor) => {
@@ -223,10 +184,7 @@ const tagHoverSeverity =
       const markers = mon.editor.getModelMarkers({ resource: model.uri });
       const severities = Array.from(rows, (row) => {
         const detail = row.children[1]?.textContent;
-        const marker = markers.find(
-          ({ source = "", code }) =>
-            typeof code === "string" && `${source}(${code})` === detail,
-        );
+        const marker = markers.find((m) => hoverDetail(m) === detail);
         return marker?.severity ?? mon.MarkerSeverity.Error;
       });
       const severity = mon.MarkerSeverity[Math.max(...severities)].toLowerCase();
@@ -236,13 +194,6 @@ const tagHoverSeverity =
     observer.observe(widgets, { childList: true, subtree: true });
     return { dispose: () => observer.disconnect() };
   };
-
-const useTheme = (hasCustomTheme: boolean) => {
-  const theme = Theming.use();
-  const prefersDark = theme.key.includes("Dark");
-  if (hasCustomTheme) return prefersDark ? BASE_THEMES.dark : BASE_THEMES.light;
-  return prefersDark ? "vs-dark" : "vs";
-};
 
 interface UseReturn {
   containerRef: RefObject<HTMLDivElement | null>;
@@ -296,14 +247,14 @@ const resolveLanguageFeatures = (): Promise<ILanguageFeaturesService | null> =>
       return null;
     });
 
-const createBlockURI = (): string => {
-  const encoded = url.encodeBase64(JSON.stringify({ is_block: true }));
-  const id = Math.random().toString(36).substring(7);
-  return `arc://block/${id}#${encoded}`;
-};
+const BLOCK_FRAGMENT = binary.encodeBase64(
+  new TextEncoder().encode(JSON.stringify({ is_block: true })),
+  { alphabet: "base64url" },
+);
 
-const createModuleURI = (): string =>
-  `arc://module/${Math.random().toString(36).substring(7)}`;
+const createBlockURI = (): string => `arc://block/${id.create()}#${BLOCK_FRAGMENT}`;
+
+const createModuleURI = (): string => `arc://module/${id.create()}`;
 
 const createCustomURI = (isBlock: boolean, isModule: boolean): string | undefined => {
   if (isBlock) return createBlockURI();
@@ -440,14 +391,11 @@ const use = ({
     editorRef.current = editor;
     setEditor(editor);
 
-    disableMonacoCommandPalette(monaco);
-
     const contentDispose = editor.onDidChangeModelContent((e) => {
       if (suppressChange.current) return;
       onValueChangeRef.current?.(editor.getValue());
       onEditRef.current?.(e.changes);
     });
-    const triggerDispose = forwardGlobalTriggers(editor);
     const contextMenuDispose = editor.onContextMenu((e) =>
       openContextMenuRef.current?.({
         clientX: e.event.posx,
@@ -468,7 +416,6 @@ const use = ({
 
     return () => {
       contentDispose.dispose();
-      triggerDispose.dispose();
       contextMenuDispose.dispose();
       extensionDisposables.forEach((d) => d.dispose());
       editor.dispose();
@@ -481,19 +428,6 @@ const use = ({
     monaco.editor.setTheme(theme);
   }, [monaco, theme]);
 
-  // A first Escape steps out of the editor, a second reaches whatever encloses it. The
-  // priority sits above Dialog.Frame's so the blur happens before a modal would close.
-  Triggers.use({
-    triggers: ESCAPE_TRIGGERS,
-    priority: 120,
-    double: true,
-    callback: ({ stage, target, stopPropagation }: Triggers.UseEvent) => {
-      if (stage !== "start" || containerRef.current?.contains(target) !== true) return;
-      target.blur();
-      stopPropagation();
-    },
-  });
-
   const handle: EditorHandle = {
     setValue: (next) => {
       const model = editorRef.current?.getModel();
@@ -504,6 +438,17 @@ const use = ({
 
   return { containerRef, editorRef, cursorRenameable, handle };
 };
+
+// A first Escape leaves the editor, and a second reaches what holds it, such as a
+// dialog.
+const Blur = (): null => {
+  Shortcut.useCommand(Shortcut.CANCEL_COMMAND, () => {
+    const { activeElement } = document;
+    if (activeElement instanceof HTMLElement) activeElement.blur();
+  });
+  return null;
+};
+
 export interface EditorProps
   extends Omit<Flex.BoxProps, "value" | "onChange" | "ref">, UseProps {
   ref?: Ref<EditorHandle>;
@@ -571,11 +516,10 @@ const EditorInternal = ({
         selection.startColumn !== selection.endColumn);
 
     return (
-      <Menu.Menu level="small" gap="small">
+      <Menu.Menu gap="small">
         <Menu.Item
           itemKey="cut"
-          trigger={Triggers.CUT}
-          triggerIndicator
+          shortcut={Shortcut.CUT_COMMAND}
           disabled={!hasSelection}
           onClick={createMenuAction("cut")}
         >
@@ -584,8 +528,7 @@ const EditorInternal = ({
         </Menu.Item>
         <Menu.Item
           itemKey="copy"
-          trigger={Triggers.COPY}
-          triggerIndicator
+          shortcut={Shortcut.COPY_COMMAND}
           disabled={!hasSelection}
           onClick={createMenuAction("copy")}
         >
@@ -594,8 +537,7 @@ const EditorInternal = ({
         </Menu.Item>
         <Menu.Item
           itemKey="paste"
-          trigger={Triggers.PASTE}
-          triggerIndicator
+          shortcut={Shortcut.PASTE_COMMAND}
           onClick={createMenuAction("paste")}
         >
           <Icon.Paste />
@@ -606,8 +548,7 @@ const EditorInternal = ({
             <Menu.Divider />
             <Menu.Item
               itemKey="rename"
-              trigger={RENAME_TRIGGER}
-              triggerIndicator
+              shortcut={RENAME_COMMAND}
               onClick={createMenuAction("rename")}
             >
               <Icon.Rename />
@@ -618,8 +559,7 @@ const EditorInternal = ({
         <Menu.Divider />
         <Menu.Item
           itemKey="format"
-          trigger={FORMAT_TRIGGER}
-          triggerIndicator
+          shortcut={FORMAT_COMMAND}
           onClick={createMenuAction("format")}
         >
           <Icon.TextAlign.Left />
@@ -631,6 +571,9 @@ const EditorInternal = ({
     );
   };
 
+  const hasFocus = (): boolean =>
+    containerRef.current?.contains(document.activeElement) === true;
+
   return (
     <Flex.Box
       y
@@ -639,6 +582,19 @@ const EditorInternal = ({
       {...rest}
       className={CSS.cls(className, CSS.B("editor"))}
     >
+      <Shortcut.Area active={hasFocus}>
+        <Blur />
+      </Shortcut.Area>
+      {/* The palette runs these at any time. In the editor, Monaco owns their keys. */}
+      <Shortcut.Area active keysActive={hasFocus}>
+        {cursorRenameable && (
+          <Shortcut.Handler
+            command={RENAME_COMMAND}
+            onRun={createMenuAction("rename")}
+          />
+        )}
+        <Shortcut.Handler command={FORMAT_COMMAND} onRun={createMenuAction("format")} />
+      </Shortcut.Area>
       <Menu.ContextMenu
         className={CSS.cls(CSS.BE("editor", "context-menu"), className)}
         menu={menuContent}

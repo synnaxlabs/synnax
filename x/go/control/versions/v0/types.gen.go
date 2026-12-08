@@ -11,15 +11,31 @@
 
 package v0
 
+// Authority is a numeric value (0-255) representing the level of control authority a
+// subject has over a resource. Higher values indicate greater authority. The maximum
+// value of 255 represents absolute authority.
+type Authority uint8
+
 // Concurrency defines whether a resource can have multiple subjects acting on it at
 // once.
 type Concurrency uint8
 
-//go:generate stringer -type=Concurrency
+//go:generate go tool stringer -type=Concurrency
 
 const (
 	// ConcurrencyExclusive allows one subject to act on the resource at a time.
-	ConcurrencyExclusive Concurrency = iota
+	ConcurrencyExclusive Concurrency = 0
 	// ConcurrencyShared allows many subjects to act on the resource at once.
-	ConcurrencyShared
+	ConcurrencyShared Concurrency = 1
 )
+
+// IsValid reports whether c is one of the defined Concurrency
+// values.
+func (c Concurrency) IsValid() bool {
+	switch c {
+	case ConcurrencyExclusive, ConcurrencyShared:
+		return true
+	default:
+		return false
+	}
+}

@@ -7,9 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package telem defines the core telemetry types: time stamps, spans, ranges, rates,
+// data types, series, and frames. Cesium, Arc, and the Core use them to store, move,
+// and process telemetry.
 package telem
 
 import (
+	"cmp"
 	"encoding/json/jsontext"
 	"fmt"
 	"iter"
@@ -32,20 +36,21 @@ import (
 // time-series data.
 type Series struct {
 	// TimeRange is the time range covered by the samples in this series.
-	TimeRange TimeRange `json:"time_range" msgpack:"time_range"`
+	TimeRange TimeRange `json:"time_range"`
 	// DataType is the data type of all samples in this series.
-	DataType DataType `json:"data_type" msgpack:"data_type"`
+	DataType DataType `json:"data_type"`
 	// Data is the raw binary buffer containing the sample data.
-	Data []byte `json:"data" msgpack:"data"`
+	Data []byte `json:"data"`
 	// Alignment defines the location of the series relative to other series in a
 	// logical group. Typically used for defining the position of the series within a
 	// channel's data.
-	Alignment Alignment `json:"alignment" msgpack:"alignment"`
+	Alignment Alignment `json:"alignment"`
 	// AlignmentMultiple is the number of alignment steps between consecutive samples.
 	// It is above one when each sample stands for a group of stored samples. Zero means
 	// one.
-	AlignmentMultiple uint32 `json:"alignment_multiple,omitempty" msgpack:"alignment_multiple,omitempty"`
-	cachedLength      *int64
+	AlignmentMultiple uint32 `json:"alignment_multiple,omitempty"`
+	// Clock is the key of the clock that timed the samples. Zero means no clock.
+	Clock uint32 `json:"clock,omitzero"`
 }
 
 // Multiple returns the number of alignment steps between consecutive samples.
@@ -57,20 +62,16 @@ func (s Series) Len() int64 {
 		return 0
 	}
 	if s.DataType.IsVariable() {
-		if s.cachedLength == nil {
-			var cl int64
-			data := s.Data
-			for {
-				_, n := UnmarshalVariableSample(data)
-				if n == 0 {
-					break
-				}
-				data = data[n:]
-				cl++
+		var count int64
+		data := s.Data
+		for {
+			_, n := UnmarshalVariableSample(data)
+			if n == 0 {
+				return count
 			}
-			s.cachedLength = &cl
+			data = data[n:]
+			count++
 		}
-		return *s.cachedLength
 	}
 	return s.DataType.Density().SampleCount(s.Size())
 }
@@ -81,7 +82,7 @@ func (s Series) Len() int64 {
 // length-prefix chain exactly consumes the buffer. For JSONT, it additionally verifies
 // that each sample is valid JSON. For StringT, it verifies that each sample is valid
 // UTF-8.
-func (s *Series) Validate() error {
+func (s Series) Validate() error {
 	if len(s.Data) == 0 {
 		return nil
 	}
@@ -102,11 +103,8 @@ func (s *Series) Validate() error {
 	return nil
 }
 
-func (s *Series) validateVariable() error {
-	var (
-		data  = s.Data
-		count int64
-	)
+func (s Series) validateVariable() error {
+	data := s.Data
 	for len(data) >= variableLengthPrefixSize {
 		sample, n := UnmarshalVariableSample(data)
 		if n == 0 {
@@ -133,7 +131,6 @@ func (s *Series) validateVariable() error {
 			)
 		}
 		data = data[n:]
-		count++
 	}
 	if len(data) != 0 {
 		return errors.Wrapf(
@@ -142,7 +139,6 @@ func (s *Series) validateVariable() error {
 			len(data),
 		)
 	}
-	s.cachedLength = &count
 	return nil
 }
 
@@ -163,7 +159,7 @@ func (s Series) Samples() iter.Seq[[]byte] {
 			}
 		}
 		den := int64(s.DataType.Density())
-		for i := int64(0); i < s.Len(); i++ {
+		for i := range s.Len() {
 			b := s.Data[i*den : (i+1)*den]
 			if !yield(b) {
 				return
@@ -192,11 +188,11 @@ func (s Series) At(i int) []byte {
 	return s.Data[i*den : (i+1)*den]
 }
 
-// Resize resizes the series to the specified number of samples. If the new length is
-// smaller than the current length, the data is truncated. If the new length is larger,
-// the data is extended with zero bytes. This function only supports fixed-density types
-// and will panic if called on a variable-density series.
-func (s *Series) Resize(length int64) {
+// Resized returns s with length samples. It truncates the data when length is less
+// than the current length and appends zero bytes when it is greater. The result can
+// share its buffer with s. Resized panics for a negative length or a variable-density
+// series.
+func (s Series) Resized(length int64) Series {
 	if length < 0 {
 		panic("cannot resize series to negative length")
 	}
@@ -208,14 +204,12 @@ func (s *Series) Resize(length int64) {
 		targetSize  = int(length) * density
 		currentSize = len(s.Data)
 	)
-	if targetSize == currentSize {
-		return
-	}
 	if targetSize < currentSize {
 		s.Data = s.Data[:targetSize]
-	} else {
+	} else if targetSize > currentSize {
 		s.Data = append(s.Data, make([]byte, targetSize-currentSize)...)
 	}
+	return s
 }
 
 // ValueAt returns the numeric value at the given index in the series. ValueAt supports
@@ -247,10 +241,11 @@ func (s Series) Last() Series {
 		Data:      data,
 		Alignment: s.Alignment.AddSamples(uint32(s.Len()-1) * s.Multiple()),
 		TimeRange: s.TimeRange,
+		Clock:     s.Clock,
 	}
 }
 
-// CopyValue copies the sample from src at the index srcIdx to the index srcIdx in src.
+// CopyValue copies the sample at srcIdx in src to dstIdx in dst.
 // dst and src must have the same DataType, and that DataType cannot be of variable
 // density.
 func CopyValue(dst, src Series, dstIdx, srcIdx int) {
@@ -307,6 +302,7 @@ func (s Series) Downsample(factor uint32) Series {
 			TimeRange: s.TimeRange,
 			DataType:  s.DataType,
 			Alignment: s.Alignment.AddSamples(uint32(skip)),
+			Clock:     s.Clock,
 		}
 	)
 	if s.DataType.IsVariable() {
@@ -340,17 +336,15 @@ func (s Series) DeepCopy() Series {
 		AlignmentMultiple: s.AlignmentMultiple,
 		DataType:          s.DataType,
 		Data:              slices.Clone(s.Data),
+		Clock:             s.Clock,
 	}
 }
 
-// CopyFrom copies src into s, reusing s's buffer capacity to avoid allocation.
-// Holders on emit hot paths should prefer this over DeepCopy (SY-4506).
-func (s *Series) CopyFrom(src Series) {
-	s.TimeRange = src.TimeRange
-	s.Alignment = src.Alignment
-	s.AlignmentMultiple = src.AlignmentMultiple
-	s.DataType = src.DataType
-	s.Data = append(s.Data[:0], src.Data...)
+// CopiedFrom returns a copy of src that reuses the buffer capacity of s to avoid
+// allocation. Holders on emit hot paths should prefer this over DeepCopy (SY-4506).
+func (s Series) CopiedFrom(src Series) Series {
+	src.Data = append(s.Data[:0], src.Data...)
+	return src
 }
 
 // DataString returns a string representation of the data in a series.
@@ -385,24 +379,32 @@ func (s Series) DataString() string {
 	case BooleanT:
 		return truncateAndFormatSlice(s.Unmarshal[bool]())
 	case TimestampT:
-		first, last := xslices.Truncate(s.Unmarshal[TimeStamp](), maxDisplayValues)
-		firstDeltas := make([]string, len(first)-1)
-		for i := 1; i < len(first); i++ {
-			firstDeltas[i-1] = "+" + TimeSpan(first[i]-first[0]).String()
-		}
-		firstDeltaStr := strings.Trim(fmt.Sprintf("%v", firstDeltas), "[]")
-		if len(last) == 0 {
-			return fmt.Sprintf("[%s %v]", first[0], firstDeltaStr)
-		}
-		lastDeltas := make([]string, len(last))
-		for i := range last {
-			lastDeltas[i] = "+" + TimeSpan(last[i]-first[0]).String()
-		}
-		lastDeltaStr := strings.Trim(fmt.Sprintf("%v", lastDeltas), "[]")
-		return fmt.Sprintf("[%s %v ... %v]", first[0], firstDeltaStr, lastDeltaStr)
+		return formatTimeStampDeltas(s.Unmarshal[TimeStamp]())
+	case UUIDT, StringT, BytesT, JSONT:
+		fallthrough
 	default:
 		return fmt.Sprintf("%v", s.Data)
 	}
+}
+
+// formatTimeStampDeltas formats the first timestamp in full and every other timestamp
+// as its offset from the first.
+func formatTimeStampDeltas(data []TimeStamp) string {
+	first, last := xslices.Truncate(data, maxDisplayValues)
+	firstDeltas := make([]string, len(first)-1)
+	for i := 1; i < len(first); i++ {
+		firstDeltas[i-1] = "+" + TimeSpan(first[i]-first[0]).String()
+	}
+	firstDeltaStr := strings.Trim(fmt.Sprintf("%v", firstDeltas), "[]")
+	if len(last) == 0 {
+		return fmt.Sprintf("[%s %v]", first[0], firstDeltaStr)
+	}
+	lastDeltas := make([]string, len(last))
+	for i := range last {
+		lastDeltas[i] = "+" + TimeSpan(last[i]-first[0]).String()
+	}
+	lastDeltaStr := strings.Trim(fmt.Sprintf("%v", lastDeltas), "[]")
+	return fmt.Sprintf("[%s %v ... %v]", first[0], firstDeltaStr, lastDeltaStr)
 }
 
 // AlignmentBounds is a set of lower and upper bounds for the alignment of a
@@ -416,37 +418,25 @@ type AlignmentBounds = bounds.Bounds[Alignment]
 // zero.
 var AlignmentBoundsZero = AlignmentBounds{}
 
-// MultiSeries is a collection of ordered Series that share the same data type.
+// MultiSeries is a collection of ordered Series, which can hold different data types.
 type MultiSeries struct{ Series []Series }
 
 func sortSeriesByAlignment(s1, s2 Series) int {
-	return int(s1.Alignment - s2.Alignment)
+	return cmp.Compare(s1.Alignment, s2.Alignment)
 }
 
-// NewMultiSeries constructs a new MultiSeries from the given set of Series. The series
-// are sorted by their alignment, and the data type of the series must be the same. If
-// the data types are different, a panic will occur.
+// NewMultiSeries constructs a new MultiSeries from the given set of Series, sorted by
+// their alignment.
 func NewMultiSeries(series []Series) MultiSeries {
 	if len(series) == 0 {
 		return MultiSeries{}
-	}
-	dt := series[0].DataType
-	for _, s := range series {
-		if s.DataType != dt {
-			panic(fmt.Sprintf(
-				"cannot create MultiSeries with different data types: %v != %v",
-				dt,
-				s.DataType,
-			))
-		}
 	}
 	slices.SortFunc(series, sortSeriesByAlignment)
 	return MultiSeries{Series: series}
 }
 
-// NewMultiSeriesV constructs a new MultiSeries from the given set of variadic Series.
-// The series are sorted by their alignment, and the data type of the series must be the
-// same. If the data types are different, a panic will occur.
+// NewMultiSeriesV constructs a new MultiSeries from the given variadic Series, sorted
+// by their alignment.
 func NewMultiSeriesV(series ...Series) MultiSeries { return NewMultiSeries(series) }
 
 // AlignmentBounds returns the alignment bounds of the MultiSeries. The lower bound is
@@ -476,16 +466,8 @@ func (m MultiSeries) TimeRange() TimeRange {
 	return TimeRangeZero
 }
 
-// Append appends a series to the MultiSeries. The series must have the same data type
-// as the MultiSeries. If the data types are different, a panic will occur.
+// Append appends a series of any data type to the MultiSeries.
 func (m MultiSeries) Append(series Series) MultiSeries {
-	if series.DataType != m.DataType() && len(m.Series) > 0 {
-		panic(fmt.Sprintf(
-			"cannot append series with different data types: %v != %v",
-			m.DataType(),
-			series.DataType,
-		))
-	}
 	m.Series = append(m.Series, series)
 	return m
 }
@@ -495,22 +477,29 @@ func (m MultiSeries) Len() int64 {
 	return lo.SumBy(m.Series, func(s Series) int64 { return s.Len() })
 }
 
-// DataType returns the data type of the multi series. If the multi series is empty, the
-// data type is UnknownT.
-func (m MultiSeries) DataType() DataType {
-	if len(m.Series) != 0 {
-		return m.Series[0].DataType
+// dataType returns the data type of the multi series, or the empty data type when it
+// is empty. It panics when the series hold different data types.
+func (m MultiSeries) dataType() DataType {
+	if len(m.Series) == 0 {
+		return ""
 	}
-	return UnknownT
+	dt := m.Series[0].DataType
+	for _, s := range m.Series[1:] {
+		if s.DataType != dt {
+			panic(fmt.Sprintf("multi series holds both %v and %v", dt, s.DataType))
+		}
+	}
+	return dt
 }
 
 // Data returns a byte slice containing the aggregated data of all series in the
-// MultiSeries. Note that this function allocates an entirely new byte slice, and is
-// computationally expensive.
+// MultiSeries. It allocates a new byte slice, and is computationally expensive. It
+// panics when the series hold different data types.
 func (m MultiSeries) Data() []byte {
 	if len(m.Series) == 0 {
 		return nil
 	}
+	m.dataType()
 	data := make([]byte, 0, m.Len())
 	for _, s := range m.Series {
 		data = append(data, s.Data...)

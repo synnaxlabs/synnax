@@ -22,14 +22,13 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/unsafe"
-	"github.com/vmihailenco/msgpack/v5"
 )
 
 // Frame is a performance-optimized record of numeric keys to series.
 // size = 24 + 24 + 1 + 16 + (7 buffer) = 72 bytes.
 type Frame[K types.SizedNumeric] struct {
 	// keys are the keys of the frame record. the keys slice is guaranteed to have the
-	// same length as the series slice. Note that keys are not guaranteed to be unique.
+	// same length as the series slice. Keys are not guaranteed to be unique.
 	// 24 bytes
 	keys []K
 	// series is the series of the frame record. the series slice is guaranteed to have
@@ -72,12 +71,9 @@ func MultiFrame[K types.SizedNumeric](keys []K, series []Series) Frame[K] {
 	return Frame[K]{keys: keys, series: series}
 }
 
-// AllocFrame allocates a new frame with the given capacity. The capacity is the maximum
-// number of entries that can be added to the frame before it needs to be resized. The
-// frame is not initialized, so the keys and series slices will be empty. This function
-// is useful for creating a frame with a known number of entries
-func AllocFrame[K types.SizedNumeric](cap int) Frame[K] {
-	return Frame[K]{keys: make([]K, 0, cap), series: make([]Series, 0, cap)}
+// AllocFrame returns an empty frame with room for capacity entries before it grows.
+func AllocFrame[K types.SizedNumeric](capacity int) Frame[K] {
+	return Frame[K]{keys: make([]K, 0, capacity), series: make([]Series, 0, capacity)}
 }
 
 // String returns a nicely formatted string representation of the frame. This function
@@ -207,8 +203,8 @@ func (f Frame[K]) Series() iter.Seq[Series] {
 
 // SeriesI returns an iterable sequence of series in the frame with their indices.
 func (f Frame[K]) SeriesI() iter.Seq2[int, Series] {
-	offset := 0
 	return func(yield func(int, Series) bool) {
+		offset := 0
 		for i, s := range f.series {
 			if f.ShouldExcludeRaw(i) {
 				offset++
@@ -262,17 +258,15 @@ func (f Frame[K]) RawKeyAt(i int) K {
 }
 
 var (
-	_ json.MarshalerTo      = Frame[int8]{}
-	_ json.UnmarshalerFrom  = &Frame[int8]{}
-	_ msgpack.CustomEncoder = Frame[int8]{}
-	_ msgpack.CustomDecoder = &Frame[int8]{}
+	_ json.MarshalerTo     = Frame[int8]{}
+	_ json.UnmarshalerFrom = &Frame[int8]{}
 )
 
 // serializableFrame is a helper type for serializing the Frame to encoded
 // representations.
 type serializableFrame[K comparable] struct {
-	Keys   []K      `json:"keys"   msgpack:"keys"`
-	Series []Series `json:"series" msgpack:"series"`
+	Keys   []K      `json:"keys"`
+	Series []Series `json:"series"`
 }
 
 // MarshalJSONTo implements json.MarshalerTo to handle data masking.
@@ -294,25 +288,6 @@ func (f *Frame[K]) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return nil
 }
 
-// EncodeMsgpack implements msgpack.CustomEncoder to handle data masking.
-func (f Frame[K]) EncodeMsgpack(enc *msgpack.Encoder) error {
-	return enc.Encode(serializableFrame[K]{
-		Keys:   f.KeysSlice(),
-		Series: f.SeriesSlice(),
-	})
-}
-
-// DecodeMsgpack implements msgpack.CustomDecoder. It replaces the receiver whole, so a
-// mask left over from an earlier value cannot filter the decoded entries.
-func (f *Frame[K]) DecodeMsgpack(dec *msgpack.Decoder) error {
-	var frame serializableFrame[K]
-	if err := dec.Decode(&frame); err != nil {
-		return err
-	}
-	*f = Frame[K]{keys: frame.Keys, series: frame.Series}
-	return nil
-}
-
 // Get gets all series in the frame matching the given key.
 func (f Frame[K]) Get(key K) MultiSeries {
 	series := make([]Series, 0, len(f.keys))
@@ -327,9 +302,20 @@ func (f Frame[K]) Get(key K) MultiSeries {
 // Append adds a new key-series pair to the end of the frame, returning the updated
 // frame.
 func (f Frame[K]) Append(key K, series Series) Frame[K] {
+	f = f.reserve(1)
 	f.keys = append(f.keys, key)
 	f.series = append(f.series, series)
 	return f
+}
+
+// reserve returns a frame that can hold n more entries. When a filtered frame would
+// grow past the capacity of its mask, it returns an unfiltered copy of the kept
+// entries.
+func (f Frame[K]) reserve(n int) Frame[K] {
+	if !f.mask.enabled || len(f.keys)+n <= f.mask.Cap() {
+		return f
+	}
+	return Frame[K]{keys: f.KeysSlice(), series: f.SeriesSlice()}
 }
 
 // Grow ensures the frame has capacity for at least n additional entries beyond its
@@ -345,9 +331,10 @@ func (f Frame[K]) Grow(n int) Frame[K] {
 // Prepend adds a new key-series pair to the beginning of the frame, returning the
 // updated frame.
 func (f Frame[K]) Prepend(key K, series Series) Frame[K] {
-	f.keys = append([]K{key}, f.keys...)
-	f.series = append([]Series{series}, f.series...)
-	return f
+	return Frame[K]{
+		keys:   append([]K{key}, f.KeysSlice()...),
+		series: append([]Series{series}, f.SeriesSlice()...),
+	}
 }
 
 // Empty returns true if the frame has no keys or series.
@@ -383,12 +370,13 @@ func (f Frame[K]) Extend(frames ...Frame[K]) Frame[K] {
 	if len(frames) == 0 {
 		return f
 	}
-	totalKeys := len(f.keys)
+	n := 0
 	for _, fr := range frames {
-		totalKeys += fr.Count()
+		n += fr.Count()
 	}
-	f.keys = slices.Grow(f.keys, totalKeys-len(f.keys))
-	f.series = slices.Grow(f.series, totalKeys-len(f.series))
+	f = f.reserve(n)
+	f.keys = slices.Grow(f.keys, n)
+	f.series = slices.Grow(f.series, n)
 	for _, fr := range frames {
 		if !fr.mask.enabled {
 			f.keys = append(f.keys, fr.keys...)
@@ -421,8 +409,48 @@ func (f Frame[K]) KeepKeys(keys set.Set[K]) Frame[K] {
 	return f.filter(keys, len(keys), set.Set[K].Contains)
 }
 
-// notContain is defined statically so that it doesn't accidentally escape to the heap,
-// applying more pressure on GC
+// KeepTimed filters the frame to the series of keys and the time series they need: the
+// series of each key that a kept series names as its clock, unless untimed holds the
+// key of the kept series. It returns a shallow copy of the filtered frame.
+func (f Frame[K]) KeepTimed(keys, untimed set.Set[K]) Frame[K] {
+	var buf [8]uint32
+	clocks := buf[:0]
+	for i, k := range f.keys {
+		if f.ShouldExcludeRaw(i) || !keys.Contains(k) || untimed.Contains(k) {
+			continue
+		}
+		if c := f.series[i].Clock; c != 0 && !slices.Contains(clocks, c) {
+			clocks = append(clocks, c)
+		}
+	}
+	if len(clocks) == 0 {
+		return f.KeepKeys(keys)
+	}
+	// The loops below repeat filter, since passing clocks to it moves buf to the heap.
+	if len(f.keys) < f.mask.Cap() {
+		f.mask.enabled = true
+		for i, k := range f.keys {
+			if !keys.Contains(k) && !slices.Contains(clocks, uint32(k)) {
+				f.mask.Mask128 = f.mask.Set(i, true)
+			}
+		}
+		return f
+	}
+	var (
+		fKeys   = make([]K, 0, len(f.keys))
+		fSeries = make([]Series, 0, len(f.keys))
+	)
+	for k, s := range f.Entries() {
+		if keys.Contains(k) || slices.Contains(clocks, uint32(k)) {
+			fKeys = append(fKeys, k)
+			fSeries = append(fSeries, s)
+		}
+	}
+	return Frame[K]{keys: fKeys, series: fSeries}
+}
+
+// notContains is defined statically so that it doesn't accidentally escape to the heap,
+// applying more pressure on GC.
 func notContains[T comparable](s []T, e T) bool { return !lo.Contains(s, e) }
 
 // ExcludeKeys filters the frame to include any keys that are NOT in the given slice,

@@ -16,7 +16,8 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
-from synnax import channel as channel_, device as device_, task
+from synnax import channel as channel_, task
+from synnax.opcua import server
 from x import telem
 
 
@@ -111,7 +112,7 @@ class ReadConfig(task.ReadConfig):
     Attributes:
         sample_rate: Is the per-channel hardware sample rate, in Hertz.
         stream_rate: Is the rate at which samples are streamed to Synnax, in Hertz.
-        device: Is the key of the device representing the OPC UA server.
+        device: Is the key of the OPC UA server the task reads from, if any.
         sampling: Is how the task samples each node.
         channels: Are the OPC UA nodes the task acquires.
         nan_fill_enabled: Is true when a bad value of a float channel is written as NaN.
@@ -119,9 +120,9 @@ class ReadConfig(task.ReadConfig):
             index.
     """
 
-    sample_rate: telem.Rate = telem.Rate(50)
-    stream_rate: telem.Rate = telem.Rate(25)
-    device: device_.Key = ""
+    sample_rate: telem.Rate = Field(default=telem.Rate(50), gt=0, allow_inf_nan=False)
+    stream_rate: telem.Rate = Field(default=telem.Rate(25), ge=0, allow_inf_nan=False)
+    device: server.Key | None = None
     sampling: Sampling = Field(default_factory=lambda: UnarySampling(type="unary"))
     channels: list[ReadChannel] = Field(default_factory=list)
     nan_fill_enabled: bool = False
@@ -131,13 +132,15 @@ class ReadConfig(task.ReadConfig):
         return hash(self.key)
 
 
-class WriteConfig(task.WriteConfig):
+class WriteConfig(task.PersistConfig):
     """Configures an OPC UA write task.
 
     Attributes:
+        device: Is the key of the OPC UA server the task writes to, if any.
         channels: Are the OPC UA nodes the task drives.
     """
 
+    device: server.Key | None = None
     channels: list[WriteChannel] = Field(default_factory=list)
 
     @_override

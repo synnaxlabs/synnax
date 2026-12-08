@@ -7,29 +7,46 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type ethercat, type Synnax } from "@synnaxlabs/client";
+import { ethercat, type rack, status, type Synnax } from "@synnaxlabs/client";
 import { id } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 
-import { type Description } from "@/feature/ethercat/device/settings";
-import {
-  MAKE,
-  type PDOs,
-  SLAVE_MODEL,
-  SLAVE_SCHEMAS,
-  type SlaveDevice,
-  type SlaveProperties,
-  ZERO_SLAVE_PROPERTIES,
-} from "@/feature/ethercat/device/types";
-import {
-  READ_CHANNEL_SCHEMAS,
-  WRITE_CHANNEL_SCHEMAS,
-} from "@/feature/ethercat/task/types";
+import type { Device } from "@/feature/ethercat/device";
+import { Task } from "@/feature/ethercat/task";
 
 /** Builds a Core-safe device identifier (2-12 chars, letter first). */
 export const createIdentifier = (): string =>
   `s${id.create().replace(/[^a-zA-Z0-9]/g, "")}`.slice(0, 12);
 
-export const STATUS_ENTRY: ethercat.PDOEntry = {
+/** Creates a typed master with a unique name and interface on the rack. */
+export const createMaster = async (
+  client: Synnax,
+  rack: rack.Key,
+): Promise<ethercat.master.Master> =>
+  await client.ethercat.masters.create({
+    rack,
+    name: uniqueName("ethercat_master"),
+    interface: createIdentifier(),
+  });
+
+/** Creates a typed slave with a unique name on the bus of the master. */
+export const createSlave = async (
+  client: Synnax,
+  master: ethercat.master.Master,
+  name: string = uniqueName("ethercat_slave"),
+): Promise<ethercat.slave.Slave> =>
+  await client.ethercat.slaves.create({
+    rack: master.rack,
+    master: master.key,
+    name,
+    serial: 1,
+    vendorId: 2,
+    productCode: 203304018,
+    revision: 1,
+  });
+
+export const STATUS_ENTRY: ethercat.slave.InputEntry = {
+  pdoIndex: 0x1a00,
   name: "Status",
   index: 0x6000,
   subIndex: 1,
@@ -37,7 +54,8 @@ export const STATUS_ENTRY: ethercat.PDOEntry = {
   dataType: "uint16",
 };
 
-export const CONTROL_ENTRY: ethercat.PDOEntry = {
+export const CONTROL_ENTRY: ethercat.slave.OutputEntry = {
+  pdoIndex: 0x1600,
   name: "Control",
   index: 0x7000,
   subIndex: 1,
@@ -46,7 +64,7 @@ export const CONTROL_ENTRY: ethercat.PDOEntry = {
 };
 
 /** Builds a PDO set with one input ("Status") and one output ("Control") entry. */
-export const createPDOs = (): PDOs => ({
+export const createPDOs = (): ethercat.slave.PDOs => ({
   inputs: [STATUS_ENTRY],
   outputs: [CONTROL_ENTRY],
 });
@@ -56,9 +74,10 @@ export const createPDOs = (): PDOs => ({
  * eight one-bit entries per direction that share one name, told apart by their PDO
  * names ("Channel 1" to "Channel 8") and addresses (0x6000:01 to 0x6070:01).
  */
-export const createRepeatedNamePDOs = (): PDOs => {
+export const createRepeatedNamePDOs = (): ethercat.slave.PDOs => {
   const channels = Array.from({ length: 8 }, (_, i) => i);
-  const entry = (name: string, base: number, i: number): ethercat.PDOEntry => ({
+  const entry = (name: string, pdo: number, base: number, i: number) => ({
+    pdoIndex: pdo + i,
     name,
     pdoName: `Channel ${i + 1}`,
     index: base + 0x10 * i,
@@ -67,13 +86,14 @@ export const createRepeatedNamePDOs = (): PDOs => {
     dataType: "uint8",
   });
   return {
-    inputs: channels.map((i) => entry("Input", 0x6000, i)),
-    outputs: channels.map((i) => entry("Output", 0x7000, i)),
+    inputs: channels.map((i) => entry("Input", 0x1a00, 0x6000, i)),
+    outputs: channels.map((i) => entry("Output", 0x1600, 0x7000, i)),
   };
 };
 
 /** The input entry that {@link createSettingsDescription} describes. */
-export const STRAIN_ENTRY: ethercat.PDOEntry = {
+export const STRAIN_ENTRY: ethercat.slave.InputEntry = {
+  pdoIndex: 0x1a03,
   name: "Value",
   pdoName: "Channel 1",
   index: 0x6030,
@@ -83,7 +103,8 @@ export const STRAIN_ENTRY: ethercat.PDOEntry = {
 };
 
 /** A buffered layout entry that reads the input of {@link STRAIN_ENTRY}. */
-export const STRAIN_SAMPLE_ENTRY: ethercat.PDOEntry = {
+export const STRAIN_SAMPLE_ENTRY: ethercat.slave.InputEntry = {
+  pdoIndex: 0x1a04,
   name: "CH 1",
   pdoName: "Buffered channel 1",
   index: 0x6040,
@@ -93,12 +114,60 @@ export const STRAIN_SAMPLE_ENTRY: ethercat.PDOEntry = {
 };
 
 /**
+ * Builds the catalog of a strain input that {@link STRAIN_ENTRY} reads, whose
+ * excitation polarity picks one of two excitation voltage fields at 0x8040:1C: up to 24
+ * V when unipolar (0) and up to 12 V when bipolar (1). held holds the values that the
+ * card holds at the scan.
+ */
+export const createExcitationDescription = (
+  held: { polarity?: number; voltage?: number } = {},
+): Device.Settings.Description => {
+  const polarity = { index: 0x8040, subIndex: 0x21 };
+  const voltage = {
+    index: 0x8040,
+    subIndex: 0x1c,
+    name: "Excitation voltage",
+    dataType: "float32",
+    default: 0,
+    value: held.voltage,
+    unit: "V",
+    min: 0,
+  };
+  return {
+    device: [],
+    channels: [
+      {
+        entries: [{ index: STRAIN_ENTRY.index, subIndex: STRAIN_ENTRY.subIndex }],
+        settings: [
+          {
+            ...polarity,
+            name: "Excitation polarity",
+            dataType: "uint16",
+            default: 0,
+            value: held.polarity,
+            unit: "",
+            options: [
+              { value: 0, name: "Unipolar" },
+              { value: 1, name: "Bipolar" },
+            ],
+            visibleWhen: [],
+          },
+          { ...voltage, max: 24, visibleWhen: [{ ...polarity, values: [0] }] },
+          { ...voltage, max: 12, visibleWhen: [{ ...polarity, values: [1] }] },
+        ],
+        requires: [],
+      },
+    ],
+  };
+};
+
+/**
  * Builds the catalog fields of a strain input that {@link STRAIN_ENTRY} and
  * {@link STRAIN_SAMPLE_ENTRY} read. A voltage input picks one of five ranges, a current
  * input one of two. A bridge shows an excitation voltage from 0 to 24 V and needs one
  * above 0.
  */
-export const createSettingsDescription = (): Description => {
+export const createSettingsDescription = (): Device.Settings.Description => {
   const measurement = { index: 0x8040, subIndex: 1 };
   const ranges = ["50 V", "10 V", "3 V", "1 V", "0.1 V"];
   return {
@@ -189,7 +258,7 @@ export const createSettingsDescription = (): Description => {
  * 0x8040:15 and the offset at 0x8040:14 calibrating the samples of
  * {@link STRAIN_ENTRY}.
  */
-export const createCalibratedDescription = (): Description => {
+export const createCalibratedDescription = (): Device.Settings.Description => {
   const description = createSettingsDescription();
   description.channels[0].entries[0].calibration = {
     dataType: "int32",
@@ -210,7 +279,7 @@ export const createCalibratedDescription = (): Description => {
 export const createDewesoftXSettings = (
   shared: boolean,
   bus: 1 | 2 = 1,
-): NonNullable<SlaveProperties["settings"]> => {
+): ethercat.slave.Settings => {
   const description = createSettingsDescription();
   return {
     ...description,
@@ -227,6 +296,7 @@ export const createDewesoftXSettings = (
       index: 0x8020,
       subIndex: 9,
       value: shared ? 1 : 0,
+      unlisted: false,
       shared,
       ...(shared ? { sharedWith: "DewesoftX" } : {}),
       bus,
@@ -243,7 +313,7 @@ export const createUnresolvedReadChannel = (
   pdo: string,
   overrides: Partial<ethercat.UnresolvedReadChannel> = {},
 ): ethercat.UnresolvedReadChannel =>
-  READ_CHANNEL_SCHEMAS.unresolved.parse({
+  Task.READ_CHANNEL_SCHEMAS.unresolved.parse({
     type: "unresolved",
     device,
     pdo,
@@ -256,7 +326,7 @@ export const createUnresolvedWriteChannel = (
   pdo: string,
   overrides: Partial<ethercat.UnresolvedWriteChannel> = {},
 ): ethercat.UnresolvedWriteChannel =>
-  WRITE_CHANNEL_SCHEMAS.unresolved.parse({
+  Task.WRITE_CHANNEL_SCHEMAS.unresolved.parse({
     type: "unresolved",
     device,
     pdo,
@@ -264,38 +334,64 @@ export const createUnresolvedWriteChannel = (
   });
 
 /**
- * Creates an EtherCAT slave device on the live Core. `properties` are merged over
- * ZERO_SLAVE_PROPERTIES; `properties.name` doubles as the device name when set.
+ * Creates a configured slave at the end of the bus of the master, so it has a slot.
+ * overrides replace the defaults, such as a unique name and identifier.
  */
-export const createSlaveDevice = async (
+export const createBusSlave = async (
   client: Synnax,
-  rackKey: number,
-  properties: Partial<SlaveProperties> = {},
-  configured = true,
-): Promise<SlaveDevice> => {
-  const key = id.create();
-  return await client.devices.create(
-    {
-      key,
-      name: properties.name ?? `EtherCAT Slave ${key}`,
-      rack: rackKey,
-      location: "test-location",
-      make: MAKE,
-      model: SLAVE_MODEL,
-      configured,
-      properties: { ...ZERO_SLAVE_PROPERTIES, ...properties },
-    },
-    SLAVE_SCHEMAS,
+  master: ethercat.master.Master,
+  overrides: Partial<ethercat.slave.New> = {},
+): Promise<ethercat.slave.Slave> => {
+  const slave = await client.ethercat.slaves.create({
+    rack: master.rack,
+    master: master.key,
+    name: uniqueName("ethercat_slave"),
+    vendorId: 2,
+    productCode: 203304018,
+    revision: 1,
+    identifier: createIdentifier(),
+    ...overrides,
+  });
+  const { slaves } = await client.ethercat.masters.retrieve({ key: master.key });
+  await client.ethercat.masters.dispatch(
+    master.key,
+    ethercat.master.set({ path: ["slaves"], value: [...slaves, slave.key] }),
+  );
+  return slave;
+};
+
+/** Gives the slave the status that a scan gives a slave on the bus. */
+export const createReachedStatus = async (
+  client: Synnax,
+  slave: ethercat.slave.Slave,
+): Promise<void> => {
+  await client.statuses.set(
+    status.create<typeof ethercat.slave.statusDetailsZ>({
+      owner: ethercat.slave.resourceID(slave.key),
+      name: slave.name,
+      variant: "success",
+      message: "Discovered",
+      details: { rack: slave.rack, slave: slave.key, connected: true },
+    }),
   );
 };
 
-/** Creates a slave on eth0 whose eight channels repeat the same entry names. */
-export const createRepeatedNameSlave = async (
+/** Gives the slave a warning status, as a scan of the Driver does. */
+export const createWarningStatus = async (
   client: Synnax,
-  rackKey: number,
-): Promise<SlaveDevice> =>
-  await createSlaveDevice(client, rackKey, {
-    identifier: createIdentifier(),
-    network: "eth0",
-    pdos: createRepeatedNamePDOs(),
-  });
+  slave: ethercat.slave.Slave,
+  message: string,
+  description: string,
+  connected = true,
+): Promise<void> => {
+  await client.statuses.set(
+    status.create<typeof ethercat.slave.statusDetailsZ>({
+      owner: ethercat.slave.resourceID(slave.key),
+      name: slave.name,
+      variant: "warning",
+      message,
+      description,
+      details: { rack: slave.rack, slave: slave.key, connected },
+    }),
+  );
+};

@@ -47,7 +47,7 @@ describe("zod.parse", () => {
     });
 
     it("should not throw on the success path", () => {
-      expect(() => zod.parse(z.string(), "hello")).not.toThrow();
+      expect(zod.parse(z.string(), "hello")).toBe("hello");
     });
   });
 
@@ -620,6 +620,12 @@ describe("zod.parse", () => {
       expect(decoded.label).toBe("task config");
       expect(decoded.context).toEqual({ taskKey: "tk-1" });
       expect(decoded.issues).toHaveLength(2);
+    });
+
+    it("should encode a ParseError whose issues hold a bigint", () => {
+      const err = parseExpectingError(z.bigint().min(5n), 1n);
+      const decoded = asParseError(errors.decode(errors.encode(err)));
+      expect(decoded.issues[0]).toMatchObject({ code: "too_small", minimum: "5" });
     });
 
     it("should round-trip the input through the registry", () => {

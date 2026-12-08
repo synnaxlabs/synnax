@@ -14,6 +14,7 @@ import (
 	"context"
 	"io"
 	"slices"
+	"strconv"
 
 	"github.com/synnaxlabs/x/errors"
 	xhttp "github.com/synnaxlabs/x/http"
@@ -23,14 +24,14 @@ import (
 // csvFlushSize is the number of bytes the encoder accumulates before writing them out.
 const csvFlushSize = 64 << 10
 
-// NewCSVEncoder returns an encoder that writes a read as CSV. Channels are grouped by
-// the index channel that timestamps them. Each group contributes its index column, then
-// one column per data channel, headed by the channel's name. Rows are ordered by
-// timestamp, and a group's cells are empty at a timestamp it has no sample for. A data
-// channel's cell holds its sample at the alignment of the row's index sample, and is
-// empty when the channel has no sample there. An empty variable-length sample is
-// written as "", so it differs from a missing one. A latest or earliest read holds only
-// the newest or oldest rows of each index. A read of a channel whose index it does not
+// NewCSVEncoder returns an encoder that writes a read as CSV. The header names a time
+// column, then each data channel. A channel named "time" takes its name and key, such
+// as "time (1048577)". Each row holds one stamp of the index channels of the read, in
+// time order, and the samples of the data channels at that stamp. A data channel's cell
+// holds its sample at the alignment of its index's sample, in the same domain, and is
+// empty when its index or the channel has no sample there. An empty variable-length
+// sample is written as "", so it differs from a missing one. A latest or earliest read
+// holds only the newest or oldest rows. A read of a channel whose index it does not
 // include, or a read under a limit reduction, fails before the first byte. A read that
 // fails after the first byte truncates the body. ctx bounds the iterators the encoder
 // opens.
@@ -65,13 +66,11 @@ func (e csvEncoder) EncodeStream(w io.Writer, value any) error {
 	if err = openColumns(e.ctx, res, columns); err != nil {
 		return err
 	}
-	buf := make([]byte, 0, csvFlushSize)
+	buf := append(make([]byte, 0, csvFlushSize), timeColumn...)
 	for i := range groups {
-		for j := range groups[i].columns {
-			if i > 0 || j > 0 {
-				buf = append(buf, ',')
-			}
-			buf = appendCSVText(buf, []byte(groups[i].columns[j].name))
+		for _, c := range groups[i].columns[1:] {
+			buf = append(buf, ',')
+			buf = appendCSVText(buf, []byte(c.name))
 		}
 	}
 	buf = append(buf, '\n')
@@ -99,6 +98,9 @@ func newCSVGroups(res ReadResponse) ([]csvGroup, error) {
 		groups[i].columns = make([]column, len(channels))
 		for j, ch := range channels {
 			groups[i].columns[j] = newColumn(ch)
+			if j > 0 && ch.Name == timeColumn {
+				groups[i].columns[j].name = keyedName(ch)
+			}
 		}
 	}
 	return groups, nil
@@ -115,37 +117,30 @@ func csvColumns(groups []csvGroup) []*column {
 	return columns
 }
 
-// time returns the timestamp of the group's next row and reports whether the group has
-// one.
-func (g *csvGroup) time() (telem.TimeStamp, bool) {
-	sample, n := g.columns[0].sample()
-	if n == 0 {
-		return 0, false
-	}
-	return telem.TimeStamp(telem.ByteOrder.Uint64(sample)), true
-}
-
-// appendRow appends the cells of the group's next row and moves its columns past the
-// samples it writes. A data channel's cell is empty unless its next sample shares the
-// alignment of the index's. Only valid when the group has a row.
+// appendRow appends a comma and a cell for each data channel of the group's next row,
+// and moves its columns past the samples of the row. A data channel's cell is empty
+// unless its next sample shares the alignment of the index's, which a sample of another
+// domain never does. It fails when a data channel's samples are on another clock. Only
+// valid when the group has a row.
 func (g *csvGroup) appendRow(dst []byte) ([]byte, error) {
 	index := &g.columns[0]
 	alignment := index.alignment()
-	dst, err := appendCSVSample(dst, index)
-	if err != nil {
-		return nil, err
-	}
+	_, n := index.sample()
+	index.advance(n)
 	for i := 1; i < len(g.columns); i++ {
 		dst = append(dst, ',')
 		c := &g.columns[i]
 		if _, n := c.sample(); n == 0 {
 			continue
 		}
-		if a := c.alignment(); a > alignment {
-			continue
-		} else if a < alignment {
-			return nil, c.unindexedError()
+		if err := c.clockError(index); err != nil {
+			return nil, err
 		}
+		a := c.alignment()
+		if a.DomainIndex() != alignment.DomainIndex() || a > alignment {
+			continue
+		}
+		var err error
 		if dst, err = appendCSVSample(dst, c); err != nil {
 			return nil, err
 		}
@@ -162,19 +157,17 @@ func writeCSVRows(w io.Writer, dst []byte, groups []csvGroup) ([]byte, error) {
 			found bool
 		)
 		for i := range groups {
-			if t, ok := groups[i].time(); ok && (!found || t < first) {
+			if t, ok := groups[i].columns[0].time(); ok && (!found || t < first) {
 				first, found = t, true
 			}
 		}
 		if !found {
 			return dst, nil
 		}
+		dst = strconv.AppendInt(dst, int64(first), 10)
 		for i := range groups {
 			g := &groups[i]
-			if i > 0 {
-				dst = append(dst, ',')
-			}
-			if t, ok := g.time(); ok && t == first {
+			if t, ok := g.columns[0].time(); ok && t == first {
 				var err error
 				if dst, err = g.appendRow(dst); err != nil {
 					return nil, err

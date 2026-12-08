@@ -10,21 +10,21 @@
 // Matches the path separators, the characters Windows reserves, and the control
 // characters Windows forbids.
 // eslint-disable-next-line no-control-regex
-const UNSAFE_FILE_NAME_CHARS = /[/\\<>:"|?*\x00-\x1f]/gu;
+const UNSAFE_FILENAME_CHARS = /[/\\<>:"|?*\x00-\x1f]/gu;
 
 const TRAILING_DOTS_AND_SPACES = /[. ]+$/;
 
 // Matches the device names Windows refuses to open a file under, bare or carrying an
 // extension.
-const RESERVED_FILE_NAMES = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
+const RESERVED_FILENAMES = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
 
 // The longest single path element ext4, APFS, and NTFS accept. It counts bytes, which
 // bounds NTFS's UTF-16 limit too: a code point never takes more UTF-16 code units than
 // it takes UTF-8 bytes.
-const MAX_FILE_NAME_LENGTH = 255;
+const MAX_FILENAME_LENGTH = 255;
 
 // Names a file whose name sanitizes to nothing.
-const PLACEHOLDER_FILE_NAME = "_";
+const PLACEHOLDER_FILENAME = "_";
 
 const encoder = new TextEncoder();
 
@@ -49,8 +49,8 @@ const fit = (name: string, maxBytes: number): string => {
 };
 
 /**
- * Turns a user-supplied name into a directory or file name that writes to disk on any
- * platform, carrying extension. Replaces every character a file name cannot hold with
+ * Turns a user-supplied name into a directory or filename that writes to disk on any
+ * platform, carrying extension. Replaces every character a filename cannot hold with
  * an underscore, drops trailing dots and spaces, prefixes an underscore to a Windows
  * device name or a name starting with a dot, and shortens the name until it and
  * extension together fit the longest path element a filesystem takes. The result is a
@@ -60,17 +60,17 @@ const fit = (name: string, maxBytes: number): string => {
  * to none.
  * @returns a single underscore for a name that sanitizes to nothing, such as one
  * holding dots and spaces alone.
- * @throws {Error} if extension fills a file name by itself, which no name can rescue.
+ * @throws {Error} if extension fills a filename by itself.
  */
 export const sanitize = (name: string, extension: string = ""): string => {
-  const budget = MAX_FILE_NAME_LENGTH - utf8Length(extension);
+  const budget = MAX_FILENAME_LENGTH - utf8Length(extension);
   if (budget <= 0)
-    throw new Error(`extension "${extension}" leaves no room for a file name`);
-  let sanitized = fit(name.replace(UNSAFE_FILE_NAME_CHARS, "_"), budget);
+    throw new Error(`extension "${extension}" leaves no room for a filename`);
+  let sanitized = fit(name.replace(UNSAFE_FILENAME_CHARS, "_"), budget);
   // A leading dot hides the file on Unix-like systems, so it gets a prefix too. Hold a
   // byte back for the prefix so the whole name still fits.
-  if (RESERVED_FILE_NAMES.test(sanitized) || sanitized.startsWith("."))
+  if (RESERVED_FILENAMES.test(sanitized) || sanitized.startsWith("."))
     sanitized = `_${fit(sanitized, budget - 1)}`;
-  if (sanitized === "") sanitized = PLACEHOLDER_FILE_NAME;
+  if (sanitized === "") sanitized = PLACEHOLDER_FILENAME;
   return sanitized + extension;
 };

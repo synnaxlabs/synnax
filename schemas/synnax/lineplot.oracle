@@ -8,13 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
+import "schemas/synnax/color"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/ranger"
-import "schemas/x/color"
 import "schemas/x/filter"
 import "schemas/x/patch"
 import "schemas/x/spatial"
+import "schemas/x/telem"
 import "schemas/x/text"
 
 @go output "core/pkg/service/lineplot"
@@ -149,7 +150,7 @@ ManualBounds struct {
 }
 
 Axis struct {
-    key             AxisKey           {
+    key             AxisKey               {
         @doc value "identifies which of the six axes this configuration applies to."
     }
     label           string = "" {
@@ -161,11 +162,11 @@ Axis struct {
     label_level     text.Level = text.LevelSmall {
         @doc value "is the typography level of the label."
     }
-    bounds          spatial.Bounds = { lower = 0, upper = 0 } {
+    bounds          spatial.ClosedBounds? {
         @doc value """
-            is the value-space window of the axis. When the matching entry in
-            manual_bounds is false the field is overwritten locally on every render;
-            otherwise it is the user-set fixed bound.
+            is the value-space window of the axis. Absent while both edges are auto. An
+            edge whose matching entry in manual_bounds is false is overwritten locally
+            on every render; a manual edge is the user-set bound.
         """
     }
     manual_bounds   ManualBounds = {} {
@@ -174,11 +175,14 @@ Axis struct {
     tick_spacing    float64 = 75 {
         @doc value "is the target pixel distance between adjacent tick marks."
     }
-    type            TickType?         {
+    type            TickType?             {
         @doc value """
             selects the tick label style. Null means default (linear). X-axes typically
             carry "time" when bound to a timestamp channel.
         """
+    }
+    time_mode       TimeMode?             {
+        @doc value "selects where an x axis draws the ranges. Null is absolute."
     }
 
     @doc value  "is the configuration for a single plot axis."
@@ -210,37 +214,37 @@ Axes struct {
 }
 
 Line struct {
-    key          string       {
+    key          string      {
         @doc value """
             is the line's stable identity, a UUID string. It is a function of the plot's
             key and the line's y-axis, y-channel, and x-channel, so the Core and the
             Console derive the same key for the same line.
         """
     }
-    y_axis       YAxisKey     {
+    y_axis       YAxisKey    {
         @doc value "is the y-axis the line is drawn against."
     }
-    y_channel    channel.Key  {
+    y_channel    channel.Key {
         @doc value "is the channel plotted on the y-axis."
     }
     x_channel    channel.Key = 0 {
         @doc value "is the channel plotted on the x-axis, or 0 to plot against time."
     }
-    label        string?      {
+    label        string?     {
         @doc value """
             is the user-specified line label. Null means derive from the channel name at
             render time; non-null is an override.
         """
     }
-    color        color.Color? {
+    color        color.Ref?  {
         @doc value """
-            is the line color. When null, the Console assigns one from the visualization
-            palette at render time.
+            is the line color, a named color or a fixed color. A write with no color
+            gets the series color that the fewest other lines use, and a tie goes to the
+            first.
         """
     }
     stroke_width float64 = 2 {
-        @doc value    "is the line stroke width in pixels."
-        @validate min 1
+        @doc value "is the line stroke width in pixels."
     }
     aggregation  Aggregation = min_max {
         @doc value "selects how the line reduces the samples of one pixel group."
@@ -254,19 +258,20 @@ Line struct {
 }
 
 Rule struct {
-    key        string       {
+    key        string     {
         @doc value "is the unique rule identifier within the line plot."
     }
-    label      string       {
+    label      string     {
         @doc value "is the human-readable label rendered alongside the rule."
     }
-    color      color.Color? {
+    color      color.Ref? {
         @doc value """
-            is the display color of the rule. When null, the Console assigns a default
-            at render time.
+            is the display color of the rule, a named color or a fixed color. A write
+            with no color gets the series color that the fewest other rules use, and a
+            tie goes to the first.
         """
     }
-    axis       AxisKey      {
+    axis       AxisKey    {
         @doc value "is the axis the rule is anchored to."
     }
     line_width float64 = 1 {
@@ -278,7 +283,7 @@ Rule struct {
     units      string = "" {
         @doc value "is the unit label displayed next to the position value."
     }
-    position   float64      {
+    position   float64    {
         @doc value "is the value-space position of the rule along its anchored axis."
     }
 
@@ -330,18 +335,7 @@ LinePlot struct {
         @ref on_delete detach
     }
     project  project.Key? {
-        @doc value     """
-            is the project that owns the line plot, if any. Exactly one of project and
-            range is set.
-        """
-        @ref kind      place
-        @ref on_delete cascade
-    }
-    range    ranger.Key?  {
-        @doc value     """
-            is the range that owns the line plot, if any. Exactly one of project and
-            range is set.
-        """
+        @doc value     "is the project that holds the line plot."
         @ref kind      place
         @ref on_delete cascade
     }
@@ -422,8 +416,8 @@ LinePlot struct {
         range ranger.Ref
 
         @doc value """
-            appends the range reference to the plot's ranges. No-op when an equal
-            reference is already present.
+            appends the range reference to the plot's ranges. No-op when a reference to
+            the same range or window is already present.
         """
     }
 
@@ -431,8 +425,9 @@ LinePlot struct {
         range ranger.Ref
 
         @doc value """
-            removes the reference equal to range from the plot's ranges. No-op when no
-            reference is equal.
+            removes the reference to the same range or window as range from the plot's
+            ranges. No-op when there is none. Relative x axes return to absolute time
+            with auto bounds when no range left has a zero.
         """
     }
 
@@ -441,7 +436,40 @@ LinePlot struct {
 
         @doc value """
             replaces the plot's range references with ranges, such as when the user
-            edits a window. Lines style channels, so they are unaffected.
+            edits a window. A reference to a range or window the plot already shows
+            keeps its T0 and color unless the new reference sets them. Lines style
+            channels, so they are unaffected. Relative x axes return to absolute time
+            with auto bounds when no range left has a zero.
+        """
+    }
+
+    action SetRangeT0 {
+        range ranger.Key
+        t0    telem.TimeStamp?
+
+        @doc value """
+            sets the zero of the saved range on a relative time axis. Null resets it to
+            the range start. No-op when the plot does not show the range.
+        """
+    }
+
+    action SetRangeColor {
+        range ranger.Ref
+        color color.Ref
+
+        @doc value """
+            sets the color that a relative time axis draws the reference to the same
+            range or window as range in. No-op when there is none.
+        """
+    }
+
+    action SetAxisTimeMode {
+        key       XAxisKey
+        time_mode TimeMode?
+
+        @doc value """
+            sets where the x axis named by key draws the ranges. A change of mode
+            returns the axis bounds to auto.
         """
     }
 
@@ -468,7 +496,7 @@ LinePlot struct {
 
     action SetAxisBounds {
         key           AxisKey
-        bounds        spatial.Bounds
+        bounds        spatial.ClosedBounds?
         manual_bounds ManualBounds
 
         @doc value """
@@ -508,11 +536,11 @@ LinePlot struct {
 
     action SetLineColor {
         key   string
-        color color.Color?
+        color color.Ref?
 
         @doc value """
-            sets the color of the line identified by key. Null resets it to a palette
-            color assigned at render time.
+            sets the color of the line identified by key to a named or a fixed color.
+            Null gives the line the series color that the fewest other lines use.
         """
     }
 
@@ -567,11 +595,11 @@ LinePlot struct {
 
     action SetRuleColor {
         key   string
-        color color.Color?
+        color color.Ref?
 
         @doc value """
-            sets the color of the rule identified by key. Null resets it to a default
-            color assigned at render time.
+            sets the color of the rule identified by key to a named or a fixed color.
+            Null gives the rule the series color that the fewest other rules use.
         """
     }
 
@@ -640,6 +668,7 @@ LinePlot struct {
         support multiple channels, real-time streaming, and historical data display with
         zoom and pan capabilities.
     """
+    @go entry
     @go imex
     @go marshal
     @go migrate
@@ -656,10 +685,7 @@ Where filter LinePlot {
         @doc value "matches the line plots in a group, or in no group when false."
     }
     projects project.Key[] {
-        @doc value "matches the line plots owned by any of the given projects."
-    }
-    ranges   ranger.Key[]  {
-        @doc value "matches the line plots owned by any of the given ranges."
+        @doc value "matches the line plots in any of the given projects."
     }
 
     @doc value         "is a filter that selects line plots."
@@ -695,4 +721,15 @@ Detail enum {
         selects how many sample groups a line draws per pixel column: one per four, two,
         or one pixel columns.
     """
+}
+
+TimeMode enum {
+    absolute = "absolute" {
+        @doc value "draws each range at its real time."
+    }
+    relative = "relative" {
+        @doc value "draws each range from its zero, its start or a custom T0."
+    }
+
+    @doc value "selects where an x axis draws the ranges of a line plot."
 }

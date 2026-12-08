@@ -17,7 +17,6 @@ Key features demonstrated:
 - Creating tasks
 - Retrieving tasks by name
 - Listing all tasks on a rack
-- Copying tasks
 - Modifying task configurations
 - Starting/stopping tasks
 
@@ -103,48 +102,34 @@ print("  Channels: 2 input registers")
 print()
 
 # ============================================================================
-# Step 2: Copy the task and modify its configuration
+# Step 2: Retrieve the task and modify its configuration
 # ============================================================================
-print("\nStep 2: Copying task and modifying configuration")
+print("\nStep 2: Retrieving task and modifying configuration")
 print("-" * 70)
 
-# Retrieve the original task by name
+# Retrieve the task by name
 retrieved_task = client.tasks.retrieve(name="Modbus Read Task")
 print(f"\nRetrieved task by name: '{retrieved_task.name}' (key: {retrieved_task.key})")
 
-# Copy the original task with a new name
-# This creates a new, independent task with the same configuration
-copied_task_raw = client.tasks.copy(
-    key=retrieved_task.key,
-    name="Modbus Read Task Copy",
-)
-
 # Convert the raw task to a ReadTask object so we can modify the configuration
-copied_task = sy.modbus.ReadTask(internal=copied_task_raw)
+modified_task = sy.modbus.ReadTask(internal=retrieved_task)
 
 # Modify the stream rate and enable auto-start
-copied_task.config.stream_rate = sy.Rate.HZ * 5
-copied_task.config.auto_start = True
+modified_task.config.stream_rate = sy.Rate.HZ * 5
+modified_task.config.auto_start = True
 
 # Reconfigure the task with the new settings
 # This will also start the task automatically since auto_start is True
-client.tasks.configure(copied_task)
+client.tasks.configure(modified_task)
 
-print(f"\n✓ Copied and modified task: '{copied_task.name}'")
-print("  Original task:")
-print(f"    Key:          {original_task.key}")
-print("    Stream rate:  10 Hz")
-print("    Auto-start:   Disabled")
-print("  Copied task:")
-print(f"    Key:          {copied_task.key}")
-print("    Stream rate:  5 Hz (modified)")
-print("    Auto-start:   Enabled (task is now running)")
-
-# Keep the copied task running for now - we'll verify it below
+print(f"\n✓ Modified task: '{modified_task.name}'")
+print(f"  Key:          {modified_task.key}")
+print("  Stream rate:  5 Hz (modified)")
+print("  Auto-start:   Enabled (task is now running)")
 print()
 
 # ============================================================================
-# Step 3: List all tasks to see the original and copy
+# Step 3: List all tasks on the rack
 # ============================================================================
 print("\nStep 3: Listing all tasks on the rack")
 print("-" * 70)
@@ -170,35 +155,35 @@ if other_tasks:
 
 print()
 
-# Verify the copied task is running by reading some data
-print("  Verifying copied task is running (5 second test)...")
+# Verify the modified task is running by reading some data
+print("  Verifying modified task is running (5 second test)...")
 with client.open_streamer([input_reg_0.key, input_reg_1.key]) as streamer:
-    start_time = sy.TimeStamp.now()
+    start_time = sy.Timestamp.now()
     sample_count = 0
-    while sy.TimeStamp.now().span(start_time).seconds < 5:
+    while sy.Timestamp.now().span(start_time).seconds < 5:
         frame = streamer.read()
         if input_reg_0.key in frame:
             sample_count += len(frame[input_reg_0.key])
 
 if sample_count > 0:
-    print(f"  ✓ Copied task is running (received {sample_count} samples)")
+    print(f"  ✓ Modified task is running (received {sample_count} samples)")
 else:
-    print("  ✗ No samples received from copied task")
+    print("  ✗ No samples received from modified task")
 
-# Stop the copied task to clean up
-print("  Stopping copied task...")
-copied_task.stop()
-print("  ✓ Copied task stopped")
+# Stop the task to clean up
+print("  Stopping task...")
+modified_task.stop()
+print("  ✓ Task stopped")
 
 # ============================================================================
-# Step 4: Delete the copied task
+# Step 4: Delete the task
 # ============================================================================
-print("\nStep 4: Deleting the copied task")
+print("\nStep 4: Deleting the task")
 print("-" * 70)
 
-# Delete the copied task by key
-client.tasks.delete(copied_task.key)
-print(f"✓ Deleted copied task (key: {copied_task.key})")
+# Delete the task by key
+client.tasks.delete(modified_task.key)
+print(f"✓ Deleted task (key: {modified_task.key})")
 
 # Verify deletion by listing tasks again
 remaining_tasks = client.tasks.list()

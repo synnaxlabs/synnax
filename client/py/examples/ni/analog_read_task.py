@@ -9,6 +9,7 @@
 
 import synnax as sy
 from synnax import ni
+from x import spatial
 
 """
 This example demonstrates how to configure and start a multi-device Analog Read Task
@@ -19,7 +20,7 @@ To run this example, you'll need to have your Synnax cluster properly configured
 detect National Instruments devices:
 https://docs.synnaxlabs.com/reference/hardware/ni/configure-device
 
-You'll also need physical NI devices or simulated devices via NI-MAX.
+You'll also need physical NI devices or simulated devices via NI MAX.
 """
 
 # We've logged in via the CLI, so there's no need to provide credentials here.
@@ -27,9 +28,9 @@ You'll also need physical NI devices or simulated devices via NI-MAX.
 client = sy.Synnax()
 
 # Retrieve devices — each module is a separate device in Synnax.
-v_dev = client.devices.retrieve(name="Mod1_Voltage")
-c_dev = client.devices.retrieve(name="Mod2_Current")
-tc_dev = client.devices.retrieve(name="Mod1_TC")
+v_dev = client.ni.devices.retrieve(name="Mod1_Voltage", one=True)
+c_dev = client.ni.devices.retrieve(name="Mod2_Current", one=True)
+tc_dev = client.ni.devices.retrieve(name="Mod1_TC", one=True)
 
 # Create an index channel for timestamps.
 ai_time = client.channels.create(
@@ -70,16 +71,14 @@ task = ni.AnalogReadTask(
             channel=voltage_chan.key,
             device=v_dev.key,
             port=0,
-            min_val=-10.0,
-            max_val=10.0,
+            range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
             terminal_config="Diff",
         ),
         ni.AICurrentChannel(
             channel=current_chan.key,
             device=c_dev.key,
             port=0,
-            min_val=0.004,
-            max_val=0.02,
+            range=spatial.ClosedBounds(lower=0.004, upper=0.02),
             shunt_resistor_loc="Internal",
             ext_shunt_resistor_val=249.0,
         ),
@@ -89,14 +88,13 @@ task = ni.AnalogReadTask(
             port=0,
             units="DegC",
             thermocouple_type="J",
-            min_val=-50.0,
-            max_val=500.0,
-            cjc=ni.BuiltInCJC(),
+            range=spatial.ClosedBounds(lower=-50.0, upper=500.0),
+            cjc=ni.BuiltinCJC(),
         ),
     ],
 )
 
-# This will create the task in Synnax and wait for the driver to validate that the
+# This will create the task in Synnax and wait for the Driver to validate that the
 # configuration is correct.
 client.tasks.configure(task)
 

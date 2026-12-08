@@ -10,6 +10,7 @@
 package formatter_test
 
 import (
+	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer"
@@ -82,7 +83,8 @@ var _ = Describe("AddImport", func() {
 var _ = Describe("RemoveImport", func() {
 	DescribeTable("Should remove the import",
 		func(ctx SpecContext, source, alias, expected string) {
-			item := rootOf(ctx, source).FindChild(alias).AST.(parser.IImportItemContext)
+			item, ok := rootOf(ctx, source).FindChild(alias).AST.(parser.IImportItemContext)
+			Expect(ok).To(BeTrue())
 			edit := formatter.RemoveImport(item)
 			Expect(xlsp.ApplyIncrementalChange(
 				source,
@@ -111,4 +113,128 @@ var _ = Describe("RemoveImport", func() {
 			"import (\n    math\n)\n",
 		),
 	)
+})
+
+// applied returns source with edit made.
+func applied(source string, edit protocol.TextEdit) string {
+	return xlsp.ApplyIncrementalChange(
+		source,
+		&protocol.TextDocumentContentChangePartial{
+			Range: edit.Range,
+			Text:  edit.NewText,
+		},
+	)
+}
+
+var _ = Describe("RemoveToken", func() {
+	DescribeTable("Should remove the token and the white space after it",
+		func(source, expected string) {
+			token := MustSucceed(parser.Parse(source)).
+				TopLevelItem(0).
+				StageDeclaration().
+				IDENTIFIER().
+				GetSymbol()
+			Expect(applied(source, formatter.RemoveToken(token))).To(Equal(expected))
+		},
+		Entry("with a space after it", "stage s {}", "stage {}"),
+		Entry("with no space after it", "stage s{}", "stage {}"),
+		Entry("with a newline after it", "stage s\n  {}", "stage {}"),
+		Entry("with a comment after it", "stage s // c\n{}", "stage // c\n{}"),
+	)
+})
+
+var _ = Describe("ReplaceToken", func() {
+	It("Should change the token to the text", func() {
+		source := "stage s {}\nx := 1"
+		token := MustSucceed(parser.Parse(source)).
+			TopLevelItem(1).
+			VariableDeclaration().
+			LocalVariable().
+			DECLARE().
+			GetSymbol()
+		Expect(
+			applied(source, formatter.ReplaceToken(token, "$=")),
+		).To(Equal("stage s {}\nx $= 1"))
+	})
+
+	It("Should give a token with no place in the source an empty range at 0", func() {
+		token := antlr.NewCommonToken(&antlr.TokenSourceCharStreamPair{}, 0, 0, -1, -1)
+		token.SetText("<missing '='>")
+		Expect(formatter.ReplaceToken(token, "$=").Range).To(Equal(protocol.Range{}))
+	})
+})
+
+var _ = Describe("RemoveStatement", func() {
+	DescribeTable("Should remove the statement",
+		func(source, expected string) {
+			stmt := MustSucceed(parser.Parse(source)).TopLevelItem(0).AuthorityBlock()
+			Expect(applied(source, formatter.RemoveStatement(stmt))).To(Equal(expected))
+		},
+		Entry("with the newline after it", "authority 1\nx := 1\n", "x := 1\n"),
+		Entry("at the end of the source", "authority 1", ""),
+		Entry(
+			"on more than one line",
+			"authority (\n    1\n)\nx := 1\n",
+			"x := 1\n",
+		),
+	)
+
+	DescribeTable(
+		"Should remove a statement in a block",
+		func(source, expected string) {
+			stmt := MustSucceed(parser.Parse(source)).
+				TopLevelItem(0).
+				FunctionDeclaration().
+				Block().
+				Statement(0)
+			Expect(applied(source, formatter.RemoveStatement(stmt))).To(Equal(expected))
+		},
+		Entry(
+			"with its indent when it is alone on its line",
+			"func f() {\n    break\n    x := 1\n}",
+			"func f() {\n    x := 1\n}",
+		),
+		Entry(
+			"with its line when the line ends in CRLF",
+			"func f() {\r\n    break\r\n    x := 1\r\n}",
+			"func f() {\r\n    x := 1\r\n}",
+		),
+		Entry(
+			"with no other code of its line",
+			"func f() { break\n    x := 1\n}",
+			"func f() {     x := 1\n}",
+		),
+		Entry(
+			"with nothing more when code follows it",
+			"func f() { break }",
+			"func f() {  }",
+		),
+	)
+})
+
+var _ = Describe("InsertBefore", func() {
+	It("Should add the text before the node", func() {
+		source := "func f() {\n    return 1\n}"
+		block := MustSucceed(parser.Parse(source)).
+			TopLevelItem(0).
+			FunctionDeclaration().
+			Block()
+		Expect(
+			applied(source, formatter.InsertBefore(block, "i64 ")),
+		).To(Equal("func f() i64 {\n    return 1\n}"))
+	})
+})
+
+var _ = Describe("Replace", func() {
+	It("Should change the code at the node to the text", func() {
+		source := "x := 1 + 2\ny := 3"
+		expr := MustSucceed(parser.Parse(source)).
+			TopLevelItem(0).
+			VariableDeclaration().
+			LocalVariable().
+			Expression()
+		Expect(
+			applied(source, formatter.Replace(expr, "f(1 + 2)")),
+		).To(Equal("x := f(1 + 2)\ny := 3"))
+	})
 })

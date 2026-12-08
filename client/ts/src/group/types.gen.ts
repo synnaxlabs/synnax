@@ -20,7 +20,7 @@ export type OrderField = z.infer<typeof orderFieldZ>;
 
 /** Order is a sort of groups. */
 export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
+  /** field is the field to sort by. Records with equal values sort in storage order. */
   field: orderFieldZ,
   /** descending sorts from the greatest value to the least. */
   descending: z.boolean().default(false),
@@ -38,7 +38,7 @@ export const groupZ = z.object({
   /** key is the unique identifier for this group. */
   key: keyZ,
   /** name is a human-readable name for the group. */
-  name: z.string().min(1, "name is required"),
+  name: z.string().min(1, "Name is required"),
   /**
    * scope is the type of resource the group's tree holds. It stays the same down a
    * chain of groups.
@@ -59,6 +59,7 @@ export type Where = {
   scope?: filter.Set<typeof resource.typeZ>;
   parents?: resource.ID[];
   nested?: boolean;
+  ancestorsOf?: Key[];
 };
 export const whereZ: z.ZodType<Where> = z.strictObject({
   /** and matches when every child matches. */
@@ -83,6 +84,11 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
   parents: zod.nullToUndefined(resource.idZ.array()),
   /** nested matches the groups that sit in a parent, or the top groups when false. */
   nested: z.boolean().optional(),
+  /**
+   * ancestorsOf matches every group above any of the given groups, leaving out the
+   * given groups.
+   */
+  ancestorsOf: zod.nullToUndefined(keyZ.array()),
 });
 
 /**
@@ -100,6 +106,11 @@ export interface Cursor extends z.infer<typeof cursorZ> {}
 export const retrieveResponseZ = z.object({
   /** groups are the groups the request selects. */
   groups: groupZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
@@ -109,7 +120,7 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the groups that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the groups. An absent order sorts them by key. */
+  /** order sorts the groups. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the groups strictly past this position in their order. */
   after: cursorZ.optional(),

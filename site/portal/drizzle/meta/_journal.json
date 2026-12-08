@@ -36,6 +36,20 @@
       "when": 1793211621494,
       "tag": "0004_referral",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1794626776673,
+      "tag": "0005_desktop_channels",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796671828108,
+      "tag": "0006_banned",
+      "breakpoints": true
     }
   ]
 }

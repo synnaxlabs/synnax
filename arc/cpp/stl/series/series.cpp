@@ -8,9 +8,11 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <type_traits>
 
 #include "wasmtime.hh"
 
@@ -18,9 +20,6 @@
 
 namespace arc::stl::series {
 
-namespace {
-/// @brief returns a trap when index is outside a series of size samples. A negative
-/// index counts from the end.
 std::optional<wasmtime::Trap> check_index(const uint32_t index, const size_t size) {
     const auto i = static_cast<int32_t>(index);
     const auto n = static_cast<int64_t>(size);
@@ -31,6 +30,7 @@ std::optional<wasmtime::Trap> check_index(const uint32_t index, const size_t siz
     );
 }
 
+namespace {
 /// @brief returns bound as an offset into a series of size samples. A negative bound
 /// counts from the end, and a bound outside the series stops at the nearer end.
 size_t slice_bound(const uint32_t bound, const size_t size) {
@@ -40,9 +40,64 @@ size_t slice_bound(const uint32_t bound, const size_t size) {
     return static_cast<size_t>(std::clamp<int64_t>(b, 0, n));
 }
 
+/// @brief returns a trap when divisor is a zero of the integer type T.
+template<typename T>
+std::optional<wasmtime::Trap> check_divisor(const T divisor) {
+    if constexpr (std::is_integral_v<T>)
+        if (divisor == 0) return wasmtime::Trap("integer divide by zero");
+    return std::nullopt;
+}
+
+/// @brief returns a trap when divisor holds a zero sample of the integer type T.
+template<typename T>
+std::optional<wasmtime::Trap> check_divisor(const x::telem::Series &divisor) {
+    if constexpr (std::is_integral_v<T>)
+        for (size_t i = 0; i < divisor.size(); ++i)
+            if (auto trap = check_divisor(divisor.at<T>(static_cast<int>(i))))
+                return trap;
+    return std::nullopt;
+}
+
+/// @brief returns a copy of s with fn applied to each sample of type T.
+template<typename T, typename Fn>
+x::telem::Series map_samples(const x::telem::Series &s, Fn fn) {
+    auto result = s.deep_copy();
+    for (size_t i = 0; i < s.size(); ++i) {
+        const auto idx = static_cast<int>(i);
+        result.set(idx, fn(s.at<T>(idx)));
+    }
+    return result;
+}
+
+/// @brief divides each sample of s by divisor. A float divisor of zero follows IEEE
+/// 754, which the Series operator rejects. The caller traps an integer zero.
+template<typename T>
+x::telem::Series divide(const x::telem::Series &s, const T divisor) {
+    if constexpr (std::is_floating_point_v<T>)
+        return map_samples<T>(s, [divisor](const T a) { return a / divisor; });
+    else
+        return s / divisor;
+}
+
+/// @brief takes the modulo of each sample of s by divisor. A float divisor of zero
+/// gives NaN, which the Series operator rejects. The caller traps an integer zero.
+template<typename T>
+x::telem::Series modulo(const x::telem::Series &s, const T divisor) {
+    if constexpr (std::is_floating_point_v<T>)
+        return map_samples<T>(s, [divisor](const T a) {
+            return std::fmod(a, divisor);
+        });
+    else
+        return s % divisor;
+}
+
 /// @brief returns a trap for an index that does not fit in an i32.
 wasmtime::Trap index_overflow(const std::string &index) {
     return wasmtime::Trap("index " + index + " out of bounds for an i32 series index");
+}
+
+wasmtime::Trap length_mismatch(const std::string &op) {
+    return wasmtime::Trap("arc panic: series length mismatch in " + op);
 }
 }
 
@@ -141,11 +196,13 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
             .func_wrap(                                                                \
                 MODULE_NAME,                                                           \
                 "element_div_" #suffix,                                                \
-                [ss](uint32_t handle, W v) -> uint32_t {                               \
+                [ss](uint32_t handle, W v)                                             \
+                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {                    \
                     auto *s = ss->get(handle);                                         \
-                    if (s == nullptr) return 0;                                        \
-                    if (static_cast<cpptype>(v) == 0) return 0;                        \
-                    auto result = *s / static_cast<cpptype>(v);                        \
+                    if (s == nullptr) return uint32_t{0};                              \
+                    if (auto trap = check_divisor(static_cast<cpptype>(v)))            \
+                        return std::move(*trap);                                       \
+                    auto result = divide(*s, static_cast<cpptype>(v));                 \
                     return ss->store(std::move(result));                               \
                 }                                                                      \
             )                                                                          \
@@ -154,11 +211,13 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
             .func_wrap(                                                                \
                 MODULE_NAME,                                                           \
                 "element_mod_" #suffix,                                                \
-                [ss](uint32_t handle, W v) -> uint32_t {                               \
+                [ss](uint32_t handle, W v)                                             \
+                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {                    \
                     auto *s = ss->get(handle);                                         \
-                    if (s == nullptr) return 0;                                        \
-                    if (static_cast<cpptype>(v) == 0) return 0;                        \
-                    auto result = *s % static_cast<cpptype>(v);                        \
+                    if (s == nullptr) return uint32_t{0};                              \
+                    if (auto trap = check_divisor(static_cast<cpptype>(v)))            \
+                        return std::move(*trap);                                       \
+                    auto result = modulo(*s, static_cast<cpptype>(v));                 \
                     return ss->store(std::move(result));                               \
                 }                                                                      \
             )                                                                          \
@@ -179,9 +238,12 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
             .func_wrap(                                                                \
                 MODULE_NAME,                                                           \
                 "element_rdiv_" #suffix,                                               \
-                [ss](W v, uint32_t handle) -> uint32_t {                               \
+                [ss](W v, uint32_t handle)                                             \
+                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {                    \
                     auto *s = ss->get(handle);                                         \
-                    if (s == nullptr) return 0;                                        \
+                    if (s == nullptr) return uint32_t{0};                              \
+                    if (auto trap = check_divisor<cpptype>(*s))                        \
+                        return std::move(*trap);                                       \
                     auto result = static_cast<cpptype>(v) / *s;                        \
                     return ss->store(std::move(result));                               \
                 }                                                                      \
@@ -215,9 +277,12 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
             .func_wrap(                                                                \
                 MODULE_NAME,                                                           \
                 "element_rmod_" #suffix,                                               \
-                [ss](W v, uint32_t handle) -> uint32_t {                               \
+                [ss](W v, uint32_t handle)                                             \
+                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {                    \
                     auto *s = ss->get(handle);                                         \
-                    if (s == nullptr) return 0;                                        \
+                    if (s == nullptr) return uint32_t{0};                              \
+                    if (auto trap = check_divisor<cpptype>(*s))                        \
+                        return std::move(*trap);                                       \
                     auto result = static_cast<cpptype>(v) % *s;                        \
                     return ss->store(std::move(result));                               \
                 }                                                                      \
@@ -227,14 +292,12 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
             .func_wrap(                                                                \
                 MODULE_NAME,                                                           \
                 "series_add_" #suffix,                                                 \
-                [ss](uint32_t a, uint32_t b) -> uint32_t {                             \
+                [ss](uint32_t a, uint32_t b)                                           \
+                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {                    \
                     auto *sa = ss->get(a);                                             \
                     auto *sb = ss->get(b);                                             \
-                    if (sa == nullptr || sb == nullptr) return 0;                      \
-                    if (sa->size() != sb->size())                                      \
-                        throw std::runtime_error(                                      \
-                            "arc panic: series length mismatch in series_add_" #suffix \
-                        );                                                             \
+                    if (sa == nullptr || sb == nullptr) return uint32_t{0};            \
+                    if (sa->size() != sb->size()) return length_mismatch("addition");  \
                     auto result = *sa + *sb;                                           \
                     return ss->store(std::move(result));                               \
                 }                                                                      \
@@ -244,14 +307,13 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
             .func_wrap(                                                                \
                 MODULE_NAME,                                                           \
                 "series_mul_" #suffix,                                                 \
-                [ss](uint32_t a, uint32_t b) -> uint32_t {                             \
+                [ss](uint32_t a, uint32_t b)                                           \
+                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {                    \
                     auto *sa = ss->get(a);                                             \
                     auto *sb = ss->get(b);                                             \
-                    if (sa == nullptr || sb == nullptr) return 0;                      \
+                    if (sa == nullptr || sb == nullptr) return uint32_t{0};            \
                     if (sa->size() != sb->size())                                      \
-                        throw std::runtime_error(                                      \
-                            "arc panic: series length mismatch in series_mul_" #suffix \
-                        );                                                             \
+                        return length_mismatch("multiplication");                      \
                     auto result = *sa * *sb;                                           \
                     return ss->store(std::move(result));                               \
                 }                                                                      \
@@ -261,14 +323,13 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
             .func_wrap(                                                                \
                 MODULE_NAME,                                                           \
                 "series_sub_" #suffix,                                                 \
-                [ss](uint32_t a, uint32_t b) -> uint32_t {                             \
+                [ss](uint32_t a, uint32_t b)                                           \
+                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {                    \
                     auto *sa = ss->get(a);                                             \
                     auto *sb = ss->get(b);                                             \
-                    if (sa == nullptr || sb == nullptr) return 0;                      \
+                    if (sa == nullptr || sb == nullptr) return uint32_t{0};            \
                     if (sa->size() != sb->size())                                      \
-                        throw std::runtime_error(                                      \
-                            "arc panic: series length mismatch in series_sub_" #suffix \
-                        );                                                             \
+                        return length_mismatch("subtraction");                         \
                     auto result = *sa - *sb;                                           \
                     return ss->store(std::move(result));                               \
                 }                                                                      \
@@ -278,14 +339,14 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
             .func_wrap(                                                                \
                 MODULE_NAME,                                                           \
                 "series_div_" #suffix,                                                 \
-                [ss](uint32_t a, uint32_t b) -> uint32_t {                             \
+                [ss](uint32_t a, uint32_t b)                                           \
+                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {                    \
                     auto *sa = ss->get(a);                                             \
                     auto *sb = ss->get(b);                                             \
-                    if (sa == nullptr || sb == nullptr) return 0;                      \
-                    if (sa->size() != sb->size())                                      \
-                        throw std::runtime_error(                                      \
-                            "arc panic: series length mismatch in series_div_" #suffix \
-                        );                                                             \
+                    if (sa == nullptr || sb == nullptr) return uint32_t{0};            \
+                    if (sa->size() != sb->size()) return length_mismatch("division");  \
+                    if (auto trap = check_divisor<cpptype>(*sb))                       \
+                        return std::move(*trap);                                       \
                     auto result = *sa / *sb;                                           \
                     return ss->store(std::move(result));                               \
                 }                                                                      \
@@ -295,14 +356,14 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
             .func_wrap(                                                                \
                 MODULE_NAME,                                                           \
                 "series_mod_" #suffix,                                                 \
-                [ss](uint32_t a, uint32_t b) -> uint32_t {                             \
+                [ss](uint32_t a, uint32_t b)                                           \
+                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {                    \
                     auto *sa = ss->get(a);                                             \
                     auto *sb = ss->get(b);                                             \
-                    if (sa == nullptr || sb == nullptr) return 0;                      \
-                    if (sa->size() != sb->size())                                      \
-                        throw std::runtime_error(                                      \
-                            "arc panic: series length mismatch in series_mod_" #suffix \
-                        );                                                             \
+                    if (sa == nullptr || sb == nullptr) return uint32_t{0};            \
+                    if (sa->size() != sb->size()) return length_mismatch("modulo");    \
+                    if (auto trap = check_divisor<cpptype>(*sb))                       \
+                        return std::move(*trap);                                       \
                     auto result = *sa % *sb;                                           \
                     return ss->store(std::move(result));                               \
                 }                                                                      \
@@ -312,14 +373,13 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
             .func_wrap(                                                                \
                 MODULE_NAME,                                                           \
                 "compare_gt_" #suffix,                                                 \
-                [ss](uint32_t a, uint32_t b) -> uint32_t {                             \
+                [ss](uint32_t a, uint32_t b)                                           \
+                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {                    \
                     auto *sa = ss->get(a);                                             \
                     auto *sb = ss->get(b);                                             \
-                    if (sa == nullptr || sb == nullptr) return 0;                      \
+                    if (sa == nullptr || sb == nullptr) return uint32_t{0};            \
                     if (sa->size() != sb->size())                                      \
-                        throw std::runtime_error(                                      \
-                            "arc panic: series length mismatch in comparison"          \
-                        );                                                             \
+                        return length_mismatch("comparison");                          \
                     auto result = *sa > *sb;                                           \
                     return ss->store(std::move(result));                               \
                 }                                                                      \
@@ -329,14 +389,13 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
             .func_wrap(                                                                \
                 MODULE_NAME,                                                           \
                 "compare_lt_" #suffix,                                                 \
-                [ss](uint32_t a, uint32_t b) -> uint32_t {                             \
+                [ss](uint32_t a, uint32_t b)                                           \
+                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {                    \
                     auto *sa = ss->get(a);                                             \
                     auto *sb = ss->get(b);                                             \
-                    if (sa == nullptr || sb == nullptr) return 0;                      \
+                    if (sa == nullptr || sb == nullptr) return uint32_t{0};            \
                     if (sa->size() != sb->size())                                      \
-                        throw std::runtime_error(                                      \
-                            "arc panic: series length mismatch in comparison"          \
-                        );                                                             \
+                        return length_mismatch("comparison");                          \
                     auto result = *sa < *sb;                                           \
                     return ss->store(std::move(result));                               \
                 }                                                                      \
@@ -346,14 +405,13 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
             .func_wrap(                                                                \
                 MODULE_NAME,                                                           \
                 "compare_ge_" #suffix,                                                 \
-                [ss](uint32_t a, uint32_t b) -> uint32_t {                             \
+                [ss](uint32_t a, uint32_t b)                                           \
+                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {                    \
                     auto *sa = ss->get(a);                                             \
                     auto *sb = ss->get(b);                                             \
-                    if (sa == nullptr || sb == nullptr) return 0;                      \
+                    if (sa == nullptr || sb == nullptr) return uint32_t{0};            \
                     if (sa->size() != sb->size())                                      \
-                        throw std::runtime_error(                                      \
-                            "arc panic: series length mismatch in comparison"          \
-                        );                                                             \
+                        return length_mismatch("comparison");                          \
                     auto result = *sa >= *sb;                                          \
                     return ss->store(std::move(result));                               \
                 }                                                                      \
@@ -363,14 +421,13 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
             .func_wrap(                                                                \
                 MODULE_NAME,                                                           \
                 "compare_le_" #suffix,                                                 \
-                [ss](uint32_t a, uint32_t b) -> uint32_t {                             \
+                [ss](uint32_t a, uint32_t b)                                           \
+                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {                    \
                     auto *sa = ss->get(a);                                             \
                     auto *sb = ss->get(b);                                             \
-                    if (sa == nullptr || sb == nullptr) return 0;                      \
+                    if (sa == nullptr || sb == nullptr) return uint32_t{0};            \
                     if (sa->size() != sb->size())                                      \
-                        throw std::runtime_error(                                      \
-                            "arc panic: series length mismatch in comparison"          \
-                        );                                                             \
+                        return length_mismatch("comparison");                          \
                     auto result = *sa <= *sb;                                          \
                     return ss->store(std::move(result));                               \
                 }                                                                      \
@@ -380,14 +437,13 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
             .func_wrap(                                                                \
                 MODULE_NAME,                                                           \
                 "compare_eq_" #suffix,                                                 \
-                [ss](uint32_t a, uint32_t b) -> uint32_t {                             \
+                [ss](uint32_t a, uint32_t b)                                           \
+                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {                    \
                     auto *sa = ss->get(a);                                             \
                     auto *sb = ss->get(b);                                             \
-                    if (sa == nullptr || sb == nullptr) return 0;                      \
+                    if (sa == nullptr || sb == nullptr) return uint32_t{0};            \
                     if (sa->size() != sb->size())                                      \
-                        throw std::runtime_error(                                      \
-                            "arc panic: series length mismatch in comparison"          \
-                        );                                                             \
+                        return length_mismatch("comparison");                          \
                     auto result = *sa == *sb;                                          \
                     return ss->store(std::move(result));                               \
                 }                                                                      \
@@ -397,14 +453,13 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
             .func_wrap(                                                                \
                 MODULE_NAME,                                                           \
                 "compare_ne_" #suffix,                                                 \
-                [ss](uint32_t a, uint32_t b) -> uint32_t {                             \
+                [ss](uint32_t a, uint32_t b)                                           \
+                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {                    \
                     auto *sa = ss->get(a);                                             \
                     auto *sb = ss->get(b);                                             \
-                    if (sa == nullptr || sb == nullptr) return 0;                      \
+                    if (sa == nullptr || sb == nullptr) return uint32_t{0};            \
                     if (sa->size() != sb->size())                                      \
-                        throw std::runtime_error(                                      \
-                            "arc panic: series length mismatch in comparison"          \
-                        );                                                             \
+                        return length_mismatch("comparison");                          \
                     auto result = *sa != *sb;                                          \
                     return ss->store(std::move(result));                               \
                 }                                                                      \
@@ -548,10 +603,12 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
         .func_wrap(
             MODULE_NAME,
             "and",
-            [ss](uint32_t a, uint32_t b) -> uint32_t {
+            [ss](uint32_t a, uint32_t b) -> wasmtime::Result<uint32_t, wasmtime::Trap> {
                 auto *sa = ss->get(a);
                 auto *sb = ss->get(b);
-                if (sa == nullptr || sb == nullptr) return 0;
+                if (sa == nullptr || sb == nullptr) return uint32_t{0};
+                if (sa->size() != sb->size())
+                    return length_mismatch("logical operation");
                 auto result = sa->logical_and(*sb);
                 return ss->store(std::move(result));
             }
@@ -561,10 +618,12 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
         .func_wrap(
             MODULE_NAME,
             "or",
-            [ss](uint32_t a, uint32_t b) -> uint32_t {
+            [ss](uint32_t a, uint32_t b) -> wasmtime::Result<uint32_t, wasmtime::Trap> {
                 auto *sa = ss->get(a);
                 auto *sb = ss->get(b);
-                if (sa == nullptr || sb == nullptr) return 0;
+                if (sa == nullptr || sb == nullptr) return uint32_t{0};
+                if (sa->size() != sb->size())
+                    return length_mismatch("logical operation");
                 auto result = sa->logical_or(*sb);
                 return ss->store(std::move(result));
             }
@@ -674,7 +733,8 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
                 if (src == nullptr) return 0;
                 const auto first = slice_bound(start, src->size());
                 const auto last = slice_bound(end, src->size());
-                if (first >= last) return 0;
+                if (first >= last)
+                    return ss->store(x::telem::Series(src->data_type(), 0));
                 const auto slice_len = last - first;
                 auto sliced = x::telem::Series(src->data_type(), slice_len);
                 const auto density = src->data_type().density();

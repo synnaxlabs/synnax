@@ -10,7 +10,7 @@
 """
 OPC UA connection pool behavior with an unresponsive server.
 
-Verifies that the driver remains responsive to non-OPC-UA tasks when an OPC UA
+Verifies that the Driver remains responsive to non-OPC UA tasks when an OPC UA
 server becomes unresponsive. Uses a Modbus read task as the health probe —
 if the driver can start, stream, and stop a Modbus task while OPC UA connections
 are hung, the driver is responsive.
@@ -25,6 +25,7 @@ import psutil
 from examples.modbus import ModbusSim
 
 import synnax as sy
+from framework.utils import hold
 from synnax import modbus
 from tests.driver.modbus_read import ModbusReadInputRegister
 from tests.driver.opcua_task import OPCUAReadTaskCase
@@ -77,16 +78,16 @@ class OPCUADriverResponsiveness(OPCUAReadTaskCase):
         return _create_read_channels(client, "concurrent_ss_0")
 
     def setup(self) -> None:
-        super().setup()
         self.extra_tasks: list[sy.opcua.ReadTask] = []
         self.frozen_pid: int | None = None
         self.modbus_task: sy.modbus.ReadTask | None = None
-        device = self.client.devices.retrieve(name=self.device_name)
+        super().setup()
+        server = self.client.opcua.servers.retrieve(name=self.device_name)
         for i in range(1, self.NUM_TASKS):
             channels = _create_read_channels(self.client, f"concurrent_ss_{i}")
             task = sy.opcua.ReadTask(
                 name=f"OPCUA Driver Responsiveness {i}",
-                device=device.key,
+                device=server.key,
                 sample_rate=self.SAMPLE_RATE,
                 stream_rate=self.STREAM_RATE,
                 channels=channels,
@@ -126,9 +127,9 @@ class OPCUADriverResponsiveness(OPCUAReadTaskCase):
         for task in all_tasks:
             task._internal.execute_command("start")
 
-        sy.sleep(DEADLOCK_DURATION)  # noqa: TID251 keeps the simulator frozen
+        hold(DEADLOCK_DURATION, reason="keeps the simulator frozen")
 
-        # Step 5: Health probe — can the driver still run a Modbus task?
+        # Step 5: Health probe — can the Driver still run a Modbus task?
         self._check_driver_responsive()
 
     def _prime_pool(self, tasks: list[sy.opcua.ReadTask]) -> bool:
@@ -216,12 +217,6 @@ class OPCUADriverResponsiveness(OPCUAReadTaskCase):
                     os.kill(self.frozen_pid, signal.SIGCONT)
             except (OSError, psutil.NoSuchProcess, psutil.AccessDenied):
                 pass
-        # Task deletion does not wait for the Driver, so a running task keeps its writer
-        # open and the channel delete in the parent teardown fails.
-        with self._try_to("stop the OPC UA tasks"):
-            for task in (self.tsk, *self.extra_tasks):
-                if task is not None:
-                    task.stop(timeout=HEALTH_TIMEOUT)
         if self.modbus_task is not None:
             try:
                 self.client.tasks.delete(self.modbus_task.key)

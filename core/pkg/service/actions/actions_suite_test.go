@@ -14,11 +14,13 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestActions(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Actions Suite", SuiteConfig())
 }
 
@@ -28,6 +30,6 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 // types under test. Its shape mirrors the per-service Action union (a
 // discriminator plus a payload) without depending on any concrete service.
 type testAction struct {
-	Type    string `json:"type"    msgpack:"type"`
-	Payload string `json:"payload" msgpack:"payload"`
+	Type    string `json:"type"`
+	Payload string `json:"payload"`
 }

@@ -7,9 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { TimeSpan } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
+import { v2 } from "@/feature/opcua/device/types/versions";
 import { testPropertiesSchema } from "@/platform/device/testutil";
 
 // The raw persisted shape of a v0 device's properties, as stored on the Core before the
@@ -33,7 +35,7 @@ const V0_PROPERTIES = {
 // OPC UA uses versioned schemas — empty `{}` is not valid for either version.
 testPropertiesSchema(
   "OPC UA",
-  OPCUA.Device.propertiesZ,
+  OPCUA.Device.SCHEMAS.properties,
   OPCUA.Device.ZERO_PROPERTIES,
   [],
   {
@@ -43,7 +45,7 @@ testPropertiesSchema(
 
 describe("OPC UA propertiesZ v0 migration", () => {
   it("should migrate v0 properties through the union", () => {
-    const result = OPCUA.Device.propertiesZ.safeParse(V0_PROPERTIES);
+    const result = OPCUA.Device.SCHEMAS.properties.safeParse(V0_PROPERTIES);
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.version).toBe("2.0.0");
@@ -56,7 +58,7 @@ describe("OPC UA propertiesZ v0 migration", () => {
       ...V0_PROPERTIES,
       read: { index: 42, channels: { "ns=2;s=Tag1": 100 } },
     };
-    const result = OPCUA.Device.propertiesZ.safeParse(v0Props);
+    const result = OPCUA.Device.SCHEMAS.properties.safeParse(v0Props);
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.version).toBe("2.0.0");
@@ -68,7 +70,7 @@ describe("OPC UA propertiesZ v0 migration", () => {
 
 describe("OPC UA propertiesZ v1 migration", () => {
   it("should fill defaults for a bare v1 properties object", () => {
-    const result = OPCUA.Device.propertiesZ.safeParse({ version: "1.0.0" });
+    const result = OPCUA.Device.SCHEMAS.properties.safeParse({ version: "1.0.0" });
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.version).toBe("2.0.0");
@@ -78,22 +80,34 @@ describe("OPC UA propertiesZ v1 migration", () => {
       expect(result.data.write).toEqual({ channels: {} });
     }
   });
-
-  it("should clear a server certificate path", () => {
-    const result = OPCUA.Device.propertiesZ.safeParse({
-      version: "1.0.0",
-      connection: { ...V0_PROPERTIES.connection, serverCertificate: "/srv/server.der" },
-    });
-    expect(result.success).toBe(true);
-    if (result.success) expect(result.data.connection.serverCertificate).toBe("");
-  });
 });
 
 describe("OPC UA propertiesZ v2 defaults", () => {
   it("should default certificate validation to enabled", () => {
-    const result = OPCUA.Device.propertiesZ.safeParse({ version: "2.0.0" });
+    const result = OPCUA.Device.SCHEMAS.properties.safeParse({ version: "2.0.0" });
     expect(result.success).toBe(true);
     if (result.success)
       expect(result.data.connection.certificateValidationDisabled).toBe(false);
+  });
+
+  it("should give a connection without a node read timeout one of 20 seconds", () => {
+    const { readNodeTimeout: _, ...connection } =
+      OPCUA.Device.ZERO_PROPERTIES.connection;
+    const result = v2.connectionConfigZ.safeParse(connection);
+    expect(result.success).toBe(true);
+    if (result.success)
+      expect(result.data.readNodeTimeout).toEqual(
+        Number(TimeSpan.seconds(20).valueOf()),
+      );
+  });
+
+  it("should refuse a certificate that is not the key of a certificate", () => {
+    const result = v2.connectionConfigZ.safeParse({
+      ...OPCUA.Device.ZERO_PROPERTIES.connection,
+      clientCertificate: "/srv/client.der",
+    });
+    expect(result.error?.issues.map(({ path }) => path.join("."))).toEqual([
+      "clientCertificate",
+    ]);
   });
 });

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Locator } from "playwright";
+import type { Locator } from "playwright";
 
 import { capture, type fixtures } from "@/index";
 
@@ -28,7 +28,7 @@ export const createValveSchematic = async (
   { authority }: ValveSchematicOptions = {},
 ): Promise<Locator> => {
   const { page } = session;
-  await capture.login(session);
+  await capture.logIn(session);
 
   await capture.createComponent(session, "Schematic");
   await session.waitFor(page.locator(".pluto-diagram").first());

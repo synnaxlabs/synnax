@@ -1,3 +1,5 @@
+Status text: @../docs/agents/status.md
+
 # Arc
 
 DSL for hardware control sequences: reactive event-driven stages, channel-based
@@ -9,7 +11,7 @@ functions. Language spec: `arc/docs/spec.md`.
 - `arc/go` — parser → analyzer → compiler pipeline, LSP, formatter, STL, Go runtime.
   Entry: `arc.CompileText`/`arc.CompileGraph` against a caller-built root scope
   (`symbol.NewRoot`).
-- `arc/cpp` — embedded runtime (WASM execution, scheduler, state) used by the driver's
+- `arc/cpp` — embedded runtime (WASM execution, scheduler, state) used by the Driver's
   Arc task (`driver/arc/`).
 - `arc/ts` — `@synnaxlabs/arc`: grammar/syntax utilities for editors.
 
@@ -19,4 +21,4 @@ functions. Language spec: `arc/docs/spec.md`.
   are no bitwise operators.
 - Stage flows run concurrently each cycle; no same-tick read-after-write; first truthy
   `=>` transition in line order wins; stage entry ignores pre-activation channel writes.
-  Details + test patterns: `docs/claude/integration-test.md`.
+  Details + test patterns: `docs/agents/integration-test.md`.

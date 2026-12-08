@@ -22,7 +22,6 @@
     "@fontsource/geist-mono": "catalog:",
     "@synnaxlabs/x": "catalog:",
     "@tanstack/react-virtual": "catalog:",
-    "clsx": "catalog:",
     "compromise": "catalog:",
     "compromise-dates": "catalog:",
     "mathjs": "catalog:",
@@ -220,6 +219,10 @@
       "types": "./dist/select/index.d.ts",
       "default": "./dist/select/index.js"
     },
+    "./shortcut": {
+      "types": "./dist/shortcut/index.d.ts",
+      "default": "./dist/shortcut/index.js"
+    },
     "./skeleton": {
       "types": "./dist/skeleton/index.d.ts",
       "default": "./dist/skeleton/index.js"
@@ -279,10 +282,6 @@
     "./tree": {
       "types": "./dist/tree/index.d.ts",
       "default": "./dist/tree/index.js"
-    },
-    "./triggers": {
-      "types": "./dist/triggers/index.d.ts",
-      "default": "./dist/triggers/index.js"
     },
     "./util": {
       "types": "./dist/util/index.d.ts",

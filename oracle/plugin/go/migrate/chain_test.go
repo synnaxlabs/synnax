@@ -41,7 +41,6 @@ func generateChain(resource, v0, v1, live string) map[string]string {
 	resolver := versions.NewResolver(chains, analyzer.NewStandardFileLoader(root))
 	table := resolution.NewTable()
 	diag := analyzer.AnalyzeSeeded(
-		GinkgoT().Context(),
 		"@go output \"core/pkg/service/"+resource+"\"\n\n"+live,
 		"schemas/synnax/"+resource+".oracle", resource,
 		analyzer.NewStandardFileLoader(root), table,
@@ -91,7 +90,7 @@ Channel struct {
 		)
 		table := resolution.NewTable()
 		diag := analyzer.AnalyzeSeeded(
-			GinkgoT().Context(), `
+			`
 @go output "core/pkg/service/channel"
 
 Channel struct {
@@ -160,7 +159,7 @@ Task struct {
 			)
 			table := resolution.NewTable()
 			diag := analyzer.AnalyzeSeeded(
-				GinkgoT().Context(), `
+				`
 @go output "core/pkg/service/task"
 
 Key = uuid
@@ -239,7 +238,7 @@ Node struct extends base.Base {
 		)
 		table := resolution.NewTable()
 		diag := analyzer.AnalyzeSeeded(
-			GinkgoT().Context(), `
+			`
 import "schemas/synnax/base"
 
 @go output "core/pkg/service/node"
@@ -326,7 +325,7 @@ Node struct {
 		)
 		table := resolution.NewTable()
 		diag := analyzer.AnalyzeSeeded(
-			GinkgoT().Context(), `
+			`
 import "schemas/synnax/base"
 
 @go output "core/pkg/service/node"
@@ -418,7 +417,7 @@ Node struct {
 		)
 		table := resolution.NewTable()
 		diag := analyzer.AnalyzeSeeded(
-			GinkgoT().Context(), `
+			`
 import "schemas/synnax/base"
 
 @go output "core/pkg/service/node"
@@ -1405,6 +1404,67 @@ Members = Member[]
 			},
 			nil,
 		),
+		Entry("migrates the union elements of an alias-of-array element-wise",
+			"board",
+			`Tab union on variant {
+	link {
+		name string
+	}
+
+	@go marshal
+}
+
+Tabs = Tab[]
+
+Board struct {
+	key uuid @key
+	tabs map<string, Tabs>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Tab union on variant {
+	link {
+		name string
+	}
+
+	@go marshal
+}
+
+Tabs = Tab[]
+
+Board struct {
+	key uuid @key
+	tabs map<string, Tabs>
+	color string
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Tab union on variant {
+	link {
+		name string
+	}
+}
+
+Tabs = Tab[]
+
+Board struct {
+	key uuid @key
+	tabs map<string, Tabs>
+	color string
+}
+`,
+			true,
+			[]string{
+				"lo.MapErr(old, func(v v0.Tab, _ int) (Tab, error)",
+				"autoMigrateTab(ctx, v)",
+				"func autoMigrateTab(",
+			},
+			[]string{"Tab(v)"},
+		),
 		Entry("migrates a distinct-of-array element-wise",
 			"keyset",
 			`Member struct {
@@ -1819,6 +1879,135 @@ Node struct extends Base {
 			},
 			nil,
 		),
+		Entry("copies the kept fields of a parent the new version flattens",
+			"node",
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	key uuid @key
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Base struct {
+	a string
+	b string
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+}
+`,
+			true,
+			[]string{"A: old.A", "Key: old.Key"},
+			[]string{"Base:", "old.Base", "B: old.B"},
+		),
+		Entry("copies the kept fields of an aliased struct that flattens a parent",
+			"wrapper",
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+
+	@go marshal
+}
+Wrapper = Node
+`,
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+	virtual bool
+
+	@go marshal
+}
+Wrapper = Node
+`,
+			`Base struct {
+	a string
+	b string
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+	virtual bool
+}
+Wrapper = Node
+`,
+			true,
+			[]string{"func autoMigrateWrapper", "A: old.A", "Key: old.Key"},
+			[]string{"old.Base", "B: old.B"},
+		),
+		Entry("requires a hand step for a parent the old version flattens",
+			"node",
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	key uuid @key
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Base struct {
+	a string
+	b string
+}
+Node struct extends Base {
+	key uuid @key
+}
+`,
+			true,
+			[]string{"migrateNodeBase(ctx, old)", "Key: old.Key"},
+			[]string{"old.Base", "A: old.A"},
+		),
 		Entry("leaves a parent's default override to the parent's copy",
 			"reader",
 			`Base struct {
@@ -2028,6 +2217,136 @@ Controller struct {
 			},
 			nil,
 		),
+		Entry("emits nothing for an entry the incoming version aliases",
+			"ni",
+			`Channel struct {
+	port uint8
+
+	@go marshal
+}
+
+Read struct {
+	key uuid @key
+	channels Channel[]
+
+	@go marshal
+	@go migrate
+}
+
+Scan struct {
+	key uuid @key
+	models string[]
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Channel = v0.Channel
+
+Read = v0.Read
+
+Scan struct {
+	key uuid @key
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Channel struct {
+	port uint8
+}
+
+Read struct {
+	key uuid @key
+	channels Channel[]
+}
+
+Scan struct {
+	key uuid @key
+}
+`,
+			true,
+			[]string{"func autoMigrateScan"},
+			[]string{"autoMigrateRead", "autoMigrateChannel"},
+		),
+		Entry("migrates a nested type whose own fields did not change",
+			"ni",
+			`Leaf struct {
+	value uint8
+
+	@go marshal
+}
+
+Inner struct {
+	leaf Leaf
+
+	@go marshal
+}
+
+Read struct {
+	key uuid @key
+	inner Inner
+
+	@go marshal
+	@go migrate
+}
+
+Scan struct {
+	key uuid @key
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Leaf struct {
+	value uint8
+	unit string
+
+	@go marshal
+}
+
+Inner struct {
+	leaf Leaf
+
+	@go marshal
+}
+
+Read struct {
+	key uuid @key
+	inner Inner
+
+	@go marshal
+	@go migrate
+}
+
+Scan = v0.Scan
+`,
+			`Leaf struct {
+	value uint8
+	unit string
+}
+
+Inner struct {
+	leaf Leaf
+}
+
+Read struct {
+	key uuid @key
+	inner Inner
+}
+
+Scan struct {
+	key uuid @key
+}
+`,
+			true,
+			[]string{
+				"func autoMigrateRead",
+				"func autoMigrateInner",
+				"func autoMigrateLeaf",
+			},
+			[]string{"autoMigrateScan"},
+		),
 		Entry("substitutes defaulted type params before classification",
 			"status",
 			`Status struct<Data? = record> {
@@ -2117,7 +2436,7 @@ Channel struct {
 		)
 		table := resolution.NewTable()
 		diag := analyzer.AnalyzeSeeded(
-			GinkgoT().Context(), `
+			`
 @go output "core/pkg/service/channel"
 
 Channel struct {
@@ -2151,8 +2470,9 @@ Tag struct {
 })
 
 // generateMove builds a node chain whose v1 moves fields onto the types of a shared
-// resource. It returns the generated v1 migration, or the error Generate returns.
-func generateMove(shared, nodeV0, nodeV1, live string) (string, error) {
+// resource. hand, when given, is the hand-written migrate.go of node v1. It returns the
+// generated v1 migration, or the error Generate returns.
+func generateMove(shared, nodeV0, nodeV1, live string, hand ...string) (string, error) {
 	GinkgoHelper()
 	root := GinkgoT().TempDir()
 	write := func(rel, content string) {
@@ -2160,6 +2480,10 @@ func generateMove(shared, nodeV0, nodeV1, live string) (string, error) {
 		full := filepath.Join(root, rel)
 		Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
 		Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
+	}
+	Expect(len(hand)).To(BeNumerically("<=", 1))
+	if len(hand) == 1 {
+		write("core/pkg/service/node/versions/v1/migrate.go", hand[0])
 	}
 	write("schemas/synnax/versions/shared/v0.oracle", shared)
 	write("schemas/synnax/shared.oracle", "@go output \"core/pkg/service/shared\"\n\n"+
@@ -2171,7 +2495,6 @@ func generateMove(shared, nodeV0, nodeV1, live string) (string, error) {
 	resolver := versions.NewResolver(chains, analyzer.NewStandardFileLoader(root))
 	table := resolution.NewTable()
 	diag := analyzer.AnalyzeSeeded(
-		GinkgoT().Context(),
 		"import \"schemas/synnax/shared\"\n\n@go output \"core/pkg/service/node\"\n\n"+
 			live,
 		"schemas/synnax/node.oracle", "node",
@@ -2409,6 +2732,47 @@ Mode enum {
 		),
 	)
 
+	It("Should call a hand-written step that returns no error without a check", func() {
+		content := MustSucceed(generateMove(
+			strings.Replace(types, "unix = \"unix\"", "unix_ms = \"unix_ms\"", 1),
+			nodeV0,
+			nodeV1,
+			live,
+			`package v1
+
+func migrateNodeFormat(_ context.Context, old v0.Format) shared.Format {
+	return shared.Format(old)
+}
+
+func migrateNodeOther(_ context.Context, old v0.Format) (shared.Format, error) {
+	return shared.Format(old), nil
+}
+`,
+		))
+		Expect(
+			content,
+		).To(ContainSubstring("format := migrateNodeFormat(ctx, old.Format)"))
+		Expect(content).ToNot(ContainSubstring("format, err :="))
+	})
+
+	It("Should check the error of a hand-written step that returns one", func() {
+		content := MustSucceed(generateMove(
+			strings.Replace(types, "unix = \"unix\"", "unix_ms = \"unix_ms\"", 1),
+			nodeV0,
+			nodeV1,
+			live,
+			`package v1
+
+func migrateNodeFormat(_ context.Context, old v0.Format) (shared.Format, error) {
+	return shared.Format(old), nil
+}
+`,
+		))
+		Expect(
+			content,
+		).To(ContainSubstring("format, err := migrateNodeFormat(ctx, old.Format)"))
+	})
+
 	It("Should require a hand-written step when a moved field turns optional", func() {
 		content := MustSucceed(generateMove(
 			types,
@@ -2421,8 +2785,9 @@ Mode enum {
 		).To(ContainSubstring("mode, err := migrateNodeMode(ctx, old.Mode)"))
 	})
 
-	It("Should fail when a field of an inline variant moves to a new shape", func() {
-		const shape = `
+	It("Should name the hand-written step of an inline variant field after the variant",
+		func() {
+			const shape = `
 Shape union on type {
 	circle {
 		format Format
@@ -2431,9 +2796,9 @@ Shape union on type {
 	@go marshal
 }
 `
-		Expect(generateMove(
-			types,
-			types+shape+`
+			content := MustSucceed(generateMove(
+				types,
+				types+shape+`
 Node struct {
 	key uuid @key
 	shape Shape
@@ -2442,7 +2807,7 @@ Node struct {
 	@go migrate
 }
 `,
-			strings.Replace(shape, "format Format", "format shared.Format?", 1)+`
+				strings.Replace(shape, "format Format", "format shared.Format?", 1)+`
 Node struct {
 	key uuid @key
 	shape Shape
@@ -2451,14 +2816,17 @@ Node struct {
 	@go migrate
 }
 `,
-			strings.Replace(shape, "format Format", "format shared.Format?", 1)+`
+				strings.Replace(shape, "format Format", "format shared.Format?", 1)+`
 Node struct {
 	key uuid @key
 	shape Shape
 }
 `,
-		)).Error().To(MatchError(ContainSubstring("variant field format")))
-	})
+			))
+			Expect(content).To(ContainSubstring(
+				"format, err := migrateCircleShapeFormat(ctx, variant.Format)",
+			))
+		})
 })
 
 var _ = Describe("Plugin", func() {

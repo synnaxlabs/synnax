@@ -11,12 +11,11 @@ import { rack, status } from "@synnaxlabs/client";
 import { createTestClient, spyOnSend } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { type PropsWithChildren } from "react";
+import type { PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Rack } from "@/rack";
-import { renderHookSuspended } from "@/testutil/render";
-import { createAsyncSynnaxWrapper } from "@/testutil/Synnax";
+import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
 
 const client = createTestClient();
 
@@ -49,7 +48,10 @@ describe("queries", () => {
         },
       );
       await waitFor(() => expect(result.current).not.toBeNull());
-      expect(result.current?.status).toBeDefined();
+      expect(result.current?.status).toMatchObject({
+        variant: "warning",
+        message: "Driver status unknown",
+      });
       expect(result.current?.status?.time.nanoseconds).toBeGreaterThan(0);
     });
 
@@ -60,7 +62,10 @@ describe("queries", () => {
         { wrapper },
       );
       await waitFor(() => expect(result1.current).not.toBeNull());
-      expect(result1.current?.status).toBeDefined();
+      expect(result1.current?.status).toMatchObject({
+        variant: "warning",
+        message: "Driver status unknown",
+      });
       expect(result1.current?.status?.time.nanoseconds).toBeGreaterThan(0);
       const rackStatus: rack.Status = status.create<typeof rack.statusDetailsZ>({
         owner: rack.resourceID(testRack.key),
@@ -314,6 +319,63 @@ describe("queries", () => {
       await waitFor(() => {
         expect(result.current.list.getItem(testRack.key)?.name).toEqual("list_renamed");
       });
+    });
+  });
+
+  describe("useCreate", () => {
+    it("should create a rack together with a key that logs in as it", async () => {
+      const name = `rack-${id.create()}`;
+      let token: string | undefined;
+      const { result } = renderHook(
+        () =>
+          Rack.useCreate({
+            afterSuccess: ({ data }) => {
+              token = data.token;
+            },
+          }),
+        { wrapper },
+      );
+      await act(async () => {
+        expect(await result.current.updateAsync({ name })).toBe(true);
+      });
+      const created = await client.racks.retrieve({ name });
+      const keys = await client.auth.apiKeys.retrieve([rack.resourceID(created.key)]);
+      expect(keys).toHaveLength(1);
+      expect(token?.startsWith("syk_")).toBe(true);
+    });
+
+    it("should delete the rack when its key cannot be created", async () => {
+      const failing = createTestClient();
+      vi.spyOn(failing.auth.apiKeys, "create").mockRejectedValue(new Error("no key"));
+      const name = `rack-${id.create()}`;
+      const { result } = renderHook(() => Rack.useCreate(), {
+        wrapper: await createAsyncSynnaxWrapper({ client: failing }),
+      });
+      await act(async () => {
+        expect(await result.current.updateAsync({ name })).toBe(false);
+      });
+      expect(result.current.status.description).toContain("no key");
+      const left = await client.racks.retrieve({ where: { name: { eq: name } } });
+      expect(left).toHaveLength(0);
+    });
+
+    it("should keep the key error as the cause when the rack cannot be deleted", async () => {
+      const failing = createTestClient();
+      vi.spyOn(failing.auth.apiKeys, "create").mockRejectedValue(new Error("no key"));
+      vi.spyOn(failing.racks, "delete").mockRejectedValue(new Error("no delete"));
+      const name = `rack-${id.create()}`;
+      const { result } = renderHook(() => Rack.useCreate(), {
+        wrapper: await createAsyncSynnaxWrapper({ client: failing }),
+      });
+      await act(async () => {
+        expect(await result.current.updateAsync({ name })).toBe(false);
+      });
+      expect(result.current.status.description).toContain("no delete");
+      expect(result.current.status).toMatchObject({
+        details: { error: { cause: { message: "no key" } } },
+      });
+      const created = await client.racks.retrieve({ name });
+      await client.racks.delete(created.key);
     });
   });
 });

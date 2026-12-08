@@ -10,20 +10,44 @@
 package api_test
 
 import (
+	"bytes"
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
 
+	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/freighter"
+	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
+	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	thttp "github.com/synnaxlabs/synnax/pkg/transport/http"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 var (
@@ -31,30 +55,131 @@ var (
 	svc      *service.Layer
 	db       *gorp.DB
 	node     testutil.Node
+	// faultyFS holds the Core's time-series data and fails the operations a spec sets.
+	faultyFS *fstestutil.FaultyFS
 	// exec runs a batch as the API layer binds it.
 	exec freighter.UnaryHandler[batch.ExecRequest, batch.ExecResponse]
+	// app serves the API layer over HTTP.
+	app *fiber.App
+	// rootToken is the session token of the root user.
+	rootToken string
 )
 
 func TestAPI(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Suite", SuiteConfig())
 }
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	node = testutil.NewNode(ctx)
+	faultyFS = fstestutil.WrapFaultyFS(xfs.NewMem())
+	kv := DeferClose(memkv.New())
+	store := &storage.Layer{
+		KV:   kv,
+		Gorp: gorp.Wrap(kv),
+		TS:   DeferClose(MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faultyFS)))),
+	}
+	StartRun(store.Run)
+	node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
 	db = node.DB
-	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	rootCreds := auth.Credentials{Username: "root", Password: "root"}
+	svc = MustOpenContext(svctestutil.OpenLayer(
+		ctx,
+		node,
+		service.LayerConfig{RootCredentials: rootCreds},
+	))
+	errs := api.NewErrorCodec()
 	apiLayer = MustSucceed(api.NewLayer(api.LayerConfig{
 		Service:      svc,
 		Distribution: node.Layer,
+		Errors:       errs,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   db,
-		RBAC: svc.RBAC,
-		Held: apiauth.HeldTables(),
+		Holders: svc.TaskHolders,
+		DB:      db,
+		RBAC:    svc.RBAC,
+		Held:    apiauth.HeldTables(),
 	}))
 	exec = bind.Write(binder, apiLayer.Batch.Exec)
+	router := MustSucceed(
+		fhttp.NewRouter(context.Background(), fhttp.RouterConfig{Errors: errs}),
+	)
+	thttp.Bind(apiLayer, router)
+	app = fiber.New()
+	router.BindTo(app)
+	DeferCleanup(func() { Expect(app.Shutdown()).To(Succeed()) })
+	var login session.CreateResponse
+	Expect(post("", "/api/v1/auth/session/create", session.CreateRequest{
+		Proof: auth.Proof{Variant: auth.PasswordProof{Credentials: rootCreds}},
+	}, &login)).To(Succeed())
+	rootToken = login.Token
 })
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
+
+// post sends req to path over HTTP with the session token and decodes the response into
+// res unless res is nil. It returns the error that the response holds.
+func post(token, path string, req, res any) error {
+	GinkgoHelper()
+	httpReq := httptest.NewRequest(
+		http.MethodPost,
+		path,
+		bytes.NewReader(MustSucceed(json.Codec.Encode(req))),
+	)
+	httpReq.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+	httpReq.Header.Set(fiber.HeaderAccept, fiber.MIMEApplicationJSON)
+	httpReq.Header.Set(fiber.HeaderAuthorization, "Bearer "+token)
+	httpRes := send(httpReq)
+	defer func() { Expect(httpRes.Body.Close()).To(Succeed()) }()
+	body := MustSucceed(io.ReadAll(httpRes.Body))
+	if httpRes.StatusCode != http.StatusOK {
+		var pld errors.Payload
+		Expect(json.Codec.Decode(body, &pld)).To(Succeed(), string(body))
+		return api.NewErrorCodec().Decode(pld)
+	}
+	if res != nil {
+		Expect(json.Codec.Decode(body, res)).To(Succeed())
+	}
+	return nil
+}
+
+// send sends req to app. The caller closes the body of the response.
+func send(req *http.Request) *http.Response {
+	GinkgoHelper()
+	return MustSucceed(app.Test(req, fiber.TestConfig{
+		Timeout:       10 * time.Second,
+		FailOnTimeout: true,
+	}))
+}
+
+var testSubject = control.Subject{Name: "test_writer"}
+
+// readFrames reads every sample of key as the root user through the frame read route,
+// and returns the status and body of the response.
+func readFrames(key channel.Key) (int, []byte) {
+	GinkgoHelper()
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/api/v1/frame/read",
+		bytes.NewReader(MustSucceed(json.Codec.Encode(apiframer.ReadRequest{
+			Keys:       channel.Keys{key},
+			TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
+		}))),
+	)
+	req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+	req.Header.Set(fiber.HeaderAccept, "application/vnd.synnax.frame")
+	req.Header.Set(fiber.HeaderAuthorization, "Bearer "+rootToken)
+	res := send(req)
+	body := MustSucceed(io.ReadAll(res.Body))
+	Expect(res.Body.Close()).To(Succeed())
+	return res.StatusCode, body
+}
+
+// decodeError decodes the error that the JSON error payload b holds.
+func decodeError(b []byte) error {
+	GinkgoHelper()
+	var pld errors.Payload
+	Expect(json.Codec.Decode(b, &pld)).To(Succeed())
+	return api.NewErrorCodec().Decode(pld)
+}

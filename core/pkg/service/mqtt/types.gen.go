@@ -25,26 +25,6 @@ const (
 	QoSExactlyOnce QoS = versions.QoSExactlyOnce
 )
 
-// TimeFormat is the encoding of a timestamp value within a JSON payload.
-type TimeFormat = versions.TimeFormat
-
-const (
-	// TimeFormatISO8601 is an ISO 8601 string.
-	TimeFormatISO8601 TimeFormat = versions.TimeFormatISO8601
-	// TimeFormatUnixSec is a count of seconds since the Unix epoch.
-	TimeFormatUnixSec TimeFormat = versions.TimeFormatUnixSec
-	// TimeFormatUnixMs is a count of milliseconds since the Unix epoch.
-	TimeFormatUnixMs TimeFormat = versions.TimeFormatUnixMs
-	// TimeFormatUnixUs is a count of microseconds since the Unix epoch.
-	TimeFormatUnixUs TimeFormat = versions.TimeFormatUnixUs
-	// TimeFormatUnixNs is a count of nanoseconds since the Unix epoch.
-	TimeFormatUnixNs TimeFormat = versions.TimeFormatUnixNs
-)
-
-// EnumEntry maps a string label in a JSON payload to a numeric channel value for
-// enum-style parsing (e.g. "ON" -> 1, "OFF" -> 0).
-type EnumEntry = versions.EnumEntry
-
 // SparkplugDataType is the Sparkplug B data type of a tag.
 type SparkplugDataType = versions.SparkplugDataType
 
@@ -78,11 +58,14 @@ const (
 	SparkplugDataTypeDateTime SparkplugDataType = versions.SparkplugDataTypeDateTime
 )
 
-// ReadField is a single value extracted from the JSON payload of a topic.
-type ReadField = versions.ReadField
-
 // BaseReadEntry carries the fields every read entry shares.
 type BaseReadEntry = versions.BaseReadEntry
+
+// InlineEntry is a plain entry from before ICDs, which held its fields inline.
+type InlineEntry = versions.InlineEntry
+
+// InlineRead holds the plain entries of a read config from before ICDs.
+type InlineRead = versions.InlineRead
 
 // ReadEntry is a single source of an MQTT read task. The type field selects a plain
 // topic with a JSON payload or a Sparkplug B tag.
@@ -95,13 +78,14 @@ type ReadEntryVariant = versions.ReadEntryVariant
 type ReadEntryType = versions.ReadEntryType
 
 const (
-	// PlainReadEntryType reads JSON payloads from one topic.
+	// PlainReadEntryType reads the JSON payloads of one topic as the messages of an
+	// ICD.
 	PlainReadEntryType ReadEntryType = versions.PlainReadEntryType
 	// SparkplugReadEntryType reads one Sparkplug B tag.
 	SparkplugReadEntryType ReadEntryType = versions.SparkplugReadEntryType
 )
 
-// PlainReadEntry reads JSON payloads from one topic.
+// PlainReadEntry reads the JSON payloads of one topic as the messages of an ICD.
 type PlainReadEntry = versions.PlainReadEntry
 
 // SparkplugReadEntry reads one Sparkplug B tag.
@@ -111,27 +95,50 @@ type SparkplugReadEntry = versions.SparkplugReadEntry
 // tags on a broker device and writes their values to Synnax channels.
 type ReadConfig = versions.ReadConfig
 
-// JSONType is the JSON type a channel value is serialized as in a payload.
-type JSONType = versions.JSONType
+// BaseWriteTarget carries the fields every write target shares.
+type BaseWriteTarget = versions.BaseWriteTarget
+
+// WriteTarget is a single destination of an MQTT write task. The type field selects a
+// plain topic that publishes an ICD message or a Sparkplug B tag command.
+type WriteTarget = versions.WriteTarget
+
+// WriteTargetVariant is implemented by every WriteTarget variant.
+type WriteTargetVariant = versions.WriteTargetVariant
+
+// WriteTargetType is the "type" value that selects a variant of WriteTarget.
+type WriteTargetType = versions.WriteTargetType
 
 const (
-	// JSONTypeNumber writes the value as a JSON number.
-	JSONTypeNumber JSONType = versions.JSONTypeNumber
-	// JSONTypeString writes the value as a JSON string.
-	JSONTypeString JSONType = versions.JSONTypeString
-	// JSONTypeBoolean writes the value as a JSON boolean.
-	JSONTypeBoolean JSONType = versions.JSONTypeBoolean
+	// PlainWriteTargetType publishes the JSON, text, or binary payloads of one ICD
+	// message to one topic.
+	PlainWriteTargetType WriteTargetType = versions.PlainWriteTargetType
+	// SparkplugWriteTargetType sends a Sparkplug B command for one tag.
+	SparkplugWriteTargetType WriteTargetType = versions.SparkplugWriteTargetType
 )
 
-// GeneratorType is the kind of value produced for a generated write field.
-type GeneratorType = versions.GeneratorType
+// PlainWriteTarget publishes the JSON, text, or binary payloads of one ICD message to
+// one topic.
+type PlainWriteTarget = versions.PlainWriteTarget
 
-const (
-	// GeneratorTypeUUID produces a new UUID for each message.
-	GeneratorTypeUUID GeneratorType = versions.GeneratorTypeUUID
-	// GeneratorTypeTimestamp produces the time of the message.
-	GeneratorTypeTimestamp GeneratorType = versions.GeneratorTypeTimestamp
-)
+// SparkplugWriteTarget sends a Sparkplug B command for one tag.
+type SparkplugWriteTarget = versions.SparkplugWriteTarget
+
+// WriteConfig configures an MQTT write task, which publishes a message whenever a value
+// is written to the command channel of a target.
+type WriteConfig = versions.WriteConfig
+
+// ScanConfig configures an MQTT scan task.
+type ScanConfig = versions.ScanConfig
+
+// EdgeTag is a single tag published by a Sparkplug B edge node task.
+type EdgeTag = versions.EdgeTag
+
+// EdgeConfig configures a Sparkplug B edge node task, which publishes Synnax channels
+// as the tags of one edge node and writes inbound tag commands to Synnax channels.
+type EdgeConfig = versions.EdgeConfig
+
+// ReadField is a single value extracted from the JSON payload of a topic.
+type ReadField = versions.ReadField
 
 // ChannelField is the command channel value placed into the payload of a target.
 type ChannelField = versions.ChannelField
@@ -163,42 +170,8 @@ type StaticWriteField = versions.StaticWriteField
 // GeneratedWriteField places a freshly generated UUID or timestamp in the payload.
 type GeneratedWriteField = versions.GeneratedWriteField
 
-// BaseWriteTarget carries the fields every write target shares.
-type BaseWriteTarget = versions.BaseWriteTarget
+// InlineTarget is a plain target from before ICDs, which held its payload inline.
+type InlineTarget = versions.InlineTarget
 
-// WriteTarget is a single destination of an MQTT write task. The type field selects a
-// plain topic with a JSON payload or a Sparkplug B tag command.
-type WriteTarget = versions.WriteTarget
-
-// WriteTargetVariant is implemented by every WriteTarget variant.
-type WriteTargetVariant = versions.WriteTargetVariant
-
-// WriteTargetType is the "type" value that selects a variant of WriteTarget.
-type WriteTargetType = versions.WriteTargetType
-
-const (
-	// PlainWriteTargetType publishes a JSON payload to one topic.
-	PlainWriteTargetType WriteTargetType = versions.PlainWriteTargetType
-	// SparkplugWriteTargetType sends a Sparkplug B command for one tag.
-	SparkplugWriteTargetType WriteTargetType = versions.SparkplugWriteTargetType
-)
-
-// PlainWriteTarget publishes a JSON payload to one topic.
-type PlainWriteTarget = versions.PlainWriteTarget
-
-// SparkplugWriteTarget sends a Sparkplug B command for one tag.
-type SparkplugWriteTarget = versions.SparkplugWriteTarget
-
-// WriteConfig configures an MQTT write task, which publishes a message whenever a value
-// is written to the command channel of a target.
-type WriteConfig = versions.WriteConfig
-
-// ScanConfig configures an MQTT scan task.
-type ScanConfig = versions.ScanConfig
-
-// EdgeTag is a single tag published by a Sparkplug B edge node task.
-type EdgeTag = versions.EdgeTag
-
-// EdgeConfig configures a Sparkplug B edge node task, which publishes Synnax channels
-// as the tags of one edge node and writes inbound tag commands to Synnax channels.
-type EdgeConfig = versions.EdgeConfig
+// InlineWrite holds the plain targets of a write config from before ICDs.
+type InlineWrite = versions.InlineWrite

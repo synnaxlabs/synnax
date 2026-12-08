@@ -15,6 +15,7 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
@@ -28,6 +29,10 @@ import (
 type failingResolver struct{}
 
 func (failingResolver) Resolve(context.Context, string) (*symbol.Symbol, error) {
+	return nil, context.Canceled
+}
+
+func (failingResolver) ResolveKey(context.Context, uint32) (*symbol.Symbol, error) {
 	return nil, context.Canceled
 }
 
@@ -71,6 +76,13 @@ var _ = Describe("Scope", func() {
 	})
 
 	Describe("Add", func() {
+		It("Should panic for a kind outside the enum", func(ctx SpecContext) {
+			root := symbol.NewRoot(nil, nil)
+			Expect(func() {
+				MustSucceed(root.Add(ctx, symbol.Symbol{Kind: symbol.Kind(99)}))
+			}).To(PanicWith("unknown symbol kind Kind(99)"))
+		})
+
 		It("Should return an error of the global resolver", func(ctx SpecContext) {
 			root := symbol.NewRoot(failingResolver{}, nil)
 			Expect(root.Add(ctx, symbol.Symbol{
@@ -78,6 +90,46 @@ var _ = Describe("Scope", func() {
 				Kind: symbol.KindVariable,
 			})).Error().To(MatchError(context.Canceled))
 		})
+
+		It(
+			"Should stop a program at the limit of local channels",
+			func(bCtx SpecContext) {
+				rootScope := symbol.NewRoot(nil, nil, symbol.WithLocalChannelLimit(4))
+				for range 4 {
+					MustSucceed(rootScope.Add(
+						bCtx,
+						symbol.Symbol{Kind: symbol.KindVariable},
+					))
+				}
+				Expect(rootScope.Add(
+					bCtx,
+					symbol.Symbol{Kind: symbol.KindVariable},
+				)).Error().To(SatisfyAll(
+					MatchError(ContainSubstring(
+						"program exceeds the maximum of 4 program-local channels",
+					)),
+					WithTransform(func(err error) diagnostics.ErrorCode {
+						return diagnostics.Error(err, nil).Code
+					}, Equal(codes.ChannelLimit.Code)),
+				))
+			},
+		)
+
+		It("Should limit a program to 2^20 local channels by default", func() {
+			Expect(symbol.DefaultLocalChannelLimit).To(Equal(1 << 20))
+		})
+
+		DescribeTable(
+			"Should panic on a local channel limit out of bounds",
+			func(limit int) {
+				Expect(func() { symbol.WithLocalChannelLimit(limit) }).To(PanicWith(
+					ContainSubstring("is not in (0, 1048576]"),
+				))
+			},
+			Entry("zero", 0),
+			Entry("negative", -1),
+			Entry("above the default", symbol.DefaultLocalChannelLimit+1),
+		)
 
 		It("Should add a new variable scope", func(bCtx SpecContext) {
 			rootScope := symbol.NewRoot(nil, nil)
@@ -602,8 +654,94 @@ var _ = Describe("Scope", func() {
 				Expect(resolved.Internal).To(BeTrue())
 			},
 		)
+		Describe("ResolveCallee", func() {
+			// buildShadowedRoot returns a root whose global resolver holds a channel
+			// that has the name of an ambient function.
+			buildShadowedRoot := func() *symbol.Symbol {
+				ambient := &symbol.Symbol{Kind: symbol.KindAmbient}
+				ambient.AddChild(&symbol.Symbol{
+					Name: "on",
+					Kind: symbol.KindFunction,
+					Type: types.Function(types.FunctionProperties{}),
+				})
+				root := symbol.NewRoot(StaticResolver{
+					{
+						Name: "on",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.F32()),
+					},
+					{
+						Name: "ch",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.F32()),
+					},
+				}, nil)
+				ambient.AddChild(root)
+				return root
+			}
+
+			It(
+				"Should skip a channel of the global resolver and find the ambient function",
+				func(bCtx SpecContext) {
+					root := buildShadowedRoot()
+					Expect(MustSucceed(root.Resolve(bCtx, "on")).Kind).
+						To(Equal(symbol.KindChannel))
+					Expect(MustSucceed(root.ResolveCallee(bCtx, "on", "")).Kind).
+						To(Equal(symbol.KindFunction))
+				},
+			)
+
+			It(
+				"Should not find a callee that only the global resolver holds",
+				func(bCtx SpecContext) {
+					root := buildShadowedRoot()
+					_, err := root.ResolveCallee(bCtx, "ch", "")
+					Expect(
+						MustBeOk(errors.AsType[*symbol.UndefinedSymbolError](err)).Name,
+					).
+						To(Equal("ch"))
+				},
+			)
+
+			It(
+				"Should walk a scope that SetLexicalResolver links and skip its channels",
+				func(bCtx SpecContext) {
+					enc := buildShadowedRoot()
+					MustSucceed(enc.Add(bCtx, symbol.Symbol{
+						Name: "shared", Kind: symbol.KindVariable, Type: types.I32(),
+					}))
+					fn := symbol.NewRoot(nil, nil)
+					fn.SetLexicalResolver(enc)
+					Expect(MustSucceed(fn.ResolveCallee(bCtx, "shared", "")).Kind).
+						To(Equal(symbol.KindVariable))
+					_, err := fn.ResolveCallee(bCtx, "ch", "")
+					Expect(
+						MustBeOk(errors.AsType[*symbol.UndefinedSymbolError](err)).Name,
+					).To(Equal("ch"))
+				},
+			)
+
+			It(
+				"Should resolve a callee to the function a channel shares a name with",
+				func(bCtx SpecContext) {
+					root := buildShadowedRoot()
+					Expect(MustSucceed(root.ResolveCallee(bCtx, "on", "")).Kind).
+						To(Equal(symbol.KindFunction))
+					Expect(MustSucceed(root.ResolveName(
+						bCtx, parser.Name{Head: "on", Callee: true},
+					)).Kind).To(Equal(symbol.KindFunction))
+					Expect(
+						MustSucceed(
+							root.ResolveName(bCtx, parser.Name{Head: "on"}),
+						).Kind,
+					).
+						To(Equal(symbol.KindChannel))
+				},
+			)
+		})
+
 		It(
-			"Should match a numeric name by ID rather than by Name",
+			"Should read a numeric name as a name, never as an ID",
 			func(bCtx SpecContext) {
 				rootScope := symbol.NewRoot(nil, nil)
 				first := MustSucceed(rootScope.Add(
@@ -624,8 +762,8 @@ var _ = Describe("Scope", func() {
 				))
 				Expect(first.ID).To(Equal(0))
 				Expect(second.ID).To(Equal(1))
-				byID := MustSucceed(rootScope.Resolve(bCtx, "1"))
-				Expect(byID).To(Equal(second))
+				Expect(rootScope.Resolve(bCtx, "1")).Error().
+					To(MatchError("undefined symbol: 1"))
 			},
 		)
 		It(
@@ -641,8 +779,9 @@ var _ = Describe("Scope", func() {
 					symbol.Symbol{Name: "inner", Kind: symbol.KindBlock},
 				))
 				_, err := innerScope.Resolve(bCtx, "missing")
-				var undefinedErr *symbol.UndefinedSymbolError
-				Expect(errors.As(err, &undefinedErr)).To(BeTrue())
+				undefinedErr := MustBeOk(
+					errors.AsType[*symbol.UndefinedSymbolError](err),
+				)
 				Expect(undefinedErr.Name).To(Equal("missing"))
 			},
 		)
@@ -685,7 +824,7 @@ var _ = Describe("Scope", func() {
 			It("Should hide a member that is not exported", func(bCtx SpecContext) {
 				alias := buildAlias(bCtx, buildSourceModule())
 				Expect(alias.Resolve(bCtx, "h")).Error().
-					To(MatchError(`'h' is not exported by module "m"`))
+					To(MatchError(`not exported: 'h' in module "m"`))
 			})
 
 			It(
@@ -789,7 +928,23 @@ var _ = Describe("Scope", func() {
 						alias := buildAlias(bCtx, buildSourceModule())
 						Expect(alias.Parent.ResolveMember(
 							bCtx, "m", "h", symbol.IncludeInternal,
-						)).Error().To(MatchError(`'h' is not exported by module "m"`))
+						)).Error().To(MatchError(`not exported: 'h' in module "m"`))
+					},
+				)
+
+				It(
+					"Should not resolve the tail lexically when the head is not a module",
+					func(bCtx SpecContext) {
+						root := symbol.NewRoot(nil, nil)
+						for _, name := range []string{"a", "b"} {
+							MustSucceed(root.Add(bCtx, symbol.Symbol{
+								Name: name,
+								Kind: symbol.KindVariable,
+								Type: types.F64(),
+							}))
+						}
+						Expect(root.ResolveMember(bCtx, "a", "b")).Error().
+							To(MatchError(ContainSubstring("undefined symbol: a.b")))
 					},
 				)
 
@@ -799,12 +954,31 @@ var _ = Describe("Scope", func() {
 						To(MatchError(ContainSubstring("undefined symbol: x")))
 				})
 			})
+
+			Describe("ResolveName", func() {
+				It("Should resolve a bare name like Resolve", func(bCtx SpecContext) {
+					alias := buildAlias(bCtx, buildSourceModule())
+					Expect(MustSucceed(
+						alias.Parent.ResolveName(bCtx, parser.Name{Head: "m"}),
+					)).To(BeIdenticalTo(alias))
+				})
+
+				It(
+					"Should resolve a qualified name as a member",
+					func(bCtx SpecContext) {
+						alias := buildAlias(bCtx, buildSourceModule())
+						n := parser.Name{Head: "m", Tail: "f"}
+						Expect(MustSucceed(alias.Parent.ResolveName(bCtx, n)).Name).
+							To(Equal("f"))
+					},
+				)
+			})
 		})
 
 		Describe("Module aliases", func() {
 			// buildAmbientRoot constructs a root with a synthetic ambient
 			// prelude that has a single "time" module containing "now".
-			buildAmbientRoot := func(bCtx SpecContext) *symbol.Symbol {
+			buildAmbientRoot := func() *symbol.Symbol {
 				timeMod := &symbol.Symbol{Name: "time", Kind: symbol.KindModule}
 				timeMod.AddChild(&symbol.Symbol{
 					Name: "now", Kind: symbol.KindFunction, Type: types.F64(),
@@ -839,7 +1013,7 @@ var _ = Describe("Scope", func() {
 			It(
 				"Should fail head lookup when no alias exists for the module",
 				func(bCtx SpecContext) {
-					rootScope := buildAmbientRoot(bCtx)
+					rootScope := buildAmbientRoot()
 					Expect(resolveQualified(bCtx, rootScope, "time", "now")).Error().
 						To(MatchError(ContainSubstring("undefined symbol")))
 				},
@@ -848,7 +1022,7 @@ var _ = Describe("Scope", func() {
 			It(
 				"Should resolve a qualified lookup through a same-name alias",
 				func(bCtx SpecContext) {
-					rootScope := buildAmbientRoot(bCtx)
+					rootScope := buildAmbientRoot()
 					timeMod := rootScope.Parent.FindChild("time")
 					MustSucceed(rootScope.Add(bCtx, symbol.Symbol{
 						Name: "time", Kind: symbol.KindModuleAlias, Target: timeMod,
@@ -863,7 +1037,7 @@ var _ = Describe("Scope", func() {
 			It(
 				"Should resolve a qualified lookup through a renamed alias",
 				func(bCtx SpecContext) {
-					rootScope := buildAmbientRoot(bCtx)
+					rootScope := buildAmbientRoot()
 					timeMod := rootScope.Parent.FindChild("time")
 					MustSucceed(rootScope.Add(bCtx, symbol.Symbol{
 						Name: "t", Kind: symbol.KindModuleAlias, Target: timeMod,
@@ -878,7 +1052,7 @@ var _ = Describe("Scope", func() {
 			It(
 				"Should mark the alias as used on head resolution",
 				func(bCtx SpecContext) {
-					rootScope := buildAmbientRoot(bCtx)
+					rootScope := buildAmbientRoot()
 					timeMod := rootScope.Parent.FindChild("time")
 					alias := MustSucceed(rootScope.Add(bCtx, symbol.Symbol{
 						Name: "t", Kind: symbol.KindModuleAlias, Target: timeMod,
@@ -891,7 +1065,7 @@ var _ = Describe("Scope", func() {
 			It(
 				"Should leave the alias unused when usage tracking is suppressed",
 				func(bCtx SpecContext) {
-					rootScope := buildAmbientRoot(bCtx)
+					rootScope := buildAmbientRoot()
 					timeMod := rootScope.Parent.FindChild("time")
 					alias := MustSucceed(rootScope.Add(bCtx, symbol.Symbol{
 						Name: "t", Kind: symbol.KindModuleAlias, Target: timeMod,
@@ -904,7 +1078,7 @@ var _ = Describe("Scope", func() {
 			)
 
 			It("Should not find members past the module seal", func(bCtx SpecContext) {
-				rootScope := buildAmbientRoot(bCtx)
+				rootScope := buildAmbientRoot()
 				timeMod := rootScope.Parent.FindChild("time")
 				MustSucceed(rootScope.Add(bCtx, symbol.Symbol{
 					Name: "time", Kind: symbol.KindModuleAlias, Target: timeMod,
@@ -1547,4 +1721,76 @@ var _ = Describe("Name conflicts", func() {
 		Entry("module alias", symbol.KindModuleAlias, "import"),
 		Entry("block falls back to symbol", symbol.KindBlock, "symbol"),
 	)
+
+	Describe("NameConflict", func() {
+		It("Should name the symbol and its position", func(bCtx SpecContext) {
+			ast := MustSucceed(parser.ParseStatement("x := 1"))
+			sym := MustSucceed(symbol.NewRoot(nil, nil).Add(bCtx, symbol.Symbol{
+				Name: "dup", Kind: symbol.KindVariable, AST: ast,
+			}))
+			Expect(sym.NameConflict()).To(MatchError(
+				"name dup conflicts with existing variable at line 1, col 0",
+			))
+		})
+	})
+
+	Describe("Shadowers", func() {
+		var (
+			ast   antlr.ParserRuleContext
+			root  *symbol.Symbol
+			stage *symbol.Symbol
+		)
+		declare := func(bCtx SpecContext, scope *symbol.Symbol, sym symbol.Symbol) *symbol.Symbol {
+			GinkgoHelper()
+			sym.Name, sym.Type = "dup", types.I32()
+			return MustSucceed(scope.Add(bCtx, sym))
+		}
+		BeforeEach(func(bCtx SpecContext) {
+			ast = MustSucceed(parser.ParseStatement("x := 1"))
+			root = symbol.NewRoot(nil, nil)
+			seq := MustSucceed(root.Add(bCtx, symbol.Symbol{
+				Name: "main", Kind: symbol.KindSequence, AST: ast,
+			}))
+			stage = MustSucceed(seq.Add(bCtx, symbol.Symbol{
+				Name: "hold", Kind: symbol.KindStage, AST: ast,
+			}))
+		})
+
+		DescribeTable("Should return a nested declaration of the name",
+			func(bCtx SpecContext, kind symbol.Kind) {
+				nested := declare(bCtx, stage, symbol.Symbol{Kind: kind, AST: ast})
+				outer := declare(bCtx, root, symbol.Symbol{AST: ast})
+				Expect(outer.Shadowers()).To(ConsistOf(nested))
+			},
+			Entry("variable", symbol.KindVariable),
+			Entry("stateful variable", symbol.KindStatefulVariable),
+			Entry("loop variable", symbol.KindLoopVariable),
+			Entry("input parameter", symbol.KindInput),
+			Entry("output parameter", symbol.KindOutput),
+		)
+
+		It("Should return each nested declaration", func(bCtx SpecContext) {
+			fn := MustSucceed(root.Add(bCtx, symbol.Symbol{
+				Name: "scale", Kind: symbol.KindFunction, AST: ast,
+			}))
+			inStage := declare(bCtx, stage, symbol.Symbol{AST: ast})
+			inFunction := declare(bCtx, fn, symbol.Symbol{AST: ast})
+			outer := declare(bCtx, root, symbol.Symbol{AST: ast})
+			Expect(outer.Shadowers()).To(ConsistOf(inStage, inFunction))
+		})
+
+		It("Should skip a built-in and a declaration with another name",
+			func(bCtx SpecContext) {
+				declare(bCtx, stage, symbol.Symbol{})
+				MustSucceed(stage.Add(bCtx, symbol.Symbol{Name: "other", AST: ast}))
+				outer := declare(bCtx, root, symbol.Symbol{AST: ast})
+				Expect(outer.Shadowers()).To(BeEmpty())
+			},
+		)
+
+		It("Should skip a scope that has the name", func(bCtx SpecContext) {
+			outer := MustSucceed(root.Add(bCtx, symbol.Symbol{Name: "hold", AST: ast}))
+			Expect(outer.Shadowers()).To(BeEmpty())
+		})
+	})
 })

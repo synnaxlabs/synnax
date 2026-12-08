@@ -11,15 +11,11 @@ import { table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import {
-  type ClipboardEvent as ReactClipboardEvent,
-  type PropsWithChildren,
-} from "react";
+import type { ClipboardEvent as ReactClipboardEvent, PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { Table } from "@/table";
-import { renderHookSuspended } from "@/testutil/render";
-import { createAsyncSynnaxWrapper } from "@/testutil/Synnax";
+import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
 
 const client = createTestClient();
 
@@ -56,6 +52,12 @@ const valueCfg = (units: string): table.CellConfig =>
 const textCfg = (value: string): table.CellConfig =>
   table.cellConfigZ.parse({ variant: "text", value });
 
+const cell = (key: string, config: table.CellConfig): table.Cell => ({ key, config });
+
+// configOf returns the config of the cell with the given key, if a row holds it.
+const configOf = (t: table.Table | undefined, key: string) =>
+  t?.rows.flatMap((r) => r.cells).find((c) => c.key === key)?.config;
+
 describe("table clipboard", () => {
   let wrapper: React.FC<PropsWithChildren>;
   beforeEach(async () => {
@@ -70,44 +72,62 @@ describe("table clipboard", () => {
       project: proj.key,
       name: "clipboard_test",
       rows: [
-        { size: 30, cells: ["a", "b", "c"] },
-        { size: 30, cells: ["d", "e", "f"] },
-        { size: 30, cells: ["g", "h", "i"] },
+        {
+          size: 30,
+          cells: [
+            cell("a", valueCfg("A")),
+            cell("b", valueCfg("B")),
+            cell("c", valueCfg("C")),
+          ],
+        },
+        {
+          size: 30,
+          cells: [
+            cell("d", textCfg("D")),
+            cell("e", textCfg("E")),
+            cell("f", textCfg("F")),
+          ],
+        },
+        {
+          size: 30,
+          cells: [
+            cell("g", valueCfg("G")),
+            cell("h", valueCfg("H")),
+            cell("i", valueCfg("I")),
+          ],
+        },
       ],
       columns: [{ size: 80 }, { size: 80 }, { size: 80 }],
-      cells: {
-        a: valueCfg("A"),
-        b: valueCfg("B"),
-        c: valueCfg("C"),
-        d: textCfg("D"),
-        e: textCfg("E"),
-        f: textCfg("F"),
-        g: valueCfg("G"),
-        h: valueCfg("H"),
-        i: valueCfg("I"),
-      },
     });
   };
 
-  const loadAndUse = async (key: table.Key, selected: string[]) => {
-    const retrieve = await renderHookSuspended(() => Table.use({ key }), {
-      wrapper,
-    });
+  const loadTable = async (key: table.Key) => {
+    const retrieve = await renderHookSuspended(() => Table.use({ key }), { wrapper });
     await waitFor(() => expect(retrieve.result.current).toBeDefined());
-    return renderHook(
+    return retrieve;
+  };
+
+  // Loads a fresh table and renders its clipboard with the given selection.
+  const renderClipboard = async (selected: string[]) => {
+    const { key } = await createTable();
+    await loadTable(key);
+    const hook = renderHook(
       () => ({
         retrieve: Table.use({ key }),
         clipboard: Table.useClipboard({ key, selected }),
       }),
       { wrapper },
     );
+    await waitFor(() => expect(hook.result.current.retrieve).toBeDefined());
+    return hook.result;
   };
+
+  const pasteEvent = (cells: unknown[], version = 1) =>
+    makeClipboardEvent({ [MIME]: JSON.stringify({ version, cells }) });
 
   describe("copy", () => {
     it("writes a payload to clipboardData normalized to the top-left of the selection", async () => {
-      const created = await createTable();
-      const { result } = await loadAndUse(created.key, ["e", "f", "h", "i"]);
-      await waitFor(() => expect(result.current.retrieve).not.toBeNull());
+      const result = await renderClipboard(["e", "f", "h", "i"]);
       const ev = makeClipboardEvent();
       act(() => result.current.clipboard.onCopy(ev));
       expect(ev.defaultPrevented).toBe(true);
@@ -126,18 +146,14 @@ describe("table clipboard", () => {
     });
 
     it("writes a human-readable text/plain summary", async () => {
-      const created = await createTable();
-      const { result } = await loadAndUse(created.key, ["a", "b"]);
-      await waitFor(() => expect(result.current.retrieve).not.toBeNull());
+      const result = await renderClipboard(["a", "b"]);
       const ev = makeClipboardEvent();
       act(() => result.current.clipboard.onCopy(ev));
       expect(ev._data["text/plain"]).toEqual("2 cells");
     });
 
     it("is a no-op when selection is empty", async () => {
-      const created = await createTable();
-      const { result } = await loadAndUse(created.key, []);
-      await waitFor(() => expect(result.current.retrieve).not.toBeNull());
+      const result = await renderClipboard([]);
       const ev = makeClipboardEvent();
       act(() => result.current.clipboard.onCopy(ev));
       expect(ev.defaultPrevented).toBe(false);
@@ -147,77 +163,53 @@ describe("table clipboard", () => {
 
   describe("paste", () => {
     it("overwrites in-bounds cells at the anchor position", async () => {
-      const created = await createTable();
-      const { result } = await loadAndUse(created.key, ["a"]);
-      await waitFor(() => expect(result.current.retrieve).toBeDefined());
-      const payload = {
-        version: 1,
-        cells: [
-          { row: 0, col: 0, config: valueCfg("X") },
-          { row: 0, col: 1, config: valueCfg("Y") },
-        ],
-      };
-      const ev = makeClipboardEvent({ [MIME]: JSON.stringify(payload) });
+      const result = await renderClipboard(["a"]);
+      const ev = pasteEvent([
+        { row: 0, col: 0, config: valueCfg("X") },
+        { row: 0, col: 1, config: valueCfg("Y") },
+      ]);
       await act(async () => result.current.clipboard.onPaste(ev));
       await waitFor(() => {
-        expect(result.current.retrieve?.cells.a).toMatchObject(valueCfg("X"));
-        expect(result.current.retrieve?.cells.b).toMatchObject(valueCfg("Y"));
+        expect(configOf(result.current.retrieve, "a")).toMatchObject(valueCfg("X"));
+        expect(configOf(result.current.retrieve, "b")).toMatchObject(valueCfg("Y"));
       });
       expect(result.current.retrieve?.rows).toHaveLength(3);
       expect(result.current.retrieve?.columns).toHaveLength(3);
     });
 
     it("grows the table when the paste extends past the right edge", async () => {
-      const created = await createTable();
-      const { result } = await loadAndUse(created.key, ["c"]);
-      await waitFor(() => expect(result.current.retrieve).toBeDefined());
-      const payload = {
-        version: 1,
-        cells: [
-          { row: 0, col: 0, config: textCfg("P") },
-          { row: 0, col: 1, config: textCfg("Q") },
-        ],
-      };
-      const ev = makeClipboardEvent({ [MIME]: JSON.stringify(payload) });
+      const result = await renderClipboard(["c"]);
+      const ev = pasteEvent([
+        { row: 0, col: 0, config: textCfg("P") },
+        { row: 0, col: 1, config: textCfg("Q") },
+      ]);
       await act(async () => result.current.clipboard.onPaste(ev));
       await waitFor(() => {
         expect(result.current.retrieve?.columns).toHaveLength(4);
         expect(result.current.retrieve?.rows[0].cells).toHaveLength(4);
-        expect(result.current.retrieve?.cells.c).toMatchObject(textCfg("P"));
+        expect(configOf(result.current.retrieve, "c")).toMatchObject(textCfg("P"));
       });
     });
 
     it("grows the table when the paste extends past the bottom edge", async () => {
-      const created = await createTable();
-      const { result } = await loadAndUse(created.key, ["g"]);
-      await waitFor(() => expect(result.current.retrieve).toBeDefined());
-      const payload = {
-        version: 1,
-        cells: [
-          { row: 0, col: 0, config: textCfg("P") },
-          { row: 1, col: 0, config: textCfg("Q") },
-        ],
-      };
-      const ev = makeClipboardEvent({ [MIME]: JSON.stringify(payload) });
+      const result = await renderClipboard(["g"]);
+      const ev = pasteEvent([
+        { row: 0, col: 0, config: textCfg("P") },
+        { row: 1, col: 0, config: textCfg("Q") },
+      ]);
       await act(async () => result.current.clipboard.onPaste(ev));
       await waitFor(() => {
         expect(result.current.retrieve?.rows).toHaveLength(4);
-        expect(result.current.retrieve?.cells.g).toMatchObject(textCfg("P"));
+        expect(configOf(result.current.retrieve, "g")).toMatchObject(textCfg("P"));
       });
     });
 
     it("grows both axes when the paste extends past the bottom-right corner", async () => {
-      const created = await createTable();
-      const { result } = await loadAndUse(created.key, ["i"]);
-      await waitFor(() => expect(result.current.retrieve).toBeDefined());
-      const payload = {
-        version: 1,
-        cells: [
-          { row: 0, col: 0, config: valueCfg("X") },
-          { row: 1, col: 1, config: valueCfg("Y") },
-        ],
-      };
-      const ev = makeClipboardEvent({ [MIME]: JSON.stringify(payload) });
+      const result = await renderClipboard(["i"]);
+      const ev = pasteEvent([
+        { row: 0, col: 0, config: valueCfg("X") },
+        { row: 1, col: 1, config: valueCfg("Y") },
+      ]);
       await act(async () => result.current.clipboard.onPaste(ev));
       await waitFor(() => {
         expect(result.current.retrieve?.rows).toHaveLength(4);
@@ -226,42 +218,50 @@ describe("table clipboard", () => {
     });
 
     it("is a no-op when selection is empty", async () => {
-      const created = await createTable();
-      const { result } = await loadAndUse(created.key, []);
-      await waitFor(() => expect(result.current.retrieve).toBeDefined());
-      const payload = {
-        version: 1,
-        cells: [{ row: 0, col: 0, config: valueCfg("X") }],
-      };
-      const ev = makeClipboardEvent({ [MIME]: JSON.stringify(payload) });
+      const result = await renderClipboard([]);
+      const ev = pasteEvent([{ row: 0, col: 0, config: valueCfg("X") }]);
       await act(async () => result.current.clipboard.onPaste(ev));
       expect(ev.defaultPrevented).toBe(false);
-      expect(result.current.retrieve?.cells.a).toMatchObject(valueCfg("A"));
+      expect(configOf(result.current.retrieve, "a")).toMatchObject(valueCfg("A"));
+    });
+
+    it("leaves a paste into the text of a cell under edit to the text", async () => {
+      const result = await renderClipboard(["d"]);
+      const editor = document.createElement("div");
+      editor.setAttribute("contenteditable", "true");
+      const ev = Object.assign(pasteEvent([{ row: 0, col: 0, config: textCfg("X") }]), {
+        target: editor,
+      });
+      await act(async () => result.current.clipboard.onPaste(ev));
+      expect(ev.defaultPrevented).toBe(false);
+      expect(configOf(result.current.retrieve, "d")).toMatchObject(textCfg("D"));
+    });
+
+    it("leaves a paste into markup inside the text of a cell under edit to the text", async () => {
+      const result = await renderClipboard(["d"]);
+      const editor = document.createElement("div");
+      editor.setAttribute("contenteditable", "true");
+      const bold = document.createElement("b");
+      editor.appendChild(bold);
+      const ev = Object.assign(pasteEvent([{ row: 0, col: 0, config: textCfg("X") }]), {
+        target: bold,
+      });
+      await act(async () => result.current.clipboard.onPaste(ev));
+      expect(ev.defaultPrevented).toBe(false);
+      expect(configOf(result.current.retrieve, "d")).toMatchObject(textCfg("D"));
     });
 
     it("is a no-op when the payload version is unknown", async () => {
-      const created = await createTable();
-      const { result } = await loadAndUse(created.key, ["a"]);
-      await waitFor(() => expect(result.current.retrieve).toBeDefined());
-      const payload = {
-        version: 99,
-        cells: [{ row: 0, col: 0, config: valueCfg("X") }],
-      };
-      const ev = makeClipboardEvent({ [MIME]: JSON.stringify(payload) });
+      const result = await renderClipboard(["a"]);
+      const ev = pasteEvent([{ row: 0, col: 0, config: valueCfg("X") }], 99);
       await act(async () => result.current.clipboard.onPaste(ev));
       expect(ev.defaultPrevented).toBe(false);
-      expect(result.current.retrieve?.cells.a).toMatchObject(valueCfg("A"));
+      expect(configOf(result.current.retrieve, "a")).toMatchObject(valueCfg("A"));
     });
 
     it("fires onPaste with the keys that were overwritten", async () => {
       const created = await createTable();
-      const retrieve = await renderHookSuspended(
-        () => Table.use({ key: created.key }),
-        {
-          wrapper,
-        },
-      );
-      await waitFor(() => expect(retrieve.result.current).toBeDefined());
+      await loadTable(created.key);
       const seen: string[][] = [];
       const { result } = renderHook(
         () =>
@@ -272,14 +272,10 @@ describe("table clipboard", () => {
           }),
         { wrapper },
       );
-      const payload = {
-        version: 1,
-        cells: [
-          { row: 0, col: 0, config: valueCfg("X") },
-          { row: 0, col: 1, config: valueCfg("Y") },
-        ],
-      };
-      const ev = makeClipboardEvent({ [MIME]: JSON.stringify(payload) });
+      const ev = pasteEvent([
+        { row: 0, col: 0, config: valueCfg("X") },
+        { row: 0, col: 1, config: valueCfg("Y") },
+      ]);
       await act(async () => result.current.onPaste(ev));
       await waitFor(() => expect(seen.length).toBeGreaterThan(0));
       expect(seen[0]).toEqual(["a", "b"]);
@@ -289,13 +285,7 @@ describe("table clipboard", () => {
   describe("round-trip", () => {
     it("copy then paste at a new anchor reproduces the source region", async () => {
       const created = await createTable();
-      const retrieve = await renderHookSuspended(
-        () => Table.use({ key: created.key }),
-        {
-          wrapper,
-        },
-      );
-      await waitFor(() => expect(retrieve.result.current).toBeDefined());
+      const retrieve = await loadTable(created.key);
 
       const copyHook = renderHook(
         () => Table.useClipboard({ key: created.key, selected: ["a", "b", "d", "e"] }),
@@ -313,10 +303,10 @@ describe("table clipboard", () => {
       const pasteEv = makeClipboardEvent({ [MIME]: wire });
       await act(async () => pasteHook.result.current.onPaste(pasteEv));
       await waitFor(() => {
-        expect(retrieve.result.current?.cells.e).toMatchObject(valueCfg("A"));
-        expect(retrieve.result.current?.cells.f).toMatchObject(valueCfg("B"));
-        expect(retrieve.result.current?.cells.h).toMatchObject(textCfg("D"));
-        expect(retrieve.result.current?.cells.i).toMatchObject(textCfg("E"));
+        expect(configOf(retrieve.result.current, "e")).toMatchObject(valueCfg("A"));
+        expect(configOf(retrieve.result.current, "f")).toMatchObject(valueCfg("B"));
+        expect(configOf(retrieve.result.current, "h")).toMatchObject(textCfg("D"));
+        expect(configOf(retrieve.result.current, "i")).toMatchObject(textCfg("E"));
       });
     });
   });

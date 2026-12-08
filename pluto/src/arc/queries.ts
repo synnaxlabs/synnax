@@ -9,7 +9,7 @@
 
 import { arc, type rack, status, task } from "@synnaxlabs/client";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { compare, deep, type record, verbs, xy } from "@synnaxlabs/x";
+import { array, deep, type record, verbs, xy } from "@synnaxlabs/x";
 import z from "zod";
 
 import { Node } from "@/arc/graph/node";
@@ -17,7 +17,7 @@ import { Scope } from "@/arc/scope";
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
 import { Task } from "@/task";
-import { type Diagram } from "@/vis/diagram";
+import type { Diagram } from "@/vis/diagram";
 
 const RESOURCE_NAME = "Arc";
 const PLURAL_RESOURCE_NAME = "Arcs";
@@ -62,6 +62,21 @@ export const {
 
 export const useResultType = createResultSelector(({ type }) => type);
 
+export type RetrieveMultipleQuery = {
+  keys: arc.Key[];
+};
+
+export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRetrieve<
+  RetrieveMultipleQuery,
+  arc.Arc[]
+>({
+  name: PLURAL_RESOURCE_NAME,
+  retrieve: async ({ client, query: { keys } }) => await client.arcs.retrieve(keys),
+  onChange: ({ client, query: { keys } }, handler) =>
+    client.arcs.watch(keys).onChange(handler),
+  getCached: ({ client, query: { keys } }) => client.arcs.watch(keys).getCached(),
+});
+
 export const { useResult: useResultList } = Flux.createRetrieve<
   arc.RetrieveMultipleParams,
   arc.Arc[]
@@ -99,7 +114,7 @@ export const useNodes = Scope.bindHook(
       const keySet = new Set(keys);
       return graphOf(a).nodes.filter((n) => keySet.has(n.key));
     },
-    (a, b) => compare.arraysEqual(a, b),
+    (a, b) => array.equal(a, b),
   ),
 );
 
@@ -315,6 +330,8 @@ export interface UseTaskControlsReturn {
   taskRack: rack.Key;
   /** The performance level of the task, or auto when the arc has no task. */
   taskPerformance: arc.task.Performance;
+  /** Whether the task starts when its Driver starts. False when the arc has no task. */
+  taskAutoStart: boolean;
   /** Starts the task. The driver rebuilds from the current config when it drifted. */
   onStart: () => void;
   /** Stops the running instance. */
@@ -384,6 +401,7 @@ export const useTaskControls = (
   const taskRack = tsk?.rack ?? 0;
   const taskPerformance =
     tsk == null ? "auto" : arc.task.performanceZ.parse(tsk.config.performance);
+  const taskAutoStart = tsk?.config.autoStart === true;
   const exec = (type: "start" | "stop") => {
     if (taskKey === "") return;
     cmd.update([{ task: taskKey, type }]);
@@ -396,6 +414,7 @@ export const useTaskControls = (
     taskKey,
     taskRack,
     taskPerformance,
+    taskAutoStart,
     onStart,
     onStop,
     onStartStop,

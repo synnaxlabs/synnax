@@ -33,6 +33,7 @@ cc_library(
         "//x/cpp/filter",
         "//x/cpp/json",
         "//x/cpp/mem",
+        "//x/cpp/patch",
         "//x/cpp/pb",
         "//x/cpp/telem",
         "//x/cpp/uuid",

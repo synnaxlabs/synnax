@@ -27,12 +27,12 @@
 namespace driver::ni::channel {
 /// @brief the channel config field that each DAQmx channel property sets.
 const std::unordered_map<std::string, std::string> CHANNEL_FIELDS = {
-    {"DAQmx_AI_Min", "min_val"},
-    {"DAQmx_AI_Max", "max_val"},
-    {"DAQmx_AO_Min", "min_val"},
-    {"DAQmx_AO_Max", "max_val"},
-    {"DAQmx_CI_Min", "min_val"},
-    {"DAQmx_CI_Max", "max_val"},
+    {"DAQmx_AI_Min", "range.lower"},
+    {"DAQmx_AI_Max", "range.upper"},
+    {"DAQmx_AO_Min", "range.lower"},
+    {"DAQmx_AO_Max", "range.upper"},
+    {"DAQmx_CI_Min", "range.lower"},
+    {"DAQmx_CI_Max", "range.upper"},
     {"DAQmx_AI_TermCfg", "terminal_config"},
     {"DAQmx_AO_TermCfg", "terminal_config"},
     {"DAQmx_AI_Thrmcpl_CJCSrc", "cjc.source"},
@@ -51,7 +51,8 @@ inline std::string line_value(const std::string &text, const std::string &label)
     std::istringstream lines(text);
     std::string line;
     while (std::getline(lines, line))
-        if (line.starts_with(key)) return x::strings::trim(line.substr(key.size()));
+        if (line.starts_with(key))
+            return std::string(x::strings::trim(line.substr(key.size())));
     return "";
 }
 
@@ -74,20 +75,20 @@ inline std::string format_number(const std::string &value) {
 /// @brief the config value of each DAQmx value that differs from its DAQmx name. A
 /// terminal configuration such as "RSE" has its DAQmx name.
 const std::unordered_map<std::string, std::string> CONFIG_VALUES = {
-    {"BuiltIn", "built_in"},
+    {"BuiltIn", "builtin"},
     {"ConstVal", "const_val"},
     {"Chan", "chan"},
 };
 
 /// @brief returns the config values in a DAQmx "Possible Values" list, such as "RSE"
-/// for "DAQmx_Val_RSE" and "built_in" for "DAQmx_Val_BuiltIn".
+/// for "DAQmx_Val_RSE" and "builtin" for "DAQmx_Val_BuiltIn".
 inline std::vector<std::string> possible_values(const std::string &text) {
     const std::string prefix = "DAQmx_Val_";
     std::vector<std::string> values;
     std::istringstream list(line_value(text, "Possible Values"));
     std::string value;
     while (std::getline(list, value, ',')) {
-        value = x::strings::trim(value);
+        value = std::string(x::strings::trim(value));
         if (value.starts_with(prefix)) value = value.substr(prefix.size());
         if (const auto it = CONFIG_VALUES.find(value); it != CONFIG_VALUES.end())
             value = it->second;
@@ -112,7 +113,8 @@ inline std::string field_message(const std::string &text) {
     if (!values.empty()) return "Must be one of " + x::strings::join(values, ", ");
     const auto line = text.substr(0, text.find('\n'));
     const auto end = line.find(". ");
-    return x::strings::trim(end == std::string::npos ? line : line.substr(0, end + 1));
+    const auto sentence = end == std::string::npos ? line : line.substr(0, end + 1);
+    return std::string(x::strings::trim(sentence));
 }
 
 /// @brief returns a validation error that puts message on the config field at path.
@@ -125,13 +127,14 @@ inline x::errors::Error field_err(const std::string &path, const std::string &me
 /// @brief returns a validation error that puts err on the config field at path.
 inline x::errors::Error
 field_err(const x::errors::Error &err, const std::string &path) {
-    return field_err(path, field_message(err.data));
+    return field_err(path, field_message(err.data()));
 }
 
 /// @brief returns true when a channel config of type Config has the field.
 template<typename Config>
 bool has_field(const Config &cfg, const std::string &field) {
-    if (field == "min_val" || field == "max_val") return requires { cfg.min_val; };
+    if (field == "range.lower" || field == "range.upper")
+        return requires { cfg.range; };
     if (field == "terminal_config") return requires { cfg.terminal_config; };
     if (field == "cjc.source") return requires { cfg.cjc; };
     return false;
@@ -151,15 +154,15 @@ std::string channel_field(const std::string &text, const Channel &ch) {
 template<typename Channel>
 x::errors::Error at_channel(const x::errors::Error &err, const Channel &ch) {
     if (!err) return err;
-    const auto field = channel_field(err.data, ch);
-    if (field.empty()) return {err, ch.cfg_path + ": " + err.data};
+    const auto field = channel_field(err.data(), ch);
+    if (field.empty()) return {err, ch.cfg_path + ": " + err.data()};
     return field_err(err, ch.path + "." + field);
 }
 
 /// @brief returns err as a field error when its DAQmx property is a task field.
 inline x::errors::Error at_task(const x::errors::Error &err) {
     if (!err) return err;
-    const auto it = TASK_FIELDS.find(line_value(err.data, "Property"));
+    const auto it = TASK_FIELDS.find(line_value(err.data(), "Property"));
     if (it == TASK_FIELDS.end()) return err;
     return field_err(err, it->second);
 }
@@ -190,10 +193,10 @@ x::errors::Error verify(
 ) {
     const auto err = dmx->TaskControl(task, DAQmx_Val_Task_Verify);
     if (!err) return err;
-    const auto property = line_value(err.data, "Property");
+    const auto property = line_value(err.data(), "Property");
     if (TASK_FIELDS.contains(property)) return at_task(err);
     if (!CHANNEL_FIELDS.contains(property)) return err;
-    const auto name = line_value(err.data, "Channel Name");
+    const auto name = line_value(err.data(), "Channel Name");
     for (const auto &ch: channels)
         if (!name.empty() && ch->cfg_path == name) return at_channel(err, *ch);
     for (const auto &ch: channels) {
@@ -201,9 +204,10 @@ x::errors::Error verify(
         if (scratch_err)
             return {
                 err,
-                err.data + "\n\nFailed to find the channel: " + scratch_err.data
+                err.data() + "\n\nFailed to find the channel: " + scratch_err.data()
             };
-        if (line_value(alone.data, "Property") == property) return at_channel(err, *ch);
+        if (line_value(alone.data(), "Property") == property)
+            return at_channel(err, *ch);
     }
     return err;
 }

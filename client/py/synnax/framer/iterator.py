@@ -10,19 +10,18 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import cast, override
+from typing import override
 
 from pydantic import BaseModel
 
 import synnax.channel.payload as channel
 from alamos import NOOP, Instrumentation
-from freighter import EOF, ExceptionPayload, Stream, WebsocketClient
+from freighter import EOF, ExceptionPayload, Stream, StreamClient
 from freighter.transport import P
-from freighter.websocket import Message
 from synnax.framer.adapter import ReadFrameAdapter
 from synnax.framer.codec import LOW_PERF_SPECIAL_CHAR, WSCodec
 from synnax.framer.frame import Frame, FramePayload
-from synnax.telem import Reduction, TimeRange, TimeSpan, TimeStamp
+from synnax.telem import Reduction, TimeRange, TimeSpan, Timestamp
 
 AUTO_SPAN = TimeSpan(-1)
 
@@ -49,8 +48,9 @@ class _Request(BaseModel):
     command: _Command
     span: TimeSpan | None = None
     bounds: TimeRange | None = None
-    stamp: TimeStamp | None = None
+    stamp: Timestamp | None = None
     keys: list[channel.Key] | None = None
+    untimed_keys: list[channel.Key] | None = None
     chunk_size: int | None = None
     reduction: Reduction | None = None
 
@@ -73,28 +73,25 @@ class _WSIteratorCodec(WSCodec):
         if data[0] == LOW_PERF_SPECIAL_CHAR:
             return self.lower_perf_codec.decode(data[1:], pld_t)
         frame = self.codec.decode(data, offset=1)
-        return cast(
-            P,
-            Message(
-                type="data",
-                payload=_Response(
-                    variant=_ResponseVariant.DATA,
-                    command=_Command(0),
-                    ack=False,
-                    error=None,
-                    frame=frame,
-                ),
+        return pld_t(
+            type="data",
+            payload=_Response(
+                variant=_ResponseVariant.DATA,
+                command=_Command(0),
+                ack=False,
+                error=None,
+                frame=frame,
             ),
         )
 
 
 class Iterator:
-    """Used to iterate over a databases telemetry in time-order. It should not be
-    instantiated directly, and should instead be instantiated using the segment Client.
+    """Used to iterate over a databases telemetry in time-order. Do not instantiate it
+    directly. Use the open_iterator method of the framer Client instead.
 
     Using an iterator is ideal when querying/processing large ranges of data, but is
     relatively complex and difficult to use. If you're looking to retrieve telemetry
-    between two timestamps, see the segment Client read method instead.
+    between two timestamps, see the framer Client read method instead.
     """
 
     _stream: Stream[_Request, _Response]
@@ -106,16 +103,18 @@ class Iterator:
     value: Frame
     _chunk_size: int
     _reduction: Reduction | None
+    _untimed: bool
 
     def __init__(
         self,
         *,
         tr: TimeRange,
-        client: WebsocketClient,
+        client: StreamClient,
         adapter: ReadFrameAdapter,
         chunk_size: int = 100000,
         reduction: Reduction | None = None,
         instrumentation: Instrumentation = NOOP,
+        untimed: bool = False,
     ) -> None:
         self.tr = tr
         self.instrumentation = instrumentation
@@ -124,20 +123,19 @@ class Iterator:
         self._stream = client.stream("/frame/iterate", _Request, _Response)
         self._chunk_size = chunk_size
         self._reduction = reduction
+        self._untimed = untimed
         self._open()
 
     def _open(self) -> None:
         """Opens the iterator, configuring it to iterate over the telemetry in the
-        channels with the given keys within the provided time range.
-
-        :param keys: The keys of the channels to iterate over.
-        :param tr: The time range to iterate over.
+        adapter's channels within the iterator's time range.
         """
         self._exec(
             _Request(
                 command=_Command.OPEN,
                 bounds=self.tr,
                 keys=self._adapter.keys,
+                untimed_keys=self._adapter.keys if self._untimed else None,
                 chunk_size=self._chunk_size,
                 reduction=self._reduction,
             )
@@ -173,7 +171,7 @@ class Iterator:
     def seek_first(self) -> bool:
         """Seeks the iterator to the first segment in the time range, but does not read
         it. Also invalidates the iterator. The iterator will not be considered valid
-        until a call to first, last, next, prev, prev_span, next_span, or next_range.
+        until a call to next or prev.
 
         :returns: False if the iterator is not pointing to a valid segment for a
         particular channel or has accumulated an error.
@@ -183,29 +181,27 @@ class Iterator:
     def seek_last(self) -> bool:
         """Seeks the iterator to the last segment in the time range, but does not read
         it. Also invalidates the iterator. The iterator will not be considered valid
-        until a call to first, last, next, prev, prev_span, next_span, or next_range.
+        until a call to next or prev.
 
         :returns: False if the iterator is not pointing to a valid segment for a
         particular channel or has accumulated an error.
         """
         return self._exec(_Request(command=_Command.SEEK_LAST))
 
-    def seek_le(self, stamp: TimeStamp) -> bool:
+    def seek_le(self, stamp: Timestamp) -> bool:
         """Seeks the iterator to the first segment whose start is less than or equal to
         the provided timestamp. Also invalidates the iterator. The iterator will not be
-        considered valid until a call to first, last, next, prev, prev_span, next_span,
-        or next_range.
+        considered valid until a call to next or prev.
 
         :returns: False if the iterator is not pointing to a valid segment for a
         particular channel or has accumulated an error.
         """
         return self._exec(_Request(command=_Command.SEEK_LE, stamp=stamp))
 
-    def seek_ge(self, stamp: TimeStamp) -> bool:
+    def seek_ge(self, stamp: Timestamp) -> bool:
         """Seeks the iterator to the first segment whose start is greater than or equal
         to the provided timestamp. Also invalidates the iterator. The iterator will not
-        be considered valid until a call to first, last, next, prev, prev_span,
-        next_span, or next_range.
+        be considered valid until a call to next or prev.
 
         :returns: False if the iterator is not pointing to a valid segment for a
         particular channel or has accumulated an error.
@@ -245,7 +241,7 @@ class Iterator:
     def __enter__(self) -> Iterator:
         return self
 
-    def __exit__(self, exc_type: object, exc_value: object, traceback: object) -> None:
+    def __exit__(self, *_: object) -> None:
         self.close()
 
     def _exec(self, req: _Request) -> bool:

@@ -10,20 +10,20 @@
 package iterator
 
 import (
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
-	"github.com/synnaxlabs/synnax/pkg/storage/ts"
 	"github.com/synnaxlabs/x/telem"
 )
 
-//go:generate stringer -type=Command
+//go:generate go tool stringer -type=Command
 
 // Command is an operation that can be executed on an Iterator.
 type Command uint8
 
 // AutoSpan instructs Next and Prev to automatically size each chunk so the iterator
 // returns all data in the current view in a single step.
-const AutoSpan = ts.AutoSpan
+const AutoSpan = cesium.AutoSpan
 
 const (
 	// CommandNext advances the iterator forward by a span and returns the data in
@@ -50,22 +50,26 @@ const (
 // Request is a request to an Iterator.
 type Request struct {
 	// Keys should only be set when opening the Iterator.
-	Keys channel.Keys `json:"keys" msgpack:"keys"`
+	Keys channel.Keys `json:"keys"`
 	// Bounds should be set during calls to SetBounds.
-	Bounds telem.TimeRange `json:"bounds" msgpack:"bounds"`
+	Bounds telem.TimeRange `json:"bounds"`
 	// Stamp should be set during calls to SeekLE and SeekGE.
-	Stamp telem.TimeStamp `json:"stamp" msgpack:"stamp"`
+	Stamp telem.TimeStamp `json:"stamp"`
 	// Span should be set during calls to Next and Prev.
-	Span telem.TimeSpan `json:"span" msgpack:"span"`
+	Span telem.TimeSpan `json:"span"`
 	// ChunkSize should only be set when opening the Iterator.
-	ChunkSize int64 `json:"chunk_size" msgpack:"chunk_size"`
+	ChunkSize int64 `json:"chunk_size"`
 	// Reduction should only be set when opening the Iterator.
-	Reduction telem.Reduction `json:"reduction" msgpack:"reduction"`
+	Reduction telem.Reduction `json:"reduction"`
+	// UntimedKeys are the keys among Keys that the read needs with no time. Only the
+	// API reads it, from the request that opens an iterator of the service layer, so
+	// this layer ignores it.
+	UntimedKeys channel.Keys `json:"untimed_keys"`
 	// Command is the command to execute on the Iterator.
-	Command Command `json:"command" msgpack:"command"`
+	Command Command `json:"command"`
 }
 
-//go:generate stringer -type=ResponseVariant
+//go:generate go tool stringer -type=ResponseVariant
 
 // ResponseVariant is the kind of Response returned by an Iterator.
 type ResponseVariant uint8
@@ -81,20 +85,21 @@ const (
 
 // Response is a response from an Iterator.
 type Response struct {
-	// Error is only relevant for variant AckResponse. It is an error returned during a
-	// call to Iterator.Error
-	Error error `json:"error" msgpack:"error"`
-	// Frame is only relevant for DataResponse. It is the data returned by the Iterator.
-	Frame frame.Frame `json:"frame" msgpack:"frame"`
+	// Error is only relevant for variant ResponseVariantAck. It is an error returned
+	// during a call to Iterator.Error
+	Error error `json:"error"`
+	// Frame is only relevant for variant ResponseVariantData. It is the data returned
+	// by the Iterator.
+	Frame frame.Frame `json:"frame"`
 	// SeqNum is the position of the request that triggered the response, counting the
 	// requests of the iterator from 0.
-	SeqNum int `json:"seq_num" msgpack:"seq_num"`
+	SeqNum int `json:"seq_num"`
 	// Variant is the type of response returned.
-	Variant ResponseVariant `json:"variant" msgpack:"variant"`
+	Variant ResponseVariant `json:"variant"`
 	// Command is the command that produced this response. It is non-zero only for
 	// acknowledgment responses.
-	Command Command `json:"command" msgpack:"command"`
-	// Ack is only relevant for variant AckResponse. Is true if the Iterator
+	Command Command `json:"command"`
+	// Ack is only relevant for variant ResponseVariantAck. Is true if the Iterator
 	// successfully executed the request.
-	Ack bool `json:"ack" msgpack:"ack"`
+	Ack bool `json:"ack"`
 }

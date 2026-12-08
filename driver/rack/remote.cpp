@@ -22,7 +22,6 @@
 
 namespace driver::rack {
 namespace {
-const std::string RACK_SUBJECT_TYPE = "rack";
 const std::string API_KEY_NAME = "synnax-driver";
 
 /// @brief returns the cluster key that a connectivity check reports, or the error of a
@@ -36,11 +35,10 @@ parse_cluster_key(const synnax::connection::State &state) {
 
 /// @brief returns the key of the rack that the subject names, and false when the
 /// subject is not a rack.
-std::pair<synnax::rack::Key, bool>
-parse_rack_key(const synnax::auth::Subject &subject) {
+std::pair<synnax::rack::Key, bool> parse_rack_key(const synnax::resource::ID &subject) {
     synnax::rack::Key key = 0;
     const auto *end = subject.key.data() + subject.key.size();
-    if (subject.type != RACK_SUBJECT_TYPE ||
+    if (subject.type != synnax::rack::TYPE_RESOURCE_ID.type ||
         std::from_chars(subject.key.data(), end, key).ptr != end)
         return {0, false};
     return {key, true};
@@ -98,7 +96,7 @@ x::errors::Error Config::enroll() {
     if (res.second) return res.second;
     auto [key, create_err] = client.api_keys.create(
         API_KEY_NAME,
-        {RACK_SUBJECT_TYPE, std::to_string(res.first.key)}
+        synnax::rack::resource_id(res.first.key)
     );
     if (create_err) {
         // A retry creates another rack, so remove the one no key logs in as.
@@ -126,21 +124,30 @@ x::errors::Error Config::enroll() {
 }
 
 std::pair<Config, x::errors::Error>
-Config::login(x::args::Parser &args, const synnax::Config &conn) {
+Config::log_in(x::args::Parser &args, const synnax::Config &conn) {
     Config cfg;
     if (auto err = cfg.load_persisted_state(args)) return {cfg, err};
     const auto &saved = cfg.connection;
     if (!saved.api_key.empty()) {
+        // Each client applies SYNNAX_CLIENT_CA_CERT, so the comparison does too.
+        auto conn_pair = conn;
+        conn_pair.override_tls_default();
+        auto saved_pair = saved;
+        saved_pair.override_tls_default();
+        const auto [conn_tls, conn_err] = conn_pair.tls();
+        if (conn_err) return {cfg, conn_err};
+        const auto [saved_tls, saved_err] = saved_pair.tls();
+        if (saved_err) return {cfg, saved_err};
         // Only the Core that issued the saved key may receive it, and never in
         // plaintext when the key was saved with TLS.
         if (saved.host == conn.host && saved.port == conn.port &&
-            (conn.secure || !saved.secure)) {
+            (conn_tls.enabled || !saved_tls.enabled)) {
             const auto [info, err] = retrieve_key_rack(conn, saved.api_key);
             if (err) return {cfg, err};
             if (info.rack_key != 0) cfg.remote_info = info;
         } else
             LOG(WARNING) << "the saved API key is for " << saved.address()
-                         << (saved.secure ? " with TLS" : "")
+                         << (saved_tls.enabled ? " with TLS" : "")
                          << ", so login does not send it to " << conn.address()
                          << " and does not keep the rack of that key";
     }
@@ -192,5 +199,30 @@ x::errors::Error Config::load_remote() {
             ),
         }
     );
+}
+
+x::errors::Error Config::check_core() const {
+    const auto client = synnax::Synnax(this->connection);
+    const auto core = client.connectivity->check();
+    const auto [cluster_key, err] = parse_cluster_key(core);
+    if (err) return err;
+    if (cluster_key != this->remote_info.cluster_key)
+        return x::errors::Error(
+            CORE_CHANGED,
+            "the Core is now cluster " + cluster_key.to_string() + ", not " +
+                this->remote_info.cluster_key.to_string() +
+                ". The Driver stops so that it can start again on the new cluster"
+        );
+    const bool incompatible = !synnax::connection::versions_compatible(
+        SYNNAX_DRIVER_VERSION,
+        core.node_version
+    );
+    if (incompatible != this->incompatible_core_version.has_value())
+        return x::errors::Error(
+            CORE_CHANGED,
+            "the Core now runs version " + core.node_version +
+                ". The Driver stops so that it can start again for this version"
+        );
+    return x::errors::NIL;
 }
 }

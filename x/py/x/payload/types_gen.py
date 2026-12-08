@@ -11,26 +11,9 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal, TypeAlias
 
 from pydantic import BaseModel, Field
-
-from x import telem
-from x.payload.float import Float
-from x.payload.integer import Integer, Unsigned
-
-TIME_FORMAT_ISO8601: Literal["iso8601"] = "iso8601"
-
-TIME_FORMAT_UNIX_SEC: Literal["unix_sec"] = "unix_sec"
-
-TIME_FORMAT_UNIX_MS: Literal["unix_ms"] = "unix_ms"
-
-TIME_FORMAT_UNIX_US: Literal["unix_us"] = "unix_us"
-
-TIME_FORMAT_UNIX_NS: Literal["unix_ns"] = "unix_ns"
-
-
-TimeFormat = Literal["iso8601", "unix_sec", "unix_ms", "unix_us", "unix_ns"]
 
 KIND_FLOAT: Literal["float"] = "float"
 
@@ -63,6 +46,19 @@ Kind = Literal[
     "bytes",
 ]
 
+TIME_FORMAT_ISO8601: Literal["iso8601"] = "iso8601"
+
+TIME_FORMAT_UNIX_SEC: Literal["unix_sec"] = "unix_sec"
+
+TIME_FORMAT_UNIX_MS: Literal["unix_ms"] = "unix_ms"
+
+TIME_FORMAT_UNIX_US: Literal["unix_us"] = "unix_us"
+
+TIME_FORMAT_UNIX_NS: Literal["unix_ns"] = "unix_ns"
+
+
+TimeFormat = Literal["iso8601", "unix_sec", "unix_ms", "unix_us", "unix_ns"]
+
 JSON_TYPE_NUMBER: Literal["number"] = "number"
 
 JSON_TYPE_STRING: Literal["string"] = "string"
@@ -72,6 +68,17 @@ JSON_TYPE_BOOLEAN: Literal["boolean"] = "boolean"
 
 JSONType = Literal["number", "string", "boolean"]
 
+SCALAR_TYPE_NUMBER: Literal["number"] = "number"
+
+SCALAR_TYPE_STRING: Literal["string"] = "string"
+
+SCALAR_TYPE_BOOLEAN: Literal["boolean"] = "boolean"
+
+SCALAR_TYPE_NULL: Literal["null"] = "null"
+
+
+ScalarType = Literal["number", "string", "boolean", "null"]
+
 GENERATOR_TYPE_UUID: Literal["uuid"] = "uuid"
 
 GENERATOR_TYPE_TIMESTAMP: Literal["timestamp"] = "timestamp"
@@ -79,41 +86,16 @@ GENERATOR_TYPE_TIMESTAMP: Literal["timestamp"] = "timestamp"
 
 GeneratorType = Literal["uuid", "timestamp"]
 
+FORMAT_JSON: Literal["json"] = "json"
 
-class FloatEntry(BaseModel):
-    """Maps a payload label to a float channel value.
+FORMAT_TEXT: Literal["text"] = "text"
 
-    Attributes:
-        label: Is the label in the payload.
-        value: Is the channel value the label maps to.
-    """
-
-    label: str
-    value: Float
+FORMAT_BINARY: Literal["binary"] = "binary"
 
 
-class IntegerEntry(BaseModel):
-    """Maps a payload label to a signed integer channel value.
+Format = Literal["json", "text", "binary"]
 
-    Attributes:
-        label: Is the label in the payload.
-        value: Is the channel value the label maps to.
-    """
-
-    label: str
-    value: Integer = Field(ge=-9223372036854775808, le=9223372036854775807)
-
-
-class UnsignedEntry(BaseModel):
-    """Maps a payload label to an unsigned integer channel value.
-
-    Attributes:
-        label: Is the label in the payload.
-        value: Is the channel value the label maps to.
-    """
-
-    label: str
-    value: Unsigned = Field(ge=0, le=18446744073709551615)
+Pointer: TypeAlias = str
 
 
 class StringEntry(BaseModel):
@@ -126,32 +108,6 @@ class StringEntry(BaseModel):
 
     label: str
     value: str
-
-
-class BooleanEntry(BaseModel):
-    """Maps a payload label to a boolean channel value.
-
-    Attributes:
-        label: Is the label in the payload.
-        value: Is the channel value the label maps to.
-    """
-
-    label: str
-    value: bool
-
-
-class TimestampRead(BaseModel):
-    """Holds the options of a field that reads a timestamp.
-
-    Attributes:
-        time_format: Is the encoding of the timestamp in the payload.
-        fill: Is written when the payload has no value. Absent requires one.
-    """
-
-    time_format: TimeFormat
-    fill: telem.TimeStamp | None = Field(
-        default=None, ge=-9223372036854775808, le=9223372036854775807
-    )
 
 
 class EnumEntry(BaseModel):
@@ -167,69 +123,35 @@ class EnumEntry(BaseModel):
     value: float = 0
 
 
-class FloatRead(BaseModel):
-    """Holds the options of a field that reads a float.
+class NumberScalar(BaseModel):
+    """Is a JSON number."""
 
-    Attributes:
-        data_type: Is the data type of a new channel. Absent for an existing one.
-        enum_values: Maps payload labels to channel values.
-        fill: Is written when the payload has no value. Absent requires one.
-    """
-
-    data_type: telem.DataType | None = None
-    enum_values: list[FloatEntry] = Field(default_factory=list)
-    fill: Float | None = None
+    type: Literal["number"] = "number"
+    value: float
 
 
-class IntegerRead(BaseModel):
-    """Holds the options of a field that reads a signed integer.
+class StringScalar(BaseModel):
+    """Is a JSON string."""
 
-    Attributes:
-        data_type: Is the data type of a new channel. Absent for an existing one.
-        enum_values: Maps payload labels to channel values.
-        fill: Is written when the payload has no value. Absent requires one.
-    """
-
-    data_type: telem.DataType | None = None
-    enum_values: list[IntegerEntry] = Field(default_factory=list)
-    fill: Integer | None = Field(
-        default=None, ge=-9223372036854775808, le=9223372036854775807
-    )
+    type: Literal["string"] = "string"
+    value: str
 
 
-class UnsignedRead(BaseModel):
-    """Holds the options of a field that reads an unsigned integer.
+class BooleanScalar(BaseModel):
+    """Is a JSON boolean."""
 
-    Attributes:
-        data_type: Is the data type of a new channel. Absent for an existing one.
-        enum_values: Maps payload labels to channel values.
-        fill: Is written when the payload has no value. Absent requires one.
-    """
-
-    data_type: telem.DataType | None = None
-    enum_values: list[UnsignedEntry] = Field(default_factory=list)
-    fill: Unsigned | None = Field(default=None, ge=0, le=18446744073709551615)
+    type: Literal["boolean"] = "boolean"
+    value: bool
 
 
-class StringRead(BaseModel):
-    """Holds the options of a field that reads a string.
+class NullScalar(BaseModel):
+    """Is JSON null."""
 
-    Attributes:
-        enum_values: Maps payload labels to channel values.
-        fill: Is written when the payload has no value. Absent requires one.
-    """
-
-    enum_values: list[StringEntry] = Field(default_factory=list)
-    fill: str | None = None
+    type: Literal["null"] = "null"
 
 
-class BooleanRead(BaseModel):
-    """Holds the options of a field that reads a boolean.
-
-    Attributes:
-        enum_values: Maps payload labels to channel values.
-        fill: Is written when the payload has no value. Absent requires one.
-    """
-
-    enum_values: list[BooleanEntry] = Field(default_factory=list)
-    fill: bool | None = None
+# Is a JSON scalar: a number, a string, a boolean, or null.
+Scalar = Annotated[
+    NumberScalar | StringScalar | BooleanScalar | NullScalar,
+    Field(discriminator="type"),
+]

@@ -31,7 +31,7 @@ func SchemasEqual(
 }
 
 func typesEqual(
-	old, new resolution.Type,
+	old, next resolution.Type,
 	oldTable, newTable *resolution.Table,
 	visiting set.Set[string],
 ) bool {
@@ -43,122 +43,138 @@ func typesEqual(
 
 	switch oldForm := old.Form.(type) {
 	case resolution.StructForm:
-		newForm, ok := new.Form.(resolution.StructForm)
-		if !ok {
-			return false
-		}
-		// Omitted fields are memory-only: their types never reach the stored shape, so
-		// only persisted fields compare. A field flipping between persisted and omitted
-		// surfaces as an add/remove here.
-		oldFields, newFields := PersistedFields(
-			oldForm.Fields,
-		), PersistedFields(
-			newForm.Fields,
-		)
-		if len(oldFields) != len(newFields) ||
-			len(oldForm.Extends) != len(newForm.Extends) {
-			return false
-		}
-		for i := range oldFields {
-			of, nf := oldFields[i], newFields[i]
-			if of.Name != nf.Name || of.Optional != nf.Optional {
-				return false
-			}
-			if !refsEqual(of.Type, nf.Type, oldTable, newTable, visiting) {
-				return false
-			}
-			if domain.GetStringFromField(of, "go", "marshal") !=
-				domain.GetStringFromField(nf, "go", "marshal") {
-				return false
-			}
-		}
-		for i := range oldForm.Extends {
-			if !refsEqual(
-				oldForm.Extends[i],
-				newForm.Extends[i],
-				oldTable,
-				newTable,
-				visiting,
-			) {
-				return false
-			}
-		}
-		return true
+		newForm, ok := next.Form.(resolution.StructForm)
+		return ok && structsEqual(oldForm, newForm, oldTable, newTable, visiting)
 	case resolution.EnumForm:
-		newForm, ok := new.Form.(resolution.EnumForm)
-		if !ok || oldForm.IsIntEnum != newForm.IsIntEnum {
-			return false
-		}
-		// Enum value adds, removes, and renames are wire-format-compatible: the
-		// underlying representation is the string (or int) itself, and old records
-		// still deserialize into the underlying type even when their stored value is no
-		// longer a named constant. The only enum delta that breaks wire format is
-		// renumbering an int enum — a name that exists in both versions assigned a
-		// different integer. Anything else is purely a source-level /
-		// application-semantic change and must not propagate through field references
-		// as a structural type change.
-		if oldForm.IsIntEnum {
-			newByName := make(map[string]int64, len(newForm.Values))
-			for _, v := range newForm.Values {
-				newByName[v.Name] = v.IntValue()
-			}
-			for _, ov := range oldForm.Values {
-				if newVal, exists := newByName[ov.Name]; exists &&
-					newVal != ov.IntValue() {
-					return false
-				}
-			}
-		}
-		return true
+		newForm, ok := next.Form.(resolution.EnumForm)
+		return ok && enumsEqual(oldForm, newForm)
 	case resolution.AliasForm:
-		newForm, ok := new.Form.(resolution.AliasForm)
+		newForm, ok := next.Form.(resolution.AliasForm)
 		return ok &&
 			refsEqual(oldForm.Target, newForm.Target, oldTable, newTable, visiting)
 	case resolution.DistinctForm:
-		newForm, ok := new.Form.(resolution.DistinctForm)
+		newForm, ok := next.Form.(resolution.DistinctForm)
 		return ok && refsEqual(oldForm.Base, newForm.Base, oldTable, newTable, visiting)
 	case resolution.UnionForm:
-		newForm, ok := new.Form.(resolution.UnionForm)
-		if !ok || oldForm.Discriminator != newForm.Discriminator ||
-			len(oldForm.Variants) != len(newForm.Variants) ||
-			len(oldForm.Extends) != len(newForm.Extends) ||
-			oldForm.BorrowsEnum() != newForm.BorrowsEnum() {
-			return false
-		}
-		if oldForm.BorrowsEnum() &&
-			!refsEqual(oldForm.Enum, newForm.Enum, oldTable, newTable, visiting) {
-			return false
-		}
-		for i := range oldForm.Variants {
-			ov, nv := oldForm.Variants[i], newForm.Variants[i]
-			if ov.Name != nv.Name || ov.Inline != nv.Inline {
-				return false
-			}
-			if !refsEqual(ov.Type, nv.Type, oldTable, newTable, visiting) {
-				return false
-			}
-		}
-		for i := range oldForm.Extends {
-			if !refsEqual(
-				oldForm.Extends[i],
-				newForm.Extends[i],
-				oldTable,
-				newTable,
-				visiting,
-			) {
-				return false
-			}
-		}
-		return true
+		newForm, ok := next.Form.(resolution.UnionForm)
+		return ok && unionsEqual(oldForm, newForm, oldTable, newTable, visiting)
 	case resolution.PrimitiveForm:
-		newForm, ok := new.Form.(resolution.PrimitiveForm)
+		newForm, ok := next.Form.(resolution.PrimitiveForm)
 		return ok && oldForm.Name == newForm.Name
 	case resolution.BuiltinGenericForm:
-		newForm, ok := new.Form.(resolution.BuiltinGenericForm)
+		newForm, ok := next.Form.(resolution.BuiltinGenericForm)
 		return ok && oldForm.Name == newForm.Name
 	default:
 		return false
 	}
+}
+
+func structsEqual(
+	oldForm, newForm resolution.StructForm,
+	oldTable, newTable *resolution.Table,
+	visiting set.Set[string],
+) bool {
+	// Omitted fields are memory-only: their types never reach the stored shape, so only
+	// persisted fields compare. A field flipping between persisted and omitted surfaces
+	// as an add/remove here.
+	oldFields := PersistedFields(oldForm.Fields)
+	newFields := PersistedFields(newForm.Fields)
+	if len(oldFields) != len(newFields) ||
+		len(oldForm.Extends) != len(newForm.Extends) ||
+		!droppedEqual(
+			oldForm, newForm, oldForm.Extends, newForm.Extends, oldTable, newTable,
+		) {
+		return false
+	}
+	for i := range oldFields {
+		of, nf := oldFields[i], newFields[i]
+		if of.Name != nf.Name || of.Optional != nf.Optional {
+			return false
+		}
+		if !refsEqual(of.Type, nf.Type, oldTable, newTable, visiting) {
+			return false
+		}
+		if domain.GetStringFromField(of, "go", "marshal") !=
+			domain.GetStringFromField(nf, "go", "marshal") {
+			return false
+		}
+	}
+	for i := range oldForm.Extends {
+		if !refsEqual(
+			oldForm.Extends[i],
+			newForm.Extends[i],
+			oldTable,
+			newTable,
+			visiting,
+		) {
+			return false
+		}
+	}
+	return true
+}
+
+func enumsEqual(oldForm, newForm resolution.EnumForm) bool {
+	if oldForm.IsIntEnum != newForm.IsIntEnum {
+		return false
+	}
+	// Enum value adds, removes, and renames are wire-format-compatible: the underlying
+	// representation is the string (or int) itself, and old records still deserialize
+	// into the underlying type even when their stored value is no longer a named
+	// constant. The only enum delta that breaks wire format is renumbering an int enum
+	// — a name that exists in both versions assigned a different integer. Anything else
+	// is purely a source-level / application-semantic change and must not propagate
+	// through field references as a structural type change.
+	if oldForm.IsIntEnum {
+		newByName := make(map[string]int64, len(newForm.Values))
+		for _, v := range newForm.Values {
+			newByName[v.Name] = v.IntValue()
+		}
+		for _, ov := range oldForm.Values {
+			if newVal, exists := newByName[ov.Name]; exists &&
+				newVal != ov.IntValue() {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func unionsEqual(
+	oldForm, newForm resolution.UnionForm,
+	oldTable, newTable *resolution.Table,
+	visiting set.Set[string],
+) bool {
+	if oldForm.Discriminator != newForm.Discriminator ||
+		len(oldForm.Variants) != len(newForm.Variants) ||
+		len(oldForm.Extends) != len(newForm.Extends) ||
+		oldForm.BorrowsEnum() != newForm.BorrowsEnum() {
+		return false
+	}
+	if oldForm.BorrowsEnum() &&
+		!refsEqual(oldForm.Enum, newForm.Enum, oldTable, newTable, visiting) {
+		return false
+	}
+	for i := range oldForm.Variants {
+		ov, nv := oldForm.Variants[i], newForm.Variants[i]
+		if ov.Name != nv.Name || ov.Inline != nv.Inline {
+			return false
+		}
+		if !refsEqual(ov.Type, nv.Type, oldTable, newTable, visiting) {
+			return false
+		}
+	}
+	for i := range oldForm.Extends {
+		if !refsEqual(
+			oldForm.Extends[i],
+			newForm.Extends[i],
+			oldTable,
+			newTable,
+			visiting,
+		) {
+			return false
+		}
+	}
+	return true
 }
 
 // PersistedFields returns the fields that contribute to a type's stored shape: those
@@ -175,29 +191,29 @@ func PersistedFields(fields []resolution.Field) []resolution.Field {
 }
 
 func refsEqual(
-	old, new resolution.TypeRef,
+	old, next resolution.TypeRef,
 	oldTable, newTable *resolution.Table,
 	visiting set.Set[string],
 ) bool {
-	if len(old.TypeArgs) != len(new.TypeArgs) {
+	if len(old.TypeArgs) != len(next.TypeArgs) {
 		return false
 	}
 	for i := range old.TypeArgs {
-		if !refsEqual(old.TypeArgs[i], new.TypeArgs[i], oldTable, newTable, visiting) {
+		if !refsEqual(old.TypeArgs[i], next.TypeArgs[i], oldTable, newTable, visiting) {
 			return false
 		}
 	}
-	oldHasSize, newHasSize := old.ArraySize != nil, new.ArraySize != nil
-	if oldHasSize != newHasSize || (oldHasSize && *old.ArraySize != *new.ArraySize) {
+	oldHasSize, newHasSize := old.ArraySize != nil, next.ArraySize != nil
+	if oldHasSize != newHasSize || (oldHasSize && *old.ArraySize != *next.ArraySize) {
 		return false
 	}
 	oldResolved, oldOk := old.Resolve(oldTable)
-	newResolved, newOk := new.Resolve(newTable)
+	newResolved, newOk := next.Resolve(newTable)
 	if oldOk != newOk {
 		return false
 	}
 	if !oldOk {
-		return old.Name == new.Name
+		return old.Name == next.Name
 	}
 	return typesEqual(oldResolved, newResolved, oldTable, newTable, visiting)
 }
@@ -235,7 +251,7 @@ func SchemaDiff(
 }
 
 func diffWalk(
-	old, new resolution.Type,
+	old, next resolution.Type,
 	oldTable, newTable *resolution.Table,
 	counterpart func(string) string,
 	result map[string]TypeDiff,
@@ -252,49 +268,58 @@ func diffWalk(
 
 	switch oldForm := old.Form.(type) {
 	case resolution.AliasForm:
-		if k := diffRefWalk(
+		return diffWrapped(
+			old,
 			oldForm.Target,
 			oldTable,
 			newTable,
 			counterpart,
 			result,
 			visiting,
-		); k != TypeUnchanged {
-			result[old.QualifiedName] = TypeDiff{
-				QualifiedName: old.QualifiedName,
-				Kind:          TypeDescendantChanged,
-			}
-			return TypeDescendantChanged
-		}
-		return TypeUnchanged
+		)
 	case resolution.DistinctForm:
-		if k := diffRefWalk(
+		return diffWrapped(
+			old,
 			oldForm.Base,
 			oldTable,
 			newTable,
 			counterpart,
 			result,
 			visiting,
-		); k != TypeUnchanged {
-			result[old.QualifiedName] = TypeDiff{
-				QualifiedName: old.QualifiedName,
-				Kind:          TypeDescendantChanged,
-			}
-			return TypeDescendantChanged
-		}
-		return TypeUnchanged
+		)
 	case resolution.UnionForm:
-		if _, ok := new.Form.(resolution.UnionForm); ok {
+		if _, ok := next.Form.(resolution.UnionForm); ok {
 			return diffUnion(
-				old, new, oldForm, oldTable, newTable, counterpart, result, visiting,
+				old, next, oldForm, oldTable, newTable, counterpart, result, visiting,
 			)
 		}
 	}
 
+	return diffStruct(
+		old,
+		next,
+		oldTable,
+		newTable,
+		counterpart,
+		result,
+		visiting,
+	)
+}
+
+// diffStruct records old as changed when its own fields changed, or as
+// descendant-changed when a type its persisted fields or bases reference changed. When
+// old or next is not a struct, it compares them with typesEqual.
+func diffStruct(
+	old, next resolution.Type,
+	oldTable, newTable *resolution.Table,
+	counterpart func(string) string,
+	result map[string]TypeDiff,
+	visiting set.Set[string],
+) TypeChangeKind {
 	oldStruct, oldOk := old.Form.(resolution.StructForm)
-	newStruct, newOk := new.Form.(resolution.StructForm)
+	newStruct, newOk := next.Form.(resolution.StructForm)
 	if !oldOk || !newOk {
-		if !typesEqual(old, new, oldTable, newTable, make(set.Set[string])) {
+		if !typesEqual(old, next, oldTable, newTable, make(set.Set[string])) {
 			result[old.QualifiedName] = TypeDiff{
 				QualifiedName: old.QualifiedName,
 				Kind:          TypeChanged,
@@ -305,7 +330,13 @@ func diffWalk(
 	}
 
 	selfChanged := structFieldsChanged(
-		oldStruct, newStruct, oldTable, newTable, func(qn string) string { return qn },
+		oldStruct,
+		newStruct,
+		oldStruct.Extends,
+		newStruct.Extends,
+		oldTable,
+		newTable,
+		func(qn string) string { return qn },
 	)
 
 	hasDescendantChange := false
@@ -341,10 +372,37 @@ func diffWalk(
 	return TypeUnchanged
 }
 
+// diffWrapped records old as descendant-changed when the type it wraps through target
+// changed.
+func diffWrapped(
+	old resolution.Type,
+	target resolution.TypeRef,
+	oldTable, newTable *resolution.Table,
+	counterpart func(string) string,
+	result map[string]TypeDiff,
+	visiting set.Set[string],
+) TypeChangeKind {
+	if diffRefWalk(
+		target,
+		oldTable,
+		newTable,
+		counterpart,
+		result,
+		visiting,
+	) == TypeUnchanged {
+		return TypeUnchanged
+	}
+	result[old.QualifiedName] = TypeDiff{
+		QualifiedName: old.QualifiedName,
+		Kind:          TypeDescendantChanged,
+	}
+	return TypeDescendantChanged
+}
+
 // diffUnion walks a union's bases and variant payloads, so a type that changed inside
 // a variant gets its own diff entry.
 func diffUnion(
-	old, new resolution.Type,
+	old, next resolution.Type,
 	form resolution.UnionForm,
 	oldTable, newTable *resolution.Table,
 	counterpart func(string) string,
@@ -364,7 +422,7 @@ func diffUnion(
 		}
 	}
 	kind := TypeUnchanged
-	if unionShapeChanged(form, new, oldTable, newTable, counterpart) {
+	if unionShapeChanged(form, next, oldTable, newTable, counterpart) {
 		kind = TypeChanged
 	} else if hasDescendantChange {
 		kind = TypeDescendantChanged
@@ -388,12 +446,12 @@ func unionShapeChanged(
 	oldTable, newTable *resolution.Table,
 	counterpart func(string) string,
 ) bool {
-	new, ok := newType.Form.(resolution.UnionForm)
-	if !ok || old.Discriminator != new.Discriminator ||
-		len(old.Variants) != len(new.Variants) ||
+	next, ok := newType.Form.(resolution.UnionForm)
+	if !ok || old.Discriminator != next.Discriminator ||
+		len(old.Variants) != len(next.Variants) ||
 		!refsListIdentityEqual(
 			old.Extends,
-			new.Extends,
+			next.Extends,
 			oldTable,
 			newTable,
 			counterpart,
@@ -401,7 +459,7 @@ func unionShapeChanged(
 		return true
 	}
 	for i, ov := range old.Variants {
-		nv := new.Variants[i]
+		nv := next.Variants[i]
 		if ov.Name != nv.Name || ov.Inline != nv.Inline {
 			return true
 		}
@@ -426,8 +484,15 @@ func unionShapeChanged(
 				newTable,
 				counterpart,
 			) ||
-			!slices.Equal(of.OmittedFields, nf.OmittedFields) ||
-			structFieldsChanged(of, nf, oldTable, newTable, counterpart) {
+			structFieldsChanged(
+				of,
+				nf,
+				slices.Concat(old.Extends, of.Extends),
+				slices.Concat(next.Extends, nf.Extends),
+				oldTable,
+				newTable,
+				counterpart,
+			) {
 			return true
 		}
 	}
@@ -435,28 +500,32 @@ func unionShapeChanged(
 }
 
 func refsListIdentityEqual(
-	old, new []resolution.TypeRef,
+	old, next []resolution.TypeRef,
 	oldTable, newTable *resolution.Table,
 	counterpart func(string) string,
 ) bool {
-	if len(old) != len(new) {
+	if len(old) != len(next) {
 		return false
 	}
 	for i := range old {
-		if !refsIdentityEqual(old[i], new[i], oldTable, newTable, counterpart) {
+		if !refsIdentityEqual(old[i], next[i], oldTable, newTable, counterpart) {
 			return false
 		}
 	}
 	return true
 }
 
+// structFieldsChanged reports whether the persisted fields of old and next differ.
+// oldBases and newBases are the types each struct inherits fields from.
 func structFieldsChanged(
-	old, new resolution.StructForm,
+	old, next resolution.StructForm,
+	oldBases, newBases []resolution.TypeRef,
 	oldTable, newTable *resolution.Table,
 	counterpart func(string) string,
 ) bool {
-	oldFields, newFields := PersistedFields(old.Fields), PersistedFields(new.Fields)
-	if len(oldFields) != len(newFields) {
+	oldFields, newFields := PersistedFields(old.Fields), PersistedFields(next.Fields)
+	if len(oldFields) != len(newFields) ||
+		!droppedEqual(old, next, oldBases, newBases, oldTable, newTable) {
 		return true
 	}
 	for i := range oldFields {
@@ -481,35 +550,73 @@ func structFieldsChanged(
 	return false
 }
 
+// droppedEqual reports whether old and next drop the same persisted fields from the
+// bases they inherit from.
+func droppedEqual(
+	old, next resolution.StructForm,
+	oldBases, newBases []resolution.TypeRef,
+	oldTable, newTable *resolution.Table,
+) bool {
+	return droppedFields(old, oldBases, oldTable).
+		Equal(droppedFields(next, newBases, newTable))
+}
+
+// droppedFields returns the names of the persisted base fields that form drops and
+// does not declare again. A dropped memory-only field, or one the struct declares
+// again, leaves the stored shape as it was.
+func droppedFields(
+	form resolution.StructForm,
+	bases []resolution.TypeRef,
+	table *resolution.Table,
+) set.Set[string] {
+	persisted := make(set.Set[string])
+	for _, ext := range bases {
+		parent, _, ok := resolution.Dealias(ext, table)
+		if !ok {
+			continue
+		}
+		for _, f := range PersistedFields(resolution.UnifiedFields(parent, table)) {
+			persisted.Add(f.Name)
+		}
+	}
+	dropped := make(set.Set[string])
+	for _, name := range form.OmittedFields {
+		if _, declared := form.Field(name); !declared && persisted.Contains(name) {
+			dropped.Add(name)
+		}
+	}
+	return dropped
+}
+
 // refsIdentityEqual checks if two type references point to the same type by qualified
 // name (not deep structural comparison). A new type matches an old one when it is the
 // same type or the old type's counterpart.
 func refsIdentityEqual(
-	old, new resolution.TypeRef,
+	old, next resolution.TypeRef,
 	oldTable, newTable *resolution.Table,
 	counterpart func(string) string,
 ) bool {
-	if len(old.TypeArgs) != len(new.TypeArgs) {
+	if len(old.TypeArgs) != len(next.TypeArgs) {
 		return false
 	}
 	for i := range old.TypeArgs {
 		if !refsIdentityEqual(
-			old.TypeArgs[i], new.TypeArgs[i], oldTable, newTable, counterpart,
+			old.TypeArgs[i], next.TypeArgs[i], oldTable, newTable, counterpart,
 		) {
 			return false
 		}
 	}
-	oldHasSize, newHasSize := old.ArraySize != nil, new.ArraySize != nil
-	if oldHasSize != newHasSize || (oldHasSize && *old.ArraySize != *new.ArraySize) {
+	oldHasSize, newHasSize := old.ArraySize != nil, next.ArraySize != nil
+	if oldHasSize != newHasSize || (oldHasSize && *old.ArraySize != *next.ArraySize) {
 		return false
 	}
 	oldResolved, oldOk := old.Resolve(oldTable)
-	newResolved, newOk := new.Resolve(newTable)
+	newResolved, newOk := next.Resolve(newTable)
 	if oldOk != newOk {
 		return false
 	}
 	if !oldOk {
-		return old.Name == new.Name
+		return old.Name == next.Name
 	}
 	return newResolved.QualifiedName == oldResolved.QualifiedName ||
 		newResolved.QualifiedName == counterpart(oldResolved.QualifiedName)

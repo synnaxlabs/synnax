@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Directories", func() {
@@ -121,33 +122,106 @@ var _ = Describe("Directories", func() {
 			return createDirectory(
 				AuthedCtx(ctx, author),
 				apiarc.CreateDirectoryRequest{
-					Parent:    parent,
-					Directory: directory.Directory{Name: uniqueName()},
+					Directories: []directory.Directory{
+						{Name: uniqueName(), Parent: &parent},
+					},
 				},
 			)
+		}
+		grantCreate := func(ctx SpecContext, parent directory.Key) {
+			grantOn(
+				ctx,
+				author.ResourceID(),
+				access.ActionCreate,
+				resource.ID{Type: resource.TypeArcDirectory},
+			)
+			grantUpdateOn(ctx, author.ResourceID(), directory.ResourceID(parent))
 		}
 		It(
 			"Should create a directory with create access and update on its parent",
 			func(ctx SpecContext) {
-				grantOn(
-					ctx,
-					author.ResourceID(),
-					access.ActionCreate,
-					resource.ID{Type: resource.TypeArcDirectory},
-				)
-				grantUpdateOn(ctx, author.ResourceID(), directory.ResourceID(root))
+				grantCreate(ctx, root)
 				res := MustSucceed(createIn(ctx, root))
+				Expect(res.Directories).To(HaveLen(1))
 				DeferCleanup(func(ctx SpecContext) {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return arcSvc.NewWriter(tx).
-							DeleteDirectory(ctx, res.Directory.Key)
-					})).
-						To(Succeed())
+							DeleteDirectory(ctx, res.Directories[0].Key)
+					})).To(Succeed())
 				})
-				Expect(parentsOf(ctx, res.Directory.ResourceID())).
+				Expect(parentsOf(ctx, res.Directories[0].ResourceID())).
 					To(ConsistOf(directory.ResourceID(root)))
 			},
 		)
+		It(
+			"Should create a directory inside one created before it",
+			func(ctx SpecContext) {
+				grantCreate(ctx, root)
+				outer := directory.Directory{
+					Key:    uuid.New(),
+					Name:   uniqueName(),
+					Parent: &root,
+				}
+				res := MustSucceed(createDirectory(
+					AuthedCtx(ctx, author),
+					apiarc.CreateDirectoryRequest{Directories: []directory.Directory{
+						outer,
+						{Name: uniqueName(), Parent: &outer.Key},
+					}},
+				))
+				DeferCleanup(func(ctx SpecContext) {
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						w := arcSvc.NewWriter(tx)
+						inner := res.Directories[1].Key
+						if err := w.DeleteDirectory(ctx, inner); err != nil {
+							return err
+						}
+						return w.DeleteDirectory(ctx, outer.Key)
+					})).To(Succeed())
+				})
+				Expect(parentsOf(ctx, res.Directories[1].ResourceID())).
+					To(ConsistOf(directory.ResourceID(outer.Key)))
+			},
+		)
+		It("Should reject a request that holds no directories", func(ctx SpecContext) {
+			grantCreate(ctx, root)
+			Expect(createDirectory(
+				AuthedCtx(ctx, author),
+				apiarc.CreateDirectoryRequest{},
+			)).Error().To(MatchError(validate.ErrRequired))
+		})
+		It(
+			"Should create no directory when a later one in the request fails",
+			func(ctx SpecContext) {
+				grantCreate(ctx, root)
+				first := directory.Directory{
+					Key:    uuid.New(),
+					Name:   uniqueName(),
+					Parent: &root,
+				}
+				Expect(createDirectory(
+					AuthedCtx(ctx, author),
+					apiarc.CreateDirectoryRequest{Directories: []directory.Directory{
+						first,
+						{Name: uniqueName()},
+					}},
+				)).Error().To(MatchError(validate.ErrRequired))
+				var res directory.Directory
+				Expect(arcSvc.NewDirectoryRetrieve().
+					Where(directory.MatchKeys(first.Key)).
+					Entry(&res).
+					Exec(ctx, db)).To(MatchError(query.ErrNotFound))
+			},
+		)
+		It("Should reject a directory without a parent", func(ctx SpecContext) {
+			grantCreate(ctx, root)
+			Expect(createDirectory(
+				AuthedCtx(ctx, author),
+				apiarc.CreateDirectoryRequest{
+					Directories: []directory.Directory{{Name: uniqueName()}},
+				},
+			)).Error().To(MatchError(validate.ErrRequired))
+		})
 		It("Should deny a caller without create access", func(ctx SpecContext) {
 			grantUpdateOn(ctx, author.ResourceID(), directory.ResourceID(root))
 			Expect(createIn(ctx, root)).Error().To(MatchError(access.ErrDenied))

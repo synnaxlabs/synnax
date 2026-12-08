@@ -63,3 +63,45 @@ describe("optimistic", () => {
     expect(commit).not.toHaveBeenCalled();
   });
 });
+
+describe("optimisticDelete", () => {
+  it("deletes the keys before and after the commit", async () => {
+    const order: string[] = [];
+    const table = {
+      delete: (keys: number[]) => {
+        order.push(`delete ${keys.join(",")}`);
+        return () => order.push("restore");
+      },
+    };
+    const result = await query.optimisticDelete({
+      table,
+      keys: 1,
+      commit: async (keys) => {
+        order.push(`commit ${keys.join(",")}`);
+        return "committed";
+      },
+    });
+    expect(result).toEqual("committed");
+    expect(order).toEqual(["delete 1", "commit 1", "delete 1"]);
+  });
+
+  it("restores the records and rethrows when commit fails", async () => {
+    const order: string[] = [];
+    const table = {
+      delete: (keys: number[]) => {
+        order.push(`delete ${keys.join(",")}`);
+        return () => order.push("restore");
+      },
+    };
+    await expect(
+      query.optimisticDelete({
+        table,
+        keys: [1, 2],
+        commit: async () => {
+          throw new Error("send failed");
+        },
+      }),
+    ).rejects.toThrow("send failed");
+    expect(order).toEqual(["delete 1,2", "restore"]);
+  });
+});

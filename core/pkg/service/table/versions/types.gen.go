@@ -11,55 +11,58 @@
 
 package versions
 
-import "github.com/synnaxlabs/synnax/pkg/service/table/versions/v4"
+import "github.com/synnaxlabs/synnax/pkg/service/table/versions/v7"
 
 // Key is a unique identifier for a table, represented as a UUID.
-type Key = v4.Key
+type Key = v7.Key
 
 // FlexAlignment is a flex alignment for laid-out content.
-type FlexAlignment = v4.FlexAlignment
+type FlexAlignment = v7.FlexAlignment
 
 const (
 	// FlexAlignmentStart aligns content to the start.
-	FlexAlignmentStart FlexAlignment = v4.FlexAlignmentStart
+	FlexAlignmentStart FlexAlignment = v7.FlexAlignmentStart
 	// FlexAlignmentCenter aligns content to the center.
-	FlexAlignmentCenter FlexAlignment = v4.FlexAlignmentCenter
+	FlexAlignmentCenter FlexAlignment = v7.FlexAlignmentCenter
 	// FlexAlignmentEnd aligns content to the end.
-	FlexAlignmentEnd FlexAlignment = v4.FlexAlignmentEnd
+	FlexAlignmentEnd FlexAlignment = v7.FlexAlignmentEnd
 	// FlexAlignmentStretch stretches content to fill the available space.
-	FlexAlignmentStretch FlexAlignment = v4.FlexAlignmentStretch
+	FlexAlignmentStretch FlexAlignment = v7.FlexAlignmentStretch
 )
 
-// CellConfig is the per-cell configuration stored in the table cells map. The variant
-// selects which Pluto cell component renders the cell.
-type CellConfig = v4.CellConfig
+// CellConfig is the configuration of one cell. The variant selects which Pluto cell
+// component renders the cell.
+type CellConfig = v7.CellConfig
 
 // CellConfigVariant is implemented by every CellConfig variant.
-type CellConfigVariant = v4.CellConfigVariant
+type CellConfigVariant = v7.CellConfigVariant
 
 // CellConfigType is the "variant" value that selects a variant of CellConfig.
-type CellConfigType = v4.CellConfigType
+type CellConfigType = v7.CellConfigType
 
 const (
 	// TextCellConfigType is the configuration for static text cells.
-	TextCellConfigType CellConfigType = v4.TextCellConfigType
+	TextCellConfigType CellConfigType = v7.TextCellConfigType
 	// ValueCellConfigType is the configuration for live telemetry value cells.
-	ValueCellConfigType CellConfigType = v4.ValueCellConfigType
+	ValueCellConfigType CellConfigType = v7.ValueCellConfigType
 )
 
 // TextCellConfig is the configuration for static text cells.
-type TextCellConfig = v4.TextCellConfig
+type TextCellConfig = v7.TextCellConfig
 
 // ValueCellConfig is the configuration for live telemetry value cells.
-type ValueCellConfig = v4.ValueCellConfig
+type ValueCellConfig = v7.ValueCellConfig
 
-// Row is a single row in a table, with a key, height, and ordered cell keys.
-type Row = v4.Row
+// Cell is one cell of a row, with its key and config.
+type Cell = v7.Cell
+
+// Row is a single row in a table, with a key, height, and cells.
+type Row = v7.Row
 
 // Column is a single column in a table, with a key and width.
-type Column = v4.Column
+type Column = v7.Column
 
 // Table is a tabular data display component for viewing structured telemetry data.
 // Tables support multiple columns, channel data sources, and customizable formatting
 // options.
-type Table = v4.Table
+type Table = v7.Table

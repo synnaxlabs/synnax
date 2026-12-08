@@ -9,20 +9,16 @@
 
 import "@/arc/graph/Editor.css";
 
-import { type Component } from "@synnaxlabs/lyra/component";
+import type { Component } from "@synnaxlabs/lyra/component";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { type Triggers } from "@synnaxlabs/lyra/triggers";
 import { box, id, xy } from "@synnaxlabs/x";
 import { type ReactElement, useRef } from "react";
 
-import { useClipboard } from "@/arc/graph/clipboard";
-import {
-  Diagram,
-  edgeChangesToActions,
-  nodeChangesToActions,
-} from "@/arc/graph/Diagram";
+import { Clipboard } from "@/arc/graph/clipboard";
+import { Diagram } from "@/arc/graph/Diagram";
+import { gesture } from "@/arc/graph/gesture";
 import { canDropHaulItem, filterHaulItems } from "@/arc/haul";
 import {
   useAddNode,
@@ -40,7 +36,7 @@ import { Diagram as BaseDiagram } from "@/vis/diagram";
 const FIT_VIEW_OPTIONS: BaseDiagram.FitViewOptions = {
   minZoom: 0.5,
   maxZoom: 0.9,
-  padding: 0.1,
+  padding: "4.5%",
 };
 
 const SNAP_GRID: xy.Couple = [2, 2];
@@ -49,7 +45,6 @@ export interface EditorProps extends Omit<
   BaseDiagram.DiagramProps,
   "nodes" | "edges" | "onNodesChange" | "onEdgesChange" | "onChange"
 > {
-  enableTriggers?: Triggers.Condition;
   extraMenuItems?: Component.RenderProp<Menu.ContextMenuMenuProps>;
 }
 
@@ -59,7 +54,6 @@ export const Editor = ({
   selected,
   editable,
   onSelectionChange,
-  enableTriggers,
   extraMenuItems,
   children,
   ...props
@@ -72,9 +66,9 @@ export const Editor = ({
   const dispatch = useSingleDispatch();
 
   const handleNodesChange = (changes: BaseDiagram.NodeChange[]) =>
-    dispatch(nodeChangesToActions(changes));
+    dispatch(gesture.nodeChangesToActions(changes));
   const handleEdgesChange = (changes: BaseDiagram.EdgeChange[]) =>
-    dispatch(edgeChangesToActions(changes));
+    dispatch(gesture.edgeChangesToActions(changes));
 
   const handleAddNode = useAddNode();
   const ref = useRef<HTMLDivElement>(null);
@@ -105,6 +99,7 @@ export const Editor = ({
     onDrop: handleDrop,
   });
 
+  const hasSelection = (selected?.length ?? 0) > 0;
   const handleClearSelection = () => onSelectionChange?.([]);
   const handleSelectAll = () =>
     onSelectionChange?.([
@@ -114,7 +109,7 @@ export const Editor = ({
   const { undo, canUndo } = useUndo();
   const { redo, canRedo } = useRedo();
 
-  const { onCopy, onCut, onPaste, copy, cut, paste } = useClipboard({
+  const { onCopy, onCut, onPaste, copy, cut, paste } = Clipboard.use({
     key,
     selected,
     onCut: onSelectionChange,
@@ -122,25 +117,16 @@ export const Editor = ({
     container: ref,
   });
 
-  BaseDiagram.useTriggers({
-    onSelectAll: handleSelectAll,
-    onClearSelection: handleClearSelection,
-    onUndo: undo,
-    onRedo: redo,
-    enabled: enableTriggers,
-    editable,
-  });
-
   const contextMenu = Menu.useContextMenu();
   const renderMenu: Component.RenderProp<Menu.ContextMenuMenuProps> = (menuProps) => (
-    <Menu.Menu level="small" gap="small">
+    <Menu.Menu gap="small">
       {editable && (
         <>
           <BaseDiagram.Menu.ClipboardItems
             cut={cut}
             copy={copy}
             paste={paste}
-            hasSelection={(selected?.length ?? 0) > 0}
+            hasSelection={hasSelection}
           />
           <Menu.Divider />
           <Menu.UndoRedoItems
@@ -162,6 +148,8 @@ export const Editor = ({
         ref={ref}
         className={CSS.cls(className, CSS.B("arc"))}
         fitViewOptions={FIT_VIEW_OPTIONS}
+        minZoom={FIT_VIEW_OPTIONS.minZoom}
+        maxZoom={FIT_VIEW_OPTIONS.maxZoom}
         snapGrid={SNAP_GRID}
         snapToGrid
         onNodesChange={handleNodesChange}
@@ -180,6 +168,13 @@ export const Editor = ({
         {...props}
       >
         {children}
+        <BaseDiagram.Commands
+          onSelectAll={handleSelectAll}
+          onClearSelection={hasSelection ? handleClearSelection : undefined}
+          onUndo={undo}
+          onRedo={redo}
+          editable={editable}
+        />
         <Menu.ContextMenu {...contextMenu} menu={renderMenu} />
       </Diagram>
     </Scope.Provider>

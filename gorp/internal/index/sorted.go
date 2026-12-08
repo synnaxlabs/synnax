@@ -25,6 +25,28 @@ type Entry[K comparable, V cmp.Ordered] struct {
 	Key   K
 }
 
+// Bound is one end of a range of values. A nil *Bound leaves its end of the range open.
+type Bound[V cmp.Ordered] struct {
+	Value V
+	// Exclusive leaves Value out of the range.
+	Exclusive bool
+}
+
+// InRange reports whether value lies between lower and upper.
+func InRange[V cmp.Ordered](value V, lower, upper *Bound[V]) bool {
+	if lower != nil {
+		if c := cmp.Compare(value, lower.Value); c < 0 || (c == 0 && lower.Exclusive) {
+			return false
+		}
+	}
+	if upper != nil {
+		if c := cmp.Compare(value, upper.Value); c > 0 || (c == 0 && upper.Exclusive) {
+			return false
+		}
+	}
+	return true
+}
+
 // Sorted is an ordered index from values of type V to the primary keys of type K that
 // hold them. It answers exact-match lookups like Lookup and also walks its entries in
 // value order, then key order. Sorted is safe for concurrent use.
@@ -42,16 +64,17 @@ type Sorted[S Scope, K comparable, V cmp.Ordered] struct {
 }
 
 // NewSorted returns an empty Sorted index that waits for its bulk load. compareKeys
-// orders the keys of entries with equal values.
+// orders the keys of entries with equal values. retained is as in NewMulti.
 func NewSorted[S Scope, K comparable, V cmp.Ordered](
 	compareKeys func(a, b K) int,
+	retained int,
 ) *Sorted[S, K, V] {
 	s := &Sorted[S, K, V]{
 		population:  newPopulation(),
 		reverse:     make(map[K]V),
 		compareKeys: compareKeys,
 	}
-	s.overlay.create, s.overlay.flush = newDelta[K, V], s.flush
+	s.overlay.create, s.overlay.flush = newDelta[K, V](retained), s.flush
 	return s
 }
 
@@ -86,15 +109,15 @@ func (s *Sorted[S, K, V]) Wait(ctx context.Context) error {
 	return s.population.wait(ctx)
 }
 
-// Set maps key to value in committed state, replacing any prior value of key.
-func (s *Sorted[S, K, V]) Set(key K, value V) {
+// setCommitted maps key to value in committed state, replacing any prior value of key.
+func (s *Sorted[S, K, V]) setCommitted(key K, value V) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.put(key, value)
 }
 
-// Delete removes key from committed state.
-func (s *Sorted[S, K, V]) Delete(key K) {
+// deleteCommitted removes key from committed state.
+func (s *Sorted[S, K, V]) deleteCommitted(key K) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.remove(key)
@@ -104,25 +127,25 @@ func (s *Sorted[S, K, V]) Delete(key K) {
 // state when scope commits.
 func (s *Sorted[S, K, V]) Stage(scope S, key K, value V) {
 	if isNone(scope) {
-		s.Set(key, value)
+		s.setCommitted(key, value)
 		return
 	}
-	s.overlay.load(scope).set(key, []V{value})
+	s.overlay.load(scope).setOne(key, value)
 }
 
 // StageDelete removes key in the changes of scope. The removal applies to committed
 // state when scope commits.
 func (s *Sorted[S, K, V]) StageDelete(scope S, key K) {
 	if isNone(scope) {
-		s.Delete(key)
+		s.deleteCommitted(key)
 		return
 	}
 	s.overlay.load(scope).delete(key)
 }
 
-// Get returns the keys mapped to any of values, with the changes of scope applied. It
-// blocks until the bulk load finishes. The caller owns the returned slice, which is
-// never nil.
+// Get returns the keys mapped to any of values, with the changes of scope applied, in
+// the order of values. It blocks until the bulk load finishes. The caller owns the
+// returned slice, which is never nil.
 func (s *Sorted[S, K, V]) Get(scope S, values ...V) ([]K, error) {
 	if len(values) == 0 {
 		return []K{}, nil
@@ -133,13 +156,12 @@ func (s *Sorted[S, K, V]) Get(scope S, values ...V) ([]K, error) {
 	if err := s.population.err; err != nil {
 		return nil, err
 	}
-	committed := set.New[K]()
-	for _, v := range values {
+	return orderedKeys(&s.overlay, scope, values, func(keys []K, v V) []K {
 		for i, hi := s.lowerBound(v), s.upperBound(v); i < hi; i++ {
-			committed.Add(s.entries[i].Key)
+			keys = append(keys, s.entries[i].Key)
 		}
-	}
-	return mergeValues(&s.overlay, scope, committed, values), nil
+		return keys
+	}), nil
 }
 
 // Committing returns the keys that a transaction in its commit maps to any of values.
@@ -148,11 +170,117 @@ func (s *Sorted[S, K, V]) Committing(values ...V) []K {
 	return committingKeys(&s.overlay, values)
 }
 
+// Range returns the keys whose values lie between lower and upper, with the changes of
+// scope applied. It blocks until the bulk load finishes. The caller owns the returned
+// slice, which is never nil.
+func (s *Sorted[S, K, V]) Range(scope S, lower, upper *Bound[V]) ([]K, error) {
+	<-s.population.done
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if err := s.population.err; err != nil {
+		return nil, err
+	}
+	lo, hi := s.span(lower, upper)
+	keys := make([]K, hi-lo)
+	for i, e := range s.entries[lo:hi] {
+		keys[i] = e.Key
+	}
+	d, ok := s.overlay.get(scope)
+	if !ok {
+		return keys, nil
+	}
+	keys = slices.DeleteFunc(keys, func(k K) bool {
+		_, staged := d.state[k]
+		return staged
+	})
+	return appendInRange(keys, d, lower, upper), nil
+}
+
+// CommittingRange returns the keys that a transaction in its commit maps to a value
+// between lower and upper. See Lookup.Committing for its contract.
+func (s *Sorted[S, K, V]) CommittingRange(lower, upper *Bound[V]) []K {
+	s.overlay.mu.RLock()
+	defer s.overlay.mu.RUnlock()
+	d, ok := s.overlay.committing()
+	if !ok {
+		return nil
+	}
+	return appendInRange(nil, d, lower, upper)
+}
+
+// Count returns the number of committed entries whose values lie between lower and
+// upper, in O(log n). It blocks until the bulk load finishes.
+func (s *Sorted[S, K, V]) Count(lower, upper *Bound[V]) int {
+	<-s.population.done
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	lo, hi := s.span(lower, upper)
+	return hi - lo
+}
+
+// Keep returns each key of keys that Range or CommittingRange would return, in
+// O(len(keys)). It blocks until the bulk load finishes. The caller owns the returned
+// slice.
+func (s *Sorted[S, K, V]) Keep(scope S, keys []K, lower, upper *Bound[V]) []K {
+	committing := set.New(s.CommittingRange(lower, upper)...)
+	<-s.population.done
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var state map[K]staged[V]
+	if d, ok := s.overlay.get(scope); ok {
+		state = d.state
+	}
+	kept := make([]K, 0, len(keys))
+	for _, k := range keys {
+		v, ok := s.reverse[k]
+		if st, in := state[k]; in {
+			ok = !st.deleted
+			if ok {
+				v = st.values[0]
+			}
+		}
+		if (ok && InRange(v, lower, upper)) || committing.Contains(k) {
+			kept = append(kept, k)
+		}
+	}
+	return kept
+}
+
+// Len returns the number of committed entries. It blocks until the bulk load finishes.
+func (s *Sorted[S, K, V]) Len() int {
+	<-s.population.done
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.entries)
+}
+
+// appendInRange appends to keys each key that d maps to a value between lower and
+// upper.
+func appendInRange[K comparable, V cmp.Ordered](
+	keys []K,
+	d *delta[K, V],
+	lower, upper *Bound[V],
+) []K {
+	for k, st := range d.state {
+		if !st.deleted && InRange(st.values[0], lower, upper) {
+			keys = append(keys, k)
+		}
+	}
+	return keys
+}
+
 // Walk returns up to limit committed entries in ascending order, or in descending order
 // when desc is true. A non-nil after starts the walk strictly past *after, which need
-// not be an entry of the index. A limit of 0 means no limit. Walk does not see staged
-// changes, blocks until the bulk load finishes, and returns nil if the load failed.
-func (s *Sorted[S, K, V]) Walk(desc bool, after *Entry[K, V], limit int) []Entry[K, V] {
+// not be an entry of the index. A non-nil in skips each entry whose key it rejects, and
+// the skipped entries do not count toward limit. A limit of 0 means no limit. Walk does
+// not see staged changes, blocks until the bulk load finishes, and returns nil if the
+// load failed.
+func (s *Sorted[S, K, V]) Walk(
+	desc bool,
+	after *Entry[K, V],
+	limit int,
+	in func(K) bool,
+) []Entry[K, V] {
 	if limit < 0 {
 		return nil
 	}
@@ -168,13 +296,18 @@ func (s *Sorted[S, K, V]) Walk(desc bool, after *Entry[K, V], limit int) []Entry
 	}
 	walked := make([]Entry[K, V], 0, n)
 	full := func() bool { return limit > 0 && len(walked) >= limit }
+	visit := func(e Entry[K, V]) {
+		if in == nil || in(e.Key) {
+			walked = append(walked, e)
+		}
+	}
 	if desc {
 		start := len(s.entries) - 1
 		if after != nil {
 			start = s.position(*after) - 1
 		}
 		for i := start; i >= 0 && !full(); i-- {
-			walked = append(walked, s.entries[i])
+			visit(s.entries[i])
 		}
 		return walked
 	}
@@ -186,7 +319,7 @@ func (s *Sorted[S, K, V]) Walk(desc bool, after *Entry[K, V], limit int) []Entry
 		}
 	}
 	for i := start; i < len(s.entries) && !full(); i++ {
-		walked = append(walked, s.entries[i])
+		visit(s.entries[i])
 	}
 	return walked
 }
@@ -236,6 +369,27 @@ func (s *Sorted[S, K, V]) upperBound(value V) int {
 	return sort.Search(len(s.entries), func(i int) bool {
 		return s.entries[i].Value > value
 	})
+}
+
+// span returns the positions [lo, hi) of the committed entries whose values lie between
+// lower and upper.
+func (s *Sorted[S, K, V]) span(lower, upper *Bound[V]) (lo, hi int) {
+	lo, hi = 0, len(s.entries)
+	if lower != nil {
+		if lower.Exclusive {
+			lo = s.upperBound(lower.Value)
+		} else {
+			lo = s.lowerBound(lower.Value)
+		}
+	}
+	if upper != nil {
+		if upper.Exclusive {
+			hi = s.lowerBound(upper.Value)
+		} else {
+			hi = s.upperBound(upper.Value)
+		}
+	}
+	return lo, max(lo, hi)
 }
 
 // position returns the first index whose entry orders at or after e.

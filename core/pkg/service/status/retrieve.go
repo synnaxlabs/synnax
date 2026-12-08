@@ -86,8 +86,8 @@ func (r Retrieve[D]) Limit(limit int) Retrieve[D] {
 	return r
 }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve[D]) After(key Key) Retrieve[D] {
 	r.gorp = r.gorp.After(key)
 	return r
@@ -97,6 +97,12 @@ func (r Retrieve[D]) After(key Key) Retrieve[D] {
 // returning query.ErrNotFound.
 func (r Retrieve[D]) SkipMissingKeys() Retrieve[D] {
 	r.gorp = r.gorp.SkipMissingKeys()
+	return r
+}
+
+// WherePrefix restricts results to statuses whose key starts with prefix.
+func (r Retrieve[D]) WherePrefix(prefix string) Retrieve[D] {
+	r.gorp = r.gorp.WherePrefix([]byte(prefix))
 	return r
 }
 

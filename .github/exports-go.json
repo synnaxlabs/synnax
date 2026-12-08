@@ -1,0 +1,140 @@
+{
+  "gated": [
+    {
+      "module": "freighter/integration",
+      "usage": "tests-only"
+    },
+    {
+      "module": "freighter/integration",
+      "usage": "unused"
+    }
+  ],
+  "pending": [
+    {
+      "module": "arc/go",
+      "package": "github.com/synnaxlabs/arc/join",
+      "name": "Config",
+      "caller": "sy-6882-pair-live-calculation-inputs-through-the-join"
+    },
+    {
+      "module": "arc/go",
+      "package": "github.com/synnaxlabs/arc/join",
+      "name": "Run",
+      "caller": "sy-6882-pair-live-calculation-inputs-through-the-join"
+    },
+    {
+      "module": "arc/go",
+      "package": "github.com/synnaxlabs/arc/join",
+      "name": "Output",
+      "caller": "sy-6882-pair-live-calculation-inputs-through-the-join"
+    },
+    {
+      "module": "arc/go",
+      "package": "github.com/synnaxlabs/arc/join",
+      "receiver": "Output",
+      "name": "Reset",
+      "caller": "sy-6882-pair-live-calculation-inputs-through-the-join"
+    },
+    {
+      "module": "arc/go",
+      "package": "github.com/synnaxlabs/arc/join",
+      "name": "Join",
+      "caller": "sy-6882-pair-live-calculation-inputs-through-the-join"
+    },
+    {
+      "module": "arc/go",
+      "package": "github.com/synnaxlabs/arc/join",
+      "name": "New",
+      "caller": "sy-6882-pair-live-calculation-inputs-through-the-join"
+    },
+    {
+      "module": "arc/go",
+      "package": "github.com/synnaxlabs/arc/join",
+      "receiver": "Join",
+      "name": "Push",
+      "caller": "sy-6882-pair-live-calculation-inputs-through-the-join"
+    },
+    {
+      "module": "arc/go",
+      "package": "github.com/synnaxlabs/arc/join",
+      "receiver": "Join",
+      "name": "Next",
+      "caller": "sy-6882-pair-live-calculation-inputs-through-the-join"
+    },
+    {
+      "module": "arc/go",
+      "package": "github.com/synnaxlabs/arc/join",
+      "name": "Input",
+      "caller": "sy-6882-pair-live-calculation-inputs-through-the-join"
+    },
+    {
+      "module": "arc/go",
+      "package": "github.com/synnaxlabs/arc/join",
+      "receiver": "Join",
+      "name": "Load",
+      "caller": "https://linear.app/synnax/issue/SY-6396"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/log",
+      "name": "Check",
+      "caller": "sy-6575-18i-version0-check"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/log",
+      "name": "Pointer",
+      "caller": "sy-6571-18e1-replace-state"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/log",
+      "name": "Replace",
+      "caller": "sy-6571-18e1-replace-state"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/place",
+      "name": "Check",
+      "caller": "sy-6575-18i-version0-check"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/place",
+      "name": "Part",
+      "caller": "sy-6569-18c-parts"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/state",
+      "receiver": "State",
+      "name": "Err",
+      "caller": "sy-6571-18e2-compactor"
+    },
+    {
+      "module": "core",
+      "package": "github.com/synnaxlabs/synnax/pkg/service/http",
+      "receiver": "Service",
+      "name": "DeviceMigration",
+      "caller": "sy-5127-device-migration-cut"
+    },
+    {
+      "module": "core",
+      "package": "github.com/synnaxlabs/synnax/pkg/release",
+      "name": "VerifyStatement",
+      "caller": "sy-7345-require-both-signatures-in-synnax-update"
+    },
+    {
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/analyzers/wrapverb",
+      "name": "Analyzer",
+      "caller": "golangci-lint custom build (.custom-gcl.yaml)"
+    },
+    {
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/math",
+      "name": "ErrOverflow",
+      "caller": "sy-5707-g115-codecs"
+    }
+  ]
+}

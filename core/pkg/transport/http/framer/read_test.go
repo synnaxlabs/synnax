@@ -12,6 +12,7 @@ package framer_test
 import (
 	"bytes"
 	"context"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -22,12 +23,23 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
+	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 // readBounds spans every timestamp the specs write.
 var readBounds = telem.TimeRange{Start: 0, End: telem.SecondTS * 100}
+
+// splitRanges reads the samples at 1, 2, 6, and 7 s of samples written each second from
+// 1 s. Its middle range holds no samples.
+var splitRanges = []telem.TimeRange{
+	telem.NewRangeSeconds(1, 3),
+	{Start: 3500 * telem.MillisecondTS, End: 3900 * telem.MillisecondTS},
+	telem.NewRangeSeconds(6, 8),
+}
 
 // createIndexed creates an index channel and one channel of each given data type
 // indexed by it.
@@ -73,8 +85,9 @@ func write(
 	)
 	series = append([]telem.Series{timestamps}, series...)
 	w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
-		Start: timestamps.ValueAt[telem.TimeStamp](0),
-		Keys:  keys,
+		Start:          timestamps.ValueAt[telem.TimeStamp](0),
+		Keys:           keys,
+		ControlSubject: testSubject,
 	}))
 	Expect(w.Write(frame.NewMulti(keys, series))).To(BeTrue())
 	Expect(w.Close()).To(Succeed())
@@ -90,8 +103,9 @@ func writeData(
 ) {
 	GinkgoHelper()
 	w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
-		Start: start,
-		Keys:  svcchannel.Keys{ch.Key()},
+		Start:          start,
+		Keys:           svcchannel.Keys{ch.Key()},
+		ControlSubject: testSubject,
 	}))
 	Expect(w.Write(frame.NewUnary(ch.Key(), series))).To(BeTrue())
 	Expect(w.Close()).To(Succeed())
@@ -113,18 +127,20 @@ func response(
 	cfg svcframer.IteratorConfig,
 ) framer.ReadResponse {
 	return framer.ReadResponse{
-		Channels:  channels,
-		Indexes:   indexes,
-		Bounds:    readBounds,
-		Reduction: cfg.Reduction,
+		Channels:   channels,
+		Indexes:    indexes,
+		TimeRanges: []telem.TimeRange{readBounds},
+		Reduction:  cfg.Reduction,
 		OpenIterator: func(
 			ctx context.Context,
 			keys svcchannel.Keys,
 			bounds telem.TimeRange,
+			untimed svcchannel.Keys,
 		) (*svcframer.Iterator, error) {
-			cfg.Keys, cfg.Bounds = keys, bounds
+			cfg.Keys, cfg.Bounds, cfg.UntimedKeys = keys, bounds, untimed
 			return framerSvc.OpenIterator(ctx, cfg)
 		},
+		Name: func(_ context.Context, err error) error { return err },
 	}
 }
 
@@ -147,39 +163,84 @@ func splitRecords(body []byte) (data [][]byte, terminator []byte) {
 	return data, terminator
 }
 
+// encodeSamples encodes res as frames and returns the samples of ch in every record, in
+// order.
+func encodeSamples(
+	ctx context.Context,
+	res framer.ReadResponse,
+	ch svcchannel.Channel,
+) []byte {
+	GinkgoHelper()
+	data, terminator := splitRecords(
+		MustSucceed(framer.NewFrameEncoder(ctx, errors.NewCodec()).Encode(res)),
+	)
+	Expect(terminator).To(BeEmpty())
+	c := codec.NewStatic(svcchannel.Keys{ch.Key()}, []telem.DataType{ch.DataType})
+	samples := make([][]byte, len(data))
+	for i, record := range data {
+		samples[i] = MustSucceed(c.Decode(record)).Get(ch.Key()).Data()
+	}
+	return slices.Concat(samples...)
+}
+
+// failFirstWriter fails its first write and buffers every write after it.
+type failFirstWriter struct {
+	bytes.Buffer
+	failed bool
+}
+
+var errFirstWrite = errors.New("first write failed")
+
+func (w *failFirstWriter) Write(p []byte) (int, error) {
+	if !w.failed {
+		w.failed = true
+		return 0, errFirstWrite
+	}
+	return w.Buffer.Write(p)
+}
+
 var _ = Describe("Read", func() {
 	Describe("NewFrameEncoder", func() {
 		It("Should emit the frame media type", func(ctx SpecContext) {
-			Expect(framer.NewFrameEncoder(ctx).ContentType()).
+			Expect(framer.NewFrameEncoder(ctx, errors.NewCodec()).ContentType()).
 				To(Equal("application/vnd.synnax.frame"))
 		})
 
-		It("Should encode the read as data records and an empty terminator", func(
-			ctx SpecContext,
-		) {
-			index, channels := createIndexed(ctx, telem.Float32T)
-			write(
-				ctx,
-				index,
-				telem.NewSeriesSecondsTSV(1, 2, 3),
-				channels,
-				telem.NewSeriesV[float32](1, 2, 3),
-			)
-			b := MustSucceed(
-				framer.NewFrameEncoder(ctx).Encode(read(ctx, index, channels...)),
-			)
-			data, terminator := splitRecords(b)
-			Expect(terminator).To(BeEmpty())
-			Expect(data).To(HaveLen(1))
-			c := codec.NewStatic(
-				svcchannel.KeysFromChannels(channels),
-				[]telem.DataType{telem.Float32T},
-			)
-			fr := MustSucceed(c.Decode(data[0]))
-			Expect(fr.Count()).To(Equal(1))
-			Expect(fr.Get(channels[0].Key()).Series[0]).
-				To(telem.MatchWrittenSeries(telem.NewSeriesV[float32](1, 2, 3)))
-		})
+		It(
+			"Should encode the read and its time as records and an empty terminator",
+			func(ctx SpecContext) {
+				index, channels := createIndexed(ctx, telem.Float32T)
+				write(
+					ctx,
+					index,
+					telem.NewSeriesSecondsTSV(1, 2, 3),
+					channels,
+					telem.NewSeriesV[float32](1, 2, 3),
+				)
+				b := MustSucceed(
+					framer.NewFrameEncoder(ctx, errors.NewCodec()).
+						Encode(read(ctx, index, channels...)),
+				)
+				data, terminator := splitRecords(b)
+				Expect(terminator).To(BeEmpty())
+				Expect(data).To(HaveLen(1))
+				c := codec.NewStatic(
+					svcchannel.KeysFromChannels(channels),
+					[]telem.DataType{telem.Float32T},
+				)
+				fr := MustSucceed(c.Decode(data[0]))
+				Expect(fr.Count()).To(Equal(2))
+				values := fr.Get(channels[0].Key()).Series[0]
+				Expect(
+					values,
+				).To(MatchWrittenSeries(telem.NewSeriesV[float32](1, 2, 3)))
+				stamps := fr.Get(index.Key()).Series[0]
+				Expect(stamps).To(MatchSeriesDataV[telem.TimeStamp](
+					telem.SecondTS, 2*telem.SecondTS, 3*telem.SecondTS,
+				))
+				Expect(stamps.AlignmentBounds()).To(Equal(values.AlignmentBounds()))
+			},
+		)
 
 		It("Should encode the alignment multiples of a limited read", func(
 			ctx SpecContext,
@@ -199,7 +260,7 @@ var _ = Describe("Read", func() {
 				}},
 			})
 			data, terminator := splitRecords(
-				MustSucceed(framer.NewFrameEncoder(ctx).Encode(res)),
+				MustSucceed(framer.NewFrameEncoder(ctx, errors.NewCodec()).Encode(res)),
 			)
 			Expect(terminator).To(BeEmpty())
 			Expect(data).To(HaveLen(1))
@@ -210,7 +271,7 @@ var _ = Describe("Read", func() {
 			series := MustSucceed(c.Decode(data[0])).Get(channels[0].Key()).Series
 			Expect(series).To(HaveLen(1))
 			Expect(series[0].AlignmentMultiple).To(BeEquivalentTo(2))
-			Expect(series[0]).To(telem.MatchSeriesDataV[float32](1, 4, 5, 8))
+			Expect(series[0]).To(MatchSeriesDataV[float32](1, 4, 5, 8))
 		})
 
 		It("Should encode only the newest samples of a latest read", func(
@@ -230,7 +291,7 @@ var _ = Describe("Read", func() {
 				svcframer.IteratorConfig{ChunkSize: 2},
 			)
 			res.Latest = 2
-			b := MustSucceed(framer.NewFrameEncoder(ctx).Encode(res))
+			b := MustSucceed(framer.NewFrameEncoder(ctx, errors.NewCodec()).Encode(res))
 			data, terminator := splitRecords(b)
 			Expect(terminator).To(BeEmpty())
 			Expect(data).To(HaveLen(1))
@@ -240,7 +301,7 @@ var _ = Describe("Read", func() {
 			)
 			fr := MustSucceed(c.Decode(data[0]))
 			Expect(fr.Get(channels[0].Key()).Series[0]).
-				To(telem.MatchWrittenSeries(telem.NewSeriesV[float32](3, 4)))
+				To(MatchWrittenSeries(telem.NewSeriesV[float32](3, 4)))
 		})
 
 		It("Should encode only the oldest samples of an earliest read", func(
@@ -260,7 +321,7 @@ var _ = Describe("Read", func() {
 				svcframer.IteratorConfig{ChunkSize: 2},
 			)
 			res.Earliest = 2
-			b := MustSucceed(framer.NewFrameEncoder(ctx).Encode(res))
+			b := MustSucceed(framer.NewFrameEncoder(ctx, errors.NewCodec()).Encode(res))
 			data, terminator := splitRecords(b)
 			Expect(terminator).To(BeEmpty())
 			Expect(data).To(HaveLen(1))
@@ -270,26 +331,121 @@ var _ = Describe("Read", func() {
 			)
 			fr := MustSucceed(c.Decode(data[0]))
 			Expect(fr.Get(channels[0].Key()).Series[0]).
-				To(telem.MatchWrittenSeries(telem.NewSeriesV[float32](1, 2)))
+				To(MatchWrittenSeries(telem.NewSeriesV[float32](1, 2)))
 		})
+
+		It("Should encode the samples of each time range in time order", func(
+			ctx SpecContext,
+		) {
+			index, channels := createIndexed(ctx, telem.Float32T)
+			write(
+				ctx,
+				index,
+				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6, 7, 8),
+				channels,
+				telem.NewSeriesV[float32](1, 2, 3, 4, 5, 6, 7, 8),
+			)
+			res := read(ctx, index, channels...)
+			res.TimeRanges = splitRanges
+			Expect(encodeSamples(ctx, res, channels[0])).
+				To(Equal(telem.NewSeriesV[float32](1, 2, 6, 7).Data))
+		})
+
+		It("Should stride each time range by the stored position of its samples", func(
+			ctx SpecContext,
+		) {
+			index, channels := createIndexed(ctx, telem.Float32T)
+			write(
+				ctx,
+				index,
+				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6, 7, 8, 9),
+				channels,
+				telem.NewSeriesV[float32](1, 2, 3, 4, 5, 6, 7, 8, 9),
+			)
+			res := response(channels, nil, svcframer.IteratorConfig{
+				Reduction: telem.Reduction{
+					Variant: telem.StrideReduction{Factor: 2},
+				},
+			})
+			res.TimeRanges = []telem.TimeRange{
+				telem.NewRangeSeconds(1, 3),
+				telem.NewRangeSeconds(4, 6),
+			}
+			Expect(encodeSamples(ctx, res, channels[0])).
+				To(Equal(telem.NewSeriesV[float32](1, 5).Data))
+		})
+
+		It(
+			"Should encode the newest samples of the last time range that holds any",
+			func(
+				ctx SpecContext,
+			) {
+				index, channels := createIndexed(ctx, telem.Float32T)
+				write(
+					ctx,
+					index,
+					telem.NewSeriesSecondsTSV(1, 2, 3, 4),
+					channels,
+					telem.NewSeriesV[float32](1, 2, 3, 4),
+				)
+				res := response(
+					channels,
+					[]svcchannel.Channel{index},
+					svcframer.IteratorConfig{ChunkSize: 2},
+				)
+				res.TimeRanges = []telem.TimeRange{
+					telem.NewRangeSeconds(1, 4),
+					telem.NewRangeSeconds(10, 12),
+				}
+				res.Latest = 2
+				Expect(encodeSamples(ctx, res, channels[0])).
+					To(Equal(telem.NewSeriesV[float32](2, 3).Data))
+			},
+		)
 
 		It("Should encode a read with no data as a single terminator", func(
 			ctx SpecContext,
 		) {
 			index, channels := createIndexed(ctx, telem.Float32T)
 			b := MustSucceed(
-				framer.NewFrameEncoder(ctx).Encode(read(ctx, index, channels...)),
+				framer.NewFrameEncoder(ctx, errors.NewCodec()).
+					Encode(read(ctx, index, channels...)),
 			)
 			data, terminator := splitRecords(b)
 			Expect(data).To(BeEmpty())
 			Expect(terminator).To(BeEmpty())
 		})
 
+		It("Should end the body with the error that stopped the read", func(
+			ctx SpecContext,
+		) {
+			index, channels := createIndexed(ctx, telem.Float32T)
+			write(
+				ctx,
+				index,
+				telem.NewSeriesSecondsTSV(1, 2),
+				channels,
+				telem.NewSeriesV[float32](1, 2),
+			)
+			var w failFirstWriter
+			Expect(framer.NewFrameEncoder(ctx, errors.NewCodec()).EncodeStream(
+				&w,
+				read(ctx, index, channels...),
+			)).To(Succeed())
+			data, terminator := splitRecords(w.Bytes())
+			Expect(data).To(BeEmpty())
+			var pld errors.Payload
+			Expect(json.Codec.Decode(terminator, &pld)).To(Succeed())
+			Expect(errors.NewCodec().Decode(pld)).To(MatchError(errFirstWrite.Error()))
+		})
+
 		It("Should return an error when the value is not a read response", func(
 			ctx SpecContext,
 		) {
 			var buf bytes.Buffer
-			Expect(framer.NewFrameEncoder(ctx).EncodeStream(&buf, 42)).
+			Expect(
+				framer.NewFrameEncoder(ctx, errors.NewCodec()).EncodeStream(&buf, 42),
+			).
 				To(MatchError(ContainSubstring("cannot encode a value of type int")))
 		})
 	})

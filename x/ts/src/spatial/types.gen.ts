@@ -11,7 +11,7 @@
 
 import { z } from "zod";
 
-import { type numeric } from "@/numeric";
+import type { numeric } from "@/numeric";
 
 export const X_LOCATIONS = ["left", "right"] as const;
 export const xLocationZ = z.enum(X_LOCATIONS);
@@ -154,6 +154,41 @@ export const boundsZ = <T extends numeric.Value = number>(t?: z.ZodType<T>) =>
     upper: t ?? z.number(),
   });
 export interface Bounds<T extends numeric.Value = number> {
+  lower: T;
+  upper: T;
+}
+
+/**
+ * Endpoints is the pair of values at the two ends of a display scale. Either may be the
+ * greater, so a lower above upper draws the scale inverted.
+ */
+export const endpointsZ = z.object({
+  /** lower is the value at the start of the scale. */
+  lower: z.number(),
+  /** upper is the value at the end of the scale. */
+  upper: z.number(),
+});
+export interface Endpoints extends z.infer<typeof endpointsZ> {}
+
+/**
+ * ClosedBounds is a nonempty closed interval [lower, upper] over an ordered numeric
+ * value space, such as the range of a hardware input. Validation refuses a lower that
+ * is not below upper. The TypeScript binding is generic over T; other languages emit a
+ * concrete float64-based type.
+ */
+export const closedBoundsZ = <T extends numeric.Value = number>(t?: z.ZodType<T>) =>
+  z
+    .object({
+      /** lower is the inclusive lower bound. */
+      lower: t ?? z.number(),
+      /** upper is the inclusive upper bound. */
+      upper: t ?? z.number(),
+    })
+    .refine((v) => v.lower < v.upper, {
+      path: ["lower"],
+      message: "must be less than upper",
+    });
+export interface ClosedBounds<T extends numeric.Value = number> {
   lower: T;
   upper: T;
 }

@@ -209,110 +209,6 @@ func (x *DeleteRequest) GetKeys() []string {
 	return nil
 }
 
-type CopyRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Snapshot      bool                   `protobuf:"varint,3,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CopyRequest) Reset() {
-	*x = CopyRequest{}
-	mi := &file_core_pkg_transport_grpc_task_task_proto_msgTypes[4]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CopyRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CopyRequest) ProtoMessage() {}
-
-func (x *CopyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_task_task_proto_msgTypes[4]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CopyRequest.ProtoReflect.Descriptor instead.
-func (*CopyRequest) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_task_task_proto_rawDescGZIP(), []int{4}
-}
-
-func (x *CopyRequest) GetKey() string {
-	if x != nil {
-		return x.Key
-	}
-	return ""
-}
-
-func (x *CopyRequest) GetName() string {
-	if x != nil {
-		return x.Name
-	}
-	return ""
-}
-
-func (x *CopyRequest) GetSnapshot() bool {
-	if x != nil {
-		return x.Snapshot
-	}
-	return false
-}
-
-type CopyResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Task          *pb.Task               `protobuf:"bytes,1,opt,name=task,proto3" json:"task,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CopyResponse) Reset() {
-	*x = CopyResponse{}
-	mi := &file_core_pkg_transport_grpc_task_task_proto_msgTypes[5]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CopyResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CopyResponse) ProtoMessage() {}
-
-func (x *CopyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_task_task_proto_msgTypes[5]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CopyResponse.ProtoReflect.Descriptor instead.
-func (*CopyResponse) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_task_task_proto_rawDescGZIP(), []int{5}
-}
-
-func (x *CopyResponse) GetTask() *pb.Task {
-	if x != nil {
-		return x.Task
-	}
-	return nil
-}
-
 // DispatchRequest applies actions to one task.
 type DispatchRequest struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
@@ -327,7 +223,7 @@ type DispatchRequest struct {
 
 func (x *DispatchRequest) Reset() {
 	*x = DispatchRequest{}
-	mi := &file_core_pkg_transport_grpc_task_task_proto_msgTypes[6]
+	mi := &file_core_pkg_transport_grpc_task_task_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -339,7 +235,7 @@ func (x *DispatchRequest) String() string {
 func (*DispatchRequest) ProtoMessage() {}
 
 func (x *DispatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_task_task_proto_msgTypes[6]
+	mi := &file_core_pkg_transport_grpc_task_task_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -352,7 +248,7 @@ func (x *DispatchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DispatchRequest.ProtoReflect.Descriptor instead.
 func (*DispatchRequest) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_task_task_proto_rawDescGZIP(), []int{6}
+	return file_core_pkg_transport_grpc_task_task_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *DispatchRequest) GetKey() string {
@@ -388,13 +284,7 @@ const file_core_pkg_transport_grpc_task_task_proto_rawDesc = "" +
 	"\x0fRetrieveRequest\x126\n" +
 	"\arequest\x18\x06 \x01(\v2\x1c.api.task.pb.RetrieveRequestR\arequestJ\x04\b\x01\x10\x06R\x04rackR\x04keysR\x05namesR\x05typesR\x0einclude_status\"#\n" +
 	"\rDeleteRequest\x12\x12\n" +
-	"\x04keys\x18\x01 \x03(\tR\x04keys\"O\n" +
-	"\vCopyRequest\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
-	"\bsnapshot\x18\x03 \x01(\bR\bsnapshot\"9\n" +
-	"\fCopyResponse\x12)\n" +
-	"\x04task\x18\x01 \x01(\v2\x15.service.task.pb.TaskR\x04task\"`\n" +
+	"\x04keys\x18\x01 \x03(\tR\x04keys\"`\n" +
 	"\x0fDispatchRequest\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12!\n" +
 	"\fdispatch_key\x18\x02 \x01(\tR\vdispatchKey\x12\x18\n" +
@@ -404,9 +294,7 @@ const file_core_pkg_transport_grpc_task_task_proto_rawDesc = "" +
 	"\x13TaskRetrieveService\x12A\n" +
 	"\x04Exec\x12\x1a.grpc.task.RetrieveRequest\x1a\x1d.api.task.pb.RetrieveResponse2M\n" +
 	"\x11TaskDeleteService\x128\n" +
-	"\x04Exec\x12\x18.grpc.task.DeleteRequest\x1a\x16.google.protobuf.Empty2J\n" +
-	"\x0fTaskCopyService\x127\n" +
-	"\x04Exec\x12\x16.grpc.task.CopyRequest\x1a\x17.grpc.task.CopyResponse2Q\n" +
+	"\x04Exec\x12\x18.grpc.task.DeleteRequest\x1a\x16.google.protobuf.Empty2Q\n" +
 	"\x13TaskDispatchService\x12:\n" +
 	"\x04Exec\x12\x1a.grpc.task.DispatchRequest\x1a\x16.google.protobuf.EmptyB\x95\x01\n" +
 	"\rcom.grpc.taskB\tTaskProtoP\x01Z4github.com/synnaxlabs/synnax/pkg/transport/grpc/task\xa2\x02\x03GTX\xaa\x02\tGrpc.Task\xca\x02\tGrpc\\Task\xe2\x02\x15Grpc\\Task\\GPBMetadata\xea\x02\n" +
@@ -424,40 +312,35 @@ func file_core_pkg_transport_grpc_task_task_proto_rawDescGZIP() []byte {
 	return file_core_pkg_transport_grpc_task_task_proto_rawDescData
 }
 
-var file_core_pkg_transport_grpc_task_task_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_core_pkg_transport_grpc_task_task_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_core_pkg_transport_grpc_task_task_proto_goTypes = []any{
 	(*CreateRequest)(nil),        // 0: grpc.task.CreateRequest
 	(*CreateResponse)(nil),       // 1: grpc.task.CreateResponse
 	(*RetrieveRequest)(nil),      // 2: grpc.task.RetrieveRequest
 	(*DeleteRequest)(nil),        // 3: grpc.task.DeleteRequest
-	(*CopyRequest)(nil),          // 4: grpc.task.CopyRequest
-	(*CopyResponse)(nil),         // 5: grpc.task.CopyResponse
-	(*DispatchRequest)(nil),      // 6: grpc.task.DispatchRequest
-	(*pb.Task)(nil),              // 7: service.task.pb.Task
-	(*pb1.RetrieveRequest)(nil),  // 8: api.task.pb.RetrieveRequest
-	(*pb1.RetrieveResponse)(nil), // 9: api.task.pb.RetrieveResponse
-	(*emptypb.Empty)(nil),        // 10: google.protobuf.Empty
+	(*DispatchRequest)(nil),      // 4: grpc.task.DispatchRequest
+	(*pb.Task)(nil),              // 5: service.task.pb.Task
+	(*pb1.RetrieveRequest)(nil),  // 6: api.task.pb.RetrieveRequest
+	(*pb1.RetrieveResponse)(nil), // 7: api.task.pb.RetrieveResponse
+	(*emptypb.Empty)(nil),        // 8: google.protobuf.Empty
 }
 var file_core_pkg_transport_grpc_task_task_proto_depIdxs = []int32{
-	7,  // 0: grpc.task.CreateRequest.tasks:type_name -> service.task.pb.Task
-	7,  // 1: grpc.task.CreateResponse.tasks:type_name -> service.task.pb.Task
-	8,  // 2: grpc.task.RetrieveRequest.request:type_name -> api.task.pb.RetrieveRequest
-	7,  // 3: grpc.task.CopyResponse.task:type_name -> service.task.pb.Task
-	0,  // 4: grpc.task.TaskCreateService.Exec:input_type -> grpc.task.CreateRequest
-	2,  // 5: grpc.task.TaskRetrieveService.Exec:input_type -> grpc.task.RetrieveRequest
-	3,  // 6: grpc.task.TaskDeleteService.Exec:input_type -> grpc.task.DeleteRequest
-	4,  // 7: grpc.task.TaskCopyService.Exec:input_type -> grpc.task.CopyRequest
-	6,  // 8: grpc.task.TaskDispatchService.Exec:input_type -> grpc.task.DispatchRequest
-	1,  // 9: grpc.task.TaskCreateService.Exec:output_type -> grpc.task.CreateResponse
-	9,  // 10: grpc.task.TaskRetrieveService.Exec:output_type -> api.task.pb.RetrieveResponse
-	10, // 11: grpc.task.TaskDeleteService.Exec:output_type -> google.protobuf.Empty
-	5,  // 12: grpc.task.TaskCopyService.Exec:output_type -> grpc.task.CopyResponse
-	10, // 13: grpc.task.TaskDispatchService.Exec:output_type -> google.protobuf.Empty
-	9,  // [9:14] is the sub-list for method output_type
-	4,  // [4:9] is the sub-list for method input_type
-	4,  // [4:4] is the sub-list for extension type_name
-	4,  // [4:4] is the sub-list for extension extendee
-	0,  // [0:4] is the sub-list for field type_name
+	5, // 0: grpc.task.CreateRequest.tasks:type_name -> service.task.pb.Task
+	5, // 1: grpc.task.CreateResponse.tasks:type_name -> service.task.pb.Task
+	6, // 2: grpc.task.RetrieveRequest.request:type_name -> api.task.pb.RetrieveRequest
+	0, // 3: grpc.task.TaskCreateService.Exec:input_type -> grpc.task.CreateRequest
+	2, // 4: grpc.task.TaskRetrieveService.Exec:input_type -> grpc.task.RetrieveRequest
+	3, // 5: grpc.task.TaskDeleteService.Exec:input_type -> grpc.task.DeleteRequest
+	4, // 6: grpc.task.TaskDispatchService.Exec:input_type -> grpc.task.DispatchRequest
+	1, // 7: grpc.task.TaskCreateService.Exec:output_type -> grpc.task.CreateResponse
+	7, // 8: grpc.task.TaskRetrieveService.Exec:output_type -> api.task.pb.RetrieveResponse
+	8, // 9: grpc.task.TaskDeleteService.Exec:output_type -> google.protobuf.Empty
+	8, // 10: grpc.task.TaskDispatchService.Exec:output_type -> google.protobuf.Empty
+	7, // [7:11] is the sub-list for method output_type
+	3, // [3:7] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_transport_grpc_task_task_proto_init() }
@@ -471,9 +354,9 @@ func file_core_pkg_transport_grpc_task_task_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_transport_grpc_task_task_proto_rawDesc), len(file_core_pkg_transport_grpc_task_task_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   7,
+			NumMessages:   5,
 			NumExtensions: 0,
-			NumServices:   5,
+			NumServices:   4,
 		},
 		GoTypes:           file_core_pkg_transport_grpc_task_task_proto_goTypes,
 		DependencyIndexes: file_core_pkg_transport_grpc_task_task_proto_depIdxs,

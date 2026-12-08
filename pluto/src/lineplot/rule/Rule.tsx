@@ -18,7 +18,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { box, color } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { type z } from "zod";
+import type { z } from "zod";
 
 import { Aether } from "@/aether";
 import { CSS } from "@/css";
@@ -120,7 +120,7 @@ export const Rule = ({
   const colorStyles = {
     tag: {
       borderColor,
-      backgroundColor: color.hex(color.setAlpha(colorVal, 0.75)),
+      backgroundColor: color.hex(color.setOpacity(colorVal, 0.75)),
       ...style,
     },
     divider: { borderColor },
@@ -128,13 +128,17 @@ export const Rule = ({
 
   if (propsPosition == null || pixelPosition == null) return null;
 
-  const textColor = color.pickByContrast(colorVal, color.BLACK, color.WHITE);
+  const textColor = color.pickByContrast(colorVal, "black", "white");
+  const draggable = onPositionChange != null;
 
   const content = (
     <div ref={ref} className={CSS.B("rule")} style={topStyle}>
       <div
-        className={CSS.cls(CSS.BE("rule", "drag-handle"), Cursor.DRAG_CLASS)}
-        onPointerDown={handleDragStart}
+        className={CSS.cls(
+          CSS.BE("rule", "drag-handle"),
+          draggable && Cursor.DRAG_CLASS,
+        )}
+        onPointerDown={draggable ? handleDragStart : undefined}
       />
       <Flex.Box
         x
@@ -147,22 +151,26 @@ export const Rule = ({
         style={colorStyles.tag}
         {...rest}
       >
-        <Text.Editable
+        <Text.MaybeEditable
           className={CSS.BE("rule", "label")}
           level="small"
-          value={internalLabel}
-          onChange={setInternalLabel}
+          value={onLabelChange == null ? (label ?? "") : internalLabel}
+          onChange={onLabelChange == null ? undefined : setInternalLabel}
           color={textColor}
         />
         <Divider.Divider y style={colorStyles.divider} />
         <Flex.Box x align="center" className={CSS.BE("rule", "value")}>
-          <Text.Editable
+          <Text.MaybeEditable
             value={propsPosition.toFixed(2)}
-            onChange={(v) => {
-              const num = Number(v);
-              if (!isFinite(num)) return;
-              onPositionChange?.(num);
-            }}
+            onChange={
+              onPositionChange == null
+                ? undefined
+                : (v) => {
+                    const num = Number(v);
+                    if (!isFinite(num)) return;
+                    onPositionChange(num);
+                  }
+            }
             level="small"
             color={textColor}
           />

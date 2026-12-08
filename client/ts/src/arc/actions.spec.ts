@@ -18,6 +18,14 @@ const node = (key: string, x: number, y: number): arc.graph.Node => ({
   position: { x, y },
 });
 
+/** @returns a continuous edge from the o param of source to the i param of target. */
+const edge = (key: string, source: string, target: string): arc.graph.Edge => ({
+  key,
+  source: { node: source, param: "o" },
+  target: { node: target, param: "i" },
+  kind: arc.ir.EdgeKind.continuous,
+});
+
 const cfg = (type: string, params: record.Unknown = {}): record.Unknown => ({
   type,
   ...params,
@@ -216,62 +224,25 @@ describe("arc reducer", () => {
   describe("addEdge", () => {
     it("should append an edge with new source and target handles", () => {
       const state = empty({
-        edges: [
-          {
-            key: "ab",
-            source: { node: "a", param: "o" },
-            target: { node: "b", param: "i" },
-            kind: arc.ir.EdgeKind.continuous,
-          },
-        ],
+        edges: [edge("ab", "a", "b")],
       });
       const out = apply(
         state,
         arc.addEdge({
-          edge: {
-            key: "bc",
-            source: { node: "b", param: "o" },
-            target: { node: "c", param: "i" },
-            kind: arc.ir.EdgeKind.continuous,
-          },
+          edge: edge("bc", "b", "c"),
         }),
       );
-      expect(graphOf(out).edges).toEqual([
-        {
-          key: "ab",
-          source: { node: "a", param: "o" },
-          target: { node: "b", param: "i" },
-          kind: arc.ir.EdgeKind.continuous,
-        },
-        {
-          key: "bc",
-          source: { node: "b", param: "o" },
-          target: { node: "c", param: "i" },
-          kind: arc.ir.EdgeKind.continuous,
-        },
-      ]);
+      expect(graphOf(out).edges).toEqual([edge("ab", "a", "b"), edge("bc", "b", "c")]);
     });
     it("should be a no-op when an edge with the same source and target exists", () => {
       const state = empty({
-        edges: [
-          {
-            key: "ab",
-            source: { node: "a", param: "o" },
-            target: { node: "b", param: "i" },
-            kind: arc.ir.EdgeKind.continuous,
-          },
-        ],
+        edges: [edge("ab", "a", "b")],
       });
       expect(
         apply(
           state,
           arc.addEdge({
-            edge: {
-              key: "ab",
-              source: { node: "a", param: "o" },
-              target: { node: "b", param: "i" },
-              kind: arc.ir.EdgeKind.continuous,
-            },
+            edge: edge("ab", "a", "b"),
           }),
         ),
       ).toBe(state);
@@ -281,41 +252,14 @@ describe("arc reducer", () => {
   describe("removeEdge", () => {
     it("should remove the edge matching the key", () => {
       const state = empty({
-        edges: [
-          {
-            key: "ab",
-            source: { node: "a", param: "o" },
-            target: { node: "b", param: "i" },
-            kind: arc.ir.EdgeKind.continuous,
-          },
-          {
-            key: "bc",
-            source: { node: "b", param: "o" },
-            target: { node: "c", param: "i" },
-            kind: arc.ir.EdgeKind.continuous,
-          },
-        ],
+        edges: [edge("ab", "a", "b"), edge("bc", "b", "c")],
       });
       const out = apply(state, arc.removeEdge({ key: "ab" }));
-      expect(graphOf(out).edges).toEqual([
-        {
-          key: "bc",
-          source: { node: "b", param: "o" },
-          target: { node: "c", param: "i" },
-          kind: arc.ir.EdgeKind.continuous,
-        },
-      ]);
+      expect(graphOf(out).edges).toEqual([edge("bc", "b", "c")]);
     });
     it("should be a no-op when no edge matches the key", () => {
       const state = empty({
-        edges: [
-          {
-            key: "ab",
-            source: { node: "a", param: "o" },
-            target: { node: "b", param: "i" },
-            kind: arc.ir.EdgeKind.continuous,
-          },
-        ],
+        edges: [edge("ab", "a", "b")],
       });
       expect(apply(state, arc.removeEdge({ key: "missing" }))).toBe(state);
     });
@@ -324,14 +268,7 @@ describe("arc reducer", () => {
   describe("reconnectEdge", () => {
     it("should rewrite the endpoints of the edge with the key, preserving key and kind", () => {
       const state = empty({
-        edges: [
-          {
-            key: "ab",
-            source: { node: "a", param: "o" },
-            target: { node: "b", param: "i" },
-            kind: arc.ir.EdgeKind.continuous,
-          },
-        ],
+        edges: [edge("ab", "a", "b")],
       });
       const out = apply(
         state,
@@ -341,25 +278,11 @@ describe("arc reducer", () => {
           target: { node: "c", param: "i" },
         }),
       );
-      expect(graphOf(out).edges).toEqual([
-        {
-          key: "ab",
-          source: { node: "a", param: "o" },
-          target: { node: "c", param: "i" },
-          kind: arc.ir.EdgeKind.continuous,
-        },
-      ]);
+      expect(graphOf(out).edges).toEqual([edge("ab", "a", "c")]);
     });
     it("should be a no-op when no edge matches the key", () => {
       const state = empty({
-        edges: [
-          {
-            key: "ab",
-            source: { node: "a", param: "o" },
-            target: { node: "b", param: "i" },
-            kind: arc.ir.EdgeKind.continuous,
-          },
-        ],
+        edges: [edge("ab", "a", "b")],
       });
       expect(
         apply(
@@ -562,26 +485,14 @@ describe("arc reducer inverses", () => {
     it("should invert addEdge with removeEdge", () => {
       expectRoundTrip(empty(), [
         arc.addEdge({
-          edge: {
-            key: "ab",
-            source: { node: "a", param: "o" },
-            target: { node: "b", param: "i" },
-            kind: arc.ir.EdgeKind.continuous,
-          },
+          edge: edge("ab", "a", "b"),
         }),
       ]);
     });
     it("should invert removeEdge with addEdge", () => {
       expectRoundTrip(
         empty({
-          edges: [
-            {
-              key: "ab",
-              source: { node: "a", param: "o" },
-              target: { node: "b", param: "i" },
-              kind: arc.ir.EdgeKind.continuous,
-            },
-          ],
+          edges: [edge("ab", "a", "b")],
         }),
         [arc.removeEdge({ key: "ab" })],
       );
@@ -602,12 +513,7 @@ describe("arc reducer inverses", () => {
       expect(
         arc.isUndoable(
           arc.addEdge({
-            edge: {
-              key: "ab",
-              source: { node: "a", param: "o" },
-              target: { node: "b", param: "i" },
-              kind: arc.ir.EdgeKind.continuous,
-            },
+            edge: edge("ab", "a", "b"),
           }),
         ),
       ).toBe(true);

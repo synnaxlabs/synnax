@@ -16,7 +16,8 @@ import (
 	"io"
 	"strings"
 
-	"charm.land/lipgloss/v2"
+	"github.com/synnaxlabs/oracle/internal/ansi"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -36,8 +37,10 @@ func Render(w io.Writer, r *Report, f Format, verbose bool) error {
 	switch f {
 	case FormatJSON:
 		return renderJSON(w, r)
-	default:
+	case FormatText:
 		return renderText(w, r, verbose)
+	default:
+		return errors.Newf("unknown format %q", f)
 	}
 }
 
@@ -50,13 +53,13 @@ func renderJSON(w io.Writer, r *Report) error {
 }
 
 var (
-	checkPass    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#39FF14"))
-	checkFail    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FF4757"))
-	checkSkip    = lipgloss.NewStyle().Foreground(lipgloss.Color("#6B7280"))
-	checkPath    = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF9F1C"))
-	checkHint    = lipgloss.NewStyle().Foreground(lipgloss.Color("#00D9FF"))
-	checkDim     = lipgloss.NewStyle().Foreground(lipgloss.Color("#6B7280"))
-	checkSummary = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#9D4EDD"))
+	checkPass    = ansi.Green.Bold()
+	checkFail    = ansi.Red.Bold()
+	checkSkip    = ansi.DimGray
+	checkPath    = ansi.Orange
+	checkHint    = ansi.Cyan
+	checkDim     = ansi.DimGray
+	checkSummary = ansi.Purple.Bold()
 )
 
 const (
@@ -79,8 +82,10 @@ func renderText(w io.Writer, r *Report, verbose bool) error {
 		case StatusSkipped:
 			sym = checkSkip.Render(symGateSkip)
 			label = checkSkip.Render(g.Gate + " (skipped)")
+		default:
+			panic(fmt.Sprintf("unknown gate status %d", g.Status))
 		}
-		elapsed := checkDim.Render(fmt.Sprintf(" %s", fmtDuration(g.Elapsed)))
+		elapsed := checkDim.Render(" " + fmtDuration(g.Elapsed))
 		if _, err := fmt.Fprintf(w, "%s %s%s\n", sym, label, elapsed); err != nil {
 			return err
 		}
@@ -115,11 +120,11 @@ func renderFinding(w io.Writer, f Finding) error {
 	case SeverityError:
 		severity = checkFail.Render(severity)
 	case SeverityWarning:
-		severity = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("#FFE66D")).
-			Render(severity)
-	default:
+		severity = ansi.Yellow.Render(severity)
+	case SeverityInfo:
 		severity = checkDim.Render(severity)
+	default:
+		panic(fmt.Sprintf("unknown finding severity %d", f.Severity))
 	}
 	if loc != "" {
 		loc = checkPath.Render(loc) + " "

@@ -8,13 +8,25 @@
 // included in the file licenses/APL.txt.
 
 import { EOF, Unreachable } from "@synnaxlabs/freighter";
-import { type breaker, type record, Series, sleep, TimeSpan } from "@synnaxlabs/x";
+import {
+  type breaker,
+  disposable,
+  type record,
+  Series,
+  sleep,
+  TimeSpan,
+} from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 import z from "zod";
 
-import { type channel } from "@/channel";
+import type { channel } from "@/channel";
 import { framer } from "@/framer";
-import { AccessDeniedError, DisconnectedError, NotFoundError } from "@/index";
+import {
+  AccessDeniedError,
+  DisconnectedError,
+  MissingCredentialsError,
+  NotFoundError,
+} from "@/index";
 import { query } from "@/query";
 
 interface Doc extends record.Keyed<string> {
@@ -23,6 +35,12 @@ interface Doc extends record.Keyed<string> {
 }
 
 class MockStreamer implements framer.Streamer {
+  declare [Symbol.dispose]: () => void;
+  declare [Symbol.asyncDispose]: () => Promise<void>;
+  static {
+    disposable.implement(this);
+  }
+
   keys: channel.Key[] = [];
   private readonly frames: framer.Frame[];
   private done = false;
@@ -55,7 +73,7 @@ class MockStreamer implements framer.Streamer {
       if (fr != null) return { done: false, value: fr };
       if (this.dropped) throw new Error("conn dropped");
       if (this.done) return { done: true, value: undefined };
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      await sleep.sleep(TimeSpan.milliseconds(5));
     }
   }
 
@@ -83,6 +101,8 @@ const failingStreamer = (): framer.Streamer => ({
   keys: [],
   update: async () => {},
   close: () => {},
+  [Symbol.dispose]: () => {},
+  [Symbol.asyncDispose]: async () => {},
   next: async () => {
     throw new Error("conn dropped");
   },
@@ -99,7 +119,7 @@ const lateFrameStreamer = (frame: framer.Frame): framer.Streamer => {
   let closed = false;
   let emitted = false;
   const next = async (): Promise<IteratorResult<framer.Frame>> => {
-    while (!closed) await new Promise((resolve) => setTimeout(resolve, 2));
+    await vi.waitFor(() => expect(closed).toBe(true), { timeout: 10_000, interval: 2 });
     if (emitted) return { done: true, value: undefined };
     emitted = true;
     return { done: false, value: frame };
@@ -108,6 +128,12 @@ const lateFrameStreamer = (frame: framer.Frame): framer.Streamer => {
     keys: [],
     update: async () => {},
     close: () => {
+      closed = true;
+    },
+    [Symbol.dispose]: () => {
+      closed = true;
+    },
+    [Symbol.asyncDispose]: async () => {
       closed = true;
     },
     next,
@@ -146,6 +172,7 @@ describe("Cache", () => {
       cache.createTable<string, number>({ name: "docs" });
       await cache.ensureStreaming();
       expect(cache.epoch).toEqual(0);
+      expect(cache.live).toBe(false);
       const late = () => cache.createTable({ name: "late" });
       expect(late).not.toThrow();
       await cache.close();
@@ -201,7 +228,12 @@ describe("Cache", () => {
       cache.createTable({ name: "docs" });
       await cache.ensureStreaming();
       expect(() =>
-        cache.listen({ channel: "late", schema: z.string(), onChange: vi.fn() }),
+        cache.listen({
+          channel: "late",
+          records: "documents",
+          schema: z.string(),
+          onChange: vi.fn(),
+        }),
       ).toThrow("after streaming");
       await cache.close();
     });
@@ -367,6 +399,49 @@ describe("Cache", () => {
       });
     });
 
+    describe("with an answer fetch running", () => {
+      const setupAnswer = async () => {
+        const held = Promise.withResolvers<Doc[]>();
+        const fetch = vi.fn(async () => await held.promise);
+        const { cache, onError, table } = setup(fetch);
+        const space = cache.queries<string, Doc, string, Doc>({
+          name: "docs",
+          table,
+          fetch: async (key) =>
+            (await table.retrieve([key], { refresh: true })).map((doc) => doc.key),
+          compose: (records) => records[0],
+          keyOf: (query) => query,
+          single: true,
+          covers: (record) => record.name !== "partial",
+        });
+        table.set("k1", { key: "k1", name: "partial" });
+        space.onChange("k1", vi.fn());
+        await expect.poll(() => fetch.mock.calls.length).toBe(1);
+        return { cache, held, onError };
+      };
+
+      it("should not report the close", async () => {
+        const { cache, onError } = await setupAnswer();
+        await cache.close();
+        await sleep.sleep(TimeSpan.milliseconds(30));
+        expect(onError).not.toHaveBeenCalled();
+      });
+
+      it("should report a failure before the close", async () => {
+        const { cache, held, onError } = await setupAnswer();
+        held.reject(new Error("connection dropped"));
+        await expect.poll(() => onError.mock.calls.length).toBe(1);
+        expect(onError.mock.calls[0][0]).toMatchObject({
+          message: "Failed to keep a view current",
+          subject: "Docs",
+          description:
+            "Views of docs may show old data until it changes again. Reload the " +
+            "window to fetch it again.",
+        });
+        await cache.close();
+      });
+    });
+
     it("should keep the entries of a closed table", async () => {
       const { cache, table } = setup(async () => []);
       table.set("k1", { key: "k1", name: "a" });
@@ -407,6 +482,39 @@ describe("Cache", () => {
       cache.onEpoch((epoch) => epochs.push(epoch));
       await cache.ensureStreaming();
       expect(epochs).toEqual([1]);
+      await cache.close();
+    });
+
+    it("reconciles records fetched before the first open", async () => {
+      let name = "stale";
+      const fetch = vi.fn(async (keys: string[]) => keys.map((key) => ({ key, name })));
+      const cache = makeEngine();
+      const table = cache.createTable<string, Doc>({ name: "docs", fetch });
+      expect(await table.retrieve(["k1"])).toEqual([{ key: "k1", name: "stale" }]);
+      name = "fresh";
+      await cache.ensureStreaming();
+      await expect.poll(() => table.get("k1")).toEqual({ key: "k1", name: "fresh" });
+      expect(await table.retrieve(["k1"])).toEqual([{ key: "k1", name: "fresh" }]);
+      await cache.close();
+    });
+
+    it("refetches the keys of a fetch in flight when the stream opens", async () => {
+      let name = "stale";
+      const { promise: released, resolve: release } = Promise.withResolvers<void>();
+      const fetch = vi.fn(async (keys: string[]) => {
+        const fetched = keys.map((key) => ({ key, name }));
+        if (fetch.mock.calls.length === 1) await released;
+        return fetched;
+      });
+      const cache = makeEngine();
+      const table = cache.createTable<string, Doc>({ name: "docs", fetch });
+      const retrieved = table.retrieve(["k1"]);
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      name = "fresh";
+      await cache.ensureStreaming();
+      release();
+      await retrieved;
+      await expect.poll(() => table.get("k1")).toEqual({ key: "k1", name: "fresh" });
       await cache.close();
     });
 
@@ -534,7 +642,12 @@ describe("Cache", () => {
         new MockStreamer([new framer.Frame({ commands: new Series(["start"]) })]);
       const cache = makeEngine(opener);
       const onChange = vi.fn();
-      cache.listen({ channel: "commands", schema: z.string(), onChange });
+      cache.listen({
+        channel: "commands",
+        records: "documents",
+        schema: z.string(),
+        onChange,
+      });
       await cache.ensureStreaming();
       await expect.poll(() => onChange.mock.calls.length).toBe(1);
       expect(onChange).toHaveBeenCalledWith(["start"]);
@@ -564,6 +677,179 @@ describe("Cache", () => {
         name: "deleted-on-server",
       });
       expect(table.get("kept")).toEqual({ key: "kept", name: "kept-fresh" });
+      await cache.close();
+    });
+  });
+
+  describe("missed changes", () => {
+    // Opens one MockStreamer and keeps the onMissed hook the cache handed it.
+    const missingOpener = () => {
+      const state: { opens: number; onMissed?: () => void } = { opens: 0 };
+      const opener: framer.StreamOpener = async (config) => {
+        state.opens++;
+        if (typeof config === "object" && "onMissed" in config)
+          state.onMissed = config.onMissed;
+        return new MockStreamer();
+      };
+      return { state, opener };
+    };
+
+    it("reconciles without reopening the stream", async () => {
+      const { state, opener } = missingOpener();
+      const cache = makeEngine(opener);
+      let name = "first";
+      const fetch = vi.fn(async (keys: string[]) => keys.map((key) => ({ key, name })));
+      const table = cache.createTable<string, Doc>({ name: "docs", fetch });
+      table.set("k", { key: "k", name: "stale" });
+      await cache.ensureStreaming();
+      const missed = vi.fn();
+      cache.onMissed(missed);
+      name = "fresh";
+      state.onMissed?.();
+      // The stream stays open, so the epoch holds.
+      expect(cache.epoch).toBe(1);
+      expect(missed).toHaveBeenCalledTimes(1);
+      await expect.poll(() => table.get("k")).toEqual({ key: "k", name: "fresh" });
+      expect(state.opens).toBe(1);
+      expect(cache.live).toBe(true);
+      await cache.close();
+    });
+
+    it("should be current only once each reconcile ends", async () => {
+      const { state, opener } = missingOpener();
+      const cache = makeEngine(opener);
+      let gate = Promise.withResolvers<void>();
+      const fetch = vi.fn(async (keys: string[]) => {
+        await gate.promise;
+        return keys.map((key) => ({ key, name: "fresh" }));
+      });
+      const table = cache.createTable<string, Doc>({ name: "docs", fetch });
+      table.set("k", { key: "k", name: "stale" });
+      await cache.ensureStreaming();
+      expect(cache.live).toBe(true);
+      expect(cache.current).toBe(false);
+      gate.resolve();
+      await expect.poll(() => cache.current).toBe(true);
+      gate = Promise.withResolvers<void>();
+      state.onMissed?.();
+      expect(cache.current).toBe(false);
+      gate.resolve();
+      await expect.poll(() => cache.current).toBe(true);
+      await cache.close();
+    });
+
+    it("should reconcile again after a failed reconcile until one succeeds", async () => {
+      const cache = makeEngine();
+      let refusals = 1;
+      const fetch = vi.fn(async (keys: string[]) => {
+        if (refusals-- > 0) throw new Error("refused");
+        return keys.map((key) => ({ key, name: "fresh" }));
+      });
+      const table = cache.createTable<string, Doc>({ name: "docs", fetch });
+      table.set("k", { key: "k", name: "stale" });
+      await cache.ensureStreaming();
+      await expect.poll(() => cache.current).toBe(true);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(table.get("k")).toEqual({ key: "k", name: "fresh" });
+      await cache.close();
+    });
+
+    it("should stay behind once its reconcile retries run out until one succeeds", async () => {
+      const { state, opener } = missingOpener();
+      const cache = makeEngine(opener, { maxRetries: 2 });
+      let refused = true;
+      const fetch = vi.fn(async (keys: string[]) => {
+        if (refused) throw new Error("refused");
+        return keys.map((key) => ({ key, name: "fresh" }));
+      });
+      const table = cache.createTable<string, Doc>({ name: "docs", fetch });
+      table.set("k", { key: "k", name: "stale" });
+      await cache.ensureStreaming();
+      await expect.poll(() => fetch.mock.calls.length).toBe(3);
+      await sleep.sleep(TimeSpan.milliseconds(20));
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(cache.onError).toHaveBeenCalledTimes(3);
+      expect(cache.current).toBe(false);
+      refused = false;
+      state.onMissed?.();
+      await expect.poll(() => cache.current).toBe(true);
+      await cache.close();
+    });
+
+    it("should restore its reconcile retries once a reconcile succeeds", async () => {
+      const { state, opener } = missingOpener();
+      const cache = makeEngine(opener, { maxRetries: 1 });
+      let refusals = 1;
+      const fetch = vi.fn(async (keys: string[]) => {
+        if (refusals-- > 0) throw new Error("refused");
+        return keys.map((key) => ({ key, name: "fresh" }));
+      });
+      const table = cache.createTable<string, Doc>({ name: "docs", fetch });
+      table.set("k", { key: "k", name: "stale" });
+      await cache.ensureStreaming();
+      await expect.poll(() => cache.current).toBe(true);
+      refusals = 1;
+      state.onMissed?.();
+      await expect.poll(() => cache.current).toBe(true);
+      expect(fetch).toHaveBeenCalledTimes(4);
+      await cache.close();
+    });
+
+    it("should restore its reconcile retries once the stream reopens", async () => {
+      const streams: MockStreamer[] = [];
+      const cache = makeEngine(
+        async () => {
+          const stream = new MockStreamer();
+          streams.push(stream);
+          return stream;
+        },
+        { maxRetries: 1 },
+      );
+      let refusals = 2;
+      const fetch = vi.fn(async (keys: string[]) => {
+        if (refusals-- > 0) throw new Error("refused");
+        return keys.map((key) => ({ key, name: "fresh" }));
+      });
+      const table = cache.createTable<string, Doc>({ name: "docs", fetch });
+      table.set("k", { key: "k", name: "stale" });
+      await cache.ensureStreaming();
+      await expect.poll(() => fetch.mock.calls.length).toBe(2);
+      refusals = 1;
+      streams[0].drop();
+      await expect.poll(() => cache.epoch).toBe(2);
+      await expect.poll(() => cache.current).toBe(true);
+      expect(fetch).toHaveBeenCalledTimes(4);
+      await cache.close();
+    });
+
+    it("should not be current while epoch listeners run", async () => {
+      const cache = makeEngine();
+      const seen: boolean[] = [];
+      cache.onEpoch(() => seen.push(cache.current));
+      await cache.ensureStreaming();
+      expect(seen).toEqual([false]);
+      await cache.close();
+    });
+
+    it("runs one more reconcile for misses during a reconcile", async () => {
+      const { state, opener } = missingOpener();
+      const cache = makeEngine(opener);
+      const gate = Promise.withResolvers<void>();
+      const fetch = vi.fn(async (keys: string[]) => {
+        await gate.promise;
+        return keys.map((key) => ({ key, name: "fresh" }));
+      });
+      const table = cache.createTable<string, Doc>({ name: "docs", fetch });
+      table.set("k", { key: "k", name: "stale" });
+      await cache.ensureStreaming();
+      state.onMissed?.();
+      state.onMissed?.();
+      state.onMissed?.();
+      expect(cache.epoch).toBe(1);
+      gate.resolve();
+      await expect.poll(() => fetch.mock.calls.length).toBe(2);
+      await sleep.sleep(TimeSpan.milliseconds(20));
+      expect(fetch).toHaveBeenCalledTimes(2);
       await cache.close();
     });
   });
@@ -714,6 +1000,33 @@ describe("Cache", () => {
       await cache.close();
     });
 
+    it("should compose a record that its source keeps through a trim", async () => {
+      const cache = capped(async () => new MockStreamer());
+      const source = cache.createTable<string, Doc>({ name: "docs" });
+      const derived = cache.derive<string, Doc, Doc>({
+        name: "docs.derived",
+        source,
+        compose: (doc) => doc,
+      });
+      const single = cache.queries<string, Doc, string, Doc>({
+        name: "doc",
+        table: derived,
+        fetch: async (key) => [(await source.retrieve([key]))[0].key],
+        compose: (records) => records[0],
+        keyOf: (key) => key,
+        single: true,
+      });
+      await cache.ensureStreaming();
+      source.set(docs(11));
+      await sleep.sleep(TimeSpan.milliseconds(1));
+      // An unchanged ingest touches each source record, not its derived entry.
+      source.ingest(docs(11));
+      source.set(docs(12)[11]);
+      await sleep.sleep(TimeSpan.milliseconds(1));
+      expect(await single.retrieve("0")).toEqual(docs(1)[0]);
+      await cache.close();
+    });
+
     it("should keep records that a maintained answer holds", async () => {
       const cache = capped(async () => new MockStreamer());
       const table = cache.createTable<string, Doc>({ name: "docs" });
@@ -816,6 +1129,26 @@ describe("Cache", () => {
       await cache.close();
     });
 
+    it("is live only while the stream is open", async () => {
+      const first = new MockStreamer();
+      let opens = 0;
+      const cache = makeEngine(async () => {
+        opens++;
+        return opens === 1 ? first : new MockStreamer();
+      });
+      const liveWhenDown: boolean[] = [];
+      cache.onStreamDown(() => liveWhenDown.push(cache.live));
+      expect(cache.live).toBe(false);
+      await cache.ensureStreaming();
+      expect(cache.live).toBe(true);
+      first.drop();
+      await expect.poll(() => liveWhenDown).toEqual([false]);
+      await expect.poll(() => cache.epoch).toBe(2);
+      expect(cache.live).toBe(true);
+      await cache.close();
+      expect(cache.live).toBe(false);
+    });
+
     it("notifies its listeners when the cache closes", async () => {
       const cache = makeEngine();
       const down = vi.fn();
@@ -854,9 +1187,40 @@ describe("Cache", () => {
       detach();
       await cache.close();
     });
+
+    it("bumps the epoch and reconciles when a later demand reopens it", async () => {
+      let opens = 0;
+      const cache = makeEngine(
+        async (): Promise<framer.Streamer> => {
+          opens++;
+          if (opens === 1) return failingStreamer();
+          if (opens === 2) throw new Error("unreachable");
+          return new MockStreamer();
+        },
+        { maxRetries: 1 },
+      );
+      const fetch = vi.fn(async (keys: string[]) =>
+        keys.map((key) => ({ key, name: "b" })),
+      );
+      const table = cache.createTable<string, Doc>({ name: "docs", fetch });
+      const epochs: number[] = [];
+      cache.onEpoch((epoch) => epochs.push(epoch));
+      await cache.ensureStreaming();
+      table.set("k1", { key: "k1", name: "a" });
+      await expect
+        .poll(async () => {
+          await cache.ensureStreaming();
+          return opens;
+        })
+        .toBe(3);
+      expect(epochs).toEqual([1, 2]);
+      await expect.poll(() => table.get("k1")).toEqual({ key: "k1", name: "b" });
+      expect(fetch).toHaveBeenCalledWith(["k1"]);
+      await cache.close();
+    });
   });
 
-  describe("reconciliation after reopen", () => {
+  describe("reconciliation", () => {
     it("leaves tables without a fetch untouched", async () => {
       const cache = makeReopeningEngine();
       const table = cache.createTable<string, Doc>({ name: "docs" });
@@ -926,7 +1290,7 @@ describe("Cache", () => {
           throw new NotFoundError("Docs with keys [k17] not found");
         return batch.map((k) => ({ key: k, name: `${k}-fresh` }));
       });
-      const cache = makeReopeningEngine();
+      const cache = makeEngine();
       const table = cache.createTable<string, Doc>({ name: "docs", fetch });
       table.set(keys.map((k) => ({ key: k, name: "stale" })));
       await cache.ensureStreaming();
@@ -966,14 +1330,8 @@ describe("Cache", () => {
 
     it("reports the failure when a probe rejects with a non-NotFound error", async () => {
       const onError = vi.fn();
-      let opens = 0;
       const cache = new query.Cache({
-        openStreamer: async (): Promise<framer.Streamer> => {
-          opens++;
-          if (opens === 1) return failingStreamer();
-          return new MockStreamer();
-        },
-        breaker: { baseInterval: TimeSpan.milliseconds(1) },
+        openStreamer: async () => new MockStreamer(),
         onError,
       });
       const fetch = vi.fn(async (keys: string[]): Promise<Doc[]> => {
@@ -990,7 +1348,7 @@ describe("Cache", () => {
       await cache.ensureStreaming();
       await expect.poll(() => onError.mock.calls.length).toBe(1);
       const error = onError.mock.calls[0][0] as Error;
-      expect(error.message).toContain("failed to reconcile docs cache");
+      expect(error.message).toBe("Failed to refresh cached data");
       expect(table.get("a")).toEqual({ key: "a", name: "one" });
       expect(table.get("b")).toEqual({ key: "b", name: "two" });
       await cache.close();
@@ -1038,6 +1396,33 @@ describe("Cache", () => {
       await cache.close();
     });
 
+    it("stays silent when a fetch fails because the client logged out", async () => {
+      const onError = vi.fn();
+      const cache = new query.Cache({
+        openStreamer: async () => new MockStreamer(),
+        onError,
+      });
+      const loggedOut = cache.createTable<string, Doc>({
+        name: "loggedOut",
+        fetch: async () => {
+          throw new MissingCredentialsError();
+        },
+      });
+      const reachable = cache.createTable<string, Doc>({
+        name: "reachable",
+        fetch: async (keys) => keys.map((k) => ({ key: k, name: "fresh" })),
+      });
+      loggedOut.set("l1", { key: "l1", name: "stale" });
+      reachable.set("r1", { key: "r1", name: "stale" });
+      await cache.ensureStreaming();
+      await expect
+        .poll(() => reachable.get("r1"))
+        .toEqual({ key: "r1", name: "fresh" });
+      expect(onError).not.toHaveBeenCalled();
+      expect(loggedOut.get("l1")).toEqual({ key: "l1", name: "stale" });
+      await cache.close();
+    });
+
     it("continues reconciling other tables when one fetch fails", async () => {
       const cache = makeReopeningEngine();
       const goodFetch = vi.fn(async (keys: string[]) =>
@@ -1062,10 +1447,7 @@ describe("Cache", () => {
     });
 
     it("discards a reconcile that completes after a reset", async () => {
-      let release: (docs: Doc[]) => void = () => {};
-      const gate = new Promise<Doc[]>((resolve) => {
-        release = resolve;
-      });
+      const { promise: gate, resolve: release } = Promise.withResolvers<Doc[]>();
       const fetch = vi.fn(async () => await gate);
       const cache = makeReopeningEngine();
       const table = cache.createTable<string, Doc>({ name: "docs", fetch });
@@ -1075,7 +1457,7 @@ describe("Cache", () => {
       await cache.reset();
       release([{ key: "kept", name: "old-cluster" }]);
       await gate;
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      await sleep.sleep(TimeSpan.milliseconds(5));
       expect(table.get("kept")).toBeUndefined();
       expect(table.keys()).toEqual([]);
       await cache.close();
@@ -1099,6 +1481,16 @@ describe("Cache", () => {
       expect(table.get()).toEqual([]);
       expect(table.status("k1")).toEqual("unknown");
       expect(table.status("k2")).toEqual("unknown");
+      await cache.close();
+    });
+
+    it("should notify that the stream went down", async () => {
+      const cache = makeEngine();
+      await cache.ensureStreaming();
+      const liveWhenDown: boolean[] = [];
+      cache.onStreamDown(() => liveWhenDown.push(cache.live));
+      await cache.reset();
+      expect(liveWhenDown).toEqual([false]);
       await cache.close();
     });
 
@@ -1143,10 +1535,7 @@ describe("Cache", () => {
     });
 
     it("ignores open callbacks from a streamer retired mid-open", async () => {
-      let release: () => void = () => {};
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      const { promise: gate, resolve: release } = Promise.withResolvers<void>();
       const cache = makeEngine(async () => {
         await gate;
         return new MockStreamer();
@@ -1177,7 +1566,12 @@ describe("Cache", () => {
         name: "docs",
         listen: [query.createSetListener("docs_set", schema)],
       });
-      cache.listen({ channel: "docs_set", schema, onChange: delivered });
+      cache.listen({
+        channel: "docs_set",
+        records: "documents",
+        schema,
+        onChange: delivered,
+      });
       await cache.ensureStreaming();
       await cache.reset();
       await expect.poll(() => delivered.mock.calls.length).toBe(1);
@@ -1186,29 +1580,29 @@ describe("Cache", () => {
     });
 
     it("completes the reset when closing the retired stream fails", async () => {
-      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-      try {
-        const cache = new query.Cache({
-          openStreamer: async () => {
-            const streamer = new MockStreamer();
-            streamer.close = () => {
-              throw new Error("socket already dead");
-            };
-            return streamer;
-          },
-          onError: vi.fn(),
-        });
-        const table = cache.createTable<string, Doc>({ name: "docs" });
-        table.set("k1", { key: "k1", name: "a" });
-        await cache.ensureStreaming();
-        expect(cache.epoch).toBe(1);
-        await cache.reset();
-        expect(cache.epoch).toBe(0);
-        expect(table.get()).toEqual([]);
-        expect(consoleError).toHaveBeenCalled();
-      } finally {
-        consoleError.mockRestore();
-      }
+      const onError = vi.fn();
+      const cache = new query.Cache({
+        openStreamer: async () => {
+          const streamer = new MockStreamer();
+          streamer.close = () => {
+            throw new Error("socket already dead");
+          };
+          return streamer;
+        },
+        onError,
+      });
+      const table = cache.createTable<string, Doc>({ name: "docs" });
+      table.set("k1", { key: "k1", name: "a" });
+      await cache.ensureStreaming();
+      expect(cache.epoch).toBe(1);
+      await cache.reset();
+      expect(cache.epoch).toBe(0);
+      expect(table.get()).toEqual([]);
+      expect(onError).toHaveBeenCalledWith(
+        new Error("failed to close retired stream", {
+          cause: new Error("socket already dead"),
+        }),
+      );
     });
   });
 });

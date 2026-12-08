@@ -11,6 +11,7 @@ package lsp
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -118,7 +119,7 @@ var completions = []completionInfo{
 		Category: categoryType,
 	},
 	{
-		Label:    "string",
+		Label:    parser.LiteralSTR,
 		Detail:   "String type",
 		Doc:      "Immutable UTF-8 string",
 		Kind:     protocol.CompletionItemKindClass,
@@ -142,12 +143,6 @@ var completions = []completionInfo{
 		Detail:   "Boolean false",
 		Kind:     protocol.CompletionItemKindConstant,
 		Category: categoryValue,
-	},
-	{
-		Label:    "timestamp",
-		Detail:   "Timestamp type",
-		Kind:     protocol.CompletionItemKindClass,
-		Category: categoryType,
 	},
 	{
 		Label:    parser.LiteralSERIES,
@@ -287,11 +282,11 @@ var completions = []completionInfo{
 	},
 	{
 		Label:        parser.LiteralNEXT,
-		Detail:       "next statement",
-		Doc:          "Transitions to a stage unconditionally",
-		Insert:       "next ${1:stage}",
+		Detail:       "next transition target",
+		Doc:          "Goes to the next stage, or completes the sequence from its last step",
+		Insert:       "next",
 		Kind:         protocol.CompletionItemKindKeyword,
-		InsertFormat: protocol.InsertTextFormatSnippet,
+		InsertFormat: protocol.InsertTextFormatPlainText,
 		Category:     categoryStageKeyword,
 	},
 	{
@@ -421,14 +416,13 @@ func (s *Server) Completion(
 		return &protocol.CompletionList{}, nil
 	}
 
-	prefix := ""
-	if int(params.Position.Character) <= len(line) {
-		start := int(params.Position.Character)
-		for start > 0 && (lsp.IsWordChar(line[start-1]) || line[start-1] == '.') {
-			start--
-		}
-		prefix = line[start:params.Position.Character]
+	col := lsp.CharacterToByte(line, params.Position.Character)
+	start := col
+	marks := doc.wordChars(line)
+	for start > 0 && (line[start-1] == '.' || marks[start-1]) {
+		start--
 	}
+	prefix := line[start:col]
 
 	items := s.getCompletionItems(ctx, doc, prefix, params.Position)
 
@@ -444,7 +438,8 @@ func (s *Server) getCompletionItems(
 	prefix string,
 	pos protocol.Position,
 ) []protocol.CompletionItem {
-	completionCtx := DetectCompletionContext(doc.displayContent(), pos)
+	cfg := s.parserConfig()
+	completionCtx := DetectCompletionContext(doc.displayContent(), pos, cfg)
 
 	if completionCtx == ContextComment || completionCtx == ContextNone {
 		return []protocol.CompletionItem{}
@@ -466,7 +461,7 @@ func (s *Server) getCompletionItems(
 	// A block document is a func body, so a call in it takes positional arguments.
 	if !doc.isBlock() && (completionCtx == ContextInputParamName ||
 		completionCtx == ContextInputParamValue) {
-		inputInfo := extractInputContext(doc.displayContent(), pos)
+		inputInfo := extractInputContext(doc.displayContent(), pos, cfg)
 		if inputInfo != nil {
 			if completionCtx == ContextInputParamName {
 				return s.getInputParamCompletions(ctx, doc, prefix, inputInfo, root)
@@ -475,37 +470,110 @@ func (s *Server) getCompletionItems(
 		}
 	}
 
-	allowed := getAllowedCategories(completionCtx)
-	tokens := tokenizeContent(doc.displayContent())
-	tokensBeforeCursor := getTokensBeforeCursor(tokens, pos)
-	nesting := detectNesting(tokensBeforeCursor)
-	if doc.isBlock() && nesting == nestingTopLevel {
-		nesting = nestingFunction
+	nesting := detectCursorNesting(doc, pos, cfg)
+	items := keywordCompletions(allowedCategories(completionCtx, nesting), prefix)
+	if completionCtx == ContextTypeAnnotation {
+		return items
 	}
-	if nesting == nestingSequenceBody {
+	return append(
+		items,
+		symbolCompletions(ctx, doc, root, prefix, pos, nesting, cfg)...,
+	)
+}
+
+func symbolCompletions(
+	ctx context.Context,
+	doc *document,
+	root *symbol.Symbol,
+	prefix string,
+	pos protocol.Position,
+	nesting nestingKind,
+	cfg parser.Config,
+) []protocol.CompletionItem {
+	// A flow expression can call a WASM function, so only a func body filters.
+	var execFilter symbol.ExecContext
+	if nesting == nestingFunction {
+		execFilter = symbol.ExecWASM
+	}
+	moduleName, memberPrefix, qualified := strings.CutLast(prefix, ".")
+	replace := protocol.Range{
+		Start: protocol.Position{
+			Line:      pos.Line,
+			Character: pos.Character - uint32(len(prefix)),
+		},
+		End: pos,
+	}
+	if qualified {
+		return qualifiedCompletions(
+			ctx, doc, root, moduleName, memberPrefix, replace, execFilter, cfg,
+		)
+	}
+	searchScope := doc.findScopeAtPosition(pos)
+	if searchScope == nil {
+		searchScope = root
+	}
+	if searchScope == nil {
+		return nil
+	}
+	items := scopeCompletions(ctx, doc, searchScope, prefix, execFilter, cfg)
+	return appendModuleMemberCompletions(
+		items, doc, searchScope, prefix, replace, execFilter, cfg,
+	)
+}
+
+func detectCursorNesting(
+	doc *document,
+	pos protocol.Position,
+	cfg parser.Config,
+) nestingKind {
+	tokens := tokenizeContent(doc.displayContent(), cfg)
+	nesting := detectNesting(getTokensBeforeCursor(tokens, pos))
+	if doc.isBlock() && nesting == nestingTopLevel {
+		return nestingFunction
+	}
+	return nesting
+}
+
+func allowedCategories(
+	completionCtx CompletionContext,
+	nesting nestingKind,
+) completionCategory {
+	allowed := getAllowedCategories(completionCtx)
+	statementStart := completionCtx == ContextStatementStart ||
+		completionCtx == ContextUnknown
+	switch nesting {
+	case nestingSequenceBody:
 		// A sequence body accepts `stage` / nested `sequence` declarations
 		// plus flow statements and single invocations (per the grammar's
 		// `sequenceItem`). That allows channel references, flow / exec-both
 		// functions, constants, and module-qualified members alongside the
 		// stage keyword.
-		allowed = categorySequenceKeyword | categoryValue | categoryFunction
-	} else if completionCtx == ContextStatementStart || completionCtx == ContextUnknown {
-		switch nesting {
-		case nestingTopLevel:
+		return categorySequenceKeyword | categoryValue | categoryFunction
+	case nestingTopLevel:
+		if statementStart {
 			allowed |= categoryTopLevelKeyword
-		case nestingFunction:
+		}
+	case nestingFunction:
+		if statementStart {
 			allowed |= categoryFunctionKeyword
-		case nestingStageBody:
+		}
+	case nestingStageBody:
+		if statementStart {
 			allowed |= categoryStageKeyword
 		}
+	default:
+		panic(fmt.Sprintf("unknown nesting kind %d", nesting))
 	}
-	items := make([]protocol.CompletionItem, 0, len(completions))
+	return allowed
+}
 
+func keywordCompletions(
+	allowed completionCategory,
+	prefix string,
+) []protocol.CompletionItem {
+	items := make([]protocol.CompletionItem, 0, len(completions))
 	for _, c := range completions {
-		if (c.Category & allowed) == 0 {
-			continue
-		}
-		if !strings.HasPrefix(c.Label, prefix) {
+		if (c.Category&allowed) == 0 || !strings.HasPrefix(c.Label, prefix) {
 			continue
 		}
 		item := protocol.CompletionItem{
@@ -522,117 +590,108 @@ func (s *Server) getCompletionItems(
 		}
 		items = append(items, item)
 	}
+	return items
+}
 
-	if completionCtx != ContextTypeAnnotation {
-		// A flow expression can call a WASM function, so only a func body filters.
-		var execFilter symbol.ExecContext
-		if nesting == nestingFunction {
-			execFilter = symbol.ExecWASM
+func qualifiedCompletions(
+	ctx context.Context,
+	doc *document,
+	root *symbol.Symbol,
+	moduleName, memberPrefix string,
+	replace protocol.Range,
+	execFilter symbol.ExecContext,
+	cfg parser.Config,
+) []protocol.CompletionItem {
+	mod, imported := resolveCompletionModule(ctx, doc, root, moduleName, replace.End)
+	if mod == nil || mod.Kind != symbol.KindModule {
+		return nil
+	}
+	var importEdit []protocol.TextEdit
+	if !imported {
+		importEdit = buildAutoImportEdit(doc, mod.Name, cfg)
+	}
+	var items []protocol.CompletionItem
+	for _, sym := range mod.Children() {
+		if sym.Internal || (mod.UserDefined && !sym.Exported) ||
+			(sym.Kind != symbol.KindFunction && sym.Kind != symbol.KindConstant) {
+			continue
 		}
-		moduleName, memberPrefix, qualified := strings.CutLast(prefix, ".")
-		startChar := pos.Character - uint32(len(prefix))
-		if qualified {
-			// Module-qualified prefix (e.g. "math." or "time.n"): find the
-			// module by name, prefer the document's scope tree (so user
-			// imports are respected); fall back to the STL ambient prelude
-			// so completion still works when the document hasn't yet been
-			// analyzed (e.g. mid-typing "math.").
-			var mod *symbol.Symbol
-			if scopeAtCursor := doc.findScopeAtPosition(pos); scopeAtCursor != nil {
-				if m, err := scopeAtCursor.Resolve(
-					ctx,
-					moduleName,
-					symbol.IncludeInternal,
-					symbol.WithoutUsageTracking,
-				); err == nil {
-					mod = m
-				}
-			}
-			if mod == nil && root != nil {
-				if m, err := root.Resolve(
-					ctx,
-					moduleName,
-					symbol.IncludeInternal,
-					symbol.WithoutUsageTracking,
-				); err == nil {
-					mod = m
-				}
-			}
-			// Resolve returns the alias for `import time as t`; follow Target
-			// to reach the module body for member enumeration. Aliased
-			// resolution also tells us the module is already imported, so
-			// the member completions don't need an auto-import edit.
-			moduleImported := false
-			if mod != nil && mod.Kind == symbol.KindModuleAlias && mod.Target != nil {
-				moduleImported = true
-				mod = mod.Target
-			}
-			if mod != nil && mod.Kind == symbol.KindModule {
-				var importEdit []protocol.TextEdit
-				if !moduleImported {
-					importEdit = buildAutoImportEdit(doc, mod.Name)
-				}
-				for _, sym := range mod.Children() {
-					if sym.Internal || (mod.UserDefined && !sym.Exported) ||
-						(sym.Kind != symbol.KindFunction && sym.Kind != symbol.KindConstant) {
-						continue
-					}
-					if !sym.Exec.Compatible(execFilter) {
-						continue
-					}
-					if memberPrefix != "" &&
-						!strings.HasPrefix(sym.Name, memberPrefix) {
-						continue
-					}
-					qualifiedName := moduleName + "." + sym.Name
-					item := symbolCompletionItem(sym)
-					item.FilterText = protocol.NewOptional(qualifiedName)
-					item.TextEdit = &protocol.TextEdit{
-						Range: protocol.Range{
-							Start: protocol.Position{
-								Line:      pos.Line,
-								Character: startChar,
-							},
-							End: pos,
-						},
-						NewText: qualifiedName,
-					}
-					item.AdditionalTextEdits = importEdit
-					applyInvocationSuffix(&item, sym.Kind)
-					items = append(items, item)
-				}
-			}
-		} else {
-			searchScope := doc.findScopeAtPosition(pos)
-			if searchScope == nil {
-				searchScope = root
-			}
-			if searchScope != nil {
-				symbols, err := searchScope.Search(ctx, prefix)
-				if err == nil {
-					for _, sym := range symbols {
-						if sym.Kind == symbol.KindFunction &&
-							!sym.Exec.Compatible(execFilter) {
-							continue
-						}
-						item := symbolCompletionItem(sym)
-						if sym.Kind == symbol.KindModule {
-							item.AdditionalTextEdits = buildAutoImportEdit(
-								doc,
-								sym.Name,
-							)
-						}
-						applyInvocationSuffix(&item, sym.Kind)
-						items = append(items, item)
-					}
-				}
-				items = appendModuleMemberCompletions(
-					items, doc, searchScope, prefix, pos, startChar, execFilter,
-				)
-			}
+		if !sym.Exec.Compatible(execFilter) ||
+			!strings.HasPrefix(sym.Name, memberPrefix) {
+			continue
 		}
+		item := qualifiedMemberItem(sym, moduleName+"."+sym.Name, replace)
+		item.AdditionalTextEdits = importEdit
+		items = append(items, item)
 	}
 	return items
+}
+
+func resolveCompletionModule(
+	ctx context.Context,
+	doc *document,
+	root *symbol.Symbol,
+	moduleName string,
+	pos protocol.Position,
+) (mod *symbol.Symbol, imported bool) {
+	// The STL prelude in root keeps completion working before the document is
+	// analyzed. An alias means the module is already imported.
+	for _, scope := range []*symbol.Symbol{doc.findScopeAtPosition(pos), root} {
+		if scope == nil || mod != nil {
+			continue
+		}
+		if m, err := scope.Resolve(
+			ctx,
+			moduleName,
+			symbol.IncludeInternal,
+			symbol.WithoutUsageTracking,
+		); err == nil {
+			mod = m
+		}
+	}
+	if mod != nil && mod.Kind == symbol.KindModuleAlias && mod.Target != nil {
+		return mod.Target, true
+	}
+	return mod, false
+}
+
+func scopeCompletions(
+	ctx context.Context,
+	doc *document,
+	scope *symbol.Symbol,
+	prefix string,
+	execFilter symbol.ExecContext,
+	cfg parser.Config,
+) []protocol.CompletionItem {
+	symbols, err := scope.Search(ctx, prefix)
+	if err != nil {
+		return nil
+	}
+	var items []protocol.CompletionItem
+	for _, sym := range symbols {
+		if sym.Kind == symbol.KindFunction && !sym.Exec.Compatible(execFilter) {
+			continue
+		}
+		item := symbolCompletionItem(sym)
+		if sym.Kind == symbol.KindModule {
+			item.AdditionalTextEdits = buildAutoImportEdit(doc, sym.Name, cfg)
+		}
+		applyInvocationSuffix(&item, sym.Kind)
+		items = append(items, item)
+	}
+	return items
+}
+
+func qualifiedMemberItem(
+	member *symbol.Symbol,
+	qualifiedName string,
+	replace protocol.Range,
+) protocol.CompletionItem {
+	item := symbolCompletionItem(member)
+	item.FilterText = protocol.NewOptional(qualifiedName)
+	item.TextEdit = &protocol.TextEdit{Range: replace, NewText: qualifiedName}
+	applyInvocationSuffix(&item, member.Kind)
+	return item
 }
 
 func getAllowedCategories(ctx CompletionContext) completionCategory {
@@ -643,9 +702,12 @@ func getAllowedCategories(ctx CompletionContext) completionCategory {
 		return categoryValue | categoryFunction | categoryUnit
 	case ContextStatementStart:
 		return categoryValue | categoryFunction
+	case ContextUnknown, ContextComment, ContextInputParamName, ContextInputParamValue,
+		contextAuthorityEntry, contextImportPath, ContextNone:
 	default:
-		return categoryFunction | categoryUnit | categoryValue
+		panic(fmt.Sprintf("unknown completion context %d", ctx))
 	}
+	return categoryFunction | categoryUnit | categoryValue
 }
 
 func symbolCompletionItem(sym *symbol.Symbol) protocol.CompletionItem {
@@ -759,21 +821,8 @@ func (s *Server) getImportPathCompletions(
 // tree is unavailable because the document has a parse error. The lexer
 // succeeds even when the parser fails, so this scan stays accurate while
 // the user is mid-typing a dot completion.
-func isModuleImportedInSource(content, moduleName string) bool {
-	// tokenizeContent keeps whitespace and comment tokens, so filter them
-	// down to the parser's view before scanning for import statements.
-	raw := tokenizeContent(content)
-	tokens := make([]antlr.Token, 0, len(raw))
-	for _, t := range raw {
-		tt := t.GetTokenType()
-		if tt == antlr.TokenEOF ||
-			tt == parser.ArcLexerWS ||
-			tt == parser.ArcLexerSINGLE_LINE_COMMENT ||
-			tt == parser.ArcLexerMULTI_LINE_COMMENT {
-			continue
-		}
-		tokens = append(tokens, t)
-	}
+func isModuleImportedInSource(content, moduleName string, cfg parser.Config) bool {
+	tokens := parserTokens(content, cfg)
 	for i := 0; i < len(tokens); i++ {
 		if tokens[i].GetTokenType() != parser.ArcLexerIMPORT {
 			continue
@@ -788,27 +837,52 @@ func isModuleImportedInSource(content, moduleName string) bool {
 			}
 			continue
 		}
-		i++
-		for i < len(tokens) && tokens[i].GetTokenType() != parser.ArcLexerRPAREN {
-			path, next := readImportPath(tokens, i)
-			if next == i {
-				i++
-				continue
-			}
-			if path == moduleName {
-				return true
-			}
-			i = next
-			if i < len(tokens) && tokens[i].GetTokenType() == parser.ArcLexerAS {
-				i++
-				if i < len(tokens) &&
-					tokens[i].GetTokenType() == parser.ArcLexerIDENTIFIER {
-					i++
-				}
-			}
+		var found bool
+		if found, i = importBlockContains(tokens, i+1, moduleName); found {
+			return true
 		}
 	}
 	return false
+}
+
+func parserTokens(content string, cfg parser.Config) []antlr.Token {
+	raw := tokenizeContent(content, cfg)
+	tokens := make([]antlr.Token, 0, len(raw))
+	for _, t := range raw {
+		tt := t.GetTokenType()
+		if tt == antlr.TokenEOF ||
+			tt == parser.ArcLexerWS ||
+			tt == parser.ArcLexerSINGLE_LINE_COMMENT ||
+			tt == parser.ArcLexerMULTI_LINE_COMMENT {
+			continue
+		}
+		tokens = append(tokens, t)
+	}
+	return tokens
+}
+
+// importBlockContains scans the entries of an import block from tokens[i] and
+// returns whether one imports moduleName, with the index where the scan stopped.
+func importBlockContains(tokens []antlr.Token, i int, moduleName string) (bool, int) {
+	for i < len(tokens) && tokens[i].GetTokenType() != parser.ArcLexerRPAREN {
+		path, next := readImportPath(tokens, i)
+		if next == i {
+			i++
+			continue
+		}
+		if path == moduleName {
+			return true, i
+		}
+		i = next
+		if i < len(tokens) && tokens[i].GetTokenType() == parser.ArcLexerAS {
+			i++
+			if i < len(tokens) &&
+				tokens[i].GetTokenType() == parser.ArcLexerIDENTIFIER {
+				i++
+			}
+		}
+	}
+	return false, i
 }
 
 // readImportPath reads tokens at start as an importPath
@@ -861,11 +935,16 @@ func applyInvocationSuffix(item *protocol.CompletionItem, kind symbol.Kind) {
 // moduleName into doc. See buildAutoImportEditFromSnapshot for the edit
 // semantics; this wrapper exists for callers that still hold a *document
 // rather than snapshotted fields.
-func buildAutoImportEdit(doc *document, moduleName string) []protocol.TextEdit {
+func buildAutoImportEdit(
+	doc *document,
+	moduleName string,
+	cfg parser.Config,
+) []protocol.TextEdit {
 	return buildAutoImportEditFromSnapshot(
 		doc.displayContent(),
 		doc.IR.Symbols,
 		moduleName,
+		cfg,
 	)
 }
 
@@ -875,6 +954,7 @@ func buildAutoImportEditFromSnapshot(
 	content string,
 	symbols *symbol.Symbol,
 	moduleName string,
+	cfg parser.Config,
 ) []protocol.TextEdit {
 	// The analyzer's symbol tree is dropped whenever the document has a
 	// parse error — which happens routinely while the user is mid-typing
@@ -882,7 +962,7 @@ func buildAutoImportEditFromSnapshot(
 	// token-level fallback the dot completion would re-add the import
 	// the user just inserted. A textual scan answers "is moduleName
 	// already imported?" without needing a valid AST.
-	if isModuleImportedInSource(content, moduleName) {
+	if isModuleImportedInSource(content, moduleName, cfg) {
 		return nil
 	}
 	return formatter.AddImport(symbols, moduleName)
@@ -901,35 +981,19 @@ func appendModuleMemberCompletions(
 	doc *document,
 	scope *symbol.Symbol,
 	prefix string,
-	pos protocol.Position,
-	startChar uint32,
+	replace protocol.Range,
 	execFilter symbol.ExecContext,
+	cfg parser.Config,
 ) []protocol.CompletionItem {
 	seen := make(set.Set[string])
 	for s := scope; s != nil; s = s.Parent {
 		for _, child := range s.Children() {
-			var (
-				mod      *symbol.Symbol
-				imported bool
-			)
-			switch {
-			case child.Kind == symbol.KindModule && !child.Internal:
-				mod = child
-			case child.Kind == symbol.KindModuleAlias && child.Target != nil && !child.Target.Internal:
-				mod = child.Target
-				imported = true
-			default:
+			mod, imported, ok := completionModule(child)
+			if !ok {
 				continue
 			}
 			for _, member := range mod.Children() {
-				if member.Internal || member.Name == "" {
-					continue
-				}
-				if member.Kind == symbol.KindFunction &&
-					!member.Exec.Compatible(execFilter) {
-					continue
-				}
-				if !strings.HasPrefix(member.Name, prefix) {
+				if !isMemberCompletion(member, prefix, execFilter) {
 					continue
 				}
 				qualifiedName := mod.Name + "." + member.Name
@@ -937,25 +1001,44 @@ func appendModuleMemberCompletions(
 					continue
 				}
 				seen.Add(qualifiedName)
-				item := symbolCompletionItem(member)
+				item := qualifiedMemberItem(member, qualifiedName, replace)
 				item.Label = qualifiedName
-				item.FilterText = protocol.NewOptional(qualifiedName)
-				item.TextEdit = &protocol.TextEdit{
-					Range: protocol.Range{
-						Start: protocol.Position{Line: pos.Line, Character: startChar},
-						End:   pos,
-					},
-					NewText: qualifiedName,
-				}
 				if !imported {
-					item.AdditionalTextEdits = buildAutoImportEdit(doc, mod.Name)
+					item.AdditionalTextEdits = buildAutoImportEdit(doc, mod.Name, cfg)
 				}
-				applyInvocationSuffix(&item, member.Kind)
 				items = append(items, item)
 			}
 		}
 	}
 	return items
+}
+
+// completionModule returns the module that child names, and whether child is an
+// import alias of it.
+func completionModule(child *symbol.Symbol) (*symbol.Symbol, bool, bool) {
+	switch {
+	case child.Kind == symbol.KindModule && !child.Internal:
+		return child, false, true
+	case child.Kind == symbol.KindModuleAlias && child.Target != nil &&
+		!child.Target.Internal:
+		return child.Target, true, true
+	default:
+		return nil, false, false
+	}
+}
+
+func isMemberCompletion(
+	member *symbol.Symbol,
+	prefix string,
+	execFilter symbol.ExecContext,
+) bool {
+	if member.Internal || member.Name == "" {
+		return false
+	}
+	if member.Kind == symbol.KindFunction && !member.Exec.Compatible(execFilter) {
+		return false
+	}
+	return strings.HasPrefix(member.Name, prefix)
 }
 
 func (s *Server) getAuthorityEntryCompletions(
@@ -965,7 +1048,11 @@ func (s *Server) getAuthorityEntryCompletions(
 	pos protocol.Position,
 	root *symbol.Symbol,
 ) []protocol.CompletionItem {
-	existing := extractAuthorityExistingChannels(doc.displayContent(), pos)
+	existing := extractAuthorityExistingChannels(
+		doc.displayContent(),
+		pos,
+		s.parserConfig(),
+	)
 	existingSet := set.New(existing...)
 	var items []protocol.CompletionItem
 	appendChanCompletions := func(name string, t types.Type) {
@@ -1012,13 +1099,15 @@ func (s *Server) resolveFunctionType(
 	root *symbol.Symbol,
 ) (types.Type, bool) {
 	if doc.IR.Symbols != nil {
-		sym, err := doc.IR.Symbols.Resolve(ctx, name, symbol.WithoutUsageTracking)
+		sym, err := doc.IR.Symbols.ResolveCallee(
+			ctx, name, "", symbol.WithoutUsageTracking,
+		)
 		if err == nil && sym.Type.Kind == types.KindFunction {
 			return sym.Type, true
 		}
 	}
 	if root != nil {
-		sym, err := root.Resolve(ctx, name, symbol.WithoutUsageTracking)
+		sym, err := root.ResolveCallee(ctx, name, "", symbol.WithoutUsageTracking)
 		if err == nil && sym.Type.Kind == types.KindFunction {
 			return sym.Type, true
 		}

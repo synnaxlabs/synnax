@@ -136,11 +136,9 @@ x::json::json voltage_channel(const double min_val) {
         {"name", ""},
         {"channel", 0},
         {"terminal_config", "Cfg_Default"},
-        {"min_val", min_val},
-        {"max_val", 10},
+        {"range", {{"lower", min_val}, {"upper", 10}}},
         {"units", "Volts"},
         {"custom_scale", {{"type", "none"}}},
-        {"device", "dev"},
     };
 }
 
@@ -191,7 +189,7 @@ Result run_verify(
 /// @brief returns the field errors of a validation error.
 x::json::json fields_of(const x::errors::Error &err) {
     EXPECT_TRUE(err.matches(x::errors::VALIDATION));
-    return x::json::json::parse(err.data)["errors"];
+    return x::json::json::parse(err.data())["errors"];
 }
 }
 
@@ -207,7 +205,7 @@ TEST(VerifyTest, PutsErrorOnNamedChannel) {
     });
     const auto fields = fields_of(err);
     ASSERT_EQ(fields.size(), 1);
-    EXPECT_EQ(fields[0]["path"], "channels.1.min_val");
+    EXPECT_EQ(fields[0]["path"], "channels.1.range.lower");
     EXPECT_EQ(fields[0]["message"], "Must be between -10 and 10");
 }
 
@@ -217,7 +215,7 @@ TEST(VerifyTest, FindsUnnamedChannel) {
     const auto [err, api] = run_verify(voltage_channels({-10, -5, -20}));
     const auto fields = fields_of(err);
     ASSERT_EQ(fields.size(), 1);
-    EXPECT_EQ(fields[0]["path"], "channels.2.min_val");
+    EXPECT_EQ(fields[0]["path"], "channels.2.range.lower");
     EXPECT_EQ(api->tasks.size(), 1);
 }
 
@@ -239,7 +237,7 @@ TEST(VerifyTest, KeepsUnknownPropertyError) {
     });
     EXPECT_FALSE(err.matches(x::errors::VALIDATION));
     EXPECT_TRUE(err.matches(daqmx::CRITICAL_ERROR));
-    EXPECT_EQ(err.data, EXCITATION_ERROR);
+    EXPECT_EQ(err.data(), EXCITATION_ERROR);
 }
 
 /// @brief it should put an error from creating a channel on its field, with the value
@@ -262,7 +260,7 @@ TEST(VerifyTest, PrefixesCreateErrorWithoutField) {
     });
     EXPECT_FALSE(err.matches(x::errors::VALIDATION));
     EXPECT_EQ(
-        err.data,
+        err.data(),
         "channels_0: Physical channel specified does not exist on this device."
     );
 }
@@ -298,7 +296,7 @@ TEST(VerifyTest, KeepsErrorWhenNoChannelFailsAlone) {
         api.fails_together = true;
     });
     EXPECT_FALSE(err.matches(x::errors::VALIDATION));
-    EXPECT_EQ(err.data, RANGE_ERROR);
+    EXPECT_EQ(err.data(), RANGE_ERROR);
     EXPECT_EQ(api->tasks.size(), 1);
 }
 
@@ -310,7 +308,7 @@ TEST(VerifyTest, KeepsErrorWhenScratchTaskFails) {
     });
     EXPECT_FALSE(err.matches(x::errors::VALIDATION));
     EXPECT_EQ(
-        err.data,
+        err.data(),
         RANGE_ERROR + "\n\nFailed to find the channel: " + SCRATCH_ERROR
     );
 }
@@ -323,7 +321,7 @@ TEST(VerifyTest, KeepsErrorWhenScratchClearFails) {
     });
     EXPECT_FALSE(err.matches(x::errors::VALIDATION));
     EXPECT_EQ(
-        err.data,
+        err.data(),
         RANGE_ERROR + "\n\nFailed to find the channel: " + SCRATCH_ERROR
     );
 }
@@ -343,6 +341,6 @@ TEST(VerifyTest, PrefixesErrorOnFieldTheChannelLacks) {
         [&](FakeAPI &api) { api.verify_error = error; }
     );
     EXPECT_FALSE(err.matches(x::errors::VALIDATION));
-    EXPECT_EQ(err.data, "channels_0: " + error);
+    EXPECT_EQ(err.data(), "channels_0: " + error);
 }
 }

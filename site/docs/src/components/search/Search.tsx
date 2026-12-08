@@ -9,39 +9,34 @@
 
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { type ReactElement } from "react";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Theming } from "@synnaxlabs/lyra/theming";
+import type { ReactElement } from "react";
 
 import { Keys } from "@/components/keys/Keys";
 import { Results } from "@/components/search/Results";
 
-const TRIGGER: Triggers.Trigger = ["Control", "K"];
-
-export interface SearchProps {
-  initialVisible?: boolean;
-}
+const SEARCH_COMMAND = "search";
+const SEARCH_KEYS = "Mod+K";
+const BINDINGS = { [SEARCH_COMMAND]: [SEARCH_KEYS] };
 
 /**
  * Renders the search button and dialog. The page renders it closed, which also puts
- * the results' styles in the page, and the search island mounts it open.
+ * the results' styles in the page, and the island hydrates on its first click.
  */
-export const Search = ({ initialVisible }: SearchProps): ReactElement => (
-  <Triggers.Provider>
-    <Dialog.Frame
-      variant="modal"
-      className="search-box"
-      initialVisible={initialVisible}
-    >
+export const Search = (): ReactElement => (
+  <Shortcut.Provider bindings={BINDINGS}>
+    <Dialog.Frame variant="modal" className="search-box">
       <Dialog.Trigger
         variant="outlined"
         justify="center"
         size="medium"
         textColor={8}
-        trigger={TRIGGER}
+        command={SEARCH_COMMAND}
       >
         <Icon.Search />
         Search
-        <Keys trigger={TRIGGER} className="search-box__keys" />
+        <Keys keys={SEARCH_KEYS} className="search-box__keys" />
       </Dialog.Trigger>
       <Dialog.Dialog
         bordered={false}
@@ -49,8 +44,12 @@ export const Search = ({ initialVisible }: SearchProps): ReactElement => (
         rounded={1}
         className="search-results__content"
       >
-        <Results />
+        {/* Follows the system theme, as the page styles do. A null el leaves the page
+          alone. */}
+        <Theming.Provider el={null}>
+          <Results />
+        </Theming.Provider>
       </Dialog.Dialog>
     </Dialog.Frame>
-  </Triggers.Provider>
+  </Shortcut.Provider>
 );

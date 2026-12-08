@@ -12,6 +12,7 @@ package defaults
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/samber/lo"
@@ -21,6 +22,7 @@ import (
 	cppnaming "github.com/synnaxlabs/oracle/plugin/cpp/naming"
 	"github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/enum"
+	"github.com/synnaxlabs/oracle/plugin/internal/literal"
 	"github.com/synnaxlabs/oracle/plugin/internal/telem"
 	"github.com/synnaxlabs/oracle/resolution"
 )
@@ -31,8 +33,11 @@ type Renderer struct {
 	Table *resolution.Table
 	// TypeName returns the C++ spelling of a type reference.
 	TypeName func(resolution.TypeRef) string
-	// Namespace is the schema namespace of the generated file.
-	Namespace string
+	// FilePath is the schema file of the generated file.
+	FilePath string
+	// Include, when set, receives the header of each enum from another schema that a
+	// default references.
+	Include func(path string)
 }
 
 // Literal renders val as a C++ brace-init literal. typeRef is the declared type of val.
@@ -43,13 +48,13 @@ func (r Renderer) Literal(
 ) string {
 	switch val.Kind {
 	case resolution.ValueKindString:
-		return r.wrapDistinct(typeRef, fmt.Sprintf("%q", val.StringValue))
+		return r.wrapDistinct(typeRef, literal.CppString(val.StringValue))
 	case resolution.ValueKindInt:
-		return r.wrapDistinct(typeRef, fmt.Sprintf("%d", val.IntValue))
+		return r.wrapDistinct(typeRef, strconv.FormatInt(val.IntValue, 10))
 	case resolution.ValueKindFloat:
-		return r.wrapDistinct(typeRef, fmt.Sprintf("%f", val.FloatValue))
+		return r.wrapDistinct(typeRef, literal.Float(val.FloatValue))
 	case resolution.ValueKindBool:
-		return fmt.Sprintf("%t", val.BoolValue)
+		return strconv.FormatBool(val.BoolValue)
 	case resolution.ValueKindIdent:
 		if ev, ok := validation.ResolveEnumVariant(
 			val.IdentValue,
@@ -69,14 +74,13 @@ func (r Renderer) Literal(
 			typeRef,
 			r.Table,
 		); ok {
-			// std::variant default-constructs its first alternative, so a default
-			// naming any other variant must be written out explicitly. The variant
-			// structs live with the union, not with an alias of it.
+			// The variant structs live with the union, not with an alias of it.
 			_, unionRef, _ := resolution.Dealias(typeRef, r.Table)
-			return cppnaming.QualifiedVariantTypeName(
-				r.TypeName(unionRef),
-				uv.Variant.Name,
-			) + "{}"
+			union := r.TypeName(unionRef)
+			return InPlaceVariant(
+				union,
+				cppnaming.QualifiedVariantTypeName(union, uv.Variant.Name),
+			)
 		}
 		return ""
 	case resolution.ValueKindArray:
@@ -88,25 +92,36 @@ func (r Renderer) Literal(
 		return "{" + strings.Join(parts, ", ") + "}"
 	case resolution.ValueKindStruct:
 		return r.structLiteral(typeRef, val)
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", val.Kind))
 	}
-	return ""
+}
+
+// InPlaceVariant renders a value of the std::variant union that holds a
+// default-constructed variant. It builds the variant in place: GCC flags a temporary
+// variant struct that holds a nested std::variant with -Wmaybe-uninitialized.
+func InPlaceVariant(union, variant string) string {
+	return fmt.Sprintf("%s{std::in_place_type<%s>}", union, variant)
 }
 
 // EnumVariant renders a fully-qualified C++ reference to an enum variant. Int enums
 // generate as enum classes and are referenced Enum::Variant. String enums generate as
 // ENUM_VARIANT string constants.
 func (r Renderer) EnumVariant(ev validation.EnumVariant) string {
-	ref := fmt.Sprintf("%s::%s", ev.Type.Name, lo.PascalCase(ev.Variant.Name))
+	ref := fmt.Sprintf(
+		"%s::%s",
+		ev.Type.Name,
+		keywords.Escape(lo.PascalCase(ev.Variant.Name)),
+	)
 	if form, ok := ev.Type.Form.(resolution.EnumForm); ok && !form.IsIntEnum {
-		ref = fmt.Sprintf(
-			"%s_%s",
-			cppnaming.ScreamingSnake(ev.Type.Name),
-			cppnaming.ScreamingSnake(ev.Variant.Name),
-		)
+		ref = cppnaming.EnumConstant(ev.Type.Name, ev.Variant.Name)
 	}
-	if ev.Type.Namespace != r.Namespace {
+	if ev.Type.FilePath != r.FilePath {
 		targetOutputPath := enum.FindOutputPath(ev.Type, r.Table, "cpp")
 		if targetOutputPath != "" {
+			if r.Include != nil {
+				r.Include(targetOutputPath + "/types.gen.h")
+			}
 			ns := cppnaming.Namespace(targetOutputPath)
 			return fmt.Sprintf("::%s::%s", ns, ref)
 		}

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package math defines the Arc math module.
 package math
 
 import (
@@ -17,8 +18,8 @@ import (
 	"github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lsp/doc"
-	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/telem/op"
@@ -27,6 +28,7 @@ import (
 )
 
 const (
+	absSymbolName        = "abs"
 	avgSymbolName        = "avg"
 	countInputParam      = "count"
 	derivativeSymbolName = "derivative"
@@ -49,6 +51,7 @@ var (
 
 type (
 	reductionFn  = func(telem.Series, int64, *telem.Series) int64
+	avgFn        = func(telem.Series, int64, *op.Mean, *telem.Series) int64
 	derivativeFn = func(
 		telem.Series,
 		telem.Series,
@@ -136,6 +139,14 @@ var (
 		),
 		doc.Divider(),
 		doc.Code("arc", "sensor -> math.derivative() -> rate_output"),
+	)
+	absDoc = doc.New(
+		doc.Paragraph("Returns the absolute value of a number."),
+		doc.Divider(),
+		doc.Code(
+			"arc",
+			"func deviation(x chan f64, target f64) f64 {\n    return math.abs(x - target)\n}",
+		),
 	)
 	isNaNDoc = doc.New(
 		doc.Paragraph("Returns true if a float value is NaN."),
@@ -239,6 +250,27 @@ func newPowSymbol() *symbol.Symbol {
 	}
 }
 
+func newAbsSymbol() *symbol.Symbol {
+	return &symbol.Symbol{
+		Name: absSymbolName,
+		Kind: symbol.KindFunction,
+		Exec: symbol.ExecWASM,
+		Type: types.Function(types.FunctionProperties{
+			Inputs: types.Params{
+				{Name: "value", Type: types.Variable("T", &numConstraint)},
+			},
+			Outputs: types.Params{
+				{
+					Name: ir.DefaultOutputParam,
+					Type: types.Variable("T", &numConstraint),
+				},
+			},
+		}),
+		Trigger: symbol.TriggerOnly,
+		Doc:     absDoc,
+	}
+}
+
 func newDerivativeSymbol() *symbol.Symbol {
 	return &symbol.Symbol{
 		Name: derivativeSymbolName,
@@ -266,16 +298,17 @@ const name = "math"
 // them (e.g. apply type substitutions) without corrupting other analyses.
 func NewSymbols() []*symbol.Symbol {
 	avg := createBaseSymbol(avgSymbolName, avgDoc)
-	min := createBaseSymbol(minSymbolName, minDoc)
-	max := createBaseSymbol(maxSymbolName, maxDoc)
+	minSym := createBaseSymbol(minSymbolName, minDoc)
+	maxSym := createBaseSymbol(maxSymbolName, maxDoc)
 	derivative := newDerivativeSymbol()
 	mod := &symbol.Symbol{Name: name, Kind: symbol.KindModule, Doc: moduleDoc}
 	mod.AddChild(
 		newPowSymbol(),
 		avg,
-		min,
-		max,
+		minSym,
+		maxSym,
 		derivative,
+		newAbsSymbol(),
 		newFloatCheckSymbol(isNaNSymbolName, isNaNDoc),
 		newFloatCheckSymbol(isInfiniteSymbolName, isInfiniteDoc),
 		newFloatCheckSymbol(isFiniteSymbolName, isFiniteDoc),
@@ -284,10 +317,10 @@ func NewSymbols() []*symbol.Symbol {
 	)
 	avgBare := *avg
 	avgBare.Deprecated = avg
-	minBare := *min
-	minBare.Deprecated = min
-	maxBare := *max
-	maxBare.Deprecated = max
+	minBare := *minSym
+	minBare.Deprecated = minSym
+	maxBare := *maxSym
+	maxBare.Deprecated = maxSym
 	derivativeBare := *derivative
 	derivativeBare.Deprecated = derivative
 	return []*symbol.Symbol{mod, &avgBare, &minBare, &maxBare, &derivativeBare}
@@ -338,19 +371,42 @@ func NewHost(ctx context.Context, rt wazero.Runtime) (*Host, error) {
 	return h, nil
 }
 
+// ModuleName implements the node module lookup.
+func (*Host) ModuleName() string { return name }
+
+// BareNames returns the deprecated bare names that the Host still creates nodes for.
+func (*Host) BareNames() []string {
+	return []string{avgSymbolName, minSymbolName, maxSymbolName, derivativeSymbolName}
+}
+
 func (*Host) Create(nodeCfg node.Config) (node.Node, error) {
 	if nodeCfg.Node.Type == derivativeSymbolName {
 		return createDerivative(nodeCfg)
 	}
-	reductionMap, ok := ops[nodeCfg.Node.Type]
-	if !ok {
+	nodeType := nodeCfg.Node.Type
+	if _, ok := ops[nodeType]; !ok && nodeType != avgSymbolName {
 		return nil, query.ErrNotFound
 	}
 	inputIdx, err := nodeCfg.State.ResolveInput(ir.DefaultInputParam)
 	if err != nil {
 		return nil, err
 	}
-	reductionFn := reductionMap[nodeCfg.State.Input(inputIdx).DataType]
+	dataType := nodeCfg.State.Input(inputIdx).DataType
+	var (
+		reductionFn reductionFn
+		ok          bool
+	)
+	if nodeType == avgSymbolName {
+		var avg avgFn
+		if avg, ok = avgOps.For(dataType); ok {
+			reductionFn = withMean(avg)
+		}
+	} else {
+		reductionFn, ok = ops[nodeType].For(dataType)
+	}
+	if !ok {
+		return nil, errors.Newf("%s does not support data type %s", nodeType, dataType)
+	}
 	resetIdx := -1
 	if _, found := nodeCfg.Program.Edges.FindByTarget(ir.Handle{
 		Node:  nodeCfg.Node.Key,
@@ -383,8 +439,8 @@ func (*Host) Create(nodeCfg node.Config) (node.Node, error) {
 }
 
 type windowInputs struct {
-	Duration telem.TimeSpan `json:"duration" msgpack:"duration"`
-	Count    int64          `json:"count"    msgpack:"count"`
+	Duration telem.TimeSpan `json:"duration"`
+	Count    int64          `json:"count"`
 }
 
 var windowInputsSchema = zyn.Object(map[string]zyn.Schema{
@@ -421,22 +477,7 @@ func (r *avgNode) Next(ctx node.Context) {
 		r.startTime = inputTime.ValueAt[telem.TimeStamp](0)
 	}
 
-	shouldReset := false
-
-	if r.resetIdx >= 0 {
-		resetData := r.Input(r.resetIdx)
-		resetTime := r.InputTime(r.resetIdx)
-		for i := int64(0); i < resetData.Len(); i++ {
-			ts := resetTime.ValueAt[telem.TimeStamp](int(i))
-			if ts > r.lastResetTime && resetData.ValueAt[bool](int(i)) {
-				shouldReset = true
-				break
-			}
-		}
-		if resetTime.Len() > 0 {
-			r.lastResetTime = resetTime.ValueAt[telem.TimeStamp](-1)
-		}
-	}
+	shouldReset := r.resetSignaled()
 
 	duration := telem.TimeSpan(r.NumericInput[int64](durationInputParam))
 	if duration > 0 && inputTime.Len() > 0 {
@@ -454,7 +495,8 @@ func (r *avgNode) Next(ctx node.Context) {
 
 	if shouldReset {
 		r.sampleCount = 0
-		r.Output(0).Resize(0)
+		out := r.Output(0)
+		*out = out.Resized(0)
 	}
 	inputData := r.Input(r.inputIdx)
 	if inputData.Len() == 0 {
@@ -466,6 +508,41 @@ func (r *avgNode) Next(ctx node.Context) {
 	} else {
 		r.StampCycle(ctx, 0)
 	}
+	alignment, timeRange := r.outputBounds(inputData)
+	r.Output(0).Alignment = alignment
+	r.Output(0).TimeRange = timeRange
+	r.OutputTime(0).Alignment = alignment
+	r.OutputTime(0).TimeRange = timeRange
+	r.Emit(ctx, 0)
+}
+
+// resetSignaled reports whether the reset input holds a true sample newer than the last
+// reset, and moves the last reset time to its newest sample.
+func (r *avgNode) resetSignaled() bool {
+	if r.resetIdx < 0 {
+		return false
+	}
+	signaled := false
+	resetData := r.Input(r.resetIdx)
+	resetTime := r.InputTime(r.resetIdx)
+	for i := range resetData.Len() {
+		ts := resetTime.ValueAt[telem.TimeStamp](int(i))
+		if ts > r.lastResetTime && resetData.ValueAt[bool](int(i)) {
+			signaled = true
+			break
+		}
+	}
+	if resetTime.Len() > 0 {
+		r.lastResetTime = resetTime.ValueAt[telem.TimeStamp](-1)
+	}
+	return signaled
+}
+
+// outputBounds returns the alignment and time range of the output for inputData,
+// widened to cover the reset input.
+func (r *avgNode) outputBounds(
+	inputData telem.Series,
+) (telem.Alignment, telem.TimeRange) {
 	alignment := inputData.Alignment
 	timeRange := inputData.TimeRange
 	if r.resetIdx >= 0 {
@@ -479,63 +556,68 @@ func (r *avgNode) Next(ctx node.Context) {
 			timeRange.End = resetData.TimeRange.End
 		}
 	}
-	r.Output(0).Alignment = alignment
-	r.Output(0).TimeRange = timeRange
-	r.OutputTime(0).Alignment = alignment
-	r.OutputTime(0).TimeRange = timeRange
-	r.Emit(ctx, 0)
+	return alignment, timeRange
+}
+
+// withMean gives an Avg reduction its own running state. Avg clears the state when
+// the count restarts, so every reset path clears it.
+func withMean(avg avgFn) reductionFn {
+	var mean op.Mean
+	return func(input telem.Series, prevCount int64, output *telem.Series) int64 {
+		return avg(input, prevCount, &mean, output)
+	}
 }
 
 var (
-	ops = map[string]map[telem.DataType]reductionFn{
-		avgSymbolName: {
-			telem.Float64T: op.AvgF64,
-			telem.Float32T: op.AvgF32,
-			telem.Int64T:   op.AvgI64,
-			telem.Int32T:   op.AvgI32,
-			telem.Int16T:   op.AvgI16,
-			telem.Int8T:    op.AvgI8,
-			telem.Uint64T:  op.AvgU64,
-			telem.Uint32T:  op.AvgU32,
-			telem.Uint16T:  op.AvgU16,
-			telem.Uint8T:   op.AvgU8,
-		},
+	avgOps = op.Numeric[avgFn]{
+		F64: op.AvgF64,
+		F32: op.AvgF32,
+		I64: op.AvgI64,
+		I32: op.AvgI32,
+		I16: op.AvgI16,
+		I8:  op.AvgI8,
+		U64: op.AvgU64,
+		U32: op.AvgU32,
+		U16: op.AvgU16,
+		U8:  op.AvgU8,
+	}
+	ops = map[string]op.Numeric[reductionFn]{
 		minSymbolName: {
-			telem.Float64T: op.MinF64,
-			telem.Float32T: op.MinF32,
-			telem.Int64T:   op.MinI64,
-			telem.Int32T:   op.MinI32,
-			telem.Int16T:   op.MinI16,
-			telem.Int8T:    op.MinI8,
-			telem.Uint64T:  op.MinU64,
-			telem.Uint32T:  op.MinU32,
-			telem.Uint16T:  op.MinU16,
-			telem.Uint8T:   op.MinU8,
+			F64: op.MinF64,
+			F32: op.MinF32,
+			I64: op.MinI64,
+			I32: op.MinI32,
+			I16: op.MinI16,
+			I8:  op.MinI8,
+			U64: op.MinU64,
+			U32: op.MinU32,
+			U16: op.MinU16,
+			U8:  op.MinU8,
 		},
 		maxSymbolName: {
-			telem.Float64T: op.MaxF64,
-			telem.Float32T: op.MaxF32,
-			telem.Int64T:   op.MaxI64,
-			telem.Int32T:   op.MaxI32,
-			telem.Int16T:   op.MaxI16,
-			telem.Int8T:    op.MaxI8,
-			telem.Uint64T:  op.MaxU64,
-			telem.Uint32T:  op.MaxU32,
-			telem.Uint16T:  op.MaxU16,
-			telem.Uint8T:   op.MaxU8,
+			F64: op.MaxF64,
+			F32: op.MaxF32,
+			I64: op.MaxI64,
+			I32: op.MaxI32,
+			I16: op.MaxI16,
+			I8:  op.MaxI8,
+			U64: op.MaxU64,
+			U32: op.MaxU32,
+			U16: op.MaxU16,
+			U8:  op.MaxU8,
 		},
 	}
-	derivOps = map[telem.DataType]derivativeFn{
-		telem.Float64T: op.DerivativeF64,
-		telem.Float32T: op.DerivativeF32,
-		telem.Int64T:   op.DerivativeI64,
-		telem.Int32T:   op.DerivativeI32,
-		telem.Int16T:   op.DerivativeI16,
-		telem.Int8T:    op.DerivativeI8,
-		telem.Uint64T:  op.DerivativeU64,
-		telem.Uint32T:  op.DerivativeU32,
-		telem.Uint16T:  op.DerivativeU16,
-		telem.Uint8T:   op.DerivativeU8,
+	derivOps = op.Numeric[derivativeFn]{
+		F64: op.DerivativeF64,
+		F32: op.DerivativeF32,
+		I64: op.DerivativeI64,
+		I32: op.DerivativeI32,
+		I16: op.DerivativeI16,
+		I8:  op.DerivativeI8,
+		U64: op.DerivativeU64,
+		U32: op.DerivativeU32,
+		U16: op.DerivativeU16,
+		U8:  op.DerivativeU8,
 	}
 )
 
@@ -544,8 +626,9 @@ func createDerivative(cfg node.Config) (node.Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	derivFn, ok := derivOps[cfg.State.Input(inputIdx).DataType]
-	if !ok {
+	dataType := cfg.State.Input(inputIdx).DataType
+	derivFn, ok := derivOps.For(dataType)
+	if !ok || dataType == telem.TimestampT {
 		return nil, query.ErrNotFound
 	}
 	return &derivativeNode{State: cfg.State, inputIdx: inputIdx, process: derivFn}, nil
@@ -601,30 +684,48 @@ type i64Powable interface {
 	uint64 | int64
 }
 
-// bindI32Pow binds an integer power function for a WASM i32-compatible type.
-// The exponent arrives as uint32 from WASM, so negative Arc exponents appear as
-// large positive values (e.g. -1 becomes 4294967295). On 64-bit platforms,
-// int(uint32(x)) is always non-negative, making the 0^(-n) panic in IntPow
-// unreachable through this interface.
+// intPow returns x^n in O(log n) steps, and wraps on overflow. A negative n truncates
+// 1/x^-n toward zero, and 0 to a negative n gives 0.
+func intPow[T i32Powable | i64Powable](x, n T) T {
+	if n < 0 {
+		if x == 1 || (x+1 == 0 && n%2 == 0) {
+			return 1
+		}
+		if x+1 == 0 {
+			return x
+		}
+		return 0
+	}
+	result := T(1)
+	for ; n > 0; n >>= 1 {
+		if n&1 != 0 {
+			result *= x
+		}
+		x *= x
+	}
+	return result
+}
+
+// bindI32Pow binds an integer power function for a WASM i32-compatible type. WASM
+// passes the exponent as a uint32, so it is converted to T to restore its sign.
 func bindI32Pow[T i32Powable](
 	builder wazero.HostModuleBuilder,
 	suffix string,
 ) wazero.HostModuleBuilder {
 	return builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, base, exp uint32) uint32 {
-			return uint32(xmath.IntPow(T(base), int(exp)))
+			return uint32(intPow(T(base), T(exp)))
 		}).Export("pow_" + suffix)
 }
 
 // bindI64Pow binds an integer power function for a WASM i64-compatible type.
-// Same unsigned exponent representation as bindI32Pow.
 func bindI64Pow[T i64Powable](
 	builder wazero.HostModuleBuilder,
 	suffix string,
 ) wazero.HostModuleBuilder {
 	return builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, base, exp uint64) uint64 {
-			return uint64(xmath.IntPow(T(base), int(exp)))
+			return uint64(intPow(T(base), T(exp)))
 		}).Export("pow_" + suffix)
 }
 

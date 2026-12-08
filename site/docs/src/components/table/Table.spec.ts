@@ -10,26 +10,15 @@
 // @vitest-environment node
 
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
-import { type Element, type Root } from "hast";
+import type { Element } from "hast";
 import { fromHtml } from "hast-util-from-html";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import Table from "@/components/table/Table.astro";
+import { elements, rawText, text } from "@/testutil/hast";
 
 const SHORT_NAME = "a".repeat(24);
 const LONG_NAME = "a".repeat(25);
-
-const elements = (node: Root | Element): Element[] =>
-  node.children.flatMap((child) =>
-    child.type === "element" ? [child, ...elements(child)] : [],
-  );
-
-const text = (node: Element): string =>
-  node.children
-    .map((child) =>
-      child.type === "text" ? child.value : child.type === "element" ? text(child) : "",
-    )
-    .join("");
 
 const has = (node: Element, property: string): boolean =>
   node.properties[property] !== undefined;
@@ -157,7 +146,17 @@ describe("Table", () => {
         ["Current", "No"],
       );
       expect(columns[1].map(mark)).toEqual(["Yes", "No"]);
-      expect(columns[1].map(text)).toEqual(["", ""]);
+      expect(columns[1].map(rawText)).toEqual(["", ""]);
+    });
+
+    it("should keep a cell that names an Object method as text", async () => {
+      const { columns } = await render(
+        ["Name", "Method"],
+        ["a", "<code>constructor</code>"],
+        ["b", "toString"],
+      );
+      expect(columns[1].map(mark)).toEqual([undefined, undefined]);
+      expect(columns[1].map(text)).toEqual(["constructor", "toString"]);
     });
 
     it("should keep Yes and No as text in the first column", async () => {

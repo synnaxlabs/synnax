@@ -11,8 +11,9 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type Mode } from "@synnaxlabs/site-common/consent";
+import type { Mode } from "@synnaxlabs/site-common/consent";
 import { type ReactElement, useId, useState } from "react";
 
 import { post, save } from "@/ui/api";
@@ -23,7 +24,7 @@ import { Panel } from "@/ui/Panel";
 import { Tile } from "@/ui/Tile";
 import { useAction } from "@/ui/useAction";
 
-/** KEY_FILE is the license key's file name when the browser cannot open the app. */
+/** KEY_FILE is the license key's filename when the browser cannot open the app. */
 const KEY_FILE = "synnax-desktop.lic";
 
 const PRIVACY_URL = "https://www.synnaxlabs.com/privacy";
@@ -145,7 +146,8 @@ export const Link = ({
         justify="center"
         status={action.loading ? "loading" : undefined}
         onClick={action.run}
-        trigger={["Enter"]}
+        command={Shortcut.SUBMIT_COMMAND}
+        shortcut
       >
         Continue
         <Icon.Arrow.Right />

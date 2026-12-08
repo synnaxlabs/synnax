@@ -32,9 +32,9 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// LayoutFileName is the tiling file every stable release wrote at the root of a project
+// LayoutFilename is the tiling file every stable release wrote at the root of a project
 // export. It marks the legacy format only when no manifest is present.
-const LayoutFileName = "LAYOUT.json"
+const LayoutFilename = "LAYOUT.json"
 
 // layoutSlice is the layout-slice body every stable release wrote to LAYOUT.json.
 type layoutSlice struct {
@@ -88,13 +88,12 @@ type Member struct {
 // in layoutData, in layout-key order. A record whose file the bundle does not hold is a
 // validation error.
 func Members(
-	ctx context.Context,
 	layoutData []byte,
 	files zip.Files,
 ) ([]Member, error) {
 	var slice layoutSlice
 	if err := imex.Codec.Decode(layoutData, &slice); err != nil {
-		return nil, errors.Wrap(err, LayoutFileName)
+		return nil, errors.Wrap(err, LayoutFilename)
 	}
 	members := make([]Member, 0, len(slice.Layouts))
 	for _, key := range slices.Sorted(maps.Keys(slice.Layouts)) {
@@ -132,7 +131,7 @@ func findComponent(files zip.Files, key string, l layout) (string, error) {
 		}
 	}
 	for _, path := range paths {
-		if path == LayoutFileName || !strings.HasSuffix(path, ".json") {
+		if path == LayoutFilename || !strings.HasSuffix(path, ".json") {
 			continue
 		}
 		var body map[string]any
@@ -189,7 +188,7 @@ func CreatePanels(
 ) error {
 	var t tiling
 	if err := imex.Codec.Decode(layoutData, &t); err != nil {
-		return nil
+		t = tiling{}
 	}
 	// The slice only names panels, so a failed decode falls back to window keys.
 	var slice layoutSlice
@@ -208,7 +207,7 @@ func CreatePanels(
 			Project: &proj,
 		}
 		if err := writer.Create(ctx, &p); err != nil {
-			return errors.Wrap(err, LayoutFileName)
+			return errors.Wrap(err, LayoutFilename)
 		}
 	}
 	return nil

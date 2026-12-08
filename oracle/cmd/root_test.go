@@ -10,7 +10,7 @@
 package cmd_test
 
 import (
-	"io"
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,44 +21,21 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/oracle/check"
 	"github.com/synnaxlabs/oracle/cmd"
+	"github.com/synnaxlabs/oracle/paths"
 	. "github.com/synnaxlabs/oracle/testutil"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// capture returns a pipe to stand in for a standard stream and a function that
-// closes it and returns what was written to it.
-func capture() (*os.File, func() string) {
-	GinkgoHelper()
-	r, w := MustSucceed2(os.Pipe())
-	printed := make(chan []byte, 1)
-	go func() {
-		defer GinkgoRecover()
-		printed <- MustSucceed(io.ReadAll(r))
-	}()
-	return w, func() string {
-		GinkgoHelper()
-		Expect(w.Close()).To(Succeed())
-		var out []byte
-		Eventually(printed).Should(Receive(&out))
-		Expect(r.Close()).To(Succeed())
-		return string(out)
-	}
-}
-
-// run executes oracle with args and returns what it printed to stdout and stderr and
+// run executes Oracle with args and returns what it printed to stdout and stderr and
 // its exit code.
 func run(args ...string) (string, string, int) {
-	GinkgoHelper()
-	stdout, stderr := os.Stdout, os.Stderr
-	var readStdout, readStderr func() string
-	os.Stdout, readStdout = capture()
-	os.Stderr, readStderr = capture()
-	code := cmd.Execute(args)
-	os.Stdout, os.Stderr = stdout, stderr
-	return readStdout(), readStderr(), code
+	var stdout, stderr bytes.Buffer
+	code := cmd.Execute(args, &stdout, &stderr)
+	return stdout.String(), stderr.String(), code
 }
 
-// succeed runs oracle with args, expects exit code 0, and returns what it printed to
+// succeed runs Oracle with args, expects exit code 0, and returns what it printed to
 // stdout.
 func succeed(args ...string) string {
 	GinkgoHelper()
@@ -67,16 +44,16 @@ func succeed(args ...string) string {
 	return stdout
 }
 
-// fail runs oracle with args, expects exit code code, and returns what it printed to
+// fail runs Oracle with args, expects exit code 1, and returns what it printed to
 // stderr.
-func fail(code int, args ...string) string {
+func fail(args ...string) string {
 	GinkgoHelper()
-	stdout, stderr, actual := run(args...)
-	Expect(actual).To(Equal(code), stdout+stderr)
+	stdout, stderr, code := run(args...)
+	Expect(code).To(Equal(1), stdout+stderr)
 	return stderr
 }
 
-// failGate runs oracle check with args, expects the gate failure code, expects
+// failGate runs `oracle check` with args, expects the gate failure code, expects
 // nothing on stderr, and returns the report printed to stdout.
 func failGate(code int, args ...string) string {
 	GinkgoHelper()
@@ -115,7 +92,7 @@ func releaseMiniRepo(repoDir string) {
 	}
 }
 
-// setupMiniRepo creates a temp directory that looks like a minimal oracle repo:
+// setupMiniRepo creates a temp directory that looks like a minimal Oracle repo:
 //   - .git/ directory (so paths.RepoRoot finds it)
 //   - schemas/*.oracle files
 //
@@ -171,7 +148,7 @@ var _ = Describe("help", func() {
 	DescribeTable(
 		"Should print one error and exit with 1 for a usage error",
 		func(msg string, args ...string) {
-			Expect(fail(1, args...)).To(SatisfyAll(printOnce(msg), printOnce("✗")))
+			Expect(fail(args...)).To(SatisfyAll(printOnce(msg), printOnce("✗")))
 		},
 		Entry("an unknown subcommand",
 			`unknown command "nonexistent" for "oracle"`, "nonexistent"),
@@ -180,6 +157,28 @@ var _ = Describe("help", func() {
 		Entry("an extra argument",
 			`unknown command "extra" for "oracle surface"`, "surface", "extra"),
 	)
+})
+
+var errWrite = errors.New("write failed")
+
+type failWriter struct{}
+
+func (failWriter) Write([]byte) (int, error) { return 0, errWrite }
+
+var _ = Describe("output", Ordered, func() {
+	BeforeAll(func() {
+		ShouldNotLeakGoroutines()
+		_, cleanup := setupMiniRepo(map[string]string{
+			"user.oracle": "User struct {\n    key  uuid\n    name string\n}\n",
+		})
+		DeferCleanup(cleanup)
+	})
+
+	It("Should exit with 1 and print the error when a write to stdout fails", func() {
+		var stderr bytes.Buffer
+		Expect(cmd.Execute([]string{"fmt"}, failWriter{}, &stderr)).To(Equal(1))
+		Expect(stderr.String()).To(printOnce(errWrite.Error()))
+	})
 })
 
 var _ = Describe("check command", Ordered, func() {
@@ -213,7 +212,7 @@ var _ = Describe("commands with no schemas", Ordered, func() {
 
 	DescribeTable("Should print one error when no schema files exist",
 		func(command string) {
-			Expect(fail(1, command)).To(printOnce("no schema files found"))
+			Expect(fail(command)).To(printOnce("no schema files found"))
 		},
 		Entry("check", "check"),
 		Entry("fmt", "fmt"),
@@ -257,7 +256,7 @@ var _ = Describe("fmt command with nested schema folders", Ordered, func() {
 
 	It("discovers and flags unformatted schemas in subdirectories", func() {
 		Expect(
-			fail(1, "fmt", "--check"),
+			fail("fmt", "--check"),
 		).To(printOnce("file(s) need formatting"))
 	})
 
@@ -289,7 +288,7 @@ var _ = Describe("fmt command with explicit file arguments", Ordered, func() {
 
 	It("leaves files not named in the arguments untouched", func() {
 		Expect(
-			fail(1, "fmt", "--check", "schemas/x/other.oracle"),
+			fail("fmt", "--check", "schemas/x/other.oracle"),
 		).To(printOnce("file(s) need formatting"))
 	})
 })
@@ -307,7 +306,7 @@ var _ = Describe("fmt command discovery error", Ordered, func() {
 	})
 
 	It("propagates the recursive-discovery error when no arguments are given", func() {
-		Expect(fail(1, "fmt")).To(printOnce("walk schema directory"))
+		Expect(fail("fmt")).To(printOnce("walk schema directory"))
 	})
 })
 
@@ -321,7 +320,7 @@ var _ = Describe("fmt command argument error", Ordered, func() {
 	})
 
 	It("propagates the glob error for a malformed pattern argument", func() {
-		Expect(fail(1, "fmt", "schemas/[")).To(printOnce("invalid glob pattern"))
+		Expect(fail("fmt", "schemas/[")).To(printOnce("invalid glob pattern"))
 	})
 })
 
@@ -339,7 +338,7 @@ var _ = Describe("fmt command with unformatted schemas", Ordered, func() {
 	AfterAll(func() { cleanup() })
 
 	It("should fail check mode when schemas need formatting", func() {
-		Expect(fail(1, "fmt", "--check")).To(printOnce("1 file(s) need formatting"))
+		Expect(fail("fmt", "--check")).To(printOnce("1 file(s) need formatting"))
 	})
 })
 
@@ -359,7 +358,7 @@ var _ = Describe("migrate command with nested schema folders", Ordered, func() {
 	})
 
 	It("discovers schemas in subdirectories instead of failing the flat glob", func() {
-		Expect(fail(1, "migrate")).To(SatisfyAll(
+		Expect(fail("migrate")).To(SatisfyAll(
 			printOnce("name the resources to bump"),
 			Not(ContainSubstring("no schema files found")),
 		))
@@ -384,7 +383,9 @@ var _ = Describe("fmt command with file patterns", func() {
 
 	schema := func(name string) string {
 		GinkgoHelper()
-		return string(MustSucceed(os.ReadFile(filepath.Join(repoDir, "schemas", name))))
+		return string(
+			MustSucceed(paths.ReadFile(filepath.Join("schemas", name), repoDir)),
+		)
 	}
 
 	DescribeTable(
@@ -403,8 +404,15 @@ var _ = Describe("fmt command with file patterns", func() {
 	)
 
 	It("Should fail when no file matches a pattern", func() {
-		Expect(fail(1, "fmt", "nonexistent/*.xyz")).
+		Expect(fail("fmt", "nonexistent/*.xyz")).
 			To(printOnce("no schema files found"))
+	})
+
+	It("Should not format a file outside the repository", func() {
+		outside := filepath.Join(GinkgoT().TempDir(), "c.oracle")
+		Expect(os.WriteFile(outside, []byte(unformatted), 0o644)).To(Succeed())
+		Expect(fail("fmt", outside)).To(ContainSubstring("escapes"))
+		Expect(os.ReadFile(filepath.Clean(outside))).To(BeEquivalentTo(unformatted))
 	})
 })
 
@@ -445,6 +453,6 @@ var _ = Describe("check command with bad schema", Ordered, func() {
 	})
 
 	It("should print one error when surface cannot analyze the schemas", func() {
-		Expect(fail(1, "surface")).To(printOnce("analysis failed"))
+		Expect(fail("surface")).To(printOnce("analysis failed"))
 	})
 })

@@ -11,9 +11,11 @@ import itertools
 import json
 import socket
 import ssl
+import struct
 import threading
 import uuid
 import warnings
+from collections.abc import Callable, Generator
 from pathlib import Path
 
 import pytest
@@ -56,13 +58,13 @@ class TestConstruction:
 
 
 @pytest.fixture
-def unreachable_client() -> HTTPClient:
+def unreachable_client(host: str) -> HTTPClient:
     """A client whose endpoint is a closed local port."""
     with socket.socket() as sock:
-        sock.bind(("localhost", 0))
+        sock.bind((host, 0))
         port = sock.getsockname()[1]
     return HTTPClient(
-        url=URL(host="localhost", port=port),
+        url=URL(host=host, port=port),
         codec=JSONCodec(),
         registry=create_registry(),
     )
@@ -70,9 +72,10 @@ def unreachable_client() -> HTTPClient:
 
 class TestUnreachable:
     def test_send(self, unreachable_client: HTTPClient) -> None:
-        """Should raise Unreachable when a send cannot connect."""
-        with pytest.raises(freighter.Unreachable):
+        """Should raise Unreachable with the reason the connection failed."""
+        with pytest.raises(freighter.Unreachable) as exc:
             unreachable_client.send("/echo", Message(id=1, message="hello"), Message)
+        assert "Failed to establish a new connection" in str(exc.value)
 
     def test_upload(self, unreachable_client: HTTPClient, tmp_path: Path) -> None:
         """Should raise Unreachable when an upload cannot connect."""
@@ -80,6 +83,103 @@ class TestUnreachable:
         path.write_bytes(JSONCodec().encode(Message(id=1, message="hello")))
         with pytest.raises(freighter.Unreachable):
             unreachable_client.upload("/echo", path, Message)
+
+
+def _reset(conn: socket.socket) -> None:
+    """Closes conn with a TCP reset instead of an orderly shutdown."""
+    conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+
+
+def _hang(conn: socket.socket) -> None:
+    """Holds conn open until the client gives up and closes it. Reads every byte, as
+    a close with unread bytes would send a reset."""
+    while conn.recv(1 << 16):
+        pass
+
+
+@pytest.fixture
+def broken_server(host: str, request: pytest.FixtureRequest) -> Generator[URL]:
+    """A server that reads one request, then applies the parametrized behavior to its
+    connection instead of a response."""
+    behavior: Callable[[socket.socket], None] = request.param
+    listener = socket.create_server((host, 0))
+
+    def serve() -> None:
+        conn, _ = listener.accept()
+        with conn:
+            conn.recv(1 << 16)
+            behavior(conn)
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    yield URL(host=host, port=listener.getsockname()[1])
+    thread.join(5)
+    listener.close()
+
+
+class TestReadFailure:
+    @pytest.mark.parametrize(
+        ("broken_server", "error"),
+        [(_reset, freighter.Unreachable), (_hang, freighter.Timeout)],
+        indirect=["broken_server"],
+    )
+    def test_send(self, broken_server: URL, error: type[Exception]) -> None:
+        """Should raise Unreachable on a reset and Timeout when no response arrives
+        in time."""
+        client = HTTPClient(
+            url=broken_server,
+            codec=JSONCodec(),
+            registry=create_registry(),
+            timeout=0.2,
+        )
+        with pytest.raises(error):
+            client.send("/echo", Message(id=1, message="hello"), Message)
+
+
+@pytest.fixture
+def interrupting_server(host: str) -> Generator[tuple[URL, list[int]]]:
+    """A server that answers each request with an interrupted error. The list counts
+    the requests it receives."""
+    listener = socket.create_server((host, 0))
+    # A close does not wake a blocked accept on every OS, so the server polls a stop
+    # flag between accepts.
+    listener.settimeout(0.1)
+    stopped = threading.Event()
+    received: list[int] = []
+    body = json.dumps({"type": "freighter.interrupted", "data": "stopped"}).encode()
+    res = (
+        b"HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n"
+        + f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode()
+        + body
+    )
+
+    def serve() -> None:
+        while not stopped.is_set():
+            try:
+                conn, _ = listener.accept()
+            except TimeoutError:
+                continue
+            with conn:
+                conn.recv(1 << 16)
+                received.append(1)
+                conn.sendall(res)
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    yield URL(host=host, port=listener.getsockname()[1]), received
+    stopped.set()
+    thread.join(5)
+    listener.close()
+
+
+class TestInterrupted:
+    def test_send(self, interrupting_server: tuple[URL, list[int]]) -> None:
+        """Should raise Interrupted without resending the request."""
+        url, received = interrupting_server
+        client = HTTPClient(url=url, codec=JSONCodec(), registry=create_registry())
+        with pytest.raises(freighter.Interrupted, match="stopped"):
+            client.send("/echo", Message(id=1, message="hello"), Message)
+        assert len(received) == 1
 
 
 @pytest.mark.http

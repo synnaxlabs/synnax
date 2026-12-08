@@ -9,7 +9,10 @@
 
 package v1
 
-import "github.com/vmihailenco/msgpack/v5"
+import (
+	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/vmihailenco/msgpack/v5"
+)
 
 // DecodeMsgpack implements msgpack.CustomDecoder, supporting both legacy uppercase
 // Go field names and new lowercase msgpack tag names for backward compatibility.
@@ -19,7 +22,7 @@ func (p *Param) DecodeMsgpack(dec *msgpack.Decoder) error {
 	if err != nil {
 		return err
 	}
-	if err = msgpack.Unmarshal(raw, (*alias)(p)); err != nil {
+	if err = xmsgpack.Unmarshal(raw, (*alias)(p)); err != nil {
 		return err
 	}
 	if len(p.Name) == 0 {
@@ -28,7 +31,7 @@ func (p *Param) DecodeMsgpack(dec *msgpack.Decoder) error {
 			Type  Type
 			Value any
 		}
-		if err = msgpack.Unmarshal(raw, &legacy); err != nil {
+		if err = xmsgpack.Unmarshal(raw, &legacy); err != nil {
 			return err
 		}
 		p.Name = legacy.Name

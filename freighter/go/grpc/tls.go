@@ -26,15 +26,14 @@ import (
 // server. MuxCredentials extracts the underlying TLS connection from the cmux.MuxConn
 // and passes it the gRPC server through its ServerHandshake method.
 //
-// It's important to note that MuxTransport credentials does not perform any TLS
-// handshaking or certificate verification. It simply allows for a gRPC server to be run
-// securely behind a cmux multiplexer.
+// It's important to note that MuxCredentials does not perform any TLS handshaking or
+// certificate verification. It simply allows for a gRPC server to be run securely
+// behind a cmux multiplexer.
 //
 // It's also important to note that MuxCredentials should only be used for server
-// connections. Exec connections should use the standard TLS credentials.
+// connections. Client connections should use the standard TLS credentials.
 type MuxCredentials struct {
 	alamos.Instrumentation
-	ServerName string
 }
 
 var _ credentials.TransportCredentials = (*MuxCredentials)(nil)
@@ -89,14 +88,9 @@ func (c *MuxCredentials) Info() credentials.ProtocolInfo {
 
 // Clone implements grpc.TransportCredentials.
 func (c *MuxCredentials) Clone() credentials.TransportCredentials {
-	return &MuxCredentials{
-		Instrumentation: c.Instrumentation,
-		ServerName:      c.ServerName,
-	}
+	return &MuxCredentials{Instrumentation: c.Instrumentation}
 }
 
-// OverrideServerName implements grpc.TransportCredentials.
-func (c *MuxCredentials) OverrideServerName(override string) error {
-	c.ServerName = override
-	return nil
-}
+// OverrideServerName implements grpc.TransportCredentials. MuxCredentials serves
+// only, so it has no server name to override.
+func (*MuxCredentials) OverrideServerName(string) error { return nil }

@@ -27,10 +27,13 @@
 #include "absl/log/log.h"
 #include "open62541/plugin/accesscontrol_default.h"
 #include "open62541/plugin/certificategroup_default.h"
+#include "open62541/plugin/log_stdout.h"
 #include "open62541/server.h"
 #include "open62541/server_config_default.h"
 
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
+#include "x/cpp/x509/x509.h"
 
 #include "driver/opcua/certificate/certificate.h"
 #include "driver/opcua/types/types.h"
@@ -47,7 +50,6 @@ struct TestNode {
     std::string description;
     bool return_invalid_data = false;
 
-    // Constructor
     TestNode(
         std::int32_t ns,
         std::string node_id,
@@ -65,10 +67,8 @@ struct TestNode {
         UA_Variant_copy(&initial_value, &this->initial_value);
     }
 
-    // Destructor - clean up the variant
     ~TestNode() { UA_Variant_clear(&initial_value); }
 
-    // Copy constructor
     TestNode(const TestNode &other):
         ns(other.ns),
         node_id(other.node_id),
@@ -79,7 +79,6 @@ struct TestNode {
         UA_Variant_copy(&other.initial_value, &initial_value);
     }
 
-    // Copy assignment operator
     TestNode &operator=(const TestNode &other) {
         if (this != &other) {
             ns = other.ns;
@@ -93,7 +92,6 @@ struct TestNode {
         return *this;
     }
 
-    // Move constructor
     TestNode(TestNode &&other) noexcept:
         ns(other.ns),
         node_id(std::move(other.node_id)),
@@ -104,7 +102,6 @@ struct TestNode {
         UA_Variant_init(&other.initial_value);
     }
 
-    // Move assignment operator
     TestNode &operator=(TestNode &&other) noexcept {
         if (this != &other) {
             ns = other.ns;
@@ -320,14 +317,20 @@ create_server_identity(const x::telem::TimeSpan validity = x::telem::DAY) {
 
 struct ServerConfig {
     std::vector<TestNode> test_nodes;
-    std::uint16_t port = 4840; // Default OPC UA port
+    /// @brief the address that the server listens on. Empty listens on every
+    /// interface, where each address family gets its own port when port is 0.
+    std::string host = "127.0.0.1";
+    /// @brief the port that the server listens on. 0 binds a free port, which the
+    /// server keeps across restarts. A restart fails if another socket took the port
+    /// while the server was down.
+    std::uint16_t port = 0;
     std::uint16_t max_sessions = 0; // 0 = unlimited (open62541 default)
     /// @brief the certificate and key that the server presents. Without one, the
     /// server offers only the None security policy.
     std::optional<certificate::Identity> identity;
     /// @brief the client certificates that the server trusts. Empty trusts every
     /// client.
-    std::vector<certificate::Certificate> trusted_clients;
+    std::vector<x::x509::Certificate> trusted_clients;
     /// @brief the namespace URIs that the server adds after its own, in order. The
     /// first gets index 2.
     std::vector<std::string> namespaces;
@@ -360,8 +363,11 @@ struct ServerConfig {
     /// @brief the usernames and passwords that the server accepts besides anonymous
     /// logins. The server accepts a password only on an encrypted channel.
     std::vector<std::pair<std::string, std::string>> users;
+    /// @brief whether the server refuses anonymous logins.
+    bool anonymous_disabled = false;
 
-    // Create default test nodes for comprehensive testing
+    /// @brief returns a configuration with a scalar test node for a boolean, a GUID,
+    /// and each numeric type except Byte, plus a double array node.
     static ServerConfig create_default() {
         ServerConfig cfg;
 
@@ -382,57 +388,47 @@ struct ServerConfig {
             {0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC, 0xDE, 0xF0}
         };
 
-        // Boolean node
         UA_Variant bool_val;
         UA_Variant_init(&bool_val);
         UA_Variant_setScalarCopy(&bool_val, &bool_data, &UA_TYPES[UA_TYPES_BOOLEAN]);
 
-        // uint16 node
         UA_Variant uint16_val;
         UA_Variant_init(&uint16_val);
         UA_Variant_setScalarCopy(&uint16_val, &uint16_data, &UA_TYPES[UA_TYPES_UINT16]);
 
-        // uint32 node
         UA_Variant uint32_val;
         UA_Variant_init(&uint32_val);
         UA_Variant_setScalarCopy(&uint32_val, &uint32_data, &UA_TYPES[UA_TYPES_UINT32]);
 
-        // uint64 node
         UA_Variant uint64_val;
         UA_Variant_init(&uint64_val);
         UA_Variant_setScalarCopy(&uint64_val, &uint64_data, &UA_TYPES[UA_TYPES_UINT64]);
 
-        // int8 node (using SByte in OPC UA)
+        // OPC UA has no Int8. SByte is the signed 8-bit type.
         UA_Variant int8_val;
         UA_Variant_init(&int8_val);
         UA_Variant_setScalarCopy(&int8_val, &int8_data, &UA_TYPES[UA_TYPES_SBYTE]);
 
-        // int16 node
         UA_Variant int16_val;
         UA_Variant_init(&int16_val);
         UA_Variant_setScalarCopy(&int16_val, &int16_data, &UA_TYPES[UA_TYPES_INT16]);
 
-        // int32 node
         UA_Variant int32_val;
         UA_Variant_init(&int32_val);
         UA_Variant_setScalarCopy(&int32_val, &int32_data, &UA_TYPES[UA_TYPES_INT32]);
 
-        // int64 node
         UA_Variant int64_val;
         UA_Variant_init(&int64_val);
         UA_Variant_setScalarCopy(&int64_val, &int64_data, &UA_TYPES[UA_TYPES_INT64]);
 
-        // float node
         UA_Variant float_val;
         UA_Variant_init(&float_val);
         UA_Variant_setScalarCopy(&float_val, &float_data, &UA_TYPES[UA_TYPES_FLOAT]);
 
-        // double node
         UA_Variant double_val;
         UA_Variant_init(&double_val);
         UA_Variant_setScalarCopy(&double_val, &double_data, &UA_TYPES[UA_TYPES_DOUBLE]);
 
-        // double array node
         UA_Double double_array_data[DOUBLE_ARRAY_SIZE] = {1.0, 2.0, 3.0, 4.0, 5.0};
         UA_Variant double_array_val;
         UA_Variant_init(&double_array_val);
@@ -443,7 +439,6 @@ struct ServerConfig {
             &UA_TYPES[UA_TYPES_DOUBLE]
         );
 
-        // guid node
         UA_Variant guid_val;
         UA_Variant_init(&guid_val);
         UA_Variant_setScalarCopy(&guid_val, &guid_data, &UA_TYPES[UA_TYPES_GUID]);
@@ -487,7 +482,7 @@ struct ServerConfig {
             {1, "TestGuid", &UA_TYPES[UA_TYPES_GUID], guid_val, "Test GUID Node"},
         };
 
-        // Clean up the local variants - TestNode constructor copies them
+        // The TestNode constructor copies each variant, so clear the local copies.
         UA_Variant_clear(&bool_val);
         UA_Variant_clear(&uint16_val);
         UA_Variant_clear(&uint32_val);
@@ -504,8 +499,8 @@ struct ServerConfig {
         return cfg;
     }
 
-    // Create a configuration with nodes that return invalid/null data for testing error
-    // handling
+    /// @brief returns a configuration whose nodes return invalid or null data, to test
+    /// error handling.
     static ServerConfig create_with_invalid_data() {
         ServerConfig cfg;
 
@@ -612,19 +607,24 @@ public:
         thread = std::thread(&Server::run, this);
     }
 
-    /// @brief blocks until the server is ready to accept connections or timeout
-    /// expires.
-    /// @param timeout maximum time to wait for server readiness.
-    /// @return true if server is ready, false if timeout expired.
-    [[nodiscard]] bool wait_until_ready(
-        std::chrono::milliseconds timeout = std::chrono::milliseconds(5000)
-    ) const {
-        const auto start = std::chrono::steady_clock::now();
-        while (!ready.load() && running.load()) {
-            if (std::chrono::steady_clock::now() - start >= timeout) return false;
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        }
-        return ready.load();
+    /// @brief blocks until the server accepts connections or fails to start.
+    /// @return true if the server is ready, false if it failed to start.
+    [[nodiscard]] bool wait_until_ready() const {
+        std::unique_lock lock(this->state_mu);
+        this->state_cv.wait(lock, [this] { return this->ready || this->exited; });
+        return this->ready;
+    }
+
+    /// @brief returns the port that the server listens on. Valid after
+    /// wait_until_ready.
+    [[nodiscard]] std::uint16_t port() const {
+        std::lock_guard lock(this->state_mu);
+        return this->cfg.port;
+    }
+
+    /// @brief returns the opc.tcp URL of the server. Valid after wait_until_ready.
+    [[nodiscard]] std::string endpoint() const {
+        return "opc.tcp://" + this->cfg.host + ":" + std::to_string(this->port());
     }
 
     void stop() {
@@ -653,7 +653,6 @@ private:
     static void add_node(UA_Server *server, const TestNode &node) {
         UA_VariableAttributes attr = UA_VariableAttributes_default;
 
-        // Set the variant as the value to be exposed by the server
         attr.value = node.initial_value;
         if (node.data_type != nullptr) attr.dataType = node.data_type->typeId;
         auto length = static_cast<UA_UInt32>(node.initial_value.arrayLength);
@@ -665,7 +664,6 @@ private:
             attr.arrayDimensions = &length;
         }
 
-        // Set access level to allow reading and writing
         attr.accessLevel = UA_ACCESSLEVELMASK_READ | UA_ACCESSLEVELMASK_WRITE;
 
         driver::opcua::types::LocalizedText description(
@@ -904,15 +902,38 @@ private:
 public:
     void run() {
         serve();
-        exited = true;
+        {
+            std::lock_guard lock(this->state_mu);
+            exited = true;
+        }
+        this->state_cv.notify_all();
     }
 
 private:
     std::atomic<bool> exited{false};
+    /// @brief guards the ready and exited transitions that wait_until_ready waits on.
+    mutable std::mutex state_mu;
+    mutable std::condition_variable state_cv;
     /// @brief guards loop, which stop() cancels from another thread.
     std::mutex loop_mu;
     /// @brief the running server's event loop, or nullptr when there is none.
     UA_EventLoop *loop = nullptr;
+
+    /// @brief returns the port of the first discovery URL with a port, which is the
+    /// port the server bound.
+    static std::uint16_t bound_port(const UA_ServerConfig &config) {
+        const auto &desc = config.applicationDescription;
+        for (size_t i = 0; i < desc.discoveryUrlsSize; ++i) {
+            UA_String host = UA_STRING_NULL;
+            UA_UInt16 port = 0;
+            UA_String path = UA_STRING_NULL;
+            if (UA_parseEndpointUrl(&desc.discoveryUrls[i], &host, &port, &path) ==
+                    UA_STATUSCODE_GOOD &&
+                port != 0)
+                return port;
+        }
+        return 0;
+    }
 
     void cancel_loop() {
         std::lock_guard lock(this->loop_mu);
@@ -920,7 +941,17 @@ private:
     }
 
     void serve() {
-        UA_Server *server = UA_Server_new();
+        UA_ServerConfig initial{};
+        // Info logs push test output past the Bazel limit, which hides failures.
+        initial.logging = UA_Log_Stdout_new(UA_LOGLEVEL_WARNING);
+        if (const auto status = UA_ServerConfig_setDefault(&initial);
+            status != UA_STATUSCODE_GOOD) {
+            LOG(WARNING) << "Mock OPC UA server failed to configure: "
+                         << UA_StatusCode_name(status);
+            UA_ServerConfig_clear(&initial);
+            return;
+        }
+        UA_Server *server = UA_Server_newWithConfig(&initial);
         auto *server_config = UA_Server_getConfig(server);
         if (cfg.identity.has_value()) {
             const auto bytes = [](const std::string &data) {
@@ -963,6 +994,15 @@ private:
             UA_String_clear(&uri);
             uri = UA_STRING_ALLOC(SERVER_APPLICATION_URI.c_str());
         }
+        const auto url = "opc.tcp://" + cfg.host + ":" + std::to_string(cfg.port);
+        UA_Array_delete(
+            server_config->serverUrls,
+            server_config->serverUrlsSize,
+            &UA_TYPES[UA_TYPES_STRING]
+        );
+        server_config->serverUrls = UA_String_new();
+        *server_config->serverUrls = UA_STRING_ALLOC(url.c_str());
+        server_config->serverUrlsSize = 1;
         server_config->maxSessionTimeout = 3600000;
         if (cfg.max_sessions > 0) server_config->maxSessions = cfg.max_sessions;
         server_config->maxNodesPerRead = cfg.max_nodes_per_read;
@@ -1005,7 +1045,7 @@ private:
             add_broken_node(server, structures.broken(), *cfg.broken);
         if (cfg.sensor.has_value())
             add_sensor_node(server, structures.sensor(), *cfg.sensor);
-        if (!cfg.users.empty()) {
+        if (!cfg.users.empty() || cfg.anonymous_disabled) {
             std::vector<UA_UsernamePasswordLogin> logins;
             logins.reserve(cfg.users.size());
             for (const auto &[username, password]: cfg.users)
@@ -1015,7 +1055,7 @@ private:
                 });
             UA_AccessControl_default(
                 server_config,
-                true,
+                !cfg.anonymous_disabled,
                 nullptr,
                 logins.size(),
                 logins.data()
@@ -1036,11 +1076,23 @@ private:
             return;
         }
 
+        const auto port = bound_port(*server_config);
+        if (port == 0) {
+            LOG(WARNING) << "Mock OPC UA server did not bind a port";
+            UA_Server_run_shutdown(server);
+            UA_Server_delete(server);
+            return;
+        }
         {
             std::lock_guard lock(loop_mu);
             loop = server_config->eventLoop;
         }
-        ready = true;
+        {
+            std::lock_guard lock(this->state_mu);
+            this->cfg.port = port;
+            ready = true;
+        }
+        this->state_cv.notify_all();
 
         while (running.load()) {
             if (const auto delay = probe_delay.load(); delay.nanoseconds() > 0)

@@ -10,10 +10,11 @@
 import { license, type Synnax as Client } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { act, render, screen } from "@testing-library/react";
-import { type FC } from "react";
+import type { FC } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { License } from "@/platform/license";
+import { TEST_URL } from "@/platform/portal/testutil";
 import { Session } from "@/session";
 import { createConsoleWrapper, createTestClientWithGrants } from "@/testutil";
 
@@ -66,7 +67,7 @@ describe("License", () => {
       render(<License.Details />, { wrapper });
       expect(await screen.findByText("Logged in as someone@example.com")).toBeTruthy();
       expect(screen.getByText("Manage in your account").closest("a")?.href).toBe(
-        License.ACCOUNT_URL,
+        `${TEST_URL}/`,
       );
       await act(async () => {});
       expect(retrieve).not.toHaveBeenCalled();
@@ -78,10 +79,37 @@ describe("License", () => {
       const { license: lic } = await client.license.retrieve();
       if (lic == null) throw new Error("test Core has no license");
       await renderLicense(License.Summary);
-      const term = License.describeTerm(lic).toLowerCase();
+      const term = License.describeTerm(lic).replace(/^./, (c) => c.toLowerCase());
       expect(
         await screen.findByText(`${License.editionLabel(lic)} license, ${term}`),
       ).toBeTruthy();
+    });
+
+    it("should keep the case of the month in the term", async () => {
+      const info = await client.license.retrieve();
+      if (info.license == null) throw new Error("test Core has no license");
+      const dated = createTestClient();
+      vi.spyOn(dated.license, "retrieve").mockResolvedValue({
+        ...info,
+        state: "ok",
+        license: { ...info.license, exp: 1_803_859_200, maxVersion: undefined },
+      });
+      await renderLicense(License.Summary, dated);
+      const edition = License.editionLabel(info.license);
+      expect(
+        await screen.findByText(`${edition} license, expires Mar 1, 2027`),
+      ).toBeTruthy();
+    });
+
+    it("should show the state of a license that is not valid", async () => {
+      const info = await client.license.retrieve();
+      const expired = createTestClient();
+      vi.spyOn(expired.license, "retrieve").mockResolvedValue({
+        ...info,
+        state: "expired",
+      });
+      await renderLicense(License.Summary, expired);
+      expect(await screen.findByText(license.STATE_MESSAGES.expired)).toBeTruthy();
     });
   });
 

@@ -8,7 +8,13 @@
 #  included in the file licenses/APL.txt.
 
 from x.control import Authority, CrudeAuthority, Subject
+from x.telem.alignment import Alignment, CrudeAlignment
+from x.telem.bounds import Bounds
 from x.telem.clock_skew import ClockSkewCalculator
+from x.telem.code import code_of, data_type_of
+from x.telem.data_type import JSON_SAMPLE_TYPES, CrudeDataType, DataType
+from x.telem.density import CrudeDensity, Density
+from x.telem.rate import CrudeRate, Rate
 from x.telem.series import (
     CrudeSample,
     CrudeSeries,
@@ -17,34 +23,33 @@ from x.telem.series import (
     Series,
     TypedCrudeSeries,
     elapsed_seconds,
+    is_crude_series,
     to_float,
     to_int,
 )
-from x.telem.telem import (
-    Alignment,
-    Bounds,
-    CrudeAlignment,
-    CrudeDataType,
-    CrudeDensity,
-    CrudeRate,
-    CrudeSize,
+from x.telem.size import CrudeSize, Size
+from x.telem.time_range import TimeRange
+from x.telem.time_span import (
     CrudeTimeSpan,
-    CrudeTimeStamp,
-    DataType,
-    Density,
-    Rate,
-    Size,
-    TimeRange,
     TimeSpan,
     TimeSpanUnits,
-    TimeStamp,
     convert_time_units,
+)
+from x.telem.timestamp import (
+    CrudeTimeStamp,
+    CrudeTimestamp,
+    TimeStamp,
+    Timestamp,
     seconds_linspace,
 )
 from x.telem.types_gen import (
     Aggregation,
+    DataTypeCode,
+    DataTypeName,
     DynamicWindow,
+    FixedWidthDataType,
     LimitReduction,
+    NumericDataType,
     Reduction,
     StaticWindow,
     StrideReduction,
@@ -54,6 +59,7 @@ from x.telem.types_gen import (
 )
 
 __all__ = [
+    "JSON_SAMPLE_TYPES",
     "Aggregation",
     "Alignment",
     "Authority",
@@ -69,11 +75,16 @@ __all__ = [
     "CrudeSize",
     "CrudeTimeSpan",
     "CrudeTimeStamp",
+    "CrudeTimestamp",
     "DataType",
+    "DataTypeCode",
+    "DataTypeName",
     "Density",
     "DynamicWindow",
+    "FixedWidthDataType",
     "LimitReduction",
     "MultiSeries",
+    "NumericDataType",
     "Rate",
     "Reduction",
     "SampleValue",
@@ -87,11 +98,15 @@ __all__ = [
     "TimeSpanUnits",
     "TimeStamp",
     "TimeZone",
+    "Timestamp",
     "TimestampFormat",
     "TypedCrudeSeries",
     "Window",
+    "code_of",
     "convert_time_units",
+    "data_type_of",
     "elapsed_seconds",
+    "is_crude_series",
     "seconds_linspace",
     "to_float",
     "to_int",

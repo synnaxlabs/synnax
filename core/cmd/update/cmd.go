@@ -20,7 +20,9 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	"github.com/synnaxlabs/synnax/cmd/duration"
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
+	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/release"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -56,48 +58,63 @@ func NewCmd(cfg release.Config) *cobra.Command {
 		Example: "sudo synnax update 0.61.0\n" +
 			"sudo synnax update --file ./synnax-v0.61.0-linux",
 		Args: cobra.MaximumNArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			file, err := cmd.Flags().GetString(flagFile)
-			if err != nil {
-				return err
-			}
-			timeout, err := cmd.Flags().GetDuration(flagTimeout)
-			if err != nil {
-				return err
-			}
-			ctx, w := cmd.Context(), cmd.OutOrStdout()
-			switch {
-			case len(args) == 1 && file != "":
-				return errors.Mark(
-					errors.New("Give a version or --file, not both."),
-					validate.ErrValidation,
-				)
-			case len(args) == 1:
-				cmd.SilenceUsage = true
-				return fromRelease(ctx, w, cfg, args[0], timeout)
-			case file != "":
-				cmd.SilenceUsage = true
-				return fromFile(ctx, w, file, timeout)
-			default:
-				return cmd.Help()
-			}
-		},
+		RunE: runUpdate(cfg),
 	}
 	group.Flags().String(flagFile, "", "Path of the Core binary to update to")
-	group.Flags().Duration(
+	duration.AddFlag(
+		group.Flags(),
 		flagTimeout,
 		10*time.Minute,
 		"How long to wait for the new Core service to commit the update",
 	)
+	group.AddCommand(newUndoCmd(), newHistoryCmd(), newRetryCmd())
+	return group
+}
+
+// runUpdate returns the RunE of the update command, which downloads releases as cfg
+// sets.
+func runUpdate(cfg release.Config) func(*cobra.Command, []string) error {
+	return func(cmd *cobra.Command, args []string) error {
+		file, err := cmd.Flags().GetString(flagFile)
+		if err != nil {
+			return err
+		}
+		timeout, err := duration.Parse(cmd.Flags().Lookup(flagTimeout).Value.String())
+		if err != nil {
+			return err
+		}
+		ctx, w := cmd.Context(), cmd.OutOrStdout()
+		switch {
+		case len(args) == 1 && file != "":
+			return errors.Mark(
+				errors.New("Give a version or --file, not both."),
+				validate.ErrValidation,
+			)
+		case len(args) == 1:
+			cmd.SilenceUsage = true
+			return fromRelease(ctx, w, cfg, args[0], timeout)
+		case file != "":
+			cmd.SilenceUsage = true
+			return fromFile(ctx, w, file, timeout)
+		default:
+			return cmd.Help()
+		}
+	}
+}
+
+// newUndoCmd returns the command that undoes an update.
+func newUndoCmd() *cobra.Command {
 	undoCmd := &cobra.Command{
 		Use:   "undo [backup]",
 		Short: "Undo the last update, or go back to an older backup",
 		Long: "Puts back the metadata of the newest backup, or of the named one, " +
 			"and prints the Core version to run on the data. Stop the Core first. " +
-			"Telemetry stays, but the telemetry of channels created after the " +
-			"backup moves to an orphaned directory in the backups directory. When " +
-			"the binary that synnax update replaced is the Core version to run, the " +
-			"command puts it back.",
+			"When an earlier undo stopped before it finished, an undo with no name " +
+			"finishes that undo instead, so it can put back an older backup and " +
+			"print an older Core version. Telemetry stays, but the telemetry of " +
+			"channels created after the backup moves to an orphaned directory in " +
+			"the backups directory. When the binary that synnax update replaced is " +
+			"the Core version to run, the command puts it back.",
 		Example: "synnax update undo --data /mnt/ssd1\n" +
 			"synnax update undo 1793000000-0.60.1 --data /mnt/ssd1",
 		Args:    cobra.MaximumNArgs(1),
@@ -106,7 +123,6 @@ func NewCmd(cfg release.Config) *cobra.Command {
 			cmd.SilenceUsage = true
 			start.DisablePermissionBits()
 			ins := instrumentation.Configure()
-			defer instrumentation.Cleanup(cmd.Context(), ins)
 			backups, dir, err := openBackups(ins)
 			if err != nil {
 				return err
@@ -114,6 +130,12 @@ func NewCmd(cfg release.Config) *cobra.Command {
 			return undo(cmd.Context(), cmd.OutOrStdout(), backups, dir, args)
 		},
 	}
+	addFlags(undoCmd)
+	return undoCmd
+}
+
+// newRetryCmd returns the command that allows a failed update to run again.
+func newRetryCmd() *cobra.Command {
 	retryCmd := &cobra.Command{
 		Use:   "retry",
 		Short: "Allow a failed update to run again",
@@ -126,7 +148,6 @@ func NewCmd(cfg release.Config) *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cmd.SilenceUsage = true
 			ins := instrumentation.Configure()
-			defer instrumentation.Cleanup(cmd.Context(), ins)
 			backups, _, err := openBackups(ins)
 			if err != nil {
 				return err
@@ -141,6 +162,12 @@ func NewCmd(cfg release.Config) *cobra.Command {
 			))
 		},
 	}
+	addFlags(retryCmd)
+	return retryCmd
+}
+
+// newHistoryCmd returns the command that lists the metadata backups.
+func newHistoryCmd() *cobra.Command {
 	historyCmd := &cobra.Command{
 		Use:     "history",
 		Short:   "List the backups that can undo an update",
@@ -151,7 +178,6 @@ func NewCmd(cfg release.Config) *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cmd.SilenceUsage = true
 			ins := instrumentation.Configure()
-			defer instrumentation.Cleanup(cmd.Context(), ins)
 			backups, _, err := openBackups(ins)
 			if err != nil {
 				return err
@@ -159,11 +185,8 @@ func NewCmd(cfg release.Config) *cobra.Command {
 			return history(cmd.OutOrStdout(), backups)
 		},
 	}
-	addFlags(undoCmd)
 	addFlags(historyCmd)
-	addFlags(retryCmd)
-	group.AddCommand(undoCmd, historyCmd, retryCmd)
-	return group
+	return historyCmd
 }
 
 func bindFlags(cmd *cobra.Command, _ []string) error {
@@ -194,7 +217,7 @@ func undo(
 	} else if err != nil {
 		return err
 	}
-	if err = matchOwner(dir); err != nil {
+	if err = service.MatchOwner(dir); err != nil {
 		return errors.Wrap(err, "failed to give the restored files to the data owner")
 	}
 	lines := []string{fmt.Sprintf("Restored backup %s.", res.Backup.Name)}

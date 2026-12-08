@@ -23,8 +23,10 @@ METHOD_PASSWORD: Literal["password"] = "password"
 
 METHOD_API_KEY: Literal["api_key"] = "api_key"
 
+METHOD_OIDC: Literal["oidc"] = "oidc"
 
-Method = Literal["password", "api_key"]
+
+Method = Literal["password", "api_key", "oidc"]
 
 SessionKey: TypeAlias = UUID
 
@@ -37,8 +39,8 @@ class Credentials(BaseModel):
         password: Is the plaintext password. It is never stored.
     """
 
-    username: str
-    password: str
+    username: str = Field(min_length=1)
+    password: str = Field(min_length=1)
 
 
 class APIKeyCredentials(BaseModel):
@@ -48,7 +50,24 @@ class APIKeyCredentials(BaseModel):
         key: Is the full API key, as it was shown at creation.
     """
 
-    key: str
+    key: str = Field(min_length=1)
+
+
+class OIDCCredentials(BaseModel):
+    """Is an OpenID Connect authorization code presented at login. The Core exchanges it
+    with the provider.
+
+    Attributes:
+        provider: Is the name of the provider in the Core's settings.
+        code: Is the authorization code the provider returned.
+        verifier: Is the PKCE code verifier that matches the login request.
+        redirect_uri: Is the redirect URI the login request used.
+    """
+
+    provider: str = Field(min_length=1)
+    code: str = Field(min_length=1)
+    verifier: str = Field(min_length=1)
+    redirect_uri: str = Field(min_length=1)
 
 
 class Session(BaseModel):
@@ -66,7 +85,7 @@ class Session(BaseModel):
     key: SessionKey = Field(default_factory=uuid4)
     subject: resource.ID
     credential: UUID
-    last_active: telem.TimeStamp = Field(
+    last_active: telem.Timestamp = Field(
         ge=-9223372036854775808, le=9223372036854775807
     )
 
@@ -87,9 +106,15 @@ class APIKeyProof(APIKeyCredentials):
     method: Literal["api_key"] = "api_key"
 
 
+class OIDCProof(OIDCCredentials):
+    """Proves an OpenID Connect provider account."""
+
+    method: Literal["oidc"] = "oidc"
+
+
 # Is what a subject presents to log in. The method selects the authenticator that
 # checks it.
 Proof = Annotated[
-    PasswordProof | APIKeyProof,
+    PasswordProof | APIKeyProof | OIDCProof,
     Field(discriminator="method"),
 ]

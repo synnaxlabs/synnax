@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package types is the Oracle plugin that generates Protocol Buffers message
+// definitions from schemas. Other plugins convert between these messages and the native
+// types of each language.
 package types
 
 import (
@@ -43,12 +46,12 @@ var primitiveMapper = pbprimitives.Mapper()
 type Plugin struct{ Options Options }
 
 type Options struct {
-	FileNamePattern string
+	FilenamePattern string
 }
 
 func DefaultOptions() Options {
 	return Options{
-		FileNamePattern: "types.gen.proto",
+		FilenamePattern: "types.gen.proto",
 	}
 }
 
@@ -85,26 +88,39 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		return nil, err
 	}
 
-	pbPathFunc := func(typ resolution.Type, table *resolution.Table) string {
-		return enum.FindPBOutputPath(typ, table)
+	if err := p.generateStructFiles(
+		req,
+		resp,
+		structCollector,
+		unionCollector,
+	); err != nil {
+		return nil, err
 	}
-	err := structCollector.ForEach(
+	if err := p.generateEnumFiles(req, resp, structCollector); err != nil {
+		return nil, err
+	}
+	if err := p.generateUnionFiles(req, resp, unionCollector); err != nil {
+		return nil, err
+	}
+	return resp, nil
+}
+
+// generateStructFiles adds a file to resp for each output path that holds structs, with
+// the enums they reference and the unions at the same path. It removes those unions
+// from unionCollector.
+func (p *Plugin) generateStructFiles(
+	req *plugin.Request,
+	resp *plugin.Response,
+	structCollector *framework.Collector,
+	unionCollector *framework.Collector,
+) error {
+	return structCollector.ForEach(
 		func(outputPath string, structs []resolution.Type) error {
 			namespace := ""
 			if len(structs) > 0 {
 				namespace = structs[0].Namespace
 			}
-			enums := enum.CollectReferenced(structs, req.Resolutions)
-			enums = framework.MergeTypes(
-				enums,
-				enum.CollectNamespaceEnums(
-					namespace,
-					outputPath,
-					req.Resolutions,
-					"pb",
-					pbPathFunc,
-				),
-			)
+			enums := collectEnums(structs, namespace, outputPath, req.Resolutions)
 			var unions []resolution.Type
 			if unionCollector.Has(outputPath) {
 				unions = unionCollector.Remove(outputPath)
@@ -112,115 +128,108 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			if !hasEmittableType(structs, enums, unions) {
 				return nil
 			}
-			content, err := p.generateFile(
-				outputPath,
-				structs,
-				enums,
-				unions,
-				req.Resolutions,
-				req.RepoRoot,
-			)
-			if err != nil {
-				return errors.Wrapf(err, "failed to generate %s", outputPath)
-			}
-			filename := namespace + ".proto"
-			resp.Files = append(resp.Files, plugin.File{
-				Path:    fmt.Sprintf("%s/%s", outputPath, filename),
-				Content: content,
-			})
-			return nil
+			return p.addFile(req, resp, outputPath, namespace, structs, enums, unions)
 		},
 	)
-	if err != nil {
-		return nil, err
-	}
+}
 
-	// Emit pb output for schemas that opt into @pb but contain only enums
-	// (no structs). Cross-namespace fields that reference these enums rely
-	// on the foreign translator existing; without this pass the schema
-	// silently produces nothing and the dependent schema fails to compile.
+// generateEnumFiles adds a file to resp for each output path of a schema that holds
+// only enums and opts into pb output. Cross-namespace fields that reference these enums
+// need the foreign translator to exist.
+func (p *Plugin) generateEnumFiles(
+	req *plugin.Request,
+	resp *plugin.Response,
+	structCollector *framework.Collector,
+) error {
 	enumCollector := framework.NewCollector("pb", req).
 		WithPathFunc(func(typ resolution.Type) string {
 			return enum.FindPBOutputPath(typ, req.Resolutions)
 		}).
 		WithSkipFunc(nil)
 	if err := enumCollector.AddAll(req.Resolutions.EnumTypes()); err != nil {
-		return nil, err
+		return err
 	}
-	err = enumCollector.ForEach(func(outputPath string, enums []resolution.Type) error {
-		if structCollector.Has(outputPath) {
-			return nil
-		}
-		var kept []resolution.Type
-		for _, e := range enums {
-			if !omit.IsSkipped(e, "pb") {
-				kept = append(kept, e)
+	return enumCollector.ForEach(
+		func(outputPath string, enums []resolution.Type) error {
+			if structCollector.Has(outputPath) {
+				return nil
 			}
-		}
-		if len(kept) == 0 {
-			return nil
-		}
-		namespace := kept[0].Namespace
-		content, err := p.generateFile(
-			outputPath,
-			nil,
-			kept,
-			nil,
-			req.Resolutions,
-			req.RepoRoot,
-		)
-		if err != nil {
-			return errors.Wrapf(err, "failed to generate %s", outputPath)
-		}
-		filename := namespace + ".proto"
-		resp.Files = append(resp.Files, plugin.File{
-			Path:    fmt.Sprintf("%s/%s", outputPath, filename),
-			Content: content,
-		})
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	err = unionCollector.ForEach(
-		func(outputPath string, unions []resolution.Type) error {
-			namespace := unions[0].Namespace
-			enums := enum.CollectReferenced(unions, req.Resolutions)
-			enums = framework.MergeTypes(
-				enums,
-				enum.CollectNamespaceEnums(
-					namespace,
-					outputPath,
-					req.Resolutions,
-					"pb",
-					pbPathFunc,
-				),
-			)
-			content, err := p.generateFile(
-				outputPath,
-				nil,
-				enums,
-				unions,
-				req.Resolutions,
-				req.RepoRoot,
-			)
-			if err != nil {
-				return errors.Wrapf(err, "failed to generate %s", outputPath)
+			var kept []resolution.Type
+			for _, e := range enums {
+				if !omit.IsSkipped(e, "pb") {
+					kept = append(kept, e)
+				}
 			}
-			filename := namespace + ".proto"
-			resp.Files = append(resp.Files, plugin.File{
-				Path:    fmt.Sprintf("%s/%s", outputPath, filename),
-				Content: content,
-			})
-			return nil
+			if len(kept) == 0 {
+				return nil
+			}
+			return p.addFile(req, resp, outputPath, kept[0].Namespace, nil, kept, nil)
 		},
 	)
-	if err != nil {
-		return nil, err
-	}
+}
 
-	return resp, nil
+// generateUnionFiles adds a file to resp for each output path left in unionCollector,
+// along with the enums its unions reference.
+func (p *Plugin) generateUnionFiles(
+	req *plugin.Request,
+	resp *plugin.Response,
+	unionCollector *framework.Collector,
+) error {
+	return unionCollector.ForEach(
+		func(outputPath string, unions []resolution.Type) error {
+			namespace := unions[0].Namespace
+			enums := collectEnums(unions, namespace, outputPath, req.Resolutions)
+			return p.addFile(req, resp, outputPath, namespace, nil, enums, unions)
+		},
+	)
+}
+
+// collectEnums returns the enums that types reference, merged with the enums of
+// namespace that generate at outputPath.
+func collectEnums(
+	types []resolution.Type,
+	namespace string,
+	outputPath string,
+	table *resolution.Table,
+) []resolution.Type {
+	return framework.MergeTypes(
+		enum.CollectReferenced(types, table),
+		enum.CollectNamespaceEnums(
+			namespace,
+			outputPath,
+			table,
+			"pb",
+			enum.FindPBOutputPath,
+		),
+	)
+}
+
+// addFile generates the proto file for namespace at outputPath and appends it to resp.
+func (p *Plugin) addFile(
+	req *plugin.Request,
+	resp *plugin.Response,
+	outputPath string,
+	namespace string,
+	structs []resolution.Type,
+	enums []resolution.Type,
+	unions []resolution.Type,
+) error {
+	content, err := p.generateFile(
+		outputPath,
+		structs,
+		enums,
+		unions,
+		req.Resolutions,
+		req.RepoRoot,
+	)
+	if err != nil {
+		return errors.Wrapf(err, "failed to generate %s", outputPath)
+	}
+	resp.Files = append(resp.Files, plugin.File{
+		Path:    fmt.Sprintf("%s/%s", outputPath, namespace+".proto"),
+		Content: content,
+	})
+	return nil
 }
 
 // hasEmittableType reports whether at least one type survives @pb omit
@@ -244,13 +253,14 @@ func (p *Plugin) generateFile(
 	table *resolution.Table,
 	repoRoot string,
 ) ([]byte, error) {
-	var namespace string
-	if len(structs) > 0 {
-		namespace = structs[0].Namespace
-	} else if len(unions) > 0 {
-		namespace = unions[0].Namespace
-	} else if len(enums) > 0 {
-		namespace = enums[0].Namespace
+	var namespace, filePath string
+	switch {
+	case len(structs) > 0:
+		namespace, filePath = structs[0].Namespace, structs[0].FilePath
+	case len(unions) > 0:
+		namespace, filePath = unions[0].Namespace, unions[0].FilePath
+	case len(enums) > 0:
+		namespace, filePath = enums[0].Namespace, enums[0].FilePath
 	}
 
 	data := &templateData{
@@ -258,6 +268,7 @@ func (p *Plugin) generateFile(
 		GoPackage:  deriveGoPackage(outputPath, repoRoot),
 		OutputPath: outputPath,
 		Namespace:  namespace,
+		filePath:   filePath,
 		Messages:   make([]messageData, 0, len(structs)),
 		Enums:      make([]enumData, 0, len(enums)),
 		imports:    newImportManager(),
@@ -265,34 +276,8 @@ func (p *Plugin) generateFile(
 		table:      table,
 	}
 
-	for _, e := range enums {
-		if e.Namespace == namespace && !omit.IsSkipped(e, "pb") {
-			data.Enums = append(data.Enums, p.processEnum(e))
-		}
-	}
-
-	for _, entry := range structs {
-		if omit.IsSkipped(entry, "pb") {
-			continue
-		}
-		msg, err := p.processStruct(entry, data)
-		if err != nil {
-			return nil, err
-		}
-		if !msg.Skip {
-			data.Messages = append(data.Messages, msg)
-		}
-	}
-
-	for _, entry := range unions {
-		if omit.IsSkipped(entry, "pb") {
-			continue
-		}
-		msg, err := p.processUnion(entry, data)
-		if err != nil {
-			return nil, err
-		}
-		data.Messages = append(data.Messages, msg)
+	if err := p.addTypes(data, structs, enums, unions); err != nil {
+		return nil, err
 	}
 
 	var buf bytes.Buffer
@@ -300,6 +285,49 @@ func (p *Plugin) generateFile(
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// addTypes adds to data the enums, structs, and unions that survive @pb omit filtering.
+// It keeps only the enums declared in the file that data generates.
+func (p *Plugin) addTypes(
+	data *templateData,
+	structs []resolution.Type,
+	enums []resolution.Type,
+	unions []resolution.Type,
+) error {
+	for _, e := range enums {
+		if e.FilePath != data.filePath || omit.IsSkipped(e, "pb") {
+			continue
+		}
+		ed, err := processEnum(e)
+		if err != nil {
+			return errors.Wrapf(err, "enum %s", e.Name)
+		}
+		data.Enums = append(data.Enums, ed)
+	}
+	for _, entry := range structs {
+		if omit.IsSkipped(entry, "pb") {
+			continue
+		}
+		msg, err := p.processStruct(entry, data)
+		if err != nil {
+			return err
+		}
+		if !msg.Skip {
+			data.Messages = append(data.Messages, msg)
+		}
+	}
+	for _, entry := range unions {
+		if omit.IsSkipped(entry, "pb") {
+			continue
+		}
+		msg, err := p.processUnion(entry, data)
+		if err != nil {
+			return err
+		}
+		data.Messages = append(data.Messages, msg)
+	}
+	return nil
 }
 
 // derivePackageName names the proto package generated at outputPath for the schema
@@ -325,35 +353,71 @@ func deriveGoPackage(outputPath, repoRoot string) string {
 	return gomod.ResolveImportPath(outputPath, repoRoot, defaultModulePrefix)
 }
 
-func (p *Plugin) processEnum(e resolution.Type) enumData {
+func processEnum(e resolution.Type) (enumData, error) {
 	form, ok := e.Form.(resolution.EnumForm)
 	if !ok {
-		return enumData{Name: e.Name}
+		return enumData{Name: e.Name}, nil
 	}
-
 	ed := enumData{
 		Name:   e.Name,
 		Doc:    doc.Get(e.Domains),
-		Values: make([]enumValueData, 0, len(form.Values)),
+		Values: make([]enumValueData, 0, len(form.Values)+1),
 	}
-
 	prefix := toScreamingSnake(e.Name) + "_"
-
-	for i, v := range form.Values {
-		number := i // Default to sequential for string enums
-		switch n := v.Value.(type) {
-		case int64:
-			number = int(n)
-		case int:
-			number = n
+	unspecified := prefix + "UNSPECIFIED"
+	// Translators map members by name, so numbers need not match member values. An
+	// unset proto3 field reads as 0, which names no member unless the enum declares
+	// its own unspecified member first or keeps the numbers a stable release shipped.
+	legacy := hasLegacyNumbers(e)
+	offset := 1
+	first := ""
+	if len(form.Values) > 0 {
+		first = prefix + toScreamingSnake(form.Values[0].Name)
+	}
+	if first == unspecified || legacy {
+		offset = 0
+	} else {
+		ed.Values = append(ed.Values, enumValueData{Name: unspecified})
+	}
+	// A legacy string enum numbers its members by position. A removed member's number
+	// stays reserved, so the members after it keep the numbers a release shipped.
+	reserved, err := pbInts(e.Domains, "reserved")
+	if err != nil {
+		return enumData{}, err
+	}
+	if len(reserved) > 0 && (!legacy || form.IsIntEnum) {
+		return enumData{}, errors.New(
+			"@pb reserved on an enum needs @pb legacy_numbers and string members",
+		)
+	}
+	if removed := len(resolution.RemovedMembers(e)); legacy && !form.IsIntEnum &&
+		removed != len(reserved) {
+		return enumData{}, errors.Newf(
+			"removes %d members but reserves %d protobuf numbers",
+			removed,
+			len(reserved),
+		)
+	}
+	slices.Sort(reserved)
+	ed.Reserved = strings.Join(lo.Map(reserved, func(n, _ int) string {
+		return strconv.Itoa(n)
+	}), ", ")
+	number := offset
+	for _, v := range form.Values {
+		for slices.Contains(reserved, number) {
+			number++
+		}
+		n := number
+		if legacy && form.IsIntEnum {
+			n = int(v.IntValue())
 		}
 		ed.Values = append(ed.Values, enumValueData{
-			Name:   prefix + toScreamingSnake(v.Name),
-			Number: number,
+			Name:   enum.PBValueName(e.Name, v.Name),
+			Number: n,
 		})
+		number++
 	}
-
-	return ed
+	return ed, nil
 }
 
 func (p *Plugin) processStruct(
@@ -377,6 +441,7 @@ func (p *Plugin) processStruct(
 	if err := p.processFields(
 		&md,
 		resolution.UnifiedFields(entry, data.table),
+		entry.Domains,
 		data,
 	); err != nil {
 		return messageData{}, errors.Wrapf(err, "struct %q", entry.Name)
@@ -387,15 +452,49 @@ func (p *Plugin) processStruct(
 func (p *Plugin) processFields(
 	md *messageData,
 	fields []resolution.Field,
+	domains map[string]resolution.Domain,
 	data *templateData,
 ) error {
 	md.Fields = make([]fieldData, 0, len(fields))
-	var reserved []string
+	reserved, err := pbInts(domains, "reserved")
+	if err != nil {
+		return err
+	}
+	owners := make(map[int]string, len(fields))
+	for _, n := range reserved {
+		owners[n] = ""
+	}
 	for i, field := range fields {
 		number := i + 1
+		pinned, err := pbInts(field.Domains, "number")
+		if err != nil {
+			return errors.Wrapf(err, "field %q", field.Name)
+		}
+		if len(pinned) > 1 {
+			return errors.Newf("field %q: @pb number takes one number", field.Name)
+		}
+		if len(pinned) == 1 {
+			number = pinned[0]
+		}
+		if owner, taken := owners[number]; taken {
+			if owner == "" {
+				return errors.Newf(
+					"field %q: protobuf number %d is reserved",
+					field.Name,
+					number,
+				)
+			}
+			return errors.Newf(
+				"fields %q and %q share protobuf number %d",
+				owner,
+				field.Name,
+				number,
+			)
+		}
+		owners[number] = field.Name
 		// An omitted field keeps its number, reserved, so later fields never shift.
 		if omit.IsField(field, "pb") {
-			reserved = append(reserved, strconv.Itoa(number))
+			reserved = append(reserved, number)
 			continue
 		}
 		fd, err := p.processField(field, number, data)
@@ -404,8 +503,47 @@ func (p *Plugin) processFields(
 		}
 		md.Fields = append(md.Fields, fd)
 	}
-	md.Reserved = strings.Join(reserved, ", ")
+	slices.Sort(reserved)
+	md.Reserved = strings.Join(lo.Map(reserved, func(n, _ int) string {
+		return strconv.Itoa(n)
+	}), ", ")
 	return nil
+}
+
+// hasLegacyNumbers reports whether an enum declares @pb legacy_numbers, which keeps the
+// numbers a stable release shipped: member values for an int enum, positions from 0 for
+// a string enum, and no unspecified member.
+func hasLegacyNumbers(e resolution.Type) bool {
+	d, ok := e.Domains["pb"]
+	if !ok {
+		return false
+	}
+	_, ok = d.Expressions.Find("legacy_numbers")
+	return ok
+}
+
+// pbInts returns the positive integer values of the @pb expression of the given name.
+func pbInts(domains map[string]resolution.Domain, name string) ([]int, error) {
+	d, ok := domains["pb"]
+	if !ok {
+		return nil, nil
+	}
+	var ints []int
+	for _, expr := range d.Expressions {
+		if expr.Name != name {
+			continue
+		}
+		if len(expr.Values) == 0 {
+			return nil, errors.Newf("@pb %s needs a number", name)
+		}
+		for _, v := range expr.Values {
+			if v.Kind != resolution.ValueKindInt || v.IntValue < 1 {
+				return nil, errors.Newf("@pb %s takes positive integers", name)
+			}
+			ints = append(ints, int(v.IntValue))
+		}
+	}
+	return ints, nil
 }
 
 // addInstance adds the message of inst to the file once and returns its name. It fails
@@ -428,7 +566,8 @@ func (p *Plugin) addInstance(
 	}
 	data.instances[inst.Name] = use
 	md := messageData{Name: inst.Name, Doc: doc.Get(inst.Generic.Domains)}
-	if err := p.processFields(&md, inst.Fields, data); err != nil {
+	err := p.processFields(&md, inst.Fields, inst.Generic.Domains, data)
+	if err != nil {
 		return "", errors.Wrapf(err, "instance %q", inst.Name)
 	}
 	data.Messages = append(data.Messages, md)
@@ -456,6 +595,7 @@ func (p *Plugin) processField(
 	number int,
 	data *templateData,
 ) (fieldData, error) {
+	field.Type = protoShape(field.Type)
 	if arrays.IsFixedSizeUint8(field.Type, data.table) {
 		return fieldData{
 			Name:       casing.FieldSnake(field.Name),
@@ -588,6 +728,15 @@ func (p *Plugin) generateNestedArrayWrapper(
 	return wrapperName, nil
 }
 
+// protoShape follows a type parameter to its default, the type typeToProto renders for
+// it. A type parameter with no default stays as it is and renders as Any.
+func protoShape(ref resolution.TypeRef) resolution.TypeRef {
+	for ref.IsTypeParam() && ref.TypeParam != nil && ref.TypeParam.HasDefault() {
+		ref = *ref.TypeParam.Default
+	}
+	return ref
+}
+
 func (p *Plugin) typeToProto(
 	typeRef resolution.TypeRef,
 	data *templateData,
@@ -607,29 +756,10 @@ func (p *Plugin) typeToProto(
 
 	switch form := resolved.Form.(type) {
 	case resolution.PrimitiveForm:
-		mapping := primitiveMapper.Map(form.Name)
-		if mapping.TargetType == "any" {
-			return "", errors.Newf(
-				"primitive type %q has no protobuf mapping",
-				form.Name,
-			)
-		}
-		for _, imp := range mapping.Imports {
-			data.imports.add(imp.Path)
-		}
-		return mapping.TargetType, nil
+		return primitiveToProto(form, data)
 
 	case resolution.BuiltinGenericForm:
-		if form.Name == "Array" {
-			if len(typeRef.TypeArgs) > 0 {
-				return p.typeToProto(typeRef.TypeArgs[0], data)
-			}
-			return "", errors.New("Array type has no type arguments")
-		}
-		if form.Name == "Map" {
-			return p.resolveMapType(typeRef, data)
-		}
-		return "", errors.Newf("unknown builtin generic type %q", form.Name)
+		return p.builtinGenericToProto(form, typeRef, data)
 
 	case resolution.StructForm:
 		if inst, ok := instance.Of(typeRef, data.Namespace, data.table); ok {
@@ -661,6 +791,38 @@ func (p *Plugin) typeToProto(
 			resolved.Form,
 			resolved.Name,
 		)
+	}
+}
+
+func primitiveToProto(
+	form resolution.PrimitiveForm,
+	data *templateData,
+) (string, error) {
+	mapping := primitiveMapper.Map(form.Name)
+	if mapping.TargetType == "any" {
+		return "", errors.Newf("primitive type %q has no protobuf mapping", form.Name)
+	}
+	for _, imp := range mapping.Imports {
+		data.imports.add(imp.Path)
+	}
+	return mapping.TargetType, nil
+}
+
+func (p *Plugin) builtinGenericToProto(
+	form resolution.BuiltinGenericForm,
+	typeRef resolution.TypeRef,
+	data *templateData,
+) (string, error) {
+	switch form.Name {
+	case "Array":
+		if len(typeRef.TypeArgs) > 0 {
+			return p.typeToProto(typeRef.TypeArgs[0], data)
+		}
+		return "", errors.New("Array type has no type arguments")
+	case "Map":
+		return p.resolveMapType(typeRef, data)
+	default:
+		return "", errors.Newf("unknown builtin generic type %q", form.Name)
 	}
 }
 
@@ -698,35 +860,18 @@ func (p *Plugin) processUnion(
 	entry resolution.Type,
 	data *templateData,
 ) (messageData, error) {
-	form := entry.Form.(resolution.UnionForm)
+	form := resolution.MustForm[resolution.UnionForm](entry)
 	name := getPBName(entry)
 	if name == "" {
 		name = entry.Name
 	}
 	md := messageData{Name: name, Doc: doc.Get(entry.Domains)}
-
-	fieldNumber := 1
-	for _, baseRef := range form.Extends {
-		target, _, ok := resolution.Dealias(baseRef, data.table)
-		if !ok {
-			continue
-		}
-		if _, isStruct := target.Form.(resolution.StructForm); !isStruct {
-			continue
-		}
-		base, _ := baseRef.Resolve(data.table)
-		protoType, err := p.typeToProto(baseRef, data)
-		if err != nil {
-			return messageData{}, errors.Wrapf(err, "union %q base", entry.Name)
-		}
-		md.Fields = append(md.Fields, fieldData{
-			Name:   casing.FieldSnake(base.Name),
-			Type:   protoType,
-			Number: fieldNumber,
-		})
-		fieldNumber++
+	var err error
+	if md.Fields, err = p.unionBaseFields(entry, form, data); err != nil {
+		return messageData{}, err
 	}
 
+	fieldNumber := len(md.Fields) + 1
 	oneof := &oneofData{Name: "variant"}
 	for _, v := range form.Variants {
 		// The union's bases are one shared message field, not per-variant, so a
@@ -759,6 +904,36 @@ func (p *Plugin) processUnion(
 	}
 	md.Oneof = oneof
 	return md, nil
+}
+
+// unionBaseFields returns one message field for each struct base that the union entry
+// extends, numbered from 1.
+func (p *Plugin) unionBaseFields(
+	entry resolution.Type,
+	form resolution.UnionForm,
+	data *templateData,
+) ([]fieldData, error) {
+	var fields []fieldData
+	for _, baseRef := range form.Extends {
+		target, _, ok := resolution.Dealias(baseRef, data.table)
+		if !ok {
+			continue
+		}
+		if _, isStruct := target.Form.(resolution.StructForm); !isStruct {
+			continue
+		}
+		base, _ := baseRef.Resolve(data.table)
+		protoType, err := p.typeToProto(baseRef, data)
+		if err != nil {
+			return nil, errors.Wrapf(err, "union %q base", entry.Name)
+		}
+		fields = append(fields, fieldData{
+			Name:   casing.FieldSnake(base.Name),
+			Type:   protoType,
+			Number: len(fields) + 1,
+		})
+	}
+	return fields, nil
 }
 
 func (p *Plugin) resolveStructType(
@@ -801,7 +976,7 @@ func (p *Plugin) resolveStructType(
 }
 
 func (p *Plugin) resolveEnumType(resolved resolution.Type, data *templateData) string {
-	if resolved.Namespace == data.Namespace {
+	if resolved.FilePath == data.filePath {
 		return resolved.Name
 	}
 
@@ -817,6 +992,21 @@ func (p *Plugin) resolveEnumType(resolved resolution.Type, data *templateData) s
 	return fmt.Sprintf(".%s.%s", pkg, resolved.Name)
 }
 
+// mapKeyToProto returns the protobuf type of a map key. Protobuf refuses an enum key,
+// so a string enum key becomes a string.
+func (p *Plugin) mapKeyToProto(
+	keyRef resolution.TypeRef,
+	data *templateData,
+) (string, error) {
+	if resolved, _, ok := resolution.Dealias(keyRef, data.table); ok {
+		if form, isEnum := resolved.Form.(resolution.EnumForm); isEnum &&
+			!form.IsIntEnum {
+			return "string", nil
+		}
+	}
+	return p.typeToProto(keyRef, data)
+}
+
 func (p *Plugin) resolveMapType(
 	typeRef resolution.TypeRef,
 	data *templateData,
@@ -828,7 +1018,18 @@ func (p *Plugin) resolveMapType(
 		)
 	}
 
-	keyType, err := p.typeToProto(typeRef.TypeArgs[0], data)
+	for _, arg := range typeRef.TypeArgs[:2] {
+		arg = protoShape(arg)
+		if arg.IsTypeParam() {
+			continue
+		}
+		if kind, _ := resolution.CollectionKind(arg, data.table); kind == "Array" {
+			return "", errors.New(
+				"protobuf map keys and values cannot be lists; wrap the list in a struct",
+			)
+		}
+	}
+	keyType, err := p.mapKeyToProto(typeRef.TypeArgs[0], data)
 	if err != nil {
 		return "", errors.Wrap(err, "map key type")
 	}
@@ -872,6 +1073,7 @@ type templateData struct {
 	GoPackage       string
 	OutputPath      string
 	Namespace       string
+	filePath        string
 	Messages        []messageData
 	Enums           []enumData
 }
@@ -883,7 +1085,7 @@ func (d *templateData) Imports() []string {
 type messageData struct {
 	Name string
 	Doc  string
-	// Reserved lists the numbers of omitted fields, comma-separated.
+	// Reserved lists the reserved field numbers, comma-separated.
 	Reserved string
 	Fields   []fieldData
 	Oneof    *oneofData
@@ -911,9 +1113,11 @@ type fieldData struct {
 }
 
 type enumData struct {
-	Name   string
-	Doc    string
-	Values []enumValueData
+	Name string
+	Doc  string
+	// Reserved lists the reserved member numbers, comma-separated.
+	Reserved string
+	Values   []enumValueData
 }
 
 type enumValueData struct {
@@ -946,6 +1150,9 @@ option go_package = "{{.GoPackage}}";
 {{formatDoc .Name .Doc}}
 {{- end}}
 enum {{.Name}} {
+{{- with .Reserved}}
+  reserved {{.}};
+{{- end}}
 {{- range .Values}}
   {{.Name}} = {{.Number}};
 {{- end}}

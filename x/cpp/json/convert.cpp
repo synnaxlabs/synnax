@@ -20,23 +20,30 @@
 #include "x/cpp/date/date.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/convert.h"
-#include "x/cpp/telem/series.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace x::json {
+using details::TimeFormat;
 
-std::pair<TimeFormat, errors::Error> parse_time_format(const std::string &str) {
-    if (str == "iso8601") return {TimeFormat::ISO8601, errors::NIL};
-    if (str == "unix_sec") return {TimeFormat::UnixSecond, errors::NIL};
-    if (str == "unix_ms") return {TimeFormat::UnixMillisecond, errors::NIL};
-    if (str == "unix_us") return {TimeFormat::UnixMicrosecond, errors::NIL};
-    if (str == "unix_ns") return {TimeFormat::UnixNanosecond, errors::NIL};
+std::pair<TimeFormat, errors::Error>
+details::parse_time_format(const std::string &format) {
+    if (format == payload::TIME_FORMAT_ISO_8601)
+        return {TimeFormat::ISO8601, errors::NIL};
+    if (format == payload::TIME_FORMAT_UNIX_SEC)
+        return {TimeFormat::UnixSecond, errors::NIL};
+    if (format == payload::TIME_FORMAT_UNIX_MS)
+        return {TimeFormat::UnixMillisecond, errors::NIL};
+    if (format == payload::TIME_FORMAT_UNIX_US)
+        return {TimeFormat::UnixMicrosecond, errors::NIL};
+    if (format == payload::TIME_FORMAT_UNIX_NS)
+        return {TimeFormat::UnixNanosecond, errors::NIL};
     return {
         TimeFormat::ISO8601,
         errors::Error(
-            BASE_ERROR,
-            "unknown time format \"" + str +
+            errors::VALIDATION,
+            "unknown time format \"" + format +
                 "\": expected \"iso8601\", \"unix_sec\", \"unix_ms\","
                 " \"unix_us\", or \"unix_ns\""
         ),
@@ -44,6 +51,12 @@ std::pair<TimeFormat, errors::Error> parse_time_format(const std::string &str) {
 }
 
 namespace {
+
+constexpr int64_t NS = 1000000000;
+constexpr int64_t MAX_SECONDS = std::numeric_limits<int64_t>::max() / NS;
+constexpr int64_t MIN_SECONDS = std::numeric_limits<int64_t>::min() / NS;
+constexpr int64_t MAX_FRAC_NS = std::numeric_limits<int64_t>::max() % NS;
+constexpr int64_t MIN_FRAC_NS = std::numeric_limits<int64_t>::min() % NS;
 
 void iso_err(const std::string &reason) {
     throw std::runtime_error("not a valid ISO 8601 timestamp: " + reason);
@@ -78,7 +91,6 @@ telem::SampleValue parse_rfc3339(const std::string &input) {
     if (!y_ok || !mo_ok || !d_ok || !h_ok || !mi_ok || !s_ok)
         iso_err("non-digit character in date or time fields");
     if (month < 1 || month > 12) iso_err("month must be between 1 and 12");
-    if (day < 1 || day > 31) iso_err("day must be between 1 and 31");
     if (hour > 23) iso_err("hour must be between 0 and 23");
     if (minute > 59) iso_err("minute must be between 0 and 59");
     if (second > 59) iso_err("second must be between 0 and 59");
@@ -117,16 +129,28 @@ telem::SampleValue parse_rfc3339(const std::string &input) {
         );
     }
 
-    const int32_t days = date::days_from_civil(
-        {static_cast<uint16_t>(year),
-         static_cast<uint8_t>(month),
-         static_cast<uint8_t>(day)}
-    );
+    const date::Date civil{
+        static_cast<uint16_t>(year),
+        static_cast<uint8_t>(month),
+        static_cast<uint8_t>(day)
+    };
+    const int32_t days = date::days_from_civil(civil);
+    if (const auto [_, m, d] = date::civil_from_days(days);
+        m != civil.month || d != civil.day)
+        iso_err("day must be a day of the month");
     const int64_t total_seconds = static_cast<int64_t>(days) * 86400 +
                                   static_cast<int64_t>(hour * 3600) +
                                   static_cast<int64_t>(minute * 60) + second -
                                   tz_offset_seconds;
-    return telem::SampleValue(telem::TimeStamp(total_seconds * 1000000000 + frac_ns));
+    // A negative fraction keeps whole * NS + part inside the int64_t range.
+    const bool negative = total_seconds < 0;
+    const int64_t whole = negative ? total_seconds + 1 : total_seconds;
+    const int64_t part = negative ? frac_ns - NS : frac_ns;
+    if (whole > MAX_SECONDS || whole < MIN_SECONDS ||
+        (whole == MAX_SECONDS && part > MAX_FRAC_NS) ||
+        (whole == MIN_SECONDS && part < MIN_FRAC_NS))
+        iso_err("outside the range of a timestamp");
+    return telem::SampleValue(telem::TimeStamp(whole * NS + part));
 }
 
 template<typename T>
@@ -400,7 +424,7 @@ telem::SampleValue convert(
         const auto &str = value.get_ref<const std::string &>();
         if (target == telem::BYTES_T) {
             auto [bytes, err] = base64::decode_strict(str);
-            if (err) throw std::runtime_error(err.data);
+            if (err) throw std::runtime_error(err.data());
             return telem::SampleValue(std::move(bytes));
         }
         const auto [uuid, err] = uuid::UUID::parse(str);
@@ -433,11 +457,17 @@ telem::SampleValue convert(
 std::pair<telem::SampleValue, errors::Error> to_sample_value(
     const nlohmann::json &value,
     const telem::DataType &target,
-    TimeFormat time_format,
+    const std::string &time_format,
     const EnumMap *enum_values
 ) {
+    auto format = TimeFormat::ISO8601;
+    if (target == telem::TIMESTAMP_T) {
+        const auto [parsed, err] = details::parse_time_format(time_format);
+        if (err) return {telem::SampleValue(), err};
+        format = parsed;
+    }
     try {
-        return {convert(value, target, time_format, enum_values), errors::NIL};
+        return {convert(value, target, format, enum_values), errors::NIL};
     } catch (const std::exception &e) {
         auto msg = std::string("cannot convert ") + value.dump() + " to " +
                    target.name();
@@ -450,201 +480,16 @@ std::pair<telem::SampleValue, errors::Error> to_sample_value(
     }
 }
 
-bool check_to_sample_value(const telem::DataType &target) {
-    return target == telem::FLOAT64_T || target == telem::FLOAT32_T ||
-           target == telem::INT64_T || target == telem::INT32_T ||
-           target == telem::INT16_T || target == telem::INT8_T ||
-           target == telem::UINT64_T || target == telem::UINT32_T ||
-           target == telem::UINT16_T || target == telem::UINT8_T ||
-           target == telem::TIMESTAMP_T || target == telem::STRING_T ||
-           target == telem::JSON_T || target == telem::UUID_T ||
-           target == telem::BYTES_T;
-}
-
-namespace {
-/// @brief returns CONVERSION_ERROR if v has no JSON form of type target.
-template<typename T>
-errors::Error check_float(const T v, const Type target) {
-    if (std::isnan(v)) {
-        if (target == Type::Number)
-            return {CONVERSION_ERROR, "NaN is not a valid JSON number"};
-        if (target == Type::Boolean)
-            return {CONVERSION_ERROR, "NaN is not a valid JSON boolean"};
-        return errors::NIL;
-    }
-    if (std::isinf(v) && target == Type::Number)
-        return {
-            CONVERSION_ERROR,
-            std::string(v > 0 ? "Infinity" : "-Infinity") +
-                " is not a valid JSON number",
-        };
-    return errors::NIL;
-}
-
-/// @brief returns true if the float f equals the integer i exactly.
-template<typename F, typename I>
-bool float_equals_integer(const F f, const I i) {
-    if (!std::isfinite(f) || f != std::trunc(f)) return false;
-    if (f < static_cast<F>(std::numeric_limits<I>::min()) ||
-        f >= std::ldexp(F(1), std::numeric_limits<I>::digits))
-        return false;
-    return static_cast<I>(f) == i;
-}
-
-/// @brief returns true if sample matches the enum value entry. A float entry narrows
-/// to the type of a float sample, and a NaN entry matches any NaN.
-bool matches(const telem::SampleValue &entry, const telem::SampleValue &sample) {
-    return std::visit(
-        [](const auto &e, const auto &s) -> bool {
-            using E = std::decay_t<decltype(e)>;
-            using S = std::decay_t<decltype(s)>;
-            if constexpr (
-                std::is_same_v<E, std::string> || std::is_same_v<S, std::string> ||
-                std::is_same_v<E, telem::TimeStamp> ||
-                std::is_same_v<S, telem::TimeStamp>
-            ) {
-                if constexpr (std::is_same_v<E, S>)
-                    return e == s;
-                else
-                    return false;
-            } else if constexpr (
-                std::is_floating_point_v<E> && std::is_floating_point_v<S>
-            ) {
-                if (std::isnan(e)) return std::isnan(s);
-                if (std::isfinite(e) && std::abs(e) > std::numeric_limits<S>::max())
-                    return false;
-                return static_cast<S>(e) == s;
-            } else if constexpr (std::is_floating_point_v<E>) {
-                return float_equals_integer(e, s);
-            } else if constexpr (std::is_floating_point_v<S>) {
-                return float_equals_integer(s, e);
-            } else {
-                return std::cmp_equal(e, s);
-            }
-        },
-        entry,
-        sample
-    );
-}
-
-/// @brief returns the text of a float: NaN, Infinity, or -Infinity when it is not
-/// finite.
-template<typename T>
-std::string float_text(const T v) {
-    if (std::isnan(v)) return "NaN";
-    if (std::isinf(v)) return v > 0 ? "Infinity" : "-Infinity";
-    return std::format("{}", v);
-}
-}
-
-std::pair<nlohmann::json, errors::Error> from_sample_value(
-    const telem::SampleValue &value,
-    Type target,
-    const ReverseEnumMap *enum_values
-) {
-    if (enum_values != nullptr)
-        for (const auto &[entry, label]: *enum_values)
-            if (matches(entry, value)) return {nlohmann::json(label), errors::NIL};
-    return std::visit(
-        [target](const auto &v) -> std::pair<nlohmann::json, errors::Error> {
-            using T = std::decay_t<decltype(v)>;
-            if constexpr (std::is_same_v<T, std::string>) {
-                if (target == Type::String) return {nlohmann::json(v), errors::NIL};
-                return {nlohmann::json(), CONVERSION_ERROR};
-            } else if constexpr (std::is_same_v<T, telem::TimeStamp>) {
-                return {nlohmann::json(), CONVERSION_ERROR};
-            } else {
-                if constexpr (std::is_floating_point_v<T>) {
-                    if (auto err = check_float(v, target))
-                        return {nlohmann::json(), err};
-                    if (target == Type::String)
-                        return {nlohmann::json(float_text(v)), errors::NIL};
-                }
-                switch (target) {
-                    case Type::Number:
-                        return {nlohmann::json(v), errors::NIL};
-                    case Type::String: {
-                        return {nlohmann::json(std::format("{}", v)), errors::NIL};
-                    }
-                    case Type::Boolean:
-                        return {nlohmann::json(v != 0), errors::NIL};
-                }
-                return {nlohmann::json(), CONVERSION_ERROR};
-            }
-        },
-        value
-    );
-}
-
-errors::Error check_from_sample_value(const telem::DataType &type, Type target) {
-    if (type == telem::STRING_T)
-        return target == Type::String ? errors::NIL : CONVERSION_ERROR;
-    if (type == telem::FLOAT64_T || type == telem::FLOAT32_T ||
-        type == telem::INT64_T || type == telem::INT32_T || type == telem::INT16_T ||
-        type == telem::INT8_T || type == telem::UINT64_T || type == telem::UINT32_T ||
-        type == telem::UINT16_T || type == telem::UINT8_T)
-        return errors::NIL;
-    return CONVERSION_ERROR;
-}
-
-std::pair<nlohmann::json, errors::Error>
-from_series(const telem::Series &series, const int index) {
-    const auto &dt = series.data_type();
-    if (dt == telem::UUID_T)
-        return {series.at<uuid::UUID>(index).to_json(), errors::NIL};
-    if (dt == telem::BYTES_T)
-        return {base64::encode(series.at<std::string>(index)), errors::NIL};
-    if (dt == telem::JSON_T) {
-        const auto text = series.at<std::string>(index);
-        auto value = nlohmann::json::parse(text, nullptr, false);
-        if (value.is_discarded())
-            return {
-                nlohmann::json(),
-                errors::Error(CONVERSION_ERROR, "the sample is not valid JSON"),
-            };
-        return {std::move(value), errors::NIL};
-    }
-    return {
-        nlohmann::json(),
-        errors::Error(
-            CONVERSION_ERROR,
-            "cannot convert a " + dt.name() + " series sample to JSON"
-        ),
-    };
-}
-
-nlohmann::json from_timestamp(telem::TimeStamp ts, TimeFormat format) {
-    if (format == TimeFormat::ISO8601) return ts.iso8601();
+std::pair<int64_t, int64_t>
+details::split_unix(const telem::TimeStamp ts, const TimeFormat format) {
     const int64_t unit = nanoseconds_per_unit(format);
     const int64_t ns = ts.nanoseconds();
-    const int64_t whole = ns / unit;
+    int64_t whole = ns / unit;
     const int64_t frac = ns % unit;
-    if (frac == 0) return whole;
-    // Parse the exact decimal text, so the double rounds once.
-    const auto digits = std::to_string(unit).size() - 1;
-    const auto text = std::format(
-        "{}{}.{:0{}}",
-        ns < 0 ? "-" : "",
-        whole < 0 ? -static_cast<uint64_t>(whole) : static_cast<uint64_t>(whole),
-        frac < 0 ? -frac : frac,
-        digits
-    );
-    return parse_string_double(text);
-}
-
-nlohmann::json zero_value(Type format) {
-    switch (format) {
-        case Type::Number:
-            return 0;
-        case Type::String:
-            return "";
-        case Type::Boolean:
-            return false;
-        default:
-            throw std::runtime_error(
-                "unexpected Type value: " + std::to_string(static_cast<int>(format))
-            );
-    }
+    if (format == TimeFormat::UnixSecond || frac == 0) return {whole, frac};
+    // Division truncates toward zero, so a negative remainder takes one unit off.
+    if (frac < 0) whole--;
+    return {whole, 0};
 }
 
 }

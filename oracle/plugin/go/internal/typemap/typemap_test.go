@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
 	"github.com/synnaxlabs/oracle/resolution"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -60,11 +61,12 @@ var _ = Describe("IsUUID", func() {
 	})
 })
 
+func ref(name string, args ...resolution.TypeRef) resolution.TypeRef {
+	return resolution.TypeRef{Name: name, TypeArgs: args}
+}
+
 var _ = Describe("Nilable", func() {
 	var table *resolution.Table
-	ref := func(name string, args ...resolution.TypeRef) resolution.TypeRef {
-		return resolution.TypeRef{Name: name, TypeArgs: args}
-	}
 	strings := ref("Array", ref("string"))
 	quad := ref("Array", ref("float64"))
 	quad.ArraySize = new(int64(4))
@@ -561,6 +563,36 @@ var _ = Describe("ResolveLeafPrimitive", func() {
 		Expect(cast).To(BeEmpty())
 	})
 
+	It("should name only the alias of an enum, not the enum it targets", func() {
+		table := resolution.NewTable()
+		enumType := resolution.Type{
+			Name:          "Type",
+			QualifiedName: "thermocouple.Type",
+			Form:          resolution.EnumForm{},
+		}
+		aliasType := resolution.Type{
+			Name:          "ThermocoupleType",
+			QualifiedName: "labjack.ThermocoupleType",
+			Form: resolution.AliasForm{
+				Target: resolution.TypeRef{Name: "thermocouple.Type"},
+			},
+		}
+		Expect(table.Add(enumType)).To(Succeed())
+		Expect(table.Add(aliasType)).To(Succeed())
+		var named []string
+		prim, cast := MustSucceed2(typemap.ResolveLeafPrimitive(
+			aliasType,
+			table,
+			func(t resolution.Type) (string, error) {
+				named = append(named, t.QualifiedName)
+				return t.Name, nil
+			},
+		))
+		Expect(prim).To(Equal("string"))
+		Expect(cast).To(Equal("ThermocoupleType"))
+		Expect(named).To(Equal([]string{"labjack.ThermocoupleType"}))
+	})
+
 	It("should error on unsupported type forms", func() {
 		table := resolution.NewTable()
 		structType := resolution.Type{
@@ -571,6 +603,23 @@ var _ = Describe("ResolveLeafPrimitive", func() {
 		Expect(table.Add(structType)).To(Succeed())
 		Expect(typemap.ResolveLeafPrimitive(structType, table, goTypeName)).Error().
 			To(MatchError(ContainSubstring("unsupported type form for leaf")))
+	})
+
+	It("should return no names when goTypeNameFn fails", func() {
+		table := resolution.NewTable()
+		enumType := resolution.Type{
+			Name:          "Status",
+			QualifiedName: "test.Status",
+			Form:          resolution.EnumForm{IsIntEnum: true},
+		}
+		Expect(table.Add(enumType)).To(Succeed())
+		Expect(typemap.ResolveLeafPrimitive(
+			enumType,
+			table,
+			func(resolution.Type) (string, error) {
+				return "", errors.New("bad output path")
+			},
+		)).Error().To(MatchError("bad output path"))
 	})
 
 	It("should error when distinct base is unresolvable", func() {
@@ -791,5 +840,24 @@ var _ = Describe("ResolveGoSliceElemType", func() {
 			),
 		)
 		Expect(result).To(Equal("[]string"))
+	})
+
+	It("should keep the name of a distinct type over an array", func() {
+		table := resolution.NewTable()
+		Expect(table.Add(resolution.Type{
+			Name:          "Stratum",
+			QualifiedName: "test.Stratum",
+			Form: resolution.DistinctForm{
+				Base: resolution.TypeRef{
+					Name:     "Array",
+					TypeArgs: []resolution.TypeRef{{Name: "string"}},
+				},
+			},
+		})).To(Succeed())
+		Expect(typemap.ResolveGoSliceElemType(
+			resolution.TypeRef{Name: "test.Stratum"},
+			table,
+			goTypeName,
+		)).To(Equal("Stratum"))
 	})
 })

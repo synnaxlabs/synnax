@@ -14,35 +14,25 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	apiview "github.com/synnaxlabs/synnax/pkg/api/view"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/service/view"
 	"github.com/synnaxlabs/x/filter"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
-// denied matches an error that denies u the action on object.
-func denied(u user.User, action access.Action, object resource.ID) types.GomegaMatcher {
-	return SatisfyAll(
-		MatchError(access.ErrDenied),
-		MatchError(ContainSubstring(
-			"%s cannot %s %s",
-			u.ResourceID(),
-			action,
-			object,
-		)),
-	)
-}
-
 func createView(ctx SpecContext) view.View {
 	GinkgoHelper()
-	v := view.View{Variant: view.RangeView{Name: "Before"}}
+	v := view.View{Variant: view.RangeView{
+		Name:   "Before",
+		Sort:   view.RangeSortNewest,
+		Layout: view.RangeLayoutTree,
+	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.View.NewWriter(tx).Create(ctx, &v)
 	})).To(Succeed())
@@ -69,10 +59,32 @@ func retrieveView(ctx SpecContext, key view.Key) view.View {
 
 var _ = Describe("Create", func() {
 	newView := func() view.View {
-		return view.View{Variant: view.RangeView{Name: "Created"}}.WithKey(uuid.New())
+		return view.View{Variant: view.RangeView{
+			Name:   "Created",
+			Sort:   view.RangeSortNewest,
+			Layout: view.RangeLayoutTree,
+		}}.WithKey(uuid.New())
 	}
+	It(
+		"Should stamp the dispatch key onto the create broadcast",
+		func(ctx SpecContext) {
+			u := CreateUser(ctx, db, svc)
+			grantOn(ctx, u.ResourceID(), access.ActionCreate, resource.ID{
+				Type: resource.TypeView,
+			})
+			rec := &Recorder[view.Key, view.Action]{}
+			DeferCleanup(svc.View.Actions().OnChange(rec.Record))
+			MustSucceed(create(AuthedCtx(ctx, u), apiview.CreateRequest{
+				Views:       []view.View{newView()},
+				DispatchKey: "dk-create",
+			}))
+			frames := rec.Snapshot()
+			Expect(frames).To(HaveLen(1))
+			Expect(frames[0].DispatchKey).To(Equal("dk-create"))
+		},
+	)
 	It("Should create the view with create on views", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		v := newView()
 		grantOn(ctx, u.ResourceID(), access.ActionCreate, resource.ID{
 			Type: resource.TypeView,
@@ -84,15 +96,15 @@ var _ = Describe("Create", func() {
 		Expect(retrieveView(ctx, v.GorpKey()).Base().Name).To(Equal("Created"))
 	})
 	It("Should reject the request without create on the view", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		v := newView()
 		Expect(create(AuthedCtx(ctx, u), apiview.CreateRequest{
 			Views: []view.View{v},
-		})).Error().To(denied(u, access.ActionCreate, v.ResourceID()))
+		})).Error().To(Denied(u, access.ActionCreate, v.ResourceID()))
 		Expect(exists(ctx, v.GorpKey())).To(BeFalse())
 	})
 	It("Should refuse a view whose key exists", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		v := createView(ctx)
 		grantOn(ctx, u.ResourceID(), access.ActionCreate, resource.ID{
 			Type: resource.TypeView,
@@ -111,7 +123,7 @@ var _ = Describe("Create", func() {
 
 var _ = Describe("Delete", func() {
 	It("Should delete the view with delete on it", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		v := createView(ctx)
 		grantOn(ctx, u.ResourceID(), access.ActionDelete, v.ResourceID())
 		MustSucceed(del(AuthedCtx(ctx, u), apiview.DeleteRequest{
@@ -120,17 +132,17 @@ var _ = Describe("Delete", func() {
 		Expect(exists(ctx, v.GorpKey())).To(BeFalse())
 	})
 	It("Should reject the request without delete on the view", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		v := createView(ctx)
 		Expect(del(AuthedCtx(ctx, u), apiview.DeleteRequest{
 			Keys: []view.Key{v.GorpKey()},
-		})).Error().To(denied(u, access.ActionDelete, v.ResourceID()))
+		})).Error().To(Denied(u, access.ActionDelete, v.ResourceID()))
 		Expect(exists(ctx, v.GorpKey())).To(BeTrue())
 	})
 	It("Should need no access to delete a key that matches no view", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		MustSucceed(del(AuthedCtx(ctx, u), apiview.DeleteRequest{
 			Keys: []view.Key{uuid.New()},
 		}))
@@ -143,16 +155,16 @@ var _ = Describe("Dispatch", func() {
 		Value: "After",
 	})}
 	It("Should reject the request without update on the view", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		v := createView(ctx)
 		Expect(dispatch(
 			AuthedCtx(ctx, u),
 			apiview.DispatchRequest{Key: v.GorpKey(), Actions: rename},
-		)).Error().To(denied(u, access.ActionUpdate, v.ResourceID()))
+		)).Error().To(Denied(u, access.ActionUpdate, v.ResourceID()))
 		Expect(retrieveView(ctx, v.GorpKey()).Base().Name).To(Equal("Before"))
 	})
 	It("Should apply the actions with update on the view", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		v := createView(ctx)
 		grantOn(ctx, u.ResourceID(), access.ActionUpdate, v.ResourceID())
 		MustSucceed(dispatch(
@@ -180,7 +192,7 @@ var _ = Describe("Retrieve", func() {
 	It("Should return the named views that the subject can retrieve", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		v := createView(ctx)
 		grantOn(ctx, u.ResourceID(), access.ActionRetrieve, v.ResourceID())
 		res := MustSucceed(retrieve(AuthedCtx(ctx, u), byKeys(v.GorpKey())))
@@ -190,7 +202,7 @@ var _ = Describe("Retrieve", func() {
 	It("Should deny a named view that the subject cannot retrieve", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		allowed, denied := createView(ctx), createView(ctx)
 		grantOn(ctx, u.ResourceID(), access.ActionRetrieve, allowed.ResourceID())
 		Expect(retrieve(
@@ -206,7 +218,7 @@ var _ = Describe("Retrieve", func() {
 	It("Should leave out matched views that the subject cannot retrieve", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		allowed, denied := createView(ctx), createView(ctx)
 		grantOn(ctx, u.ResourceID(), access.ActionRetrieve, allowed.ResourceID())
 		res := MustSucceed(retrieve(AuthedCtx(ctx, u), apiview.RetrieveRequest{

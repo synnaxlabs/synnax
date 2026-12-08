@@ -19,9 +19,12 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/domain/doc"
+	groupdomain "github.com/synnaxlabs/oracle/domain/group"
 	"github.com/synnaxlabs/oracle/domain/key"
+	refdomain "github.com/synnaxlabs/oracle/domain/ref"
 	"github.com/synnaxlabs/oracle/plugin"
 	plugindomain "github.com/synnaxlabs/oracle/plugin/domain"
+	"github.com/synnaxlabs/oracle/plugin/enum"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/imports"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/matcher"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
@@ -41,12 +44,12 @@ type Plugin struct{ Options Options }
 
 // Options configures the go/query plugin.
 type Options struct {
-	FileNamePattern string
+	FilenamePattern string
 }
 
 // DefaultOptions returns the default plugin options.
 func DefaultOptions() Options {
-	return Options{FileNamePattern: "retrieve.gen.go"}
+	return Options{FilenamePattern: "retrieve.gen.go"}
 }
 
 // New creates a new go/query plugin with the given options.
@@ -77,6 +80,9 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	searched := make(set.Set[fieldDecl])
 	referenced := make(set.Set[fieldDecl])
 	rt := newResourceTypes(req.Resolutions)
+	if err := checkNamespacedRetrieves(req.Resolutions); err != nil {
+		return nil, err
+	}
 
 	for _, typ := range slices.Concat(
 		req.Resolutions.StructTypes(),
@@ -110,6 +116,11 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			continue
 		}
 		addDeclared(typ, req.Resolutions, "search", searched)
+		sw := newSearchWalker(req.Resolutions)
+		if _, err := sw.walk(typ); err != nil {
+			return nil, err
+		}
+		searched.Add(sw.declared.Slice()...)
 		addDeclared(typ, req.Resolutions, "ref", referenced)
 		w := newRefWalker(req.Resolutions)
 		if _, err := w.walk(typ); err != nil {
@@ -120,7 +131,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	}
 
 	for _, typ := range req.Resolutions.StructTypes() {
-		form := typ.Form.(resolution.StructForm)
+		form := resolution.MustForm[resolution.StructForm](typ)
 		inherited := resolution.InheritedFields(form.Extends, req.Resolutions)
 		for _, f := range form.Fields {
 			// An inherited @search is checked on the parent that declares it.
@@ -169,7 +180,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			return nil, errors.Wrapf(err, "failed to generate %s", e.path)
 		}
 		resp.Files = append(resp.Files, plugin.File{
-			Path:    fmt.Sprintf("%s/%s", e.path, p.Options.FileNamePattern),
+			Path:    fmt.Sprintf("%s/%s", e.path, p.Options.FilenamePattern),
 			Content: content,
 		})
 	}
@@ -199,6 +210,14 @@ type filterInfo struct {
 	// Ref is the reference the field holds, if it carries @ref. The generated filter
 	// then routes through the reference's index.
 	Ref *refInfo
+	// Value reads the field's value from an entry e, after Guard holds.
+	Value string
+	// Guard is the condition, joined by &&, that e holds the field. It is empty when
+	// every entry holds it.
+	Guard string
+	// HasFunc is the matcher that selects entries by whether they hold the field. It
+	// is empty when the field is not optional.
+	HasFunc string
 }
 
 // indexInfo holds extracted data about an @index-annotated field. Emitted as a
@@ -211,15 +230,34 @@ type indexInfo struct {
 	GoType      string // Go type of the indexed value (e.g. "telem.TimeStamp")
 	ValueGoType string // Go type of the field's value, which GoType keys for Text
 	StructField string // camelCase field on the indexes struct (e.g. "createdAt")
-	Kind        string // "lookup" or "sorted"
+	Kind        string // "lookup", "sorted", or "unique"
 	// Textual is true for a sorted index on a string, which holds compare.TextKey of
 	// the value.
 	Textual bool
+	// Space is the space of a unique index, in which no two entries hold one value.
+	Space string
+	// Optional is true when a unique index holds an optional field, whose entries
+	// without a value it skips.
+	Optional bool
 }
 
 // IsSorted reports whether the index is a sorted index. Used by the template
 // to decide whether to emit an OrderBy helper.
 func (i indexInfo) IsSorted() bool { return i.Kind == "sorted" }
+
+// IsUnique reports whether the index refuses a value that another entry holds.
+func (i indexInfo) IsUnique() bool { return i.Kind == "unique" }
+
+// Type returns the name of the Gorp type of the index.
+func (i indexInfo) Type() string {
+	switch i.Kind {
+	case "sorted":
+		return "SortedIndex"
+	case "unique":
+		return "UniqueIndex"
+	}
+	return "LookupIndex"
+}
 
 // searchInfo holds extracted data about a @search-annotated field.
 type searchInfo struct {
@@ -227,6 +265,9 @@ type searchInfo struct {
 	// IsString is false when the field's type is not the string primitive itself, so
 	// the generated code converts it.
 	IsString bool
+	// Secondary is true for a field marked @search secondary, whose matches rank below
+	// the matches of the other @search fields.
+	Secondary bool
 }
 
 // retrieveInfo holds extracted data about a @retrieve-annotated struct.
@@ -242,7 +283,10 @@ type retrieveInfo struct {
 	// passes them, such as [D]. Both are empty for a type with none.
 	Params, Args string
 	// GoName is the Go type of a record in the table.
-	GoName   string
+	GoName string
+	// Noun names one record in docs: the type's @retrieve noun, or its lowercase
+	// name.
+	Noun     string
 	KeyType  string
 	IsCustom bool // user defines the struct (@retrieve custom)
 	// IndexesOnly is true under @retrieve indexes: the service writes its own Retrieve
@@ -257,6 +301,32 @@ type retrieveInfo struct {
 	// NestedRefs are the references the type holds below its top-level fields.
 	NestedRefs []nestedRef
 	Search     []searchInfo
+	// SearchText is the body of the function that returns the text of an entry, and
+	// SecondaryText of the one that returns its secondary text, or empty when the
+	// type has no @search secondary field.
+	SearchText, SecondaryText string
+	// Sibling is the sibling index of a record whose group field is @group namespaced,
+	// or nil.
+	Sibling *siblingInfo
+}
+
+// siblingInfo is the sibling index that keeps the names of a namespaced record unique
+// among the records and the groups in its group.
+type siblingInfo struct {
+	// Group qualifies the names of the group package, such as "group.", or is empty in
+	// that package.
+	Group string
+	// Scope is the constant of the scope of the groups that hold the record.
+	Scope string
+	// Field is the Go field that holds the record's group, and Optional is true when it
+	// is a pointer.
+	Field    string
+	Optional bool
+	// Name is the Go field that holds the record's name. NameOptional is true when it
+	// is a pointer, and NameDistinct is true when its type is a distinct string type.
+	Name         string
+	NameOptional bool
+	NameDistinct bool
 }
 
 // HasSearch reports whether the retrieve declared any @search fields.
@@ -266,26 +336,39 @@ func (r retrieveInfo) HasSearch() bool { return len(r.Search) > 0 }
 // Used by the template to gate the indexes struct.
 func (r retrieveInfo) HasIndexes() bool {
 	return len(r.Indexes) > 0 || len(r.Refs) > 0 || len(r.NestedRefs) > 0 ||
-		r.HasSearch()
+		r.HasSearch() || r.Sibling != nil
 }
 
 // HasRefs reports whether the type holds any reference.
 func (r retrieveInfo) HasRefs() bool { return len(r.Refs) > 0 || len(r.NestedRefs) > 0 }
 
+// idRef returns the first @ref field that holds resource IDs. A union's base fields
+// declare their references through NestedRefs, so their filters carry the field.
+func (r retrieveInfo) idRef() (refInfo, bool) {
+	for _, ref := range r.Refs {
+		if ref.IsID {
+			return ref, true
+		}
+	}
+	for _, f := range r.Filters {
+		if f.Ref != nil && f.Ref.IsID {
+			return *f.Ref, true
+		}
+	}
+	return refInfo{}, false
+}
+
 // IDGoType returns the Go type of a resource ID, as the first @ref field that holds
 // resource IDs resolves it.
 func (r retrieveInfo) IDGoType() string {
-	for _, ref := range r.Refs {
-		if ref.IsID {
-			return ref.ElemGoType
-		}
-	}
-	return ""
+	ref, _ := r.idRef()
+	return ref.ElemGoType
 }
 
 // HasIDRefs reports whether any @ref field holds resource IDs.
 func (r retrieveInfo) HasIDRefs() bool {
-	return lo.SomeBy(r.Refs, func(ref refInfo) bool { return ref.IsID })
+	_, ok := r.idRef()
+	return ok
 }
 
 // needsSlices reports whether the generated code calls the slices package.
@@ -293,8 +376,25 @@ func (r retrieveInfo) needsSlices() bool {
 	return lo.SomeBy(r.Filters, func(f filterInfo) bool {
 		return f.Ref == nil && f.IsSlice
 	}) || lo.SomeBy(r.Refs, func(ref refInfo) bool {
-		return ref.IsSlice && ref.OnDelete == "Detach"
+		// Only the Detach and the Drop of an array reference call the slices package.
+		return ref.IsSlice && (ref.Detaches() || ref.Drops())
 	}) || lo.SomeBy(r.NestedRefs, func(ref nestedRef) bool { return ref.usesSlices })
+}
+
+// needsMaps reports whether the generated code calls the maps package.
+func (r retrieveInfo) needsMaps() bool {
+	return lo.SomeBy(r.NestedRefs, func(ref nestedRef) bool { return ref.usesMaps })
+}
+
+// needsStrconv reports whether the generated code calls the strconv package.
+func (r retrieveInfo) needsStrconv() bool {
+	return lo.SomeBy(r.Refs, func(ref refInfo) bool { return ref.IsSlice }) ||
+		lo.SomeBy(r.NestedRefs, func(ref nestedRef) bool { return ref.usesStrconv })
+}
+
+// needsFmt reports whether the generated code calls the fmt package.
+func (r retrieveInfo) needsFmt() bool {
+	return lo.SomeBy(r.NestedRefs, func(ref nestedRef) bool { return ref.usesFmt })
 }
 
 // needsSet reports whether the generated code calls the set package.
@@ -348,6 +448,10 @@ func generateRetrieveFile(
 		PrimitiveMapper: goprimitives.Mapper(),
 	}
 
+	groups, err := groupdomain.Extract(table)
+	if err != nil {
+		return nil, err
+	}
 	var infos []retrieveInfo
 	for _, typ := range structs {
 		info, err := extractRetrieveInfo(typ, table, rt, r, ctx)
@@ -355,6 +459,14 @@ func generateRetrieveFile(
 			return nil, err
 		}
 		if info != nil {
+			info.Sibling = newSiblingInfo(
+				typ,
+				groups,
+				outputPath,
+				repoRoot,
+				table,
+				imps,
+			)
 			infos = append(infos, *info)
 		}
 	}
@@ -372,7 +484,10 @@ func generateRetrieveFile(
 		return nil, nil
 	}
 
-	if lo.SomeBy(infos, func(i retrieveInfo) bool { return !i.IndexesOnly }) {
+	// Every reference has a Retarget, which takes a context.
+	if lo.SomeBy(infos, func(i retrieveInfo) bool {
+		return !i.IndexesOnly || i.HasRefs()
+	}) || lo.SomeBy(refRoots, func(r referencesInfo) bool { return len(r.Refs) > 0 }) {
 		imps.AddExternal("context")
 	}
 	imps.AddInternal(
@@ -396,6 +511,18 @@ func generateRetrieveFile(
 		lo.SomeBy(refRoots, referencesInfo.needsSlices) {
 		imps.AddExternal("slices")
 	}
+	if lo.SomeBy(infos, retrieveInfo.needsMaps) ||
+		lo.SomeBy(refRoots, referencesInfo.needsMaps) {
+		imps.AddExternal("maps")
+	}
+	if lo.SomeBy(infos, retrieveInfo.needsStrconv) ||
+		lo.SomeBy(refRoots, referencesInfo.needsStrconv) {
+		imps.AddExternal("strconv")
+	}
+	if lo.SomeBy(infos, retrieveInfo.needsFmt) ||
+		lo.SomeBy(refRoots, referencesInfo.needsFmt) {
+		imps.AddExternal("fmt")
+	}
 	if lo.SomeBy(infos, retrieveInfo.needsSet) {
 		imps.AddInternal(
 			"set",
@@ -417,6 +544,91 @@ func generateRetrieveFile(
 	return buf.Bytes(), nil
 }
 
+// checkNamespacedRetrieves returns an error when the record of a @group namespaced
+// member has no @retrieve, since the indexes of its retrieve hold its sibling index.
+func checkNamespacedRetrieves(table *resolution.Table) error {
+	groups, err := groupdomain.Extract(table)
+	if err != nil || groups == nil {
+		return err
+	}
+	for _, m := range groups.Members {
+		if m.Namespaced && (!plugindomain.HasDomainFromType(m.Record, "retrieve") ||
+			plugindomain.HasExprFromType(m.Record, "retrieve", "references")) {
+			return errors.Newf(
+				"%s: @group namespaced needs @retrieve on the record, whose indexes "+
+					"hold its sibling index",
+				m.Record.QualifiedName,
+			)
+		}
+	}
+	return nil
+}
+
+// newSiblingInfo returns the sibling index of typ when its group field is @group
+// namespaced, and adds the imports that the index needs to imps. It returns nil
+// otherwise.
+func newSiblingInfo(
+	typ resolution.Type,
+	groups *groupdomain.Data,
+	outputPath, repoRoot string,
+	table *resolution.Table,
+	imps *imports.Manager,
+) *siblingInfo {
+	if groups == nil {
+		return nil
+	}
+	i := slices.IndexFunc(groups.Members, func(m groupdomain.Member) bool {
+		return m.Namespaced && m.Record.QualifiedName == typ.QualifiedName
+	})
+	if i < 0 {
+		return nil
+	}
+	m := groups.Members[i]
+	qualify := func(path string) string {
+		if path == outputPath {
+			return ""
+		}
+		alias := naming.DerivePackageName(path)
+		imps.AddInternal(
+			alias,
+			gomod.ResolveImportPath(path, repoRoot, gomod.DefaultModulePrefix),
+		)
+		return alias + "."
+	}
+	enumPath := enum.FindOutputPath(groups.Enum, table, "go")
+	fields := resolution.UnifiedFields(typ, table)
+	name := fields[slices.IndexFunc(fields, func(f resolution.Field) bool {
+		return f.Name == "name"
+	})]
+	return &siblingInfo{
+		Group: qualify(output.GetPath(groups.Record, "go")),
+		Scope: qualify(enumPath) + naming.GetGoName(groups.Enum) +
+			naming.ToPascalCase(m.Scope.Name),
+		Field:        naming.GetFieldName(m.Field),
+		Optional:     m.Field.Optional,
+		Name:         naming.GetFieldName(name),
+		NameOptional: name.Optional,
+		NameDistinct: isDistinct(name.Type, table),
+	}
+}
+
+// isDistinct reports whether ref names a distinct type, through any aliases.
+func isDistinct(ref resolution.TypeRef, table *resolution.Table) bool {
+	for !resolution.IsPrimitive(ref.Name) {
+		typ, ok := table.Get(ref.Name)
+		if !ok {
+			return false
+		}
+		alias, ok := typ.Form.(resolution.AliasForm)
+		if !ok {
+			_, distinct := typ.Form.(resolution.DistinctForm)
+			return distinct
+		}
+		ref = alias.Target
+	}
+	return false
+}
+
 func extractRetrieveInfo(
 	typ resolution.Type,
 	table *resolution.Table,
@@ -428,283 +640,42 @@ func extractRetrieveInfo(
 	if !ok {
 		return nil, nil
 	}
-	matchers, err := matcher.List(typ, table)
-	if err != nil {
-		return nil, err
-	}
-	byField := lo.KeyBy(
-		matchers,
-		func(m matcher.Matcher) string { return m.Field.Name },
-	)
-
-	// Resolve the key type. A struct-level `@retrieve key "TypeName"` override takes
-	// precedence; this is useful when the entry type has a computed GorpKey that is not
-	// stored as a field on the struct (e.g. channel.Channel). Otherwise, fall back to
-	// the first field carrying `@key`.
-	var keyType string
-	if keyRef, ok := resolution.RetrieveKey(typ); ok {
-		keyType = r.ResolveTypeRef(keyRef, ctx)
-	} else {
-		var keyField *resolution.Field
-		for i := range allFields {
-			if plugindomain.HasDomainFromField(allFields[i], "key") {
-				keyField = &allFields[i]
-				break
-			}
-		}
-		if keyField == nil {
-			return nil, nil
-		}
-		keyType = r.ResolveTypeRef(keyField.Type, ctx)
-	}
-
-	name := naming.GetGoName(typ)
-	var anyArgs, typeArgs, typeParams string
-
-	isCustom := plugindomain.HasExprFromType(typ, "retrieve", "custom")
 	indexesOnly := plugindomain.HasExprFromType(typ, "retrieve", "indexes")
-	if form, ok := typ.Form.(resolution.StructForm); ok {
-		params := resolution.NonDefaultedTypeParams(form.TypeParams)
-		if len(params) > 0 {
-			if !indexesOnly {
-				return nil, errors.Newf(
-					"%s: a generic @retrieve type needs @retrieve indexes",
-					typ.QualifiedName,
-				)
-			}
-			// The table of a generic type holds records of every type argument.
-			anys := make([]string, len(params))
-			names := make([]string, len(params))
-			decls := make([]string, len(params))
-			for i, tp := range params {
-				anys[i], names[i], decls[i] = "any", tp.Name, tp.Name+" any"
-			}
-			anyArgs = "[" + strings.Join(anys, ", ") + "]"
-			typeArgs = "[" + strings.Join(names, ", ") + "]"
-			typeParams = "[" + strings.Join(decls, ", ") + "]"
-		}
-	}
-
-	// Collect @filter and @index fields. A field may carry both: in that
-	// case, MatchX / MatchXs are generated to route through the index.
-	// Resolve the Go type only for fields that actually contribute generated
-	// code — otherwise ResolveTypeRef would add imports for types that are
-	// never referenced in retrieve.gen.go.
-	var (
-		filters  []filterInfo
-		indexes  []indexInfo
-		refs     []refInfo
-		search   []searchInfo
-		ownTable = plugindomain.GetStringFromType(typ, resourceDomain, "type")
-	)
-	for _, field := range allFields {
-		if indexesOnly && plugindomain.HasDomainFromField(field, "filter") {
-			return nil, errors.Newf(
-				"%s: @retrieve indexes generates no matchers, so field %s cannot "+
-					"take @filter",
-				typ.QualifiedName,
-				field.Name,
-			)
-		}
-		m, hasFilter := byField[field.Name]
-		// The service writes the matchers for the filter's bare lines.
-		hasFilter = hasFilter && !indexesOnly
-		hasIndex := plugindomain.HasDomainFromField(field, "index")
-		hasSearch := plugindomain.HasDomainFromField(field, "search")
-		hasRef := plugindomain.HasDomainFromField(field, "ref")
-		if !hasFilter && !hasIndex && !hasSearch && !hasRef {
-			continue
-		}
-		access, ok := matcher.Access(typ, field, table)
-		if !ok {
-			return nil, errors.Newf(
-				"%s: a variant drops field %s, so no index can read it",
-				typ.QualifiedName,
-				field.Name,
-			)
-		}
-		if hasSearch {
-			textType := field.Type
-			if textType.IsTypeParam() && textType.TypeParam.HasDefault() {
-				textType = *textType.TypeParam.Default
-			}
-			if field.Optional || key.ResolvePrimitive(textType, table) != "string" {
-				return nil, errors.Newf(
-					"%s: @search field %s must be a string that is not optional",
-					typ.QualifiedName,
-					field.Name,
-				)
-			}
-			search = append(search, searchInfo{
-				Access:   access,
-				IsString: textType.Name == "string",
-			})
-		}
-		if hasRef {
-			if hasIndex || plugindomain.HasDomainFromField(field, "filter") {
-				return nil, errors.Newf(
-					"%s: @ref field %s has its own index and filter, so it cannot "+
-						"carry @index or @filter",
-					typ.QualifiedName,
-					field.Name,
-				)
-			}
-			if _, isUnion := typ.Form.(resolution.UnionForm); isUnion {
-				return nil, errors.Newf(
-					"%s: @ref is not supported on union fields (%s)",
-					typ.QualifiedName,
-					field.Name,
-				)
-			}
-			info, err := extractRef(typ, field, ownTable, false, rt, table, r, ctx)
-			if err != nil {
-				return nil, err
-			}
-			refs = append(refs, info)
-			filters = append(filters, filterInfo{
-				FieldName:  field.Name,
-				GoName:     info.GoName,
-				Func:       matcher.RefFunc(info.GoName, info.IsSlice),
-				GoType:     info.ElemGoType,
-				ElemGoType: info.ElemGoType,
-				IsSlice:    info.IsSlice,
-				Ref:        &info,
-			})
-			continue
-		}
-		if !hasFilter && !hasIndex {
-			continue
-		}
-
-		isSlice := field.Type.Name == "Array" && len(field.Type.TypeArgs) == 1
-
-		goType := r.ResolveTypeRef(field.Type, ctx)
-		var elemGoType string
-		if isSlice {
-			elemGoType = r.ResolveTypeRef(field.Type.TypeArgs[0], ctx)
-		}
-		goFieldName := naming.GetFieldName(field)
-
-		// indexField names the index that backs the field's filter. A sub-field index
-		// holds part of the value, so it cannot answer a match on the field.
-		var (
-			indexField   string
-			indexTextual bool
-		)
-		if hasIndex {
-			idx := indexInfo{
-				FieldName:   field.Name,
-				GoName:      goFieldName,
-				Access:      access,
-				GoType:      goType,
-				ValueGoType: goType,
-				Kind:        "lookup",
-			}
-			if plugindomain.HasExprFromField(field, "index", "sorted") {
-				sorts, err := resolution.Sorts([]resolution.Field{field}, table)
-				if err != nil {
-					return nil, errors.Wrapf(err, "%s", typ.QualifiedName)
-				}
-				sort := sorts[0]
-				idx.Kind, idx.Textual = "sorted", sort.Textual
-				idx.FieldName = sort.Name
-				if len(sort.Path) > 1 {
-					leaf := sort.Leaf()
-					idx.GoName += naming.GetFieldName(leaf)
-					idx.Access += "." + naming.GetFieldName(leaf)
-					idx.ValueGoType = r.ResolveTypeRef(leaf.Type, ctx)
-				}
-				idx.GoType = idx.ValueGoType
-				if idx.Textual {
-					idx.GoType = "string"
-				}
-			}
-			// camelCase field name on the per-Retrieve indexes struct. Unexported
-			// because the indexes struct itself is unexported.
-			idx.StructField = naming.LowerFirst(idx.GoName)
-			if idx.Access == access {
-				indexField, indexTextual = idx.StructField, idx.Textual
-			}
-			indexes = append(indexes, idx)
-		}
-
-		if hasFilter {
-			filters = append(filters, filterInfo{
-				FieldName:      field.Name,
-				GoName:         goFieldName,
-				Access:         access,
-				Func:           m.Func,
-				GoType:         goType,
-				ElemGoType:     elemGoType,
-				IsScalar:       m.Kind.Scalar(),
-				IsBool:         key.ResolvePrimitive(field.Type, table) == "bool",
-				IsSlice:        m.Kind == matcher.Element,
-				IndexFieldName: indexField,
-				IndexTextual:   indexTextual,
-			})
-		}
-	}
-
-	walked, err := newRefWalker(table).walk(typ)
+	c, err := newFieldCollector(typ, table, rt, r, ctx, indexesOnly)
 	if err != nil {
 		return nil, err
 	}
-	// The loop above declares the references of a struct's own fields. A union's own
-	// fields hold none, so every reference it holds is in a variant.
-	if _, ok := typ.Form.(resolution.StructForm); ok {
-		walked = lo.Filter(walked, func(ref *walkedRef, _ int) bool {
-			return strings.Contains(ref.path, ".")
-		})
+	keyType, ok := retrieveKeyType(typ, allFields, r, ctx)
+	if !ok {
+		return nil, nil
 	}
-	nested, err := renderNestedRefs(
-		typ, walked, ownTable, keyType, name+anyArgs, rt, table, r, ctx,
-	)
+	name := naming.GetGoName(typ)
+	anyArgs, typeArgs, typeParams, err := retrieveTypeArgs(typ, indexesOnly)
 	if err != nil {
 		return nil, err
 	}
-
-	if len(search) > 0 {
-		for _, idx := range indexes {
-			if idx.StructField == "search" {
-				return nil, errors.Newf(
-					"%s: @index field %s collides with the search index",
-					typ.QualifiedName,
-					idx.FieldName,
-				)
-			}
-		}
-		// A union's variant references have no dotted path, so one can be named search.
-		nestedRefs := lo.Map(nested, func(n nestedRef, _ int) refInfo {
-			return n.refInfo
-		})
-		for _, ref := range slices.Concat(refs, nestedRefs) {
-			if ref.StructField == "search" {
-				return nil, errors.Newf(
-					"%s: @ref field %s collides with the search index",
-					typ.QualifiedName,
-					ref.FieldName,
-				)
-			}
-		}
+	if err := c.collect(allFields, keyType, name+anyArgs); err != nil {
+		return nil, err
 	}
-
 	info := &retrieveInfo{
-		TableName:   ownTable,
+		TableName:   c.ownTable,
 		Name:        name,
 		AnyArgs:     anyArgs,
 		Params:      typeParams,
 		Args:        typeArgs,
 		GoName:      name + anyArgs,
+		Noun:        retrieveNoun(typ, name),
 		KeyType:     keyType,
-		IsCustom:    isCustom,
+		IsCustom:    plugindomain.HasExprFromType(typ, "retrieve", "custom"),
 		IndexesOnly: indexesOnly,
 		Filtered:    isFilterTarget(typ, table),
-		Filters:     filters,
-		Indexes:     indexes,
-		Refs:        refs,
-		NestedRefs:  nested,
-		Search:      search,
+		Filters:     c.filters,
+		Indexes:     c.indexes,
+		Refs:        c.refs,
+		NestedRefs:  c.nested,
+		Search:      c.search,
 	}
+	info.SearchText, info.SecondaryText = c.searchBodies()
 	if indexesOnly && !info.HasIndexes() {
 		return nil, errors.Newf(
 			"%s: @retrieve indexes needs a field with @index, @ref, or @search",
@@ -712,6 +683,497 @@ func extractRetrieveInfo(
 		)
 	}
 	return info, nil
+}
+
+func retrieveNoun(typ resolution.Type, name string) string {
+	if noun, ok := resolution.RetrieveNoun(typ); ok {
+		return noun
+	}
+	return strings.ToLower(name)
+}
+
+func newFieldCollector(
+	typ resolution.Type,
+	table *resolution.Table,
+	rt resourceTypes,
+	r *resolver.Resolver,
+	ctx *resolver.Context,
+	indexesOnly bool,
+) (*fieldCollector, error) {
+	matchers, err := matcher.List(typ, table)
+	if err != nil {
+		return nil, err
+	}
+	return &fieldCollector{
+		typ:         typ,
+		table:       table,
+		rt:          rt,
+		r:           r,
+		ctx:         ctx,
+		indexesOnly: indexesOnly,
+		ownTable:    plugindomain.GetStringFromType(typ, resourceDomain, "type"),
+		byField: lo.KeyBy(
+			matchers,
+			func(m matcher.Matcher) string { return m.Field.Name },
+		),
+	}, nil
+}
+
+// retrieveKeyType resolves the Go type of the table key. A struct-level
+// `@retrieve key "TypeName"` override wins, for an entry whose GorpKey is computed
+// rather than stored (e.g. channel.Channel). Otherwise the first `@key` field sets it.
+// It returns false when the type has neither.
+func retrieveKeyType(
+	typ resolution.Type,
+	fields []resolution.Field,
+	r *resolver.Resolver,
+	ctx *resolver.Context,
+) (string, bool) {
+	if keyRef, ok := resolution.RetrieveKey(typ); ok {
+		return r.ResolveTypeRef(keyRef, ctx), true
+	}
+	for _, f := range fields {
+		if plugindomain.HasDomainFromField(f, "key") {
+			return r.ResolveTypeRef(f.Type, ctx), true
+		}
+	}
+	return "", false
+}
+
+// retrieveTypeArgs returns the type argument lists of a generic retrieved type: any for
+// each parameter, the parameter names, and their declarations. All are empty for a type
+// with no parameters.
+func retrieveTypeArgs(
+	typ resolution.Type,
+	indexesOnly bool,
+) (anyArgs, typeArgs, typeParams string, err error) {
+	form, ok := typ.Form.(resolution.StructForm)
+	if !ok {
+		return "", "", "", nil
+	}
+	params := resolution.NonDefaultedTypeParams(form.TypeParams)
+	if len(params) == 0 {
+		return "", "", "", nil
+	}
+	if !indexesOnly {
+		return "", "", "", errors.Newf(
+			"%s: a generic @retrieve type needs @retrieve indexes",
+			typ.QualifiedName,
+		)
+	}
+	// The table of a generic type holds records of every type argument.
+	anys := make([]string, len(params))
+	names := make([]string, len(params))
+	decls := make([]string, len(params))
+	for i, tp := range params {
+		anys[i], names[i], decls[i] = "any", tp.Name, tp.Name+" any"
+	}
+	return "[" + strings.Join(anys, ", ") + "]",
+		"[" + strings.Join(names, ", ") + "]",
+		"[" + strings.Join(decls, ", ") + "]",
+		nil
+}
+
+// fieldCollector gathers the @filter, @index, @ref, and @search fields of a retrieved
+// type. It resolves Go types only for fields that generate code, so retrieve.gen.go
+// imports nothing it does not use.
+type fieldCollector struct {
+	typ         resolution.Type
+	table       *resolution.Table
+	rt          resourceTypes
+	r           *resolver.Resolver
+	ctx         *resolver.Context
+	indexesOnly bool
+	ownTable    string
+	byField     map[string]matcher.Matcher
+	nested      []nestedRef
+	filters     []filterInfo
+	indexes     []indexInfo
+	refs        []refInfo
+	search      []searchInfo
+	// nestedSearch are the @search fields below the top-level fields.
+	nestedSearch []searchSite
+}
+
+// collect gathers the fields of a retrieved type, then the references below them.
+func (c *fieldCollector) collect(
+	fields []resolution.Field,
+	keyType, goName string,
+) error {
+	for _, field := range fields {
+		if err := c.add(field); err != nil {
+			return err
+		}
+	}
+	nested, err := retrieveNestedRefs(
+		c.typ, c.ownTable, keyType, goName, c.rt, c.table, c.r, c.ctx,
+	)
+	if err != nil {
+		return err
+	}
+	c.nested = nested
+	if c.nestedSearch, err = newSearchWalker(c.table).walk(c.typ); err != nil {
+		return err
+	}
+	if len(c.search) == 0 {
+		if len(c.nestedSearch) > 0 {
+			// Only a top-level @search field gives a retrieve request a search term.
+			return errors.Newf(
+				"%s: a @search field below the top-level fields needs a top-level "+
+					"@search field",
+				c.typ.QualifiedName,
+			)
+		}
+		return nil
+	}
+	if lo.EveryBy(c.search, func(f searchInfo) bool { return f.Secondary }) &&
+		lo.EveryBy(c.nestedSearch, func(s searchSite) bool { return s.secondary }) {
+		return errors.Newf(
+			"%s: @search secondary needs a @search field that is not secondary",
+			c.typ.QualifiedName,
+		)
+	}
+	return checkSearchCollisions(c.typ, c.indexes, c.refs, nested)
+}
+
+func (c *fieldCollector) add(field resolution.Field) error {
+	if c.indexesOnly && plugindomain.HasDomainFromField(field, "filter") {
+		return errors.Newf(
+			"%s: @retrieve indexes generates no matchers, so field %s cannot "+
+				"take @filter",
+			c.typ.QualifiedName,
+			field.Name,
+		)
+	}
+	m, hasFilter := c.byField[field.Name]
+	// The service writes the matchers for the filter's bare lines.
+	hasFilter = hasFilter && !c.indexesOnly
+	hasIndex := plugindomain.HasDomainFromField(field, "index")
+	hasSearch := plugindomain.HasDomainFromField(field, "search")
+	hasRef := refdomain.Declares(field)
+	if !hasFilter && !hasIndex && !hasSearch && !hasRef {
+		return nil
+	}
+	access, ok := matcher.Access(c.typ, field, c.table)
+	if !ok {
+		return errors.Newf(
+			"%s: a variant drops field %s, so no index can read it",
+			c.typ.QualifiedName,
+			field.Name,
+		)
+	}
+	if hasSearch {
+		if err := c.addSearch(field, access); err != nil {
+			return err
+		}
+	}
+	if hasRef {
+		return c.addRef(field, hasIndex)
+	}
+	if !hasFilter && !hasIndex {
+		return nil
+	}
+	var filter *matcher.Matcher
+	if hasFilter {
+		filter = &m
+	}
+	return c.addFilterOrIndex(field, access, filter, hasIndex)
+}
+
+// addFilterOrIndex adds the indexes of an @index field and the matcher of a field with
+// a non-nil filter.
+func (c *fieldCollector) addFilterOrIndex(
+	field resolution.Field,
+	access string,
+	filter *matcher.Matcher,
+	hasIndex bool,
+) error {
+	goType := c.r.ResolveTypeRef(field.Type, c.ctx)
+	var elemGoType string
+	if field.Type.Name == "Array" && len(field.Type.TypeArgs) == 1 {
+		elemGoType = c.r.ResolveTypeRef(field.Type.TypeArgs[0], c.ctx)
+	}
+	goFieldName := naming.GetFieldName(field)
+	// indexField names the index that backs the field's filter. A sub-field index holds
+	// part of the value, so it cannot answer a match on the field.
+	var (
+		indexField   string
+		indexTextual bool
+	)
+	if hasIndex {
+		var err error
+		indexField, indexTextual, err = c.addIndexes(field, access, goType, goFieldName)
+		if err != nil {
+			return err
+		}
+	}
+	if filter != nil {
+		c.filters = append(c.filters, filterInfo{
+			FieldName:      field.Name,
+			GoName:         goFieldName,
+			Access:         access,
+			Func:           filter.Func,
+			GoType:         goType,
+			ElemGoType:     elemGoType,
+			IsScalar:       filter.Kind.Scalar(),
+			IsBool:         key.ResolvePrimitive(field.Type, c.table) == "bool",
+			IsSlice:        filter.Kind == matcher.Element,
+			IndexFieldName: indexField,
+			IndexTextual:   indexTextual,
+			Value:          filter.Value(),
+			Guard:          filter.Guard(),
+			HasFunc:        lo.Ternary(filter.Optional, filter.HasFunc(), ""),
+		})
+	}
+	return nil
+}
+
+func (c *fieldCollector) addSearch(field resolution.Field, access string) error {
+	isString, err := checkSearch(c.typ, field, field.Name, c.table)
+	if err != nil {
+		return err
+	}
+	c.search = append(c.search, searchInfo{
+		Access:    access,
+		IsString:  isString,
+		Secondary: plugindomain.HasExprFromField(field, "search", "secondary"),
+	})
+	return nil
+}
+
+// searchBodies returns the bodies of the functions that return the text and the
+// secondary text of an entry. The secondary body is empty when the type has no @search
+// secondary field.
+func (c *fieldCollector) searchBodies() (text, secondary string) {
+	if len(c.search) == 0 {
+		return "", ""
+	}
+	isSecondary := func(f searchInfo, _ int) bool { return f.Secondary }
+	siteSecondary := func(s searchSite, _ int) bool { return s.secondary }
+	text = searchBody(
+		lo.Reject(c.search, isSecondary),
+		lo.Reject(c.nestedSearch, siteSecondary),
+		false,
+	)
+	top := lo.Filter(c.search, isSecondary)
+	sites := lo.Filter(c.nestedSearch, siteSecondary)
+	if len(top) == 0 && len(sites) == 0 {
+		return text, ""
+	}
+	return text, searchBody(top, sites, true)
+}
+
+func (c *fieldCollector) addRef(field resolution.Field, hasIndex bool) error {
+	if hasIndex || plugindomain.HasDomainFromField(field, "filter") {
+		return errors.Newf(
+			"%s: @ref field %s has its own index and filter, so it cannot "+
+				"carry @index or @filter",
+			c.typ.QualifiedName,
+			field.Name,
+		)
+	}
+	info, err := extractRef(c.typ, field, c.ownTable, false, c.rt, c.table, c.r, c.ctx)
+	if err != nil {
+		return err
+	}
+	if info.OnDelete == "Inline" {
+		return errors.Newf(
+			"%s: @ref field %s needs a union variant to hold it to inline",
+			c.typ.QualifiedName,
+			field.Name,
+		)
+	}
+	// The walk over a union's variants declares the reference, because each variant
+	// holds the base field.
+	if _, isUnion := c.typ.Form.(resolution.UnionForm); isUnion {
+		if info.OnDelete == "Detach" {
+			return errors.Newf(
+				"%s: @ref on_delete detach is not supported on the base fields "+
+					"of a union (%s)",
+				c.typ.QualifiedName,
+				field.Name,
+			)
+		}
+		// The variant walk names the index after the field, ignoring @go name.
+		info.StructField = naming.LowerFirst(naming.ToPascalCase(field.Name))
+	} else {
+		renderRetarget(&info, field, c.r, c.ctx)
+		c.refs = append(c.refs, info)
+	}
+	c.filters = append(c.filters, filterInfo{
+		FieldName:  field.Name,
+		GoName:     info.GoName,
+		Func:       matcher.RefFunc(info.GoName, info.IsSlice),
+		GoType:     info.ElemGoType,
+		ElemGoType: info.ElemGoType,
+		IsSlice:    info.IsSlice,
+		Ref:        &info,
+	})
+	return nil
+}
+
+// addIndexes adds the indexes of an @index field and returns the struct field and
+// textual flag of the index that reads the whole field, if any.
+func (c *fieldCollector) addIndexes(
+	field resolution.Field,
+	access, goType, goFieldName string,
+) (indexField string, textual bool, err error) {
+	base := indexInfo{
+		FieldName:   field.Name,
+		GoName:      goFieldName,
+		Access:      access,
+		GoType:      goType,
+		ValueGoType: goType,
+		Kind:        "lookup",
+	}
+	fieldIndexes := []indexInfo{base}
+	sorted := plugindomain.HasExprFromField(field, "index", "sorted")
+	unique := plugindomain.HasExprFromField(field, "index", "unique")
+	if unique {
+		if err := c.checkUnique(field, sorted); err != nil {
+			return "", false, err
+		}
+		fieldIndexes[0].Kind = "unique"
+		fieldIndexes[0].Space = c.typ.QualifiedName + "." + field.Name
+		fieldIndexes[0].Optional = field.Optional
+	} else if field.Optional && !sorted {
+		return "", false, errors.Newf(
+			"%s: a lookup index cannot hold the optional field %s",
+			c.typ.QualifiedName,
+			field.Name,
+		)
+	}
+	if sorted {
+		if fieldIndexes, err = c.sortedIndexes(field, base); err != nil {
+			return "", false, err
+		}
+	}
+	for _, idx := range fieldIndexes {
+		// Unexported, because the indexes struct itself is unexported.
+		idx.StructField = naming.LowerFirst(idx.GoName)
+		if idx.Access == access {
+			indexField, textual = idx.StructField, idx.Textual
+		}
+		c.indexes = append(c.indexes, idx)
+	}
+	return indexField, textual, nil
+}
+
+// checkUnique returns an error when a unique index cannot hold field.
+func (c *fieldCollector) checkUnique(field resolution.Field, sorted bool) error {
+	fail := func(reason string) error {
+		return errors.Newf(
+			"%s: a unique index cannot hold the field %s, %s",
+			c.typ.QualifiedName,
+			field.Name,
+			reason,
+		)
+	}
+	if sorted || plugindomain.HasExprFromField(field, "index", "lookup") {
+		return fail("which takes another index")
+	}
+	if !isScalar(field.Type, c.table) {
+		return fail("which is not a string, number, bool, UUID, or enum")
+	}
+	return nil
+}
+
+// isScalar reports whether ref, through aliases and distinct types, is a string,
+// number, bool, UUID, or enum, which Go compares by value.
+func isScalar(ref resolution.TypeRef, table *resolution.Table) bool {
+	if ref.IsTypeParam() {
+		return false
+	}
+	if resolved, _, ok := resolution.Dealias(ref, table); ok {
+		if _, isEnum := resolved.Form.(resolution.EnumForm); isEnum {
+			return true
+		}
+	}
+	switch base := resolution.PrimitiveBase(ref, table); base {
+	case "string", "bool", "uuid":
+		return true
+	default:
+		return resolution.IsNumberPrimitive(base)
+	}
+}
+
+func (c *fieldCollector) sortedIndexes(
+	field resolution.Field,
+	base indexInfo,
+) ([]indexInfo, error) {
+	sorts, err := resolution.Sorts([]resolution.Field{field}, c.table)
+	if err != nil {
+		return nil, errors.Wrapf(err, "%s", c.typ.QualifiedName)
+	}
+	return lo.Map(sorts, func(sort resolution.Sort, _ int) indexInfo {
+		idx := base
+		idx.Kind, idx.Textual = "sorted", sort.Textual
+		idx.FieldName = sort.Name
+		if len(sort.Path) > 1 {
+			leaf := sort.Leaf()
+			idx.GoName += naming.GetFieldName(leaf)
+			idx.Access += "." + naming.GetFieldName(leaf)
+			idx.ValueGoType = c.r.ResolveTypeRef(leaf.Type, c.ctx)
+		}
+		idx.GoType = idx.ValueGoType
+		if idx.Textual {
+			idx.GoType = "string"
+		}
+		return idx
+	}), nil
+}
+
+// retrieveNestedRefs renders the references that the field loop does not declare: those
+// below a struct's top-level fields, and every reference of a union.
+func retrieveNestedRefs(
+	typ resolution.Type,
+	ownTable, keyType, goName string,
+	rt resourceTypes,
+	table *resolution.Table,
+	r *resolver.Resolver,
+	ctx *resolver.Context,
+) ([]nestedRef, error) {
+	walked, err := newRefWalker(table).walk(typ)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := typ.Form.(resolution.StructForm); ok {
+		walked = lo.Filter(walked, func(ref *walkedRef, _ int) bool {
+			return strings.Contains(ref.path, ".")
+		})
+	}
+	return renderNestedRefs(typ, walked, ownTable, keyType, goName, rt, table, r, ctx)
+}
+
+// checkSearchCollisions errors when an index or reference takes the name of the search
+// index.
+func checkSearchCollisions(
+	typ resolution.Type,
+	indexes []indexInfo,
+	refs []refInfo,
+	nested []nestedRef,
+) error {
+	for _, idx := range indexes {
+		if idx.StructField == "search" {
+			return errors.Newf(
+				"%s: @index field %s collides with the search index",
+				typ.QualifiedName,
+				idx.FieldName,
+			)
+		}
+	}
+	// A union's variant references have no dotted path, so one can be named search.
+	nestedRefs := lo.Map(nested, func(n nestedRef, _ int) refInfo { return n.refInfo })
+	for _, ref := range slices.Concat(refs, nestedRefs) {
+		if ref.StructField == "search" {
+			return errors.Newf(
+				"%s: @ref field %s collides with the search index",
+				typ.QualifiedName,
+				ref.FieldName,
+			)
+		}
+	}
+	return nil
 }
 
 // isFilterTarget reports whether a filter definition targets typ.
@@ -782,7 +1244,6 @@ type templateData struct {
 var templateFuncs = template.FuncMap{
 	"formatDoc": doc.FormatGo,
 	"toPascal":  naming.ToPascalCase,
-	"toLower":   strings.ToLower,
 	"pluralize": pluralize.String,
 }
 
@@ -833,7 +1294,7 @@ type Retrieve struct {
 // instead of relying on package-level state.
 type indexes struct {
 {{- range $idx := $ret.Indexes}}
-	{{$idx.StructField}} *gorp.{{if $idx.IsSorted}}SortedIndex{{else}}LookupIndex{{end}}[{{$ret.KeyType}}, {{$ret.GoName}}, {{$idx.GoType}}]
+	{{$idx.StructField}} *gorp.{{$idx.Type}}[{{$ret.KeyType}}, {{$ret.GoName}}, {{$idx.GoType}}]
 {{- end}}
 {{- range $ref := $ret.Refs}}
 	{{$ref.StructField}} *{{$ref.GorpType $ret.KeyType $ret.GoName}}
@@ -844,6 +1305,9 @@ type indexes struct {
 {{- if $ret.HasSearch}}
 	search *gorp.SearchIndex[{{$ret.KeyType}}, {{$ret.GoName}}]
 {{- end}}
+{{- with $ret.Sibling}}
+	sibling *gorp.UniqueIndex[{{$ret.KeyType}}, {{$ret.GoName}}, {{.Group}}Sibling]
+{{- end}}
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -852,9 +1316,22 @@ type indexes struct {
 func newIndexes() indexes {
 	return indexes{
 {{- range $idx := $ret.Indexes}}
-		{{$idx.StructField}}: gorp.{{if $idx.IsSorted}}NewSortedIndex{{else}}NewLookupIndex{{end}}[{{$ret.KeyType}}, {{$ret.GoName}}, {{$idx.GoType}}](
+		{{$idx.StructField}}: gorp.New{{$idx.Type}}[{{$ret.KeyType}}, {{$ret.GoName}}, {{$idx.GoType}}](
 			"{{$idx.FieldName}}",
-{{- if $idx.Textual}}
+{{- if $idx.IsUnique}}
+			"{{$idx.Space}}",
+{{- if $idx.Optional}}
+			func(e *{{$ret.GoName}}) ({{$idx.GoType}}, bool) {
+				if e.{{$idx.Access}} == nil {
+					var none {{$idx.GoType}}
+					return none, false
+				}
+				return *e.{{$idx.Access}}, true
+			},
+{{- else}}
+			func(e *{{$ret.GoName}}) ({{$idx.GoType}}, bool) { return e.{{$idx.Access}}, true },
+{{- end}}
+{{- else if $idx.Textual}}
 			func(e *{{$ret.GoName}}) string { return compare.TextKey(string(e.{{$idx.Access}})) },
 {{- else}}
 			func(e *{{$ret.GoName}}) {{$idx.GoType}} { return e.{{$idx.Access}} },
@@ -867,6 +1344,9 @@ func newIndexes() indexes {
 			{{$ref.TablesField}}
 			OnDelete: gorp.{{$ref.OnDelete}},
 			Kind:     gorp.{{$ref.Kind}},
+{{- if $ref.Direction}}
+			Tag:      {{printf "%d" $ref.Direction}}, // direction {{$ref.Direction}}
+{{- end}}
 {{- if $ref.Unique}}
 			Unique:   true,
 {{- end}}
@@ -896,7 +1376,17 @@ func newIndexes() indexes {
 				return []{{$ref.TargetType}}{ {{- $ref.TargetOf (printf "e.%s" $ref.GoName) -}} }
 {{- end}}
 			},
-{{- if eq $ref.OnDelete "Detach"}}
+{{- if $ref.IsSlice}}
+			Locate: func(e *{{$ret.GoName}}, t {{$ref.TargetType}}) []string {
+				for i, v := range e.{{$ref.GoName}} {
+					if {{$ref.TargetOf "v"}} == t {
+						return []string{"{{$ref.FieldName}}", strconv.Itoa(i)}
+					}
+				}
+				return nil
+			},
+{{- end}}
+{{- if $ref.Detaches}}
 {{- if $ref.IsSlice}}
 			Detach: func(e *{{$ret.GoName}}, t {{$ref.TargetType}}) {
 				e.{{$ref.GoName}} = slices.DeleteFunc(e.{{$ref.GoName}}, func(v {{$ref.ElemGoType}}) bool {
@@ -909,18 +1399,65 @@ func newIndexes() indexes {
 			Detach: func(e *{{$ret.GoName}}, _ {{$ref.TargetType}}) { e.{{$ref.GoName}} = nil },
 {{- end}}
 {{- end}}
+{{- if and $ref.IsSlice $ref.Drops}}
+			Drop: func(e *{{$ret.GoName}}, t {{$ref.TargetType}}) {
+				e.{{$ref.GoName}} = slices.DeleteFunc(e.{{$ref.GoName}}, func(v {{$ref.ElemGoType}}) bool {
+					return {{$ref.TargetOf "v"}} == t
+				})
+			},
+{{- end}}
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *{{$ret.GoName}},
+				to map[{{$ref.TargetType}}]{{$ref.TargetType}},
+			) error {
+				{{$ref.RetargetBody -}}
+				return nil
+			},
 		}),
 {{- end}}
 {{- range $ref := $ret.NestedRefs}}
 		{{$ref.StructField}}: {{template "nestedReference" $ref}},
 {{- end}}
-{{- if $ret.HasSearch}}
+{{- if $ret.SecondaryText}}
+		search: gorp.NewWeightedSearchIndex[{{$ret.KeyType}}, {{$ret.GoName}}](
+			"search",
+			func(e *{{$ret.GoName}}) []string {
+				{{$ret.SearchText}}
+			},
+			func(e *{{$ret.GoName}}) []string {
+				{{$ret.SecondaryText}}
+			},
+		),
+{{- else if $ret.HasSearch}}
 		search: gorp.NewSearchIndex[{{$ret.KeyType}}, {{$ret.GoName}}](
 			"search",
 			func(e *{{$ret.GoName}}) []string {
-				return []string{
-{{- range $i, $f := $ret.Search}}{{if $i}}, {{end}}{{if $f.IsString}}e.{{$f.Access}}{{else}}string(e.{{$f.Access}}){{end}}{{end -}}
+				{{$ret.SearchText}}
+			},
+		),
+{{- end}}
+{{- with $ret.Sibling}}
+		sibling: {{.Group}}NewMemberIndex[{{$ret.KeyType}}, {{$ret.GoName}}](
+			{{.Scope}},
+			func(e *{{$ret.GoName}}) {{.Group}}Sibling {
+				var s {{.Group}}Sibling
+{{- if .Optional}}
+				if e.{{.Field}} != nil {
+					s.Parent = *e.{{.Field}}
 				}
+{{- else}}
+				s.Parent = e.{{.Field}}
+{{- end}}
+{{- if .NameOptional}}
+				if e.{{.Name}} != nil {
+					s.Name = {{if .NameDistinct}}string(*e.{{.Name}}){{else}}*e.{{.Name}}{{end}}
+				}
+{{- else}}
+				s.Name = {{if .NameDistinct}}string(e.{{.Name}}){{else}}e.{{.Name}}{{end}}
+{{- end}}
+				return s
 			},
 		),
 {{- end}}
@@ -936,6 +1473,9 @@ func (i indexes) all() []gorp.Index[{{$ret.KeyType}}, {{$ret.GoName}}] {
 {{- end}}
 {{- if $ret.HasSearch}}
 		i.search,
+{{- end}}
+{{- if $ret.Sibling}}
+		i.sibling,
 {{- end}}
 	}
 }
@@ -963,7 +1503,7 @@ func resourceTarget(id {{$ret.IDGoType}}) gorp.Target {
 {{- end}}
 {{- if $ret.HasSearch}}
 
-// MatchSearch matches the {{$ret.Name | toLower | pluralize}} whose text matches term.
+// MatchSearch matches the {{$ret.Noun | pluralize}} whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter{{$ret.AnyArgs}} {
 	return func(r Retrieve{{$ret.AnyArgs}}) gorp.Filter[{{$ret.KeyType}}, {{$ret.GoName}}] {
@@ -976,7 +1516,7 @@ func MatchSearch(term string) Filter{{$ret.AnyArgs}} {
 // Order is a sort that OrderBy applies. An OrderBy function builds one.
 type Order{{$ret.Params}} func(r Retrieve{{$ret.Args}}) gorp.OrderQuery[{{$ret.KeyType}}, {{$ret.Name}}{{$ret.Args}}]
 
-// OrderBy walks the {{$ret.Name | toLower | pluralize}} in the order o defines.
+// OrderBy walks the {{$ret.Noun | pluralize}} in the order o defines.
 func (r Retrieve{{$ret.Args}}) OrderBy(o Order{{$ret.Args}}) Retrieve{{$ret.Args}} {
 	r.gorp = r.gorp.OrderBy(o(r))
 	return r
@@ -984,7 +1524,7 @@ func (r Retrieve{{$ret.Args}}) OrderBy(o Order{{$ret.Args}}) Retrieve{{$ret.Args
 {{- range $idx := $ret.Indexes}}
 {{- if $idx.IsSorted}}
 
-{{formatDoc (print "OrderBy" $idx.GoName) (print "returns an Order by " $idx.FieldName (or (and $idx.Textual " in lower case") "") ", then by key.")}}
+{{formatDoc (print "OrderBy" $idx.GoName) (print "returns an Order by " $idx.FieldName (or (and $idx.Textual " in lower case") "") ", then in storage order.")}}
 func OrderBy{{$idx.GoName}}(dir gorp.Direction) Order{{$ret.AnyArgs}} {
 	return func(r Retrieve{{$ret.AnyArgs}}) gorp.OrderQuery[{{$ret.KeyType}}, {{$ret.GoName}}] {
 		return r.indexes.{{$idx.StructField}}.Ordered(dir)
@@ -1046,7 +1586,7 @@ func Not(f Filter) Filter {
 	return gorp.NotBound[Retrieve, {{$ret.KeyType}}, {{$ret.GoName}}](f)
 }
 {{if $ret.HasSearch}}
-// Search filters the {{$ret.GoName | toLower | pluralize}} to those whose text matches
+// Search filters the {{$ret.Noun | pluralize}} to those whose text matches
 // term, closest match first. An empty term adds no filter.
 func (r Retrieve) Search(term string) Retrieve {
 	if term == "" {
@@ -1056,7 +1596,7 @@ func (r Retrieve) Search(term string) Retrieve {
 }
 {{end}}
 // MatchKeys returns a filter that restricts results to
-// {{$ret.GoName | toLower | pluralize}} whose key matches any of the provided
+// {{$ret.Noun | pluralize}} whose key matches any of the provided
 // values. Composing MatchKeys at the top level of a Where clause (i.e.
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
@@ -1067,7 +1607,7 @@ func MatchKeys(keys ...{{$ret.KeyType}}) Filter {
 }
 {{range .Filters}}
 {{- if .Ref}}
-// {{.Func}} returns a filter for {{$ret.GoName | toLower | pluralize}}
+// {{.Func}} returns a filter for {{$ret.Noun | pluralize}}
 // whose {{.GoName}} {{if .IsSlice}}contains{{else}}matches{{end}} any of the provided
 // values.
 func {{.Func}}(vals ...{{.ElemGoType}}) Filter {
@@ -1085,7 +1625,7 @@ func {{.Func}}(vals ...{{.ElemGoType}}) Filter {
 }
 {{- if .Ref.HoldsNone}}
 
-// MatchHas{{.GoName}} returns a filter for {{$ret.GoName | toLower | pluralize}} whose
+// MatchHas{{.GoName}} returns a filter for {{$ret.Noun | pluralize}} whose
 // {{.GoName}} holds a target when has is true, and holds none when has is false.
 func MatchHas{{.GoName}}(has bool) Filter {
 	return func(r Retrieve) gorp.Filter[{{$ret.KeyType}}, {{$ret.GoName}}] {
@@ -1096,7 +1636,7 @@ func MatchHas{{.GoName}}(has bool) Filter {
 {{- if and (eq .Ref.OnDelete "Detach") (not .IsSlice)}}
 
 // set{{.GoName}} returns an update that sets the {{.GoName}} of the
-// {{$ret.GoName | toLower | pluralize}} with keys to v.
+// {{$ret.Noun | pluralize}} with keys to v.
 func set{{.GoName}}(
 	table *gorp.Table[{{$ret.KeyType}}, {{$ret.GoName}}],
 	v {{if .Ref.IsOptional}}*{{end}}{{.ElemGoType}},
@@ -1111,7 +1651,7 @@ func set{{.GoName}}(
 }
 {{- end}}
 {{else if .IsBool}}
-// {{.Func}} returns a filter for {{$ret.GoName | toLower | pluralize}} by their
+// {{.Func}} returns a filter for {{$ret.Noun | pluralize}} by their
 // {{.GoName}} field.
 func {{.Func}}(v {{.GoType}}) Filter {
 	return func({{if .IndexFieldName}}r {{end}}Retrieve) gorp.Filter[{{$ret.KeyType}}, {{$ret.GoName}}] {
@@ -1119,23 +1659,23 @@ func {{.Func}}(v {{.GoType}}) Filter {
 		return r.indexes.{{.IndexFieldName}}.Filter(v)
 {{- else}}
 		return gorp.Match(func(_ gorp.Context, e *{{$ret.GoName}}) (bool, error) {
-			return e.{{.Access}} == v, nil
+			return {{.Guard}}{{.Value}} == v, nil
 		})
 {{- end}}
 	}
 }
 {{else if .IsSlice}}
-// {{.Func}} returns a filter for {{$ret.GoName | toLower | pluralize}} whose
+// {{.Func}} returns a filter for {{$ret.Noun | pluralize}} whose
 // {{.GoName}} contains the provided value.
 func {{.Func}}(v {{.ElemGoType}}) Filter {
 	return func(Retrieve) gorp.Filter[{{$ret.KeyType}}, {{$ret.GoName}}] {
 		return gorp.Match(func(_ gorp.Context, e *{{$ret.GoName}}) (bool, error) {
-			return slices.Contains(e.{{.Access}}, v), nil
+			return slices.Contains({{.Value}}, v), nil
 		})
 	}
 }
 {{else if .IsScalar}}
-// {{.Func}} returns a filter for {{$ret.GoName | toLower | pluralize}} whose
+// {{.Func}} returns a filter for {{$ret.Noun | pluralize}} whose
 // {{.GoName}} matches the provided value.
 func {{.Func}}(v {{.GoType}}) Filter {
 	return func({{if .IndexFieldName}}r {{end}}Retrieve) gorp.Filter[{{$ret.KeyType}}, {{$ret.GoName}}] {
@@ -1143,21 +1683,21 @@ func {{.Func}}(v {{.GoType}}) Filter {
 		return gorp.And(
 			r.indexes.{{.IndexFieldName}}.Filter(compare.TextKey(string(v))),
 			gorp.Match(func(_ gorp.Context, e *{{$ret.GoName}}) (bool, error) {
-				return e.{{.Access}} == v, nil
+				return {{.Guard}}{{.Value}} == v, nil
 			}),
 		)
 {{- else if .IndexFieldName}}
 		return r.indexes.{{.IndexFieldName}}.Filter(v)
 {{- else}}
 		return gorp.Match(func(_ gorp.Context, e *{{$ret.GoName}}) (bool, error) {
-			return e.{{.Access}} == v, nil
+			return {{.Guard}}{{.Value}} == v, nil
 		})
 {{- end}}
 	}
 }
 {{else}}
 // {{.Func}} returns a filter for
-// {{$ret.GoName | toLower | pluralize}} whose {{.GoName}} matches any of the
+// {{$ret.Noun | pluralize}} whose {{.GoName}} matches any of the
 // provided values.
 func {{.Func}}(vals ...{{.GoType}}) Filter {
 	return func({{if .IndexFieldName}}r {{end}}Retrieve) gorp.Filter[{{$ret.KeyType}}, {{$ret.GoName}}] {
@@ -1170,7 +1710,7 @@ func {{.Func}}(vals ...{{.GoType}}) Filter {
 		return gorp.And(
 			r.indexes.{{.IndexFieldName}}.Filter(keys...),
 			gorp.Match(func(_ gorp.Context, e *{{$ret.GoName}}) (bool, error) {
-				return want.Contains(e.{{.Access}}), nil
+				return {{.Guard}}want.Contains({{.Value}}), nil
 			}),
 		)
 {{- else if .IndexFieldName}}
@@ -1178,9 +1718,20 @@ func {{.Func}}(vals ...{{.GoType}}) Filter {
 {{- else}}
 		want := set.New(vals...)
 		return gorp.Match(func(_ gorp.Context, e *{{$ret.GoName}}) (bool, error) {
-			return want.Contains(e.{{.Access}}), nil
+			return {{.Guard}}want.Contains({{.Value}}), nil
 		})
 {{- end}}
+	}
+}
+{{end}}
+{{- if .HasFunc}}
+// {{.HasFunc}} returns a filter for {{$ret.Noun | pluralize}} that hold a
+// {{.GoName}} when has is true, and hold none when has is false.
+func {{.HasFunc}}(has bool) Filter {
+	return func(Retrieve) gorp.Filter[{{$ret.KeyType}}, {{$ret.GoName}}] {
+		return gorp.Match(func(_ gorp.Context, e *{{$ret.GoName}}) (bool, error) {
+			return (e.{{.Access}} != nil) == has, nil
+		})
 	}
 }
 {{end}}
@@ -1194,33 +1745,33 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 	return r
 }
 
-// Entry binds the provided {{$ret.GoName | toLower}} as the result container for the
-// query. If multiple {{$ret.GoName | toLower | pluralize}} match, the first one is
+// Entry binds the provided {{$ret.Noun}} as the result container for the
+// query. If multiple {{$ret.Noun | pluralize}} match, the first one is
 // used.
 func (r Retrieve) Entry(e *{{$ret.GoName}}) Retrieve {
 	r.gorp = r.gorp.Entry(e)
 	return r
 }
 
-// Entries binds the provided slice of {{$ret.GoName | toLower | pluralize}} as the
+// Entries binds the provided slice of {{$ret.Noun | pluralize}} as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]{{$ret.GoName}}) Retrieve {
 	r.gorp = r.gorp.Entries(es)
 	return r
 }
 
-// Limit sets the maximum number of {{$ret.GoName | toLower | pluralize}} to return.
+// Limit sets the maximum number of {{$ret.Noun | pluralize}} to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key {{$ret.KeyType}}) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r
 }
 {{- if $ret.Filtered}}
 
-// SkipMissingKeys makes Exec treat a key with no {{$ret.GoName | toLower}} as a
+// SkipMissingKeys makes Exec treat a key with no {{$ret.Noun}} as a
 // non-match instead of returning query.ErrNotFound.
 func (r Retrieve) SkipMissingKeys() Retrieve {
 	r.gorp = r.gorp.SkipMissingKeys()
@@ -1232,13 +1783,13 @@ func (r Retrieve) Exec(ctx context.Context, snap gorp.Snapshot) error {
 	return r.gorp.Exec(ctx, snap)
 }
 
-// Count returns the number of {{$ret.GoName | toLower | pluralize}} in snap that match
+// Count returns the number of {{$ret.Noun | pluralize}} in snap that match
 // the query. It panics when snap is nil.
 func (r Retrieve) Count(ctx context.Context, snap gorp.Snapshot) (int, error) {
 	return r.gorp.Count(ctx, snap)
 }
 
-// Exists checks whether any {{$ret.GoName | toLower | pluralize}} in snap match the
+// Exists checks whether any {{$ret.Noun | pluralize}} in snap match the
 // query. It panics when snap is nil.
 func (r Retrieve) Exists(ctx context.Context, snap gorp.Snapshot) (bool, error) {
 	return r.gorp.Exists(ctx, snap)
@@ -1260,6 +1811,9 @@ func {{$root.FuncName}}() []gorp.Reference[{{$root.KeyType}}, {{$root.GoName}}] 
 			{{.TablesField}}
 			OnDelete: gorp.{{.OnDelete}},
 			Kind:     gorp.{{.Kind}},
+{{- if .Direction}}
+			Tag:      {{printf "%d" .Direction}}, // direction {{.Direction}}
+{{- end}}
 {{- if .Unique}}
 			Unique:   true,
 {{- end}}
@@ -1269,9 +1823,38 @@ func {{$root.FuncName}}() []gorp.Reference[{{$root.KeyType}}, {{$root.GoName}}] 
 			Targets: func(e *{{.EntryType}}) []{{.TargetType}} {
 				{{.TargetsBody}}
 			},
+{{- if .LocateBody}}
+			Locate: func(e *{{.EntryType}}, t {{.TargetType}}) []string {
+				{{.LocateBody -}}
+			},
+{{- end}}
 {{- if .DetachBody}}
 			Detach: func(e *{{.EntryType}}, t {{.TargetType}}) {
 				{{.DetachBody -}}
+			},
+{{- end}}
+{{- if .DropBody}}
+			Drop: func(e *{{.EntryType}}, t {{.TargetType}}) {
+				{{.DropBody -}}
+			},
+{{- end}}
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *{{.EntryType}},
+				to map[{{.TargetType}}]{{.TargetType}},
+			) error {
+				{{.RetargetBody -}}
+				return nil
+			},
+{{- if .InlineBody}}
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *{{.EntryType}},
+				t {{.TargetType}},
+			) error {
+				{{.InlineBody -}}
 			},
 {{- end}}
 		}){{end}}`),

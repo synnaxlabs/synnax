@@ -9,7 +9,7 @@
 
 import "@/feature/auth/ConnectionGuard.css";
 
-import { type connection } from "@synnaxlabs/client";
+import type { connection } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -59,10 +59,10 @@ const PermissionsFallback = ({
   retry,
   ...props
 }: Access.PermissionsFallbackProps): ReactElement => {
-  const logout = Core.useLogout();
+  const logOut = Core.useLogOut();
   return (
     <Errors.Fallback {...props}>
-      <Button.Button variant="outlined" onClick={logout}>
+      <Button.Button variant="outlined" onClick={logOut}>
         <Icon.Logout />
         Log out
       </Button.Button>
@@ -101,7 +101,7 @@ interface SplashProps {
 const Splash = ({ status }: SplashProps): ReactElement => {
   const { variant, details } = status;
   const target = Session.Core.useSelectSelected();
-  const connecting = details.epoch === 0;
+  const connecting = !Session.Synchronizer.madeContact(details);
   const troubled =
     connecting &&
     (variant === "error" || details.error != null || details.retry != null);
@@ -142,10 +142,13 @@ const Splash = ({ status }: SplashProps): ReactElement => {
 
 const Trouble = (): ReactElement => {
   const activeKey = Session.Core.useSelectSelectedKey();
-  const logout = Core.useLogout();
+  const logOut = Core.useLogOut();
   const openConnect = Core.useConnectModal();
-  // A browser Console only talks to the Core that served it.
-  const editable = activeKey != null && Session.Runtime.ENGINE === "tauri";
+  // a pinned dev Console logs in to its pinned Core, which would undo an edit
+  const editable =
+    activeKey != null &&
+    Session.Runtime.CORE_SELECTABLE &&
+    Core.detectConnection() == null;
   return (
     <Flex.Box y gap="large" full="x">
       <Connection.Target />
@@ -163,7 +166,7 @@ const Trouble = (): ReactElement => {
               Edit connection
             </Button.Button>
           )}
-          <Button.Button variant="outlined" grow justify="center" onClick={logout}>
+          <Button.Button variant="outlined" grow justify="center" onClick={logOut}>
             <Icon.Logout />
             Log out
           </Button.Button>

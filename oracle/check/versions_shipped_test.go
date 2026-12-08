@@ -23,6 +23,13 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+func write(dir, rel, content string) {
+	GinkgoHelper()
+	full := filepath.Join(dir, rel)
+	Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
+	Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
+}
+
 var _ = Describe("VersionsGate shipped versions", func() {
 	const (
 		v0Path    = "schemas/synnax/versions/channel/v0.oracle"
@@ -44,13 +51,6 @@ Channel struct {
 `
 	)
 	var root, releaseRoot string
-
-	write := func(dir, rel, content string) {
-		GinkgoHelper()
-		full := filepath.Join(dir, rel)
-		Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
-		Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
-	}
 
 	messages := func() []string {
 		GinkgoHelper()
@@ -84,6 +84,52 @@ Channel struct {
 	BeforeEach(func() {
 		root, releaseRoot = GinkgoT().TempDir(), GinkgoT().TempDir()
 		write(releaseRoot, v0Path, shippedV0)
+	})
+
+	Describe("Duration defaults", func() {
+		const telemV0 = "schemas/x/versions/telem/v0.oracle"
+		channel := func(timeout string) string {
+			return `
+import "schemas/x/versions/telem/v0"
+
+Channel struct {
+    key     uuid @key
+    timeout telem.TimeSpan = ` + timeout + `
+
+    @go marshal
+}
+`
+		}
+
+		BeforeEach(func() {
+			write(releaseRoot, telemV0, "TimeSpan int64\n")
+			write(root, telemV0, "TimeSpan int64\n")
+			write(releaseRoot, v0Path, channel("5000000000"))
+		})
+
+		It("Should pass a default rewritten as the same duration", func() {
+			write(root, v0Path, channel("5s"))
+			Expect(messages()).To(BeEmpty())
+		})
+
+		It("Should fail a default rewritten as another duration", func() {
+			write(root, v0Path, channel("6s"))
+			Expect(messages()).To(ContainElement(
+				shapeChange("Channel.timeout", "changes its default"),
+			))
+		})
+
+		It("Should accept a duration on a field a later version inherits", func() {
+			write(root, v0Path, channel("5s"))
+			write(root, v1Path, `
+import "schemas/x/versions/telem/v0"
+
+Channel struct extends v0.Channel {
+    timeout = 10s
+}
+`)
+			Expect(messages()).To(BeEmpty())
+		})
 	})
 
 	Describe("Allowed changes", func() {
@@ -440,6 +486,12 @@ Channel struct {
 `)
 				Expect(messages()).To(BeEmpty())
 			})
+
+		It("Should pass a shipped chain marked removed", func() {
+			write(root, "schemas/synnax/versions/channel/removed", "")
+			write(root, "schemas/synnax/versions/other/v0.oracle", shippedV0)
+			Expect(messages()).To(BeEmpty())
+		})
 	})
 
 	Describe("Rejected changes", func() {
@@ -484,6 +536,92 @@ Channel union on type {
 			))
 		})
 
+		It("Should pass a create default added in a shipped version file", func() {
+			write(releaseRoot, v0Path, `
+Channel struct {
+    key  uuid @key
+    unit string
+
+    @go marshal
+}
+`)
+			write(root, v0Path, `
+Channel struct {
+    key  uuid = create {
+        @key
+    }
+    unit string
+
+    @go marshal
+}
+`)
+			Expect(messages()).To(BeEmpty())
+		})
+
+		It("Should pass a now default added to a timestamp field", func() {
+			write(releaseRoot, v0Path, `
+TimeStamp int64
+
+Channel struct {
+    key        uuid @key
+    created_at TimeStamp
+
+    @go marshal
+}
+`)
+			write(root, v0Path, `
+TimeStamp int64
+
+Channel struct {
+    key        uuid @key
+    created_at TimeStamp = now
+
+    @go marshal
+}
+`)
+			Expect(messages()).To(BeEmpty())
+		})
+
+		DescribeTable("Should fail a member default named like a boundary default",
+			func(decl, member string) {
+				write(releaseRoot, v0Path, decl+`
+Channel struct {
+    key  uuid @key
+    mode Mode
+
+    @go marshal
+}
+`)
+				write(root, v0Path, decl+`
+Channel struct {
+    key  uuid @key
+    mode Mode = `+member+`
+
+    @go marshal
+}
+`)
+				Expect(messages()).To(ContainElement(
+					shapeChange("Channel.mode", "changes its default"),
+				))
+			},
+			Entry("an enum member named create", `
+Mode enum {
+    read   = "read"
+    create = "create"
+}
+`, "create"),
+			Entry("a union variant named now", `
+Mode union on type {
+    later {
+        at int64
+    }
+    now {}
+
+    @go marshal
+}
+`, "now"),
+		)
+
 		It("Should fail a member removed from a stored enum", func() {
 			write(releaseRoot, v0Path, `
 Mode enum {
@@ -513,6 +651,72 @@ Channel struct {
 			Expect(messages()).To(ConsistOf(
 				shapeChange("Channel.mode", "member write removed"),
 			))
+		})
+
+		Describe("Removed members", func() {
+			const shippedMode = `
+Mode enum {
+    read  = "read"
+    write = "write"
+}
+
+Channel struct {
+    key  uuid @key
+    mode Mode = read
+
+    @go marshal
+}
+`
+			const removedMode = `
+Mode enum {
+    read = "read"
+
+    @removed write "v1_drop_write_modes"
+}
+
+Channel struct {
+    key  uuid @key
+    mode Mode = read
+
+    @go marshal
+}
+`
+			BeforeEach(func() {
+				write(releaseRoot, v0Path, shippedMode)
+				write(root, v0Path, removedMode)
+			})
+
+			DescribeTable("Should pass a member that @removed names with a migration",
+				func(src string) {
+					write(root, "core/migrate.go", "package core\n\n"+src+"\n")
+					Expect(messages()).To(BeEmpty())
+				},
+				Entry("in a quoted string", `const key = "v1_drop_write_modes"`),
+				Entry("in a raw string", "const key = `v1_drop_write_modes`"),
+			)
+
+			It("Should fail a migration key that only a comment holds", func() {
+				write(root, "core/migrate.go", `package core
+
+// "v1_drop_write_modes"
+const key = "other"
+`)
+				Expect(messages()).To(HaveLen(1))
+			})
+
+			It("Should fail a removed member whose migration key no Go file holds",
+				func() {
+					write(root, "core/migrate_test.go", `package core
+
+const key = "v1_drop_write_modes"
+`)
+					Expect(messages()).To(ConsistOf(
+						`enum Mode removes member write with migration ` +
+							`"v1_drop_write_modes", but no Go file declares that ` +
+							`migration key`,
+					))
+				},
+			)
 		})
 
 		It("Should fail a renumbered member of a stored enum", func() {
@@ -1020,6 +1224,25 @@ Channel struct {
 			write(root, "schemas/synnax/versions/other/v0.oracle", shippedV0)
 			Expect(messages()).To(ContainElement(
 				"schemas/synnax/channel v0 is gone, which core/v0.60.1 shipped",
+			))
+		})
+
+		It("Should fail a removed chain that a remaining stored type imports", func() {
+			const holder = `
+import "schemas/synnax/versions/channel/v0"
+
+Holder struct {
+    key     uuid @key
+    channel channel.Channel
+
+    @go marshal
+}
+`
+			write(root, "schemas/synnax/versions/channel/removed", "")
+			write(releaseRoot, "schemas/synnax/versions/holder/v0.oracle", holder)
+			write(root, "schemas/synnax/versions/holder/v0.oracle", holder)
+			Expect(messages()).To(ContainElement(
+				"no version chain for schemas/synnax/channel",
 			))
 		})
 

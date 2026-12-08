@@ -11,17 +11,23 @@
 from __future__ import annotations
 
 import functools
+import warnings
 from collections.abc import Callable, Iterator, Sequence
-from typing import TYPE_CHECKING, Any, Literal, cast, overload, override
+from typing import Any, Literal, overload, override
 
 import numpy as np
-from pydantic import BaseModel, JsonValue, PrivateAttr
+from pydantic import JsonValue, PrivateAttr
 
 from freighter import UnaryClient
-from synnax import channel, framer, label, node
-from synnax.exceptions import ConfigurationError, MultipleFoundError, NotFoundError
+from synnax import channel, color as color_, framer, label, node
+from synnax.exceptions import (
+    ConfigurationError,
+    MultipleFoundError,
+    NotFoundError,
+    ValidationError,
+)
 from synnax.framer.frame import K
-from synnax.ranger import actions_gen, alias as alias_, kv
+from synnax.ranger import actions_gen, kv
 from synnax.ranger.retrieve import Retriever
 from synnax.ranger.types_gen import (
     Cursor,
@@ -29,6 +35,7 @@ from synnax.ranger.types_gen import (
     Order,
     Payload,
     RetrieveRequest,
+    Stage,
     Where,
     WhereInput,
     resource_id,
@@ -39,23 +46,20 @@ from synnax.signals.signals import Registry
 from synnax.state import Latest
 from synnax.telem import (
     CrudeSeries,
-    CrudeTimeStamp,
+    CrudeTimestamp,
     DataType,
     MultiSeries,
     SampleValue,
     TimeRange,
-    TimeStamp,
+    TimeSpan,
+    Timestamp,
 )
 from synnax.util import request_where, returns_one, sole
-from x import color as color_, filter
+from x import filter
 from x.interop import ArrayOperators
 from x.lists import normalize
 from x.params import deprecate_positional, require_named_params
 from x.uuid import NIL
-
-# synnax.task imports this module through its range field.
-if TYPE_CHECKING:
-    from synnax.task import Client as TaskClient, Task
 
 _RANGE_SET_CHANNEL = "sy_range_set"
 
@@ -64,17 +68,17 @@ def _set(path: list[str], value: JsonValue) -> actions_gen.SetAction:
     return actions_gen.set(actions_gen.SetPayload(path=path, value=value))
 
 
-def _remove(field: str) -> actions_gen.RemoveAction:
-    return actions_gen.remove(actions_gen.RemovePayload(key=field))
+def _remove(key: str, path: list[str] | None = None) -> actions_gen.RemoveAction:
+    return actions_gen.remove(actions_gen.RemovePayload(path=path or [], key=key))
+
+
+def _insert(path: list[str], value: JsonValue) -> actions_gen.InsertAction:
+    return actions_gen.insert(actions_gen.InsertPayload(path=path, value=value))
 
 
 # A string holds every 64-bit timestamp exactly.
-def _nanoseconds(time: CrudeTimeStamp) -> str:
-    return str(int(TimeStamp(time)))
-
-
-# Pydantic declares BaseModel.__getattr__ only at runtime.
-_model_getattr: Callable[[BaseModel, str], object] = vars(BaseModel)["__getattr__"]
+def _nanoseconds(time: CrudeTimestamp) -> str:
+    return str(int(Timestamp(time)))
 
 
 class _InternalScopedChannel(ArrayOperators, channel.Payload):
@@ -82,11 +86,10 @@ class _InternalScopedChannel(ArrayOperators, channel.Payload):
     """The range that this channel belongs to."""
     _cached_frame_client: framer.Client | None = PrivateAttr(None)
     """The frame client for executing read operations."""
-    _aliaser: alias_.Client | None = PrivateAttr(None)
-    """An aliaser for setting the channel's alias."""
     _cache: MultiSeries | None = PrivateAttr(None)
     """An internal cache to prevent repeated reads from the same channel."""
-    _tasks: TaskClient | None = PrivateAttr(None)
+    _time: MultiSeries | None = PrivateAttr(None)
+    """The cached time of the channel's samples."""
 
     # ArrayOperators clears __hash__, but writes can key data by channel payload.
     __hash__ = channel.Payload.__hash__
@@ -95,15 +98,11 @@ class _InternalScopedChannel(ArrayOperators, channel.Payload):
         self,
         rng: Range,
         frame_client: framer.Client,
-        tasks: TaskClient,
         payload: channel.Payload,
-        _aliaser: alias_.Client | None = None,
     ):
         super().__init__(**payload.model_dump())
         self._cached_range = rng
         self._cached_frame_client = frame_client
-        self._aliaser = _aliaser
-        self._tasks = tasks
 
     @property
     def _range(self) -> Range:
@@ -143,8 +142,17 @@ class _InternalScopedChannel(ArrayOperators, channel.Payload):
             self._cache = self._frame_client.read(self.time_range, self.key)
         return self._cache
 
-    def set_alias(self, alias: str) -> None:
-        self._range.set_alias(self.key, alias)
+    @property
+    def time(self) -> MultiSeries:
+        """The time of the channel's samples in the range, one time series per series
+        of read().
+
+        :raises NotFoundError: If the read holds no time for the channel's samples.
+        """
+        if self._time is None:
+            frame = self._frame_client.read(self.time_range, [self.key])
+            self._cache, self._time = frame[self.key], frame.time(self.key)
+        return self._time
 
     @override
     def __str__(self) -> str:
@@ -235,9 +243,14 @@ class ScopedChannel(ArrayOperators):
         self._guard()
         return self._internal[0].leaseholder
 
-    def set_alias(self, alias: str) -> None:
+    @property
+    def time(self) -> MultiSeries:
+        """The time of the channel's samples in the range.
+
+        :raises NotFoundError: If the read holds no time for the channel's samples.
+        """
         self._guard()
-        self._internal[0].set_alias(alias)
+        return self._internal[0].time
 
     def __iter__(self) -> Iterator[_InternalScopedChannel]:
         return iter(self._internal)
@@ -252,28 +265,29 @@ Please call client.ranges.create(range) before attempting to read from a range."
 )
 
 
-class Range(Payload):
+class _Clients:
+    """Declares the clients and caches of a Range as plain instance attributes. Pydantic
+    reads annotations only from model classes, so it does not make these private
+    attributes, and normal lookup finds them before Range.__getattr__ runs."""
+
+    _cached_frame_client: framer.Client | None
+    _channels: channel.Retriever | None
+    _kv: kv.Client | None
+    _cache: dict[channel.Key, _InternalScopedChannel]
+    _scoped: dict[channel.Key | str, ScopedChannel]
+    _cached_client: Client | None
+    _cached_label_client: label.Client | None
+
+
+class Range(Payload, _Clients):
     """A range is a user-defined region of a cluster's data. It's identified by a name,
     time range, and uniquely generated key. See
     https://docs.synnaxlabs.com/reference/ranges for an introduction to ranges and how
     they work.
-    """
 
-    _cached_frame_client: framer.Client | None = PrivateAttr(None)
-    """The frame client for executing read and write operations."""
-    _channels: channel.Retriever | None = PrivateAttr(None)
-    """For retrieving channels from the cluster."""
-    _kv: kv.Client | None = PrivateAttr(None)
-    """Key-value store for storing metadata about the range."""
-    _cached_aliaser: alias_.Client | None = PrivateAttr(None)
-    """For setting and resolving aliases."""
-    _cache: dict[channel.Key, _InternalScopedChannel] = PrivateAttr({})
-    """A writer for creating child ranges"""
-    _scoped: dict[channel.Key | str, ScopedChannel] = PrivateAttr({})
-    """Resolved channel queries, so each name or key is retrieved once."""
-    _cached_client: Client | None = PrivateAttr(None)
-    _cached_tasks: TaskClient | None = PrivateAttr(None)
-    _cached_label_client: label.Client | None = PrivateAttr(None)
+    An unknown attribute reads the channel of that name. A Range attribute, such as
+    name or metadata, comes first: index the range to read a channel with such a name.
+    """
 
     @deprecate_positional("name", "time_range", "key", "color", "parent")
     def __init__(
@@ -282,15 +296,14 @@ class Range(Payload):
         name: str,
         time_range: TimeRange,
         key: Key = NIL,
-        color: color_.Crude | None = None,
+        color: color_.Crude | color_.Ref | None = None,
         labels: Sequence[label.Key] = (),
         parent: Key | Payload | None = None,
+        has_children: bool = False,
         _frame_client: framer.Client | None = None,
         _channel_retriever: channel.Retriever | None = None,
         _kv: kv.Client | None = None,
-        _aliaser: alias_.Client | None = None,
         _client: Client | None = None,
-        _tasks: TaskClient | None = None,
         _label_client: label.Client | None = None,
     ):
         """Initializes a new Range using the given parameters. It's important to note
@@ -300,14 +313,18 @@ class Range(Payload):
         :param name: A human-readable name for the range. This should represent the data
             that the range contains i.e. "Hotfire 1", "Print 22", or "Tank Burst Test.".
         :param time_range: The time region spanned by the range. Note that this range
-            is end inclusive and end exclusive i.e. the start represents the timestamp
+            is start inclusive and end exclusive i.e. the start represents the timestamp
             of just before or at the first data point in the range, and the end
             represents the timestamp of the just after the last data point in the range.
         :param key: A UUID that uniquely identifies the range. This is typically not
             set by the user, and is generated by the cluster upon creating the range.
-        :param color: An optional display color. None means the range has no color.
+        :param color: An optional display color: a reference, or a color such as
+            ``"#FF0000"`` that the range keeps as a fixed color. None means the range
+            has no color.
         :param labels: The keys of the labels to attach to the range.
         :param parent: The parent range, or its key. None means the range has no parent.
+        :param has_children: Whether other ranges are nested in the range. The Core
+            sets it on each retrieve, and it is never stored.
         :param _frame_client: The backing client for reading and writing data to
             and from the cluster. This is provided by Synnax during calls to
             .ranges.create() and .ranges.retrieve(), and should not be set by the user.
@@ -319,17 +336,18 @@ class Range(Payload):
             name=name,
             time_range=time_range,
             key=key,
-            color=None if color is None else color_.Color(color),
+            color=None if color is None else color_.to_ref(color),
             labels=list(labels),
             parent=parent.key if isinstance(parent, Payload) else parent,
+            has_children=has_children,
         )
         self._cached_frame_client = _frame_client
         self._channels = _channel_retriever
         self._kv = _kv
-        self._cached_aliaser = _aliaser
         self._cached_client = _client
-        self._cached_tasks = _tasks
         self._cached_label_client = _label_client
+        self._cache = {}
+        self._scoped = {}
 
     def _get_scoped_channel(
         self, channels: list[channel.Payload], query: str
@@ -339,24 +357,15 @@ class Range(Payload):
         return ScopedChannel(query=query, internal=self._splice_cached(channels))
 
     def __getattr__(self, query: str) -> ScopedChannel:
-        try:
-            # Private attributes resolve here. Type checkers use their declarations.
-            return cast(ScopedChannel, _model_getattr(self, query))
-        except AttributeError:
-            pass
-        scoped = self._scoped.get(query)
-        if scoped is not None:
-            return scoped
-        channels = self._channel_retriever.retrieve(query)
-        aliases = self._aliaser.resolve([query])
-        channels.extend(self._channel_retriever.retrieve(list(aliases.values())))
-        scoped = self._get_scoped_channel(channels, query)
-        self._scoped[query] = scoped
-        return scoped
+        # A missing private or special attribute is not a channel query. Index the
+        # range to query a channel whose name starts with an underscore.
+        if query.startswith("_"):
+            raise AttributeError(
+                f"{type(self).__name__!r} object has no attribute {query!r}"
+            )
+        return self[query]
 
     def __getitem__(self, name: str | channel.Key) -> ScopedChannel:
-        if not isinstance(name, channel.Key):
-            return self.__getattr__(name)
         scoped = self._scoped.get(name)
         if scoped is None:
             channels = self._channel_retriever.retrieve(name)
@@ -375,7 +384,6 @@ class Range(Payload):
                     rng=self,
                     frame_client=self._frame_client,
                     payload=pld,
-                    tasks=self._tasks,
                 )
                 self._cache[pld.key] = cached
             results.append(cached)
@@ -386,16 +394,21 @@ class Range(Payload):
         return resource_id(self.key)
 
     @property
-    def meta_data(self) -> kv.Client:
+    def metadata(self) -> kv.Client:
+        """The key-value metadata of the range."""
         if self._kv is None:
             raise _RANGE_NOT_CREATED
         return self._kv
 
     @property
-    def _aliaser(self) -> alias_.Client:
-        if self._cached_aliaser is None:
-            raise _RANGE_NOT_CREATED
-        return self._cached_aliaser
+    def meta_data(self) -> kv.Client:
+        """Deprecated: use metadata. The next minor release removes it."""
+        warnings.warn(
+            "Range.meta_data is deprecated. Use Range.metadata.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self.metadata
 
     @property
     def _frame_client(self) -> framer.Client:
@@ -410,12 +423,6 @@ class Range(Payload):
         return self._cached_client
 
     @property
-    def _tasks(self) -> TaskClient:
-        if self._cached_tasks is None:
-            raise _RANGE_NOT_CREATED
-        return self._cached_tasks
-
-    @property
     def _label_client(self) -> label.Client:
         if self._cached_label_client is None:
             raise _RANGE_NOT_CREATED
@@ -427,30 +434,6 @@ class Range(Payload):
             raise _RANGE_NOT_CREATED
         return self._channels
 
-    @overload
-    def set_alias(self, channel: channel.Key | str, alias: str) -> None: ...
-
-    @overload
-    def set_alias(self, channel: dict[channel.Key | str, str]) -> None: ...
-
-    def set_alias(
-        self,
-        channel: channel.Key | str | dict[channel.Key | str, str],
-        alias: str | None = None,
-    ) -> None:
-        if not isinstance(channel, dict):
-            if alias is None:
-                raise ValueError("Alias must be provided if channel is not a dict")
-            channel = {channel: alias}
-        corrected = {}
-        for ch, alias in channel.items():
-            if isinstance(ch, str):
-                corrected[self._channel_retriever.retrieve_one(ch).key] = alias
-            else:
-                corrected[ch] = alias
-        self._aliaser.set(corrected)
-        self._scoped.clear()
-
     def to_payload(self) -> Payload:
         return Payload(
             name=self.name,
@@ -459,6 +442,7 @@ class Range(Payload):
             color=self.color,
             labels=self.labels,
             parent=self.parent,
+            has_children=self.has_children,
         )
 
     @overload
@@ -475,13 +459,16 @@ class Range(Payload):
         series: CrudeSeries | list[CrudeSeries] | None = None,
     ) -> None:
         start = self.time_range.start
-        if series is None:
-            self._frame_client.write(start, cast(framer.CrudeFrame[K], channels))
+        if not isinstance(channels, (int, str, channel.Payload, Sequence)):
+            if series is not None:
+                raise TypeError(
+                    "channels must be a channel key, name, or list when series is "
+                    "provided"
+                )
+            self._frame_client.write(start, channels)
             return
-        if not isinstance(channels, (int, str, list, tuple, channel.Payload)):
-            raise TypeError(
-                "channels must be a channel key, name, or list when series is provided"
-            )
+        if series is None:
+            raise ValidationError(f"No series provided for channels {channels}")
         self._frame_client.write(start, channels, series)
 
     def create_child_range(
@@ -489,7 +476,7 @@ class Range(Payload):
         *,
         name: str,
         time_range: TimeRange,
-        color: color_.Crude | None = None,
+        color: color_.Crude | color_.Ref | None = None,
         key: Key = NIL,
     ) -> Range:
         return self._client.create(
@@ -514,18 +501,14 @@ class Range(Payload):
 
         :param labels: The keys of the labels to add.
         """
-        self._label_client.label(self.resource_id, list(labels))
+        self._client.dispatch(self.key, [_insert(["labels"], str(k)) for k in labels])
 
     def remove_label(self, *labels: label.Key) -> None:
         """Removes labels from the range.
 
         :param labels: The keys of the labels to remove.
         """
-        self._label_client.remove(self.resource_id, list(labels))
-
-    def snapshots(self) -> list[Task]:
-        """Returns the task snapshots in this range."""
-        return self._tasks.retrieve(ranges=[self.key])
+        self._client.dispatch(self.key, [_remove(str(k), ["labels"]) for k in labels])
 
 
 class Client:
@@ -535,7 +518,6 @@ class Client:
     _writer: Writer
     _unary_client: UnaryClient
     _signals: Registry
-    _tasks: TaskClient
     _labels: label.Client
 
     def __init__(
@@ -547,7 +529,6 @@ class Client:
         retriever: Retriever,
         channel_retriever: channel.Retriever,
         signals: Registry,
-        tasks: TaskClient,
         labels: label.Client,
     ) -> None:
         self._unary_client = unary_client
@@ -556,7 +537,6 @@ class Client:
         self._retriever = retriever
         self._channels = channel_retriever
         self._signals = signals
-        self._tasks = tasks
         self._labels = labels
 
     @overload
@@ -565,7 +545,7 @@ class Client:
         *,
         name: str,
         time_range: TimeRange,
-        color: color_.Crude | None = None,
+        color: color_.Crude | color_.Ref | None = None,
         retrieve_if_name_exists: bool = False,
         labels: Sequence[label.Key] = (),
         parent: Key | Payload | None = None,
@@ -623,7 +603,7 @@ class Client:
         key: Key = NIL,
         name: str = "",
         time_range: TimeRange | None = None,
-        color: color_.Crude | None = None,
+        color: color_.Crude | color_.Ref | None = None,
         retrieve_if_name_exists: bool = False,
         labels: Sequence[label.Key] = (),
         parent: Key | Payload | None = None,
@@ -650,6 +630,7 @@ class Client:
         if retrieve_if_name_exists:
             res = self.retrieve(names=[r.name for r in to_create])
             if is_single and len(res) > 1:
+                name, time_range = to_create[0].name, to_create[0].time_range
                 filtered = [r for r in res if r.time_range == time_range]
                 if len(filtered) == 0:
                     raise NotFoundError(
@@ -683,6 +664,11 @@ class Client:
         overlaps: TimeRange = ...,
         labels: label.Key | list[label.Key] = ...,
         parents: Key | list[Key] = ...,
+        ancestors: Key | list[Key] = ...,
+        nested: bool = ...,
+        labeled: bool = ...,
+        stages: Stage | list[Stage] = ...,
+        recent: TimeSpan = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -700,6 +686,11 @@ class Client:
         overlaps: TimeRange = ...,
         labels: label.Key | list[label.Key] = ...,
         parents: Key | list[Key] = ...,
+        ancestors: Key | list[Key] = ...,
+        nested: bool = ...,
+        labeled: bool = ...,
+        stages: Stage | list[Stage] = ...,
+        recent: TimeSpan = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -717,6 +708,11 @@ class Client:
         overlaps: TimeRange = ...,
         labels: label.Key | list[label.Key] = ...,
         parents: Key | list[Key] = ...,
+        ancestors: Key | list[Key] = ...,
+        nested: bool = ...,
+        labeled: bool = ...,
+        stages: Stage | list[Stage] = ...,
+        recent: TimeSpan = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -738,6 +734,11 @@ class Client:
         overlaps: TimeRange = ...,
         labels: label.Key | list[label.Key] = ...,
         parents: Key | list[Key] = ...,
+        ancestors: Key | list[Key] = ...,
+        nested: bool = ...,
+        labeled: bool = ...,
+        stages: Stage | list[Stage] = ...,
+        recent: TimeSpan = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -780,6 +781,15 @@ class Client:
         :param labels: Keeps ranges that have this label, or any label in the list.
         :param parents: Keeps the ranges nested in this range, or in any range in the
             list.
+        :param ancestors: Keeps the ranges nested at any depth in this range, or in any
+            range in the list.
+        :param nested: Keeps the ranges nested in a range, or top-level ranges when
+            false.
+        :param labeled: Keeps ranges that have a label, or ranges with none when false.
+        :param stages: Keeps ranges in this stage, or in any stage in the list, at the
+            Core's clock.
+        :param recent: Keeps ranges that overlap the span ending now, or starting now if
+            negative.
         :param and_: Keeps ranges that match every filter in the list.
         :param or_: Keeps ranges that match any filter in the list.
         :param not_: Keeps ranges that do not match the filter.
@@ -790,7 +800,7 @@ class Client:
         :param has_labels: Keeps ranges that have one of these labels.
         :param search_term: A fuzzy search term matched against range names.
         :param limit: The maximum number of ranges to retrieve.
-        :param order: The order of the ranges. Defaults to key order.
+        :param order: The order of the ranges. Defaults to no set order.
         :param after: Retrieves the ranges past this position in the order: the key of
             the last range of the page before, and its value of the order field.
         :param one: Returns one range for any filter.
@@ -846,7 +856,7 @@ class Client:
         """
         self.dispatch(key, _set(["name"], name))
 
-    def set_end(self, key: Key, end: CrudeTimeStamp) -> None:
+    def set_end(self, key: Key, end: CrudeTimestamp) -> None:
         """Sets the end of the time range of a range.
 
         :param key: The key of the range.
@@ -869,17 +879,19 @@ class Client:
         }
         self.dispatch(key, _set(["time_range"], value))
 
-    def set_color(self, key: Key, color: color_.Crude | None) -> None:
+    def set_color(self, key: Key, color: color_.Crude | color_.Ref | None) -> None:
         """Sets the color of a range, or clears it when color is None.
 
         :param key: The key of the range.
-        :param color: The new color, such as ``"#FF0000"``.
+        :param color: The new color: a reference, or a color such as ``"#FF0000"``
+            that the range keeps as a fixed color.
         :raises NotFoundError: If no range has the given key.
         """
         if color is None:
             self.dispatch(key, _remove("color"))
         else:
-            self.dispatch(key, _set(["color"], color_.Color(color).model_dump()))
+            ref = color_.to_ref(color).model_dump(mode="json")
+            self.dispatch(key, _set(["color"], ref))
 
     def set_parent(self, key: Key, parent: Key | Payload | None) -> None:
         """Nests a range in a parent range, or makes it a top-level range when parent
@@ -906,14 +918,13 @@ class Client:
     def _sugar(self, ranges: list[Payload]) -> list[Range]:
         result: list[Range] = []
         for r in ranges:
+            # A shallow copy, since a dump would turn the color into a dict.
             rng = Range(
-                **r.model_dump(),
+                **dict(r),
                 _frame_client=self._frame_client,
                 _channel_retriever=self._channels,
                 _kv=kv.Client(rng=r.key, client=self._unary_client),
-                _aliaser=alias_.Client(rng=r.key, client=self._unary_client),
                 _client=self,
-                _tasks=self._tasks,
                 _label_client=self._labels,
             )
             result.append(rng)

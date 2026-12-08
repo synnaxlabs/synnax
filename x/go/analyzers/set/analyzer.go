@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package set is a golangci-lint plugin that finds maps used as sets, with struct{} or
+// bool values, and tells the author to use set.Set instead.
 package set
 
 import (
@@ -25,8 +27,7 @@ var Analyzer = &analysis.Analyzer{
 
 This analyzer finds type expressions where a map is used as a set (with struct{} or bool
 values) and reports that they should be replaced with set.Set[T] from
-github.com/synnaxlabs/x/set. If the map[T]bool{} genuinely needs a three-state
-representation, this linter can be disabled with a //nolint:set comment.`,
+github.com/synnaxlabs/x/set.`,
 	Run: run,
 }
 

@@ -17,19 +17,20 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
-	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 )
 
-// Retrieve is used to retrieve Task records from the database using a
-// builder pattern for constructing queries.
+// Retrieve is a query builder that retrieves Tasks from the database.
 type Retrieve struct {
 	gorp      gorp.Retrieve[Key, Task]
 	indexes   indexes
 	configs   config.Registry
 	matchArcs func(arcs ...uuid.UUID) Filter
+	icdUses   func(context.Context, gorp.Snapshot, uuid.UUID) ([]resource.ID, error)
+	holders   *config.Holders
 	entry     *Task
 	entries   *[]Task
 }
@@ -82,14 +83,6 @@ func MatchRacks(vals ...rack.Key) Filter {
 	}
 }
 
-// MatchRanges returns a filter for tasks whose Range matches any of the provided
-// values.
-func MatchRanges(vals ...ranger.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Task] {
-		return r.indexes.rangeVal.Filter(vals...)
-	}
-}
-
 // MatchArcs returns a filter for the tasks that run any of the Arcs with the given
 // keys.
 func MatchArcs(arcs ...uuid.UUID) Filter {
@@ -100,6 +93,33 @@ func MatchArcs(arcs ...uuid.UUID) Filter {
 			})
 		}
 		return r.matchArcs(arcs...)(r)
+	}
+}
+
+// MatchICDs returns a filter for the tasks whose config uses any of the ICDs with the
+// given keys. Drafts match too.
+func MatchICDs(icds ...uuid.UUID) Filter {
+	return func(r Retrieve) gorp.Filter[Key, Task] {
+		return gorp.MatchKeysFunc[Key, Task](func(ctx gorp.Context) ([]Key, error) {
+			if r.icdUses == nil || r.holders == nil {
+				return nil, errors.New("this task service cannot filter tasks by ICD")
+			}
+			var tasks []resource.ID
+			for _, k := range icds {
+				uses, err := r.icdUses(ctx, ctx.Snapshot, k)
+				if err != nil {
+					return nil, err
+				}
+				for _, id := range uses {
+					if t, ok := r.holders.TaskOf(
+						gorp.Target{Table: string(id.Type), Key: id.Key},
+					); ok {
+						tasks = append(tasks, t)
+					}
+				}
+			}
+			return KeysFromResourceIDs(tasks)
+		})
 	}
 }
 
@@ -130,15 +150,6 @@ func MatchInternal(v bool) Filter {
 	}
 }
 
-// MatchSnapshot returns a filter for tasks by their Snapshot field.
-func MatchSnapshot(v bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Task] {
-		return gorp.Match(func(_ gorp.Context, e *Task) (bool, error) {
-			return e.Snapshot == v, nil
-		})
-	}
-}
-
 // Where applies the provided filter to the query, binding it to the Retrieve so
 // service-bound filters can read from r.indexes, r.configs, etc. To compose multiple
 // filters, chain Where calls or pass a combined filter via And / Or.
@@ -165,8 +176,8 @@ func (r Retrieve) Entries(es *[]Task) Retrieve {
 // Limit sets the maximum number of tasks to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

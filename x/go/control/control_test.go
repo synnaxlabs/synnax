@@ -28,13 +28,17 @@ var _ = Describe("State", func() {
 			})
 		})
 		Describe("Validate", func() {
-			It("Should return no error when key is set", func() {
+			It("Should return no error when key and name are set", func() {
 				s := control.Subject{Key: "mykey", Name: "myname"}
 				Expect(s.Validate()).To(Succeed())
 			})
 			It("Should return an error when key is empty", func() {
 				s := control.Subject{Name: "myname"}
 				Expect(s.Validate()).To(MatchError(ContainSubstring("key: required")))
+			})
+			It("Should return an error when name is empty", func() {
+				s := control.Subject{Key: "mykey"}
+				Expect(s.Validate()).To(MatchError(ContainSubstring("name: required")))
 			})
 		})
 		Describe("Override", func() {
@@ -77,16 +81,20 @@ var _ = Describe("State", func() {
 	})
 
 	Describe("Transfer", func() {
-		state1 := control.State[string]{
-			Subject:   control.Subject{Key: "cat", Name: "Hat"},
-			Resource:  "cookie",
-			Authority: 12,
-		}
-		state2 := control.State[string]{
-			Subject:   control.Subject{Key: "shredr", Name: "Dog"},
-			Resource:  "cookie",
-			Authority: 13,
-		}
+		var state1 control.State[string]
+		var state2 control.State[string]
+		BeforeEach(func() {
+			state1 = control.State[string]{
+				Subject:   control.Subject{Key: "cat", Name: "Hat"},
+				Resource:  "cookie",
+				Authority: 12,
+			}
+			state2 = control.State[string]{
+				Subject:   control.Subject{Key: "shredr", Name: "Dog"},
+				Resource:  "cookie",
+				Authority: 13,
+			}
+		})
 		Describe("IsAcquire", func() {
 			It("Should return false when from is not nil", func() {
 				Expect(

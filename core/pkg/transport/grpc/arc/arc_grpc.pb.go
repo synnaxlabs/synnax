@@ -21,7 +21,6 @@ import (
 	grpc "google.golang.org/grpc"
 	codes "google.golang.org/grpc/codes"
 	status "google.golang.org/grpc/status"
-	emptypb "google.golang.org/protobuf/types/known/emptypb"
 )
 
 // This is a compile-time assertion to ensure that this generated file
@@ -230,99 +229,99 @@ var ArcRetrieveService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	ArcDeleteService_Exec_FullMethodName = "/grpc.arc.ArcDeleteService/Exec"
+	ArcCalculationsService_Exec_FullMethodName = "/grpc.arc.ArcCalculationsService/Exec"
 )
 
-// ArcDeleteServiceClient is the client API for ArcDeleteService service.
+// ArcCalculationsServiceClient is the client API for ArcCalculationsService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
-type ArcDeleteServiceClient interface {
-	Exec(ctx context.Context, in *DeleteRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+type ArcCalculationsServiceClient interface {
+	Exec(ctx context.Context, in *CalculationsRequest, opts ...grpc.CallOption) (*CalculationsResponse, error)
 }
 
-type arcDeleteServiceClient struct {
+type arcCalculationsServiceClient struct {
 	cc grpc.ClientConnInterface
 }
 
-func NewArcDeleteServiceClient(cc grpc.ClientConnInterface) ArcDeleteServiceClient {
-	return &arcDeleteServiceClient{cc}
+func NewArcCalculationsServiceClient(cc grpc.ClientConnInterface) ArcCalculationsServiceClient {
+	return &arcCalculationsServiceClient{cc}
 }
 
-func (c *arcDeleteServiceClient) Exec(ctx context.Context, in *DeleteRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+func (c *arcCalculationsServiceClient) Exec(ctx context.Context, in *CalculationsRequest, opts ...grpc.CallOption) (*CalculationsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(emptypb.Empty)
-	err := c.cc.Invoke(ctx, ArcDeleteService_Exec_FullMethodName, in, out, cOpts...)
+	out := new(CalculationsResponse)
+	err := c.cc.Invoke(ctx, ArcCalculationsService_Exec_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-// ArcDeleteServiceServer is the server API for ArcDeleteService service.
-// All implementations should embed UnimplementedArcDeleteServiceServer
+// ArcCalculationsServiceServer is the server API for ArcCalculationsService service.
+// All implementations should embed UnimplementedArcCalculationsServiceServer
 // for forward compatibility.
-type ArcDeleteServiceServer interface {
-	Exec(context.Context, *DeleteRequest) (*emptypb.Empty, error)
+type ArcCalculationsServiceServer interface {
+	Exec(context.Context, *CalculationsRequest) (*CalculationsResponse, error)
 }
 
-// UnimplementedArcDeleteServiceServer should be embedded to have
+// UnimplementedArcCalculationsServiceServer should be embedded to have
 // forward compatible implementations.
 //
 // NOTE: this should be embedded by value instead of pointer to avoid a nil
 // pointer dereference when methods are called.
-type UnimplementedArcDeleteServiceServer struct{}
+type UnimplementedArcCalculationsServiceServer struct{}
 
-func (UnimplementedArcDeleteServiceServer) Exec(context.Context, *DeleteRequest) (*emptypb.Empty, error) {
+func (UnimplementedArcCalculationsServiceServer) Exec(context.Context, *CalculationsRequest) (*CalculationsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Exec not implemented")
 }
-func (UnimplementedArcDeleteServiceServer) testEmbeddedByValue() {}
+func (UnimplementedArcCalculationsServiceServer) testEmbeddedByValue() {}
 
-// UnsafeArcDeleteServiceServer may be embedded to opt out of forward compatibility for this service.
-// Use of this interface is not recommended, as added methods to ArcDeleteServiceServer will
+// UnsafeArcCalculationsServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to ArcCalculationsServiceServer will
 // result in compilation errors.
-type UnsafeArcDeleteServiceServer interface {
-	mustEmbedUnimplementedArcDeleteServiceServer()
+type UnsafeArcCalculationsServiceServer interface {
+	mustEmbedUnimplementedArcCalculationsServiceServer()
 }
 
-func RegisterArcDeleteServiceServer(s grpc.ServiceRegistrar, srv ArcDeleteServiceServer) {
-	// If the following call panics, it indicates UnimplementedArcDeleteServiceServer was
+func RegisterArcCalculationsServiceServer(s grpc.ServiceRegistrar, srv ArcCalculationsServiceServer) {
+	// If the following call panics, it indicates UnimplementedArcCalculationsServiceServer was
 	// embedded by pointer and is nil.  This will cause panics if an
 	// unimplemented method is ever invoked, so we test this at initialization
 	// time to prevent it from happening at runtime later due to I/O.
 	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
 		t.testEmbeddedByValue()
 	}
-	s.RegisterService(&ArcDeleteService_ServiceDesc, srv)
+	s.RegisterService(&ArcCalculationsService_ServiceDesc, srv)
 }
 
-func _ArcDeleteService_Exec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(DeleteRequest)
+func _ArcCalculationsService_Exec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CalculationsRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(ArcDeleteServiceServer).Exec(ctx, in)
+		return srv.(ArcCalculationsServiceServer).Exec(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: ArcDeleteService_Exec_FullMethodName,
+		FullMethod: ArcCalculationsService_Exec_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ArcDeleteServiceServer).Exec(ctx, req.(*DeleteRequest))
+		return srv.(ArcCalculationsServiceServer).Exec(ctx, req.(*CalculationsRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-// ArcDeleteService_ServiceDesc is the grpc.ServiceDesc for ArcDeleteService service.
+// ArcCalculationsService_ServiceDesc is the grpc.ServiceDesc for ArcCalculationsService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
-var ArcDeleteService_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "grpc.arc.ArcDeleteService",
-	HandlerType: (*ArcDeleteServiceServer)(nil),
+var ArcCalculationsService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "grpc.arc.ArcCalculationsService",
+	HandlerType: (*ArcCalculationsServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
 			MethodName: "Exec",
-			Handler:    _ArcDeleteService_Exec_Handler,
+			Handler:    _ArcCalculationsService_Exec_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -9,12 +9,14 @@
 
 from console.schematic.button import Button
 from console.schematic.custom_symbol import CustomSymbol
+from console.schematic.light import Light
 from console.schematic.off_page_reference import OffPageReference
 from console.schematic.schematic import (
     SCHEMATIC_VERSION,
     AlignmentType,
     DistributionType,
     Schematic,
+    stored_node,
 )
 from console.schematic.select import Select
 from console.schematic.setpoint import Setpoint
@@ -22,8 +24,6 @@ from console.schematic.state_indicator import StateIndicator
 from console.schematic.symbol import Properties, Symbol
 from console.schematic.value import Value
 from console.schematic.valve import Valve
-from console.schematic.valve_threeway import ValveThreeWay
-from console.schematic.valve_threeway_ball import ValveThreeWayBall
 
 __all__ = [
     "SCHEMATIC_VERSION",
@@ -31,6 +31,7 @@ __all__ = [
     "Button",
     "CustomSymbol",
     "DistributionType",
+    "Light",
     "OffPageReference",
     "Properties",
     "Schematic",
@@ -40,6 +41,5 @@ __all__ = [
     "Symbol",
     "Value",
     "Valve",
-    "ValveThreeWay",
-    "ValveThreeWayBall",
+    "stored_node",
 ]

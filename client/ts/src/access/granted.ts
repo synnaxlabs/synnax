@@ -7,24 +7,25 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Action } from "@/access/action/types.gen";
+import { map } from "@synnaxlabs/x";
+
+import type { access } from "@/access/action";
 import { allowRequest } from "@/access/enforce";
-import { type policy } from "@/access/policy";
-import { type query } from "@/query";
-import { type resource } from "@/resource";
+import type { policy } from "@/access/policy";
+import type { query } from "@/query";
+import type { resource } from "@/resource";
 import { user } from "@/user";
 
 /** A permission question: may the subject apply the action to the objects? */
 export interface GrantedQuery {
   objects: resource.ID | resource.ID[];
-  action: Action;
+  action: access.Action;
 }
 
 /** The user a question asks about. Its role selects the policies that answer it. */
 export interface Grantee extends Pick<user.User, "key" | "role"> {}
 
-interface Verdict {
-  role: string;
+interface Verdict extends Grantee {
   policies: policy.Policy[];
   verdict: boolean;
 }
@@ -50,12 +51,7 @@ export class Granted {
 
   // A stable query per role keeps repeat reads on the retriever's memo.
   private queryFor({ role }: Grantee): policy.RetrieveMultipleParams {
-    let held = this.queries.get(role);
-    if (held == null) {
-      held = { roles: [role] };
-      this.queries.set(role, held);
-    }
-    return held;
+    return map.getOrInsert(this.queries, role, () => ({ roles: [role] }));
   }
 
   private evaluate(
@@ -79,8 +75,9 @@ export class Granted {
    */
   watch(grantee: Grantee, q: GrantedQuery): query.Live<boolean> {
     const policies = this.policies.watch(this.queryFor(grantee));
-    const verdictOf = (window: query.Window<policy.Policy, unknown> | undefined) =>
-      window == null ? undefined : this.verdict(grantee, q, window.records);
+    const verdictOf = (
+      window: query.list.Window<policy.Policy, unknown> | undefined,
+    ) => (window == null ? undefined : this.verdict(grantee, q, window.records));
     return {
       retrieve: async (options) =>
         this.verdict(grantee, q, (await policies.retrieve(options)).records),
@@ -102,12 +99,17 @@ export class Granted {
     q: GrantedQuery,
     policies: policy.Policy[],
   ): boolean {
-    const { role } = grantee;
     const held = this.verdicts.get(q);
-    if (held != null && held.policies === policies && held.role === role)
+    if (
+      held != null &&
+      held.policies === policies &&
+      held.key === grantee.key &&
+      held.role === grantee.role
+    )
       return held.verdict;
     const verdict = this.evaluate(grantee, q, policies);
-    this.verdicts.set(q, { role, policies, verdict });
+    const { key, role } = grantee;
+    this.verdicts.set(q, { key, role, policies, verdict });
     return verdict;
   }
 }

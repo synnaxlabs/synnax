@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package grpc implements Freighter unary and stream transports over gRPC.
 package grpc
 
 import (
@@ -43,7 +44,11 @@ func (t CompoundBindableTransport) BindTo(reg grpc.ServiceRegistrar) {
 	}
 }
 
-var reporter = freighter.Reporter{
-	Protocol:  "grpc",
-	Encodings: []string{"protobuf"},
+const protocol = "grpc"
+
+func report() alamos.Report {
+	return freighter.Reporter{
+		Protocol:  protocol,
+		Encodings: []string{"protobuf"},
+	}.Report()
 }

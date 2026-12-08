@@ -1,0 +1,294 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { color as clientColor, enumeration, schematic } from "@synnaxlabs/client";
+import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
+import { theme } from "@synnaxlabs/lyra/theme";
+import { Theming } from "@synnaxlabs/lyra/theming";
+import { bounds, color } from "@synnaxlabs/x";
+
+import { Color } from "@/color";
+import { Enumeration } from "@/enumeration";
+
+/** Paint is the stroke, fill, and visibility that one look gives a set of shapes. */
+export interface Paint {
+  /** selectors select the shapes, or the whole drawing when absent. */
+  selectors?: string[];
+  stroke?: color.Color;
+  fill?: color.Color;
+  hidden?: boolean;
+}
+
+/**
+ * StateValues is the value of every state of a symbol, or the value of each state by
+ * its key. A state with no value in the map, or a NaN value, reads its default entry,
+ * or the lower bound of a number state.
+ */
+export type StateValues = number | ReadonlyMap<string, number>;
+
+/** PaintContext holds what a look needs to resolve its colors. */
+export interface PaintContext {
+  /** value is the value of the states of the symbol. */
+  value: StateValues;
+  resolve: (ref: clientColor.Ref) => color.Color | undefined;
+  enumerations: ReadonlyMap<enumeration.Key, enumeration.Enumeration>;
+  /** nodeColor is the color that `node` paint draws. */
+  nodeColor?: color.Color;
+  /** defaultEntryColor is the color of an entry that has no color. */
+  defaultEntryColor: color.Color;
+}
+
+type Field = "stroke" | "fill";
+
+// Band is how a drawing in a theme shows its paint.
+interface Band {
+  theme: theme.Theme;
+  builtin: boolean;
+}
+
+// banded says whether a drawing shows a paint type on a field in the symbol band of the
+// theme. Every stroke bands. Only a built-in drawing bands its entry and node fills, as
+// the built-in CSS does.
+const banded = (
+  field: Field,
+  type: schematic.symbol.Paint["type"],
+  builtin: boolean,
+): boolean => field === "stroke" || (builtin && (type === "entry" || type === "node"));
+
+/**
+ * @returns the value of the state after its match. A number state with no value, or a
+ * NaN value, reads its lower bound. An enumeration state with no value, or a NaN value,
+ * reads its default entry, which needs no match.
+ */
+export const matched = (state: schematic.symbol.State, value: StateValues): number => {
+  const v = typeof value === "number" ? value : value.get(state.key);
+  if (v == null || Number.isNaN(v))
+    return state.type === "enumeration" ? state.default : state.bounds.lower;
+  if (state.type !== "enumeration" || state.match.type === "exact") return v;
+  const { lower, upper } = state.match.bounds;
+  return v >= lower && v < upper ? 1 : 0;
+};
+
+const entryColor = (
+  state: schematic.symbol.State | undefined,
+  ctx: PaintContext,
+): color.Color | undefined => {
+  if (state?.type !== "enumeration") return undefined;
+  const entries =
+    state.enumeration == null
+      ? []
+      : (ctx.enumerations.get(state.enumeration)?.entries ?? []);
+  const value = matched(state, ctx.value);
+  const entry =
+    entries.find((e) => e.value === value) ??
+    entries.find((e) => e.value === state.default);
+  return (
+    (entry?.color == null ? undefined : ctx.resolve(entry.color)) ??
+    ctx.defaultEntryColor
+  );
+};
+
+// The detail lines of built-in symbols draw contrast at 90% opacity. The steep ramp
+// matches --pluto-symbol-contrast.
+const contrastColor = (c: color.Color): color.Color => {
+  const [l] = color.oklch(c);
+  return color.fromOKLCH([bounds.clamp(bounds.DECIMAL, (0.6 - l) * 100), 0, 0, 0.9]);
+};
+
+const baseColor = (
+  paint: schematic.symbol.Paint,
+  states: Map<string, schematic.symbol.State>,
+  ctx: PaintContext,
+): color.Color | undefined => {
+  switch (paint.type) {
+    case "color":
+      return ctx.resolve(paint.value);
+    case "entry":
+    case "contrast":
+      return entryColor(states.get(paint.state), ctx);
+    case "node":
+      return ctx.nodeColor;
+  }
+};
+
+// resolvePaint returns the color of paint on field as band shows it, or the stored
+// color when band is absent.
+const resolvePaint = (
+  paint: schematic.symbol.Paint | undefined,
+  field: Field,
+  states: Map<string, schematic.symbol.State>,
+  ctx: PaintContext,
+  band?: Band,
+): color.Color | undefined => {
+  if (paint == null) return undefined;
+  const c = baseColor(paint, states, ctx);
+  if (c == null) return undefined;
+  const show = (f: Field, type: schematic.symbol.Paint["type"]): color.Color =>
+    band != null && banded(f, type, band.builtin) ? theme.legible(c, band.theme) : c;
+  // Contrast reads on the entry color as a fill of the drawing shows it.
+  if (paint.type === "contrast") return contrastColor(show("fill", "entry"));
+  return show(field, paint.type);
+};
+
+/**
+ * @returns whether look applies when the states of a symbol are at value. A look on a
+ * state that states lacks never applies.
+ */
+export const applies = (
+  look: schematic.symbol.Look,
+  states: ReadonlyMap<string, schematic.symbol.State>,
+  value: StateValues,
+): boolean => {
+  if (look.when == null) return true;
+  const state = states.get(look.when.state);
+  return state != null && look.when.values.includes(matched(state, value));
+};
+
+interface ResolvedLook {
+  part?: string;
+  stroke?: color.Color;
+  fill?: color.Color;
+  hidden?: boolean;
+}
+
+const resolveLooks = (
+  spec: Pick<schematic.symbol.Spec, "states" | "looks">,
+  ctx: PaintContext,
+  band?: Band,
+): ResolvedLook[] => {
+  const states = new Map(spec.states.map((s) => [s.key, s]));
+  return spec.looks
+    .filter((look) => applies(look, states, ctx.value))
+    .map((look) => ({
+      part: look.part,
+      stroke: resolvePaint(look.stroke, "stroke", states, ctx, band),
+      fill: resolvePaint(look.fill, "fill", states, ctx, band),
+      hidden: look.hidden,
+    }));
+};
+
+// resolvePaints returns the paints of spec at ctx.value as band shows them, in the
+// order that they apply.
+const resolvePaints = (
+  spec: schematic.symbol.Spec,
+  ctx: PaintContext,
+  band: Band,
+): Paint[] => {
+  const parts = new Map(spec.parts.map((p) => [p.key, p]));
+  return resolveLooks(spec, ctx, band).map(({ part, ...rest }) => ({
+    selectors: part == null ? undefined : (parts.get(part)?.selectors ?? []),
+    ...rest,
+  }));
+};
+
+/** Value is a value of a symbol's state that its node draws. */
+export interface Value {
+  key: string;
+  value: number;
+  name: string;
+}
+
+/** UNNAMED_VALUES are the values of a state with no enumeration. */
+export const UNNAMED_VALUES: readonly Value[] = [
+  { key: "base", value: 0, name: "Base" },
+  { key: "active", value: 1, name: "Active" },
+];
+
+const enumerationKeys = (
+  spec: Pick<schematic.symbol.Spec, "states"> | undefined,
+): enumeration.Key[] =>
+  (spec?.states ?? []).flatMap((s) =>
+    s.type === "enumeration" && s.enumeration != null ? [s.enumeration] : [],
+  );
+
+/**
+ * @returns the context that resolves the looks of spec, with no value, or undefined
+ * while the enumerations of its states load. An entry with no color draws nodeColor,
+ * else the theme gray. An enumeration that fails to load gives its entries no color.
+ */
+const usePaintContext = (
+  spec: Pick<schematic.symbol.Spec, "states"> | undefined,
+  nodeColor?: color.Crude,
+): Omit<PaintContext, "value"> | undefined => {
+  const resolve = Color.useResolve();
+  const t = Theming.use();
+  const enumerations = useEnumerations(spec);
+  if (enumerations == null) return undefined;
+  const node = nodeColor == null ? undefined : color.construct(nodeColor);
+  return {
+    resolve,
+    enumerations,
+    nodeColor: node,
+    defaultEntryColor: node ?? t.colors.gray.l11,
+  };
+};
+
+// useEnumerations returns the enumerations of the states of spec by key, or undefined
+// while they load. An enumeration that fails to load is absent.
+const useEnumerations = (
+  spec: Pick<schematic.symbol.Spec, "states"> | undefined,
+): ReadonlyMap<enumeration.Key, enumeration.Enumeration> | undefined => {
+  const keys = enumerationKeys(spec);
+  const res = Enumeration.useResultMultiple(keys.length === 0 ? null : { keys });
+  if (keys.length > 0 && res.variant === "loading") return undefined;
+  return new Map((res.variant === "success" ? res.data : []).map((e) => [e.key, e]));
+};
+
+/**
+ * @returns whether a state that has a value in value and a loaded enumeration finds no
+ * entry of that enumeration after its match. It is false while the enumerations load.
+ */
+export const useUnmatched = (
+  spec: Pick<schematic.symbol.Spec, "states"> | undefined,
+  value: StateValues,
+): boolean => {
+  const enumerations = useEnumerations(spec);
+  if (spec == null || enumerations == null || typeof value === "number") return false;
+  return spec.states.some((state) => {
+    if (state.type !== "enumeration" || state.enumeration == null) return false;
+    if (!value.has(state.key)) return false;
+    const loaded = enumerations.get(state.enumeration);
+    if (loaded == null) return false;
+    const v = matched(state, value);
+    return !loaded.entries.some((e) => e.value === v);
+  });
+};
+
+const NO_PAINTS: Paint[] = [];
+
+export interface UsePaintsParams {
+  /**
+   * nodeColor is the color that `node` paint draws. An entry with no color draws it,
+   * else the theme gray.
+   */
+  nodeColor?: color.Crude;
+  /**
+   * builtin marks a drawing that ships with Pluto. It bands its entry and node fills.
+   */
+  builtin?: boolean;
+}
+
+/**
+ * @returns the paints of spec at value as the theme shows them, kept equal across
+ * renders until a color that they draw changes, or none while spec loads. It loads the
+ * enumerations of the states and the named colors.
+ */
+export const usePaints = (
+  spec: schematic.symbol.Spec | undefined,
+  value: StateValues,
+  { nodeColor, builtin = false }: UsePaintsParams = {},
+): Paint[] => {
+  const ctx = usePaintContext(spec, nodeColor);
+  const t = Theming.use();
+  return useMemoDeepEqual(
+    spec == null || ctx == null
+      ? NO_PAINTS
+      : resolvePaints(spec, { ...ctx, value }, { theme: t, builtin }),
+  );
+};

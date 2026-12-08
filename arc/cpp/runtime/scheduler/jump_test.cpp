@@ -25,10 +25,7 @@ namespace arc::runtime::scheduler {
 using namespace testutil;
 
 namespace {
-const node::Cycle JUMP_CYCLE{
-    .elapsed = x::telem::MICROSECOND,
-    .reason = node::RunReason::TimerTick
-};
+const node::Cycle JUMP_CYCLE = tick(x::telem::MICROSECOND);
 
 /// @brief activates a scope on trigger's truthy output.
 std::vector<ir::Activation> triggered() {
@@ -313,7 +310,7 @@ TEST(ValidateTest, RejectsAJumpToAScopeThatIsNotTopLevel) {
     );
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
     EXPECT_EQ(
-        err.data,
+        err.data(),
         "scope s has a transition to a scope that is not top-level: "
         "on s_node/output => exit to missing"
     );
@@ -327,7 +324,7 @@ TEST(ValidateTest, RejectsAStepTargetOnAParallelScope) {
     const auto err = validate_transition(t, ir::ScopeMode::Parallel);
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
     EXPECT_EQ(
-        err.data,
+        err.data(),
         "scope s has a transition with a step target it cannot take: "
         "on s_node/output => other"
     );

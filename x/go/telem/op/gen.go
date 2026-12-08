@@ -144,7 +144,7 @@ var _ = math.Mod
 const unaryFuncTemplate = `{{range $.UnaryOps}}
 func {{.Name}}{{$.Type.Name}}(input telem.Series, output *telem.Series) {
 	inputLen := input.Len()
-	output.Resize(inputLen)
+	*output = output.Resized(inputLen)
 
 	inData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](input.Data)
 	outData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](output.Data)
@@ -156,7 +156,7 @@ func {{.Name}}{{$.Type.Name}}(input telem.Series, output *telem.Series) {
 {{end}}`
 
 const reductionFuncTemplate = `{{range $.Reductions}}
-func {{.Name}}{{$.Type.Name}}(input telem.Series, prevCount int64, output *telem.Series) int64 {
+func {{.Name}}{{$.Type.Name}}(input telem.Series, prevCount int64, {{if eq .Name "Avg"}}mean *Mean, {{end}}output *telem.Series) int64 {
 	inputLen := input.Len()
 	if inputLen == 0 {
 		return prevCount
@@ -165,37 +165,31 @@ func {{.Name}}{{$.Type.Name}}(input telem.Series, prevCount int64, output *telem
 	inData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](input.Data)
 
 	{{if eq .Name "Avg"}}
-	// Compute sum of new input samples
-	var newSum {{$.Type.GoType}}
+	if output.Len() == 0 {
+		prevCount = 0
+	}
+	if prevCount == 0 {
+		*mean = Mean{}
+	}
+	*output = output.Resized(1)
+	outData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](output.Data)
+	count := prevCount + inputLen
+	{{if $.Type.IsSigned}}
+	outData[0] = avgSigned(mean, inData[:inputLen], count)
+	{{else if $.Type.IsUnsigned}}
+	outData[0] = avgUnsigned(mean, inData[:inputLen], count)
+	{{else}}
 	for i := int64(0); i < inputLen; i++ {
-		newSum += inData[i]
+		mean.sum += float64(inData[i])
 	}
-
-	// Check if we're starting fresh (either no previous samples or output was reset)
-	outputLen := output.Len()
-	freshStart := prevCount == 0 || outputLen == 0
-	output.Resize(1)
-	outData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](output.Data)
-
-	if freshStart {
-		// Fresh start: compute average of input samples
-		outData[0] = newSum / {{$.Type.GoType}}(inputLen)
-	} else {
-		// Weighted average: combine previous average with new samples
-		prevAvg := outData[0]
-		totalCount := prevCount + inputLen
-		outData[0] = (prevAvg * {{$.Type.GoType}}(prevCount) + newSum) / {{$.Type.GoType}}(totalCount)
-	}
-
-	return prevCount + inputLen
+	outData[0] = {{$.Type.GoType}}(mean.sum / float64(count))
+	{{end}}
+	return count
 	{{else if eq .Name "Min"}}
-	// Check if we're starting fresh (either no previous samples or output was reset)
-	outputLen := output.Len()
-	freshStart := prevCount == 0 || outputLen == 0
-	output.Resize(1)
+	freshStart := prevCount == 0 || output.Len() == 0
+	*output = output.Resized(1)
 	outData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](output.Data)
 
-	// Find minimum in new input samples
 	newMin := inData[0]
 	for i := int64(1); i < inputLen; i++ {
 		if inData[i] < newMin {
@@ -203,25 +197,16 @@ func {{.Name}}{{$.Type.Name}}(input telem.Series, prevCount int64, output *telem
 		}
 	}
 
-	if freshStart {
-		// Fresh start
+	if freshStart || newMin < outData[0] {
 		outData[0] = newMin
-	} else {
-		// Compare with previous minimum
-		if newMin < outData[0] {
-			outData[0] = newMin
-		}
 	}
 
 	return prevCount + inputLen
 	{{else if eq .Name "Max"}}
-	// Check if we're starting fresh (either no previous samples or output was reset)
-	outputLen := output.Len()
-	freshStart := prevCount == 0 || outputLen == 0
-	output.Resize(1)
+	freshStart := prevCount == 0 || output.Len() == 0
+	*output = output.Resized(1)
 	outData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](output.Data)
 
-	// Find maximum in new input samples
 	newMax := inData[0]
 	for i := int64(1); i < inputLen; i++ {
 		if inData[i] > newMax {
@@ -229,14 +214,8 @@ func {{.Name}}{{$.Type.Name}}(input telem.Series, prevCount int64, output *telem
 		}
 	}
 
-	if freshStart {
-		// Fresh start
+	if freshStart || newMax > outData[0] {
 		outData[0] = newMax
-	} else {
-		// Compare with previous maximum
-		if newMax > outData[0] {
-			outData[0] = newMax
-		}
 	}
 
 	return prevCount + inputLen
@@ -252,7 +231,7 @@ func {{.Name}}{{$.Type.Name}}(lhs, rhs telem.Series, output *telem.Series) {
 	if rhsLen > maxLen {
 		maxLen = rhsLen
 	}
-	output.Resize(maxLen)
+	*output = output.Resized(maxLen)
 
 	lhsData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](lhs.Data)
 	rhsData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](rhs.Data)
@@ -306,7 +285,7 @@ func {{.Name}}{{$.Type.Name}}(lhs, rhs telem.Series, output *telem.Series) {
 	if rhsLen > maxLen {
 		maxLen = rhsLen
 	}
-	output.Resize(maxLen)
+	*output = output.Resized(maxLen)
 
 	lhsData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](lhs.Data)
 	rhsData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](rhs.Data)
@@ -349,7 +328,7 @@ func {{.Name}}{{$.Type.Name}}(lhs, rhs telem.Series, output *telem.Series) {
 const scalarArithFuncTemplate = `{{range $.Operations}}
 func {{.Name}}{{$.Type.Name}}(series telem.Series, scalar {{$.Type.GoType}}, output *telem.Series) {
 	length := series.Len()
-	output.Resize(length)
+	*output = output.Resized(length)
 
 	inData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](series.Data)
 	outData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](output.Data)
@@ -365,7 +344,7 @@ func {{.Name}}{{$.Type.Name}}(series telem.Series, scalar {{$.Type.GoType}}, out
 const scalarCompFuncTemplate = `{{range $.Operations}}
 func {{.Name}}{{$.Type.Name}}(series telem.Series, scalar {{$.Type.GoType}}, output *telem.Series) {
 	length := series.Len()
-	output.Resize(length)
+	*output = output.Resized(length)
 
 	inData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](series.Data)
 	outData := output.Data
@@ -385,7 +364,7 @@ func {{.Name}}{{$.Type.Name}}(series telem.Series, scalar {{$.Type.GoType}}, out
 const reverseScalarArithFuncTemplate = `{{range $.Operations}}
 func {{.Name}}{{$.Type.Name}}(series telem.Series, scalar {{$.Type.GoType}}, output *telem.Series) {
 	length := series.Len()
-	output.Resize(length)
+	*output = output.Resized(length)
 
 	inData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](series.Data)
 	outData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](output.Data)
@@ -402,8 +381,8 @@ func Derivative{{$.Type.Name}}(input, inputTime telem.Series, prevVal *float64, 
 	n := input.Len()
 	inData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](input.Data)
 	inTime := unsafe.CastSlice[uint8, telem.TimeStamp](inputTime.Data)
-	output.Resize(n)
-	outputTime.Resize(n)
+	*output = output.Resized(n)
+	*outputTime = outputTime.Resized(n)
 	outData := unsafe.CastSlice[uint8, float64](output.Data)
 	outTime := unsafe.CastSlice[uint8, telem.TimeStamp](outputTime.Data)
 	for i := int64(0); i < n; i++ {
@@ -436,7 +415,7 @@ func Modulo{{$.Type.Name}}(lhs, rhs telem.Series, output *telem.Series) {
 	if rhsLen > maxLen {
 		maxLen = rhsLen
 	}
-	output.Resize(maxLen)
+	*output = output.Resized(maxLen)
 
 	lhsData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](lhs.Data)
 	rhsData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](rhs.Data)
@@ -479,7 +458,7 @@ func Modulo{{$.Type.Name}}(lhs, rhs telem.Series, output *telem.Series) {
 const floatModuloScalarFuncTemplate = `
 func ModuloScalar{{$.Type.Name}}(series telem.Series, scalar {{$.Type.GoType}}, output *telem.Series) {
 	length := series.Len()
-	output.Resize(length)
+	*output = output.Resized(length)
 
 	inData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](series.Data)
 	outData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](output.Data)
@@ -494,7 +473,7 @@ func ModuloScalar{{$.Type.Name}}(series telem.Series, scalar {{$.Type.GoType}}, 
 const floatReverseModuloScalarFuncTemplate = `
 func ReverseModuloScalar{{$.Type.Name}}(series telem.Series, scalar {{$.Type.GoType}}, output *telem.Series) {
 	length := series.Len()
-	output.Resize(length)
+	*output = output.Resized(length)
 
 	inData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](series.Data)
 	outData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](output.Data)
@@ -537,7 +516,6 @@ func main() {
 	var buf strings.Builder
 	buf.WriteString(headerTemplate)
 
-	// Generate regular operations for all types
 	for _, typ := range types {
 		lo.Must0(tmpl.Execute(&buf, map[string]any{
 			"Type":       typ,
@@ -548,12 +526,10 @@ func main() {
 	// Generate modulo operations - integer types use %, float types use math.Mod
 	for _, typ := range types {
 		if typ.IsFloat {
-			// Float types use math.Mod
 			lo.Must0(floatModuloTmpl.Execute(&buf, map[string]any{
 				"Type": typ,
 			}))
 		} else {
-			// Integer types use %
 			lo.Must0(tmpl.Execute(&buf, map[string]any{
 				"Type":       typ,
 				"Operations": []Operation{moduloIntOp},
@@ -588,7 +564,6 @@ func main() {
 		}
 	}
 
-	// Generate reduction operations for all types
 	for _, typ := range types {
 		lo.Must0(reductionTmpl.Execute(&buf, map[string]any{
 			"Type":       typ,
@@ -596,14 +571,12 @@ func main() {
 		}))
 	}
 
-	// Generate derivative operations for all types
 	for _, typ := range types {
 		lo.Must0(derivativeTmpl.Execute(&buf, map[string]any{
 			"Type": typ,
 		}))
 	}
 
-	// Generate scalar arithmetic operations for all types
 	for _, typ := range types {
 		lo.Must0(scalarArithTmpl.Execute(&buf, map[string]any{
 			"Type":       typ,
@@ -611,7 +584,6 @@ func main() {
 		}))
 	}
 
-	// Generate reverse scalar arithmetic operations for all types
 	for _, typ := range types {
 		lo.Must0(reverseScalarArithTmpl.Execute(&buf, map[string]any{
 			"Type":       typ,
@@ -646,7 +618,6 @@ func main() {
 		}
 	}
 
-	// Generate scalar comparison operations for all types
 	for _, typ := range types {
 		lo.Must0(scalarCompTmpl.Execute(&buf, map[string]any{
 			"Type":       typ,

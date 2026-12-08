@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package device serves the device API routes over gRPC. It translates requests and
+// responses between protobuf and API types.
 package device
 
 import (
@@ -48,27 +50,25 @@ type (
 	dispatchServer = grpc.UnaryServer[
 		device.DispatchRequest,
 		*DispatchRequest,
-		struct{},
+		device.DispatchResponse,
 		*emptypb.Empty,
 	]
 )
 
 type (
-	createRequestTranslator    struct{}
-	createResponseTranslator   struct{}
-	retrieveRequestTranslator  struct{}
-	retrieveResponseTranslator struct{}
-	deleteRequestTranslator    struct{}
-	dispatchRequestTranslator  struct{}
+	createRequestTranslator   struct{}
+	createResponseTranslator  struct{}
+	retrieveRequestTranslator struct{}
+	deleteRequestTranslator   struct{}
+	dispatchRequestTranslator struct{}
 )
 
 var (
-	_ grpc.Translator[device.CreateRequest, *CreateRequest]          = createRequestTranslator{}
-	_ grpc.Translator[device.CreateResponse, *CreateResponse]        = createResponseTranslator{}
-	_ grpc.Translator[device.RetrieveRequest, *RetrieveRequest]      = retrieveRequestTranslator{}
-	_ grpc.Translator[device.RetrieveResponse, *pb.RetrieveResponse] = retrieveResponseTranslator{}
-	_ grpc.Translator[device.DeleteRequest, *DeleteRequest]          = deleteRequestTranslator{}
-	_ grpc.Translator[device.DispatchRequest, *DispatchRequest]      = dispatchRequestTranslator{}
+	_ grpc.Translator[device.CreateRequest, *CreateRequest]     = createRequestTranslator{}
+	_ grpc.Translator[device.CreateResponse, *CreateResponse]   = createResponseTranslator{}
+	_ grpc.Translator[device.RetrieveRequest, *RetrieveRequest] = retrieveRequestTranslator{}
+	_ grpc.Translator[device.DeleteRequest, *DeleteRequest]     = deleteRequestTranslator{}
+	_ grpc.Translator[device.DispatchRequest, *DispatchRequest] = dispatchRequestTranslator{}
 )
 
 func (createRequestTranslator) Forward(
@@ -138,20 +138,6 @@ func (retrieveRequestTranslator) Backward(
 	return pb.RetrieveRequestFromPB(r.Request)
 }
 
-func (retrieveResponseTranslator) Forward(
-	_ context.Context,
-	res device.RetrieveResponse,
-) (*pb.RetrieveResponse, error) {
-	return pb.RetrieveResponseToPB(res)
-}
-
-func (retrieveResponseTranslator) Backward(
-	_ context.Context,
-	res *pb.RetrieveResponse,
-) (device.RetrieveResponse, error) {
-	return pb.RetrieveResponseFromPB(res)
-}
-
 func (deleteRequestTranslator) Forward(
 	_ context.Context,
 	req device.DeleteRequest,
@@ -166,29 +152,35 @@ func (deleteRequestTranslator) Backward(
 	return device.DeleteRequest{Keys: req.Keys}, nil
 }
 
-func New(t *api.Transport) grpc.BindableTransport {
+func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	create := &createServer{
 		RequestTranslator:  createRequestTranslator{},
 		ResponseTranslator: createResponseTranslator{},
 		ServiceDesc:        &DeviceCreateService_ServiceDesc,
+		Errors:             errs,
 	}
 	t.DeviceCreate = create
 	retrieve := &retrieveServer{
-		RequestTranslator:  retrieveRequestTranslator{},
-		ResponseTranslator: retrieveResponseTranslator{},
-		ServiceDesc:        &DeviceRetrieveService_ServiceDesc,
+		RequestTranslator: retrieveRequestTranslator{},
+		ResponseTranslator: grpc.ForwardFunc[device.RetrieveResponse, *pb.RetrieveResponse](
+			pb.RetrieveResponseToPB,
+		),
+		ServiceDesc: &DeviceRetrieveService_ServiceDesc,
+		Errors:      errs,
 	}
 	t.DeviceRetrieve = retrieve
 	del := &deleteServer{
 		RequestTranslator:  deleteRequestTranslator{},
 		ResponseTranslator: grpc.EmptyTranslator{},
 		ServiceDesc:        &DeviceDeleteService_ServiceDesc,
+		Errors:             errs,
 	}
 	t.DeviceDelete = del
 	dispatch := &dispatchServer{
 		RequestTranslator:  dispatchRequestTranslator{},
-		ResponseTranslator: grpc.EmptyTranslator{},
+		ResponseTranslator: grpc.DropTranslator[device.DispatchResponse]{},
 		ServiceDesc:        &DeviceDispatchService_ServiceDesc,
+		Errors:             errs,
 	}
 	t.DeviceDispatch = dispatch
 

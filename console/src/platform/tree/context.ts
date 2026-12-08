@@ -8,10 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { context } from "@synnaxlabs/lyra/context";
-import { type FC } from "react";
+import type { FC } from "react";
 
-import { type Items } from "@/platform/tree/item";
-import { type ContextMenu, type RootContextMenuProps } from "@/platform/tree/types";
+import type { Items } from "@/platform/tree/item";
+import type { ContextMenu, RootContextMenuProps } from "@/platform/tree/types";
 
 export interface ContextMenus {
   /** The menu for a right-click on empty space. */
@@ -36,3 +36,20 @@ export const useItems = (): Items => useContext("Tree.useItems").items;
 
 export const useContextMenus = (): ContextMenus =>
   useContext("Tree.useContextMenus").contextMenus;
+
+/**
+ * The commands whose keys act on the resources a menu opened on. The tree provides
+ * them, so a shared menu shows the keys of copy and rename only where the tree opened
+ * it.
+ */
+export interface MenuCommands {
+  copy?: string;
+  rename?: string;
+}
+
+const [MenuCommandsContext, useMenuCommands] = context.create<MenuCommands>({
+  displayName: "Tree.MenuCommandsContext",
+  defaultValue: {},
+});
+
+export { MenuCommandsContext, useMenuCommands };

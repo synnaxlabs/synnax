@@ -44,7 +44,7 @@ on:
         type: boolean
         default: false
       flags_enabled:
-        description: "Console web assets: turn on every flag in console/src/flags.ts"
+        description: "Console web assets: turn on every flag in console/src/flags"
         type: boolean
         default: false
       console_tauri:
@@ -126,6 +126,10 @@ on:
       nilinuxrt:
         type: boolean
         default: false
+      # Test builds skip link-time optimization, which takes most of a Driver build.
+      lto_disabled:
+        type: boolean
+        default: false
       use_simple_artifact_names:
         type: boolean
         default: false
@@ -190,10 +194,6 @@ on:
         required: false
       POSTHOG_CLI_API_KEY:
         required: false
-      TAURI_KEY_PASSWORD:
-        required: false
-      TAURI_PRIVATE_KEY:
-        required: false
       TURBO_TOKEN:
         required: false
 
@@ -203,7 +203,7 @@ env:
   RELEASE_TAG: ${{ inputs.release_tag }}
   # Desktop Console update files that every Core embeds, downloaded one call each so a
   # missing file fails the build. A Windows install updates with the installer it came
-  # from, so both stay. The manifest carries the signatures, so the .sig files stay out.
+  # from, so each stays. The manifest carries the signatures, so the .sig files stay out.
   CONSOLE_UPDATE_FILES:
     latest.json Synnax.app.tar.gz Synnax_*_x64-setup.exe Synnax_*_x64_en-US.msi
 
@@ -217,13 +217,18 @@ jobs:
       VERSION: ${{ steps.version.outputs.VERSION }}
       PURE_VERSION: ${{ steps.version.outputs.PURE_VERSION }}
       matrix: ${{ steps.set-matrix.outputs.matrix }}
+      build_matrix: ${{ steps.set-matrix.outputs.build_matrix }}
       console_tauri_matrix: ${{ steps.set-console-tauri-matrix.outputs.matrix }}
+      tauri_macos_matrix: ${{ steps.set-console-tauri-matrix.outputs.macos }}
+      tauri_windows_matrix: ${{ steps.set-console-tauri-matrix.outputs.windows }}
       GO_BUILD_TAGS: ${{ steps.go-tags.outputs.GO_BUILD_TAGS }}
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       # Dispatch inputs reach shell commands: reject a malformed tag or version before
       # any job interpolates one.
@@ -273,30 +278,40 @@ jobs:
       - name: Generate OS matrix
         id: set-matrix
         run: |
-          MATRIX=$(.github/scripts/generate_os_matrix.sh "${{ inputs.windows }}" "${{ inputs.macos }}" "${{ inputs.ubuntu }}" "${{ inputs.sign_binaries }}")
+          MATRIX=$(.github/scripts/generate_os_matrix.sh "${{ inputs.windows }}" "${{ inputs.macos }}" "${{ inputs.ubuntu }}")
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
+          # build-macos builds macOS.
+          BUILD_MATRIX=$(.github/scripts/generate_os_matrix.sh "${{ inputs.windows }}" false "${{ inputs.ubuntu }}")
+          echo "build_matrix=$BUILD_MATRIX" >> "$GITHUB_OUTPUT"
 
       - name: Generate Console Tauri matrix
         id: set-console-tauri-matrix
         run: |
-          OS_LIST=""
+          MACOS=""
+          WINDOWS=""
           if [ "${{ inputs.macos }}" = "true" ]; then
             if [ "${{ inputs.sign_binaries }}" = "true" ]; then
-              OS_LIST="\"macos-latest\""
+              MACOS="\"macos-latest\""
             else
-              OS_LIST="\"macos-build-bot\""
+              MACOS="\"macos-build-bot\""
             fi
           fi
           if [ "${{ inputs.windows }}" = "true" ]; then
-            [ -n "$OS_LIST" ] && OS_LIST="$OS_LIST,"
-            OS_LIST="${OS_LIST}\"windows-latest\""
+            WINDOWS="\"windows-latest\""
           fi
-          echo "matrix=[${OS_LIST}]" >> "$GITHUB_OUTPUT"
+          OS_LIST="${MACOS}${MACOS:+${WINDOWS:+,}}${WINDOWS}"
+          {
+            echo "matrix=[${OS_LIST}]"
+            echo "macos=[${MACOS}]"
+            echo "windows=[${WINDOWS}]"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Verify build configuration
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
         run: |
           .github/scripts/verify_build_config.sh \
-            "${{ steps.version.outputs.VERSION }}" \
+            "$VERSION" \
             "${{ inputs.windows }}" \
             "${{ inputs.macos }}" \
             "${{ inputs.ubuntu }}" \
@@ -328,20 +343,43 @@ jobs:
           if [ -n "$TAGS" ]; then TAGS="-tags $TAGS"; fi
           echo "GO_BUILD_TAGS=$TAGS" >> "$GITHUB_OUTPUT"
 
+  # The Linux Drivers build in this image.
+  driver-image:
+    if: inputs.driver && inputs.ubuntu
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/build.docker.yaml
+    with:
+      module: driver
+      dockerfile: driver/linux.Dockerfile
+      repository: ghcr.io/synnaxlabs/driver-builder
+      unused_by_forks: true
+
   build:
     name: Build (${{ matrix.os }})
-    needs: setup
-    if: needs.setup.outputs.matrix != '[]'
-    # Hosted macOS builds the Driver with no Bazel cache, which can take 95 minutes.
-    timeout-minutes: ${{ matrix.os == 'macos-latest' && 180 || 75 }}
-    permissions:
+    needs: [setup, driver-image]
+    if: >-
+      ${{ !cancelled() && needs.setup.result == 'success' && needs.driver-image.result
+      != 'failure' && needs.setup.outputs.build_matrix != '[]' }}
+    timeout-minutes: 75
+    permissions: &build_permissions
       actions: read
       contents: write
       packages: write
-    env:
+    env: &build_env
+      # A hosted runner signs the macOS binaries and uploads them under their final
+      # names, since the Developer ID key must never reach a build bot.
+      SIGNING_DEFERRED: ${{ inputs.sign_binaries && matrix.os-name == 'macos' }}
+      # A signed macOS Core embeds the signed Driver, so build-macos-core builds it.
+      CORE_DEFERRED:
+        ${{ inputs.sign_binaries && matrix.os-name == 'macos' && inputs.driver }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
       TURBO_TEAM: ${{ vars.TURBO_TEAM }}
       GH_TOKEN: ${{ github.token }}
+      # The HTTP/2 client in Go stalls downloads on the Mac build bots: Bazelisk, and
+      # gh when it downloads a release asset.
+      GODEBUG: http2client=0
       DRIVER_REF_RUN_ID:
         ${{ fromJSON(inputs.driver_ref_run_id || '{}')[matrix.os-name] }}
       CONSOLE_REF_RUN_ID:
@@ -354,14 +392,28 @@ jobs:
       BAZEL_REMOTE_CACHE_FLAGS:
         --remote_cache=${{ vars.BAZEL_REMOTE_CACHE_GRPC_URL }}
         --remote_cache_compression=true
+      VERSION: ${{ needs.setup.outputs.VERSION }}
+      OS_NAME: ${{ matrix.os-name }}
+      EXE: ${{ matrix.executable }}
+      # build-macos shares this environment and does not need driver-image, so the
+      # output comes through the needs filter.
+      DRIVER_BUILDER_IMAGE: ${{ join(needs.*.outputs.image, '') }}
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.setup.outputs.matrix) }}
+        include: ${{ fromJSON(needs.setup.outputs.build_matrix) }}
     runs-on: ${{ matrix.os }}
-    steps:
+    steps: &build_steps
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # The C++ test and bench jobs clean only to 25 GB free. A Driver and Core build
+      # can need more.
+      - name: Free disk space (Ubuntu)
+        if: matrix.os == 'ubuntu-build-bot'
+        run: integration/scripts/clean_build_caches.sh 40
 
       # Only the Bazel Driver build reads the vendored submodules.
       - name: Update submodules
@@ -370,13 +422,9 @@ jobs:
         run: .github/scripts/update_submodules.sh
 
       - name: Install deps on Ubuntu
-        # Dependencies should already be installed on the machine.
-        # This is nominally a no-op, but exists as a fallback and for documentation.
         if: matrix.os == 'ubuntu-build-bot'
         timeout-minutes: 10
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libsystemd-dev autoconf automake libtool
+        run: .github/scripts/apt_install.sh autoconf automake libtool
 
       - name: Install deps on macOS
         if: startsWith(matrix.os, 'macos')
@@ -384,30 +432,25 @@ jobs:
 
       - name: Setup Bazel
         if: inputs.driver && (env.DRIVER_REF_RUN_ID == '' || inputs.nilinuxrt)
-        uses: bazel-contrib/setup-bazel@104e3eea9447cdaa4b00d0fb46191a3985d26ab3 # 0.19.1
+        uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
         with:
-          # Use S3 cache instead of github cache.
+          # Use S3 cache instead of GitHub cache.
           bazelisk-cache: false
           disk-cache: false
           repository-cache: false
-
-      - name: Install Rust
-        if: inputs.driver && env.DRIVER_REF_RUN_ID == ''
-        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
-        with:
-          # A cache save deletes rustup from ~/.cargo/bin, which the build bots keep.
-          cache-bin: false
 
       - name: Build Driver (Windows)
         if:
           inputs.driver && env.DRIVER_REF_RUN_ID == '' && matrix.os ==
           'windows-build-bot'
         shell: bash
+        env:
+          OPT_CONFIG: ${{ inputs.lto_disabled && 'opt-windows-test' || 'opt-windows' }}
         run: |
           export MSYS_NO_PATHCONV=1
           read -ra flags <<< "$BAZEL_BUILD_FLAGS $BAZEL_REMOTE_CACHE_FLAGS"
           scripts/run_bazel.sh build "${flags[@]}" \
-            ${{ !inputs.debug && '--config=opt-windows' || '--output_groups=+pdb_file' }} //driver
+            ${{ !inputs.debug && '--config=$OPT_CONFIG' || '--output_groups=+pdb_file' }} //driver
 
       - name: Upload Windows debug symbols
         if:
@@ -424,15 +467,13 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      # On cancel, the runner signals only the step's shell, so the step execs Bazel.
       - name: Build Driver (macOS)
         if:
           inputs.driver && env.DRIVER_REF_RUN_ID == '' && startsWith(matrix.os, 'macos')
-        env:
-          # The HTTP/2 client in Go stalls Bazelisk downloads on the Mac build bots.
-          GODEBUG: http2client=0
         run: |
           read -ra flags <<< "$BAZEL_BUILD_FLAGS"
-          bazel build "${flags[@]}" --config=opt-unix //driver
+          exec bazel build "${flags[@]}" --config=opt-unix //driver
 
       - name: Extract debug symbols (macOS)
         if:
@@ -455,20 +496,28 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      # The runner signals only the step's shell on cancel, so the shell becomes the
+      # script through exec. The script's trap then stops its container.
       - name: Build Driver (NI Linux Real-Time)
         if: inputs.driver && inputs.nilinuxrt && matrix.os == 'ubuntu-build-bot'
         run: |
           read -ra flags <<< "$BAZEL_BUILD_FLAGS $BAZEL_REMOTE_CACHE_FLAGS"
-          bazel build "${flags[@]}" --config=opt-unix --define=platform=nilinuxrt \
-            //driver
-          mv bazel-bin/driver/driver bazel-bin/driver/synnax-driver-v${{ needs.setup.outputs.VERSION }}-nilinuxrt
+          exec .github/scripts/bazel_glibc_floor.sh build "${flags[@]}" \
+            --config=opt-unix --define=platform=nilinuxrt //driver
+
+      - name: Check the glibc floor (NI Linux Real-Time)
+        if: inputs.driver && inputs.nilinuxrt && matrix.os == 'ubuntu-build-bot'
+        run: |
+          python3 .github/scripts/check_glibc_floor.py bazel-bin/driver/driver
+          mv bazel-bin/driver/driver "bazel-bin/driver/synnax-driver-v$VERSION-nilinuxrt"
 
       - name: Extract debug symbols (NI Linux Real-Time)
         if:
           inputs.driver && inputs.nilinuxrt && inputs.debug && matrix.os ==
           'ubuntu-build-bot'
         run: |
-          objcopy --only-keep-debug bazel-bin/driver/synnax-driver-v${{ needs.setup.outputs.VERSION }}-nilinuxrt bazel-bin/driver/driver-nilinuxrt.debug
+          objcopy --only-keep-debug "bazel-bin/driver/synnax-driver-v$VERSION-nilinuxrt" \
+            bazel-bin/driver/driver-nilinuxrt.debug
 
       - name: Upload NI Linux Real-Time debug symbols
         if:
@@ -502,7 +551,8 @@ jobs:
           inputs.driver && inputs.nilinuxrt && inputs.release_tag != '' && matrix.os ==
           'ubuntu-build-bot'
         run: |
-          gh release upload --clobber "$RELEASE_TAG" bazel-bin/driver/synnax-driver-v${{ needs.setup.outputs.VERSION }}-nilinuxrt
+          gh release upload --clobber "$RELEASE_TAG" \
+            "bazel-bin/driver/synnax-driver-v$VERSION-nilinuxrt"
 
       # The docs site tells NI Linux Real-Time users to download and run this script.
       - name: Upload NI Linux Real-Time install script to release
@@ -526,9 +576,18 @@ jobs:
         if:
           inputs.driver && env.DRIVER_REF_RUN_ID == '' && matrix.os ==
           'ubuntu-build-bot'
+        env:
+          OPT_CONFIG: ${{ inputs.lto_disabled && 'opt-unix-test' || 'opt-unix' }}
         run: |
           read -ra flags <<< "$BAZEL_BUILD_FLAGS $BAZEL_REMOTE_CACHE_FLAGS"
-          bazel build "${flags[@]}" --config=opt-unix //driver
+          exec .github/scripts/bazel_glibc_floor.sh build "${flags[@]}" \
+            --config="$OPT_CONFIG" //driver
+
+      - name: Check the glibc floor (Linux)
+        if:
+          inputs.driver && env.DRIVER_REF_RUN_ID == '' && matrix.os ==
+          'ubuntu-build-bot'
+        run: python3 .github/scripts/check_glibc_floor.py bazel-bin/driver/driver
 
       - name: Extract debug symbols (Linux)
         if:
@@ -551,79 +610,10 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-      - name: Import Apple Developer Certificate
-        if: inputs.sign_binaries && startsWith(matrix.os, 'macos')
-        env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
-          KEYCHAIN_NAME: build-${{ runner.name }}.keychain
-        run: .github/scripts/import_apple_certificate.sh
-
-      - name: Sign Driver (macOS)
-        if: inputs.sign_binaries && inputs.driver && startsWith(matrix.os, 'macos')
-        env:
-          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
-        run: |
-          cat > driver-entitlements.plist << 'EOF'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-              <key>com.apple.security.cs.allow-jit</key>
-              <true/>
-              <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
-              <true/>
-              <key>com.apple.security.cs.disable-library-validation</key>
-              <true/>
-          </dict>
-          </plist>
-          EOF
-
-          CERT_INFO=$(security find-identity -v -p codesigning "$KEYCHAIN_NAME" | grep "Developer ID Application")
-          CERT_ID=$(echo "$CERT_INFO" | awk -F'"' '{print $2}')
-          codesign --force --options runtime --timestamp --entitlements driver-entitlements.plist --sign "$CERT_ID" bazel-bin/driver/driver
-
-          # Unlock keychain before verification (in case it locked)
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_NAME"
-
-          codesign --verify --verbose bazel-bin/driver/driver
-
-      - name: Notarize macOS Driver binary
-        if: inputs.sign_binaries && inputs.driver && startsWith(matrix.os, 'macos')
-        env:
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          # Create a zip for notarization (notarytool requires a container format)
-          zip -j driver-notarize.zip bazel-bin/driver/driver
-
-          # Retry logic for notarization (Apple's servers can be flaky)
-          for attempt in 1 2 3; do
-            echo "Notarization attempt $attempt of 3..."
-            if xcrun notarytool submit driver-notarize.zip \
-              --apple-id "$APPLE_ID" \
-              --password "$APPLE_PASSWORD" \
-              --team-id "$APPLE_TEAM_ID" \
-              --wait; then
-              echo "Notarization succeeded on attempt $attempt"
-              break
-            elif [ $attempt -lt 3 ]; then
-              echo "Notarization attempt $attempt failed, retrying in 10 seconds..."
-              sleep 10
-            else
-              echo "Notarization failed after 3 attempts"
-              rm driver-notarize.zip
-              exit 1
-            fi
-          done
-
-          rm driver-notarize.zip
-
-      - name: Install trusted-signing-cli
+      - name: Set up trusted-signing-cli
+        id: signer
         if: inputs.sign_binaries && matrix.os == 'windows-build-bot'
-        run: cargo install trusted-signing-cli
+        uses: ./.github/actions/setup-trusted-signing-cli
 
       - name: Remove read-only attribute from Driver for signing
         if: inputs.sign_binaries && inputs.driver && matrix.os == 'windows-build-bot'
@@ -639,9 +629,10 @@ jobs:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-        run:
-          trusted-signing-cli -e https://wcus.codesigning.azure.net -a
-          CodeSigningAccountName -c CodeSigningCertificateProfile -d "Synnax Driver"
+          SIGNER: ${{ steps.signer.outputs.path }}
+        run: >-
+          & $env:SIGNER -e https://wcus.codesigning.azure.net -a CodeSigningAccountName
+          -c CodeSigningCertificateProfile -d "Synnax Driver"
           bazel-bin/driver/driver.exe
 
       # A scratch dir avoids leftovers in the persistent bazel output base.
@@ -651,7 +642,10 @@ jobs:
           env.CORE_REF_RUN_ID == ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: synnax-driver-${{ matrix.os-name }}
+          # A cached run names its artifacts without the version.
+          name:
+            ${{ env.DRIVER_REF_ARTIFACT || format('synnax-driver-{0}', matrix.os-name)
+            }}
           path: ${{ runner.temp }}/cached-driver
           run-id: ${{ env.DRIVER_REF_RUN_ID }}
           github-token: ${{ github.token }}
@@ -665,20 +659,22 @@ jobs:
         run: |
           mkdir -p bazel-bin/driver
           mv "${RUNNER_TEMP}"/cached-driver/synnax-driver-v* \
-            bazel-bin/driver/synnax-driver-v${{ needs.setup.outputs.VERSION }}-${{ matrix.os-name }}${{ matrix.executable }}
+            "bazel-bin/driver/synnax-driver-v$VERSION-$OS_NAME$EXE"
 
       - name: Rename Driver binary
         if: inputs.driver && env.DRIVER_REF_RUN_ID == ''
         shell: bash
         run: |
-          mv bazel-bin/driver/driver${{ matrix.executable }} bazel-bin/driver/synnax-driver-v${{ needs.setup.outputs.VERSION }}-${{ matrix.os-name }}${{ matrix.executable }}
+          mv "bazel-bin/driver/driver$EXE" \
+            "bazel-bin/driver/synnax-driver-v$VERSION-$OS_NAME$EXE"
 
       - name: Upload Driver as artifact
         if: inputs.driver && env.DRIVER_REF_RUN_ID == ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name:
-            ${{ inputs.use_simple_artifact_names && format('synnax-driver-{0}',
+            ${{ env.SIGNING_DEFERRED == 'true' && 'unsigned-' || '' }}${{
+            inputs.use_simple_artifact_names && format('synnax-driver-{0}',
             matrix.os-name) || format('synnax-driver-v{0}-{1}',
             needs.setup.outputs.VERSION, matrix.os-name) }}
           path:
@@ -688,7 +684,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload Driver to release
-        if: inputs.driver && inputs.release_tag != ''
+        if: inputs.driver && inputs.release_tag != '' && env.SIGNING_DEFERRED != 'true'
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4
         with:
           shell: bash
@@ -696,15 +692,15 @@ jobs:
           max_attempts: 3
           command:
             gh release upload --clobber "$RELEASE_TAG"
-            bazel-bin/driver/synnax-driver-v${{ needs.setup.outputs.VERSION }}-${{
-            matrix.os-name }}${{ matrix.executable }}
+            "bazel-bin/driver/synnax-driver-v$VERSION-$OS_NAME$EXE"
 
       - name: Copy Driver to assets
         if:
           inputs.driver && inputs.core && env.CORE_REF_RUN_ID == '' && matrix.os !=
           'windows-build-bot'
         run: |
-          cp bazel-bin/driver/synnax-driver-v${{ needs.setup.outputs.VERSION }}-${{ matrix.os-name }}${{ matrix.executable }} core/pkg/driver/assets/driver${{ matrix.executable }}
+          cp "bazel-bin/driver/synnax-driver-v$VERSION-$OS_NAME$EXE" \
+            "core/pkg/driver/assets/driver$EXE"
 
       - name: Copy Driver to assets (Windows)
         if:
@@ -712,7 +708,8 @@ jobs:
           'windows-build-bot'
         shell: powershell
         run: |
-          Copy-Item -Force bazel-bin/driver/synnax-driver-v${{ needs.setup.outputs.VERSION }}-${{ matrix.os-name }}.exe core/pkg/driver/assets/driver.exe
+          Copy-Item -Force "bazel-bin/driver/synnax-driver-v$env:VERSION-$env:OS_NAME.exe" `
+            core/pkg/driver/assets/driver.exe
 
       - name: Download Driver release
         if: inputs.driver_release != '' && inputs.core
@@ -722,9 +719,9 @@ jobs:
         run: |
           mkdir -p core/pkg/driver/assets
           gh release download "$RELEASE" \
-            --pattern "synnax-driver-v*-${{ matrix.os-name }}${{ matrix.executable }}" \
-            --output core/pkg/driver/assets/driver${{ matrix.executable }}
-          chmod +x core/pkg/driver/assets/driver${{ matrix.executable }}
+            --pattern "synnax-driver-v*-$OS_NAME$EXE" \
+            --output "core/pkg/driver/assets/driver$EXE"
+          chmod +x "core/pkg/driver/assets/driver$EXE"
 
       - name: Download Console release
         if: inputs.console_release != '' && inputs.core
@@ -752,6 +749,7 @@ jobs:
       - name: Set up pnpm and Node.js
         if: inputs.console && env.CONSOLE_REF_RUN_ID == ''
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
         with:
           # The Linux and macOS build bots keep their pnpm store on a persistent volume.
           # The Windows bots keep it on NVMe next to node_modules, which a stop wipes,
@@ -769,8 +767,6 @@ jobs:
       - name: Stamp package versions
         if: inputs.console && env.CONSOLE_REF_RUN_ID == '' && inputs.release_tag != ''
         shell: bash
-        env:
-          VERSION: ${{ needs.setup.outputs.VERSION }}
         run: .github/scripts/stamp_versions.sh ts "$VERSION"
 
       - name: Build Console web assets
@@ -786,7 +782,9 @@ jobs:
           env.CORE_REF_RUN_ID == ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: synnax-console-assets-${{ matrix.os-name }}
+          name:
+            ${{ env.CONSOLE_REF_ARTIFACT || format('synnax-console-assets-{0}',
+            matrix.os-name) }}
           path: console/dist
           run-id: ${{ env.CONSOLE_REF_RUN_ID }}
           github-token: ${{ github.token }}
@@ -807,8 +805,8 @@ jobs:
         if:
           inputs.console && inputs.release_tag != '' && matrix.os == 'ubuntu-build-bot'
         run: |
-          tar -czf console-web-v${{ needs.setup.outputs.VERSION }}.tar.gz -C console/dist .
-          gh release upload --clobber "$RELEASE_TAG" console-web-v${{ needs.setup.outputs.VERSION }}.tar.gz
+          tar -czf "console-web-v$VERSION.tar.gz" -C console/dist .
+          gh release upload --clobber "$RELEASE_TAG" "console-web-v$VERSION.tar.gz"
 
       - name: Copy Console to assets
         if:
@@ -841,11 +839,11 @@ jobs:
           key: ${{ steps.go-toolchain.outputs.key }}
 
       - name: Set up Go
-        if: inputs.core && env.CORE_REF_RUN_ID == ''
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        if: inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: core/go.mod
-          # Don't use github cache. Local cache is faster.
+          # Don't use GitHub cache. Local cache is faster.
           cache: false
 
       # Merge queue caches are unreachable from later runs, so the queue never saves.
@@ -859,102 +857,60 @@ jobs:
           key: ${{ steps.go-toolchain.outputs.key }}
 
       - name: Download the Go modules
-        if: inputs.core && env.CORE_REF_RUN_ID == ''
+        if: inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true'
         shell: bash
         run: .github/scripts/go_mod_download.sh core
 
+      # A cold Core build keeps a copy of each package's output in $WORK until it ends,
+      # as much as it adds to the Go cache. A Windows bot keeps both on C:, so $WORK
+      # moves to RUNNER_TEMP on the NVMe drive.
+      - name: Move the Go build scratch off the OS disk
+        if:
+          inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true' &&
+          matrix.os == 'windows-build-bot'
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\gotmp" | Out-Null
+          Add-Content $env:GITHUB_ENV "GOTMPDIR=$env:RUNNER_TEMP\gotmp"
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free
+
+      # Some Core packages take 2 GB each to compile. Eight at once ran a 16 GB build bot
+      # out of memory.
       - name: Build Core
-        if: inputs.core && env.CORE_REF_RUN_ID == ''
+        if: inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true'
         working-directory: core
         shell: bash
+        env:
+          GO_BUILD_TAGS: ${{ needs.setup.outputs.GO_BUILD_TAGS }}
         run: |
-          go build ${{ needs.setup.outputs.GO_BUILD_TAGS }} \
+          read -ra tags <<< "$GO_BUILD_TAGS"
+          go build -p 4 "${tags[@]}" \
             -ldflags="-w -s \
-              -X github.com/synnaxlabs/synnax/pkg/version.version=${{ needs.setup.outputs.VERSION }} \
-              -X github.com/synnaxlabs/synnax/pkg/version.gitCommit=${{ github.sha }} \
+              -X github.com/synnaxlabs/synnax/pkg/version.version=$VERSION \
+              -X github.com/synnaxlabs/synnax/pkg/version.gitCommit=$GITHUB_SHA \
               -X github.com/synnaxlabs/synnax/pkg/version.buildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            -o synnax-v${{ needs.setup.outputs.VERSION }}${{ matrix.executable }}
-
-      - name: Sign macOS Core binary
-        if: inputs.sign_binaries && inputs.core && startsWith(matrix.os, 'macos')
-        working-directory: core
-        env:
-          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
-        run: |
-          cat > server-entitlements.plist << 'EOF'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-              <key>com.apple.security.cs.allow-jit</key>
-              <true/>
-              <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
-              <true/>
-          </dict>
-          </plist>
-          EOF
-
-          CERT_INFO=$(security find-identity -v -p codesigning "$KEYCHAIN_NAME" | grep "Developer ID Application")
-          CERT_ID=$(echo "$CERT_INFO" | awk -F'"' '{print $2}')
-          codesign --force --options runtime --timestamp \
-            --entitlements server-entitlements.plist \
-            --sign "$CERT_ID" ./synnax-v${{ needs.setup.outputs.VERSION }}
-
-          # Unlock keychain before verification (in case it locked)
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_NAME"
-
-          codesign --verify --verbose ./synnax-v${{ needs.setup.outputs.VERSION }}
-
-      - name: Notarize macOS Core binary
-        if: inputs.sign_binaries && inputs.core && startsWith(matrix.os, 'macos')
-        working-directory: core
-        env:
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          # Create a zip for notarization (notarytool requires a container format)
-          zip -j server-notarize.zip ./synnax-v${{ needs.setup.outputs.VERSION }}
-
-          # Retry logic for notarization (Apple's servers can be flaky)
-          for attempt in 1 2 3; do
-            echo "Notarization attempt $attempt of 3..."
-            if xcrun notarytool submit server-notarize.zip \
-              --apple-id "$APPLE_ID" \
-              --password "$APPLE_PASSWORD" \
-              --team-id "$APPLE_TEAM_ID" \
-              --wait; then
-              echo "Notarization succeeded on attempt $attempt"
-              break
-            elif [ $attempt -lt 3 ]; then
-              echo "Notarization attempt $attempt failed, retrying in 10 seconds..."
-              sleep 10
-            else
-              echo "Notarization failed after 3 attempts"
-              rm server-notarize.zip
-              exit 1
-            fi
-          done
-
-          rm server-notarize.zip
+            -o "synnax-v$VERSION$EXE"
 
       - name: Sign Windows Core binary
         if: inputs.sign_binaries && inputs.core && matrix.os == 'windows-build-bot'
+        shell: powershell
         env:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-        run:
-          trusted-signing-cli -e https://wcus.codesigning.azure.net -a
-          CodeSigningAccountName -c CodeSigningCertificateProfile -d "Synnax Core"
-          core/synnax-v${{ needs.setup.outputs.VERSION }}.exe
+          SIGNER: ${{ steps.signer.outputs.path }}
+        run: >-
+          & $env:SIGNER -e https://wcus.codesigning.azure.net -a CodeSigningAccountName
+          -c CodeSigningCertificateProfile -d "Synnax Core"
+          "core/synnax-v$env:VERSION.exe"
 
       - name: Upload Core binary as artifact
-        if: inputs.core && env.CORE_REF_RUN_ID == ''
+        if: inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name:
-            ${{ inputs.use_simple_artifact_names && format('synnax-core-{0}',
+            ${{ env.SIGNING_DEFERRED == 'true' && 'unsigned-' || '' }}${{
+            inputs.use_simple_artifact_names && format('synnax-core-{0}',
             matrix.os-name) || format('synnax-core-v{0}-{1}',
             needs.setup.outputs.VERSION, matrix.os-name) }}
           path: core/synnax-v${{ needs.setup.outputs.VERSION }}${{ matrix.executable }}
@@ -962,30 +918,238 @@ jobs:
           if-no-files-found: error
 
       - name: Rename Core binary for release
-        if: inputs.core && inputs.release_tag != ''
+        if: inputs.core && inputs.release_tag != '' && env.SIGNING_DEFERRED != 'true'
         working-directory: core
-        run: |
-          cp synnax-v${{ needs.setup.outputs.VERSION }}${{ matrix.executable }} synnax-v${{ needs.setup.outputs.VERSION }}-${{ matrix.os-name }}${{ matrix.executable }}
+        shell: bash
+        run: cp "synnax-v$VERSION$EXE" "synnax-v$VERSION-$OS_NAME$EXE"
 
       - name: Upload Core to release
-        if: inputs.core && inputs.release_tag != ''
+        if: inputs.core && inputs.release_tag != '' && env.SIGNING_DEFERRED != 'true'
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4
         with:
           shell: bash
           timeout_minutes: 5
           max_attempts: 3
           command:
-            gh release upload --clobber "$RELEASE_TAG" core/synnax-v${{
-            needs.setup.outputs.VERSION }}-${{ matrix.os-name }}${{ matrix.executable }}
-
-      - name: Clean build caches (Ubuntu)
-        if: always() && matrix.os == 'ubuntu-build-bot'
-        run: integration/scripts/clean_build_caches.sh 25
+            gh release upload --clobber "$RELEASE_TAG"
+            "core/synnax-v$VERSION-$OS_NAME$EXE"
 
       - name: Clean build caches (Windows)
         if: always() && matrix.os == 'windows-build-bot'
         shell: powershell
         run: integration/scripts/CleanBuildCaches.ps1 -MinFreeGB 30
+
+  # macOS builds in a job of its own, so the signing jobs do not wait for the builds of
+  # the other systems.
+  build-macos:
+    name: Build (${{ matrix.os }})
+    needs: setup
+    if: inputs.macos
+    timeout-minutes: 75
+    permissions: *build_permissions
+    env: *build_env
+    strategy: &macos_strategy
+      matrix:
+        include:
+          - os: macos-build-bot
+            os-name: macos
+            executable: ""
+    runs-on: ${{ matrix.os }}
+    steps: *build_steps
+
+  sign-macos-driver:
+    name: Sign Driver (macOS)
+    needs: [setup, build-macos]
+    if: inputs.sign_binaries && inputs.macos && inputs.driver
+    timeout-minutes: 60
+    permissions: &sign_macos_permissions
+      contents: write
+    runs-on: macos-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ARTIFACT:
+        ${{ inputs.use_simple_artifact_names && 'synnax-driver-macos' ||
+        format('synnax-driver-v{0}-macos', needs.setup.outputs.VERSION) }}
+      BINARY: synnax-driver-v${{ needs.setup.outputs.VERSION }}-macos
+      RELEASE_ASSET: synnax-driver-v${{ needs.setup.outputs.VERSION }}-macos
+      ENTITLEMENTS:
+        allow-jit allow-unsigned-executable-memory disable-library-validation
+    steps: &sign_macos_steps
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Download unsigned binary
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: unsigned-${{ env.ARTIFACT }}
+
+      - name: Import Apple Developer Certificate
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          KEYCHAIN_NAME: build-${{ runner.name }}.keychain
+        run: .github/scripts/import_apple_certificate.sh
+
+      - name: Sign and notarize binary
+        # The script spends up to 40 min with the Apple notary service.
+        timeout-minutes: 50
+        env:
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          read -ra entitlements <<< "$ENTITLEMENTS"
+          .github/scripts/sign_macos_binary.sh "$BINARY" "${entitlements[@]}"
+
+      - name: Upload signed binary as artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: ${{ env.BINARY }}
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Name binary for release
+        if: inputs.release_tag != '' && env.BINARY != env.RELEASE_ASSET
+        run: cp "$BINARY" "$RELEASE_ASSET"
+
+      - name: Upload signed binary to release
+        if: inputs.release_tag != ''
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4
+        with:
+          shell: bash
+          timeout_minutes: 5
+          max_attempts: 3
+          command: gh release upload --clobber "$RELEASE_TAG" "$RELEASE_ASSET"
+
+  # The Core embeds the Driver, so this build waits for the signed Driver. It takes the
+  # Driver and the Console assets of this run as it takes those of a cached run.
+  build-macos-core:
+    name: Build Core (${{ matrix.os }})
+    needs: [setup, sign-macos-driver]
+    if: inputs.sign_binaries && inputs.macos && inputs.driver && inputs.core
+    timeout-minutes: 30
+    permissions: *build_permissions
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GODEBUG: http2client=0
+      SIGNING_DEFERRED: true
+      DRIVER_REF_RUN_ID: ${{ github.run_id }}
+      DRIVER_REF_ARTIFACT:
+        ${{ inputs.use_simple_artifact_names && 'synnax-driver-macos' ||
+        format('synnax-driver-v{0}-macos', needs.setup.outputs.VERSION) }}
+      CONSOLE_REF_RUN_ID: ${{ github.run_id }}
+      CONSOLE_REF_ARTIFACT:
+        ${{ inputs.use_simple_artifact_names && 'synnax-console-assets-macos' ||
+        format('synnax-console-assets-v{0}-macos', needs.setup.outputs.VERSION) }}
+      VERSION: ${{ needs.setup.outputs.VERSION }}
+      OS_NAME: ${{ matrix.os-name }}
+      EXE: ${{ matrix.executable }}
+    strategy: *macos_strategy
+    runs-on: ${{ matrix.os }}
+    steps: *build_steps
+
+  sign-macos-core:
+    name: Sign Core (macOS)
+    needs: [setup, build-macos, build-macos-core]
+    # build-macos-core skips when the run builds no Driver for the Core to embed.
+    if: >-
+      ${{ !cancelled() && inputs.sign_binaries && inputs.macos && inputs.core &&
+      needs.build-macos.result == 'success' && needs.build-macos-core.result ==
+      (inputs.driver && 'success' || 'skipped') }}
+    timeout-minutes: 60
+    permissions: *sign_macos_permissions
+    runs-on: macos-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ARTIFACT:
+        ${{ inputs.use_simple_artifact_names && 'synnax-core-macos' ||
+        format('synnax-core-v{0}-macos', needs.setup.outputs.VERSION) }}
+      BINARY: synnax-v${{ needs.setup.outputs.VERSION }}
+      RELEASE_ASSET: synnax-v${{ needs.setup.outputs.VERSION }}-macos
+      ENTITLEMENTS: allow-jit allow-unsigned-executable-memory
+    steps: *sign_macos_steps
+
+  # Signs each Core and Driver binary of the release with the ML-DSA release key, next
+  # to the minisign signature that the sign jobs of the release add. The job reads only
+  # the ML-DSA key and runs only the signing tool of the checkout. It downloads the
+  # binaries by exact name, so a rerun signs no signature file.
+  sign-ml-dsa:
+    name: Sign binaries with ML-DSA
+    needs: [setup, build, build-macos, sign-macos-driver, sign-macos-core]
+    if: >-
+      ${{ !cancelled() && !failure() && inputs.sign_binaries && inputs.release_tag != ''
+      && (inputs.core || inputs.driver) }}
+    environment: release-signing
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.setup.outputs.VERSION }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache: false
+
+      - name: Build the signing tool
+        working-directory: core
+        run: go build -o "$RUNNER_TEMP/sign" ./cmd/release/sign
+
+      - name: Download binaries
+        env:
+          CORE: ${{ inputs.core }}
+          DRIVER: ${{ inputs.driver }}
+          LINUX: ${{ inputs.ubuntu }}
+          MACOS: ${{ inputs.macos }}
+          WINDOWS: ${{ inputs.windows }}
+          NILINUXRT: ${{ inputs.nilinuxrt }}
+        run: |
+          PREFIXES=()
+          if [ "$CORE" = "true" ]; then PREFIXES+=("synnax-v$VERSION"); fi
+          if [ "$DRIVER" = "true" ]; then PREFIXES+=("synnax-driver-v$VERSION"); fi
+          NAMES=()
+          for PREFIX in "${PREFIXES[@]}"; do
+            if [ "$LINUX" = "true" ]; then NAMES+=("$PREFIX-linux"); fi
+            if [ "$MACOS" = "true" ]; then NAMES+=("$PREFIX-macos"); fi
+            if [ "$WINDOWS" = "true" ]; then NAMES+=("$PREFIX-windows.exe"); fi
+          done
+          if [ "$DRIVER" = "true" ] && [ "$NILINUXRT" = "true" ]; then
+            NAMES+=("synnax-driver-v$VERSION-nilinuxrt")
+          fi
+          # One call per name, so a missing binary fails the job.
+          for NAME in "${NAMES[@]}"; do
+            gh release download "$RELEASE_TAG" --dir files --pattern "$NAME"
+          done
+
+      - name: Sign binaries
+        env:
+          RELEASE_ML_DSA_KEY: ${{ secrets.RELEASE_ML_DSA_KEY }}
+        run: |
+          if [ -z "$RELEASE_ML_DSA_KEY" ]; then
+            echo "::error::release-signing has no RELEASE_ML_DSA_KEY"
+            exit 1
+          fi
+          for FILE in files/*; do
+            "$RUNNER_TEMP/sign" -kid 1 -version "$VERSION" "$FILE" \
+              > "$FILE.mldsa"
+          done
+
+      - name: Upload signatures
+        run: gh release upload --clobber "$RELEASE_TAG" files/*.mldsa
 
   republish:
     name: Republish cached (${{ matrix.os-name }})
@@ -995,6 +1159,9 @@ jobs:
     permissions:
       actions: read
     env:
+      VERSION: ${{ needs.setup.outputs.VERSION }}
+      OS_NAME: ${{ matrix.os-name }}
+      EXE: ${{ matrix.executable }}
       DRIVER_REF_RUN_ID:
         ${{ fromJSON(inputs.driver_ref_run_id || '{}')[matrix.os-name] }}
       CONSOLE_REF_RUN_ID:
@@ -1020,7 +1187,7 @@ jobs:
         run: |
           mkdir -p driver-out
           mv driver-in/synnax-driver-v* \
-            driver-out/synnax-driver-v${{ needs.setup.outputs.VERSION }}-${{ matrix.os-name }}${{ matrix.executable }}
+            "driver-out/synnax-driver-v$VERSION-$OS_NAME$EXE"
 
       - name: Upload Driver as artifact
         if: inputs.driver && env.DRIVER_REF_RUN_ID != ''
@@ -1070,8 +1237,7 @@ jobs:
         if: inputs.core && env.CORE_REF_RUN_ID != ''
         run: |
           mkdir -p core-out
-          mv core-in/synnax-v* \
-            core-out/synnax-v${{ needs.setup.outputs.VERSION }}${{ matrix.executable }}
+          mv core-in/synnax-v* "core-out/synnax-v$VERSION$EXE"
 
       - name: Upload Core binary as artifact
         if: inputs.core && env.CORE_REF_RUN_ID != ''
@@ -1086,55 +1252,27 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-  # synnax update checks these signatures before it runs a downloaded binary. The job
-  # runs after the build, so it signs the files that each OS signed.
-  sign:
-    name: Sign release binaries
-    needs: [setup, build]
-    if: inputs.release_tag != '' && (inputs.core || inputs.driver)
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - name: Download release binaries
-        run: |
-          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-            --pattern 'synnax-v*' --pattern 'synnax-driver-v*' --dir binaries
-
-      - name: Sign release binaries
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
-        run: |
-          for file in binaries/*; do
-            # A rerun downloads the signatures of the first run too.
-            case "$file" in *.sig) continue ;; esac
-            npx --yes @tauri-apps/cli@2.12.3 signer sign "$file"
-          done
-
-      - name: Upload signatures
-        run:
-          gh release upload --clobber "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY"
-          binaries/*.sig
-
   docker:
     name: Build Docker image
-    needs: [setup, build, republish]
+    needs: [setup, build, build-macos, republish]
     # A release builds the image alone from the Console and Driver releases, with no
-    # platform, so build and republish skip.
+    # platform, so the builds and republish skip. With a platform, republish runs, and a
+    # build job skips only when the run has no system for it.
     if: >-
       ${{ !cancelled() && inputs.docker && needs.setup.result == 'success' &&
       (needs.setup.outputs.matrix == '[]' && !inputs.driver && !inputs.console ||
-      needs.build.result == 'success' && needs.republish.result == 'success') }}
+      needs.republish.result == 'success' && !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Download Linux Driver artifact
         if: inputs.driver
@@ -1206,23 +1344,17 @@ jobs:
 
       - name: Login to Docker Hub
         if: inputs.release_tag != ''
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
 
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-
-      - name: Extract Go version
-        id: go-version
-        run:
-          echo "GO_VERSION=$(grep '^go ' core/go.mod | awk '{print $2}')" >>
-          "$GITHUB_OUTPUT"
 
       # A rerun after a newer Core release must not move the channel back.
       - name: Resolve the channel
@@ -1263,7 +1395,6 @@ jobs:
             VERSION=${{ needs.setup.outputs.VERSION }}
             GIT_COMMIT=${{ github.sha }}
             BUILD_DATE=${{ github.event.repository.updated_at }}
-            GO_VERSION=${{ steps.go-version.outputs.GO_VERSION }}
 
   build-console-tauri:
     name: Build Console app
@@ -1281,7 +1412,7 @@ jobs:
       release_tag: ${{ inputs.release_tag }}
       use_simple_artifact_names: ${{ inputs.use_simple_artifact_names }}
       updater_channel: ${{ inputs.updater_channel }}
-    secrets:
+    secrets: &tauri_secrets
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
       APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
       APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -1292,37 +1423,80 @@ jobs:
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
       POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
-      TAURI_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
-      TAURI_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
-  build-desktop-tauri:
-    name: Build Synnax Desktop
-    needs: [setup, build, republish]
-    # build.tauri.yaml uploads the bundles to the draft release.
+  # Only the bundles of Desktop need the Core, so on macOS the app compiles while the
+  # Driver and the Core build and get their signatures. This stage signs nothing.
+  compile-desktop-macos:
+    name: Compile Synnax Desktop (macOS)
+    needs: setup
+    # build.tauri.yaml asks for the permission. This stage uploads only an artifact.
     permissions:
       contents: write
-    if: inputs.desktop && needs.setup.outputs.console_tauri_matrix != '[]'
+    if: inputs.desktop && needs.setup.outputs.tauri_macos_matrix != '[]'
     uses: ./.github/workflows/build.tauri.yaml
     with:
       desktop: true
-      os: ${{ needs.setup.outputs.console_tauri_matrix }}
+      stage: compile
+      os: ${{ needs.setup.outputs.tauri_macos_matrix }}
       version: ${{ needs.setup.outputs.VERSION }}
       app_version: ${{ inputs.desktop_version }}
       sign_binaries: ${{ inputs.sign_binaries }}
       use_simple_artifact_names: ${{ inputs.use_simple_artifact_names }}
       updater_channel: ${{ inputs.updater_channel }}
     secrets:
-      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-      APPLE_ID: ${{ secrets.APPLE_ID }}
-      APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-      KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
       POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
-      TAURI_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
-      TAURI_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  bundle-desktop-macos:
+    name: Bundle Synnax Desktop (macOS)
+    needs:
+      - setup
+      - build-macos
+      - republish
+      - sign-macos-driver
+      - build-macos-core
+      - sign-macos-core
+      - compile-desktop-macos
+    # build.tauri.yaml uploads the bundles to the draft release.
+    permissions:
+      contents: write
+    # Desktop bundles the signed macOS Core. A macOS signing job skips when the run has
+    # nothing for it to sign.
+    if: >-
+      ${{ !cancelled() && inputs.desktop && needs.setup.outputs.tauri_macos_matrix !=
+      '[]' && !contains(needs.*.result, 'failure') && !contains(needs.*.result,
+      'cancelled') }}
+    uses: ./.github/workflows/build.tauri.yaml
+    with:
+      desktop: true
+      stage: bundle
+      os: ${{ needs.setup.outputs.tauri_macos_matrix }}
+      version: ${{ needs.setup.outputs.VERSION }}
+      app_version: ${{ inputs.desktop_version }}
+      sign_binaries: ${{ inputs.sign_binaries }}
+      use_simple_artifact_names: ${{ inputs.use_simple_artifact_names }}
+      updater_channel: ${{ inputs.updater_channel }}
+    secrets: *tauri_secrets
+
+  # Desktop on Windows needs only the Windows Core, so it does not wait for macOS.
+  build-desktop-windows:
+    name: Build Synnax Desktop (Windows)
+    needs: [setup, build, republish]
+    # build.tauri.yaml uploads the bundles to the draft release.
+    permissions:
+      contents: write
+    # build can run after a skipped driver-image, which can fail a default success().
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' && needs.republish.result ==
+      'success' && inputs.desktop && needs.setup.outputs.tauri_windows_matrix != '[]' }}
+    uses: ./.github/workflows/build.tauri.yaml
+    with:
+      desktop: true
+      os: ${{ needs.setup.outputs.tauri_windows_matrix }}
+      version: ${{ needs.setup.outputs.VERSION }}
+      app_version: ${{ inputs.desktop_version }}
+      sign_binaries: ${{ inputs.sign_binaries }}
+      use_simple_artifact_names: ${{ inputs.use_simple_artifact_names }}
+      updater_channel: ${{ inputs.updater_channel }}
+    secrets: *tauri_secrets

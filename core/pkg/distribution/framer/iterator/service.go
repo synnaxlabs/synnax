@@ -13,8 +13,8 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/storage/ts"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
@@ -47,6 +47,13 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	Reduction telem.Reduction
+	// UntimedKeys are the keys among Keys that the iterator sends with no time. Each
+	// series of another data channel comes with the stamps of its index for the same
+	// alignments, unless Keys holds the index. A requested index sends each of its
+	// samples once, and they can come in another frame than the series that they time.
+	//
+	// [OPTIONAL]
+	UntimedKeys channel.Keys
 }
 
 // Validate ensures that Keys is non-empty and contains no free channels, which cannot
@@ -74,7 +81,7 @@ type ServiceConfig struct {
 	// TS is the underlying storage layer time-series database for reading frames.
 	//
 	// [REQUIRED]
-	TS *ts.DB
+	TS *cesium.DB
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - defaults to noop instrumentation.
@@ -83,14 +90,14 @@ type ServiceConfig struct {
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
 
-// Override implements Config.
+// Override implements config.Config.
 func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	cfg.TS = override.Nil(cfg.TS, other.TS)
 	cfg.Instrumentation = override.Zero(cfg.Instrumentation, other.Instrumentation)
 	return cfg
 }
 
-// Validate implements Config.
+// Validate implements config.Config.
 func (cfg ServiceConfig) Validate() error {
 	v := validate.New("distribution.framer.iterator")
 	v.NotNil("ts", cfg.TS)
@@ -113,7 +120,8 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 // Open opens a new iterator for reading historical data from channels. If the returned
 // error is nil, the iterator must be closed after use. For information on configuration
-// parameters, see the IteratorConfig struct.
+// parameters, see the IteratorConfig struct. The iterator stops when ctx ends, so ctx
+// must outlive every use of it.
 //
 // The returned iterator uses a synchronous, method-based model. For a channel-based
 // iterator model, use NewStream.
@@ -122,9 +130,13 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Iterator, error) {
 	if err != nil {
 		return nil, err
 	}
-	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(s.cfg.Instrumentation))
+	sCtx, cancel := signal.WithCancel(
+		ctx,
+		signal.WithInstrumentation(s.cfg.Instrumentation),
+	)
 	req := confluence.NewStream[Request]()
-	res := confluence.NewStream[Response]()
+	// One slot lets the stream read its next chunk while the caller takes the last.
+	res := confluence.NewStream[Response](1)
 	stream.InFrom(req)
 	stream.OutTo(res)
 	stream.Flow(
@@ -145,10 +157,10 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Iterator, error) {
 // StreamIterator is a confluence.Segment that uses a channel-based interface, where
 // requests are sent through an input stream, and responses are received through an
 // output stream.
-func (s *Service) NewStream(_ context.Context, cfg Config) (StreamIterator, error) {
+func (s *Service) NewStream(ctx context.Context, cfg Config) (StreamIterator, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
 	cfg.Keys = cfg.Keys.Unique()
-	return s.newStorage(cfg)
+	return s.newStorage(ctx, cfg)
 }

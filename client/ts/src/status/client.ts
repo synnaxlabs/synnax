@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type UnaryClient } from "@synnaxlabs/freighter";
+import type { UnaryClient } from "@synnaxlabs/freighter";
 import {
   array,
   type destructor,
@@ -15,14 +15,23 @@ import {
   type record,
   scheduler,
   TimeSpan,
+  unique,
   uuid,
 } from "@synnaxlabs/x";
 import z from "zod";
 
-import { type batch } from "@/batch";
-import { type label } from "@/label";
+import type { batch } from "@/batch";
+import type { label } from "@/label";
 import { query } from "@/query";
 import { resource } from "@/resource";
+import {
+  type Action,
+  dispatchReqZ,
+  dispatchResZ,
+  insert,
+  remove,
+  set,
+} from "@/status/actions.gen";
 import { DELETE_CHANNEL_NAME, SET_CHANNEL_NAME } from "@/status/payload";
 import {
   type Key,
@@ -41,7 +50,7 @@ import {
   retrieveInputZ,
   serverComputed,
 } from "@/status/where.gen";
-import { checkForMultipleOrNoResults } from "@/util/retrieve";
+import { util } from "@/util";
 
 const setReqZ = <DetailsSchema extends z.ZodType = z.ZodNever>(
   detailsSchema?: DetailsSchema,
@@ -49,7 +58,6 @@ const setReqZ = <DetailsSchema extends z.ZodType = z.ZodNever>(
 const setResZ = setReqZ;
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
-const renameReqZ = z.object({ key: keyZ, name: z.string() });
 
 export type RetrieveMultipleParams = RetrieveRequest;
 
@@ -102,7 +110,9 @@ export class Client extends query.Retriever<
   readonly store: query.Table<Key, Status>;
   private readonly cfg: ClientConfig;
   private readonly owners: query.LookupIndex<Key, Status, string>;
-  private readonly writeHandlers = new Set<(status: Status) => void>();
+  private readonly writeHandlers = new Set<
+    (status: Status, origin: WriteOrigin) => void
+  >();
   private readonly ownedFetches = new scheduler.Batcher<resource.ID[], Status[]>({
     interval: OWNED_FETCH_DEBOUNCE,
     exec: async (requests) =>
@@ -145,20 +155,25 @@ export class Client extends query.Retriever<
     this.owners = owners;
     cache.listen({
       channel: SET_CHANNEL_NAME,
+      records: store.name,
       schema: statusZ(),
       onChange: (written) =>
-        written.forEach((status) => this.writeHandlers.forEach((h) => h(status))),
+        written.forEach((status) =>
+          this.writeHandlers.forEach((h) => h(status, CORE_WRITE)),
+        ),
     });
   }
 
-  async retrieve<DetailsSchema extends z.ZodType>(
+  override async retrieve<DetailsSchema extends z.ZodType>(
     params: (SingleRetrieveParams | OneParams) & { detailsSchema?: DetailsSchema },
   ): Promise<Status<DetailsSchema>>;
-  async retrieve(params: Key | SingleRetrieveParams | OneParams): Promise<Status>;
-  async retrieve(
+  override async retrieve(
+    params: Key | SingleRetrieveParams | OneParams,
+  ): Promise<Status>;
+  override async retrieve(
     params: Key[] | query.RequestInput<typeof retrieveMultiParamsZ>,
   ): Promise<Status[]>;
-  async retrieve<DetailsSchema extends z.ZodType = z.ZodNever>(
+  override async retrieve<DetailsSchema extends z.ZodType = z.ZodNever>(
     rawParams:
       | Key
       | Key[]
@@ -176,7 +191,7 @@ export class Client extends query.Retriever<
     if (detailsSchema != null) {
       const request = query.dropOne(rest);
       const statuses = await this.execRetrieve(request, detailsSchema);
-      checkForMultipleOrNoResults(
+      util.checkForMultipleOrNoResults(
         "status",
         retrieveParamsZ.parse(request),
         statuses,
@@ -191,7 +206,7 @@ export class Client extends query.Retriever<
   /**
    * Writes statuses to the Core. The Core writes an owned status to the status its
    * owner holds, whatever key it carries. A create stores the labels a status carries,
-   * and an update keeps the stored labels: change them with the label client.
+   * and an update keeps the stored labels: change them with {@link editLabels}.
    * @returns each status as the Core stores it.
    */
   async set<DetailsSchema extends z.ZodType>(
@@ -257,27 +272,74 @@ export class Client extends query.Retriever<
     };
   }
 
+  /**
+   * Applies path actions to the status with the key in one transaction. The Core
+   * accepts actions on the name and labels of a status.
+   */
+  async dispatch(key: Key, actions: Action | Action[]): Promise<void> {
+    await this.cfg.unary.send(
+      "/status/dispatch",
+      { key, dispatchKey: uuid.create(), actions: array.toArray(actions) },
+      dispatchReqZ,
+      dispatchResZ,
+    );
+  }
+
   async rename(key: Key, name: string, opts: query.WriteOptions = {}): Promise<void> {
     const rename = () => [query.partialUpdate(this.store, key, { name })];
     await query.optimistic({
       rollbacks: rename(),
       onOptimistic: opts.onOptimistic,
       commit: async () =>
-        await this.cfg.unary.send(
-          "/status/rename",
-          { key, name },
-          renameReqZ,
-          emptyResZ,
-        ),
+        await this.dispatch(key, set({ path: ["name"], value: name })),
     });
     rename();
   }
 
   /**
-   * Changes the labels of the cached status under the key with update, and returns the
-   * rollback. It skips a status the cache does not hold.
+   * Adds and removes labels on the status in one dispatch. The labels it holds that the
+   * edit does not name stay in place.
    */
-  relabel(
+  async editLabels(
+    key: Key,
+    { added = [], removed = [] }: EditLabelsParams,
+    opts: query.WriteOptions = {},
+  ): Promise<void> {
+    if (added.length === 0 && removed.length === 0) return;
+    const edit = () => [
+      this.relabel(key, (prev) =>
+        unique.unique([...prev, ...added]).filter((k) => !removed.includes(k)),
+      ),
+    ];
+    await query.optimistic({
+      rollbacks: edit(),
+      onOptimistic: opts.onOptimistic,
+      commit: async () =>
+        await this.dispatch(key, [
+          ...added.map((value) => insert({ path: ["labels"], value })),
+          ...removed.map((k) => remove({ path: ["labels"], key: k })),
+        ]),
+    });
+    edit();
+  }
+
+  /** Builds a request that makes the labels the only labels of the status. */
+  setLabelsRequest(
+    key: Key,
+    labels: label.Key[],
+  ): batch.Request<z.input<typeof dispatchReqZ>> {
+    return {
+      endpoint: "/status/dispatch",
+      payload: {
+        key,
+        dispatchKey: uuid.create(),
+        actions: [set({ path: ["labels"], value: labels })],
+      },
+      apply: () => this.relabel(key, () => labels),
+    };
+  }
+
+  private relabel(
     key: Key,
     update: (labels: label.Key[]) => label.Key[],
   ): destructor.Destructor {
@@ -287,35 +349,29 @@ export class Client extends query.Retriever<
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/status/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/status/delete", { keys }, deleteReqZ, emptyResZ),
     });
-    drop();
   }
 
   /** Subscribes to every status set delivered to the cache. */
   onSet(handler: (status: Status) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value);
-    });
+    return util.onSet(this.store, (value) => handler(value));
   }
 
   /**
    * Subscribes to each status write that the Core streams to this client, from any
    * writer, and to each {@link setLocal} status. Unlike {@link onSet}, it skips a
-   * status that reaches the cache another way, such as through a retrieve.
+   * status that reaches the cache another way, such as through a retrieve. The origin
+   * that the handler gets tells a {@link setLocal} status from a write of the Core.
    */
-  onWrite(handler: (status: Status) => void): destructor.Destructor {
+  onWrite(
+    handler: (status: Status, origin: WriteOrigin) => void,
+  ): destructor.Destructor {
     this.writeHandlers.add(handler);
     return () => this.writeHandlers.delete(handler);
   }
@@ -326,14 +382,12 @@ export class Client extends query.Retriever<
    */
   setLocal(status: Status): void {
     this.store.set(status);
-    this.writeHandlers.forEach((h) => h(status));
+    this.writeHandlers.forEach((h) => h(status, LOCAL_WRITE));
   }
 
   /** Subscribes to every status delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   /**
@@ -418,3 +472,18 @@ export class Client extends query.Retriever<
 }
 
 export interface SetOptions extends query.WriteOptions {}
+
+export interface EditLabelsParams {
+  added?: label.Key[];
+  removed?: label.Key[];
+}
+
+/** Where a status that reaches the {@link Client.onWrite} handlers comes from. */
+export interface WriteOrigin {
+  /** Whether this client set the status with {@link Client.setLocal}. */
+  local: boolean;
+}
+
+const CORE_WRITE: WriteOrigin = { local: false };
+
+const LOCAL_WRITE: WriteOrigin = { local: true };

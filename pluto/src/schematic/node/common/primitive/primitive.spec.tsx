@@ -17,30 +17,14 @@ const renderInSVG = (children: React.ReactNode): HTMLElement =>
   render(<svg>{children}</svg>).container;
 
 describe("Primitive shape wrappers", () => {
-  it("should always inject vectorEffect=non-scaling-stroke on Path", () => {
-    const c = renderInSVG(<Primitive.Path d="M0 0 L1 1" />);
-    expect(c.querySelector("path")?.getAttribute("vector-effect")).toBe(
-      "non-scaling-stroke",
-    );
-  });
-
-  it("should always inject vectorEffect=non-scaling-stroke on Rect", () => {
-    const c = renderInSVG(<Primitive.Rect width="10" height="10" />);
-    expect(c.querySelector("rect")?.getAttribute("vector-effect")).toBe(
-      "non-scaling-stroke",
-    );
-  });
-
-  it("should always inject vectorEffect=non-scaling-stroke on Circle", () => {
-    const c = renderInSVG(<Primitive.Circle r="5" />);
-    expect(c.querySelector("circle")?.getAttribute("vector-effect")).toBe(
-      "non-scaling-stroke",
-    );
-  });
-
-  it("should always inject vectorEffect=non-scaling-stroke on Line", () => {
-    const c = renderInSVG(<Primitive.Line x1="0" y1="0" x2="10" y2="10" />);
-    expect(c.querySelector("line")?.getAttribute("vector-effect")).toBe(
+  it.each([
+    ["Path", "path", <Primitive.Path key="path" d="M0 0 L1 1" />],
+    ["Rect", "rect", <Primitive.Rect key="rect" width="10" height="10" />],
+    ["Circle", "circle", <Primitive.Circle key="circle" r="5" />],
+    ["Line", "line", <Primitive.Line key="line" x1="0" y1="0" x2="10" y2="10" />],
+  ])("should always inject vectorEffect=non-scaling-stroke on %s", (_, tag, el) => {
+    const c = renderInSVG(el);
+    expect(c.querySelector(tag)?.getAttribute("vector-effect")).toBe(
       "non-scaling-stroke",
     );
   });
@@ -155,7 +139,7 @@ describe("Primitive.SVG", () => {
       const { container } = render(
         <Primitive.SVG
           dimensions={{ width: 10, height: 10 }}
-          strokeColor={color.ZERO}
+          strokeColor={color.TRANSPARENT}
         />,
       );
       const svg = container.querySelector("svg") as SVGSVGElement;
@@ -169,11 +153,11 @@ describe("Primitive.SVG", () => {
       const { container } = render(
         <Primitive.SVG
           dimensions={{ width: 10, height: 10 }}
-          strokeColor={[255, 0, 0, 0.5]}
+          strokeColor={[255, 0, 0, 51]}
         />,
       );
       const svg = container.querySelector("svg") as SVGSVGElement;
-      expect(svg.style.getPropertyValue("--pluto-symbol-color")).toBe("255, 0, 0, 0.5");
+      expect(svg.style.getPropertyValue("--pluto-symbol-color")).toBe("255, 0, 0, 0.2");
     });
   });
 
@@ -239,10 +223,9 @@ describe("Primitive.SVG", () => {
       expect(svg.style.aspectRatio).toBe("10 / 10");
     });
 
-    it("should let user-supplied style override the computed width", () => {
+    it("should override a user-supplied width with the computed width", () => {
       // The component spreads { ...style, aspectRatio, width }, so width and
-      // aspectRatio overwrite anything the caller set under those keys. This
-      // test pins that ordering so a future refactor that flips it is caught.
+      // aspectRatio overwrite anything the caller set under those keys.
       const { container } = render(
         <Primitive.SVG dimensions={{ width: 10, height: 10 }} style={{ width: 999 }} />,
       );

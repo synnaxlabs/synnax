@@ -18,6 +18,7 @@ from console.channels import ChannelClient
 from console.cluster import ClusterClient
 from console.devices import DevicesClient
 from console.docs import DocsClient
+from console.enumerations import EnumerationClient
 from console.labels import LabelClient
 from console.layout import LayoutClient
 from console.notifications import NotificationsClient
@@ -25,6 +26,7 @@ from console.pages import PagesClient
 from console.panels import PanelsClient
 from console.project import ProjectClient
 from console.range import Client as RangesClient
+from console.secrets import CertificateClient, SecretClient
 from console.statuses import StatusesClient
 from console.tasks import TaskClient
 
@@ -44,11 +46,14 @@ class Console:
     client: sy.Synnax
     cluster: ClusterClient
     docs: DocsClient
+    enumerations: EnumerationClient
     labels: LabelClient
+    certificates: CertificateClient
     layout: LayoutClient
     notifications: NotificationsClient
     devices: DevicesClient
     ranges: RangesClient
+    secrets: SecretClient
     statuses: StatusesClient
     tasks: TaskClient
     project: ProjectClient
@@ -62,7 +67,10 @@ class Console:
         self.layout = LayoutClient(page=page, results_dir=results_dir)
         self.notifications = self.layout.notifications
         self.docs = DocsClient(self.layout)
-        self.labels = LabelClient(self.layout)
+        self.labels = LabelClient(layout=self.layout, client=self.client)
+        self.enumerations = EnumerationClient(layout=self.layout, client=self.client)
+        self.secrets = SecretClient(self.layout)
+        self.certificates = CertificateClient(self.layout)
         self.devices = DevicesClient(layout=self.layout, client=self.client)
         self.arc = ArcClient(self.layout)
         self.access = AccessClient(self.layout)
@@ -73,7 +81,7 @@ class Console:
             layout=self.layout, client=self.client, project=self.project
         )
         self.panels = PanelsClient(self.layout)
-        self.ranges = RangesClient(layout=self.layout, pages=self.pages)
+        self.ranges = RangesClient(self.layout)
         self.statuses = StatusesClient(self.layout)
         self.tasks = TaskClient(self.layout)
 
@@ -99,9 +107,21 @@ class Console:
             type="png",
         )
 
-    def reload(self) -> None:
-        """Reload the console page."""
-        self.page.reload()
+    def reload(self, *, saved: bool = False) -> None:
+        """Reload the console page.
+
+        :param saved: Reload through the Reload Console item of the window menu, which
+            saves the session first. A page reload loses the session changes of the
+            last moments, since the session saves after a short pause.
+        """
+        if not saved:
+            self.page.reload()
+        else:
+            width = (self.page.viewport_size or {"width": 1280})["width"]
+            with self.page.expect_navigation(timeout=30000):
+                self.layout.ctx_menu.open_at(width / 2, 12).click_option(
+                    "Reload Console"
+                )
         self.page.wait_for_load_state("load", timeout=30000)
         self.page.wait_for_selector(
             ".console-palette button", state="visible", timeout=30000

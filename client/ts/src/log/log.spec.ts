@@ -8,11 +8,16 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, id, uuid } from "@synnaxlabs/x";
-import { describe, expect, it, test, vi } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import { NotFoundError } from "@/index";
 import { query } from "@/query";
-import { createTestClient, expectDeleted, expectLive } from "@/testutil";
+import {
+  createTestClient,
+  expectDeleted,
+  expectLive,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -60,10 +65,9 @@ describe("Log", () => {
       const proj = await client.projects.create({ name: "Log" });
       const v = await client.logs.create({ project: proj.key, name: "Log" });
       await client.projects.delete(proj.key);
-      await vi.waitFor(
-        async () =>
-          await expect(client.logs.retrieve(v.key)).rejects.toThrow(NotFoundError),
-      );
+      await expect
+        .poll(async () => await client.logs.retrieve(v.key).catch((e: unknown) => e))
+        .toBeInstanceOf(NotFoundError);
     });
   });
 
@@ -104,8 +108,8 @@ describe("store", () => {
       project: project.key,
       name: `log-${id.create()}`,
       channels: [
-        { channel: kept.key, color: "#000000" },
-        { channel: deleted.key, color: "#000000" },
+        { channel: kept.key, color: { type: "fixed", value: "#000000" } },
+        { channel: deleted.key, color: { type: "fixed", value: "#000000" } },
       ],
     });
     await client.channels.delete(deleted.key);
@@ -116,5 +120,22 @@ describe("store", () => {
         ),
       )
       .toEqual([kept.key]);
+  });
+
+  describe("cache", () => {
+    it("should report a log that another client deletes", async () => {
+      const created = await client.logs.create({
+        project: (await client.projects.create({ name: "Log" })).key,
+        name: "Log",
+      });
+      const other = createTestClient();
+      await other.logs.retrieve(created.key);
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.logs.onDelete((key) => deleted.push(key));
+      await client.logs.delete(created.key);
+      await expect.poll(() => deleted).toContain(created.key);
+      stop();
+    });
   });
 });

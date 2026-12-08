@@ -9,12 +9,11 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 
+import { SCAN_TYPE } from "@/feature/opcua/device/scan";
 import { INTEGRATION_KEY, MAKE } from "@/feature/opcua/device/types";
-import { Connect } from "@/feature/opcua/device/useConnectModal";
-import { SCAN_TYPE } from "@/feature/opcua/task/types";
-import { type Device } from "@/platform/device";
+import type { Device } from "@/platform/device";
 
-export const NETWORK: Device.Network = {
+export const NETWORK: Omit<Device.Network, "Connect"> = {
   key: INTEGRATION_KEY,
   name: "OPC UA",
   title: "OPC UA server",
@@ -23,5 +22,4 @@ export const NETWORK: Device.Network = {
   make: MAKE,
   scanType: SCAN_TYPE,
   location: { shape: "address", hiddenSchemes: ["opc.tcp://"] },
-  Connect,
 };

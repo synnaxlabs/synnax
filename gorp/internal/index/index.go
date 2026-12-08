@@ -84,31 +84,97 @@ type staged[V comparable] struct {
 type delta[K, V comparable] struct {
 	// state is the staged state of each key. A key in state overrides committed state.
 	state map[K]staged[V]
-	// forward maps each staged value to the keys that hold it.
+	// forward maps each staged value to the keys that hold it. It is nil until a staged
+	// key holds a value.
 	forward map[V]holders[K]
+	// arena backs the values of setOne, and keys the first holder of each staged value,
+	// so a batch of staged keys allocates a few arrays instead of slices per key.
+	arena []V
+	keys  []K
+	// peak is the most entries that one map of d held since the last reset. A cleared
+	// map keeps the room of its peak, so reset drops the maps by it.
+	peak     int
+	retained int
 }
 
-func newDelta[K, V comparable]() *delta[K, V] {
-	return &delta[K, V]{
-		state:   make(map[K]staged[V]),
-		forward: make(map[V]holders[K]),
+func newDelta[K, V comparable](retained int) func() *delta[K, V] {
+	return func() *delta[K, V] {
+		return &delta[K, V]{state: make(map[K]staged[V]), retained: retained}
 	}
 }
 
 func (d *delta[K, V]) isEmpty() bool { return len(d.state) == 0 }
 
+// reset empties d for the next scope and keeps its storage for reuse. It drops the
+// storage when it grew past retained, so that one large transaction does not hold it.
+func (d *delta[K, V]) reset() {
+	if max(d.peak, cap(d.arena), cap(d.keys)) > d.retained {
+		d.state, d.forward = make(map[K]staged[V]), nil
+		d.arena, d.keys = nil, nil
+	} else {
+		clear(d.state)
+		clear(d.forward)
+		clear(d.arena)
+		clear(d.keys)
+		d.arena, d.keys = d.arena[:0], d.keys[:0]
+	}
+	d.peak = 0
+}
+
+// DefaultRetained is the room for staged entries that Gorp gives its indexes.
+const DefaultRetained = 1024
+
 // set stages values for key. The delta owns values from then on.
 func (d *delta[K, V]) set(key K, values []V) {
 	d.unstage(key)
 	d.state[key] = staged[V]{values: values}
-	for _, v := range values {
-		addHolder(d.forward, v, key)
+	if len(values) > 0 && d.forward == nil {
+		d.forward = make(map[V]holders[K])
 	}
+	for _, v := range values {
+		d.addHolder(v, key)
+	}
+	d.grew(max(len(d.state), len(d.forward)))
+}
+
+// grew records that a map of d holds n entries.
+func (d *delta[K, V]) grew(n int) { d.peak = max(d.peak, n) }
+
+// setOne stages value as the one value of key.
+func (d *delta[K, V]) setOne(key K, value V) {
+	d.arena = append(grow(d.arena), value)
+	n := len(d.arena)
+	d.set(key, d.arena[n-1:n:n])
+}
+
+// addHolder adds key to the staged holders of value. A first holder takes its slice
+// from keys.
+func (d *delta[K, V]) addHolder(value V, key K) {
+	h := d.forward[value]
+	if h.len() > 0 {
+		h.add(key)
+		d.forward[value] = h
+		return
+	}
+	d.keys = append(grow(d.keys), key)
+	n := len(d.keys)
+	h.few = d.keys[n-1 : n : n]
+	d.forward[value] = h
+}
+
+// grow returns s with room for one more element. A full s moves to a new array of twice
+// its size and leaves its elements in the old one, which the slices taken from it keep.
+func grow[T any](s []T) []T {
+	if len(s) < cap(s) {
+		return s
+	}
+	return make([]T, 0, max(1, 2*cap(s)))
 }
 
 func (d *delta[K, V]) delete(key K) {
 	d.unstage(key)
 	d.state[key] = staged[V]{deleted: true}
+	d.grew(len(d.state))
 }
 
 func (d *delta[K, V]) unstage(key K) {
@@ -119,6 +185,12 @@ func (d *delta[K, V]) unstage(key K) {
 	for _, v := range prev.values {
 		removeHolder(d.forward, v, key)
 	}
+}
+
+// changes reports whether the delta stages a change to key.
+func (d *delta[K, V]) changes(key K) bool {
+	_, ok := d.state[key]
+	return ok
 }
 
 // merge returns the keys holding any of values once the delta applies to committed.
@@ -163,41 +235,61 @@ func AnyOf[V comparable](values []V) func(V) bool {
 }
 
 // changes is the set of changes that one scope has staged against an index.
-type changes interface{ isEmpty() bool }
+type changes interface {
+	isEmpty() bool
+	// reset empties the changes for the next scope.
+	reset()
+}
 
-// overlay holds the changes of every scope that has staged changes against an index.
+// overlay holds the changes that the writing scope has staged against an index. The DB
+// lets one transaction write at a time, and ends it before the next writes, so one set
+// of changes serves every scope.
 type overlay[S Scope, D changes] struct {
-	// mu guards deltas.
-	mu     sync.RWMutex
-	deltas map[S]D
-	// create returns an empty set of changes.
+	// mu guards scope, and d against the reads of committing.
+	mu sync.RWMutex
+	// scope is the scope that staged d, or the zero S when no scope has staged since
+	// the last one ended.
+	scope S
+	// d is made on the first load, so an index that no scope stages to costs nothing.
+	d    D
+	made bool
+	// create returns empty changes.
 	create func() D
 	// flush applies the changes of a committed scope to committed state.
 	flush func(D)
+	// end is finish, bound once so that registering it allocates nothing.
+	end func(committed bool)
 }
 
-// load returns the changes of scope, creating them on first use. New changes register
-// a cleanup on scope that flushes them if scope committed, and then drops them.
+// load returns the changes of scope. The first load of a scope registers a cleanup on
+// scope that flushes the changes if scope committed, and then empties them. It panics
+// when another scope staged changes and has not ended.
 func (o *overlay[S, D]) load(scope S) D {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if d, ok := o.deltas[scope]; ok {
-		return d
-	}
-	if o.deltas == nil {
-		o.deltas = make(map[S]D)
-	}
-	d := o.create()
-	o.deltas[scope] = d
-	scope.OnCleanup(func(committed bool) {
-		if committed && !d.isEmpty() {
-			o.flush(d)
+	if o.scope != scope {
+		if !isNone(o.scope) {
+			panic("[index] - a scope staged changes while another was open")
 		}
-		o.mu.Lock()
-		delete(o.deltas, scope)
-		o.mu.Unlock()
-	})
-	return d
+		if !o.made {
+			o.d, o.end, o.made = o.create(), o.finish, true
+		}
+		o.scope = scope
+		scope.OnCleanup(o.end)
+	}
+	return o.d
+}
+
+// finish flushes the changes when their scope committed, and then empties them.
+func (o *overlay[S, D]) finish(committed bool) {
+	if committed && !o.d.isEmpty() {
+		o.flush(o.d)
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.d.reset()
+	var none S
+	o.scope = none
 }
 
 // get returns the changes of scope, or false when scope has staged none.
@@ -207,45 +299,96 @@ func (o *overlay[S, D]) get(scope S) (D, bool) {
 		return none, false
 	}
 	o.mu.RLock()
-	d, ok := o.deltas[scope]
+	staged := o.scope == scope && !o.d.isEmpty()
 	o.mu.RUnlock()
-	if !ok || d.isEmpty() {
+	if !staged {
 		return none, false
 	}
-	return d, true
+	return o.d, true
 }
 
-// mergeValues returns committed with the delta of scope applied for values. The result
-// is never nil.
-func mergeValues[S Scope, K, V comparable](
+// committing returns the changes of the scope in its commit, or false when no scope is
+// in its commit. Call it with mu held for reading, and read the changes before
+// releasing it.
+func (o *overlay[S, D]) committing() (D, bool) {
+	if isNone(o.scope) || !o.scope.Committing() {
+		var none D
+		return none, false
+	}
+	return o.d, true
+}
+
+// orderedKeys returns the keys that hold any of values once the delta of scope applies,
+// in the order of values. A key that holds more than one of values comes once, at the
+// first of them. committed appends to keys the keys that hold v in committed state. The
+// result is never nil.
+func orderedKeys[S Scope, K, V comparable](
 	o *overlay[S, *delta[K, V]],
 	scope S,
-	committed set.Set[K],
 	values []V,
+	committed func(keys []K, v V) []K,
 ) []K {
-	if d, ok := o.get(scope); ok {
-		return d.merge(committed, values)
+	keys := make([]K, 0, len(values))
+	seen := make(set.Set[K], len(values))
+	d, staged := o.get(scope)
+	for _, v := range values {
+		from := len(keys)
+		keys = committed(keys, v)
+		held := len(keys)
+		if staged {
+			keys = d.forward[v].appendTo(keys)
+		}
+		n := from
+		for i := from; i < len(keys); i++ {
+			k := keys[i]
+			// The delta decides the values of a key that it changes.
+			if i < held && staged && d.changes(k) || seen.Contains(k) {
+				continue
+			}
+			seen.Add(k)
+			keys[n] = k
+			n++
+		}
+		keys = keys[:n]
 	}
-	return committed.Slice()
+	return keys
 }
 
-// committingKeys returns the keys that committing scopes map to any of values.
+// committingKeys returns the keys that the scope in its commit maps to any of values.
 func committingKeys[S Scope, K, V comparable](
 	o *overlay[S, *delta[K, V]],
 	values []V,
 ) []K {
 	o.mu.RLock()
 	defer o.mu.RUnlock()
+	d, ok := o.committing()
+	if !ok {
+		return nil
+	}
 	var keys []K
-	for scope, d := range o.deltas {
-		if !scope.Committing() {
-			continue
-		}
-		for _, v := range values {
-			keys = d.forward[v].appendTo(keys)
-		}
+	for _, v := range values {
+		keys = d.forward[v].appendTo(keys)
 	}
 	return keys
+}
+
+// committingEach returns, at each position of values, the keys that the scope in its
+// commit maps to that value. It returns nil when no scope is committing.
+func committingEach[S Scope, K, V comparable](
+	o *overlay[S, *delta[K, V]],
+	values []V,
+) [][]K {
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	d, ok := o.committing()
+	if !ok {
+		return nil
+	}
+	out := make([][]K, len(values))
+	for i, v := range values {
+		out[i] = d.forward[v].appendTo(out[i])
+	}
+	return out
 }
 
 // holdersSetSize is the number of holders past which holders switches from a slice to
@@ -289,6 +432,35 @@ func (h holders[K]) len() int {
 		return len(h.many)
 	}
 	return len(h.few)
+}
+
+// find returns a key of h that f accepts, and false when f accepts none.
+func (h holders[K]) find(f func(K) bool) (K, bool) {
+	if h.many == nil {
+		if i := slices.IndexFunc(h.few, f); i >= 0 {
+			return h.few[i], true
+		}
+	}
+	for k := range h.many {
+		if f(k) {
+			return k, true
+		}
+	}
+	var none K
+	return none, false
+}
+
+// some reports whether f accepts any key of h.
+func (h holders[K]) some(f func(K) bool) bool {
+	if h.many == nil {
+		return slices.ContainsFunc(h.few, f)
+	}
+	for k := range h.many {
+		if f(k) {
+			return true
+		}
+	}
+	return false
 }
 
 func (h holders[K]) addTo(out set.Set[K]) {

@@ -8,16 +8,18 @@
 // included in the file licenses/APL.txt.
 
 import {
+  array,
   type compare,
   type location,
   type record,
   type state as xstate,
   unique,
 } from "@synnaxlabs/x";
-import { type FocusEvent, type KeyboardEvent, type ReactElement } from "react";
+import type { FocusEvent, KeyboardEvent, ReactElement } from "react";
 
-import { type Component } from "@/component";
+import type { Component } from "@/component";
 import { CSS } from "@/css";
+import { Cursor } from "@/cursor";
 import { Haul } from "@/haul";
 import { useSyncedRef } from "@/hooks";
 import { List } from "@/list";
@@ -25,7 +27,6 @@ import { Select } from "@/select";
 import { state } from "@/state";
 import { findNode, flatten, type Node, type Shape } from "@/tree/base";
 import { Context } from "@/tree/Context";
-import { Triggers } from "@/triggers";
 
 export const HAUL_TYPE = "tree_item";
 
@@ -79,8 +80,6 @@ export interface UseReturn<K extends record.Key = string> {
   shape: Shape<K>;
 }
 
-const SHIFT_TRIGGERS: Triggers.Trigger[] = [["Shift"]];
-
 export const use = <K extends record.Key = string>({
   onExpand,
   nodes,
@@ -111,7 +110,7 @@ export const use = <K extends record.Key = string>({
   const shape = flatten<K>({ nodes, expanded, sort });
   const nodesRef = useSyncedRef(nodes);
 
-  const shiftRef = Triggers.useHeldRef({ triggers: SHIFT_TRIGGERS });
+  const modifiers = Cursor.useModifiersRef();
 
   // A caller can show a shape other than this hook's, such as a filtered one, so the
   // node is found in the whole tree.
@@ -122,7 +121,7 @@ export const use = <K extends record.Key = string>({
     const action = currentlyExpanded.includes(key) ? "contract" : "expand";
     const nextExpanded =
       action === "contract"
-        ? currentlyExpanded.filter((k) => k !== key)
+        ? array.remove(currentlyExpanded, key)
         : [...currentlyExpanded, key];
     updateExpanded(nextExpanded);
     onExpand?.({ current: nextExpanded, action, clicked: key });
@@ -136,7 +135,7 @@ export const use = <K extends record.Key = string>({
       if (keys.length === 0 && p.length > 0) return p.slice(0, 1);
       return keys;
     });
-    if (toggleOn === "caret" || clicked == null || shiftRef.current.held) return;
+    if (toggleOn === "caret" || clicked == null || modifiers.current.shiftKey) return;
     handleToggle(clicked);
   };
 

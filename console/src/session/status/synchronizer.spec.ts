@@ -7,14 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type status } from "@synnaxlabs/client";
+import type { status } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { waitFor } from "@testing-library/react";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { Session } from "@/session";
-import { renderHookWithConsole, uniqueName } from "@/testutil";
+import { renderHookWithConsole } from "@/testutil";
 
 const client = createTestClient();
 
@@ -69,8 +70,8 @@ describe("Status.SYNCHRONIZERS", () => {
   });
 
   it("should keep a favorite created moments before the sweep", async () => {
-    // Regression: reconcile once compared favorites against a listing of every status,
-    // which could answer as of before this write and drop the favorite.
+    // A listing can answer as of before this write, so reconcile must not drop the
+    // favorite.
     const fresh = await createStatus();
     const { result, store } = await renderHookWithConsole(
       () => Session.Synchronizer.use(Session.Status.SYNCHRONIZERS),

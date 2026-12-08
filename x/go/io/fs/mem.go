@@ -12,13 +12,13 @@ package fs
 import (
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/synnaxlabs/x/errors"
@@ -46,12 +46,15 @@ func (y *MemFS) Open(fullName string, flag int) (File, error) {
 			return nil
 		}
 		if frag == "" {
-			return errors.New("memfs: empty file name")
+			return errors.New("memfs: empty filename")
 		}
 		if n := dir.children[frag]; n != nil {
 			// file exists
 			if flag&os.O_CREATE != 0 && flag&os.O_EXCL != 0 {
-				return errors.New("memfs: file already exists with O_EXCL")
+				return &os.PathError{Op: "open", Path: fullName, Err: syscall.EEXIST}
+			}
+			if n.isDir && flag&(os.O_WRONLY|os.O_RDWR) != 0 {
+				return &os.PathError{Op: "open", Path: fullName, Err: syscall.EISDIR}
 			}
 
 			if flag&os.O_TRUNC != 0 {
@@ -61,17 +64,11 @@ func (y *MemFS) Open(fullName string, flag int) (File, error) {
 				n.mu.Unlock()
 			}
 
-			writeOffset := 0
-			if flag&os.O_APPEND != 0 {
-				writeOffset = len(n.mu.data)
-			}
-
 			ret = &memFile{
-				n:     n,
-				fs:    y,
-				read:  flag&os.O_WRONLY == 0,
-				write: flag&os.O_WRONLY != 0 || flag&os.O_RDWR != 0,
-				wpos:  writeOffset,
+				n:         n,
+				read:      flag&os.O_WRONLY == 0,
+				write:     flag&os.O_WRONLY != 0 || flag&os.O_RDWR != 0,
+				appending: flag&os.O_APPEND != 0,
 			}
 			return nil
 		}
@@ -83,10 +80,10 @@ func (y *MemFS) Open(fullName string, flag int) (File, error) {
 		node := &memNode{name: frag}
 		dir.children[frag] = node
 		ret = &memFile{
-			n:     node,
-			fs:    y,
-			read:  flag&os.O_WRONLY == 0,
-			write: flag&os.O_WRONLY != 0 || flag&os.O_RDWR != 0,
+			n:         node,
+			read:      flag&os.O_WRONLY == 0,
+			write:     flag&os.O_WRONLY != 0 || flag&os.O_RDWR != 0,
+			appending: flag&os.O_APPEND != 0,
 		}
 		return nil
 	}); err != nil {
@@ -103,7 +100,7 @@ func (y *MemFS) Sub(name string) (FS, error) {
 			if final {
 				return nil
 			}
-			return errors.New("memfs: empty file name")
+			return errors.New("memfs: empty filename")
 		}
 		child := dir.children[frag]
 		if child == nil {
@@ -118,7 +115,7 @@ func (y *MemFS) Sub(name string) (FS, error) {
 			return &os.PathError{
 				Op:   "open",
 				Path: name,
-				Err:  errors.New("not a directory"),
+				Err:  syscall.ENOTDIR,
 			}
 		}
 		return nil
@@ -140,14 +137,17 @@ func (y *MemFS) Exists(name string) (bool, error) {
 	return false, err
 }
 
-// Remove implements FS.Remove
+// Remove implements FS.Remove.
 func (y *MemFS) Remove(fullName string) error {
+	if lastDot(fullName) {
+		return &os.PathError{Op: "remove", Path: fullName, Err: syscall.EINVAL}
+	}
 	if err := y.walk(fullName, func(dir *memNode, frag string, final bool) error {
 		if !final {
 			return nil
 		}
 		if frag == "" {
-			return errors.New("memfs: empty file name")
+			return errors.New("memfs: empty filename")
 		}
 		if _, ok := dir.children[frag]; !ok {
 			return nil
@@ -165,37 +165,72 @@ func (y *MemFS) Remove(fullName string) error {
 
 // Rename implements FS.Rename.
 func (y *MemFS) Rename(oldName, newName string) error {
-	var n *memNode
-	if err := y.walk(oldName, func(dir *memNode, frag string, final bool) error {
+	if lastDot(oldName) {
+		return &os.LinkError{
+			Op:  "rename",
+			Old: oldName,
+			New: newName,
+			Err: syscall.EINVAL,
+		}
+	}
+	y.mu.Lock()
+	defer y.mu.Unlock()
+	var (
+		target     *memNode
+		targetFrag string
+		ancestors  []*memNode
+	)
+	if err := y.walkLocked(newName, func(dir *memNode, frag string, final bool) error {
+		ancestors = append(ancestors, dir)
 		if !final {
 			return nil
 		}
 		if frag == "" {
-			return errors.New("memfs: empty file name")
+			return errors.New("memfs: empty filename")
 		}
-		n = dir.children[frag]
-		delete(dir.children, frag)
+		target, targetFrag = dir, frag
 		return nil
 	}); err != nil {
 		return err
 	}
-	if n == nil {
-		return &os.PathError{Op: "open", Path: oldName, Err: os.ErrNotExist}
-	}
-	return y.walk(newName, func(dir *memNode, frag string, final bool) error {
+	return y.walkLocked(oldName, func(dir *memNode, frag string, final bool) error {
 		if !final {
 			return nil
 		}
 		if frag == "" {
-			return errors.New("memfs: empty file name")
+			return errors.New("memfs: empty filename")
 		}
-		dir.children[frag] = n
-		n.name = frag
+		n := dir.children[frag]
+		if n == nil {
+			return &os.PathError{Op: "open", Path: oldName, Err: os.ErrNotExist}
+		}
+		if slices.Contains(ancestors, n) {
+			return &os.LinkError{
+				Op:  "rename",
+				Old: oldName,
+				New: newName,
+				Err: errors.New("memfs: cannot move a directory into itself"),
+			}
+		}
+		delete(dir.children, frag)
+		target.children[targetFrag] = n
+		n.name = targetFrag
 		return nil
 	})
 }
 
-// List returns a list of files in the directory sorted by file name.
+// SyncDir implements FS.SyncDir. A MemFS holds nothing durable, so SyncDir only checks
+// name.
+func (y *MemFS) SyncDir(name string) error {
+	err := y.walk(name+sep, func(*memNode, string, bool) error { return nil })
+	var pathErr *os.PathError
+	if errors.As(err, &pathErr) {
+		pathErr.Op, pathErr.Path = "sync", name
+	}
+	return err
+}
+
+// List returns a list of files in the directory sorted by filename.
 func (y *MemFS) List(dirname string) ([]os.FileInfo, error) {
 	if !strings.HasSuffix(dirname, sep) {
 		dirname += sep
@@ -224,34 +259,27 @@ func (y *MemFS) List(dirname string) ([]os.FileInfo, error) {
 func (y *MemFS) Stat(name string) (stats os.FileInfo, err error) {
 	f, err := y.Open(name, 0)
 	if err != nil {
-		var pe *os.PathError
-		if errors.As(err, &pe) {
+		if pe, ok := errors.AsType[*os.PathError](err); ok {
 			pe.Op = "stat"
 		}
 		return nil, err
 	}
 	defer func() { err = errors.Combine(err, f.Close()) }()
-	stats, err = f.Stat()
-	return stats, err
+	if stats, err = f.Stat(); err != nil {
+		return nil, err
+	}
+	return stats, nil
 }
 
 // memNode holds a file's data or a directory's children, and implements os.FileInfo.
 type memNode struct {
-	children       map[string]*memNode
-	syncedChildren map[string]*memNode
-	name           string
-	// Mutable state.
-	//
-	// - For a file: data, syncedDate, modTime. A file is only being mutated by a single
-	//   goroutine, but there can be concurrent readers e.g. DB.Checkpoint() which can
-	//   read WAL or MANIFEST files that are being written to. Additionally Sync() calls
-	//   can be concurrent with writing.
-	// - For a directory: children and syncedChildren. Concurrent writes are possible,
-	//   and these are protected using MemFS.mu.
+	children map[string]*memNode
+	name     string
+	// mu guards the data and modTime of a file. MemFS.mu guards the children of a
+	// directory.
 	mu struct {
-		modTime    time.Time
-		data       []byte
-		syncedData []byte
+		modTime time.Time
+		data    []byte
 		sync.Mutex
 	}
 	refs  atomic.Int32
@@ -319,13 +347,21 @@ func (f *memNode) Sys() any { return nil }
 func (y *MemFS) walk(fullname string, f func(*memNode, string, bool) error) error {
 	y.mu.Lock()
 	defer y.mu.Unlock()
+	return y.walkLocked(fullname, f)
+}
 
+// walkLocked is walk for a caller that holds y.mu.
+func (y *MemFS) walkLocked(
+	fullname string,
+	f func(*memNode, string, bool) error,
+) error {
 	// For memfs, the current working directory is the same as the root directory, so we
 	// strip off any leading "/"s to make fullname a relative path, and the walk starts
 	// at y.root.
 	for len(fullname) > 0 && fullname[0] == sep[0] {
 		fullname = fullname[1:]
 	}
+	fullname = dropDots(fullname)
 	dir := y.root
 
 	for {
@@ -352,7 +388,7 @@ func (y *MemFS) walk(fullname string, f func(*memNode, string, bool) error) erro
 			return &os.PathError{
 				Op:   "open",
 				Path: fullname,
-				Err:  errors.New("memfs: not a directory"),
+				Err:  syscall.ENOTDIR,
 			}
 		}
 		dir, fullname = child, remaining
@@ -360,13 +396,33 @@ func (y *MemFS) walk(fullname string, f func(*memNode, string, bool) error) erro
 	return nil
 }
 
+// lastDot reports whether the last element of name is ".". A disk refuses to remove or
+// rename such a name.
+func lastDot(name string) bool {
+	return name == "." || strings.HasSuffix(name, sep+".")
+}
+
+// dropDots removes each "." element from name. Such an element names the directory that
+// holds it.
+func dropDots(name string) string {
+	if name != "." && !strings.HasPrefix(name, "./") &&
+		!strings.HasSuffix(name, "/.") && !strings.Contains(name, "/./") {
+		return name
+	}
+	elems := slices.DeleteFunc(
+		strings.Split(name, sep),
+		func(elem string) bool { return elem == "." },
+	)
+	return strings.Join(elems, sep)
+}
+
 // memFile is a reader or writer of a node's data, and implements File.
 type memFile struct {
 	n           *memNode
-	fs          *MemFS // nil for a standalone memFile
 	rpos        int
 	wpos        int
 	read, write bool
+	appending   bool
 }
 
 var _ File = (*memFile)(nil)
@@ -425,15 +481,19 @@ func (f *memFile) Write(p []byte) (int, error) {
 	f.n.mu.Lock()
 	defer f.n.mu.Unlock()
 	f.n.touch()
-	if f.wpos+len(p) <= len(f.n.mu.data) {
+	if f.appending {
+		f.wpos = len(f.n.mu.data)
+	}
+	switch {
+	case f.wpos+len(p) <= len(f.n.mu.data):
 		n := copy(f.n.mu.data[f.wpos:f.wpos+len(p)], p)
 		if n != len(p) {
 			panic("stuff")
 		}
-	} else if f.wpos > len(f.n.mu.data) {
+	case f.wpos > len(f.n.mu.data):
 		zeros := make([]byte, f.wpos-len(f.n.mu.data))
 		f.n.mu.data = append(append(f.n.mu.data, zeros...), p...)
-	} else {
+	default:
 		f.n.mu.data = append(f.n.mu.data[:f.wpos], p...)
 	}
 	f.wpos += len(p)
@@ -451,8 +511,8 @@ func (f *memFile) WriteAt(p []byte, ofs int64) (int, error) {
 	defer f.n.mu.Unlock()
 	f.n.touch()
 
-	for len(f.n.mu.data) < int(ofs)+len(p) {
-		f.n.mu.data = append(f.n.mu.data, 0)
+	if end := int(ofs) + len(p); end > len(f.n.mu.data) {
+		f.n.mu.data = append(f.n.mu.data, make([]byte, end-len(f.n.mu.data))...)
 	}
 
 	n := copy(f.n.mu.data[int(ofs):int(ofs)+len(p)], p)
@@ -467,12 +527,10 @@ func (f *memFile) WriteAt(p []byte, ofs int64) (int, error) {
 	return len(p), nil
 }
 
-// Truncate resizes the file to the given size in bytes. It is important to note that
-// the file offset is NOT changed: i.e. if the file handle was used to write 10 bytes
-// and the file is then truncated to 5 bytes, the file offset will still be at 10 bytes,
-// rendering the next read to EOF and write to leave null bytes between. This is the
-// default behavior of the os.File implementation, and the memFS implementation has been
-// adapted to match this behavior.
+// Truncate resizes the file to the given size in bytes. The write offset does not
+// change: if the file handle wrote 10 bytes and the file is then truncated to 5 bytes,
+// the next write leaves null bytes between. The read offset is separate from the write
+// offset, unlike os.File, which has one offset for both.
 func (f *memFile) Truncate(size int64) error {
 	if !f.write {
 		return errors.New(
@@ -501,19 +559,5 @@ func (f *memFile) Truncate(size int64) error {
 
 func (f *memFile) Stat() (os.FileInfo, error) { return f.n, nil }
 
-func (f *memFile) Sync() error {
-	if f.fs == nil {
-		return nil
-	}
-	f.fs.mu.Lock()
-	defer f.fs.mu.Unlock()
-	if f.n.isDir {
-		f.n.syncedChildren = make(map[string]*memNode)
-		maps.Copy(f.n.syncedChildren, f.n.children)
-		return nil
-	}
-	f.n.mu.Lock()
-	f.n.mu.syncedData = slices.Clone(f.n.mu.data)
-	f.n.mu.Unlock()
-	return nil
-}
+// Sync does nothing: a MemFS holds nothing durable.
+func (f *memFile) Sync() error { return nil }

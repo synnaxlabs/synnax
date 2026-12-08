@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/observe"
@@ -37,19 +38,27 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Status is used to define and process statuses for devices.
+	// Status defines and processes device statuses.
 	//
 	// [REQUIRED]
 	Status *status.Service
-	// Signals is used to propagate device changes through the Synnax signals' channel
-	// communication mechanism.
+	// Signals propagates device changes through Synnax signal channels.
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider
-	// Rack is used to retrieve and manage racks.
+	// Rack retrieves and manages racks.
 	//
 	// [REQUIRED]
 	Rack *rack.Service
+	// References are the references that devices of one make hold in their properties.
+	//
+	// [OPTIONAL]
+	References []gorp.Reference[Key, Device]
+	// Properties maps a make to the check that the properties of its devices pass on
+	// each create and edit. A device of a make with no check stores any properties.
+	//
+	// [OPTIONAL]
+	Properties map[string]func(msgpack.EncodedJSON) error
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -64,6 +73,8 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.Rack = override.Nil(c.Rack, other.Rack)
+	c.References = override.Slice(c.References, other.References)
+	c.Properties = override.Nil(c.Properties, other.Properties)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -108,7 +119,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		DB:         cfg.DB,
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
-		References: s.indexes.references(),
+		References: append(s.indexes.references(), cfg.References...),
 		Migrations: versions.NewMigrations(
 			versions.MigrationsConfig{Status: cfg.Status},
 		),
@@ -160,6 +171,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		statuses:   s.cfg.Status,
 		table:      s.table,
 		dispatcher: s.state.Dispatcher(),
+		properties: s.cfg.Properties,
 	}
 }
 
@@ -176,7 +188,7 @@ func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, Device]] {
 	return s.table.Observe()
 }
 
-func (s *Service) onSuspectRack(ctx context.Context, rackStat rack.Status) error {
+func (s *Service) onSuspectRack(ctx context.Context, rackStat rack.Outage) error {
 	rackKey, err := rack.KeyFromResourceID(*rackStat.Owner)
 	if err != nil {
 		return err

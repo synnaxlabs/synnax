@@ -28,7 +28,7 @@ from pydantic import (
     field_validator,
 )
 
-from framework.target_filter import TargetFilter
+from framework.target_filter import TargetFilter, any_match
 from framework.test_case import TestCase
 
 _DEFAULT_TIMEOUT = 300.0
@@ -86,7 +86,8 @@ class Sequence(BaseModel):
     """Runs on the first Core after every other sequence ends, with nothing else
     running, as a timing test needs."""
     independent: bool = False
-    """No test needs another test of the sequence, so shards can split it."""
+    """No test needs another test of the sequence, so shards can split it and a retry
+    runs only its failed tests."""
     tests: list[TestDefinition] = Field(default_factory=list)
 
 
@@ -145,8 +146,6 @@ class ConfigClient:
                 )
             seen[key] = td
 
-    # ----- JSON loading -----
-
     def _load_json(self, file_filter: list[str] | None) -> list[Sequence]:
         """Load raw sequence dicts from JSON files."""
         if not file_filter:
@@ -186,8 +185,6 @@ class ConfigClient:
 
         return all_sequences
 
-    # ----- Sequence processing -----
-
     def _process_sequences(
         self,
         sequences_array: list[Sequence],
@@ -205,10 +202,7 @@ class ConfigClient:
             expanded_tests: list[TestDefinition] = []
             for test in raw_tests:
                 case_path = test.case
-                if not seq_name_matches and (
-                    target_filter.case_filter is None
-                    or not target_filter.matches_case(case_path)
-                ):
+                if not seq_name_matches:
                     continue
 
                 class_defs = self._expand_test_classes(test)
@@ -217,19 +211,17 @@ class ConfigClient:
                     # the class name (e.g. "NIAnalogReadScaled"), so you can filter into
                     # individual classes: `tc driver/ni -f Scaled` matches one class.
                     expanded = self._expand_parameters(class_def)
-                    if target_filter.case_filter is not None:
-                        matches_case = target_filter.matches_case(case_path)
-                        matches_class = (
+                    for patterns in target_filter.case_filters:
+                        if any_match(patterns, case_path) or (
                             class_def.name is not None
-                            and target_filter.matches_case(class_def.name)
-                        )
-                        if not matches_case and not matches_class:
-                            expanded = [
-                                t
-                                for t in expanded
-                                if t.name is not None
-                                and target_filter.matches_case(t.name)
-                            ]
+                            and any_match(patterns, class_def.name)
+                        ):
+                            continue
+                        expanded = [
+                            t
+                            for t in expanded
+                            if t.name is not None and any_match(patterns, t.name)
+                        ]
                     expanded_tests.extend(expanded)
 
             if target_filter.exclude is not None:
@@ -241,9 +233,6 @@ class ConfigClient:
                         or (t.name is not None and target_filter.excluded(t.name))
                     )
                 ]
-
-            if not seq_name_matches and not expanded_tests:
-                continue
 
             if expanded_tests:
                 seq = seq_dict.model_copy(
@@ -257,8 +246,10 @@ class ConfigClient:
 
                 original_count = len(raw_tests)
                 num_expanded = len(expanded_tests)
-                if target_filter.case_filter:
-                    filter_desc = ",".join(target_filter.case_filter)
+                if target_filter.case_filters:
+                    filter_desc = "' and '".join(
+                        ",".join(f) for f in target_filter.case_filters
+                    )
                     self._log(
                         f"Loaded sequence '{seq_name}' with {num_expanded} tests "
                         f"matching '{filter_desc}' ({seq_order})"
@@ -278,13 +269,10 @@ class ConfigClient:
             parts: list[str] = []
             if target_filter.sequence_filter:
                 parts.append(f"sequence='{target_filter.sequence_filter}'")
-            if target_filter.case_filter:
-                parts.append(f"case='{','.join(target_filter.case_filter)}'")
+            parts.extend(f"case='{','.join(f)}'" for f in target_filter.case_filters)
             raise ValueError(f"No tests found matching filters: {', '.join(parts)}")
 
         return sequences
-
-    # ----- Parameter expansion -----
 
     def _expand_parameters(self, test_def: TestDefinition) -> list[TestDefinition]:
         if not test_def.parameters:
@@ -327,8 +315,6 @@ class ConfigClient:
 
         return expanded
 
-    # ----- Test class expansion -----
-
     def _expand_test_classes(self, test_def: TestDefinition) -> list[TestDefinition]:
         try:
             test_classes = self._load_test_classes(test_def)
@@ -350,8 +336,6 @@ class ConfigClient:
             raise ImportError(
                 f"Failed to expand test classes for {test_def.case}"
             ) from e
-
-    # ----- Dynamic class loading -----
 
     def _load_test_classes(self, test_def: TestDefinition) -> list[type[TestCase]]:
         """Dynamically load TestCase subclass(es) from a case identifier."""

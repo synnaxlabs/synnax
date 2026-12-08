@@ -12,7 +12,6 @@ import { compare, filter } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { rack } from "@/rack";
-import { ranger } from "@/ranger";
 import {
   type Cursor,
   keyZ,
@@ -27,8 +26,8 @@ import {
  * that only the Core can check.
  */
 export interface Lines {
-  ranges: ((record: Payload, value: NonNullable<Where["ranges"]>) => boolean) | null;
   arcs: ((record: Payload, value: NonNullable<Where["arcs"]>) => boolean) | null;
+  icds: ((record: Payload, value: NonNullable<Where["icds"]>) => boolean) | null;
 }
 
 /**
@@ -50,15 +49,13 @@ export const matches = (lines: Lines, record: Payload, where?: Where): boolean =
   if (where.rack != null && !filter.matchesSet(where.rack, record.rack)) return false;
   if (where.internal != null && !filter.matchesSet(where.internal, record.internal))
     return false;
-  if (where.snapshot != null && !filter.matchesSet(where.snapshot, record.snapshot))
-    return false;
-  if (where.ranges != null) {
-    if (lines.ranges == null) throw new Error("only the Core can check ranges");
-    if (!lines.ranges(record, where.ranges)) return false;
-  }
   if (where.arcs != null) {
     if (lines.arcs == null) throw new Error("only the Core can check arcs");
     if (!lines.arcs(record, where.arcs)) return false;
+  }
+  if (where.icds != null) {
+    if (lines.icds == null) throw new Error("only the Core can check icds");
+    if (!lines.icds(record, where.icds)) return false;
   }
   return true;
 };
@@ -74,8 +71,8 @@ export const serverComputed = (lines: Lines, where?: Where): boolean =>
     (where.not != null && serverComputed(lines, where.not)) ||
     where.name?.regex != null ||
     where.type?.regex != null ||
-    (where.ranges != null && lines.ranges == null) ||
-    (where.arcs != null && lines.arcs == null));
+    (where.arcs != null && lines.arcs == null) ||
+    (where.icds != null && lines.icds == null));
 
 const inputs = {
   /** key selects by key. */
@@ -88,12 +85,10 @@ const inputs = {
   rack: filter.setInputZ(rack.keyZ).exactOptional(),
   /** internal selects by internal. */
   internal: filter.boolInputZ.exactOptional(),
-  /** snapshot selects by snapshot. */
-  snapshot: filter.boolInputZ.exactOptional(),
-  /** ranges matches the tasks that are snapshots in any of the given ranges. */
-  ranges: filter.listInputZ(ranger.keyZ).exactOptional(),
   /** arcs matches the tasks that run any of the Arcs with the given keys. */
   arcs: filter.listInputZ(z.uuid()).exactOptional(),
+  /** icds matches the tasks that use any of the ICDs with the given keys. */
+  icds: filter.listInputZ(z.uuid()).exactOptional(),
 };
 
 /** WhereInput is a Where that takes a value or a list in place of an operator. */
@@ -140,9 +135,8 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
         "type",
         "rack",
         "internal",
-        "snapshot",
-        "ranges",
         "arcs",
+        "icds",
       ]),
     );
 
@@ -153,11 +147,11 @@ export const LIST_FIELDS: readonly string[] = [
   "name",
   "type",
   "internal",
-  "snapshot",
-  "range",
 ];
 
-/** @returns the position of record in order, or in key order when order is absent. */
+/**
+ * @returns the position of record in order, or in storage order when order is absent.
+ */
 export const cursor = (record: Payload, order?: Order): Cursor => {
   if (order == null) return { key: record.key };
   switch (order.field) {
@@ -175,8 +169,8 @@ const compareValues = (field: OrderField, a: Cursor, b: Cursor): number => {
 };
 
 /**
- * Orders two positions as the Core walks them: by the order's field, then by key, or
- * by key alone when order is absent.
+ * Orders two positions as the Core walks them: by the order's field, then in storage
+ * order, or in storage order alone when order is absent.
  *
  * @returns a negative number if a comes before b, a positive number if after, and 0 if
  * they are the same position.

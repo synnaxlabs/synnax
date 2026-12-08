@@ -20,26 +20,36 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	calcgraph "github.com/synnaxlabs/synnax/pkg/service/channel/calculation/graph"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
-	"github.com/synnaxlabs/synnax/pkg/storage/ts"
+	xcontrol "github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -57,32 +67,39 @@ var (
 	// hookedKV stores the node, so a spec can intercept the commits of db.
 	hookedKV *hookkv.DB
 	// faultyFS holds the time-series data, so a spec can hold a write in progress.
-	faultyFS   *FaultyFS
-	db         *gorp.DB
-	statusSvc  *status.Service
-	rackSvc    *rack.Service
-	deviceSvc  *device.Service
-	channelSvc *channel.Service
-	framerSvc  *framer.Service
-	taskSvc    *task.Service
-	cluster    *kfake.Cluster
+	faultyFS       *FaultyFS
+	db             *gorp.DB
+	statusSvc      *status.Service
+	rackSvc        *rack.Service
+	deviceSvc      *device.Service
+	channelSvc     *channel.Service
+	framerSvc      *framer.Service
+	taskSvc        *task.Service
+	icdSvc         *icd.Service
+	enumerationSvc *enumeration.Service
+	kafkaSvc       *kafka.Service
+	secretSvc      *secret.Service
+	certSvc        *certificate.Service
+	cluster        *kfake.Cluster
 )
 
 func TestKafka(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Kafka Suite", SuiteConfig())
 }
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	st := DeferClose(storagetestutil.OpenLayer(ctx))
+	st := DeferClose(storagetestutil.OpenLayer(GinkgoT().Context()))
 	hookedKV = hookkv.Wrap(st.KV)
 	faultyFS = WrapFaultyFS(xfs.NewMem())
+	tsDB := DeferClose(MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faultyFS))))
+	StartRun(tsDB.Run)
+	hookedDB := gorp.Wrap(hookedKV)
+	StartRun(hookedDB.Run)
 	node := testutil.NewNode(ctx, distribution.LayerConfig{
-		Storage: &storage.Layer{
-			KV: hookedKV,
-			TS: DeferClose(MustSucceed(ts.Open(ctx, ts.Config{FS: faultyFS}))),
-		},
+		Storage: &storage.Layer{KV: hookedKV, TS: tsDB, Gorp: hookedDB},
 	})
 	db = node.DB
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{
@@ -107,16 +124,24 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Status: statusSvc,
 		Rack:   rackSvc,
 	}))
+	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        db,
+		NameRules: channeltestutil.NameRules(),
+	}))
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
+		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 		DB:      db,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groups,
 	}))
 	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:      db,
 		Channel: channelSvc,
 		Status:  statusSvc,
+		Group:   groups,
 	}))
 	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 		DB:           db,
@@ -124,9 +149,36 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Channel:      channelSvc,
 		ChannelGraph: channelGraph,
 	}))
-	kafkaSvc := MustOpen(kafka.OpenService(ctx, kafka.ServiceConfig{
+	enumerationSvc = MustOpen(enumeration.OpenService(
+		ctx,
+		enumeration.ServiceConfig{DB: db},
+	))
+	icdSvc = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
+		DB:          db,
+		ImEx:        imex.NewService(),
+		Enumeration: enumerationSvc,
+	}))
+	secretSvc = secrettestutil.OpenService(
+		ctx,
+		db,
+		secret.ServiceConfig{EncryptionKey: secret.NewEncryptionKey()},
+	)
+	certSvc = MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
 		DB:      db,
-		Channel: channelSvc,
+		Secret:  secretSvc,
+		Status:  statusSvc,
+		Rack:    rackSvc.EmbeddedKey,
+		HostKey: 1,
+	}))
+	kafkaSvc = MustOpen(kafka.OpenService(ctx, kafka.ServiceConfig{
+		DB:          db,
+		Channel:     channelSvc,
+		ICD:         icdSvc,
+		Enumeration: enumerationSvc,
+		Status:      statusSvc,
+		Secret:      secretSvc,
+		Certificate: certSvc,
+		Rack:        rackSvc,
 	}))
 	taskSvc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
 		DB:      db,
@@ -155,12 +207,23 @@ func newFactory(cfgs ...kafka.FactoryConfig) driver.Factory {
 	return MustSucceed(kafka.NewFactory(append([]kafka.FactoryConfig{{
 		DB:           db,
 		Device:       deviceSvc,
+		Clusters:     kafkaSvc.Clusters,
+		Secret:       secretSvc,
+		Certificate:  certSvc,
 		Channel:      channelSvc,
 		Framer:       framerSvc,
 		Status:       statusSvc,
+		ICD:          icdSvc,
 		PingTimeout:  2 * telem.Second,
 		FetchMaxWait: 100 * telem.Millisecond,
 	}}, cfgs...)...))
+}
+
+// newShortStageFactory returns a factory whose stage timeout is 1 s, for a spec that
+// waits out a stage.
+func newShortStageFactory() driver.Factory {
+	GinkgoHelper()
+	return newFactory(kafka.FactoryConfig{StageTimeout: telem.Second})
 }
 
 // clusterProperties are device properties pointing at the suite's fake cluster.
@@ -178,7 +241,8 @@ func toJSON(v any, opts ...json.Options) msgpack.EncodedJSON {
 	return m
 }
 
-// createDevice creates a Kafka cluster device with props on the embedded rack.
+// createDevice creates a Kafka cluster device with props on the embedded rack, and
+// deletes it when the spec ends.
 func createDevice(ctx context.Context, props kafka.Properties) device.Device {
 	GinkgoHelper()
 	dev := device.Device{
@@ -194,6 +258,11 @@ func createDevice(ctx context.Context, props kafka.Properties) device.Device {
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return deviceSvc.NewWriter(tx).Create(ctx, &dev)
 	})).To(Succeed())
+	DeferCleanup(func(ctx SpecContext) {
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return deviceSvc.NewWriter(tx).Delete(ctx, dev.Key)
+		})).To(Succeed())
+	})
 	return dev
 }
 
@@ -246,11 +315,17 @@ func newTask(ctx context.Context, typ string, cfg any) task.Task {
 	return t
 }
 
-// taskStatus retrieves the status of t.
+// taskStatus retrieves the status of t, which must exist.
 func taskStatus(ctx context.Context, t task.Task) task.Status {
 	GinkgoHelper()
+	return retrieveTaskStatus(ctx, Default, t)
+}
+
+// retrieveTaskStatus retrieves the status of t, and fails g when t has none.
+func retrieveTaskStatus(ctx context.Context, g Gomega, t task.Task) task.Status {
+	GinkgoHelper()
 	var stat task.Status
-	Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+	g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
 		Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
 		Entry(&stat).
 		Exec(ctx, db)).To(Succeed())
@@ -335,8 +410,12 @@ func newLeaderlessCluster(ctx context.Context, topic string) *kfake.Cluster {
 		int16(kmsg.ListOffsets),
 		func(kreq kmsg.Request) (kmsg.Response, error, bool) {
 			c.KeepControl()
-			req := kreq.(*kmsg.ListOffsetsRequest)
-			res := req.ResponseKind().(*kmsg.ListOffsetsResponse)
+			req, ok := kreq.(*kmsg.ListOffsetsRequest)
+			if !ok {
+				return nil, errors.Newf("list offsets request is a %T", kreq), true
+			}
+			res := kmsg.NewPtrListOffsetsResponse()
+			res.Version = req.Version
 			for _, rt := range req.Topics {
 				t := kmsg.NewListOffsetsResponseTopic()
 				t.Topic = rt.Topic
@@ -363,6 +442,76 @@ func closedAddress() string {
 	return addr
 }
 
+// consume reads exactly n records from topic.
+func consume(ctx context.Context, topic string, n int) []*kgo.Record {
+	GinkgoHelper()
+	cl := newKafkaClient(
+		kgo.ConsumeTopics(topic),
+		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),
+		kgo.FetchMaxBytes(16<<20),
+	)
+	recs := make([]*kgo.Record, 0, n)
+	Eventually(func() int {
+		pollCtx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+		defer cancel()
+		recs = append(recs, cl.PollFetches(pollCtx).Records()...)
+		return len(recs)
+	}).WithTimeout(2 * time.Minute).WithPolling(time.Millisecond).
+		Should(BeNumerically(">=", n))
+	Expect(recs).To(HaveLen(n))
+	return recs
+}
+
+// stored returns every sample persisted in key.
+func stored(ctx context.Context, key channel.Key) telem.Series {
+	GinkgoHelper()
+	it := MustSucceed(framerSvc.OpenIterator(ctx, framer.IteratorConfig{
+		Keys:   channel.Keys{key},
+		Bounds: telem.TimeRangeMax,
+	}))
+	defer func() { Expect(it.Close()).To(Succeed()) }()
+	var s telem.Series
+	if !it.SeekFirst() {
+		return s
+	}
+	for it.Next(iterator.AutoSpan) {
+		for _, ser := range it.Value().Get(key).Series {
+			s.DataType = ser.DataType
+			s.Data = append(s.Data, ser.Data...)
+		}
+	}
+	Expect(it.Error()).To(Succeed())
+	return s
+}
+
+// decode returns the JSON value of rec.
+func decode(rec *kgo.Record) map[string]any {
+	GinkgoHelper()
+	var doc map[string]any
+	Expect(json.Unmarshal(rec.Value, &doc)).To(Succeed())
+	return doc
+}
+
+// writeFrame writes values to data and stamps to its index in one frame.
+func writeFrame(
+	ctx context.Context,
+	index, data channel.Channel,
+	stamps []telem.TimeStamp,
+	values telem.Series,
+) {
+	GinkgoHelper()
+	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+		Keys:           channel.Keys{index.Key(), data.Key()},
+		Start:          stamps[0],
+		ControlSubject: testSubject,
+	}))
+	Expect(MustSucceed(w.Write(frame.NewMulti(
+		[]channel.Key{index.Key(), data.Key()},
+		[]telem.Series{telem.NewSeries(stamps), values},
+	)))).To(BeTrue())
+	Expect(w.Close()).To(Succeed())
+}
+
 // uniqueTopic returns a topic name no other spec uses.
 func uniqueTopic() string { return "topic-" + uuid.New().String()[:8] }
 
@@ -377,6 +526,23 @@ func topicID(ctx context.Context, cl *kgo.Client, topic string) [16]byte {
 	res := MustSucceed(req.RequestWith(ctx, cl))
 	Expect(res.Topics).To(HaveLen(1))
 	return res.Topics[0].TopicID
+}
+
+// control runs fn on requests of key to the suite cluster, as kfake.Cluster.ControlKey
+// does, until the spec ends.
+func control(key kmsg.Key, fn func(kmsg.Request) (kmsg.Response, error, bool)) {
+	var ended atomic.Bool
+	DeferCleanup(func() { ended.Store(true) })
+	cluster.ControlKey(
+		key.Int16(),
+		func(req kmsg.Request) (kmsg.Response, error, bool) {
+			if ended.Load() {
+				cluster.DropControl()
+				return nil, nil, false
+			}
+			return fn(req)
+		},
+	)
 }
 
 // cutConnections closes each connection that sends a request to broker until restore
@@ -394,3 +560,5 @@ func cutConnections(broker *kfake.Cluster) (restore func()) {
 	})
 	return func() { cut.Store(false) }
 }
+
+var testSubject = xcontrol.Subject{Name: "test_writer"}

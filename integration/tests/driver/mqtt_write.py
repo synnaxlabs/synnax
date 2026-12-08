@@ -15,7 +15,13 @@ from examples.mqtt_sim.server import (
 
 import synnax as sy
 from synnax import mqtt
-from tests.driver.mqtt_task import MQTTWriteTaskCase, run_reader, write_until
+from tests.driver.mqtt_task import (
+    MQTTWriteTaskCase,
+    create_plain_entry,
+    create_plain_target,
+    run_reader,
+    write_until,
+)
 from tests.driver.task import create_channel, create_index
 
 
@@ -35,19 +41,19 @@ class MQTTWriteValve(MQTTWriteTaskCase):
             index=idx.key,
         )
         return [
-            mqtt.PlainWriteTarget(
+            create_plain_target(
+                client,
                 topic="plant/valve/set",
-                channel=mqtt.ChannelField(
-                    pointer="/position",
-                    json_type="number",
-                    channel=cmd,
-                    data_type=sy.DataType.FLOAT64,
-                ),
+                bindings=[
+                    (sy.icd.FloatJSONField(name="position", pointer="/position"), cmd)
+                ],
                 fields=[
-                    mqtt.StaticWriteField(
-                        pointer="/source", json_type="string", value="synnax"
+                    sy.icd.StringJSONField(
+                        name="source", pointer="/source", default="synnax"
                     ),
-                    mqtt.GeneratedWriteField(pointer="/id", generator="uuid"),
+                    sy.icd.UUIDJSONField(
+                        name="id", pointer="/id", default=sy.icd.RandomUUIDDefault()
+                    ),
                 ],
             ),
         ]
@@ -68,13 +74,12 @@ class MQTTWriteValve(MQTTWriteTaskCase):
                 name=f"{self.task_name} Echo Reader",
                 channel="mqtt_valve_state_payload",
                 data_type=sy.DataType.JSON,
-                entry=lambda echo: mqtt.PlainReadEntry(
+                entry=lambda echo: create_plain_entry(
+                    self.client,
                     topic="plant/valve/state",
                     retained_ignored=True,
-                    fields=[
-                        mqtt.ReadField(
-                            pointer="", channel=echo.key, data_type=sy.DataType.JSON
-                        )
+                    bindings=[
+                        (sy.icd.JSONJSONField(name="payload", pointer=""), echo.key)
                     ],
                 ),
             ) as echo,

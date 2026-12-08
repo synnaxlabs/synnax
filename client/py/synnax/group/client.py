@@ -30,15 +30,19 @@ from x import filter
 from x.params import deprecate_positional
 
 
-class _CreateReq(BaseModel):
+class _New(BaseModel):
     key: Key | None = None
     name: str
     scope: Type | None = None
     parent: ID | None = None
 
 
+class _CreateReq(BaseModel):
+    groups: list[_New]
+
+
 class _CreateRes(BaseModel):
-    group: Group
+    groups: list[Group]
 
 
 class _DeleteReq(BaseModel):
@@ -79,13 +83,17 @@ class Client:
         return self._client.send(
             "/group/create",
             _CreateReq(
-                key=key or None,
-                name=name,
-                scope=scope,
-                parent=ID(parent) if parent is not None else None,
+                groups=[
+                    _New(
+                        key=key or None,
+                        name=name,
+                        scope=scope,
+                        parent=ID(parent) if parent is not None else None,
+                    )
+                ]
             ),
             _CreateRes,
-        ).group
+        ).groups[0]
 
     @overload
     def retrieve(self, key: Key) -> Group: ...
@@ -170,7 +178,7 @@ class Client:
         :param keys: Keeps groups with one of these keys.
         :param search_term: A fuzzy search term matched against group names.
         :param limit: The maximum number of groups to retrieve.
-        :param order: The order of the groups. Defaults to key order.
+        :param order: The order of the groups. Defaults to no set order.
         :param after: Retrieves the groups past this position in the order: the key of
             the last group of the page before, and its value of the order field.
         :param one: Returns one group for any filter.

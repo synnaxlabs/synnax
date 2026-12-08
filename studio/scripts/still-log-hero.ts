@@ -123,13 +123,16 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       log.setChannelAlias({ channel: sequence.key, alias: "Sequence" }),
       log.addChannel({ channel: alarms.key }),
       log.setChannelAlias({ channel: alarms.key, alias: "Alarms" }),
-      log.setChannelColor({ channel: alarms.key, color: "#d97706" }),
+      log.setChannelColor({
+        channel: alarms.key,
+        color: { type: "fixed", value: "#d97706" },
+      }),
       log.setTimestampPrecision({ timestampPrecision: 3 }),
       log.setChannelNamesHidden({ channelNamesHidden: false }),
     ]);
     if (!dispatched) throw new Error("the Sequence Logs log is not cached");
 
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     await session.click(page.getByText("Operations", { exact: true }).first());
     const diagram = page.locator(".pluto-diagram:visible").first();
     await session.waitFor(diagram);

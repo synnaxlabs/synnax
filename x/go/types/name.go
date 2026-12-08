@@ -47,7 +47,7 @@ func PluralName[T any]() string {
 // PackageName extracts the package name from a reflect.Type. It returns the last
 // component of the package path, which is typically the package name. For example,
 // given a type from "github.com/user/project/pkg", it returns "pkg". If the type has no
-// package path or the path is empty, it returns "unknown".
+// package path, it returns an empty string.
 func PackageName(t reflect.Type) string {
 	pkgPath := t.PkgPath()
 	parts := strings.Split(pkgPath, "/")
@@ -82,27 +82,9 @@ func ValueName(v reflect.Value) string {
 		return fmt.Sprintf("map[%s]%s", t.Key().String(), t.Elem().String())
 	case reflect.Chan:
 		if v.IsNil() {
-			var dir string
-			switch t.ChanDir() {
-			case reflect.SendDir:
-				dir = "chan<- "
-			case reflect.RecvDir:
-				dir = "<-chan "
-			default:
-				dir = "chan "
-			}
-			return dir + t.Elem().String() + " (nil)"
+			return chanPrefix(t.ChanDir()) + t.Elem().String() + " (nil)"
 		}
-		var dir string
-		switch t.ChanDir() {
-		case reflect.SendDir:
-			dir = "chan<- "
-		case reflect.RecvDir:
-			dir = "<-chan "
-		default:
-			dir = "chan "
-		}
-		return dir + t.Elem().String()
+		return chanPrefix(t.ChanDir()) + t.Elem().String()
 	case reflect.Func:
 		if v.IsNil() {
 			return "func (nil)"
@@ -127,5 +109,18 @@ func ValueName(v reflect.Value) string {
 			return t.Name()
 		}
 		return t.String()
+	}
+}
+
+func chanPrefix(dir reflect.ChanDir) string {
+	switch dir {
+	case reflect.SendDir:
+		return "chan<- "
+	case reflect.RecvDir:
+		return "<-chan "
+	case reflect.BothDir:
+		return "chan "
+	default:
+		panic(fmt.Sprintf("types: invalid channel direction %d", dir))
 	}
 }

@@ -7,17 +7,22 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package enum provides utilities for working with enums in oracle schemas.
+// Package enum provides utilities for working with enums in Oracle schemas.
 package enum
 
 import (
+	"slices"
+	"strings"
+
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/oracle/plugin/cpp/keywords"
 	"github.com/synnaxlabs/oracle/plugin/output"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/set"
 )
 
 // CollectReferenced collects unique enums referenced by struct fields that belong
-// to the same namespace as the referencing structs. Cross-namespace enums are
+// to the same schema file as the referencing structs. Enums of other schemas are
 // excluded because they should be imported rather than generated locally.
 // Returns a deduplicated slice of enum types based on QualifiedName.
 func CollectReferenced(
@@ -26,9 +31,9 @@ func CollectReferenced(
 ) []resolution.Type {
 	seen := make(set.Set[string])
 	var enums []resolution.Type
-	namespaces := make(set.Set[string])
+	files := make(set.Set[string])
 	for _, s := range structs {
-		namespaces.Add(s.Namespace)
+		files.Add(s.FilePath)
 	}
 	for _, s := range structs {
 		form, ok := s.Form.(resolution.StructForm)
@@ -36,30 +41,30 @@ func CollectReferenced(
 			continue
 		}
 		for _, f := range form.Fields {
-			collectEnumsFromTypeRef(f.Type, table, seen, &enums, namespaces)
+			collectEnumsFromTypeRef(f.Type, table, seen, &enums, files)
 		}
 	}
 	return enums
 }
 
 // collectEnumsFromTypeRef recursively collects enums from a type reference,
-// filtering to only include enums whose namespace is in the allowed set.
+// filtering to only include enums whose schema file is in the allowed set.
 func collectEnumsFromTypeRef(
 	ref resolution.TypeRef,
 	table *resolution.Table,
 	seen set.Set[string],
 	enums *[]resolution.Type,
-	namespaces set.Set[string],
+	files set.Set[string],
 ) {
 	// Check type args first (for generic types like Array<EnumType>)
 	for _, arg := range ref.TypeArgs {
-		collectEnumsFromTypeRef(arg, table, seen, enums, namespaces)
+		collectEnumsFromTypeRef(arg, table, seen, enums, files)
 	}
 
 	// Handle type parameters with defaults (e.g., V extends Variant = Variant)
 	// When a field has a type param, check if it has a default and collect from that
 	if ref.IsTypeParam() && ref.TypeParam != nil && ref.TypeParam.HasDefault() {
-		collectEnumsFromTypeRef(*ref.TypeParam.Default, table, seen, enums, namespaces)
+		collectEnumsFromTypeRef(*ref.TypeParam.Default, table, seen, enums, files)
 		return
 	}
 
@@ -69,7 +74,7 @@ func collectEnumsFromTypeRef(
 	}
 	if _, isEnum := resolved.Form.(resolution.EnumForm); isEnum {
 		if !seen.Contains(resolved.QualifiedName) &&
-			namespaces.Contains(resolved.Namespace) {
+			files.Contains(resolved.FilePath) {
 			seen.Add(resolved.QualifiedName)
 			*enums = append(*enums, resolved)
 		}
@@ -149,20 +154,25 @@ func FindPBOutputPath(e resolution.Type, table *resolution.Table) string {
 	return ""
 }
 
-// CollectNamespaceEnums returns all enums in the given namespace that should be
-// generated at the specified output path. This handles the case where enums
-// inherit their output path from file-level directives rather than having
-// explicit per-type output directives.
-//
-// The function:
-// - Filters by namespace
-// - Filters by output path (via pathFunc or default FindOutputPath)
-// - Excludes omitted enums
-// - Deduplicates by QualifiedName
-//
-// If pathFunc is nil, uses the default FindOutputPath for the given domain.
+// CollectNamespaceEnums returns the enums of namespace that CollectOutputEnums returns
+// for outputPath.
 func CollectNamespaceEnums(
 	namespace, outputPath string,
+	table *resolution.Table,
+	domainName string,
+	pathFunc PathFunc,
+) []resolution.Type {
+	return slices.DeleteFunc(
+		CollectOutputEnums(outputPath, table, domainName, pathFunc),
+		func(e resolution.Type) bool { return e.Namespace != namespace },
+	)
+}
+
+// CollectOutputEnums returns each enum that generates at outputPath and is not omitted
+// in domainName, from every schema, once each. pathFunc finds the output of an enum,
+// and nil uses FindOutputPath.
+func CollectOutputEnums(
+	outputPath string,
 	table *resolution.Table,
 	domainName string,
 	pathFunc PathFunc,
@@ -173,18 +183,24 @@ func CollectNamespaceEnums(
 	var result []resolution.Type
 	seen := make(set.Set[string])
 	for _, e := range table.EnumTypes() {
-		if e.Namespace != namespace {
+		if output.IsOmitted(e, domainName) || seen.Contains(e.QualifiedName) {
 			continue
 		}
-		if output.IsOmitted(e, domainName) {
-			continue
-		}
-		if enumPath := pathFunc(e, table); enumPath == outputPath {
-			if !seen.Contains(e.QualifiedName) {
-				seen.Add(e.QualifiedName)
-				result = append(result, e)
-			}
+		if pathFunc(e, table) == outputPath {
+			seen.Add(e.QualifiedName)
+			result = append(result, e)
 		}
 	}
 	return result
+}
+
+// PBValueName returns the protobuf name of the value of an enum. A name that a platform
+// macro holds takes a _VALUE suffix, since protoc writes C++ enumerators with the
+// protobuf names, and buf lint refuses a trailing underscore.
+func PBValueName(enum, value string) string {
+	name := strings.ToUpper(lo.SnakeCase(enum) + "_" + lo.SnakeCase(value))
+	if keywords.Escape(name) != name {
+		return name + "_VALUE"
+	}
+	return name
 }

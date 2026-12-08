@@ -8,13 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { act, fireEvent, render } from "@testing-library/react";
-import { type PropsWithChildren } from "react";
+import type { PropsWithChildren, ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import { Button } from "@/button";
 import { Icon } from "@/icon";
 import { Status } from "@/status";
-import { type NotificationSpec } from "@/status/Aggregator";
 import {
   stubClipboardUnavailable,
   stubClipboardWriteText,
@@ -22,7 +21,11 @@ import {
   stubCopyCommandUnavailable,
 } from "@/testutil";
 
-const StatusSpy = ({ onStatuses }: { onStatuses: (s: NotificationSpec[]) => void }) => {
+const StatusSpy = ({
+  onStatuses,
+}: {
+  onStatuses: (s: Status.NotificationSpec[]) => void;
+}) => {
   const { statuses } = Status.useNotifications();
   onStatuses(statuses);
   return null;
@@ -33,6 +36,36 @@ const quiet: Status.Log = () => {};
 const wrapper = ({ children }: PropsWithChildren) => (
   <Status.Aggregator log={quiet}>{children}</Status.Aggregator>
 );
+
+// Renders the copy button in an aggregator and clicks it. beforeClick runs before the
+// click. Returns the statuses the aggregator then holds.
+const copyStatuses = async (
+  button: ReactElement,
+  beforeClick?: () => void,
+): Promise<Status.NotificationSpec[]> => {
+  const spy = vi.fn();
+  const c = render(
+    <Status.Aggregator log={quiet}>
+      <StatusSpy onStatuses={spy} />
+      {button}
+    </Status.Aggregator>,
+  );
+  beforeClick?.();
+  await act(async () => {
+    fireEvent.click(c.container.querySelector(".lyra-icon--copy")!);
+  });
+  return spy.mock.lastCall?.[0] as Status.NotificationSpec[];
+};
+
+// Clicks the copy button as copyStatuses does, and returns the one status it raises.
+const copyStatus = async (
+  button: ReactElement,
+  beforeClick?: () => void,
+): Promise<Status.NotificationSpec> => {
+  const statuses = await copyStatuses(button, beforeClick);
+  expect(statuses).toHaveLength(1);
+  return statuses[0];
+};
 
 describe("Copy", () => {
   let writeText: Mock;
@@ -233,86 +266,52 @@ describe("Copy", () => {
 
   describe("status notification", () => {
     it("should push a success status when successMessage is provided", async () => {
-      const spy = vi.fn();
-      const c = render(
-        <Status.Aggregator log={quiet}>
-          <StatusSpy onStatuses={spy} />
-          <Button.Copy text="hello" successMessage="Copied!" />
-        </Status.Aggregator>,
+      const status = await copyStatus(
+        <Button.Copy text="hello" successMessage="Copied!" />,
       );
-      await act(async () => {
-        fireEvent.click(c.container.querySelector(".lyra-icon--copy")!);
-      });
-      const lastCall = spy.mock.lastCall?.[0] as NotificationSpec[];
-      expect(lastCall).toHaveLength(1);
-      expect(lastCall[0].message).toBe("Copied!");
-      expect(lastCall[0].variant).toBe("success");
+      expect(status.message).toBe("Copied!");
+      expect(status.variant).toBe("success");
     });
 
     it("should resolve successMessage from a function at click time", async () => {
-      const spy = vi.fn();
       let name = "Task A";
-      const c = render(
-        <Status.Aggregator log={quiet}>
-          <StatusSpy onStatuses={spy} />
-          <Button.Copy text="hello" successMessage={() => `Copied ${name}`} />
-        </Status.Aggregator>,
+      const status = await copyStatus(
+        <Button.Copy text="hello" successMessage={() => `Copied ${name}`} />,
+        () => {
+          name = "Task B";
+        },
       );
-      name = "Task B";
-      await act(async () => {
-        fireEvent.click(c.container.querySelector(".lyra-icon--copy")!);
-      });
-      const lastCall = spy.mock.lastCall?.[0] as NotificationSpec[];
-      expect(lastCall).toHaveLength(1);
-      expect(lastCall[0].message).toBe("Copied Task B");
+      expect(status.message).toBe("Copied Task B");
     });
 
     it("should name the success status from a heading", async () => {
-      const spy = vi.fn();
-      const c = render(
-        <Status.Aggregator log={quiet}>
-          <StatusSpy onStatuses={spy} />
-          <Button.Copy
-            text="hello"
-            successMessage={{
-              message: "Copied Python code to clipboard",
-              name: "Run 12",
-            }}
-          />
-        </Status.Aggregator>,
+      const status = await copyStatus(
+        <Button.Copy
+          text="hello"
+          successMessage={{
+            message: "Copied Python code to clipboard",
+            name: "Run 12",
+          }}
+        />,
       );
-      await act(async () => {
-        fireEvent.click(c.container.querySelector(".lyra-icon--copy")!);
-      });
-      const lastCall = spy.mock.lastCall?.[0] as NotificationSpec[];
-      expect(lastCall).toHaveLength(1);
-      expect(lastCall[0].name).toBe("Run 12");
-      expect(lastCall[0].message).toBe("Copied Python code to clipboard");
+      expect(status.name).toBe("Run 12");
+      expect(status.message).toBe("Copied Python code to clipboard");
     });
 
     it("should name the error status from the success heading", async () => {
       writeText.mockRejectedValue(new Error("Clipboard denied"));
-      const spy = vi.fn();
-      const c = render(
-        <Status.Aggregator log={quiet}>
-          <StatusSpy onStatuses={spy} />
-          <Button.Copy
-            text="hello"
-            successMessage={{
-              message: "Copied Python code to clipboard",
-              name: "Run 12",
-            }}
-          />
-        </Status.Aggregator>,
+      const status = await copyStatus(
+        <Button.Copy
+          text="hello"
+          successMessage={{
+            message: "Copied Python code to clipboard",
+            name: "Run 12",
+          }}
+        />,
       );
-      await act(async () => {
-        fireEvent.click(c.container.querySelector(".lyra-icon--copy")!);
-      });
-      const lastCall = spy.mock.lastCall?.[0] as NotificationSpec[];
-      expect(lastCall).toHaveLength(1);
-      expect(lastCall[0].variant).toBe("error");
-      expect(lastCall[0].name).toBe("Run 12");
-      expect(lastCall[0].message).toBe("Failed to copy to clipboard");
+      expect(status.variant).toBe("error");
+      expect(status.name).toBe("Run 12");
+      expect(status.message).toBe("Failed to copy to clipboard");
     });
 
     it("should not show the check icon when successMessage is provided", async () => {
@@ -329,56 +328,23 @@ describe("Copy", () => {
     });
 
     it("should not push a status when successMessage is not provided", async () => {
-      const spy = vi.fn();
-      const c = render(
-        <Status.Aggregator log={quiet}>
-          <StatusSpy onStatuses={spy} />
-          <Button.Copy text="hello" />
-        </Status.Aggregator>,
-      );
-      await act(async () => {
-        fireEvent.click(c.container.querySelector(".lyra-icon--copy")!);
-      });
-      const lastCall = spy.mock.lastCall?.[0] as NotificationSpec[];
-      expect(lastCall).toHaveLength(0);
+      expect(await copyStatuses(<Button.Copy text="hello" />)).toHaveLength(0);
     });
 
     it("should push an error status when clipboard write fails", async () => {
       writeText.mockRejectedValue(new Error("Clipboard denied"));
-      const spy = vi.fn();
-      const c = render(
-        <Status.Aggregator log={quiet}>
-          <StatusSpy onStatuses={spy} />
-          <Button.Copy text="hello" />
-        </Status.Aggregator>,
-      );
-      await act(async () => {
-        fireEvent.click(c.container.querySelector(".lyra-icon--copy")!);
-      });
-      const lastCall = spy.mock.lastCall?.[0] as NotificationSpec[];
-      expect(lastCall).toHaveLength(1);
-      expect(lastCall[0].variant).toBe("error");
-      expect(lastCall[0].message).toBe("Failed to copy to clipboard");
-      expect(lastCall[0].description).toBe("Clipboard denied");
+      const status = await copyStatus(<Button.Copy text="hello" />);
+      expect(status.variant).toBe("error");
+      expect(status.message).toBe("Failed to copy to clipboard");
+      expect(status.description).toBe("Clipboard denied");
     });
 
     it("should push an error status when an async text function rejects", async () => {
       const getText = vi.fn(() => Promise.reject(new Error("Failed to compute")));
-      const spy = vi.fn();
-      const c = render(
-        <Status.Aggregator log={quiet}>
-          <StatusSpy onStatuses={spy} />
-          <Button.Copy text={getText} />
-        </Status.Aggregator>,
-      );
-      await act(async () => {
-        fireEvent.click(c.container.querySelector(".lyra-icon--copy")!);
-      });
-      const lastCall = spy.mock.lastCall?.[0] as NotificationSpec[];
-      expect(lastCall).toHaveLength(1);
-      expect(lastCall[0].variant).toBe("error");
-      expect(lastCall[0].message).toBe("Failed to copy to clipboard");
-      expect(lastCall[0].description).toBe("Failed to compute");
+      const status = await copyStatus(<Button.Copy text={getText} />);
+      expect(status.variant).toBe("error");
+      expect(status.message).toBe("Failed to copy to clipboard");
+      expect(status.description).toBe("Failed to compute");
     });
   });
 

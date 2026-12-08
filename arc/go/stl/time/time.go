@@ -7,13 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package time defines the Arc time module: the interval, wait, and now nodes and the
+// format function.
 package time
 
 import (
 	"context"
-	"reflect"
 	stdtime "time"
 
+	acodes "github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
@@ -87,30 +89,9 @@ var (
 // contributes: the time module plus the deprecated bare aliases (interval,
 // wait, now) whose Deprecated fields point at the canonical members.
 func NewSymbols() []*symbol.Symbol {
-	interval := &symbol.Symbol{
-		Name: intervalSymbolName,
-		Kind: symbol.KindFunction,
-		Exec: symbol.ExecFlow,
-		Type: types.Function(types.FunctionProperties{
-			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.U8()}},
-			Inputs:  types.Params{{Name: periodInputParam, Type: types.TimeSpan()}},
-		}),
-		Trigger:          symbol.TriggerOnly,
-		Doc:              intervalDoc,
-		AnalyzeArguments: rejectNonPositiveSpan(periodInputParam),
-	}
-	wait := &symbol.Symbol{
-		Name: waitSymbolName,
-		Kind: symbol.KindFunction,
-		Exec: symbol.ExecFlow,
-		Type: types.Function(types.FunctionProperties{
-			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.U8()}},
-			Inputs:  types.Params{{Name: durationInputParam, Type: types.TimeSpan()}},
-		}),
-		Trigger:          symbol.TriggerOnly,
-		Doc:              waitDoc,
-		AnalyzeArguments: rejectNonPositiveSpan(durationInputParam),
-	}
+	interval := triggerSymbol(intervalSymbolName, periodInputParam, intervalDoc)
+	interval.ReciprocalInput = periodInputParam
+	wait := triggerSymbol(waitSymbolName, durationInputParam, waitDoc)
 	now := &symbol.Symbol{
 		Name: nowSymbolName,
 		Kind: symbol.KindFunction,
@@ -151,6 +132,23 @@ func NewSymbols() []*symbol.Symbol {
 	return []*symbol.Symbol{mod, &intervalBare, &waitBare, &nowBare}
 }
 
+// triggerSymbol returns a flow function that takes one positive span input and
+// fires a u8 output.
+func triggerSymbol(symbolName, param string, d doc.Doc) *symbol.Symbol {
+	return &symbol.Symbol{
+		Name: symbolName,
+		Kind: symbol.KindFunction,
+		Exec: symbol.ExecFlow,
+		Type: types.Function(types.FunctionProperties{
+			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.U8()}},
+			Inputs:  types.Params{{Name: param, Type: types.TimeSpan()}},
+		}),
+		Trigger:          symbol.TriggerOnly,
+		Doc:              d,
+		AnalyzeArguments: rejectNonPositiveSpan(param),
+	}
+}
+
 // rejectNonPositiveSpan returns an AnalyzeArguments hook that rejects a
 // literal non-positive span bound to the named param. Non-literal arguments
 // pass through; the runtime guard covers their live values.
@@ -185,7 +183,7 @@ func rejectNonPositiveSpan(param string) symbol.ArgumentsHook {
 				span = -span
 			}
 			if span <= 0 {
-				diags.Add(diagnostics.Errorf(
+				diags.Add(acodes.FuncArgValue.Atf(
 					arg.AST, "%s must be positive, got %s", param, span,
 				))
 			}
@@ -234,11 +232,7 @@ func NewHost(
 	if err := v.Error(); err != nil {
 		return nil, err
 	}
-	zones, err := tz.Open()
-	if err != nil {
-		return nil, err
-	}
-	h.zones = zones
+	h.zones = tz.Open()
 	builder := rt.NewHostModuleBuilder(name)
 	builder = builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context) uint64 {
@@ -274,6 +268,14 @@ func formatTimeStamp(ts telem.TimeStamp, format string, loc *stdtime.Location) s
 		return ts.Time().In(loc).Format(iso8601Layout)
 	}
 	return strftime(ts, format, loc)
+}
+
+// ModuleName implements the node module lookup.
+func (*Host) ModuleName() string { return name }
+
+// BareNames returns the deprecated bare names that the Host still creates nodes for.
+func (*Host) BareNames() []string {
+	return []string{intervalSymbolName, waitSymbolName, nowSymbolName}
 }
 
 func (h *Host) Create(cfg node.Config) (node.Node, error) {
@@ -314,8 +316,8 @@ func validateSpan(inputs types.Params, name string) error {
 		return validate.PathedError(
 			errors.Wrapf(
 				validate.ErrInvalidType,
-				"expected type telem.TimeSpan, received %s",
-				reflect.TypeOf(p.Value).Name(),
+				"expected type telem.TimeSpan, received %T",
+				p.Value,
 			),
 			p.Name,
 		)
@@ -357,6 +359,14 @@ func (g *spanGuard) usable(ctx node.Context, span telem.TimeSpan, label string) 
 
 func (g *spanGuard) reset() { g.reported = false }
 
+// due returns start + span, or telem.TimeSpanMax when the sum overflows.
+func due(start, span telem.TimeSpan) telem.TimeSpan {
+	if start > 0 && span > telem.TimeSpanMax-start {
+		return telem.TimeSpanMax
+	}
+	return start + span
+}
+
 // interval is a node that fires repeatedly at a specified period.
 type interval struct {
 	*node.State
@@ -381,22 +391,23 @@ func (i *interval) Next(ctx node.Context) {
 		i.lastFired = ctx.Elapsed - period
 		i.started = true
 	}
+	deadline := due(i.lastFired, period)
 	// A timer never fires before its deadline. An early wake re-arms it.
-	if ctx.Reason != node.ReasonTimerTick || ctx.Elapsed-i.lastFired < period {
+	if ctx.Reason != node.ReasonTimerTick || ctx.Elapsed < deadline {
 		ctx.MarkSelfChanged()
-		ctx.SetDeadline(i.lastFired + period)
+		ctx.SetDeadline(deadline)
 		return
 	}
 	// Fires count from the schedule, so a late fire does not delay the fires after
 	// it. A fire more than one period late skips the fires it missed.
-	behind := ctx.Elapsed - i.lastFired
-	i.lastFired += behind - behind%period
+	late := ctx.Elapsed - deadline
+	i.lastFired = deadline + late - late%period
 	ctx.MarkSelfChanged()
-	ctx.SetDeadline(i.lastFired + period)
+	ctx.SetDeadline(due(i.lastFired, period))
 	output := i.Output(0)
 	outputTime := i.OutputTime(0)
-	output.Resize(1)
-	outputTime.Resize(1)
+	*output = output.Resized(1)
+	*outputTime = outputTime.Resized(1)
 	output.SetValueAt(0, uint8(1))
 	outputTime.SetValueAt(0, ctx.Now)
 	i.Emit(ctx, 0)
@@ -435,14 +446,14 @@ func (w *wait) Next(ctx node.Context) {
 	if ctx.Reason != node.ReasonTimerTick ||
 		ctx.Elapsed-w.startTime < duration {
 		ctx.MarkSelfChanged()
-		ctx.SetDeadline(w.startTime + duration)
+		ctx.SetDeadline(due(w.startTime, duration))
 		return
 	}
 	w.fired = true
 	output := w.Output(0)
 	outputTime := w.OutputTime(0)
-	output.Resize(1)
-	outputTime.Resize(1)
+	*output = output.Resized(1)
+	*outputTime = outputTime.Resized(1)
 	output.SetValueAt(0, uint8(1))
 	outputTime.SetValueAt(0, ctx.Now)
 	w.Emit(ctx, 0)
@@ -464,8 +475,8 @@ func (n *now) Next(ctx node.Context) {
 	ts := ctx.Now
 	output := n.Output(0)
 	outputTime := n.OutputTime(0)
-	output.Resize(1)
-	outputTime.Resize(1)
+	*output = output.Resized(1)
+	*outputTime = outputTime.Resized(1)
 	output.SetValueAt(0, ts)
 	outputTime.SetValueAt(0, ts)
 	n.Emit(ctx, 0)

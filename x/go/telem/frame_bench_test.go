@@ -13,9 +13,9 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/vmihailenco/msgpack/v5"
 )
 
 // filterCases size a frame and the key list a caller demands from it. Frames of 100
@@ -77,10 +77,9 @@ func BenchmarkKeepKeys(b *testing.B) {
 	}
 }
 
-// BenchmarkEncodeMsgpack measures encoding a frame unmasked and after KeepKeys has
-// masked it. The masked branch encodes element by element rather than handing the whole
-// slice to the encoder.
-func BenchmarkEncodeMsgpack(b *testing.B) {
+// BenchmarkEncodeJSON measures encoding a frame unmasked and after KeepKeys has masked
+// it.
+func BenchmarkEncodeJSON(b *testing.B) {
 	for _, c := range []struct {
 		name            string
 		total, demanded int
@@ -93,7 +92,7 @@ func BenchmarkEncodeMsgpack(b *testing.B) {
 		b.Run("unmasked/"+c.name, func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				if _, err := msgpack.Marshal(frame); err != nil {
+				if _, err := json.Codec.Encode(frame); err != nil {
 					b.Fatal(err)
 				}
 			}
@@ -101,7 +100,7 @@ func BenchmarkEncodeMsgpack(b *testing.B) {
 		b.Run("masked/"+c.name, func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				if _, err := msgpack.Marshal(masked); err != nil {
+				if _, err := json.Codec.Encode(masked); err != nil {
 					b.Fatal(err)
 				}
 			}

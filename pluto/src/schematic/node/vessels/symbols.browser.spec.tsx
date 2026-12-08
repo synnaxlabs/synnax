@@ -12,29 +12,35 @@ import "@xyflow/react/dist/base.css";
 
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import { direction, type location, type xy } from "@synnaxlabs/x";
+import { border, direction, type location, type xy } from "@synnaxlabs/x";
 import {
   type Edge,
   type EdgeProps,
   type EdgeTypes,
   Handle,
-  type Node,
+  type Node as RFNode,
   type NodeTypes,
   Position,
   ReactFlow,
   ReactFlowProvider,
 } from "@xyflow/react";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { CSS } from "@/css";
-import { createConfig, resolveSpec } from "@/schematic/node/registry";
+import { Node } from "@/schematic/node";
+import { createSynnaxWrapper } from "@/testutil";
+import { symbolNode } from "@/vis/symbolNode/aether";
 
 const ORIENTATIONS: location.Outer[] = ["left", "right", "top", "bottom"];
 const SCALES = [1, 2];
 const TOLERANCE = 0.1;
 const SYMBOL_POSITION = { x: 100, y: 100 };
 const NOOP = (): void => {};
+const SynnaxWrapper = createSynnaxWrapper({
+  client: null,
+  additionalRegistry: symbolNode.REGISTRY,
+});
 
 interface Bar {
   handle: string;
@@ -91,15 +97,20 @@ interface RenderProps {
 
 const renderJunction = async ({ variant, orientation, scale, bars }: RenderProps) => {
   const { ends, edgeTypes } = createEdgeRecorder();
-  const Junction = resolveSpec(variant).Node;
-  const config = { ...createConfig({ variant }), orientation, scale };
+  const Junction = Node.REGISTRY.symbol.Node;
+  const config = Node.createConfig({
+    variant: "symbol",
+    spec: { type: "builtin", name: variant },
+    orientation,
+    scale,
+  });
   const nodeTypes: NodeTypes = {
     symbol: ({ id }) => (
       <Junction nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
     ),
     target: Target,
   };
-  const nodes: Node[] = [
+  const nodes: RFNode[] = [
     { id: "symbol", type: "symbol", position: SYMBOL_POSITION, data: {} },
     { id: "target", type: "target", position: { x: 400, y: 400 }, data: {} },
   ];
@@ -112,20 +123,22 @@ const renderJunction = async ({ variant, orientation, scale, bars }: RenderProps
     targetHandle: "target",
   }));
   const { container } = await renderThemed(
-    <div style={{ width: 800, height: 800 }}>
-      <Haul.Provider>
-        <ReactFlowProvider>
-          <ReactFlow
-            className={CSS.B("schematic")}
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={nodeTypes}
-            edgeTypes={edgeTypes}
-            defaultViewport={{ x: 0, y: 0, zoom: 1 }}
-          />
-        </ReactFlowProvider>
-      </Haul.Provider>
-    </div>,
+    <SynnaxWrapper>
+      <div style={{ width: 800, height: 800 }}>
+        <Haul.Provider>
+          <ReactFlowProvider>
+            <ReactFlow
+              className={CSS.B("schematic")}
+              nodes={nodes}
+              edges={edges}
+              nodeTypes={nodeTypes}
+              edgeTypes={edgeTypes}
+              defaultViewport={{ x: 0, y: 0, zoom: 1 }}
+            />
+          </ReactFlowProvider>
+        </Haul.Provider>
+      </div>
+    </SynnaxWrapper>,
   );
   await vi.waitFor(() => expect(ends.size).toBe(bars.length));
   const flow = container.querySelector(".react-flow");
@@ -179,6 +192,72 @@ describe("Vessel symbols", () => {
           }
         },
       );
+    });
+  });
+
+  describe("tank", () => {
+    const SIZE = { width: 40, height: 80 };
+    /** EDGE is one pixel of the height, in percent. */
+    const EDGE = 100 / SIZE.height;
+    /** HEAD is how far down its corner a nozzle 25% in from the wall sits, as a share
+     * of the corner's height, when the corner spans half the width. */
+    const HEAD = 1 - Math.sqrt(0.75);
+
+    const renderTank = async (radius: xy.XY): Promise<Element> => {
+      const Tank = Node.REGISTRY.tank.Node;
+      const config = Node.createConfig({
+        variant: "tank",
+        dimensions: SIZE,
+        borderRadius: border.constructRadius(radius),
+      });
+      const nodeTypes: NodeTypes = {
+        tank: ({ id }) => (
+          <Tank nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
+        ),
+      };
+      const nodes: RFNode[] = [
+        { id: "tank", type: "tank", position: SYMBOL_POSITION, data: {} },
+      ];
+      const { container } = await renderThemed(
+        <SynnaxWrapper>
+          <div style={{ width: 800, height: 800 }}>
+            <Haul.Provider>
+              <ReactFlowProvider>
+                <ReactFlow
+                  className={CSS.B("schematic")}
+                  nodes={nodes}
+                  nodeTypes={nodeTypes}
+                  defaultViewport={{ x: 0, y: 0, zoom: 1 }}
+                />
+              </ReactFlowProvider>
+            </Haul.Provider>
+          </div>
+        </SynnaxWrapper>,
+      );
+      await vi.waitFor(() =>
+        expect(container.querySelector(`.${CSS.BE("handle", "6")}`)).not.toBeNull(),
+      );
+      return container;
+    };
+
+    const nozzle = (container: Element, id: string): xy.XY => {
+      const el = container.querySelector<HTMLElement>(`.${CSS.BE("handle", id)}`);
+      if (el == null) throw new Error(`no handle ${id}`);
+      return { x: parseFloat(el.style.left), y: parseFloat(el.style.top) };
+    };
+
+    it.each([
+      ["on the default head", { x: 50, y: 10 }, 10 * HEAD],
+      ["at the wall when the corner ends before the nozzle", { x: 20, y: 10 }, EDGE],
+      ["on corners scaled down where they overlap", { x: 80, y: 40 }, 25 * HEAD],
+    ])("should sit the corner nozzles %s", async (_, radius, depth) => {
+      const container = await renderTank(radius);
+      const top = { y: expect.closeTo(depth) };
+      const bottom = { y: expect.closeTo(100 - depth) };
+      expect(nozzle(container, "2")).toEqual({ x: 25, ...top });
+      expect(nozzle(container, "3")).toEqual({ x: 75, ...top });
+      expect(nozzle(container, "5")).toEqual({ x: 25, ...bottom });
+      expect(nozzle(container, "6")).toEqual({ x: 75, ...bottom });
     });
   });
 });

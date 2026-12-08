@@ -22,7 +22,7 @@ export const integrations = ["modbus"];
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
   const { page } = session;
-  await capture.login(session);
+  await capture.logIn(session);
   await capture.clearPanel(session);
   await capture.openToolbar(session, "device");
   await capture.resizeToolbar(session, 400);
@@ -36,5 +36,6 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const modal = await openCredentials(session, rack);
   await createKey(session, modal, "Test stand Driver");
   session.endZoom();
-  await session.hold(2000);
+  await session.moveTo({ x: 1000, y: 720 });
+  await session.hold(2500);
 };

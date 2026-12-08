@@ -13,9 +13,9 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/x/telem"
@@ -62,6 +62,7 @@ func (e *benchIterEnv) writeHist(
 	count int,
 	spacing telem.TimeSpan,
 ) {
+	b.Helper()
 	keys := make([]channel.Key, len(dataChannels)+1)
 	keys[0] = indexCh.Key()
 	for i, ch := range dataChannels {
@@ -71,6 +72,7 @@ func (e *benchIterEnv) writeHist(
 		Start:            telem.SecondTS,
 		Keys:             keys,
 		EnableAutoCommit: new(true),
+		ControlSubject:   testSubject,
 	})
 	if err != nil {
 		b.Fatalf("failed to open writer: %v", err)
@@ -152,6 +154,7 @@ func BenchmarkIteratorHistorical(b *testing.B) {
 }
 
 func runHistCase(b *testing.B, env *benchIterEnv, keys []channel.Key) {
+	b.Helper()
 	b.ReportAllocs()
 	b.ResetTimer()
 	read := 0
@@ -190,17 +193,15 @@ func BenchmarkIteratorCalculatedCount(b *testing.B) {
 			indexCh, data := env.createChannels(b, "count", 1)
 			env.writeData(b, indexCh, data, 10)
 			calc := env.createCalculation(b, "count_calc", "return count_sensor_0 * 2")
-			fillers := make([]channel.Channel, count)
+			fillers := make([]calctestutil.Calculation, count)
 			for i := range fillers {
-				fillers[i] = channel.Channel{
+				fillers[i] = calctestutil.Calculation{
 					Name:       fmt.Sprintf("count_filler_%d", i),
 					DataType:   telem.Float32T,
 					Expression: "return count_sensor_0 + 1",
 				}
 			}
-			if err := env.node.DB.WithTx(env.ctx, func(tx gorp.Tx) error {
-				return env.channelSvc.NewWriter(tx).CreateMany(env.ctx, &fillers)
-			}); err != nil {
+			if _, err := env.creator.CreateMany(env.ctx, fillers); err != nil {
 				b.Fatalf("failed to create filler channels: %v", err)
 			}
 			b.Run("calc+index", func(b *testing.B) {

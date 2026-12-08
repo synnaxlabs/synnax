@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package domain reads the values of domain annotations, such as @go or @ts, from
+// resolved types, fields, and enum values. Oracle plugins use it to find their
+// language-specific settings.
 package domain
 
 import "github.com/synnaxlabs/oracle/resolution"
@@ -22,6 +25,12 @@ func (h typeHolder) GetDomains() map[string]resolution.Domain { return h.T.Domai
 type fieldHolder struct{ F resolution.Field }
 
 func (h fieldHolder) GetDomains() map[string]resolution.Domain { return h.F.Domains }
+
+type enumValueHolder struct{ V resolution.EnumValue }
+
+func (h enumValueHolder) GetDomains() map[string]resolution.Domain {
+	return h.V.Domains
+}
 
 func getString(h holder, domainName, exprName string) string {
 	domain, ok := h.GetDomains()[domainName]
@@ -46,8 +55,15 @@ func GetStringFromField(f resolution.Field, domainName, exprName string) string 
 	return getString(fieldHolder{f}, domainName, exprName)
 }
 
+func GetStringFromEnumValue(
+	v resolution.EnumValue,
+	domainName, exprName string,
+) string {
+	return getString(enumValueHolder{v}, domainName, exprName)
+}
+
 // getAllStrings collects string values from ALL expressions with the given name.
-// Unlike GetStrings which only finds the first matching expression, this function
+// Unlike getString which only finds the first matching expression, this function
 // finds all expressions with the name and collects all their string values.
 // This is useful for directives that can appear multiple times like @go field.
 func getAllStrings(h holder, domainName, exprName string) []string {

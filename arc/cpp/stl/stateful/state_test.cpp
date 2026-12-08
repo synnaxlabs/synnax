@@ -14,6 +14,23 @@
 #include "arc/cpp/stl/stateful/state.h"
 
 namespace arc::stl::stateful {
+namespace {
+/// @brief stores one value of each scalar type at index 0 of the current node of vars.
+void store_every_scalar(Variables &vars) {
+    vars.store_u8(0, 1);
+    vars.store_u16(0, 2);
+    vars.store_u32(0, 3);
+    vars.store_u64(0, 4);
+    vars.store_i8(0, -1);
+    vars.store_i16(0, -2);
+    vars.store_i32(0, -3);
+    vars.store_i64(0, -4);
+    vars.store_f32(0, 1.1f);
+    vars.store_f64(0, 2.2);
+    vars.store_bool(0, true);
+}
+}
+
 TEST(Variables, LoadReturnsInitialValueOnFirstAccess) {
     Variables vars;
     vars.set_current_node_key("node1");
@@ -65,17 +82,7 @@ TEST(Variables, MultipleVarIds) {
 TEST(Variables, AllPrimitiveTypes) {
     Variables vars;
     vars.set_current_node_key("node1");
-    vars.store_u8(0, 1);
-    vars.store_u16(0, 2);
-    vars.store_u32(0, 3);
-    vars.store_u64(0, 4);
-    vars.store_i8(0, -1);
-    vars.store_i16(0, -2);
-    vars.store_i32(0, -3);
-    vars.store_i64(0, -4);
-    vars.store_f32(0, 1.1f);
-    vars.store_f64(0, 2.2);
-    vars.store_bool(0, true);
+    store_every_scalar(vars);
     EXPECT_EQ(vars.load_u8(0, 0), 1);
     EXPECT_EQ(vars.load_u16(0, 0), 2);
     EXPECT_EQ(vars.load_u32(0, 0), 3);
@@ -176,17 +183,7 @@ TEST(Variables, ClearNodeReinitializesScalar) {
 TEST(Variables, ClearNodeClearsEveryScalarType) {
     Variables vars;
     vars.set_current_node_key("node1");
-    vars.store_u8(0, 1);
-    vars.store_u16(0, 2);
-    vars.store_u32(0, 3);
-    vars.store_u64(0, 4);
-    vars.store_i8(0, -1);
-    vars.store_i16(0, -2);
-    vars.store_i32(0, -3);
-    vars.store_i64(0, -4);
-    vars.store_f32(0, 1.1f);
-    vars.store_f64(0, 2.2);
-    vars.store_bool(0, true);
+    store_every_scalar(vars);
 
     vars.clear_node("node1");
 

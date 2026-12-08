@@ -7,9 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { lineplot } from "@synnaxlabs/client";
+import { type color, lineplot } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
-import { Color } from "@synnaxlabs/lyra/color";
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -18,15 +17,19 @@ import { List as PList } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { LinePlot } from "@synnaxlabs/pluto";
-import { bounds, type color, id } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import { Color, LinePlot } from "@synnaxlabs/pluto";
+import { bounds, type closedBounds, id } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 import { useDispatch } from "react-redux";
 
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
 import { Session } from "@/session";
+
+// An auto axis stores no bounds, so a new rule starts at 0.
+const midpoint = (b?: closedBounds.ClosedBounds): number =>
+  b == null ? 0 : bounds.mean(b);
 
 interface EmptyContentProps {
   onCreateRule: () => void;
@@ -68,7 +71,7 @@ const ListItem = (props: ListItemProps): ReactElement | null => {
 };
 
 interface ListProps {
-  rules: lineplot.Rule[];
+  rules: LinePlot.DerivedRule[];
   selected: string[];
   onChange: (keys: string[]) => void;
   onCreate: () => void;
@@ -83,7 +86,7 @@ const List = ({
   onRemoveAnnotations,
 }: ListProps): ReactElement => {
   const menuProps = Menu.useContextMenu();
-  const { data } = PList.useStaticData<string, lineplot.Rule>({ data: rules });
+  const { data } = PList.useStaticData<string, LinePlot.DerivedRule>({ data: rules });
   return (
     <Flex.Box
       x
@@ -102,7 +105,7 @@ const List = ({
         </Button.Button>
       </Flex.Box>
       <Divider.Divider y />
-      <Select.Frame<string, lineplot.Rule>
+      <Select.Frame<string, LinePlot.DerivedRule>
         multiple
         data={data}
         value={selected}
@@ -121,7 +124,7 @@ const List = ({
           {...menuProps}
         >
           <PList.Scroll onContextMenu={menuProps.open} grow>
-            <PList.Items<string, lineplot.Rule>>
+            <PList.Items<string, LinePlot.DerivedRule>>
               {({ key, ...rest }) => <ListItem key={key} {...rest} />}
             </PList.Items>
           </PList.Scroll>
@@ -156,10 +159,10 @@ const Details = ({ ruleKey }: DetailsProps): ReactElement | null => {
     dispatch(lineplot.setRuleUnits({ key: ruleKey, units }));
   const handleChangePosition = (position: number): void =>
     dispatch(lineplot.setRulePosition({ key: ruleKey, position }));
-  const handleChangeColor = (v?: color.Color): void =>
+  const handleChangeColor = (v?: color.Ref): void =>
     dispatch(lineplot.setRuleColor({ key: ruleKey, color: v }));
   const handleChangeAxis = (axis: lineplot.AxisKey): void => {
-    const position = bounds.mean(axes[axis].bounds);
+    const position = midpoint(axes[axis].bounds);
     dispatch([
       lineplot.setRuleAxis({ key: ruleKey, axis }),
       lineplot.setRulePosition({ key: ruleKey, position }),
@@ -236,7 +239,7 @@ export const Annotations = (): ReactElement => {
   const handleCreateRule = (): void => {
     const ruleKey = id.create();
     const axis: lineplot.AxisKey = "y1";
-    const position = bounds.mean(axes[axis].bounds);
+    const position = midpoint(axes[axis].bounds);
     const label = `Rule ${rules.length + 1}`;
     const rule = lineplot.ruleZ.parse({ key: ruleKey, label, axis, position });
     dispatch(lineplot.setRule({ rule }));
@@ -249,13 +252,18 @@ export const Annotations = (): ReactElement => {
     setSelectedRuleKeys(newSelectedRuleKey == null ? [] : [newSelectedRuleKey]);
   };
 
-  const shownRuleKey = selectedRuleKeys[selectedRuleKeys.length - 1];
-  if (shownRuleKey == null || !rules.some((rule) => rule.key === shownRuleKey))
-    return <EmptyContent onCreateRule={handleCreateRule} />;
+  // The selection is not persisted, so a plot can hold rules with none selected.
+  const shownRuleKey =
+    selectedRuleKeys.findLast((k) => rules.some((rule) => rule.key === k)) ??
+    rules[0]?.key;
+  if (shownRuleKey == null) return <EmptyContent onCreateRule={handleCreateRule} />;
+  const selected = selectedRuleKeys.includes(shownRuleKey)
+    ? selectedRuleKeys
+    : [shownRuleKey];
   return (
     <Flex.Box x className={CSS.BE("line-plot", "toolbar", "annotations")} empty>
       <List
-        selected={selectedRuleKeys}
+        selected={selected}
         onChange={setSelectedRuleKeys}
         rules={rules}
         onCreate={handleCreateRule}

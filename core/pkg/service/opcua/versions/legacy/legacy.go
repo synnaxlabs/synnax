@@ -36,8 +36,12 @@ var Read = legacy.Rewrite{
 		if !ok {
 			return nil
 		}
-		sampling, _ := raw.(map[string]any)
-		t, _ := sampling["type"].(string)
+		var t string
+		if sampling, ok := raw.(map[string]any); ok {
+			if typ, ok := sampling["type"].(string); ok {
+				t = typ
+			}
+		}
 		switch v2.SamplingType(t) {
 		case v2.UnarySamplingType, v2.ArraySamplingType:
 			return nil

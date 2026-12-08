@@ -20,6 +20,7 @@ import {
 
 import { Arc } from "@/session/arc";
 import { Core } from "@/session/core";
+import { ICD } from "@/session/icd";
 import { LinePlot } from "@/session/lineplot";
 import { Log } from "@/session/log";
 import { Modals } from "@/session/modals";
@@ -34,12 +35,14 @@ import { type Action, createStore, type State } from "@/session/store";
 import { Synchronizer } from "@/session/synchronizer";
 import { Table } from "@/session/table";
 
-export interface ContextProps {
+export interface ContextProps extends Runtime.CreateDriftProps {
   children: ReactNode;
 }
 
-export const Context = ({ children }: ContextProps) => {
-  const [store] = useState(() => createStore());
+export const Context = ({ children, beforeClose }: ContextProps) => {
+  const [store] = useState(() =>
+    createStore({ runtime: Runtime.createDrift<State, Action>({ beforeClose }) }),
+  );
   return (
     <Modals.Context>
       <Provider store={store}>{children}</Provider>
@@ -50,6 +53,7 @@ export const Context = ({ children }: ContextProps) => {
 const MAIN_SYNCHRONIZERS: Synchronizer.Synchronizers<State, Action> = [
   ...Arc.SYNCHRONIZERS,
   ...Core.SYNCHRONIZERS,
+  ...ICD.SYNCHRONIZERS,
   ...LinePlot.SYNCHRONIZERS,
   ...Log.SYNCHRONIZERS,
   ...Panel.SYNCHRONIZERS,
@@ -102,5 +106,5 @@ export const useSettled = (): boolean => {
   // A disabled machine (no client, or a closed or test client) has nothing to
   // verify against; the guards above handle the no-intent case.
   if (variant === "disabled") return true;
-  return details.epoch >= 1 && !swapping && verified;
+  return Synchronizer.madeContact(details) && !swapping && verified;
 };

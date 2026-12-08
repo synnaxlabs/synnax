@@ -9,286 +9,427 @@
 
 import "@/feature/kafka/task/Task.css";
 
-import { kafka } from "@synnaxlabs/client";
-import { Component } from "@synnaxlabs/lyra/component";
+import { channel, DisconnectedError, type icd, kafka } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { Icon } from "@synnaxlabs/lyra/icon";
-import { Select } from "@synnaxlabs/lyra/select";
-import { Text } from "@synnaxlabs/lyra/text";
-import { Channel as PChannel } from "@synnaxlabs/pluto";
-import { DataType, deep, id, primitive } from "@synnaxlabs/x";
-import { type FC } from "react";
+import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
+import { Status } from "@synnaxlabs/lyra/status";
+import type { Tree } from "@synnaxlabs/lyra/tree";
+import { Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { deep, id, type json, payload, unique } from "@synnaxlabs/x";
+import { type Dispatch, type SetStateAction, useRef, useState } from "react";
 
-import { Select as SelectDevice } from "@/feature/kafka/device/Select";
-import { MAKE, SCHEMAS } from "@/feature/kafka/device/types";
+import { Device } from "@/feature/kafka/device";
+import { createDiscoverModal } from "@/feature/kafka/task/Discover";
+import { RecordLabel, TopicLabel } from "@/feature/kafka/task/Labels";
 import {
   deployWriteConfigZ,
-  isString,
-  type RecordKey,
-  type TimeFormat,
   WRITE_SCHEMAS,
   WRITE_TYPE,
-  type WriteChannel,
   type WriteSchemas,
+  type WriteTarget,
 } from "@/feature/kafka/task/types";
 import { CSS } from "@/platform/css";
-import { type Selector } from "@/platform/selector";
+import { Device as PlatformDevice } from "@/platform/device";
+import { Empty } from "@/platform/empty";
+import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<WriteSchemas>>();
 
-const SELECT_TRIGGER_PROPS = { className: CSS.BE("kafka-select", "trigger") };
-
-const TEXT_FIELD_CLASS = CSS.BE("kafka-properties", "text");
-
-const SELECT_DIALOG_PROPS = { className: CSS.BE("kafka-select", "dialog") };
-
-const renderRecordKeySelect = Component.renderProp(
-  (p: Omit<Select.SingleSimpleProps<RecordKey>, "children" | "resourceName">) => (
-    <Select.Simple<RecordKey>
-      {...p}
-      resourceName="record key"
-      triggerProps={SELECT_TRIGGER_PROPS}
-      dialogProps={SELECT_DIALOG_PROPS}
-    >
-      <Select.Item itemKey="channel_name">Channel name</Select.Item>
-      <Select.Item itemKey="none">None</Select.Item>
-    </Select.Simple>
-  ),
-);
-
-const renderTimeFormatSelect = Component.renderProp(
-  (p: Omit<Select.SingleSimpleProps<TimeFormat>, "children" | "resourceName">) => (
-    <Select.Simple<TimeFormat>
-      {...p}
-      resourceName="time format"
-      triggerProps={SELECT_TRIGGER_PROPS}
-      dialogProps={SELECT_DIALOG_PROPS}
-    >
-      <Select.Item itemKey="iso8601">ISO 8601</Select.Item>
-      <Select.Item itemKey="unix_sec">Unix (s)</Select.Item>
-      <Select.Item itemKey="unix_ms">Unix (ms)</Select.Item>
-      <Select.Item itemKey="unix_us">Unix (µs)</Select.Item>
-      <Select.Item itemKey="unix_ns">Unix (ns)</Select.Item>
-    </Select.Simple>
-  ),
-);
-
-const Properties = () => (
-  <>
-    <SelectDevice />
-    <Flex.Box x grow wrap>
-      <PForm.TextField
-        className={TEXT_FIELD_CLASS}
-        path={root.config.topic}
-        label="Topic"
-        inputProps={TOPIC_INPUT_PROPS}
-        grow
-      />
-      <PForm.Field path={root.config.recordKey} label="Record key">
-        {renderRecordKeySelect}
-      </PForm.Field>
-    </Flex.Box>
-    <Flex.Box x grow wrap>
-      <PForm.TextField
-        className={TEXT_FIELD_CLASS}
-        path={root.config.record.valuePointer}
-        label="Value pointer"
-        inputProps={VALUE_POINTER_INPUT_PROPS}
-        grow
-      />
-      <PForm.TextField
-        className={TEXT_FIELD_CLASS}
-        path={root.config.record.channelPointer}
-        label="Channel pointer"
-        inputProps={CHANNEL_POINTER_INPUT_PROPS}
-        grow
-      />
-      <PForm.TextField
-        className={TEXT_FIELD_CLASS}
-        path={root.config.record.timestampPointer}
-        label="Timestamp pointer"
-        inputProps={TIMESTAMP_POINTER_INPUT_PROPS}
-        grow
-      />
-      <PForm.Field path={root.config.record.timeFormat} label="Time format">
-        {renderTimeFormatSelect}
-      </PForm.Field>
-    </Flex.Box>
-  </>
-);
-
-const TOPIC_INPUT_PROPS = { placeholder: "synnax-samples" } as const;
-
-const VALUE_POINTER_INPUT_PROPS = { placeholder: "/value" } as const;
-
-const CHANNEL_POINTER_INPUT_PROPS = { placeholder: "Omitted" } as const;
-
-const TIMESTAMP_POINTER_INPUT_PROPS = { placeholder: "Omitted" } as const;
-
-const ChannelListItem = (props: Task.ChannelListItemProps) => {
-  const { itemKey } = props;
-  const path = root.config.channels[itemKey];
-  const { channel: key, jsonType, disabled } = PForm.useFieldValue(path);
-  return (
-    <Select.Item
-      {...props}
-      justify="between"
-      align="center"
-      x
-      className={CSS.cls(CSS.B("kafka-item"), disabled && CSS.M("off"))}
-    >
-      <Flex.Box x align="center" gap="small" className={CSS.BE("kafka-item", "label")}>
-        <Task.ChannelName
-          channel={key}
-          picked
-          level="p"
-          weight={500}
-          color={10}
-          className={CSS.BE("kafka-item", "name")}
-        />
-        <Text.Text level="small" color={9}>
-          {jsonType}
-        </Text.Text>
-      </Flex.Box>
-      <Task.EnabledCheckbox path={path.disabled} />
-    </Select.Item>
-  );
+const commandPrefix = (
+  deviceName: string,
+  { topic, recordKey }: Pick<WriteTarget, "topic" | "recordKey">,
+): string => {
+  const prefix = `${channel.escapeInvalidName(deviceName)}_${channel.escapeInvalidName(topic)}`;
+  return recordKey === ""
+    ? prefix
+    : `${prefix}_${channel.escapeInvalidName(recordKey)}`;
 };
 
-const listItem = Component.renderProp(ChannelListItem);
-
-const renderSelectChannel = Component.renderProp(
-  (p: Pick<PChannel.SelectSingleProps, "value" | "onChange">) => (
-    <PChannel.SelectSingle {...p} />
-  ),
-);
-
-const JSON_TYPE_ITEMS = (
-  <>
-    <Select.Item itemKey="number">Number</Select.Item>
-    <Select.Item itemKey="string">String</Select.Item>
-    <Select.Item itemKey="boolean">Boolean</Select.Item>
-  </>
-);
-
-const renderSelectJSONType = Component.renderProp(
-  (p: Omit<Select.SingleSimpleProps<string>, "children" | "resourceName">) => (
-    <Select.Simple<string> {...p} resourceName="JSON type">
-      {JSON_TYPE_ITEMS}
-    </Select.Simple>
-  ),
-);
-
-const ChannelDetails = ({ path }: Task.Views.DetailsProps<WriteChannel>) => {
-  const { channel: key, jsonType } = PForm.useFieldValue(path);
-  const query = primitive.isNonZero(key) ? { key } : null;
-  const { data: dataType } = PChannel.useResultDataType(query);
-  const isTimestamp = dataType != null && DataType.TIMESTAMP.equals(dataType);
-  // A string, JSON, or UUID channel always goes out as a string, and the time format
-  // alone encodes a timestamp channel, so neither has a JSON type.
-  const typed = dataType == null || (!isString(dataType) && !isTimestamp);
-  return (
-    <PForm.Sections className={CSS.B("kafka-details")}>
-      <PForm.Section title="Channel">
-        <PForm.Field path={path.channel} label="Channel" required>
-          {renderSelectChannel}
-        </PForm.Field>
-        {typed && (
-          <PForm.Field path={path.jsonType} label="JSON type" padHelpText={false}>
-            {renderSelectJSONType}
-          </PForm.Field>
-        )}
-        {isTimestamp && (
-          <Task.Payload.TimeFormatField path={path.timeFormat} label="Time format" />
-        )}
-      </PForm.Section>
-      {jsonType === "string" && typed && (
-        <Task.Payload.EnumMappingSection path={path.enumValues} valueFirst />
-      )}
-    </PForm.Sections>
-  );
-};
-
-const details = Component.renderProp(ChannelDetails);
-
-const ChannelTitle = ({ path }: Task.Views.DetailsProps<WriteChannel>) => {
-  const key = PForm.useFieldValue(path.channel);
-  return <Task.ChannelName channel={key} picked level="p" weight={500} color={10} />;
-};
-
-const detailsTitle = Component.renderProp(ChannelTitle);
-
-const createChannel = (channels: WriteChannel[], keyToCopy?: string): WriteChannel => {
-  const source = channels.find((c) => c.key === keyToCopy);
+/** Keys and names the command channels of a target, as deploying does. */
+const namingOf = (deviceName: string, target: WriteTarget): ICD.Write.ChannelNaming => {
+  const prefix = commandPrefix(deviceName, target);
   return {
-    ...(source != null ? { ...source, channel: 0 } : kafka.writeChannelZ.parse({})),
-    key: id.create(),
+    address: `${target.topic}#${target.recordKey}`,
+    name: (field) => ICD.Write.commandName(prefix, field),
   };
 };
 
-/** The channels are chosen in the form, so the device binds none. */
-const resolveNothing = () => null;
+/** @returns the targets of a task, keyed and named as deploying does. */
+const commandTargets = (
+  deviceName: string,
+  targets: WriteTarget[],
+): ICD.Write.CommandTarget[] =>
+  targets.map((t) => ({ ...t, naming: namingOf(deviceName, t) }));
 
-const Form: FC = () => (
-  <Task.Views.ListAndDetails<WriteChannel>
-    path={root.config.channels}
-    listItem={listItem}
-    details={details}
-    detailsTitle={detailsTitle}
-    createChannel={createChannel}
-    resolve={resolveNothing}
-  />
-);
-
-const getInitialValues: Task.GetInitialValues<WriteSchemas> = ({
-  deviceKey,
-  config,
-}) => {
-  const cfg = WRITE_SCHEMAS.config.parse(
-    config ?? {
-      record: { channelPointer: "/channel", timestampPointer: "/timestamp" },
-    },
-  );
-  if (deviceKey != null) cfg.device = deviceKey;
-  return { name: "Kafka write task", type: WRITE_TYPE, config: cfg };
-};
+/** Reads the targets of the other write tasks on a device. */
+const othersParams = (deviceName: string) => ({
+  config: WRITE_SCHEMAS.config,
+  targetsOf: ({ targets }: { targets: WriteTarget[] }) =>
+    commandTargets(deviceName, targets),
+});
 
 /**
- * A cleared pointer is omitted from the record instead of placed at "". A string,
- * JSON, or UUID channel goes out as a string, and a timestamp channel by its time
- * format, whatever JSON type the form holds. Disabled rows are left alone, so a
- * deleted channel on one cannot block the deploy.
+ * Each channel binding of an enabled target gets a command channel, which the device
+ * keeps for the next deploy.
  */
 const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
+  _,
+  task,
 ) => {
   const dev = await client.devices.retrieve({
     key: config.device,
-    schemas: SCHEMAS,
+    schemas: Device.SCHEMAS,
   });
-  const chs = await client.channels.retrieve(
-    config.channels
-      .filter((c) => !c.disabled)
-      .map((c) => c.channel)
-      .filter((k) => k !== 0),
-  );
-  const stringOnly = new Set(chs.filter((c) => isString(c.dataType)).map((c) => c.key));
-  const timestamps = new Set(
-    chs.filter((c) => DataType.TIMESTAMP.equals(c.dataType)).map((c) => c.key),
-  );
-  config.channels.forEach((c) => {
-    if (stringOnly.has(c.channel)) c.jsonType = "string";
-    if (timestamps.has(c.channel)) {
-      c.jsonType = "number";
-      c.enumValues = [];
-    }
-  });
-  if (config.record.channelPointer === "") delete config.record.channelPointer;
-  if (config.record.timestampPointer === "") delete config.record.timestampPointer;
+  const before = deep.copy(dev.properties);
+  try {
+    await ICD.Write.configureChannels(
+      client,
+      dev.properties.write,
+      commandTargets(dev.name, config.targets),
+      await ICD.Write.retrieveOthers(
+        client,
+        { type: WRITE_TYPE, task, device: dev.key },
+        othersParams(dev.name),
+      ),
+    );
+  } finally {
+    await PlatformDevice.setProperties(client, dev, before, Device.SCHEMAS);
+  }
   return [config, dev.rack];
+};
+
+const Properties = () => <Device.Select />;
+
+/** Stands in for the record key of a target whose records have no key. */
+const NO_KEY = "No key";
+
+const RECORD_KEY_INPUT_PROPS = { placeholder: NO_KEY } as const;
+
+/** A topic in the tree. It only groups the targets that produce to it. */
+const TopicItem = ({ name, ...props }: ICD.Write.GroupItemProps) => (
+  <Task.Views.TreeGroupItem {...props} label={<TopicLabel name={name} />} />
+);
+
+const TOPICS: ICD.Write.Groups<WriteTarget> = {
+  of: ({ topic }) => topic,
+  Item: TopicItem,
+};
+
+/** A target in the tree, named by its record key. */
+const TargetItem = (props: Tree.ItemRenderProps<string>) => {
+  const path = root.config.targets[props.itemKey];
+  const disabled = PForm.useFieldValue(path.disabled, { optional: true });
+  const recordKey = PForm.useFieldValue(path.recordKey, { optional: true });
+  const icdKey = PForm.useFieldValue(path.icd, { optional: true });
+  const message = PForm.useFieldValue(path.message.message, { optional: true });
+  if (disabled == null || recordKey == null || icdKey == null || message == null)
+    return null;
+  return (
+    <Task.Views.TreeGroupItem
+      {...props}
+      label={
+        <RecordLabel
+          recordKey={recordKey}
+          emptyLabel={NO_KEY}
+          icdKey={icdKey}
+          message={message}
+        />
+      }
+      off={disabled}
+    >
+      <ICD.MessageMark icdKey={icdKey} messages={[message]} written />
+      <Task.EnabledCheckbox path={path.disabled} />
+    </Task.Views.TreeGroupItem>
+  );
+};
+
+interface TargetDetailsProps {
+  path: deep.Path<WriteTarget>;
+  onAddField: () => void;
+}
+
+/** Where a target produces, and the format of its message. */
+const TargetDetails = ({ path, onAddField }: TargetDetailsProps) => {
+  const { set } = PForm.useContext();
+  const isPreview = Task.useIsPreview();
+  const target = PForm.useFieldValue(path);
+  const message = ICD.useMessage(target.icd, target.message.message);
+  const pick = ICD.Write.usePick();
+  const handleFormatChange = (icdKey: icd.Key, picked: icd.Message) =>
+    pick(icdKey, picked, (sent) =>
+      set(path, { ...target, icd: icdKey, message: sent }),
+    );
+  const handleAddressChange = () => set(path.message, ICD.Write.unbind(target.message));
+  return (
+    <Flex.Box y grow empty className={CSS.BE("details", "form")}>
+      <PForm.Sections>
+        <PForm.Section title="Produce">
+          <PForm.TextField
+            path={path.topic}
+            label="Topic"
+            padHelpText={false}
+            onChange={handleAddressChange}
+          />
+          <PForm.TextField
+            path={path.recordKey}
+            label="Record key"
+            padHelpText={false}
+            inputProps={RECORD_KEY_INPUT_PROPS}
+            onChange={handleAddressChange}
+          />
+        </PForm.Section>
+        <PForm.Section
+          title="Message"
+          actions={<ICD.AddField onClick={onAddField} disabled={message == null} />}
+        >
+          <ICD.MessageFormatField
+            icdKey={target.icd}
+            message={target.message.message}
+            onChange={handleFormatChange}
+            formats={payload.FORMATS}
+            preview={isPreview}
+          />
+          <ICD.MessageError message={message} written />
+          <ICD.Write.ChannelError path={path.message.bindings} message={message} />
+        </PForm.Section>
+      </PForm.Sections>
+    </Flex.Box>
+  );
+};
+
+const keyLabel = (recordKey: string): string => (recordKey === "" ? NO_KEY : recordKey);
+
+/** @returns the key that sent every record of shape, or "" for none or several. */
+const recordKeyOf = (shape: json.Shape | null): string =>
+  shape?.sources.length === 1 ? shape.sources[0] : "";
+
+const useAddTargetsModal = createDiscoverModal({
+  title: "Add targets",
+  hint: "Select the topics to write. Each one becomes a target.",
+  noun: "target",
+  verb: "Write",
+  whole: true,
+});
+
+/** The ICD message that a new target sends, with its bindings. */
+interface Sent {
+  icd: icd.Key;
+  message: icd.WriteMessage;
+}
+
+const duplicate = (target: WriteTarget): WriteTarget => ({
+  ...target,
+  key: id.create(),
+  message: ICD.Write.unbind(target.message),
+});
+
+interface TargetsProps {
+  device: Device.Device;
+  selected: string[];
+  onSelect: Dispatch<SetStateAction<string[]>>;
+  expanded: string[];
+  onExpand: Dispatch<SetStateAction<string[]>>;
+}
+
+/** The targets of the task as a tree of topics, beside the selected item's details. */
+const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProps) => {
+  const client = PSynnax.use();
+  const handleError = Status.useErrorHandler();
+  const formats = ICD.useFormats();
+  const targets = PForm.useFieldListUtils(root.config.targets);
+  const all = PForm.useFieldValue(root.config.targets);
+  const addDisabledReason = ICD.useAddDisabledReason(all);
+  const addTargets = useAddTargetsModal();
+  const treeRef = useRef<HTMLDivElement>(null);
+  const commandChannelsOf = ICD.Write.useCommandChannels();
+  const others = ICD.Write.useOthers(device.key, othersParams(device.name));
+  const specs = commandChannelsOf(
+    commandTargets(device.name, all),
+    device.properties.write,
+    others,
+  );
+  const plans = Task.useCommandChannelPlans(device.properties.write, specs);
+  const messageOf = (target: WriteTarget): ICD.Write.TargetMessage => {
+    const naming = namingOf(device.name, target);
+    return {
+      icd: target.icd,
+      message: target.message.message,
+      path: root.config.targets[target.key].message,
+      naming,
+    };
+  };
+  const { tree, handleSelect, contextMenu, renderItem, pane, currentGroup } =
+    ICD.Write.useTree<WriteTarget>({
+      path: root.config.targets,
+      messageOf,
+      plans,
+      groups: TOPICS,
+      TargetItem,
+      targetPane: (target, onAddField) => ({
+        path: root.config.targets[target.key],
+        title: (
+          <RecordLabel
+            recordKey={target.recordKey}
+            emptyLabel={NO_KEY}
+            icdKey={target.icd}
+            message={target.message.message}
+          />
+        ),
+        details: (
+          <TargetDetails
+            key={target.key}
+            path={root.config.targets[target.key]}
+            onAddField={onAddField}
+          />
+        ),
+      }),
+      duplicate,
+      selected,
+      onSelect,
+      expanded,
+      onExpand,
+    });
+
+  const add = async () => {
+    if (client == null) throw new DisconnectedError();
+    const held = targets.value();
+    const result = await addTargets({
+      device,
+      topic: currentGroup ?? "",
+      topics: held.map(({ topic }) => topic),
+      label: keyLabel,
+      formats,
+      home: ICD.mostRead(held),
+      addDisabledReason,
+    });
+    if (result == null || result.whole.length === 0) return;
+    const { whole, format } = result;
+    let sent: Sent[];
+    if (format != null) {
+      const message = await ICD.Write.send({ client, formats, ...format });
+      sent = whole.map(() => ({ icd: format.icd, message }));
+    } else {
+      const fresh = whole.filter(({ fit }) => fit == null);
+      const created = new Map<string, Sent>();
+      if (fresh.length > 0) {
+        const { icd: icdKey, messages } = await ICD.Write.addMessages({
+          client,
+          formats,
+          targets: held,
+          name: device.name,
+          messages: fresh.map(({ topic, shape }) => ({
+            name: topic,
+            fields: ICD.createFields(shape?.fields ?? []),
+          })),
+        });
+        fresh.forEach(({ topic }, i) =>
+          created.set(topic, { icd: icdKey, message: ICD.Write.create(messages[i]) }),
+        );
+      }
+      sent = [];
+      // One at a time, so each reuse of a message sees the edits of the last.
+      for (const { topic, shape, fit } of whole) {
+        if (fit != null) {
+          const fields = ICD.createFields(shape?.fields ?? []);
+          const message = await ICD.Write.reuse({ client, formats, fit, fields });
+          sent.push({ icd: fit.icd, message });
+          continue;
+        }
+        const write = created.get(topic);
+        if (write == null) throw new Error(`No message was made for ${topic}`);
+        sent.push(write);
+      }
+    }
+    const added = whole.map(({ topic, shape }, i) =>
+      kafka.writeTargetZ.parse({
+        topic,
+        recordKey: recordKeyOf(shape),
+        icd: sent[i].icd,
+        message: sent[i].message,
+      }),
+    );
+    targets.push(added);
+    onSelect([added[0].key]);
+    onExpand((prev) =>
+      unique.unique([...prev, ...ICD.Write.expandedOf(added, TOPICS)]),
+    );
+    treeRef.current?.focus();
+  };
+  // Adds run one at a time, so a second click cannot make a second ICD.
+  const addExclusive = useExclusiveCallback(add);
+  const handleAdd = () => handleError(addExclusive, "Failed to add targets");
+  const isPreview = Task.useIsPreview();
+
+  return (
+    <Task.Views.Panes
+      listTitle="Topics"
+      list={
+        <Task.Views.TreeList
+          {...tree}
+          ref={treeRef}
+          onSelect={handleSelect}
+          menu={contextMenu}
+          emptyMessage="No targets"
+          addLabel="Add targets"
+          onAdd={handleAdd}
+        >
+          {renderItem}
+        </Task.Views.TreeList>
+      }
+      detailsPath={pane?.path ?? null}
+      title={
+        pane?.title ??
+        (currentGroup == null ? null : <TopicLabel name={currentGroup} />)
+      }
+    >
+      {pane?.details ??
+        (currentGroup == null ? (
+          <Empty.Action
+            grow
+            message="No target selected"
+            action={isPreview ? undefined : "Add targets"}
+            onClick={handleAdd}
+          />
+        ) : (
+          <Empty.Action grow message="Select a record key of the topic" />
+        ))}
+    </Task.Views.Panes>
+  );
+};
+
+const Content = ({ device }: PlatformDevice.TaskFormContentProps<Device.Device>) => {
+  const targets = PForm.useFieldValue(root.config.targets);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [expanded, setExpanded] = useState<string[]>(() =>
+    ICD.Write.expandedOf(targets, TOPICS),
+  );
+  return (
+    <ICD.WithFormats icdKeys={targets.map(({ icd }) => icd)}>
+      <Targets
+        device={device}
+        selected={selected}
+        onSelect={setSelected}
+        expanded={expanded}
+        onExpand={setExpanded}
+      />
+    </ICD.WithFormats>
+  );
+};
+
+const Form = PlatformDevice.wrapTaskForm({
+  use: Device.use,
+  useConfigure: Device.useConnectModal,
+  useNoneSelected: Device.useNoneSelected,
+  Content,
+});
+
+const useRedeployTooltip = () => {
+  const targets = PForm.useFieldValue(root.config.targets);
+  return ICD.useRedeployTooltip(targets.map(({ icd }) => icd));
 };
 
 export const Write = Task.wrapForm({
@@ -298,17 +439,5 @@ export const Write = Task.wrapForm({
   deployConfigZ: deployWriteConfigZ,
   type: WRITE_TYPE,
   onConfigure,
+  useRedeployTooltip,
 });
-
-export const useCreateWrite = Task.createUseCreate({
-  getInitialValues,
-  deviceMake: MAKE,
-});
-
-export const WriteSelectable: Selector.Selectable = {
-  type: WRITE_TYPE,
-  title: "Kafka write task",
-  label: "Write",
-  icon: <Icon.Logo.Kafka />,
-  useOnSelect: useCreateWrite,
-};

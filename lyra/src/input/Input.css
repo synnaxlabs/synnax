@@ -126,6 +126,14 @@
         white-space: nowrap;
     }
 
+    /* A button in a slot, such as a color swatch, takes its own press. In a preview
+       or a disabled input, neither the input nor the button takes one. */
+    &:not(.lyra-btn--preview, .lyra--disabled)
+        :is(.lyra-input__start-content, .lyra-input__end-content)
+        .lyra-btn:not(.lyra-btn--preview) {
+        pointer-events: auto;
+    }
+
     .lyra-input__placeholder {
         position: absolute;
         padding-left: 1.5rem;
@@ -148,15 +156,6 @@
         & input::placeholder {
             color: var(--pluto-text-disabled);
         }
-    }
-
-    &.lyra-btn.lyra--shadow {
-        --pluto-bg: transparent;
-        --pluto-border-color: transparent;
-        --pluto-hover-bg: var(--pluto-fill-hover);
-        --pluto-active-bg: var(--pluto-fill-press);
-        --pluto-hover-border-color: var(--pluto-gray-l7);
-        --pluto-active-border-color: var(--pluto-gray-l8);
     }
 
     &.lyra-btn--text,
@@ -192,17 +191,33 @@
 
 /* A shadow cell's packed neighbors (drag handle, alias sync, copy) hide until the
    group is hovered or focused. The cell itself is excluded: its value always reads. */
-.lyra-input__container:has(> .lyra--shadow) {
-    & > *:not(.lyra--shadow) {
+.lyra-input__container:has(> .lyra-btn--shadow) {
+    & > *:not(.lyra-btn--shadow) {
         opacity: 0;
     }
 
-    &:is(:hover, :focus-within) > *:not(.lyra--shadow) {
+    &:is(:hover, :focus-within) > *:not(.lyra-btn--shadow) {
         opacity: 1;
     }
 
-    &:hover > .lyra--shadow:not(:focus-within) {
+    &:hover > .lyra-btn--shadow:not(:focus-within) {
         border-color: var(--pluto-hover-border-color);
         background: var(--pluto-hover-bg);
     }
+}
+
+/* The buttons in a text input read as one field. A flexible input's width is
+   fractional, so overlapping neighbor borders land on different device pixels and
+   draw a double line: each button after the first draws no left border instead. A
+   shadow input has no border at rest, so its buttons keep their own. */
+.lyra-flex.lyra-input__container.lyra--pack:not(:has(> .lyra-btn--shadow))
+    > .lyra-btn:not(:first-child) {
+    margin-left: 0;
+    border-left-width: 0;
+}
+
+/* A disabled button dims its text but keeps an enabled field's border. */
+.lyra-input__container:has(> .lyra-input:not(.lyra--disabled))
+    > .lyra-btn.lyra-btn--outlined.lyra--disabled:not(.lyra-input) {
+    --pluto-border-color: var(--pluto-gray-l7);
 }

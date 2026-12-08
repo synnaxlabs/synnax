@@ -11,17 +11,11 @@ import { createHash, randomBytes } from "node:crypto";
 
 import { and, desc, eq, inArray, isNull, max } from "drizzle-orm";
 
-import { type Reader, type Store } from "@/server/db/db";
-import {
-  type Activation,
-  activation,
-  event,
-  type License,
-  license,
-  organization,
-} from "@/server/db/schema";
-import { badRequest, forbidden, notFound } from "@/server/errors";
+import { type Reader, schema, type Store } from "@/server/db";
+import { badRequest, concealed, forbidden, notFound } from "@/server/errors";
 import { build } from "@/server/license/claims";
+import { changes, requireChannels } from "@/server/license/issue";
+import { desktopCap } from "@/server/license/limits";
 import { sign, type Signer } from "@/server/license/sign";
 import { ensurePersonal } from "@/server/organization";
 import { DESKTOP } from "@/server/usage";
@@ -30,8 +24,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** TERM_MS is how long a desktop license runs before it needs a renewal. */
 export const TERM_MS = 30 * DAY_MS;
-
-const CHANNEL_LIMIT = 50;
 
 export const mintSecret = (): string => randomBytes(32).toString("base64url");
 
@@ -54,23 +46,25 @@ export interface LinkArgs {
 export interface Linked {
   key: string;
   secret: string;
-  activation: Activation;
-  license: License;
+  activation: schema.Activation;
+  license: schema.License;
   /** previous is the user's last Desktop use before this login, or null for none. */
   previous: Date | null;
 }
 
 export interface Machine {
-  activation: Activation;
-  license: License;
+  activation: schema.Activation;
+  license: schema.License;
 }
 
 /** lastUse returns the newest Desktop use of an organization, or null for none. */
 const lastUse = async (db: Reader, org: string): Promise<Date | null> => {
   const [row] = await db
-    .select({ at: max(event.at) })
-    .from(event)
-    .where(and(eq(event.organization, org), inArray(event.kind, DESKTOP)));
+    .select({ at: max(schema.event.at) })
+    .from(schema.event)
+    .where(
+      and(eq(schema.event.organization, org), inArray(schema.event.kind, DESKTOP)),
+    );
   return row?.at ?? null;
 };
 
@@ -89,23 +83,24 @@ export const machinesFor = async (
   organization: string,
 ): Promise<Machine[]> =>
   await db
-    .select({ activation, license })
-    .from(activation)
-    .innerJoin(license, eq(activation.license, license.key))
+    .select({ activation: schema.activation, license: schema.license })
+    .from(schema.activation)
+    .innerJoin(schema.license, eq(schema.activation.license, schema.license.key))
     .where(
       and(
-        eq(license.organization, organization),
-        eq(license.edition, "desktop"),
-        isNull(activation.releasedAt),
+        eq(schema.license.organization, organization),
+        eq(schema.license.edition, "desktop"),
+        isNull(schema.activation.releasedAt),
       ),
     )
-    .orderBy(desc(activation.lastSeen));
+    .orderBy(desc(schema.activation.lastSeen));
 
 /**
  * link issues a desktop license for the user's personal organization, bound to one
- * machine, and returns its license key beside the secret that renews it. A machine that
- * logs in again replaces its earlier link, so it stays one entry. Nothing is stored
- * when signing fails.
+ * machine and with the channel cap of the organization, and returns its license key
+ * beside the secret that renews it. A machine that logs in again replaces its earlier
+ * link, so it stays one entry. Nothing is stored when signing fails.
+ * @throws {HTTPError} 500, as an unexpected failure does, when the user is banned.
  */
 export const link = async (
   store: Store,
@@ -116,23 +111,27 @@ export const link = async (
   const secret = mintSecret();
   const linked = await store.transact(async (tx) => {
     // Serializes a user's links, so a concurrent one sees this link and supersedes it.
-    await tx
-      .select({ key: organization.key })
-      .from(organization)
-      .where(eq(organization.key, org.key))
+    const [locked] = await tx
+      .select({
+        desktopChannels: schema.organization.desktopChannels,
+        bannedAt: schema.organization.bannedAt,
+      })
+      .from(schema.organization)
+      .where(eq(schema.organization.key, org.key))
       .for("update");
+    if (locked.bannedAt != null) throw concealed();
     const previous = await lastUse(tx, org.key);
     const machines = await machinesFor(tx, org.key);
     for (const old of superseded(machines, fingerprint)) {
       await tx
-        .update(activation)
+        .update(schema.activation)
         .set({ releasedAt: now, renewalSecretHash: null })
-        .where(eq(activation.key, old.activation.key));
+        .where(eq(schema.activation.key, old.activation.key));
       await tx
-        .update(license)
+        .update(schema.license)
         .set({ revokedAt: old.license.revokedAt ?? now })
-        .where(eq(license.key, old.license.key));
-      await tx.insert(event).values({
+        .where(eq(schema.license.key, old.license.key));
+      await tx.insert(schema.event).values({
         at: now,
         kind: "unlink",
         actor: userID,
@@ -143,13 +142,13 @@ export const link = async (
       });
     }
     const [lic] = await tx
-      .insert(license)
+      .insert(schema.license)
       .values({
         organization: org.key,
         edition: "desktop",
         term: "subscription",
         nodes: 1,
-        channels: CHANNEL_LIMIT,
+        channels: desktopCap(locked),
         label: machineName,
         expiresAt: expiryFrom(now),
         issuedBy: userID,
@@ -157,7 +156,7 @@ export const link = async (
       })
       .returning();
     const [act] = await tx
-      .insert(activation)
+      .insert(schema.activation)
       .values({
         license: lic.key,
         fingerprint,
@@ -167,7 +166,7 @@ export const link = async (
         lastSeen: now,
       })
       .returning();
-    await tx.insert(event).values({
+    await tx.insert(schema.event).values({
       at: now,
       kind: "link",
       actor: userID,
@@ -196,10 +195,10 @@ const LOGGED_OUT = "This machine was logged out. Log in again.";
  */
 export const resolve = async (store: Store, secret: string): Promise<Machine> => {
   const [row] = await store.query
-    .select({ activation, license })
-    .from(activation)
-    .innerJoin(license, eq(activation.license, license.key))
-    .where(eq(activation.renewalSecretHash, hashSecret(secret)));
+    .select({ activation: schema.activation, license: schema.license })
+    .from(schema.activation)
+    .innerJoin(schema.license, eq(schema.activation.license, schema.license.key))
+    .where(eq(schema.activation.renewalSecretHash, hashSecret(secret)));
   if (row == null) throw forbidden("This machine is not logged in", UNLINKED);
   if (row.activation.releasedAt != null || row.license.revokedAt != null)
     throw forbidden(LOGGED_OUT, UNLINKED);
@@ -213,7 +212,7 @@ export interface RenewArgs {
 
 export interface Renewed {
   key: string;
-  license: License;
+  license: schema.License;
   /** owner is the Clerk user ID of the user the machine is linked for. */
   owner: string;
   /** previous is the user's last Desktop use before this renewal, or null for none. */
@@ -221,9 +220,11 @@ export interface Renewed {
 }
 
 /**
- * renew slides the expiry of a machine's license and returns a fresh license key.
- * Throws a 403 with the code `unlinked` when the machine was unlinked after `resolve`
- * found it. Nothing is stored when signing fails.
+ * renew slides the expiry of a machine's license, gives it the channel cap of its
+ * organization, and returns a fresh license key. Throws a 403 with the code `unlinked`
+ * when the machine was unlinked after `resolve` found it, or when its owner is banned,
+ * so it logs out as an unlinked machine does.
+ * Nothing is stored when signing fails.
  */
 export const renew = async (
   store: Store,
@@ -233,24 +234,44 @@ export const renew = async (
   await store.transact(async (tx) => {
     // Serializes the user's Desktop use with their links, so one is the day's first.
     const [org] = await tx
-      .select({ owner: organization.ownerUserID })
-      .from(organization)
-      .where(eq(organization.key, row.license.organization))
+      .select({
+        owner: schema.organization.ownerUserID,
+        desktopChannels: schema.organization.desktopChannels,
+        bannedAt: schema.organization.bannedAt,
+      })
+      .from(schema.organization)
+      .where(eq(schema.organization.key, row.license.organization))
       .for("update");
     if (org?.owner == null)
       throw new Error(`desktop license ${row.license.key} has no personal owner`);
+    if (org.bannedAt != null) throw forbidden(LOGGED_OUT, UNLINKED);
     const previous = await lastUse(tx, row.license.organization);
+    const [held] = await tx
+      .select({ channels: schema.license.channels })
+      .from(schema.license)
+      .where(eq(schema.license.key, row.license.key));
     const [lic] = await tx
-      .update(license)
-      .set({ expiresAt: expiryFrom(now) })
-      .where(and(eq(license.key, row.license.key), isNull(license.revokedAt)))
+      .update(schema.license)
+      .set({ expiresAt: expiryFrom(now), channels: desktopCap(org) })
+      .where(
+        and(eq(schema.license.key, row.license.key), isNull(schema.license.revokedAt)),
+      )
       .returning();
     if (lic == null) throw forbidden(LOGGED_OUT, UNLINKED);
     await tx
-      .update(activation)
+      .update(schema.activation)
       .set({ lastSeen: now })
-      .where(eq(activation.key, row.activation.key));
-    await tx.insert(event).values({
+      .where(eq(schema.activation.key, row.activation.key));
+    if (held.channels !== lic.channels)
+      await tx.insert(schema.event).values({
+        at: now,
+        kind: "amend",
+        actor: row.activation.key,
+        organization: lic.organization,
+        license: lic.key,
+        detail: { channels: { from: held.channels, to: lic.channels } },
+      });
+    await tx.insert(schema.event).values({
       at: now,
       kind: "renew",
       actor: row.activation.key,
@@ -282,10 +303,10 @@ export const unlink = async (
   { activationKey, actor, now }: UnlinkArgs,
 ): Promise<void> => {
   const [row] = await store.query
-    .select({ activation, license })
-    .from(activation)
-    .innerJoin(license, eq(activation.license, license.key))
-    .where(eq(activation.key, activationKey));
+    .select({ activation: schema.activation, license: schema.license })
+    .from(schema.activation)
+    .innerJoin(schema.license, eq(schema.activation.license, schema.license.key))
+    .where(eq(schema.activation.key, activationKey));
   if (row == null) throw notFound("Activation");
   if (row.license.edition !== "desktop")
     throw badRequest("Only a Synnax Desktop machine can be logged out");
@@ -293,19 +314,19 @@ export const unlink = async (
     // Locks the personal organization first, as link and renew do, so no two Desktop
     // writes deadlock.
     await tx
-      .select({ key: organization.key })
-      .from(organization)
-      .where(eq(organization.key, row.license.organization))
+      .select({ key: schema.organization.key })
+      .from(schema.organization)
+      .where(eq(schema.organization.key, row.license.organization))
       .for("update");
     await tx
-      .update(activation)
+      .update(schema.activation)
       .set({ releasedAt: row.activation.releasedAt ?? now, renewalSecretHash: null })
-      .where(eq(activation.key, activationKey));
+      .where(eq(schema.activation.key, activationKey));
     await tx
-      .update(license)
+      .update(schema.license)
       .set({ revokedAt: row.license.revokedAt ?? now })
-      .where(eq(license.key, row.license.key));
-    await tx.insert(event).values({
+      .where(eq(schema.license.key, row.license.key));
+    await tx.insert(schema.event).values({
       at: now,
       kind: "unlink",
       actor,
@@ -316,3 +337,116 @@ export const unlink = async (
     });
   });
 };
+
+export interface SetChannelsArgs {
+  /** userID is the Clerk user ID of the user whose personal organization changes. */
+  userID: string;
+  /** channels is the cap, 0 for unlimited, or null for the default. */
+  channels: number | null;
+  actor: string;
+  now: Date;
+}
+
+/**
+ * setChannels sets the channel cap of a user's Desktop licenses and changes each
+ * license that is not revoked. Each machine gets the cap at its next renewal. Staff
+ * only.
+ * @throws {HTTPError} 400 when the cap is not a whole number from 0 to 2,147,483,647,
+ * and 404 when the user has no personal organization.
+ */
+export const setChannels = async (
+  store: Store,
+  { userID, channels, actor, now }: SetChannelsArgs,
+): Promise<void> => {
+  if (channels != null) requireChannels(channels);
+  await store.transact(async (tx) => {
+    // Locks the personal organization first, as link and renew do.
+    const [org] = await tx
+      .select()
+      .from(schema.organization)
+      .where(eq(schema.organization.ownerUserID, userID))
+      .for("update");
+    if (org == null) throw notFound("Personal organization");
+    if (org.desktopChannels !== channels) {
+      await tx
+        .update(schema.organization)
+        .set({ desktopChannels: channels })
+        .where(eq(schema.organization.key, org.key));
+      await tx.insert(schema.event).values({
+        at: now,
+        kind: "change_desktop_channels",
+        actor,
+        organization: org.key,
+        detail: { from: org.desktopChannels, to: channels },
+      });
+    }
+    const cap = desktopCap({ desktopChannels: channels });
+    const live = await tx
+      .select()
+      .from(schema.license)
+      .where(
+        and(
+          eq(schema.license.organization, org.key),
+          eq(schema.license.edition, "desktop"),
+          isNull(schema.license.revokedAt),
+        ),
+      );
+    for (const before of live) {
+      if (before.channels === cap) continue;
+      const [after] = await tx
+        .update(schema.license)
+        .set({ channels: cap })
+        .where(eq(schema.license.key, before.key))
+        .returning();
+      await tx.insert(schema.event).values({
+        at: now,
+        kind: "amend",
+        actor,
+        organization: org.key,
+        license: after.key,
+        detail: changes(before, after),
+      });
+    }
+  });
+};
+
+export interface SetBannedArgs {
+  /** userID is the Clerk user ID of the user to ban or unban. */
+  userID: string;
+  banned: boolean;
+  actor: string;
+  now: Date;
+}
+
+/**
+ * setBanned bans a user from Synnax Desktop, or lifts the ban. A banned user cannot log
+ * in, and their machines log out at their next renewal. The user is not told: the
+ * log-in fails as an outage does, and a renewal fails as it does for a machine logged
+ * out from the portal. Staff only.
+ * @throws {HTTPError} 404 when the user has no personal organization.
+ */
+export const setBanned = async (
+  store: Store,
+  { userID, banned, actor, now }: SetBannedArgs,
+): Promise<void> =>
+  await store.transact(async (tx) => {
+    // Locks the personal organization first, as link and renew do.
+    const [org] = await tx
+      .select()
+      .from(schema.organization)
+      .where(eq(schema.organization.ownerUserID, userID))
+      .for("update");
+    if (org == null) throw notFound("Personal organization");
+    if ((org.bannedAt != null) === banned) return;
+    await tx
+      .update(schema.organization)
+      .set({ bannedAt: banned ? now : null })
+      .where(eq(schema.organization.key, org.key));
+    await tx.insert(schema.event).values({
+      at: now,
+      kind: banned ? "ban" : "unban",
+      actor,
+      organization: org.key,
+      detail: {},
+    });
+  });

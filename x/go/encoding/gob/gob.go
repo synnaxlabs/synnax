@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package gob provides a codec that encodes values in the Go gob format.
 package gob
 
 import (
@@ -15,7 +16,6 @@ import (
 	"io"
 
 	"github.com/synnaxlabs/x/encoding"
-	"github.com/synnaxlabs/x/errors"
 )
 
 // Codec is a gob implementation of encoding.Codec.
@@ -29,8 +29,7 @@ func (c *codec) Decode(data []byte, value any) error {
 
 func (*codec) DecodeStream(r io.Reader, value any) error {
 	if err := gob.NewDecoder(r).Decode(value); err != nil {
-		data, ioErr := io.ReadAll(r)
-		return encoding.SugarDecodingError(data, value, errors.Combine(err, ioErr))
+		return encoding.SugarDecodingError(value, err)
 	}
 	return nil
 }
