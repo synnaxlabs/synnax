@@ -106,6 +106,7 @@ var _ = Describe("TypeScript Formatter", func() {
 		var out []format.Result
 
 		BeforeAll(func(ctx SpecContext) {
+			ShouldNotLeakGoroutines()
 			if _, err := exec.LookPath("node"); err != nil {
 				Skip("node not on PATH")
 			}
