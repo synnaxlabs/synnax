@@ -10,20 +10,27 @@
 package writer_test
 
 import (
+	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	xtestutil "github.com/synnaxlabs/x/testutil"
 )
@@ -351,5 +358,90 @@ func benchTakeover(b *testing.B, channels int, contended bool) {
 		if err := w.Close(); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+// BenchmarkRelayDelay times each write of a stored channel on the pointer log of an OS
+// file system, from the call to Write until a streamer gets the frame. The writer syncs
+// every auto commit, so each op measures what a sync adds to the live path. A write
+// starts each period after the last, or once the streamer gets the last frame when the
+// period is zero.
+func BenchmarkRelayDelay(b *testing.B) {
+	for _, period := range []time.Duration{0, 25 * time.Millisecond} {
+		b.Run(fmt.Sprintf("period=%s", period), func(b *testing.B) {
+			benchRelayDelay(b, period)
+		})
+	}
+}
+
+func benchRelayDelay(b *testing.B, period time.Duration) {
+	b.Helper()
+	gomega.RegisterTestingT(b)
+	layer := storagetestutil.OpenLayer(b.Context(), storage.LayerConfig{
+		InMemory:          new(false),
+		Dirname:           b.TempDir(),
+		Version:           "0.0.0",
+		PointerLogEnabled: new(true),
+	})
+	b.Cleanup(func() {
+		if err := layer.Close(); err != nil {
+			b.Error(err)
+		}
+	})
+	dist := testutil.OpenNode(
+		b.Context(),
+		distribution.LayerConfig{Storage: layer.Layer},
+	)
+	b.Cleanup(func() {
+		if err := dist.Close(); err != nil {
+			b.Error(err)
+		}
+	})
+	idx := xtestutil.MustSucceed(dist.CreateChannels(b.Context(), []channel.Channel{{
+		Name:     "time",
+		DataType: telem.TimestampT,
+		IsIndex:  true,
+	}}))[0]
+	data := xtestutil.MustSucceed(dist.CreateChannels(b.Context(), []channel.Channel{{
+		Name:       "data",
+		DataType:   telem.Int64T,
+		LocalIndex: idx.LocalKey,
+	}}))[0]
+	keys := channel.Keys{idx.Key(), data.Key()}
+	streamer := xtestutil.MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
+		Keys:        keys,
+		SendOpenAck: new(true),
+	}))
+	_, out := confluencetestutil.Attach(streamer, 1)
+	sCtx, cancel := signal.WithCancel(b.Context())
+	streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+	closer := signal.NewHardShutdown(sCtx, cancel)
+	<-out.Outlet()
+	w := xtestutil.MustSucceed(dist.Framer.OpenWriter(b.Context(), writer.Config{
+		Keys:                     keys,
+		Start:                    10 * telem.SecondTS,
+		ControlSubject:           testSubject,
+		AutoIndexPersistInterval: writer.AlwaysIndexPersistOnAutoCommit,
+	}))
+	delays := make([]time.Duration, 0, b.N)
+	b.ResetTimer()
+	next := time.Now()
+	for i := range b.N {
+		time.Sleep(time.Until(next))
+		start := time.Now()
+		next = start.Add(period)
+		fr := storedFrame(keys, telem.TimeStamp(i+10)*telem.SecondTS)
+		if authorized, err := w.Write(fr); err != nil || !authorized {
+			b.Fatalf("write failed: authorized=%v, err=%v", authorized, err)
+		}
+		<-out.Outlet()
+		delays = append(delays, time.Since(start))
+	}
+	b.StopTimer()
+	slices.Sort(delays)
+	b.ReportMetric(float64(delays[len(delays)/2].Microseconds()), "p50-µs")
+	b.ReportMetric(float64(delays[len(delays)*99/100].Microseconds()), "p99-µs")
+	if err := errors.Join(w.Close(), closer.Close()); err != nil {
+		b.Fatal(err)
 	}
 }

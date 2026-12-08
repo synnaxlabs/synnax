@@ -10,6 +10,7 @@
 package writer_test
 
 import (
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -194,6 +195,59 @@ var _ = Describe("Session", func() {
 		)
 
 		It(
+			"Should send an auto commit write to streamers before its sync",
+			func(ctx SpecContext) {
+				gated := syncGatedFS{
+					FS:      xfs.NewMem(),
+					held:    &atomic.Bool{},
+					release: make(chan struct{}),
+				}
+				logDB := MustOpen(cesium.Open(
+					ctx,
+					"db",
+					cesium.WithFS(gated),
+					cesium.WithPointerLog(),
+				))
+				StartRun(logDB.Run)
+				Expect(logDB.CreateChannel(
+					ctx,
+					cesium.Channel{
+						Key:      uint32(idxA),
+						IsIndex:  true,
+						DataType: telem.TimestampT,
+					},
+					cesium.Channel{
+						Key:      uint32(dataA),
+						Index:    uint32(idxA),
+						DataType: telem.Int64T,
+					},
+				)).To(Succeed())
+				writes := confluence.NewStream[relay.Response](1)
+				logSvc := MustSucceed(writer.NewService(writer.ServiceConfig{
+					TS:                logDB,
+					Writes:            writes,
+					RelayStopped:      make(chan struct{}),
+					Clock:             clock,
+					PointerLogEnabled: new(true),
+				}))
+				w := MustSucceed(logSvc.Open(ctx, writer.Config{
+					Keys:                     keysA,
+					Start:                    10 * telem.SecondTS,
+					AutoIndexPersistInterval: writer.AlwaysIndexPersistOnAutoCommit,
+					ControlSubject:           testSubject,
+				}))
+				// The first write of a stretch waits for the log.
+				write(w, 10)
+				Eventually(writes.Outlet()).Should(Receive())
+				gated.held.Store(true)
+				write(w, 11)
+				Eventually(writes.Outlet()).Should(Receive())
+				close(gated.release)
+				Expect(w.Close()).To(Succeed())
+			},
+		)
+
+		It(
 			"Should commit the earlier index groups when an auto commit meets a "+
 				"failure in a later group",
 			func(ctx SpecContext) {
@@ -302,3 +356,38 @@ var _ = Describe("Session", func() {
 		)
 	})
 })
+
+// syncGatedFS holds each file sync until release closes, once held is set.
+type syncGatedFS struct {
+	xfs.FS
+	held    *atomic.Bool
+	release chan struct{}
+}
+
+func (g syncGatedFS) Open(name string, flag int) (xfs.File, error) {
+	f, err := g.FS.Open(name, flag)
+	if err != nil {
+		return nil, err
+	}
+	return syncGatedFile{File: f, fs: g}, nil
+}
+
+func (g syncGatedFS) Sub(name string) (xfs.FS, error) {
+	sub, err := g.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	return syncGatedFS{FS: sub, held: g.held, release: g.release}, nil
+}
+
+type syncGatedFile struct {
+	xfs.File
+	fs syncGatedFS
+}
+
+func (f syncGatedFile) Sync() error {
+	if f.fs.held.Load() {
+		<-f.fs.release
+	}
+	return f.File.Sync()
+}

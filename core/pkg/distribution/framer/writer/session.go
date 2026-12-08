@@ -220,11 +220,6 @@ func (s *session) write(
 		}
 		refused = refused || clockRefused
 	}
-	if s.autoCommit {
-		if err = s.maybeSync(); err != nil {
-			return false, err
-		}
-	}
 	// The writes that lost control to this one send first. The leased virtual channels
 	// wait here, and each clock waited before its call.
 	if _, err = s.gates.drain(ctx, nil); err != nil {
@@ -232,7 +227,16 @@ func (s *session) write(
 	}
 	refused = refused || leasedRefused || len(s.gates.dropped) > 0
 	s.writeRefused = s.writeRefused || refused
-	return !refused, s.relay(ctx, st, leased)
+	if err = s.relay(ctx, st, leased); err != nil {
+		return false, err
+	}
+	// Streamers get the frame before the sync, so a sync does not delay them.
+	if s.autoCommit {
+		if err = s.maybeSync(); err != nil {
+			return false, err
+		}
+	}
+	return !refused, nil
 }
 
 // split returns the series of fr that Cesium stores and those of the leased virtual
