@@ -79,7 +79,7 @@ func eachVector(name string, check func(fields []string)) int {
 
 var _ = Describe("Database", func() {
 	var db *tz.Database
-	BeforeEach(func() { db = MustSucceed(tz.Open()) })
+	BeforeEach(func() { db = tz.Open() })
 
 	Describe("Load", func() {
 		It("Should load a zone by its exact name", func() {
@@ -141,7 +141,7 @@ var _ = Describe("Database", func() {
 
 	Describe("Open", func() {
 		It("Should let two databases load zones at the same time", func() {
-			other := MustSucceed(tz.Open())
+			other := tz.Open()
 			done := make(chan *time.Location)
 			go func() {
 				defer GinkgoRecover()
@@ -155,7 +155,7 @@ var _ = Describe("Database", func() {
 		})
 
 		It("Should keep the loaded locations of each database apart", func() {
-			other := MustSucceed(tz.Open())
+			other := tz.Open()
 			Expect(db.Load("UTC")).
 				ToNot(BeIdenticalTo(MustSucceed(other.Load("UTC"))))
 		})
