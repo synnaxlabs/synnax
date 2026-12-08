@@ -43,7 +43,7 @@ message Input {
   string source = 3;
   string pem = 4;
   string private_key_pem = 5;
-  string certificate_path = 6;
+  string path = 6;
   optional string private_key_file = 7;
   optional service.certificate.pb.Details details = 8;
   uint32 rack = 9;

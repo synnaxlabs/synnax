@@ -466,6 +466,63 @@ var _ = Describe("Plugin", func() {
 						error = 3
 						@pb legacy_numbers
 					}`, "VARIANT_SUCCESS = 0;", "VARIANT_ERROR = 3;"),
+				Entry("a string enum that skips its reserved numbers", `Variant enum {
+						success = "success"
+						error = "error"
+						@pb legacy_numbers
+						@pb reserved 1
+						@removed pending "v1_drop_pending_statuses"
+					}`, "reserved 1;", "VARIANT_SUCCESS = 0;", "VARIANT_ERROR = 2;"),
+			)
+
+			DescribeTable("Should fail @pb reserved on an enum with its own numbers",
+				func(enum string) {
+					req := MustGenerateRequest(`
+					@go output "core/pkg/service/status"
+					@pb
+
+					`+enum+`
+
+					Status struct {
+						variant Variant
+					}
+				`, "test", loader)
+					Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+						"@pb reserved on an enum needs @pb legacy_numbers and string " +
+							"members",
+					)))
+				},
+				Entry("an enum with no legacy numbers", `Variant enum {
+						success = "success"
+						@pb reserved 2
+					}`),
+				Entry("an int enum", `Variant enum {
+						success = 0
+						@pb legacy_numbers
+						@pb reserved 2
+					}`),
+			)
+
+			It("Should fail a legacy string enum that removes an unreserved member",
+				func() {
+					req := MustGenerateRequest(`
+					@go output "core/pkg/service/status"
+					@pb
+
+					Variant enum {
+						success = "success"
+						@pb legacy_numbers
+						@removed error "v1_drop_error_statuses"
+					}
+
+					Status struct {
+						variant Variant
+					}
+				`, "test", loader)
+					Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+						"removes 1 members but reserves 0 protobuf numbers",
+					)))
+				},
 			)
 
 			It("Should keep an enum's own unspecified first member at zero", func() {

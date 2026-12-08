@@ -109,7 +109,7 @@ describe("Version.Update", () => {
     setStatus(createStatus("1.5.1"));
     await waitFor(() => expect(callsOf(ipc, "updater_check")).toHaveLength(2));
     await act(async () => fail());
-    expect(await screen.findByText("Version 1.5.1 available")).toBeTruthy();
+    expect(await screen.findByText("Version v1.5.1 available")).toBeTruthy();
     expect(screen.queryByText("Failed to update Console")).toBeNull();
   });
 
@@ -129,7 +129,7 @@ describe("Version.Update", () => {
     fireEvent.click(await screen.findByRole("button", UPDATE));
     expect(await screen.findByText("Failed to update Console")).toBeTruthy();
     setStatus(createStatus("1.5.1"));
-    expect(await screen.findByText("Version 1.5.1 available")).toBeTruthy();
+    expect(await screen.findByText("Version v1.5.1 available")).toBeTruthy();
     expect(screen.queryByText("Failed to update Console")).toBeNull();
   });
 });

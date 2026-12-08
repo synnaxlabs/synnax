@@ -49,7 +49,7 @@ func (c *core) load(s *Snapshot) error {
 				pointers: slices.Clone(seg.Pointers),
 				span:     sp,
 			}}
-			c.segments[seg.ID] = st
+			c.addSegment(st)
 			cs.segs = append(cs.segs, st)
 		}
 		cs.respan()

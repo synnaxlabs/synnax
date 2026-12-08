@@ -126,7 +126,7 @@ var _ = Describe("Cutover", func() {
 		_, ok := s.Connection.Security.Variant.(server.SignSecurity)
 		Expect(ok).To(BeTrue())
 		Expect(secured(s).Policy).To(Equal(server.SecurityPolicyBasic256))
-		Expect(secured(s).ServerTrust.Variant).To(Equal(server.FirstUseServerTrust{}))
+		Expect(secured(s).ServerTrust.Variant).To(Equal(server.FirstUseTrust{}))
 	})
 
 	It("Should give a secured connection with no policy Basic256Sha256", func(
@@ -142,7 +142,7 @@ var _ = Describe("Cutover", func() {
 		Expect(ok).To(BeTrue())
 		Expect(secured(s).Policy).To(Equal(server.SecurityPolicyBasic256Sha256))
 		Expect(secured(s).ServerTrust.Variant).
-			To(Equal(server.ValidationDisabledServerTrust{}))
+			To(Equal(server.ValidationDisabledTrust{}))
 	})
 
 	It("Should pin the stored server certificate", func(ctx SpecContext) {
@@ -153,7 +153,7 @@ var _ = Describe("Cutover", func() {
 			"security_policy":    "Basic256Sha256",
 			"server_certificate": pem,
 		})
-		pinned, ok := secured(s).ServerTrust.Variant.(server.PinnedServerTrust)
+		pinned, ok := secured(s).ServerTrust.Variant.(server.PinnedTrust)
 		Expect(ok).To(BeTrue())
 		var c certificate.Certificate
 		Expect(e.certs.NewRetrieve().
@@ -173,7 +173,7 @@ var _ = Describe("Cutover", func() {
 			"server_certificate": "-----BEGIN CERTIFICATE-----\nAAAA\n" +
 				"-----END CERTIFICATE-----\n",
 		})
-		Expect(secured(s).ServerTrust.Variant).To(Equal(server.FirstUseServerTrust{}))
+		Expect(secured(s).ServerTrust.Variant).To(Equal(server.FirstUseTrust{}))
 		Expect(e.certs.NewRetrieve().Count(ctx, e.db)).To(BeZero())
 	})
 
@@ -196,7 +196,7 @@ var _ = Describe("Cutover", func() {
 			Exec(ctx, e.db)).To(Succeed())
 		file, ok := c.Variant.(certificate.FileCertificate)
 		Expect(ok).To(BeTrue())
-		Expect(file.CertificatePath).To(Equal("/pki/own/certs/client.der"))
+		Expect(file.Path).To(Equal("/pki/own/certs/client.der"))
 		Expect(file.PrivateKeyFile).ToNot(BeNil())
 	})
 

@@ -55,16 +55,14 @@ func (f noNextLogFS) Open(name string, flag int) (xfs.File, error) {
 	return f.FS.Open(name, flag)
 }
 
-// fillLog creates the index clock and commits one synced sample of it at a time until a
-// write to log 1 ends past past, or, when past is 0, until the log refuses a commit. It
-// returns the error of the refused commit.
-func fillLog(
+// openClock creates the index clock and opens a writer of it. The commit it returns
+// writes the sample at second, commits it, and syncs it, which takes one block of the
+// log.
+func openClock(
 	ctx context.Context,
 	db *cesium.DB,
 	clock cesium.ChannelKey,
-	end *atomic.Int64,
-	past int64,
-) error {
+) (*cesium.Writer, func(second telem.TimeStamp) error) {
 	GinkgoHelper()
 	Expect(db.CreateChannel(ctx, cesium.Channel{
 		Key:      clock,
@@ -76,22 +74,49 @@ func fillLog(
 		Clock:    clock,
 		Start:    telem.SecondTS,
 	}))
-	var err error
-	for second := telem.TimeStamp(1); past == 0 || end.Load() <= past; second++ {
-		if _, _, err = w.Write(ctx, telem.UnaryFrame(
+	return w, func(second telem.TimeStamp) error {
+		if _, _, err := w.Write(ctx, telem.UnaryFrame(
 			clock,
 			telem.NewSeriesSecondsTSV(second),
 		), nil); err != nil {
+			return err
+		}
+		if _, _, err := w.Commit(ctx, nil); err != nil {
+			return err
+		}
+		return w.Sync()
+	}
+}
+
+// fillLog creates the index clock and commits one synced sample of it at a time until
+// done reports true or the log refuses a commit. It returns the error of done or of the
+// refused commit.
+func fillLog(
+	ctx context.Context,
+	db *cesium.DB,
+	clock cesium.ChannelKey,
+	done func() (bool, error),
+) error {
+	GinkgoHelper()
+	w, commit := openClock(ctx, db, clock)
+	var (
+		full bool
+		err  error
+	)
+	for second := telem.TimeStamp(1); ; second++ {
+		if full, err = done(); full || err != nil {
 			break
 		}
-		if _, _, err = w.Commit(ctx, nil); err != nil {
-			break
-		}
-		if err = w.Sync(); err != nil {
+		if err = commit(second); err != nil {
 			break
 		}
 	}
 	return errors.Join(err, w.Close())
+}
+
+// endsPast reports whether a write to log 1 ended past n.
+func endsPast(end *atomic.Int64, n int64) func() (bool, error) {
+	return func() (bool, error) { return end.Load() > n, nil }
 }
 
 var _ = Describe("Check: the next log of a recovery past three quarters of a small log",
@@ -143,8 +168,10 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 			"Should keep the Restart in a full log, whose last two blocks only marks "+
 				"and the Restart may take",
 			func(ctx SpecContext) {
-				disk, db, end, stop := opened(ctx)
-				Expect(fillLog(ctx, db, 1, end, 0)).To(full)
+				disk, db, _, stop := opened(ctx)
+				Expect(fillLog(ctx, db, 1, func() (bool, error) {
+					return false, nil
+				})).To(full)
 				// The commits stop at the delete reserve, which deletes then fill.
 				channels := make([]cesium.Channel, 400)
 				for i := range channels {
@@ -171,7 +198,7 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 			func(ctx SpecContext) {
 				disk, db, end, stop := opened(ctx)
 				Expect(
-					fillLog(ctx, db, 1, end, size/4*3+32*log.BlockSize),
+					fillLog(ctx, db, 1, endsPast(end, size/4*3+32*log.BlockSize)),
 				).To(Succeed())
 				image := MustSucceed(disk.Crash(fault.CrashConfig{}))
 				Expect(errors.Join(stop(), db.Close())).To(Succeed())

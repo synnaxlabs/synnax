@@ -23,26 +23,18 @@ import (
 type Reads struct {
 	ins      alamos.Instrumentation
 	ch       channel.Channel
-	src      domain.Source
 	resolver *offsetResolver
 }
 
-// NewReads returns the Reads of ch, whose cursors src opens.
-func NewReads(
-	ins alamos.Instrumentation,
-	ch channel.Channel,
-	src domain.Source,
-) *Reads {
-	return &Reads{
-		ins:      ins,
-		ch:       ch,
-		src:      src,
-		resolver: newOffsetResolver(ch.DataType, ins),
-	}
+// NewReads returns the Reads of ch.
+func NewReads(ins alamos.Instrumentation, ch channel.Channel) *Reads {
+	return &Reads{ins: ins, ch: ch, resolver: newOffsetResolver(ch.DataType, ins)}
 }
 
-// OpenIterator opens an iterator over the channel, which takes its stamps from idx.
+// OpenIterator opens an iterator over the channel, whose cursors src opens, and which
+// takes its stamps from idx.
 func (r *Reads) OpenIterator(
+	src domain.Source,
 	idx *index.Domain,
 	cfgs ...IteratorConfig,
 ) (*Iterator, error) {
@@ -50,5 +42,5 @@ func (r *Reads) OpenIterator(
 	if err != nil {
 		return nil, err
 	}
-	return newIterator(r.ins, r.ch, r.src, idx, r.resolver, cfg), nil
+	return newIterator(r.ins, r.ch, src, idx, r.resolver, cfg), nil
 }

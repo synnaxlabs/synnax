@@ -38,7 +38,7 @@ export const SIFT: Server = {
   name: CONNECTION,
   fill: async (session, modal) => {
     const { page } = session;
-    await session.click(modal.getByPlaceholder("grpc-api.siftstack.com:443").first());
+    await session.click(modal.getByLabel(/^URI/).first());
     await session.type(SIFT_URI);
     await session.hold(400);
     await session.click(modal.getByText("Select a secret", { exact: true }).first(), {
