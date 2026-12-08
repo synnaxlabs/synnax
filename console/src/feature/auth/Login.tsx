@@ -17,6 +17,7 @@ import {
   InvalidCredentialsError,
   InvalidTokenError,
   MissingCredentialsError,
+  PasswordExistsError,
   RepeatedUsernameError,
   SessionEndedError,
   user,
@@ -93,10 +94,9 @@ const refused = (error: unknown): boolean =>
 const refusalMessage = (error: unknown): string => {
   if (RepeatedUsernameError.matches(error))
     return "This username is taken. Choose another one.";
-  const message = errors.fromUnknown(error).message;
-  if (ValidationError.matches(error) && message.includes("already has a password"))
+  if (PasswordExistsError.matches(error))
     return "This user already has a password. Log in with it instead.";
-  return message;
+  return errors.fromUnknown(error).message;
 };
 
 const FAILURE_MESSAGES: Record<Core.Purpose, string> = {

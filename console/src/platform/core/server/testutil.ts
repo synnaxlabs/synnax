@@ -225,7 +225,10 @@ export const serveOIDC = async ({
       if (passwordSet && path.endsWith("/redeem-password"))
         return {
           status: 400,
-          body: { type: "sy.validation", data: "user:ada already has a password" },
+          body: {
+            type: "sy.auth.password_exists",
+            data: "user:ada: password already exists",
+          },
         };
       const token = redeem.cookie === true ? "" : "sys_invited";
       return { body: { token, session: SESSION, user: USER } };
