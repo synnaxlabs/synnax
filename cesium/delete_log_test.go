@@ -1172,15 +1172,10 @@ var _ = Describe("Delete on the pointer log", func() {
 			}()
 			Eventually(fs.waiting).Should(Receive())
 			MustSucceed2(w.Write(ctx, frame(14, 15, 16), nil))
-			// The write goes on with the stretch that the session at 10 kept, so its
-			// commit starts right after 13 s.
 			Expect(w.Commit(ctx, nil)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("reaches the claim of a delete")),
-				matchHeld(data, telem.TimeRange{
-					Start: 13*telem.SecondTS + 1,
-					End:   15 * telem.SecondTS,
-				}),
+				matchHeld(data, span(14, 15)),
 			))
 			fs.unhold()
 			Eventually(deleted).Should(Receive(BeNil()))

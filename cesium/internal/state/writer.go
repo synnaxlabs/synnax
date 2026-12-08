@@ -143,8 +143,6 @@ type Writer struct {
 	// stretch is the alignment number of the writer's last commit, or zero before its
 	// first.
 	stretch uint32
-	// kept is the stretch that the Close of w keeps for its clock, or a zero Stretch.
-	kept Stretch
 }
 
 // call queues r for the owner and waits for its error.
@@ -1002,7 +1000,10 @@ func (s *State) Switch(generation uint64) error {
 	return s.enqueue(&switchRequest{generation: generation})
 }
 
-type closeRequest struct{ w *Writer }
+type closeRequest struct {
+	w    *Writer
+	kept Stretch
+}
 
 func (r *closeRequest) fail(err error) { r.w.done <- err }
 
@@ -1014,8 +1015,9 @@ func (r *closeRequest) run(s *State) {
 	for _, seg := range r.w.held {
 		seg.holder = nil
 	}
-	if r.w.kept.Number != 0 {
-		s.core.stretches[r.w.cfg.Clock] = r.w.kept
+	if o, ok := s.core.stretches[r.w.cfg.Clock]; r.kept.Number != 0 &&
+		(!ok || r.kept.Last > o.Last) {
+		s.core.stretches[r.w.cfg.Clock] = r.kept
 	}
 	clear(r.w.held)
 	clear(r.w.claims)
@@ -1050,14 +1052,46 @@ func (r *continueRequest) fail(err error) { r.w.done <- err }
 
 func (r *continueRequest) run(s *State) {
 	r.stretch = s.core.stretches[r.w.cfg.Clock]
-	r.continues = r.stretch.continues(r.first)
 	delete(s.core.stretches, r.w.cfg.Clock)
+	gap := r.stretch.Last + 1
+	r.continues = r.stretch.continues(r.first) && s.free(r.w, gap, r.first-1)
+	if r.continues {
+		for _, c := range r.w.claims {
+			c.start = min(c.start, gap)
+		}
+	}
 	r.w.done <- nil
 }
 
+// free returns true when no stored pointer of a key of w, and no claim of another
+// writer or of a delete on it, reaches [first, last].
+func (s *State) free(w *Writer, first, last telem.TimeStamp) bool {
+	if first > last {
+		return true
+	}
+	for key := range w.claims {
+		ch := s.core.channels[key]
+		if ch == nil {
+			continue
+		}
+		if _, ok := ch.overlaps(first, last, false); ok {
+			return false
+		}
+		for _, o := range ch.claims {
+			if o.w != w && o.reaches(first, last) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // Continue returns the stretch that the clock of w kept, or a zero Stretch, and true
-// when a session whose first stamp is first goes on with it. The clock then keeps no
-// stretch until a Keep, so only the session right after a clean one goes on.
+// when a session whose first stamp is first goes on with it: first comes within 3 steps
+// after its last stamp, and no stored pointer of a key of w, and no claim of another
+// writer or of a delete, lies between them. The claims of w then start right after that
+// last stamp. The clock keeps no stretch until the next CloseKeeping, so only the
+// session right after a clean one goes on.
 func (w *Writer) Continue(first telem.TimeStamp) (Stretch, bool, error) {
 	r := &continueRequest{w: w, first: first}
 	if err := w.call(r); err != nil {
@@ -1066,25 +1100,17 @@ func (w *Writer) Continue(first telem.TimeStamp) (Stretch, bool, error) {
 	return r.stretch, r.continues, nil
 }
 
-type keepRequest struct {
-	w       *Writer
-	stretch Stretch
-}
-
-func (r *keepRequest) fail(err error) { r.w.done <- err }
-
-func (r *keepRequest) run(*State) {
-	r.w.kept = r.stretch
-	r.w.done <- nil
-}
-
-// Keep makes the Close of w keep s as the stretch of its clock, for a later session to
-// go on with. Call it only when every alignment of s that w gave out is committed.
-func (w *Writer) Keep(s Stretch) error { return w.call(&keepRequest{w: w, stretch: s}) }
-
 // Close releases the claims of w and the open segments it holds, which a later writer
 // may take over. Call it once the last entry of w is durable.
 func (w *Writer) Close() error { return w.call(&closeRequest{w: w}) }
+
+// CloseKeeping closes w as Close does, and keeps s as the stretch of its clock for a
+// later session to go on with, unless the clock keeps a stretch whose last stamp is not
+// before that of s. Call it only when every alignment of s that w gave out is
+// committed.
+func (w *Writer) CloseKeeping(s Stretch) error {
+	return w.call(&closeRequest{w: w, kept: s})
+}
 
 type claimedRequest struct {
 	snap    *Snapshot

@@ -982,15 +982,11 @@ func (w *logWriter) close() error {
 		return nil
 	}
 	err := w.sync(context.Background())
+	var kept state.Stretch
 	if err == nil && w.samples == 0 {
-		err = w.st.Keep(state.Stretch{
-			Number: w.number,
-			Next:   w.next,
-			Last:   w.last,
-			Step:   w.step,
-		})
+		kept = state.Stretch{Number: w.number, Next: w.next, Last: w.last, Step: w.step}
 	}
-	err = errors.Join(err, w.st.Close(), w.closeFiles())
+	err = errors.Join(err, w.st.CloseKeeping(kept), w.closeFiles())
 	// A Delete of a key that w claims waits for this close.
 	w.e.askDelete()
 	return err
