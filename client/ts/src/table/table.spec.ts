@@ -395,7 +395,10 @@ describe("Table", () => {
             cells: [{ key: "x", config: mkText() }],
           }),
         ]);
-        expect(inverse).toEqual([table.removeRow({ key: "n" })]);
+        expect(inverse).toEqual([
+          table.removeRow({ key: "n" }),
+          table.removeCol({ key: "n-0000" }),
+        ]);
       });
 
       test("setCell inverse restores the previous cell value", () => {
@@ -467,6 +470,38 @@ describe("Table", () => {
           row("n-0000", 36, { a: mkText() }),
           row("n-0001", 36, { b: mkText() }),
         ]);
+      });
+
+      test("undo of addRow on an empty table removes the bootstrapped columns", () => {
+        const original = emptyState();
+        const { next, inverse } = table.reduceAll(original, [
+          table.addRow({
+            index: 0,
+            key: "n",
+            size: 36,
+            cells: [
+              { key: "a", config: mkText() },
+              { key: "b", config: mkText() },
+            ],
+          }),
+        ]);
+        expect(table.reduceAll(next, inverse).next).toEqual(original);
+      });
+
+      test("undo of addCol on an empty table removes the bootstrapped rows", () => {
+        const original = emptyState();
+        const { next, inverse } = table.reduceAll(original, [
+          table.addCol({
+            index: 0,
+            key: "n",
+            size: 72,
+            cells: [
+              { key: "a", config: mkText() },
+              { key: "b", config: mkText() },
+            ],
+          }),
+        ]);
+        expect(table.reduceAll(next, inverse).next).toEqual(original);
       });
     });
 

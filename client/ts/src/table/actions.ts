@@ -128,9 +128,13 @@ const handlers: Handlers = {
             : state.columns.length,
         )
       : payload.cells;
+    const bootstrapped: string[] = [];
     if (state.columns.length === 0 && cells.length > 0)
-      for (let i = 0; i < cells.length; i++)
-        state.columns.push(baseCol(deriveKey(payload.key, i)));
+      for (let i = 0; i < cells.length; i++) {
+        const key = deriveKey(payload.key, i);
+        state.columns.push(baseCol(key));
+        bootstrapped.push(key);
+      }
     const index = Math.min(payload.index, state.rows.length);
     state.rows.splice(index, 0, {
       key: payload.key,
@@ -138,8 +142,11 @@ const handlers: Handlers = {
       cells: [...cells],
     });
     return {
-      inverse: [removeRow({ key: payload.key })],
-      targets: [payload.key, ...keysOf(cells)],
+      inverse: [
+        removeRow({ key: payload.key }),
+        ...bootstrapped.map((key) => removeCol({ key })),
+      ],
+      targets: [payload.key, ...bootstrapped, ...keysOf(cells)],
     };
   },
 
@@ -161,9 +168,13 @@ const handlers: Handlers = {
           state.rows.length === 0 && state.columns.length === 0 ? 1 : state.rows.length,
         )
       : payload.cells;
+    const bootstrapped: string[] = [];
     if (state.rows.length === 0 && cells.length > 0)
-      for (let i = 0; i < cells.length; i++)
-        state.rows.push(baseRow(deriveKey(payload.key, i)));
+      for (let i = 0; i < cells.length; i++) {
+        const key = deriveKey(payload.key, i);
+        state.rows.push(baseRow(key));
+        bootstrapped.push(key);
+      }
     const idx = Math.min(payload.index, state.columns.length);
     state.columns.splice(idx, 0, {
       key: payload.key,
@@ -175,8 +186,11 @@ const handlers: Handlers = {
       row.cells.splice(Math.min(idx, row.cells.length), 0, cell);
     });
     return {
-      inverse: [removeCol({ key: payload.key })],
-      targets: [payload.key, ...keysOf(added)],
+      inverse: [
+        removeCol({ key: payload.key }),
+        ...bootstrapped.map((key) => removeRow({ key })),
+      ],
+      targets: [payload.key, ...bootstrapped, ...keysOf(added)],
     };
   },
 
