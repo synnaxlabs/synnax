@@ -143,18 +143,21 @@ class TestTLS:
         assert self._fix((host, port), **creds) == "set SYNNAX_CLIENT_INSECURE=true."
         ca_cert = tmp_path / "ca.crt"
         trustme.CA().cert_pem.write_to_path(str(ca_cert))
-        monkeypatch.setenv("SYNNAX_CA_CERT", str(ca_cert))
+        monkeypatch.setenv("SYNNAX_CLIENT_CA_CERT", str(ca_cert))
         assert self._fix((host, port), **creds) == (
-            "set SYNNAX_CLIENT_INSECURE=true and unset SYNNAX_CA_CERT."
+            "set SYNNAX_CLIENT_INSECURE=true and unset SYNNAX_CLIENT_CA_CERT."
         )
+        monkeypatch.delenv("SYNNAX_CLIENT_CA_CERT")
         monkeypatch.delenv("SYNNAX_CLIENT_INSECURE")
+        monkeypatch.setenv("SYNNAX_CA_CERT", str(ca_cert))
+        with pytest.warns(DeprecationWarning, match="SYNNAX_CA_CERT"):
+            fix = self._fix((host, port), **creds)
+        assert fix == "set SYNNAX_CLIENT_INSECURE=true."
+        monkeypatch.delenv("SYNNAX_CA_CERT")
         monkeypatch.setenv("SYNNAX_SECURE", "true")
         with pytest.warns(DeprecationWarning, match="secure and SYNNAX_SECURE"):
             fix = self._fix((host, port), **creds)
-        assert fix == (
-            "set SYNNAX_CLIENT_INSECURE=true in place of SYNNAX_SECURE and unset "
-            "SYNNAX_CA_CERT."
-        )
+        assert fix == "set SYNNAX_CLIENT_INSECURE=true in place of SYNNAX_SECURE."
 
     def test_saved_login(
         self,
