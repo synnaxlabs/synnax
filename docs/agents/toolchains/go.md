@@ -290,15 +290,14 @@ package, move its logic into a package that `main` imports.
 
 ### Rule 10: Every suite wires goroutine leak detection
 
-Every `*_suite_test.go` must call one of the two leak checkers from
-`github.com/synnaxlabs/x/testutil`:
+Every `*_suite_test.go` must call the leak checkers from
+`github.com/synnaxlabs/x/testutil`. The `goroutineleak` linter enforces both:
 
 - `var _ = ShouldNotLeakGoroutinesPerSpec()` at file scope (bottom of the file, after
-  `RunSpecs`) — the default. Snapshots goroutines before each spec and asserts none leak
-  after, catching leaks with per-spec precision.
-- `ShouldNotLeakGoroutines()` called inside `BeforeSuite` — only when the suite needs a
-  single suite-wide snapshot (e.g. shared expensive setup whose goroutines shouldn't
-  count as steady-state per spec).
+  `RunSpecs`). Snapshots goroutines before each spec and asserts none leak after,
+  catching leaks with per-spec precision.
+- `ShouldNotLeakGoroutines()` as the first statement of every `BeforeSuite` and
+  `BeforeAll`, so the snapshot is taken before the node creates its fixtures.
 
 ```go
 func TestChannel(t *testing.T) {

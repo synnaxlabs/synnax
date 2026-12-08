@@ -19,7 +19,7 @@ real-time performance.
   - Alongside the stack: **transport** (concrete gRPC/HTTP bindings), **server**
     (multiplexes both protocols on one port), **security** (TLS/cert provider).
 - **Cesium** (`/cesium/`, Go) — embedded time-series DB: columnar storage, domain-based
-  indexing, transactional writers with conflict detection, streaming iterators. Built
+  indexing, transactional writers with conflict detection, time-ordered iterators. Built
   for >1kHz sensor data at microsecond precision.
 - **Freighter** (`/freighter/`, multi-language) — protocol-agnostic transport: unary +
   streaming over gRPC/HTTP/WebSockets, middleware, consistent across Go/TS/Python/C++.
@@ -50,7 +50,7 @@ lower, never the reverse.
   `oracle` uses only `x` + `alamos`.
 - **TS**: `x` → `alamos` → `freighter` → `client` → `pluto` → `console`. `lyra` depends
   only on `x` and feeds `pluto`, `console`, and `site/docs`. `drift` depends only on
-  `x`; `arc` is consumed by `pluto` and `console`.
+  `x`; `arc` is consumed by `pluto` and the sites.
 - **Python**: `x` → `alamos` → `freighter` → `client` (synnax) → `integration`.
 - **C++**: `x` → `freighter` → `client` → `driver`.
 
@@ -373,7 +373,8 @@ library or build our own**
 
 ## Data flow
 
-- Ingestion: Hardware → Driver → Server → Cesium → Distribution → Clients.
+- Ingestion: Hardware → Driver → Core framer → Cesium (history) and relay (live) →
+  Clients.
 - Control: Client → Server (validation) → Distribution → Driver → Hardware.
 
 ## Development guidelines

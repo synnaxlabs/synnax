@@ -111,7 +111,7 @@ Main window only, 250ms debounce. Every slice is declared in exactly one scope i
 | `global`    | account, core, color, shortcut, theme               |
 | `core`      | fileBrowser, project, range, status                 |
 | `project`   | drift                                               |
-| `window`    | arc, line_plot, log, nav, panels, schematic, table  |
+| `window`    | arc, lineplot, log, nav, panels, schematic, table   |
 | `transient` | analytics, haul, icd, link, persist — never written |
 
 `Persist.open` throws when a slice is in none of them, so a new slice forces a decision
