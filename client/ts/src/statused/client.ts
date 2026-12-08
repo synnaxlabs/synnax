@@ -254,15 +254,14 @@ export class Client<
     opts: query.WriteOptions = {},
   ): Promise<(S & { status?: St }) | (S & { status?: St })[]> {
     const { spec } = this;
-    const { store: statuses } = this.cfg.statuses;
     const isSingle = !Array.isArray(records);
     const normalized = array.toArray(records).map((r) => spec.recordZ.parse(r));
     const rollbacks = [this.store.set(normalized.map(spec.strip))];
     const recordsZ = spec.recordZ.array();
-    // A status streamed during the request is newer than the reply.
+    // The Core leaves the status out of the reply and streams it.
     const commit = async (dispatchKey?: string) =>
-      await statuses.track(async (since) => {
-        const res = await query.optimistic({
+      (
+        await query.optimistic({
           rollbacks,
           onOptimistic: opts.onOptimistic,
           commit: async () =>
@@ -275,12 +274,8 @@ export class Client<
               }),
               z.object({ [spec.records]: recordsZ }),
             ),
-        });
-        res[spec.records].forEach(({ status: st }) => {
-          if (st != null) statuses.ingest(st, { since });
-        });
-        return res[spec.records];
-      });
+        })
+      )[spec.records];
     const created =
       spec.createUnkeyed === true
         ? await commit()

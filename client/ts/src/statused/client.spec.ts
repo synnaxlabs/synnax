@@ -33,20 +33,24 @@ describe("statused.Client", async () => {
     });
 
   describe("create", () => {
-    it("should put the status of a keyed create into the status table", async () => {
+    it("should leave the status of a keyed create to a later retrieve", async () => {
       const port = await createPort();
-      expect(port.status).toBeDefined();
-      expect(client.statuses.ownedBy(serial.port.resourceID(port.key))).toEqual(
-        port.status,
-      );
+      expect(port.status).toBeUndefined();
+      const retrieved = await client.serial.ports.retrieve({
+        key: port.key,
+        includeStatus: true,
+      });
+      expect(retrieved.status?.owner).toEqual(serial.port.resourceID(port.key));
     });
 
-    it("should put the status of an unkeyed create into the status table", async () => {
+    it("should leave the status of an unkeyed create to a later retrieve", async () => {
       const server = await createServer();
-      expect(server.status).toBeDefined();
-      expect(client.statuses.ownedBy(http.server.resourceID(server.key))).toEqual(
-        server.status,
-      );
+      expect(server.status).toBeUndefined();
+      const retrieved = await client.http.servers.retrieve({
+        key: server.key,
+        includeStatus: true,
+      });
+      expect(retrieved.status?.owner).toEqual(http.server.resourceID(server.key));
     });
   });
 
