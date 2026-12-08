@@ -1869,21 +1869,19 @@ TEST_F(ForwarderSpoolTest, KeepsTheOrderOfAnOutageReplayThatFailsAfterAChange) {
 }
 
 /// @brief a forwarder that has lost the Core, with counts of its open callbacks.
-struct Reach {
+struct Reconnect {
     std::shared_ptr<GatedFactory> server = std::make_shared<GatedFactory>();
-    std::shared_ptr<std::atomic<int>> reaches = std::make_shared<std::atomic<int>>(0);
     std::shared_ptr<std::atomic<int>> opens = std::make_shared<std::atomic<int>>(0);
     std::shared_ptr<std::atomic<int>> closes = std::make_shared<std::atomic<int>>(0);
     std::unique_ptr<Forwarder> forwarder;
 
-    Reach(const std::shared_ptr<spool::Spool> &spool, SegmentHeader header) {
+    Reconnect(const std::shared_ptr<spool::Spool> &spool, SegmentHeader header) {
         this->server->lose();
         this->forwarder = std::make_unique<Forwarder>(
             this->server,
             synnax::framer::WriterConfig{.channels = {1}},
             ForwarderConfig{
                 .forward_interval = x::telem::TimeSpan(0),
-                .on_reach = [r = this->reaches] { ++*r; },
                 .on_open = [o = this->opens] { ++*o; },
                 .on_close = [c = this->closes] { ++*c; },
                 .breaker = {.base_interval = x::telem::HOUR},
@@ -1912,13 +1910,13 @@ struct Reach {
     }
 };
 
-/// @brief it should report that it reached the Core at the open of an outage with no
-/// authority change, before its replay ends.
-TEST_F(ForwarderSpoolTest, ReachesTheCoreAtTheOpenOfAnOutageWithNoChange) {
-    Reach r(this->spool, segment_header());
+/// @brief it should report that it opened with the newest authorities at the open of
+/// an outage with no authority change, before its replay ends.
+TEST_F(ForwarderSpoolTest, OpensAtOnceAfterAnOutageWithNoChange) {
+    Reconnect r(this->spool, segment_header());
     x::defer::defer release([&r] { r.server->allow(1000); });
     r.reconnect(false);
-    ASSERT_EVENTUALLY_EQ(r.reaches->load(), 1);
+    ASSERT_EVENTUALLY_EQ(r.opens->load(), 1);
     ASSERT_EQ(r.server->written.load(), 0);
     r.server->allow(1000);
     ASSERT_EVENTUALLY_EQ(r.server->written.load(), 2);
@@ -1926,18 +1924,15 @@ TEST_F(ForwarderSpoolTest, ReachesTheCoreAtTheOpenOfAnOutageWithNoChange) {
 }
 
 /// @brief it should report that it opened with the newest authorities only once the
-/// replay sends the last change of an outage, and not report a reach before it.
+/// replay sends the last change of an outage.
 TEST_F(ForwarderSpoolTest, WaitsForTheChangesOfAnOutageBeforeTheNextGate) {
-    Reach r(this->spool, segment_header());
+    Reconnect r(this->spool, segment_header());
     x::defer::defer release([&r] { r.server->allow(1000); });
     r.reconnect(true);
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    ASSERT_EQ(r.reaches->load(), 0);
     ASSERT_EQ(r.opens->load(), 0);
     r.server->allow(1000);
     ASSERT_EVENTUALLY_EQ(r.server->written.load(), 2);
     ASSERT_EVENTUALLY_EQ(r.opens->load(), 1);
-    ASSERT_EQ(r.reaches->load(), 0);
     ASSERT_NIL(r.forwarder->close());
 }
 
