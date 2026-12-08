@@ -214,13 +214,13 @@ x::errors::Error Drainer::flush(
 }
 
 x::errors::Error Drainer::drain(const std::uint64_t key) {
-    auto [reader, err] = this->cfg.spool->open_reader(key);
+    auto [reader, err] = this->cfg.spool->open_shared_reader(key);
+    // A running task claimed the segment after the drainer listed it.
+    if (err.matches(HELD)) return x::errors::NIL;
     if (err) {
         if (!is_bad(err)) return err;
         return this->cfg.spool->set_aside(key, err);
     }
-    // A running task claimed the segment before the open.
-    if (this->cfg.spool->is_held(key)) return x::errors::NIL;
     if (reader->header.cluster.is_nil()) {
         reader.reset();
         return this->cfg.spool->set_aside(
