@@ -71,6 +71,7 @@ cc_library(
         "//x/cpp/lib",
         "//x/cpp/loop",
         "//x/cpp/spatial",
+        "//x/cpp/strings",
         "//x/cpp/thread/rt",
         "@nlohmann_json//:json",
     ],
@@ -126,6 +127,7 @@ cc_test(
     tags = ["requires-core"],
     deps = [
         ":store",
+        "//client/cpp/ni/chassis",
         "//client/cpp/ni/device",
         "//client/cpp/testutil",
         "//driver/ni",

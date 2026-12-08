@@ -24,6 +24,7 @@
 #include "absl/log/log_sink_registry.h"
 #include "gtest/gtest.h"
 
+#include "client/cpp/ni/chassis/chassis.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/json/json.h"
@@ -62,10 +63,16 @@ public:
     struct Resource {
         std::string serial;
         std::string product;
+        bool is_chassis = false;
+        /// @brief the link the resource connects to. Empty for none.
+        std::string connects_to;
+        /// @brief the link the resource provides. Empty for none.
+        std::string provides;
     };
 
 private:
     std::size_t next = 0;
+    std::size_t next_expert = 0;
 
     [[nodiscard]] const Resource &at(NISysCfgResourceHandle handle) const {
         return this->resources[reinterpret_cast<std::uintptr_t>(handle) - 1];
@@ -80,6 +87,22 @@ public:
     std::optional<std::size_t> fail_after;
     /// @brief the serial number of a resource whose IsSimulated read fails.
     std::optional<std::string> unreadable_serial;
+    /// @brief the experts that each session lists.
+    std::vector<std::string> experts = {"daqmx", "nisyscfg", "network"};
+    /// @brief whether the last session opened forces a property refresh.
+    std::optional<NISysCfgBool> refresh;
+    /// @brief the expert names that the last search asked.
+    std::string searched_experts;
+    /// @brief each property read, as the serial number of its resource and the
+    /// property.
+    std::vector<std::pair<std::string, NISysCfgResourceProperty>> reads;
+
+    /// @brief returns how many times the property of the resource with the serial
+    /// number was read.
+    [[nodiscard]] std::size_t
+    reads_of(const std::string &serial, const NISysCfgResourceProperty property) const {
+        return std::ranges::count(this->reads, std::pair{serial, property});
+    }
 
     explicit FakeAPI(std::vector<Resource> resources):
         resources(std::move(resources)) {}
@@ -89,12 +112,30 @@ public:
         const char *,
         const char *,
         NISysCfgLocale,
-        NISysCfgBool,
+        const NISysCfgBool refresh,
         const unsigned int timeout_ms,
-        NISysCfgEnumExpertHandle *,
+        NISysCfgEnumExpertHandle *experts,
         NISysCfgSessionHandle *
     ) override {
+        this->refresh = refresh;
         this->session_timeout_ms = timeout_ms;
+        if (experts != nullptr) {
+            this->next_expert = 0;
+            *experts = reinterpret_cast<NISysCfgEnumExpertHandle>(1);
+        }
+        return NISysCfg_OK;
+    }
+
+    NISYSCFGCFUNC NextExpertInfo(
+        NISysCfgEnumExpertHandle,
+        char name[],
+        char display_name[],
+        char version[]
+    ) override {
+        if (this->next_expert == this->experts.size()) return NISysCfg_EndOfEnum;
+        std::strcpy(name, this->experts[this->next_expert++].c_str());
+        display_name[0] = '\0';
+        version[0] = '\0';
         return NISysCfg_OK;
     }
 
@@ -113,9 +154,10 @@ public:
         NISysCfgSessionHandle,
         NISysCfgFilterMode,
         NISysCfgFilterHandle,
-        const char *,
+        const char *experts,
         NISysCfgEnumResourceHandle *
     ) override {
+        this->searched_experts = experts == nullptr ? "" : experts;
         this->next = 0;
         // As NI System Configuration does, a search that finds nothing ends at once.
         if (this->resources.empty()) return NISysCfg_EndOfEnum;
@@ -140,14 +182,28 @@ public:
         void *value
     ) override {
         const auto &res = this->at(handle);
+        this->reads.emplace_back(res.serial, property);
         if (property == NISysCfgResourcePropertyIsSimulated &&
             this->unreadable_serial == res.serial)
             return NISysCfg_PropDoesNotExist;
+        const auto link = [&](const std::string &name) {
+            if (name.empty()) return NISysCfg_PropDoesNotExist;
+            std::strcpy(static_cast<char *>(value), name.c_str());
+            return NISysCfg_OK;
+        };
         switch (property) {
             case NISysCfgResourcePropertyIsSimulated:
-            case NISysCfgResourcePropertyIsChassis:
                 *static_cast<NISysCfgBool *>(value) = NISysCfgBoolFalse;
                 return NISysCfg_OK;
+            case NISysCfgResourcePropertyIsChassis:
+                *static_cast<NISysCfgBool *>(value) = res.is_chassis
+                                                        ? NISysCfgBoolTrue
+                                                        : NISysCfgBoolFalse;
+                return NISysCfg_OK;
+            case NISysCfgResourcePropertyConnectsToLinkName:
+                return link(res.connects_to);
+            case NISysCfgResourcePropertyProvidesLinkName:
+                return link(res.provides);
             case NISysCfgResourcePropertySerialNumber:
                 std::strcpy(static_cast<char *>(value), res.serial.c_str());
                 return NISysCfg_OK;
@@ -329,6 +385,65 @@ TEST(ScannerTest, testLogsIgnoredDeviceOnce) {
     EXPECT_EQ(devices[0].serial, serial);
     EXPECT_EQ(sink.count("skipping cRIO-9040 (" + crio_a + ")"), 1);
     EXPECT_EQ(sink.count("skipping cRIO-9045 (" + crio_b + ")"), 1);
+}
+
+/// @brief it should open the session without a forced property refresh, which reads
+/// each property from the hardware again.
+TEST(ScannerTest, testOpensSessionWithoutForcedRefresh) {
+    auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+        {unique_serial(), "NI 9485"},
+    });
+    CoreScanner s(api);
+    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    EXPECT_EQ(api->refresh, NISysCfgBoolFalse);
+}
+
+/// @brief it should search every expert except the one that reports only the host.
+TEST(ScannerTest, testSkipsHostExpert) {
+    auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+        {unique_serial(), "NI 9485"},
+    });
+    CoreScanner s(api);
+    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    EXPECT_EQ(api->searched_experts, "daqmx,network");
+}
+
+/// @brief it should read the link a chassis provides and the link a module connects
+/// to, and no other link, then put the module under its chassis.
+TEST(ScannerTest, testReadsOneLinkPerResource) {
+    const auto chassis = unique_serial();
+    const auto module = unique_serial();
+    auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+        {chassis, "NI cDAQ-9185", true, "", "link"},
+        {module, "NI 9211", false, "link", ""},
+    });
+    CoreScanner s(api);
+    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    EXPECT_EQ(api->reads_of(chassis, NISysCfgResourcePropertyProvidesLinkName), 1);
+    EXPECT_EQ(api->reads_of(chassis, NISysCfgResourcePropertyConnectsToLinkName), 0);
+    EXPECT_EQ(api->reads_of(module, NISysCfgResourcePropertyConnectsToLinkName), 1);
+    EXPECT_EQ(api->reads_of(module, NISysCfgResourcePropertyProvidesLinkName), 0);
+    const auto stored = ASSERT_NIL_P(
+        s.client->ni.chassis.retrieve(synnax::ni::chassis::Where{.rack = s.rack.key})
+    );
+    ASSERT_EQ(stored.size(), 1);
+    const auto devices = s.devices();
+    ASSERT_EQ(devices.size(), 1);
+    EXPECT_EQ(devices[0].chassis, stored[0].key);
+}
+
+/// @brief it should read no chassis or link property of a resource that the model
+/// filter ignores.
+TEST(ScannerTest, testReadsNoLinksOfIgnoredModels) {
+    const auto crio = unique_serial();
+    auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+        {crio, "NI cRIO-9041", true, "", "link"},
+    });
+    CoreScanner s(api);
+    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    EXPECT_EQ(api->reads_of(crio, NISysCfgResourcePropertyIsChassis), 0);
+    EXPECT_EQ(api->reads_of(crio, NISysCfgResourcePropertyProvidesLinkName), 0);
+    EXPECT_EQ(api->reads_of(crio, NISysCfgResourcePropertyConnectsToLinkName), 0);
 }
 
 /// @brief it should open the session with a timeout of 1 second at a scan rate of
