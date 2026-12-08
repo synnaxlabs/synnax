@@ -891,6 +891,7 @@ class Forwarder {
                     }
                     std::lock_guard lock(this->mu);
                     this->drops.uncontrolled += frames;
+                    this->dropped_total = this->drops.total();
                 }
                 unconfirmed = 0;
                 frames = 0;

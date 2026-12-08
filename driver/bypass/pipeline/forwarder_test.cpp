@@ -2213,6 +2213,7 @@ TEST_F(ForwarderSpoolTest, ResumesAReplayAfterItsLastCommit) {
 TEST_F(ForwarderSpoolTest, CountsAnUncontrolledReplayCommitAsDropped) {
     const auto server = std::make_shared<GatedFactory>();
     server->uncontrolled = true;
+    const auto warnings = std::make_shared<Warnings>();
     Forwarder forwarder(
         server,
         {.channels = {1}},
@@ -2220,6 +2221,7 @@ TEST_F(ForwarderSpoolTest, CountsAnUncontrolledReplayCommitAsDropped) {
          .forward_interval = x::telem::TimeSpan(0),
          .forward_size = 2 * FRAME_SIZE,
          .commit_interval = x::telem::TimeSpan(0),
+         .warn = record(warnings),
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = segment_header()}
@@ -2231,6 +2233,10 @@ TEST_F(ForwarderSpoolTest, CountsAnUncontrolledReplayCommitAsDropped) {
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
     server->allow(1000);
     ASSERT_EVENTUALLY_EQ(server->written.load(), frames);
+    // The running task status shows the drops before the stop.
+    ASSERT_EVENTUALLY_TRUE(std::ranges::any_of(warnings->snapshot(), [](const auto &w) {
+        return w.first == "Dropped frames";
+    }));
     ASSERT_NIL(forwarder.close());
     const auto dropped = forwarder.dropped();
     EXPECT_GT(dropped.uncontrolled, 0);
