@@ -397,31 +397,34 @@ private:
             x::telem::SECOND
         );
         std::size_t late_ticks = 0;
+        // DAQmx flags a write and its wait as late when a tick passed with no write,
+        // and still applies the values. So only a write right after the last tick
+        // shows that the loop missed one.
+        bool after_tick = false;
         while (true) {
+            bool back_to_back = false;
             {
                 std::unique_lock lock(this->mu);
+                back_to_back = after_tick && this->pending;
                 this->cv.wait(lock, [this] { return this->pending || this->stopping; });
                 if (!this->pending) break;
                 std::ranges::copy(this->buf, this->active.begin());
                 this->pending = false;
             }
-            bool missed = false;
+            bool flagged = false;
             auto err = this->hw_writer->write(this->active);
             if (err.matches(daqmx::WRITE_LATE)) {
-                missed = true;
+                flagged = true;
                 err = x::errors::NIL;
-                std::lock_guard lock(this->mu);
-                // The next tick writes the values again, unless newer ones replace
-                // them.
-                if (!this->stopping) this->pending = true;
-            } else if (!err)
-                std::ranges::copy(this->active, this->written.begin());
+            }
             if (!err) {
+                std::ranges::copy(this->active, this->written.begin());
                 auto [wait_late, wait_err] = this->hw_writer->wait(timeout);
-                missed = missed || wait_late;
+                flagged = flagged || wait_late;
                 err = std::move(wait_err);
             }
-            if (missed && late_ticks++ == 0) {
+            after_tick = !err;
+            if (flagged && back_to_back && late_ticks++ == 0) {
                 {
                     std::lock_guard lock(this->mu);
                     this->late = true;

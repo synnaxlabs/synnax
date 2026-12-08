@@ -42,8 +42,10 @@ Base::wait_for_clock(const x::telem::TimeSpan timeout) {
         timeout.seconds(),
         &late
     );
+    // A write that came after its tick also fails the wait that follows it.
     if (err.matches(ni::daqmx::MISSED_SAMPLE_CLOCK) ||
-        err.matches(ni::daqmx::MISSED_SAMPLE_CLOCKS))
+        err.matches(ni::daqmx::MISSED_SAMPLE_CLOCKS) ||
+        err.matches(ni::daqmx::WRITE_LATE))
         return {true, x::errors::NIL};
     return {late != 0, err};
 }
