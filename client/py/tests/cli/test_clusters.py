@@ -231,8 +231,10 @@ class TestLogin:
         """Should save an API key in place of the password it logged in with."""
         host, port, username, password = login_info
         before = {k.key for k in client.auth.api_keys.retrieve()}
-        assert connect.log_in(
-            Scripted(host, port, username, password, "y").prompt, clusters
+        user = Scripted(host, port, username, password, "y")
+        assert connect.log_in(user.prompt, clusters)
+        assert user.out.getvalue().endswith(
+            "\n\nfrom synnax import Synnax\nclient = Synnax()\n\n"
         )
         saved = clusters.get()
         assert saved is not None

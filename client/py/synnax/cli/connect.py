@@ -151,6 +151,5 @@ _SUCCESSFUL_LOGIN = """Saved an API key. You can now use the Synnax Client
 without having to log in. To connect the cluster in a Python shell, use the following:
 
 from synnax import Synnax
-from synnax.synnax import plaintext_reply
 client = Synnax()
 """
