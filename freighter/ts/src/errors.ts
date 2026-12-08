@@ -10,33 +10,34 @@
 import { errors, url } from "@synnaxlabs/x";
 
 /** Base class for all freighter-specific errors */
-export class FreighterError extends errors.createTyped("freighter") {}
+export class FreighterError extends /* @__PURE__ */ errors.createTyped("freighter") {}
 
 /** Error thrown when reaching the end of a file or stream */
-export class EOF extends FreighterError.sub("eof") {
+export class EOF extends /* @__PURE__ */ FreighterError.sub("eof") {
   constructor() {
     super("EOF");
   }
 }
 
 /** Error thrown when attempting to operate on a closed stream */
-export class StreamClosed extends FreighterError.sub("stream_closed") {
+export class StreamClosed extends /* @__PURE__ */ FreighterError.sub("stream_closed") {
   constructor() {
     super("StreamClosed");
   }
 }
 
 /** Error thrown when a stream holds more unread messages than its limit allows. */
-export class ReceiveOverflow extends FreighterError.sub("receive_overflow") {}
+export class ReceiveOverflow
+  extends /* @__PURE__ */ FreighterError.sub("receive_overflow") {}
 
 /** Thrown when a target sends no response within the timeout. */
-export class Timeout extends FreighterError.sub("timeout") {}
+export class Timeout extends /* @__PURE__ */ FreighterError.sub("timeout") {}
 
 /**
  * Thrown when the target stops while it handles a request. The request may or may not
  * have taken effect, so it is not safe to resend it.
  */
-export class Interrupted extends FreighterError.sub("interrupted") {}
+export class Interrupted extends /* @__PURE__ */ FreighterError.sub("interrupted") {}
 
 /** Arguments for constructing an Unreachable error */
 export interface UnreachableParams {
@@ -52,7 +53,7 @@ export interface UnreachableParams {
 }
 
 /** Thrown when a network target is unreachable. */
-export class Unreachable extends FreighterError.sub("unreachable") {
+export class Unreachable extends /* @__PURE__ */ FreighterError.sub("unreachable") {
   url: url.URL;
   /** True when the target received the request, so a resend could repeat it. */
   readonly delivered: boolean;
@@ -78,10 +79,11 @@ export class Unreachable extends FreighterError.sub("unreachable") {
 }
 
 /** Thrown when the runtime does not trust the certificate of a target. */
-export class UntrustedCertificate extends FreighterError.sub("untrusted_certificate") {}
+export class UntrustedCertificate
+  extends /* @__PURE__ */ FreighterError.sub("untrusted_certificate") {}
 
 /** Thrown when a client that uses TLS reaches a target that does not. */
-export class NoTLS extends FreighterError.sub("no_tls") {}
+export class NoTLS extends /* @__PURE__ */ FreighterError.sub("no_tls") {}
 
 // Node and Bun give an OpenSSL code. Deno gives only a message.
 const UNTRUSTED_CODES = new Set([
@@ -180,7 +182,6 @@ const freighterErrorDecoder: errors.Decoder = (encoded: errors.Payload) => {
   }
 };
 
-errors.register({
-  encode: freighterErrorEncoder,
-  decode: freighterErrorDecoder,
-});
+/** Registers the decoders of Freighter's errors, so each one survives the wire. */
+export const registerErrors = (): void =>
+  errors.register({ encode: freighterErrorEncoder, decode: freighterErrorDecoder });

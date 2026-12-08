@@ -19,6 +19,8 @@ import {
 } from "@synnaxlabs/freighter";
 import { binary, type breaker, type CrudeTimeSpan, type url } from "@synnaxlabs/x";
 
+import { registerErrors } from "@/errors";
+
 /** Configures a {@link Transport}. */
 export interface TransportConfig {
   /** The address of the Core. */
@@ -64,6 +66,7 @@ export class Transport {
     streamOpenTimeout,
     streamKeepAlive,
   }: TransportConfig) {
+    registerErrors();
     this.secure = secure;
     this.url = url.child("/api/v1/");
     const codec = new binary.JSONCodec();

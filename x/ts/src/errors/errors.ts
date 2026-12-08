@@ -224,6 +224,12 @@ class Registry {
   private readonly providers: Provider[] = [];
 
   register(provider: Provider): void {
+    if (
+      this.providers.some(
+        (p) => p.encode === provider.encode && p.decode === provider.decode,
+      )
+    )
+      return;
     this.providers.push(provider);
   }
 
@@ -258,7 +264,10 @@ class Registry {
 
 const getRegistry = singleton.define("synnax-error-registry", () => new Registry());
 
-/** Registers an encode/decode pair so its error type survives the wire. */
+/**
+ * Registers an encode/decode pair so its error type survives the wire. A second call
+ * with the same pair does nothing.
+ */
 export const register = ({ encode, decode }: Provider): void =>
   getRegistry().register({ encode, decode });
 

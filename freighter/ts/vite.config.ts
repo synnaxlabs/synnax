@@ -13,12 +13,7 @@ import { lib } from "@synnaxlabs/vite-plugin";
 import { defineConfig } from "vite";
 
 export default defineConfig({
-  plugins: [lib({ name: "freighter" })],
-  build: {
-    rolldownOptions: {
-      external: [/^zod(\/|$)/, "@synnaxlabs/x", "undici", /^node:/],
-    },
-  },
+  plugins: [lib({ name: "freighter", transpiled: true })],
   test: {
     setupFiles: ["src/testutil/setup.ts"],
     exclude: ["**/node_modules/**", "**/dist/**"],

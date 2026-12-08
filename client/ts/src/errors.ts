@@ -11,12 +11,12 @@ import { type Middleware, Timeout, Unreachable } from "@synnaxlabs/freighter";
 import { array, errors, strings } from "@synnaxlabs/x";
 import { z } from "zod";
 
-export class SynnaxError extends errors.createTyped("sy") {}
+export class SynnaxError extends /* @__PURE__ */ errors.createTyped("sy") {}
 
 /** Raised when a validation error occurs. */
-export class ValidationError extends SynnaxError.sub("validation") {}
+export class ValidationError extends /* @__PURE__ */ SynnaxError.sub("validation") {}
 
-export class PathError extends ValidationError.sub("path") {
+export class PathError extends /* @__PURE__ */ ValidationError.sub("path") {
   readonly path: string[];
   readonly error: Error;
   static readonly encodedSchema = z.object({
@@ -50,16 +50,20 @@ export class PathError extends ValidationError.sub("path") {
 }
 
 /** Raised when a user already has an account of a provider linked. */
-export class ProviderLinkedError extends ValidationError.sub("provider_linked") {}
+export class ProviderLinkedError
+  extends /* @__PURE__ */ ValidationError.sub("provider_linked") {}
 
 /** Raised when a provider account is linked to another user. */
-export class AccountLinkedError extends ValidationError.sub("account_linked") {}
+export class AccountLinkedError
+  extends /* @__PURE__ */ ValidationError.sub("account_linked") {}
 
 /**
  * Raised by an apply whose plan changed after the caller planned it. `impact.planOf`
  * parses the plan as it is now.
  */
-export class PlanChangedError extends SynnaxError.sub("impact.plan_changed") {
+export class PlanChangedError
+  extends /* @__PURE__ */ SynnaxError.sub("impact.plan_changed")
+{
   /** plan is the plan as it is now, as the Core sent it. */
   readonly plan: string;
 
@@ -70,27 +74,30 @@ export class PlanChangedError extends SynnaxError.sub("impact.plan_changed") {
 }
 
 /** AuthError is raised when an authentication error occurs. */
-export class AuthError extends SynnaxError.sub("auth") {}
+export class AuthError extends /* @__PURE__ */ SynnaxError.sub("auth") {}
 
 /** Raised when the Core matches no user to a username and password. */
-export class InvalidCredentialsError extends AuthError.sub("invalid-credentials") {}
+export class InvalidCredentialsError
+  extends /* @__PURE__ */ AuthError.sub("invalid-credentials") {}
 
 /** Raised when a request or login has no credentials, API key, token, or cookie. */
-export class MissingCredentialsError extends AuthError.sub("missing_credentials") {}
+export class MissingCredentialsError
+  extends /* @__PURE__ */ AuthError.sub("missing_credentials") {}
 
 /** Raised when the client cannot load an API key, such as from Synnax Desktop. */
-export class APIKeyUnavailableError extends AuthError.sub("api_key_unavailable") {}
+export class APIKeyUnavailableError
+  extends /* @__PURE__ */ AuthError.sub("api_key_unavailable") {}
 
 /** InvalidTokenError is raised when an authentication token is invalid. */
-export class InvalidTokenError extends AuthError.sub("invalid_token") {}
+export class InvalidTokenError extends /* @__PURE__ */ AuthError.sub("invalid_token") {}
 
-export class ExpiredTokenError extends AuthError.sub("expired_token") {}
+export class ExpiredTokenError extends /* @__PURE__ */ AuthError.sub("expired_token") {}
 
 /** SessionEndedError is raised when the session a stream or request used has ended. */
-export class SessionEndedError extends AuthError.sub("session_ended") {}
+export class SessionEndedError extends /* @__PURE__ */ AuthError.sub("session_ended") {}
 
 /** Raised when the caller's policies do not permit the action. */
-export class AccessDeniedError extends AuthError.sub("access_denied") {
+export class AccessDeniedError extends /* @__PURE__ */ AuthError.sub("access_denied") {
   toStatus() {
     return {
       message: "You do not have permission to do that",
@@ -100,7 +107,7 @@ export class AccessDeniedError extends AuthError.sub("access_denied") {
 }
 
 /** UnexpectedError is raised when an unexpected error occurs. */
-export class UnexpectedError extends SynnaxError.sub("unexpected") {
+export class UnexpectedError extends /* @__PURE__ */ SynnaxError.sub("unexpected") {
   constructor(message: string) {
     super(`
     Unexpected error encountered:
@@ -113,17 +120,18 @@ export class UnexpectedError extends SynnaxError.sub("unexpected") {
 }
 
 /** QueryError is raised when a query error occurs. */
-export class QueryError extends SynnaxError.sub("query") {}
+export class QueryError extends /* @__PURE__ */ SynnaxError.sub("query") {}
 
-export class NotFoundError extends QueryError.sub("not_found") {}
+export class NotFoundError extends /* @__PURE__ */ QueryError.sub("not_found") {}
 
-export class MultipleFoundError extends QueryError.sub("multiple_results") {}
+export class MultipleFoundError
+  extends /* @__PURE__ */ QueryError.sub("multiple_results") {}
 
 /** UnsupportedError is raised when a query targets an entity that cannot answer it. */
-export class UnsupportedError extends QueryError.sub("unsupported") {}
+export class UnsupportedError extends /* @__PURE__ */ QueryError.sub("unsupported") {}
 
 /** RouteError is raised when a routing error occurs. */
-export class RouteError extends SynnaxError.sub("route") {
+export class RouteError extends /* @__PURE__ */ SynnaxError.sub("route") {
   path: string;
 
   constructor(message: string, path: string) {
@@ -132,11 +140,12 @@ export class RouteError extends SynnaxError.sub("route") {
   }
 }
 
-export class ControlError extends SynnaxError.sub("control") {}
+export class ControlError extends /* @__PURE__ */ SynnaxError.sub("control") {}
 
-export class UnauthorizedError extends ControlError.sub("unauthorized") {}
+export class UnauthorizedError
+  extends /* @__PURE__ */ ControlError.sub("unauthorized") {}
 
-export class DisconnectedError extends SynnaxError.sub("disconnected") {
+export class DisconnectedError extends /* @__PURE__ */ SynnaxError.sub("disconnected") {
   constructor(message: string = "Operation failed because no Core is connected.") {
     super(message);
   }
@@ -270,28 +279,29 @@ export class InternalError extends SynnaxError.sub("internal") {
 }
 
 /** Raised when an edit targets a document that is not in the client's cache. */
-export class NotCachedError extends SynnaxError.sub("not_cached") {}
+export class NotCachedError extends /* @__PURE__ */ SynnaxError.sub("not_cached") {}
 
 /** Raised when time-series data is not contiguous. */
-export class ContiguityError extends SynnaxError.sub("contiguity") {}
+export class ContiguityError extends /* @__PURE__ */ SynnaxError.sub("contiguity") {}
 
 /** Raised when the Core refuses a request over its license. */
-export class LicenseError extends SynnaxError.sub("license") {}
+export class LicenseError extends /* @__PURE__ */ SynnaxError.sub("license") {}
 
 /** Raised when no license is active on the Core. */
-export class MissingLicenseError extends LicenseError.sub("missing") {}
+export class MissingLicenseError extends /* @__PURE__ */ LicenseError.sub("missing") {}
 
 /** Raised when the license on the Core no longer applies. */
-export class ExpiredLicenseError extends LicenseError.sub("expired") {}
+export class ExpiredLicenseError extends /* @__PURE__ */ LicenseError.sub("expired") {}
 
 /** Raised when a license key cannot be verified or is malformed. */
-export class InvalidLicenseError extends LicenseError.sub("invalid") {}
+export class InvalidLicenseError extends /* @__PURE__ */ LicenseError.sub("invalid") {}
 
 /** Raised when a license is bound to a different machine. */
-export class LicenseFingerprintError extends LicenseError.sub("fingerprint") {}
+export class LicenseFingerprintError
+  extends /* @__PURE__ */ LicenseError.sub("fingerprint") {}
 
 /** Raised when a channel would exceed the license's channel cap. */
-export class LicenseLimitError extends LicenseError.sub("too_many") {}
+export class LicenseLimitError extends /* @__PURE__ */ LicenseError.sub("too_many") {}
 
 const decode = (payload: errors.Payload): Error | null => {
   if (!payload.type.startsWith(SynnaxError.TYPE)) return null;
@@ -379,7 +389,8 @@ const encode: errors.Encoder = (error) => {
   return { type: error.type, data: error.message };
 };
 
-errors.register({ encode, decode });
+/** Registers the decoders of the Core's errors, so each one survives the wire. */
+export const registerErrors = (): void => errors.register({ encode, decode });
 
 export const errorsMiddleware: Middleware = async (ctx, next) => {
   try {

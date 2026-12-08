@@ -70,6 +70,7 @@
     "ws": "catalog:"
   },
   "type": "module",
+  "sideEffects": false,
   "files": [
     "dist",
     "licenses",
@@ -80,12 +81,12 @@
   ],
   "exports": {
     ".": {
-      "types": "./dist/src/index.d.ts",
-      "default": "./dist/client.js"
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
     },
     "./testutil": {
-      "types": "./dist/src/testutil/index.d.ts",
-      "default": "./dist/testutil.js"
+      "types": "./dist/testutil/index.d.ts",
+      "default": "./dist/testutil/index.js"
     }
   },
   "publishConfig": {
