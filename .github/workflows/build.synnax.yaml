@@ -136,8 +136,8 @@ on:
       # Outage tests run a Driver against a Core on another minor.
       version_skew:
         description:
-          Also builds a Driver stamped with the latest release minor and a Core one
-          minor up, as the synnax-driver-release and synnax-core-next artifacts
+          Also builds a Driver stamped 0.1.0 and a Core stamped 0.2.0, as the
+          synnax-driver-release and synnax-core-next artifacts
         type: boolean
         default: false
       version:
@@ -229,8 +229,6 @@ jobs:
       tauri_macos_matrix: ${{ steps.set-console-tauri-matrix.outputs.macos }}
       tauri_windows_matrix: ${{ steps.set-console-tauri-matrix.outputs.windows }}
       GO_BUILD_TAGS: ${{ steps.go-tags.outputs.GO_BUILD_TAGS }}
-      RELEASE_DRIVER_VERSION: ${{ steps.skew.outputs.RELEASE_DRIVER_VERSION }}
-      NEXT_CORE_VERSION: ${{ steps.skew.outputs.NEXT_CORE_VERSION }}
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -283,20 +281,6 @@ jobs:
             echo "PURE_VERSION=0.0.0" >> "$GITHUB_OUTPUT"
             echo "VERSION=0.0.0-dev${BASE:+.$BASE}.${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
           fi
-
-      - name: Get skewed versions
-        id: skew
-        if: inputs.version_skew
-        run: |
-          read -r MAJOR MINOR < <(git tag --list 'core/v*' --merged HEAD \
-            | sed -nE 's#^core/v([0-9]+)\.([0-9]+)\.[0-9]+$#\1 \2#p' \
-            | sort -k1,1n -k2,2n | tail -1) || true
-          if [ -z "${MINOR:-}" ]; then
-            echo "::error::No core/v* release tag is behind HEAD"
-            exit 1
-          fi
-          echo "RELEASE_DRIVER_VERSION=$MAJOR.$MINOR.0" >> "$GITHUB_OUTPUT"
-          echo "NEXT_CORE_VERSION=$MAJOR.$((MINOR + 1)).0" >> "$GITHUB_OUTPUT"
 
       - name: Generate OS matrix
         id: set-matrix
@@ -416,8 +400,10 @@ jobs:
         --remote_cache=${{ vars.BAZEL_REMOTE_CACHE_GRPC_URL }}
         --remote_cache_compression=true
       VERSION: ${{ needs.setup.outputs.VERSION }}
-      RELEASE_DRIVER_VERSION: ${{ needs.setup.outputs.RELEASE_DRIVER_VERSION }}
-      NEXT_CORE_VERSION: ${{ needs.setup.outputs.NEXT_CORE_VERSION }}
+      # Fixed, so a Driver and a Core that the cache reuses from different runs still
+      # differ by one minor.
+      RELEASE_DRIVER_VERSION: 0.1.0
+      NEXT_CORE_VERSION: 0.2.0
       OS_NAME: ${{ matrix.os-name }}
       EXE: ${{ matrix.executable }}
       # build-macos shares this environment and does not need driver-image, so the

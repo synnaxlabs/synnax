@@ -567,7 +567,7 @@ All matching is case-insensitive substring.
     parser.add_argument(
         "--release-driver-binary",
         type=Path,
-        help="Driver binary stamped with the latest release minor",
+        help="Driver binary stamped with a release minor",
     )
     parser.add_argument(
         "--next-core-binary",
