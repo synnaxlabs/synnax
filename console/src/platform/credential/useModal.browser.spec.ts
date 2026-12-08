@@ -165,7 +165,8 @@ describe("useModal", () => {
     const { key: role } = await createEmptyRole(client);
     const subject = await client.users.create({ name: uniqueName("user"), role });
     const id = user.resourceID(subject.key);
-    const now = TimeStamp.now().add(TimeSpan.days(10));
+    // The dialog holds a custom date as a number, exact only to whole seconds.
+    const now = TimeStamp.now().add(TimeSpan.days(10)).truncate(TimeSpan.SECOND);
     await openModal(Credential.useModal, {
       client,
       params: { subject: id },
@@ -256,7 +257,7 @@ describe("useModal", () => {
     });
 
     it("should preselect a custom date an hour short of the limit", async () => {
-      const now = TimeStamp.now();
+      const now = TimeStamp.now().truncate(TimeSpan.SECOND);
       const { client } = await openCreate(TimeSpan.days(7), () => now);
       fireEvent.click(await screen.findByText("Custom"));
       expect(await create(client)).toEqual({
