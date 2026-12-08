@@ -1452,31 +1452,30 @@ TEST_F(ForwarderSpoolTest, SpoolsABackoffAtTheForwardInterval) {
     ASSERT_EQ(this->spooled(), (std::vector<float>{0}));
 }
 
-/// @brief it should spool the frames of an outage, and close their segment before the
-/// next live writer takes newer frames.
-TEST_F(ForwarderSpoolTest, SpoolsAnOutageBeforeTheNextLiveWriter) {
+/// @brief it should spool the frames of an outage, and send them through the next live
+/// writer before newer frames.
+TEST_F(ForwarderSpoolTest, SendsAnOutageBeforeNewerFrames) {
     const auto server = factory({freighter::UNREACHABLE});
-    std::promise<void> gate;
-    server->open_gate = gate.get_future().share();
     Forwarder forwarder(
         server,
         {.channels = {1}},
-        {.breaker = {.base_interval = x::telem::MILLISECOND},
+        {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = segment_header()}
     );
+    ASSERT_EVENTUALLY_EQ(server->writer_opens.load(), 1);
     for (int i = 0; i < 3; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
-    gate.set_value();
-    ASSERT_EVENTUALLY_EQ(this->spool->segments().size(), 1);
+    // A retry spools the queue before it opens the next writer.
+    ASSERT_TRUE(forwarder.retry());
     ASSERT_EVENTUALLY_EQ(server->writer_opens.load(), 2);
     for (int i = 3; i < 5; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
-    ASSERT_EVENTUALLY_EQ(server->writes->size(), 2);
+    ASSERT_EVENTUALLY_EQ(server->writes->size(), 5);
     ASSERT_NIL(forwarder.close());
-    ASSERT_EQ(this->spooled(), (std::vector<float>{0, 1, 2}));
-    ASSERT_EQ(server->writes->at(0).at<float>(1, 0), 3);
-    ASSERT_EQ(server->writes->at(1).at<float>(1, 0), 4);
+    ASSERT_EQ(this->spooled(), std::vector<float>{});
+    for (int i = 0; i < 5; i++)
+        ASSERT_EQ(server->writes->at(i).at<float>(1, 0), static_cast<float>(i));
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
@@ -1593,8 +1592,10 @@ TEST_F(ForwarderSpoolTest, OpensWithTheAuthoritiesOfASpooledBackoff) {
     ASSERT_EQ(server->writer_opens.load(), 2);
     ASSERT_EQ(server->config.authorities, (std::vector<x::control::Authority>{100}));
     ASSERT_TRUE(server->authority_changes->empty());
+    ASSERT_EVENTUALLY_EQ(server->writes->size(), 1);
     ASSERT_NIL(forwarder.close());
-    ASSERT_EQ(this->spooled(), (std::vector<float>{0}));
+    ASSERT_EQ(server->writes->at(0).at<float>(1, 0), 0);
+    ASSERT_EQ(this->spooled(), std::vector<float>{});
 }
 
 /// @brief it should sync its segment before each reopen, also when no sync is due.
@@ -1975,6 +1976,47 @@ TEST_F(ForwarderSpoolTest, ResumesAReplayAfterItsLastCommit) {
         delivered.insert(v);
     }
     ASSERT_EQ(delivered.size(), frames);
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should keep a spill that a Core error stops, and send the rest of it
+/// through the next live writer before newer frames.
+TEST_F(ForwarderSpoolTest, ReplaysTheRestOfASpillThroughTheNextWriter) {
+    this->spool = nullptr;
+    this->spool = ASSERT_NIL_P(
+        spool::Spool::open({.dir = this->dir, .segment_bytes = 1})
+    );
+    const auto server = std::make_shared<GatedFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .forward_interval = x::telem::TimeSpan(0),
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    constexpr int frames = 12;
+    for (int i = 1; i < frames; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    const auto first = this->dir / "0.seg";
+    ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(this->dir / "1.seg"));
+    std::filesystem::permissions(first, std::filesystem::perms::none);
+    server->allow(1000);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    ASSERT_TRUE(this->spool->segments().empty());
+    std::filesystem::permissions(first, std::filesystem::perms::owner_all);
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(server->written.load(), frames);
+    ASSERT_NIL(forwarder.close());
+    std::vector<float> expected(frames);
+    for (int i = 0; i < frames; i++)
+        expected[i] = static_cast<float>(i);
+    ASSERT_EQ(server->written_values(), expected);
+    ASSERT_TRUE(this->spool->segments().empty());
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
