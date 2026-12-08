@@ -20,6 +20,8 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
+// RequiresMigration reports whether the Pebble database in dirname has a format that
+// Pebble v2 cannot open. It returns false when dirname holds no database.
 func RequiresMigration(dirname string, fs vfs.FS) (bool, error) {
 	dbDesc, err := pebble.Peek(dirname, fs)
 	if err != nil {
@@ -29,15 +31,15 @@ func RequiresMigration(dirname string, fs vfs.FS) (bool, error) {
 		uint64(dbDesc.FormatMajorVersion) < uint64(pebble.FormatNewest), nil
 }
 
+// Migrate upgrades the Pebble database in dirname to the newest Pebble v2 format. A
+// format older than v2 supports first upgrades through Pebble v1.
 func Migrate(dirname string, ins alamos.Instrumentation) error {
-	// Check if the database requires migration using v2
 	dbDesc, err := pebble.Peek(dirname, vfs.Default)
 	if err != nil {
 		return err
 	}
 	log := NewLogger(ins)
 	ev1 := pebblev1.MakeLoggingEventListener(log)
-	// Only use v1 for truly old formats (< v2's minimum supported version)
 	if uint64(dbDesc.FormatMajorVersion) < uint64(pebble.FormatMinSupported) {
 		oldDB, err := pebblev1.Open(dirname, &pebblev1.Options{
 			FS:            vfsv1.Default,
@@ -56,8 +58,6 @@ func Migrate(dirname string, ins alamos.Instrumentation) error {
 	}
 
 	ev := pebble.MakeLoggingEventListener(log)
-	// For all other formats, open with v2 (handles both supported formats and
-	// auto-migration)
 	db, err := pebble.Open(dirname, &pebble.Options{
 		FS:                 vfs.Default,
 		FormatMajorVersion: pebble.FormatNewest,
