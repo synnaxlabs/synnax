@@ -1947,6 +1947,47 @@ TEST_F(ForwarderSpoolTest, SharesTheRestOfAReplayAtTheDrainDeadline) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
+/// @brief it should mark the frames that a lost replay sent since its last commit, so
+/// the drainer counts their overlap refusal as delivered.
+TEST_F(ForwarderSpoolTest, MarksTheUnconfirmedFramesOfALostReplay) {
+    const auto server = std::make_shared<GatedFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .forward_interval = x::telem::TimeSpan(0),
+         .commit_interval = x::telem::HOUR,
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    constexpr int frames = 20;
+    for (int i = 1; i < frames; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    server->allow(8);
+    ASSERT_EVENTUALLY_EQ(server->written.load(), 8);
+    server->lose();
+    ASSERT_NIL(forwarder.close());
+    const auto written = server->written_values();
+    const std::set<float> sent(written.begin(), written.end());
+    size_t marked = 0;
+    for (const auto key: this->spool->segments()) {
+        const auto reader = ASSERT_NIL_P(this->spool->open_reader(key));
+        while (true) {
+            const auto fr = ASSERT_NIL_P(reader->read());
+            if (!fr.has_value()) break;
+            const auto value = fr.value().at<float>(1, 0);
+            if (sent.contains(value)) {
+                EXPECT_TRUE(reader->sent(reader->offset())) << value;
+                marked++;
+            }
+        }
+    }
+    EXPECT_GT(marked, 0);
+}
+
 /// @brief it should stop a replay at a spill segment that it cannot read, so no later
 /// frame reaches the Core before the frames of that segment.
 TEST_F(ForwarderSpoolTest, StopsAReplayAtAnUnreadSegment) {
