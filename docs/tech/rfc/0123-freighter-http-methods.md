@@ -58,8 +58,8 @@ response, such as the cascaded keys of a channel delete, and `204` when that is 
 (RFC 9110 §9.3.5). Delete-many is `POST :batchDelete`, because content in a `DELETE` has
 no defined semantics and servers and proxies can reject it (RFC 9110 §9.3.5), and a key
 list in the query string runs into URL length limits. Each `GET` route also answers
-`HEAD` with the same header fields and no content (RFC 9110 §9.3.2), because Fiber
-copies each `GET` route to `HEAD` (`DisableHeadAutoRegister` is false). A `GET` sends
+`HEAD` with the same header fields and no content (RFC 9110 §9.3.2): the router (§2.8)
+binds `HEAD` with each unary `GET`, and `net/http` drops a `HEAD` body. A `GET` sends
 the request's scalar options in the query string
 (`GET /channels/12?include_status=true`). Structured options use `QUERY`. A custom
 method is a `:verb` suffix in camel case (Google AIP-136, AIP-235): `POST` when it
@@ -76,7 +76,7 @@ UUID on each create, so they cannot collide. A channel create with
 after a lost response, a client-assigned key gets `409`, and a server-assigned key makes
 a second record. The `Idempotency-Key` of RFC 0122 prevents both. `Exclusive()` fails
 with `sy.validation` (`gorp/create.go:55`), while a unique index conflict already
-encodes as `sy.query.unique_violation` (`gorp/unique.go:49`). Phase 6 adds `errors.Mark`
+encodes as `sy.query.unique_violation` (`gorp/unique.go:49`). Phase 8 adds `errors.Mark`
 with `query.ErrUniqueViolation` to the `Exclusive()` error. The `/api/v2` handler checks
 the mark with `errors.Is` before it encodes, and sends a marked error as
 `sy.query.unique_violation` with `409` (RFC 9110 §15.5.10). So both conflicts get one
@@ -104,15 +104,12 @@ each upsert. The `/api/v2` prefix lets old and new paths run together until §3 
   (RFC 5789 §2). It is the custom method `POST /{collection}/{key}:dispatch`.
 - **Batch**: `POST /batch` stays one transaction over many routes. An entry names its
   route by its Oracle route name, such as `channel.dispatch`. `/api/v1/batch` keeps its
-  path-named entries until Phase 11.
+  path-named entries until Phase 13.
 - **Streams**: `GET /frames:write`, `GET /frames:iterate`, `GET /frames:stream`, and
-  `GET /arcs:lsp`. A WebSocket opens with a `GET` upgrade (RFC 6455 §4.1), whatever the
-  stream writes. Fiber serves HTTP/1.1 only. A Core on HTTP/2 or HTTP/3 needs extended
-  `CONNECT` (RFC 8441 §5, RFC 9220). The design sets no HTTP version (RFC 9205 §4.1).
-  Fiber also copies the stream routes to `HEAD`, where a `HEAD` gets `426` from
-  `stream_server.go:142`. So the router binds an explicit `HEAD` on each stream path
-  that fails with `405` and `Allow: GET`. Fiber makes no copy for a path with an
-  explicit `HEAD` (v3.7.0 `router.go:1638`).
+  `GET /arcs:lsp`. A WebSocket opens with a `GET` upgrade on HTTP/1.1 (RFC 6455 §4.1)
+  and with an extended `CONNECT` on HTTP/2 and HTTP/3 (RFC 8441 §5, RFC 9220 §3),
+  whatever the stream writes. The router binds both on each stream path, and no `HEAD`,
+  so a `HEAD` gets `405` with `Allow: GET` (§2.8).
 - **`connectivity/check`**: Every client minor sends it to learn the Core version and
   report "incompatible". `POST /api/v1/connectivity/check` stays with no end date,
   beside `GET /connectivity`.
@@ -147,12 +144,11 @@ A route template names its parameters with a type: `/channels/{key}`,
   `url.PathEscape` keeps `:`.
 - **Composite keys**: Nested segments, never a separator in one segment. A resource ID
   `channel:12` is `/resources/channel/12`.
-- **Server**: Freighter maps `{key}` to Fiber's `:key` and escapes a custom method's `:`
-  as `\:`. A Fiber v3.7.0 test routes `/channels/12:dispatch` and
-  `/channels:batchDelete` correctly. Fiber passes parameters raw, and
-  `GET /channels/12:dispatch` matches `GET /channels/{key}`, so Freighter rejects a raw
-  `:` or `/` in a parameter with `freighter.not_found`. It unescapes each parameter once
-  and decodes it onto the request after the body, so a path value wins.
+- **Server**: The router (§2.8) matches `r.URL.EscapedPath()` one segment at a time. A
+  segment that ends in `:verb` matches only the custom method route, so
+  `/channels/12:dispatch` never matches `GET /channels/{key}`, and a raw `:` or `/` in a
+  parameter fails with `freighter.not_found`. It unescapes each parameter once and
+  decodes it onto the request after the body, so a path value wins.
 - **Clients**: The generated binding reads each parameter from the request, writes it to
   the path, and leaves it out of the body. A `GET` or `DELETE` sends no body and no
   `Content-Type` (RFC 9110 §9.3.1, §9.3.5). Fetch throws on a `GET` with a body.
@@ -189,42 +185,38 @@ hand-written request types at startup. gRPC is out of scope.
 
 | Status | Type                                                                                                                                                                                                                                                         | When                                                                                                                        | Phase  | Spec                          |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- | ------ | ----------------------------- |
-| `200`  | None, from the handler                                                                                                                                                                                                                                       | A read, update, or dispatch, and a delete with a response body (§2.0)                                                       | 5      | RFC 9110 §15.3.1              |
-| `201`  | None, from the handler                                                                                                                                                                                                                                       | A create (§2.0), with `Location` for one record                                                                             | 5      | RFC 9110 §15.3.2              |
+| `200`  | None, from the handler                                                                                                                                                                                                                                       | A read, update, or dispatch, and a delete with a response body (§2.0)                                                       | 7      | RFC 9110 §15.3.1              |
+| `201`  | None, from the handler                                                                                                                                                                                                                                       | A create (§2.0), with `Location` for one record                                                                             | 7      | RFC 9110 §15.3.2              |
 | `202`  | None, from the handler                                                                                                                                                                                                                                       | A task write that the Driver applies later (task writes, below)                                                             | 21     | RFC 9110 §15.3.3              |
-| `204`  | None, from the handler                                                                                                                                                                                                                                       | A delete with an empty response (§2.0)                                                                                      | 5      | RFC 9110 §15.3.5              |
-| `304`  | None, from the handler                                                                                                                                                                                                                                       | A `GET` whose `If-None-Match` matches the `ETag` (§2.7)                                                                     | 16     | RFC 9110 §13.1.2, §15.4.5     |
-| `400`  | `freighter.decode`                                                                                                                                                                                                                                           | The codec, Fiber, or a `QUERY` with no `Content-Type` cannot decode it                                                      | 6      | RFC 9110 §15.5.1, RFC 10008   |
-| `401`  | `sy.auth`, `sy.auth.invalid-credentials`, `sy.auth.missing_credentials`, `sy.auth.invalid_token`, `sy.auth.session_ended`, `sy.auth.expired_token`                                                                                                           | No valid credentials, with `WWW-Authenticate: Bearer`                                                                       | 6      | RFC 9110 §15.5.2, RFC 6750 §3 |
-| `403`  | `sy.auth.access_denied`, `sy.license`, `sy.license.missing`, `sy.license.expired`, `sy.license.edition`, `sy.license.fingerprint`, `sy.license.too_many`                                                                                                     | The subject lacks access, or the license does not allow the request                                                         | 6      | RFC 9110 §15.5.4              |
-| `404`  | `sy.query.not_found`, `freighter.not_found`                                                                                                                                                                                                                  | No record, or no route for the path (§2.3), sent by the router                                                              | 6      | RFC 9110 §15.5.5              |
-| `405`  | `freighter.method_not_allowed`                                                                                                                                                                                                                               | Sent by Fiber, with `Allow`, for a method that the route does not have                                                      | 6      | RFC 9110 §15.5.6              |
-| `406`  | `freighter.not_acceptable`                                                                                                                                                                                                                                   | Sent by the unary server: no codec matches `Accept`                                                                         | 6      | RFC 9110 §15.5.7              |
-| `408`  | `freighter.timeout`                                                                                                                                                                                                                                          | Sent by Fiber                                                                                                               | 6      | RFC 9110 §15.5.9              |
-| `409`  | `sy.query.unique_violation`, `sy.auth.repeated-username`, `sy.validation.provider_linked`, `sy.validation.account_linked`, `sy.control.unauthorized`, `sy.control.subject_taken`, `sy.impact.plan_changed`, `sy.status.owned`, RFC 0122 `ErrInProgress` type | A key, name, or link that exists (§2.0), a control authority conflict, a changed impact plan, or an owned status at a `PUT` | 6      | RFC 9110 §15.5.10             |
-| `410`  | `sy.gone`                                                                                                                                                                                                                                                    | A removed `/api/v1` path (`/api/v1` errors, below)                                                                          | 11     | RFC 9110 §15.5.11             |
-| `412`  | `sy.precondition`                                                                                                                                                                                                                                            | An `If-Match` mismatch (§2.7)                                                                                               | 16     | RFC 9110 §15.5.13             |
-| `413`  | `freighter.content_too_large`                                                                                                                                                                                                                                | Sent by Fiber over the app limit, or by the unary server (§2.7)                                                             | 6, 15  | RFC 9110 §15.5.14             |
-| `415`  | `freighter.unsupported_media_type`                                                                                                                                                                                                                           | Sent by the unary or stream server: no codec matches `Content-Type`                                                         | 6      | RFC 9110 §15.5.16             |
-| `422`  | `sy.validation`, `sy.validation.path`, `sy.query.invalid_parameters`, `sy.query.unsupported`, `arc`, `sy.license.invalid`, RFC 0122 `ErrMismatch` type                                                                                                       | A decoded body that fails a field rule (§2.0, §2.2), an Arc that does not compile, or a license key that is not valid       | 6      | RFC 9110 §15.5.21             |
-| `426`  | `freighter.upgrade_required`                                                                                                                                                                                                                                 | Sent by the stream server for a request with no WebSocket upgrade                                                           | 6      | RFC 9110 §15.5.22             |
+| `204`  | None, from the handler                                                                                                                                                                                                                                       | A delete with an empty response (§2.0)                                                                                      | 7      | RFC 9110 §15.3.5              |
+| `304`  | None, from the handler                                                                                                                                                                                                                                       | A `GET` whose `If-None-Match` matches the `ETag` (§2.7)                                                                     | 18     | RFC 9110 §13.1.2, §15.4.5     |
+| `400`  | `freighter.decode`                                                                                                                                                                                                                                           | The codec or a `QUERY` with no `Content-Type` cannot decode it                                                              | 8      | RFC 9110 §15.5.1, RFC 10008   |
+| `401`  | `sy.auth`, `sy.auth.invalid-credentials`, `sy.auth.missing_credentials`, `sy.auth.invalid_token`, `sy.auth.session_ended`, `sy.auth.expired_token`                                                                                                           | No valid credentials, with `WWW-Authenticate: Bearer`                                                                       | 8      | RFC 9110 §15.5.2, RFC 6750 §3 |
+| `403`  | `sy.auth.access_denied`, `sy.license`, `sy.license.missing`, `sy.license.expired`, `sy.license.edition`, `sy.license.fingerprint`, `sy.license.too_many`                                                                                                     | The subject lacks access, or the license does not allow the request                                                         | 8      | RFC 9110 §15.5.4              |
+| `404`  | `sy.query.not_found`, `freighter.not_found`                                                                                                                                                                                                                  | No record, or no route for the path (§2.3), sent by the router                                                              | 8      | RFC 9110 §15.5.5              |
+| `405`  | `freighter.method_not_allowed`                                                                                                                                                                                                                               | Sent by the router (§2.8), with `Allow`, for a method that the path does not bind                                           | 8      | RFC 9110 §15.5.6              |
+| `406`  | `freighter.not_acceptable`                                                                                                                                                                                                                                   | Sent by the unary server: no codec matches `Accept`                                                                         | 8      | RFC 9110 §15.5.7              |
+| `409`  | `sy.query.unique_violation`, `sy.auth.repeated-username`, `sy.validation.provider_linked`, `sy.validation.account_linked`, `sy.control.unauthorized`, `sy.control.subject_taken`, `sy.impact.plan_changed`, `sy.status.owned`, RFC 0122 `ErrInProgress` type | A key, name, or link that exists (§2.0), a control authority conflict, a changed impact plan, or an owned status at a `PUT` | 8      | RFC 9110 §15.5.10             |
+| `410`  | `sy.gone`                                                                                                                                                                                                                                                    | A removed `/api/v1` path (`/api/v1` errors, below)                                                                          | 13     | RFC 9110 §15.5.11             |
+| `412`  | `sy.precondition`                                                                                                                                                                                                                                            | An `If-Match` mismatch (§2.7)                                                                                               | 18     | RFC 9110 §15.5.13             |
+| `413`  | `freighter.content_too_large`                                                                                                                                                                                                                                | The body passes the route limit (§2.7)                                                                                      | 8, 17  | RFC 9110 §15.5.14             |
+| `415`  | `freighter.unsupported_media_type`                                                                                                                                                                                                                           | Sent by the unary or stream server: no codec matches `Content-Type`                                                         | 8      | RFC 9110 §15.5.16             |
+| `422`  | `sy.validation`, `sy.validation.path`, `sy.query.invalid_parameters`, `sy.query.unsupported`, `arc`, `sy.license.invalid`, RFC 0122 `ErrMismatch` type                                                                                                       | A decoded body that fails a field rule (§2.0, §2.2), an Arc that does not compile, or a license key that is not valid       | 8      | RFC 9110 §15.5.21             |
+| `426`  | `freighter.upgrade_required`                                                                                                                                                                                                                                 | Sent by the stream server for a request with no WebSocket upgrade                                                           | 8      | RFC 9110 §15.5.22             |
 | `429`  | `sy.rate_limited`                                                                                                                                                                                                                                            | A rate limit, with `Retry-After`, when the Core gets one                                                                    | Future | RFC 6585 §4                   |
-| `431`  | `freighter.header_too_large`                                                                                                                                                                                                                                 | Sent by Fiber                                                                                                               | 6      | RFC 6585 §5                   |
-| `500`  | `sy.internal`, `sy.query`, `freighter.eof`, `freighter.stream_closed`, `roach`, `unknown`                                                                                                                                                                    | A panic, a stream-only type on a unary route, or an error that no provider encodes                                          | 6      | RFC 9110 §15.6.1              |
-| `501`  | None, sent by Fiber with no body                                                                                                                                                                                                                             | A method that Fiber does not know                                                                                           | Today  | RFC 9110 §15.6.2              |
-| `503`  | `sy.unavailable`; `freighter.interrupted` from Phase 6                                                                                                                                                                                                       | Startup and shutdown, with `Retry-After` (§2.7), or a request that shutdown stopped                                         | 6, 18  | RFC 9110 §15.6.4              |
+| `431`  | None, sent by `net/http` with no problem body                                                                                                                                                                                                                | The header fields pass the limit of §2.8                                                                                    | Today  | RFC 6585 §5                   |
+| `500`  | `sy.internal`, `sy.query`, `freighter.eof`, `freighter.stream_closed`, `roach`, `unknown`                                                                                                                                                                    | A panic, a stream-only type on a unary route, or an error that no provider encodes                                          | 8      | RFC 9110 §15.6.1              |
+| `503`  | `sy.unavailable`; `freighter.interrupted` from Phase 8                                                                                                                                                                                                       | Startup and shutdown, with `Retry-After` (§2.7), or a request that shutdown stopped                                         | 8, 20  | RFC 9110 §15.6.4              |
 | `507`  | `sy.storage.full`                                                                                                                                                                                                                                            | A write fails because the disk is full (full disk, below)                                                                   | 22     | RFC 4918 §11.5                |
 
 - **Status rules**: The unary server marks a decode error as `freighter.decode` only
   when its chain holds no `sy.validation`, so a validator that runs during decode still
-  answers `422`. The `freighter/go/http` provider declares the `freighter.*` types, and
-  its handler maps a `*fiber.Error` to the type of its code. Fiber's `400` for a
-  malformed request becomes `freighter.decode`. Any other Fiber code becomes `unknown`
-  and `500`. A `304` sends the same `ETag` and `Cache-Control` that a `200` would (RFC
-  9110 §15.4.5). The browser cache never sends `If-None-Match`, because of `no-store`,
-  so only a client that keeps its own copy gains. Fiber answers `501` before routing
-  (v3.7.0 `router.go:1017`), so clients treat it as a transport error. A `502` comes
-  only from a proxy.
+  answers `422`. The `freighter/go/http` provider declares the `freighter.*` types. A
+  `304` sends the same `ETag` and `Cache-Control` that a `200` would (RFC 9110 §15.4.5).
+  The browser cache never sends `If-None-Match`, because of `no-store`, so only a client
+  that keeps its own copy gains. `net/http` answers a request that it cannot parse, and
+  a `431`, before the router runs and with a text body, so clients treat those as
+  transport errors. A `502` comes only from a proxy.
 - **Task writes**: A v2 write answers `202` when its transaction creates a task or
   changes the rack or config of one, because the Driver applies the task later and
   reports the result in the task status. This covers `POST /tasks`, task `PATCH` and
@@ -256,11 +248,11 @@ hand-written request types at startup. gRPC is out of scope.
   `Content-Type` is `application/problem+json`. Any other non-2xx body becomes a generic
   transport error that carries the status, because a proxy or load balancer can send its
   own `502` or `503` (RFC 9205 §4.6).
-- **Method and media type**: Fiber answers `405` with `Allow` (RFC 9110 §15.5.6), and
-  the router gives it a problem body. The unary server fails with `415` and `406`. A
-  `QUERY` route sends `Accept-Query` (RFC 10008 §3) and fails a request with no
-  `Content-Type` with `400` and `freighter.decode` (RFC 10008 §2.1). The router answers
-  `OPTIONS` with `Allow`, `Accept-Query`, and `Accept-Patch`.
+- **Method and media type**: The router answers `405` with `Allow` (RFC 9110 §15.5.6)
+  and a problem body. The unary server fails with `415` and `406`. A `QUERY` route sends
+  `Accept-Query` (RFC 10008 §3) and fails a request with no `Content-Type` with `400`
+  and `freighter.decode` (RFC 10008 §2.1). The router answers `OPTIONS` with `Allow`,
+  `Accept-Query`, and `Accept-Patch`.
 - **Caching**: `GET` and `QUERY` responses can be stored (RFC 9111 §3, RFC 10008 §2.7),
   and each one depends on the session. The Core sends `Cache-Control: no-store` (RFC
   9111 §5.2.2.5) and no `Content-Location` for `QUERY` results. §2.7 adds `ETag`.
@@ -295,7 +287,7 @@ the browser uses 5 s (Fetch §4.8). The web Console that the Core serves is same
   (Trace Context §3.2, §3.3). Today the Freighter Alamos middleware cannot read them:
   its carrier puts `alamos-` before each key (`keyF`,
   `freighter/go/alamos/alamos.go:122`), and `Params` holds Fiber's canonical names, such
-  as `Traceparent` (`freighter/go/http/http.go:85`). Phase 12 changes the carrier to
+  as `Traceparent` (`freighter/go/http/http.go:85`). Phase 14 changes the carrier to
   read and write the W3C names with no prefix, and to match them without regard to case.
   The Core also sets a tracer with `propagation.TraceContext`, which only tests set
   today (`alamos/go/testutil/instrumentation.go:95`), and adds the middleware to the
@@ -320,27 +312,22 @@ the browser uses 5 s (Fetch §4.8). The web Console that the Core serves is same
   compress, so the hand-written `/api/v1` secret routes (`auth/session/create`,
   `auth/session/renew`, `auth/api-key/create`, `secret/*`) stay as they are today.
 - **Body limit**: The Core sets no limit today, so Fiber uses 4 MiB (v3.7.0
-  `app.go:659`). The app limit stays 4 MiB, set explicitly as `--http-body-limit`. Frame
-  writes use streams, with their own 256 MiB limit (`router.go:49`). Only imports need
-  more: the largest schematic in the fixtures is 222 kB
-  (`schematic/versions/v7/testdata/v5_operator.json`), and a project holds many.
-  - **Before routing**: The Core sets `StreamRequestBody`. fasthttp then reads a body up
-    to the app limit before routing, and hands a larger body to the handler as a stream.
-    So a caller with no session makes the Core buffer at most 4 MiB.
-  - **Route limit**: Each unary route has a body limit, which is the app limit unless
-    the route sets its own. The Oracle route declaration gives the import routes
+  `app.go:659`). `net/http` has no body limit, so the default route limit stays 4 MiB,
+  set as `--http-body-limit`. Frame writes use streams, with their own 256 MiB limit
+  (`router.go:49`). Only imports need more: the largest schematic in the fixtures is 222
+  kB (`schematic/versions/v7/testdata/v5_operator.json`), and a project holds many.
+  - **Route limit**: Each unary route has a body limit, which is the default unless the
+    route sets its own. The Oracle route declaration gives the import routes
     (`POST /projects:import`, `POST /schematic-symbols:importGroup`,
     `POST /icds:import`, `POST /imex:import`) the limit `--http-import-body-limit`
     (default 64 MiB). The phase measures a large real project export before it fixes
     that default.
-  - **Read after auth**: The unary server decodes the body in its finalizer, after the
-    middleware chain and so after auth (`unary_server.go:143`). When
-    `Request.IsBodyStream()` is true, it reads `BodyStream()` through an
-    `io.LimitReader` at the route limit plus one byte. A longer read answers `413` (RFC
-    9110 §15.5.14) with `freighter.content_too_large`. It does not use `BodyRaw` for a
-    stream, because `BodyRaw` applies the app limit and returns error text as the body
-    (Fiber v3.7.0 `req.go:1868`). A chunked body with no `Content-Length` is cut off
-    while it is read.
+  - **Read after auth**: `net/http` reads no body before the handler. The unary server
+    decodes the body in its finalizer, after the middleware chain and so after auth
+    (`unary_server.go:143`), through `http.MaxBytesReader` at the route limit. A
+    `Content-Length` over the limit, or a longer read, answers `413` (RFC 9110 §15.5.14)
+    with `freighter.content_too_large`. So a caller with no session makes the Core
+    buffer no body.
   - **Specs**: A body over 4 MiB, with and without `Content-Length`, gets `413` on the
     login route and on another route that is not an import. A body over 4 MiB passes on
     an import route after auth, and gets `401` with no session.
@@ -372,62 +359,135 @@ the browser uses 5 s (Fetch §4.8). The web Console that the Core serves is same
   - **Specs**: A `POST` with no `Idempotency-Key` runs again after `sy.unavailable` and
     runs once after `freighter.interrupted`. A `GET`, and a `POST` with an
     `Idempotency-Key`, run again after `freighter.interrupted`.
-- **HTTP/2**: Comes before HTTP/3, with these limits:
-  - fasthttp has no HTTP/2 (fasthttp issue 144). The secure mux sends HTTP/2 to a
-    `net/http` server that serves the Fiber app through `adaptor.FiberApp`. The mux
-    decrypts TLS and hands over a `*cmux.MuxConn` (`freighter/go/grpc/tls.go:62`), and
-    `net/http` serves `h2` through `TLSNextProto` only on a `*tls.Conn`. So the server
-    sets `Protocols.SetUnencryptedHTTP2` and serves the decrypted connection. Only the
-    secure mux reaches it, so the wire still carries TLS.
-  - `core/pkg/security/secure.go:139` lists `NextProtos` as `http/1.1` then `h2`, and Go
-    uses the server's first match (`crypto/tls` `negotiateALPN`). So a browser gets
-    HTTP/1.1 today, and only gRPC clients, which offer only `h2`, get HTTP/2. The phase
-    puts `h2` first in the same PR as the gRPC matcher below. Otherwise browser HTTP/2
-    goes to gRPC through `cmux.Any()`.
-  - Browsers use HTTP/2 only over TLS with ALPN `h2` (RFC 9113 §3.2, caniuse). An
-    insecure Core stays on HTTP/1.1. Cleartext `h2c` (RFC 9113 §3.3) would help only
-    non-browser clients, so the Core does not add it.
-  - Today the secure mux sends each non-HTTP/1.1 connection to gRPC (`cmux.Any()`,
-    `core/pkg/server/grpc.go:64`). gRPC moves to a match on the first `content-type`
-    header with `application/grpc` (`cmux.HTTP2HeaderField`), and the rest of HTTP/2
-    goes to `net/http`. gRPC's `ServeHTTP` on one `net/http` server is the other option,
-    but grpc-go marks it experimental and says that it lacks some features. A client
-    that waits for the server SETTINGS before it sends headers stalls on a header
-    matcher (cmux README, for Java). The phase tests the C++ gRPC client of the Driver
-    against it.
-  - Go 1.27 `net/http` has RFC 8441 extended CONNECT off by default
-    (`GODEBUG=http2xconnect=1`, golang/go issue 71128), and the adaptor cannot hijack a
-    connection. So streams stay on HTTP/1.1 WebSockets, although Chrome, Firefox, and
-    Safari support RFC 8441.
-  - The gain: one connection carries all unary calls of the Console. Chrome opens at
-    most 6 HTTP/1.1 connections per host (`client_socket_pool_manager.cc`), and HTTP/2
-    removes that limit and head-of-line blocking between requests. The phase measures
-    the latency of the Console's unary calls over both before it ships.
-  - Clients: the Console uses the fetch of its webview, which has HTTP/2. undici uses
-    HTTP/2 through ALPN (`allowH2`, default `true`). httpx needs `http2=True` and the
-    `httpx[http2]` extra. urllib3 needs `urllib3.http2.inject_into_urllib3()`. libcurl
-    uses HTTP/2 over TLS by default with nghttp2 (`CURL_HTTP_VERSION_2TLS`).
-- **HTTP/3**: The target, with these limits:
-  - fasthttp has no HTTP/3 (fasthttp issue 1973). The Core adds a quic-go `http3.Server`
-    beside the TCP listener, and the server serves the Fiber app through
-    `adaptor.FiberApp`. A move off Fiber would rewrite every route for one transport, so
-    the second server is the smaller step. Go has no public HTTP/3 yet (golang/go issue
-    70914).
-  - QUIC needs TLS 1.3 (RFC 9001 §4.2), so an insecure Core serves TCP only.
-  - A browser finds HTTP/3 through `Alt-Svc` (RFC 7838, RFC 9114 §3.1.1) or an HTTPS DNS
-    record (RFC 9460). Its first request uses TCP, and it falls back to TCP when a
-    network blocks UDP (RFC 9114 §3.1). So HTTP/1.1 on TCP stays.
-  - Chrome refuses QUIC for a certificate that chains to a local root
-    (`ERR_QUIC_CERT_ROOT_NOT_KNOWN`), and Firefox does the same by default. A Core with
-    a self-signed or private CA certificate stays on TCP in those browsers.
-  - Chrome and Firefox do not support WebSockets over HTTP/3 (RFC 9220), and the adaptor
-    cannot hijack a connection. So streams stay on TCP WebSockets.
-  - Clients: the Console uses the fetch of its webview, which has HTTP/3 in WebView2 and
-    WKWebView but not in WebKitGTK. Node undici, httpx, and urllib3 have no HTTP/3.
-    libcurl has it with ngtcp2 (`CURL_HTTP_VERSION_3`).
 
-  Phase 20 starts only when a Core with a publicly trusted certificate shows a measured
-  gain over TCP.
+### 2.8 HTTP versions
+
+The Core serves HTTP/1.1, HTTP/2, and HTTP/3 from one handler tree. HTTP/2 is the
+baseline, HTTP/1.1 the fallback, and HTTP/3 an upgrade that a client finds through
+`Alt-Svc`. TCP stays, because some networks block UDP (RFC 9114 §3.1).
+
+| Core     | TCP port                                                                 | UDP, same port |
+| -------- | ------------------------------------------------------------------------ | -------------- |
+| Secure   | TLS 1.3; ALPN `h2`, then `http/1.1`; gRPC on `h2` by content type        | HTTP/3 (QUIC)  |
+| Insecure | HTTP/1.1 and HTTP/2 with prior knowledge; gRPC on HTTP/2 by content type | None           |
+
+#### 2.8.0 Server
+
+- **`net/http`, not Fiber**: fasthttp has no HTTP/2 (fasthttp issue 144) or HTTP/3
+  (fasthttp issue 1973), so Fiber has neither. `adaptor.FiberApp` copies each request
+  into a fasthttp context and cannot hand a handler the stream, so extended `CONNECT`
+  cannot run through it. quic-go's `http3.Server` takes an `http.Handler`
+  (`http3/server.go:167`), as `net/http` does. So Freighter serves `net/http`, and one
+  handler serves every version.
+- **Cost of the move**: Fiber is in 14 Go files outside tests. Every Core route binds in
+  one place (`Router.BindTo`, `freighter/go/http/router.go:132`), and auth, license,
+  `restrict`, and the session cookie are Freighter middleware, which gRPC also runs. So
+  the move changes none of the about 210 route handlers and no Freighter middleware. It
+  rewrites `freighter/go/http`, `core/pkg/server/http.go`, `core/pkg/console`,
+  `core/pkg/transport/http/cookie.go`, and `freighter/integration`. CORS moves to a
+  `net/http` middleware, pprof to `net/http/pprof`, and Fiber's debug `monitor` page
+  goes. TLS state comes through `ConnContext` from the `*tls.Conn` under the
+  `*cmux.MuxConn`, since `r.TLS` is nil behind the mux.
+- **Router**: `http.ServeMux` takes a method in a pattern, and a wildcard is a whole
+  segment, so it cannot match `/channels/{key}:dispatch`. Freighter's router matches the
+  generated route table (§2.4) itself, one escaped segment at a time, with the `:verb`
+  suffix as part of the match. It binds `HEAD` with each unary `GET`, `GET` and
+  `CONNECT` on each stream route, and answers `404` and `405` with `Allow` through the
+  problem function (§2.5). Its fallback serves the Console (§5).
+- **Matchers**: The secure mux (`core/pkg/server/server.go:241`) and the root mux of an
+  insecure Core put gRPC first, through
+  `cmux.HTTP2MatchHeaderFieldPrefixSendSettings("content-type", "application/grpc")`,
+  and send the rest to `net/http` with `cmux.Any()`. The `SendSettings` form writes the
+  server SETTINGS before it reads the headers, so a client that waits for them does not
+  stall (cmux README). The Core's fork, `cockroachdb/cmux`, has only `HTTP2HeaderField`,
+  an exact match that writes nothing (`matchers.go:109`), so Phase 23 moves to
+  `soheilhy/cmux`, which has `MatchWithWriters`. gRPC's `ServeHTTP` on the `net/http`
+  server is the other option. grpc-go marks it experimental and slower, and the gRPC
+  keepalive policy that the Driver relies on (`core/pkg/server/grpc.go:84`) would not
+  apply. With `cmux.Any()` last, the `HTTP1Fast` method list no longer gates `QUERY` and
+  `PATCH` on these muxes. The plain HTTP/1.1 redirect of a secure Core keeps
+  `HTTP1Fast`.
+- **ALPN**: `core/pkg/security/secure.go:139` lists `http/1.1` then `h2`, and Go picks
+  the server's first match (`crypto/tls` `negotiateALPN`). Phase 23 puts `h2` first in
+  the same PR as the gRPC matcher, or browser HTTP/2 reaches gRPC. The `net/http` server
+  sets `Protocols` HTTP/1 and `SetUnencryptedHTTP2`, because the mux hands it a
+  decrypted connection, not a `*tls.Conn`. Only the secure mux reaches it on a secure
+  Core, so the wire still carries TLS.
+- **Insecure Core**: It has no TLS, so no ALPN and no QUIC (RFC 9001 §4.2). It serves
+  HTTP/1.1, and HTTP/2 with prior knowledge (RFC 9113 §3.3) for clients that are not
+  browsers, such as a proxy that ends TLS and speaks HTTP/2 to the Core. No browser
+  speaks cleartext HTTP/2. A cleartext gRPC connection and a cleartext HTTP/2 connection
+  both open with the same preface, so the content-type matcher splits them as on the
+  secure mux. Go does not serve the `Upgrade: h2c` form.
+- **HTTP/3**: Each listener also binds UDP on its port and runs an `http3.Server` with a
+  clone of its TLS config, `NextProtos` `h3` (RFC 9114 §3.1). The TLS 1.3 minimum and
+  the hybrid key exchange setting carry over. HTTP/3 is always on for a secure Core.
+  Each TCP response sends `Alt-Svc: h3=":<port>"; ma=86400` (RFC 7838 §3), through
+  quic-go `SetQUICHeaders`. A client that cannot reach UDP stays on TCP.
+
+#### 2.8.1 Streams
+
+A Freighter stream is a WebSocket on every version, so the message format and the
+clients' stream code stay. Only the handshake changes.
+
+| Version  | Handshake                                            | Stream under the WebSocket       |
+| -------- | ---------------------------------------------------- | -------------------------------- |
+| HTTP/1.1 | `GET` with `Upgrade: websocket` (RFC 6455 §4)        | The hijacked TCP connection      |
+| HTTP/2   | `CONNECT` with `:protocol` `websocket` (RFC 8441 §4) | The request body and response    |
+| HTTP/3   | `CONNECT` with `:protocol` `websocket` (RFC 9220 §3) | The QUIC stream (`HTTPStreamer`) |
+
+- **Go**: Go 1.27 `net/http` sends `SETTINGS_ENABLE_CONNECT_PROTOCOL` only when the
+  environment holds `GODEBUG=http2xconnect=1` (`net/http/internal/http2/http2.go:59`,
+  golang/go issue 71128). The package reads `os.Getenv` in its `init`, so a `//go:debug`
+  line cannot set it. quic-go always sends it on HTTP/3 (`http3/server.go:504`), and
+  `http3.HTTPStreamer` hands the handler the stream.
+- **Library**: `coder/websocket` v1.8.15, `gorilla/websocket`, and `fasthttp/websocket`
+  accept only a `GET` and need `http.Hijacker` (`coder/websocket` `accept.go:130`,
+  `202`). None builds a connection over an `io.ReadWriteCloser` in its public API. The
+  stream server moves to a library that frames over any reader and writer, and handles
+  the three handshakes itself.
+- **Fallback**: A client that does not see the setting, or whose extended `CONNECT`
+  fails, opens a new HTTP/1.1 connection for the WebSocket. Browsers that do not support
+  RFC 9220 do the same on HTTP/3. So the TCP HTTP/1.1 WebSocket stays for every client.
+
+#### 2.8.2 Limits
+
+HTTP/2 lets a client open and cancel streams faster than a server can finish them
+(CVE-2023-44487 Rapid Reset, CVE-2025-8671 MadeYouReset). The Core sets these limits.
+Each is a field of the HTTP branch with a default, as `GRPCBranch.MaxConcurrentStreams`
+is (`core/pkg/server/grpc.go:45`), not a flag:
+
+| Limit              | Value                               | Where                                                                                              |
+| ------------------ | ----------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Concurrent streams | 250                                 | `HTTP2Config.MaxConcurrentStreams`, quic-go `MaxIncomingStreams`                                   |
+| Header bytes       | 100 kB                              | `Server.MaxHeaderBytes`, `http3.Server.MaxHeaderBytes`; today's read buffer                        |
+| Header table       | 4 kB                                | `HTTP2Config.MaxDecoderHeaderTableSize`, the default                                               |
+| Header read time   | 5 s                                 | `Server.ReadHeaderTimeout`                                                                         |
+| Idle connection    | 2 min                               | `Server.IdleTimeout`, `http3.Server.IdleTimeout`; today's value                                    |
+| Ping after silence | 15 s, close after 20 s              | `HTTP2Config.SendPingTimeout`, `PingTimeout`; the gRPC values                                      |
+| Receive window     | 1 MiB per stream and per connection | `MaxReceiveBufferPerStream`, `MaxReceiveBufferPerConnection`, the defaults; Phase 25 measures them |
+| Body               | 4 MiB, 64 MiB for imports           | The route limit (§2.7)                                                                             |
+
+Go runs at most the stream limit of handlers on one connection, queues four times as
+many, and closes the connection past that with `ENHANCE_YOUR_CALM`
+(`net/http/internal/http2/server.go:2253`). A stream reset before its handler ends still
+holds its slot. TLS 1.3 stays the only version (`core/pkg/security/secure.go:139`).
+
+#### 2.8.3 Measurement
+
+Each phase measures on the bench host against `main` before it ships, with p50, p99, and
+max. A read stays within 10 to 15 % of `main` (`docs/agents/architecture.md`).
+
+- **Phase 2**: `net/http` against fasthttp on HTTP/1.1. Unary latency and requests per
+  second for a small channel retrieve at 1, 16, and 64 clients. Frame write throughput
+  and frame stream latency.
+- **Phase 23**: The Console's unary calls on HTTP/2 against HTTP/1.1, on a LAN and at 50
+  ms RTT. Driver frame writes through the gRPC matcher against `cmux.Any()`.
+- **Phase 25**: Frame write throughput and stream latency on HTTP/2 against an HTTP/1.1
+  WebSocket, alone and beside a unary load on the same connection.
+- **Phase 26**: Unary latency on HTTP/3 against HTTP/2, at 50 ms RTT with 0 % and 1 %
+  loss.
+- **Phase 27**: Phase 25 again on HTTP/3.
 
 ## 3 Compatibility
 
@@ -437,13 +497,20 @@ the browser uses 5 s (Fetch §4.8). The web Console that the Core serves is same
   TypeScript and Python clients of N use `/api/v2` only.
 - **Release N+1**: The first minor after the `Sunset` date removes `/api/v1`, except
   `connectivity/check`. Each removed path answers as the `/api/v1` error rule says
-  (§2.5). Phase 11 generates the path table once from the release N router: it pairs
+  (§2.5). Phase 13 generates the path table once from the release N router: it pairs
   each v1 path with the v2 routes that serve the same `api.Transport` field. A client of
   N-1 reports the Core as incompatible through `connectivity/check`. Release N+2 drops
   the table.
 - **New clients against an old Core**: `/api/v2` is a `404`, and the version check
   already reports that Core as incompatible.
-- **Driver and C++ client**: No change. They use gRPC (`client/cpp/transport.h:34`).
+- **Driver and C++ client**: No change. They use gRPC (`client/cpp/transport.h:34`),
+  which the content-type matcher still finds on each Core mode (Phases 23 and 24).
+- **HTTP versions**: Each side picks the newest version that both offer, so no pair of
+  releases breaks. A client that offers only `http/1.1` in ALPN, ignores `Alt-Svc`, or
+  sends no extended `CONNECT` gets today's HTTP/1.1 and WebSockets from a new Core. A
+  new client gets the same from an old Core, which offers `http/1.1` first, sends no
+  `Alt-Svc`, and sends no `SETTINGS_ENABLE_CONNECT_PROTOCOL`. A browser that fails on
+  QUIC marks HTTP/3 broken for that origin and goes on over TCP (RFC 9114 §3.1).
 
 ## 4 Prior art
 
@@ -454,81 +521,98 @@ JSON (rule 176), and `Deprecation` and `Sunset` (rule 189).
 
 ## 5 Implementation phases
 
-Phases 1 to 4 add machinery that nothing uses yet. Phase 5 binds `/api/v2` beside
-`/api/v1`. Phase 11 merges in the N+1 cycle. Phases 12 to 20 build the §2.7 profile, and
-each one is one small PR. Phase 20 waits for the HTTP/3 gates in §2.7. Phases 21 and 22
-send `202` and `507`.
+Phases 1 and 2 move Freighter and the Core from Fiber to `net/http` (§2.8): Phase 1 adds
+the `net/http` router beside `BindTo`, and Phase 2 cuts the Core over and removes Fiber.
+Phases 3 to 6 add machinery that nothing uses yet. Phase 7 binds `/api/v2` beside
+`/api/v1`. Phase 13 merges in the N+1 cycle. Phases 14 to 20 build the §2.7 profile, and
+each one is one small PR. Phases 21 and 22 send `202` and `507`. Phases 23 to 27 add
+HTTP/2, HTTP/3, and streams over each (§2.8). Each of them, and Phase 2, ships only
+after its §2.8.3 measurement.
 
-| Phase | Scope                                               | Touches                                                                                                                                                                                                                                                                                                                                                                                                 | Depends on |
-| ----- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Add methods and path params to the Go router        | `freighter/go/http`                                                                                                                                                                                                                                                                                                                                                                                     | -          |
-| 2     | Add methods and path params to the TS client        | `freighter/ts/src`                                                                                                                                                                                                                                                                                                                                                                                      | -          |
-| 3     | Add methods and path params to the Py client        | `freighter/py/freighter`                                                                                                                                                                                                                                                                                                                                                                                | -          |
-| 4     | Add the Oracle routes declaration                   | `oracle`                                                                                                                                                                                                                                                                                                                                                                                                | -          |
-| 5     | Declare and bind the v2 routes on the Core          | `schemas/synnax`, `core/pkg/transport/http`, `core/pkg/api`, `core/pkg/server`                                                                                                                                                                                                                                                                                                                          | 1, 4       |
-| 6     | Send problem details and status codes on v2         | `x/go/errors`, `x/go/query`, `x/go/validate`, `x/go/control`, `gorp`, `freighter/go`, `freighter/go/recovery`, `freighter/go/http`, `freighter/integration`, `core/pkg/api`, `core/pkg/service/status`, `core/pkg/service/auth`, `core/pkg/service/auth/oidc`, `core/pkg/service/license`, `core/pkg/transport`, `core/pkg/server`, `core/pkg/console`, `core/cmd/start`, `site/docs`, `.golangci.yaml` | 5          |
-| 7     | Accept JSON Merge Patch on v2 records               | `core/pkg/api`, `oracle`                                                                                                                                                                                                                                                                                                                                                                                | 5          |
-| 8     | Send Deprecation and Sunset on v1 routes            | `core/pkg/transport/http`                                                                                                                                                                                                                                                                                                                                                                               | 5          |
-| 9     | Move the TS client and Console to v2 routes         | `client/ts/src`, `freighter/ts/src`, `console/src`                                                                                                                                                                                                                                                                                                                                                      | 2, 6       |
-| 10    | Move the Py client to v2 routes                     | `client/py/synnax`, `freighter/py/freighter`                                                                                                                                                                                                                                                                                                                                                            | 3, 6       |
-| 11    | Replace the v1 routes with `410` answers            | `core/pkg/transport/http`, `core/pkg/api`, `freighter/go/http`, `site/docs`                                                                                                                                                                                                                                                                                                                             | 8, 9, 10   |
-| 12    | Accept trace context and return trace IDs           | `alamos/go`, `freighter/go/alamos`, `freighter/go/http`, `core/cmd/start`                                                                                                                                                                                                                                                                                                                               | 6          |
-| 13    | Add an opt-in HSTS setting for TLS responses        | `core/pkg/server`, `core/cmd/start`                                                                                                                                                                                                                                                                                                                                                                     | -          |
-| 14    | Compress unary responses with zstd and gzip         | `freighter/go/http`, `oracle`, `schemas/synnax`                                                                                                                                                                                                                                                                                                                                                         | 5          |
-| 15    | Set a configurable unary body limit                 | `core/pkg/server`, `core/pkg/transport/http`, `freighter/go/http`, `oracle`, `schemas/synnax`, `core/cmd/start`                                                                                                                                                                                                                                                                                         | 5, 6       |
-| 16    | Send ETag, check If-Match, and answer `304`         | `gorp`, `core/pkg/api`, `freighter/go/http`, `site/docs`                                                                                                                                                                                                                                                                                                                                                | 5, 6       |
-| 17    | Add Referrer-Policy and tighten the Console CSP     | `core/pkg/console`                                                                                                                                                                                                                                                                                                                                                                                      | -          |
-| 18    | Answer 503 with Retry-After at startup and shutdown | `core/pkg/server`, `core/pkg/api`, `freighter/ts/src`, `freighter/py/freighter`, `site/docs`                                                                                                                                                                                                                                                                                                            | 6          |
-| 19    | Serve HTTP/2 over TLS beside HTTP/1.1               | `core/pkg/server`, `core/pkg/security`, `core/cmd/start`, `freighter/go/http`                                                                                                                                                                                                                                                                                                                           | 18         |
-| 20    | Serve HTTP/3 beside HTTP/1.1 and HTTP/2             | `core/pkg/server`, `core/cmd/start`, `freighter/go/http`                                                                                                                                                                                                                                                                                                                                                | 19         |
-| 21    | Answer `202` on task writes                         | `core/pkg/service/task`, `core/pkg/service/arc`, `core/pkg/api`, `freighter/go/http`                                                                                                                                                                                                                                                                                                                    | 6          |
-| 22    | Answer `507` when the disk is full                  | `x/go/io/fs`, `core/pkg/api`, `site/docs`                                                                                                                                                                                                                                                                                                                                                               | 6          |
+| Phase | Scope                                                 | Touches                                                                                                                                                                                                                                                                                                                                                                               | Depends on |
+| ----- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Serve the Freighter router through `net/http`         | `freighter/go/http`, `freighter/integration`, `x/go/testutil`                                                                                                                                                                                                                                                                                                                         | -          |
+| 2     | Move the Core HTTP server and Console off Fiber       | `core/pkg/server`, `core/pkg/console`, `core/pkg/transport/http`, `core/pkg/api/auth`, `core/cmd/start`, `freighter/go/http`                                                                                                                                                                                                                                                          | 1          |
+| 3     | Add methods and path params to the Go router          | `freighter/go/http`                                                                                                                                                                                                                                                                                                                                                                   | 1          |
+| 4     | Add methods and path params to the TS client          | `freighter/ts/src`                                                                                                                                                                                                                                                                                                                                                                    | -          |
+| 5     | Add methods and path params to the Py client          | `freighter/py/freighter`                                                                                                                                                                                                                                                                                                                                                              | -          |
+| 6     | Add the Oracle routes declaration                     | `oracle`                                                                                                                                                                                                                                                                                                                                                                              | -          |
+| 7     | Declare and bind the v2 routes on the Core            | `schemas/synnax`, `core/pkg/transport/http`, `core/pkg/api`, `core/pkg/server`                                                                                                                                                                                                                                                                                                        | 3, 6       |
+| 8     | Send problem details and status codes on v2           | `x/go/errors`, `x/go/query`, `x/go/validate`, `x/go/control`, `gorp`, `freighter/go`, `freighter/go/recovery`, `freighter/go/http`, `freighter/integration`, `core/pkg/api`, `core/pkg/service/status`, `core/pkg/service/auth`, `core/pkg/service/auth/oidc`, `core/pkg/service/license`, `core/pkg/transport`, `core/pkg/server`, `core/pkg/console`, `core/cmd/start`, `site/docs` | 7          |
+| 9     | Accept JSON Merge Patch on v2 records                 | `core/pkg/api`, `oracle`                                                                                                                                                                                                                                                                                                                                                              | 7          |
+| 10    | Send Deprecation and Sunset on v1 routes              | `core/pkg/transport/http`                                                                                                                                                                                                                                                                                                                                                             | 7          |
+| 11    | Move the TS client and Console to v2 routes           | `client/ts/src`, `freighter/ts/src`, `console/src`                                                                                                                                                                                                                                                                                                                                    | 4, 8       |
+| 12    | Move the Py client to v2 routes                       | `client/py/synnax`, `freighter/py/freighter`                                                                                                                                                                                                                                                                                                                                          | 5, 8       |
+| 13    | Replace the v1 routes with `410` answers              | `core/pkg/transport/http`, `core/pkg/api`, `freighter/go/http`, `site/docs`                                                                                                                                                                                                                                                                                                           | 10, 11, 12 |
+| 14    | Accept trace context and return trace IDs             | `alamos/go`, `freighter/go/alamos`, `freighter/go/http`, `core/cmd/start`                                                                                                                                                                                                                                                                                                             | 8          |
+| 15    | Add an opt-in HSTS setting for TLS responses          | `core/pkg/server`, `core/cmd/start`                                                                                                                                                                                                                                                                                                                                                   | -          |
+| 16    | Compress unary responses with zstd and gzip           | `freighter/go/http`, `oracle`, `schemas/synnax`                                                                                                                                                                                                                                                                                                                                       | 7          |
+| 17    | Set a configurable unary body limit                   | `core/pkg/server`, `core/pkg/transport/http`, `freighter/go/http`, `oracle`, `schemas/synnax`, `core/cmd/start`                                                                                                                                                                                                                                                                       | 7, 8       |
+| 18    | Send ETag, check If-Match, and answer `304`           | `gorp`, `core/pkg/api`, `freighter/go/http`, `site/docs`                                                                                                                                                                                                                                                                                                                              | 7, 8       |
+| 19    | Add Referrer-Policy and tighten the Console CSP       | `core/pkg/console`                                                                                                                                                                                                                                                                                                                                                                    | -          |
+| 20    | Answer 503 with Retry-After at startup and shutdown   | `core/pkg/server`, `core/pkg/api`, `freighter/ts/src`, `freighter/py/freighter`, `site/docs`                                                                                                                                                                                                                                                                                          | 8          |
+| 21    | Answer `202` on task writes                           | `core/pkg/service/task`, `core/pkg/service/arc`, `core/pkg/api`, `freighter/go/http`                                                                                                                                                                                                                                                                                                  | 8          |
+| 22    | Answer `507` when the disk is full                    | `x/go/io/fs`, `core/pkg/api`, `site/docs`                                                                                                                                                                                                                                                                                                                                             | 8          |
+| 23    | Serve HTTP/2 and route gRPC by content type           | `core/pkg/server`, `core/pkg/security`, `core/go.mod`                                                                                                                                                                                                                                                                                                                                 | 2, 20      |
+| 24    | Serve HTTP/2 with prior knowledge on an insecure Core | `core/pkg/server`                                                                                                                                                                                                                                                                                                                                                                     | 23         |
+| 25    | Carry streams over HTTP/2 extended CONNECT            | `freighter/go/http`, `core/pkg/server`, `core/cmd/start`                                                                                                                                                                                                                                                                                                                              | 23         |
+| 26    | Serve HTTP/3 over QUIC and advertise it in Alt-Svc    | `core/pkg/server`, `core/pkg/security`, `core/cmd/start`, `freighter/go/http`                                                                                                                                                                                                                                                                                                         | 23         |
+| 27    | Carry streams over HTTP/3 extended CONNECT            | `freighter/go/http`, `core/pkg/server`                                                                                                                                                                                                                                                                                                                                                | 25, 26     |
 
-Phase 5 also sets `Cache-Control`, `Accept-Query`, `OPTIONS`, and the CORS settings. It
+The `net/http` and HTTP version phases are done when:
+
+- **Phase 1**: The Freighter HTTP specs and `freighter/integration` pass on the
+  `net/http` router for unary calls and streams, with the stream server on a WebSocket
+  library that frames over a reader and writer.
+- **Phase 2**: The Core imports no Fiber or fasthttp, every Core and Console spec
+  passes, and the §2.8.3 Phase 2 numbers stay within the bar.
+- **Phase 23**: The Console and the TypeScript client in a browser negotiate `h2`. The
+  Driver's C++ gRPC client and the Go gRPC client connect through the matcher. A spec
+  opens a connection that sends no headers until it gets SETTINGS and sees gRPC answer.
+  Each §2.8.2 limit has a spec, such as 251 open streams on one connection.
+- **Phase 24**: On an insecure Core, a Go client with prior knowledge gets HTTP/2, the
+  Driver's C++ gRPC client still connects, and an HTTP/1.1 client still works.
+- **Phase 25**: A Go client opens each stream route over HTTP/2 extended `CONNECT`, a
+  Chromium page does the same, and a Core without the `GODEBUG` falls back to HTTP/1.1
+  WebSockets.
+- **Phase 26**: A Go HTTP/3 client gets every unary route over UDP, each TCP response
+  sends `Alt-Svc`, and a client with UDP blocked still works over TCP.
+- **Phase 27**: A Go HTTP/3 client opens each stream route over RFC 9220.
+
+Phase 7 also sets `Cache-Control`, `Accept-Query`, `OPTIONS`, and the CORS settings. It
 adds `QUERY` and `PATCH` to each `cmux.HTTP1Fast` matcher
 (`core/pkg/server/server.go:240`, `http.go:46`, `simple_http.go:54`): the default list
-omits them, so a connection that opens with one reaches gRPC. A test opens a fresh
-connection with each method. Phase 5 splits by service when it passes a few hundred
-lines. Phase 9 checks a `QUERY` with a body in each Tauri webview (WebView2, WKWebView,
-WebKitGTK). Phase 6 adds the error pages: an `errors` content collection with one
-Markdown page per Freighter type, served by `site/docs/src/pages/errors/[type].astro`.
-Each `errors.Provider` (`x/go/errors/encode.go`) gains a `Types` field that lists its
-exported type constants. `Codec.Types` returns their union plus `errors.TypeUnknown`,
-the Codec's fallback (`x/go/errors/encode.go:81`). `TypeRoach` is internal only.
+omits them, so a connection that opens with one reaches gRPC until Phase 23 puts gRPC
+first. A test opens a fresh connection with each method. Phase 7 splits by service when
+it passes a few hundred lines. Phase 11 checks a `QUERY` with a body in each Tauri
+webview (WebView2, WKWebView, WebKitGTK). Phase 8 adds the error pages: an `errors`
+content collection with one Markdown page per Freighter type, served by
+`site/docs/src/pages/errors/[type].astro`. Each `errors.Provider`
+(`x/go/errors/encode.go`) gains a `Types` field that lists its exported type constants.
+`Codec.Types` returns their union plus `errors.TypeUnknown`, the Codec's fallback
+(`x/go/errors/encode.go:81`). `TypeRoach` is internal only.
 
-Fiber sets its `ErrorHandler` on the app config, not on a router. So `freighter/go/http`
-exports `NewApp(fiber.Config, *errors.Codec)`, which sets the handler, and every app
-comes from it. A `forbidigo` rule in `.golangci.yaml` bans `fiber.New` outside
-`freighter/go/http`, so no app can miss the handler. Phase 6 moves every `fiber.New`
-call in the repo: `core/pkg/server/http.go:56`, where `core/cmd/start/start.go` passes
-the `api.NewErrorCodec` codec through a new `SecureHTTPBranch` field;
-`freighter/integration/main.go:26`, which builds its codec there and passes it to both
-`NewApp` and `http.BindTo`; and the specs in `freighter/go/http`,
-`freighter/integration/http`, `core/pkg/api`, `core/pkg/console`, `core/pkg/transport`,
-and `core/pkg/transport/http`. That one handler writes every error body. Today three
-paths bypass it, and Phase 6 makes each return an error instead: `writeError`
-(`unary_server.go:180`) writes handler errors as `400`, and `SendStatus` writes the
-unary `415` and `406` (`unary_server.go:130`, `134`) and the stream `415`
-(`stream_server.go:155`, `159`). The stream `426` (`stream_server.go:142`) already
-returns `fiber.ErrUpgradeRequired`. Fiber's `serverErrorHandler` (v3.7.0 `app.go:1794`)
-sends request faults such as `413`, `431`, and `408` to the same handler. The handler
-maps a Freighter error by the status function and a `*fiber.Error` by its code. A
-`freighter/go/http` provider, listed in `api.NewErrorCodec`, declares the `freighter.*`
-types of §2.5. On a `/api/v1` path the handler follows the §2.5 `/api/v1` error rule.
-After a WebSocket upgrade, errors travel in the stream as today. The Console catch-all
-(`core/pkg/console/console.go:137`, `GET /*`) answers an unmatched `GET /api/v2/...`
-with `200` and `index.html`, and its route turns an unmatched `POST /api/...` into a
-`405`. Phase 6 replaces it with a last `app.Use` that serves `index.html` only for a
-`GET` outside `/api/` and calls `Next` otherwise, so Fiber's own `404` or `405` reaches
-the handler. A `GET` for a path with a file extension that the build lacks still gets
-`404`, as `console.go:141` does today, since a module worker handed HTML fails with no
-message. A `core/pkg/console` spec checks that `GET /assets/missing.js` and
-`GET /api/v2/missing` answer `404` and that `GET /channels` answers `index.html`. The
-page test walks `api.NewErrorCodec().Types()` (`core/pkg/api/errors.go`), the Core's one
-wiring site, and fails when a type has no page. A `core/pkg/api` spec walks the same
-list and fails when the status function has no explicit status for a type, so a new type
-cannot fall to `500` unseen. Phases 9 and 10 test that a non-2xx response with an HTML
-or empty body becomes a transport error with its status.
+The router writes every error body through one function, which maps a Freighter error by
+the status function. Today three paths bypass it, and Phase 8 makes each return an error
+instead: `writeError` (`unary_server.go:180`) writes handler errors as `400`, and
+`SendStatus` writes the unary `415` and `406` (`unary_server.go:130`, `134`) and the
+stream `415` (`stream_server.go:155`, `159`). The router's own `404`, `405`, and `426`
+go through the same function. A `freighter/go/http` provider, listed in
+`api.NewErrorCodec`, declares the `freighter.*` types of §2.5. On a `/api/v1` path the
+function follows the §2.5 `/api/v1` error rule. After a WebSocket opens, errors travel
+in the stream as today. The Console catch-all (`core/pkg/console/console.go:137`,
+`GET /*`) answers an unmatched `GET /api/v2/...` with `200` and `index.html`. Phase 2
+moves it to the router's fallback, which serves `index.html` only for a `GET` outside
+`/api/` and otherwise answers the router's `404` or `405`. A `GET` for a path with a
+file extension that the build lacks still gets `404`, as `console.go:141` does today,
+since a module worker handed HTML fails with no message. A `core/pkg/console` spec
+checks that `GET /assets/missing.js` and `GET /api/v2/missing` answer `404` and that
+`GET /channels` answers `index.html`. The page test walks `api.NewErrorCodec().Types()`
+(`core/pkg/api/errors.go`), the Core's one wiring site, and fails when a type has no
+page. A `core/pkg/api` spec walks the same list and fails when the status function has
+no explicit status for a type, so a new type cannot fall to `500` unseen. Phases 11 and
+12 test that a non-2xx response with an HTML or empty body becomes a transport error
+with its status.
 
 ## 6 Appendix: route map
 
