@@ -453,9 +453,10 @@ jobs:
             codegen: true
     runs-on: ${{ matrix.os }}
     # Tests read no DWARF, and race reports get function names and lines without it.
-    # Dropping it cuts compile time and halves link time.
+    # Dropping it cuts compile time and halves link time. Specs need no inlining, and
+    # -l cuts the compile of the Core suites by about a fifth.
     env:
-      GOFLAGS: -gcflags=all=-dwarf=false -ldflags=-w
+      GOFLAGS: "'-gcflags=all=-dwarf=false -l' -ldflags=-w"
       SYNNAX_TEST_FULL_SWEEP: ${{ inputs.full_sweep }}
       # A filter leaves most suites with no specs, so a filtered run counts the specs
       # that ran, and the specs job fails it when no suite of an OS ran one.
