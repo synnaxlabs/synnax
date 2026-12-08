@@ -686,34 +686,45 @@ func (e *edgeSession) Write(ctx context.Context, fr framer.Frame) error {
 	if len(metrics) == 0 {
 		return nil
 	}
-	token, err := e.queueData(metrics)
-	if token == nil {
+	token, unfit, err := e.queueData(metrics)
+	if err != nil {
 		return err
+	}
+	if token == nil {
+		return unfit
 	}
 	if wErr := wait(ctx, token); wErr != nil {
 		return errors.Mark(wErr, driver.ErrTemporary)
 	}
-	return err
+	return unfit
 }
 
 // queueData records the metrics that fit their tags as the latest values, and hands an
-// NDATA message that carries them to the client. The error names each metric that does
-// not fit. The token is nil when no message went to the client.
-func (e *edgeSession) queueData(metrics []sparkplug.Metric) (paho.Token, error) {
+// NDATA message that carries them to the client. unfit is the error for the metrics
+// that the message leaves out. The token is nil when no message went to the client.
+// err is errNotConnected when the session has no client.
+func (e *edgeSession) queueData(
+	metrics []sparkplug.Metric,
+) (token paho.Token, unfit, err error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	pub, carried, err := e.mu.seq.Data(metrics, telem.Now())
+	pub, carried, unfit := e.mu.seq.Data(metrics, telem.Now())
 	for _, m := range carried {
 		e.mu.latest[m.Name] = m
 	}
-	err = errors.Mark(err, driver.ErrTemporary)
 	if e.mu.client == nil {
-		return nil, errNotConnected
+		return nil, nil, errNotConnected
 	}
+	unfit = errors.Mark(unfit, driver.ErrTemporary)
 	if pub.Payload == nil {
-		return nil, err
+		return nil, unfit, nil
 	}
-	return e.mu.client.Publish(pub.Topic, pub.QoS, pub.Retained, pub.Payload), err
+	return e.mu.client.Publish(
+		pub.Topic,
+		pub.QoS,
+		pub.Retained,
+		pub.Payload,
+	), unfit, nil
 }
 
 // indexOf returns the series of index in fr that lines up with series, or nil.
