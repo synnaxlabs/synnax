@@ -32,25 +32,22 @@ const (
 	commentBlk  = parser.OracleLexerBLOCK_COMMENT
 )
 
-// Format formats Oracle source code according to the canonical style. Returns the
-// formatted source code or an error if parsing fails.
+// Format formats Oracle source code in the canonical style. It returns source unchanged
+// when source does not parse.
 func Format(source string) (string, error) {
 	input := antlr.NewInputStream(source)
 	lexer := parser.NewOracleLexer(input)
 	stream := antlr.NewCommonTokenStream(lexer, antlr.TokenDefaultChannel)
 	p := parser.NewOracleParser(stream)
 
-	// Track syntax errors
 	errListener := &errorListener{}
 	lexer.RemoveErrorListeners()
 	lexer.AddErrorListener(errListener)
 	p.RemoveErrorListeners()
 	p.AddErrorListener(errListener)
 
-	// Parse the schema
 	tree := p.Schema()
 	if errListener.hasErrors {
-		// Return original source if parsing fails
 		return source, nil
 	}
 
@@ -106,7 +103,6 @@ func (f *formatter) newline() { f.sb.WriteString("\n") }
 // emitLeadingComments emits any comments at the very start of the file. Returns true if
 // any comments were emitted.
 func (f *formatter) emitLeadingComments() bool {
-	// Get all tokens and look for leading comments
 	f.tokens.Fill()
 	allTokens := f.tokens.GetAllTokens()
 	var emitted bool
@@ -195,20 +191,16 @@ func (f *formatter) commentsBefore(tokenIdx int) []antlr.Token {
 }
 
 func (f *formatter) formatSchema(ctx parser.ISchemaContext) {
-	// Track what we've emitted for blank line logic
 	hasImports := len(ctx.AllImportStmt()) > 0
 	hasDomains := len(ctx.AllFileDomain()) > 0
 	hasDefinitions := len(ctx.AllDefinition()) > 0
 
-	// Emit comments at start of file (before any content)
 	hadLeadingComments := f.emitLeadingComments()
 
-	// Blank line after leading comments (e.g., copyright header)
 	if hadLeadingComments && (hasImports || hasDomains || hasDefinitions) {
 		f.newline()
 	}
 
-	// Format imports in alphabetical order.
 	imports := ctx.AllImportStmt()
 	if len(imports) > 0 {
 		sorted := make([]parser.IImportStmtContext, len(imports))
@@ -221,20 +213,16 @@ func (f *formatter) formatSchema(ctx parser.ISchemaContext) {
 		}
 	}
 
-	// Blank line after imports
 	if hasImports && (hasDomains || hasDefinitions) {
 		f.newline()
 	}
 
-	// Format file-level domains with alignment
 	f.formatFileDomains(ctx.AllFileDomain())
 
-	// Blank line after file-level domains
 	if hasDomains && hasDefinitions {
 		f.newline()
 	}
 
-	// Format definitions with blank lines between
 	defs := ctx.AllDefinition()
 	for i, def := range defs {
 		if i > 0 {
@@ -253,7 +241,6 @@ func (f *formatter) formatSchema(ctx parser.ISchemaContext) {
 	}
 	f.emitCommentsBefore(eof)
 
-	// Trailing newline
 	if f.sb.Len() > 0 && !strings.HasSuffix(f.sb.String(), "\n") {
 		f.newline()
 	}
@@ -411,7 +398,6 @@ func (f *formatter) formatStructFull(ctx *parser.StructFullContext) {
 		f.formatTypeParams(ctx.TypeParams())
 	}
 
-	// Handle extends clause (supports multiple inheritance)
 	if ctx.EXTENDS() != nil && ctx.TypeRefList() != nil {
 		f.write(" extends ")
 		typeRefs := ctx.TypeRefList().AllTypeRef()
@@ -423,7 +409,6 @@ func (f *formatter) formatStructFull(ctx *parser.StructFullContext) {
 		}
 	}
 
-	// Check if struct is empty
 	body := ctx.StructBody()
 	if isEmptyStructBody(body) && !f.hasClosingComments(ctx.RBRACE()) {
 		f.writeLine(" {}")
@@ -542,7 +527,6 @@ func (f *formatter) formatTypeParamToString(ctx parser.ITypeParamContext) string
 
 func (f *formatter) formatTypeParam(ctx parser.ITypeParamContext) {
 	f.write(ctx.IDENT().GetText())
-	// Optional marker (?)
 	if ctx.QUESTION() != nil {
 		f.write("?")
 	}
@@ -571,7 +555,6 @@ func (f *formatter) formatStructBody(ctx parser.IStructBodyContext) {
 	actions := ctx.AllActionDef()
 	domains := ctx.AllDomain()
 
-	// Calculate alignment widths
 	maxNameLen := 0
 	maxTypeLen := 0
 	for _, field := range fields {
@@ -591,18 +574,15 @@ func (f *formatter) formatStructBody(ctx parser.IStructBodyContext) {
 		f.formatFieldOmit(omit)
 	}
 
-	// Format fields with alignment
 	for _, field := range fields {
 		f.emitCommentsBefore(field.GetStart().GetTokenIndex())
 		f.formatFieldDefAligned(field, maxNameLen, maxTypeLen)
 	}
 
-	// Blank line before actions if there are fields or omissions
 	if (len(fields) > 0 || len(fieldOmits) > 0) && len(actions) > 0 {
 		f.newline()
 	}
 
-	// Format actions, each separated from neighbors by a blank line
 	for i, action := range actions {
 		f.emitCommentsBefore(action.GetStart().GetTokenIndex())
 		f.formatActionDef(action)
@@ -611,13 +591,11 @@ func (f *formatter) formatStructBody(ctx parser.IStructBodyContext) {
 		}
 	}
 
-	// Blank line before struct-level domains if there are fields, omissions, or actions
 	if (len(fields) > 0 || len(fieldOmits) > 0 || len(actions) > 0) &&
 		len(domains) > 0 {
 		f.newline()
 	}
 
-	// Format struct-level domains with alignment
 	f.formatDomains(domains)
 }
 
@@ -1604,7 +1582,6 @@ func (f *formatter) formatEnumDef(ctx parser.IEnumDefContext) {
 	f.writeLine(" {")
 	f.currentIndent++
 
-	// Calculate alignment for enum values
 	maxNameLen := 0
 	for _, val := range values {
 		nameLen := len(val.IDENT().GetText())
@@ -1613,18 +1590,15 @@ func (f *formatter) formatEnumDef(ctx parser.IEnumDefContext) {
 		}
 	}
 
-	// Format enum values with alignment
 	for _, val := range values {
 		f.emitCommentsBefore(val.GetStart().GetTokenIndex())
 		f.formatEnumValue(val, maxNameLen)
 	}
 
-	// Blank line before enum-level domains if there are values
 	if len(values) > 0 && len(domains) > 0 {
 		f.newline()
 	}
 
-	// Format enum-level domains with alignment
 	f.formatDomains(domains)
 	f.emitClosingComments(ctx.RBRACE())
 
