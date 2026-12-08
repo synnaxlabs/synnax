@@ -246,13 +246,12 @@ func (db *DB) KV() kv.DB { return db.DB }
 
 // Tx extends the kv.Tx interface to provide gorp-required utilities for
 // executing a strongly-typed, atomic transaction against a DB. To open a
-// new transaction, call gorp.OpenTx and pass it to the required queries
+// new transaction, call DB.OpenTx and pass it to the required queries
 // or readers/writers.
 //
-// DB itself implements the Tx interface, meaning it can be used as a
-// transaction that directly commits its operations in a non-atomic manner. This is
-// ideal for allowing a caller to execute operations within an atomic transaction
-// if they desire to do so, or use the DB directly otherwise.
+// DB itself implements the Tx interface. Each query through a DB runs in a
+// transaction of its own, so a caller can use the DB directly or group operations in
+// one transaction.
 //
 // A Tx is a Snapshot that also sees its own writes. Tx is sealed through Snapshot.
 //

@@ -264,7 +264,7 @@ export class Channel {
 
   /**
    * Reads telemetry from the channel between the two timestamps.
-   * @returns A typed array containing the retrieved
+   * @returns the series of the channel in the time range.
    */
   async read(tr: CrudeTimeRange): Promise<MultiSeries> {
     return await this.framer.read(tr, this.key);
@@ -363,11 +363,7 @@ const inLookupOrder = (lookups: Lookup[], payloads: Payload[]): Payload[] => {
   return unique.by(found, ({ key }) => key);
 };
 
-/**
- * The main client class for executing channel operations against a Synnax Core. This
- * class should not be instantiated directly, and instead should be used through the
- * `channels` property of an {@link Synnax} client.
- */
+/** The dependencies of the channel {@link Client}. */
 export interface ClientConfig {
   framer: framer.Client;
   unary: UnaryClient;
@@ -575,15 +571,10 @@ export class Client extends query.Retriever<
   /**
    * Creates a single channel with the given properties.
    * @param name - A human-readable name for the channel.
-   * @param rate - The rate of the channel. This only applies to fixed rate channels.
    * @param dataType - The data type for the samples stored in the channel.
-   * @param index - The key of the index channel that this channel should be associated
-   * with. An 'index' channel is a channel that stores timestamps for other channels.
-   * Refer to the Synnax documentation (https://docs.synnaxlabs.com/reference/channels)
-   * for more information. The index channel must have already been created. This field
-   * does not need to be specified if the channel is an index channel, or the channel is
-   * a fixed rate channel. If this value is specified, the 'rate' parameter will be
-   * ignored.
+   * @param index - The key of the index channel that stores the timestamps of this
+   * channel. See https://docs.synnaxlabs.com/reference/channels. Create the index
+   * channel first. Leave it out for an index channel or a virtual channel.
    * @param isIndex - Set to true if the channel is an index channel, and false
    * otherwise. Index channels must have a data type of `DataType.TIMESTAMP`.
    * @returns the created channel. {@link Channel}
@@ -601,7 +592,7 @@ export class Client extends query.Retriever<
    *
    * const dataChannel = await client.channels.create({
    *    name: "temperature",
-   *    dataType: DataType.FLOAT,
+   *    dataType: DataType.FLOAT32,
    *    index: indexChannel.key,
    * });
    * ```
@@ -614,16 +605,10 @@ export class Client extends query.Retriever<
    * @param channels - An array of channel properties to create. For each channel, the
    * following properties should be considered:
    * @param name - A human-readable name for the channel.
-   * @param rate - The rate of the channel. This only applies to fixed rate channels. If
-   * the 'index' parameter is specified or 'isIndex' is set to true, this parameter will
-   * be ignored.
    * @param dataType - The data type for the samples stored in the channel.
-   * @param index - The key of the index channel that this channel should be associated
-   * with. An 'index' channel is a channel that stores timestamps for other channels.
-   * Refer to the Synnax documentation (https://docs.synnaxlabs.com) for more
-   * information. The index channel must have already been created. This field does not
-   * need to be specified if the channel is an index channel, or the channel is a fixed
-   * rate channel. If this value is specified, the 'rate' parameter will be ignored.
+   * @param index - The key of the index channel that stores the timestamps of this
+   * channel. See https://docs.synnaxlabs.com/reference/channels. Create the index
+   * channel first. Leave it out for an index channel or a virtual channel.
    * @param isIndex - Set to true if the channel is an index channel, and false
    * otherwise. Index channels must have a data type of `DataType.TIMESTAMP`.
    */

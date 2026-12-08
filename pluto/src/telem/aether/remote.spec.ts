@@ -161,7 +161,7 @@ describe("remote", () => {
       await expect.poll(counts, POLL).toEqual([2, 2]);
     });
 
-    it("should notify a rewrite of the newest sample at its time and count", async () => {
+    it("should notify a rewrite of the newest sample at its end and count", async () => {
       const core = createCore();
       const { key } = core.data[0];
       let reads = 0;
@@ -176,14 +176,14 @@ describe("remote", () => {
       source.onChange(handler);
       source.value();
       await expect.poll(() => handler.mock.calls.length, POLL).toBe(1);
-      const { time, appended } = source.value();
+      const { end, appended } = source.value();
       await expect.poll(() => core.streams(core.historyChange.key), POLL).toBe(true);
       core.rewrite(key, new TimeRange(START, core.now()), 10);
       await expect.poll(() => reads, POLL).toBe(2);
       const rewritten = newest(core, key).at(-1);
       await expect.poll(() => source.value().data, POLL).toBe(rewritten);
       expect(handler).toHaveBeenCalledTimes(2);
-      expect(source.value().time).toEqual(time);
+      expect(source.value().end).toEqual(end);
       expect(source.value().appended).toBe(appended);
     });
 
@@ -205,10 +205,10 @@ describe("remote", () => {
       deleted = true;
       core.rewrite(key, new TimeRange(START, core.now()), 0);
       await expect.poll(() => handler.mock.calls.length, POLL).toBe(2);
-      const { data, status, time } = source.value();
+      const { data, status, end } = source.value();
       expect(data).toBeNaN();
       expect(status.variant).toBe("success");
-      expect(time).toBeUndefined();
+      expect(end).toBeUndefined();
     });
 
     it("should count each streamed sample as appended", async () => {
@@ -222,15 +222,15 @@ describe("remote", () => {
       await expect.poll(() => source.value().appended, POLL).toBe(appended + 1);
     });
 
-    it("should report the end of the newest sample as its time", async () => {
+    it("should report the end of the newest sample", async () => {
       const core = createCore();
       const { key } = core.data[0];
       const source = createNumber(connect(core), key);
       await expect.poll(() => source.value().status.variant, POLL).toBe("success");
-      expect(source.value().time).toEqual(newest(core, key).timeRange.end);
+      expect(source.value().end).toEqual(newest(core, key).timeRange.end);
       core.advance(RATE.period);
       const { end } = newest(core, key).timeRange;
-      await expect.poll(() => source.value().time, POLL).toEqual(end);
+      await expect.poll(() => source.value().end, POLL).toEqual(end);
     });
 
     it("should convert a sample once however often it is read", async () => {
