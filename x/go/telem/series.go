@@ -244,7 +244,7 @@ func (s Series) Last() Series {
 	}
 }
 
-// CopyValue copies the sample from src at the index srcIdx to the index srcIdx in src.
+// CopyValue copies the sample at srcIdx in src to dstIdx in dst.
 // dst and src must have the same DataType, and that DataType cannot be of variable
 // density.
 func CopyValue(dst, src Series, dstIdx, srcIdx int) {
