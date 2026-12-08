@@ -101,12 +101,9 @@ struct Harness {
                  )},
             }
                 .get<x::json::json::object_t>();
-        auto [cfg, cfg_err] = WriteTaskConfig::parse(
-            this->client,
-            this->task,
-            common::TimingConfig()
+        auto cfg = ASSERT_NIL_P(
+            WriteTaskConfig::parse(this->client, this->task, common::TimingConfig())
         );
-        ASSERT_NIL(cfg_err);
         auto sink = std::make_unique<WriteTaskSink<std::uint8_t>>(
             std::move(cfg),
             [rec = this->rec](const WriteTaskConfig &)
