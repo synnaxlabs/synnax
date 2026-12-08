@@ -199,10 +199,10 @@ func (w *idxWriter) write(
 
 // writeAfterGap writes series, stamped with a, after another holder of the claim of
 // uWriter wrote its domain to another position. It restarts the domain and writes
-// series there. When the index does not stamp the samples of the domain yet, it writes
-// series at the next position of the domain instead, and sends a warning to the error
-// handler, as those samples read at the wrong stamps. It returns true when skip holds a
-// channel.
+// series there. When the index does not stamp the samples of the domain or the first
+// sample of series yet, it writes series at the next position of the domain instead,
+// and sends a warning to the error handler, as those samples read at the wrong stamps.
+// It returns true when skip holds a channel.
 func (w *idxWriter) writeAfterGap(
 	ctx context.Context,
 	uWriter *unaryWriterState,
@@ -221,8 +221,8 @@ func (w *idxWriter) writeAfterGap(
 		w.warn(channel.Wrap(uWriter.Channel.Key, errors.Wrapf(
 			unstamped,
 			"wrote samples of the writer that starts at %s at the next position of a "+
-				"domain that the index does not stamp yet, so they read at the wrong "+
-				"stamps",
+				"domain, as the index does not stamp them or the domain yet, so they "+
+				"read at the wrong stamps",
 			w.start,
 		)))
 		return false, nil
@@ -241,8 +241,8 @@ func (w *idxWriter) writeAfterGap(
 // so no holder writes the index between them. Readers see each commit at once, as the
 // data commit finds its end through the committed index. It returns an error that wraps
 // index.ErrDiscontinuous or domain.ErrRangeNotFound, and changes no domain of a data
-// channel, when the index does not stamp the samples of the domain yet. It returns true
-// when skip holds a channel.
+// channel, when the index does not stamp the samples of the domain or the first stamp
+// of the new domain yet. It returns true when skip holds a channel.
 func (w *idxWriter) restartDomain(
 	ctx context.Context,
 	uWriter *unaryWriterState,

@@ -311,9 +311,9 @@ func (w *Writer) WriteUnless(
 // It stamps series with a, an alignment in the sample space of the channel's index.
 // When last is not zero, it is the last stamp of the index series written with series,
 // and the domain commits through it. It calls skip as WriteUnless does. It returns the
-// alignment of the first sample written, and true when it skipped the series. It
-// writes nothing and returns ErrMisaligned when the shared domain holds samples and a
-// is not its next position.
+// alignment of the first sample written, and true when it skipped the series. It writes
+// nothing and returns ErrMisaligned when the shared domain holds samples and a is not
+// its next position.
 func (w *Writer) WriteAtUnless(
 	series telem.Series,
 	a telem.Alignment,

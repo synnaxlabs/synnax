@@ -77,8 +77,8 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 		GinkgoHelper()
 		return values(ctx, key, telem.NewRangeSeconds(from, to))
 	}
-	// indexed returns a frame of the index and key, with each value of key equal to
-	// its stamp.
+	// indexed returns a frame of the index and key, with each value of key equal to its
+	// stamp.
 	indexed := func(key cesium.ChannelKey, seconds ...telem.TimeStamp) cesium.Frame {
 		vals := make([]int64, len(seconds))
 		for i, s := range seconds {
@@ -212,6 +212,26 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 			},
 		)
 
+		It("Should write at the next position of the domain and warn when the index "+
+			"does not stamp the next sample of the writer yet",
+			func(ctx SpecContext) {
+				Expect(write(ctx, db, 11*telem.SecondTS, telem.UnaryFrame(
+					idx,
+					telem.NewSeriesSecondsTSV(11, 12),
+				))).To(Succeed())
+				writeBoth(ctx)
+				Expect(errs).ToNot(Receive())
+				mustWrite(ctx, a, dataOf(113))
+				Expect(errs).To(Receive(SatisfyAll(
+					MatchError(index.ErrDiscontinuous),
+					MatchError(ContainSubstring((11 * telem.SecondTS).String())),
+				)))
+				closeWriters(a, b)
+				Expect(between(ctx, d, 11, 13)).To(Equal([]int64{111, 112}))
+				Expect(errs).ToNot(Receive())
+			},
+		)
+
 		It("Should store the samples of each writer at their stamps when the index "+
 			"stamps them",
 			func(ctx SpecContext) {
@@ -296,12 +316,11 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 		},
 	)
 
-	It("Should hold the index while a write past a gap restarts the domain of its "+
-		"data",
-		func(ctx SpecContext) {
+	DescribeTable("Should hold the index while a write past a gap restarts the domain "+
+		"of its data",
+		func(ctx SpecContext, opts ...cesium.Option) {
 			gfs := newGatedFS(fs.NewMem())
-			// Each data commit then opens a new file, where the gate holds it.
-			db = mustOpenDBOnFS(ctx, gfs, cesium.WithFileSizeCap(8*telem.Byte))
+			db = mustOpenDBOnFS(ctx, gfs, opts...)
 			create(ctx)
 			a := open(ctx, 1*telem.SecondTS, false, idx, y)
 			b := open(ctx, 2*telem.SecondTS, false, idx, z)
@@ -329,6 +348,10 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 			Eventually(wrote).Should(BeClosed())
 			closeWriters(a, b)
 		},
+		// Each data commit then opens a new file, where the gate holds it.
+		Entry("while it commits the data", cesium.WithFileSizeCap(8*telem.Byte)),
+		// The end of the domain then looks for a file, where the gate holds it.
+		Entry("while it ends the domain"),
 	)
 
 	It("Should keep the committed samples of a writer at their stamps after a reopen "+
