@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type rack, serial, type Synnax, tcp, udp } from "@synnaxlabs/client";
+import { type rack, serial, type Synnax, udp } from "@synnaxlabs/client";
 import type { Locator } from "playwright";
 
 import { capture, fixtures } from "@/index";
@@ -159,19 +159,21 @@ export const serialDevice = (name: string): Device => ({
 /** The port of the simulated TCP device, which the TCP docs name. */
 const TCP_PORT = 4001;
 
-/** tcpDevice returns a device on a simulated TCP device. */
+/** tcpDevice returns a TCP server on a simulated TCP device. */
 export const tcpDevice = (name: string): Device => ({
   make: "tcp",
   name,
+  treePrefix: "tcp_server:",
   start: async () => {
-    const host = "127.0.0.1";
     const sim = await fixtures.simulator({ protocol: "tcp", port: TCP_PORT });
     return {
-      create: createDevice(
-        { make: "tcp", name },
-        `${host}:${TCP_PORT}`,
-        tcp.propertiesZ.parse({ host, port: TCP_PORT }),
-      ),
+      create: async (client, rack) => {
+        await client.tcp.servers.create({
+          rack,
+          name,
+          address: { host: "127.0.0.1", port: TCP_PORT },
+        });
+      },
       stop: sim.stop,
     };
   },

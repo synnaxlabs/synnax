@@ -40,7 +40,7 @@ export const COMMANDS: Command.Command[] = [
   ...OPCUA.Server.COMMANDS,
   Sift.Environment.CONNECT_COMMAND,
   ...Serial.Port.COMMANDS,
-  ...(FLAGS.typedTCPServers ? TCP.Server.COMMANDS : TCP.Device.COMMANDS),
+  ...TCP.Server.COMMANDS,
   ...(FLAGS.typedUDPSockets ? UDP.Socket.COMMANDS : UDP.Device.COMMANDS),
   ...CAN.Device.COMMANDS,
 ];

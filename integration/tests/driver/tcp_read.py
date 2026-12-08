@@ -25,6 +25,6 @@ class TCPRead(BusReadCase[tcp.ReadTask]):
     def task(self, *, name: str, entries: list[sy.bus.ReadEntry]) -> tcp.ReadTask:
         return tcp.ReadTask(
             name=name,
-            device=self.retrieve_device().key,
+            device=self.client.tcp.servers.retrieve(name=self.device_name).key,
             entries=entries,
         )
