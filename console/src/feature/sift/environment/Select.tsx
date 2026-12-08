@@ -116,6 +116,7 @@ const useConnect = (): Device.SelectConnect => {
   return {
     title: NETWORK.title,
     open: () => openConnect(),
+    resource: sift.environment.TYPE_RESOURCE_ID,
   };
 };
 
