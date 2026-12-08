@@ -883,6 +883,7 @@ class Forwarder {
             while (true) {
                 auto [fr, read_err] = reader->read();
                 if (read_err) {
+                    if (unconfirmed > 0) reader->mark_sent();
                     reader.reset();
                     if (auto un_err = this->unreadable(key, read_err)) return un_err;
                     break;
