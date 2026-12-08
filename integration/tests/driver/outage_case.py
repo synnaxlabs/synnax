@@ -45,7 +45,8 @@ class Fault(Enum):
 
 # The Core saves the index of a Driver writer this often, so a killed Core loses up to
 # this much data that it took before the outage. The Driver gets no ack for a write, so
-# it cannot count that loss.
+# it cannot count that loss. SY-7436 makes each commit durable; remove this allowance
+# when it merges.
 INDEX_PERSIST_INTERVAL = 1 * sy.TimeSpan.SECOND
 # The time before the outage that a gap may start, less the spacing of the samples.
 LEAD = {
