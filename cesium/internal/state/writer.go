@@ -213,7 +213,7 @@ func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, erro
 // openWriter opens w, or returns the released channel of a delete claim that the claim
 // of w reaches, before it checks the stored data that the delete changes.
 func (s *State) openWriter(w *Writer) (<-chan struct{}, error) {
-	start, end := w.claimed(w.cfg.Start)
+	start, end := w.claimFrom(w.cfg.Start)
 	released, err := s.admit(w, start, end)
 	if err != nil || released != nil {
 		return released, err
@@ -240,8 +240,8 @@ func (s *State) openWriter(w *Writer) (<-chan struct{}, error) {
 	return nil, nil
 }
 
-// claimed returns the start and end of a claim of w from start.
-func (w *Writer) claimed(start telem.TimeStamp) (telem.TimeStamp, telem.TimeStamp) {
+// claimFrom returns the start and end of a claim of w from start.
+func (w *Writer) claimFrom(start telem.TimeStamp) (telem.TimeStamp, telem.TimeStamp) {
 	if w.cfg.Bounded {
 		return start, start
 	}
@@ -1126,7 +1126,7 @@ func (s *State) handOn(
 			return nil, false, nil
 		}
 	}
-	start, end := w.claimed(start)
+	start, end := w.claimFrom(start)
 	released, err := s.admit(w, start, end)
 	if err != nil || released != nil {
 		return released, false, err
