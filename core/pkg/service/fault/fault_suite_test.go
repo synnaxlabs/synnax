@@ -10,10 +10,15 @@
 package fault_test
 
 import (
+	"context"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/kv"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -23,3 +28,23 @@ func TestFault(t *testing.T) {
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
+
+// statusStore is a memory-backed Gorp DB with a status service on it.
+type statusStore struct {
+	kv       kv.DB
+	db       *gorp.DB
+	statuses *status.Service
+}
+
+// openStore opens a statusStore that closes when the spec ends.
+func openStore(ctx context.Context) statusStore {
+	GinkgoHelper()
+	l := DeferClose(storagetestutil.OpenLayer(GinkgoT().Context()))
+	return statusStore{
+		kv: l.KV,
+		db: l.Gorp,
+		statuses: MustOpen(
+			status.OpenService(ctx, status.ServiceConfig{DB: l.Gorp}),
+		),
+	}
+}
