@@ -109,6 +109,7 @@ for dir in \
     "/root/.cache/go-build" \
     "/root/go/pkg/mod/cache" \
     "$HOME/.cache/go-build" \
+    "$HOME/.cache/golangci-lint" \
     "$HOME/go/pkg/mod/cache"; do
     [ -d "$dir" ] && CACHE_DIRS+=("$dir")
 done
