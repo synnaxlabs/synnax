@@ -434,9 +434,8 @@ func NewMultiSeries(series []Series) MultiSeries {
 	return MultiSeries{Series: series}
 }
 
-// NewMultiSeriesV constructs a new MultiSeries from the given set of variadic Series.
-// The series are sorted by their alignment, and the data type of the series must be the
-// same. If the data types are different, a panic will occur.
+// NewMultiSeriesV constructs a new MultiSeries from the given variadic Series, sorted
+// by their alignment.
 func NewMultiSeriesV(series ...Series) MultiSeries { return NewMultiSeries(series) }
 
 // AlignmentBounds returns the alignment bounds of the MultiSeries. The lower bound is
