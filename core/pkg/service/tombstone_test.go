@@ -836,7 +836,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			}
 			Expect(createOutput(ctx, &loop, dead.Name, &g.Key)).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := layer.Tree.ApplyUngroup(ctx, tx, []group.Key{g.Key}, "", nil)
+				_, err := layer.Tree.ApplyUngroup(ctx, tx, []group.Key{g.Key}, "")
 				return err
 			})).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
