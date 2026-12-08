@@ -266,6 +266,34 @@ var _ = Describe(
 		)
 
 		DescribeTable(
+			"Should link a broker to each channel that it binds as a use, never as a "+
+				"place",
+			func(ctx SpecContext, bb brokerBinding) {
+				k := newChannel(ctx, bb.index)
+				b := newBroker(rk.Key)
+				bb.set(&b, k)
+				Expect(create(ctx, b)).To(Succeed())
+				target := gorp.NewTarget(string(resource.TypeChannel), k)
+				var kinds []gorp.LinkKind
+				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					links, err := gorp.LinksOf(
+						ctx,
+						tx,
+						gorp.NewTarget(brokerTable, b.Key),
+					)
+					for _, link := range links {
+						if link.Target == target {
+							kinds = append(kinds, link.Kind)
+						}
+					}
+					return err
+				})).To(Succeed())
+				Expect(kinds).To(Equal([]gorp.LinkKind{gorp.Use}))
+			},
+			bindings,
+		)
+
+		DescribeTable(
 			"Should refuse a broker that binds a deleted channel, and store nothing",
 			func(ctx SpecContext, bb brokerBinding) {
 				k := newChannel(ctx, bb.index)
