@@ -3369,6 +3369,91 @@ ChannelStatus = status.Status<nil>
 						ToNotContain(`APIRange`)
 				},
 			)
+
+			It("Should declare an enum under its Python name", func() {
+				source := `
+					@py output "out"
+
+					Mode enum {
+						on = 1
+						off = 2
+						@py name "PyMode"
+					}
+
+					Kind enum {
+						a = "a"
+						@py name "PyKind"
+					}
+
+					Thing struct {
+						mode Mode
+						kind Kind
+					}
+				`
+				resp := MustGenerate(source, "thing", loader, typesPlugin)
+				ExpectContent(resp, "types_gen.py").
+					ToContain(
+						`class PyMode(IntEnum):`,
+						`PY_KIND_A: Literal["a"] = "a"`,
+						`PyKind = Literal["a"]`,
+						`mode: PyMode`,
+						`kind: PyKind`,
+					).
+					ToNotContain("class Mode(", "\nKind = Literal")
+			})
+
+			It("Should declare a type definition under its Python name", func() {
+				source := `
+					@py output "out"
+
+					Key uint32 {
+						@py name "PyKey"
+					}
+
+					Keys = Key[] {
+						@py name "PyKeys"
+					}
+
+					Wrapped Key {
+						@py name "PyWrapped"
+					}
+
+					Thing struct {
+						key Key
+						keys Keys
+						wrapped Wrapped
+					}
+				`
+				resp := MustGenerate(source, "thing", loader, typesPlugin)
+				ExpectContent(resp, "types_gen.py").
+					ToContain(
+						`PyKey: TypeAlias = int`,
+						`PyKeys: TypeAlias = list[`,
+						`PyWrapped: TypeAlias = PyKey`,
+						`key: PyKey`,
+						`keys: PyKeys`,
+						`wrapped: PyWrapped`,
+					).
+					ToNotContain("\nKey: TypeAlias", "\nKeys: TypeAlias")
+			})
+
+			It("Should bind a type parameter to the Python name of its bound", func() {
+				source := `
+					@py output "out"
+
+					Mode enum {
+						on = 1
+						@py name "PyMode"
+					}
+
+					Holder struct<M extends Mode> {
+						mode M
+					}
+				`
+				resp := MustGenerate(source, "thing", loader, typesPlugin)
+				ExpectContent(resp, "types_gen.py").
+					ToContain(`class Holder[M: PyMode](BaseModel):`)
+			})
 		})
 
 		Context("string default values", func() {
