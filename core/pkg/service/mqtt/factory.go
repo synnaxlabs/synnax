@@ -159,6 +159,12 @@ func (c FactoryConfig) Validate() error {
 	v.Positive("rebirth_interval", c.RebirthInterval)
 	v.Positive("operation_timeout", c.OperationTimeout)
 	v.Positive("reconnect_interval", c.ReconnectInterval)
+	v.Ternaryf(
+		"reconnect_interval",
+		c.ReconnectInterval > maxReconnectInterval,
+		"must be at most %s",
+		maxReconnectInterval,
+	)
 	v.Ternary(
 		"birth_grace",
 		c.BirthGrace <= c.RebirthInterval,

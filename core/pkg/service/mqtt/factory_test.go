@@ -50,6 +50,18 @@ var _ = Describe("Factory", func() {
 			)))
 		})
 
+		It("Should reject a reconnect interval above the cap of the backoff", func() {
+			Expect(mqtt.OpenFactory(mqtt.FactoryConfig{
+				Device:  deviceSvc,
+				Channel: channelSvc,
+				Framer:  framerSvc,
+				DB:      db, Status: statusSvc, ICD: icdSvc,
+				ReconnectInterval: time.Minute,
+			})).Error().To(MatchError(ContainSubstring(
+				"reconnect_interval: must be at most 30s",
+			)))
+		})
+
 		It("Should reject a negative operation timeout", func() {
 			Expect(mqtt.OpenFactory(mqtt.FactoryConfig{
 				Device:  deviceSvc,
