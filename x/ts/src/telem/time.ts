@@ -917,7 +917,7 @@ export class TimeSpan
     return new TimeSpan(this.valueOf() + new TimeSpan(other).valueOf());
   }
 
-  /** Creates a TimeSpan representing the duration between the two timestamps. */
+  /** @returns a copy with other subtracted. The result can be negative. */
   sub(other: CrudeTimeSpan): TimeSpan {
     return new TimeSpan(this.valueOf() - new TimeSpan(other).valueOf());
   }
@@ -1074,7 +1074,7 @@ export class Rate
     return `${this.valueOf()} Hz`;
   }
 
-  /** @returns The number of seconds in the Rate. */
+  /** @returns true if the two rates have the same value in Hz. */
   equals(other: CrudeRate): boolean {
     return this.valueOf() === new Rate(other).valueOf();
   }
@@ -1320,7 +1320,7 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
    * @param a - The first time range.
    * @param b - The second time range.
    * @returns A number indicating the order of the two time ranges. This number is
-   * positive if a is earlier than b, negative if a is later than b, and 0 if they are
+   * negative if a is earlier than b, positive if a is later than b, and 0 if they are
    * equal.
    */
   static sort(a: TimeRange, b: TimeRange): number {
