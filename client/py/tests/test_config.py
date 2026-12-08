@@ -643,9 +643,13 @@ class TestLoadEnvOptions:
     def test_insecure_ignores_deprecated_ca_cert(
         self, tls: dict[str, str], expected: dict[str, Any]
     ) -> None:
-        """Should ignore SYNNAX_CA_CERT without TLS, since it can be the Core's."""
-        with pytest.warns(DeprecationWarning, match="so it ignores SYNNAX_CA_CERT"):
+        """Should ignore SYNNAX_CA_CERT without TLS, with no warning, since it can be
+        the Core's.
+        """
+        with warnings.catch_warnings(record=True) as record:
+            warnings.simplefilter("always")
             assert load_env_options({**tls, "SYNNAX_CA_CERT": "/ca.crt"}) == expected
+        assert not [w for w in record if "SYNNAX_CA_CERT" in str(w.message)]
 
     @pytest.mark.parametrize(
         ("alias", "value", "expected"),
@@ -997,13 +1001,12 @@ class TestLoadOptions:
     def test_desktop_without_tls_ignores_the_old_ca_cert(
         self, clusters: Clusters, desktop_file: Path
     ) -> None:
-        """Should ignore SYNNAX_CA_CERT, with a warning, when the Synnax Desktop file
+        """Should ignore SYNNAX_CA_CERT, with no warning, when the Synnax Desktop file
         turns TLS off.
         """
         write_desktop_file(desktop_file, port=1)
-        with pytest.warns(
-            DeprecationWarning, match="so it ignores SYNNAX_CA_CERT"
-        ) as record:
+        with warnings.catch_warnings(record=True) as record:
+            warnings.simplefilter("always")
             opts, _ = load_options(
                 env={"SYNNAX_CA_CERT": "/old.crt"},
                 clusters=clusters,
@@ -1011,7 +1014,7 @@ class TestLoadOptions:
                 run_desktop_helper=FakeHelper(),
             )
         assert (opts.insecure, opts.ca_cert) == (True, None)
-        assert len(record) == 1
+        assert not record
 
     def test_new_ca_cert_turns_tls_on_over_desktop(
         self, clusters: Clusters, desktop_file: Path
@@ -1114,7 +1117,7 @@ class TestLoadOptions:
     @pytest.mark.parametrize(
         ("args", "saved_insecure", "expected", "warning"),
         [
-            ({}, True, (True, None), "so it ignores SYNNAX_CA_CERT"),
+            ({}, True, (True, None), None),
             ({}, False, (False, "/old.crt"), "SYNNAX_CA_CERT is deprecated"),
         ],
         ids=["insecure-saved", "tls"],
@@ -1126,10 +1129,10 @@ class TestLoadOptions:
         args: dict[str, Any],
         saved_insecure: bool,
         expected: tuple[bool, str | None],
-        warning: str,
+        warning: str | None,
     ) -> None:
-        """Should ignore SYNNAX_CA_CERT when any source turns TLS off, and use it
-        otherwise.
+        """Should ignore SYNNAX_CA_CERT, with no warning, when any source turns TLS
+        off, and use it with a warning otherwise.
         """
         clusters.set(
             Cluster(
@@ -1138,7 +1141,8 @@ class TestLoadOptions:
                 )
             )
         )
-        with pytest.warns(DeprecationWarning, match=warning) as record:
+        with warnings.catch_warnings(record=True) as record:
+            warnings.simplefilter("always")
             opts, _ = load_options(
                 **args,
                 env={"SYNNAX_CA_CERT": "/old.crt"},
@@ -1146,7 +1150,9 @@ class TestLoadOptions:
                 desktop_file=desktop_file,
             )
         assert (opts.insecure, opts.ca_cert) == expected
-        assert len(record) == 1
+        messages = [str(w.message) for w in record]
+        assert len(messages) == (0 if warning is None else 1)
+        assert all(warning is not None and warning in m for m in messages)
 
     @pytest.mark.parametrize(
         ("args", "name", "value", "field", "expected"),

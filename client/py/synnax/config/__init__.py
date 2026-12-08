@@ -249,14 +249,6 @@ def _deprecated_msg(alias: str, name: str) -> str:
     return f"{alias} is deprecated and goes in 0.64. Use {name}."
 
 
-# The shell of a Core that serves TLS can hold its SYNNAX_CA_CERT, so a client without
-# TLS ignores that name instead of failing.
-_OLD_CA_IGNORED_MSG = (
-    f"{_deprecated_msg('SYNNAX_CA_CERT', 'SYNNAX_CLIENT_CA_CERT')} The client is "
-    "insecure, so it ignores SYNNAX_CA_CERT."
-)
-
-
 def _env_value(env: Mapping[str, str], name: str, alias: str) -> tuple[str, str]:
     """Returns the variable that supplies the value, and the value: name when it is
     set, else alias. The value is empty when neither is set.
@@ -336,13 +328,14 @@ def _check_env_tls(opts: PartialOptions) -> None:
 
 
 def _use_old_ca(insecure: bool) -> bool:
-    """Warns that SYNNAX_CA_CERT is deprecated, and returns whether to use it."""
-    warn_deprecated(
-        _OLD_CA_IGNORED_MSG
-        if insecure
-        else _deprecated_msg("SYNNAX_CA_CERT", "SYNNAX_CLIENT_CA_CERT")
-    )
-    return not insecure
+    """Returns whether to use SYNNAX_CA_CERT, and warns that it is deprecated when it
+    does. The shell of a Core that serves TLS can hold its SYNNAX_CA_CERT, so a client
+    without TLS skips that name with no warning.
+    """
+    if insecure:
+        return False
+    warn_deprecated(_deprecated_msg("SYNNAX_CA_CERT", "SYNNAX_CLIENT_CA_CERT"))
+    return True
 
 
 def load_env_options(env: Mapping[str, str]) -> PartialOptions:
