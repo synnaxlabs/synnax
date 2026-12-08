@@ -48,8 +48,7 @@ struct Reader : virtual Hardware {
     /// @brief reads data from the hardware.
     /// @param samples_per_channel the number of samples to read per channel.
     /// @param data the buffer to read data into.
-    /// @return a pair containing the number of samples read and an error if one
-    /// occurred.
+    /// @returns the error and warning of the read, and the skew of its samples.
     [[nodiscard]] virtual ReadResult
     read(size_t samples_per_channel, std::vector<T> &data) = 0;
 };

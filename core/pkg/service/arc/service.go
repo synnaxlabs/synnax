@@ -749,7 +749,7 @@ func (s *Service) analyzeModule(
 
 // OpenService instantiates a new Arc service using the provided configurations. Each
 // configuration will be used as an override for the previous configuration in the list.
-// See the ConfigValues struct for information on which fields should be set.
+// See ServiceConfig for the fields to set.
 func OpenService(
 	ctx context.Context,
 	configs ...ServiceConfig,

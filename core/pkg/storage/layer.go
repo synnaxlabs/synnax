@@ -95,19 +95,19 @@ type LayerConfig struct {
 	// Dirname defines the root directory the Layer resides. Another process
 	// shouldn't use the given directory while the node is running.
 	//
-	// [OPTIONAL] - Defaults to ""
+	// [REQUIRED] - Unless InMemory is true.
 	Dirname string
 	// Perm is the file permissions to use for the storage directory.
 	//
-	// [OPTIONAL] - Defaults to OS_USER_RWX
+	// [OPTIONAL] - Defaults to xfs.UserRWX.
 	Perm fs.FileMode
 	// KVEngine is the key-value engine storage will use.
 	//
-	// [OPTIONAL] - Defaults to PebbleKV.
+	// [OPTIONAL] - Defaults to KVEnginePebble.
 	KVEngine KVEngine
 	// TSEngine is the time-series engine storage will use.
 	//
-	// [OPTIONAL] - Defaults to CesiumTS
+	// [OPTIONAL] - Defaults to TSEngineCesium.
 	TSEngine TSEngine
 	// KVFS is the file system of the key-value store and the directory lock.
 	//
@@ -188,7 +188,7 @@ func defaultLayerConfig() LayerConfig {
 	}
 }
 
-// Override implements LayerConfig.
+// Override implements config.Config.
 func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 	cfg.Instrumentation = override.Zero(cfg.Instrumentation, other.Instrumentation)
 	cfg.Dirname = override.String(cfg.Dirname, other.Dirname)
@@ -218,7 +218,7 @@ func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 	return cfg
 }
 
-// Validate implements LayerConfig.
+// Validate implements config.Config.
 func (cfg LayerConfig) Validate() error {
 	v := validate.New("storage")
 	v.Ternaryf("dirname", !*cfg.InMemory && cfg.Dirname == "", "dirname must be set")
@@ -479,7 +479,7 @@ func validateSufficientDirPermissions(cfg LayerConfig, fs vfs.FS) error {
 	if err != nil {
 		return err
 	}
-	// We need the directory to have at least the permissions set in ServiceConfig.Perm.
+	// The directory must have at least the permissions in LayerConfig.Perm.
 	if !xfs.HasSufficientPermissions(stat.Mode().Perm(), cfg.Perm) {
 		return errors.Newf(
 			insufficientDirPermissions,
