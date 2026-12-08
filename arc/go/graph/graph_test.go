@@ -220,6 +220,51 @@ var _ = Describe("Graph", func() {
 			},
 		)
 
+		DescribeTable("Should name a channel that Arc has no type for at its node",
+			func(ctx SpecContext, onKey, writeKey int) {
+				nodes, inputs := buildNodes(
+					nodeSpec{
+						key: "src",
+						typ: "on",
+						cfg: map[string]any{"channel": onKey},
+					},
+					nodeSpec{
+						key: "dst",
+						typ: "write",
+						cfg: map[string]any{"channel": writeKey},
+					},
+				)
+				g := MustSucceed(graph.Parse(arc.Graph{
+					Nodes:  nodes,
+					Inputs: inputs,
+					Edges: graph.Edges{{
+						Source: ir.Handle{Node: "src", Param: ir.DefaultOutputParam},
+						Target: ir.Handle{Node: "dst", Param: ir.DefaultInputParam},
+					}},
+				}))
+				channels := StaticResolver{
+					{
+						Name: "frame",
+						Type: types.Chan(types.FromTelem(telem.BytesT)),
+						Kind: symbol.KindChannel,
+						ID:   1,
+					},
+					{
+						Name: "level",
+						Type: types.Chan(types.F32()),
+						Kind: symbol.KindChannel,
+						ID:   2,
+					},
+				}
+				_, diags := graph.Analyze(ctx, g, NewGraphRoot(channels))
+				Expect(*diags).To(HaveLen(1), diags.String())
+				Expect((*diags)[0].Code).To(Equal(codes.UnsupportedChannel.Code))
+				Expect((*diags)[0].Message).To(ContainSubstring("channel 'frame'"))
+			},
+			Entry("an on node", 1, 2),
+			Entry("a write node", 2, 1),
+		)
+
 		It("Should correctly analyze a complete program", func(ctx SpecContext) {
 			nodes, inputs := buildNodes(
 				nodeSpec{key: "first", typ: "on", cfg: map[string]any{"channel": 12}},

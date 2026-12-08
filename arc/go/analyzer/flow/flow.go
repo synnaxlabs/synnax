@@ -432,6 +432,9 @@ func analyzeIdentifier(
 		ctx.Diagnostics.Add(d)
 		return
 	}
+	if !atypes.CheckChannel(ctx, sym) {
+		return
+	}
 	if prevNode != nil {
 		if sym.IsReactive() {
 			ctx.Diagnostics.Add(codes.ReadOnlyWrite.Atf(ctx.AST,

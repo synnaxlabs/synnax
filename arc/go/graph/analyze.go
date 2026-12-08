@@ -308,6 +308,9 @@ func bindChannelParam(
 	if channelSym.Type.Kind != types.KindChan {
 		return true
 	}
+	if !atypes.CheckChannel(aCtx, channelSym) {
+		return false
+	}
 	if err = param.Type.ChanDirection.CheckCompatibility(
 		channelSym.Type.ChanDirection,
 	); err != nil {

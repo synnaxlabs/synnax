@@ -701,13 +701,14 @@ sensor -> split() -> {
 		Message:  "channel limit exceeded",
 		Problem:  "A program has more top-level variables than Arc allows.",
 	}
-	// UnreadableChannel is a read of a channel whose data type has no Arc type.
-	UnreadableChannel = diagnostics.Kind{
+	// UnsupportedChannel is a read or a write of a channel whose data type has no Arc
+	// type.
+	UnsupportedChannel = diagnostics.Kind{
 		Code:     "E5016",
 		Severity: protocol.DiagnosticSeverityError,
-		Message:  "unreadable channel",
-		Problem: "The code reads a channel whose data type Arc has no type for, " +
-			"such as bytes.",
+		Message:  "unsupported channel",
+		Problem: "The code reads or writes a channel whose data type Arc has no " +
+			"type for, such as bytes.",
 		Example: `frame -> sensor`,
 	}
 	// DeclarationAfterStep is a variable declared after a step of its scope.
@@ -813,7 +814,7 @@ var All = []diagnostics.Kind{
 	RoutingName,
 	FlowLoop,
 	ChannelLimit,
-	UnreadableChannel,
+	UnsupportedChannel,
 	DeclarationAfterStep,
 	PossibleFlowLoop,
 }

@@ -337,8 +337,8 @@
   },
   "E5016": {
     "severity": "error",
-    "message": "unreadable channel",
-    "problem": "The code reads a channel whose data type Arc has no type for, such as bytes.",
+    "message": "unsupported channel",
+    "problem": "The code reads or writes a channel whose data type Arc has no type for, such as bytes.",
     "example": "frame -> sensor"
   },
   "W2000": {

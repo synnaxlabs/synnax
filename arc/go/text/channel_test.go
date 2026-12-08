@@ -40,8 +40,14 @@ var _ = Describe("Channel", func() {
 		{
 			Name: "level",
 			Kind: symbol.KindChannel,
-			Type: types.Chan(types.F64()),
+			Type: types.Chan(types.F32()),
 			ID:   953,
+		},
+		{
+			Name: "alarm",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.F32()),
+			ID:   954,
 		},
 	}
 	analyze := func(ctx SpecContext, source string) (ir.IR, *xdiagnostics.Diagnostics) {
@@ -53,23 +59,61 @@ var _ = Describe("Channel", func() {
 		)
 	}
 
-	DescribeTable("Should name a channel that Arc has no type for when code reads it",
-		func(ctx SpecContext, source, name string) {
+	DescribeTable(
+		"Should name a channel that Arc has no type for at its use",
+		func(ctx SpecContext, source, name string, line, column int) {
 			_, diagnostics := analyze(ctx, source)
 			Expect(*diagnostics).To(HaveLen(1), diagnostics.String())
-			Expect((*diagnostics)[0].Code).To(Equal(codes.UnreadableChannel.Code))
-			Expect((*diagnostics)[0].Message).To(ContainSubstring("'" + name + "'"))
+			d := (*diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.UnsupportedChannel.Code))
+			Expect(d.Message).To(ContainSubstring("channel '" + name + "'"))
+			Expect(d.Range.Start.Line).To(BeEquivalentTo(line-1), diagnostics.String())
+			Expect(
+				d.Range.Start.Character,
+			).To(BeEquivalentTo(column), diagnostics.String())
 		},
-		Entry("a flow to a channel of the same type", "frame -> frame_out", "frame"),
-		Entry("a flow to a numeric channel", "frame -> level", "frame"),
-		Entry("a flow from an expression", "frame + 1 -> level", "frame"),
-		Entry("a flow through an alias", "f := frame\nf -> frame_out", "f"),
-		Entry("a flow in a stage", inStage("frame -> frame_out"), "frame"),
+		Entry("a flow from the channel", "frame -> level", "frame", 1, 0),
+		Entry("a flow from an expression", "1 + frame -> level", "frame", 1, 4),
+		Entry("a flow through an alias", "f := frame\nf -> level", "f", 2, 0),
+		Entry("an alias in an expression", "f := frame\nf + 1 -> level", "f", 2, 0),
+		Entry("a variable that reads the channel", "x := frame * 2", "frame", 1, 5),
+		Entry("a reassigned variable that reads the channel",
+			"sequence main {\n    r := level + 1\n    r = frame + 2\n}", "frame", 3, 8),
+		Entry("a flow in a stage", inStage("frame -> level"), "frame", 3, 8),
+		Entry(
+			"a read in a function",
+			"func h() f32 {\n    return frame\n}",
+			"frame",
+			2,
+			11,
+		),
+		Entry(
+			"a channel argument",
+			program(clampFunc, "level -> clamp(frame)"),
+			"frame",
+			8,
+			15,
+		),
+		Entry("a function argument",
+			program(addFunc, "level -> add(k=frame) -> alarm"), "frame", 4, 15),
+		Entry("a flow to the channel", "level -> frame_out", "frame_out", 1, 9),
+		Entry("a flow to an alias", "f := frame_out\nlevel -> f", "f", 2, 9),
+		Entry(
+			"a write in a function",
+			"func h() {\n    frame_out = 1.0\n}",
+			"frame_out",
+			2,
+			4,
+		),
 	)
 
-	It("Should accept a flow that writes a channel that Arc has no type for",
+	It(
+		"Should report only one error for each use of the channel",
 		func(ctx SpecContext) {
-			_, diagnostics := analyze(ctx, "level -> frame_out")
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-		})
+			_, diagnostics := analyze(ctx, "frame + frame -> level")
+			Expect(*diagnostics).To(HaveLen(2), diagnostics.String())
+			Expect((*diagnostics)[0].Range.Start.Character).To(BeEquivalentTo(0))
+			Expect((*diagnostics)[1].Range.Start.Character).To(BeEquivalentTo(8))
+		},
+	)
 })

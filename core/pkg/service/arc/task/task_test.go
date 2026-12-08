@@ -1403,7 +1403,7 @@ var _ = Describe("Task", func() {
 				createTask(ctx, svcTask)
 				prog := arc.Text{Raw: in.Name + " -> " + out.Name}
 				unreadable := SatisfyAll(
-					ContainSubstring(string(codes.UnreadableChannel.Code)),
+					ContainSubstring(string(codes.UnsupportedChannel.Code)),
 					ContainSubstring("'"+in.Name+"'"),
 				)
 				Expect(newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1")).

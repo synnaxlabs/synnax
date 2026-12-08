@@ -563,7 +563,7 @@ func analyzeIdentifierByRole(
 			}
 			return flowNodeResult{node: r}, ok
 		}
-		r, ok := buildChannelReadNode(ctx, name, sym, kg)
+		r, ok := buildChannelReadNode(name, sym, kg)
 		if e := shell.varNodes[sym]; ok && e.register != nil {
 			bindReadToAlias(shell, e.register, &r.node, sym)
 		}
@@ -877,7 +877,7 @@ func lowerExprTriggers[T antlr.ParserRuleContext](
 		if err != nil {
 			continue
 		}
-		result, ok := buildChannelReadNode(ctx, name, chanSym, kg)
+		result, ok := buildChannelReadNode(name, chanSym, kg)
 		if !ok {
 			continue
 		}
@@ -1114,7 +1114,7 @@ func buildDispatcherTriggers[T antlr.ParserRuleContext](
 		if err != nil {
 			continue
 		}
-		result, ok := buildChannelReadNode(ctx, name, chanSym, kg)
+		result, ok := buildChannelReadNode(name, chanSym, kg)
 		if !ok {
 			continue
 		}
@@ -1276,19 +1276,11 @@ func channelKey(sym *symbol.Symbol) uint32 {
 	return uint32(sym.ID)
 }
 
-// buildChannelReadNode builds the node that reads the channel of sym. It reports an
-// error and returns false when Arc has no type for the data type of the channel.
-func buildChannelReadNode[T antlr.ParserRuleContext](
-	ctx acontext.Context[T],
+func buildChannelReadNode(
 	name string,
 	sym *symbol.Symbol,
 	kg *keyGenerator,
 ) (nodeResult, bool) {
-	if sym.Type.Unwrap().Kind == types.KindInvalid {
-		ctx.Diagnostics.Add(codes.UnreadableChannel.Atf(ctx.AST,
-			"cannot read channel '%s': Arc has no type for its data type", name))
-		return nodeResult{}, false
-	}
 	nodeKey := kg.generate("on", name)
 	chKey := channelKey(sym)
 	n := ir.Node{
@@ -1490,7 +1482,7 @@ func wireVarEdges[T antlr.ParserRuleContext](
 		// follows rebinds and gates on data arrival.
 		if vsym.Type.Kind == types.KindChan && vsym.SourceID != nil &&
 			e.register != nil {
-			r, ok := buildChannelReadNode(ctx, p.Name, vsym, kg)
+			r, ok := buildChannelReadNode(p.Name, vsym, kg)
 			if !ok {
 				continue
 			}
@@ -1960,7 +1952,7 @@ func implicitTriggers[T antlr.ParserRuleContext](
 		if err != nil {
 			continue
 		}
-		result, ok := buildChannelReadNode(ctx, chName, chanSym, kg)
+		result, ok := buildChannelReadNode(chName, chanSym, kg)
 		if !ok {
 			return nil, false
 		}
