@@ -13,10 +13,14 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/status/json.gen.h"
+#include "client/cpp/udp/socket/json.gen.h"
 #include "client/cpp/udp/socket/types.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
+#include "x/cpp/filter/json.gen.h"
+#include "x/cpp/net/json.gen.h"
 
 #include "core/pkg/api/udp/socket/pb/udp_socket.pb.h"
 #include "core/pkg/transport/grpc/udp/socket/socket.pb.h"

@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/status/json.gen.h"
 #include "client/cpp/status/status.h"
 #include "client/cpp/task/actions.gen.h"
 #include "client/cpp/task/json.gen.h"
@@ -22,6 +23,7 @@
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
+#include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
 
 #include "core/pkg/api/task/pb/task.pb.h"

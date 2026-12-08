@@ -17,10 +17,13 @@
 #include "google/protobuf/empty.pb.h"
 
 #include "client/cpp/ethercat/master/actions.gen.h"
+#include "client/cpp/ethercat/master/json.gen.h"
 #include "client/cpp/ethercat/master/types.gen.h"
+#include "client/cpp/status/json.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
+#include "x/cpp/filter/json.gen.h"
 
 #include "core/pkg/api/ethercat/master/pb/ethercat_master.pb.h"
 #include "core/pkg/transport/grpc/ethercat/master/master.pb.h"

@@ -18,8 +18,10 @@
 
 #include "client/cpp/certificate/json.gen.h"
 #include "client/cpp/certificate/types.gen.h"
+#include "client/cpp/secret/json.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/filter/json.gen.h"
 
 #include "core/pkg/api/certificate/pb/certificate.pb.h"
 #include "core/pkg/transport/grpc/certificate/certificate.pb.h"

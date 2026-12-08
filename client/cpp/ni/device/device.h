@@ -16,11 +16,16 @@
 
 #include "google/protobuf/empty.pb.h"
 
+#include "client/cpp/channel/json.gen.h"
 #include "client/cpp/ni/device/actions.gen.h"
+#include "client/cpp/ni/device/json.gen.h"
 #include "client/cpp/ni/device/types.gen.h"
+#include "client/cpp/status/json.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
+#include "x/cpp/filter/json.gen.h"
+#include "x/cpp/spatial/json.gen.h"
 
 #include "core/pkg/api/ni/device/pb/ni_device.pb.h"
 #include "core/pkg/transport/grpc/ni/device/device.pb.h"

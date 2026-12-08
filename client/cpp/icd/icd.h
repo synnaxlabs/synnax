@@ -17,6 +17,8 @@
 #include "client/cpp/icd/types.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.gen.h"
+#include "x/cpp/payload/json.gen.h"
 
 #include "core/pkg/api/icd/pb/icd.pb.h"
 #include "core/pkg/transport/grpc/icd/icd.pb.h"
