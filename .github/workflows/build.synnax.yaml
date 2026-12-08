@@ -861,6 +861,19 @@ jobs:
         shell: bash
         run: .github/scripts/go_mod_download.sh core
 
+      # A cold Core build keeps a copy of each package's output in $WORK until it ends,
+      # as much as it adds to the Go cache. A Windows bot keeps both on C:, so $WORK
+      # moves to RUNNER_TEMP on the NVMe drive.
+      - name: Move the Go build scratch off the OS disk
+        if:
+          inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true' &&
+          matrix.os == 'windows-build-bot'
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\gotmp" | Out-Null
+          Add-Content $env:GITHUB_ENV "GOTMPDIR=$env:RUNNER_TEMP\gotmp"
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free
+
       # Some Core packages take 2 GB each to compile. Eight at once ran a 16 GB build bot
       # out of memory.
       - name: Build Core
