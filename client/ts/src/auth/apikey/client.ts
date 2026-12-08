@@ -64,11 +64,18 @@ export interface New {
   /** A label that tells the subject's keys apart. */
   name: string;
   /**
-   * When the key stops logging in. Defaults to the longest expiry the Core allows: its
-   * lifetime limit from now, or never when it sets no limit.
+   * When the key stops logging in: a lifetime, a time, or an {@link Expiry}. Defaults
+   * to the longest expiry the Core allows: its lifetime limit from now, or never when
+   * it sets no limit.
    */
-  expiry?: Expiry;
+  expiry?: Expiry | TimeSpan | TimeStamp;
 }
+
+const resolveExpiry = (expiry: New["expiry"]): Expiry | undefined => {
+  if (expiry instanceof TimeSpan) return { type: "lifetime", value: expiry };
+  if (expiry instanceof TimeStamp) return { type: "at", value: expiry };
+  return expiry;
+};
 
 const createReqZ = z.object({
   subject: resource.idZ.optional(),
@@ -101,7 +108,12 @@ export class Client {
    * or either is past the Core's lifetime limit.
    */
   async create(key: New): Promise<{ token: string; key: APIKey }> {
-    return await this.client.send(CREATE_ENDPOINT, key, createReqZ, createResZ);
+    return await this.client.send(
+      CREATE_ENDPOINT,
+      { ...key, expiry: resolveExpiry(key.expiry) },
+      createReqZ,
+      createResZ,
+    );
   }
 
   /**

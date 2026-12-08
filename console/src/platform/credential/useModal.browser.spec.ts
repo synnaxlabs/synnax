@@ -183,13 +183,13 @@ describe("useModal", () => {
 
   describe("with a maximum key lifetime", () => {
     // Opens the create dialog against a Core that reports maxLifetime.
-    const openCreate = async (maxLifetime: TimeSpan) => {
+    const openCreate = async (maxLifetime: TimeSpan, clock?: () => TimeStamp) => {
       const client = createTestClient();
       vi.spyOn(client.auth, "retrieveAPIKeyMaxLifetime").mockResolvedValue(maxLifetime);
       const { key: role } = await createEmptyRole(client);
       const subject = await client.users.create({ name: uniqueName("user"), role });
       const id = user.resourceID(subject.key);
-      await openModal(Credential.useModal, { client, params: { subject: id } });
+      await openModal(Credential.useModal, { client, params: { subject: id }, clock });
       await screen.findByText("No API keys");
       fireEvent.click(await screen.findByText("Create key"));
       await type("Key name", uniqueName("key"));
@@ -199,7 +199,7 @@ describe("useModal", () => {
     };
 
     // Creates the key and returns the expiry the dialog sent.
-    const create = async (client: Synnax): Promise<auth.apiKey.Expiry | undefined> => {
+    const create = async (client: Synnax): Promise<auth.apiKey.New["expiry"]> => {
       const sent = vi.spyOn(client.auth.apiKeys, "create");
       fireEvent.click(findButton("Create"));
       await screen.findByText(/^syk_/);
@@ -252,7 +252,17 @@ describe("useModal", () => {
       const at = TimeStamp.now().add(TimeSpan.days(6));
       await setExpiryDate(localTime(at.date()));
       const expiry = await create(client);
-      expect(expiry?.type).toBe("at");
+      expect(expiry).toMatchObject({ type: "at" });
+    });
+
+    it("should preselect a custom date an hour short of the limit", async () => {
+      const now = TimeStamp.now();
+      const { client } = await openCreate(TimeSpan.days(7), () => now);
+      fireEvent.click(await screen.findByText("Custom"));
+      expect(await create(client)).toEqual({
+        type: "at",
+        value: now.add(TimeSpan.days(7)).sub(TimeSpan.HOUR),
+      });
     });
 
     it("should refuse a custom date past the limit", async () => {

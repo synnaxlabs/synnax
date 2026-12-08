@@ -46,10 +46,16 @@ export const preselect = (max: MaxLifetime): Expiry => {
   return choices(max).findLast((e) => e in LIFETIMES) ?? "longest";
 };
 
-/** @returns the custom expiry to preselect for a key created at now. */
+/**
+ * @returns the custom expiry to preselect for a key created at now. Under a limit
+ * shorter than the default, it stops an hour short of the limit, or half the limit when
+ * that is under two hours, so a Core clock behind this one still accepts it.
+ */
 export const preselectCustom = (now: TimeStamp, max: MaxLifetime): TimeStamp => {
   const preset = LIFETIMES[DEFAULT_LIFETIME];
-  return now.add(max != null && max.lessThan(preset) ? max : preset);
+  if (max == null || !max.lessThan(preset)) return now.add(preset);
+  const margin = max.lessThan(TimeSpan.hours(2)) ? max.div(2) : TimeSpan.HOUR;
+  return now.add(max).sub(margin);
 };
 
 /** @returns the expiry to send to the Core for what the user picked. */

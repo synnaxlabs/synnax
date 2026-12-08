@@ -420,14 +420,10 @@ class TestAPIKeys:
         _, never = fresh_client.auth.api_keys.create("never")
         assert never.expires == sy.TimeStamp.MAX
         expires = sy.TimeStamp.now() + sy.TimeSpan.SECOND
-        token, key = fresh_client.auth.api_keys.create(
-            "short", expiry=sy.auth.apikey.AtExpiry(value=expires)
-        )
+        token, key = fresh_client.auth.api_keys.create("short", expiry=expires)
         assert key.expires == expires
         before = sy.TimeStamp.now()
-        _, day = fresh_client.auth.api_keys.create(
-            "day", expiry=sy.auth.apikey.LifetimeExpiry(value=sy.TimeSpan.DAY)
-        )
+        _, day = fresh_client.auth.api_keys.create("day", expiry=sy.TimeSpan.DAY)
         assert before + sy.TimeSpan.DAY <= day.expires
         assert day.expires <= sy.TimeStamp.now() + sy.TimeSpan.DAY
         keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)

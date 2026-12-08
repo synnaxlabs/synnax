@@ -126,6 +126,24 @@ describe("apiKey", () => {
       await owner.apiKeys.delete(key.key);
     });
 
+    it("should take a lifetime or a time as the expiry", async () => {
+      const owner = createTestClient().auth;
+      const before = TimeStamp.now();
+      const { key: lived } = await owner.apiKeys.create({
+        name: "lifetime",
+        expiry: TimeSpan.days(30),
+      });
+      expect(lived.expires.afterEq(before.add(TimeSpan.days(30)))).toBe(true);
+      expect(lived.expires.beforeEq(TimeStamp.now().add(TimeSpan.days(30)))).toBe(true);
+      const expires = TimeStamp.now().add(TimeSpan.days(30));
+      const { key: timed } = await owner.apiKeys.create({
+        name: "at",
+        expiry: expires,
+      });
+      expect(timed.expires.equals(expires)).toBe(true);
+      await owner.apiKeys.delete(lived.key, timed.key);
+    });
+
     it("should refuse an expiry in the past", async () => {
       const owner = createTestClient().auth;
       await expect(
