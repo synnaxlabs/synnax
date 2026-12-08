@@ -166,6 +166,10 @@ switch ($Step) {
             if ($count -ne 1 -or -not $up) { $failed += $name }
         }
         if ($failed) { throw "Exited after start: $($failed -join ', ')" }
+        # The weekly task fails with no signal, so a deploy also renews when due and
+        # fails while the certificate still has days left.
+        powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$Dir\$Renewal"
+        if ($LASTEXITCODE -ne 0) { throw 'The certificate renewal failed' }
     }
     'deploy-agents' {
         & $Uv run --project $Staging --locked --no-dev $AgentDeploy install `
