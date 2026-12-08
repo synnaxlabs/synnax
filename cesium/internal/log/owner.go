@@ -177,7 +177,7 @@ func (c Config) validate() error {
 	v.Positive("generation", c.Generation)
 	v.Positive("sequence", c.Sequence)
 	v.Positive("prepare_retry", c.PrepareRetry)
-	if v.Positive("delete_reserve", c.DeleteReserve) {
+	if !v.Positive("delete_reserve", c.DeleteReserve) {
 		v.MultipleOf("delete_reserve", c.DeleteReserve, BlockSize)
 	}
 	return v.Error()

@@ -52,7 +52,7 @@ var _ = Describe("Check: switch", func() {
 		})
 		const (
 			limit = logSize - 2*log.BlockSize
-			x     = 12_500
+			x     = 12_504
 		)
 		// A ends past three quarters, so that X ends 1,000 bytes before the limit of a
 		// delete entry. Both are delete entries, which may use the delete reserve.
