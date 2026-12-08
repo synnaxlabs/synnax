@@ -26,6 +26,7 @@ import {
 } from "@/feature/kafka/cluster/queries";
 import { INTEGRATION_KEY, MAKE, SCAN_TYPE } from "@/feature/kafka/cluster/scan";
 import { Address } from "@/platform/address";
+import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Rack } from "@/platform/rack";
 import { Secret } from "@/platform/secret";
@@ -206,10 +207,15 @@ const Connect = ({
   close,
   onBack,
 }: PlatformDevice.ConnectProps): ReactElement => {
+  const { capture } = Analytics.use();
   const { form, save, status, variant } = useForm({
     query: deviceKey == null ? null : { key: deviceKey },
     initialValues: { ...ZERO_FORM_VALUES, rack: defaultRack ?? 0 },
-    afterSave: ({ get }) => close(get(path.key).value),
+    afterSave: ({ get }) => {
+      if (deviceKey == null)
+        capture("device_connected", { integration: INTEGRATION_KEY });
+      close(get(path.key).value);
+    },
   });
   const rack = Form.useFieldValue(path.rack, { ctx: form });
   const reason = Rack.useBlockedReason({
