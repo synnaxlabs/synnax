@@ -107,6 +107,7 @@ describe("constructor", () => {
 
   it("should throw when no argument, variable, or Synnax Desktop gives a host", () => {
     vi.stubEnv("SYNNAX_CLIENT_HOST", "");
+    vi.stubEnv("SYNNAX_HOST", "");
     const home = mkdtempSync(join(tmpdir(), "synnax-home-"));
     vi.stubEnv("HOME", home);
     vi.stubEnv("USERPROFILE", home);
@@ -127,7 +128,9 @@ describe.skipIf(process.platform === "win32")("constructor with Synnax Desktop",
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), "synnax-home-"));
     vi.stubEnv("SYNNAX_CLIENT_HOST", "");
+    vi.stubEnv("SYNNAX_HOST", "");
     vi.stubEnv("SYNNAX_CLIENT_API_KEY", "");
+    vi.stubEnv("SYNNAX_API_KEY", "");
     vi.stubEnv("HOME", home);
     vi.stubEnv("XDG_CONFIG_HOME", join(home, ".config"));
     mkdirSync(join(home, ".synnax"));
@@ -249,6 +252,8 @@ describe("constructor with caCert", () => {
   beforeEach(() => {
     vi.stubEnv("SYNNAX_CLIENT_INSECURE", "");
     vi.stubEnv("SYNNAX_SECURE", "");
+    vi.stubEnv("SYNNAX_CLIENT_CA_CERT", "");
+    vi.stubEnv("SYNNAX_CA_CERT", "");
   });
 
   afterEach(() => {
@@ -429,6 +434,8 @@ describe("caCert", () => {
   beforeEach(() => {
     vi.stubEnv("SYNNAX_CLIENT_INSECURE", "");
     vi.stubEnv("SYNNAX_SECURE", "");
+    vi.stubEnv("SYNNAX_CLIENT_CA_CERT", "");
+    vi.stubEnv("SYNNAX_CA_CERT", "");
   });
 
   afterEach(() => {
