@@ -157,6 +157,17 @@ status::Health spool_lost(
     };
 }
 
+status::Health spool_cut(const std::filesystem::path &dir, const std::uint64_t bytes) {
+    return {
+        .variant = synnax::status::VARIANT_WARNING,
+        .message = "Lost damaged spool data",
+        .description = "A crash or a power loss damaged " + std::to_string(bytes) +
+                       " bytes at the end of spool segments in " + dir.string() +
+                       ". The Driver cut them, so the frames in them do not reach the "
+                       "Core.",
+    };
+}
+
 std::shared_ptr<spool::Spool> open_spool(const Config &cfg) {
     const auto data = cfg.state_dir / DATA_DIR;
     auto spool_cfg = cfg.spool;
@@ -175,10 +186,29 @@ std::shared_ptr<spool::Spool> open_spool(const Config &cfg) {
             };
         auto [hook, hook_err] = state::owner_hook(data);
         if (hook_err) return {nullptr, hook_err};
+        // The spool runs the hook only on its files, so the directory gets it here.
+        const bool created = std::filesystem::create_directory(spool_cfg.dir, ec);
+        if (ec)
+            return {
+                nullptr,
+                x::errors::Error(
+                    STATE_ERROR,
+                    "failed to create " + spool_cfg.dir.string() + ": " + ec.message()
+                )
+            };
+        if (created)
+            if (auto c_err = hook(spool_cfg.dir)) return {nullptr, c_err};
         spool_cfg.on_create = std::move(hook);
         return spool::Spool::open(spool_cfg);
     }();
-    if (!err) return std::move(spool);
+    if (!err) {
+        if (const auto bytes = spool->cut(); bytes > 0) {
+            auto health = spool_cut(spool_cfg.dir, bytes);
+            LOG(WARNING) << health.message << ". " << health.description;
+            cfg.spool_alert->raise(std::move(health));
+        }
+        return std::move(spool);
+    }
     auto health = spool_failure(spool_cfg.dir, err);
     LOG(ERROR) << health.message << ". " << health.description;
     cfg.spool_alert->raise(std::move(health));

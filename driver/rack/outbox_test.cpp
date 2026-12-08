@@ -222,6 +222,37 @@ TEST_F(OpenSpoolTest, OpensInTheDataDirectory) {
     ASSERT_FALSE(this->cfg.spool_alert->get().has_value());
 }
 
+/// @brief it should warn that it cut the damaged tail of a spool segment at the open.
+TEST_F(OpenSpoolTest, WarnsOfACutSegmentTail) {
+    {
+        const auto spool = ASSERT_NIL_P(spool::Spool::open({.dir = this->dir()}));
+        const auto writer = ASSERT_NIL_P(spool->open_writer({
+            .cluster = x::uuid::create(),
+            .channels = {1},
+            .indexes = {0},
+            .data_types = {x::telem::FLOAT32_T},
+        }));
+        x::telem::Frame fr(1, x::telem::Series(1.0f));
+        ASSERT_NIL(writer->write(fr));
+        ASSERT_NIL(writer->close());
+    }
+    for (const auto &entry: std::filesystem::directory_iterator(this->dir()))
+        if (entry.path().extension() == ".seg") {
+            std::ofstream out(entry.path(), std::ios::binary | std::ios::app);
+            out.write("\x40\x00\x00", 3);
+        }
+    ASSERT_NE(open_spool(this->cfg), nullptr);
+    const auto health = this->cfg.spool_alert->get();
+    ASSERT_TRUE(health.has_value());
+    EXPECT_EQ(health.value().message, "Lost damaged spool data");
+    EXPECT_EQ(
+        health.value().description,
+        "A crash or a power loss damaged 3 bytes at the end of spool segments in " +
+            this->dir().string() +
+            ". The Driver cut them, so the frames in them do not reach the Core."
+    );
+}
+
 /// @brief it should warn that another Driver uses the spool, and tell the user to stop
 /// it.
 TEST_F(OpenSpoolTest, WarnsWhenAnotherDriverHoldsIt) {
