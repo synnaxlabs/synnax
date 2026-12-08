@@ -238,7 +238,7 @@ var _ = Describe("Switch", func() {
 						close(prepared)
 					}
 				})
-				Eventually(prepared).Should(BeClosed())
+				Eventually(prepared, zeroFill).Should(BeClosed())
 			}
 			switchedTo := func() []uint64 {
 				_, s := calls.get()
