@@ -133,41 +133,27 @@
     {
       "module": "gorp",
       "package": "github.com/synnaxlabs/gorp",
-      "name": "IdempotencyRecord",
-      "caller": "sy-7440-replay-keyed-creates"
-    },
-    {
-      "module": "gorp",
-      "package": "github.com/synnaxlabs/gorp",
-      "name": "IdempotencyIndex",
-      "caller": "sy-7440-replay-keyed-creates"
-    },
-    {
-      "module": "gorp",
-      "package": "github.com/synnaxlabs/gorp",
-      "receiver": "Table",
-      "name": "Idempotency",
-      "caller": "sy-7440-replay-keyed-creates"
-    },
-    {
-      "module": "gorp",
-      "package": "github.com/synnaxlabs/gorp",
-      "receiver": "IdempotencyIndex",
-      "name": "Get",
-      "caller": "sy-7440-replay-keyed-creates"
-    },
-    {
-      "module": "gorp",
-      "package": "github.com/synnaxlabs/gorp",
-      "receiver": "IdempotencyIndex",
-      "name": "Set",
-      "caller": "sy-7440-replay-keyed-creates"
-    },
-    {
-      "module": "gorp",
-      "package": "github.com/synnaxlabs/gorp",
       "name": "SweepIdempotency",
       "caller": "sy-7440-sweep-idempotency-records"
+    },
+    {
+      "module": "core",
+      "package": "github.com/synnaxlabs/synnax/pkg/api/bind",
+      "name": "Create",
+      "caller": "sy-7440-idempotent-rack-and-api-key-creates"
+    },
+    {
+      "module": "core",
+      "package": "github.com/synnaxlabs/synnax/pkg/api/bind",
+      "name": "Replay",
+      "caller": "sy-7440-idempotent-rack-and-api-key-creates"
+    },
+    {
+      "module": "core",
+      "package": "github.com/synnaxlabs/synnax/pkg/service/label",
+      "receiver": "Service",
+      "name": "Idempotency",
+      "caller": "sy-7440-idempotent-data-and-workspace-creates"
     }
   ]
 }
