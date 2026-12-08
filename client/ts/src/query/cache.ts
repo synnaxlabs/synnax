@@ -485,7 +485,7 @@ export class Cache {
     try {
       await streamer?.close();
     } catch (exc) {
-      console.error("failed to close retired stream", exc);
+      this.onError(new Error("failed to close retired stream", { cause: exc }));
     }
     this.tables.forEach(({ reset }) => reset());
     this.spaces.forEach((lifecycle) => lifecycle.reset());

@@ -1561,29 +1561,29 @@ describe("Cache", () => {
     });
 
     it("completes the reset when closing the retired stream fails", async () => {
-      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-      try {
-        const cache = new query.Cache({
-          openStreamer: async () => {
-            const streamer = new MockStreamer();
-            streamer.close = () => {
-              throw new Error("socket already dead");
-            };
-            return streamer;
-          },
-          onError: vi.fn(),
-        });
-        const table = cache.createTable<string, Doc>({ name: "docs" });
-        table.set("k1", { key: "k1", name: "a" });
-        await cache.ensureStreaming();
-        expect(cache.epoch).toBe(1);
-        await cache.reset();
-        expect(cache.epoch).toBe(0);
-        expect(table.get()).toEqual([]);
-        expect(consoleError).toHaveBeenCalled();
-      } finally {
-        consoleError.mockRestore();
-      }
+      const onError = vi.fn();
+      const cache = new query.Cache({
+        openStreamer: async () => {
+          const streamer = new MockStreamer();
+          streamer.close = () => {
+            throw new Error("socket already dead");
+          };
+          return streamer;
+        },
+        onError,
+      });
+      const table = cache.createTable<string, Doc>({ name: "docs" });
+      table.set("k1", { key: "k1", name: "a" });
+      await cache.ensureStreaming();
+      expect(cache.epoch).toBe(1);
+      await cache.reset();
+      expect(cache.epoch).toBe(0);
+      expect(table.get()).toEqual([]);
+      expect(onError).toHaveBeenCalledWith(
+        new Error("failed to close retired stream", {
+          cause: new Error("socket already dead"),
+        }),
+      );
     });
   });
 });

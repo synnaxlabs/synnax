@@ -952,6 +952,13 @@ A Node.js script does not exit until you close the client.
   the error.
 </Field.Item>
 
+<Field.Item name="onWarning" id="typescript-on-warning" type="function">
+  Called with the message of each warning about clock skew or a Core version that does
+  not match the client, and when the clock is in sync again. By default, the client logs
+  the message with `console.warn`. To silence the warnings, give a function that does
+  nothing.
+</Field.Item>
+
 </Field.List>
 
   </Fragment>
