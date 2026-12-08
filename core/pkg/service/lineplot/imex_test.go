@@ -19,14 +19,13 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot/versions"
-	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
@@ -234,17 +233,7 @@ var _ = Describe("ImEx", func() {
 		It(
 			"Should refuse a group that is not in the parent project",
 			func(ctx SpecContext) {
-				other := project.Project{Name: "other"}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return projectSvc.NewWriter(tx).Create(ctx, &other)
-				})).To(Succeed())
-				g := group.Group{
-					Name:   "in other",
-					Parent: new(project.ResourceID(other.Key)),
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return groupSvc.NewWriter(tx).Create(ctx, &g)
-				})).To(Succeed())
+				g := svctestutil.CreateGroupInNewProject(ctx, db, projectSvc, groupSvc)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					_, err := imexSvc.Import(
 						ctx,

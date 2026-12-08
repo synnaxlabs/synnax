@@ -51,7 +51,6 @@ describe("precise.TimeScale", () => {
 
       const ticks = scale.ticks(5);
       expect(ticks.length).toBeGreaterThan(0);
-      // Verify ticks are within domain
       ticks.forEach((tick) => {
         expect(tick.valueOf() >= 0n).toBe(true);
         expect(tick.valueOf() <= TimeSpan.microseconds(100).valueOf()).toBe(true);

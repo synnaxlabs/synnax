@@ -72,7 +72,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		NameRules: channeltestutil.NameRules(),
 		DB:        db,
 	}))
-	passwordSvc := MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
+	passwordSvc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+		DB:         db,
+		WeakHashes: new(true),
+	}))
 	userSvc = MustOpen(user.OpenService(ctx, user.ServiceConfig{
 		DB: db,
 	}))

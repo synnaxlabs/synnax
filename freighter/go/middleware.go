@@ -34,13 +34,13 @@ func MDFromContext(ctx context.Context) Context {
 	return md
 }
 
-// MiddlewareCollector is a chain of middleware that can be executed sequentially.
-// It extends the middleware.Chain type to embed request metadata as a context value.
+// MiddlewareCollector is a chain of middleware that runs in sequence.
 type MiddlewareCollector struct {
 	middleware.Chain[Context, Context]
 }
 
-// Exec maintains the middleware.Chain interface.
+// Exec runs the chain on fCtx. The call to next of the last middleware calls
+// finalizer, so a middleware that returns without calling next skips it.
 func (mc *MiddlewareCollector) Exec(
 	fCtx Context,
 	finalizer middleware.Finalizer[Context, Context],
@@ -50,7 +50,7 @@ func (mc *MiddlewareCollector) Exec(
 	}))
 }
 
-// Use maintains the middleware.Collector interface.
+// Use adds the given middleware to the end of the chain.
 func (mc *MiddlewareCollector) Use(
 	m ...Middleware,
 ) {

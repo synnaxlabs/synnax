@@ -429,9 +429,9 @@ jobs:
       free_threaded: true
       macos: *full
       type_check_dir: ./synnax ./examples ./tests
-      # Not Windows on ARM: cryptography, which asyncua needs, has no wheel for it.
       ubuntu_arm: *full
       windows: *full
+      windows_arm: *full
       windows_supported: true
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -747,11 +747,13 @@ jobs:
 
       - name: Upload coverage
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        timeout-minutes: 10
+        continue-on-error: ${{ github.event_name == 'merge_group' }}
         env:
           CURL_HOME: ${{ github.workspace }}/.github/codecov
         with:
           disable_search: true
-          fail_ci_if_error: ${{ github.event_name != 'merge_group' }}
+          fail_ci_if_error: true
           files: console/src-tauri/lcov.info
           flags: desktop-shell
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -844,6 +846,7 @@ jobs:
       targets: //driver/... //vendor/open62541:patch_test
       test_flags: --spawn_strategy=local --local_test_jobs=1
       test_tags: -hardware
+      vcan: true
       windows:
         ${{ github.event_name != 'merge_group' && (inputs.full ||
         needs.changes.outputs.driver == 'true') }}

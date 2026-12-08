@@ -29,7 +29,7 @@ var _ = Describe("Check: a held tail block", func() {
 				budget := MustSucceed(segment.NewBudget(4, 4, goExec))
 				h := MustSucceed(budget.Create(makeFS(), "3.seg"))
 				DeferCleanup(func() { Expect(h.Close()).To(Succeed()) })
-				w := segment.NewWriter(h, cfg)
+				w := MustSucceed(segment.NewWriter(h, cfg))
 				committed := func(data []byte) segment.Committed {
 					Expect(w.Write(data)).To(Succeed())
 					length, tail := w.Commit()

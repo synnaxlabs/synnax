@@ -228,7 +228,12 @@ describe("Cache", () => {
       cache.createTable({ name: "docs" });
       await cache.ensureStreaming();
       expect(() =>
-        cache.listen({ channel: "late", schema: z.string(), onChange: vi.fn() }),
+        cache.listen({
+          channel: "late",
+          records: "documents",
+          schema: z.string(),
+          onChange: vi.fn(),
+        }),
       ).toThrow("after streaming");
       await cache.close();
     });
@@ -427,7 +432,11 @@ describe("Cache", () => {
         held.reject(new Error("connection dropped"));
         await expect.poll(() => onError.mock.calls.length).toBe(1);
         expect(onError.mock.calls[0][0]).toMatchObject({
-          message: "failed to maintain docs answers",
+          message: "Failed to keep a view current",
+          subject: "Docs",
+          description:
+            "Views of docs may show old data until it changes again. Reload the " +
+            "window to fetch it again.",
         });
         await cache.close();
       });
@@ -633,7 +642,12 @@ describe("Cache", () => {
         new MockStreamer([new framer.Frame({ commands: new Series(["start"]) })]);
       const cache = makeEngine(opener);
       const onChange = vi.fn();
-      cache.listen({ channel: "commands", schema: z.string(), onChange });
+      cache.listen({
+        channel: "commands",
+        records: "documents",
+        schema: z.string(),
+        onChange,
+      });
       await cache.ensureStreaming();
       await expect.poll(() => onChange.mock.calls.length).toBe(1);
       expect(onChange).toHaveBeenCalledWith(["start"]);
@@ -1334,7 +1348,7 @@ describe("Cache", () => {
       await cache.ensureStreaming();
       await expect.poll(() => onError.mock.calls.length).toBe(1);
       const error = onError.mock.calls[0][0] as Error;
-      expect(error.message).toContain("failed to reconcile docs cache");
+      expect(error.message).toBe("Failed to refresh cached data");
       expect(table.get("a")).toEqual({ key: "a", name: "one" });
       expect(table.get("b")).toEqual({ key: "b", name: "two" });
       await cache.close();
@@ -1552,7 +1566,12 @@ describe("Cache", () => {
         name: "docs",
         listen: [query.createSetListener("docs_set", schema)],
       });
-      cache.listen({ channel: "docs_set", schema, onChange: delivered });
+      cache.listen({
+        channel: "docs_set",
+        records: "documents",
+        schema,
+        onChange: delivered,
+      });
       await cache.ensureStreaming();
       await cache.reset();
       await expect.poll(() => delivered.mock.calls.length).toBe(1);
@@ -1561,29 +1580,29 @@ describe("Cache", () => {
     });
 
     it("completes the reset when closing the retired stream fails", async () => {
-      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-      try {
-        const cache = new query.Cache({
-          openStreamer: async () => {
-            const streamer = new MockStreamer();
-            streamer.close = () => {
-              throw new Error("socket already dead");
-            };
-            return streamer;
-          },
-          onError: vi.fn(),
-        });
-        const table = cache.createTable<string, Doc>({ name: "docs" });
-        table.set("k1", { key: "k1", name: "a" });
-        await cache.ensureStreaming();
-        expect(cache.epoch).toBe(1);
-        await cache.reset();
-        expect(cache.epoch).toBe(0);
-        expect(table.get()).toEqual([]);
-        expect(consoleError).toHaveBeenCalled();
-      } finally {
-        consoleError.mockRestore();
-      }
+      const onError = vi.fn();
+      const cache = new query.Cache({
+        openStreamer: async () => {
+          const streamer = new MockStreamer();
+          streamer.close = () => {
+            throw new Error("socket already dead");
+          };
+          return streamer;
+        },
+        onError,
+      });
+      const table = cache.createTable<string, Doc>({ name: "docs" });
+      table.set("k1", { key: "k1", name: "a" });
+      await cache.ensureStreaming();
+      expect(cache.epoch).toBe(1);
+      await cache.reset();
+      expect(cache.epoch).toBe(0);
+      expect(table.get()).toEqual([]);
+      expect(onError).toHaveBeenCalledWith(
+        new Error("failed to close retired stream", {
+          cause: new Error("socket already dead"),
+        }),
+      );
     });
   });
 });

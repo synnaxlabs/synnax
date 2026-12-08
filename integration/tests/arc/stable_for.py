@@ -98,9 +98,9 @@ class StableFor(ArcCase):
         self._verify_virtual()
 
     def _verify_stored(self) -> None:
-        t0 = sy.TimeStamp.now()
+        t0 = sy.Timestamp.now()
         self.log(f"Waiting until the wall clock is {DELIVERY_DELAY} past t0")
-        while sy.TimeStamp.now() < t0 + DELIVERY_DELAY:
+        while sy.Timestamp.now() < t0 + DELIVERY_DELAY:
             hold(0.05, reason="waits out DELIVERY_DELAY")
 
         emitted: list[bool] = []
@@ -155,21 +155,21 @@ class StableFor(ArcCase):
         with (
             self.client.open_streamer(["sf_vseen", "sf_vout"]) as stream,
             self.client.open_writer(
-                start=sy.TimeStamp.now(),
+                start=sy.Timestamp.now(),
                 channels=["sf_vpt"],
                 enable_auto_commit=True,
             ) as writer,
         ):
             # The hold starts once the runtime has read the previous batch.
-            last_read = sy.TimeStamp.now()
+            last_read = sy.Timestamp.now()
 
             def ingest(values: list[float]) -> None:
                 nonlocal last_read
-                while sy.TimeStamp.now() < last_read + VIRTUAL_HOLD:
+                while sy.Timestamp.now() < last_read + VIRTUAL_HOLD:
                     hold(0.02, reason="paces the batches")
                 writer.write({"sf_vpt": values})
                 self._settle(stream, "sf_vseen", values[-1], "sf_vout", emitted)
-                last_read = sy.TimeStamp.now()
+                last_read = sy.Timestamp.now()
 
             self.log("[virtual] One batch, 1ns apart: no emit")
             ingest([100.0, 101.0, 102.0])

@@ -5,7 +5,8 @@
   },
   "workspaces": {
     ".": {
-      "entry": ["oracle/format/typescript.mjs"]
+      "entry": ["oracle/format/typescript.mjs"],
+      "ignoreDependencies": ["es-check"]
     },
     "alamos/ts": {
       "entry": ["src/index.ts!", "src/dev/index.ts!"],

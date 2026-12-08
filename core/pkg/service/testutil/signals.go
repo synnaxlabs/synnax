@@ -183,3 +183,33 @@ func ReceiveDeletedKeys(
 	}
 	return keys
 }
+
+// ExpectDispatchedActions expects acts, an action channel, to carry the create of the
+// entry with key, nothing for a rename to an empty name, and the batch of a valid
+// rename with the dispatch key dk-1. rename sets the name of the entry with the
+// dispatch key dk-1.
+func ExpectDispatchedActions(
+	acts confluence.Outlet[framer.StreamerResponse],
+	key uuid.UUID,
+	rename func(name string) error,
+) {
+	ginkgo.GinkgoHelper()
+	type batch struct {
+		Key         uuid.UUID `json:"key"`
+		DispatchKey string    `json:"dispatch_key"`
+		Actions     []struct {
+			Type string `json:"type"`
+		} `json:"actions"`
+	}
+	created := ReceiveJSON[batch](acts)
+	gomega.Expect(created.Key).To(gomega.Equal(key))
+	gomega.Expect(created.Actions).To(gomega.HaveLen(1))
+	gomega.Expect(created.Actions[0].Type).To(gomega.Equal("create"))
+	gomega.Expect(rename("")).To(gomega.MatchError(gomega.ContainSubstring("name")))
+	gomega.Consistently(acts.Outlet(), 500*time.Millisecond).
+		ShouldNot(gomega.Receive())
+	gomega.Expect(rename("Renamed")).To(gomega.Succeed())
+	applied := ReceiveJSON[batch](acts)
+	gomega.Expect(applied.Key).To(gomega.Equal(key))
+	gomega.Expect(applied.DispatchKey).To(gomega.Equal("dk-1"))
+}

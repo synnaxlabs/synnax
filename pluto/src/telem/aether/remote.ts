@@ -244,7 +244,10 @@ class ChannelValue<V>
     this.observer.notify();
   }
 
-  /** Never rejects: a failure invalidates the source and reaches onStatusChange. */
+  /**
+   * Never rejects. A failure invalidates the source and reaches onStatusChange. A
+   * deleted channel leaves the source valid and posts nothing.
+   */
   private async resolve(): Promise<void> {
     const generation = this.generation;
     this.valid = true;
@@ -626,7 +629,8 @@ export class ChannelData
 
   /**
    * Never rejects. A connectivity failure retries under the breaker, and a definitive
-   * rejection parks the source. Every distinct failure reaches onStatusChange.
+   * rejection parks the source. Every distinct failure reaches onStatusChange, except
+   * a deleted channel, which posts nothing.
    */
   private async resolve(): Promise<void> {
     const generation = this.generation;

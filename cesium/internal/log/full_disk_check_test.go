@@ -78,11 +78,11 @@ var _ = Describe("Full disk check", func() {
 				if rng.IntN(3) == 0 {
 					n = 48 + 8*rng.IntN(32_000)
 				}
-				e := bigEntry(n)
+				entry := bigEntry
 				if rng.IntN(2) == 0 {
-					e = commitEntry(n)
+					entry = commitEntry
 				}
-				acks = append(acks, l.Append(e))
+				acks = append(acks, l.Append(entry(n)))
 				if rng.IntN(3) == 0 {
 					wait()
 				}

@@ -625,12 +625,14 @@ describe("Schematic.Symbol.Edit.useModal", () => {
     ): Promise<schematic.symbol.Symbol> =>
       await createTestClient().schematics.symbols.retrieve(key);
 
+    // renderEditor waits for the stored symbol and its uses. Until they load, Save does
+    // nothing and a close drops edits without a prompt.
     const renderEditor = async (
       symbolKey: schematic.symbol.Key,
       grp: group.Key,
       extra?: ReactElement,
-    ) =>
-      await renderModalOpener(
+    ) => {
+      const handle = await renderModalOpener(
         Schematic.Symbol.Edit.useModal,
         [{ symbolKey, group: grp }],
         {
@@ -640,6 +642,9 @@ describe("Schematic.Symbol.Edit.useModal", () => {
           bindings: BINDINGS,
         },
       );
+      await screen.findByText(/^(Used on|No schematic uses this symbol)/);
+      return handle;
+    };
 
     // openEditModal opens the editor on a new symbol with no state, as a client or the
     // v5 migration creates one, and adds Part 1.
@@ -708,8 +713,6 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       });
       await renderEditor(symbol.key, grp.key);
       await waitFor(() => expect(findNameInput().value).toBe(symbol.name));
-      // Save waits for the uses of the symbol to load.
-      await waitFor(() => expect(findButton("Save").disabled).toBe(false));
       return { symbol, used, unbound };
     };
 

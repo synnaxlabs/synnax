@@ -79,6 +79,11 @@ def _tdms_group(file: TdmsFile, ch: sy.Channel) -> TdmsGroup:
     return group
 
 
+def _tdms_time_group(file: TdmsFile) -> TdmsGroup:
+    [group] = [g for g in file.groups() if g.name == "time"]
+    return group
+
+
 def _tdms_segment_count(content: bytes) -> int:
     """Counts the segments of a TDMS file, checking that each lead-in points at the
     next and that the last ends the file."""
@@ -432,12 +437,12 @@ class TestReader:
         client: sy.Synnax,
         tmp_path: pathlib.Path,
     ) -> None:
-        """Should write the channel and its index to a CSV file"""
-        idx_ch, data_ch = written_pair
+        """Should write a time column and the channel to a CSV file"""
+        _, data_ch = written_pair
         dest = tmp_path / "out.csv"
         client.read_csv(sy.TimeRange.MAX, data_ch.key, dest=dest)
         lines = dest.read_text().splitlines()
-        assert lines[0] == f"{idx_ch.name},{data_ch.name}"
+        assert lines[0] == f"time,{data_ch.name}"
         assert lines[1] == "1000000000,0"
         assert len(lines) == 11
 
@@ -463,7 +468,7 @@ class TestReader:
         tmp_path: pathlib.Path,
     ) -> None:
         """Should write one header and the rows of several time ranges"""
-        idx_ch, data_ch = written_pair
+        _, data_ch = written_pair
         dest = tmp_path / "out.csv"
         client.read_csv(
             [
@@ -474,7 +479,7 @@ class TestReader:
             dest=dest,
         )
         assert dest.read_text().splitlines() == [
-            f"{idx_ch.name},{data_ch.name}",
+            f"time,{data_ch.name}",
             "1000000000,0",
             "2000000000,1",
             "7000000000,6",
@@ -583,17 +588,17 @@ class TestReader:
         assert tdms.tdms_version == 4713
         floats = {sy.DataType.FLOAT32, sy.DataType.FLOAT64}
         own = [ch for ch in channels if ch.data_type not in floats]
-        assert tdms.groups()[0].name == index.name
-        assert {g.name for g in tdms.groups()} == {index.name, *(c.name for c in own)}
-        [tdms_index, *tdms_channels] = _tdms_group(tdms, index).channels()
-        assert tdms_index.name == index.name
+        assert tdms.groups()[0].name == "time"
+        assert {g.name for g in tdms.groups()} == {"time", *(c.name for c in own)}
+        [tdms_index, *tdms_channels] = _tdms_time_group(tdms).channels()
+        assert tdms_index.name == "time"
         assert tdms_index.data_type is types.TimeStamp
         assert _tdms_timestamps(tdms_index) == timestamps
         by_name = {c.name: c for c in tdms_channels}
         assert by_name.keys() == {ch.name for ch in channels if ch.data_type in floats}
         for ch in own:
             tdms_time, by_name[ch.name] = _tdms_group(tdms, ch).channels()
-            assert tdms_time.name == index.name
+            assert tdms_time.name == "time"
             assert _tdms_timestamps(tdms_time) == timestamps
         for dt, ch in by_type.items():
             assert by_name[ch.name].data_type is _TDMS_TYPES[dt]
@@ -607,7 +612,7 @@ class TestReader:
         assert _tdms_timestamps(tdms_stamps) == stamps
 
     def test_read_tdms_groups(self, client: sy.Synnax, tmp_path: pathlib.Path) -> None:
-        """Should write the channels of each index to their own group"""
+        """Should merge the rows of every index into the time group"""
         fast_index, slow_index = _create_index(client), _create_index(client)
         fast, slow = client.channels.create(
             [
@@ -637,19 +642,13 @@ class TestReader:
 
         tdms = _read_tdms(client, [fast, slow], tmp_path / "out.tdms")
 
-        assert {g.name for g in tdms.groups()} == {
-            fast_index.name,
-            slow_index.name,
-            slow.name,
-        }
-        tdms_index, tdms_fast = _tdms_group(tdms, fast_index).channels()
-        assert (tdms_index.name, tdms_fast.name) == (fast_index.name, fast.name)
+        assert {g.name for g in tdms.groups()} == {"time", slow.name}
+        tdms_index, tdms_fast = _tdms_time_group(tdms).channels()
+        assert (tdms_index.name, tdms_fast.name) == ("time", fast.name)
         assert _tdms_timestamps(tdms_index) == [int(t) for t in fast_times]
         np.testing.assert_array_equal(tdms_fast[:], np.arange(10, dtype=np.float64))
-        [tdms_index] = _tdms_group(tdms, slow_index).channels()
-        assert _tdms_timestamps(tdms_index) == [int(t) for t in slow_times]
         tdms_time, tdms_slow = _tdms_group(tdms, slow).channels()
-        assert (tdms_time.name, tdms_slow.name) == (slow_index.name, slow.name)
+        assert (tdms_time.name, tdms_slow.name) == ("time", slow.name)
         assert _tdms_timestamps(tdms_time) == [int(t) for t in slow_times]
         np.testing.assert_array_equal(
             tdms_slow[:], np.array([-1, 0, 1], dtype=np.int32)
@@ -689,7 +688,7 @@ class TestReader:
 
         tdms = _read_tdms(client, [full, late_float, late_int], tmp_path / "out.tdms")
 
-        tdms_index, *tdms_floats = _tdms_group(tdms, index).channels()
+        tdms_index, *tdms_floats = _tdms_time_group(tdms).channels()
         assert _tdms_timestamps(tdms_index) == [int(t) for t in times]
         by_name = {c.name: c for c in tdms_floats}
         np.testing.assert_array_equal(
@@ -733,7 +732,7 @@ class TestReader:
         tdms = _read_tdms(client, [data], dest)
 
         assert _tdms_segment_count(dest.read_bytes()) > 2
-        tdms_index, tdms_data = _tdms_group(tdms, index).channels()
+        tdms_index, tdms_data = _tdms_time_group(tdms).channels()
         assert _tdms_timestamps(tdms_index) == timestamps.tolist()
         np.testing.assert_array_equal(tdms_data[:], values)
 
@@ -743,12 +742,12 @@ class TestReader:
         client: sy.Synnax,
         tmp_path: pathlib.Path,
     ) -> None:
-        """Should keep one sample of the channel and its index in every factor"""
-        index, data = written_pair
+        """Should keep one sample of the channel and its time in every factor"""
+        _, data = written_pair
         tdms = _read_tdms(
             client, [data], tmp_path / "out.tdms", sy.StrideReduction(factor=2)
         )
-        tdms_index, tdms_data = _tdms_group(tdms, index).channels()
+        tdms_index, tdms_data = _tdms_time_group(tdms).channels()
         assert _tdms_timestamps(tdms_index) == [
             int(t) for t in seconds_linspace(1, count=10)[::2]
         ]
@@ -762,14 +761,14 @@ class TestReader:
         client: sy.Synnax,
         tmp_path: pathlib.Path,
     ) -> None:
-        """Should declare the channel and its index when the range holds no samples"""
-        index, data = indexed_pair
+        """Should declare the time and the channel when the range holds no samples"""
+        _, data = indexed_pair
         dest = tmp_path / "out.tdms"
         tdms = _read_tdms(client, [data], dest)
         assert _tdms_segment_count(dest.read_bytes()) == 1
-        assert [g.name for g in tdms.groups()] == [index.name]
+        assert [g.name for g in tdms.groups()] == ["time"]
         channels = tdms.groups()[0].channels()
-        assert [c.name for c in channels] == [index.name, data.name]
+        assert [c.name for c in channels] == ["time", data.name]
         assert [len(c) for c in channels] == [0, 0]
 
     def test_read_empty(

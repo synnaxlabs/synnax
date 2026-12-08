@@ -247,7 +247,7 @@ var _ = Describe("Codec", func() {
 				MinMaxVal:        fullyPopulatedMinMaxVal,
 				Units:            v4.TemperatureUnits("DegC"),
 				ThermocoupleType: v4.ThermocoupleType("J"),
-				CJC:              v4.CJC{Variant: v4.BuiltInCJC{}},
+				CJC:              v4.CJC{Variant: v4.BuiltinCJC{}},
 			}}),
 			Entry("ai_torque_bridge_table variant", v4.AIChannel{Variant: v4.AITorqueBridgeTableChannel{
 				BaseAIChannel:     fullyPopulatedBaseAIChannel,
@@ -697,7 +697,7 @@ var _ = Describe("Codec", func() {
 				Expect(decoded.DecodeOrc(r)).To(Succeed())
 				Expect(decoded).To(Equal(original))
 			},
-			Entry("built_in variant", v4.CJC{Variant: v4.BuiltInCJC{}}),
+			Entry("builtin variant", v4.CJC{Variant: v4.BuiltinCJC{}}),
 			Entry("const_val variant", v4.CJC{Variant: v4.ConstValCJC{Val: 1.5}}),
 			Entry("chan variant", v4.CJC{Variant: v4.ChanCJC{Port: 2}}),
 		)
@@ -1151,7 +1151,7 @@ func BenchmarkEncodeDecodeCIChannel(b *testing.B) {
 }
 
 func BenchmarkEncodeDecodeCJC(b *testing.B) {
-	seed := v4.CJC{Variant: v4.BuiltInCJC{}}
+	seed := v4.CJC{Variant: v4.BuiltinCJC{}}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
 	for b.Loop() {
@@ -1611,7 +1611,7 @@ func FuzzDecodeAIChannel(f *testing.F) {
 			MinMaxVal:        fullyPopulatedMinMaxVal,
 			Units:            v4.TemperatureUnits("DegC"),
 			ThermocoupleType: v4.ThermocoupleType("J"),
-			CJC:              v4.CJC{Variant: v4.BuiltInCJC{}},
+			CJC:              v4.CJC{Variant: v4.BuiltinCJC{}},
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2435,7 +2435,7 @@ func FuzzDecodeCIChannel(f *testing.F) {
 
 func FuzzDecodeCJC(f *testing.F) {
 	{
-		seed := v4.CJC{Variant: v4.BuiltInCJC{}}
+		seed := v4.CJC{Variant: v4.BuiltinCJC{}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)

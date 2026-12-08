@@ -9,21 +9,26 @@
 
 import { serial } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { assertDefined } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Serial } from "@/feature/serial";
 import { createPort, createPortRack } from "@/feature/serial/testutil";
+import { Link } from "@/platform/link";
 import { Tree } from "@/platform/tree";
 import {
   createHostItems,
   createResource,
+  findTreeRow,
   HOST_ID,
   openTreeRowContextMenu,
   renderLiveTree,
   renderTreeContextMenu,
 } from "@/platform/tree/testutil";
+import { createCore, createCoreState } from "@/session/core/testutil";
+import { createTestStore } from "@/testutil";
 
 const client = createTestClient();
 
@@ -67,5 +72,51 @@ describe("Serial port tree context menu", async () => {
     });
     await screen.findByText("Delete");
     expect(screen.queryByText("Edit connection")).toBeNull();
+  });
+});
+
+describe("Serial port tree row", () => {
+  it("should show the path of the port", async () => {
+    const rack = await createPortRack(client);
+    const port = await createPort(client, rack.key);
+    await renderLiveTree({
+      client,
+      root: HOST_ID,
+      items: {
+        ...createHostItems((c) => [
+          Tree.createSource(
+            c.serial.ports,
+            { where: { key: { eq: port.key } } },
+            Tree.toResource("serial_port"),
+          ),
+        ]),
+        ...Serial.Port.TREE_ITEMS,
+      },
+    });
+    const row = await findTreeRow(port.name);
+    await waitFor(() => expect(row.textContent).toContain("/dev/ttyUSB0"));
+  });
+});
+
+describe("Serial port tree link", () => {
+  it("should copy a link to the port", async () => {
+    const writeText = stubClipboardWriteText();
+    const rack = await createPortRack(client);
+    const port = await createPort(client, rack.key);
+    const { ContextMenu } = Serial.Port.TREE_ITEMS.serial_port;
+    assertDefined(ContextMenu);
+    const id = serial.port.resourceID(port.key);
+    const core = createCore("Alpha", { clusterKey: "cluster-1" });
+    await renderTreeContextMenu(ContextMenu, {
+      client,
+      resources: [createResource(id, port.name)],
+      store: await createTestStore({
+        preloadedState: createCoreState([core], core.key),
+      }),
+    });
+    fireEvent.click(await screen.findByText("Copy link"));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(Link.create("cluster-1", id)),
+    );
   });
 });
