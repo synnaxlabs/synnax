@@ -68,7 +68,8 @@ struct Spill {
     bool ending = false;
     /// @brief the held spool writer of the frames. Only the spill thread uses it.
     std::unique_ptr<spool::Writer> writer;
-    /// @brief the error that kept the first refused frame out of the spool.
+    /// @brief the error of the first frame that the spool refused since it last took
+    /// one. The spill logs it once.
     x::errors::Error err;
     /// @brief the held segments of the closed writer that are not yet sent.
     std::deque<std::uint64_t> keys;
@@ -734,20 +735,29 @@ class Forwarder {
             size_t refused = 0;
             for (const auto &fr: frames) {
                 stored += frame_bytes(fr);
-                auto err = run.err;
-                if (!err && run.writer == nullptr)
+                x::telem::Frame kept;
+                const auto *out = &fr;
+                if (this->filter) {
+                    kept = this->filter(fr);
+                    if (kept.empty()) continue;
+                    out = &kept;
+                }
+                x::errors::Error err;
+                if (run.writer == nullptr)
                     std::tie(run.writer, err) = this->open_segment(true);
-                if (!err) err = run.writer->write(fr);
-                if (!err) continue;
+                if (!err) err = run.writer->write(*out);
+                if (!err) {
+                    run.err = x::errors::NIL;
+                    continue;
+                }
                 refused++;
+                // The next frame starts a new segment, so the spill takes frames
+                // again once the spool does.
+                this->close_spill_writer(run);
                 if (run.err) continue;
                 run.err = err;
                 LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                              << " cannot spool frames: " << err;
-                // Later writes go to the queue, or to a new spill, which tries the
-                // spool again.
-                std::lock_guard spill_lock(this->mu);
-                if (this->spill.get() == &run) this->spill = nullptr;
             }
             frames.clear();
             if (refused > 0) this->count_unspooled(refused);
@@ -756,6 +766,11 @@ class Forwarder {
             run.cv.notify_all();
         }
         lock.unlock();
+        this->close_spill_writer(run);
+    }
+
+    /// @brief closes the held spool writer of run, if any, into run.keys.
+    void close_spill_writer(Spill &run) {
         if (run.writer == nullptr) return;
         if (const auto err = run.writer->close())
             LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name

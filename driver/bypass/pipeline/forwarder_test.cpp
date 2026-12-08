@@ -1892,4 +1892,59 @@ TEST_F(ForwarderSpoolTest, CountsASpillThatTheSpoolRefuses) {
     const auto written = server->written_values();
     ASSERT_TRUE(std::ranges::is_sorted(written));
 }
+
+/// @brief it should spill again once the spool takes frames after a refusal, and
+/// deliver what it spilled.
+TEST_F(ForwarderSpoolTest, SpillsAgainOnceTheSpoolTakesFrames) {
+    const auto server = std::make_shared<GatedFactory>();
+    auto refused = std::make_shared<std::atomic<bool>>(false);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .forward_interval = x::telem::TimeSpan(0),
+         .spool = this->spool,
+         .segment_header = [refused, header = segment_header()] {
+             if (!refused->exchange(true))
+                 return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
+             return header();
+         }}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    constexpr size_t frames = 20;
+    for (size_t i = 1; i < frames; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    server->allow(frames);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(forwarder.dropped().unspooled, 1);
+    ASSERT_EQ(server->written.load(), frames - 1);
+    ASSERT_TRUE(std::ranges::is_sorted(server->written_values()));
+}
+
+/// @brief it should spill only the channels that its filter keeps.
+TEST_F(ForwarderSpoolTest, SpillsOnlyWhatItsFilterKeeps) {
+    const auto server = std::make_shared<StuckFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(2 * FRAME_SIZE),
+         .drain_timeout = SHORT_DRAIN,
+         .spool = this->spool,
+         .segment_header = segment_header(),
+         .filter = [](const x::telem::Frame &fr) {
+             if (static_cast<int>(fr.at<float>(1, 0)) % 2 == 1)
+                 return x::telem::Frame();
+             return fr.shallow_copy();
+         }}
+    );
+    for (int i = 0; i < 10; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    ASSERT_NIL(forwarder.close());
+    auto spooled = this->spooled();
+    std::ranges::sort(spooled);
+    ASSERT_EQ(spooled, (std::vector<float>{0, 2, 4, 6, 8}));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
 }
