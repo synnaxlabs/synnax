@@ -475,13 +475,7 @@ class Overview(Surface):
         :param name: The name of the child range to favorite.
         """
         item = self.get_child_range(name)
-        item.wait_for(state="visible", timeout=5000)
-        self.ctx_menu.open_on(item)
-        menu = self.layout.page.get_by_role("menu")
-        add_btn = self._any_text_locator(menu, FAVORITE_ACTIONS)
-        remove_btn = self._any_text_locator(menu, UNFAVORITE_ACTIONS)
-        add_btn.or_(remove_btn).wait_for(state="visible", timeout=2000)
-        if remove_btn.is_visible():
+        if self._open_favorite_menu(item):
             self._click_visible_option(UNFAVORITE_ACTIONS)
             self.ctx_menu.open_on(item)
         self._click_visible_option(FAVORITE_ACTIONS)
