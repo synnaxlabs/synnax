@@ -12,8 +12,8 @@ import { array, type bounds, DataType, Series, TimeStamp } from "@synnaxlabs/x";
 const INITIAL_SIZE = 16;
 
 /**
- * The stamps of the last writes to a channel with no index, one record per write. The
- * Core stamps a write's samples 1ns apart. At capacity the oldest write is forgotten.
+ * The stamps of the writes to a channel with no index, one record per write. The Core
+ * stamps a write's samples 1ns apart. The caller forgets the writes it no longer holds.
  */
 export class Stamps {
   private starts: BigUint64Array;
@@ -22,11 +22,10 @@ export class Stamps {
   private head = 0;
   private length = 0;
 
-  constructor(private readonly capacity: number) {
-    const size = Math.min(capacity, INITIAL_SIZE);
-    this.starts = new BigUint64Array(size);
-    this.lengths = new Uint32Array(size);
-    this.stamps = new BigInt64Array(size);
+  constructor() {
+    this.starts = new BigUint64Array(INITIAL_SIZE);
+    this.lengths = new Uint32Array(INITIAL_SIZE);
+    this.stamps = new BigInt64Array(INITIAL_SIZE);
   }
 
   /**
@@ -38,15 +37,22 @@ export class Stamps {
     const { length, alignment: lower } = series;
     if (length === 0 || series.timeRange.isZero) return;
     while (this.length > 0 && this.startAt(this.length - 1) >= lower) this.length--;
-    if (this.length === this.capacity) {
-      this.head = (this.head + 1) % this.capacity;
-      this.length--;
-    } else if (this.length === this.size) this.grow();
+    if (this.length === this.size) this.grow();
     const i = this.slot(this.length);
     this.starts[i] = lower;
     this.lengths[i] = length;
     this.stamps[i] = series.timeRange.start.valueOf();
     this.length++;
+  }
+
+  /** Forgets the writes whose samples all come before the alignment. */
+  forget(before: bigint): void {
+    while (this.length > 0) {
+      const i = this.slot(0);
+      if (this.starts[i] + BigInt(this.lengths[i]) > before) return;
+      this.head = (this.head + 1) % this.size;
+      this.length--;
+    }
   }
 
   /** @returns the stamp of the sample at alignment, else null. */
@@ -79,18 +85,22 @@ export class Stamps {
     return alignment - this.starts[i] < BigInt(this.lengths[i]) ? i : null;
   }
 
-  // The head only moves once the ring reaches capacity, so it is 0 here.
+  // Copies the records in order into arrays twice the size, from slot 0.
   private grow(): void {
-    const size = Math.min(this.size * 2, this.capacity);
+    const size = this.size * 2;
     const starts = new BigUint64Array(size);
     const lengths = new Uint32Array(size);
     const stamps = new BigInt64Array(size);
-    starts.set(this.starts);
-    lengths.set(this.lengths);
-    stamps.set(this.stamps);
+    for (let i = 0; i < this.length; i++) {
+      const j = this.slot(i);
+      starts[i] = this.starts[j];
+      lengths[i] = this.lengths[j];
+      stamps[i] = this.stamps[j];
+    }
     this.starts = starts;
     this.lengths = lengths;
     this.stamps = stamps;
+    this.head = 0;
   }
 
   private get size(): number {

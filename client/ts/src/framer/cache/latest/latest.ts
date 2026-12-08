@@ -159,7 +159,7 @@ export class Latest {
     private readonly notify: () => void,
   ) {
     this.buffer = this.createBuffer();
-    this.stamps = this.createStamps();
+    this.stamps = new cacheStamps.Stamps();
     this.demand = props.streamer.demand([key], (frame) => {
       const series = frame.get(key);
       if (series == null) return;
@@ -218,10 +218,10 @@ export class Latest {
   /**
    * @returns the Core's stamp of the held sample at alignment, read from the channel's
    * index or, for a channel with no index, from the write that carried it. It answers
-   * for at least the newest count samples. The first call for a channel with an index
-   * starts streaming the index, and a miss reads the index for the sample's series. The
-   * latest notifies once the stamps arrive. Null until then, until the channel is
-   * found, and when no sample it answers for has the alignment.
+   * for each held sample. The first call for a channel with an index starts streaming
+   * the index, and a miss reads the index for the sample's series. The latest notifies
+   * once the stamps arrive. Null until then, until the channel is found, and when no
+   * sample it answers for has the alignment.
    */
   timeAt(alignment: bigint): TimeStamp | null {
     this.timed = true;
@@ -265,13 +265,17 @@ export class Latest {
   }
 
   // Returns a snapshot of the series. Its time starts the time source when first read,
-  // as timeAt does.
+  // as timeAt does, and stays the same object while the series do not grow.
   private create(
     series: MultiSeries,
     status: status.Status,
     reading: boolean,
   ): Snapshot {
-    const time = (): MultiSeries | undefined => this.timeOf(series.series);
+    let known: MultiSeries | undefined;
+    const time = (): MultiSeries | undefined => {
+      if (known?.length !== series.length) known = this.timeOf(series.series);
+      return known;
+    };
     return {
       series,
       get time() {
@@ -390,13 +394,7 @@ export class Latest {
     this.unserved = 0;
     this.shown = false;
     this.snapshot = null;
-    if (this.stamps != null) this.stamps = this.createStamps();
-  }
-
-  // Each write holds at least one sample, so count records cover the newest count
-  // samples.
-  private createStamps(): cacheStamps.Stamps {
-    return new cacheStamps.Stamps(Math.max(this.count, 1));
+    if (this.stamps != null) this.stamps = new cacheStamps.Stamps();
   }
 
   private findTimeSource(p: channel.Payload): void {
@@ -720,6 +718,8 @@ export class Latest {
 
   private drop(): void {
     const { length } = this.series.shift()!;
+    const oldest = this.held()[0];
+    if (oldest != null) this.stamps?.forget(oldest.alignment);
     if (this.running != null) this.running.mark = Math.max(0, this.running.mark - 1);
     this.closedTotal -= length;
     this.unserved = Math.min(this.unserved, this.total);
