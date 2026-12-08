@@ -284,6 +284,13 @@ func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 		answers := slices.Collect(maps.Values(encoded))
 		mu.Unlock()
 		_, cut, err := driver.Fit(browseResult{}, [][]jsontext.Value{answers})
+		if cut {
+			// A message can shrink the answer before the browse fits it again, and
+			// the browse must still say that it ended early.
+			mu.Lock()
+			res.truncated = true
+			mu.Unlock()
+		}
 		return cut, err
 	}
 	listened, err := s.listen(
