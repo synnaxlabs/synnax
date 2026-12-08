@@ -15,11 +15,12 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/diagnostics"
 )
 
-// CheckChannel reports whether code can read or write sym. When sym is a channel whose
-// data type Arc has no type for, such as bytes, it adds an error at ctx that names sym
-// and reports false.
+// CheckChannel reports whether code can read or write sym. When sym is a channel, or a
+// variable that holds one, whose data type Arc has no type for, such as bytes, it adds
+// an error at ctx that names the channel and reports false.
 func CheckChannel[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	sym *symbol.Symbol,
@@ -27,8 +28,17 @@ func CheckChannel[T antlr.ParserRuleContext](
 	if sym.Type.Kind != types.KindChan || sym.Type.Unwrap().Kind != types.KindInvalid {
 		return true
 	}
+	name := sym.Name
+	if sym.SourceID != nil {
+		channel, err := ctx.Scope.ResolveChannelKey(ctx, uint32(*sym.SourceID))
+		if err != nil {
+			ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
+			return false
+		}
+		name = channel.Name
+	}
 	ctx.Diagnostics.Add(codes.UnsupportedChannel.Atf(ctx.AST,
-		"Arc has no type for the data type of channel '%s'", sym.Name))
+		"Arc has no type for the data type of channel '%s'", name))
 	return false
 }
 

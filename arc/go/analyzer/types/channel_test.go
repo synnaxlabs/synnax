@@ -17,7 +17,9 @@ import (
 	atypes "github.com/synnaxlabs/arc/analyzer/types"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
+	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	xdiagnostics "github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -47,6 +49,41 @@ var _ = Describe("CheckChannel", func() {
 			"unsupported channel: Arc has no type for the data type of channel 'frame'",
 		))
 	})
+
+	DescribeTable("Should name the channel that a variable holds",
+		func(
+			ctx SpecContext,
+			sourceID int,
+			code xdiagnostics.ErrorCode,
+			message string,
+		) {
+			root := NewRoot(nil, symbol.Symbol{
+				Name: "frame",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.FromTelem(telem.BytesT)),
+				ID:   8,
+			})
+			aCtx := acontext.NewRoot(
+				ctx,
+				MustSucceed(parser.ParseExpression("x")),
+				root,
+			)
+			sym := &symbol.Symbol{
+				Name:     "x",
+				Kind:     symbol.KindVariable,
+				Type:     types.Chan(types.FromTelem(telem.BytesT)),
+				SourceID: &sourceID,
+			}
+			Expect(atypes.CheckChannel(aCtx, sym)).To(BeFalse())
+			Expect(*aCtx.Diagnostics).To(HaveLen(1))
+			Expect((*aCtx.Diagnostics)[0].Code).To(Equal(code))
+			Expect((*aCtx.Diagnostics)[0].Message).To(ContainSubstring(message))
+		},
+		Entry("a variable of a channel",
+			8, codes.UnsupportedChannel.Code, "channel 'frame'"),
+		Entry("a variable of a channel that does not exist",
+			9, codes.ChannelUndefined.Code, "9 does not exist"),
+	)
 
 	DescribeTable("Should accept a symbol that is not such a channel",
 		func(ctx SpecContext, kind symbol.Kind, t types.Type) {
