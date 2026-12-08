@@ -2234,7 +2234,10 @@ TEST_F(ForwarderSpoolTest, ResumesAReplayAfterItsLastCommit) {
     const auto written = server->written_values();
     const auto committed = server->committed.load();
     ASSERT_GT(committed, 0);
-    const std::set<float> confirmed(written.begin(), written.begin() + committed);
+    const std::set<float> confirmed(
+        written.begin(),
+        written.begin() + static_cast<std::ptrdiff_t>(committed)
+    );
     std::set<float> delivered(written.begin(), written.end());
     for (const auto v: this->spooled()) {
         ASSERT_FALSE(confirmed.contains(v)) << v;
