@@ -111,6 +111,8 @@ struct Config {
     /// @brief an API key to log in with. When set, the username and password are
     /// ignored.
     std::string api_key;
+    /// @brief how the client finds a Core that stops answering while calls run.
+    freighter::grpc::Keepalive keepalive;
 
     /// @brief overrides each field that parser sets. secure and ca_cert are a pair: a
     /// parser that sets either one replaces both.
@@ -209,10 +211,14 @@ inline std::shared_ptr<freighter::grpc::Pool> new_pool(Config cfg) {
     cfg.override_tls_default();
     const auto [tls, tls_err] = cfg.tls();
     if (tls_err) return std::make_shared<freighter::grpc::Pool>(tls_err);
-    if (!tls.enabled) return std::make_shared<freighter::grpc::Pool>();
+    if (!tls.enabled)
+        return std::make_shared<freighter::grpc::Pool>(
+            ::grpc::InsecureChannelCredentials(),
+            cfg.keepalive
+        );
     auto [creds, err] = freighter::grpc::ssl_credentials(tls.ca_cert);
     if (err) return std::make_shared<freighter::grpc::Pool>(err);
-    return std::make_shared<freighter::grpc::Pool>(creds);
+    return std::make_shared<freighter::grpc::Pool>(creds, cfg.keepalive);
 }
 }
 

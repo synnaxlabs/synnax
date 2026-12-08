@@ -106,6 +106,10 @@ outbox_failure(const std::filesystem::path &dir, const x::errors::Error &err);
 /// reads, over the state of the user.
 const std::string MACHINE_STATE_FLAG = "--machine-state";
 
+/// @brief the shortest keepalive time that a Core accepts. A Core closes a connection
+/// that pings more often.
+const x::telem::TimeSpan MIN_KEEPALIVE_TIME = 5 * x::telem::SECOND;
+
 struct RemoteInfo {
     /// @brief a saved rack that still needs enrollment. It is saved again only while
     /// the Driver cannot enroll it.
@@ -251,6 +255,10 @@ struct Config {
            << cfg.connection << "\n"
            << cfg.timing << "\n"
            << cfg.manager << "\n"
+           << "  " << x::log::SHALE() << "keepalive time" << x::log::RESET() << ": "
+           << x::telem::TimeSpan(cfg.connection.keepalive.time).seconds() << "s\n"
+           << "  " << x::log::SHALE() << "keepalive timeout" << x::log::RESET() << ": "
+           << x::telem::TimeSpan(cfg.connection.keepalive.timeout).seconds() << "s\n"
            << "  " << x::log::SHALE() << "outbox size" << x::log::RESET() << ": "
            << cfg.outbox.max_bytes << " bytes\n"
            << "  " << x::log::SHALE() << "outbox send timeout" << x::log::RESET()
@@ -409,6 +417,31 @@ struct Config {
             if (n <= 0) p.field_err(name, "must be greater than 0");
             return static_cast<std::size_t>(n);
         };
+        auto &keepalive = this->connection.keepalive;
+        const auto keepalive_time = span(
+            "keepalive_time",
+            x::telem::TimeSpan(keepalive.time)
+        );
+        if (keepalive_time < MIN_KEEPALIVE_TIME)
+            p.field_err(
+                "keepalive_time",
+                "must be at least 5s, as the Core closes a connection that pings more "
+                "often"
+            );
+        else
+            keepalive.time = std::chrono::duration_cast<std::chrono::milliseconds>(
+                keepalive_time.chrono()
+            );
+        const auto keepalive_timeout = span(
+            "keepalive_timeout",
+            x::telem::TimeSpan(keepalive.timeout)
+        );
+        if (keepalive_timeout < x::telem::MILLISECOND)
+            p.field_err("keepalive_timeout", "must be at least 1ms");
+        else
+            keepalive.timeout = std::chrono::duration_cast<std::chrono::milliseconds>(
+                keepalive_timeout.chrono()
+            );
         this->outbox.max_bytes = size("outbox_size", this->outbox.max_bytes);
         this->outbox.max_calls = count("outbox_max_calls", this->outbox.max_calls);
         this->outbox.max_open_ranges = count(
