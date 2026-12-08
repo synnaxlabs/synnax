@@ -90,8 +90,8 @@ func (r writeResolver) hash(
 }
 
 // checkReferences checks each enabled endpoint of cfg against its ICD and its channels,
-// read through snap. It also refuses an endpoint with no bindings of a message with no
-// fields, which resolve saves.
+// read through snap. It also refuses an endpoint with no bindings, which resolve saves
+// as a draft.
 func (r writeResolver) checkReferences(
 	ctx context.Context,
 	snap gorp.Snapshot,
