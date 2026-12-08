@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
@@ -102,9 +103,24 @@ var _ = Describe("Factory", func() {
 			Expect(sift.OpenFactory(cfg)).Error().
 				To(MatchError("checkpoint_interval: must be positive"))
 		})
+
+		It("Should reject a retry that the default cap makes invalid", func() {
+			cfg := factoryConfig()
+			cfg.Retry = breaker.Config{BaseInterval: 45 * time.Second}
+			Expect(sift.OpenFactory(cfg)).Error().To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"retry.max_interval: must be zero or at least base_interval",
+				)),
+			))
+		})
 	})
 
 	Describe("FactoryConfig", func() {
+		It("Should leave the retry zero by default", func() {
+			Expect(sift.DefaultFactoryConfig.Retry).To(BeZero())
+		})
+
 		It("Should take the retry of the override", func() {
 			cfg := sift.FactoryConfig{}.Override(factoryConfig())
 			Expect(cfg.Retry.BaseInterval).To(Equal(5 * time.Millisecond))

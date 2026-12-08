@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/ingest"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/breaker"
@@ -165,6 +166,12 @@ func (c FactoryConfig) Validate() error {
 	v.NotNil("task", c.Task)
 	v.Positive("timeout", c.Timeout)
 	v.Positive("checkpoint_interval", c.CheckpointInterval)
+	v.Exec(func() error {
+		return validate.PathedError(
+			ingest.DefaultConfig.Retry.Override(c.Retry).Validate(),
+			"retry",
+		)
+	})
 	return v.Error()
 }
 
