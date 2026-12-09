@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -227,8 +228,9 @@ public:
     }
 
     /// @returns true when another owner has a mark on one of channels before the first
-    /// mark of owner on that channel. A channel without a mark of owner compares with
-    /// now.
+    /// mark of owner on that channel. On a channel without a mark of owner, a mark of
+    /// another forwarder compares with the earliest mark of owner, since owner sends
+    /// nothing before it, and a mark of the drainer compares with now.
     [[nodiscard]] bool blocked_open(
         const Owner owner,
         const std::vector<std::uint32_t> &channels,
@@ -236,12 +238,21 @@ public:
     ) const {
         if (this->empty()) return false;
         std::lock_guard lock(this->mu);
+        auto position = now;
+        for (const auto &m: this->marks)
+            if (m.owner == owner && m.time < position) position = m.time;
         return std::ranges::any_of(channels, [&](const std::uint32_t ch) {
-            auto first = now;
+            std::optional<x::telem::TimeStamp> first;
             for (const auto &m: this->marks)
-                if (m.owner == owner && m.channel == ch && m.time < first)
+                if (m.owner == owner && m.channel == ch && (!first || m.time < *first))
                     first = m.time;
-            return this->earlier(owner, ch, first, true);
+            if (first) return this->earlier(owner, ch, *first, true);
+            const bool drains = !this->held(owner, ch);
+            return std::ranges::any_of(this->marks, [&](const Mark &m) {
+                if (m.owner == owner || m.channel != ch) return false;
+                if (m.owner == DRAINER) return drains && m.time < now;
+                return m.time < position;
+            });
         });
     }
 
