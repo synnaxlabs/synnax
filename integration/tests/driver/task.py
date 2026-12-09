@@ -492,6 +492,30 @@ def assert_create_refused(client: sy.Synnax, task: sy.task.Protocol, label: str)
     raise AssertionError(f"Core did not refuse {label}")
 
 
+def assert_configure_not_found(
+    case: TestCase, task: sy.task.Protocol, label: str
+) -> str:
+    """Save a task and fail the case unless the Core refuses it because a record that
+    it names does not exist. Returns the refusal message."""
+    try:
+        case.client.tasks.configure(task)
+    except sy.NotFoundError as e:
+        message = str(e)
+    else:
+        cleanup_task(case.client, task)
+        case.fail(f"Configure did not refuse {label}")
+    case.log(f"  Correctly refused ({label}): {message}")
+    return message
+
+
+def assert_deploy_fails(
+    case: TestCase, task: DriverTask[sy.task.StartConfig], label: str
+) -> None:
+    """Save a task and assert the Driver rejects it on start."""
+    message = assert_start_rejected(case.client, task, label)
+    case.log(f"  Correctly rejected ({label}): {message}")
+
+
 def assert_start_rejected(
     client: sy.Synnax,
     task: DriverTask[sy.task.StartConfig],
