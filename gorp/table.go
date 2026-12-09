@@ -125,10 +125,7 @@ func OpenTable[K Key, E Entry[K]](
 	cfg TableConfig[K, E],
 ) (*Table[K, E], error) {
 	typeName := types.Name[E]()
-	if prefix := string(key.NamedPrefix(typeName)); strings.HasPrefix(
-		prefix,
-		key.IdempotencyPrefix,
-	) || strings.HasPrefix(key.IdempotencyPrefix, prefix) {
+	if overlaps(string(key.NamedPrefix(typeName)), key.IdempotencyPrefix) {
 		return nil, errors.Newf(
 			"[gorp] - table %q overlaps the prefix of idempotency records",
 			typeName,
@@ -302,4 +299,9 @@ func (t *Table[K, E]) NewDelete() Delete[K, E] {
 	d.retrieve.keyPrefix = t.keyPrefix
 	d.table = t
 	return d
+}
+
+// overlaps reports whether a is a prefix of b or b is a prefix of a.
+func overlaps(a, b string) bool {
+	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
 }
