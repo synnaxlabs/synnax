@@ -12,11 +12,12 @@ import {
   box,
   type destructor,
   type dimensions,
+  type GLBufferController,
   scale,
   xy,
 } from "@synnaxlabs/x";
 
-import type { render } from "@/vis/render";
+import { render } from "@/vis/render";
 
 /** A single recorded canvas method call or property assignment. */
 export interface Call {
@@ -171,6 +172,8 @@ export class Recorder {
   dpr: number = 1;
   /** Incremented by {@link restore}. */
   generation: number = 0;
+  /** Records what components count while on. */
+  readonly stats = new render.Stats();
   private readonly restoreHandlers = new Set<() => void>();
   private readonly restore2DHandlers = new Set<() => void>();
 
@@ -189,6 +192,18 @@ export class Recorder {
     if (req == null)
       throw new Error(`no render request with a key that starts with ${prefix}`);
     req.args[0].render();
+  }
+
+  /**
+   * Buffers series data on {@link gl}, and counts each buffer in {@link stats}. Each
+   * read wraps the current gl, so a spec can replace gl.
+   */
+  get buffers(): GLBufferController {
+    return render.createBufferController(
+      this.stats,
+      this.gl as unknown as WebGL2RenderingContext,
+      () => this.generation,
+    );
   }
 
   /** The recorder as a render context, for code that runs outside an Aether tree. */
