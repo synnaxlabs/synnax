@@ -186,7 +186,12 @@ jobs:
   e2e:
     name: End to end
     env:
-      HB_REFS: ""
+      HB_REFS: >-
+        main:3e845b61475 mainfresh:cfd40b0aac4:BENCH_FRESH base:80876fc7076
+        fresh:80876fc7076:BENCH_FRESH nocap:80876fc7076:BENCH_NOCAP
+        nocapfresh:80876fc7076:BENCH_NOCAP,BENCH_FRESH
+        nocapps:80876fc7076:BENCH_NOCAP,BENCH_PACESPIN=50
+        freshnocopy:80876fc7076:BENCH_FRESH,BENCH_NOCOPY
     if: ${{ inputs.e2e }}
     runs-on: ubuntu-build-bot
     timeout-minutes: 90
@@ -243,7 +248,8 @@ jobs:
           cp -L bazel-bin/driver/bypass/bypass_bench "$RUNNER_TEMP/bypass_bench"
           head=$(git rev-parse HEAD)
           read -ra hb_refs <<< "$HB_REFS"
-          git fetch -q origin sy-6161-handoff-tail sy-6161-bound-bypass-end-to-end-bench
+          git fetch -q origin sy-6161-handoff-tail sy-6161-bound-bypass-end-to-end-bench \
+            sy-6161-handoff-mainfresh
           for ref in "${hb_refs[@]}"; do
             IFS=: read -r name sha defs <<< "$ref"
             hb_flags=()
