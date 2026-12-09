@@ -560,17 +560,17 @@
     "height": 1080
   },
   "hardware/udp/connect-socket": {
-    "version": "94a801ee1f4d",
+    "version": "44f11ee230df",
     "width": 1920,
     "height": 1080
   },
   "hardware/udp/read-task": {
-    "version": "b875d1ae519f",
+    "version": "65b244bdfbd7",
     "width": 1920,
     "height": 1080
   },
   "hardware/udp/write-task": {
-    "version": "82d01136079d",
+    "version": "6579891453d4",
     "width": 1920,
     "height": 1080
   },
