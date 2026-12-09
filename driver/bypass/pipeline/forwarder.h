@@ -199,7 +199,7 @@ class Forwarder {
     /// @brief the bytes of the backlog ops.
     std::atomic<size_t> backlog_bytes = 0;
     /// @brief the ops at the front of the queue that writes do not wait for: the
-    /// backlog, and the ops that queue behind it until it drains.
+    /// backlog, and the ops that queue behind it while it drains.
     std::atomic<size_t> unpaced_ops = 0;
     /// @brief true once a write waits for space in the budget, until report() reads it.
     std::atomic<bool> waited = false;
@@ -288,7 +288,7 @@ class Forwarder {
             this->backlog_ops.fetch_add(1, std::memory_order_relaxed);
             this->backlog_bytes.fetch_add(entry.bytes, std::memory_order_relaxed);
         }
-        if (!this->reachable || this->unpaced_ops.load(std::memory_order_relaxed) > 0)
+        if (!this->reachable || this->backlog_ops.load(std::memory_order_relaxed) > 0)
             this->unpaced_ops.fetch_add(1, std::memory_order_relaxed);
         this->queue_bytes.fetch_add(entry.bytes, std::memory_order_relaxed);
         this->queue_ops.fetch_add(1, std::memory_order_relaxed);
