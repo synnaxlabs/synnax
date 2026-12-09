@@ -22,12 +22,14 @@ import { createTaskStatus } from "@/platform/task/testutil";
 const client = createTestClient();
 
 // The Core creates only the task types it knows.
-const SCANNER = { make: "ethercat", scanType: "ethercat_scan" } satisfies Task.Scanner;
+const SCANNER = { make: "ethercat", scanType: "ethercat_scan" };
 const OTHER_SCAN_TYPE = "opc_scan";
 
 const IN_PLACE_TYPE = "file_browser";
 
-const RULE = Task.createNotificationRule([SCANNER], [IN_PLACE_TYPE]);
+const RULE = Task.createNotificationRule(Task.createScanners([SCANNER]), [
+  IN_PLACE_TYPE,
+]);
 
 const createRack = async (): Promise<rack.Rack> =>
   await client.racks.create({ name: uniqueName("rack") });

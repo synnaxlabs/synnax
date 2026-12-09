@@ -89,6 +89,8 @@ type subscription struct {
 type connection struct {
 	// operationTimeout bounds one subscribe, unsubscribe, or publish.
 	operationTimeout time.Duration
+	// reconnectInterval is the first wait between two connection attempts.
+	reconnectInterval time.Duration
 	// rebirths wakes the connect loop to send the rebirth requests of the host session.
 	rebirths  chan struct{}
 	newClient clientFactory
@@ -135,13 +137,15 @@ func newConnection(
 	ins alamos.Instrumentation,
 	rebirthInterval time.Duration,
 	operationTimeout time.Duration,
+	reconnectInterval time.Duration,
 	newClient clientFactory,
 ) *connection {
 	c := &connection{
-		ins:              ins,
-		operationTimeout: operationTimeout,
-		newClient:        newClient,
-		rebirths:         make(chan struct{}, 1),
+		ins:               ins,
+		operationTimeout:  operationTimeout,
+		reconnectInterval: reconnectInterval,
+		newClient:         newClient,
+		rebirths:          make(chan struct{}, 1),
 	}
 	c.mu.host = sparkplug.NewHost(rebirthInterval)
 	c.mu.nodes = make(map[sparkplug.NodeID]set.Set[*attachment])
@@ -211,8 +215,9 @@ func (c *connection) run(ctx context.Context, cfg clientConfig, settle func()) {
 	// connect carry the same timestamp.
 	var stateStamp telem.TimeStamp
 	reconnect(ctx, c.ins, reconnectHooks{
-		newClient:        c.newClient,
-		operationTimeout: c.operationTimeout,
+		newClient:         c.newClient,
+		operationTimeout:  c.operationTimeout,
+		reconnectInterval: c.reconnectInterval,
 		options: func() *paho.ClientOptions {
 			stateStamp = telem.Now()
 			return withStateWill(
@@ -253,6 +258,9 @@ type reconnectHooks struct {
 	newClient clientFactory
 	// operationTimeout bounds each publish of a connected client.
 	operationTimeout time.Duration
+	// reconnectInterval is the first wait between two attempts. Each failed attempt
+	// doubles it, up to maxReconnectInterval.
+	reconnectInterval time.Duration
 	// options builds the options of one connection attempt.
 	options func() *paho.ClientOptions
 	// serve uses one connected client until ctx is cancelled or lost fires.
@@ -265,7 +273,7 @@ type reconnectHooks struct {
 // each connection that drops.
 func reconnect(ctx context.Context, ins alamos.Instrumentation, hooks reconnectHooks) {
 	brk, err := breaker.NewBreaker(breaker.Config{
-		BaseInterval: time.Second,
+		BaseInterval: hooks.reconnectInterval,
 		Scale:        2,
 		MaxInterval:  maxReconnectInterval,
 		MaxRetries:   breaker.InfiniteRetries,
@@ -980,8 +988,10 @@ type pool struct {
 	// operationTimeout bounds one connect, subscribe, unsubscribe, or publish of each
 	// connection.
 	operationTimeout time.Duration
-	newClient        clientFactory
-	mu               sync.Mutex
+	// reconnectInterval is the first wait between two connection attempts.
+	reconnectInterval time.Duration
+	newClient         clientFactory
+	mu                sync.Mutex
 }
 
 func newPool(
@@ -990,16 +1000,18 @@ func newPool(
 	devices *device.Service,
 	rebirthInterval time.Duration,
 	operationTimeout time.Duration,
+	reconnectInterval time.Duration,
 	newClient clientFactory,
 ) *pool {
 	return &pool{
-		ins:              ins,
-		db:               db,
-		devices:          devices,
-		conns:            make(map[device.Key]*connection),
-		rebirthInterval:  rebirthInterval,
-		operationTimeout: operationTimeout,
-		newClient:        newClient,
+		ins:               ins,
+		db:                db,
+		devices:           devices,
+		conns:             make(map[device.Key]*connection),
+		rebirthInterval:   rebirthInterval,
+		operationTimeout:  operationTimeout,
+		reconnectInterval: reconnectInterval,
+		newClient:         newClient,
 	}
 }
 
@@ -1040,7 +1052,11 @@ func (p *pool) connection(key device.Key) *connection {
 	conn, ok := p.conns[key]
 	if !ok {
 		conn = newConnection(
-			p.ins.Child(key), p.rebirthInterval, p.operationTimeout, p.newClient,
+			p.ins.Child(key),
+			p.rebirthInterval,
+			p.operationTimeout,
+			p.reconnectInterval,
+			p.newClient,
 		)
 		p.conns[key] = conn
 	}

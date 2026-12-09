@@ -36,7 +36,7 @@ const renderSelect = async (onConfigure: (key: string) => void) =>
     <>
       <Device.Select
         make={LabJack.Device.MAKE}
-        icon={LabJack.Device.TYPED_HARDWARE.icon}
+        icon={LabJack.Device.HARDWARE.icon}
         onConfigure={onConfigure}
         source={LabJack.Device.TYPED_SOURCE}
       />

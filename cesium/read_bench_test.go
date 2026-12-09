@@ -11,6 +11,9 @@ package cesium_test
 
 import (
 	"fmt"
+	"math/rand/v2"
+	"runtime"
+	"sync/atomic"
 	"testing"
 
 	"github.com/synnaxlabs/cesium"
@@ -317,4 +320,64 @@ func createIndexedChannels(
 		keys[i] = ch.Key
 	}
 	return keys
+}
+
+// BenchmarkPointReadsPointerLog reads one sample of a data channel at a random stamp,
+// which looks the stamp up in its clock, on the pointer log with read checks off. With
+// goroutines=16, the reads run in parallel.
+func BenchmarkPointReadsPointerLog(b *testing.B) { pointReadCases(b) }
+
+// BenchmarkPointReadsPointerLogChecked is BenchmarkPointReadsPointerLog with read
+// checks on. The block cache holds a clock of 1M stamps. A clock of 10M stamps passes
+// its budget, since it holds 80 MB.
+func BenchmarkPointReadsPointerLogChecked(b *testing.B) {
+	pointReadCases(b, cesium.WithReadsChecked())
+}
+
+// pointReadCases runs pointReads for each clock size and reader count.
+func pointReadCases(b *testing.B, opts ...cesium.Option) {
+	b.Helper()
+	for _, n := range []int{1_000_000, 10_000_000} {
+		for _, goroutines := range []int{1, 16} {
+			name := fmt.Sprintf("stamps=%d/goroutines=%d", n, goroutines)
+			b.Run(name, func(b *testing.B) { pointReads(b, n, goroutines, opts...) })
+		}
+	}
+}
+
+func pointReads(b *testing.B, n, goroutines int, opts ...cesium.Option) {
+	b.Helper()
+	db := openBenchDB(b, true, layout(true, opts...)...)
+	keys := []cesium.ChannelKey{1, 2}
+	createBenchChannels(b, db, keys)
+	stamps := writeBenchData(b, db, keys, n, 0, true)
+	read := func(r *rand.Rand) {
+		s := stamps[r.IntN(n)]
+		fr, err := db.Read(b.Context(), telem.TimeRange{Start: s, End: s + 1}, keys[1])
+		if err != nil {
+			b.Error(err)
+			return
+		}
+		if read := fr.Get(keys[1]).Len(); read != 1 {
+			b.Errorf("read %d samples at %d, want 1", read, s)
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	if goroutines == 1 {
+		r := rand.New(rand.NewPCG(1, 2))
+		for b.Loop() {
+			read(r)
+		}
+		return
+	}
+	procs := runtime.GOMAXPROCS(0)
+	b.SetParallelism((goroutines + procs - 1) / procs)
+	var seed atomic.Uint64
+	b.RunParallel(func(pb *testing.PB) {
+		r := rand.New(rand.NewPCG(seed.Add(1), 2))
+		for pb.Next() {
+			read(r)
+		}
+	})
 }
