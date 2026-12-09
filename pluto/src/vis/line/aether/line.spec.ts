@@ -420,6 +420,27 @@ describe("line", () => {
     });
 
     describe("render", () => {
+      it("should count each draw and its vertices while stats are on", () => {
+        const m = mount([X1, X2], [Y1, Y2]);
+        m.recorder.stats.enabled = true;
+        m.line.render(PROPS);
+        const drawn = m.calls.filter((c) => c.op === "drawArraysInstanced");
+        const vertices = drawn.reduce(
+          (n, c) => n + Number(c.args[2]) * Number(c.args[3]),
+          0,
+        );
+        const uploads = m.calls.filter((c) => c.op === "bufferData");
+        const { outside } = m.recorder.stats.read();
+        expect(outside).toMatchObject({
+          draws: drawn.length,
+          vertices,
+          uploads: uploads.length,
+        });
+        expect(outside.created).toBe(
+          m.calls.filter((c) => c.op === "createBuffer").length,
+        );
+      });
+
       it("should draw one strip per domain and no bridge for a single domain", () => {
         const m = mount([X1], [Y1]);
         m.line.render(PROPS);

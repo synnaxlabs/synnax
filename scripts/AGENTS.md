@@ -30,6 +30,9 @@ easy to get wrong by hand.
   `bazel build --config=clang-tidy <targets>`.
 - `clang_tidy_wrapper.sh` — the clang-tidy the Bazel aspect runs. Never call it
   directly.
+- `python3 scripts/check_client_includes_cpp.py` reports C++ files in `driver` and
+  `arc/cpp` that include `client/cpp/synnax.h` but do not use the `Synnax` client.
+  Include the client modules the file uses instead. The C++ test job runs it.
 
 Prettier (TS) and Ruff (Python) run via each toolchain's own CLI, not a repo script.
 

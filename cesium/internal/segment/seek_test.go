@@ -221,7 +221,7 @@ var _ = Describe("Seek", func() {
 			DescribeTable("Should find each sample start with checks, as with none",
 				func(sizes []int) {
 					stream, starts := write(sizes...)
-					rd := segment.NewReader()
+					rd := segment.NewReader(nil)
 					buf := make([]byte, 16)
 					for pos := range uint32(len(starts)) {
 						Expect(committed(stream).SeekFrom(rd, h, buf, 0, pos)).
@@ -239,7 +239,7 @@ var _ = Describe("Seek", func() {
 				at := varCfg.FileOffset(2*segment.BlockSize) - 16
 				bad := &flipReader{ReaderAt: h, at: at, left: 1}
 				Expect(committed(stream).SeekFrom(
-					segment.NewReader(),
+					segment.NewReader(nil),
 					bad,
 					make([]byte, 16),
 					0,
@@ -252,7 +252,7 @@ var _ = Describe("Seek", func() {
 				at := varCfg.FileOffset(2*segment.BlockSize) - 16
 				bad := &flipReader{ReaderAt: h, at: at, left: -1}
 				Expect(committed(stream).SeekFrom(
-					segment.NewReader(),
+					segment.NewReader(nil),
 					bad,
 					make([]byte, 16),
 					0,
@@ -271,7 +271,7 @@ var _ = Describe("Seek", func() {
 				stream, _ := write(5, 5, 5)
 				bad := &flipReader{ReaderAt: h, at: 1, left: -1}
 				Expect(committed(stream).SeekFrom(
-					segment.NewReader(),
+					segment.NewReader(nil),
 					bad,
 					make([]byte, 16),
 					0,

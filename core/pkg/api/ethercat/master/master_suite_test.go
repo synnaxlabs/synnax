@@ -21,7 +21,7 @@ import (
 	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -52,7 +52,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = svctestutil.StartLayer(ctx, node)
+	svc = layer.Start(ctx, node)
 	apiSvc = MustSucceed(apimaster.NewService(apimaster.ServiceConfig{
 		Master: svc.EtherCAT.Masters,
 		Status: svc.Status,

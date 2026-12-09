@@ -183,6 +183,11 @@ jobs:
       - name: Keep the wrapper
         run: cp -R scripts/agent "$RUNNER_TEMP/agent"
 
+      # The sandbox and the setup of a task install apt packages. This step comes before
+      # the PR checkout, so a PR from before this step also waits.
+      - name: Make apt wait for the dpkg lock
+        run: .github/scripts/apt_lock_timeout.sh
+
       # Every job installs the agent CLIs for itself, so an update never replaces a CLI
       # that another job on the same instance runs. The install comes before the PR
       # checkout, so the versions are those of this revision.
@@ -215,8 +220,8 @@ jobs:
           exec 9> /tmp/agent-sandbox.lock
           flock 9
           if ! command -v bwrap > /dev/null || ! command -v socat > /dev/null; then
-            sudo apt-get -o DPkg::Lock::Timeout=300 update -qq
-            sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq bubblewrap socat
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq bubblewrap socat
           fi
           restricted=$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)
           if [ "$restricted" = 1 ]; then

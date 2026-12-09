@@ -31,6 +31,23 @@ import { awaitTextEditingElement, commitTextEdit, createTestStore } from "@/test
 
 const client = createTestClient();
 
+// Renders a live tree whose host lists the record with the key.
+const renderTree = async (key: modbus.server.Key) =>
+  await renderLiveTree({
+    client,
+    root: HOST_ID,
+    items: {
+      ...createHostItems((c) => [
+        Tree.createSource(
+          c.modbus.servers,
+          { where: { key: { eq: key } } },
+          Tree.toResource("modbus_server"),
+        ),
+      ]),
+      ...Modbus.TREE_ITEMS,
+    },
+  });
+
 describe("Modbus server tree context menu", async () => {
   const rack = await client.racks.create({ name: uniqueName("modbus_rack") });
   const createServer = async (): Promise<modbus.server.Server> =>
@@ -42,20 +59,7 @@ describe("Modbus server tree context menu", async () => {
 
   it("should open the connect form from Edit connection", async () => {
     const server = await createServer();
-    await renderLiveTree({
-      client,
-      root: HOST_ID,
-      items: {
-        ...createHostItems((c) => [
-          Tree.createSource(
-            c.modbus.servers,
-            { where: { key: { eq: server.key } } },
-            Tree.toResource("modbus_server"),
-          ),
-        ]),
-        ...Modbus.TREE_ITEMS,
-      },
-    });
+    await renderTree(server.key);
     await openTreeRowContextMenu(server.name);
     const edit = await screen.findByText("Edit connection");
     await act(async () => fireEvent.click(edit));
@@ -64,20 +68,7 @@ describe("Modbus server tree context menu", async () => {
 
   it("should rename the server inline from Rename", async () => {
     const server = await createServer();
-    await renderLiveTree({
-      client,
-      root: HOST_ID,
-      items: {
-        ...createHostItems((c) => [
-          Tree.createSource(
-            c.modbus.servers,
-            { where: { key: { eq: server.key } } },
-            Tree.toResource("modbus_server"),
-          ),
-        ]),
-        ...Modbus.TREE_ITEMS,
-      },
-    });
+    await renderTree(server.key);
     await openTreeRowContextMenu(server.name);
     fireEvent.click(await screen.findByText("Rename"));
     const editable = await awaitTextEditingElement();
@@ -169,20 +160,7 @@ describe("Modbus server tree row", async () => {
       name: uniqueName("modbus_server"),
       connection,
     });
-    await renderLiveTree({
-      client,
-      root: HOST_ID,
-      items: {
-        ...createHostItems((c) => [
-          Tree.createSource(
-            c.modbus.servers,
-            { where: { key: { eq: server.key } } },
-            Tree.toResource("modbus_server"),
-          ),
-        ]),
-        ...Modbus.TREE_ITEMS,
-      },
-    });
+    await renderTree(server.key);
     return await findTreeRow(server.name);
   };
 

@@ -7,10 +7,18 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
+# Starts one Core with TLS and one without, then connects the Python and TypeScript
+# clients to each. A full run tests on Linux, macOS, and Windows; others on Linux only.
 name: Test - TLS
 
 on:
   workflow_call:
+    inputs:
+      full:
+        description: Whether to test on every OS
+        required: false
+        type: boolean
+        default: false
     secrets:
       SYNNAX_LICENSE_TOKEN:
         required: false
@@ -28,6 +36,8 @@ jobs:
       github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository
     uses: ./.github/workflows/build.core.cross.yaml
+    with:
+      linux_only: ${{ !inputs.full }}
 
   test:
     name: Test (${{ matrix.os }})
@@ -35,13 +45,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: macos-latest
-            goos: darwin
-          - os: ubuntu-latest
-            goos: linux
-          - os: windows-latest
-            goos: windows
+        os:
+          ${{ fromJSON(inputs.full &&
+          '["macos-latest","ubuntu-latest","windows-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
@@ -50,14 +56,15 @@ jobs:
       # The uv-managed Python is a standalone build, which can lack the system roots.
       UV_PYTHON_PREFERENCE: only-managed
       UV_LOCKED: 1
-      # Connects to the Core and opens a stream. INSECURE and CA_CERT set the arguments.
+      # Connects to the Core and opens a stream. PORT, INSECURE, and CA_CERT set the
+      # arguments.
       CONNECT_PY: |
         import os
         import synnax as sy
         insecure = os.environ.get("INSECURE")
         client = sy.Synnax(
             host="localhost",
-            port=9090,
+            port=int(os.environ.get("PORT", "9090")),
             username="synnax",
             password="seldon",
             insecure=None if insecure is None else insecure == "true",
@@ -77,8 +84,11 @@ jobs:
       - name: Name the paths
         run: |
           exe=""
-          if [ "$RUNNER_OS" = Windows ]; then exe=.exe; fi
+          goos=linux
+          if [ "$RUNNER_OS" = macOS ]; then goos=darwin; fi
+          if [ "$RUNNER_OS" = Windows ]; then goos=windows exe=.exe; fi
           {
+            echo "GOOS=$goos"
             echo "CORE=$RUNNER_TEMP/synnax$exe"
             echo "CERTS=$RUNNER_TEMP/certs"
             echo "CA=$RUNNER_TEMP/certs/ca.crt"
@@ -90,7 +100,7 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: ${{ needs.build.outputs.artifact }}${{ matrix.goos }}
+          name: ${{ needs.build.outputs.artifact }}${{ env.GOOS }}
           path: ${{ runner.temp }}
 
       - name: Set up Go
@@ -109,17 +119,20 @@ jobs:
       - name: Make the Core executable
         run: chmod +x "$CORE"
 
-      # The Core makes a throwaway CA and signs its certificate for localhost with it.
-      - name: Start Core
+      # The Core on 9090 makes a throwaway CA and signs its certificate for localhost
+      # with it. The Core on 9091 has no TLS.
+      - name: Start the Cores
         if: runner.os != 'Windows'
         env:
           SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
         run: |
           nohup "$CORE" start --mem --no-driver --auto-cert --certs-dir "$CERTS" \
             --listen localhost:9090 > "$RUNNER_TEMP/core.log" 2>&1 &
+          nohup "$CORE" start --mem --no-driver --insecure \
+            --listen localhost:9091 > "$RUNNER_TEMP/core-insecure.log" 2>&1 &
 
       # A process that Git Bash starts can end with its step on Windows.
-      - name: Start Core on Windows
+      - name: Start the Cores on Windows
         if: runner.os == 'Windows'
         shell: pwsh
         env:
@@ -127,27 +140,39 @@ jobs:
         run: |
           $core = $env:CORE -replace '/', '\'
           $certs = $env:CERTS -replace '/', '\'
-          $log = "$env:RUNNER_TEMP\core.log"
-          $start = "`"$core`" start --mem --no-driver --auto-cert " +
-            "--certs-dir `"$certs`" --listen localhost:9090"
-          Start-Process -FilePath cmd.exe -WindowStyle Hidden `
-            -ArgumentList "/c `"$start > `"$log`" 2>&1`""
+          $cores = @{
+            "core" = "--auto-cert --certs-dir `"$certs`" --listen localhost:9090"
+            "core-insecure" = "--insecure --listen localhost:9091"
+          }
+          foreach ($name in $cores.Keys) {
+            $log = "$env:RUNNER_TEMP\$name.log"
+            $start = "`"$core`" start --mem --no-driver $($cores[$name])"
+            Start-Process -FilePath cmd.exe -WindowStyle Hidden `
+              -ArgumentList "/c `"$start > `"$log`" 2>&1`""
+          }
 
-      - name: Wait for Core
+      - name: Wait for the Cores
         timeout-minutes: 5
         run: |
           # The clients check the certificate. Windows curl cannot check the
           # revocation of a CA with no revocation list, so the probe skips the check.
-          check=(curl --fail --insecure --request POST --data '{}'
-            --header "Content-Type: application/json"
-            https://localhost:9090/api/v1/connectivity/check)
+          check() {
+            curl --fail --insecure --request POST --data '{}' \
+              --header "Content-Type: application/json" \
+              "$1/api/v1/connectivity/check" "${@:2}"
+          }
+          urls=(https://localhost:9090 http://localhost:9091)
           for _ in $(seq 120); do
-            if [ -f "$CA" ] && "${check[@]}" --silent > /dev/null; then exit 0; fi
+            up=true
+            for url in "${urls[@]}"; do
+              check "$url" --silent > /dev/null || up=false
+            done
+            if [ -f "$CA" ] && [ "$up" = true ]; then exit 0; fi
             sleep 1
           done
-          "${check[@]}" --verbose || true
-          cat "$RUNNER_TEMP/core.log" >&2
-          echo "::error::The Core did not start."
+          for url in "${urls[@]}"; do check "$url" --verbose || true; done
+          cat "$RUNNER_TEMP"/core*.log >&2
+          echo "::error::The Cores did not start."
           exit 1
 
       - name: Install uv
@@ -164,9 +189,9 @@ jobs:
         working-directory: client/py
         run: INSECURE=false CA_CERT="$CA" uv run python -c "$CONNECT_PY"
 
-      - name: Test the Python client with SYNNAX_CA_CERT
+      - name: Test the Python client with SYNNAX_CLIENT_CA_CERT
         working-directory: client/py
-        run: SYNNAX_CA_CERT="$CA" uv run python -c "$CONNECT_PY"
+        run: SYNNAX_CLIENT_CA_CERT="$CA" uv run python -c "$CONNECT_PY"
 
       - name: Test the TypeScript client with caCert
         working-directory: client/ts
@@ -196,6 +221,80 @@ jobs:
           rejects Python client/py uv run python -c "$CONNECT_PY"
           rejects TypeScript client/ts node smoke/smoke.mjs
 
-      - name: Show the Core log
+      - name: Test the clients without TLS
+        env:
+          INSECURE: true
+          PORT: 9091
+          SYNNAX_TEST_PORT: 9091
+        run: |
+          (cd client/py && uv run python -c "$CONNECT_PY")
+          (cd client/ts && node smoke/smoke.mjs)
+
+      - name: Install the CA in the Linux store
+        if: runner.os == 'Linux'
+        # The Core writes the CA as 0600. Through the hashed link in /etc/ssl/certs, a
+        # client that does not run as root must be able to read it.
+        run: |
+          sudo install -m 0644 "$CA" /usr/local/share/ca-certificates/synnax-test-ca.crt
+          sudo update-ca-certificates
+
+      - name: Install the CA in the macOS Keychain
+        if: runner.os == 'macOS'
+        run: |
+          sudo security add-trusted-cert -d -r trustRoot \
+            -k /Library/Keychains/System.keychain "$CA"
+
+      - name: Install the CA in the Windows store
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Import-Certificate -FilePath $env:CA `
+            -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+
+      - name: Test the Python client with the OS store
+        working-directory: client/py
+        env:
+          INSECURE: false
+        run: uv run python -c "$CONNECT_PY"
+
+      # The python.org installer adds no CA certificates to Python's OpenSSL until
+      # "Install Certificates" runs.
+      - name: Install the python.org Python
+        if: runner.os == 'macOS'
+        run: |
+          versions=$(curl -fsS https://www.python.org/ftp/python/ |
+            grep -oE 'href="3\.14\.[0-9]+/"' | grep -oE '3\.14\.[0-9]+' |
+            sort -t . -k 3 -n -r)
+          for v in $versions; do
+            if curl --fail --silent --location --output "$RUNNER_TEMP/python.pkg" \
+              "https://www.python.org/ftp/python/$v/python-$v-macos11.pkg"; then
+              break
+            fi
+          done
+          sudo installer -pkg "$RUNNER_TEMP/python.pkg" -target /
+          python=/Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14
+          # The runner image ran "Install Certificates" before, so the upgrade keeps the
+          # CA file and folder it made. Remove them to test a Python with no roots.
+          unset SSL_CERT_FILE SSL_CERT_DIR
+          paths=$("$python" -c 'import ssl; p = ssl.get_default_verify_paths()
+          print(p.openssl_cafile, p.openssl_capath)')
+          read -r cafile capath <<< "$paths"
+          sudo rm -rf "$cafile" "$capath"
+          "$python" -c 'import ssl; p = ssl.get_default_verify_paths()
+          assert not p.cafile and not p.capath, p'
+          echo "PYTHON_ORG=$python" >> "$GITHUB_ENV"
+
+      - name: Test the python.org Python with the OS store
+        if: runner.os == 'macOS'
+        working-directory: client/py
+        env:
+          INSECURE: false
+          UV_PYTHON_PREFERENCE: only-system
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/python-org
+        run: |
+          unset SSL_CERT_FILE SSL_CERT_DIR
+          UV_PYTHON="$PYTHON_ORG" uv run python -c "$CONNECT_PY"
+
+      - name: Show the Core logs
         if: failure()
-        run: cat "$RUNNER_TEMP/core.log"
+        run: tail -n +1 "$RUNNER_TEMP"/core*.log
