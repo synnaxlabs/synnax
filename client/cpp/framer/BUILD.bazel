@@ -43,6 +43,18 @@ cc_binary(
     ],
 )
 
+cc_binary(
+    name = "framer_bench",
+    srcs = ["framer_bench.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        "//client/cpp:synnax",
+        "//client/cpp/testutil",
+        "//x/cpp/bench:latency",
+        "@google_benchmark//:benchmark",
+    ],
+)
+
 cc_test(
     name = "framer_test",
     srcs = [
