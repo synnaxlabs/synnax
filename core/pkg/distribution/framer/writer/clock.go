@@ -74,9 +74,8 @@ type clockMember struct {
 	pending bool
 	// syncMark is one above the syncs of the entry's writer when a transfer moved the
 	// writer from the session. Until the writer syncs again, the session's own sync
-	// syncs the writer. markEnd and markLast are end and last before that transfer.
-	syncMark          uint64
-	markEnd, markLast telem.TimeStamp
+	// syncs the writer.
+	syncMark uint64
 	// err is the error of the writer that the entry opened or closed for the member,
 	// which its next call returns.
 	err error
@@ -87,12 +86,9 @@ type clockMember struct {
 }
 
 // lose records err as the loss of the samples that m wrote before the writer moved
-// from it, and puts end and last back to their values before that move. The caller
-// holds the entry's lock to write.
-func (m *clockMember) lose(err error) {
-	m.lost.Store(&err)
-	m.end, m.last, m.syncMark = m.markEnd, m.markLast, 0
-}
+// from it. A sync of another member calls it under the entry's lock to read, so it
+// changes only the atomic mark.
+func (m *clockMember) lose(err error) { m.lost.Store(&err) }
 
 // takeLost returns the loss of m and clears it, or nil when m lost no samples.
 func (m *clockMember) takeLost() error {
@@ -155,7 +151,6 @@ func (e *clockEntry) config(leader *clockMember) cesium.WriterConfig {
 func (e *clockEntry) handOver(ctx context.Context, ts *cesium.DB) {
 	leader, owner := e.holder, e.owner
 	if e.member(owner) {
-		owner.markEnd, owner.markLast = owner.end, owner.last
 		owner.syncMark = e.syncs.Load() + 1
 		if owner.pending {
 			owner.pending = false
@@ -166,6 +161,7 @@ func (e *clockEntry) handOver(ctx context.Context, ts *cesium.DB) {
 					"failed to commit the samples of clock %d at its transfer",
 					e.clock,
 				))
+				owner.syncMark = 0
 			} else {
 				owner.end, owner.last = end, end
 			}
@@ -327,7 +323,8 @@ func (c *clockWriter) handOver(ctx context.Context) {
 }
 
 // lock locks the entry of a shared writer to read. A session changes only its own
-// member under it, and only the holder writes through the entry's writer.
+// member under it, except the atomic loss mark of another member that a failed sync
+// records, and only the holder writes through the entry's writer.
 func (c *clockWriter) lock() {
 	if c.shares {
 		c.entry.mu.RLock()
@@ -494,34 +491,34 @@ func (c *clockWriter) commit(
 
 // Sync syncs the writer of the clock when the session holds it. It also syncs the
 // entry's writer when a transfer committed samples of the session that no sync made
-// durable, as the session's commit reported them committed.
+// durable, as the session's commit reported them committed. It returns the loss of
+// those samples that a failed sync of another member recorded.
 func (c *clockWriter) Sync() error {
-	if c.shares {
-		if err := c.member.takeLost(); err != nil {
+	if !c.shares {
+		w, err := c.held()
+		if err != nil || w == nil {
 			return err
 		}
-	}
-	if c.shares && c.unsynced() {
-		return c.syncEntry()
+		return w.Sync()
 	}
 	c.lock()
+	// A failed sync records the loss before it counts the sync, so a member that reads
+	// the new count then finds the loss.
+	unsynced := c.entry.unsynced(c.member)
+	if err := c.member.takeLost(); err != nil {
+		c.unlock()
+		return err
+	}
+	if unsynced {
+		c.unlock()
+		return c.syncEntry()
+	}
 	defer c.unlock()
 	w, err := c.held()
-	switch {
-	case err != nil || w == nil:
+	if err != nil || w == nil {
 		return err
-	case c.shares:
-		return c.entry.sync(c.member)
 	}
-	return w.Sync()
-}
-
-// unsynced reports whether a transfer committed samples of the session that no sync of
-// the entry's writer made durable since.
-func (c *clockWriter) unsynced() bool {
-	c.entry.mu.RLock()
-	defer c.entry.mu.RUnlock()
-	return c.entry.unsynced(c.member)
+	return c.entry.sync(c.member)
 }
 
 // syncEntry syncs the entry's writer for the samples of the session that a transfer
@@ -531,6 +528,9 @@ func (c *clockWriter) syncEntry() error {
 	e := c.entry
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if err := c.member.takeLost(); err != nil {
+		return err
+	}
 	if e.w == nil || !e.unsynced(c.member) {
 		return nil
 	}

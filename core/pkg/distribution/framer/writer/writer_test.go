@@ -1384,7 +1384,8 @@ var _ = Describe("Writer", func() {
 			)
 			It(
 				"Should take back the samples of both holders of a clock when the "+
-					"first sync after a handoff fails, and report their range",
+					"first sync after a handoff fails, report their range, and report "+
+					"their loss to the last holder",
 				func(ctx SpecContext) {
 					tsFS := WrapFaultyFS(xfs.NewMem())
 					openNode(ctx, true, alamos.Instrumentation{}, tsFS)
@@ -1431,9 +1432,9 @@ var _ = Describe("Writer", func() {
 					Expect(taker.Close()).To(MatchError(ErrFault))
 					Expect(holder.Close()).To(SatisfyAll(
 						MatchError(ErrFault),
-						MatchError(ContainSubstring(
-							"failed to make the samples of clock",
-						)),
+						MatchError(
+							ContainSubstring("failed to make the samples of clock"),
+						),
 					), "the last holder learns that its samples are lost")
 					iter := MustSucceed(host.Framer.OpenIterator(ctx, iterator.Config{
 						Keys:   keys,
