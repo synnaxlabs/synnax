@@ -57,3 +57,9 @@
         visibility: hidden;
     }
 }
+
+/* a code from a link wraps, so the whole code shows */
+.console-login__invite textarea {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
