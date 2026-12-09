@@ -905,8 +905,7 @@ TEST(ForwarderTest, PacesWritesToACoreSlowerThanTheTask) {
     Forwarder forwarder(server, {.channels = {1}}, {.drain_timeout = SHORT_DRAIN});
     ASSERT_NIL(forwarder.opened());
     size_t frames = 0;
-    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
-    while (std::chrono::steady_clock::now() < end) {
+    while (server->written < 300) {
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(frames))));
         frames++;
     }
@@ -914,34 +913,77 @@ TEST(ForwarderTest, PacesWritesToACoreSlowerThanTheTask) {
     ASSERT_NIL(forwarder.close());
 }
 
+/// @brief opens Core writers that take each of the first frames slowly, and then stop
+/// taking frames until the test loses the Core.
+class SlowThenStuckFactory final : public ::driver::pipeline::WriterFactory {
+    class Writer final : public ::driver::pipeline::Writer {
+        SlowThenStuckFactory &factory;
+
+    public:
+        explicit Writer(SlowThenStuckFactory &factory): factory(factory) {}
+
+        x::errors::Error write(const x::telem::Frame &) override {
+            if (this->factory.written < this->factory.slow) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                this->factory.written++;
+                return x::errors::NIL;
+            }
+            std::unique_lock lock(this->factory.mu);
+            this->factory.stuck = true;
+            this->factory.cv.wait(lock, [this] { return this->factory.lost; });
+            return freighter::UNREACHABLE;
+        }
+
+        x::errors::Error close() override { return x::errors::NIL; }
+
+        void cancel() override { this->factory.lose(); }
+    };
+
+public:
+    const size_t slow;
+    std::mutex mu;
+    std::condition_variable cv;
+    std::atomic<size_t> written = 0;
+    std::atomic<bool> stuck = false;
+    bool lost = false;
+
+    explicit SlowThenStuckFactory(const size_t slow): slow(slow) {}
+
+    void lose() {
+        {
+            std::lock_guard lock(this->mu);
+            this->lost = true;
+        }
+        this->cv.notify_all();
+    }
+
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        std::lock_guard lock(this->mu);
+        if (this->lost) return {nullptr, freighter::UNREACHABLE};
+        return {std::make_unique<Writer>(*this), x::errors::NIL};
+    }
+};
+
 /// @brief it should stop making writes wait once a slow Core stops taking frames, so
 /// the queue absorbs the writes of the task.
 TEST(ForwarderTest, StopsPacingWritesOnceTheCoreStalls) {
-    const auto server = std::make_shared<GatedFactory>();
+    const auto server = std::make_shared<SlowThenStuckFactory>(300);
     Forwarder forwarder(server, {.channels = {1}}, {.drain_timeout = SHORT_DRAIN});
     x::defer::defer release([&server] { server->lose(); });
     ASSERT_NIL(forwarder.opened());
-    std::atomic<bool> stop = false;
-    std::atomic<size_t> frames = 0;
-    std::thread task([&] {
-        while (!stop) {
-            if (forwarder.write(frame(0))) return;
-            frames++;
-            std::this_thread::sleep_for(std::chrono::microseconds(20));
-        }
+    auto task = std::async(std::launch::async, [&] {
+        while (!server->stuck)
+            if (auto err = forwarder.write(frame(0))) return err;
+        for (int i = 0; i < 10000; i++)
+            if (auto err = forwarder.write(frame(0))) return err;
+        return x::errors::NIL;
     });
-    const auto slow_end = std::chrono::steady_clock::now() +
-                          std::chrono::milliseconds(300);
-    while (std::chrono::steady_clock::now() < slow_end) {
-        server->allow(1);
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    }
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    const size_t stalled = frames;
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    EXPECT_GT(frames - stalled, 100);
-    stop = true;
-    task.join();
+    ASSERT_EQ(task.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+    ASSERT_NIL(task.get());
 }
 
 /// @brief it should stop at once when it closes during a backoff, and drop its queue
