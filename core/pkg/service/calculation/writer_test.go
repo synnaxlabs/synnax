@@ -363,6 +363,21 @@ var _ = Describe("Writer", func() {
 				MatchError(ContainSubstring("missing")),
 			),
 			Entry(
+				"on a set of the expression path",
+				func(calculation.Calculation) calculation.Action {
+					return calculation.NewSetAction(calculation.SetPayload{
+						Path:  []string{"expression"},
+						Value: "return 4",
+					})
+				},
+				SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"[expression]: the path names no editable field",
+					)),
+				),
+			),
+			Entry(
 				"on a base that differs from the expression",
 				func(c calculation.Calculation) calculation.Action {
 					return calculation.NewSetExpressionAction(
