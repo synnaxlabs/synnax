@@ -205,8 +205,8 @@ func compileIndexedAssignment(
 	return nil
 }
 
-// emitSetElementTarget pushes the series handle of an indexed write, after the state
-// ID when the series is stateful.
+// emitSetElementTarget pushes the series handle of an indexed write, after the state ID
+// when the series is stateful.
 func emitSetElementTarget(
 	ctx context.Context[parser.IAssignmentContext],
 	scope *symbol.Symbol,
