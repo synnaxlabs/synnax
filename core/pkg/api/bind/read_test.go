@@ -197,11 +197,12 @@ var _ = Describe("Read", func() {
 var _ = Describe("Retrieve", func() {
 	var (
 		subject resource.ID
+		server  *fmock.UnaryServer[namedQuery, []label.Label]
 		client  *fmock.UnaryClient[namedQuery, []label.Label]
 	)
 	BeforeEach(func() {
 		network := fmock.NewNetwork[namedQuery, []label.Label]()
-		server := network.UnaryServer("")
+		server = network.UnaryServer("")
 		bind.Retrieve(binder, server, func(
 			ctx context.Context,
 			snap bind.Snapshot,
@@ -228,13 +229,13 @@ var _ = Describe("Retrieve", func() {
 		grant(ctx, u, access.ActionRetrieve, labels[0].ResourceID())
 		res := MustSucceed(client.Send(
 			ctx,
-			"",
+			server.Address(),
 			namedQuery{labelQuery{keys: labelKeys(labels[:1])}},
 		))
 		Expect(labelKeys(res)).To(Equal(labelKeys(labels[:1])))
 		Expect(client.Send(
 			ctx,
-			"",
+			server.Address(),
 			namedQuery{labelQuery{keys: labelKeys(labels)}},
 		)).Error().To(denied(u, access.ActionRetrieve, labels[1].ResourceID()))
 	})
