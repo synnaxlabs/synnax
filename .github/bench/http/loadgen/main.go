@@ -38,6 +38,9 @@ func main() {
 	calls := flag.Int("calls", 20000, "number of measured calls across all clients")
 	warmup := flag.Int("warmup", 1000, "number of calls before measuring")
 	flag.Parse()
+	if *clients < 1 || *calls < 1 || *warmup < 0 {
+		log.Fatal("clients and calls must be at least 1, and warmup at least 0")
+	}
 	client := &http.Client{Transport: newTransport(*proto, *caFile, *clients)}
 	run(client, *url, *clients, *warmup)
 	start := time.Now()

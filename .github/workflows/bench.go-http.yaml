@@ -19,12 +19,12 @@ on:
   workflow_dispatch:
     inputs:
       base:
-        description: The Git ref or commit to compare the head against
+        description: The branch to compare the head against
         required: false
         type: string
         default: main
       head:
-        description: The Git ref or commit to measure
+        description: The branch to measure
         required: true
         type: string
       rounds:
@@ -51,22 +51,29 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           path: bench
-          sparse-checkout: .github/bench
+          sparse-checkout: |
+            .github/bench
+            .github/scripts
           persist-credentials: false
 
-      - name: Checkout the head
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          path: head
-          ref: ${{ inputs.head }}
-          persist-credentials: false
-
-      - name: Checkout the base
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          path: base
-          ref: ${{ inputs.base }}
-          persist-credentials: false
+      # Only people who can push to this repository can create its branches, so the
+      # job never runs code from a fork.
+      - name: Clone the base and the head
+        env:
+          BASE: ${{ inputs.base }}
+          HEAD: ${{ inputs.head }}
+        run: |
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          for pair in "base=$BASE" "head=$HEAD"; do
+            side=${pair%%=*}
+            ref=${pair#*=}
+            if ! git ls-remote --exit-code --heads "$remote" "refs/heads/$ref" \
+              >/dev/null; then
+              echo "::error::$side must name a branch of this repository: $ref"
+              exit 1
+            fi
+            git clone --quiet --depth 1 --no-tags --branch "$ref" "$remote" "$side"
+          done
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -106,5 +113,5 @@ jobs:
           {
             echo "## Go HTTP latency: \`$BASE\` against \`$HEAD\`"
             echo
-            python3 bench/.github/bench/http/summarize.py "$RUNNER_TEMP/bench/results.txt"
+            python3 bench/.github/scripts/summarize_go_http_bench.py "$RUNNER_TEMP/bench/results.txt"
           } >> "$GITHUB_STEP_SUMMARY"
