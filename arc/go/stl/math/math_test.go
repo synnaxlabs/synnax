@@ -11,6 +11,7 @@ package math_test
 
 import (
 	"context"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -183,6 +184,17 @@ func nextChanged(ctx SpecContext, n node.Node) set.Set[int] {
 	changed := make(set.Set[int])
 	n.Next(node.Context{Context: ctx, MarkChanged: func(i int) { changed.Add(i) }})
 	return changed
+}
+
+// nextWoke runs n once and reports whether it asked to run again.
+func nextWoke(ctx SpecContext, n node.Node) bool {
+	woke := false
+	n.Next(node.Context{
+		Context:         ctx,
+		MarkChanged:     func(int) {},
+		MarkSelfChanged: func() { woke = true },
+	})
+	return woke
 }
 
 func expectOutput[T telem.NumericSample](s *node.ProgramState, values ...T) {
@@ -621,18 +633,109 @@ var _ = Describe("Avg", func() {
 			},
 		)
 
-		It("Should give the same value however the samples split into series",
-			func(ctx SpecContext) {
-				s := openMath(
+		// emitted is the value and stamp that one pass of a math node emits.
+		type emitted struct {
+			value float64
+			stamp telem.TimeStamp
+		}
+		// drain runs the node until it stops waking itself, and returns what each pass
+		// emitted.
+		drain := func(ctx SpecContext, s mathSetup) []emitted {
+			GinkgoHelper()
+			var out []emitted
+			for woke, passes := true, 0; woke; passes++ {
+				Expect(passes).To(BeNumerically("<", 16))
+				changed := false
+				woke = false
+				s.n.Next(node.Context{
+					Context:         ctx,
+					MarkChanged:     func(int) { changed = true },
+					MarkSelfChanged: func() { woke = true },
+				})
+				if changed {
+					m := s.state.Node("math")
+					out = append(out, emitted{
+						value: m.Output(0).ValueAt[float64](0),
+						stamp: m.OutputTime(0).ValueAt[telem.TimeStamp](0),
+					})
+				}
+			}
+			return out
+		}
+
+		DescribeTable(
+			"Should give the last value of each window that one series spans, as one "+
+				"series for each sample gives it",
+			func(ctx SpecContext, nodeType string, last []float64) {
+				values := []float64{4, 8, 1, 9, 5, 3}
+				seconds := []telem.TimeStamp{1, 2, 6, 7, 11, 12}
+				whole := openMath(
 					ctx,
-					"max",
+					nodeType,
 					types.F64(),
 					fiveSeconds,
 					stlmath.WithAbsoluteWindows(),
 				)
-				push(s, []float64{50, 40, 2, 1}, 3, 4, 5, 6)
-				nextChanged(ctx, s.n)
-				expectOutput(s.state, 2.0)
+				// NewSeriesSecondsTSV scales its argument in place.
+				push(whole, values, slices.Clone(seconds)...)
+				windows := drain(ctx, whole)
+				Expect(windows).To(Equal([]emitted{
+					{value: last[0], stamp: 2 * telem.SecondTS},
+					{value: last[1], stamp: 7 * telem.SecondTS},
+					{value: last[2], stamp: 12 * telem.SecondTS},
+				}))
+				split := openMath(
+					ctx,
+					nodeType,
+					types.F64(),
+					fiveSeconds,
+					stlmath.WithAbsoluteWindows(),
+				)
+				samples := make([]emitted, 0, len(values))
+				for i := range values {
+					push(split, values[i:i+1], seconds[i])
+					samples = append(samples, drain(ctx, split)...)
+				}
+				Expect(samples).To(HaveLen(len(values)))
+				Expect(windows).To(Equal([]emitted{samples[1], samples[3], samples[5]}))
+			},
+			Entry("avg", "avg", []float64{6, 5, 4}),
+			Entry("min", "min", []float64{4, 1, 3}),
+			Entry("max", "max", []float64{8, 9, 5}),
+		)
+
+		It(
+			"Should keep the tail of a window that a series crosses, with the bounds "+
+				"of each window's last sample",
+			func(ctx SpecContext) {
+				s := openMath(
+					ctx,
+					"avg",
+					types.F64(),
+					fiveSeconds,
+					stlmath.WithAbsoluteWindows(),
+				)
+				push(s, []float64{10}, 1)
+				Expect(drain(ctx, s)).To(Equal([]emitted{
+					{value: 10, stamp: telem.SecondTS},
+				}))
+				push(s, []float64{20, 100}, 3, 6)
+				s.inputNode.Output(0).Alignment = telem.NewAlignment(2, 40)
+				m := s.state.Node("math")
+				Expect(nextWoke(ctx, s.n)).To(BeTrue())
+				expectOutput(s.state, 15.0)
+				expectOutputTime(s.state, 3*telem.SecondTS)
+				Expect(m.Output(0).Alignment).To(Equal(telem.NewAlignment(2, 40)))
+				Expect(m.Output(0).TimeRange).To(Equal(
+					(3 * telem.SecondTS).SpanRange(1),
+				))
+				Expect(nextWoke(ctx, s.n)).To(BeFalse())
+				expectOutput(s.state, 100.0)
+				expectOutputTime(s.state, 6*telem.SecondTS)
+				Expect(m.Output(0).Alignment).To(Equal(telem.NewAlignment(2, 41)))
+				Expect(m.OutputTime(0).TimeRange).To(Equal(
+					(6 * telem.SecondTS).SpanRange(1),
+				))
 			},
 		)
 

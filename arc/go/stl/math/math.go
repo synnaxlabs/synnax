@@ -471,6 +471,21 @@ type avgNode struct {
 	lastResetTime telem.TimeStamp
 	// absoluteWindows starts each duration window at a multiple of the duration.
 	absoluteWindows bool
+	// acc holds the reduction of the current absolute window.
+	acc telem.Series
+	// windows holds the values of absolute windows that no pass has emitted yet, one
+	// sample each, and ends holds where each value ends. emitted counts the ones
+	// emitted.
+	windows telem.Series
+	ends    []windowEnd
+	emitted int
+}
+
+// windowEnd is the last sample of the input that an absolute window value reduces.
+type windowEnd struct {
+	stamp     telem.TimeStamp
+	alignment telem.Alignment
+	timeRange telem.TimeRange
 }
 
 var _ node.Node = (*avgNode)(nil)
@@ -480,10 +495,22 @@ func (r *avgNode) Reset(ctx node.Context) {
 	r.sampleCount = 0
 	r.startTime = 0
 	r.lastResetTime = 0
+	r.acc = r.acc.Resized(0)
+	r.windows = r.windows.Resized(0)
+	r.ends, r.emitted = r.ends[:0], 0
 }
 
 func (r *avgNode) Next(ctx node.Context) {
-	if !r.RefreshInputs() {
+	refreshed := r.RefreshInputs()
+	duration := telem.TimeSpan(r.NumericInput[int64](durationInputParam))
+	if r.absoluteWindows && duration > 0 && r.HasTime(r.inputIdx) {
+		if refreshed {
+			r.reduceWindows(duration)
+		}
+		r.emitWindow(ctx)
+		return
+	}
+	if !refreshed {
 		return
 	}
 
@@ -494,21 +521,9 @@ func (r *avgNode) Next(ctx node.Context) {
 
 	shouldReset := r.resetSignaled()
 
-	duration := telem.TimeSpan(r.NumericInput[int64](durationInputParam))
-	// skip is the number of samples of the input that belong to an earlier window.
-	skip := 0
 	if duration > 0 && inputTime.Len() > 0 {
 		currentTime := inputTime.ValueAt[telem.TimeStamp](-1)
-		if r.absoluteWindows {
-			start := currentTime - currentTime%telem.TimeStamp(duration)
-			if r.startTime < start {
-				shouldReset = true
-				r.startTime = start
-				skip = sort.Search(int(inputTime.Len()), func(i int) bool {
-					return inputTime.ValueAt[telem.TimeStamp](i) >= start
-				})
-			}
-		} else if telem.TimeSpan(currentTime-r.startTime) >= duration {
+		if telem.TimeSpan(currentTime-r.startTime) >= duration {
 			shouldReset = true
 			r.startTime = currentTime
 		}
@@ -528,9 +543,7 @@ func (r *avgNode) Next(ctx node.Context) {
 	if inputData.Len() == 0 {
 		return
 	}
-	windowData := inputData
-	windowData.Data = windowData.Data[skip*int(inputData.DataType.Density()):]
-	r.sampleCount = r.process(windowData, r.sampleCount, r.Output(0))
+	r.sampleCount = r.process(inputData, r.sampleCount, r.Output(0))
 	if r.HasTime(r.inputIdx) {
 		*r.OutputTime(0) = telem.NewSeriesV(inputTime.ValueAt[telem.TimeStamp](-1))
 	} else {
@@ -546,6 +559,75 @@ func (r *avgNode) Next(ctx node.Context) {
 
 // resetSignaled reports whether the reset input holds a true sample newer than the last
 // reset, and moves the last reset time to its newest sample.
+// reduceWindows reduces the new samples of the input, splitting them where an absolute
+// window of duration ends, and adds the value of each part to the windows to emit.
+func (r *avgNode) reduceWindows(duration telem.TimeSpan) {
+	reset := r.resetSignaled()
+	if count := r.NumericInput[int64](countInputParam); count > 0 &&
+		r.sampleCount >= count {
+		reset = true
+	}
+	if reset {
+		r.sampleCount, r.acc = 0, r.acc.Resized(0)
+	}
+	if r.InputStale(r.inputIdx) {
+		return
+	}
+	data, stamps := r.Input(r.inputIdx), r.InputTime(r.inputIdx)
+	density := int(data.DataType.Density())
+	r.acc.DataType, r.windows.DataType = r.Output(0).DataType, r.Output(0).DataType
+	for first, n := 0, int(data.Len()); first < n; {
+		stamp := stamps.ValueAt[telem.TimeStamp](first)
+		if start := stamp - stamp%telem.TimeStamp(duration); r.startTime < start {
+			r.startTime, r.sampleCount, r.acc = start, 0, r.acc.Resized(0)
+		}
+		end := r.startTime + telem.TimeStamp(duration)
+		last := first + sort.Search(n-first, func(i int) bool {
+			return stamps.ValueAt[telem.TimeStamp](first+i) >= end
+		}) - 1
+		part := data
+		part.Data = data.Data[first*density : (last+1)*density]
+		r.sampleCount = r.process(part, r.sampleCount, &r.acc)
+		r.windows.Data = append(r.windows.Data, r.acc.Data...)
+		stamp = stamps.ValueAt[telem.TimeStamp](last)
+		sample := telem.Series{
+			Alignment: data.Alignment.AddSamples(uint32(last) * data.Multiple()),
+			TimeRange: telem.TimeRange{Start: stamp, End: stamp + 1},
+		}
+		alignment, timeRange := r.outputBounds(sample)
+		r.ends = append(r.ends, windowEnd{
+			stamp:     stamp,
+			alignment: alignment,
+			timeRange: timeRange,
+		})
+		first = last + 1
+	}
+}
+
+// emitWindow emits the oldest window value that no pass has emitted, and wakes the node
+// while more remain.
+func (r *avgNode) emitWindow(ctx node.Context) {
+	if r.emitted == len(r.ends) {
+		return
+	}
+	density := int(r.windows.DataType.Density())
+	out, outTime := r.Output(0), r.OutputTime(0)
+	*out = out.Resized(1)
+	copy(out.Data, r.windows.Data[r.emitted*density:])
+	*outTime = outTime.Resized(1)
+	end := r.ends[r.emitted]
+	outTime.SetValueAt(0, end.stamp)
+	out.Alignment, out.TimeRange = end.alignment, end.timeRange
+	outTime.Alignment, outTime.TimeRange = end.alignment, end.timeRange
+	r.Emit(ctx, 0)
+	if r.emitted++; r.emitted < len(r.ends) {
+		ctx.MarkSelfChanged()
+		return
+	}
+	r.windows = r.windows.Resized(0)
+	r.ends, r.emitted = r.ends[:0], 0
+}
+
 func (r *avgNode) resetSignaled() bool {
 	if r.resetIdx < 0 {
 		return false
