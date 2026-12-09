@@ -183,13 +183,6 @@ var _ = BeforeSuite(func() {
 	router := MustSucceed(
 		fhttp.NewRouter(context.Background(), fhttp.RouterConfig{Errors: errorCodec()}),
 	)
-	// Endpoint that always responds with a content type the default unary client has
-	// no decoder for. Used to exercise the client's decoder-resolution failure path
-	// against a real server response.
-	mux.HandleFunc("POST /text-plain", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/plain")
-		MustSucceed(w.Write([]byte("just text")))
-	})
 	mux.Handle("/", router)
 	unaryServer = router.NewUnaryServer[testutil.Request, testutil.Response]("/")
 	unaryServerJSONOnly = router.NewUnaryServer[testutil.Request, testutil.Response](
@@ -1129,19 +1122,6 @@ var _ = Describe("Unary", func() {
 				Expect(
 					report["emittedContentTypes"],
 				).To(Equal([]string{"application/json"}))
-			},
-		)
-	})
-
-	Describe("Client Decoder Resolution", func() {
-		It(
-			"should fail with an unresolved-decoder error when the server response Content-Type has no registered client decoder",
-			func(ctx context.Context) {
-				Expect(unaryClient.Send(
-					ctx,
-					unaryAddr+"/text-plain",
-					testutil.Request{ID: 1, Message: "x"},
-				)).Error().To(MatchError(ContainSubstring("text/plain")))
 			},
 		)
 	})
