@@ -15,6 +15,15 @@ import { playwright } from "@vitest/browser-playwright";
 import path from "path";
 import { defineConfig, esmExternalRequirePlugin } from "vite";
 
+// The fields of an unhandled error that Vitest passes to `onUnhandledError`. A browser
+// error also carries its source-mapped frames.
+interface UnhandledError {
+  name?: string;
+  message: string;
+  stack?: string;
+  stacks?: Array<{ file: string }>;
+}
+
 export default defineConfig({
   base: "/pluto/",
   define: { CORE_PORT: Number(process.env.SYNNAX_TEST_PORT ?? 9090) },
@@ -71,12 +80,15 @@ export default defineConfig({
     testTimeout: 15_000,
     // Monaco rejects a pending debounce with its CancellationError when an editor
     // closes, and leaves the rejection unhandled. VS Code drops that error as expected,
-    // so the specs do too.
-    onUnhandledError: (error) =>
+    // so the specs do too. The raw stack of a browser error can name an optimized
+    // chunk, so the source-mapped frames are checked as well.
+    onUnhandledError: (error: UnhandledError) =>
       !(
         error.name === "Canceled" &&
         error.message === "Canceled" &&
-        error.stack?.includes("monaco-vscode-api") === true
+        [error.stack, ...(error.stacks ?? []).map((frame) => frame.file)].some(
+          (location) => location?.includes("monaco-vscode-api") === true,
+        )
       ),
     coverage: {
       include: ["src/**/*.ts", "src/**/*.tsx"],
