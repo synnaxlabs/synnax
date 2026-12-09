@@ -26,6 +26,7 @@ import (
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -131,6 +132,9 @@ var _ = Describe("Codec", func() {
 				EdgeCommands: []v0.EdgeCommand{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.Broker]()).To(Equal("mqtt_broker"))
+		})
 	})
 	Describe("EdgeCommand", func() {
 		DescribeTable("should round-trip encode and decode",

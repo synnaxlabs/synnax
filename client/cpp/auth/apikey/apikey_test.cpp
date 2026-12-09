@@ -66,6 +66,11 @@ TEST(TestAPIKeys, Expiry) {
     const auto expires = x::telem::Timestamp::now() + x::telem::SECOND;
     const auto created = ASSERT_NIL_P(client.api_keys.create("short", {}, expires));
     ASSERT_EQ(created.key.expires, expires);
+    const auto before = x::telem::Timestamp::now();
+    const auto day = ASSERT_NIL_P(client.api_keys.create("day", {}, x::telem::DAY));
+    ASSERT_GE(day.key.expires, before + x::telem::DAY);
+    ASSERT_LE(day.key.expires, x::telem::Timestamp::now() + x::telem::DAY);
+    ASSERT_NIL(client.api_keys.del({day.key.key}));
     const auto keyed = keyed_client(created.token);
     ASSERT_NIL(keyed.auth->authenticate());
     std::this_thread::sleep_for(std::chrono::milliseconds(1500));
