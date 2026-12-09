@@ -460,9 +460,13 @@ export class Hold {
     }
     this.releaseHelds();
     const out = xs.filter((s) => ys.some((t) => clocksMatch(s, t)));
-    const times = ys.flatMap((s, i) => (holds(xs, s) ? [yTime.series[i]] : []));
+    const times: Series[] = [];
+    ys.forEach((s, i) => {
+      if (holds(xs, s)) times.push(yTime.series[i]);
+    });
     this.keep(times);
-    return new MultiSeries([...out, ...times]);
+    out.push(...times);
+    return new MultiSeries(out);
   }
 
   /** Releases every series that the hold built or kept. */

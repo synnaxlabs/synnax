@@ -366,8 +366,8 @@ interface InternalState {
   stopListeningYTelem?: destructor.Destructor;
   requestRender: render.Requestor;
   reducer: reduce.Reducer;
-  // Each of render, yBounds, and findByXValue reads its own series of x and y, so each
-  // keeps its own hold.
+  // A hold releases what its last call left out, so each of render, yBounds, and
+  // findByXValue, which read x and y apart, keeps its own.
   hold: pair.Hold;
   boundsHold: pair.Hold;
   findHold: pair.Hold;
