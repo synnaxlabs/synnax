@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	canbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/api/certificate"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
@@ -419,6 +420,16 @@ type Transport struct {
 	]
 	SerialPortDispatch freighter.UnaryServer[serialport.DispatchRequest, struct{}]
 	SerialPortDelete   freighter.UnaryServer[serialport.DeleteRequest, struct{}]
+
+	// CAN BUS
+	CANBusCreate   freighter.UnaryServer[canbus.CreateRequest, canbus.CreateResponse]
+	CANBusRetrieve freighter.UnaryServer[
+		canbus.RetrieveRequest,
+		canbus.RetrieveResponse,
+	]
+	CANBusDispatch freighter.UnaryServer[canbus.DispatchRequest, struct{}]
+	CANBusDelete   freighter.UnaryServer[canbus.DeleteRequest, struct{}]
+
 	// ACCESS
 	AccessCreatePolicy   freighter.UnaryServer[policy.CreateRequest, policy.CreateResponse]
 	AccessDeletePolicy   freighter.UnaryServer[policy.DeleteRequest, struct{}]
@@ -538,6 +549,7 @@ type Layer struct {
 	TCPServer       *tcpserver.Service
 	UDPSocket       *udpsocket.Service
 	SerialPort      *serialport.Service
+	CANBus          *canbus.Service
 }
 
 // Errors returns the codec that encodes the errors the API sends to clients.
@@ -835,6 +847,12 @@ func (l *Layer) BindTo(t Transport) {
 		t.SerialPortRetrieve,
 		t.SerialPortDispatch,
 		t.SerialPortDelete,
+
+		// CAN BUS
+		t.CANBusCreate,
+		t.CANBusRetrieve,
+		t.CANBusDispatch,
+		t.CANBusDelete,
 
 		// ACCESS
 		t.AccessCreatePolicy,
@@ -1237,6 +1255,12 @@ func (l *Layer) BindTo(t Transport) {
 	t.SerialPortDispatch.BindHandler(bind.Write(l.binder, l.SerialPort.Dispatch))
 	t.SerialPortDelete.BindHandler(bind.Write(l.binder, l.SerialPort.Delete))
 
+	// CAN BUS
+	t.CANBusCreate.BindHandler(bind.Write(l.binder, l.CANBus.Create))
+	t.CANBusRetrieve.BindHandler(bind.Read(l.binder, l.CANBus.Retrieve))
+	t.CANBusDispatch.BindHandler(bind.Write(l.binder, l.CANBus.Dispatch))
+	t.CANBusDelete.BindHandler(bind.Write(l.binder, l.CANBus.Delete))
+
 	// ACCESS
 	t.AccessCreatePolicy.BindHandler(bind.Write(l.binder, l.Policy.Create))
 	t.AccessDeletePolicy.BindHandler(bind.Write(l.binder, l.Policy.Delete))
@@ -1310,20 +1334,22 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	l := &Layer{config: cfg}
 	if l.binder, err = bind.NewService(bind.ServiceConfig{
-		DB:          cfg.Distribution.DB,
-		RBAC:        cfg.Service.RBAC,
-		Held:        auth.HeldTables(),
-		Owned:       append(panel.OwnedTables(), certificate.OwnedTables()...),
-		OwnedPlaces: panel.OwnedPlaces(),
-		Mirrors:     svcchannel.MirrorTables(),
-		Vouched:     secret.Vouched(cfg.Service.Certificate),
-		Holders:     cfg.Service.TaskHolders,
+		IdempotencySecret: cfg.Service.IdempotencySecret,
+		DB:                cfg.Distribution.DB,
+		RBAC:              cfg.Service.RBAC,
+		Held:              auth.HeldTables(),
+		Owned:             append(panel.OwnedTables(), certificate.OwnedTables()...),
+		OwnedPlaces:       panel.OwnedPlaces(),
+		Mirrors:           svcchannel.MirrorTables(),
+		Vouched:           secret.Vouched(cfg.Service.Certificate),
+		Holders:           cfg.Service.TaskHolders,
 	}); err != nil {
 		return nil, err
 	}
 	if l.Auth, err = auth.NewService(auth.ServiceConfig{
-		Auth: cfg.Service.Auth,
-		OIDC: cfg.Service.OIDC,
+		Auth:   cfg.Service.Auth,
+		OIDC:   cfg.Service.OIDC,
+		APIKey: cfg.Service.APIKey,
 	}); err != nil {
 		return nil, err
 	}
@@ -1560,6 +1586,12 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	if l.SerialPort, err = serialport.NewService(serialport.ServiceConfig{
 		Port:   cfg.Service.Serial.Ports,
+		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.CANBus, err = canbus.NewService(canbus.ServiceConfig{
+		Bus:    cfg.Service.CAN.Buses,
 		Status: cfg.Service.Status,
 	}); err != nil {
 		return nil, err

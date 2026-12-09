@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"context"
 	"path"
 	"strings"
 	"sync/atomic"
@@ -84,6 +85,23 @@ func (f fullDiskFile) Sync() error {
 		return syscall.ENOSPC
 	}
 	return f.File.Sync()
+}
+
+// writeSynced writes, commits, and syncs the sample of key at i seconds.
+func writeSynced(
+	ctx context.Context,
+	w *cesium.Writer,
+	key cesium.ChannelKey,
+	i int,
+) error {
+	fr := telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(telem.TimeStamp(i)))
+	if _, _, err := w.Write(ctx, fr, nil); err != nil {
+		return err
+	}
+	if _, _, err := w.Commit(ctx, nil); err != nil {
+		return err
+	}
+	return w.Sync()
 }
 
 var _ = Describe("Deletes on a full disk", func() {
@@ -274,19 +292,8 @@ var _ = Describe("Deletes on a full disk", func() {
 				Start:    telem.TimeStamp(i) * telem.SecondTS,
 			}))
 		}
-		// write writes, commits, and syncs the sample of key at i seconds.
-		write := func(w *cesium.Writer, key cesium.ChannelKey, i int) error {
-			fr := telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(telem.TimeStamp(i)))
-			if _, _, err := w.Write(ctx, fr, nil); err != nil {
-				return err
-			}
-			if _, _, err := w.Commit(ctx, nil); err != nil {
-				return err
-			}
-			return w.Sync()
-		}
 		first := open(idx, 1)
-		Expect(write(first, idx, 1)).To(Succeed())
+		Expect(writeSynced(ctx, first, idx, 1)).To(Succeed())
 		Expect(first.Close()).To(Succeed())
 		// next seals the segment of first that it takes over in its entry, which the
 		// failed segment sync and the failed log write lose. Its close syncs the
@@ -294,7 +301,7 @@ var _ = Describe("Deletes on a full disk", func() {
 		next := open(idx, 2)
 		segmentsFull.Store(true)
 		logsFull.Store(true)
-		Expect(write(next, idx, 2)).To(MatchError(syscall.ENOSPC))
+		Expect(writeSynced(ctx, next, idx, 2)).To(MatchError(syscall.ENOSPC))
 		logsFull.Store(false)
 		Expect(next.Close()).To(MatchError(syscall.ENOSPC))
 		segmentsFull.Store(false)
@@ -304,10 +311,10 @@ var _ = Describe("Deletes on a full disk", func() {
 		i := 1
 		for ; !MustSucceed(mem.Exists(log.Name(3))); i++ {
 			Expect(i).To(BeNumerically("<", 100_000))
-			Expect(write(w, filler, i)).To(Succeed())
+			Expect(writeSynced(ctx, w, filler, i)).To(Succeed())
 		}
-		Expect(write(w, filler, i)).To(Succeed())
-		Expect(write(w, filler, i+1)).To(Succeed())
+		Expect(writeSynced(ctx, w, filler, i)).To(Succeed())
+		Expect(writeSynced(ctx, w, filler, i+1)).To(Succeed())
 		Expect(w.Close()).To(Succeed())
 	})
 
@@ -334,27 +341,13 @@ var _ = Describe("Deletes on a full disk", func() {
 					Start:    telem.TimeStamp(i) * telem.SecondTS,
 				}))
 			}
-			// write writes, commits, and syncs the sample of key at i seconds.
-			write := func(w *cesium.Writer, key cesium.ChannelKey, i int) error {
-				fr := telem.UnaryFrame(
-					key,
-					telem.NewSeriesSecondsTSV(telem.TimeStamp(i)),
-				)
-				if _, _, err := w.Write(ctx, fr, nil); err != nil {
-					return err
-				}
-				if _, _, err := w.Commit(ctx, nil); err != nil {
-					return err
-				}
-				return w.Sync()
-			}
 			first := open(idx, 1)
-			Expect(write(first, idx, 1)).To(Succeed())
+			Expect(writeSynced(ctx, first, idx, 1)).To(Succeed())
 			Expect(first.Close()).To(Succeed())
 			w := open(filler, 1)
 			var err error
 			for i := 1; err == nil; i++ {
-				err = write(w, filler, i)
+				err = writeSynced(ctx, w, filler, i)
 			}
 			full := MatchError(ContainSubstring("log file is full"))
 			Expect(err).To(full)
@@ -367,7 +360,7 @@ var _ = Describe("Deletes on a full disk", func() {
 				telem.SecondTS.Range(2*telem.SecondTS),
 			)).To(Succeed())
 			if written {
-				Expect(write(next, idx, 2)).To(full)
+				Expect(writeSynced(ctx, next, idx, 2)).To(full)
 			}
 			Expect(next.Close()).To(full)
 			Eventually(func() []string {
@@ -413,32 +406,21 @@ var _ = Describe("Deletes on a full disk", func() {
 				Start:    telem.SecondTS,
 			}))
 		}
-		// write writes, commits, and syncs the sample of key at i seconds.
-		write := func(w *cesium.Writer, key cesium.ChannelKey, i int) error {
-			fr := telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(telem.TimeStamp(i)))
-			if _, _, err := w.Write(ctx, fr, nil); err != nil {
-				return err
-			}
-			if _, _, err := w.Commit(ctx, nil); err != nil {
-				return err
-			}
-			return w.Sync()
-		}
 		held := make([]*cesium.Writer, writers)
 		for i := range held {
 			held[i] = open(keys[i])
-			Expect(write(held[i], keys[i], 1)).To(Succeed())
+			Expect(writeSynced(ctx, held[i], keys[i], 1)).To(Succeed())
 		}
 		filler := open(keys[writers])
 		var err error
 		for i := 1; err == nil; i++ {
-			err = write(filler, keys[writers], i)
+			err = writeSynced(ctx, filler, keys[writers], i)
 		}
 		full := MatchError(ContainSubstring("log file is full"))
 		Expect(err).To(full)
 		Expect(filler.Close()).To(full)
 		for i, w := range held {
-			Expect(write(w, keys[i], 2)).To(full)
+			Expect(writeSynced(ctx, w, keys[i], 2)).To(full)
 			Expect(w.Close()).To(full)
 		}
 		Expect(db.DeleteTimeRange(ctx, keys[:1], telem.TimeRangeMax)).To(Succeed())

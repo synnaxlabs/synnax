@@ -13,6 +13,8 @@ package service
 
 import (
 	"context"
+	"crypto/hkdf"
+	"crypto/sha256"
 	"fmt"
 	"io/fs"
 	nethttp "net/http"
@@ -105,6 +107,7 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
@@ -155,6 +158,10 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 7 days.
 	SessionIdleTimeout time.Duration
+	// APIKeyMaxLifetime is the longest lifetime of an API key that a client creates.
+	//
+	// [OPTIONAL] - Defaults to zero, which means no limit.
+	APIKeyMaxLifetime time.Duration
 	// AuthMethods are the login methods the Core accepts.
 	//
 	// [OPTIONAL] - Defaults to every method.
@@ -215,6 +222,7 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 		c.SessionIdleTimeout,
 		other.SessionIdleTimeout,
 	)
+	c.APIKeyMaxLifetime = override.Numeric(c.APIKeyMaxLifetime, other.APIKeyMaxLifetime)
 	c.AuthMethods = override.Slice(c.AuthMethods, other.AuthMethods)
 	c.OIDCProviders = override.Slice(c.OIDCProviders, other.OIDCProviders)
 	c.License = c.License.Override(other.License)
@@ -252,6 +260,9 @@ func (c LayerConfig) Validate() error {
 // The service layer wraps the distribution layer to provide the core services of
 // synnax that do not require network awareness.
 type Layer struct {
+	// IdempotencySecret is the key that the API hashes each keyed create with. It is
+	// derived from LayerConfig.SecretsKey, so it stays the same across restarts.
+	IdempotencySecret []byte
 	// Group is for grouping related resources.
 	Group *group.Service
 	// User is the service for registering and retrieving information about users.
@@ -456,6 +467,15 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		}
 	}
 	l = &Layer{}
+	if l.IdempotencySecret, err = hkdf.Key(
+		sha256.New,
+		cfg.SecretsKey[:],
+		nil,
+		"synnax idempotency",
+		sha256.Size,
+	); err != nil {
+		return nil, err
+	}
 	cleanup, ok := service.NewOpener(ctx, &l.closer)
 	defer func() { err = cleanup(err) }()
 	// The migrations of the tables below read the ontology of an upgraded store, and
@@ -800,6 +820,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.APIKey, err = apikey.OpenService(ctx, apikey.ServiceConfig{
 		Instrumentation: cfg.Child("apikey"),
 		DB:              cfg.Distribution.DB,
+		MaxLifetime:     telem.TimeSpan(cfg.APIKeyMaxLifetime),
 	}); !ok(err, l.APIKey) {
 		return nil, err
 	}
@@ -1041,10 +1062,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			opcua.CertificateReference(l.Certificate),
 		},
 		Properties: map[string]func(msgpack.EncodedJSON) error{
-			can.Make:    device.CheckProperties[can.Properties](),
-			serial.Make: device.CheckProperties[serial.Properties](),
-			tcp.Make:    device.CheckProperties[tcp.Properties](),
-			udp.Make:    device.CheckProperties(udp.Properties.CheckLocal),
+			can.Make: device.CheckProperties[can.Properties](),
+			udp.Make: device.CheckProperties(udp.Properties.CheckLocal),
 		},
 	}); !ok(err, l.Device) {
 		return nil, err
@@ -1075,7 +1094,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Status:          l.Status,
 		Signals:         l.Signals,
-		Device:          l.Device,
+		Legacy:          l.Device,
+		Channel:         l.Channel,
 	}); !ok(err, l.LabJack) {
 		return nil, err
 	}
@@ -1106,6 +1126,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Enumeration:     l.Enumeration,
 		Status:          l.Status,
 		Secret:          l.Secret,
+		Certificate:     l.Certificate,
 		Signals:         l.Signals,
 	}); !ok(err, l.HTTP) {
 		return nil, err
@@ -1160,6 +1181,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Channel:         l.Channel,
 		ICD:             l.ICD,
 		Device:          l.Device,
+		Status:          l.Status,
+		Signals:         l.Signals,
 	}); !ok(err, l.CAN) {
 		return nil, err
 	}
@@ -1295,6 +1318,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Providers: map[resource.Type]resource.Provider{
 			resource.TypeArc:             l.Arc.Resources(),
 			resource.TypeArcDirectory:    l.Arc.DirectoryResources(),
+			resource.TypeCANBus:          l.CAN.Buses.Resources(),
 			resource.TypeCertificate:     l.Certificate.Resources(),
 			resource.TypeChannel:         l.Channel.Resources(),
 			resource.TypeColor:           l.Color.Resources(),
@@ -1364,11 +1388,15 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			l.Group.BuiltinDeleteMigration(),
 			rangeAliasDropMigration,
 			l.PagerDuty.SecretMigration(taskNames(l.Task)),
+			l.Sift.DeviceMigration(l.Device),
 			l.Kafka.ICDMigration(taskNames(l.Task)),
 			l.Kafka.WriteICDMigration(taskNames(l.Task)),
+			l.Kafka.DeviceMigration(l.Device),
 			l.HTTP.ICDMigration(taskNames(l.Task)),
 			l.HTTP.WriteICDMigration(taskNames(l.Task)),
+			l.HTTP.DeviceMigration(l.Device),
 			l.MQTT.ICDMigration(taskNames(l.Task)),
+			l.MQTT.DeviceMigration(l.Device),
 			l.Channel.UntypedDeleteMigration(),
 			clearUnissuedChannelLinks(
 				l.Schematic,
@@ -1438,7 +1466,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	kafkaFactory, err := kafka.NewFactory(kafka.FactoryConfig{
 		Instrumentation: cfg.Child("kafka"),
 		DB:              cfg.Distribution.DB,
-		Device:          l.Device,
 		Clusters:        l.Kafka.Clusters,
 		Secret:          l.Secret,
 		Certificate:     l.Certificate,
@@ -1453,7 +1480,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	mqttFactory, err := mqtt.OpenFactory(mqtt.FactoryConfig{
 		Instrumentation: cfg.Child("mqtt"),
 		DB:              cfg.Distribution.DB,
-		Device:          l.Device,
+		Brokers:         l.MQTT.Brokers,
+		Secret:          l.Secret,
+		Certificate:     l.Certificate,
 		Channel:         l.Channel,
 		Framer:          l.Framer,
 		Status:          l.Status,
@@ -1465,7 +1494,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	siftFactory, err := sift.OpenFactory(sift.FactoryConfig{
 		Instrumentation: cfg.Child("sift"),
 		DB:              cfg.Distribution.DB,
-		Device:          l.Device,
 		Status:          l.Status,
 		Secret:          l.Secret,
 		Environments:    l.Sift.Environments,
@@ -1586,11 +1614,13 @@ var rackedDevices = []resource.Type{
 	resource.TypeTCPServer,
 	resource.TypeUDPSocket,
 	resource.TypeSerialPort,
+	resource.TypeCANBus,
 }
 
-// movedDevices are the resource types that legacy devices move into when their
-// services open, before the Composition migrations run. The policy migration runs once
-// per store, so the list must be complete before a stable release ships it.
+// movedDevices are the resource types that legacy devices move into. A device moves
+// when its service opens, or in a Composition migration that runs before the policy
+// migration. The policy migration runs once per store, so the list must be complete
+// before a stable release ships it.
 var movedDevices = []resource.Type{
 	resource.TypeNIChassis,
 	resource.TypeNIDevice,
@@ -1598,6 +1628,13 @@ var movedDevices = []resource.Type{
 	resource.TypeEtherCATSlave,
 	resource.TypeOPCUAServer,
 	resource.TypeModbusServer,
+	resource.TypeLabjackDevice,
+	resource.TypeKafkaCluster,
+	resource.TypeHTTPServer,
+	resource.TypeMqttBroker,
+	resource.TypeSiftEnvironment,
+	resource.TypeSerialPort,
+	resource.TypeTCPServer,
 }
 
 // typedDevices are the resource types of the devices whose tables hold their own
@@ -1609,8 +1646,11 @@ var typedDevices = []resource.Type{
 	resource.TypeLabjackDevice,
 	resource.TypeHTTPServer,
 	resource.TypeEtherCATSlave,
+	resource.TypeMqttBroker,
 	resource.TypeTCPServer,
 	resource.TypeSerialPort,
+	resource.TypeUDPSocket,
+	resource.TypeCANBus,
 }
 
 // channelPolicies returns what a heal does with each reference to the channel table:

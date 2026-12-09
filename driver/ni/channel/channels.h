@@ -221,18 +221,21 @@ inline std::string format_path(const std::string &prefix) {
     return prefix.substr(0, prefix.size() - 1);
 }
 
-inline std::string format_cfg_path(const std::string &path) {
-    auto formatted = path;
+/// @brief returns the DAQmx channel name that a parser prefix names: "channels.0."
+/// becomes "channels_0".
+inline std::string format_daqmx_name(const std::string &prefix) {
+    auto formatted = prefix;
     std::ranges::replace(formatted, '.', '_');
     if (formatted.empty()) return formatted;
     formatted.pop_back();
     return formatted;
 }
 
-inline std::string format_cjc_port(const std::string &path, const std::uint16_t port) {
-    const auto last_underscore = path.find_last_of('_');
-    if (last_underscore == std::string::npos) return path;
-    return path.substr(0, last_underscore) + "_" + std::to_string(port);
+inline std::string
+format_cjc_port(const std::string &daqmx_name, const std::uint16_t port) {
+    const auto last_underscore = daqmx_name.find_last_of('_');
+    if (last_underscore == std::string::npos) return daqmx_name;
+    return daqmx_name.substr(0, last_underscore) + "_" + std::to_string(port);
 }
 
 inline int32_t parse_wave_type(const std::string &type) {
@@ -277,7 +280,7 @@ struct ApplyContext {
     /// @brief the physical device location, e.g. "cDAQ1Mod1".
     std::string dev_loc;
     /// @brief the DAQmx channel name.
-    std::string cfg_path;
+    std::string daqmx_name;
 };
 
 /// @brief sets the terminal attribute of the channel to terminal. An empty terminal
@@ -292,7 +295,7 @@ inline x::errors::Error set_terminal(
     if (terminal.empty()) return x::errors::NIL;
     return dmx->SetChanAttributeString(
         task_handle,
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         attribute,
         terminal.c_str()
     );
@@ -362,7 +365,7 @@ x::errors::Error apply_iepe(
     return ((*dmx).*create)(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         terminal_config,
         min_val,
         max_val,
@@ -408,7 +411,7 @@ inline x::errors::Error apply(
     return dmx->CreateAIAccel4WireDCVoltageChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         terminal_config,
         min_val,
         max_val,
@@ -442,7 +445,7 @@ inline x::errors::Error apply(
     return dmx->CreateAIAccelChargeChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         terminal_config,
         min_val,
         max_val,
@@ -468,7 +471,7 @@ inline x::errors::Error apply(
     return dmx->CreateAIBridgeChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         min_val,
         max_val,
         scaled.units,
@@ -495,7 +498,7 @@ inline x::errors::Error apply(
     return dmx->CreateAIChargeChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         terminal_config,
         min_val,
         max_val,
@@ -526,7 +529,7 @@ inline x::errors::Error apply(
     return dmx->CreateAICurrentChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         terminal_config,
         min_val,
         max_val,
@@ -559,7 +562,7 @@ inline x::errors::Error apply(
     return dmx->CreateAICurrentRMSChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         terminal_config,
         min_val,
         max_val,
@@ -593,7 +596,7 @@ x::errors::Error apply_bridge_polynomial(
     return ((*dmx).*create)(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         min_val,
         max_val,
         scaled.units,
@@ -634,7 +637,7 @@ x::errors::Error apply_bridge_table(
     return ((*dmx).*create)(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         min_val,
         max_val,
         scaled.units,
@@ -676,7 +679,7 @@ x::errors::Error apply_bridge_two_point_lin(
     return ((*dmx).*create)(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         min_val,
         max_val,
         scaled.units,
@@ -775,7 +778,7 @@ inline x::errors::Error apply(
     return dmx->CreateAIFreqVoltageChan(
         task_handle,
         freq_loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         min_val,
         max_val,
         units,
@@ -808,7 +811,7 @@ inline x::errors::Error apply(
     return dmx->CreateAIMicrophoneChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         terminal_config,
         units,
         mic_sensitivity,
@@ -884,7 +887,7 @@ inline x::errors::Error apply(
     return dmx->CreateAIRTDChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         min_val,
         max_val,
         units,
@@ -919,7 +922,7 @@ inline x::errors::Error apply(
     return dmx->CreateAIResistanceChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         min_val,
         max_val,
         units,
@@ -958,7 +961,7 @@ inline x::errors::Error apply(
     return dmx->CreateAIStrainGageChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         min_val,
         max_val,
         units,
@@ -986,7 +989,7 @@ inline x::errors::Error apply(
     return dmx->CreateAITempBuiltInSensorChan(
         task_handle,
         i_name.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         units
     );
 }
@@ -1012,7 +1015,7 @@ inline x::errors::Error apply(
     return dmx->CreateAIThrmstrChanIex(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         min_val,
         max_val,
         units,
@@ -1047,7 +1050,7 @@ inline x::errors::Error apply(
     return dmx->CreateAIThrmstrChanVex(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         min_val,
         max_val,
         units,
@@ -1141,7 +1144,7 @@ inline x::errors::Error apply(
     return dmx->CreateAIVoltageChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         terminal_config,
         min_val,
         max_val,
@@ -1170,7 +1173,7 @@ inline x::errors::Error apply(
     return dmx->CreateAIVoltageRMSChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         terminal_config,
         min_val,
         max_val,
@@ -1201,7 +1204,7 @@ inline x::errors::Error apply(
     return dmx->CreateAIVoltageChanWithExcit(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         terminal_config,
         min_val,
         max_val,
@@ -1233,7 +1236,7 @@ inline x::errors::Error apply(
     return dmx->CreateAOCurrentChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         min_val,
         max_val,
         units,
@@ -1255,7 +1258,7 @@ inline x::errors::Error apply(
     return dmx->CreateAOFuncGenChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         wave_type,
         frequency,
         amplitude,
@@ -1282,7 +1285,7 @@ inline x::errors::Error apply(
     return dmx->CreateAOVoltageChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         min_val,
         max_val,
         units,
@@ -1317,7 +1320,7 @@ inline x::errors::Error apply(
     auto err = dmx->CreateCIAngEncoderChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         decoding_type,
         z_index_enable,
         z_index_val,
@@ -1356,7 +1359,7 @@ inline x::errors::Error apply(
     auto err = dmx->CreateCIAngVelocityChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         min_val,
         max_val,
         decoding_type,
@@ -1403,7 +1406,7 @@ inline x::errors::Error apply(
     auto err = dmx->CreateCIDutyCycleChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         min_val,
         max_val,
         edge,
@@ -1428,7 +1431,7 @@ inline x::errors::Error apply(
     auto err = dmx->CreateCICountEdgesChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         edge,
         initial_count,
         count_direction
@@ -1457,7 +1460,7 @@ inline x::errors::Error apply(
     auto err = dmx->CreateCIFreqChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         min_val,
         max_val,
         scaled.units,
@@ -1499,7 +1502,7 @@ inline x::errors::Error apply(
     auto err = dmx->CreateCILinEncoderChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         decoding_type,
         z_index_enable,
         z_index_val,
@@ -1538,7 +1541,7 @@ inline x::errors::Error apply(
     auto err = dmx->CreateCILinVelocityChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         min_val,
         max_val,
         decoding_type,
@@ -1585,7 +1588,7 @@ inline x::errors::Error apply(
     auto err = dmx->CreateCIPeriodChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         min_val,
         max_val,
         scaled.units,
@@ -1616,7 +1619,7 @@ inline x::errors::Error apply(
     auto err = dmx->CreateCIPulseWidthChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         min_val,
         max_val,
         scaled.units,
@@ -1643,7 +1646,7 @@ inline x::errors::Error apply(
     auto err = dmx->CreateCISemiPeriodChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         min_val,
         max_val,
         scaled.units,
@@ -1672,7 +1675,7 @@ inline x::errors::Error apply(
     auto err = dmx->CreateCITwoEdgeSepChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         min_val,
         max_val,
         scaled.units,
@@ -1711,7 +1714,7 @@ inline x::errors::Error apply(
     return dmx->CreateDIChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         DAQmx_Val_ChanPerLine
     );
 }
@@ -1727,7 +1730,7 @@ inline x::errors::Error apply(
     return dmx->CreateDOChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         DAQmx_Val_ChanPerLine
     );
 }
@@ -1742,11 +1745,11 @@ inline x::errors::Error apply(
     auto [units, units_err] = parse_units(ch.units);
     if (units_err) return units_err;
     const auto cjc = parse_cjc(ch.cjc);
-    const auto cjc_port = format_cjc_port(ctx.cfg_path, cjc.port);
+    const auto cjc_port = format_cjc_port(ctx.daqmx_name, cjc.port);
     return dmx->CreateAIThrmcplChan(
         task_handle,
         loc.c_str(),
-        ctx.cfg_path.c_str(),
+        ctx.daqmx_name.c_str(),
         ch.range.lower,
         ch.range.upper,
         units,
@@ -1788,7 +1791,7 @@ struct Input {
     /// @brief the channel's path within the task config, such as "channels.0".
     std::string path;
     /// @brief the DAQmx channel name: the config path with underscores for dots.
-    std::string cfg_path;
+    std::string daqmx_name;
     /// @brief the key of the Synnax channel acquired data is written to.
     synnax::channel::Key synnax_key = 0;
     /// @brief the resolved Synnax channel, bound by the owning task.
@@ -1805,7 +1808,7 @@ struct Input {
 
     [[nodiscard]] x::errors::Error
     apply(const std::shared_ptr<daqmx::SugaredAPI> &dmx, TaskHandle task_handle) const {
-        const ApplyContext ctx{this->dev_loc, this->cfg_path};
+        const ApplyContext ctx{this->dev_loc, this->daqmx_name};
         const auto err = visit_leaf(
             [&](const auto &v) { return channel::apply(v, ctx, dmx, task_handle); },
             this->channel
@@ -1836,9 +1839,12 @@ struct Output {
     /// @brief the channel's path within the task config, such as "channels.0".
     std::string path;
     /// @brief the DAQmx channel name: the config path with underscores for dots.
-    std::string cfg_path;
+    std::string daqmx_name;
     /// @brief the key of the Synnax channel commands are read from.
     synnax::channel::Key cmd_ch_key = 0;
+    /// @brief the name of the Synnax channel commands are read from, bound by the
+    /// owning task.
+    std::string cmd_ch_name;
     /// @brief the key of the Synnax channel output state is written to.
     synnax::channel::Key state_ch_key = 0;
     /// @brief the resolved state channel, bound by the owning task.
@@ -1855,7 +1861,7 @@ struct Output {
 
     [[nodiscard]] x::errors::Error
     apply(const std::shared_ptr<daqmx::SugaredAPI> &dmx, TaskHandle task_handle) const {
-        const ApplyContext ctx{this->dev_loc, this->cfg_path};
+        const ApplyContext ctx{this->dev_loc, this->daqmx_name};
         const auto err = visit_leaf(
             [&](const auto &v) { return channel::apply(v, ctx, dmx, task_handle); },
             this->channel
@@ -1878,7 +1884,7 @@ inline std::unique_ptr<Input>
 parse_input(x::json::Parser &cfg, const std::string &task_type) {
     auto out = std::make_unique<Input>();
     out->path = format_path(cfg.path_prefix);
-    out->cfg_path = format_cfg_path(cfg.path_prefix);
+    out->daqmx_name = format_daqmx_name(cfg.path_prefix);
     if (task_type == "ni_analog_read") {
         out->channel = ::synnax::ni::parse_ai_channel(cfg);
     } else if (task_type == "ni_counter_read") {
@@ -1906,7 +1912,7 @@ inline std::unique_ptr<Output>
 parse_output(x::json::Parser &cfg, const std::string &task_type) {
     auto out = std::make_unique<Output>();
     out->path = format_path(cfg.path_prefix);
-    out->cfg_path = format_cfg_path(cfg.path_prefix);
+    out->daqmx_name = format_daqmx_name(cfg.path_prefix);
     if (task_type == "ni_analog_write")
         out->channel = ::synnax::ni::parse_ao_channel(cfg);
     else if (task_type == "ni_digital_write")
