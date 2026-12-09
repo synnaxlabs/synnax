@@ -623,7 +623,7 @@ var _ = Describe("ConnContext", func() {
 				next freighter.Next,
 			) (freighter.Context, error) {
 				secure <- ctx.Sec.TLS.Used &&
-					ctx.Sec.TLS.ConnectionState.HandshakeComplete
+					ctx.Sec.TLS.HandshakeComplete
 				return next(ctx)
 			}))
 			server.BindHandler(
