@@ -245,7 +245,9 @@ func readBody(
 		if n == size {
 			return nil, errors.New("request body is longer than its Content-Length")
 		}
-		buf = append(buf, make([]byte, min(len(buf), size-len(buf)))...)
+		grown := make([]byte, len(buf)+min(len(buf), size-len(buf)))
+		copy(grown, buf)
+		buf = grown
 	}
 }
 
