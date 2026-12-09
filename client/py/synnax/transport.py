@@ -114,8 +114,8 @@ _REPLAY_MAX_INTERVAL = TimeSpan.SECOND
 
 class _ReplayingUnaryClient(UnaryClient):
     """Sends a request again after a transport error, or while an earlier send of a
-    keyed create still runs, when replayable allows its target, up to max_retries times, on a doubling backoff of at most a second that sleep waits
-    out."""
+    keyed create still runs, when replayable allows its target, up to max_retries
+    times, on a doubling backoff of at most a second that sleep waits out."""
 
     def __init__(
         self,
