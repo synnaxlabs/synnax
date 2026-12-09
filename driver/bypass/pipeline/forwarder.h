@@ -1610,7 +1610,12 @@ class Forwarder {
                 std::lock_guard lock(this->mu);
                 this->lost = false;
             }
-            auto err = close_err ? close_err : op_err;
+            // A spill error tells wait how to go on. The writer closes with the commit
+            // error that caused it, so that close error must not replace it.
+            const bool spill_err = op_err.matches(SPILL_STORED) ||
+                                   op_err.matches(SPILL_UNREAD) ||
+                                   op_err.matches(SPILL_SHARED);
+            auto err = close_err && !spill_err ? close_err : op_err;
             // The Core ends a writer's stream with an error unless the writer closes.
             if (!err && lost) err = synnax::framer::WRITER_CLOSED;
             if (!err) {

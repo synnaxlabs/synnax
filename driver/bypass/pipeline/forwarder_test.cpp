@@ -79,6 +79,8 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
         GatedFactory &factory;
         /// @brief a write of a value the factory holds, which the next commit refuses.
         bool overlap = false;
+        /// @brief the error of a failed commit. As with the client, close returns it.
+        x::errors::Error close_err;
 
     public:
         explicit Writer(GatedFactory &factory): factory(factory) {}
@@ -117,14 +119,17 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
         [[nodiscard]] x::errors::Error commit() override {
             std::lock_guard lock(this->factory.mu);
             if (this->factory.unreachable) return freighter::UNREACHABLE;
-            if (this->overlap) return x::errors::Error(x::errors::OVERLAP, "");
+            if (this->overlap) {
+                this->close_err = x::errors::Error(x::errors::OVERLAP, "");
+                return this->close_err;
+            }
             this->factory.committed = this->factory.values.size();
             if (this->factory.uncontrolled)
                 return x::errors::Error(x::errors::UNAUTHORIZED, "");
             return x::errors::NIL;
         }
 
-        x::errors::Error close() override { return x::errors::NIL; }
+        x::errors::Error close() override { return this->close_err; }
     };
 
 public:
