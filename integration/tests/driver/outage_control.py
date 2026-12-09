@@ -7,9 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import socket
-import time as _time
-
 import numpy as np
 from examples.modbus import ModbusSim
 
@@ -127,21 +124,6 @@ class _OutageControl(OutageCase):
             )
         create_virtual_channel(self.core, TRIGGER, data_type=sy.DataType.UINT8)
 
-    def _probe(self, label: str) -> None:
-        port = self._connection.port
-        for info in socket.getaddrinfo("localhost", port, type=socket.SOCK_STREAM):
-            family, _, _, _, address = info
-            began = _time.monotonic()
-            try:
-                with socket.socket(family, socket.SOCK_STREAM) as sock:
-                    sock.settimeout(15)
-                    sock.connect(address)
-                    result = "connected"
-            except OSError as e:
-                result = repr(e)
-            took = _time.monotonic() - began
-            print(f"PROBE {self.name} {label} {address}: {result} in {took:.2f}s", flush=True)
-
     def _arc(self, name: str, source: str) -> sy.Task:
         arc = self.core.arcs.create(name=name, text=sy.Text(raw=source), mode="text")
         task = self.core.arcs.update_task(arc.key, rack=self.rack.key)
@@ -177,9 +159,7 @@ class _OutageControl(OutageCase):
             )
         )
         start = sy.Timestamp.now()
-        self._probe("before write.start")
         write.start()
-        self._probe("before read.start")
         read.start()
         self._arc("outage_control_low", LOW_SOURCE)
         wait.samples(self.core, COMMAND, 10, since=start, timeout=STATUS_TIMEOUT)
