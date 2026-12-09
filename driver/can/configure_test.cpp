@@ -229,13 +229,13 @@ TEST_F(CANConfigure, OpensReadSocketWithFilterOfEachMessage) {
 }
 
 /// @brief it should open the bus with the interface, bitrate, CAN FD, and listen-only
-/// settings of the legacy device.
-TEST_F(CANConfigure, OpensBusWithSettingsOfLegacyDevice) {
+/// settings of the stored bus.
+TEST_F(CANConfigure, OpensBusWithSettingsOfStoredBus) {
     this->set(
-        synnax::can::Properties{
-            .port = "can1",
+        synnax::can::bus::Bus{
+            .interface = "can1",
             .bitrate = 250000,
-            .fd = synnax::can::FD{.data_bitrate = 4000000},
+            .fd = synnax::can::bus::FD{.data_bitrate = 4000000},
             .listen_only = true,
         }
     );
