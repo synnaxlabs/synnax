@@ -47,7 +47,13 @@ backend_from_pb(::service::can_bus::pb::Backend pb) {
         case ::service::can_bus::pb::BACKEND_SOCKETCAN:
             return {BACKEND_SOCKETCAN, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized Backend protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized Backend protobuf value"
+                )
+            };
     }
 }
 
@@ -69,7 +75,13 @@ order_field_from_pb(::api::can_bus::pb::OrderField pb) {
         case ::api::can_bus::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized OrderField protobuf value"
+                )
+            };
     }
 }
 
