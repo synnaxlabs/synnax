@@ -20,7 +20,7 @@ const timesOverlap = (x: Series, y: Series, overlapThreshold: TimeSpan): boolean
 
 // Alignments of two clocks have no shared meaning. Clock 0 is no clock, as from a Core
 // with no clock keys, so its alignments pair as they did before clocks.
-export const clocksPair = (x: Series, y: Series): boolean =>
+export const clocksMatch = (x: Series, y: Series): boolean =>
   x.clock === y.clock || x.clock === 0 || y.clock === 0;
 
 // Returns the series in alignment order, copying them only when they are out of order.
@@ -55,7 +55,7 @@ export const forEach = (
     const end = xUpper < yUpper ? xUpper : yUpper;
     if (
       end > start &&
-      clocksPair(x, y) &&
+      clocksMatch(x, y) &&
       x.alignmentMultiple === y.alignmentMultiple &&
       timesOverlap(x, y, overlapThreshold)
     )

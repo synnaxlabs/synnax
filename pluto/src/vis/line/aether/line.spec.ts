@@ -710,6 +710,13 @@ describe("line", () => {
               upper: 30,
             });
           });
+
+          it("should delete the buffer of y's time when removed", () => {
+            const m = mountTime([6, 7, 8, 9, 10]);
+            m.line.render(showing(0, 11));
+            m.remove();
+            expect(m.calls.filter((c) => c.op === "deleteBuffer")).toHaveLength(1);
+          });
         });
       });
 

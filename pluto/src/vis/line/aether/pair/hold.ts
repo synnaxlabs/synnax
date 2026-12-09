@@ -16,7 +16,7 @@ import {
   TimeStamp,
 } from "@synnaxlabs/x";
 
-import { clocksPair } from "@/vis/line/aether/pair/pair";
+import { clocksMatch } from "@/vis/line/aether/pair/pair";
 
 // The number of x's last intervals that set its hold limit.
 const LAST_INTERVALS = 16;
@@ -174,7 +174,7 @@ class Intervals {
 // with it.
 const holds = (xs: Series[], y: Series): boolean => {
   if (y.clock === 0) return false;
-  for (let i = 0; i < xs.length; i++) if (clocksPair(xs[i], y)) return false;
+  for (let i = 0; i < xs.length; i++) if (clocksMatch(xs[i], y)) return false;
   return true;
 };
 
@@ -377,6 +377,8 @@ const offsetOf = (xs: Series[], xTimes: BigInt64Array[], stamp: bigint): number 
   return cur == null ? 0 : Number(xs[cur.series].glOffset);
 };
 
+const EMPTY: readonly Series[] = [];
+
 /**
  * Hold pairs the samples of y with the samples of x by time when no series of x is on
  * the clock of a series of y. Each y sample takes x's last value at or before its
@@ -386,11 +388,14 @@ const offsetOf = (xs: Series[], xTimes: BigInt64Array[], stamp: bigint): number 
  * median, x holds with no limit. A y sample before x's first sample, or past the limit,
  * takes NaN, so it draws no point.
  *
- * Hold keeps each series it builds until its y series leaves the line's data, and owns
- * their GPU buffers. Call release when the line stops drawing.
+ * Hold keeps each series it builds, and each time series of y that stamps gives as x,
+ * until its y series leaves the line's data, and owns their GPU buffers. Call release
+ * when the line stops drawing.
  */
 export class Hold {
   private helds = new Map<Series, Held>();
+  // The time series of y that the last call to stamps gave as x.
+  private stamped = EMPTY;
 
   /**
    * @param x - the x series of the line.
@@ -400,6 +405,7 @@ export class Hold {
    * @returns the x series that pair with the series of y by alignment: those of x on a
    * clock of y, and held series for each y series that no x series pairs with. It
    * returns x when every y series has a series of x to pair with, or a time is unknown.
+   * @throws {Error} if a y series holds x, and x has a variable length data type.
    */
   x(
     x: MultiSeries,
@@ -407,6 +413,7 @@ export class Hold {
     y: MultiSeries,
     yTime: MultiSeries | undefined,
   ): MultiSeries {
+    this.keep(EMPTY);
     const xs = x.series;
     const ys = y.series;
     let anyHolds = false;
@@ -419,7 +426,7 @@ export class Hold {
       return x;
     }
     const helds = new Map<Series, Held>();
-    const out = xs.filter((s) => ys.some((t) => clocksPair(s, t)));
+    const out = xs.filter((s) => ys.some((t) => clocksMatch(s, t)));
     ys.forEach((s, i) => {
       const time = yTime.series[i];
       if (!holds(xs, s) || s.length === 0) return;
@@ -435,36 +442,48 @@ export class Hold {
     return new MultiSeries(out);
   }
 
-  /** Releases every series that the hold built. */
+  /**
+   * @param x - the x series of a line whose x is a time, so its value at a stamp is the
+   * stamp.
+   * @param y - the y series of the line.
+   * @param yTime - the time of each series of y, or undefined when unknown.
+   * @returns the x series that pair with the series of y by alignment: those of x on a
+   * clock of y, and the time of each other y series. It returns x when every y series
+   * has a series of x to pair with, or the time of y is unknown.
+   */
+  stamps(x: MultiSeries, y: MultiSeries, yTime: MultiSeries | undefined): MultiSeries {
+    const xs = x.series;
+    const ys = y.series;
+    if (yTime == null || !ys.some((s) => holds(xs, s))) {
+      this.release();
+      return x;
+    }
+    this.releaseHelds();
+    const out = xs.filter((s) => ys.some((t) => clocksMatch(s, t)));
+    const times = ys.flatMap((s, i) => (holds(xs, s) ? [yTime.series[i]] : []));
+    this.keep(times);
+    return new MultiSeries([...out, ...times]);
+  }
+
+  /** Releases every series that the hold built or kept. */
   release(): void {
+    this.releaseHelds();
+    this.keep(EMPTY);
+  }
+
+  private releaseHelds(): void {
     this.helds.forEach((h) => h.release());
     this.helds.clear();
   }
-}
 
-/**
- * @param x - the x series of a line whose x is a time, so its value at a stamp is the
- * stamp.
- * @param y - the y series of the line.
- * @param yTime - the time of each series of y, or undefined when unknown.
- * @returns the x series that pair with the series of y by alignment: those of x on a
- * clock of y, and the time of each other y series. It returns x when every y series has
- * a series of x to pair with, or the time of y is unknown.
- */
-export const stamps = (
-  x: MultiSeries,
-  y: MultiSeries,
-  yTime: MultiSeries | undefined,
-): MultiSeries => {
-  const xs = x.series;
-  const ys = y.series;
-  if (yTime == null || !ys.some((s) => holds(xs, s))) return x;
-  const out = xs.filter((s) => ys.some((t) => clocksPair(s, t)));
-  ys.forEach((s, i) => {
-    if (holds(xs, s)) out.push(yTime.series[i]);
-  });
-  return new MultiSeries(out);
-};
+  // Acquires times, then releases the time series that stamps gave before.
+  private keep(times: readonly Series[]): void {
+    if (times === this.stamped) return;
+    times.forEach((s) => s.acquire());
+    this.stamped.forEach((s) => s.release());
+    this.stamped = times;
+  }
+}
 
 // Returns the held values of y's samples [start, end), relative to offset.
 const compute = (

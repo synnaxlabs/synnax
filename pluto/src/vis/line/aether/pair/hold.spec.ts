@@ -490,42 +490,68 @@ describe("Hold", () => {
       expect(second.map((s) => s.refCount)).toEqual([0, 0]);
     });
   });
-});
 
-describe("stamps", () => {
-  const X = new MultiSeries([stamps([1, 2], X_CLOCK)]);
+  describe("stamps", () => {
+    const X = new MultiSeries([stamps([1, 2], X_CLOCK)]);
 
-  it("should give each y series on another clock its own time", () => {
-    const ys = multi(
-      [
+    it("should give each y series on another clock its own time", () => {
+      const ys = multi(
         [
-          [0, 0, 0],
-          [0.5, 1, 1.5],
+          [
+            [0, 0, 0],
+            [0.5, 1, 1.5],
+          ],
         ],
-      ],
-      Y_CLOCK,
-    );
-    const out = pair.stamps(X, ys.series, ys.time);
-    expect(out.series).toHaveLength(1);
-    expect(out.series[0]).toBe(ys.time.series[0]);
-  });
+        Y_CLOCK,
+      );
+      const out = new pair.Hold().stamps(X, ys.series, ys.time);
+      expect(out.series).toHaveLength(1);
+      expect(out.series[0]).toBe(ys.time.series[0]);
+    });
 
-  it("should keep the x series on the clock of another y series", () => {
-    const y = new MultiSeries([values([0], X_CLOCK), values([0], Y_CLOCK)]);
-    const yTime = new MultiSeries([stamps([1], X_CLOCK), stamps([1], Y_CLOCK)]);
-    const out = pair.stamps(X, y, yTime);
-    expect(out.series).toHaveLength(2);
-    expect(out.series[0]).toBe(X.series[0]);
-    expect(out.series[1]).toBe(yTime.series[1]);
-  });
+    it("should keep the x series on the clock of another y series", () => {
+      const y = new MultiSeries([values([0], X_CLOCK), values([0], Y_CLOCK)]);
+      const yTime = new MultiSeries([stamps([1], X_CLOCK), stamps([1], Y_CLOCK)]);
+      const out = new pair.Hold().stamps(X, y, yTime);
+      expect(out.series).toHaveLength(2);
+      expect(out.series[0]).toBe(X.series[0]);
+      expect(out.series[1]).toBe(yTime.series[1]);
+    });
 
-  it("should return x when every y series is on a clock of x", () => {
-    const ys = multi([[[0], [1]]], X_CLOCK);
-    expect(pair.stamps(X, ys.series, ys.time)).toBe(X);
-  });
+    it("should return x when every y series is on a clock of x", () => {
+      const ys = multi([[[0], [1]]], X_CLOCK);
+      expect(new pair.Hold().stamps(X, ys.series, ys.time)).toBe(X);
+    });
 
-  it("should return x while the time of y is unknown", () => {
-    const ys = multi([[[0], [1]]], Y_CLOCK);
-    expect(pair.stamps(X, ys.series, undefined)).toBe(X);
+    it("should return x while the time of y is unknown", () => {
+      const ys = multi([[[0], [1]]], Y_CLOCK);
+      expect(new pair.Hold().stamps(X, ys.series, undefined)).toBe(X);
+    });
+
+    it("should keep each time it gives until it leaves y, and on release", () => {
+      const a = multi([[[0], [1]]], Y_CLOCK);
+      const b = multi([[[0], [2]]], Y_CLOCK);
+      const hold = new pair.Hold();
+      hold.stamps(X, a.series, a.time);
+      expect(a.time.series[0].refCount).toEqual(1);
+      hold.stamps(X, b.series, b.time);
+      expect(a.time.series[0].refCount).toEqual(0);
+      expect(b.time.series[0].refCount).toEqual(1);
+      hold.release();
+      expect(b.time.series[0].refCount).toEqual(0);
+    });
+
+    it("should release the series that x built when x becomes a time", () => {
+      const xs = multi([[[10], [1]]], X_CLOCK);
+      const ys = multi([[[0], [1]]], Y_CLOCK);
+      const hold = new pair.Hold();
+      const built = hold.x(xs.series, xs.time, ys.series, ys.time).series;
+      expect(built.map((s) => s.refCount)).toEqual([1]);
+      hold.stamps(xs.time, ys.series, ys.time);
+      expect(built.map((s) => s.refCount)).toEqual([0]);
+      expect(ys.time.series[0].refCount).toEqual(1);
+      hold.x(xs.series, xs.time, ys.series, ys.time);
+      expect(ys.time.series[0].refCount).toEqual(0);
+    });
   });
 });

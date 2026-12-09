@@ -100,7 +100,7 @@ const isLoading = ({ status }: Result): boolean => status.variant === "loading";
 // index or the time of y, so its value at a stamp is the stamp, and it still ascends.
 const pairedX = (hold: pair.Hold, x: Result, y: Result): MultiSeries =>
   x.sorted === true
-    ? pair.stamps(x.data[1], y.data[1], y.time)
+    ? hold.stamps(x.data[1], y.data[1], y.time)
     : hold.x(x.data[1], x.time, y.data[1], y.time);
 
 type LoadingState = "none" | "loading" | "fetching";
