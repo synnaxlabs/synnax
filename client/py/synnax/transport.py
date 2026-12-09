@@ -9,9 +9,10 @@
 
 import functools
 import ssl
+import time
 import warnings
-from collections.abc import Sequence
-from typing import Any
+from collections.abc import Callable, Sequence
+from typing import Any, override
 
 import truststore
 from pydantic import BaseModel, SerializeAsAny
@@ -26,9 +27,11 @@ from freighter import (
     Empty,
     FileTransport,
     HTTPClient,
+    Interrupted,
     KeepAlive,
     Middleware,
     Next,
+    Timeout as FreighterTimeout,
     UnaryClient,
     Unreachable,
     WebsocketClient,
@@ -87,6 +90,48 @@ def _unreachable_middleware(url: URL) -> Middleware:
     return middleware
 
 
+# How the unary client backs off between the retries of a replayable request.
+_REPLAY_BASE_INTERVAL = TimeSpan.MILLISECOND * 100
+_REPLAY_SCALE = 2
+
+
+class _ReplayingUnaryClient(UnaryClient):
+    """Sends a request again after a transport error when replayable allows its target,
+    up to max_retries times, on a doubling backoff that sleep waits out."""
+
+    def __init__(
+        self,
+        base: UnaryClient,
+        replayable: Callable[[str], bool],
+        max_retries: int,
+        sleep: Callable[[float], None],
+    ) -> None:
+        self._base = base
+        self._replayable = replayable
+        self._max_retries = max_retries
+        self._sleep = sleep
+
+    @override
+    def use(self, *middleware: Middleware) -> None:
+        self._base.use(*middleware)
+
+    @override
+    def send[RQ: BaseModel, RS: BaseModel](
+        self, target: str, req: RQ, res_t: type[RS]
+    ) -> RS:
+        interval = _REPLAY_BASE_INTERVAL
+        retries = 0
+        while True:
+            try:
+                return self._base.send(target, req, res_t)
+            except (Unreachable, FreighterTimeout, Interrupted):
+                if retries == self._max_retries or not self._replayable(target):
+                    raise
+            retries += 1
+            self._sleep(interval.seconds)
+            interval = TimeSpan(interval * _REPLAY_SCALE)
+
+
 class Transport:
     url: URL
     stream: WebsocketClient
@@ -108,6 +153,8 @@ class Transport:
         max_retries: int = 3,
         ca_cert: str | None = None,
         openssl_version: tuple[int, ...] = ssl.OPENSSL_VERSION_INFO,
+        replayable: Callable[[str], bool] = lambda _: False,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         """
         :param registry: Decodes the errors that the Core returns.
@@ -127,6 +174,10 @@ class Transport:
             number is seconds.
         :param ca_cert: The path to a PEM file of CA certificates that sign the Core's
             certificate.
+        :param replayable: Reports whether a unary request to a target is safe to send
+            again after the Core may have received it. The unary client then retries
+            it up to max_retries times. Defaults to allowing none.
+        :param sleep: Waits out the backoff between those retries, in seconds.
         :param openssl_version: The version of the OpenSSL that Python links. When
             secure is True and the version is before 3.5, the client warns once per
             process with a PostQuantumTLSWarning, because it cannot use post-quantum
@@ -188,9 +239,11 @@ class Transport:
             registry=registry,
             ssl_context=ssl_context,
             timeout=Timeout(connect=open_timeout.seconds, read=read_timeout.seconds),
-            retries=Retry(total=max_retries),
+            # urllib3 sends a POST again after an SSL or proxy failure, which can
+            # come after the Core received the request.
+            retries=Retry(total=max_retries, other=0),
         )
-        self.unary = http
+        self.unary = _ReplayingUnaryClient(http, replayable, max_retries, sleep)
         self.file_transport = http
         self.unary.use(_unreachable_middleware(url))
         self.use(instrumentation_middleware(instrumentation))

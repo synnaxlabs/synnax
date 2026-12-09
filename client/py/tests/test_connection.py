@@ -21,7 +21,13 @@ from pydantic import BaseModel
 import synnax as sy
 from freighter.exceptions import Unreachable
 from freighter.mock import MockUnaryClient
-from synnax.connection import Checker, State, _CheckResponse, _versions_compatible
+from synnax.connection import (
+    Checker,
+    Replayable,
+    State,
+    _CheckResponse,
+    _versions_compatible,
+)
 from synnax.license import State as LicenseState
 from x.telem import TimeSpan, Timestamp
 
@@ -327,3 +333,128 @@ class TestClientShutdown:
         client.close()
         client.close()
         assert not client.connectivity._thread.is_alive()
+
+
+_KEY = {"Idempotency-Key": '"8e03978e-40d5-43e8-bc93-6e0a2d1b6d4b"'}
+
+
+class TestReplayable:
+    """The routes that a client can safely send again after a transport error."""
+
+    def test_allows_none_before_a_check(self) -> None:
+        """Should allow no request before the first answered check."""
+        assert not Replayable().allows("/label/retrieve")
+
+    def test_allows_none_from_an_old_core(self) -> None:
+        """Should allow no request when the Core leaves out the routes."""
+        checker = Checker(client=MockUnaryClient(responses=[_make_response()]))
+        assert not checker.replayable.allows("/label/retrieve")
+        assert not checker.replayable.allows("/label/create", _KEY)
+        checker.stop()
+
+    def test_parses_the_routes(self) -> None:
+        """Should read the routes of a check response."""
+        res = _CheckResponse.model_validate(
+            {
+                "cluster_key": "test-cluster",
+                "replayable_routes": [
+                    {"path": "/label/create", "keyed": True},
+                    {"path": "/label/retrieve", "keyed": False},
+                ],
+                "replayable_hash": "0123456789abcdef",
+            }
+        )
+        checker = Checker(client=MockUnaryClient(responses=[res]))
+        assert checker.replayable.allows("/label/retrieve")
+        assert not checker.replayable.allows("/label/create")
+        assert checker.replayable.allows("/label/create", _KEY)
+        assert checker.replayable.allows(
+            "/label/create", {"idempotency-key": _KEY["Idempotency-Key"]}
+        )
+        checker.stop()
+
+    @staticmethod
+    def _answer(
+        route_hash: str | None, *paths: str, listed: bool = True
+    ) -> _CheckResponse:
+        routes = [{"path": p, "keyed": False} for p in paths] if listed else None
+        return _CheckResponse.model_validate(
+            {
+                "cluster_key": "test-cluster",
+                "replayable_routes": routes,
+                "replayable_hash": route_hash,
+            }
+        )
+
+    def test_keeps_the_routes_on_a_hit(self) -> None:
+        """Should send the hash it holds and keep its routes when the Core leaves
+        them out."""
+        base = MockUnaryClient(
+            responses=[
+                self._answer("a" * 16, "/label/retrieve"),
+                self._answer("a" * 16, listed=False),
+            ]
+        )
+        checker = Checker(client=base)
+        checker.check()
+        assert [r.replayable_hash for r in base.requests] == ["", "a" * 16]
+        assert checker.replayable.allows("/label/retrieve")
+        checker.stop()
+
+    def test_takes_the_routes_on_a_miss(self) -> None:
+        """Should take the routes of a Core whose hash differs."""
+        base = MockUnaryClient(
+            responses=[
+                self._answer("a" * 16, "/label/retrieve"),
+                self._answer("b" * 16, "/label/delete"),
+            ]
+        )
+        checker = Checker(client=base)
+        checker.check()
+        assert checker.replayable.allows("/label/delete")
+        assert not checker.replayable.allows("/label/retrieve")
+        checker.stop()
+
+    def test_drops_the_routes_without_a_hash(self) -> None:
+        """Should drop its routes when a Core sends no hash."""
+        base = MockUnaryClient(
+            responses=[
+                self._answer("a" * 16, "/label/retrieve"),
+                self._answer(None, listed=False),
+            ]
+        )
+        checker = Checker(client=base)
+        checker.check()
+        assert not checker.replayable.allows("/label/retrieve")
+        checker.stop()
+
+    def test_old_client_parses_a_new_response(self) -> None:
+        """Should parse a new check response with the schema from before the
+        routes."""
+
+        class OldCheckResponse(BaseModel):
+            cluster_key: str = ""
+            node_version: str = ""
+            node_time: Timestamp = Timestamp(0)
+            license: LicenseState = "ok"
+
+        res = OldCheckResponse.model_validate(
+            {
+                "cluster_key": "test-cluster",
+                "license": "ok",
+                "replayable_routes": [{"path": "/label/create", "keyed": True}],
+                "replayable_hash": "0123456789abcdef",
+            }
+        )
+        assert res.cluster_key == "test-cluster"
+
+    def test_follows_the_core(self, client: sy.Synnax) -> None:
+        """Should allow the reads and keyed creates that the Core lists."""
+        replayable = client.connectivity.replayable
+        client.connectivity.check()
+        assert replayable.allows("/label/retrieve")
+        assert replayable.allows("/channel/retrieve")
+        assert not replayable.allows("/label/create")
+        assert replayable.allows("/label/create", _KEY)
+        assert not replayable.allows("/label/delete", _KEY)
+        assert not replayable.allows("/connectivity/check")
