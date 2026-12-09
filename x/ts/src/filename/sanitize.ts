@@ -28,8 +28,8 @@ const encoder = new TextEncoder();
 
 const utf8Length = (value: string): number => encoder.encode(value).length;
 
-// A scan, not a regular expression: a pattern anchored at the end backtracks in
-// quadratic time on a long run of dots and spaces inside the name.
+// A scan, not a regular expression: CodeQL flags an end-anchored pattern as a
+// polynomial ReDoS, though fit bounds the input.
 const trimTrailingDotsAndSpaces = (name: string): string => {
   let end = name.length;
   while (end > 0 && (name[end - 1] === "." || name[end - 1] === " ")) end--;

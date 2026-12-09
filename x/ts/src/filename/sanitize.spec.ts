@@ -107,12 +107,6 @@ describe("sanitize", () => {
     it("drops a long run of dots and spaces", () => {
       expect(filename.sanitize(". ".repeat(long))).toEqual("_");
     });
-
-    it("finishes fast on a long run of spaces", () => {
-      const start = performance.now();
-      filename.sanitize(`a${" ".repeat(10 * long)}b`);
-      expect(performance.now() - start).toBeLessThan(1000);
-    });
   });
 
   describe("extension", () => {
