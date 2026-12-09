@@ -912,6 +912,62 @@ var _ = Describe("C++ PB Plugin", func() {
 					To(Equal(2))
 			})
 
+			It("Should guard an optional map field", func() {
+				source := `
+					@cpp output "client/cpp/types"
+					@pb output "core/pkg/service/types/pb"
+
+					Pair struct {
+						value uint32
+					}
+
+					Ports = map<string, uint32>
+
+					Channels struct {
+						read    map<uint32, string>?
+						pairs   map<uint8, Pair>?
+						aliased Ports?
+					}
+				`
+				resp := MustGenerate(source, "types", loader, pbPlugin)
+				ExpectContent(resp, "proto.gen.h").
+					ToContain(
+						"if (this->read.has_value()) {",
+						"for (const auto& [k, v] : *this->read) "+
+							"(*pb.mutable_read())[k] = v;",
+						"if (!pb.read().empty()) {",
+						"cpp.read = std::decay_t<decltype(*cpp.read)>{};",
+						"for (const auto& [k, v] : pb.read()) (*cpp.read)[k] = v;",
+						"if (this->pairs.has_value()) {",
+						"for (const auto& [k, v] : *this->pairs) {",
+						"auto [key, key_err] = x::pb::narrow<std::uint8_t>(k);",
+						"(*cpp.pairs)[key] = cpp_v;",
+						"for (const auto& [k, v] : *this->aliased)",
+						"(*cpp.aliased)[k] = v;",
+					).
+					ToNotContain("cpp.read[k]", " : this->read)")
+			})
+
+			It("Should assign a recursive optional map field", func() {
+				source := `
+					@cpp output "client/cpp/types"
+					@pb output "core/pkg/service/types/pb"
+
+					Node struct {
+						children map<string, Node>?
+					}
+				`
+				resp := MustGenerate(source, "types", loader, pbPlugin)
+				ExpectContent(resp, "proto.gen.h").
+					ToContain(
+						"if (!pb.children().empty()) {",
+						"cpp.children = std::decay_t<decltype(*cpp.children)>{};",
+						"(*cpp.children)[k] = cpp_v;",
+						"#include <type_traits>",
+					).
+					ToNotContain("emplace()")
+			})
+
 			It("Should iterate and insert for map fields", func() {
 				source := `
 					@cpp output "client/cpp/types"
@@ -1335,6 +1391,27 @@ var _ = Describe("C++ PB Plugin", func() {
 
 				ExpectContent(resp, "proto.gen.h").
 					ToContain("payload")
+			})
+
+			It("Should translate an optional bytes field only when it is set", func() {
+				source := `
+					@cpp output "client/cpp/types"
+					@pb output "core/pkg/service/types/pb"
+
+					Frame struct {
+						payload bytes?
+					}
+				`
+				resp := MustGenerate(source, "types", loader, pbPlugin)
+
+				ExpectContent(resp, "proto.gen.h").
+					ToContain(
+						"if (this->payload.has_value()) "+
+							"pb.set_payload(this->payload->data(), this->payload->size());",
+						"if (pb.has_payload()) "+
+							"cpp.payload.emplace(pb.payload().begin(), pb.payload().end());",
+					).
+					ToNotContain("this->payload.data()", "cpp.payload.assign(")
 			})
 
 			It(
@@ -2066,6 +2143,32 @@ var _ = Describe("C++ PB Plugin", func() {
 							"pb.set_hash(this->hash.data(), this->hash.size())",
 							"std::copy(pb.hash().begin(), pb.hash().end(), cpp.hash.begin());",
 						)
+				},
+			)
+
+			It(
+				"Should translate an optional fixed-size uint8 array only when it is set",
+				func() {
+					source := `
+					@cpp output "client/cpp/types"
+					@pb output "core/pkg/service/types/pb"
+
+					Hash uint8[32]
+
+					Digest struct {
+						hash Hash?
+					}
+				`
+					resp := MustGenerate(source, "types", loader, pbPlugin)
+
+					ExpectContent(resp, "proto.gen.h").
+						ToContain(
+							"if (this->hash.has_value()) "+
+								"pb.set_hash(this->hash->data(), this->hash->size());",
+							"if (pb.has_hash()) std::copy(pb.hash().begin(), "+
+								"pb.hash().end(), cpp.hash.emplace().begin());",
+						).
+						ToNotContain("this->hash.data()", "cpp.hash.begin()")
 				},
 			)
 		})
