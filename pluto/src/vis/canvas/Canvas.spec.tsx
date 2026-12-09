@@ -14,7 +14,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { StrictMode } from "react";
+import { createRef, StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -167,6 +167,41 @@ describe("Canvas", () => {
       await waitFor(() =>
         expect(renderer.transferFromImageBitmap).toHaveBeenCalledTimes(6),
       );
+    });
+
+    it("should turn on render stats and read them through its ref", async () => {
+      const recorder = canvasTest.record();
+      canvasTest.stubHandoff([
+        canvasTest.createGL().gl,
+        recorder.lower2d,
+        recorder.upper2d,
+      ]);
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(0, 0, 200, 100),
+      );
+      const ref = createRef<Canvas.CanvasRef>();
+      render(<Canvas.Canvas ref={ref} resizeDebounce={0} handoff="bitmap" />, {
+        registry: canvas.REGISTRY,
+      });
+      await waitFor(() =>
+        expect(renderer.transferFromImageBitmap).toHaveBeenCalledTimes(3),
+      );
+      const report = await ref.current?.renderStats({ enabled: true });
+      expect(report?.enabled).toBe(true);
+      expect((await ref.current?.renderStats({ enabled: false }))?.enabled).toBe(false);
+    });
+
+    it("should read no render stats when the worker has no WebGL", async () => {
+      canvasTest.stubHandoff([null]);
+      const ref = createRef<Canvas.CanvasRef>();
+      render(
+        <Canvas.Canvas ref={ref} resizeDebounce={0} handoff="bitmap">
+          <Probe />
+        </Canvas.Canvas>,
+        { registry: canvas.REGISTRY },
+      );
+      expect(await screen.findByText("missing")).toBeDefined();
+      expect(await ref.current?.renderStats({ enabled: true })).toBeNull();
     });
 
     it("should report a missing GPU when the worker has no WebGL", async () => {
