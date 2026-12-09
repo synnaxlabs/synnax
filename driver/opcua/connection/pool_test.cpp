@@ -37,8 +37,6 @@ protected:
         server_cfg.port = this->server->port();
 
         conn_cfg.endpoint = server->endpoint();
-        conn_cfg.security_mode = "None";
-        conn_cfg.security_policy = "None";
     }
 
     void TearDown() override {
@@ -886,8 +884,6 @@ protected:
         server_cfg.port = this->server->port();
 
         conn_cfg.endpoint = server->endpoint();
-        conn_cfg.security_mode = "None";
-        conn_cfg.security_policy = "None";
     }
 
     void TearDown() override {

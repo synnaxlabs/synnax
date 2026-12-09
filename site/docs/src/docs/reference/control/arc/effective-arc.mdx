@@ -81,8 +81,8 @@ value, even when it is false. Use `=>` for every transition. See
 
 A function that writes to a `uint8` command channel must return `u8`. A `bool` result
 does not compile:
-`func bang_bang output type bool does not match channel heater_cmd value type u8`. Use
-`u8(on)` to turn a `bool` into `0` or `1`.
+`type mismatch: func bang_bang output type bool does not match channel heater_cmd value type u8`.
+Use `u8(on)` to turn a `bool` into `0` or `1`.
 
 ### Plot a value before you set a limit
 

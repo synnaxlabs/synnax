@@ -239,6 +239,9 @@ var _ = Describe("Edge task", func() {
 	It("Should release a publish that the broker never answers",
 		func(ctx SpecContext) {
 			stall := newPublishStall(false)
+			// The publish watcher must outlive the stream call below, which ends after
+			// the stall.
+			stall.operationTimeout = 3 * time.Second
 			factory = stall.factory()
 			ch := createVirtual(ctx, telem.Float64T)
 			start(ctx, edgeConfig(dev, edgeTag("temp", ch, "double")))
@@ -254,7 +257,7 @@ var _ = Describe("Edge task", func() {
 				},
 			)
 			Expect(publishWatchers()).To(BeNumerically(">", 0))
-			Eventually(publishWatchers, 15*time.Second).Should(BeZero())
+			Eventually(publishWatchers, 10*time.Second).Should(BeZero())
 		},
 		SpecTimeout(30*time.Second),
 	)
@@ -592,7 +595,7 @@ var _ = Describe("Edge task", func() {
 		It("Should write the commands that it holds when the connection drops",
 			func(ctx SpecContext) {
 				_, cmdData := createIndexed(ctx, telem.Float64T)
-				start(ctx, edgeConfig(dev, commandTag(
+				_, t := start(ctx, edgeConfig(dev, commandTag(
 					createVirtual(ctx, telem.Float64T), cmdData[0],
 				)))
 				values := make([]float64, 16)
@@ -608,6 +611,10 @@ var _ = Describe("Edge task", func() {
 				broker.stop()
 				Eventually(func() telem.Series { return stored(ctx, cmdData[0]) }).
 					Should(MatchSeriesData(telem.NewSeriesV(values...)))
+				// A stop that comes before the task sees the drop publishes an NDEATH
+				// on the dropped connection, which can hold the stop for the write
+				// timeout of the client.
+				expectStatus(ctx, t, status.VariantWarning, "broker is not connected")
 			},
 		)
 

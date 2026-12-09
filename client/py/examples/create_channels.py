@@ -25,6 +25,7 @@ time_channel = client.channels.create(
     name="create_channels_time",
     data_type=sy.DataType.TIMESTAMP,
     is_index=True,
+    retrieve_if_name_exists=True,
 )
 
 # Create data channels to store our data. Since we did not call client.channels.create
@@ -42,4 +43,4 @@ data_channels = [
 # Notice how we reassign the result of the create call to the data_channels variable.
 # This means that all of the channels will have the correct key given to the channel by
 # the server.
-data_channels = client.channels.create(data_channels)
+data_channels = client.channels.create(data_channels, retrieve_if_name_exists=True)

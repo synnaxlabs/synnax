@@ -29,6 +29,7 @@ import { Serial } from "@/feature/serial";
 import { Table } from "@/feature/table";
 import { Task } from "@/feature/task";
 import { TCP } from "@/feature/tcp";
+import { UDP } from "@/feature/udp";
 import { FLAGS } from "@/flags";
 import { Session } from "@/session";
 
@@ -39,12 +40,12 @@ const useLabJackDeviceLinks = FLAGS.typedLabJackDevices
   : useNoLinks;
 const useTypedHTTPLinks = () => ({ http_server: HTTP.Server.useLink() });
 const useHTTPLinks = FLAGS.typedHTTPServers ? useTypedHTTPLinks : useNoLinks;
-const useTypedModbusLinks = () => ({ modbus_server: Modbus.Server.useLink() });
-const useModbusLinks = FLAGS.typedModbusServers ? useTypedModbusLinks : useNoLinks;
 const useTypedSerialLinks = () => ({ serial_port: Serial.Port.useLink() });
 const useSerialLinks = FLAGS.typedSerialPorts ? useTypedSerialLinks : useNoLinks;
 const useTypedTCPLinks = () => ({ tcp_server: TCP.Server.useLink() });
 const useTCPLinks = FLAGS.typedTCPServers ? useTypedTCPLinks : useNoLinks;
+const useTypedUDPLinks = () => ({ udp_socket: UDP.Socket.useLink() });
+const useUDPLinks = FLAGS.typedUDPSockets ? useTypedUDPLinks : useNoLinks;
 
 const DEPS =
   Session.Runtime.ENGINE === "tauri"
@@ -64,7 +65,7 @@ const useLinks = (): void => {
       ...useLabJackDeviceLinks(),
       lineplot: LinePlot.useLink(),
       log: Log.useLink(),
-      ...useModbusLinks(),
+      modbus_server: Modbus.Server.useLink(),
       ni_device: NI.Device.useLink(),
       project: Project.useLink(),
       range: Range.useLink(),
@@ -73,6 +74,7 @@ const useLinks = (): void => {
       table: Table.useLink(),
       task: Task.useLink(),
       ...useTCPLinks(),
+      ...useUDPLinks(),
     },
     DEPS,
   );

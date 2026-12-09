@@ -25,12 +25,10 @@ void signal_handler(const int signal) {
 }
 
 int main(int argc, char *argv[]) {
-    // Set up signal handling for graceful shutdown
     signal(SIGINT, signal_handler);
     signal(SIGTERM, signal_handler);
 
-    // Parse command line arguments for port
-    std::uint16_t port = 4840; // Default OPC UA port
+    std::uint16_t port = 4840;
     if (argc > 1) {
         try {
             port = static_cast<std::uint16_t>(std::stoi(argv[1]));
@@ -43,12 +41,10 @@ int main(int argc, char *argv[]) {
     try {
         std::cout << "Starting OPC UA Mock Server on port " << port << std::endl;
 
-        // Create server configuration with comprehensive test nodes
         auto config = driver::opcua::testutil::ServerConfig::create_default();
         config.host = "";
         config.port = port;
 
-        // Create and start the server
         driver::opcua::testutil::Server server(config);
         server.start();
 
@@ -71,7 +67,6 @@ int main(int argc, char *argv[]) {
 
         std::cout << "\nServer is running. Press Ctrl+C to stop." << std::endl;
 
-        // Keep the main thread alive while the server runs
         while (running) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }

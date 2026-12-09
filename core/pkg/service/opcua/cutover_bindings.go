@@ -23,6 +23,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/versions/legacy"
+	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v3"
 	configlegacy "github.com/synnaxlabs/synnax/pkg/service/task/config/legacy"
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -92,20 +94,22 @@ type slot struct {
 }
 
 // taskNodes returns the node IDs that the channels of the OPC UA read and write tasks
-// bind, by device and slot. It leaves out reads of a structure field.
+// bind, by the server key that the move gives each device, and by slot. It leaves out
+// reads of a structure field.
 func taskNodes(
 	ctx context.Context,
 	tx gorp.Tx,
-) (map[device.Key]map[slot][]string, error) {
+) (map[server.Key]map[slot][]string, error) {
 	reads, writes, err := taskConfigs(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[device.Key]map[slot][]string)
-	add := func(dev device.Key, s slot, node string) {
-		if node == "" {
+	out := make(map[server.Key]map[slot][]string)
+	add := func(srv *server.Key, s slot, node string) {
+		if srv == nil || node == "" {
 			return
 		}
+		dev := *srv
 		if out[dev] == nil {
 			out[dev] = make(map[slot][]string)
 		}
@@ -163,27 +167,43 @@ func taskConfigs(
 			}
 		}
 	}
+	// The stored configs hold legacy device keys until the v3 migrations run, after the
+	// move.
 	var (
-		storedReads  []ReadConfig
-		storedWrites []WriteConfig
+		storedReads  []v2.ReadConfig
+		storedWrites []v2.WriteConfig
 	)
-	if err = gorp.NewRetrieve[uuid.UUID, ReadConfig]().
-		Where(gorp.Match(func(_ gorp.Context, c *ReadConfig) (bool, error) {
+	if err = gorp.NewRetrieve[uuid.UUID, v2.ReadConfig]().
+		Where(gorp.Match(func(_ gorp.Context, c *v2.ReadConfig) (bool, error) {
 			return !snapshots.Contains(c.Key), nil
 		})).
 		Entries(&storedReads).
 		Exec(ctx, tx); err != nil {
 		return nil, nil, err
 	}
-	if err = gorp.NewRetrieve[uuid.UUID, WriteConfig]().
-		Where(gorp.Match(func(_ gorp.Context, c *WriteConfig) (bool, error) {
+	if err = gorp.NewRetrieve[uuid.UUID, v2.WriteConfig]().
+		Where(gorp.Match(func(_ gorp.Context, c *v2.WriteConfig) (bool, error) {
 			return !snapshots.Contains(c.Key), nil
 		})).
 		Entries(&storedWrites).
 		Exec(ctx, tx); err != nil {
 		return nil, nil, err
 	}
-	return append(reads, storedReads...), append(writes, storedWrites...), nil
+	for _, c := range storedReads {
+		next, err := v3.MigrateReadConfig(ctx, c)
+		if err != nil {
+			return nil, nil, err
+		}
+		reads = append(reads, next)
+	}
+	for _, c := range storedWrites {
+		next, err := v3.MigrateWriteConfig(ctx, c)
+		if err != nil {
+			return nil, nil, err
+		}
+		writes = append(writes, next)
+	}
+	return reads, writes, nil
 }
 
 func decodeLegacy[E any](
@@ -249,7 +269,7 @@ func (m move) bind(
 	p legacyProperties,
 	key server.Key,
 ) error {
-	bindings := legacyBindings(p, m.nodes[d.Key])
+	bindings := legacyBindings(p, m.nodes[device.TypedKey(d.Key)])
 	indexes, err := m.indexes(ctx, bindings)
 	if err != nil {
 		return err

@@ -32,7 +32,7 @@ import (
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/control"
@@ -83,7 +83,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
 	dist = node.Layer
 	db = node.DB
-	svc = svctestutil.StartLayer(ctx, node, service.LayerConfig{
+	svc = layer.Start(ctx, node, service.LayerConfig{
 		Storage: store,
 		RootCredentials: auth.Credentials{
 			Username: rootUsername,

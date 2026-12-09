@@ -16,7 +16,8 @@
 #include "absl/log/log_sink_registry.h"
 #include "gtest/gtest.h"
 
-#include "client/cpp/synnax.h"
+#include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -106,8 +107,6 @@ TEST(ConnectionTest, testBasicConn) {
 
     Config cfg;
     cfg.endpoint = server.endpoint();
-    cfg.security_mode = "None";
-    cfg.security_policy = "None";
 
     auto client = ASSERT_NIL_P(connect(cfg, {}, "opc"));
     ASSERT_NE(client, nullptr);
@@ -128,8 +127,6 @@ TEST(ConnectionTest, testLogFormatsUAString) {
 
     Config cfg;
     cfg.endpoint = server.endpoint();
-    cfg.security_mode = "None";
-    cfg.security_policy = "None";
 
     CaptureSink logs;
     auto client = ASSERT_NIL_P(connect(cfg, {}, "test"));
@@ -145,8 +142,6 @@ TEST(ConnectionTest, testLogFormatsUAString) {
 TEST(ConnectionTest, connectionRefused) {
     Config cfg;
     cfg.endpoint = "opc.tcp://localhost:9999";
-    cfg.security_mode = "None";
-    cfg.security_policy = "None";
 
     ASSERT_OCCURRED_AS_P(connect(cfg, {}, "test"), opcua::errors::UNREACHABLE);
 }
@@ -155,8 +150,6 @@ TEST(ConnectionTest, connectionRefused) {
 TEST(ConnectionTest, invalidEndpointFormat) {
     Config cfg;
     cfg.endpoint = "not-a-valid-endpoint";
-    cfg.security_mode = "None";
-    cfg.security_policy = "None";
 
     ASSERT_OCCURRED_AS_P(connect(cfg, {}, "test"), opcua::errors::INVALID_ENDPOINT);
 }
@@ -165,8 +158,6 @@ TEST(ConnectionTest, invalidEndpointFormat) {
 TEST(ConnectionTest, emptyEndpoint) {
     Config cfg;
     cfg.endpoint = "";
-    cfg.security_mode = "None";
-    cfg.security_policy = "None";
 
     ASSERT_OCCURRED_AS_P(connect(cfg, {}, "test"), opcua::errors::INVALID_ENDPOINT);
 }
@@ -175,8 +166,6 @@ TEST(ConnectionTest, emptyEndpoint) {
 TEST(ConnectionTest, invalidHostname) {
     Config cfg;
     cfg.endpoint = "opc.tcp://nonexistent.invalid.hostname:4840";
-    cfg.security_mode = "None";
-    cfg.security_policy = "None";
 
     ASSERT_OCCURRED_AS_P(connect(cfg, {}, "test"), opcua::errors::UNREACHABLE);
 }
@@ -190,8 +179,6 @@ TEST(ConnectionTest, disconnectAndReconnect) {
 
     Config cfg;
     cfg.endpoint = server.endpoint();
-    cfg.security_mode = "None";
-    cfg.security_policy = "None";
 
     auto client = ASSERT_NIL_P(connect(cfg, {}, "test"));
 
@@ -222,8 +209,6 @@ TEST(ConnectionTest, serverStopDuringConnection) {
 
     Config cfg;
     cfg.endpoint = server->endpoint();
-    cfg.security_mode = "None";
-    cfg.security_policy = "None";
 
     auto client = ASSERT_NIL_P(connect(cfg, {}, "test"));
 
@@ -258,8 +243,6 @@ TEST(ConnectionTest, connectionAfterServerRestart) {
 
     Config cfg;
     cfg.endpoint = server->endpoint();
-    cfg.security_mode = "None";
-    cfg.security_policy = "None";
 
     auto client1 = ASSERT_NIL_P(connect(cfg, {}, "test"));
 
@@ -285,8 +268,6 @@ TEST(ConnectionTest, readAfterDisconnect) {
 
     Config cfg;
     cfg.endpoint = server.endpoint();
-    cfg.security_mode = "None";
-    cfg.security_policy = "None";
 
     auto client = ASSERT_NIL_P(connect(cfg, {}, "test"));
 
@@ -311,8 +292,6 @@ TEST(ConnectionTest, multipleDisconnects) {
 
     Config cfg;
     cfg.endpoint = server.endpoint();
-    cfg.security_mode = "None";
-    cfg.security_policy = "None";
 
     auto client = ASSERT_NIL_P(connect(cfg, {}, "test"));
 
@@ -334,8 +313,6 @@ TEST(ConnectionTest, usernamePasswordWithoutEncryption) {
 
     Config cfg;
     cfg.endpoint = server.endpoint();
-    cfg.security_mode = "None";
-    cfg.security_policy = "None";
     cfg.username = "any_user";
     cfg.password = "any_password";
 
@@ -355,8 +332,6 @@ TEST(ConnectionTest, emptyUsernameWithPassword) {
 
     Config cfg;
     cfg.endpoint = server.endpoint();
-    cfg.security_mode = "None";
-    cfg.security_policy = "None";
     cfg.username = "";
     cfg.password = "password";
 
@@ -376,8 +351,6 @@ TEST(ConnectionTest, usernameWithEmptyPassword) {
 
     Config cfg;
     cfg.endpoint = server.endpoint();
-    cfg.security_mode = "None";
-    cfg.security_policy = "None";
     cfg.username = "username";
     cfg.password = "";
 
@@ -395,8 +368,6 @@ TEST(ConnectionTest, DefaultClientTimeout) {
 
     Config cfg;
     cfg.endpoint = server.endpoint();
-    cfg.security_mode = "None";
-    cfg.security_policy = "None";
     cfg.client_timeout_ms = 0;
 
     auto client = ASSERT_NIL_P(connect(cfg, {}, "test"));
@@ -415,8 +386,6 @@ TEST(ConnectionTest, CustomClientTimeout) {
 
     Config cfg;
     cfg.endpoint = server.endpoint();
-    cfg.security_mode = "None";
-    cfg.security_policy = "None";
     cfg.client_timeout_ms = 15000;
 
     auto client = ASSERT_NIL_P(connect(cfg, {}, "test"));
@@ -436,8 +405,6 @@ TEST(ConnectionTest, DefaultSessionAndChannelTimeouts) {
 
     Config cfg;
     cfg.endpoint = server.endpoint();
-    cfg.security_mode = "None";
-    cfg.security_policy = "None";
     cfg.secure_channel_lifetime_ms = 0;
     cfg.session_timeout_ms = 0;
 
@@ -458,8 +425,6 @@ TEST(ConnectionTest, CustomSessionAndChannelTimeouts) {
 
     Config cfg;
     cfg.endpoint = server.endpoint();
-    cfg.security_mode = "None";
-    cfg.security_policy = "None";
     cfg.secure_channel_lifetime_ms = 30000;
     cfg.session_timeout_ms = 60000;
 

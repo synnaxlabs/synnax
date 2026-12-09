@@ -51,10 +51,8 @@ std::shared_ptr<::driver::pipeline::testutil::StreamerFactory> failing_core_fact
     }
 ) {
     return std::make_shared<::driver::pipeline::testutil::StreamerFactory>(
-        std::move(open_errors),
-        std::make_shared<std::vector<::driver::pipeline::testutil::StreamerConfig>>(
-            std::move(configs)
-        )
+        std::move(configs),
+        std::move(open_errors)
     );
 }
 
@@ -368,12 +366,9 @@ TEST(StreamerTest, InjectsExcludeGroupsFromSubjectGroup) {
     server_frame.emplace(1, x::telem::Series(static_cast<float>(99.0)));
     reads->push_back(std::move(server_frame));
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::StreamerFactory>(
-        std::vector<x::errors::Error>{},
-        std::make_shared<std::vector<::driver::pipeline::testutil::StreamerConfig>>(
-            std::vector{
-                ::driver::pipeline::testutil::StreamerConfig{reads, {}, x::errors::NIL}
-            }
-        )
+        std::vector{
+            ::driver::pipeline::testutil::StreamerConfig{reads, {}, x::errors::NIL}
+        }
     );
     StreamerFactory factory(mock_factory, bus, grouped_subject, TEST_BREAKER);
     auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}, nullptr));
@@ -391,12 +386,9 @@ TEST(StreamerTest, DoesNotInjectExcludeGroupsWhenGroupIsZero) {
     server_frame.emplace(1, x::telem::Series(static_cast<float>(99.0)));
     reads->push_back(std::move(server_frame));
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::StreamerFactory>(
-        std::vector<x::errors::Error>{},
-        std::make_shared<std::vector<::driver::pipeline::testutil::StreamerConfig>>(
-            std::vector{
-                ::driver::pipeline::testutil::StreamerConfig{reads, {}, x::errors::NIL}
-            }
-        )
+        std::vector{
+            ::driver::pipeline::testutil::StreamerConfig{reads, {}, x::errors::NIL}
+        }
     );
     StreamerFactory factory(mock_factory, bus, no_group_subject, TEST_BREAKER);
     auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}, nullptr));
@@ -417,14 +409,11 @@ TEST(StreamerTest, NonOutageReadErrorEndsRead) {
     read_errors->push_back(x::errors::NIL);
     read_errors->push_back(x::errors::VALIDATION);
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::StreamerFactory>(
-        std::vector<x::errors::Error>{},
-        std::make_shared<std::vector<::driver::pipeline::testutil::StreamerConfig>>(
-            std::vector{::driver::pipeline::testutil::StreamerConfig{
-                reads,
-                read_errors,
-                x::errors::NIL
-            }}
-        )
+        std::vector{::driver::pipeline::testutil::StreamerConfig{
+            reads,
+            read_errors,
+            x::errors::NIL
+        }}
     );
     StreamerFactory factory(mock_factory, bus, TEST_SUBJECT, TEST_BREAKER);
     auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}, nullptr));
@@ -526,14 +515,11 @@ TEST(StreamerTest, PropagatesNonOutageCoreErrorThroughClose) {
     auto read_errors = std::make_shared<std::vector<x::errors::Error>>();
     read_errors->push_back(x::errors::VALIDATION);
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::StreamerFactory>(
-        std::vector<x::errors::Error>{},
-        std::make_shared<std::vector<::driver::pipeline::testutil::StreamerConfig>>(
-            std::vector{::driver::pipeline::testutil::StreamerConfig{
-                reads,
-                read_errors,
-                x::errors::NIL
-            }}
-        )
+        std::vector{::driver::pipeline::testutil::StreamerConfig{
+            reads,
+            read_errors,
+            x::errors::NIL
+        }}
     );
     StreamerFactory factory(mock_factory, bus, TEST_SUBJECT, TEST_BREAKER);
     auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}, nullptr));

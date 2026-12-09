@@ -60,7 +60,7 @@ describe("Kafka.Cluster.useConnectModal", () => {
       target: { value: name },
     });
     fireEvent.click(screen.getByText("Add broker"));
-    const hosts = await screen.findAllByPlaceholderText("broker.example.com");
+    const hosts = await screen.findAllByLabelText(/^Host/);
     fireEvent.change(hosts[0], { target: { value: "a.example.com" } });
     fireEvent.change(hosts[1], { target: { value: "b.example.com" } });
     pressSubmit();
@@ -118,7 +118,7 @@ describe("Kafka.Cluster.useConnectModal", () => {
     await openEdit(cluster.key);
     await screen.findByDisplayValue(cluster.name);
     await selectFromDropdown("None", "SCRAM-SHA-512");
-    fireEvent.change(await screen.findByPlaceholderText("username"), {
+    fireEvent.change(await screen.findByLabelText(/^Username/), {
       target: { value: "operator" },
     });
     fireEvent.click(await findDialogTriggerByText("Select a secret"));
@@ -142,7 +142,7 @@ describe("Kafka.Cluster.useConnectModal", () => {
     });
     fireEvent.click(await screen.findByText("Add broker"));
     await waitFor(() => {
-      const hosts = screen.getAllByPlaceholderText("broker.example.com");
+      const hosts = screen.getAllByLabelText(/^Host/);
       expect(document.activeElement).toBe(hosts[1]);
     });
   });
@@ -154,7 +154,7 @@ describe("Kafka.Cluster.useConnectModal", () => {
     });
     fireEvent.click(await screen.findByText("Add broker"));
     fireEvent.click(screen.getByText("Add broker"));
-    const hosts = await screen.findAllByPlaceholderText("broker.example.com");
+    const hosts = await screen.findAllByLabelText(/^Host/);
     fireEvent.change(hosts[2], { target: { value: "c.example.com" } });
     fireEvent.click(screen.getAllByLabelText("Remove broker")[1]);
     await waitFor(() =>
