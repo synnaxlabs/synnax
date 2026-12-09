@@ -25,6 +25,7 @@ import { Tree } from "@/platform/tree";
 
 const useDeleteCluster = Tree.createUseDelete({
   type: "Kafka cluster",
+  icon: "Logo.Kafka",
   useUpdate: Cluster.useDelete,
   convertKey: String,
 });

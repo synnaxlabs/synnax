@@ -58,13 +58,19 @@ func (p *Port) Patch(c patch.Cursor) error {
 		}
 		return p.Line.Patch(c)
 	case "reads":
-		return patch.Defaulted(&p.Reads, c.Next(), func(def *Port) {
-			p.Reads = def.Reads
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&p.Reads, c, func(def *Port) {
+				p.Reads = def.Reads
+			})
+		}
+		return patch.Map(&p.Reads, c)
 	case "writes":
-		return patch.Defaulted(&p.Writes, c.Next(), func(def *Port) {
-			p.Writes = def.Writes
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&p.Writes, c, func(def *Port) {
+				p.Writes = def.Writes
+			})
+		}
+		return patch.Map(&p.Writes, c)
 	case "group":
 		return patch.OptionalValue(&p.Group, c.Next())
 	default:

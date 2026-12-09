@@ -28,6 +28,7 @@ import { Tree } from "@/platform/tree";
 
 const useDeleteBroker = Tree.createUseDelete({
   type: "MQTT broker",
+  icon: "Logo.MQTT",
   useUpdate: Broker.useDelete,
   convertKey: String,
 });

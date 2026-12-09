@@ -534,6 +534,45 @@ var _ = Describe("Channels", func() {
 		Expect(retrieve(ctx, p.Key).Writes).To(Equal(writes))
 	})
 
+	It("Should set one entry of the reads and keep the others", func(ctx SpecContext) {
+		p := createWithChannels(ctx)
+		read := port.ReadChannels{
+			Index:    ch[0],
+			Channels: map[string]channel.Key{"/alt": ch[2]},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Apply(ctx, p.Key, port.NewSetAction(
+				port.SetPayload{Path: []string{"reads", "entry#other"}, Value: read},
+			))
+		})).To(Succeed())
+		Expect(retrieve(ctx, p.Key).Reads).To(Equal(map[string]port.ReadChannels{
+			"entry#message": p.Reads["entry#message"],
+			"entry#other":   read,
+		}))
+	})
+
+	It("Should remove one entry of the writes and keep the others", func(
+		ctx SpecContext,
+	) {
+		p := createWithChannels(ctx)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := svc.NewWriter(tx).Apply(ctx, p.Key, port.NewSetAction(
+				port.SetPayload{
+					Path:  []string{"writes", "target#valve"},
+					Value: port.WriteChannel{Channel: ch[2]},
+				},
+			)); err != nil {
+				return err
+			}
+			return svc.NewWriter(tx).Apply(ctx, p.Key, port.NewRemoveAction(
+				port.RemovePayload{Path: []string{"writes"}, Key: "target#cmd"},
+			))
+		})).To(Succeed())
+		Expect(retrieve(ctx, p.Key).Writes).To(Equal(map[string]port.WriteChannel{
+			"target#valve": {Channel: ch[2]},
+		}))
+	})
+
 	DescribeTable(
 		"Should refuse a path into one entry of the maps",
 		func(

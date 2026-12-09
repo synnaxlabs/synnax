@@ -36,6 +36,9 @@ inline const x::errors::Error ADC_CONVERSION_ERROR = CRITICAL_ERROR.sub("200019"
 inline const x::errors::Error RESOURCE_RESERVED = CRITICAL_ERROR.sub("201105");
 inline const x::errors::Error ROUTING_ERROR = CRITICAL_ERROR.sub("89130");
 inline const x::errors::Error ATTRIBUTE_NOT_SUPPORTED = CRITICAL_ERROR.sub("200197");
+inline const x::errors::Error MISSED_SAMPLE_CLOCK = CRITICAL_ERROR.sub("209802");
+inline const x::errors::Error MISSED_SAMPLE_CLOCKS = CRITICAL_ERROR.sub("201027");
+inline const x::errors::Error WRITE_LATE = CRITICAL_ERROR.sub("209801");
 inline const auto TEMPORARILY_UNREACHABLE = x::errors::Error(
     TEMPORARY_ERROR,
     "The device is temporarily unreachable. The Driver will keep trying to reach it."
