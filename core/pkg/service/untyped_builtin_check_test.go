@@ -22,7 +22,7 @@ import (
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -60,7 +60,7 @@ var _ = Describe("Untyped built-in holders at start", func() {
 					untypedCalc(&cs[1])
 				},
 			)
-			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(layer.Open(ctx, n))
 			expectBuiltin(ctx, n, l, taskCmd)
 			expectBuiltin(ctx, n, l, lineplotSet)
 			Expect(namesOf(ctx, n, stored)).To(Equal(map[channel.Key]string{
@@ -80,7 +80,7 @@ var _ = Describe("Untyped built-in holders at start", func() {
 				[]string{taskCmd, taskCmd + "_2"},
 				func(cs []channelv1.Channel) { untypedCalc(&cs[0]) },
 			)
-			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(layer.Open(ctx, n))
 			expectBuiltin(ctx, n, l, taskCmd)
 			Expect(namesOf(ctx, n, stored)).To(Equal(map[channel.Key]string{
 				stored[0].Key(): taskCmd + "_3",
@@ -92,7 +92,7 @@ var _ = Describe("Untyped built-in holders at start", func() {
 		func(ctx SpecContext, edit func([]channelv1.Channel)) {
 			n := testutil.NewNode(ctx)
 			stored := storeV062(ctx, n, []string{taskCmd}, edit, folder(taskCmd+"_2"))
-			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(layer.Open(ctx, n))
 			expectBuiltin(ctx, n, l, taskCmd)
 			Expect(namesOf(ctx, n, stored)).
 				To(HaveKeyWithValue(stored[0].Key(), taskCmd+"_3"))
@@ -151,7 +151,7 @@ var _ = Describe("Untyped built-in holders at start", func() {
 				},
 				folders...,
 			)
-			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(layer.Open(ctx, n))
 			expectBuiltin(ctx, n, l, taskCmd)
 			Expect(namesOf(ctx, n, stored)).
 				To(HaveKeyWithValue(stored[0].Key(), at.want))
@@ -187,7 +187,7 @@ var _ = Describe("Untyped built-in holders at start", func() {
 				[]string{channelv1.MetricsFolder},
 				func(cs []channelv1.Channel) { untypedCalc(&cs[0]) },
 			)
-			MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			MustOpenContext(layer.Open(ctx, n))
 			Expect(namesOf(ctx, n, stored)).
 				To(HaveKeyWithValue(
 					stored[0].Key(),
@@ -221,7 +221,7 @@ var _ = Describe("Untyped built-in holders at start", func() {
 				Exec(ctx, n.DB)).To(Succeed())
 			return len(statuses)
 		}
-		first := MustSucceed(svctestutil.OpenLayer(ctx, n))
+		first := MustSucceed(layer.Open(ctx, n))
 		expectBuiltin(ctx, n, first, taskCmd)
 		expectBuiltin(ctx, n, first, lineplotSet)
 		Expect(folderName(ctx, n, cmd.Key)).To(Equal(taskCmd + "_2"))
@@ -230,7 +230,7 @@ var _ = Describe("Untyped built-in holders at start", func() {
 			To(SatisfyAll(HaveKey(taskCmd+"_2"), HaveKey(lineplotSet+"_2")))
 		Expect(folderWarnings()).To(Equal(2))
 		Expect(first.Close(ctx)).To(Succeed())
-		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		l := MustOpenContext(layer.Open(ctx, n))
 		expectBuiltin(ctx, n, l, taskCmd)
 		expectBuiltin(ctx, n, l, lineplotSet)
 		Expect(folderName(ctx, n, cmd.Key)).To(Equal(taskCmd + "_2"))
