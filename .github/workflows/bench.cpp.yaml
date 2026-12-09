@@ -223,8 +223,10 @@ jobs:
           read -ra flags <<< "$BAZEL_REMOTE_CACHE_FLAGS"
           flags+=(-c opt --copt=-falign-functions=64 --copt=-falign-loops=64)
           cd head
-          bazel build --jobs=4 "${flags[@]}" //driver/bypass/pipeline:e2e_bench
+          bazel build --jobs=4 "${flags[@]}" //driver/bypass/pipeline:e2e_bench \
+            //freighter/cpp/grpc:reactor_bench
           cp -L bazel-bin/driver/bypass/pipeline/e2e_bench "$RUNNER_TEMP/e2e_bench"
+          cp -L bazel-bin/freighter/cpp/grpc/reactor_bench "$RUNNER_TEMP/reactor_bench"
           bazel shutdown
 
       - name: Run
@@ -247,6 +249,7 @@ jobs:
             done
           done
           kill "$core"
+          taskset -c 2-7 "$RUNNER_TEMP/reactor_bench" "$ROUNDS" | grep '^{' >> "$out"
           {
             echo '```'
             cat "$out"
