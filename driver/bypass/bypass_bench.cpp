@@ -13,12 +13,9 @@
 #include "benchmark/benchmark.h"
 
 #include "x/cpp/bench/latency.h"
-#include "x/cpp/sync/list.h"
 
 #include "driver/bypass/bypass.h"
-#include "driver/bypass/pipeline/writer.h"
 #include "driver/control/state.h"
-#include "driver/pipeline/testutil/pipeline.h"
 
 namespace {
 x::telem::Frame make_frame(const uint32_t num_channels, const size_t samples) {
@@ -39,12 +36,12 @@ struct FrameWorkload {
     }
 };
 
-const FrameWorkload WORKLOADS[] = {
+[[maybe_unused]] const FrameWorkload WORKLOADS[] = {
     {"small_cmd", 10, 1},
     {"medium", 10, 1000},
     {"large_acq", 30, 4000},
 };
-constexpr int NUM_WORKLOADS = 3;
+[[maybe_unused]] constexpr int NUM_WORKLOADS = 3;
 }
 
 namespace {
@@ -90,47 +87,3 @@ static void BM_BusPublish(benchmark::State &state) {
 }
 
 BENCHMARK(BM_BusPublish)->ArgsProduct({{10, 100}, {1, 2, 5}});
-
-// --- End-to-end benchmarks ---
-
-static void BM_EndToEnd(benchmark::State &state) {
-    const auto &w = WORKLOADS[state.range(0)];
-    auto bus = std::make_shared<driver::bypass::Bus>();
-    auto states = std::make_shared<driver::control::States>();
-    x::control::Subject subject{.key = "bench-key", .name = "bench"};
-
-    std::vector<synnax::channel::Key> keys(w.channels);
-    for (uint32_t i = 0; i < w.channels; i++)
-        keys[i] = i + 1;
-
-    auto mock_writes = std::make_shared<x::sync::List<x::telem::Frame>>();
-    auto mock_writer_factory = std::make_shared<
-        driver::pipeline::testutil::WriterFactory>(mock_writes);
-    driver::bypass::pipeline::Writer writer(
-        std::make_unique<driver::bypass::pipeline::Forwarder>(
-            mock_writer_factory,
-            synnax::framer::WriterConfig{.channels = keys}
-        ),
-        bus,
-        states,
-        synnax::framer::WriterConfig{.channels = keys, .subject = subject}
-    );
-
-    auto sub = bus->subscribe(keys);
-
-    auto frame = make_frame(w.channels, w.samples);
-    for (auto _: state) {
-        static_cast<void>(writer.write(frame));
-        x::telem::Frame local;
-        sub->try_pop(local);
-        benchmark::DoNotOptimize(local);
-    }
-
-    mock_writes->clear();
-    state.SetBytesProcessed(
-        static_cast<int64_t>(state.iterations()) * static_cast<int64_t>(w.total_bytes())
-    );
-    state.SetLabel(w.name);
-}
-
-BENCHMARK(BM_EndToEnd)->DenseRange(0, NUM_WORKLOADS - 1);
