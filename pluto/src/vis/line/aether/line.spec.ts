@@ -637,7 +637,7 @@ describe("line", () => {
             });
           });
 
-          it("should share one held x across render, yBounds, and findByXValue", () => {
+          it("should share one held x across the calls of a frame", () => {
             const m = mountXY();
             const x = vi.spyOn(pair.Hold.prototype, "x");
             onTestFinished(() => x.mockRestore());
@@ -645,9 +645,11 @@ describe("line", () => {
             onTestFinished(() => alloc.mockRestore());
             m.line.render(PROPS);
             const built = alloc.mock.calls.length;
+            m.line.xBounds();
             m.line.yBounds({ lower: 0, upper: 100 });
             m.line.findByXValue(PROPS, 20);
-            const [drawn, bounded, found] = x.mock.results.map((r) => r.value);
+            const [drawn, widened, bounded, found] = x.mock.results.map((r) => r.value);
+            expect(widened).toBe(drawn);
             expect(bounded).toBe(drawn);
             expect(found).toBe(drawn);
             expect(alloc).toHaveBeenCalledTimes(built);
@@ -690,6 +692,17 @@ describe("line", () => {
           it("should keep x's bounds when the look-back is past its hold limit", () => {
             const m = mountBack([0, 0.1, 0.2]);
             m.line.render(PROPS);
+            expect(m.line.xBounds().bounds).toEqual({ lower: 10, upper: 30 });
+          });
+
+          it("should narrow x's bounds when a new look-back holds no y sample", () => {
+            const m = mountBack([0, 0.5, 1]);
+            m.line.render(PROPS);
+            expect(m.line.xBounds().bounds).toEqual({ lower: 9, upper: 30 });
+            m.xSource.lookBack = {
+              ...m.xSource.lookBack!,
+              time: stamps([0, 0.1, 0.2], 1),
+            };
             expect(m.line.xBounds().bounds).toEqual({ lower: 10, upper: 30 });
           });
 

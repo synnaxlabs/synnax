@@ -367,8 +367,8 @@ interface InternalState {
   stopListeningYTelem?: destructor.Destructor;
   requestRender: render.Requestor;
   reducer: reduce.Reducer;
-  // render, yBounds, and findByXValue share the hold. A source serves one snapshot at a
-  // time, so the calls of a frame get the series that the first one held.
+  // xBounds, render, yBounds, and findByXValue share the hold. A source serves one
+  // snapshot at a time, so the calls of a frame get the series that the first one held.
   hold: pair.Hold;
   // zoom is the log2 span of the last bounds drawn, and settleTimer runs until that
   // zoom has held for ZOOM_SETTLE.
@@ -475,11 +475,16 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     return this.internal.hold.holding ? { ...props, lookBack: pair.LOOK_BACK } : props;
   }
 
+  /**
+   * @returns the bounds of x's samples, widened to the look-back values that y's
+   * samples hold.
+   */
   xBounds(): DataBounds {
     const { xTelem, yTelem, hold } = this.internal;
     const x = xTelem.value(this.xProps({}));
     let b = x.data[0];
     if (hold.holding) {
+      // widen reads the hold's last call, so the hold takes this frame's data first.
       pairedX(hold, x, yTelem.value());
       b = hold.widen(b);
     }
