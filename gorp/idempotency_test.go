@@ -56,6 +56,7 @@ var _ = Describe("Idempotency", func() {
 		StartRun(db.Run)
 		entries = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{
 			DB:              db,
+			Name:            "entry",
 			IdempotencyData: true,
 		}))
 		uuids = MustOpen(
