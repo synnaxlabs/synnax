@@ -58,6 +58,16 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// The status keys that watched configs name. A config names its status by a cluster
+// key, so each is a UUID.
+const (
+	stWatch  = "00000000-0000-4000-8000-000000000001"
+	stOther  = "00000000-0000-4000-8000-000000000002"
+	stDetach = "00000000-0000-4000-8000-000000000003"
+	stA      = "00000000-0000-4000-8000-000000000004"
+	stB      = "00000000-0000-4000-8000-000000000005"
+)
+
 const (
 	testType = pagerduty.AlertTaskType
 	// namedType is a task type whose config hook records the task name it receives.
@@ -152,18 +162,18 @@ func newWatchedConfig(
 					OnDelete: gorp.Detach,
 					Kind:     gorp.Use,
 					Targets: func(c *kafka.WriteConfig) []string {
-						if c.Device == "" {
+						if c.Device == nil {
 							return nil
 						}
-						return []string{c.Device}
+						return []string{c.Device.String()}
 					},
 					Locate: func(c *kafka.WriteConfig, t string) []string {
-						if c.Device != t {
+						if c.Device == nil || c.Device.String() != t {
 							return nil
 						}
 						return []string{"device"}
 					},
-					Detach: func(c *kafka.WriteConfig, _ string) { c.Device = "" },
+					Detach: func(c *kafka.WriteConfig, _ string) { c.Device = nil },
 				},
 			),
 		},
@@ -184,7 +194,7 @@ func (w watchedRefs) status(
 ) (status.Status[any], error) {
 	var st status.Status[any]
 	err := w.stat.NewRetrieve[any]().
-		Where(status.MatchKeys[any](c.Device)).
+		Where(status.MatchKeys[any](c.Device.String())).
 		Entry(&st).
 		Exec(ctx, snap)
 	return st, err
@@ -196,7 +206,7 @@ func (w watchedRefs) hash(
 	c *kafka.WriteConfig,
 	h *content.Hash,
 ) error {
-	if c.Device == "" {
+	if c.Device == nil {
 		return nil
 	}
 	st, err := w.status(ctx, snap, c)
@@ -212,7 +222,7 @@ func (w watchedRefs) check(
 	snap gorp.Snapshot,
 	c *kafka.WriteConfig,
 ) error {
-	if c.Device == "" {
+	if c.Device == nil {
 		return validate.PathedError(
 			validate.Errorf("the device names no status"),
 			"device",
@@ -236,7 +246,7 @@ func (w watchedRefs) detach(
 	snap gorp.Snapshot,
 	c *kafka.WriteConfig,
 ) (bool, error) {
-	if c.Device == "" {
+	if c.Device == nil {
 		return false, nil
 	}
 	st, err := w.status(ctx, snap, c)
@@ -401,7 +411,7 @@ var _ = Describe("Task", Ordered, func() {
 			return rackService.NewWriter(tx).Create(ctx, testRack)
 		})).To(Succeed())
 		ljDevice = createLabJackDevice(ctx, db, lj, testRack.Key, 470010001)
-		for _, k := range []status.Key{"st-1", "st-2", "st-a", "st-b"} {
+		for _, k := range []status.Key{"st-1", "st-2", stA, stB} {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return stat.NewWriter(tx).Set(ctx, &status.Status[any]{
 					Key:     k,
@@ -936,7 +946,7 @@ var _ = Describe("Task", Ordered, func() {
 					Config: msgpack.EncodedJSON{
 						"plain_routing_key": "plain-key",
 						"alerts": []any{
-							map[string]any{"key": "a", "status": "st-a"},
+							map[string]any{"key": "a", "status": stA},
 						},
 					},
 				}
@@ -978,7 +988,7 @@ var _ = Describe("Task", Ordered, func() {
 				Name: "Alerts",
 				Config: msgpack.EncodedJSON{
 					"routing_key": routingKey1,
-					"alerts":      []any{map[string]any{"key": "a", "status": "st-a"}},
+					"alerts":      []any{map[string]any{"key": "a", "status": stA}},
 				},
 			}
 			createCommitted(ctx, alerts)
@@ -1059,7 +1069,7 @@ var _ = Describe("Task", Ordered, func() {
 				Name: "Same",
 				Config: msgpack.EncodedJSON{
 					"routing_key": routingKey2,
-					"alerts":      []any{map[string]any{"key": "a", "status": "st-a"}},
+					"alerts":      []any{map[string]any{"key": "a", "status": stA}},
 				},
 			}
 			createCommitted(ctx, same)
@@ -1070,7 +1080,7 @@ var _ = Describe("Task", Ordered, func() {
 			MustSucceed(dispatch(ctx, alerts.Key, "dk", []task.Action{
 				task.NewInsertAction(task.InsertPayload{
 					Path:  []string{"config", "alerts"},
-					Value: map[string]any{"key": "b", "status": "st-b"},
+					Value: map[string]any{"key": "b", "status": stB},
 					After: new("a"),
 				}),
 				task.NewMoveAction(task.MovePayload{
@@ -1090,12 +1100,12 @@ var _ = Describe("Task", Ordered, func() {
 
 		It("Should set a field of a list entry by its key", func(ctx SpecContext) {
 			MustSucceed(dispatch(ctx, alerts.Key, "dk", []task.Action{
-				set([]string{"config", "alerts", "a", "status"}, "st-b"),
+				set([]string{"config", "alerts", "a", "status"}, stB),
 			}))
 			Expect(retrieve(ctx, alerts.Key).Config["alerts"]).To(HaveExactElements(
 				SatisfyAll(
 					HaveKeyWithValue("key", "a"),
-					HaveKeyWithValue("status", "st-b"),
+					HaveKeyWithValue("status", stB),
 				),
 			))
 		})
@@ -1104,7 +1114,7 @@ var _ = Describe("Task", Ordered, func() {
 			ctx SpecContext,
 		) {
 			computed := MustSucceed(dispatch(ctx, alerts.Key, "dk", []task.Action{
-				set([]string{"config", "alerts", "z", "status"}, "st-b"),
+				set([]string{"config", "alerts", "z", "status"}, stB),
 			}))
 			Expect(computed).To(Equal([]task.Action{
 				set([]string{"config_hash"}, alerts.ConfigHash),
@@ -1286,8 +1296,8 @@ var _ = Describe("Task", Ordered, func() {
 		) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return stat.NewWriter(tx).Set(ctx, &status.Status[any]{
-					Key:     "st-detach",
-					Name:    "st-detach",
+					Key:     stDetach,
+					Name:    stDetach,
 					Variant: status.VariantInfo,
 					Time:    telem.Now(),
 				})
@@ -1299,14 +1309,14 @@ var _ = Describe("Task", Ordered, func() {
 				Config: msgpack.EncodedJSON{
 					"routing_key": routingKey1,
 					"alerts": []any{
-						map[string]any{"key": "a", "status": "st-detach"},
+						map[string]any{"key": "a", "status": stDetach},
 					},
 				},
 			}
 			createCommitted(ctx, detached)
 			frames := collect()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return stat.NewWriter(tx).Delete(ctx, "st-detach")
+				return stat.NewWriter(tx).Delete(ctx, stDetach)
 			})).To(Succeed())
 			stored := retrieve(ctx, detached.Key)
 			Expect(stored.Config["alerts"]).To(HaveExactElements(
@@ -1345,12 +1355,12 @@ var _ = Describe("Task", Ordered, func() {
 			}
 			BeforeEach(func(ctx SpecContext) {
 				store = MustBeOk(configs.Store(watchedType))
-				setStatus(ctx, db, stat, "st-watch", "a")
+				setStatus(ctx, db, stat, stWatch, "a")
 				watched = &task.Task{
 					Type:   watchedType,
 					Rack:   testRack.Key,
 					Name:   "Watched",
-					Config: msgpack.EncodedJSON{"device": "st-watch"},
+					Config: msgpack.EncodedJSON{"device": stWatch},
 				}
 				createCommitted(ctx, watched)
 			})
@@ -1364,9 +1374,9 @@ var _ = Describe("Task", Ordered, func() {
 			It("Should store a hash that covers the record on a config edit", func(
 				ctx SpecContext,
 			) {
-				setStatus(ctx, db, stat, "st-other", "b")
+				setStatus(ctx, db, stat, stOther, "b")
 				Expect(dispatch(ctx, watched.Key, "dk", []task.Action{
-					set([]string{"config", "device"}, "st-other"),
+					set([]string{"config", "device"}, stOther),
 				})).Error().ToNot(HaveOccurred())
 				Expect(stored(ctx)).ToNot(Equal(watched.ConfigHash))
 				Expect(stored(ctx)).To(Equal(current(ctx)))
@@ -1376,7 +1386,7 @@ var _ = Describe("Task", Ordered, func() {
 				ctx SpecContext,
 			) {
 				frames := collect()
-				setStatus(ctx, db, stat, "st-watch", "b")
+				setStatus(ctx, db, stat, stWatch, "b")
 				Expect(stored(ctx)).ToNot(Equal(watched.ConfigHash))
 				Expect(stored(ctx)).To(Equal(current(ctx)))
 				Expect(*frames).To(HaveLen(1))
@@ -1390,7 +1400,7 @@ var _ = Describe("Task", Ordered, func() {
 				ctx SpecContext,
 			) {
 				frames := collect()
-				setStatus(ctx, db, stat, "st-watch", "a")
+				setStatus(ctx, db, stat, stWatch, "a")
 				Expect(stored(ctx)).To(Equal(watched.ConfigHash))
 				Expect(*frames).To(BeEmpty())
 			})
@@ -1422,7 +1432,7 @@ var _ = Describe("Task", Ordered, func() {
 			It("Should report a record write that the config no longer fits on the "+
 				"task status", func(ctx SpecContext) {
 				frames := collect()
-				setStatus(ctx, db, stat, "st-watch", brokenMessage)
+				setStatus(ctx, db, stat, stWatch, brokenMessage)
 				Expect(stored(ctx)).To(Equal(current(ctx)))
 				Expect(*frames).To(HaveLen(1))
 				st := taskStatus(ctx)
@@ -1433,9 +1443,9 @@ var _ = Describe("Task", Ordered, func() {
 
 			It("Should report a config edit that does not fit on a task that was "+
 				"never deployed", func(ctx SpecContext) {
-				setStatus(ctx, db, stat, "st-other", brokenMessage)
+				setStatus(ctx, db, stat, stOther, brokenMessage)
 				Expect(dispatch(ctx, watched.Key, "dk", []task.Action{
-					set([]string{"config", "device"}, "st-other"),
+					set([]string{"config", "device"}, stOther),
 				})).Error().ToNot(HaveOccurred())
 				st := taskStatus(ctx)
 				Expect(st.Variant).To(Equal(status.VariantError))
@@ -1463,7 +1473,7 @@ var _ = Describe("Task", Ordered, func() {
 					Message: "Task running",
 					Details: details,
 				})
-				setStatus(ctx, db, stat, "st-watch", brokenMessage)
+				setStatus(ctx, db, stat, stWatch, brokenMessage)
 				st := taskStatus(ctx)
 				Expect(st.Variant).To(Equal(status.VariantError))
 				Expect(st.Description).To(Equal(
@@ -1479,8 +1489,8 @@ var _ = Describe("Task", Ordered, func() {
 
 			It("Should restore the placeholder once the config of a task that was "+
 				"never deployed fits again", func(ctx SpecContext) {
-				setStatus(ctx, db, stat, "st-watch", brokenMessage)
-				setStatus(ctx, db, stat, "st-watch", "c")
+				setStatus(ctx, db, stat, stWatch, brokenMessage)
+				setStatus(ctx, db, stat, stWatch, "c")
 				st := taskStatus(ctx)
 				Expect(st.Variant).To(Equal(status.VariantDisabled))
 				Expect(st.Message).To(Equal("Task not deployed"))
@@ -1503,8 +1513,8 @@ var _ = Describe("Task", Ordered, func() {
 							ConfigHash: watched.ConfigHash,
 						},
 					})
-					setStatus(ctx, db, stat, "st-watch", brokenMessage)
-					setStatus(ctx, db, stat, "st-watch", message)
+					setStatus(ctx, db, stat, stWatch, brokenMessage)
+					setStatus(ctx, db, stat, stWatch, message)
 					st := taskStatus(ctx)
 					Expect(st.Variant).To(Equal(variant))
 					Expect(st.Message).To(Equal(expected))
@@ -1523,12 +1533,12 @@ var _ = Describe("Task", Ordered, func() {
 
 			It("Should report a record delete that the config no longer fits, in "+
 				"place of an earlier error", func(ctx SpecContext) {
-				setStatus(ctx, db, stat, "st-watch", brokenMessage)
+				setStatus(ctx, db, stat, stWatch, brokenMessage)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return stat.NewWriter(tx).Delete(ctx, "st-watch")
+					return stat.NewWriter(tx).Delete(ctx, stWatch)
 				})).To(Succeed())
-				Expect(MustSucceed(store.Read(ctx, db, watched.Key))["device"]).
-					To(BeEmpty())
+				Expect(MustSucceed(store.Read(ctx, db, watched.Key))).
+					ToNot(HaveKey("device"))
 				st := taskStatus(ctx)
 				Expect(st.Variant).To(Equal(status.VariantError))
 				Expect(st.Description).To(Equal("The device names no status. Change " +
@@ -1537,13 +1547,13 @@ var _ = Describe("Task", Ordered, func() {
 
 			It("Should store, return, and broadcast the error status of a created "+
 				"config that cannot start", func(ctx SpecContext) {
-				setStatus(ctx, db, stat, "st-watch", brokenMessage)
+				setStatus(ctx, db, stat, stWatch, brokenMessage)
 				frames := collect()
 				created := &task.Task{
 					Type:   watchedType,
 					Rack:   testRack.Key,
 					Name:   "Created",
-					Config: msgpack.EncodedJSON{"device": "st-watch"},
+					Config: msgpack.EncodedJSON{"device": stWatch},
 					Status: &task.Status{
 						Variant: status.VariantSuccess,
 						Message: "Task running",
@@ -1570,10 +1580,10 @@ var _ = Describe("Task", Ordered, func() {
 
 			It("Should replace the error when a config edit makes the config fit",
 				func(ctx SpecContext) {
-					setStatus(ctx, db, stat, "st-watch", brokenMessage)
-					setStatus(ctx, db, stat, "st-other", "b")
+					setStatus(ctx, db, stat, stWatch, brokenMessage)
+					setStatus(ctx, db, stat, stOther, "b")
 					Expect(dispatch(ctx, watched.Key, "dk", []task.Action{
-						set([]string{"config", "device"}, "st-other"),
+						set([]string{"config", "device"}, stOther),
 					})).Error().ToNot(HaveOccurred())
 					Expect(taskStatus(ctx).Message).To(Equal("Task not deployed"))
 				},
@@ -1583,7 +1593,7 @@ var _ = Describe("Task", Ordered, func() {
 				ctx SpecContext,
 			) {
 				before := taskStatus(ctx)
-				setStatus(ctx, db, stat, "st-watch", "b")
+				setStatus(ctx, db, stat, stWatch, "b")
 				Expect(taskStatus(ctx)).To(Equal(before))
 			})
 
@@ -1595,7 +1605,7 @@ var _ = Describe("Task", Ordered, func() {
 					}}),
 				})).Error().ToNot(HaveOccurred())
 				frames := collect()
-				setStatus(ctx, db, stat, "st-watch", detachMessage)
+				setStatus(ctx, db, stat, stWatch, detachMessage)
 				cfg := MustSucceed(store.Read(ctx, db, watched.Key))
 				Expect(cfg["targets"]).To(BeEmpty())
 				Expect(stored(ctx)).To(Equal(current(ctx)))
@@ -2544,7 +2554,7 @@ var _ = Describe("Task", Ordered, func() {
 
 var _ = Describe("SyncConfigs", func() {
 	const (
-		device            = "st-watch"
+		device            = stWatch
 		reportMessage     = "Removed deleted fields from the task"
 		reportDescription = "The ICD of this task no longer holds some fields that " +
 			"the task used, so the upgrade removed them from the task. Open the task, " +
