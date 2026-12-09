@@ -149,6 +149,23 @@ func (s *Service) Tombstones(
 	return out, nil
 }
 
+// TombstonesOf returns the tombstones of the deleted channels with keys, as seen by
+// snap. A key with no tombstone fails with query.ErrNotFound.
+func (s *Service) TombstonesOf(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys ...Key,
+) ([]Tombstone, error) {
+	var out []Tombstone
+	if err := s.tombstones.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, Tombstone](keys...)).
+		Entries(&out).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // Replaced returns the tombstones that the delete of keys replaces, as seen by snap:
 // each waits at the path of a deleted channel that the delete keeps a tombstone of.
 // weak holds the weak effects of the delete's plan.

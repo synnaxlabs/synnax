@@ -52,8 +52,8 @@ type WSMessage[P freighter.Payload] struct {
 	Payload P `json:"payload"`
 	// Err is the error payload to send if the WSMessage type is WSMessageTypeClose.
 	Err errors.Payload `json:"error"`
-	// Type represents the type of WSMessage being sent. One of WSMessageTypeData or
-	// WSMessageTypeClose.
+	// Type represents the type of WSMessage being sent. One of WSMessageTypeData,
+	// WSMessageTypeClose, or WSMessageTypeOpen.
 	Type WSMessageType `json:"type"`
 }
 

@@ -22,8 +22,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -75,14 +75,7 @@ var _ = Describe("Delete", Ordered, func() {
 	}
 	createTask := func(ctx SpecContext, ch channel.Key) task.Task {
 		GinkgoHelper()
-		dev := device.Device{
-			Key:      UniqueChannelName(),
-			Rack:     layer.Rack.EmbeddedKey,
-			Name:     "plc",
-			Make:     "modbus",
-			Model:    "modbus",
-			Location: "127.0.0.1:502",
-		}
+		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 		tsk := task.Task{
 			Name: "modbus_read",
 			Type: "modbus_read",
@@ -96,7 +89,7 @@ var _ = Describe("Delete", Ordered, func() {
 			},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := layer.Device.NewWriter(tx).Create(ctx, &dev); err != nil {
+			if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
 				return err
 			}
 			return layer.Task.NewWriter(tx).Create(ctx, &tsk)
@@ -312,7 +305,7 @@ var _ = Describe("Delete", Ordered, func() {
 		func(ctx SpecContext, word impact.Effect) {
 			ch := createChannel(ctx, channel.Channel{})
 			Expect(layer.Impact.Plan(ctx, db, deleteOf(ch.Key()), impact.PlanOptions{
-				Hidden: new(word),
+				Picks: picksOf(map[string]impact.Effect{"task:none": word}),
 			})).Error().To(And(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(string(word)+" is not a choice")),
@@ -400,10 +393,6 @@ var _ = Describe("Delete", Ordered, func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("entry "+id.String()+" cannot take delete")),
 		))
-		Expect(apply(ctx, impact.ApplyOptions{
-			Hidden:  new(impact.EffectDelete),
-			Visible: func(r resource.ID) bool { return r != id },
-		}, index.Key())).Error().To(BeAssignableToTypeOf(gorp.RestrictError{}))
 		Expect(exists(ctx, index.Key())).To(BeTrue())
 		Expect(layer.NI.Devices.NewRetrieve().
 			Where(nidevice.MatchKeys(dev.Key)).
@@ -448,39 +437,32 @@ var _ = Describe("Delete", Ordered, func() {
 	})
 
 	Describe("Plan and token", func() {
-		plan := func(
-			ctx SpecContext,
-			visible func(resource.ID) bool,
-			keys ...channel.Key,
-		) impact.Plan {
+		plan := func(ctx SpecContext, keys ...channel.Key) impact.Plan {
 			GinkgoHelper()
 			return MustSucceed(layer.Impact.Plan(
 				ctx,
 				db,
 				deleteOf(keys...),
-				impact.PlanOptions{Visible: visible},
+				impact.PlanOptions{},
 			))
-		}
-		hide := func(hidden ...resource.ID) func(resource.ID) bool {
-			return func(r resource.ID) bool { return !slices.Contains(hidden, r) }
 		}
 
 		It("Should give one state one token and a new holder a new token", func(
 			ctx SpecContext,
 		) {
 			ch := createChannel(ctx, channel.Channel{})
-			first := plan(ctx, nil, ch.Key())
+			first := plan(ctx, ch.Key())
 			Expect(first.Token).To(HaveLen(16))
-			Expect(plan(ctx, nil, ch.Key()).Token).To(Equal(first.Token))
+			Expect(plan(ctx, ch.Key()).Token).To(Equal(first.Token))
 			createPlot(ctx, ch.Key())
-			Expect(plan(ctx, nil, ch.Key()).Token).ToNot(Equal(first.Token))
+			Expect(plan(ctx, ch.Key()).Token).ToNot(Equal(first.Token))
 		})
 
 		It("Should refuse a stale token with the new plan and write nothing", func(
 			ctx SpecContext,
 		) {
 			ch := createChannel(ctx, channel.Channel{})
-			stale := plan(ctx, nil, ch.Key())
+			stale := plan(ctx, ch.Key())
 			plot := createPlot(ctx, ch.Key())
 			applied, err := apply(
 				ctx,
@@ -494,7 +476,7 @@ var _ = Describe("Delete", Ordered, func() {
 			Expect(changed.Plan.Entries).To(Equal([]impact.Entry{
 				entry(lineplot.ResourceID(plot.Key), impact.EffectDetach),
 			}))
-			Expect(changed.Plan.Token).To(Equal(plan(ctx, nil, ch.Key()).Token))
+			Expect(changed.Plan.Token).To(Equal(plan(ctx, ch.Key()).Token))
 			Expect(exists(ctx, ch.Key())).To(BeTrue())
 		})
 
@@ -539,7 +521,7 @@ var _ = Describe("Delete", Ordered, func() {
 					task.ResourceID(tsk.Key).String(): impact.EffectDelete,
 				})},
 			))
-			Expect(picked).To(Equal(plan(ctx, nil, ch.Key())))
+			Expect(picked).To(Equal(plan(ctx, ch.Key())))
 		})
 
 		It("Should plan and apply a current token with no picks", func(
@@ -547,7 +529,7 @@ var _ = Describe("Delete", Ordered, func() {
 		) {
 			ch := createChannel(ctx, channel.Channel{})
 			plot := createPlot(ctx, ch.Key())
-			current := plan(ctx, nil, ch.Key())
+			current := plan(ctx, ch.Key())
 			applied := MustSucceed(apply(
 				ctx,
 				impact.ApplyOptions{Token: current.Token},
@@ -557,109 +539,6 @@ var _ = Describe("Delete", Ordered, func() {
 				entry(lineplot.ResourceID(plot.Key), impact.EffectDetach),
 			}))
 			Expect(exists(ctx, ch.Key())).To(BeFalse())
-		})
-
-		It("Should count an entry the caller cannot see", func(ctx SpecContext) {
-			ch := createChannel(ctx, channel.Channel{})
-			plot := createPlot(ctx, ch.Key())
-			seen := plan(ctx, hide(lineplot.ResourceID(plot.Key)), ch.Key())
-			Expect(seen.Entries).To(BeEmpty())
-			Expect(seen.Hidden).To(Equal(impact.Hidden{Detach: 1}))
-		})
-
-		It("Should count each entry the caller cannot see by its effect", func(
-			ctx SpecContext,
-		) {
-			ch := createChannel(ctx, channel.Channel{})
-			tsk := createTask(ctx, ch.Key())
-			plot := createPlot(ctx, ch.Key())
-			seen := plan(
-				ctx,
-				hide(task.ResourceID(tsk.Key), lineplot.ResourceID(plot.Key)),
-				ch.Key(),
-			)
-			Expect(seen.Entries).To(BeEmpty())
-			Expect(seen.Hidden).To(Equal(impact.Hidden{Restrict: 1, Detach: 1}))
-		})
-
-		It("Should give a new token when a hidden entry has another effect", func(
-			ctx SpecContext,
-		) {
-			ch := createChannel(ctx, channel.Channel{})
-			tsk := createTask(ctx, ch.Key())
-			restricted := plan(ctx, hide(task.ResourceID(tsk.Key)), ch.Key())
-			Expect(restricted.Hidden).To(Equal(impact.Hidden{Restrict: 1}))
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Task.NewWriter(tx).Delete(ctx, tsk.Key, false)
-			})).To(Succeed())
-			plot := createPlot(ctx, ch.Key())
-			detached := plan(ctx, hide(lineplot.ResourceID(plot.Key)), ch.Key())
-			Expect(detached.Hidden).To(Equal(impact.Hidden{Detach: 1}))
-			Expect(detached.Entries).To(Equal(restricted.Entries))
-			Expect(detached.Token).ToNot(Equal(restricted.Token))
-		})
-
-		It("Should keep the token and apply the hidden pick when a hidden entry is "+
-			"swapped for another", func(ctx SpecContext) {
-			ch := createChannel(ctx, channel.Channel{})
-			first := createTask(ctx, ch.Key())
-			p := plan(ctx, hide(task.ResourceID(first.Key)), ch.Key())
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Task.NewWriter(tx).Delete(ctx, first.Key, false)
-			})).To(Succeed())
-			second := createTask(ctx, ch.Key())
-			visible := hide(task.ResourceID(first.Key), task.ResourceID(second.Key))
-			applied := MustSucceed(apply(ctx, impact.ApplyOptions{
-				Token:   p.Token,
-				Hidden:  new(impact.EffectDelete),
-				Visible: visible,
-			}, ch.Key()))
-			Expect(applied.Token).To(Equal(p.Token))
-			Expect(applied.Hidden).To(Equal(impact.Hidden{Restrict: 1}))
-			Expect(MustSucceed(layer.Task.NewRetrieve().
-				Where(task.MatchKeys(second.Key)).
-				Exists(ctx, db))).To(BeFalse())
-			Expect(exists(ctx, ch.Key())).To(BeFalse())
-		})
-
-		It("Should apply one hidden pick to every hidden entry that allows it", func(
-			ctx SpecContext,
-		) {
-			ch := createChannel(ctx, channel.Channel{})
-			a, b := createTask(ctx, ch.Key()), createTask(ctx, ch.Key())
-			visible := hide(task.ResourceID(a.Key), task.ResourceID(b.Key))
-			applied := MustSucceed(apply(ctx, impact.ApplyOptions{
-				Hidden:  new(impact.EffectDelete),
-				Visible: visible,
-			}, ch.Key()))
-			Expect(applied.Entries).To(BeEmpty())
-			Expect(applied.Hidden).To(Equal(impact.Hidden{Restrict: 2}))
-			Expect(exists(ctx, ch.Key())).To(BeFalse())
-			for _, k := range []task.Key{a.Key, b.Key} {
-				Expect(layer.Task.NewRetrieve().
-					Where(task.MatchKeys(k)).
-					Exists(ctx, db)).To(BeFalse())
-			}
-		})
-
-		It("Should not reach an entry that the caller cannot see through a pick", func(
-			ctx SpecContext,
-		) {
-			ch := createChannel(ctx, channel.Channel{})
-			tsk := createTask(ctx, ch.Key())
-			id := task.ResourceID(tsk.Key)
-			_, err := apply(ctx, impact.ApplyOptions{
-				Picks: picksOf(map[string]impact.Effect{
-					id.String(): impact.EffectDelete,
-				}),
-				Visible: hide(id),
-			}, ch.Key())
-			_, ok := errors.AsType[gorp.RestrictError](err)
-			Expect(ok).To(BeTrue(), "%v", err)
-			Expect(exists(ctx, ch.Key())).To(BeTrue())
-			Expect(MustSucceed(layer.Task.NewRetrieve().
-				Where(task.MatchKeys(tsk.Key)).
-				Exists(ctx, db))).To(BeTrue())
 		})
 	})
 })

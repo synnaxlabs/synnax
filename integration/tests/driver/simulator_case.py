@@ -27,6 +27,8 @@ Usage:
 import os
 from multiprocessing.process import BaseProcess
 
+from examples.modbus import ModbusGatewaySim, ModbusSerialSim, ModbusSim
+from examples.opcua.sim import OPCUASim
 from examples.simulators.device_sim import DeviceSim
 
 import synnax as sy
@@ -137,6 +139,12 @@ class SimulatorCase(HardwareCase):
     def _connect_device_for(self, sim_cls: type[DeviceSim]) -> None:
         """Get or create the hardware device for a given simulator class."""
         rack = self.device_rack().key
+        if issubclass(sim_cls, OPCUASim):
+            self._connect_opcua_server_for(sim_cls, rack)
+            return
+        if issubclass(sim_cls, (ModbusSim, ModbusGatewaySim, ModbusSerialSim)):
+            self._connect_modbus_server_for(sim_cls, rack)
+            return
         device_instance = sim_cls.create_device(self.client, rack)
         try:
             existing = self.client.devices.retrieve(name=device_instance.name)
@@ -151,6 +159,83 @@ class SimulatorCase(HardwareCase):
             self.track_test_devices([existing])
         except sy.NotFoundError:
             self.create_test_devices([device_instance])
+
+    def _connect_opcua_server_for(
+        self, sim_cls: type[OPCUASim], rack: sy.rack.Key
+    ) -> None:
+        """Get or create the OPC UA server for a given simulator class."""
+        server = sim_cls.create_server(self.client, rack)
+        try:
+            existing = self.client.opcua.servers.retrieve(name=server.name)
+            # A sim server only exists for its sim, so one found here is a leftover
+            # from a killed teardown; adopt it so this run's teardown reclaims it. Its
+            # bindings keep the channels that _reclaim_channels deletes.
+            bindings = [
+                *(("reads", b.key) for b in existing.reads),
+                *(("writes", b.key) for b in existing.writes),
+                *(("unresolved", b.key) for b in existing.unresolved),
+            ]
+            self.client.opcua.servers.dispatch(
+                existing.key,
+                [
+                    sy.opcua.server.set(
+                        sy.opcua.server.SetPayload(path=["rack"], value=rack)
+                    ),
+                    sy.opcua.server.set(
+                        sy.opcua.server.SetPayload(
+                            path=["connection"],
+                            value=server.connection.model_dump(mode="json"),
+                        )
+                    ),
+                    *(
+                        sy.opcua.server.remove(
+                            sy.opcua.server.RemovePayload(path=[path], key=key)
+                        )
+                        for path, key in bindings
+                    ),
+                ],
+            )
+            self.track_test_opcua_servers([existing.key])
+        except sy.NotFoundError:
+            created = self.client.opcua.servers.create(server)
+            self.track_test_opcua_servers([created.key])
+
+    def _connect_modbus_server_for(
+        self,
+        sim_cls: type[ModbusSim] | type[ModbusGatewaySim] | type[ModbusSerialSim],
+        rack: sy.rack.Key,
+    ) -> None:
+        """Get or create the Modbus server for a given simulator class."""
+        server = sim_cls.create_server(self.client, rack)
+        try:
+            existing = self.client.modbus.servers.retrieve(name=server.name)
+            # A sim server only exists for its sim, so one found here is a leftover
+            # from a killed teardown; adopt it so this run's teardown reclaims it. Its
+            # bindings keep the channels that _reclaim_channels deletes.
+            self.client.modbus.servers.dispatch(
+                existing.key,
+                [
+                    sy.modbus.server.set(
+                        sy.modbus.server.SetPayload(path=["rack"], value=rack)
+                    ),
+                    sy.modbus.server.set(
+                        sy.modbus.server.SetPayload(
+                            path=["connection"],
+                            value=server.connection.model_dump(mode="json"),
+                        )
+                    ),
+                    *(
+                        sy.modbus.server.set(
+                            sy.modbus.server.SetPayload(path=[path], value=[])
+                        )
+                        for path in ("reads", "writes")
+                    ),
+                ],
+            )
+            self.track_test_modbus_servers([existing.key])
+        except sy.NotFoundError:
+            created = self.client.modbus.servers.create(server)
+            self.track_test_modbus_servers([created.key])
 
     def _reclaim_channels(self, sim_cls: type[DeviceSim]) -> None:
         """Delete channels an earlier test left behind under the sim's names."""

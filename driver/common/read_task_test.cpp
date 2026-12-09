@@ -1234,10 +1234,8 @@ TEST(TestCommonReadTask, testTransferBufIntegerType) {
 TEST(TestCommonReadTask, WarnsWhileWaitingForALicense) {
     x::breaker::Breaker cancel;
     auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
-    factory->open_errors = {
-        synnax::errors::LICENSE_MISSING,
-        synnax::errors::LICENSE_MISSING,
-    };
+    // Enough failed opens that the wait outlasts the status flusher.
+    factory->open_errors = std::vector(300, synnax::errors::LICENSE_MISSING);
     synnax::task::Task t;
     t.key = x::uuid::create();
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
@@ -1257,20 +1255,25 @@ TEST(TestCommonReadTask, WarnsWhileWaitingForALicense) {
         factory
     );
     read_task.start("start_cmd", cancel);
+    x::defer::defer stop([&] { read_task.stop("stop_cmd", true); });
     const auto shows = [&](const std::string &message) {
         const auto statuses = ctx->snapshot();
         return !statuses.empty() && statuses.back().message == message;
     };
-    ASSERT_EVENTUALLY_TRUE(std::ranges::any_of(ctx->snapshot(), [](const auto &s) {
-        return s.message == "Waiting for a license";
-    }));
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        std::ranges::any_of(
+            ctx->snapshot(),
+            [](const auto &s) { return s.message == "Waiting for a license"; }
+        ),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
     // A status that answers no command goes out at most once per second.
     ASSERT_EVENTUALLY_FALSE_WITH_TIMEOUT(
         shows("Waiting for a license"),
         std::chrono::seconds(5),
         std::chrono::milliseconds(10)
     );
-    read_task.stop("stop_cmd", true);
 }
 
 /// @brief it should show "Failed to reach the Core" once its writer has failed to
@@ -1297,6 +1300,7 @@ TEST(TestCommonReadTask, WarnsAfterTheDelayWhileTheCoreFails) {
         factory
     );
     read_task.start("start_cmd", cancel);
+    x::defer::defer stop([&] { read_task.stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
         std::ranges::any_of(
             ctx->snapshot(),
@@ -1305,6 +1309,5 @@ TEST(TestCommonReadTask, WarnsAfterTheDelayWhileTheCoreFails) {
         std::chrono::seconds(5),
         std::chrono::milliseconds(10)
     );
-    read_task.stop("stop_cmd", true);
 }
 }

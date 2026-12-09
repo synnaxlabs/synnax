@@ -46,9 +46,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
+	modbusserver "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
 	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
+	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktask "github.com/synnaxlabs/synnax/pkg/service/rack/task"
@@ -60,6 +62,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -138,6 +141,10 @@ var legacyRekeyed = set.New(
 	"ni_counter_read",
 	"ni_digital_read",
 	"ni_digital_write",
+	"modbus_read",
+	"modbus_write",
+	"opc_read",
+	"opc_write",
 )
 
 // legacyICD describes a task type whose import moves fields into the messages of a new
@@ -706,6 +713,60 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			}
 			return nil
 		})).To(Succeed())
+		opcuaSvc := MustOpen(opcua.OpenService(ctx, opcua.ServiceConfig{
+			DB:          db,
+			Status:      statusSvc,
+			Secret:      secretSvc,
+			Certificate: certSvc,
+		}))
+		// OPC UA configs key each server by its typed key, so the OPC UA fixtures need
+		// the servers that the device cutover makes.
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := opcuaSvc.Servers.NewWriter(tx)
+			for d := range devices {
+				var conn server.Connection
+				conn.SetDefaults()
+				conn.Endpoint = "opc.tcp://localhost:4840"
+				srv := server.Server{
+					Key:        device.TypedKey(d),
+					Rack:       rackSvc.EmbeddedKey,
+					Name:       d,
+					Connection: conn,
+				}
+				if err := w.Create(ctx, &srv); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
+		modbusSvc := MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{
+			DB:     db,
+			Status: statusSvc,
+		}))
+		// Modbus configs key each server by its typed key, so the Modbus fixtures need
+		// the servers that the device cutover makes.
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := modbusSvc.Servers.NewWriter(tx)
+			for d := range devices {
+				srv := modbusserver.Server{
+					Key:  device.TypedKey(d),
+					Rack: rackSvc.EmbeddedKey,
+					Name: d,
+					Connection: modbusserver.Connection{
+						Variant: modbusserver.TCPConnection{
+							Timeout: telem.Second,
+							Address: net.Address{Host: "localhost"},
+							UnitID:  1,
+						},
+					},
+				}
+				srv.RequestPolicy.SetDefaults()
+				if err := w.Create(ctx, &srv); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
 		stores := slices.Concat(
 			MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{DB: db})).Stores(),
 			ethercatSvc.Stores(),
@@ -732,17 +793,9 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				Status: statusSvc,
 				Device: deviceSvc,
 			})).Stores(),
-			MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{
-				DB:     db,
-				Status: statusSvc,
-			})).Stores(),
+			modbusSvc.Stores(),
 			niSvc.Stores(),
-			MustOpen(opcua.OpenService(ctx, opcua.ServiceConfig{
-				DB:          db,
-				Status:      statusSvc,
-				Secret:      secretSvc,
-				Certificate: certSvc,
-			})).Stores(),
+			opcuaSvc.Stores(),
 			MustOpen(pagerduty.OpenService(ctx, pagerduty.ServiceConfig{
 				DB:     db,
 				Secret: secretSvc,

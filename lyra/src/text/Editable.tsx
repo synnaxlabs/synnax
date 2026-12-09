@@ -235,7 +235,6 @@ export const Editable = ({
     e.stopPropagation();
     e.preventDefault();
     const el = ref.current;
-    if (ref.current == null) return;
     setEditable(false);
     handleUpdate(el, e.key === "Escape");
     returnFocusRef.current?.focus({ preventScroll: true });

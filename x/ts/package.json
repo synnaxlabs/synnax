@@ -5,8 +5,7 @@
   "sideEffects": [
     "./dist/zod/parse.js"
   ],
-  "description": "Common Utilities for Synnax Labs",
-  "repository": "https://github.com/synnaxlabs/synnax/tree/main/x/ts",
+  "description": "Common utilities for Synnax",
   "keywords": [
     "synnax",
     "utilities",
@@ -15,11 +14,23 @@
     "telemetry",
     "control systems"
   ],
+  "homepage": "https://github.com/synnaxlabs/synnax/tree/main/x/ts",
+  "bugs": {
+    "url": "https://github.com/synnaxlabs/synnax/issues"
+  },
+  "license": "BUSL-1.1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/synnaxlabs/synnax.git",
+    "directory": "x/ts"
+  },
   "engines": {
     "node": "^22.20 || >=24.5"
   },
   "scripts": {
+    "prepack": "node ../../scripts/pack_licenses_ts.mjs",
     "build": "vite build",
+    "exports": "tsx scripts/exports.ts",
     "check-types": "tsc --noEmit",
     "test": "vitest",
     "cov": "vitest --coverage",
@@ -46,30 +57,295 @@
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "eslint": "catalog:",
+    "tsx": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
   },
   "files": [
     "dist",
+    "licenses",
     "src",
     "!**/*.spec.*",
     "!**/*.bench.*",
-    "!dist/eslint.config.*"
+    "!**/testutil/setup.*"
   ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./array": {
+      "types": "./dist/array/external.d.ts",
+      "default": "./dist/array/external.js"
+    },
     "./bench": {
       "types": "./dist/bench/index.d.ts",
       "default": "./dist/bench/index.js"
+    },
+    "./binary": {
+      "types": "./dist/binary/external.d.ts",
+      "default": "./dist/binary/external.js"
+    },
+    "./border": {
+      "types": "./dist/border/external.d.ts",
+      "default": "./dist/border/external.js"
+    },
+    "./bounds": {
+      "types": "./dist/spatial/bounds/bounds.d.ts",
+      "default": "./dist/spatial/bounds/bounds.js"
+    },
+    "./box": {
+      "types": "./dist/spatial/box/box.d.ts",
+      "default": "./dist/spatial/box/box.js"
+    },
+    "./breaker": {
+      "types": "./dist/breaker/breaker.d.ts",
+      "default": "./dist/breaker/breaker.js"
+    },
+    "./caseconv": {
+      "types": "./dist/caseconv/caseconv.d.ts",
+      "default": "./dist/caseconv/caseconv.js"
+    },
+    "./closedBounds": {
+      "types": "./dist/spatial/closedBounds/closedBounds.d.ts",
+      "default": "./dist/spatial/closedBounds/closedBounds.js"
+    },
+    "./color": {
+      "types": "./dist/color/external.d.ts",
+      "default": "./dist/color/external.js"
+    },
+    "./compare": {
+      "types": "./dist/compare/external.d.ts",
+      "default": "./dist/compare/external.js"
+    },
+    "./control": {
+      "types": "./dist/control/external.d.ts",
+      "default": "./dist/control/external.js"
+    },
+    "./crdt": {
+      "types": "./dist/crdt/external.d.ts",
+      "default": "./dist/crdt/external.js"
+    },
+    "./csv": {
+      "types": "./dist/csv/csv.d.ts",
+      "default": "./dist/csv/csv.js"
+    },
+    "./deep": {
+      "types": "./dist/deep/external.d.ts",
+      "default": "./dist/deep/external.js"
+    },
+    "./destructor": {
+      "types": "./dist/destructor/destructor.d.ts",
+      "default": "./dist/destructor/destructor.js"
+    },
+    "./dimensions": {
+      "types": "./dist/spatial/dimensions/dimensions.d.ts",
+      "default": "./dist/spatial/dimensions/dimensions.js"
+    },
+    "./direction": {
+      "types": "./dist/spatial/direction/direction.d.ts",
+      "default": "./dist/spatial/direction/direction.js"
+    },
+    "./disposable": {
+      "types": "./dist/disposable/disposable.d.ts",
+      "default": "./dist/disposable/disposable.js"
+    },
+    "./endpoints": {
+      "types": "./dist/spatial/endpoints/endpoints.d.ts",
+      "default": "./dist/spatial/endpoints/endpoints.js"
+    },
+    "./errors": {
+      "types": "./dist/errors/errors.d.ts",
+      "default": "./dist/errors/errors.js"
+    },
+    "./filename": {
+      "types": "./dist/filename/external.d.ts",
+      "default": "./dist/filename/external.js"
+    },
+    "./filter": {
+      "types": "./dist/filter/external.d.ts",
+      "default": "./dist/filter/external.js"
+    },
+    "./fractional": {
+      "types": "./dist/fractional/fractional.d.ts",
+      "default": "./dist/fractional/fractional.js"
+    },
+    "./grid": {
+      "types": "./dist/grid/grid.d.ts",
+      "default": "./dist/grid/grid.js"
+    },
+    "./http": {
+      "types": "./dist/http/external.d.ts",
+      "default": "./dist/http/external.js"
+    },
+    "./id": {
+      "types": "./dist/id/id.d.ts",
+      "default": "./dist/id/id.js"
+    },
+    "./json": {
+      "types": "./dist/json/external.d.ts",
+      "default": "./dist/json/external.js"
+    },
+    "./link": {
+      "types": "./dist/link/link.d.ts",
+      "default": "./dist/link/link.js"
+    },
+    "./location": {
+      "types": "./dist/spatial/location/location.d.ts",
+      "default": "./dist/spatial/location/location.js"
+    },
+    "./map": {
+      "types": "./dist/map/map.d.ts",
+      "default": "./dist/map/map.js"
+    },
+    "./math": {
+      "types": "./dist/math/external.d.ts",
+      "default": "./dist/math/external.js"
+    },
+    "./narrow": {
+      "types": "./dist/narrow/narrow.d.ts",
+      "default": "./dist/narrow/narrow.js"
+    },
+    "./net": {
+      "types": "./dist/net/external.d.ts",
+      "default": "./dist/net/external.js"
+    },
+    "./notation": {
+      "types": "./dist/notation/external.d.ts",
+      "default": "./dist/notation/external.js"
+    },
+    "./numeric": {
+      "types": "./dist/numeric/numeric.d.ts",
+      "default": "./dist/numeric/numeric.js"
+    },
+    "./observe": {
+      "types": "./dist/observe/observe.d.ts",
+      "default": "./dist/observe/observe.js"
+    },
+    "./optional": {
+      "types": "./dist/optional/optional.d.ts",
+      "default": "./dist/optional/optional.js"
+    },
+    "./patch": {
+      "types": "./dist/patch/external.d.ts",
+      "default": "./dist/patch/external.js"
+    },
+    "./payload": {
+      "types": "./dist/payload/external.d.ts",
+      "default": "./dist/payload/external.js"
+    },
+    "./primitive": {
+      "types": "./dist/primitive/primitive.d.ts",
+      "default": "./dist/primitive/primitive.js"
+    },
+    "./record": {
+      "types": "./dist/record/record.d.ts",
+      "default": "./dist/record/record.js"
+    },
+    "./require": {
+      "types": "./dist/require/require.d.ts",
+      "default": "./dist/require/require.js"
+    },
+    "./runtime": {
+      "types": "./dist/runtime/external.d.ts",
+      "default": "./dist/runtime/external.js"
+    },
+    "./scale": {
+      "types": "./dist/spatial/scale/scale.d.ts",
+      "default": "./dist/spatial/scale/scale.js"
+    },
+    "./scheduler": {
+      "types": "./dist/scheduler/external.d.ts",
+      "default": "./dist/scheduler/external.js"
+    },
+    "./search": {
+      "types": "./dist/search/search.d.ts",
+      "default": "./dist/search/search.js"
+    },
+    "./semver": {
+      "types": "./dist/semver/semver.d.ts",
+      "default": "./dist/semver/semver.js"
+    },
+    "./shallow": {
+      "types": "./dist/shallow/copy.d.ts",
+      "default": "./dist/shallow/copy.js"
+    },
+    "./sleep": {
+      "types": "./dist/sleep/sleep.d.ts",
+      "default": "./dist/sleep/sleep.js"
+    },
+    "./spatial": {
+      "types": "./dist/spatial/types.gen.d.ts",
+      "default": "./dist/spatial/types.gen.js"
+    },
+    "./state": {
+      "types": "./dist/state/external.d.ts",
+      "default": "./dist/state/external.js"
+    },
+    "./sticky": {
+      "types": "./dist/spatial/sticky/sticky.d.ts",
+      "default": "./dist/spatial/sticky/sticky.js"
+    },
+    "./strings": {
+      "types": "./dist/strings/external.d.ts",
+      "default": "./dist/strings/external.js"
+    },
+    "./sync": {
+      "types": "./dist/sync/external.d.ts",
+      "default": "./dist/sync/external.js"
+    },
+    "./telem": {
+      "types": "./dist/telem/external.d.ts",
+      "default": "./dist/telem/external.js"
     },
     "./testutil": {
       "types": "./dist/testutil/index.d.ts",
       "default": "./dist/testutil/index.js"
     },
-    "./dist/*": "./dist/*"
+    "./text": {
+      "types": "./dist/text/external.d.ts",
+      "default": "./dist/text/external.js"
+    },
+    "./thermocouple": {
+      "types": "./dist/thermocouple/external.d.ts",
+      "default": "./dist/thermocouple/external.js"
+    },
+    "./timer": {
+      "types": "./dist/timer/timer.d.ts",
+      "default": "./dist/timer/timer.js"
+    },
+    "./unique": {
+      "types": "./dist/unique/unique.d.ts",
+      "default": "./dist/unique/unique.js"
+    },
+    "./url": {
+      "types": "./dist/url/url.d.ts",
+      "default": "./dist/url/url.js"
+    },
+    "./uuid": {
+      "types": "./dist/uuid/uuid.d.ts",
+      "default": "./dist/uuid/uuid.js"
+    },
+    "./verbs": {
+      "types": "./dist/verbs/verbs.d.ts",
+      "default": "./dist/verbs/verbs.js"
+    },
+    "./xy": {
+      "types": "./dist/spatial/xy/xy.d.ts",
+      "default": "./dist/spatial/xy/xy.js"
+    },
+    "./zip": {
+      "types": "./dist/zip/external.d.ts",
+      "default": "./dist/zip/external.js"
+    },
+    "./zod": {
+      "types": "./dist/zod/external.d.ts",
+      "default": "./dist/zod/external.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   }
 }

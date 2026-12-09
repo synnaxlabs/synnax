@@ -89,7 +89,7 @@ task = ni.AnalogReadTask(
             units="DegC",
             thermocouple_type="J",
             range=spatial.ClosedBounds(lower=-50.0, upper=500.0),
-            cjc=ni.BuiltInCJC(),
+            cjc=ni.BuiltinCJC(),
         ),
     ],
 )

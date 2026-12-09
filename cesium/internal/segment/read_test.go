@@ -102,7 +102,7 @@ var _ = Describe("Reader", func() {
 				GinkgoHelper()
 				h = MustSucceed(budget.Create(makeFS(), "3.seg"))
 				DeferCleanup(func() { Expect(h.Close()).To(Succeed()) })
-				w := segment.NewWriter(h, c)
+				w := MustSucceed(segment.NewWriter(h, c))
 				Expect(w.Write(stream)).To(Succeed())
 				length, tail := w.Commit()
 				return segment.Committed{

@@ -84,6 +84,14 @@ describe("deepEqual", () => {
     });
   });
 
+  describe("same object", () => {
+    it("should return true for an object that refers to itself", () => {
+      const port: Record<string, unknown> = {};
+      port.peer = { peer: port };
+      expect(deep.equal({ port }, { port })).toBe(true);
+    });
+  });
+
   describe("dates", () => {
     it("should return true for dates at the same time", () => {
       expect(deep.equal(new Date(5), new Date(5))).toBe(true);

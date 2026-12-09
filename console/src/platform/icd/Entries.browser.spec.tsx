@@ -28,8 +28,8 @@ import {
 import { Task } from "@/platform/task";
 import {
   awaitEditableForm,
+  clickListButton,
   findDetailsPane,
-  findListButton,
   renderTaskFormTab,
 } from "@/platform/task/testutil";
 import { findDialogTriggerByText } from "@/testutil";
@@ -101,7 +101,7 @@ const awaitEntries = async (key: task.Key, count: number): Promise<bus.ReadEntry
 /** Adds an entry, and waits for the tree to show it under the name of its ICD. */
 const addEntry = async (icdName: string): Promise<HTMLElement> => {
   const count = screen.queryAllByRole("treeitem", { name: new RegExp(icdName) }).length;
-  fireEvent.click(await findListButton("Add entry"));
+  await clickListButton("Add entry");
   return await waitFor(() => {
     const items = screen.getAllByRole("treeitem", { name: new RegExp(icdName) });
     expect(items).toHaveLength(count + 1);
@@ -305,7 +305,7 @@ describe("ICD.Entries", () => {
   it("should add an entry that reads a message of the format the other entries read", async () => {
     const text = icd.textPayloadZ.parse({ format: "text" });
     const { key } = await renderEntries({ entries: [await createEntry(client, text)] });
-    fireEvent.click(await findListButton("Add entry"));
+    await clickListButton("Add entry");
     const [, entry] = await awaitEntries(key, 2);
     const { messages } = await client.icds.retrieve(entry.icd);
     expect(
@@ -322,7 +322,7 @@ describe("ICD.Entries", () => {
         await createEntry(client, binary),
       ],
     });
-    fireEvent.click(await findListButton("Add entry"));
+    await clickListButton("Add entry");
     const [, , entry] = await awaitEntries(key, 3);
     const { messages } = await client.icds.retrieve(entry.icd);
     expect(
@@ -336,7 +336,7 @@ describe("ICD.Entries", () => {
       match: { type: "integer", pointer: "/id", value: "3" },
     });
     const { key } = await renderEntries({ entries: [await createEntry(client, json)] });
-    fireEvent.click(await findListButton("Add entry"));
+    await clickListButton("Add entry");
     const [, entry] = await awaitEntries(key, 2);
     await waitFor(async () => {
       const { messages } = await client.icds.retrieve(entry.icd);

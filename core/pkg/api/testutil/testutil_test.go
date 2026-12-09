@@ -108,6 +108,27 @@ var _ = Describe("CreateUser and Grant", func() {
 	})
 })
 
+var _ = Describe("NewGrant", func() {
+	It("Should grant only the action to the user behind the subject", func(
+		ctx SpecContext,
+	) {
+		node := testutil.NewNode(ctx)
+		svc := svctestutil.StartLayer(ctx, node)
+		u := CreateUser(ctx, node.DB, svc)
+		obj := rack.NewKey(1, 2).ResourceID()
+		NewGrant(node.DB, svc)(ctx, access.ActionRetrieve, u.ResourceID(), obj)
+		req := access.Request{
+			Subject: u.ResourceID(),
+			Action:  access.ActionRetrieve,
+			Objects: []resource.ID{obj},
+		}
+		Expect(svc.RBAC.NewEnforcer(node.DB).Enforce(ctx, req)).To(Succeed())
+		req.Action = access.ActionDelete
+		Expect(svc.RBAC.NewEnforcer(node.DB).Enforce(ctx, req)).
+			To(MatchError(access.ErrDenied))
+	})
+})
+
 var _ = Describe("NewBinder", func() {
 	It("Should let only a granted user run a bound route", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)

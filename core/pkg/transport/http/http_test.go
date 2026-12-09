@@ -63,12 +63,13 @@ func openLicensed(ctx SpecContext, creds auth.Credentials) *fiber.App {
 		Insecure: new(true),
 	}))
 	svc := MustOpenContext(service.OpenLayer(ctx, service.LayerConfig{
-		Distribution:    node.Layer,
-		Security:        sec,
-		Storage:         node.Storage,
-		RootCredentials: creds,
-		License:         license.ServiceConfig{Anchors: signer.Anchors},
-		SecretsKey:      secret.NewEncryptionKey(),
+		Distribution:       node.Layer,
+		Security:           sec,
+		Storage:            node.Storage,
+		RootCredentials:    creds,
+		License:            license.ServiceConfig{Anchors: signer.Anchors},
+		SecretsKey:         secret.NewEncryptionKey(),
+		WeakPasswordHashes: new(true),
 	}))
 	errs := api.NewErrorCodec()
 	layer := MustSucceed(api.NewLayer(api.LayerConfig{
@@ -531,12 +532,13 @@ var _ = Describe("HTTP", func() {
 				Insecure: new(true),
 			}))
 			svc := MustOpenContext(service.OpenLayer(ctx, service.LayerConfig{
-				Distribution:    node.Layer,
-				Security:        sec,
-				Storage:         node.Storage,
-				RootCredentials: creds,
-				License:         license.ServiceConfig{Anchors: signer.Anchors},
-				SecretsKey:      secret.NewEncryptionKey(),
+				Distribution:       node.Layer,
+				Security:           sec,
+				Storage:            node.Storage,
+				RootCredentials:    creds,
+				License:            license.ServiceConfig{Anchors: signer.Anchors},
+				SecretsKey:         secret.NewEncryptionKey(),
+				WeakPasswordHashes: new(true),
 			}))
 			errs := api.NewErrorCodec()
 			layer := MustSucceed(api.NewLayer(api.LayerConfig{

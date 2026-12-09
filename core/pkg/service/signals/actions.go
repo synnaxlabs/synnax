@@ -75,6 +75,33 @@ func (p *Provider) PublishActions[K gorp.Key, A any](
 	return p.add(ctx, f, &f.ch)
 }
 
+// PublishEntries publishes the set and delete channels of a table, whose changes
+// decode with changes, and the action channel actionName of the batches in state.
+// resource returns the resource of the entry with a key. PublishEntries does nothing
+// when p is nil.
+func (p *Provider) PublishEntries[K gorp.Key, E gorp.Entry[K], A any](
+	ctx context.Context,
+	actionName string,
+	changes func(gorp.Commit) gorp.TxReader[K, E],
+	state *actions.State[K, A],
+	resource func(K) resource.ID,
+) error {
+	if p == nil {
+		return nil
+	}
+	if err := p.PublishTable(
+		ctx,
+		TableConfig[K, E]{Changes: changes, Resource: resource},
+	); err != nil {
+		return err
+	}
+	return p.PublishActions(ctx, ActionConfig[K, A]{
+		Name:     actionName,
+		Actions:  state,
+		Resource: resource,
+	})
+}
+
 // actionFeed writes the samples of one action channel.
 type actionFeed[K gorp.Key, A any] struct {
 	cfg ActionConfig[K, A]

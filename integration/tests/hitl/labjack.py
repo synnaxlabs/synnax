@@ -43,11 +43,13 @@ _LEVEL_TOLERANCE_V = 0.05
 _LEVEL_TIMEOUT = 5 * sy.TimeSpan.SECOND
 
 
-def retrieve_labjack(client: sy.Synnax, serial: str) -> sy.Device:
+def retrieve_labjack(
+    client: sy.Synnax, serial: str, *, timeout: sy.CrudeTimeSpan = _PRESENT_TIMEOUT
+) -> sy.Device:
     """Returns the device of the LabJack with serial once a Driver reports it as
     present.
 
-    :raises TimeoutError: If no Driver reports the LabJack within 30 seconds.
+    :raises TimeoutError: If no Driver reports the LabJack within timeout.
     """
 
     def present() -> sy.Device | None:
@@ -58,7 +60,7 @@ def retrieve_labjack(client: sy.Synnax, serial: str) -> sy.Device:
             return None
         return device if device.status.variant == "success" else None
 
-    device = sy.poll(present, timeout=_PRESENT_TIMEOUT, interval=0.5)
+    device = sy.poll(present, timeout=timeout, interval=0.5)
     if device is None:
         raise TimeoutError(f"No Driver reported the LabJack {serial} as present")
     return device
@@ -201,7 +203,7 @@ class LabJackAnalogLoopback(LabJackAnalogRead):
                 write.run(timeout=self.COMMAND_TIMEOUT),
                 self.client.open_streamer(inputs) as streamer,
                 self.client.open_writer(
-                    sy.TimeStamp.now(),
+                    sy.Timestamp.now(),
                     [output.cmd_channel, cmd_idx.key],
                     enable_auto_commit=True,
                 ) as writer,
@@ -209,7 +211,7 @@ class LabJackAnalogLoopback(LabJackAnalogRead):
 
                 def command(level: float) -> None:
                     writer.write(
-                        {output.cmd_channel: level, cmd_idx.key: sy.TimeStamp.now()}
+                        {output.cmd_channel: level, cmd_idx.key: sy.Timestamp.now()}
                     )
 
                 self.drive(streamer, inputs, command)
@@ -305,11 +307,11 @@ class LabJackDigitalRead(_LabJackRead):
         ]
 
     def run(self) -> None:
-        start = sy.TimeStamp.now()
+        start = sy.Timestamp.now()
         super().run()
         assert self.tsk is not None
         keys = self._channel_keys(self.tsk)
-        frame = self.client.read(sy.TimeRange(start, sy.TimeStamp.MAX), keys)
+        frame = self.client.read(sy.TimeRange(start, sy.Timestamp.MAX), keys)
         for ch in self.client.channels.retrieve(keys):
             values = np.unique(frame[ch.key].to_numpy()).tolist()
             if values != [1]:

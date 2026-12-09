@@ -64,7 +64,6 @@ export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
     tickSpacing,
     manualBounds,
     axisKey,
-    autoBoundUpdateInterval,
     style,
     onClick,
     ...rest
@@ -82,7 +81,6 @@ export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
       labelDirection,
       tickSpacing,
       manualBounds,
-      autoBoundUpdateInterval,
     });
 
     const [{ path }, { size, labelSize }, setState] = Aether.use({

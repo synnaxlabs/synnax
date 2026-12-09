@@ -101,9 +101,7 @@ var _ = Describe(
 %s}
 %s => main
 sequence main {
-	stage first {
-		%s > 25.0 => count(%s)
-	}
+	%s > 25.0 => count(%s)
 }`,
 				strings.Join(params, ", "),
 				strings.Join(writes, ""),
