@@ -144,8 +144,8 @@ func (s *Service) Replay() bind.Replay[CreateResponse, apikey.Key] {
 		Keys: func(res CreateResponse) []apikey.Key {
 			return []apikey.Key{res.Key.Key}
 		},
-		Seal: func(_ context.Context, res CreateResponse) ([]byte, error) {
-			return s.seal.Seal(nil, nil, []byte(res.Token), res.Key.Key[:]), nil
+		Seal: func(res CreateResponse) []byte {
+			return s.seal.Seal(nil, nil, []byte(res.Token), res.Key.Key[:])
 		},
 		Retrieve: func(
 			ctx context.Context,

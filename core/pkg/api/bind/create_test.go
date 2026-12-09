@@ -403,8 +403,8 @@ var _ = Describe("Create", func() {
 				}}}, nil
 			},
 			func(r *bind.Replay[labelsResponse, label.Key]) {
-				r.Seal = func(_ context.Context, res labelsResponse) ([]byte, error) {
-					return []byte("sealed " + res.Labels[0].Name), nil
+				r.Seal = func(res labelsResponse) []byte {
+					return []byte("sealed " + res.Labels[0].Name)
 				}
 			},
 		)

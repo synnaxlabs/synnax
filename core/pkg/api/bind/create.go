@@ -39,7 +39,7 @@ type Replay[RS freighter.Payload, K gorp.Key] struct {
 	Keys func(res RS) []K
 	// Seal returns the data to store with the record of a create that returned res,
 	// such as a sealed secret that the records do not keep. It is optional.
-	Seal func(ctx context.Context, res RS) ([]byte, error)
+	Seal func(res RS) []byte
 	// Retrieve returns the response of the create that rec records, read through tx.
 	// It returns query.ErrNotFound when a record is gone.
 	Retrieve func(
@@ -129,9 +129,7 @@ func Create[RQ freighter.Payload, RS interface {
 			}
 			var data []byte
 			if replay.Seal != nil {
-				if data, err = replay.Seal(ctx, res); err != nil {
-					return err
-				}
+				data = replay.Seal(res)
 			}
 			if err = replay.Index.Set(ctx, tx, scope, key, gorp.IdempotencyRecord[K]{
 				Keys:      replay.Keys(res),

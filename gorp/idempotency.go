@@ -109,11 +109,15 @@ func (i IdempotencyIndex[K]) Set(
 	for j, ek := range rec.Keys {
 		stored.Keys[j] = key.Format(ek)
 	}
+	return put(ctx, tx, key.Idempotency(i.typeName, scope, k), stored)
+}
+
+func put(ctx context.Context, tx Tx, k []byte, stored storedIdempotencyRecord) error {
 	b, err := msgpack.Marshal(stored)
 	if err != nil {
 		return err
 	}
-	return tx.Set(ctx, key.Idempotency(i.typeName, scope, k), b)
+	return tx.Set(ctx, k, b)
 }
 
 // clearData removes, in tx, the data of each record whose create made one of keys.
@@ -156,11 +160,7 @@ func (i IdempotencyIndex[K]) clearData(ctx context.Context, tx Tx, keys []K) err
 		return err
 	}
 	for _, c := range toClear {
-		b, err := msgpack.Marshal(c.record)
-		if err != nil {
-			return err
-		}
-		if err = tx.Set(ctx, c.key, b); err != nil {
+		if err = put(ctx, tx, c.key, c.record); err != nil {
 			return err
 		}
 	}

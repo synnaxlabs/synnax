@@ -152,21 +152,26 @@ var _ = Describe("Disabled API key method", func() {
 	})
 })
 
-var _ = Describe("Expired API key replay", func() {
-	It("Should refuse to replay the create of an expired key", func(ctx SpecContext) {
-		other := DeferClose(gorp.Wrap(memkv.New()))
+var _ = Describe("API key replay", func() {
+	var (
+		clock *timetestutil.Clock
+		other *gorp.DB
+		svc   *apiapikey.Service
+		k     apikey.APIKey
+	)
+	BeforeEach(func(ctx SpecContext) {
+		other = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(other.Run)
-		clock := timetestutil.NewClock(time.Now())
+		clock = timetestutil.NewClock(time.Now())
 		keys := MustOpen(apikey.OpenService(ctx, apikey.ServiceConfig{
 			DB:    other,
 			Clock: clock,
 		}))
-		svc := MustSucceed(apiapikey.NewService(apiapikey.ServiceConfig{
+		svc = MustSucceed(apiapikey.NewService(apiapikey.ServiceConfig{
 			Auth:   authSvc,
 			APIKey: keys,
 			Seal:   seal,
 		}))
-		var k apikey.APIKey
 		Expect(other.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			k, _, err = keys.NewWriter(tx).Create(
 				ctx,
@@ -176,17 +181,39 @@ var _ = Describe("Expired API key replay", func() {
 			)
 			return err
 		})).To(Succeed())
-		clock.Advance(time.Hour)
-		Expect(other.WithTx(ctx, func(tx gorp.Tx) error {
+	})
+
+	replay := func(ctx context.Context, data []byte) error {
+		return other.WithTx(ctx, func(tx gorp.Tx) error {
 			_, err := svc.Replay().Retrieve(ctx, tx, gorp.IdempotencyRecord[apikey.Key]{
 				Keys: []apikey.Key{k.Key},
-				Data: []byte("sealed"),
+				Data: data,
 			})
 			return err
-		})).To(SatisfyAll(
+		})
+	}
+
+	It("Should refuse to replay the create of an expired key", func(ctx SpecContext) {
+		clock.Advance(time.Hour)
+		Expect(replay(ctx, []byte("sealed"))).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("expired")),
 		))
+	})
+
+	It("Should return not found when the record holds no token", func(
+		ctx SpecContext,
+	) {
+		Expect(replay(ctx, nil)).To(MatchError(query.ErrNotFound))
+	})
+
+	It("Should refuse a token that was not sealed for the key", func(
+		ctx SpecContext,
+	) {
+		wrong := uuid.New()
+		sealed := seal.Seal(nil, nil, []byte("token"), wrong[:])
+		Expect(replay(ctx, sealed)).
+			To(MatchError(ContainSubstring("message authentication failed")))
 	})
 })
 
