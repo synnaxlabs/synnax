@@ -129,6 +129,13 @@
       "x": { "values": [100], "seconds": [0] },
       "y": [0.5, 5],
       "held": [100, null]
+    },
+    {
+      "name": "hold the look-back for the stamps before x's first sample",
+      "back": { "values": [7, 8], "seconds": [1, 2] },
+      "x": { "values": [100], "seconds": [10] },
+      "y": [2.5, 9, 10.5],
+      "held": [8, null, 100]
     }
   ]
 }

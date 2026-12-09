@@ -48,17 +48,13 @@ var _ = Describe("Hold vectors", func() {
 		To(Succeed())
 	for _, v := range file.Cases {
 		It("Should "+v.Name, func() {
-			from := telem.TimeStamp(0)
-			if len(v.Back.Seconds) > 0 {
-				from = telem.TimeStamp(v.X.Seconds[0] * float64(telem.Second))
-			}
-			j := newJoin(2, 0, from)
+			j := newJoin(2, 0, 0)
 			index := make([]float64, len(v.Y))
 			for k := range index {
 				index[k] = float64(k)
 			}
-			x := append(slices.Clone(v.Back.Values), v.X.Values...)
-			xSeconds := append(slices.Clone(v.Back.Seconds), v.X.Seconds...)
+			x := slices.Concat(v.Back.Values, v.X.Values)
+			xSeconds := slices.Concat(v.Back.Seconds, v.X.Seconds)
 			Expect(j.Push(0, values(index...), stamps(0, v.Y...))).To(Succeed())
 			Expect(j.Push(1, values(x...), stamps(0, xSeconds...))).To(Succeed())
 			var out join.Output
