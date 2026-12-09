@@ -34,7 +34,6 @@ import {
   retrieveInputZ,
   serverComputed,
 } from "@/ethercat/slave/where.gen";
-import { group } from "@/group";
 import { statused } from "@/statused";
 import type { util } from "@/util";
 
@@ -70,14 +69,6 @@ export class Client extends statused.Client<
   New,
   "slaves"
 > {
-  /**
-   * Builds requests that move slaves between groups. The Core refuses every move into
-   * a group, because a slave sits on its master.
-   */
-  readonly setGroupRequest: group.MoveRequest<Key> = group.createMoveRequest(
-    (key, acts) => this.dispatchRequest(key, acts),
-  );
-
   constructor(cfg: ClientConfig) {
     super(cfg, schemas, {
       type: "ethercat_slave",
@@ -95,8 +86,8 @@ export class Client extends statused.Client<
       strip: ({ status: _, ...slave }: Slave): Stored => slave,
       request: {
         list: { cursor, compare: compareCursors },
-        matches: (d, req) => matches(group.MEMBER_LINES, d, req.where),
-        serverComputed: (req) => serverComputed(group.MEMBER_LINES, req.where),
+        matches: (d, req) => matches(d, req.where),
+        serverComputed: (req) => serverComputed(req.where),
       },
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },

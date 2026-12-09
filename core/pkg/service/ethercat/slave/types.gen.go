@@ -14,7 +14,6 @@ package slave
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/versions"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
@@ -191,10 +190,6 @@ type Where struct {
 	Master *filter.Set[master.Key] `json:"master,omitzero" msgpack:"master,omitempty"`
 	// Rack selects by rack.
 	Rack *filter.Set[rack.Key] `json:"rack,omitzero" msgpack:"rack,omitempty"`
-	// Groups matches the slaves in any of the given groups.
-	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
-	// Grouped matches the slaves in a group, or in no group when false.
-	Grouped *bool `json:"grouped,omitzero" msgpack:"grouped,omitempty"`
 }
 
 // Identity holds the slave fields that the scanner owns.

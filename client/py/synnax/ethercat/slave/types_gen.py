@@ -11,21 +11,15 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from synnax import (
-    channel as channel_,
-    group as group_,
-    rack as rack_,
-    status as status_,
-)
+from synnax import channel as channel_, rack as rack_, status as status_
 from synnax.ethercat import master as master_
 from synnax.resource import ID
 from x import filter, telem, validate
-from x.filter import shorthand
 
 SAMPLES_RAW: Literal["raw"] = "raw"
 
@@ -243,8 +237,6 @@ class Where(BaseModel):
         product_code: Selects by product_code.
         master: Selects by master.
         rack: Selects by rack.
-        groups: Matches the slaves in any of the given groups.
-        grouped: Matches the slaves in a group, or in no group when false.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -259,13 +251,6 @@ class Where(BaseModel):
     product_code: filter.Ordered[int] | None = None
     master: filter.Set[master_.Key] | None = None
     rack: filter.Set[rack_.Key] | None = None
-    groups: list[group_.Key] | None = None
-    grouped: bool | None = None
-
-    @field_validator("groups", mode="before")
-    @classmethod
-    def _read_lists(cls, value: Any) -> Any:
-        return shorthand.read_list(value)
 
 
 # WhereInput is a Where written as a partial record.
@@ -283,8 +268,6 @@ WhereInput = TypedDict(
         "product_code": filter.OrderedInput[int],
         "master": filter.SetInput[master_.Key],
         "rack": filter.SetInput[rack_.Key],
-        "groups": group_.Key | list[group_.Key],
-        "grouped": bool,
     },
     total=False,
 )
@@ -597,7 +580,6 @@ class Slave(BaseModel):
         read_bindings: Are the channels of the input entries.
         write_bindings: Are the channels of the output entries.
         status: Is the current operational status of the slave.
-        group: Is the group the slave sits in, if any.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -623,7 +605,6 @@ class Slave(BaseModel):
     read_bindings: list[ReadBinding] = Field(default_factory=list)
     write_bindings: list[WriteBinding] = Field(default_factory=list)
     status: Status | None = None
-    group: group_.Key | None = None
 
     @_override
     def __hash__(self) -> int:

@@ -53,7 +53,6 @@ const documentZ = z.object({
   writeStateIndex: zod.nullToUndefined(channel.keyZ),
   readBindings: readBindingZ.array(),
   writeBindings: writeBindingZ.array(),
-  group: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Slave>, action: patch.Action): HandlerResult =>

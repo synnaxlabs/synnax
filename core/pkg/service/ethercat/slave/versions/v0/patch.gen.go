@@ -163,8 +163,6 @@ func (s *Slave) Patch(c patch.Cursor) error {
 		return patch.Value(&s.ReadBindings, c.Next())
 	case "write_bindings":
 		return patch.Value(&s.WriteBindings, c.Next())
-	case "group":
-		return patch.OptionalValue(&s.Group, c.Next())
 	default:
 		return c.UnknownField()
 	}

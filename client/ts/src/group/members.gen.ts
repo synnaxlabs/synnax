@@ -27,7 +27,6 @@ export const MEMBER_RULES = {
   color: { scope: "color", pinned: false },
   device: { scope: "device", pinned: true },
   ethercat_master: { scope: "device", pinned: true },
-  ethercat_slave: { scope: "device", pinned: true },
   http_server: { scope: "device", pinned: true },
   kafka_cluster: { scope: "device", pinned: true },
   labjack_device: { scope: "device", pinned: true },

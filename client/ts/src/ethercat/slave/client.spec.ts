@@ -11,7 +11,6 @@ import { DataType, id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { ethercat } from "@/ethercat";
-import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
@@ -349,25 +348,6 @@ describe("EtherCAT slave", async () => {
       await expect
         .poll(() => list.getCached()?.records.map((r) => r.key))
         .not.toContain(key);
-    });
-  });
-
-  describe("group", () => {
-    it("should refuse to move a slave into a group", async () => {
-      const g = await client.groups.create({
-        name: "Pumps",
-        parent: { type: "rack", key: String(rack.key) },
-      });
-      const { key } = await create(41);
-      await expect(
-        client.batch.send(
-          client.groups.moveRequests(
-            [ethercat.slave.resourceID(key)],
-            group.resourceID(g.key),
-          ),
-        ),
-      ).rejects.toSatisfy(ValidationError.matches);
-      expect((await client.ethercat.slaves.retrieve({ key })).group).toBeUndefined();
     });
   });
 });

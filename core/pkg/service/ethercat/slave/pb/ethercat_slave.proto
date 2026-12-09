@@ -358,8 +358,6 @@ message Slave {
   repeated WriteBinding write_bindings = 20;
   // status is the current operational status of the slave.
   optional .service.status.pb.Status status = 21;
-  // group is the group the slave sits in, if any.
-  optional string group = 22;
 }
 message WhereList {
   repeated Where values = 1;
@@ -428,9 +426,6 @@ message RackKeySet {
   // in matches a value equal to an element of in.
   RackKeyList in = 2;
 }
-message GroupKeyList {
-  repeated string values = 1;
-}
 
 // Where is a filter that selects EtherCAT slaves.
 message Where {
@@ -454,10 +449,6 @@ message Where {
   optional UuidSet master = 9;
   // rack selects by rack.
   optional RackKeySet rack = 10;
-  // groups matches the slaves in any of the given groups.
-  GroupKeyList groups = 11;
-  // grouped matches the slaves in a group, or in no group when false.
-  optional bool grouped = 12;
 }
 
 // Identity holds the slave fields that the scanner owns.
