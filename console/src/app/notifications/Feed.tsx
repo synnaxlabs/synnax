@@ -7,15 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { rack } from "@synnaxlabs/client";
+
 import { Arc } from "@/feature/arc";
 import { Channel } from "@/feature/channel";
-import { Device } from "@/feature/device";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
 import { LabJack } from "@/feature/labjack";
+import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
+import { OPCUA } from "@/feature/opcua";
 import { Rack } from "@/feature/rack";
 import { Sift } from "@/feature/sift";
 import { Task } from "@/feature/task";
@@ -27,7 +30,6 @@ import { Version } from "@/platform/version";
 const NOTIFICATIONS: Notifications.Notification[] = [
   ...EtherCAT.Device.NOTIFICATIONS,
   ...EtherCAT.Slave.NOTIFICATIONS,
-  ...Device.NOTIFICATIONS,
   ...NI.Device.NOTIFICATIONS,
   ...LabJack.Device.NOTIFICATIONS,
   ...Version.NOTIFICATIONS,
@@ -38,6 +40,9 @@ const HARDWARE_RULE: Notifications.Rule = {
   kind: () => "state",
   warningsDelayed: true,
 };
+
+/** The query that lists at most one device of an integration on the rack. */
+const onRack = (key: rack.Key) => ({ where: { rack: { eq: key } }, limit: 1 });
 
 const RULES: Notifications.Rules = {
   ethercat_master: HARDWARE_RULE,
@@ -55,16 +60,31 @@ const RULES: Notifications.Rules = {
   udp_socket: HARDWARE_RULE,
   arc: Arc.NOTIFICATION_RULE,
   channel: Channel.NOTIFICATION_RULE,
-  device: Device.NOTIFICATION_RULE,
   ni_device: NI.Device.NOTIFICATION_RULE,
   rack: Rack.NOTIFICATION_RULE,
   task: Task.createNotificationRule(
     [
-      ...Task.createScanners(
-        Device.INTEGRATIONS.filter(({ make }) => make !== NI.Device.MAKE),
-      ),
       NI.Device.SCANNER,
       LabJack.Device.SCANNER,
+      EtherCAT.Device.SCANNER,
+      Task.createScanner(OPCUA.Device.SCAN_TYPE, (client, rack) =>
+        client.opcua.servers.retrieve(onRack(rack)),
+      ),
+      Task.createScanner(Modbus.Device.SCAN_TYPE, (client, rack) =>
+        client.modbus.servers.retrieve(onRack(rack)),
+      ),
+      Task.createScanner(HTTP.Device.SCAN_TYPE, (client, rack) =>
+        client.http.servers.retrieve(onRack(rack)),
+      ),
+      Task.createScanner(Kafka.Cluster.SCAN_TYPE, (client, rack) =>
+        client.kafka.clusters.retrieve(onRack(rack)),
+      ),
+      Task.createScanner(MQTT.Broker.SCAN_TYPE, (client, rack) =>
+        client.mqtt.brokers.retrieve(onRack(rack)),
+      ),
+      Task.createScanner(Sift.Environment.SCAN_TYPE, (client, rack) =>
+        client.sift.environments.retrieve(onRack(rack)),
+      ),
     ],
     [
       FileBrowser.TASK_TYPE,

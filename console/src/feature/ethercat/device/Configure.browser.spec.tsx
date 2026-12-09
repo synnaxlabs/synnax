@@ -283,14 +283,13 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
     const base = createIdentifier().slice(0, 10);
     const rack = await client.racks.create({ name: uniqueName("ecat_rack") });
     // Two valid slave identifiers clash only when equal, so a device holds the other.
-    const other = await client.devices.create({
-      key: id.create(),
+    const other = await client.ni.devices.create({
       name: uniqueName("ni_device"),
       rack: rack.key,
-      location: "Dev1",
-      make: "NI",
+      resourceName: id.create(),
       model: "USB-6000",
-      properties: { identifier: `${base}-a` },
+      alias: "Dev1",
+      identifier: `${base}-a`,
     });
     const slave = await setup();
     fireEvent.change(identifierInput(), { target: { value: `${base}_a` } });

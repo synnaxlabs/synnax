@@ -79,11 +79,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
       {ids.length === 1 && hasCreateTaskPermission && (
         <>
           {TASK_ITEMS.map((Item) => (
-            <Item
-              key={Item.itemKey}
-              deviceKeys={[ids[0].key]}
-              beforeCreate={() => {}}
-            />
+            <Item key={Item.itemKey} deviceKey={ids[0].key} />
           ))}
           <Menu.Divider />
         </>

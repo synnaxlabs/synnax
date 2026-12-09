@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device, Synnax } from "@synnaxlabs/client";
+import type { labjack, Synnax } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
@@ -30,7 +30,7 @@ const runHandler: Status.ErrorHandler = (funcOrExc) => {
   if (typeof funcOrExc === "function") void funcOrExc();
 };
 
-const renderItem = async (devices: device.Device[], itemClient: Synnax) => {
+const renderItem = async (devices: labjack.device.Device[], itemClient: Synnax) => {
   const resources = devices.map(createDeviceResource);
   return await renderMenuItem(
     <ChangeIdentifierMenuItem
@@ -85,10 +85,7 @@ describe("ChangeIdentifierMenuItem", () => {
   });
 
   it("should update the device identifier through the rename modal, prefilled with the current one", async () => {
-    const dev = await createTestDevice(client, {
-      configured: true,
-      properties: { identifier: "old_id" },
-    });
+    const dev = await createTestDevice(client, { identifier: "old_id" });
     await renderItem([dev], client);
     await waitFor(() => expect(screen.getByText("Change identifier")).toBeTruthy());
     fireEvent.click(screen.getByText("Change identifier"));
@@ -97,23 +94,20 @@ describe("ChangeIdentifierMenuItem", () => {
     fireEvent.change(input, { target: { value: "new_id" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(async () => {
-      const updated = await client.devices.retrieve(dev.key);
-      expect(updated.properties.identifier).toEqual("new_id");
+      const updated = await client.labjack.devices.retrieve({ key: dev.key });
+      expect(updated.identifier).toEqual("new_id");
     });
   });
 
   it("should leave the identifier unchanged when the rename prompt is dismissed", async () => {
-    const dev = await createTestDevice(client, {
-      configured: true,
-      properties: { identifier: "old_id" },
-    });
+    const dev = await createTestDevice(client, { identifier: "old_id" });
     const { modals } = await renderItem([dev], client);
     await waitFor(() => expect(screen.getByText("Change identifier")).toBeTruthy());
     fireEvent.click(screen.getByText("Change identifier"));
     await screen.findByRole("textbox");
     act(() => modals.getState()[0].dismiss());
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
-    const unchanged = await client.devices.retrieve(dev.key);
-    expect(unchanged.properties.identifier).toEqual("old_id");
+    const unchanged = await client.labjack.devices.retrieve({ key: dev.key });
+    expect(unchanged.identifier).toEqual("old_id");
   });
 });

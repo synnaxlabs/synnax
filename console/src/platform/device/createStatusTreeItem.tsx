@@ -120,11 +120,7 @@ export const createStatusTreeItem = <R extends StatusRecord>({
           <>
             <Menu.Divider />
             {taskItems.map((Item) => (
-              <Item
-                key={Item.itemKey}
-                deviceKeys={[ids[0].key]}
-                beforeCreate={() => {}}
-              />
+              <Item key={Item.itemKey} deviceKey={ids[0].key} />
             ))}
             <Menu.Divider />
           </>

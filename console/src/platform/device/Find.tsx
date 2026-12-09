@@ -9,13 +9,7 @@
 
 import "@/platform/device/Find.css";
 
-import {
-  type device,
-  DisconnectedError,
-  type rack,
-  task,
-  TimeSpan,
-} from "@synnaxlabs/client";
+import { DisconnectedError, type rack, task, TimeSpan } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Header } from "@synnaxlabs/lyra/header";
@@ -26,13 +20,7 @@ import { Pane } from "@synnaxlabs/lyra/pane";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Steps } from "@synnaxlabs/lyra/steps";
 import { Text } from "@synnaxlabs/lyra/text";
-import {
-  Device as PDevice,
-  Rack as PRack,
-  Status as PStatus,
-  Synnax,
-  Task,
-} from "@synnaxlabs/pluto";
+import { Rack as PRack, Status as PStatus, Synnax, Task } from "@synnaxlabs/pluto";
 import { compare, strings } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, startTransition, useState } from "react";
 
@@ -180,7 +168,7 @@ const ScanResult = ({ devices, name }: ScanResultProps): ReactElement => {
 
 interface DeviceItemProps extends Pick<Hardware, "modelNames"> {
   device: Found;
-  onConfigure: (key: device.Key) => void;
+  onConfigure: (key: string) => void;
 }
 
 const DeviceItem = ({
@@ -228,7 +216,7 @@ interface RackCardProps {
   devices: Found[];
   /** Whether a Scan now of this rack finished. */
   scanned: boolean;
-  onConfigure: (key: device.Key) => void;
+  onConfigure: (key: string) => void;
 }
 
 const RackCard = ({
@@ -291,37 +279,17 @@ const Checks = ({ checks, open }: ChecksProps): ReactElement => (
   </Pane.Disclosure>
 );
 
-/** Lists the generic devices of the make that filter accepts as found devices. */
-const useGeneric = (
-  { make, formatLocation }: Hardware,
-  filter: FindProps["filter"],
-): Found[] | undefined =>
-  PDevice.useResultMultiple({ where: { make: { eq: make } } })
-    .data?.filter((d) => filter?.(d) ?? true)
-    .map((d) => ({
-      key: d.key,
-      name: d.name,
-      model: d.model,
-      rack: d.rack,
-      location: formatLocation?.(d) ?? d.location,
-      configured: d.configured,
-      connected: d.status?.details.connected === true,
-      status: d.status,
-    }));
-
 export interface FindProps {
   hardware: Hardware;
   /** Lists only this rack. */
   rack?: rack.Key;
-  /** Lists only the generic devices it accepts. ListFound lists every device. */
-  filter?: (device: device.Device) => boolean;
   /** Returns to the view that opened this one. Adds a "Back" action. */
   onBack?: () => void;
   /** Runs when the user picks a found device to configure. */
-  onConfigure: (deviceKey: device.Key) => void;
+  onConfigure: (deviceKey: string) => void;
 }
 
-interface ViewProps extends Omit<FindProps, "filter"> {
+interface ViewProps extends FindProps {
   /** The devices of the integration, or undefined until they load. */
   devices: Found[] | undefined;
 }
@@ -436,33 +404,26 @@ const View = ({
   );
 };
 
-const FindGeneric = ({ filter, ...rest }: FindProps): ReactElement => (
-  <View {...rest} devices={useGeneric(rest.hardware, filter)} />
-);
-
 /**
  * Lists what each Driver with the integration found, with the state of its scanner, an
  * action to scan now, and what to check when the hardware is missing.
  */
-export const Find = ({ filter, ...rest }: FindProps): ReactElement => {
-  const { ListFound } = rest.hardware;
-  if (ListFound == null) return <FindGeneric {...rest} filter={filter} />;
-  return <ListFound>{(devices) => <View {...rest} devices={devices} />}</ListFound>;
+export const Find = (props: FindProps): ReactElement => {
+  const { ListFound } = props.hardware;
+  return <ListFound>{(devices) => <View {...props} devices={devices} />}</ListFound>;
 };
 
-export interface FindModalParams extends Pick<FindProps, "hardware" | "filter"> {}
+export interface FindModalParams extends Pick<FindProps, "hardware"> {}
 
 const FindModal = ({
   hardware,
-  filter,
   close,
-}: Session.Modals.ContentProps<FindModalParams, device.Key>): ReactElement => {
-  const [configuring, setConfiguring] = useState<device.Key | null>(null);
+}: Session.Modals.ContentProps<FindModalParams, string>): ReactElement => {
+  const [configuring, setConfiguring] = useState<string | null>(null);
   if (configuring == null)
     return (
       <Find
         hardware={hardware}
-        filter={filter}
         // A form that suspends would hide the list and so close its native dialog.
         onConfigure={(key) => startTransition(() => setConfiguring(key))}
       />
@@ -481,4 +442,4 @@ const FindModal = ({
  * Opens {@link Find} in a modal. Resolves with the device the user configures, or null
  * when the user closes the modal first.
  */
-export const useFindModal = Modals.createPrompt<device.Key, FindModalParams>(FindModal);
+export const useFindModal = Modals.createPrompt<string, FindModalParams>(FindModal);

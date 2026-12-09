@@ -7,9 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
-import { Access, Device } from "@synnaxlabs/pluto";
+import { Access } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 
@@ -21,20 +20,17 @@ import {
 import { Empty } from "@/platform/empty";
 import { Task } from "@/platform/task";
 
-const path = deep.path<{ config: { device: device.Key } }>();
+const path = deep.path<{ config: { device: string } }>();
 
 /** What a task form offers while it has no device. */
 export interface NoneSelectedParams {
-  /** The make of the devices the task can use. */
-  make: string;
-  /** The message when no device of the make exists. */
+  /** The message when no device exists. */
   emptyContent: string;
   connect: SelectConnect;
-  /** Reads the devices from another table. Absent for the generic table. */
-  source?: NoneSelectedSource;
+  source: NoneSelectedSource;
 }
 
-/** The devices of a task form with no device, read from outside the generic table. */
+/** The devices of a task form with no device. */
 export interface NoneSelectedSource extends Pick<SelectSource, "retrieve"> {
   /**
    * Renders its children with whether at least one device exists. It mounts only while
@@ -48,12 +44,12 @@ export interface AnyProps {
 }
 
 export interface NoneSelectedProps extends NoneSelectedParams {
-  onConfigure: (key: device.Key) => void;
+  onConfigure: (key: string) => void;
 }
 
-interface BodyProps extends Omit<NoneSelectedProps, "make" | "source"> {
+interface BodyProps extends Omit<NoneSelectedProps, "source"> {
   any: boolean;
-  retrieve?: RetrieveSelected;
+  retrieve: RetrieveSelected;
 }
 
 const Body = ({
@@ -65,9 +61,7 @@ const Body = ({
 }: BodyProps): ReactElement => {
   const ctx = Form.useContext();
   const isPreview = Task.useIsPreview(ctx);
-  const canConnect = Access.useCreateGranted(
-    connect.resource ?? device.TYPE_RESOURCE_ID,
-  );
+  const canConnect = Access.useCreateGranted(connect.resource);
   const handleChange = useHandleChange(onConfigure, path.config.device, retrieve);
   if (any)
     return (
@@ -92,33 +86,21 @@ const Body = ({
   );
 };
 
-const GenericNoneSelected = ({
-  make,
-  ...rest
-}: Omit<NoneSelectedProps, "source">): ReactElement => {
-  const devices = Device.useMultiple({ where: { make: { eq: make } }, limit: 1 });
-  return <Body {...rest} any={devices.length > 0} />;
-};
-
 /**
- * The body of a task form that has no device. With no device of the make, it offers to
- * connect one and selects it. Otherwise, it opens the device select at
- * `config.device`. A read-only form offers neither.
+ * The body of a task form that has no device. With no device, it offers to connect one
+ * and selects it. Otherwise, it opens the device select at `config.device`. A
+ * read-only form offers neither.
  */
-export const NoneSelected = ({ source, ...rest }: NoneSelectedProps): ReactElement => {
-  if (source == null) return <GenericNoneSelected {...rest} />;
-  const { make: _, ...body } = rest;
-  return (
-    <source.Any>
-      {(any) => <Body {...body} any={any} retrieve={source.retrieve} />}
-    </source.Any>
-  );
-};
+export const NoneSelected = ({ source, ...rest }: NoneSelectedProps): ReactElement => (
+  <source.Any>
+    {(any) => <Body {...rest} any={any} retrieve={source.retrieve} />}
+  </source.Any>
+);
 
 export interface UnconfiguredProps {
-  device: Pick<device.Device, "key" | "name">;
+  device: { key: string; name: string };
   canConfigure: boolean;
-  onConfigure: (key: device.Key) => void;
+  onConfigure: (key: string) => void;
 }
 
 export const Unconfigured = ({

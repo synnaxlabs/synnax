@@ -25,7 +25,6 @@ import {
   SecurityPolicyWarning,
   SelectSecurityPolicy,
 } from "@/feature/opcua/device/SelectSecurityPolicy";
-import type { SecurityPolicy } from "@/feature/opcua/device/types";
 import { Endpoints } from "@/feature/opcua/server/Endpoints";
 import type { FormValues } from "@/feature/opcua/server/form";
 import { Certificate } from "@/platform/certificate";
@@ -73,7 +72,7 @@ const PolicyField = ({
   <>
     <SelectSecurityPolicy
       value={value}
-      onChange={(policy: SecurityPolicy) =>
+      onChange={(policy: opcua.server.SecurityPolicy) =>
         onChange(opcua.server.securityPolicyZ.parse(policy))
       }
     />

@@ -10,7 +10,6 @@
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { id } from "@synnaxlabs/x";
 
-import { Device } from "@/feature/labjack/device";
 import {
   createReadChannel,
   createWriteChannel,
@@ -46,9 +45,20 @@ const getReadInitialValues: Task.GetInitialValues<ReadSchemas> = ({
   return { name: "LabJack read task", type: READ_TYPE, config: cfg };
 };
 
+const retrieveDevices: Task.CreateUseCreateParams["retrieveDevices"] = async (
+  client,
+  { rack, limit },
+) =>
+  (
+    await client.labjack.devices.retrieve({
+      ...(rack != null && { where: { rack: { eq: rack } } }),
+      limit,
+    })
+  ).map(({ key, identifier }) => ({ key, configured: identifier !== "" }));
+
 export const useCreateRead = Task.createUseCreate({
   getInitialValues: getReadInitialValues,
-  deviceMake: Device.MAKE,
+  retrieveDevices,
 });
 
 export const ReadSelectable: Selector.Selectable = {
@@ -71,7 +81,7 @@ const getWriteInitialValues: Task.GetInitialValues<WriteSchemas> = ({
 
 export const useCreateWrite = Task.createUseCreate({
   getInitialValues: getWriteInitialValues,
-  deviceMake: Device.MAKE,
+  retrieveDevices,
 });
 
 export const WriteSelectable: Selector.Selectable = {

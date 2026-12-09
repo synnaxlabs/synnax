@@ -7,12 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, device, rack, Synnax } from "@synnaxlabs/client";
-import { deep, type record } from "@synnaxlabs/x";
+import type { channel, rack, resource, Synnax } from "@synnaxlabs/client";
 import type { FC } from "react";
-import type { z } from "zod";
 
-import { Device } from "@/platform/device";
+import type { Device } from "@/platform/device";
 import type { Task } from "@/platform/task";
 
 /** The channels that deploys made for the tasks on a device, which the next reuses. */
@@ -21,9 +19,6 @@ export interface Channels {
   write: Record<string, channel.Key>;
 }
 
-/** The properties of a legacy device that bus tasks run on. */
-export interface Properties extends record.Unknown, Channels {}
-
 /** The device of a task as a deploy needs it, with the channels it stores. */
 export interface Holder extends Channels {
   key: string;
@@ -31,7 +26,7 @@ export interface Holder extends Channels {
   rack: rack.Key;
 }
 
-/** Reads and writes the channels that the deploys of a make keep on its devices. */
+/** Reads and writes the channels that the deploys of tasks keep on their devices. */
 export interface ChannelStore<D> {
   /** Returns the channels that d, as a task form retrieved it, holds. */
   of: (d: D) => Channels;
@@ -41,37 +36,18 @@ export interface ChannelStore<D> {
   store: (client: Synnax, holder: Holder, before: Channels) => Promise<void>;
 }
 
-/** Returns the store of the channels that legacy devices keep in their properties. */
-export const createDeviceChannels = <
-  P extends z.ZodType<Properties>,
-  Make extends z.ZodType<string>,
-  Model extends z.ZodType<string>,
->(
-  schemas: device.DeviceSchemas<P, Make, Model>,
-): ChannelStore<device.Device<P, Make, Model>> => ({
-  of: ({ properties: { read, write } }) => ({ read, write }),
-  retrieve: async (client, key) => {
-    const { name, rack, properties } = await client.devices.retrieve({ key, schemas });
-    return { key, name, rack, read: properties.read, write: properties.write };
-  },
-  store: async (client, { key, read, write }, before) => {
-    const { properties } = await client.devices.retrieve({ key, schemas });
-    const prior = { ...deep.copy(properties), ...deep.copy(before) };
-    await Device.setProperties(
-      client,
-      { key, properties: { ...properties, read, write } },
-      prior,
-      schemas,
-    );
-  },
-});
+/** A device that a task form renders against. */
+export interface FormDevice {
+  key: string;
+  name: string;
+  configured: boolean;
+}
 
-/** The device module of a make whose tasks run on one device. */
-export interface DeviceModule<
-  D extends Pick<device.Device, "key" | "name" | "configured">,
-> {
+/** The device module of a bus whose tasks run on one device. */
+export interface DeviceModule<D extends FormDevice> {
   /** Reads and writes the channels that deploys keep on the device. */
   channels: ChannelStore<D>;
+  resourceID: (key: string) => resource.ID;
   use: Device.WrapTaskFormParams<D>["use"];
   useConnectModal: Device.WrapTaskFormParams<D>["useConfigure"];
   useNoneSelected: () => Device.NoneSelectedParams;

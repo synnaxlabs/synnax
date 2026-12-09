@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { labjack } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Device as PDevice } from "@synnaxlabs/pluto";
+import { Flux } from "@synnaxlabs/pluto";
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, it } from "vitest";
 
@@ -17,7 +18,15 @@ import { createTestDevice, renderWithDeviceForm } from "@/platform/device/testut
 
 const client = createTestClient();
 
-const useFromConfig = Device.createUseFromConfig(PDevice.useResult);
+const { useResult } = Flux.createRetrieve<{ key: string }, labjack.device.Device>({
+  name: "Test device",
+  retrieve: async ({ client, query }) => await client.labjack.devices.retrieve(query),
+  onChange: ({ client, query }, handler) =>
+    client.labjack.devices.watch(query).onChange(handler),
+  getCached: ({ client, query }) => client.labjack.devices.watch(query).getCached(),
+});
+
+const useFromConfig = Device.createUseFromConfig(useResult);
 
 const DeviceName = () => <span>{useFromConfig()?.name ?? "no device"}</span>;
 

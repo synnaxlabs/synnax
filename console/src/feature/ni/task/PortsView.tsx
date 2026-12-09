@@ -9,7 +9,7 @@
 
 import "@/feature/ni/task/PortsView.css";
 
-import type { device, rack } from "@synnaxlabs/client";
+import type { ni, rack } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -190,8 +190,8 @@ const DevicePorts = <C extends Task.Channel>({
 
 interface AddDeviceProps {
   rack: rack.Key;
-  exclude: device.Key[];
-  onAdd: (key: device.Key) => void;
+  exclude: ni.device.Key[];
+  onAdd: (key: ni.device.Key) => void;
 }
 
 const AddDevice = ({ rack, exclude, onAdd }: AddDeviceProps): ReactElement => (
@@ -218,9 +218,9 @@ export interface PortsViewProps<C extends Task.Channel> extends Task.Views
   kind: PortKind<C>;
   /** The devices the task uses. They show in the order of their first channels. */
   devices: Device.View[];
-  deviceOf: (channel: C) => device.Key | undefined;
+  deviceOf: (channel: C) => ni.device.Key | undefined;
   /** Creates a channel on the device, on the port or the lowest free one. */
-  create: (channels: C[], device: device.Key, port?: number) => C;
+  create: (channels: C[], device: ni.device.Key, port?: number) => C;
   /**
    * The rack of the task's devices. With it, the view adds and removes devices; a task
    * that names its one device in its properties leaves it out.
@@ -247,16 +247,16 @@ export const PortsView = <C extends Task.Channel>({
   const { push, remove } = Form.useFieldList(path);
   const channels = Form.useFieldValue(path);
   const editable = !Task.useIsPreview();
-  const add = (device: device.Key, port?: number) => {
+  const add = (device: ni.device.Key, port?: number) => {
     const channel = create(get(path).value, device, port);
     push(channel);
     onSelect([channel.key]);
   };
-  const removeDevice = (device: device.Key) => {
+  const removeDevice = (device: ni.device.Key) => {
     remove(channels.filter((c) => deviceOf(c) === device).map(({ key }) => key));
     onSelect([]);
   };
-  const first = (key: device.Key) => channels.findIndex((c) => deviceOf(c) === key);
+  const first = (key: ni.device.Key) => channels.findIndex((c) => deviceOf(c) === key);
   const ordered = [...devices].sort((a, b) => first(a.key) - first(b.key));
   return (
     <>
@@ -398,12 +398,12 @@ export const LinesView = <C extends DigitalChannel>({
   const { push } = Form.useFieldList(path);
   const channels = Form.useFieldValue(path);
   const editable = !Task.useIsPreview();
-  const add = (device: device.Key, placement: Channel.LinePlacement = {}) => {
+  const add = (device: ni.device.Key, placement: Channel.LinePlacement = {}) => {
     const channel = create(get(path).value, { ...placement, device });
     push(channel);
     onSelect([channel.key]);
   };
-  const first = (key: device.Key) => channels.findIndex((c) => c.device === key);
+  const first = (key: ni.device.Key) => channels.findIndex((c) => c.device === key);
   const ordered = [...devices].sort((a, b) => first(a.key) - first(b.key));
   return (
     <Flex.Box

@@ -7,7 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, labjack, serial, task, udp } from "@synnaxlabs/client";
+import {
+  ethercat,
+  labjack,
+  type rack,
+  serial,
+  type Synnax,
+  task,
+  udp,
+} from "@synnaxlabs/client";
 import { createTestClient, waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -17,12 +25,19 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Notifications } from "@/app/notifications";
 import { EtherCAT } from "@/feature/ethercat";
+import {
+  createIdentifier,
+  createMaster,
+  createSlave,
+} from "@/feature/ethercat/testutil";
 import { HTTP } from "@/feature/http";
+import { createHTTPServer } from "@/feature/http/testutil";
 import { Kafka } from "@/feature/kafka";
+import { createTypedCluster } from "@/feature/kafka/testutil";
 import { MQTT } from "@/feature/mqtt";
+import { createTypedBroker } from "@/feature/mqtt/testutil";
 import { createPort, createPortRack } from "@/feature/serial/testutil";
 import { Sift } from "@/feature/sift";
-import { createTestDevice } from "@/platform/device/testutil";
 import { createFileRack } from "@/platform/file-browser/testutil";
 import {
   settleWrites,
@@ -62,8 +77,13 @@ const reply = async (tsk: task.Task): Promise<string> => {
 
 const createScanner = async (deviceConfigured: boolean): Promise<task.Task> => {
   const r = await client.racks.create({ name: uniqueName("rack") });
-  if (deviceConfigured)
-    await createTestDevice(client, { make: EtherCAT.Device.MAKE, rack: r.key });
+  if (deviceConfigured) {
+    const slave = await createSlave(client, await createMaster(client, r.key));
+    await client.ethercat.slaves.dispatch(
+      slave.key,
+      ethercat.slave.set({ path: ["identifier"], value: createIdentifier() }),
+    );
+  }
   return await r.createTask({
     name: uniqueName("scanner"),
     type: EtherCAT.Device.HARDWARE.scanType,
@@ -143,36 +163,29 @@ describe("Notifications.useForward", () => {
   });
 
   // Each dialog that sends a command to these scanners shows the reply in place.
-  it.each([
-    ["HTTP", HTTP.Device.MAKE, HTTP.Device.SCAN_TYPE],
-    ["Kafka", Kafka.Cluster.MAKE, Kafka.Cluster.SCAN_TYPE],
-    ["MQTT", "mqtt", MQTT.Broker.SCAN_TYPE],
-  ])("should not notify a reply of the %s scanner", async (_, make, scanType) => {
-    const r = await client.racks.create({ name: uniqueName("rack") });
-    await createTestDevice(client, { make, rack: r.key });
-    const create = async (type: string, internal: boolean): Promise<task.Task> =>
-      await r.createTask({ name: uniqueName("task"), type, config: {}, internal });
-    const scanner = await create(scanType, true);
-    const other = await create("opc_read", false);
-    await renderForward();
-    const scannerMessage = await reply(scanner);
-    await screen.findByText(await reply(other));
-    expect(screen.queryByText(scannerMessage)).toBeNull();
-  });
-
-  it("should notify a device warning only after 5 s", async () => {
-    vi.useFakeTimers({
-      toFake: ["setTimeout", "clearTimeout"],
-      shouldAdvanceTime: true,
-    });
-    const dev = await createTestDevice(client);
-    await renderForward();
-    const message = await writeStatus(client, device.resourceID(dev.key), "warning");
-    await settleWrites(client);
-    expect(screen.queryByText(message)).toBeNull();
-    act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
-    expect(await screen.findByText(message)).toBeTruthy();
-  });
+  it.each<[string, (c: Synnax, r: rack.Key) => Promise<unknown>, string]>([
+    [
+      "HTTP",
+      async (c, r) => await createHTTPServer(c, { rack: r }),
+      HTTP.Device.SCAN_TYPE,
+    ],
+    ["Kafka", createTypedCluster, Kafka.Cluster.SCAN_TYPE],
+    ["MQTT", createTypedBroker, MQTT.Broker.SCAN_TYPE],
+  ])(
+    "should not notify a reply of the %s scanner",
+    async (_, createRecord, scanType) => {
+      const r = await client.racks.create({ name: uniqueName("rack") });
+      await createRecord(client, r.key);
+      const create = async (type: string, internal: boolean): Promise<task.Task> =>
+        await r.createTask({ name: uniqueName("task"), type, config: {}, internal });
+      const scanner = await create(scanType, true);
+      const other = await create("opc_read", false);
+      await renderForward();
+      const scannerMessage = await reply(scanner);
+      await screen.findByText(await reply(other));
+      expect(screen.queryByText(scannerMessage)).toBeNull();
+    },
+  );
 
   it("should notify a UDP socket warning only after 5 s", async () => {
     vi.useFakeTimers({

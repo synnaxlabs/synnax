@@ -62,7 +62,6 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const hasCreateTaskPermission = Access.useCreateGranted(task.TYPE_RESOURCE_ID);
   const configure = PlatformDevice.useConfigureModal();
   if (ids.length === 0) return null;
-  const deviceKeys = [ids[0].key];
   const configureIfNeeded = () => {
     const dev = props.client.labjack.devices.watch(ids[0].key).getCached();
     if (!query.isLive(dev) || dev.identifier === "")
@@ -82,8 +81,8 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
           <Menu.Divider />
           {hasCreateTaskPermission && (
             <>
-              <ReadTaskItem deviceKeys={deviceKeys} beforeCreate={configureIfNeeded} />
-              <WriteTaskItem deviceKeys={deviceKeys} beforeCreate={configureIfNeeded} />
+              <ReadTaskItem deviceKey={ids[0].key} beforeCreate={configureIfNeeded} />
+              <WriteTaskItem deviceKey={ids[0].key} beforeCreate={configureIfNeeded} />
               <Menu.Divider />
             </>
           )}

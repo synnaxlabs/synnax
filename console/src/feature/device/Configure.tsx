@@ -7,21 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device } from "@synnaxlabs/client";
 import type { ComponentType, ReactElement } from "react";
 
-import { FIND_HARDWARE, type Findable, HARDWARE } from "@/feature/device/integrations";
-import { Modals } from "@/platform/modals";
-import type { Session } from "@/session";
-
-export interface ConfigureModalParams {
-  deviceKey: device.Key;
-  /** The key of an entry in {@link HARDWARE}. */
-  integration: string;
-}
+import { HARDWARE, type Hardware } from "@/feature/device/integrations";
 
 interface HardwareProps {
-  deviceKey: device.Key;
+  deviceKey: string;
   close: () => void;
   /** Returns to the view that opened the form. */
   onBack?: () => void;
@@ -35,7 +26,7 @@ const createConfigure = ({
   Configure,
   useCreateRead,
   useCreateWrite,
-}: Findable): ComponentType<HardwareProps> => {
+}: Hardware): ComponentType<HardwareProps> => {
   const useWrite = useCreateWrite ?? useNoCreate;
   const ConfigureHardware = ({
     deviceKey,
@@ -68,13 +59,13 @@ const createConfigure = ({
   return ConfigureHardware;
 };
 
-const CONFIGURES = new Map<Findable, ComponentType<HardwareProps>>(
-  [...HARDWARE, ...FIND_HARDWARE].map((entry) => [entry, createConfigure(entry)]),
+const CONFIGURES = new Map<Hardware, ComponentType<HardwareProps>>(
+  HARDWARE.map((entry) => [entry, createConfigure(entry)]),
 );
 
 export interface ConfigureHardwareProps extends HardwareProps {
-  /** An entry in {@link HARDWARE} or {@link FIND_HARDWARE}. */
-  hardware: Findable;
+  /** An entry in {@link HARDWARE}. */
+  hardware: Hardware;
 }
 
 /** Configures a device the Driver found, with an action to create a read task next. */
@@ -86,16 +77,3 @@ export const ConfigureHardware = ({
   if (Entry == null) throw new Error(`No hardware integration named ${hardware.key}`);
   return <Entry {...rest} />;
 };
-
-const Configure = ({
-  deviceKey,
-  integration,
-  close,
-}: Session.Modals.ContentProps<ConfigureModalParams, void>): ReactElement => {
-  const hardware = HARDWARE.find(({ key }) => key === integration);
-  if (hardware == null) throw new Error(`No hardware integration named ${integration}`);
-  return <ConfigureHardware hardware={hardware} deviceKey={deviceKey} close={close} />;
-};
-
-/** Opens {@link ConfigureHardware} in a modal. */
-export const useConfigureModal = Modals.create<ConfigureModalParams>(Configure);

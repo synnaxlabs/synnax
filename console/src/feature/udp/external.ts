@@ -9,5 +9,4 @@
 
 export * from "@/feature/udp/socket";
 export * from "@/feature/udp/task";
-export { ContextMenuItems } from "@/feature/udp/task/integration";
 export * from "@/feature/udp/tree";

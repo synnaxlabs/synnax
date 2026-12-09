@@ -13,13 +13,8 @@ import { deep, type record } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 import type { z } from "zod";
 
-import type { DeviceModule } from "@/platform/bus/device";
-import {
-  type ConfigZ,
-  createForm,
-  type createSchemas,
-  type FormDevice,
-} from "@/platform/bus/form";
+import type { DeviceModule, FormDevice } from "@/platform/bus/device";
+import { type ConfigZ, createForm, type createSchemas } from "@/platform/bus/form";
 import type { Device } from "@/platform/device";
 import { ICD } from "@/platform/icd";
 

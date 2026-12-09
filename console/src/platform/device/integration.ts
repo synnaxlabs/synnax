@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device, rack, status } from "@synnaxlabs/client";
+import type { rack, status } from "@synnaxlabs/client";
 import type { Icon } from "@synnaxlabs/lyra/icon";
 import type { Location } from "@synnaxlabs/pluto";
 import type { ComponentType, ReactElement } from "react";
@@ -75,12 +75,6 @@ export interface Hardware extends Integration {
   /** The form that names a found device and sets it up. */
   Configure: ComponentType<ConfigureProps>;
   /**
-   * Returns where a found device is in the words of the user, such as "Ethernet 2, slot
-   * 3". The device holds its properties in the form that the Core stores them in.
-   * Without it, the find view shows the location of the device.
-   */
-  formatLocation?: (device: device.Device) => string;
-  /**
    * The names that the find view and the new device pop-up show in place of the models
    * of found devices.
    */
@@ -90,9 +84,6 @@ export interface Hardware extends Integration {
    * fixes the problem. It renders nothing when it does not apply.
    */
   ScanAction?: ComponentType<ScanActionProps>;
-  /**
-   * Lists the devices of the integration for the find view. Without it, the find view
-   * lists the generic devices of the make.
-   */
-  ListFound?: ComponentType<ListFoundProps>;
+  /** Lists the devices of the integration for the find view. */
+  ListFound: ComponentType<ListFoundProps>;
 }

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device, Synnax } from "@synnaxlabs/client";
+import type { ni, Synnax } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
 import { Device } from "@/feature/ni/device";
@@ -124,7 +124,7 @@ export const CounterReadSelectable: Selector.Selectable = {
 // One channel on each device the task is created for, so later rows copy its device.
 const createFirstChannels = async <C extends DigitalChannel>(
   client: Synnax,
-  deviceKeys: device.Key[],
+  deviceKeys: ni.device.Key[],
   createNext: (
     channels: C[],
     placement: Channel.LinePlacement,

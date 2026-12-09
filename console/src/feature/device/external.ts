@@ -20,13 +20,10 @@ import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
 import type { Command } from "@/platform/command";
 
+export * from "@/feature/device/access";
 export * from "@/feature/device/Connect";
 export { INTEGRATIONS } from "@/feature/device/integrations";
-export * from "@/feature/device/link";
-export * from "@/feature/device/notifications";
 export * from "@/feature/device/Toolbar";
-export * from "@/feature/device/tree";
-export * from "@/feature/device/useListenForChanges";
 export * from "@/platform/device/external";
 
 export const COMMANDS: Command.Command[] = [

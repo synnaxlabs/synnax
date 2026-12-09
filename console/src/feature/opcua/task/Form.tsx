@@ -9,7 +9,13 @@
 
 import "@/feature/opcua/task/Task.css";
 
-import { channel, DisconnectedError, status, type Synnax } from "@synnaxlabs/client";
+import {
+  channel,
+  DisconnectedError,
+  opcua,
+  status,
+  type Synnax,
+} from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import type { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -501,6 +507,7 @@ export const createForm = <C extends Channel>(props: FormProps<C>): FC<{}> => {
   );
   Content.displayName = "OPCTaskForm";
   return PlatformDevice.wrapTaskForm({
+    resourceID: opcua.server.resourceID,
     use: Device.useTarget,
     useConfigure: Device.useConfigure,
     useNoneSelected: Device.useNoneSelected,

@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import type { opcua, rack, Synnax, task } from "@synnaxlabs/client";
-import { deep, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { screen } from "@testing-library/react";
 
@@ -34,50 +33,21 @@ IQDyvwdbi7qXLS7bkjYtMlxZ94PTGKApVOsBgqdDntq6EA==
   notAfter: "2029-10-27T03:26:04Z",
 };
 
-export interface CreateOPCDeviceOptions {
-  configured?: boolean;
-  properties?: Partial<Device.Properties>;
-  /** The rack of the device. A new rack when absent. */
+export interface CreateOPCServerOptions {
+  /** The rack of the server. A new rack when absent. */
   rack?: rack.Key;
-  /** The key of the device and its typed server. A new key when absent. */
-  key?: string;
 }
 
-/**
- * Creates a configured OPC UA server device on the live Core, and the typed server
- * under the same key that task configs reference.
- */
-export const createOPCDevice = async (
+/** Creates an OPC UA server on the live Core. */
+export const createOPCServer = async (
   client: Synnax,
-  {
-    configured = true,
-    properties,
-    rack,
-    key = uuid.create(),
-  }: CreateOPCDeviceOptions = {},
-): Promise<Device.Device> => {
-  const rackKey = rack ?? (await client.racks.create({ name: uniqueName("rack") })).key;
-  const name = uniqueName("opc_server");
+  { rack }: CreateOPCServerOptions = {},
+): Promise<opcua.server.Server> =>
   await client.opcua.servers.create({
-    key,
-    rack: rackKey,
-    name,
+    rack: rack ?? (await client.racks.create({ name: uniqueName("rack") })).key,
+    name: uniqueName("opc_server"),
     connection: { endpoint: "opc.tcp://localhost:4840" },
   });
-  return await client.devices.create(
-    {
-      key,
-      name,
-      rack: rackKey,
-      location: "opc.tcp://localhost:4840",
-      make: Device.MAKE,
-      model: "OPC UA server",
-      configured,
-      properties: { ...deep.copy(Device.ZERO_PROPERTIES), ...properties },
-    },
-    Device.SCHEMAS,
-  );
-};
 
 /**
  * Creates a variable node with a unique name, as the browser lists it. A structure node
@@ -95,15 +65,6 @@ export const createVariableNode = (dataType: string = ""): Device.ScannedNode =>
     field: "",
   };
 };
-
-/** Creates an OPC UA server, with a legacy device under the same key. */
-export const createOPCServer = async (
-  client: Synnax,
-  options?: CreateOPCDeviceOptions,
-): Promise<opcua.server.Server> =>
-  await client.opcua.servers.retrieve({
-    key: (await createOPCDevice(client, options)).key,
-  });
 
 /**
  * Creates a rack that reports as running until the test ends, with an OPC UA scan task

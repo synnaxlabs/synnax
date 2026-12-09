@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type bus, channel, type device, type Synnax } from "@synnaxlabs/client";
+import { type bus, channel, type Synnax } from "@synnaxlabs/client";
 
 import {
   applyMessage,
@@ -58,7 +58,7 @@ export const planEntries = (
 export const configureEntries = async (
   client: Synnax,
   entries: bus.ReadEntry[],
-  dev: Pick<device.Device, "name">,
+  dev: { name: string },
   stored: Task.StoredChannels["read"],
 ): Promise<void> => {
   const enabled = entries.filter(({ disabled }) => !disabled);

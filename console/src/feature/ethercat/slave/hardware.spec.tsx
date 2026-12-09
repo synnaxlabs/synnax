@@ -182,9 +182,9 @@ describe("EtherCAT.Slave.ADAPTER", async () => {
       ).toBe("");
     });
 
-    it("should reject an identifier that a device of another make has", async () => {
+    it("should reject an identifier that a LabJack device has", async () => {
       const identifier = createIdentifier();
-      await createTestDevice(client, { properties: { identifier } });
+      await createTestDevice(client, { identifier });
       const slave = await createSlave(client, await createMaster(client, rack.key));
       await expectClash(slave.key, identifier);
     });

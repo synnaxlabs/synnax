@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device, ni, Synnax } from "@synnaxlabs/client";
+import type { ni, Synnax } from "@synnaxlabs/client";
 import { primitive } from "@synnaxlabs/x";
 
 import { useTypedByKeys } from "@/feature/ni/device/queries";
@@ -17,7 +17,7 @@ export interface View extends Pick<
   ni.device.Device,
   "rack" | "name" | "model" | "identifier" | "hardware"
 > {
-  key: device.Key;
+  key: ni.device.Key;
   /** The DAQmx alias of the device. */
   location: string;
 }
@@ -41,17 +41,17 @@ export const fromTyped = ({
   hardware,
 });
 
-const useViews = (keys: device.Key[]): View[] | undefined =>
+const useViews = (keys: ni.device.Key[]): View[] | undefined =>
   useTypedByKeys(keys)?.map(fromTyped);
 
 /** Retrieves the views of the devices the keys name. */
 export const retrieveViews = async (
   client: Synnax,
-  keys: device.Key[],
+  keys: ni.device.Key[],
 ): Promise<View[]> => (await client.ni.devices.retrieve(keys)).map(fromTyped);
 
-const NO_KEYS: device.Key[] = [];
+const NO_KEYS: ni.device.Key[] = [];
 
 /** The view of the device with the key, or undefined for an empty key. */
-export const useView = (key: device.Key): View | undefined =>
+export const useView = (key: ni.device.Key): View | undefined =>
   useViews(primitive.isNonZero(key) ? [key] : NO_KEYS)?.[0];

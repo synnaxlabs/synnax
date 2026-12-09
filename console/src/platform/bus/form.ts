@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device, Synnax, task } from "@synnaxlabs/client";
+import type { Synnax, task } from "@synnaxlabs/client";
 import { deep, type record } from "@synnaxlabs/x";
 import type { FC } from "react";
 import { z } from "zod";
 
-import type { DeviceModule, Holder } from "@/platform/bus/device";
+import type { DeviceModule, FormDevice, Holder } from "@/platform/bus/device";
 import { Device } from "@/platform/device";
 import { Task } from "@/platform/task";
 
@@ -36,9 +36,6 @@ export const createSchemas = <Type extends string, C extends z.ZodType<Config>>(
     statusData: z.unknown().optional(),
   }) as const satisfies task.Schemas;
 
-/** A device that a task form renders against. */
-export type FormDevice = Pick<device.Device, "key" | "name" | "configured">;
-
 interface CreateFormParams<D extends FormDevice, C extends ConfigZ> {
   device: DeviceModule<D>;
   schemas: ReturnType<typeof createSchemas<string, C>>;
@@ -59,13 +56,14 @@ interface CreateFormParams<D extends FormDevice, C extends ConfigZ> {
  * channels that configure keeps on it, so the next deploy reuses them.
  */
 export const createForm = <D extends FormDevice, C extends ConfigZ>({
-  device: { channels, use, useConnectModal, useNoneSelected, Select },
+  device: { channels, resourceID, use, useConnectModal, useNoneSelected, Select },
   schemas,
   Content,
   configure,
   useRedeployTooltip,
 }: CreateFormParams<D, C>) => {
   const Form = Device.wrapTaskForm({
+    resourceID,
     use,
     useConfigure: useConnectModal,
     useNoneSelected,

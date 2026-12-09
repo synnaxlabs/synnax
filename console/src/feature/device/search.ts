@@ -7,36 +7,23 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, group, rack, resource } from "@synnaxlabs/client";
-import { Device, Group as PGroup, Rack } from "@synnaxlabs/pluto";
-import { unique } from "@synnaxlabs/x";
+import { group, type rack, resource } from "@synnaxlabs/client";
+import { Group as PGroup, Rack } from "@synnaxlabs/pluto";
 
 import { Group } from "@/platform/group";
 import { Tree } from "@/platform/tree";
 
-// A device sits in its group, else in the device that holds it, else on its rack.
-const deviceParent = (d: device.Device): resource.ID => {
-  if (d.group != null) return group.resourceID(d.group);
-  if (d.parent != null) return device.resourceID(d.parent);
-  return rack.resourceID(d.rack);
-};
-
+// A rack sits in its group, else at the root.
 const rackParent = (r: rack.Rack, root: resource.ID): resource.ID =>
   r.group == null ? root : group.resourceID(r.group);
 
 const groupParent = (g: group.Group): resource.ID =>
   g.parent ?? { type: g.scope, key: "" };
 
-const toDeviceHit = (d: device.Device): Tree.Hit => ({
-  ...Tree.toResource("device")(d),
-  parent: deviceParent(d),
-});
-
 const useMatches: Tree.UseMatches = (query) => {
   const params = query == null ? null : { searchTerm: query.term, limit: query.limit };
   const groups = Group.useMatches(query);
   const racks = Rack.useResultMultiple(params);
-  const devices = Device.useResultMultiple(params);
   if (query == null) return [{ variant: "loading" }];
   const { root } = query;
   return [
@@ -45,7 +32,6 @@ const useMatches: Tree.UseMatches = (query) => {
       ...Tree.toResource("rack")(r.payload),
       parent: rackParent(r, root),
     })),
-    Tree.toMatches(devices, toDeviceHit),
   ];
 };
 
@@ -80,41 +66,19 @@ const place = (hits: Tree.Hit[], folders: Folder[], root: resource.ID) => {
 // once, because a cluster has few of them.
 const usePlacement: Tree.UsePlacement = (query) => {
   const asked = query != null && query.matches.length > 0;
-  const chassisKeys = unique.unique(
-    query?.matches.flatMap(({ parent }) =>
-      parent.type === "device" ? [parent.key] : [],
-    ) ?? [],
-  );
-  const chassisResult = Device.useResultAncestors(
-    chassisKeys.length === 0 ? null : { keys: chassisKeys },
-  );
   const rackResult = Rack.useResultMultiple(asked ? {} : null);
   const groupResult = PGroup.useResultList(asked ? { scope: query.root.type } : null);
   if (query == null) return { variant: "loading" };
   const { matches, root } = query;
   if (!asked) return { variant: "success", placement: place(matches, [], root) };
-  for (const result of [chassisResult, rackResult, groupResult])
+  for (const result of [rackResult, groupResult])
     if (result.variant === "error")
       return { variant: "error", description: result.status.description };
-  const chassis =
-    chassisKeys.length === 0
-      ? []
-      : chassisResult.variant === "success"
-        ? chassisResult.data
-        : null;
-  if (
-    chassis == null ||
-    rackResult.variant !== "success" ||
-    groupResult.variant !== "success"
-  )
+  if (rackResult.variant !== "success" || groupResult.variant !== "success")
     return { variant: "loading" };
   const racks = rackResult.data;
   const groups = groupResult.data;
   const folders: Folder[] = [
-    ...chassis.map((d) => ({
-      resource: Tree.toResource("device")(d),
-      parent: deviceParent(d),
-    })),
     ...racks.map((r) => ({
       resource: Tree.toResource("rack")(r.payload),
       parent: rackParent(r, root),
@@ -127,7 +91,7 @@ const usePlacement: Tree.UsePlacement = (query) => {
   return { variant: "success", placement: place(matches, folders, root) };
 };
 
-/** Searches the groups, racks, and devices of the device tree. */
+/** Searches the groups and racks of the device tree. */
 export const useSearch = Tree.createSearch({
   noun: "devices",
   useMatches,

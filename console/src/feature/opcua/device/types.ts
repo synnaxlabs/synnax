@@ -7,8 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Device } from "@/platform/device";
+export const MAKE = "opc";
 
-export const ContextMenuItems = (props: Device.ContextMenuItemsProps) => (
-  <Device.EditConnectionMenuItem {...props} />
-);
+/** The name a rack lists in its integrations when its Driver runs this one. */
+export const INTEGRATION_KEY = "opc";

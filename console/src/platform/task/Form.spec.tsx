@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, NotFoundError, rack, type Synnax, task } from "@synnaxlabs/client";
+import { NotFoundError, opcua, rack, type Synnax, task } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
@@ -143,17 +143,6 @@ describe("wrapForm", () => {
   beforeAll(async () => {
     const client = createTestClient();
     const rack = await client.racks.create({ name: uniqueName("rack") });
-    await client.devices.create(
-      Object.values(DEVICES).map((key) => ({
-        key,
-        name: key,
-        rack: rack.key,
-        location: "test",
-        make: "test",
-        model: "test",
-        properties: {},
-      })),
-    );
     await createServers(client, rack.key, Object.values(DEVICES));
   });
 
@@ -647,15 +636,6 @@ describe("wrapForm", () => {
       const rack = await client.racks.create({ name: uniqueName("rack") });
       const deviceKey = uuid.create();
       await createServers(client, rack.key, [deviceKey]);
-      await client.devices.create({
-        key: deviceKey,
-        rack: rack.key,
-        location: "dev",
-        name: uniqueName("device"),
-        make: "ni",
-        model: "test",
-        properties: {},
-      });
       const tsk = await client.tasks.create({
         ...INITIAL_VALUES,
         rack: rack.key,
@@ -671,7 +651,7 @@ describe("wrapForm", () => {
       await renderTaskFormTab(Renderer, { client, taskKey: tsk.key });
       await waitFor(() => expect(screen.getByText(`rack:${rack.key}`)).toBeTruthy());
       const seen = vi.fn();
-      const off = client.devices
+      const off = client.opcua.servers
         .watch({ key: deviceKey, includeStatus: true })
         .onChange(seen);
       // Let the one-time setup renders settle, the permission grant among them, so the
@@ -679,12 +659,12 @@ describe("wrapForm", () => {
       await act(async () => await sleep.sleep(TimeSpan.milliseconds(30)));
       const before = renders;
       await client.statuses.set({
-        owner: device.resourceID(deviceKey),
+        owner: opcua.server.resourceID(deviceKey),
         name: "",
         variant: "warning",
         message: "device degraded",
         time: TimeStamp.now(),
-        details: { rack: rack.key },
+        details: { rack: rack.key, server: deviceKey },
       });
       await waitFor(() => expect(seen).toHaveBeenCalled());
       await act(async () => await sleep.sleep(TimeSpan.milliseconds(30)));

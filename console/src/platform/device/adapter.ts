@@ -7,11 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { actions, device, type resource } from "@synnaxlabs/client";
-import { Device, Flux } from "@synnaxlabs/pluto";
-import { type record, verbs } from "@synnaxlabs/x";
-
-import { configuredProperties } from "@/platform/device/types";
+import type { resource } from "@synnaxlabs/client";
+import type { Flux } from "@synnaxlabs/pluto";
 
 /** The fields of a found device that the configure form and menu items read. */
 export interface Configurable {
@@ -54,79 +51,3 @@ export interface Adapter {
   /** Writes the identifier and keeps the other stored fields. */
   useChangeIdentifier: Flux.UseUpdate<ChangeIdentifierParams>;
 }
-
-export interface CreateLegacyAdapterArgs {
-  make: string;
-  /** The properties a device starts with when the user configures it. */
-  zeroProperties: record.Unknown;
-  schemas: Pick<device.DeviceSchemas, "properties">;
-  /**
-   * @returns the identifiers that the form suggests for the device, which holds the
-   * name that the user entered.
-   */
-  suggestIdentifiers: (device: device.Device) => string[];
-}
-
-/** Creates an {@link Adapter} over the generic device table. */
-export const createLegacyAdapter = ({
-  make,
-  zeroProperties,
-  schemas,
-  suggestIdentifiers,
-}: CreateLegacyAdapterArgs): Adapter => {
-  const useConfigurable = (key: string): Configurable => {
-    const dev = Device.use({ key });
-    const { identifier } = dev.properties ?? {};
-    return {
-      key,
-      name: dev.name,
-      location: dev.location,
-      configured: dev.configured,
-      identifier: typeof identifier === "string" ? identifier : "",
-      suggestIdentifiers: (name) => suggestIdentifiers({ ...dev, name }),
-    };
-  };
-  return {
-    make,
-    resourceID: device.resourceID,
-    use: useConfigurable,
-    useSave: Flux.createUpdate<SaveParams>({
-      name: "device",
-      verbs: verbs.UPDATE,
-      update: async ({ client, data }) => {
-        const { key, name, identifier } = data;
-        const prev = await client.devices.retrieve({ key });
-        const next = {
-          ...prev,
-          configured: true,
-          name,
-          properties: configuredProperties(
-            prev.properties,
-            zeroProperties,
-            schemas,
-            identifier,
-          ),
-        };
-        const edits = actions.diffFields(device.deviceZ(), prev, next, [
-          "name",
-          "configured",
-          "properties",
-        ]);
-        if (edits.length > 0) await client.devices.dispatch(key, edits);
-        return data;
-      },
-    }).useUpdate,
-    useChangeIdentifier: Flux.createUpdate<ChangeIdentifierParams>({
-      name: "device identifier",
-      verbs: { present: "change", past: "changed", participle: "changing" },
-      update: async ({ client, data }) => {
-        const { key, identifier } = data;
-        await client.devices.dispatch(
-          key,
-          device.set({ path: ["properties", "identifier"], value: identifier }),
-        );
-        return data;
-      },
-    }).useUpdate,
-  };
-};

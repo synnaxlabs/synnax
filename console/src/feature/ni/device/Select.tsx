@@ -7,14 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { HARDWARE, TYPED_HARDWARE } from "@/feature/ni/device/hardware";
+import { ni } from "@synnaxlabs/client";
+
+import { HARDWARE } from "@/feature/ni/device/hardware";
 import { TYPED_SOURCE } from "@/feature/ni/device/SelectTyped";
-import { MAKE } from "@/feature/ni/device/types";
 import { Device } from "@/platform/device";
 
 export interface SelectProps extends Omit<
   Device.SelectProps,
-  "onConfigure" | "emptyContent" | "make" | "connect" | "icon" | "locationFormat"
+  "onConfigure" | "emptyContent" | "connect" | "icon" | "source"
 > {}
 
 export const Select = (props: SelectProps) => {
@@ -24,14 +25,13 @@ export const Select = (props: SelectProps) => {
     <Device.Select
       {...props}
       source={TYPED_SOURCE}
-      onConfigure={(deviceKey) => configure({ deviceKey, hardware: TYPED_HARDWARE })}
+      onConfigure={(deviceKey) => configure({ deviceKey, hardware: HARDWARE })}
       emptyContent="No NI devices connected"
-      make={MAKE}
       icon={HARDWARE.icon}
-      locationFormat={HARDWARE.location}
       connect={{
         title: HARDWARE.title,
-        open: () => find({ hardware: TYPED_HARDWARE }),
+        open: () => find({ hardware: HARDWARE }),
+        resource: ni.device.TYPE_RESOURCE_ID,
       }}
     />
   );

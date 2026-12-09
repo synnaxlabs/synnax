@@ -14,7 +14,6 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { Task } from "@/feature/task";
-import { createTestDevice } from "@/platform/device/testutil";
 import type { Notifications } from "@/platform/notifications";
 import { checkInUse } from "@/platform/notifications/testutil";
 import { createTaskStatus } from "@/platform/task/testutil";
@@ -22,21 +21,32 @@ import { createTaskStatus } from "@/platform/task/testutil";
 const client = createTestClient();
 
 // The Core creates only the task types it knows.
-const SCANNER = { make: "ethercat", scanType: "ethercat_scan" };
-const OTHER_SCAN_TYPE = "opc_scan";
+const SCAN_TYPE = "opc_scan";
+const OTHER_SCAN_TYPE = "ethercat_scan";
+
+const createServer = async (r: rack.Rack) =>
+  await client.opcua.servers.create({
+    rack: r.key,
+    name: uniqueName("server"),
+    connection: { endpoint: "opc.tcp://localhost:4840" },
+  });
 
 const IN_PLACE_TYPE = "file_browser";
 
-const RULE = Task.createNotificationRule(Task.createScanners([SCANNER]), [
-  IN_PLACE_TYPE,
-]);
+const SCANNER = Task.createScanner(
+  SCAN_TYPE,
+  async (c, rackKey) =>
+    await c.opcua.servers.retrieve({ where: { rack: { eq: rackKey } }, limit: 1 }),
+);
+
+const RULE = Task.createNotificationRule([SCANNER], [IN_PLACE_TYPE]);
 
 const createRack = async (): Promise<rack.Rack> =>
   await client.racks.create({ name: uniqueName("rack") });
 
 const createTask = async (
   r: rack.Rack,
-  { type = SCANNER.scanType, internal = true }: { type?: string; internal?: boolean },
+  { type = SCAN_TYPE, internal = true }: { type?: string; internal?: boolean },
 ): Promise<task.Task> =>
   await r.createTask({ name: uniqueName("task"), type, config: {}, internal });
 
@@ -59,26 +69,17 @@ describe("Task.createNotificationRule", () => {
       expect(await checkInUse(client, RULE, tsk.key)).toBe(true);
     });
 
-    it("should hold a scanner in use with a configured device it scans", async () => {
+    it("should hold a scanner in use with a device it scans", async () => {
       const r = await createRack();
       const scanner = await createTask(r, {});
-      await createTestDevice(client, { make: SCANNER.make, rack: r.key });
+      await createServer(r);
       expect(await checkInUse(client, RULE, scanner.key)).toBe(true);
     });
 
-    it("should not hold a scanner without a configured device in use", async () => {
+    it("should not hold a scanner without a device on its rack in use", async () => {
       const r = await createRack();
       const scanner = await createTask(r, {});
-      await createTestDevice(client, {
-        make: SCANNER.make,
-        rack: r.key,
-        configured: false,
-      });
-      await createTestDevice(client, { make: uniqueName("make"), rack: r.key });
-      await createTestDevice(client, {
-        make: SCANNER.make,
-        rack: (await createRack()).key,
-      });
+      await createServer(await createRack());
       expect(await checkInUse(client, RULE, scanner.key)).toBe(false);
     });
 

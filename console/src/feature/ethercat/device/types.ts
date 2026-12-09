@@ -7,7 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { ethercat } from "@synnaxlabs/client";
+import type { ethercat, rack, Synnax } from "@synnaxlabs/client";
+
+import { SCAN_TYPE } from "@/feature/ethercat/types";
 
 export const MAKE = "ethercat";
 
@@ -25,3 +27,12 @@ export const isConnected = ({
 export const isConfigured = ({
   identifier,
 }: Pick<ethercat.slave.Slave, "identifier">): boolean => identifier !== "";
+
+/** The EtherCAT scanner. A rack has a configured slave once one has an identifier. */
+export const SCANNER = {
+  scanType: SCAN_TYPE,
+  hasConfiguredDevice: async (client: Synnax, rack: rack.Key): Promise<boolean> =>
+    (await client.ethercat.slaves.retrieve({ where: { rack: { eq: rack } } })).some(
+      isConfigured,
+    ),
+};

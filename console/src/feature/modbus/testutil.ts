@@ -7,10 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device, modbus, rack, Synnax } from "@synnaxlabs/client";
+import type { modbus, rack, Synnax } from "@synnaxlabs/client";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-
-import { Device } from "@/feature/modbus/device";
 
 type TCPConnection = Omit<modbus.server.TCPConnection, "address">;
 type RTUConnection = modbus.server.RtuConnection;
@@ -53,21 +51,3 @@ export const createModbusServer = async (
     name: uniqueName("modbus_server"),
     connection: connectionOf(connection),
   });
-
-/**
- * Creates a Modbus server on the live Core, and a legacy device under the same key and
- * name for the menus of the device tree.
- */
-export const createModbusDevice = async (client: Synnax): Promise<device.Device> => {
-  const server = await createModbusServer(client);
-  return await client.devices.create({
-    key: server.key,
-    name: server.name,
-    rack: server.rack,
-    location: "localhost:502",
-    make: Device.MAKE,
-    model: "Modbus",
-    configured: true,
-    properties: {},
-  });
-};

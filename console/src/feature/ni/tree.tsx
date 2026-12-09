@@ -38,10 +38,10 @@ const useRenameDevice = Tree.createUseRename({
   convertKey: String,
 });
 
-const ConfigureMenuItem = PlatformDevice.createConfigureMenuItem(Device.TYPED_ADAPTER);
+const ConfigureMenuItem = PlatformDevice.createConfigureMenuItem(Device.ADAPTER);
 
 const ChangeIdentifierMenuItem = PlatformDevice.createChangeIdentifierMenuItem({
-  adapter: Device.TYPED_ADAPTER,
+  adapter: Device.ADAPTER,
   icon: "Logo.NI",
 });
 
@@ -152,7 +152,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const configureIfNeeded = () => {
     const dev = props.client.ni.devices.watch(ids[0].key).getCached();
     if (!query.isLive(dev) || dev.identifier == null)
-      configure({ deviceKey: ids[0].key, hardware: Device.TYPED_HARDWARE });
+      configure({ deviceKey: ids[0].key, hardware: Device.HARDWARE });
   };
   return (
     <ContextMenu.Menu>
@@ -161,7 +161,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
           <ConfigureMenuItem
             {...props}
             onConfigure={(deviceKey) =>
-              configure({ deviceKey, hardware: Device.TYPED_HARDWARE })
+              configure({ deviceKey, hardware: Device.HARDWARE })
             }
           />
           <ChangeIdentifierMenuItem {...props} />

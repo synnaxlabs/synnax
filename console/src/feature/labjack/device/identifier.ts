@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device } from "@synnaxlabs/client";
 import { strings } from "@synnaxlabs/x";
 
 import { Device } from "@/platform/device";
@@ -19,7 +18,10 @@ import { Device } from "@/platform/device";
 export const suggestIdentifiers = ({
   key,
   model,
-}: Pick<device.Device, "key" | "model">): string[] => {
+}: {
+  key: string;
+  model: string;
+}): string[] => {
   const short = strings.trimPrefix(model, "LJM_dt").toLowerCase();
   return [short, `${short}_${key.slice(-4)}`].filter(
     (id) => Device.identifierZ.safeParse(id).success,

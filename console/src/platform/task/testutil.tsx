@@ -9,7 +9,6 @@
 
 import {
   channel,
-  device,
   type framer,
   group,
   mqtt,
@@ -84,7 +83,6 @@ const defaultClient = createTestClient();
 
 const TASK_FORM_READS = [
   task.TYPE_RESOURCE_ID,
-  device.TYPE_RESOURCE_ID,
   rack.TYPE_RESOURCE_ID,
   channel.TYPE_RESOURCE_ID,
   panel.TYPE_RESOURCE_ID,

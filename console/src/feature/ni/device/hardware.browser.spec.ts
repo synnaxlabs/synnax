@@ -12,18 +12,17 @@ import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { NI } from "@/feature/ni";
+import { createNIDevice } from "@/feature/ni/task/testutil";
 import { Device } from "@/platform/device";
-import { createTestDevice } from "@/platform/device/testutil";
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
 
 const client = createTestClient();
 
 const openConfigure = async (location: string, name?: string): Promise<void> => {
-  const dev = await createTestDevice(client, {
-    configured: false,
-    make: NI.Device.MAKE,
-    location,
-    name,
+  const dev = await createNIDevice(client, {
+    identifier: "",
+    alias: location,
+    ...(name != null && { name }),
   });
   await renderModalOpener(
     Device.useConfigureModal,

@@ -121,7 +121,6 @@ const NONE_SELECTED_SOURCE: Device.NoneSelectedSource = {
 };
 
 const useNoneSelected = (): Device.NoneSelectedParams => ({
-  make: NETWORK.make,
   emptyContent: EMPTY_CONTENT,
   connect: useConnect(),
   source: NONE_SELECTED_SOURCE,
@@ -137,7 +136,6 @@ export const Select = () => {
       onConfigure={(key) => void openConnect({ deviceKey: key })}
       emptyContent={EMPTY_CONTENT}
       label="HTTP server"
-      make={NETWORK.make}
       icon={NETWORK.icon}
       connect={connect}
     />
@@ -157,6 +155,7 @@ export const wrapTaskForm = (
   Content: FC<Device.TaskFormContentProps<http.server.Server>>,
 ): FC<{}> =>
   Device.wrapTaskForm({
+    resourceID: http.server.resourceID,
     use: useServer,
     useConfigure: useConnectModal,
     useNoneSelected,

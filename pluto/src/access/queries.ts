@@ -162,6 +162,13 @@ const { useResult: useResultFilter } = Flux.createRetrieve<FilterQuery, resource
 export const useUpdatable = (ids: resource.ID[]): resource.ID[] =>
   useResultFilter({ objects: ids, action: "update" }).data ?? [];
 
+/**
+ * @returns whether the user can take the action on at least one of the resources, kept
+ * live as the grants change. False until the grants load.
+ */
+export const useAnyGranted = ({ objects, action }: FilterQuery): boolean =>
+  (useResultFilter({ objects, action }).data ?? []).length > 0;
+
 export interface GrantedParams extends Omit<IsGrantedParams, "query"> {
   id: resource.ID | resource.ID[];
 }

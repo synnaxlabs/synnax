@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/feature/ni/chassis";
-export * from "@/feature/ni/ContextMenuItems";
 export * from "@/feature/ni/device";
 export * from "@/feature/ni/RackMenuItems";
 export * from "@/feature/ni/task";

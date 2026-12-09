@@ -22,18 +22,14 @@ export interface Holder {
 }
 
 const prefixOf = ({ identifier }: Pick<Holder, "identifier">): string | null =>
-  Device.channelPrefix({ properties: { identifier } });
+  Device.channelPrefix(identifier);
 
-/**
- * @returns every EtherCAT slave, typed NI and LabJack device, and generic device, as
- * holders of identifiers.
- */
+/** @returns each EtherCAT slave and NI and LabJack device as an identifier holder. */
 export const retrieveHolders = async (client: Synnax): Promise<Holder[]> => {
-  const [slaves, niDevices, labjackDevices, devices] = await Promise.all([
+  const [slaves, niDevices, labjackDevices] = await Promise.all([
     client.ethercat.slaves.retrieve({}),
     client.ni.devices.retrieve({}),
     client.labjack.devices.retrieve({}),
-    client.devices.retrieve({}),
   ]);
   return [
     ...slaves.map(({ key, name, identifier }) => ({
@@ -46,12 +42,6 @@ export const retrieveHolders = async (client: Synnax): Promise<Holder[]> => {
       key,
       name,
       identifier,
-      module: false,
-    })),
-    ...devices.map(({ key, name, properties }) => ({
-      key,
-      name,
-      identifier: Device.channelPrefix({ properties }) ?? undefined,
       module: false,
     })),
   ];

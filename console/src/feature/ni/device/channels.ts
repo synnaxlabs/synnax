@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, type device, ni, type Synnax } from "@synnaxlabs/client";
+import { type channel, ni, type Synnax } from "@synnaxlabs/client";
 import { deep, patch, primitive } from "@synnaxlabs/x";
 
 import { useTypedByKeys } from "@/feature/ni/device/queries";
@@ -251,7 +251,7 @@ const typedTarget = <K extends ChannelKind>(
 /** Retrieves the devices that a task configures, with their channels of the kind. */
 export const retrieveTargets = async <K extends ChannelKind>(
   client: Synnax,
-  keys: device.Key[],
+  keys: ni.device.Key[],
   kind: K,
 ): Promise<Target<K>[]> =>
   (await client.ni.devices.retrieve(keys)).map((d) => typedTarget(d, kind));
@@ -264,7 +264,7 @@ export const retrieveTargets = async <K extends ChannelKind>(
  */
 export const writeChannels = async <K extends ChannelKind>(
   client: Synnax,
-  key: device.Key,
+  key: ni.device.Key,
   kind: K,
   before: ChannelsByKind[K],
   after: ChannelsByKind[K],
@@ -291,6 +291,6 @@ export const writeChannels = async <K extends ChannelKind>(
  * resolve or on failure.
  */
 export const useTargets = <K extends ChannelKind>(
-  keys: device.Key[],
+  keys: ni.device.Key[],
   kind: K,
 ): Target<K>[] | undefined => useTypedByKeys(keys)?.map((d) => typedTarget(d, kind));

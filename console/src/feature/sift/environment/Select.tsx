@@ -134,7 +134,6 @@ export const Select = ({ onChange }: SelectProps) => {
       emptyContent={EMPTY_CONTENT}
       label="Sift environment"
       resourceName="environment"
-      make={NETWORK.make}
       icon={NETWORK.icon}
       connect={connect}
     />

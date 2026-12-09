@@ -41,7 +41,7 @@ class RackLifecycle(HardwareCase, ConsoleCase):
     def test_rack_status_display(self) -> None:
         """Test that rack status is displayed correctly."""
         self.log("Testing: Rack status display")
-        status = self.console.devices.get_status(self.rack_name)
+        status = self.console.devices.get_rack_status(self.rack_name)
         assert status.variant in [
             "disabled",
             "warning",

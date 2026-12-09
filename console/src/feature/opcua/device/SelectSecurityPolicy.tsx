@@ -7,26 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { opcua } from "@synnaxlabs/client";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { record } from "@synnaxlabs/x";
 
-import {
-  AES128_SHA256_RSAOAEP_SECURITY_POLICY,
-  AES256_SHA256_RSAPSS_SECURITY_POLICY,
-  BASIC128_RSA15_SECURITY_POLICY,
-  BASIC256_SECURITY_POLICY,
-  BASIC256_SHA256_SECURITY_POLICY,
-  type SecurityPolicy,
-} from "@/feature/opcua/device/types";
+type SecurityPolicy = opcua.server.SecurityPolicy;
 
-/** The names of the security policies other than None. */
-export const SECURITY_POLICY_NAMES: Record<Exclude<SecurityPolicy, "None">, string> = {
-  [BASIC256_SHA256_SECURITY_POLICY]: "Basic 256-bit with SHA-256",
-  [AES128_SHA256_RSAOAEP_SECURITY_POLICY]: "AES 128-bit with SHA-256",
-  [AES256_SHA256_RSAPSS_SECURITY_POLICY]: "AES 256-bit with SHA-256",
-  [BASIC256_SECURITY_POLICY]: "Basic 256-bit (deprecated)",
-  [BASIC128_RSA15_SECURITY_POLICY]: "Basic 128-bit RSA (deprecated)",
+/** The names of the security policies. */
+export const SECURITY_POLICY_NAMES: Record<SecurityPolicy, string> = {
+  Basic256Sha256: "Basic 256-bit with SHA-256",
+  Aes128_Sha256_RsaOaep: "AES 128-bit with SHA-256",
+  Aes256_Sha256_RsaPss: "AES 256-bit with SHA-256",
+  Basic256: "Basic 256-bit (deprecated)",
+  Basic128Rsa15: "Basic 128-bit RSA (deprecated)",
 };
 
 export interface SelectSecurityPolicyProps extends Omit<
@@ -34,7 +28,7 @@ export interface SelectSecurityPolicyProps extends Omit<
   "resourceName" | "children"
 > {}
 
-/** Selects a security policy other than None. */
+/** Selects a security policy. */
 export const SelectSecurityPolicy = (props: SelectSecurityPolicyProps) => (
   <Select.Simple<SecurityPolicy> resourceName="security policy" {...props}>
     {record.entries(SECURITY_POLICY_NAMES).map(([policy, name]) => (
@@ -46,8 +40,8 @@ export const SelectSecurityPolicy = (props: SelectSecurityPolicyProps) => (
 );
 
 const DEPRECATED_SECURITY_POLICIES = new Set<SecurityPolicy>([
-  BASIC256_SECURITY_POLICY,
-  BASIC128_RSA15_SECURITY_POLICY,
+  "Basic256",
+  "Basic128Rsa15",
 ]);
 
 export interface SecurityPolicyWarningProps {

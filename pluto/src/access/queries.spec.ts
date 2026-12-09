@@ -414,6 +414,27 @@ describe("Access Queries", () => {
     });
   });
 
+  describe("useAnyGranted", () => {
+    it("should tell whether the user can act on one of the resources", async () => {
+      const userClient = await createUserClient(
+        [label.TYPE_RESOURCE_ID],
+        ["retrieve", "create"],
+      );
+      const wrapper = await createAsyncSynnaxWrapper({ client: userClient });
+      const objects = [ranger.TYPE_RESOURCE_ID, label.TYPE_RESOURCE_ID];
+      const { result: some } = renderHook(
+        () => Access.useAnyGranted({ objects, action: "create" }),
+        { wrapper },
+      );
+      await waitForValue(some, true);
+      const { result: none } = renderHook(
+        () => Access.useAnyGranted({ objects, action: "delete" }),
+        { wrapper },
+      );
+      await waitForValue(none, false);
+    });
+  });
+
   describe("useDeleteGranted", () => {
     it("should return true when user has all required permissions", async () => {
       const userClient = await createUserClient(

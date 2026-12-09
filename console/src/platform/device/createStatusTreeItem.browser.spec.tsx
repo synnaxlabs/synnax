@@ -7,17 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, query, task } from "@synnaxlabs/client";
+import { opcua, query, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Device as PDevice, Flux } from "@synnaxlabs/pluto";
+import { Flux } from "@synnaxlabs/pluto";
 import { verbs } from "@synnaxlabs/x";
-import { assertDefined, expectAlways } from "@synnaxlabs/x/testutil";
+import { assertDefined, expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
 import { screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Device } from "@/platform/device";
-import { createTestDevice } from "@/platform/device/testutil";
 import { Tree } from "@/platform/tree";
 import {
   createHostItems,
@@ -37,17 +36,28 @@ const { useUpdate: useDelete } = Flux.createUpdate<string | string[]>({
   update: async ({ data }) => data,
 });
 
+const { useResult: useServer } = Flux.createRetrieve<
+  { key: string },
+  opcua.server.Server
+>({
+  name: "Spec server",
+  retrieve: async ({ client, query }) => await client.opcua.servers.retrieve(query),
+  onChange: ({ client, query }, handler) =>
+    client.opcua.servers.watch(query).onChange(handler),
+  getCached: ({ client, query }) => client.opcua.servers.watch(query).getCached(),
+});
+
 const SpecTaskItem: Device.TaskContextMenuItem = Object.assign(
-  ({ deviceKeys }: Device.TaskContextMenuItemProps) => (
-    <span>Create spec task on {deviceKeys.join(", ")}</span>
+  ({ deviceKey }: Device.TaskContextMenuItemProps) => (
+    <span>Create spec task on {deviceKey}</span>
   ),
-  { itemKey: "spec.task", multiDevice: false },
+  { itemKey: "spec.task" },
 );
 
 const { ContextMenu } = Device.createStatusTreeItem({
   typeName: "Spec device",
   icon: <Icon.Device />,
-  resourceID: device.resourceID,
+  resourceID: opcua.server.resourceID,
   useRetrieve: () => ({}),
   useDelete,
   taskItems: [SpecTaskItem],
@@ -59,7 +69,7 @@ describe("Device.createStatusTreeItem", () => {
     assertDefined(ContextMenu);
     await renderTreeContextMenu(ContextMenu, {
       client,
-      resources: [createResource(device.resourceID("one"), "One")],
+      resources: [createResource(opcua.server.resourceID("one"), "One")],
     });
     expect(await screen.findByText("Create spec task on one")).toBeTruthy();
   });
@@ -69,8 +79,8 @@ describe("Device.createStatusTreeItem", () => {
     await renderTreeContextMenu(ContextMenu, {
       client,
       resources: [
-        createResource(device.resourceID("one"), "One"),
-        createResource(device.resourceID("two"), "Two"),
+        createResource(opcua.server.resourceID("one"), "One"),
+        createResource(opcua.server.resourceID("two"), "Two"),
       ],
     });
     await screen.findByText("Delete");
@@ -81,10 +91,10 @@ describe("Device.createStatusTreeItem", () => {
     assertDefined(ContextMenu);
     await renderTreeContextMenu(ContextMenu, {
       client: await createTestClientWithGrants(client, {
-        retrieve: [device.TYPE_RESOURCE_ID],
+        retrieve: [opcua.server.TYPE_RESOURCE_ID],
         create: [task.TYPE_RESOURCE_ID],
       }),
-      resources: [createResource(device.resourceID("one"), "One")],
+      resources: [createResource(opcua.server.resourceID("one"), "One")],
     });
     expect(await screen.findByText("Create spec task on one")).toBeTruthy();
   });
@@ -93,36 +103,41 @@ describe("Device.createStatusTreeItem", () => {
     assertDefined(ContextMenu);
     await renderTreeContextMenu(ContextMenu, {
       client: await createTestClientWithGrants(client, {
-        retrieve: [device.TYPE_RESOURCE_ID],
-        delete: [device.TYPE_RESOURCE_ID],
+        retrieve: [opcua.server.TYPE_RESOURCE_ID],
+        delete: [opcua.server.TYPE_RESOURCE_ID],
       }),
-      resources: [createResource(device.resourceID("one"), "One")],
+      resources: [createResource(opcua.server.resourceID("one"), "One")],
     });
     await screen.findByText("Delete");
     await expectAlways(() => expect(screen.queryByText(/Create spec task/)).toBeNull());
   });
 
   it("should show the location of the record in the format given", async () => {
-    const dev = await createTestDevice(client, { location: "opc.tcp://10.0.0.5:4840" });
+    const rack = await client.racks.create({ name: uniqueName("rack") });
+    const dev = await client.opcua.servers.create({
+      rack: rack.key,
+      name: uniqueName("server"),
+      connection: { endpoint: "opc.tcp://10.0.0.5:4840" },
+    });
     await renderLiveTree({
       client,
       root: HOST_ID,
       items: {
         ...createHostItems((c) => [
           Tree.createSource(
-            c.devices,
+            c.opcua.servers,
             query.keysRequest([dev.key]),
-            Tree.toResource("device"),
+            Tree.toResource("opcua_server"),
           ),
         ]),
-        device: Device.createStatusTreeItem({
-          typeName: "Device",
+        opcua_server: Device.createStatusTreeItem({
+          typeName: "Server",
           icon: <Icon.Logo.OPCUA />,
-          resourceID: device.resourceID,
-          useRetrieve: PDevice.useResult,
-          useDelete: PDevice.useDelete,
+          resourceID: opcua.server.resourceID,
+          useRetrieve: useServer,
+          useDelete,
           location: {
-            value: ({ location }) => location,
+            value: ({ connection }) => connection.endpoint,
             format: { shape: "address", hiddenSchemes: ["opc.tcp://"] },
           },
         }),

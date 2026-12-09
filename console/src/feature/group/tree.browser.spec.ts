@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, DataType, device, group, rack, resource } from "@synnaxlabs/client";
+import { channel, DataType, group, rack, resource } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import type { Haul } from "@synnaxlabs/lyra/haul";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
@@ -17,7 +17,6 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Channel } from "@/feature/channel";
-import { Device } from "@/feature/device";
 import { Group } from "@/feature/group";
 import { Rack } from "@/feature/rack";
 import { Group as PlatformGroup } from "@/platform/group";
@@ -74,16 +73,13 @@ describe("group tree item", () => {
       });
     expect(canDrop(`group:${uuid.create()}`)).toBe(true);
     expect(canDrop("channel:1")).toBe(true);
-    expect(canDrop("device:d1")).toBe(false);
+    expect(canDrop("ni_device:d1")).toBe(false);
     expect(Item.haulItems(res, client)).toEqual([res.id]);
   });
 
   it("should refuse a rack into a group under a rack", () => {
-    const root = device.TYPE_RESOURCE_ID;
-    const DeviceItem = Group.createTreeItems([
-      Device.GROUP_MEMBER,
-      Rack.GROUP_MEMBER,
-    ]).group;
+    const root: resource.ID = { type: "device", key: "" };
+    const DeviceItem = Group.createTreeItems([Rack.GROUP_MEMBER]).group;
     const canDrop = (ancestors: resource.ID[]): boolean =>
       DeviceItem.canDrop({
         source: { key: "tree", type: PTree.HAUL_TYPE },

@@ -13,7 +13,6 @@ import { Arc } from "@/feature/arc";
 import { CAN } from "@/feature/can";
 import { Channel } from "@/feature/channel";
 import { Core } from "@/feature/core";
-import { Device } from "@/feature/device";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { ICD } from "@/feature/icd";
@@ -44,7 +43,6 @@ const useLinks = (): void => {
     {
       arc: Arc.useLink(),
       channel: Channel.useLink(),
-      device: Device.useLink(),
       ethercat_slave: EtherCAT.Slave.useLink(),
       http_server: HTTP.Server.useLink(),
       icd: ICD.useLink(),

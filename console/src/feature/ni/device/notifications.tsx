@@ -21,7 +21,7 @@ import { errors } from "@synnaxlabs/x";
 import { useEffect, useRef } from "react";
 import { z } from "zod";
 
-import { TYPED_HARDWARE } from "@/feature/ni/device/hardware";
+import { HARDWARE } from "@/feature/ni/device/hardware";
 import { SCAN_TYPE } from "@/feature/ni/task/types";
 import { Device } from "@/platform/device";
 import type { Notifications } from "@/platform/notifications";
@@ -66,12 +66,12 @@ const Notification: Notifications.Notification = ({ status, silence }) => {
     <Status.Notification
       status={status}
       silence={silence}
-      icon={TYPED_HARDWARE.icon}
+      icon={HARDWARE.icon}
       actions={
         <Button.Button
           variant="outlined"
           size="tiny"
-          onClick={() => configure({ deviceKey, hardware: TYPED_HARDWARE })}
+          onClick={() => configure({ deviceKey, hardware: HARDWARE })}
         >
           <Icon.Hardware />
           Configure

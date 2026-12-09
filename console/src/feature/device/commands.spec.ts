@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, rack } from "@synnaxlabs/client";
+import { ni, rack } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Access } from "@synnaxlabs/pluto";
 import { assertDefined } from "@synnaxlabs/x/testutil";
@@ -47,7 +47,7 @@ describe("Device Commands", () => {
 
   it("should withhold Create rack from a subject who cannot create racks", async () => {
     const { result } = await renderCreateRackGate({
-      retrieve: [rack.TYPE_RESOURCE_ID, device.TYPE_RESOURCE_ID],
+      retrieve: [rack.TYPE_RESOURCE_ID, ni.device.TYPE_RESOURCE_ID],
     });
     await waitFor(() => expect(result.current.loaded).toBe(true));
     expect(result.current.visible).toBe(false);

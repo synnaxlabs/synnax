@@ -15,7 +15,6 @@ import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import { createTestDevice } from "@/platform/device/testutil";
 import { Task } from "@/platform/task";
 import { awaitTaskResourceTab, createSelectedPanel } from "@/platform/task/testutil";
 import { createConsoleWrapper, createTestStore } from "@/testutil";
@@ -38,17 +37,14 @@ const getInitialValues: Task.GetInitialValues<typeof schemas> = ({ deviceKey }) 
 
 const useCreateTest = Task.createUseCreate({ getInitialValues });
 
-// An OPC UA read config names a typed server, so the device shares its key with one.
-const createServerDevice = async (opts: { make?: string } = {}) => {
+// An OPC UA read config names a typed server.
+const createServer = async () => {
   const rack = await client.racks.create({ name: uniqueName("rack") });
-  const key = uuid.create();
-  await client.opcua.servers.create({
-    key,
+  return await client.opcua.servers.create({
     rack: rack.key,
     name: uniqueName("server"),
     connection: { endpoint: "opc.tcp://localhost:4840" },
   });
-  return await createTestDevice(client, { ...opts, key, rack: rack.key });
 };
 
 const setup = async (useCreate: Task.UseCreate = useCreateTest) => {
@@ -59,9 +55,11 @@ const setup = async (useCreate: Task.UseCreate = useCreateTest) => {
   return { created, result };
 };
 
-const createForMake = async (deviceMake: string, deviceKey?: string) => {
+type Listed = Array<{ key: string; configured: boolean }>;
+
+const createListing = async (listed: Listed, deviceKey?: string) => {
   const { created, result } = await setup(
-    Task.createUseCreate({ getInitialValues, deviceMake }),
+    Task.createUseCreate({ getInitialValues, retrieveDevices: async () => listed }),
   );
   act(() => result.current({ deviceKey }));
   const key = await awaitTaskResourceTab(created);
@@ -70,7 +68,7 @@ const createForMake = async (deviceMake: string, deviceKey?: string) => {
 
 describe("createUseCreate", () => {
   it("should create a draft row on the rack of its device and open its resource tab", async () => {
-    const dev = await createServerDevice();
+    const dev = await createServer();
     const { created, result } = await setup();
     act(() => result.current({ deviceKey: dev.key }));
     const key = await awaitTaskResourceTab(created);
@@ -81,33 +79,32 @@ describe("createUseCreate", () => {
     expect(tsk.config.device).toBe(dev.key);
   });
 
-  it("should start on the only device of its make when no device is given", async () => {
-    const make = uniqueName("make");
-    const dev = await createServerDevice({ make });
-    const tsk = await createForMake(make);
+  it("should start on the only device it lists when no device is given", async () => {
+    const dev = await createServer();
+    const tsk = await createListing([{ key: dev.key, configured: true }]);
     expect(tsk.config.device).toBe(dev.key);
   });
 
-  it("should leave the device empty when several devices share its make", async () => {
-    const make = uniqueName("make");
-    await createTestDevice(client, { make });
-    await createTestDevice(client, { make });
-    const tsk = await createForMake(make);
+  it("should leave the device empty when it lists several devices", async () => {
+    const a = await createServer();
+    const b = await createServer();
+    const tsk = await createListing([
+      { key: a.key, configured: true },
+      { key: b.key, configured: true },
+    ]);
     expect(tsk.config.device).toBeUndefined();
   });
 
-  it("should leave the device empty when the only device of its make is not configured", async () => {
-    const make = uniqueName("make");
-    await createTestDevice(client, { make, configured: false });
-    const tsk = await createForMake(make);
+  it("should leave the device empty when the only device it lists is not configured", async () => {
+    const dev = await createServer();
+    const tsk = await createListing([{ key: dev.key, configured: false }]);
     expect(tsk.config.device).toBeUndefined();
   });
 
-  it("should keep a given device over the only device of its make", async () => {
-    const make = uniqueName("make");
-    await createTestDevice(client, { make });
-    const given = await createServerDevice();
-    const tsk = await createForMake(make, given.key);
+  it("should keep a given device over the only device it lists", async () => {
+    const listed = await createServer();
+    const given = await createServer();
+    const tsk = await createListing([{ key: listed.key, configured: true }], given.key);
     expect(tsk.config.device).toBe(given.key);
   });
 
@@ -128,7 +125,7 @@ describe("createUseCreate", () => {
         config: config as z.infer<(typeof schemas)["config"]>,
       }),
     });
-    const dev = await createServerDevice();
+    const dev = await createServer();
     const store = await createTestStore();
     const { wrapper } = await createConsoleWrapper({ client, store });
     const created = await createSelectedPanel(store, client);

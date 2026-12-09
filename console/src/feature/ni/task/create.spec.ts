@@ -25,14 +25,12 @@ const client = createTestClient();
 const createDIOModule = async (inputPort: number, outputPort: number, rack?: number) =>
   await createNIDevice(client, {
     rack,
-    properties: {
-      hardware: {
-        ...createHardware(),
-        digitalPorts: [
-          { port: inputPort, lines: 16, input: true, output: false },
-          { port: outputPort, lines: 16, input: false, output: true },
-        ],
-      },
+    hardware: {
+      ...createHardware(),
+      digitalPorts: [
+        { port: inputPort, lines: 16, input: true, output: false },
+        { port: outputPort, lines: 16, input: false, output: true },
+      ],
     },
   });
 

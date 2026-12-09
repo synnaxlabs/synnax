@@ -9,7 +9,6 @@
 
 import {
   channel,
-  type device,
   DisconnectedError,
   icd,
   type Synnax,
@@ -548,7 +547,7 @@ const commandChannels = (
 
 /** The config of a task that writes to one device, or to none yet. */
 interface DeviceConfig {
-  device?: device.Key | null;
+  device?: string | null;
 }
 
 /** Reads the writes of the tasks of one type. */
@@ -562,7 +561,7 @@ export interface OthersParams<C extends DeviceConfig> {
 interface OthersOfParams {
   /** The task to leave out, or null for none. */
   task: task.Key | null;
-  device: device.Key;
+  device: string;
 }
 
 const othersOf = <C extends DeviceConfig>(
@@ -582,7 +581,7 @@ const othersOf = <C extends DeviceConfig>(
  * @throws {ZodError} if the config of such a task does not parse.
  */
 export const useOthers = <C extends DeviceConfig>(
-  device: device.Key,
+  device: string,
   params: OthersParams<C>,
 ): CommandTarget[] => {
   const key = Task.useKey();

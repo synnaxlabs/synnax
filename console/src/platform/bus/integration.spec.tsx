@@ -12,7 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { Bus } from "@/platform/bus";
 import { renderMenuItem } from "@/platform/device/testutil";
@@ -24,7 +24,9 @@ const client = createTestClient();
 const READ = Bus.createSchemas("serial_read", serial.readConfigZ);
 const WRITE = Bus.createSchemas("serial_write", serial.writeConfigZ);
 
-const NETWORK = { icon: <Icon.Serial />, make: "bus_spec" };
+const NETWORK = { icon: <Icon.Serial /> };
+
+const retrieveDevices = async () => [];
 
 describe("Bus.createIntegration", () => {
   it("should return an item that creates each task for one device", () => {
@@ -32,6 +34,7 @@ describe("Bus.createIntegration", () => {
       prefix: "bus_spec",
       name: "spec",
       network: NETWORK,
+      retrieveDevices,
       read: READ,
       write: WRITE,
     });
@@ -41,7 +44,7 @@ describe("Bus.createIntegration", () => {
     ]);
   });
 
-  it("should bind a new task to the one device that retrieveDevices lists", async () => {
+  it("should bind a new task to the device of the item", async () => {
     const rack = await client.racks.create({ name: uniqueName("bus_rack") });
     const port = await client.serial.ports.create({
       rack: rack.key,
@@ -49,7 +52,6 @@ describe("Bus.createIntegration", () => {
       path: "/dev/ttyUSB0",
       line: serial.port.lineZ.parse({}),
     });
-    const retrieveDevices = vi.fn(async () => [{ key: port.key, configured: true }]);
     const { TASK_ITEMS } = Bus.createIntegration({
       prefix: "bus_spec",
       name: "spec",
@@ -59,10 +61,9 @@ describe("Bus.createIntegration", () => {
       write: WRITE,
     });
     const [ReadItem] = TASK_ITEMS;
-    const { store } = await renderMenuItem(
-      <ReadItem deviceKeys={[]} beforeCreate={vi.fn()} />,
-      { client },
-    );
+    const { store } = await renderMenuItem(<ReadItem deviceKey={port.key} />, {
+      client,
+    });
     const proj = await client.projects.create({ name: uniqueName("proj") });
     store.dispatch(Session.Project.select(proj.key));
     fireEvent.click(await screen.findByText("Create read task"));
@@ -71,9 +72,5 @@ describe("Bus.createIntegration", () => {
     expect(tab.resource.type).toBe(task.TYPE_RESOURCE_ID.type);
     const created = await client.tasks.retrieve({ key: tab.resource.key });
     expect(created.config).toMatchObject({ device: port.key });
-    expect(retrieveDevices).toHaveBeenCalledWith(expect.anything(), {
-      limit: 2,
-      rack: undefined,
-    });
   });
 });

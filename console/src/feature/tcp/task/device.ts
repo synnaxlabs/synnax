@@ -7,12 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { tcp } from "@synnaxlabs/client";
+
 import { Server } from "@/feature/tcp/server";
 import type { Bus } from "@/platform/bus";
 
 /** What the bus task forms need from the TCP server module. */
 export const DEVICE: Bus.DeviceModule<ReturnType<typeof Server.useConfigured>> = {
   channels: Server.CHANNELS,
+  resourceID: tcp.server.resourceID,
   use: Server.useConfigured,
   useConnectModal: Server.useConnectModal,
   useNoneSelected: Server.useNoneSelected,

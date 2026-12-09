@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, device, task } from "@synnaxlabs/client";
+import type { channel, task } from "@synnaxlabs/client";
 import type { Task } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 import { z } from "zod";
@@ -101,7 +101,7 @@ export const WRITE_CHANNEL_OVERRIDE = {
 export const validateChannelDevices = ({
   value: channels,
   issues,
-}: z.core.ParsePayload<{ device?: device.Key }[]>) => {
+}: z.core.ParsePayload<{ device?: string }[]>) => {
   channels.forEach(({ device }, i) => {
     if (device != null && device !== "") return;
     issues.push({

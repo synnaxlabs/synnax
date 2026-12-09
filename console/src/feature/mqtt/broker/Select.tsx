@@ -115,6 +115,7 @@ const useConnect = (): Device.SelectConnect => {
   return {
     title: NETWORK.title,
     open: () => openConnect(),
+    resource: mqtt.broker.TYPE_RESOURCE_ID,
   };
 };
 
@@ -128,7 +129,6 @@ const NONE_SELECTED_SOURCE: Device.NoneSelectedSource = {
 
 /** @returns what a task form with no broker offers. */
 const useNoneSelected = (): Device.NoneSelectedParams => ({
-  make: NETWORK.make,
   emptyContent: EMPTY_CONTENT,
   connect: useConnect(),
   source: NONE_SELECTED_SOURCE,
@@ -144,7 +144,6 @@ export const Select = () => {
       onConfigure={(key) => void openConnect({ deviceKey: key })}
       emptyContent={EMPTY_CONTENT}
       label="MQTT broker"
-      make={NETWORK.make}
       icon={NETWORK.icon}
       connect={connect}
     />
@@ -164,6 +163,7 @@ export const wrapTaskForm = (
   Content: FC<Device.TaskFormContentProps<mqtt.broker.Broker>>,
 ): FC<{}> =>
   Device.wrapTaskForm({
+    resourceID: mqtt.broker.resourceID,
     use: useBroker,
     useConfigure: useConnectModal,
     useNoneSelected,

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device, Synnax } from "@synnaxlabs/client";
+import type { labjack, Synnax } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, type Mock, vi } from "vitest";
@@ -25,7 +25,7 @@ const client = createTestClient();
 const roles = new RoleClients(client);
 
 const renderItem = async (
-  devices: device.Device[],
+  devices: labjack.device.Device[],
   itemClient: Synnax,
 ): Promise<Mock> => {
   const onConfigure = vi.fn();

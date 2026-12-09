@@ -25,73 +25,48 @@ import { UDP } from "@/feature/udp";
 import type { Device as PlatformDevice } from "@/platform/device";
 import type { Task } from "@/platform/task";
 
-/**
- * The menu items of an integration. Its device items call its tasks, whose forms use
- * its descriptor, so the descriptor cannot hold them.
- */
-interface Menus {
-  /** The items it adds to the context menu of one of its devices. */
-  ContextMenuItems: ComponentType<PlatformDevice.ContextMenuItemsProps>;
-  /** The items it adds to the context menu of a rack whose Driver runs it. */
+/** The items an integration adds to the context menu of a rack whose Driver runs it. */
+interface RackMenus {
   RackMenuItems?: ComponentType<PlatformDevice.RackMenuItemsProps>;
 }
 
-export interface Network extends PlatformDevice.Network, Menus {}
+export interface Network extends PlatformDevice.Network, RackMenus {}
 
 /** Hardware that the connect picker finds, configures, and creates tasks for. */
-export interface Findable extends PlatformDevice.Hardware {
+export interface Hardware extends PlatformDevice.Hardware, RackMenus {
   useCreateRead: Task.UseCreate;
   /** Creates a write task, for an integration whose devices can have outputs. */
   useCreateWrite?: Task.UseCreate;
 }
 
-export interface Hardware extends Findable, Menus {}
-
 export type Integration = Network | Hardware;
 
 export const NETWORK: Network[] = [
-  {
-    ...OPCUA.Server.NETWORK,
-    ContextMenuItems: OPCUA.ContextMenuItems,
-    RackMenuItems: OPCUA.Device.RackMenuItems,
-  },
-  { ...Modbus.Server.NETWORK, ContextMenuItems: Modbus.ContextMenuItems },
-  { ...HTTP.Server.NETWORK, ContextMenuItems: HTTP.ContextMenuItems },
-  { ...Kafka.Cluster.NETWORK, ContextMenuItems: Kafka.ContextMenuItems },
-  { ...MQTT.Broker.NETWORK, ContextMenuItems: MQTT.ContextMenuItems },
-  { ...Sift.Environment.NETWORK, ContextMenuItems: Sift.ContextMenuItems },
-  { ...Serial.Port.NETWORK, ContextMenuItems: Serial.ContextMenuItems },
-  { ...TCP.Server.NETWORK, ContextMenuItems: TCP.ContextMenuItems },
-  { ...UDP.Socket.NETWORK, ContextMenuItems: UDP.ContextMenuItems },
-  { ...CAN.Bus.NETWORK, ContextMenuItems: CAN.ContextMenuItems },
+  { ...OPCUA.Server.NETWORK, RackMenuItems: OPCUA.Device.RackMenuItems },
+  Modbus.Server.NETWORK,
+  HTTP.Server.NETWORK,
+  Kafka.Cluster.NETWORK,
+  MQTT.Broker.NETWORK,
+  Sift.Environment.NETWORK,
+  Serial.Port.NETWORK,
+  TCP.Server.NETWORK,
+  UDP.Socket.NETWORK,
+  CAN.Bus.NETWORK,
 ];
 
-const withNIMenus = (hardware: PlatformDevice.Hardware): Hardware => ({
-  ...hardware,
-  ContextMenuItems: NI.ContextMenuItems,
-  RackMenuItems: NI.RackMenuItems,
-  useCreateRead: NI.Task.useCreateAnalogRead,
-});
-
-const NI_HARDWARE = withNIMenus(NI.Device.HARDWARE);
-
-const ETHERCAT_HARDWARE: Hardware = {
-  ...EtherCAT.Device.HARDWARE,
-  ContextMenuItems: EtherCAT.ContextMenuItems,
-  useCreateRead: EtherCAT.Task.useCreateRead,
-  useCreateWrite: EtherCAT.Task.useCreateWrite,
-};
-
-export const HARDWARE: Hardware[] = [NI_HARDWARE, ETHERCAT_HARDWARE];
+/** The hardware that the connect picker finds and configures. */
+export const HARDWARE: Hardware[] = [
+  {
+    ...NI.Device.HARDWARE,
+    RackMenuItems: NI.RackMenuItems,
+    useCreateRead: NI.Task.useCreateAnalogRead,
+  },
+  { ...LabJack.Device.HARDWARE, useCreateRead: LabJack.Task.useCreateRead },
+  {
+    ...EtherCAT.Device.HARDWARE,
+    useCreateRead: EtherCAT.Task.useCreateRead,
+    useCreateWrite: EtherCAT.Task.useCreateWrite,
+  },
+];
 
 export const INTEGRATIONS: Integration[] = [...NETWORK, ...HARDWARE];
-
-/**
- * The hardware that the connect picker finds and configures, from the typed device
- * tables of NI and LabJack.
- */
-export const FIND_HARDWARE: Findable[] = [
-  withNIMenus(NI.Device.TYPED_HARDWARE),
-  { ...LabJack.Device.HARDWARE, useCreateRead: LabJack.Task.useCreateRead },
-  ETHERCAT_HARDWARE,
-];

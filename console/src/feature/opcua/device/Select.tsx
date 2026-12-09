@@ -10,7 +10,6 @@
 import { opcua } from "@synnaxlabs/client";
 
 import { NETWORK } from "@/feature/opcua/device/network";
-import { MAKE } from "@/feature/opcua/device/types";
 import { Server } from "@/feature/opcua/server";
 import { Device as PlatformDevice } from "@/platform/device";
 
@@ -29,7 +28,6 @@ const useConnect = (): PlatformDevice.SelectConnect => {
 };
 
 export const useNoneSelected = (): PlatformDevice.NoneSelectedParams => ({
-  make: MAKE,
   emptyContent: EMPTY_CONTENT,
   connect: useConnect(),
   source: Server.TYPED_NONE_SELECTED_SOURCE,
@@ -44,9 +42,7 @@ export const Select = () => {
       onConfigure={(deviceKey) => void openConnect({ deviceKey })}
       emptyContent={EMPTY_CONTENT}
       label="OPC UA server"
-      make={MAKE}
       icon={NETWORK.icon}
-      locationFormat={NETWORK.location}
       connect={connect}
     />
   );
