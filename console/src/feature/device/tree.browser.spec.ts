@@ -154,13 +154,13 @@ describe("device/tree", () => {
 
   it("reports a delete that a task config refuses", async () => {
     const dev = await createTestDevice(client, {
-      make: "can",
-      properties: { port: "can0" },
+      make: "udp",
+      properties: { local_port: 5033 },
     });
     const rack = await client.racks.retrieve({ key: dev.rack });
     const task = await rack.createTask({
       name: uniqueName("read"),
-      type: "can_read",
+      type: "udp_read",
       config: { device: dev.key, entries: [] },
     });
     let statuses: Status.NotificationSpec[] = [];
