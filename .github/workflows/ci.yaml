@@ -951,11 +951,20 @@ jobs:
           go-version-file: x/go/go.mod
           cache: false
 
+      # The base can need a module that the head dropped. Without it, the base loads no
+      # packages that depend on it, and their findings all look new.
       - name: Download the Go modules
         if: steps.modules.outputs.affected != ''
         run: |
           # shellcheck disable=SC2086
           .github/scripts/go_mod_download.sh $MODULES
+          base=()
+          for m in $MODULES; do
+            if [ -f "$RUNNER_TEMP/base/$m/go.mod" ]; then
+              base+=("$RUNNER_TEMP/base/$m")
+            fi
+          done
+          .github/scripts/go_mod_download.sh "${base[@]}"
 
       - name: Build the check
         if: steps.modules.outputs.affected != ''
