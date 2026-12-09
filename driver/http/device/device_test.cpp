@@ -374,17 +374,6 @@ TEST(BuildRequestTest, NoContentTypeForPOSTIfRequestContentTypeIsEmpty) {
     EXPECT_FALSE(has_header(r.headers, "Content-Type"));
 }
 
-TEST(BuildRequestTest, ContentTypeForPOSTIfRequestContentTypeIsSet) {
-    auto conn = ConnectionConfig{.base_url = "http://example.com"};
-    RequestConfig req{
-        .method = Method::GET,
-        .path = "/",
-        .request_content_type = "application/xml"
-    };
-    auto r = build_request(conn, req);
-    EXPECT_EQ(find_header(r.headers, "Content-Type"), "Content-Type: application/xml");
-}
-
 TEST(BuildRequestTest, ContentTypeForGETIfRequestContentTypeIsSet) {
     auto conn = ConnectionConfig{.base_url = "http://example.com"};
     RequestConfig req{
