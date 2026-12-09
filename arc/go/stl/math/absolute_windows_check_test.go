@@ -180,7 +180,7 @@ var _ = Describe("Check: absolute windows of avg, min, and max", func() {
 		"Should end each window with the reduction of its samples, however "+
 			"the input splits into series",
 		func(kind string, splits [][2]int) {
-			g := newWindowGraph(kind, math.WithAbsoluteWindows())
+			g := newWindowGraph(kind, math.WithSampleTime())
 			last := map[int]float64{}
 			for _, s := range splits {
 				for _, w := range g.push(telem.Alignment(s[0]), span(s[0], s[1])) {
@@ -215,7 +215,7 @@ var _ = Describe("Check: absolute windows of avg, min, and max", func() {
 
 	It("Should emit one value per pass for each window that a series spans, at the "+
 		"last sample of the window in the series", func() {
-		g := newWindowGraph("avg", math.WithAbsoluteWindows())
+		g := newWindowGraph("avg", math.WithSampleTime())
 		windows := g.push(1000, span(3, 25))
 		Expect(windows).To(HaveLen(3))
 		for i, end := range []int{9, 19, 25} {
@@ -238,7 +238,7 @@ var _ = Describe("Check: absolute windows of avg, min, and max", func() {
 
 	It("Should ask to run again at once while it holds windows it has not "+
 		"emitted", func() {
-		g := newWindowGraph("avg", math.WithAbsoluteWindows())
+		g := newWindowGraph("avg", math.WithSampleTime())
 		g.push(0, span(0, 29))
 		Expect(g.deadlines).ToNot(BeEmpty())
 		Expect(g.deadlines).To(HaveEach(BeNumerically("<=", g.ctx.Elapsed)))
@@ -246,7 +246,7 @@ var _ = Describe("Check: absolute windows of avg, min, and max", func() {
 
 	It("Should restart the value of a window in the pass after the window holds the "+
 		"count of samples", func() {
-		g := newCountGraph("avg", 3, math.WithAbsoluteWindows())
+		g := newCountGraph("avg", 3, math.WithSampleTime())
 		for _, pass := range []struct {
 			millis []int
 			value  float64
