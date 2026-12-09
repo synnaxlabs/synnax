@@ -45,9 +45,9 @@ import { Form } from "@/schematic/edge/common/segmented/Form";
 import type { Draw, Edge, Spec } from "@/schematic/edge/spec";
 import { Diagram } from "@/vis/diagram";
 
-/** ZONE is the narrowest press zone of a line. Segmented.css sets it to the size of the
- * tee grip, so near a junction the grip takes the press, not the zone of a line that
- * crosses there. */
+/** ZONE is the press zone of a line, from its width. Segmented.css keeps the zone at
+ * least the size of the tee grip, so near a junction the grip takes the press, not the
+ * zone of a line that crosses there. */
 const ZONE = CSS.variable("diagram-edge-zone");
 
 /** SET_BACK is how far, in screen pixels, the end grip of a line at a tee sits back

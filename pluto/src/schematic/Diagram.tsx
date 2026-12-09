@@ -179,8 +179,8 @@ const NodeRenderer = ({
   );
 };
 
-/** TeePen is how a tee shows while a person draws or pulls a line. Every tee shows,
- * the tee the line will end on is forming, and a tee that goes away on release heals. */
+/** TeePen is how a tee shows while a person draws or pulls a line. Every tee shows, the
+ * tee the line will end on is forming, and a tee that goes away on release heals. */
 type TeePen = "shown" | "forming" | "heals";
 
 const teePenOf = (draft: Edge.Lines.Draft | null, key: string): TeePen | null => {
