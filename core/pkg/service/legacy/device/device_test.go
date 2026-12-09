@@ -421,7 +421,6 @@ var _ = Describe("Device", func() {
 	})
 	Describe("Idempotency", func() {
 		It("Should record the keys of a create in the index", func(ctx SpecContext) {
-			tx := DeferClose(db.OpenTx())
 			rec := gorp.IdempotencyRecord[device.Key]{
 				Keys: []device.Key{"dev-a"},
 				Hash: []byte{1},
