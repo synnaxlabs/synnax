@@ -22,8 +22,8 @@ import (
 	"go.uber.org/zap"
 )
 
-// Domain is an implementation of Index backed by a domain-based database that stores
-// the underlying timestamp values.
+// Domain finds sample counts and timestamps in an index channel through a domain-based
+// database that stores the underlying timestamp values.
 type Domain struct {
 	alamos.Instrumentation
 	// DB is the database to query for timestamp values.
@@ -348,9 +348,9 @@ func (i *Domain) position(
 
 // Stamp calculates an approximate ending timestamp for a range given a known distance
 // in the number of samples. This operation may be understood as the
-// opposite of Distance.
-// Stamp assumes the caller is aware of discontinuities in the underlying time
-// series, and will calculate the ending timestamp even across discontinuous ranges.
+// opposite of Distance. When continuous is true, Stamp returns ErrDiscontinuous if the
+// result crosses a discontinuity. A negative offset finds a starting timestamp before
+// ref.
 func (i *Domain) Stamp(
 	ctx context.Context,
 	ref telem.TimeStamp,
@@ -626,7 +626,7 @@ func (i *Domain) previousDomainStamp(
 	return ts, true, err
 }
 
-// BackwardStamp calculates an approximate starting timestamp for a range given a known
+// backwardStamp calculates an approximate starting timestamp for a range given a known
 // distance in the number of samples, working backwards from the reference timestamp.
 // This operation is similar to Stamp but works in the reverse direction.
 func (i *Domain) backwardStamp(

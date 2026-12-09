@@ -24,15 +24,27 @@ import (
 // durable log record covers. Visible data that is not durable is always a suffix of
 // vis.
 type segEntry struct {
-	key     uint32
-	vis     Segment
-	visSpan span
-	dur     durable
+	key uint32
+	// sealDue is true while the segment is sealed in view and no durable or queued
+	// entry holds its Seal, after the log refused the entry that held it.
+	sealDue bool
+	// sealRetried is true once the state logged the Seal of the segment again at once
+	// after a refusal, so a later refusal of it waits for the next log.
+	sealRetried bool
+	vis         Segment
+	visSpan     span
+	dur         durable
 	// holder is the writer that holds the open segment, or nil.
 	holder *Writer
 	// commits holds the alignment and first stamp of each commit of the segment that no
 	// durable record covers, in commit order. A durable Seal frees it.
 	commits []commitStart
+}
+
+// unused reports whether no writer holds s and no visible pointer uses it, after a
+// durable Create, so a durable Seal of s frees its file.
+func (s *segEntry) unused() bool {
+	return s.holder == nil && s.dur.created && s.vis.Pointers.Len() == 0
 }
 
 // trimCommits drops the commits of s that start below end, the alignment after the

@@ -106,6 +106,14 @@ outbox_failure(const std::filesystem::path &dir, const x::errors::Error &err);
 /// reads, over the state of the user.
 const std::string MACHINE_STATE_FLAG = "--machine-state";
 
+/// @brief the shortest keepalive time that a Core accepts. A Core closes a connection
+/// that pings more often.
+const x::telem::TimeSpan MIN_KEEPALIVE_TIME = 5 * x::telem::SECOND;
+
+/// @brief the longest keepalive time or timeout. gRPC takes them as an int of
+/// milliseconds.
+const x::telem::TimeSpan MAX_KEEPALIVE = 24 * x::telem::DAY;
+
 struct RemoteInfo {
     /// @brief a saved rack that still needs enrollment. It is saved again only while
     /// the Driver cannot enroll it.
@@ -182,17 +190,8 @@ inline std::vector<std::string> built_integrations() {
     return integrations;
 }
 
-/// @brief the configuration information necessary for running the driver. The
-/// driver gets this configuration information from 3 places, in increasing order of
-/// priority.
-///
-/// 1. Reasonable defaults.
-/// 2. Persisted state. The driver maintains a persisted state file (used by both
-/// the 'login' command and the task manager ot save rack information). Cached rack,
-/// cluster, and connection information will be kept in this file.
-/// 3. Configuration file. The driver can be provided with a configuration file
-/// using the --config flag followed by a path to a configuration file. This file
-/// can override the values in the persisted state file.
+/// @brief the configuration information necessary for running the driver. See
+/// resolve for the sources it loads, in increasing order of priority.
 struct Config {
     /// @brief the rack the driver runs as. It is the subject of the driver's API key.
     synnax::rack::Rack rack;
@@ -260,6 +259,10 @@ struct Config {
            << cfg.connection << "\n"
            << cfg.timing << "\n"
            << cfg.manager << "\n"
+           << "  " << x::log::SHALE() << "keepalive time" << x::log::RESET() << ": "
+           << x::telem::TimeSpan(cfg.connection.keepalive.time).seconds() << "s\n"
+           << "  " << x::log::SHALE() << "keepalive timeout" << x::log::RESET() << ": "
+           << x::telem::TimeSpan(cfg.connection.keepalive.timeout).seconds() << "s\n"
            << "  " << x::log::SHALE() << "outbox size" << x::log::RESET() << ": "
            << cfg.outbox.max_bytes << " bytes\n"
            << "  " << x::log::SHALE() << "outbox send timeout" << x::log::RESET()
@@ -384,8 +387,8 @@ struct Config {
     /// Linux or with a --state-file argument. Requires admin rights.
     static x::errors::Error move_user_state(x::args::Parser &args);
 
-    /// @brief loads the configuration from the provided command line arguments.
-    /// Looks for a "--config" flag followed by a configuration file path.
+    /// @brief loads the persisted state file, at the --state-file path or the default
+    /// state path.
     [[nodiscard]] x::errors::Error load_persisted_state(x::args::Parser &args);
 
     [[nodiscard]] x::errors::Error
@@ -418,6 +421,35 @@ struct Config {
             if (n <= 0) p.field_err(name, "must be greater than 0");
             return static_cast<std::size_t>(n);
         };
+        const auto keepalive = [&p, &span](
+                                   const std::string &name,
+                                   std::chrono::milliseconds &value,
+                                   const x::telem::TimeSpan min,
+                                   const std::string &min_err
+                               ) {
+            const auto v = span(name, x::telem::TimeSpan(value));
+            if (v < min)
+                p.field_err(name, min_err);
+            else if (v > MAX_KEEPALIVE)
+                p.field_err(name, "must be at most 24 days");
+            else
+                value = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    v.chrono()
+                );
+        };
+        keepalive(
+            "keepalive_time",
+            this->connection.keepalive.time,
+            MIN_KEEPALIVE_TIME,
+            "must be at least 5s, as the Core closes a connection that pings more "
+            "often"
+        );
+        keepalive(
+            "keepalive_timeout",
+            this->connection.keepalive.timeout,
+            x::telem::MILLISECOND,
+            "must be at least 1ms"
+        );
         this->outbox.max_bytes = size("outbox_size", this->outbox.max_bytes);
         this->outbox.max_calls = count("outbox_max_calls", this->outbox.max_calls);
         this->outbox.max_open_ranges = count(

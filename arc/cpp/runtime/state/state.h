@@ -15,7 +15,6 @@
 #include <limits>
 #include <memory>
 #include <string>
-#include <tuple>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -238,14 +237,21 @@ public:
     /// stamp, reusing its buffer. Nodes with no input time to copy use it.
     void stamp_cycle(x::telem::TimeStamp now, size_t output_idx) const;
 
-    /// Reads buffered data and time series from a channel. Returns (data, time, ok).
-    /// time holds the time series of each clock that the data series carry.
-    [[nodiscard]] std::tuple<x::telem::MultiSeries, x::telem::MultiSeries, bool>
-    read_series(types::ChannelKey key) const;
+    /// @brief returns the buffered reads of a channel: its data series, the time series
+    /// of each clock they carry, and the ingest number of the first data series.
+    [[nodiscard]] stl::channels::Read read_series(types::ChannelKey key) const;
 
-    /// Writes data and time series to a channel buffer.
-    void
+    /// Writes data and time series to a channel buffer, with data converted to the
+    /// data type of the channel. Returns the error of data that does not convert.
+    [[nodiscard]] x::errors::Error
     write_series(types::ChannelKey key, const Series &data, const Series &time) const;
+
+    /// @brief returns and clears the error of the first body write that did not
+    /// convert to its channel's data type, or nil when every write converted.
+    [[nodiscard]] x::errors::Error take_write_error() const;
+
+    /// @brief returns the channel of key as errors name it.
+    [[nodiscard]] std::string channel_text(types::ChannelKey key) const;
 
     /// @brief reports whether the cached output at the given 0-based
     /// ordinal is truthy. Out-of-range ordinals report false.

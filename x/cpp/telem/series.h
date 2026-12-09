@@ -145,6 +145,8 @@ public:
     /// a logical group. This is typically used to define the location of the series
     /// within a channel's data.
     Alignment alignment;
+    /// @brief the number of alignment steps between two samples. Zero means one.
+    std::uint32_t alignment_multiple = 0;
     /// @brief the key of the clock that timed the samples. Zero means no clock.
     std::uint32_t clock = 0;
 
@@ -183,6 +185,7 @@ private:
         buffer(alloc(other.byte_cap())),
         time_range(other.time_range),
         alignment(other.alignment),
+        alignment_multiple(other.alignment_multiple),
         clock(other.clock) {
         memcpy(this->buffer.get(), other.buffer.get(), other.byte_size());
     }
@@ -199,6 +202,7 @@ private:
         buffer(other.buffer),
         time_range(other.time_range),
         alignment(other.alignment),
+        alignment_multiple(other.alignment_multiple),
         clock(other.clock) {}
 
     /// @brief division that wraps a signed minimum divided by -1, which would
@@ -589,6 +593,7 @@ public:
         buffer(std::move(other.buffer)),
         time_range(other.time_range),
         alignment(other.alignment),
+        alignment_multiple(other.alignment_multiple),
         clock(other.clock) {
         other.buffer = nullptr;
     }
@@ -604,6 +609,7 @@ public:
             this->buffer = std::move(other.buffer);
             time_range = other.time_range;
             alignment = other.alignment;
+            alignment_multiple = other.alignment_multiple;
             clock = other.clock;
             other.buffer = nullptr;
         }
@@ -858,6 +864,7 @@ private:
         sample_count(0),
         time_range(tr),
         alignment(pb.alignment()),
+        alignment_multiple(pb.alignment_multiple()),
         clock(pb.clock()) {
         // Calculate size based on data type
         if (!this->type.is_variable()) {
@@ -1733,22 +1740,34 @@ public:
         });
     }
 
-    /// @brief returns a one-sample series holding the last sample. Throws when empty.
-    [[nodiscard]] Series last() const {
-        const auto v = this->at(-1);
-        Series out = this->data_type().is_variable()
-                       ? Series(std::get<std::string>(v), this->data_type())
-                       : Series(v);
-        out.type = this->data_type();
-        const auto offset = static_cast<std::uint32_t>(this->size() - 1);
+    /// @brief returns sample i as a series of one sample, with the alignment of the
+    /// sample and the time range and clock of this series. A negative i counts from the
+    /// end.
+    /// @throws std::runtime_error when i is out of bounds.
+    [[nodiscard]] Series sample(const int i) const {
+        const auto offset = this->validate_bounds(i);
+        const auto &dt = this->data_type();
+        Series out(dt, 1);
+        if (dt.is_variable())
+            out.write(this->at<std::string>(i));
+        else
+            out.write(
+                reinterpret_cast<const std::uint8_t *>(this->data()) +
+                    (offset * dt.density()),
+                1
+            );
         out.alignment = Alignment(
             this->alignment.domain_index(),
-            this->alignment.sample_index() + offset
+            this->alignment.sample_index() + static_cast<std::uint32_t>(offset)
         );
         out.time_range = this->time_range;
+        out.alignment_multiple = this->alignment_multiple;
         out.clock = this->clock;
         return out;
     }
+
+    /// @brief returns a one-sample series holding the last sample. Throws when empty.
+    [[nodiscard]] Series last() const { return this->sample(-1); }
 
     /// @brief deep copies the series, including its buffer. This function
     /// should be called explicitly (as opposed to an implicit copy constructor) to
@@ -1800,6 +1819,7 @@ public:
                            : this->cached_byte_cap / this->type.density();
         this->time_range = src.time_range;
         this->alignment = src.alignment;
+        this->alignment_multiple = src.alignment_multiple;
         this->clock = src.clock;
     }
 

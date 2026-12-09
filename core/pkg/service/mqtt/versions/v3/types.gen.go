@@ -19,9 +19,10 @@ import (
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
-	device "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v0"
+	broker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker/versions/v0"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v2"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
@@ -287,8 +288,8 @@ func (u *ReadEntry) SetBase(base BaseReadEntry) {
 // tags on a broker device and writes their values to Synnax channels.
 type ReadConfig struct {
 	task.PersistConfig
-	// Device is the key of the broker device to read from.
-	Device device.Key `json:"device" msgpack:"device"`
+	// Device is the key of the MQTT broker to read from, if any.
+	Device *broker.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Entries contains the topics and tags to read.
 	Entries []ReadEntry `json:"entries" msgpack:"entries"`
 	// Inline holds the plain entries of a config from before ICDs. A write moves their
@@ -625,8 +626,8 @@ func (u *WriteTarget) SetBase(base BaseWriteTarget) {
 // is written to the command channel of a target.
 type WriteConfig struct {
 	task.StartConfig
-	// Device is the key of the broker device to write to.
-	Device device.Key `json:"device" msgpack:"device"`
+	// Device is the key of the MQTT broker to write to, if any.
+	Device *broker.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Targets contains the topics and tags to write to.
 	Targets []WriteTarget `json:"targets" msgpack:"targets"`
 	// Inline holds the plain targets of a config from before ICDs. A write moves their
@@ -655,4 +656,27 @@ type EdgeTag = v2.EdgeTag
 
 // EdgeConfig configures a Sparkplug B edge node task, which publishes Synnax channels
 // as the tags of one edge node and writes inbound tag commands to Synnax channels.
-type EdgeConfig = v2.EdgeConfig
+type EdgeConfig struct {
+	task.StartConfig
+	// Device is the key of the MQTT broker to publish to, if any.
+	Device *broker.Key `json:"device,omitzero" msgpack:"device,omitempty"`
+	// Group is the Sparkplug group ID of the edge node.
+	Group string `json:"group" msgpack:"group"`
+	// EdgeNode is the Sparkplug edge node ID.
+	EdgeNode string `json:"edge_node" msgpack:"edge_node"`
+	// Authority is the control authority, from 0 to 255, of the writes that inbound tag
+	// commands make.
+	Authority control.Authority `json:"authority" msgpack:"authority"`
+	// Tags contains the tags the edge node publishes.
+	Tags []EdgeTag `json:"tags" msgpack:"tags"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (e EdgeConfig) Validate() error {
+	v := validate.New("EdgeConfig")
+	for i := range e.Tags {
+		v.Exec(func() error { return validate.PathedError(e.Tags[i].Validate(), "tags", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}

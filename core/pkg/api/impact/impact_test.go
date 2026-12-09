@@ -27,10 +27,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
@@ -50,7 +50,7 @@ var _ = Describe("Routes", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer = MustOpenContext(svclayer.Open(ctx, node))
 		svc := MustSucceed(apiimpact.NewService(apiimpact.ServiceConfig{
 			RBAC:    layer.RBAC,
 			Impact:  layer.Impact,
@@ -58,11 +58,12 @@ var _ = Describe("Routes", Ordered, func() {
 			Channel: layer.Channel,
 		}))
 		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-			Holders: layer.TaskHolders,
-			DB:      db,
-			RBAC:    layer.RBAC,
-			Held:    apiauth.HeldTables(),
-			Mirrors: channel.MirrorTables(),
+			IdempotencySecret: []byte("secret"),
+			Holders:           layer.TaskHolders,
+			DB:                db,
+			RBAC:              layer.RBAC,
+			Held:              apiauth.HeldTables(),
+			Mirrors:           channel.MirrorTables(),
 		}))
 		plan = planOf(bind.Read(binder, svc.Plan))
 		apply = planOf(svc.ApplyHandler(binder))
@@ -82,14 +83,7 @@ var _ = Describe("Routes", Ordered, func() {
 	}
 	createTask := func(ctx SpecContext, ch channel.Key) task.Task {
 		GinkgoHelper()
-		dev := device.Device{
-			Key:      UniqueChannelName(),
-			Rack:     layer.Rack.EmbeddedKey,
-			Name:     "plc",
-			Make:     "modbus",
-			Model:    "modbus",
-			Location: "127.0.0.1:502",
-		}
+		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 		tsk := task.Task{
 			Name: "modbus_read",
 			Type: "modbus_read",
@@ -103,7 +97,7 @@ var _ = Describe("Routes", Ordered, func() {
 			},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := layer.Device.NewWriter(tx).Create(ctx, &dev); err != nil {
+			if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
 				return err
 			}
 			return layer.Task.NewWriter(tx).Create(ctx, &tsk)

@@ -28,6 +28,9 @@ type storage struct {
 	confluence.UnarySink[Request]
 	confluence.AbstractUnarySource[Response]
 	iter *cesium.Iterator
+	// err is the error of the last failed read. The storage reads nothing more while
+	// it holds one, and a seek or SetBounds clears it.
+	err error
 	// seqNum is the sequence number of the next request.
 	seqNum int
 }
@@ -61,10 +64,10 @@ func (s *storage) Flow(sCtx signal.Context, opts ...confluence.Option) {
 		for {
 			select {
 			case <-ctx.Done():
-				return errors.Combine(s.iter.Close(), ctx.Err())
+				return errors.Combine(s.close(), ctx.Err())
 			case req, ok := <-s.In.Outlet():
 				if !ok {
-					return s.iter.Close()
+					return s.close()
 				}
 				seqNum := s.seqNum
 				s.seqNum++
@@ -76,41 +79,64 @@ func (s *storage) Flow(sCtx signal.Context, opts ...confluence.Option) {
 					Ack:     ok,
 					Error:   err,
 				}); sendErr != nil {
-					return errors.Combine(s.iter.Close(), sendErr)
+					return errors.Combine(s.close(), sendErr)
 				}
 			}
 		}
 	}, o.Signal...)
 }
 
+func (s *storage) close() error { return errors.Combine(s.err, s.iter.Close()) }
+
 func (s *storage) exec(ctx context.Context, req Request, seqNum int) (bool, error) {
+	var sendErr error
 	emit := func(fr cesium.Frame) error {
-		return signal.SendUnderContext(ctx, s.Out.Inlet(), Response{
+		sendErr = signal.SendUnderContext(ctx, s.Out.Inlet(), Response{
 			Variant: ResponseVariantData,
 			// The wire labels the data of a Prev as CommandNext too.
 			Command: CommandNext,
 			SeqNum:  seqNum,
 			Frame:   frame.NewFromStorage(fr),
 		})
+		return sendErr
+	}
+	// read keeps the error of a failed read, which the chunked reads of the storage
+	// iterator do not keep. A failed send is not a failed read.
+	read := func(ok bool, err error) (bool, error) {
+		if err != nil && sendErr == nil {
+			s.err = err
+		}
+		return ok, err
 	}
 	switch req.Command {
 	case CommandNext:
-		return s.iter.NextChunks(ctx, req.Span, emit)
+		if s.err != nil {
+			return false, s.err
+		}
+		return read(s.iter.NextChunks(ctx, req.Span, emit))
 	case CommandPrev:
-		return s.iter.PrevChunks(ctx, req.Span, emit)
+		if s.err != nil {
+			return false, s.err
+		}
+		return read(s.iter.PrevChunks(ctx, req.Span, emit))
 	case CommandSeekFirst:
+		s.err = nil
 		return s.iter.SeekFirst(), nil
 	case CommandSeekLast:
+		s.err = nil
 		return s.iter.SeekLast(), nil
 	case CommandSeekLE:
+		s.err = nil
 		return s.iter.SeekLE(req.Stamp), nil
 	case CommandSeekGE:
+		s.err = nil
 		return s.iter.SeekGE(req.Stamp), nil
 	case CommandValid:
 		return s.iter.Valid(), nil
 	case CommandError:
-		return false, s.iter.Error()
+		return false, errors.Combine(s.err, s.iter.Error())
 	case CommandSetBounds:
+		s.err = nil
 		s.iter.SetBounds(req.Bounds)
 		return true, nil
 	default:

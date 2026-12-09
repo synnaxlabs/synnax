@@ -21,8 +21,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Statement names a release file and holds its SHA-512 hash. Its ML-DSA-87 signature
-// is the second signature of the file, next to the minisign signature.
+// Statement names a release file and holds its SHA-512 hash. Its ML-DSA-87 signature is
+// the second signature of the file, next to the minisign signature.
 type Statement struct {
 	// File is the name of the file in its release, such as synnax-v0.63.0-linux.
 	File string
@@ -87,11 +87,11 @@ func Sign(priv *mldsa.PrivateKey, kid string, s Statement) (string, error) {
 	return input + "." + rawURL.EncodeToString(sig), nil
 }
 
-// VerifyStatement checks the signed statements in text, one per line, against want.
-// It skips a statement whose key ID keys does not hold. It returns ErrSignature unless
-// one statement is signed by its ML-DSA-87 key in keys and has the file, version, and
-// hash of want.
-func VerifyStatement(
+// verifyStatement checks the signed statements in text, one per line, against want. It
+// skips a statement whose key ID keys does not hold. It returns ErrSignature unless one
+// statement is signed by its ML-DSA-87 key in keys and has the file, version, and hash
+// of want.
+func verifyStatement(
 	keys map[string]*mldsa.PublicKey,
 	text []byte,
 	want Statement,
@@ -118,7 +118,7 @@ func verifyLine(keys map[string]*mldsa.PublicKey, line string, want Statement) b
 		return false
 	}
 	key, ok := keys[h.Kid]
-	if !ok || key.Parameters() != mldsa.MLDSA87() {
+	if !ok {
 		return false
 	}
 	sig, err := rawURL.DecodeString(parts[2])

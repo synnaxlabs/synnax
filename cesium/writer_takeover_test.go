@@ -265,6 +265,26 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		Entry("after a clean reopen", true),
 	)
 
+	It("Should seal a segment whose tail it cannot read, report the read error as no "+
+		"failed check, and start a new segment", func(ctx SpecContext) {
+		session(ctx, 10*telem.SecondTS, 100)
+		opens.err = xerrors.New("read failed")
+		opens.failReads.Store(true)
+		session(ctx, 20*telem.SecondTS, 100)
+		opens.failReads.Store(false)
+		expectSegments(2)
+		Expect(errs()).To(HaveLen(3))
+		Expect(errs()).To(ContainElement(SatisfyAll(
+			MatchError(opens.err),
+			Not(beMarked(place.ErrCorrupt)),
+			MatchError(ContainSubstring(fmt.Sprintf(
+				"of channel %d, whose tail cannot be read",
+				fixed,
+			))),
+		)))
+		expectWritten(ctx, 0)
+	})
+
 	It("Should seal a segment whose file it cannot open, report the error, and start "+
 		"a new segment that the next writer takes over", func(ctx SpecContext) {
 		session(ctx, 10*telem.SecondTS, 100)
@@ -429,9 +449,10 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 // existing segment files, the open numbered failAt of which fails with err.
 type segmentOpens struct {
 	open, resumes, failAt atomic.Int64
-	// failCreate makes every create of a segment file fail with err.
-	failCreate atomic.Bool
-	err        error
+	// failCreate makes every create of a segment file fail with err, and failReads
+	// every read of a segment file.
+	failCreate, failReads atomic.Bool
+	err                   error
 }
 
 type segmentOpenFS struct {
@@ -473,4 +494,11 @@ type segmentOpenFile struct {
 func (f segmentOpenFile) Close() error {
 	f.opens.open.Add(-1)
 	return f.File.Close()
+}
+
+func (f segmentOpenFile) ReadAt(p []byte, off int64) (int, error) {
+	if f.opens.failReads.Load() {
+		return 0, f.opens.err
+	}
+	return f.File.ReadAt(p, off)
 }
