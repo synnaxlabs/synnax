@@ -3261,9 +3261,9 @@ TEST_F(ForwarderSpoolTest, SpillsOnlyWhatItsFilterKeeps) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
-/// @brief it should count the spilled frames that a failed sync of the spill segment
-/// lost as dropped.
-TEST_F(ForwarderSpoolTest, CountsSpilledFramesThatAFailedSyncLost) {
+/// @brief it should keep the spilled frames when only the disk sync of the spill
+/// segment fails, as they are in the file.
+TEST_F(ForwarderSpoolTest, KeepsSpilledFramesOfAFailedSync) {
     const auto server = std::make_shared<StuckFactory>();
     const std::shared_ptr<spool::Spool> failing = ASSERT_NIL_P(
         spool::Spool::open({
@@ -3284,7 +3284,18 @@ TEST_F(ForwarderSpoolTest, CountsSpilledFramesThatAFailedSyncLost) {
     for (int i = 0; i < 10; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
     ASSERT_NIL(forwarder.close());
-    EXPECT_GT(forwarder.dropped().unspooled, 0);
+    EXPECT_EQ(forwarder.dropped().total(), 0);
+    std::vector<float> values;
+    for (const auto key: failing->segments()) {
+        const auto reader = ASSERT_NIL_P(failing->open_reader(key));
+        while (true) {
+            const auto fr = ASSERT_NIL_P(reader->read());
+            if (!fr.has_value()) break;
+            values.push_back(fr.value().at<float>(1, 0));
+        }
+    }
+    std::ranges::sort(values);
+    ASSERT_EQ(values, (std::vector<float>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}));
 }
 
 /// @brief it should spill the frames written before an authority change with the
