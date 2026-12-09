@@ -40,10 +40,11 @@ from typing import Any
 FAILED = ("failure", "timed_out")
 # The jobs that fail because another job failed.
 NOT_CHECKS = ("OK", "Fail fast", "Wake the shepherd")
-# Checks that fail the same way on a rerun.
+# Checks that fail the same way on a rerun. A job name is "<job>" or "<job> / <step
+# job>", and a pattern must match one whole part, so "ESLint config / Test" is no lint.
 STABLE = re.compile(
-    r"lint|format|copyright|oracle codegen|exports|dead code|knip|suppressions"
-    r"|buildifier|github actions|dependency review|changes|audit|protobuf",
+    r"(lint|stylelint|integration lint|format|copyright|oracle codegen|exports"
+    r"|dead code|knip|suppressions|buildifier|github actions)( \(.*\))?",
     re.IGNORECASE,
 )
 POLL = 15
@@ -59,7 +60,7 @@ def flaky(jobs: list[Job]) -> bool:
     return not any(
         j["conclusion"] in FAILED
         and j["name"] not in NOT_CHECKS
-        and STABLE.search(j["name"])
+        and any(STABLE.fullmatch(part) for part in j["name"].split(" / "))
         for j in jobs
     )
 
@@ -78,8 +79,8 @@ def _queued(api: Api, repo: str, ref: str, sha: str) -> bool:
     try:
         out = api(f"repos/{repo}/git/ref/heads/{ref}", "--jq", ".object.sha")
     except subprocess.CalledProcessError as e:
-        # gh exits 1 for an HTTP 404, which is a destroyed group.
-        if e.returncode == 1:
+        # gh exits 1 for any HTTP error, and only a 404 means a destroyed group.
+        if e.returncode == 1 and "HTTP 404" in (e.stderr or ""):
             return False
         raise
     return out.strip() == sha
@@ -114,12 +115,14 @@ def rerun(
 
 
 def _gh_api(*args: str) -> str:
-    return subprocess.run(
+    done = subprocess.run(
         [str(Path(__file__).parent / "gh_api.sh"), *args],
-        check=True,
-        stdout=subprocess.PIPE,
+        capture_output=True,
         text=True,
-    ).stdout
+    )
+    print(done.stderr, end="", file=sys.stderr)
+    done.check_returncode()
+    return done.stdout
 
 
 def main(argv: list[str]) -> None:

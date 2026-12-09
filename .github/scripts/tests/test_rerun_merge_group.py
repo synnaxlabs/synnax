@@ -8,12 +8,15 @@
 #  included in the file licenses/APL.txt.
 
 import json
+import os
 import subprocess
+from pathlib import Path
 from typing import Any
 
 import pytest
+from scripts_common import FakeGH
 
-from rerun_merge_group import flaky, rerun
+from rerun_merge_group import flaky, main, rerun
 
 REPO = "synnaxlabs/synnax"
 SHA = "3093bd27db85d64278c500519514697fb895b27b"
@@ -57,10 +60,25 @@ class TestFlaky:
             "Exports (go)",
             "Dead code (py)",
             "Knip",
+            "Cesium / Lint (linux)",
+            "Stylelint",
         ],
     )
     def test_should_be_false_for_a_failed_stable_check(self, name: str) -> None:
         assert not flaky([*FLAKE, *jobs((name, "failure"))])
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "ESLint config / Test (ubuntu-latest)",
+            "Stylelint config / Test (ubuntu-latest)",
+            "Changes",
+            "Desktop shell audit",
+            "Dependency review",
+        ],
+    )
+    def test_should_be_true_for_a_job_that_only_names_a_check(self, name: str) -> None:
+        assert flaky([*FLAKE, *jobs((name, "failure"))])
 
     def test_should_ignore_a_stable_check_that_fail_fast_cancelled(self) -> None:
         assert flaky([*FLAKE, *jobs(("Driver / Lint", "cancelled"))])
@@ -94,7 +112,9 @@ class FakeAPI:
             return json.dumps(self.run)
         if path == f"repos/{REPO}/git/ref/heads/{REF}":
             if self.ref is None:
-                raise subprocess.CalledProcessError(1, "gh_api.sh")
+                raise subprocess.CalledProcessError(
+                    1, "gh_api.sh", stderr="gh: Not Found (HTTP 404)"
+                )
             return self.ref + "\n"
         if path.endswith("/jobs?per_page=100"):
             return "".join(json.dumps(j) + "\n" for j in self.jobs)
@@ -166,6 +186,20 @@ class TestRerun:
         assert "stable check" in call(api)
         assert not api.reran
 
+    def test_should_raise_on_a_ref_error_that_is_not_a_404(self) -> None:
+        api = FakeAPI()
+
+        def fail(*args: str) -> str:
+            if "git/ref" in args[0]:
+                raise subprocess.CalledProcessError(
+                    1, "gh_api.sh", stderr="gh: API rate limit exceeded (HTTP 403)"
+                )
+            return api(*args)
+
+        with pytest.raises(subprocess.CalledProcessError):
+            rerun(fail, REPO, RUN, sleep=lambda _: None)
+        assert not api.reran
+
     def test_should_raise_on_another_ref_error(self) -> None:
         api = FakeAPI()
 
@@ -177,3 +211,37 @@ class TestRerun:
         with pytest.raises(subprocess.CalledProcessError):
             rerun(fail, REPO, RUN, sleep=lambda _: None)
         assert not api.reran
+
+
+class TestMain:
+    """Tests the entry point and its calls of gh_api.sh."""
+
+    def env(self, gh: FakeGH, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("PATH", f"{gh.bin_dir}:{os.environ['PATH']}")
+        monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+        monkeypatch.setenv("GH_API_RETRY_DELAY", "0")
+
+    def test_should_print_the_rerun(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        gh = FakeGH(tmp_path)
+        gh.serve(f"api repos/{REPO}/actions/runs/{RUN}", FakeAPI().run)
+        gh.serve("api */git/ref/heads/*", {"object": {"sha": SHA}})
+        gh.serve("api */jobs?per_page=100", {"jobs": FLAKE})
+        gh.serve("api */rerun-failed-jobs")
+        self.env(gh, monkeypatch)
+        main(["rerun_merge_group.py", str(RUN)])
+        assert capsys.readouterr().out.startswith(f"Reran the failed jobs of run {RUN}")
+
+    def test_should_keep_the_stderr_of_a_failed_call(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        gh = FakeGH(tmp_path)
+        gh.fail("api *", "gh: Not Found (HTTP 404)")
+        self.env(gh, monkeypatch)
+        with pytest.raises(subprocess.CalledProcessError) as e:
+            main(["rerun_merge_group.py", str(RUN)])
+        assert "HTTP 404" in e.value.stderr
