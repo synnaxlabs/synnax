@@ -446,7 +446,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			if synced {
 				MustSucceed2(w.Write(ctx, frame(10), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Sync()).To(Succeed())
+				Expect(w.Sync(ctx)).To(Succeed())
 				MustSucceed2(w.Write(ctx, frame(11), nil))
 			} else {
 				MustSucceed2(w.Write(ctx, frame(10, 11), nil))
@@ -463,7 +463,7 @@ var _ = Describe("Delete on the pointer log", func() {
 					Not(MatchError(validate.ErrValidation)),
 				))
 			Expect(changes).To(BeEmpty())
-			Expect(w.Sync()).To(Succeed())
+			Expect(w.Sync(ctx)).To(Succeed())
 			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, span(10, 12))).
 				To(Succeed())
 			Expect(w.Close()).To(Succeed())

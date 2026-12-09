@@ -78,7 +78,7 @@ func benchmarkCommitData(b *testing.B, channels, samples int) {
 			stamps[i] = start + telem.TimeStamp(i)
 		}
 		writeAndCommit(b, clock, telem.UnaryFrame(keys[0], telem.NewSeries(stamps)))
-		if err := clock.Sync(); err != nil {
+		if err := clock.Sync(b.Context()); err != nil {
 			b.Fatal(err)
 		}
 		series := make([]telem.Series, channels)
@@ -194,7 +194,7 @@ func fillBenchLog(b *testing.B, fsys xfs.FS, at int64) int {
 		if _, _, err = w.Commit(b.Context(), nil); err != nil {
 			b.Fatal(err)
 		}
-		if err = w.Sync(); err != nil {
+		if err = w.Sync(b.Context()); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -275,7 +275,7 @@ func benchmarkCommit(b *testing.B, db *cesium.DB, indexes, channels, samples int
 			}
 		}
 		for _, w := range writers {
-			if err := w.Sync(); err != nil {
+			if err := w.Sync(b.Context()); err != nil {
 				b.Fatal(err)
 			}
 		}

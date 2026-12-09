@@ -116,7 +116,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		if _, _, err := w.Commit(ctx, nil); err != nil {
 			return err
 		}
-		return w.Sync()
+		return w.Sync(ctx)
 	}
 	stored := func(ctx context.Context) []int64 {
 		GinkgoHelper()

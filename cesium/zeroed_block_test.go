@@ -183,7 +183,7 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 				telem.NewSeriesV[int64](1, 2, 3),
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Sync()).To(Succeed())
+			Expect(w.Sync(ctx)).To(Succeed())
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(10),
 				telem.NewSeriesV[int64](10),

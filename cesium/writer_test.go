@@ -2251,7 +2251,7 @@ var _ = Describe("Writer Behavior", func() {
 								func(ctx SpecContext) {
 									w := DeferClose(open(ctx))
 									writeAndCommit(ctx, w)
-									Expect(w.Sync()).To(Succeed())
+									Expect(w.Sync(ctx)).To(Succeed())
 									expectPersisted()
 								},
 							)
@@ -4484,7 +4484,7 @@ var _ = Describe("Writer commit order", func() {
 			}))
 			mustWrite(ctx, w, telem.MultiFrame(keys, series))
 			mustCommit(ctx, w)
-			Expect(w.Sync()).To(Succeed())
+			Expect(w.Sync(ctx)).To(Succeed())
 			Expect(w.Close()).To(Succeed())
 			Expect(readErrs).To(BeEmpty())
 		}
@@ -4556,7 +4556,7 @@ var _ = Describe("Writer commit order", func() {
 			for i := range 3 {
 				mustWrite(ctx, w, frame(10+i))
 				mustCommit(ctx, w)
-				Expect(w.Sync()).To(Succeed())
+				Expect(w.Sync(ctx)).To(Succeed())
 			}
 			Expect(w.Close()).To(Succeed())
 			Expect(len(counts)).To(BeNumerically(">=", 6))
@@ -4579,19 +4579,19 @@ var _ = Describe("Writer commit order", func() {
 				first := openWriter(ctx)
 				mustWrite(ctx, first, frame(10))
 				mustCommit(ctx, first)
-				Expect(first.Sync()).To(Succeed())
+				Expect(first.Sync(ctx)).To(Succeed())
 				// second commits to the domain that first wrote.
 				second := openWriter(ctx)
 				mustWrite(ctx, second, frame(11))
 				mustCommit(ctx, second)
-				Expect(second.Sync()).To(Succeed())
+				Expect(second.Sync(ctx)).To(Succeed())
 				Expect(count(ctx, indexKey)).To(Equal(int64(2)))
 				Expect(count(ctx, dataKey)).To(Equal(int64(2)))
 				Expect(second.Close()).To(Succeed())
 				// first commits to the same domain again.
 				mustWrite(ctx, first, frame(12))
 				mustCommit(ctx, first)
-				Expect(first.Sync()).To(Succeed())
+				Expect(first.Sync(ctx)).To(Succeed())
 				Expect(first.Close()).To(Succeed())
 				Expect(len(counts)).To(BeNumerically(">=", 6))
 				for _, c := range counts {
@@ -4618,7 +4618,7 @@ var _ = Describe("Writer commit order", func() {
 				w := openWriter(ctx)
 				mustWrite(ctx, w, frame(10))
 				mustCommit(ctx, w)
-				Expect(w.Sync()).To(MatchError(errPersist))
+				Expect(w.Sync(ctx)).To(MatchError(errPersist))
 				// The commit published what it committed, so nothing waits on a
 				// publish.
 				Expect(count(ctx, indexKey)).To(Equal(int64(1)))

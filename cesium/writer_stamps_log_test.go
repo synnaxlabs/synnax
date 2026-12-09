@@ -286,7 +286,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		MustSucceed2(w.Commit(ctx, nil))
 		short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 		defer cancel()
-		Expect(w.SyncContext(short)).To(SatisfyAll(
+		Expect(w.Sync(short)).To(SatisfyAll(
 			MatchError(context.DeadlineExceeded),
 			MatchError(ContainSubstring(fmt.Sprintf(
 				"clock %d has not made the stamps from %d to %d durable",
@@ -296,8 +296,8 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			))),
 		))
 		Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](1, 2)))
-		Expect(clock.Sync()).To(Succeed())
-		Expect(w.Sync()).To(Succeed())
+		Expect(clock.Sync(ctx)).To(Succeed())
+		Expect(w.Sync(ctx)).To(Succeed())
 		Expect(w.Close()).To(Succeed())
 		Expect(clock.Close()).To(Succeed())
 		Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](1, 2)))

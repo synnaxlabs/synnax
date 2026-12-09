@@ -101,7 +101,7 @@ func writeSynced(
 	if _, _, err := w.Commit(ctx, nil); err != nil {
 		return err
 	}
-	return w.Sync()
+	return w.Sync(ctx)
 }
 
 var _ = Describe("Deletes on a full disk", func() {
@@ -149,7 +149,7 @@ var _ = Describe("Deletes on a full disk", func() {
 			if _, _, err := w.Commit(ctx, nil); err != nil {
 				return err
 			}
-			return w.Sync()
+			return w.Sync(ctx)
 		}
 		filler := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
@@ -224,7 +224,7 @@ var _ = Describe("Deletes on a full disk", func() {
 			if _, _, err := w.Commit(ctx, nil); err != nil {
 				return err
 			}
-			return w.Sync()
+			return w.Sync(ctx)
 		}
 		open := func(keys []cesium.ChannelKey, i int) *cesium.Writer {
 			return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{

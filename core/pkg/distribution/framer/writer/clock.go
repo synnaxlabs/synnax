@@ -237,7 +237,7 @@ func (e *clockEntry) leave(ctx context.Context, m *clockMember) error {
 		lost = errors.Join(lost, e.commitTransfer(ctx, m))
 		e.end = max(e.end, m.last)
 	}
-	return errors.Join(lost, e.sync(m))
+	return errors.Join(lost, e.sync(ctx, m))
 }
 
 // commitTransfer commits the uncommitted samples of m, which owns the writer of e and
@@ -262,8 +262,8 @@ func (e *clockEntry) commitTransfer(ctx context.Context, m *clockMember) error {
 // sync. It clears the marks of every member, and a failed sync, which takes back the
 // samples that it did not make durable, records the loss on each other member whose
 // mark it covered. The caller holds e.mu.
-func (e *clockEntry) sync(caller *clockMember) error {
-	err := e.w.Sync()
+func (e *clockEntry) sync(ctx context.Context, caller *clockMember) error {
+	err := e.w.Sync(ctx)
 	if err != nil {
 		e.loseMarked(caller, err)
 	}
@@ -518,14 +518,14 @@ func (c *clockWriter) commit(
 // own writer waits until the stamps of its commits are durable.
 func (c *clockWriter) Sync(ctx context.Context) error {
 	if c.own != nil && c.entry != nil && !slices.Contains(c.member.keys, c.clock) {
-		c.syncClock()
+		c.syncClock(ctx)
 	}
 	if !c.shares {
 		w, err := c.held()
 		if err != nil || w == nil {
 			return err
 		}
-		return w.SyncContext(ctx)
+		return w.Sync(ctx)
 	}
 	c.lock()
 	// A failed sync records the loss before it counts the sync, so a member that reads
@@ -537,25 +537,25 @@ func (c *clockWriter) Sync(ctx context.Context) error {
 	}
 	if unsynced {
 		c.unlock()
-		return c.syncEntry()
+		return c.syncEntry(ctx)
 	}
 	defer c.unlock()
 	w, err := c.held()
 	if err != nil || w == nil {
 		return err
 	}
-	return c.entry.sync(c.member)
+	return c.entry.sync(ctx, c.member)
 }
 
 // syncClock syncs the writer of the entry, when there is one. Its holder sees a failed
 // sync at its next call, so syncClock only logs it.
-func (c *clockWriter) syncClock() {
+func (c *clockWriter) syncClock(ctx context.Context) {
 	e := c.entry
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.w != nil {
 		e.warn(
-			e.sync(nil),
+			e.sync(ctx, nil),
 			"failed to sync the clock before a writer of data against it",
 		)
 	}
@@ -564,7 +564,7 @@ func (c *clockWriter) syncClock() {
 // syncEntry syncs the entry's writer for the samples of the session that a transfer
 // committed. It holds the entry's lock to write, so no holder writes through the writer
 // during the sync.
-func (c *clockWriter) syncEntry() error {
+func (c *clockWriter) syncEntry(ctx context.Context) error {
 	e := c.entry
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -574,7 +574,7 @@ func (c *clockWriter) syncEntry() error {
 	if e.w == nil || !e.unsynced(c.member) {
 		return nil
 	}
-	return e.sync(c.member)
+	return e.sync(ctx, c.member)
 }
 
 // EndDomain ends the domain of the clock as cesium.Writer.EndDomain does, when decide
