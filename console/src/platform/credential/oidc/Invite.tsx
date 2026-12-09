@@ -188,7 +188,7 @@ export const Invite = ({ subject, grants, onMessage }: InviteProps): ReactElemen
             ) : (
               <CopyLinks
                 links={Core.createInviteLinks(core, token)}
-                browserRedeems={core.secure || passwordAccepted}
+                browserRedeems={!core.insecure || passwordAccepted}
               />
             ))}
         </Flex.Box>
