@@ -12,6 +12,7 @@ package exports
 import (
 	"bytes"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -25,7 +26,8 @@ func ReadGates(path string) ([]Gate, error) {
 	var file struct {
 		Gated []Gate `json:"gated"`
 	}
-	if err := decodeStrict(path, &file); err != nil {
+	dir, name := filepath.Split(path)
+	if err := decodeStrict(os.DirFS(filepath.Clean(dir)), name, &file); err != nil {
 		return nil, err
 	}
 	return file.Gated, nil
@@ -42,6 +44,7 @@ func ReadPending(dir string) ([]Pending, error) {
 	if err != nil {
 		return nil, err
 	}
+	fsys := os.DirFS(dir)
 	var all []Pending
 	for _, f := range files {
 		path := filepath.Join(dir, f.Name())
@@ -52,7 +55,7 @@ func ReadPending(dir string) ([]Pending, error) {
 			)
 		}
 		var entries []Pending
-		if err := decodeStrict(path, &entries); err != nil {
+		if err := decodeStrict(fsys, f.Name(), &entries); err != nil {
 			return nil, err
 		}
 		all = append(all, entries...)
@@ -60,12 +63,12 @@ func ReadPending(dir string) ([]Pending, error) {
 	return all, nil
 }
 
-func decodeStrict(path string, v any) error {
-	data, err := os.ReadFile(path)
+func decodeStrict(fsys fs.FS, name string, v any) error {
+	data, err := fs.ReadFile(fsys, name)
 	if err != nil {
 		return err
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
-	return errors.Wrap(dec.Decode(v), path)
+	return errors.Wrap(dec.Decode(v), name)
 }
