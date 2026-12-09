@@ -92,6 +92,13 @@ var _ = Describe("NI cut", func() {
 			resource.ID{Type: resource.TypeEtherCATSlave},
 			resource.ID{Type: resource.TypeOPCUAServer},
 			resource.ID{Type: resource.TypeModbusServer},
+			resource.ID{Type: resource.TypeLabjackDevice},
+			resource.ID{Type: resource.TypeKafkaCluster},
+			resource.ID{Type: resource.TypeHTTPServer},
+			resource.ID{Type: resource.TypeMqttBroker},
+			resource.ID{Type: resource.TypeSiftEnvironment},
+			resource.ID{Type: resource.TypeSerialPort},
+			resource.ID{Type: resource.TypeTCPServer},
 		))
 	})
 })
