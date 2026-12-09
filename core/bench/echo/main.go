@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Command core serves a Freighter unary echo route through the server package of the
+// Command echo serves a Freighter unary echo route through the server package of the
 // Core, over TLS and beside a gRPC branch, as the Core does. The TLS configuration and
 // its ALPN list come from the security package. It writes the PEM trust anchor to the
 // file that -cert names, then prints "ready".
@@ -108,7 +108,7 @@ func run(
 		func(_ context.Context, m message) (message, error) { return m, nil },
 	)
 	branches := []server.Branch{
-		&server.SecureHTTPBranch{Router: router},
+		&server.SecureHTTPBranch{Transports: []fhttp.BindableTransport{router}},
 		&server.GRPCBranch{},
 	}
 	if grpcFirst {

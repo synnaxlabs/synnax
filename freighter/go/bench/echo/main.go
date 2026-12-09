@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Command fiber serves a Freighter unary echo route through Fiber over HTTP/1.1, for a
-// Core that still runs Fiber. It prints "ready" once it listens.
+// Command echo serves a Freighter unary echo route over HTTP/1.1 for the Go HTTP
+// latency bench. It prints "ready" once it listens.
 package main
 
 import (

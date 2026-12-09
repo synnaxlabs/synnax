@@ -15,7 +15,7 @@
 # line to results.txt. The core variant serves TLS only, and the load generator acts as
 # a browser: it offers h2 and http/1.1, opens at most 6 connections, and runs again
 # with 50 ms added to each round trip.
-# Usage: run.sh <directory> <rounds> <calls>
+# Usage: run_go_http_bench.sh <directory> <rounds> <calls>
 
 set -euo pipefail
 
