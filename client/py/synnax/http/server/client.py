@@ -22,7 +22,7 @@ from synnax.http.server.types_gen import (
     Server,
     Where,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x.lists import normalize
 
 SET_CHANNEL = "sy_http_server_set"
@@ -35,16 +35,6 @@ class _CreateRequest(BaseModel):
 
 class _CreateResponse(BaseModel):
     servers: list[Server] = Field(default_factory=list)
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 class Client:
@@ -171,7 +161,9 @@ class Client:
         :raises NotFoundError: If no server has the given key.
         :raises ValidationError: If an action fails or the result is invalid.
         """
-        req = _DispatchRequest(key=key, actions=normalize(actions))
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/http/server/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
@@ -179,5 +171,5 @@ class Client:
 
         :param keys: The key of the server to delete, or a list of keys.
         """
-        req = _DeleteRequest(keys=normalize(keys))
+        req = DeleteRequest[Key](keys=normalize(keys))
         self._client.send("/http/server/delete", req, Empty)

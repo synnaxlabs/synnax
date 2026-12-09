@@ -53,7 +53,7 @@ func newPolicy(r role.Key) policy.Policy {
 // roles with the given keys.
 func createEditor(ctx SpecContext, action access.Action, roles ...role.Key) user.User {
 	GinkgoHelper()
-	u := createUser(ctx)
+	u := CreateUser(ctx, db, svc)
 	grantOn(ctx, u.ResourceID(), action, policyType)
 	if len(roles) > 0 {
 		grantOn(ctx, u.ResourceID(), access.ActionUpdate, role.ResourceIDs(roles)...)
@@ -170,7 +170,7 @@ var _ = Describe("Retrieve", func() {
 	It("Should leave out the policies that the subject cannot retrieve", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		granted := createPolicy(ctx, createRole(ctx).Key)
 		createPolicy(ctx, createRole(ctx).Key)
 		own := grantOn(ctx, u.ResourceID(), access.ActionRetrieve, granted.ResourceID())
@@ -184,7 +184,7 @@ var _ = Describe("Retrieve", func() {
 	It("Should return the policies of a subject when retrieve is granted", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		p := grantOn(ctx, u.ResourceID(), access.ActionRetrieve, policyType)
 		res := MustSucceed(retrieve(AuthedCtx(ctx, u), apipolicy.RetrieveRequest{
 			Where: &policy.Where{Subjects: []resource.ID{u.ResourceID()}},
@@ -199,7 +199,7 @@ var _ = Describe("Retrieve", func() {
 			other policy.Policy
 		)
 		BeforeEach(func(ctx SpecContext) {
-			u = createUser(ctx)
+			u = CreateUser(ctx, db, svc)
 			own = grantOn(ctx, u.ResourceID(), access.ActionUpdate, u.ResourceID())
 			other = createPolicy(ctx, createRole(ctx).Key)
 		})
@@ -265,7 +265,9 @@ var _ = Describe("Retrieve", func() {
 			AuthedCtx(ctx, root),
 			apipolicy.RetrieveRequest{
 				Where: &policy.Where{
-					Subjects: []resource.ID{createUser(ctx).ResourceID()},
+					Subjects: []resource.ID{
+						CreateUser(ctx, db, svc).ResourceID(),
+					},
 				},
 			},
 		))

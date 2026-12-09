@@ -56,6 +56,7 @@ import (
 type CoreConfig struct {
 	insecure             *bool
 	fips                 *bool
+	weakPasswordHashes   *bool
 	debug                *bool
 	autoCert             *bool
 	validateChannelNames *bool
@@ -67,6 +68,7 @@ type CoreConfig struct {
 	secretsKeyFile       string
 	secretsDir           string
 	licenseKey           string
+	keyExchange          security.KeyExchange
 	rootCredentials      auth.Credentials
 	listeners            listener.Configs
 	disabledIntegrations []string
@@ -88,10 +90,12 @@ var _ config.Config[CoreConfig] = CoreConfig{}
 
 func defaultCoreConfig() CoreConfig {
 	return CoreConfig{
-		certFactoryConfig: cert.DefaultFactoryConfig(),
+		certFactoryConfig:  cert.DefaultFactoryConfig(),
+		weakPasswordHashes: new(false),
 		// a Core installed before these flags existed starts without them
 		sessionIdleTimeout: auth.DefaultIdleTimeout,
 		streamPartSize:     defaultStreamPartSize,
+		keyExchange:        security.KeyExchangeAny,
 		authMethods: []auth.Method{
 			auth.MethodPassword,
 			auth.MethodAPIKey,
@@ -120,6 +124,25 @@ func (c CoreConfig) Validate() error {
 	v := validate.New("core.config")
 	v.NotNil("insecure", c.insecure)
 	v.NotNil("fips", c.fips)
+	v.Ternaryf(
+		"key_exchange",
+		!c.keyExchange.IsValid(),
+		"unknown mode %q, must be %s",
+		c.keyExchange,
+		security.KeyExchangeModes,
+	)
+	v.Ternary(
+		"key_exchange",
+		c.insecure != nil && *c.insecure &&
+			c.keyExchange.IsValid() && c.keyExchange != security.KeyExchangeAny,
+		"must be any with insecure, which turns off TLS",
+	)
+	// The embedded Driver offers no ML-KEM-1024 group, so the Core would refuse it.
+	v.Ternary(
+		"key_exchange",
+		c.driverEnabled() && c.keyExchange == security.KeyExchangeCNSA2,
+		"cannot be cnsa2 while the embedded Driver is on. Set no_driver",
+	)
 	v.NotNil("debug", c.debug)
 	v.NotNil("auto_cert", c.autoCert)
 	v.NotNil("mem_backed", c.memBacked)
@@ -223,6 +246,11 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			c.validateChannelNames,
 			other.validateChannelNames,
 		),
+		keyExchange: override.String(c.keyExchange, other.keyExchange),
+		weakPasswordHashes: override.Nil(
+			c.weakPasswordHashes,
+			other.weakPasswordHashes,
+		),
 	}
 }
 
@@ -319,6 +347,7 @@ func BootupCore(
 	securityProvider, err := security.NewProvider(security.ProviderConfig{
 		LoaderConfig: cfg.certFactoryConfig.LoaderConfig,
 		Insecure:     cfg.insecure,
+		KeyExchange:  cfg.keyExchange,
 	})
 	if !ok(err, nil) {
 		return errors.Mark(err, validate.ErrValidation)
@@ -425,6 +454,7 @@ func BootupCore(
 		Storage:            storageLayer,
 		RootCredentials:    cfg.rootCredentials,
 		FIPS:               cfg.fips,
+		WeakPasswordHashes: cfg.weakPasswordHashes,
 		SessionIdleTimeout: cfg.sessionIdleTimeout,
 		AuthMethods:        cfg.authMethods,
 		OIDCProviders:      cfg.oidcProviders,

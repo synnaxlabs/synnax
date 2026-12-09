@@ -73,6 +73,8 @@
         { "case": "driver/tcp_write" },
         { "case": "driver/udp_read" },
         { "case": "driver/udp_write" },
+        { "case": "driver/can_read" },
+        { "case": "driver/can_write" },
         { "case": "console/task/tcp_read_task" },
         { "case": "console/task/tcp_write_task" }
       ]
@@ -83,8 +85,7 @@
         { "case": "driver/http_read" },
         { "case": "driver/http_write" },
         { "case": "driver/http_invalid" },
-        { "case": "driver/http_deploy" },
-        { "case": "console/device/http_legacy_device" }
+        { "case": "driver/http_deploy" }
       ]
     },
     {

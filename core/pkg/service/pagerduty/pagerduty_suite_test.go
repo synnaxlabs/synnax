@@ -134,7 +134,7 @@ func createFileRoutingKey(ctx context.Context, r rack.Key) secret.Key {
 	GinkgoHelper()
 	s := secret.Secret{Variant: secret.FileSecret{
 		Base:     secret.Base{Name: "Routing key file"},
-		FileName: "routing.key",
+		Filename: "routing.key",
 		Rack:     r,
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

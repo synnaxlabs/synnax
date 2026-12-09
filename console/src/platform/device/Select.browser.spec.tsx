@@ -21,21 +21,15 @@ import { Device } from "@/platform/device";
 import {
   CreateGrantProbe,
   createTestDevice,
+  RackProbe,
   renderWithDeviceForm,
 } from "@/platform/device/testutil";
 import { Modals } from "@/platform/modals";
 import { createTestClientWithGrants, findDialogTrigger } from "@/testutil";
 
-const path = deep.path<{ rack: number }>();
 const devicePath = deep.path<{ config: { device: string } }>().config.device;
 
 const client = createTestClient();
-
-const RackProbe = (): ReactElement => {
-  const value = Form.useFieldValue(path.rack, { optional: true });
-  return <div>{`rack:${value ?? "none"}`}</div>;
-};
-RackProbe.displayName = "RackProbe";
 
 const DEVICE_ICON = <Icon.Device />;
 

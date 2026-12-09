@@ -54,6 +54,8 @@ class TestEtherCATMasterClient:
         assert got.interface == master.interface
         assert got.rack == rack.key
         assert got.status is not None
+        assert got.status.details is not None
+        assert got.status.details.master == master.key
 
     def test_retrieve_by_filter(self, client: sy.Synnax) -> None:
         """Should retrieve the masters that a filter field selects."""
@@ -107,6 +109,8 @@ class TestEtherCATSlaveClient:
         assert got.master == master.key
         assert got.product_code == 203304018
         assert got.status is not None
+        assert got.status.details is not None
+        assert got.status.details.slave == slave.key
 
     def test_retrieve_by_master(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should retrieve the slaves of one master."""

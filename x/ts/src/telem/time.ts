@@ -36,6 +36,12 @@ const LONG_FRACTION_RE = /\.(\d{4,9})/;
 const fractionToNanoseconds = (fraction: string | undefined): bigint =>
   fraction == null ? 0n : BigInt(fraction.padEnd(9, "0").slice(0, 9));
 
+// Date rolls a day that does not exist into the next month.
+const dayExists = (date: RegExpExecArray): boolean =>
+  new Date(
+    Date.UTC(Number(date[1]), Number(date[2]) - 1, Number(date[3])),
+  ).getUTCDate() === Number(date[3]);
+
 const dateComponentsZ = z.union([
   z.tuple([z.int()]),
   z.tuple([z.int(), z.int().min(1).max(12)]),
@@ -530,6 +536,8 @@ export class TimeStamp
   static parse(text: string, timeZone: TimeZone = "UTC"): TimeStamp | null {
     const trimmed = text.trim().replace(FRACTION_GROUP_GAP_RE, "");
     if (ISO_ZONE_RE.test(trimmed)) {
+      const date = DATE_RE.exec(trimmed.slice(0, 10));
+      if (date == null || !dayExists(date)) return null;
       // Date reads a fraction to the millisecond only, and only a T before the time.
       const fraction = LONG_FRACTION_RE.exec(trimmed)?.[1];
       const iso = `${trimmed.slice(0, 10)}T${trimmed.slice(11)}`;
@@ -666,7 +674,7 @@ export class TimeStamp
   /**
    * @returns a positive number when a is after b, negative when before, 0 when equal.
    */
-  static sort(a: TimeStamp, b: TimeStamp): number {
+  static sort(this: void, a: TimeStamp, b: TimeStamp): number {
     return Number(a.valueOf() - b.valueOf());
   }
 }
@@ -909,7 +917,7 @@ export class TimeSpan
     return new TimeSpan(this.valueOf() + new TimeSpan(other).valueOf());
   }
 
-  /** Creates a TimeSpan representing the duration between the two timestamps. */
+  /** @returns a copy with other subtracted. The result can be negative. */
   sub(other: CrudeTimeSpan): TimeSpan {
     return new TimeSpan(this.valueOf() - new TimeSpan(other).valueOf());
   }
@@ -1066,7 +1074,7 @@ export class Rate
     return `${this.valueOf()} Hz`;
   }
 
-  /** @returns The number of seconds in the Rate. */
+  /** @returns true if the two rates have the same value in Hz. */
   equals(other: CrudeRate): boolean {
     return this.valueOf() === new Rate(other).valueOf();
   }
@@ -1312,10 +1320,10 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
    * @param a - The first time range.
    * @param b - The second time range.
    * @returns A number indicating the order of the two time ranges. This number is
-   * positive if a is earlier than b, negative if a is later than b, and 0 if they are
+   * negative if a is earlier than b, positive if a is later than b, and 0 if they are
    * equal.
    */
-  static sort(a: TimeRange, b: TimeRange): number {
+  static sort(this: void, a: TimeRange, b: TimeRange): number {
     return TimeStamp.sort(a.start, b.start) || TimeStamp.sort(a.end, b.end);
   }
 

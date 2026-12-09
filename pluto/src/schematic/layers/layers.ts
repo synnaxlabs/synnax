@@ -91,7 +91,7 @@ const nameOf = (config: schematic.NodeConfig): string => {
   if ("label" in config && config.label.label !== "") return config.label.label;
   if (config.variant === "symbol")
     return config.spec.type === "builtin"
-      ? (Node.builtInName(config.spec.name) ?? config.spec.name)
+      ? (Node.builtinName(config.spec.name) ?? config.spec.name)
       : CUSTOM_NAME;
   return Node.resolveSpec(config.variant).name;
 };

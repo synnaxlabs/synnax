@@ -167,7 +167,7 @@ func validateSecret(s Secret, value []byte) error {
 	case StoredSecret:
 		v.Ternary("value", len(value) == 0, "required")
 	case FileSecret:
-		ValidateFilename(v, "file_name", variant.FileName)
+		ValidateFilename(v, "filename", variant.Filename)
 		v.Ternary("value", len(value) != 0, "must be empty for a file secret")
 	default:
 		v.Ternary("source", true, "required")

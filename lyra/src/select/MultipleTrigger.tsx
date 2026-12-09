@@ -177,16 +177,14 @@ export const MultipleTrigger = <
     },
   });
 
-  const removeKey = (key: K): void => {
-    const next = array.toArray(getState().value).filter((k) => k !== key);
+  const removeKeys = (keys: record.Key[]): void => {
+    const next = array.toArray(getState().value).filter((k) => !keys.includes(k));
     if (next.length === 0 && reselectNoop) return;
     setSelected(next);
   };
 
-  const handleSuccessfulDrop = ({ dropped }: Haul.OnSuccessfulDropProps) => {
-    const res = value.filter((key) => !dropped.some((h) => h.key === key));
-    setSelected(res);
-  };
+  const handleSuccessfulDrop = ({ dropped }: Haul.OnSuccessfulDropProps) =>
+    removeKeys(dropped.map((h) => h.key));
 
   const onTagDragStart = (key: K, event: DragEvent<HTMLElement>) => {
     const entry = getItem?.(key);
@@ -303,7 +301,7 @@ export const MultipleTrigger = <
         children({
           key: v,
           itemKey: v,
-          onRemove: () => removeKey(v),
+          onRemove: () => removeKeys([v]),
           onDragStart: onTagDragStart,
           onClick: openAt,
           icon,

@@ -25,12 +25,10 @@
 
 namespace driver::common {
 namespace {
-/// @brief the status details of a resource.
 struct Details {
     bool connected = false;
 };
 
-/// @brief the status of a resource.
 using Status = synnax::status::Status<Details>;
 
 /// @brief a resource with an identity group (rack, serial, model) and a configuration

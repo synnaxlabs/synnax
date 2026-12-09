@@ -84,7 +84,9 @@ var _ = Describe("Service", func() {
 			}},
 		})).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError("targets.0.message: the ICD Pump does not have the message"),
+			MatchError(
+				"targets.0.message.message: the ICD Pump does not have the message",
+			),
 		))
 	})
 })

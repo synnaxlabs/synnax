@@ -43,7 +43,7 @@ import { type ReactElement, type ReactNode, useState } from "react";
 import { CSS } from "@/platform/css";
 import { Session } from "@/session";
 
-const ROLLING_PRESETS = Session.Range.BUILT_IN.map(({ span }) => span);
+const ROLLING_PRESETS = Session.Range.BUILTIN.map(({ span }) => span);
 
 const liveIcon = <Icon.Dynamic className={CSS.BE("range-select", "live-icon")} />;
 

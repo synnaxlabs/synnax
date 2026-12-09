@@ -343,6 +343,7 @@ class TestDevice:
         res = client.devices.retrieve(key=dev.key, include_status=True)
         assert res.status is not None
         assert res.status.details is not None
+        assert res.status.details.rack == rack.key
         assert res.status.owner == sy.device.resource_id(dev.key)
 
 

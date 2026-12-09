@@ -35,8 +35,8 @@ key, open **Services** -> **Service Directory** in PagerDuty, select the service
    [command palette](/reference/get-started/ui-overview#search-and-command-palette).
 2. Under **Routing key**, select the secret that holds the key. To add one, select **New
    secret** and paste the key.
-3. In **Connect from**, select the rack of the Core, such as **Node 1**. The list shows
-   only the racks that run PagerDuty tasks.
+3. In **Connect from**, select the Driver of the Core, such as **Node 1**. The list
+   shows only the Drivers that run PagerDuty tasks.
 4. Click **Add alert**. Under **Trigger**, select the **Status** to watch.
 5. Optional: turn on **Treat error as critical**, and fill in **Component**, **Group**,
    and **Class** under **Incident**.
@@ -200,7 +200,7 @@ needs internet access to `events.pagerduty.com`. The task follows the standard
 | Console label | Python field  | Default | Notes                                                                 |
 | ------------- | ------------- | ------- | --------------------------------------------------------------------- |
 | Routing key   | `routing_key` | -       | The secret that holds the 32-character Events API v2 integration key. |
-| Connect from  | -             | -       | The rack of the Core, such as **Node 1**. The Core runs the task.     |
+| Connect from  | -             | -       | The Driver of the Core, such as **Node 1**. The Core runs the task.   |
 | Auto start    | `auto_start`  | Off     | Starts the task when you configure it.                                |
 | Alerts        | `alerts`      | -       | At least one alert must be enabled.                                   |
 

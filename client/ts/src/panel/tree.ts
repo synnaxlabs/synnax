@@ -15,7 +15,7 @@ import type { resource } from "@/resource";
 // Nodes in the panel tree are identified by path-derived numeric keys: the root
 // is ROOT_NODE_KEY, and a split's children are childNodeKey(key, "first" | "last").
 // The scheme is shared with the Go and TypeScript reducers; every consumer that
-// addresses nodes (dispatching InsertTab/MoveTab, adapting the tree for
+// addresses nodes (dispatching InsertTabs/MoveTab, adapting the tree for
 // rendering) must use these helpers rather than re-deriving the math.
 export const ROOT_NODE_KEY = 1;
 
@@ -26,7 +26,7 @@ export const childNodeKey = (pathKey: number, side: location.Order): number =>
 /**
  * splitSide returns the child slot the new empty leaf occupies when a leaf is
  * split at the given location: "first" for left/top, "last" otherwise. The
- * convention is shared by location-bearing InsertTab/MoveTab and SplitTab.
+ * convention is shared by location-bearing InsertTabs/MoveTab and SplitTab.
  */
 export const splitSide = (loc: location.Outer): location.Order =>
   loc === "left" || loc === "top" ? "first" : "last";

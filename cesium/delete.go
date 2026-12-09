@@ -40,8 +40,7 @@ type GCConfig struct {
 	// started.
 	TryInterval time.Duration
 	// Threshold is the minimum tombstone proportion of the Filesize to trigger a GC.
-	// Must be in (0, 1]. Note: Setting this value to 0 will have NO EFFECT as it is the
-	// default value. instead, set it to a very small number greater than 0.
+	// Must be in (0, 1]. Zero takes the default, so set a small positive value instead.
 	//
 	// [OPTIONAL] Default: 0.2
 	Threshold float32
@@ -88,10 +87,11 @@ func dirNameToKey(name string) (ChannelKey, error) {
 // key that Open skipped. Close waits for the removals. A removal that fails goes to the
 // error handler, and the next Open removes the files. On the pointer log layout, Delete
 // waits until Run or Close starts, and returns ErrDBClosed at a Close. The files go
-// while Run runs, with no wait for open iterators, and Close does not wait for them. A
-// removal waits for a read in progress, and an iterator open at the delete can fail its
-// next read with an error. On the pointer log layout, a Delete of a key whose removal
-// failed also tries the removal again.
+// while Run runs. A segment file that an open read uses stays until no read uses it,
+// and the directory of the key goes with its last segment file. Until then, a channel
+// of the key cannot be created. Close waits for the unlinks in flight. A removal that
+// an open read still holds when Run ends finishes at the next Open. A Delete of a key
+// whose removal failed also tries the removal again.
 func (db *DB) Delete(keys []ChannelKey) error {
 	db.guard.check()
 	if db.engine != nil {
@@ -170,10 +170,7 @@ func (db *DB) startRemoval(key ChannelKey, releaseIndex func()) {
 			err = db.fs.SyncDir("")
 		}
 		if err != nil {
-			db.errorHandler(channel.Wrap(key, errors.Mark(
-				errors.Wrap(err, "failed to remove the files of a deleted channel"),
-				ErrRemoveFailed,
-			)))
+			db.errorHandler(removeFailedError(key, err))
 			if releaseIndex != nil {
 				db.drops.Lock()
 				db.drops.kept = append(db.drops.kept, releaseIndex)
@@ -192,6 +189,15 @@ func (db *DB) startRemoval(key ChannelKey, releaseIndex func()) {
 			db.releasing.Add(-1)
 		}
 	})
+}
+
+// removeFailedError returns err, a failed removal of the files of the deleted key,
+// marked with ErrRemoveFailed.
+func removeFailedError(key ChannelKey, err error) error {
+	return channel.Wrap(key, errors.Mark(
+		errors.Wrap(err, "failed to remove the files of a deleted channel"),
+		ErrRemoveFailed,
+	))
 }
 
 // removeChannelDir removes the data files of the channel directory name in fs, then its
@@ -249,20 +255,28 @@ func (db *DB) removeDirs(names ...string) {
 //
 // Writers that open on tr in a channel it deletes, or in a dependent of an index it
 // deletes, wait until it releases tr. So does CreateChannel of a new dependent. It
-// releases tr before it calls the history handlers, so a handler may call the DB.
+// releases tr before it calls the history handlers, so a handler may call the DB. On
+// the pointer log layout, DeleteTimeRange waits until Run or Close starts, deletes from
+// every channel or from none, and returns ErrDBClosed after Close. A commit that
+// reaches tr fails with a HeldError that also wraps validate.ErrValidation, and
+// DeleteTimeRange fails with a HeldError when the claim of an open writer, or the range
+// of a DeleteTimeRange in flight on one of its channels, reaches tr. Otherwise, it
+// waits until no other DeleteTimeRange is in flight on one of its channels.
 func (db *DB) DeleteTimeRange(
 	ctx context.Context,
 	chs []ChannelKey,
 	tr telem.TimeRange,
 ) error {
 	db.guard.check()
+	var (
+		changes []HistoryChange
+		err     error
+	)
 	if db.engine != nil {
-		return errors.Wrap(
-			errors.ErrUnsupported,
-			"the pointer log does not delete a time range yet",
-		)
+		changes, err = db.deleteTimeRangeLog(ctx, chs, tr)
+	} else {
+		changes, err = db.deleteTimeRange(ctx, chs, tr)
 	}
-	changes, err := db.deleteTimeRange(ctx, chs, tr)
 	for _, c := range changes {
 		db.historyChanges.Notify(ctx, c)
 	}
@@ -337,15 +351,7 @@ func openTimeRangeDeletes(
 			}
 			held = append(held, release)
 			if hasData {
-				dependent := channel.Wrap(
-					t.db.Channel().Key,
-					errors.New("depends on the index"),
-				)
-				return nil, nil, channel.Wrap(t.index.Key, errors.Wrapf(
-					dependent,
-					"cannot delete the index on the time range %s",
-					tr,
-				))
+				return nil, nil, indexInUse(t.index.Key, t.db.Channel().Key, tr)
 			}
 			continue
 		}
@@ -425,12 +431,18 @@ func (db *DB) startTimeRangeDelete(
 	slices.SortFunc(targets, func(a, b deleteTarget) int {
 		return cmp.Compare(a.db.Channel().Key, b.db.Channel().Key)
 	})
+	return targets, db.recordIndexDelete(indexes), nil
+}
+
+// recordIndexDelete records a DeleteTimeRange on indexes until end runs, so that
+// CreateChannel waits to add a channel on one of them. The caller holds db.mu.
+func (db *DB) recordIndexDelete(indexes set.Set[ChannelKey]) (end func()) {
 	if len(indexes) == 0 {
-		return targets, func() {}, nil
+		return func() {}
 	}
 	del := &indexDelete{indexes: indexes, done: make(chan struct{})}
 	db.mu.indexDeletes = append(db.mu.indexDeletes, del)
-	return targets, func() {
+	return func() {
 		db.mu.Lock()
 		defer db.mu.Unlock()
 		db.mu.indexDeletes = slices.DeleteFunc(
@@ -438,7 +450,17 @@ func (db *DB) startTimeRangeDelete(
 			func(d *indexDelete) bool { return d == del },
 		)
 		close(del.done)
-	}, nil
+	}
+}
+
+// indexInUse returns the refusal of a delete of tr from index while dependent, a
+// channel on index, holds data in tr.
+func indexInUse(index, dependent ChannelKey, tr telem.TimeRange) error {
+	return channel.Wrap(index, errors.Wrapf(
+		channel.Wrap(dependent, errors.New("depends on the index")),
+		"cannot delete the index on the time range %s",
+		tr,
+	))
 }
 
 // indexDeleteDone returns a channel that closes when a running DeleteTimeRange on the

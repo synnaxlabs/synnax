@@ -42,7 +42,7 @@ var (
 
 var _ = Describe("Service", func() {
 	var u user.User
-	BeforeEach(func(ctx SpecContext) { u = createUser(ctx) })
+	BeforeEach(func(ctx SpecContext) { u = testutil.CreateUser(ctx, db, svc) })
 
 	newPort := func(overrides ...func(*port.Port)) port.Port {
 		p := port.Port{

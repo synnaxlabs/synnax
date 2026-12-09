@@ -12,10 +12,16 @@ package security
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"fmt"
+	"net"
 	"os"
+	"slices"
+	"sync"
 
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
+	"go.uber.org/zap"
 )
 
 // secureProvider implements the Provider interface for a Core that serves TLS.
@@ -23,7 +29,32 @@ type secureProvider struct {
 	loader   *cert.Loader
 	tls      *tls.Certificate
 	certPool *x509.CertPool
+	refused  refusedHosts
 	ProviderConfig
+}
+
+// maxRefusedHosts bounds the memory that refusedHosts uses. When the set is full, it
+// starts again empty, so a host can get a second warning.
+const maxRefusedHosts = 1024
+
+// refusedHosts holds the remote hosts that the provider warned about.
+type refusedHosts struct {
+	mu    sync.Mutex
+	hosts set.Set[string]
+}
+
+// add adds host and reports whether the set did not hold it.
+func (r *refusedHosts) add(host string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.hosts.Contains(host) {
+		return false
+	}
+	if r.hosts == nil || len(r.hosts) >= maxRefusedHosts {
+		r.hosts = set.New[string]()
+	}
+	r.hosts.Add(host)
+	return true
 }
 
 func newSecureProvider(cfg ProviderConfig) (Provider, error) {
@@ -58,7 +89,7 @@ func (p *secureProvider) VerifyCertHost(src cert.Source, host string) error {
 	return leaf.VerifyHostname(host)
 }
 
-func (p *secureProvider) VerifyCertForDriver(src cert.Source) error {
+func (p *secureProvider) VerifyCertTrustAnchors(src cert.Source) error {
 	leaf, intermediates, err := chainOf(src)
 	if err != nil {
 		return err
@@ -71,28 +102,8 @@ func (p *secureProvider) VerifyCertForDriver(src cert.Source) error {
 	if !pool.AppendCertsFromPEM(anchors) {
 		return errors.New("no trust anchors could be parsed")
 	}
-	chains, err := leaf.Verify(
-		x509.VerifyOptions{Roots: pool, Intermediates: intermediates},
-	)
-	if err != nil {
-		return err
-	}
-	for _, c := range chains[0] {
-		if usesMLDSA(c) {
-			return errors.Newf(
-				"certificate %q uses ML-DSA, which the embedded Driver cannot verify",
-				c.Subject.CommonName,
-			)
-		}
-	}
-	return nil
-}
-
-func usesMLDSA(c *x509.Certificate) bool {
-	return c.PublicKeyAlgorithm == x509.MLDSA ||
-		c.SignatureAlgorithm == x509.MLDSA44 ||
-		c.SignatureAlgorithm == x509.MLDSA65 ||
-		c.SignatureAlgorithm == x509.MLDSA87
+	_, err = leaf.Verify(x509.VerifyOptions{Roots: pool, Intermediates: intermediates})
+	return err
 }
 
 // chainOf returns src's leaf certificate and the intermediates it presents alongside.
@@ -119,7 +130,7 @@ func chainOf(src cert.Source) (*x509.Certificate, *x509.CertPool, error) {
 func (p *secureProvider) baseTLSConfig(
 	getCert func(*tls.ClientHelloInfo) (*tls.Certificate, error),
 ) *tls.Config {
-	return &tls.Config{
+	cfg := &tls.Config{
 		GetCertificate:       getCert,
 		RootCAs:              p.certPool,
 		ClientAuth:           tls.NoClientCert,
@@ -128,6 +139,47 @@ func (p *secureProvider) baseTLSConfig(
 		MinVersion:           tls.VersionTLS13,
 		NextProtos:           []string{"http/1.1", "h2"},
 	}
+	if groups := p.KeyExchange.groups(); groups != nil {
+		cfg.CurvePreferences = groups
+		cfg.GetConfigForClient = p.warnWithoutGroup
+	}
+	return cfg
+}
+
+// warnWithoutGroup logs a warning, once for each remote host, when a client offers none
+// of the key exchange groups that the mode accepts. The handshake then fails because
+// the config allows no other key exchange. It returns a nil config, so the handshake
+// uses the listener's config.
+func (p *secureProvider) warnWithoutGroup(
+	hello *tls.ClientHelloInfo,
+) (*tls.Config, error) {
+	groups := p.KeyExchange.groups()
+	if slices.ContainsFunc(hello.SupportedCurves, func(c tls.CurveID) bool {
+		return slices.Contains(groups, c)
+	}) {
+		return nil, nil
+	}
+	host := "unknown"
+	if hello.Conn != nil {
+		host = hello.Conn.RemoteAddr().String()
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+	}
+	if p.refused.add(host) {
+		p.L.Warn(
+			fmt.Sprintf(
+				"refused a TLS client that offers none of the key exchange groups "+
+					"that --key-exchange=%s needs (%s). Update the client runtime, "+
+					"or start the Core with a different --key-exchange (%s)",
+				p.KeyExchange,
+				groupNames(groups),
+				KeyExchangeModes,
+			),
+			zap.String("remote_host", host),
+		)
+	}
+	return nil, nil
 }
 
 func (p *secureProvider) getClientCert(

@@ -8,10 +8,12 @@
 // included in the file licenses/APL.txt.
 
 #include <set>
+#include <string>
 
 #include "gtest/gtest.h"
 
 #include "client/cpp/synnax.h"
+#include "client/cpp/task/proto.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/json/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
@@ -23,6 +25,17 @@ std::mt19937 gen_rand_task = random_generator("Task Tests");
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 namespace synnax::task {
+namespace {
+/// @brief a pagerduty alert task with the given name that does not start on its own.
+Task alert_task(const std::string &name) {
+    return Task{
+        .name = name,
+        .type = "pagerduty_alert",
+        .config = {{"auto_start", false}},
+    };
+}
+}
+
 /// @brief it should correctly create a module on the rack.
 TEST(TaskTests, testCreateTask) {
     auto client = new_test_client();
@@ -65,11 +78,7 @@ TEST(TaskTests, testRetrieveTaskByName) {
     auto r = rack::Rack{.name = "test_rack"};
     ASSERT_NIL(client.racks.create(r));
     const auto rand_name = std::to_string(gen_rand_task());
-    auto t = Task{
-        .name = rand_name,
-        .type = "pagerduty_alert",
-        .config = {{"auto_start", false}}
-    };
+    auto t = alert_task(rand_name);
     ASSERT_NIL(r.tasks.create(t));
     const auto t2 = ASSERT_NIL_P(r.tasks.retrieve(rand_name));
     ASSERT_EQ(t2.name, rand_name);
@@ -81,11 +90,7 @@ TEST(TaskTests, testRetrieveTaskByType) {
     const auto client = new_test_client();
     auto r = rack::Rack{.name = "test_rack"};
     ASSERT_NIL(client.racks.create(r));
-    auto t = Task{
-        .name = "test_module",
-        .type = "pagerduty_alert",
-        .config = {{"auto_start", false}}
-    };
+    auto t = alert_task("test_module");
     ASSERT_NIL(r.tasks.create(t));
     const auto t2 = ASSERT_NIL_P(
         r.tasks.retrieve({.type = "pagerduty_alert"}, x::filter::one)
@@ -100,11 +105,7 @@ TEST(TaskTests, testRetrieveTaskByTypeMultipleFound) {
     auto r = rack::Rack{.name = "test_rack"};
     ASSERT_NIL(client.racks.create(r));
     for (const auto *name: {"first", "second"}) {
-        auto t = Task{
-            .name = name,
-            .type = "pagerduty_alert",
-            .config = {{"auto_start", false}}
-        };
+        auto t = alert_task(name);
         ASSERT_NIL(r.tasks.create(t));
     }
     ASSERT_OCCURRED_AS_P(
@@ -128,11 +129,7 @@ TEST(TaskTests, testListTasks) {
     const auto client = new_test_client();
     auto r = rack::Rack{.name = "test_rack"};
     ASSERT_NIL(client.racks.create(r));
-    auto m = Task{
-        .name = "test_module",
-        .type = "pagerduty_alert",
-        .config = {{"auto_start", false}}
-    };
+    auto m = alert_task("test_module");
     ASSERT_NIL(r.tasks.create(m));
     const auto tasks = ASSERT_NIL_P(r.tasks.retrieve(Where{}));
     ASSERT_EQ(tasks.size(), 1);
@@ -149,21 +146,13 @@ TEST(TaskTests, testRetrieveWhere) {
     ASSERT_NIL(client.racks.create(r));
     std::vector<Task> tasks;
     for (int i = 0; i < 3; ++i) {
-        auto t = Task{
-            .name = "where_task_" + std::to_string(i),
-            .type = "pagerduty_alert",
-            .config = {{"auto_start", false}}
-        };
+        auto t = alert_task("where_task_" + std::to_string(i));
         ASSERT_NIL(r.tasks.create(t));
         tasks.push_back(t);
     }
     auto other = rack::Rack{.name = "other_rack"};
     ASSERT_NIL(client.racks.create(other));
-    auto off_rack = Task{
-        .name = tasks[0].name,
-        .type = "pagerduty_alert",
-        .config = {{"auto_start", false}}
-    };
+    auto off_rack = alert_task(tasks[0].name);
     ASSERT_NIL(other.tasks.create(off_rack));
     const auto retrieved = ASSERT_NIL_P(
         r.tasks.retrieve(Where{.name = tasks[0].name} || Where{.key = tasks[1].key})
@@ -182,11 +171,7 @@ TEST(TaskTests, testDeleteTask) {
     const auto client = new_test_client();
     auto r = rack::Rack{.name = "test_rack"};
     ASSERT_NIL(client.racks.create(r));
-    auto t = Task{
-        .name = "test_module",
-        .type = "pagerduty_alert",
-        .config = {{"auto_start", false}}
-    };
+    auto t = alert_task("test_module");
     ASSERT_NIL(r.tasks.create(t));
     ASSERT_NIL(r.tasks.del(t.key));
     ASSERT_OCCURRED_AS_P(r.tasks.retrieve(t.key), x::errors::NOT_FOUND);
@@ -198,11 +183,7 @@ TEST(TaskTests, testDispatch) {
     const auto client = new_test_client();
     auto r = rack::Rack{.name = "test_rack"};
     ASSERT_NIL(client.racks.create(r));
-    auto t = Task{
-        .name = "test_module",
-        .type = "pagerduty_alert",
-        .config = {{"auto_start", false}}
-    };
+    auto t = alert_task("test_module");
     ASSERT_NIL(r.tasks.create(t));
     ASSERT_NIL(r.tasks.dispatch(
         t.key,
@@ -324,16 +305,8 @@ TEST(TaskTests, testRetrieveTasksByNames) {
     ASSERT_NIL(client.racks.create(r));
     const auto rand1 = std::to_string(gen_rand_task());
     const auto rand2 = std::to_string(gen_rand_task());
-    auto t1 = Task{
-        .name = rand1,
-        .type = "pagerduty_alert",
-        .config = {{"auto_start", false}}
-    };
-    auto t2 = Task{
-        .name = rand2,
-        .type = "pagerduty_alert",
-        .config = {{"auto_start", false}}
-    };
+    auto t1 = alert_task(rand1);
+    auto t2 = alert_task(rand2);
     ASSERT_NIL(r.tasks.create(t1));
     ASSERT_NIL(r.tasks.create(t2));
     const std::vector<std::string> names = {rand1, rand2};
@@ -354,11 +327,7 @@ TEST(TaskTests, testRetrieveTasksByNamesWithLimit) {
     ASSERT_NIL(client.racks.create(r));
     std::vector<std::string> names;
     for (int i = 0; i < 2; i++) {
-        auto t = Task{
-            .name = std::to_string(gen_rand_task()),
-            .type = "pagerduty_alert",
-            .config = {{"auto_start", false}}
-        };
+        auto t = alert_task(std::to_string(gen_rand_task()));
         ASSERT_NIL(r.tasks.create(t));
         names.push_back(t.name);
     }
@@ -389,11 +358,7 @@ TEST(TaskTests, testRetrieveWherePage) {
     auto r = rack::Rack{.name = "test_rack"};
     ASSERT_NIL(client.racks.create(r));
     for (int i = 0; i < 3; i++) {
-        auto t = Task{
-            .name = std::to_string(gen_rand_task()),
-            .type = "pagerduty_alert",
-            .config = {{"auto_start", false}}
-        };
+        auto t = alert_task(std::to_string(gen_rand_task()));
         ASSERT_NIL(r.tasks.create(t));
     }
     const auto where = Where{.type = "pagerduty_alert"};

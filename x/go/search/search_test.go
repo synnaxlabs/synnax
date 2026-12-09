@@ -47,12 +47,11 @@ func oracleTokens(text string) []string {
 
 func distance(a, b string) int {
 	ra, rb := []rune(a), []rune(b)
-	prev := make([]int, len(rb)+1)
+	prev, cur := make([]int, len(rb)+1), make([]int, len(rb)+1)
 	for j := range prev {
 		prev[j] = j
 	}
 	for i := range ra {
-		cur := make([]int, len(rb)+1)
 		cur[0] = i + 1
 		for j := range rb {
 			sub := prev[j]
@@ -61,21 +60,33 @@ func distance(a, b string) int {
 			}
 			cur[j+1] = min(prev[j+1]+1, cur[j]+1, sub)
 		}
-		prev = cur
+		prev, cur = cur, prev
 	}
 	return prev[len(rb)]
 }
 
 func weight(word, token string) int {
+	n := utf8.RuneCountInString(word)
 	switch {
 	case token == word:
 		return 100
 	case strings.HasPrefix(token, word):
 		return 10
-	case utf8.RuneCountInString(word) >= 3 && distance(word, token) <= 1:
+	// The distance is at least the difference in length.
+	case n >= 3 && abs(n-utf8.RuneCountInString(token)) <= 1 &&
+		distance(word, token) <= 1:
 		return 1
 	}
 	return 0
+}
+
+func abs(n int) int { return max(n, -n) }
+
+// expectSameKeys asserts that keys and expected hold the same keys in any order.
+func expectSameKeys(keys, expected []int, term string) {
+	GinkgoHelper()
+	Expect(slices.Sorted(slices.Values(keys))).
+		To(Equal(slices.Sorted(slices.Values(expected))), "term %q", term)
 }
 
 // score returns the score of key for words, and how many words it matches.
@@ -115,7 +126,7 @@ func (o oracle) search(term string) []int {
 // order the oracle accepts.
 func (o oracle) expectRanked(keys []int, term string) {
 	GinkgoHelper()
-	Expect(keys).To(ConsistOf(o.search(term)), "term %q", term)
+	expectSameKeys(keys, o.search(term), term)
 	words := oracleWords(term)
 	for i := 1; i < len(keys); i++ {
 		prev, _ := o.score(keys[i-1], words)
@@ -125,6 +136,52 @@ func (o oracle) expectRanked(keys []int, term string) {
 			cmp.Compare(len(o[keys[i-1]]), len(o[keys[i]])),
 		)).To(BeNumerically("<=", 0), "term %q ranks %d before %d", term, keys[i-1], keys[i])
 	}
+}
+
+type rankOracle[V any] interface {
+	~map[int]V
+	expectRanked(keys []int, term string)
+}
+
+// expectAgreement checks a limited search of idx against full, its unlimited result,
+// and checks the merges of the split halves of idx and a search that excludes one key
+// against o.
+func expectAgreement[O rankOracle[V], V any](
+	rng *rand.Rand,
+	idx *search.Index[int],
+	split [2]*search.Index[int],
+	o O,
+	term string,
+	full []int,
+) {
+	GinkgoHelper()
+	n := 1 + rng.IntN(4)
+	Expect(
+		idx.Search(search.Query[int]{Term: term, Limit: n}).Keys,
+	).To(Equal(full[:min(n, len(full))]))
+	merged := search.Merge(
+		0,
+		split[0].Search(search.Query[int]{Term: term}),
+		split[1].Search(search.Query[int]{Term: term}),
+	)
+	o.expectRanked(merged.Keys, term)
+	Expect(
+		search.Merge(
+			n,
+			split[0].Search(search.Query[int]{Term: term, Limit: n}),
+			split[1].Search(search.Query[int]{Term: term, Limit: n}),
+		).Keys,
+	).To(Equal(merged.Keys[:min(n, len(merged.Keys))]))
+	except := rng.IntN(40)
+	without := maps.Clone(o)
+	delete(without, except)
+	without.expectRanked(
+		idx.Search(search.Query[int]{
+			Term:   term,
+			Except: func(k int) bool { return k == except },
+		}).Keys,
+		term,
+	)
 }
 
 // randomText joins random words. Its pieces include capitals, a rune whose lowercase
@@ -523,33 +580,7 @@ var _ = Describe("Index", func() {
 				term := randomText(rng)
 				full := idx.Search(search.Query[int]{Term: term}).Keys
 				o.expectRanked(full, term)
-				n := 1 + rng.IntN(4)
-				Expect(
-					idx.Search(search.Query[int]{Term: term, Limit: n}).Keys,
-				).To(Equal(full[:min(n, len(full))]))
-				merged := search.Merge(
-					0,
-					split[0].Search(search.Query[int]{Term: term}),
-					split[1].Search(search.Query[int]{Term: term}),
-				)
-				o.expectRanked(merged.Keys, term)
-				Expect(
-					search.Merge(
-						n,
-						split[0].Search(search.Query[int]{Term: term, Limit: n}),
-						split[1].Search(search.Query[int]{Term: term, Limit: n}),
-					).Keys,
-				).To(Equal(merged.Keys[:min(n, len(merged.Keys))]))
-				except := rng.IntN(40)
-				without := maps.Clone(o)
-				delete(without, except)
-				without.expectRanked(
-					idx.Search(search.Query[int]{
-						Term:   term,
-						Except: func(k int) bool { return k == except },
-					}).Keys,
-					term,
-				)
+				expectAgreement(rng, idx, split, o, term, full)
 			}
 		},
 		Entry("seed 1", int64(1)),

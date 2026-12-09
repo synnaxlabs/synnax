@@ -13,12 +13,12 @@ import { Command } from "@/platform/command";
 
 // The file browser provides these while it is the top modal and its path field is
 // closed.
-export const BACK_COMMAND = "file_browser_back";
-export const FORWARD_COMMAND = "file_browser_forward";
-export const UP_COMMAND = "file_browser_up";
+export const BACK_COMMAND = "file_browser_go_back";
+export const FORWARD_COMMAND = "file_browser_go_forward";
+export const UP_COMMAND = "file_browser_go_up";
 export const EDIT_PATH_COMMAND = "file_browser_edit_path";
 export const FILTER_COMMAND = "file_browser_filter";
-export const HIDDEN_FILES_COMMAND = "file_browser_hidden_files";
+export const HIDDEN_FILES_COMMAND = "file_browser_toggle_hidden_files";
 
 export const COMMANDS = [
   Command.create({

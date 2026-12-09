@@ -16,7 +16,7 @@ import { Command } from "@/platform/command";
 export const SEARCH_COMMAND = "palette_search";
 
 /** Opens the palette to list commands. The palette provides it. */
-export const LIST_COMMAND = "palette_commands";
+export const LIST_COMMAND = "palette_show_commands";
 
 const SearchCommand = Command.create({
   key: SEARCH_COMMAND,
@@ -33,7 +33,7 @@ const ListCommand = Command.create({
 });
 
 /** Opens the shortcut sheet, which provides it. */
-export const SHEET_COMMAND = "shortcut_sheet";
+export const SHEET_COMMAND = "shortcut_sheet_show";
 
 const SheetCommand = Command.create({
   key: SHEET_COMMAND,
@@ -45,21 +45,27 @@ const SheetCommand = Command.create({
 // The editing commands of Lyra. The part that has the focus provides each, so the
 // palette, which takes the focus, lists none of them.
 const createEditCommand = (
-  key: string,
+  key: keyof typeof Shortcut.DEFAULT_BINDINGS,
   name: string,
   icon: Icon.ReactElement,
-  keys: string[],
-) => Command.create({ key, name, icon, keys, useVisible: Command.useHidden });
+) =>
+  Command.create({
+    key,
+    name,
+    icon,
+    keys: Shortcut.DEFAULT_BINDINGS[key],
+    useVisible: Command.useHidden,
+  });
 
 /** The editing commands of Lyra's parts, listed so a person can change their keys. */
 export const EDIT_COMMANDS = [
-  createEditCommand(Shortcut.UNDO_COMMAND, "Undo", <Icon.Undo />, ["Mod+Z"]),
-  createEditCommand(Shortcut.REDO_COMMAND, "Redo", <Icon.Redo />, ["Mod+Shift+Z"]),
-  createEditCommand(Shortcut.CUT_COMMAND, "Cut", <Icon.Cut />, ["Mod+X"]),
-  createEditCommand(Shortcut.COPY_COMMAND, "Copy", <Icon.Copy />, ["Mod+C"]),
-  createEditCommand(Shortcut.PASTE_COMMAND, "Paste", <Icon.Paste />, ["Mod+V"]),
-  createEditCommand(Shortcut.SUBMIT_COMMAND, "Submit", <Icon.Check />, ["Mod+Enter"]),
-  createEditCommand(Shortcut.CANCEL_COMMAND, "Cancel", <Icon.Close />, ["Escape"]),
+  createEditCommand(Shortcut.UNDO_COMMAND, "Undo", <Icon.Undo />),
+  createEditCommand(Shortcut.REDO_COMMAND, "Redo", <Icon.Redo />),
+  createEditCommand(Shortcut.CUT_COMMAND, "Cut", <Icon.Cut />),
+  createEditCommand(Shortcut.COPY_COMMAND, "Copy", <Icon.Copy />),
+  createEditCommand(Shortcut.PASTE_COMMAND, "Paste", <Icon.Paste />),
+  createEditCommand(Shortcut.SUBMIT_COMMAND, "Submit", <Icon.Check />),
+  createEditCommand(Shortcut.CANCEL_COMMAND, "Cancel", <Icon.Close />),
 ];
 
 export const COMMANDS = [SearchCommand, ListCommand, SheetCommand];

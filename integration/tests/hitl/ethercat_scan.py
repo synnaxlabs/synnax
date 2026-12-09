@@ -34,8 +34,11 @@ class EtherCATFirstScanStatus(TestCase):
 
     def run(self) -> None:
         created: sy.ethercat.slave.Slave | None = None
-        created_at: sy.TimeStamp | None = None
-        matched: list[sy.TimeStamp] = []
+        created_at: sy.Timestamp | None = None
+        # The first time each slave got the status of a pass. The Core gives a created
+        # slave a pending status, so only the pass sends this one. It can come before
+        # the slave.
+        sent: dict[str, sy.Timestamp] = {}
         with self.client.open_streamer([_SLAVES, _STATUSES]) as streamer:
             # Each pass sends the status of every slave. No slave set comes before the
             # delete, so this is not the status that the Driver sends after one.
@@ -52,30 +55,24 @@ class EtherCATFirstScanStatus(TestCase):
                 self.fail(f"Expected the scan to send a status for slave {RESCANNED}")
             self.client.ethercat.slaves.delete([self.slave.key])
             for at, frame in _frames(streamer):
+                for st in _slave_statuses(frame):
+                    if st.message == old.message and st.owner is not None:
+                        sent.setdefault(str(st.owner), at)
                 if created is None and _SLAVES in frame:
                     created = next(
                         (s for s in _set(frame) if self._recreates(s)),
                         None,
                     )
                     created_at = at
-                if created is None:
-                    continue
-                owner = sy.ethercat.slave.resource_id(created.key)
-                matched += [
-                    at for st in _owned(frame, owner) if st.message == old.message
-                ]
-                # The create carries a status, which the Core can send before the
-                # slave. The second status is the one that the pass sends.
-                if len(matched) >= 2:
+                if created is not None and _owner(created) in sent:
                     break
         if created is None or created_at is None:
             self.fail(f"Expected the scan to create slave {RESCANNED} again")
-        if len(matched) < 2:
+        if (status_at := sent.get(_owner(created))) is None:
             self.fail(
-                f"Expected the create and the scan to send {old.message!r} for slave "
-                f"{RESCANNED}"
+                f"Expected the scan to send {old.message!r} for slave {RESCANNED}"
             )
-        gap = sy.TimeSpan(abs(int(matched[1]) - int(created_at)))
+        gap = sy.TimeSpan(abs(int(status_at) - int(created_at)))
         if gap > PASS_GAP:
             self.fail(
                 f"Expected the status in the scan that created it, not {gap} later"
@@ -98,32 +95,33 @@ def _set(frame: sy.Frame) -> Iterator[sy.ethercat.slave.Slave]:
             continue
 
 
-def _frames(streamer: sy.Streamer) -> Iterator[tuple[sy.TimeStamp, sy.Frame]]:
+def _frames(streamer: sy.Streamer) -> Iterator[tuple[sy.Timestamp, sy.Frame]]:
     """Yields each frame with its arrival time, until _SCAN_TIMEOUT."""
     timer = sy.Timer()
     while timer.elapsed() < _SCAN_TIMEOUT:
         frame = streamer.read(timeout=1)
         if frame is not None:
-            yield sy.TimeStamp.now(), frame
+            yield sy.Timestamp.now(), frame
 
 
-def _owned(
-    frame: sy.Frame, owner: sy.resource.ID
-) -> Iterator[sy.ethercat.slave.Status]:
+def _owner(s: sy.ethercat.slave.Slave) -> str:
+    return str(sy.ethercat.slave.resource_id(s.key))
+
+
+def _slave_statuses(frame: sy.Frame) -> Iterator[sy.ethercat.slave.Status]:
     if _STATUSES not in frame:
         return
     for raw in frame[_STATUSES]:
         try:
-            status = sy.ethercat.slave.Status.model_validate(raw)
+            yield sy.ethercat.slave.Status.model_validate(raw)
         except ValidationError:
             continue
-        if status.owner == owner:
-            yield status
 
 
 def _statuses(
     streamer: sy.Streamer, owner: sy.resource.ID
-) -> Iterator[tuple[sy.TimeStamp, sy.ethercat.slave.Status]]:
+) -> Iterator[tuple[sy.Timestamp, sy.ethercat.slave.Status]]:
     for at, frame in _frames(streamer):
-        for status in _owned(frame, owner):
-            yield at, status
+        for status in _slave_statuses(frame):
+            if status.owner == owner:
+                yield at, status

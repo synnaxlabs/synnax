@@ -26,7 +26,7 @@ from synnax.rack.types_gen import (
     WhereInput,
 )
 from synnax.transport import send_batch
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 
@@ -37,16 +37,6 @@ class _CreateRequest(BaseModel):
 
 class _CreateResponse(BaseModel):
     racks: list[Rack]
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 class _RetrieveResponse(BaseModel):
@@ -101,7 +91,7 @@ class Client:
         return res.racks
 
     def delete(self, keys: list[Key]) -> None:
-        req = _DeleteRequest(keys=keys)
+        req = DeleteRequest[Key](keys=keys)
         self._client.send("/rack/delete", req, Empty)
 
     def rename(self, key: Key, name: str) -> None:
@@ -112,7 +102,7 @@ class Client:
         :raises NotFoundError: If no rack has the given key.
         """
         action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        req = _DispatchRequest(key=key, actions=[action])
+        req = DispatchRequest[Key, actions_gen.Action](key=key, actions=[action])
         self._client.send("/rack/dispatch", req, Empty)
         self._embedded_racks = {
             k: r for k, r in self._embedded_racks.items() if r.key != key
@@ -129,7 +119,10 @@ class Client:
         send_batch(
             self._client,
             "/rack/dispatch",
-            [_DispatchRequest(key=k, actions=[action]) for k in normalize(keys)],
+            [
+                DispatchRequest[Key, actions_gen.Action](key=k, actions=[action])
+                for k in normalize(keys)
+            ],
         )
 
     @overload

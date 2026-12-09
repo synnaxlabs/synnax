@@ -9,8 +9,10 @@
 
 import { actions, modbus, rack, resource } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
+import { deep, primitive, type record, uuid, verbs } from "@synnaxlabs/x";
 import { z } from "zod";
+
+import { Device as PlatformDevice } from "@/platform/device";
 
 const RESOURCE_NAME = "Modbus server";
 
@@ -30,6 +32,24 @@ export const { useResult: useRetrieve } = Flux.createRetrieve<
     client.modbus.servers.watch(query).onChange(handler),
   getCached: ({ client, query }) => client.modbus.servers.watch(query).getCached(),
 });
+
+export const { useUpdate: useRename } = Flux.createUpdate<
+  record.KeyedNamed<modbus.server.Key>
+>({
+  name: RESOURCE_NAME,
+  verbs: verbs.RENAME,
+  update: async ({ client, data }) => {
+    const { key, name } = data;
+    await client.modbus.servers.dispatch(
+      key,
+      modbus.server.set({ path: ["name"], value: name }),
+    );
+    return data;
+  },
+});
+
+/** The server that the task form's config names, or undefined until it resolves. */
+export const useFromConfig = PlatformDevice.createUseFromConfig(useRetrieve);
 
 export type DeleteParams = modbus.server.Key | modbus.server.Key[];
 
@@ -53,7 +73,7 @@ const PICKED = {
 
 /** The fields of a server that its connect form edits. An empty key is a new server. */
 export const formSchema = modbus.server.serverZ.pick(PICKED).extend({
-  rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
+  rack: rack.keyZ.refine((v) => v !== 0, "Driver is required"),
   key: modbus.server.keyZ.or(z.literal("")),
   status: modbus.server.statusZ.optional(),
 });

@@ -143,10 +143,9 @@ func (db *DB) openNonWriteOp(tr telem.TimeRange) (release func(), err error) {
 //     we must compute (Lower + Upper) / 2. As for the timestamp, we still use the
 //     upper approximation for timestamp, i.e. 15 * Second + 1.
 //
-//     Note the edge case here: if the target timestamp is before the first sample, then
-//     the offset approximation is (-1, 1), which results in an error when we stamp with
-//     offset-1. Therefore, in this case, we mark the offset to 0 and do not try
-//     to snap to a timestamp.
+//     If the target timestamp is before the first sample, the offset approximation
+//     is (-1, 1), and a stamp with offset-1 fails. In this case, the offset is 0 and
+//     the timestamp does not snap.
 func (db *DB) calculateStartOffset(
 	ctx context.Context,
 	domainStart telem.TimeStamp,

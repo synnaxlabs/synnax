@@ -158,8 +158,8 @@
   "E3010": {
     "severity": "error",
     "message": "invalid assignment",
-    "problem": "An assignment has a target that does not accept it, such as a loop variable or a slice.",
-    "example": "func f() {\n    for i := range(3) {\n        i = 1\n    }\n}"
+    "problem": "An assignment has a target that does not accept it, such as a loop variable, a slice, or a channel in a sequence or a stage.",
+    "example": "func f() {\n    for i := range(3) {\n        i = 1\n    }\n}\n\nsequence main {\n    stage run {\n        count += 1\n    }\n}"
   },
   "E3011": {
     "severity": "error",
@@ -325,15 +325,21 @@
   },
   "E5014": {
     "severity": "error",
-    "message": "dataflow cycle",
-    "problem": "A set of flows feed each other in a loop, so no flow can run first.",
-    "example": ""
+    "message": "flow loop",
+    "problem": "A flow triggers itself, directly or through other flows, so it runs with no end.",
+    "example": "count_ch + 1 -> count_ch"
   },
   "E5015": {
     "severity": "error",
     "message": "channel limit exceeded",
     "problem": "A program has more top-level variables than Arc allows.",
     "example": ""
+  },
+  "E5016": {
+    "severity": "error",
+    "message": "unsupported channel",
+    "problem": "The code reads or writes a channel whose data type Arc has no type for, such as bytes.",
+    "example": "frame -> sensor"
   },
   "W2000": {
     "severity": "warning",
@@ -382,5 +388,11 @@
     "message": "declare variables at the top of a stage or sequence",
     "problem": "A stage or a sequence declares a variable after one of its steps. Declare each variable before the first step.",
     "example": "import time\n\nsequence main {\n    stage a {\n        true => next\n    }\n    t0 := time.now()\n    stage b {\n        time.wait(1s)\n    }\n}\n\ntrue => main"
+  },
+  "W5001": {
+    "severity": "warning",
+    "message": "possible flow loop",
+    "problem": "A flow triggers itself through flows in other stages or steps. If they run at the same time, it runs with no end.",
+    "example": "stage fill {\n    sensor -> sensor_avg\n}\n\nstage drain {\n    sensor_avg -> sensor\n}"
   }
 }

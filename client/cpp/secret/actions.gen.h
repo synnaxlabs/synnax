@@ -19,7 +19,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/patch/json.gen.h"
 #include "x/cpp/patch/types.gen.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/timestamp.h"
 
 namespace synnax::secret {
 

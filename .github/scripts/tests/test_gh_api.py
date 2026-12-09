@@ -64,11 +64,12 @@ class TestGhAPI:
         assert len(gh.calls()) == 2
 
     def test_gives_up_after_five_attempts(self, gh: FakeGH) -> None:
-        """Should fail with gh's error when every attempt gets an empty response."""
+        """Should fail with gh's error and status 75 when every attempt gets an empty
+        response."""
         gh.serve("api */pulls/7", {"state": "open"})
         gh.fail("api */pulls/7", EMPTY, times=5)
         result = run(gh, "repos/a/b/pulls/7")
-        assert result.returncode == 1
+        assert result.returncode == 75
         assert result.stdout == ""
         assert result.stderr.endswith(f"{EMPTY}\n")
         assert len(gh.calls()) == 5

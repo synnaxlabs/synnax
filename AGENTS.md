@@ -155,6 +155,14 @@ package or needing broader context:
 - When a schema boolean is optional and readers fill in a fallback, you SHOULD give it a
   `false` default in the schema instead.
 
+<!-- R-754e6d ruled 2026-12-07 -->
+
+- A compound word in a name SHOULD keep its English spelling. When the dictionary or the
+  standard library writes it as one word, it is one word: `Timestamp`, `Metadata`,
+  `Filename`, `Builtin`. When it is two words, it is two: `TimeSpan`, `TimeZone`. Until
+  a planned rename lands, use the name the code has now. Stored and wire keys keep their
+  spelling.
+
 <!-- R-675081 ruled Q2149 -->
 
 - A function that fills in data SHOULD be named `create*`.
@@ -467,10 +475,6 @@ replace them in that maintainer's own sessions; they stay as written for everyon
   merges, GitHub rebases the child onto `main`; restack only if it then conflicts.
   Auto-merge skips every PR in a stack, so queue each `review/bot` PR with
   `gh stack merge <pr>` once it passes the gate.
-
-<!-- R-4610c7 inherited patrick -->
-
-- Unfinished work SHOULD merge hidden behind a flag in `console/src/flags/flags.ts`.
 
 <!-- R-6db601 inherited patrick -->
 

@@ -19,6 +19,7 @@ import sys
 from abc import abstractmethod
 from collections.abc import Callable
 from contextlib import AbstractContextManager, ExitStack
+from dataclasses import dataclass
 from typing import Protocol, TypeAlias
 
 from pydantic import ValidationError
@@ -171,6 +172,76 @@ def create_json_write(
     )
 
 
+def create_sensor_bindings(
+    client: sy.Synnax, prefix: str, states: str
+) -> list[tuple[sy.icd.JSONField, int]]:
+    """Create the temperature, count, and running channels of a JSON sensor payload
+    on the index {prefix}_sensors_time. Return the /temperature, /count, and /state
+    fields bound to them, with /state read through the states named states."""
+    idx = create_index(client, f"{prefix}_sensors_time").key
+    f64, i64, u8 = sy.DataType.FLOAT64, sy.DataType.INT64, sy.DataType.UINT8
+    name = f"{prefix}_sensors"
+    return [
+        (
+            sy.icd.FloatJSONField(name="temperature", pointer="/temperature"),
+            create_channel(
+                client, name=f"{name}_temperature", data_type=f64, index=idx
+            ),
+        ),
+        (
+            sy.icd.IntegerJSONField(name="count", pointer="/count"),
+            create_channel(client, name=f"{name}_count", data_type=i64, index=idx),
+        ),
+        (
+            sy.icd.UnsignedJSONField(
+                name="state",
+                pointer="/state",
+                states=create_states(client, states, ["idle", "running"]),
+            ),
+            create_channel(client, name=f"{name}_running", data_type=u8, index=idx),
+        ),
+    ]
+
+
+@dataclass
+class ScalarAndTimed:
+    """The bindings of two JSON payloads: a bare float32 stamped on arrival, and a
+    float64 at /value that carries its own timestamp at /timestamp."""
+
+    scalar: list[tuple[sy.icd.JSONField, int]]
+    stamp: sy.icd.JSONField
+    timed: list[tuple[sy.icd.JSONField, int]]
+
+
+def create_scalar_and_timed(client: sy.Synnax, prefix: str) -> ScalarAndTimed:
+    """Create the channels of ScalarAndTimed, named {prefix}_scalar_* and
+    {prefix}_timed_*."""
+    scalar = create_channel(
+        client,
+        name=f"{prefix}_scalar_value",
+        data_type=sy.DataType.FLOAT32,
+        index=create_index(client, f"{prefix}_scalar_time").key,
+    )
+    timed_idx = create_index(client, f"{prefix}_timed_time").key
+    timed = create_channel(
+        client,
+        name=f"{prefix}_timed_value",
+        data_type=sy.DataType.FLOAT64,
+        index=timed_idx,
+    )
+    stamp = sy.icd.TimestampJSONField(
+        name="timestamp", pointer="/timestamp", time_format="unix_ns"
+    )
+    return ScalarAndTimed(
+        scalar=[(sy.icd.FloatJSONField(name="value", pointer=""), scalar)],
+        stamp=stamp,
+        timed=[
+            (stamp, timed_idx),
+            (sy.icd.FloatJSONField(name="value", pointer="/value"), timed),
+        ],
+    )
+
+
 # ── Helpers (module-level for use by any test case) ──────────────
 
 
@@ -226,7 +297,7 @@ def send_and_verify_commands(
                         client.open_streamer([_STATUS_CHANNEL])
                     )
                 writer = client.open_writer(
-                    start=sy.TimeStamp.now(),
+                    start=sy.Timestamp.now(),
                     channels=all_writer_keys,
                     name=writer_name,
                     enable_auto_commit=True,
@@ -237,8 +308,8 @@ def send_and_verify_commands(
                             key: float(v)
                             for key, v in zip(cmd_keys, values, strict=True)
                         }
-                        sent = sy.TimeStamp.now()
-                        frame: dict[int, float | sy.TimeStamp] = {
+                        sent = sy.Timestamp.now()
+                        frame: dict[int, float | sy.Timestamp] = {
                             **expected,
                             **dict.fromkeys(index_keys, sent),
                         }
@@ -293,7 +364,7 @@ def _assert_states(
     *,
     states: list[int],
     expected: list[float],
-    since: sy.TimeStamp,
+    since: sy.Timestamp,
     timeout: sy.TimeSpan,
     task_name: str,
 ) -> None:
@@ -306,7 +377,7 @@ def _assert_states(
     last: dict[int, float] = {}
 
     def written() -> bool | None:
-        frame = client.read(sy.TimeRange(since, sy.TimeStamp.MAX), states)
+        frame = client.read(sy.TimeRange(since, sy.Timestamp.MAX), states)
         last.update({k: to_float(frame[k][-1]) for k in states if len(frame[k]) > 0})
         done = all(last.get(k) == v for k, v in zip(states, expected, strict=True))
         return True if done else None
@@ -651,7 +722,7 @@ def collect_samples(
     *,
     duration: sy.TimeSpan,
     frame_size: int,
-) -> sy.TimeStamp:
+) -> sy.Timestamp:
     """Wait until a running task streams two consecutive frames of ``frame_size``
     samples, then hold for ``duration``.
 
@@ -672,7 +743,7 @@ def collect_samples(
                     f"Task never streamed two consecutive frames of {frame_size} "
                     f"samples, last frame had {batch}"
                 )
-    start = sy.TimeStamp.now()
+    start = sy.Timestamp.now()
     hold(duration.seconds, reason="fixed sample window")
     return start
 
@@ -681,7 +752,7 @@ def assert_sample_rate(
     client: sy.Synnax,
     *,
     channel_keys: list[int],
-    start: sy.TimeStamp,
+    start: sy.Timestamp,
     sample_rate: float,
     strict: bool = True,
     task_name: str = "",
@@ -692,9 +763,9 @@ def assert_sample_rate(
     hold the same number of samples. Non-strict only requires samples to exist.
     Logs the measured rate and its error for each channel."""
     prefix = f"{task_name}: " if task_name else ""
-    time_range = sy.TimeRange(start, sy.TimeStamp.now())
+    time_range = sy.TimeRange(start, sy.Timestamp.now())
     counts: list[int] = []
-    timestamps: dict[int, sy.MultiSeries[sy.TimeStamp]] = {}
+    timestamps: dict[int, sy.MultiSeries[sy.Timestamp]] = {}
     for key in channel_keys:
         ch = client.channels.retrieve(key)
         count = len(ch.read(time_range))
@@ -707,7 +778,7 @@ def assert_sample_rate(
             continue
         if ch.index not in timestamps:
             index = client.channels.retrieve(ch.index)
-            timestamps[ch.index] = index.read(time_range).as_(sy.TimeStamp)
+            timestamps[ch.index] = index.read(time_range).as_(sy.Timestamp)
         times = timestamps[ch.index]
         span = times[-1] - times[0]
         measured = (count - 1) / span.seconds
@@ -807,8 +878,12 @@ class TaskCase[TaskT: Task](TestCase):
             except sy.NotFoundError:
                 self.log(f"Task '{self.task_name}' already deleted")
             with self._try_to("delete task channels"):
+                self.release_channels()
                 delete_channels(self.client, self._channel_keys(self.tsk))
         super().teardown()
+
+    def release_channels(self) -> None:
+        """Remove what keeps the task channels from deletion once the task is gone."""
 
     @abstractmethod
     def _channel_keys(self, task: TaskT) -> list[int]:
@@ -1007,10 +1082,10 @@ class ReadTaskCase[ReadTaskT: ReadTask](TaskCase[ReadTaskT]):
                     raise AssertionError(
                         "Task is not streaming data with data_saving disabled"
                     )
-            start_time = sy.TimeStamp.now()
+            start_time = sy.Timestamp.now()
             hold(duration.seconds * 1.25, reason="fixed sample window")
 
-        end_time = sy.TimeStamp.now()
+        end_time = sy.Timestamp.now()
         time_range = sy.TimeRange(start_time, end_time)
 
         for key in channel_keys:

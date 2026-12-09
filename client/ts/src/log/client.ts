@@ -42,6 +42,7 @@ import {
 } from "@/log/where.gen";
 import { project } from "@/project";
 import { query } from "@/query";
+import { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_log_set";
 export const DELETE_CHANNEL_NAME = "sy_log_delete";
@@ -231,9 +232,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Lo
 
   /** Subscribes to every log delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<Log>> {

@@ -9,14 +9,24 @@
 
 import { opcua } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { deep, patch } from "@synnaxlabs/x";
+import { deep, patch, zod } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 /** The fields of a server that the connect form edits. The key is absent until the
  * form creates the server. */
-export const formSchema = opcua.server.serverZ
-  .pick({ rack: true, name: true, connection: true })
-  .extend({ key: opcua.server.keyZ.optional() });
+export const formSchema = opcua.server.serverZ.pick({ rack: true, name: true }).extend({
+  key: opcua.server.keyZ.optional(),
+  connection: opcua.server.connectionZ.extend({
+    endpoint: opcua.server.connectionZ.shape.endpoint.refine(
+      (endpoint) => /^opc\.tcp:\/\/[^/\s]+/.test(endpoint),
+      {
+        error:
+          "Endpoint must be opc.tcp://host:port, for example opc.tcp://localhost:4840",
+        when: zod.filled,
+      },
+    ),
+  }),
+});
 
 export interface FormValues extends z.infer<typeof formSchema> {}
 
@@ -26,7 +36,7 @@ export const ZERO_FORM_VALUES: FormValues = {
   rack: 0,
   name: "OPC UA server",
   connection: {
-    endpoint: "",
+    endpoint: "opc.tcp://",
     auth: { type: "anonymous" },
     security: { mode: "none" },
     clientTimeout: 5_000_000_000,
@@ -48,8 +58,8 @@ const diff = (base: Edited, next: Edited): opcua.server.Action[] =>
 
 /** @returns the trust actions that change a server trust of from into to. */
 const trustActions = (
-  from: opcua.server.ServerTrust,
-  to: opcua.server.ServerTrust,
+  from: opcua.server.Trust,
+  to: opcua.server.Trust,
   { endpoint, policy }: Omit<opcua.server.PinPayload, "certificate">,
 ): opcua.server.Action[] => {
   if (deep.equal(from, to)) return [];
@@ -95,7 +105,7 @@ export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
     // The Core changes a stored trust only through a trust action, and starts a newly
     // secured connection at first use.
     const prev = base.connection.security;
-    const from: opcua.server.ServerTrust =
+    const from: opcua.server.Trust =
       prev.mode === "none" ? { type: "first_use" } : prev.serverTrust;
     const kept = {
       ...next,

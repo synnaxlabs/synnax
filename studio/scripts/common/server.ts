@@ -23,6 +23,8 @@ export interface Connection {
   title: string;
   /** The name to give the server. */
   name: string;
+  /** The prefix of the id of the server's tree item. Defaults to `device:`. */
+  treePrefix?: string;
   /** Fills the fields of the protocol. */
   fill: (session: capture.CaptureSession, modal: Locator) => Promise<void>;
 }
@@ -53,7 +55,7 @@ export const MODBUS: Server = {
   title: "Modbus server",
   name: "Pump skid PLC",
   fill: async (session, modal) => {
-    await session.click(modal.getByPlaceholder("localhost").first());
+    await session.click(modal.getByLabel(/^Host/).first());
     await session.type("127.0.0.1");
     await session.hold(300);
     await session.click(fieldItem(modal, "Port").locator("input").first());
@@ -105,7 +107,7 @@ export const MQTT: Server = {
   title: "MQTT broker",
   name: "Plant broker",
   fill: async (session, modal) => {
-    await session.click(modal.getByPlaceholder("broker.example.com").first());
+    await session.click(modal.getByLabel(/^Host/).first());
     await session.type("127.0.0.1");
   },
 };
@@ -117,7 +119,7 @@ export const KAFKA: Server = {
   title: "Kafka cluster",
   name: "Plant cluster",
   fill: async (session, modal) => {
-    await session.click(modal.getByPlaceholder("localhost:9092").first());
+    await session.click(modal.getByLabel("Broker").first());
     await session.type("localhost:9092");
   },
 };
@@ -242,7 +244,9 @@ export const connectServerScript =
       const rack = rackItem(page, server.rack ?? DRIVER);
       await session.waitFor(rack);
       await session.click(rack, { text: true });
-      await session.waitFor(capture.treeItem(page, "device:", server.name));
+      await session.waitFor(
+        capture.treeItem(page, server.treePrefix ?? "device:", server.name),
+      );
       await session.moveTo({ x: 1000, y: 500 });
       await session.hold(3000);
     } finally {

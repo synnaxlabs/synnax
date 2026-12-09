@@ -129,7 +129,13 @@ func (w *freeWriter) exec(
 	case CommandWrite:
 		fr, refused := req.Frame, false
 		if w.gates != nil {
+			defer w.gates.end()
 			fr, refused = w.gates.exclude(fr)
+			if _, err := w.gates.drain(ctx, nil); err != nil {
+				return 0, false, err
+			}
+			fr = w.gates.discard(fr)
+			refused = refused || len(w.gates.dropped) > 0
 		}
 		w.writeRefused = w.writeRefused || refused
 		if w.mode.stream() {

@@ -264,7 +264,7 @@ class TestExecutionClient:
         """Should reject a conductor range that comes without a client."""
         conductor_range = sy.Range(
             name="conductor",
-            time_range=sy.TimeStamp.now().span_range(sy.TimeSpan.SECOND),
+            time_range=sy.Timestamp.now().span_range(sy.TimeSpan.SECOND),
         )
         with pytest.raises(ValueError, match="needs a client"):
             client(cases_dir, sequence("a", "plain"), conductor_range=conductor_range)
@@ -367,7 +367,7 @@ class TestExecutionClient:
             execution.run(loaded)
 
     def test_bundle_dirs(self, cases_dir: Path) -> None:
-        """Should give each test its own bundle when two cases share a file name or
+        """Should give each test its own bundle when two cases share a filename or
         a name matches a deeper case path."""
         (cases_dir / "lanes_spec" / "sub").mkdir()
         source = HOLD_CASE.replace("{HELD}", "set()")

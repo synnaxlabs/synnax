@@ -58,6 +58,16 @@ review, and Sedosaur reviews only a head that a maintainer approved, so each pus
 a new approval and a new dispatch. The gate passes a fork once the author signs the CLA,
 a maintainer approves the head, and Sedosaur scores the head 5/5.
 
+A self-hosted runner keeps its disk between jobs, so a fork's pull request runs no job
+on one. It skips the C++ tests, the C++ lint, and the C++ benchmarks. The merge queue
+runs only the Ubuntu C++ tests and lint, so a fork's C++ change gets no benchmark and no
+Windows or macOS run before it merges. A release branch has no merge queue, so CI fails
+a fork's C++ or Core change into one: push the branch to this repository and open the
+pull request from there. The `fork_runners.py` spec in `.github/scripts` fails when a
+fork can start a job on a self-hosted runner. A fork's pull request runs its own
+workflow files, so a fork that edits `.github` can undo this: read those edits before
+you approve a run.
+
 ## Review tiers
 
 The author picks the tier. `Label - Classify` raises a PR to `review/human` when a
@@ -114,13 +124,15 @@ queue entry's CI builds `main` with the entries ahead of it and the entry itself
 selects checks from the entry's own change. An entry skips the integration suite when
 its own change touches only unit tests. The queue merges an entry only after it and
 every entry ahead of it pass. GitHub refuses a queue on a wildcard branch pattern, so a
-`release/**` merge goes in directly, and CI runs again on the pushed commit. The queue
-also runs the gate again on each entry. A release runs the integration suite itself.
-Nobody bypasses the rules on `main`: when Sedosaur is down, pull requests wait for it.
-The gate script is `.github/scripts/check_review.sh`, the rulesets
-`.github/rulesets/main.json` and `.github/rulesets/release.json`. An admin applies a
-changed ruleset file by hand; the `Check - Rulesets` workflow fails each day until
-GitHub matches the files.
+`release/**` merge goes in directly, and CI runs again on the pushed commit. A pull
+request into a `release/**` branch must be up to date with that branch before it merges.
+Auto-merge does not update a branch, so a bot updates each behind release pull request
+that has auto-merge on. A person updates the others. The queue also runs the gate again
+on each entry. A release runs the integration suite itself. Nobody bypasses the rules on
+`main`: when Sedosaur is down, pull requests wait for it. The gate script is
+`.github/scripts/check_review.sh`, the rulesets `.github/rulesets/main.json` and
+`.github/rulesets/release.json`. An admin applies a changed ruleset file by hand; the
+`Check - Rulesets` workflow fails each day until GitHub matches the files.
 
 A pull request into `main` also cannot merge while CodeQL finds a new alert in its
 changes with a security severity of medium or higher, or a severity of error. Alerts
@@ -141,28 +153,8 @@ failure to avoid is a branch that grows for days and lands as one PR nobody can 
   the PR and start the next piece as a separate branch off `main`.
 - Prefer separate branches off `main` over a stack. A stack is fine when a piece truly
   cannot land alone, but most pieces can.
-- Unfinished work ships dark behind a flag as small PRs, not on a branch.
 - Mechanical changes (renames, formatting, lint, regenerated code) ship alone as
   `review/bot` PRs. A fix and the refactor it needed are two PRs; the refactor first.
-
-## Dark launches and Synnax Desktop
-
-Synnax Desktop is the free edition, where a feature ships first. The Console is the
-enterprise edition and gets it once it has proved itself. A static flag in
-`console/src/flags/flags.ts` is on only where its expression says. To ship in Desktop,
-its expression names `DESKTOP`, so it is on in Desktop builds and off in the Console
-build. A flag for work that does not run yet leaves out `DESKTOP`. Its entry names the
-owner, the Linear umbrella issue, and the release that removes it. A flag past that
-release is a bug: promote or delete.
-
-1. **Land dark** in `review/human` PRs. The reviewer confirms the Console build
-   tree-shakes the code out.
-2. **Ship in Desktop.** Field use and bug reports are the promotion evidence.
-3. **Promote** after at least one stable Desktop release, in a `review/human` PR that
-   only flips or deletes the flag and removes the dark branches. The reviewer reads the
-   feature as it stands on `main`, from the umbrella issue's PR list, and holds it to
-   the enterprise bar: the `AGENTS.md` principles, tests, docs, no dev-only path left. A
-   feature that fails stays in Desktop until a later promotion passes.
 
 ## Issue priority
 

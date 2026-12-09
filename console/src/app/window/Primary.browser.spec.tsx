@@ -174,7 +174,7 @@ describe("Window in the main window", () => {
   describe("commands", () => {
     // Keys a person gave in Settings to a command that needs the workspace and to one
     // that does not.
-    const KEYS = { import: ["Mod+Shift+Y"], select_color_theme: ["Mod+Shift+U"] };
+    const KEYS = { component_import: ["Mod+Shift+Y"], theme_select: ["Mod+Shift+U"] };
 
     const press = (key: string): void => {
       const init = { key, code: `Key${key}`, ctrlKey: true, shiftKey: true };

@@ -10,11 +10,12 @@
 package cesium_test
 
 import (
-	"os"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,6 +29,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // openFS counts the open files of its tree, and refuses to remove a file or directory
@@ -209,7 +211,140 @@ func (f *readGateFile) ReadAt(p []byte, off int64) (int, error) {
 	return f.File.ReadAt(p, off)
 }
 
+// errRemoveRefused is the error of a remove that refuseFS refuses.
+var errRemoveRefused = errors.New("remove refused")
+
+// refuseFS refuses each remove of a file under its prefix, once one is set.
+type refuseFS struct {
+	xfs.FS
+	dir    string
+	prefix *atomic.Pointer[string]
+}
+
+func newRefuseFS(fs xfs.FS) *refuseFS {
+	return &refuseFS{FS: fs, prefix: &atomic.Pointer[string]{}}
+}
+
+func (f *refuseFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	return &refuseFS{FS: sub, dir: path.Join(f.dir, name), prefix: f.prefix}, nil
+}
+
+func (f *refuseFS) Remove(name string) error {
+	if p := f.prefix.Load(); p != nil && strings.HasPrefix(path.Join(f.dir, name), *p) {
+		return errRemoveRefused
+	}
+	return f.FS.Remove(name)
+}
+
 var _ = Describe("Reads on the pointer log", func() {
+	// keptRead opens a DB on a refuseFS whose error handler sends to errs, writes two
+	// segments to data, and opens a read of data that loads both.
+	type keptRead struct {
+		db        *cesium.DB
+		fs        *refuseFS
+		errs      chan error
+		idx, data cesium.ChannelKey
+		iter      *cesium.Iterator
+	}
+	openKeptRead := func(ctx SpecContext) keptRead {
+		GinkgoHelper()
+		r := keptRead{fs: newRefuseFS(xfs.NewMem()), errs: make(chan error, 10)}
+		r.db = mustOpenDBOnFS(
+			ctx,
+			r.fs,
+			cesium.WithPointerLog(),
+			cesium.WithErrorHandler(func(err error) { r.errs <- err }),
+		)
+		r.idx, r.data = GenerateChannelKey(), GenerateChannelKey()
+		keys := []cesium.ChannelKey{r.idx, r.data}
+		Expect(r.db.CreateChannel(
+			ctx,
+			cesium.Channel{
+				Key: r.idx, IsIndex: true, DataType: telem.TimestampT,
+			},
+			cesium.Channel{Key: r.data, Index: r.idx, DataType: telem.Int64T},
+		)).To(Succeed())
+		for _, start := range []telem.TimeStamp{10, 20} {
+			w := MustSucceed(r.db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    r.idx,
+				Start:    start * telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(start, start+1),
+				telem.NewSeriesV[int64](1, 2),
+			}), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close()).To(Succeed())
+		}
+		r.iter = MustSucceed(r.db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{r.data},
+		}))
+		Expect(r.iter.SeekFirst()).To(BeTrue())
+		return r
+	}
+
+	It("Should close a read with no error when the unlink of a segment that it kept "+
+		"after a range delete fails, and send the failure to the error handler",
+		func(ctx SpecContext) {
+			r := openKeptRead(ctx)
+			Expect(r.db.DeleteTimeRange(
+				ctx,
+				[]cesium.ChannelKey{r.data},
+				telem.TimeStamp(0).Range(15*telem.SecondTS),
+			)).To(Succeed())
+			prefix := strconv.FormatUint(uint64(r.data), 10) + "/"
+			r.fs.prefix.Store(&prefix)
+			Expect(r.iter.Close()).To(Succeed())
+			Eventually(r.errs).Should(Receive(SatisfyAll(
+				MatchError(errRemoveRefused),
+				MatchError(ContainSubstring(
+					"failed to unlink the file of a dead segment",
+				)),
+			)))
+		})
+
+	It("Should close a read with no error when the unlink of a segment that it kept "+
+		"and the removal of its directory fail, send each failure to the error "+
+		"handler, and leave the key torn until a Delete removes its directory", func(
+		ctx SpecContext,
+	) {
+		r := openKeptRead(ctx)
+		deleteKeys(r.db, r.data)
+		prefix := strconv.FormatUint(uint64(r.data), 10)
+		r.fs.prefix.Store(&prefix)
+		Expect(r.iter.Close()).To(Succeed())
+		Eventually(r.errs).Should(Receive(SatisfyAll(
+			MatchError(errRemoveRefused),
+			MatchError(ContainSubstring("failed to unlink the file of a dead segment")),
+		)))
+		Eventually(r.errs).Should(Receive(SatisfyAll(
+			MatchError(errRemoveRefused),
+			beMarked(cesium.ErrRemoveFailed),
+			MatchError(ContainSubstring(prefix)),
+		)))
+		Expect(r.db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: r.data, Index: r.idx, DataType: telem.Int64T},
+		)).To(MatchError(ContainSubstring("its delete has not finished")))
+		Eventually(r.db.Keys).Should(ContainElement(HaveField("Key", r.data)))
+		r.fs.prefix.Store(nil)
+		deleteKeys(r.db, r.data)
+		Eventually(func() bool { return MustSucceed(r.fs.Exists(prefix)) }).
+			Should(BeFalse())
+		Eventually(func(ctx SpecContext) error {
+			return r.db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: r.data, Index: r.idx, DataType: telem.Int64T},
+			)
+		}).WithContext(ctx).Should(Succeed())
+	})
+
 	It("Should give a read of a segment its own open of the file while another read "+
 		"of it waits inside a read", func(ctx SpecContext) {
 		fs := newReadGateFS(xfs.NewMem())
@@ -374,8 +509,9 @@ var _ = Describe("Reads on the pointer log", func() {
 		Expect(fs.openUnder(dir)).To(BeEmpty())
 	})
 
-	It("Should read nothing at an automatic Next after a seek that finds no range, "+
-		"once a Delete took the data of the key", func(ctx SpecContext) {
+	It("Should keep reading the frozen load of a read across a Delete of its key", func(
+		ctx SpecContext,
+	) {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
@@ -403,10 +539,11 @@ var _ = Describe("Reads on the pointer log", func() {
 		}))
 		DeferCleanup(func() { Expect(iter.Close()).To(Succeed()) })
 		Expect(iter.SeekFirst()).To(BeTrue())
-		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
-		Eventually(iter.SeekGE).WithArguments(10 * telem.SecondTS).Should(BeFalse())
-		iter.Next(cesium.AutoSpan)
-		Expect(iter.Value().Get(data).Series).To(BeEmpty())
+		deleteKeys(db, data)
+		Expect(iter.SeekGE(10 * telem.SecondTS)).To(BeTrue())
+		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.Value().Get(data).Series).To(HaveLen(1))
+		Expect(iter.Value().Get(data).Series[0]).To(MatchSeriesDataV[int64](10, 11))
 		Expect(iter.Error()).To(Succeed())
 	})
 
@@ -450,8 +587,8 @@ var _ = Describe("Reads on the pointer log", func() {
 			To(ConsistOf(MatchSeriesDataV[int64](20, 21)))
 	})
 
-	It("Should fail the next read of an iterator open at a Delete, and read none of "+
-		"the bytes of the key when it is created again", func(ctx SpecContext) {
+	It("Should give the next read of an iterator open at a Delete its data, and "+
+		"refuse a create of the key until the iterator closes", func(ctx SpecContext) {
 		fs := xfs.NewMem()
 		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
@@ -487,25 +624,26 @@ var _ = Describe("Reads on the pointer log", func() {
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{data},
 		}))
-		gone := SatisfyAll(
-			MatchError(os.ErrNotExist),
-			MatchError(ContainSubstring(".seg")),
-		)
-		DeferCleanup(func() { Expect(iter.Close()).To(gone) })
 		Expect(iter.SeekFirst()).To(BeTrue())
-		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
-		dir := strconv.FormatUint(uint64(data), 10)
-		Eventually(
-			fs.Exists,
-		).WithArguments(dir).
+		deleteKeys(db, data)
+		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.Value().Get(data).Series).To(HaveLen(1))
+		Expect(iter.Value().Get(data).Series[0]).To(MatchSeriesDataV[int64](10, 11))
+		Expect(db.CreateChannel(ctx, dataCh)).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("its delete has not finished")),
+		))
+		Expect(iter.Next(cesium.AutoSpan)).To(BeFalse())
+		Expect(iter.Error()).To(Succeed())
+		Expect(iter.Close()).To(Succeed())
+		Eventually(db.CreateChannel).
+			WithArguments(ctx, dataCh).
 			WithTimeout(10 * time.Second).
-			Should(BeFalse())
-		Expect(iter.Next(cesium.AutoSpan)).To(BeFalse())
-		Expect(iter.Error()).To(gone)
-		Expect(db.CreateChannel(ctx, dataCh)).To(Succeed())
+			Should(Succeed())
 		write(20, 21)
-		Expect(iter.Next(cesium.AutoSpan)).To(BeFalse())
-		Expect(iter.Value().Get(data).Series).To(BeEmpty())
+		series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Series
+		Expect(series).To(HaveLen(1))
+		Expect(series[0]).To(MatchSeriesDataV[int64](20, 21))
 	})
 
 	It("Should read the strings of a key that a Delete took and a create made again "+
@@ -545,14 +683,11 @@ var _ = Describe("Reads on the pointer log", func() {
 		write("alpha", "be", "gamma")
 		Expect(read()).To(MatchSeriesDataV("be", "gamma"))
 		Expect(db.Delete(keys)).To(Succeed())
-		for _, k := range keys {
-			dir := strconv.FormatUint(uint64(k), 10)
-			Eventually(fs.Exists).
-				WithArguments(dir).
-				WithTimeout(10 * time.Second).
-				Should(BeFalse())
-		}
-		Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
+		// A create fails until the removal of each directory ends.
+		Eventually(db.CreateChannel).
+			WithArguments(ctx, channels[0], channels[1]).
+			WithTimeout(10 * time.Second).
+			Should(Succeed())
 		write("a much longer first string", "b", "a much longer third string")
 		Expect(read()).To(MatchSeriesDataV("b", "a much longer third string"))
 	})
@@ -622,6 +757,226 @@ var _ = Describe("Reads on the pointer log", func() {
 		readers.Wait()
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
 		Expect(fr.Get(data).Series[0].Len()).To(Equal(int64(commits)))
+	})
+
+	It(
+		"Should open and close a read of one key on its clock with few allocations",
+		func(
+			ctx SpecContext,
+		) {
+			if raceEnabled {
+				Skip("the race detector adds allocations of its own")
+			}
+			db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+			idx, data := GenerateChannelKey(), GenerateChannelKey()
+			keys := []cesium.ChannelKey{idx, data}
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			)).To(Succeed())
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    idx,
+				Start:    10 * telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11, 12),
+				telem.NewSeriesV[int64](1, 2, 3),
+			}), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close()).To(Succeed())
+			cfg := cesium.IteratorConfig{
+				Channels: []cesium.ChannelKey{data},
+				Bounds:   (11 * telem.SecondTS).SpanRange(telem.Second),
+			}
+			var (
+				found         bool
+				openErr, cErr error
+			)
+			allocs := testing.AllocsPerRun(100, func() {
+				var i *cesium.Iterator
+				if i, openErr = db.OpenIterator(cfg); openErr == nil {
+					found = i.SeekFirst()
+					cErr = i.Close()
+				}
+			})
+			Expect(openErr).ToNot(HaveOccurred())
+			Expect(cErr).ToNot(HaveOccurred())
+			Expect(found).To(BeTrue())
+			// The engine pools the clock with its view, index, and data source.
+			Expect(allocs).To(BeNumerically("<=", 7))
+		},
+	)
+	It("Should open a read of one key on each of many clocks with few allocations "+
+		"for each clock", func(ctx SpecContext) {
+		if raceEnabled {
+			Skip("the race detector adds allocations of its own")
+		}
+		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		keys := make([]cesium.ChannelKey, 20)
+		for i := range keys {
+			keys[i] = GenerateChannelKey()
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key: keys[i], IsIndex: true, DataType: telem.TimestampT,
+			})).To(Succeed())
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys[i : i+1],
+				Clock:    keys[i],
+				Start:    10 * telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(
+				ctx,
+				telem.UnaryFrame(keys[i], telem.NewSeriesSecondsTSV(10, 11)),
+				nil,
+			))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close()).To(Succeed())
+		}
+		cfg := cesium.IteratorConfig{Channels: keys, Bounds: telem.TimeRangeMax}
+		var (
+			found         bool
+			openErr, cErr error
+		)
+		allocs := testing.AllocsPerRun(20, func() {
+			var i *cesium.Iterator
+			if i, openErr = db.OpenIterator(cfg); openErr == nil {
+				found = i.SeekFirst()
+				cErr = i.Close()
+			}
+		})
+		Expect(openErr).ToNot(HaveOccurred())
+		Expect(cErr).ToNot(HaveOccurred())
+		Expect(found).To(BeTrue())
+		// The view of each clock fits in its own arrays, so each clock costs the same.
+		Expect(allocs).To(BeNumerically("<=", 42))
+	})
+
+	It("Should read through iterators that reuse the clocks of a read that closed "+
+		"twice, and keep the data of the closed read", func(ctx SpecContext) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		idx, other := GenerateChannelKey(), GenerateChannelKey()
+		a, b := GenerateChannelKey(), GenerateChannelKey()
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: other, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: a, Index: idx, DataType: telem.Int64T},
+			cesium.Channel{Key: b, Index: other, DataType: telem.Int64T},
+		)).To(Succeed())
+		write := func(clock, key cesium.ChannelKey, values ...int64) {
+			GinkgoHelper()
+			keys := []cesium.ChannelKey{clock, key}
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    clock,
+				Start:    10 * telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11),
+				telem.NewSeriesV(values...),
+			}), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close()).To(Succeed())
+		}
+		write(idx, a, 1, 2)
+		write(other, b, 3, 4)
+		seekFirst := func(key cesium.ChannelKey) *cesium.Iterator {
+			GinkgoHelper()
+			i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				Channels: []cesium.ChannelKey{key},
+				Bounds:   telem.TimeRangeMax,
+			}))
+			Expect(i.SeekFirst()).To(BeTrue())
+			Expect(i.Next(cesium.AutoSpan)).To(BeTrue())
+			return i
+		}
+		closed := seekFirst(a)
+		kept := closed.Value().Get(a).Series[0]
+		Expect(closed.Close()).To(Succeed())
+		Expect(closed.Close()).To(Succeed())
+		x, y := seekFirst(b), seekFirst(a)
+		Expect(x.Value().Get(b).Series[0]).To(MatchSeriesDataV[int64](3, 4))
+		Expect(y.Value().Get(a).Series[0]).To(MatchSeriesDataV[int64](1, 2))
+		Expect(x.SeekFirst()).To(BeTrue())
+		Expect(x.Next(cesium.AutoSpan)).To(BeTrue())
+		Expect(x.Value().Get(b).Series[0]).To(MatchSeriesDataV[int64](3, 4))
+		Expect(x.Close()).To(Succeed())
+		Expect(y.Close()).To(Succeed())
+		Expect(kept).To(MatchSeriesDataV[int64](1, 2))
+	})
+
+	It("Should read each key on its own clock in a read on more clocks than its open "+
+		"scans", func(ctx SpecContext) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		clocks, data := make([]cesium.ChannelKey, 10), make([]cesium.ChannelKey, 10)
+		for i := range clocks {
+			clocks[i], data[i] = GenerateChannelKey(), GenerateChannelKey()
+			keys := []cesium.ChannelKey{clocks[i], data[i]}
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: keys[0], IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: keys[1], Index: keys[0], DataType: telem.Int64T},
+			)).To(Succeed())
+			start := telem.TimeStamp(10 + 2*i)
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    keys[0],
+				Start:    start * telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(start, start+1),
+				telem.NewSeriesV(int64(i), int64(100+i)),
+			}), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close()).To(Succeed())
+		}
+		// The stamps of the clocks after the first five lie past the end of the bounds.
+		fr := MustSucceed(db.Read(
+			ctx,
+			(10 * telem.SecondTS).Range(20*telem.SecondTS),
+			slices.Concat(clocks, data)...,
+		))
+		for i := range clocks {
+			if i >= 5 {
+				Expect(fr.Get(data[i]).Series).To(BeEmpty())
+				continue
+			}
+			Expect(fr.Get(data[i]).Series).To(HaveLen(1))
+			Expect(fr.Get(data[i]).Series[0]).
+				To(MatchSeriesDataV(int64(i), int64(100+i)))
+		}
+	})
+
+	It("Should read a key after an open of a read on its clock fails", func(
+		ctx SpecContext,
+	) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		idx, data := GenerateChannelKey(), GenerateChannelKey()
+		keys := []cesium.ChannelKey{idx, data}
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		)).To(Succeed())
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    idx,
+			Start:    10 * telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(10, 11),
+			telem.NewSeriesV[int64](1, 2),
+		}), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
+		Expect(db.OpenIterator(cesium.IteratorConfig{
+			Channels: []cesium.ChannelKey{data, GenerateChannelKey()},
+			Bounds:   telem.TimeRangeMax,
+		})).Error().To(MatchError(cesium.ErrChannelNotFound))
+		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
+		Expect(fr.Get(data).Series).To(HaveLen(1))
+		Expect(fr.Get(data).Series[0]).To(MatchSeriesDataV[int64](1, 2))
 	})
 
 	It("Should allocate no range reader at a seek and a step of an open read", func(

@@ -11,11 +11,11 @@ package lsp
 
 import (
 	"strings"
-	"unicode/utf8"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/set"
 	"go.lsp.dev/protocol"
 )
@@ -90,6 +90,16 @@ func callFollows(tokens []antlr.Token, i int) bool {
 	return false
 }
 
+// calleeAt reports whether a call follows the name that the identifier at i is a
+// segment of, as in `len(x)` or `math.avg(x)`.
+func calleeAt(tokens []antlr.Token, i int) bool {
+	for i+2 < len(tokens) && tokens[i+1].GetTokenType() == parser.ArcLexerDOT &&
+		tokens[i+2].GetTokenType() == parser.ArcLexerIDENTIFIER {
+		i += 2
+	}
+	return callFollows(tokens, i)
+}
+
 // pathToken is a dotted name on one line and its range.
 type pathToken struct {
 	name parser.Name
@@ -124,13 +134,10 @@ func holds(r protocol.Range, pos protocol.Position) bool {
 
 // tokenRange returns the range of a token that spans one line.
 func tokenRange(t antlr.Token) protocol.Range {
-	start := protocol.Position{
-		Line:      uint32(t.GetLine() - 1),
-		Character: uint32(t.GetColumn()),
+	return protocol.Range{
+		Start: diagnostics.TokenStart(t),
+		End:   diagnostics.TokenEnd(t),
 	}
-	end := start
-	end.Character += uint32(utf8.RuneCountInString(t.GetText()))
-	return protocol.Range{Start: start, End: end}
 }
 
 // placeholderTokens returns the tokens of each placeholder of the format strings in

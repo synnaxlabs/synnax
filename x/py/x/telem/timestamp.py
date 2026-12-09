@@ -62,7 +62,7 @@ def _int64(value: int, name: str) -> int:
     return value
 
 
-def _stamp_nanoseconds(value: CrudeTimeStamp) -> int:
+def _stamp_nanoseconds(value: CrudeTimestamp) -> int:
     if isinstance(value, str):
         return int(value)
     # A value cannot be a pandas object while pandas is not loaded, and the check
@@ -75,11 +75,11 @@ def _stamp_nanoseconds(value: CrudeTimeStamp) -> int:
         return _timedelta_nanoseconds(value)
     if isinstance(value, np.datetime64):
         if np.isnat(value):
-            raise ValueError("Cannot convert NaT to TimeStamp")
+            raise ValueError("Cannot convert NaT to Timestamp")
         return int(pd.Timestamp(value).value)
     if isinstance(value, (int, float, np.integer, np.floating)):
         return int(value)
-    raise TypeError(f"Cannot convert {type(value)} to TimeStamp")
+    raise TypeError(f"Cannot convert {type(value)} to Timestamp")
 
 
 def _exact_float(value: float | np.floating) -> float | Fraction:
@@ -92,7 +92,7 @@ def _exact_float(value: float | np.floating) -> float | Fraction:
 
 
 def _stamp_operand(
-    value: CrudeTimeStamp | float | np.integer | np.floating | np.timedelta64,
+    value: CrudeTimestamp | float | np.integer | np.floating | np.timedelta64,
 ) -> int | float | Fraction:
     if isinstance(value, (float, np.floating)):
         return _exact_float(value)
@@ -119,16 +119,16 @@ def _reject_number(op: str, lhs: object, rhs: object) -> None:
         raise _operand_error(op, lhs, rhs)
 
 
-class TimeStamp(int):
-    """TimeStamp represents a 64 bit nanosecond-precision UTC timestamp. The TimeStamp
+class Timestamp(int):
+    """Timestamp represents a 64 bit nanosecond-precision UTC timestamp. The Timestamp
     constructor accepts a variety of types and will attempt to convert them to a
-    TimeStamp. The following types are supported:
+    Timestamp. The following types are supported:
 
-    * TimeStamp - Returns a copy of the TimeStamp.
+    * Timestamp - Returns a copy of the Timestamp.
     * TimeSpan - Treats the TimeSpan as a duration since the Unix epoch in UTC.
-    * pd.TimeStamp - Converts the pandas TimeStamp to a TimeStamp. If the timestamp is
+    * pd.Timestamp - Converts the pandas Timestamp to a Timestamp. If the timestamp is
         not timezone aware, it is assumed to be in UTC.
-    * datetime - Converts the datetime to a TimeStamp.  If the datetime is not timezone
+    * datetime - Converts the datetime to a Timestamp.  If the datetime is not timezone
         aware, it is assumed to be in the local timezone.
     * timedelta - Treats the timedelta as a duration since the Unix epoch in UTC.
     * np.datetime64 - Treats the datetime64 as a duration since the Unix epoch in UTC.
@@ -136,10 +136,10 @@ class TimeStamp(int):
     * str - Parses a decimal string of nanoseconds since the Unix epoch in UTC.
     """
 
-    def __new__(cls, value: CrudeTimeStamp) -> TimeStamp:
-        if isinstance(value, TimeStamp):
+    def __new__(cls, value: CrudeTimestamp) -> Timestamp:
+        if isinstance(value, Timestamp):
             return value
-        return super().__new__(cls, _int64(_stamp_nanoseconds(value), "TimeStamp"))
+        return super().__new__(cls, _int64(_stamp_nanoseconds(value), "Timestamp"))
 
     @classmethod
     def __get_pydantic_core_schema__(
@@ -148,70 +148,70 @@ class TimeStamp(int):
         return core_schema.no_info_after_validator_function(cls, handler(int))
 
     @classmethod
-    def validate(cls, value: Any, *args: Any, **kwargs: Any) -> TimeStamp:
+    def validate(cls, value: Any, *args: Any, **kwargs: Any) -> Timestamp:
         return cls(value)
 
     @classmethod
-    def now(cls) -> TimeStamp:
-        """:returns: the current time as a TimeStamp."""
-        return TimeStamp(time_ns())
+    def now(cls) -> Timestamp:
+        """:returns: the current time as a Timestamp."""
+        return Timestamp(time_ns())
 
     @classmethod
-    def since(cls, ts: CrudeTimeStamp) -> telem.TimeSpan:
+    def since(cls, ts: CrudeTimestamp) -> telem.TimeSpan:
         """:returns: a TimeSpan representing the amount of time elapsed since the given
-        TimeStamp."""
-        return TimeStamp.now().span(ts)
+        Timestamp."""
+        return Timestamp.now().span(ts)
 
-    def trunc(self, span: telem.CrudeTimeSpan) -> TimeStamp:
-        """Truncates the TimeSpan to the nearst integer multiple of the given span.
+    def trunc(self, span: telem.CrudeTimeSpan) -> Timestamp:
+        """Truncates the Timestamp toward zero to a multiple of the given span.
 
         For example,
 
-        (TimeSpan.DAY + TimeSpan.HOUR + TimeSpan.SECOND).trunc(TimeSpan.DAY)
+        (Timestamp(0) + TimeSpan.DAY + TimeSpan.HOUR).trunc(TimeSpan.DAY)
 
         would return
 
-        TimeSpan.DAY
+        Timestamp(0) + TimeSpan.DAY
 
         :param span: The TimeSpan to truncate by.
         """
-        return TimeStamp(telem.TimeSpan(self).trunc(span))
+        return Timestamp(telem.TimeSpan(self).trunc(span))
 
-    def span(self, other: CrudeTimeStamp) -> telem.TimeSpan:
+    def span(self, other: CrudeTimestamp) -> telem.TimeSpan:
         """:returns: The TimeSpan between two timestamps. This span is guaranteed to be
         positive.
         """
         return telem.TimeRange(self, other).make_valid().span
 
     def datetime(self, tz: tzinfo | None = None) -> datetime:
-        """:returns: The TimeStamp represented as a timezone aware datetime object.
+        """:returns: The Timestamp represented as a timezone aware datetime object.
         :param tz: The timezone to use for the datetime. If not provided, the local
         timezone is used.
         """
         return datetime.fromtimestamp(self / telem.TimeSpan.SECOND, UTC).astimezone(tz)
 
-    def after(self, ts: CrudeTimeStamp) -> bool:
-        """:returns: True if the TimeStamp is strictly after the given TimeStamp.
-        :param ts: The TimeStamp to compare to.
+    def after(self, ts: CrudeTimestamp) -> bool:
+        """:returns: True if the Timestamp is strictly after the given Timestamp.
+        :param ts: The Timestamp to compare to.
 
         """
         return int(self) > _stamp_operand(ts)
 
-    def after_eq(self, ts: CrudeTimeStamp) -> bool:
-        """:returns: True if the TimeStamp is after or equal to the given TimeStamp.
-        :param ts: The TimeStamp to compare to.
+    def after_eq(self, ts: CrudeTimestamp) -> bool:
+        """:returns: True if the Timestamp is after or equal to the given Timestamp.
+        :param ts: The Timestamp to compare to.
         """
         return int(self) >= _stamp_operand(ts)
 
-    def before(self, ts: CrudeTimeStamp) -> bool:
-        """:returns: True if the TimeStamp is strictly before the given TimeStamp.
-        :param ts: The TimeStamp to compare to.
+    def before(self, ts: CrudeTimestamp) -> bool:
+        """:returns: True if the Timestamp is strictly before the given Timestamp.
+        :param ts: The Timestamp to compare to.
         """
         return int(self) < _stamp_operand(ts)
 
-    def before_eq(self, ts: CrudeTimeStamp) -> bool:
-        """:returns: True if the TimeStamp is before or equal to the given TimeStamp.
-        :param ts: The TimeStamp to compare to.
+    def before_eq(self, ts: CrudeTimestamp) -> bool:
+        """:returns: True if the Timestamp is before or equal to the given Timestamp.
+        :param ts: The Timestamp to compare to.
         """
         return int(self) <= _stamp_operand(ts)
 
@@ -221,24 +221,24 @@ class TimeStamp(int):
         """
         return telem.TimeRange(self, self + span).make_valid()
 
-    def range(self, ts: CrudeTimeStamp) -> telem.TimeRange:
-        """:returns: A new TimeRange spanning the TimeStamp and provided TimeStamp. This
+    def range(self, ts: CrudeTimestamp) -> telem.TimeRange:
+        """:returns: A new TimeRange spanning the Timestamp and provided Timestamp. This
         TimeRange is guaranteed to be valid i.e. start before or equal to end.
         :param ts: The second time stamp
         """
-        return telem.TimeRange(self, TimeStamp(ts)).make_valid()
+        return telem.TimeRange(self, Timestamp(ts)).make_valid()
 
     # The int overloads keep the int signature, but a bare number raises TypeError.
     @overload
-    def __add__(self, rhs: TimeStamp) -> NoReturn: ...
+    def __add__(self, rhs: Timestamp) -> NoReturn: ...
     @overload
-    def __add__(self, rhs: telem.TimeSpan) -> TimeStamp: ...
+    def __add__(self, rhs: telem.TimeSpan) -> Timestamp: ...
     @overload
     def __add__(self, rhs: int) -> int: ...
     @override
     def __add__(self, rhs: object) -> int:
         if isinstance(rhs, telem.TimeSpan):
-            return TimeStamp(int(self) + int(rhs))
+            return Timestamp(int(self) + int(rhs))
         _reject_number("+", self, rhs)
         return NotImplemented
 
@@ -247,17 +247,17 @@ class TimeStamp(int):
         raise _operand_error("+", lhs, self)
 
     @overload
-    def __sub__(self, rhs: TimeStamp) -> telem.TimeSpan: ...
+    def __sub__(self, rhs: Timestamp) -> telem.TimeSpan: ...
     @overload
-    def __sub__(self, rhs: telem.TimeSpan) -> TimeStamp: ...
+    def __sub__(self, rhs: telem.TimeSpan) -> Timestamp: ...
     @overload
     def __sub__(self, rhs: int) -> int: ...
     @override
     def __sub__(self, rhs: object) -> int:
-        if isinstance(rhs, TimeStamp):
+        if isinstance(rhs, Timestamp):
             return telem.TimeSpan(int(self) - int(rhs))
         if isinstance(rhs, telem.TimeSpan):
-            return TimeStamp(int(self) - int(rhs))
+            return Timestamp(int(self) - int(rhs))
         _reject_number("-", self, rhs)
         return NotImplemented
 
@@ -275,22 +275,22 @@ class TimeStamp(int):
 
     @override
     def __neg__(self) -> NoReturn:
-        raise TypeError("bad operand type for unary -: 'TimeStamp'")
+        raise TypeError("bad operand type for unary -: 'Timestamp'")
 
     @override
-    def __lt__(self, rhs: CrudeTimeStamp) -> bool:
+    def __lt__(self, rhs: CrudeTimestamp) -> bool:
         return self.before(rhs)
 
     @override
-    def __le__(self, rhs: CrudeTimeStamp) -> bool:
+    def __le__(self, rhs: CrudeTimestamp) -> bool:
         return self.before_eq(rhs)
 
     @override
-    def __ge__(self, rhs: CrudeTimeStamp) -> bool:
+    def __ge__(self, rhs: CrudeTimestamp) -> bool:
         return self.after_eq(rhs)
 
     @override
-    def __gt__(self, rhs: CrudeTimeStamp) -> bool:
+    def __gt__(self, rhs: CrudeTimestamp) -> bool:
         return self.after(rhs)
 
     @override
@@ -314,22 +314,22 @@ class TimeStamp(int):
     def __str__(self) -> str:
         return self.datetime().isoformat()
 
-    MIN: TimeStamp
-    """The minimum possible value of a TimeStamp"""
-    MAX: TimeStamp
-    """The maximum possible value of a TimeStamp"""
-    ZERO: TimeStamp
+    MIN: Timestamp
+    """The minimum possible value of a Timestamp"""
+    MAX: Timestamp
+    """The maximum possible value of a Timestamp"""
+    ZERO: Timestamp
 
 
-TimeStamp.MIN = TimeStamp(0)
-TimeStamp.ZERO = TimeStamp.MIN
-TimeStamp.MAX = TimeStamp(2**63 - 1)
+Timestamp.MIN = Timestamp(0)
+Timestamp.ZERO = Timestamp.MIN
+Timestamp.MAX = Timestamp(2**63 - 1)
 
 
 # A lazy alias, as TimeSpan does not exist yet when this module loads.
-type CrudeTimeStamp = (
+type CrudeTimestamp = (
     int
-    | TimeStamp
+    | Timestamp
     | telem.TimeSpan
     | datetime
     | timedelta
@@ -339,7 +339,14 @@ type CrudeTimeStamp = (
 )
 
 
-def seconds_linspace(start: int, *, count: int) -> list[TimeStamp]:
-    """Generates count TimeStamps one second apart, starting start seconds after the
+def seconds_linspace(start: int, *, count: int) -> list[Timestamp]:
+    """Generates count Timestamps one second apart, starting start seconds after the
     Unix epoch."""
-    return [TimeStamp(telem.TimeSpan.SECOND * (start + i)) for i in range(count)]
+    return [Timestamp(telem.TimeSpan.SECOND * (start + i)) for i in range(count)]
+
+
+TimeStamp = Timestamp
+"""Deprecated: use Timestamp. v0.64 removes it."""
+
+CrudeTimeStamp = CrudeTimestamp
+"""Deprecated: use CrudeTimestamp. v0.64 removes it."""

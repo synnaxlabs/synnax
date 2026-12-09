@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -125,7 +126,7 @@ TEST_F(RackConfigTest, WritesDriverVersionToRack) {
     const auto cfg = ASSERT_NIL_P(Config::load(args, brk));
     EXPECT_FALSE(cfg.incompatible_core_version.has_value());
     const auto rack = ASSERT_NIL_P(new_test_client().racks.retrieve(cfg.rack.key));
-    EXPECT_EQ(rack.version, SYNNAX_DRIVER_VERSION);
+    EXPECT_EQ(rack.version, driver::version::get());
 }
 
 /// @brief returns a config of a Driver that started against the test Core.
@@ -204,7 +205,7 @@ TEST_F(RackConfigTest, IncompatibleCoreRunsOnlyRackStatus) {
     const auto owner = synnax::rack::resource_id(rack.key);
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
         client->statuses.retrieve_by_owner(owner).first.message,
-        "Driver " + std::string(SYNNAX_DRIVER_VERSION) +
+        "Driver " + std::string(driver::version::get()) +
             " cannot work with Core 99.1.0",
         std::chrono::seconds(5),
         std::chrono::milliseconds(50)
@@ -383,14 +384,14 @@ TEST_F(RackConfigTest, LoginSkipsSavedKeyWithCACert) {
     ASSERT_NE(second.rack.key, first.rack.key);
 }
 
-/// @brief it should keep the saved rack when SYNNAX_CA_CERT is set and both the saved
-/// and the new connection set secure.
+/// @brief it should keep the saved rack when SYNNAX_CLIENT_CA_CERT is set and both the
+/// saved and the new connection set secure.
 TEST_F(RackConfigTest, LoginIgnoresClientCACertWhenSecureIsSet) {
     auto conn = test_client_config();
     conn.secure = false;
     const auto first = ASSERT_NIL_P(Config::log_in(args, conn));
-    x::env::set("SYNNAX_CA_CERT", "/etc/synnax/ca.pem");
-    x::defer::defer unset_env([] { x::env::unset("SYNNAX_CA_CERT"); });
+    x::env::set("SYNNAX_CLIENT_CA_CERT", "/etc/synnax/ca.pem");
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_CLIENT_CA_CERT"); });
     const auto second = ASSERT_NIL_P(Config::log_in(args, conn));
     ASSERT_EQ(second.rack.key, first.rack.key);
 }
@@ -513,7 +514,7 @@ TEST_F(RackConfigTest, LoadSetsRackIntegrationsAndVersion) {
     const auto cfg = ASSERT_NIL_P(Config::load(args, brk));
     const auto got = ASSERT_NIL_P(client.racks.retrieve(rack.key));
     EXPECT_EQ(got.name, "stale rack");
-    EXPECT_EQ(got.version, SYNNAX_DRIVER_VERSION);
+    EXPECT_EQ(got.version, driver::version::get());
     EXPECT_EQ(got.integrations, cfg.rack.integrations);
     EXPECT_EQ(std::ranges::find(got.integrations, "stale"), got.integrations.end());
 }
@@ -632,6 +633,18 @@ TEST_F(RackConfigTest, LoadTimingConfigFromFile) {
     std::remove(config_path.c_str());
 }
 
+/// @brief it should load the Arc calculation reload delay from the config file.
+TEST_F(RackConfigTest, LoadArcConfigFromFile) {
+    const std::string config_path = DIR + "/arc-config.json";
+    std::ofstream config_file(config_path);
+    config_file << R"({"arc": {"calculation_reload_delay": 0.5}})";
+    config_file.close();
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    auto config_args = core_args({"--config", config_path});
+    const auto cfg = ASSERT_NIL_P(Config::load(config_args, brk));
+    ASSERT_EQ(cfg.arc.calculation_reload_delay, 500 * x::telem::MILLISECOND);
+}
+
 /// @brief it should load task manager configuration from config file.
 TEST_F(RackConfigTest, LoadManagerConfigFromFile) {
     const std::string config_path = DIR + "/manager-config.json";
@@ -682,6 +695,8 @@ TEST_F(RackConfigTest, OutboxConfigDefaults) {
     const outbox::Config def;
     ASSERT_EQ(cfg.outbox.max_bytes, std::uint64_t{64} * 1024 * 1024);
     ASSERT_EQ(cfg.outbox.max_calls, def.max_calls);
+    ASSERT_EQ(cfg.outbox.max_open_ranges, def.max_open_ranges);
+    ASSERT_EQ(cfg.outbox.max_ends_when_full, def.max_ends_when_full);
     ASSERT_EQ(cfg.outbox.max_payload, def.max_payload);
     ASSERT_EQ(cfg.outbox.compact_share, def.compact_share);
     ASSERT_EQ(cfg.outbox.segment_calls, def.segment_calls);
@@ -698,7 +713,7 @@ TEST_F(RackConfigTest, LoadOutboxConfigFromFile) {
     const std::string config_path = DIR + "/outbox-config.json";
     std::ofstream config_file(config_path);
     config_file << R"({"outage": {
-        "outbox_size": 1048576,
+        "outbox_size": "1MiB",
         "outbox_max_calls": 500,
         "outbox_max_payload": 1024,
         "outbox_compact_share": 0.5,
@@ -707,7 +722,7 @@ TEST_F(RackConfigTest, LoadOutboxConfigFromFile) {
         "outbox_retry_interval": 0.5,
         "outbox_max_retry_interval": 30,
         "outbox_sync_interval": 2,
-        "outbox_stuck_after": 60
+        "outbox_stuck_after": "1m"
     }})";
     config_file.close();
     x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
@@ -733,14 +748,16 @@ TEST_F(RackConfigTest, LoadOutboxConfigFromEnvironmentVariables) {
     const std::vector<std::pair<std::string, std::string>> vars = {
         {"SYNNAX_DRIVER_OUTBOX_SIZE", "2097152"},
         {"SYNNAX_DRIVER_OUTBOX_MAX_CALLS", "300"},
-        {"SYNNAX_DRIVER_OUTBOX_MAX_PAYLOAD", "2048"},
+        {"SYNNAX_DRIVER_OUTBOX_MAX_OPEN_RANGES", "40"},
+        {"SYNNAX_DRIVER_OUTBOX_MAX_ENDS_WHEN_FULL", "50"},
+        {"SYNNAX_DRIVER_OUTBOX_MAX_PAYLOAD", "2KiB"},
         {"SYNNAX_DRIVER_OUTBOX_COMPACT_SHARE", "0.1"},
         {"SYNNAX_DRIVER_OUTBOX_SEGMENT_CALLS", "20"},
         {"SYNNAX_DRIVER_OUTBOX_SEND_TIMEOUT", "4"},
         {"SYNNAX_DRIVER_OUTBOX_RETRY_INTERVAL", "2"},
         {"SYNNAX_DRIVER_OUTBOX_MAX_RETRY_INTERVAL", "120"},
         {"SYNNAX_DRIVER_OUTBOX_SYNC_INTERVAL", "3"},
-        {"SYNNAX_DRIVER_OUTBOX_STUCK_AFTER", "90"},
+        {"SYNNAX_DRIVER_OUTBOX_STUCK_AFTER", "1m 30s"},
     };
     for (const auto &[k, v]: vars)
         x::env::set(k, v);
@@ -751,6 +768,8 @@ TEST_F(RackConfigTest, LoadOutboxConfigFromEnvironmentVariables) {
     const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
     ASSERT_EQ(cfg.outbox.max_bytes, 2097152);
     ASSERT_EQ(cfg.outbox.max_calls, 300);
+    ASSERT_EQ(cfg.outbox.max_open_ranges, 40);
+    ASSERT_EQ(cfg.outbox.max_ends_when_full, 50);
     ASSERT_EQ(cfg.outbox.max_payload, 2048);
     ASSERT_EQ(cfg.outbox.compact_share, 0.1);
     ASSERT_EQ(cfg.outbox.segment_calls, 20);
@@ -770,8 +789,8 @@ TEST_F(RackConfigTest, TakesCompactShareInRange) {
     ASSERT_EQ(ASSERT_NIL_P(Config::resolve(args, brk)).outbox.compact_share, 0.25);
 }
 
-/// @brief it should refuse a compact share of 0, 1, or outside them, and a payload past
-/// the journal limit.
+/// @brief it should refuse a compact share of 0, 1, or outside them, a payload past the
+/// journal limit, and a size that is not a size or not greater than 0.
 TEST_F(RackConfigTest, RefuseOutOfRangeOutboxSettings) {
     for (const auto &[name, value]: std::vector<std::pair<std::string, std::string>>{
              {"SYNNAX_DRIVER_OUTBOX_COMPACT_SHARE", "0"},
@@ -779,6 +798,9 @@ TEST_F(RackConfigTest, RefuseOutOfRangeOutboxSettings) {
              {"SYNNAX_DRIVER_OUTBOX_COMPACT_SHARE", "-0.5"},
              {"SYNNAX_DRIVER_OUTBOX_COMPACT_SHARE", "1.5"},
              {"SYNNAX_DRIVER_OUTBOX_MAX_PAYLOAD", "67108865"},
+             {"SYNNAX_DRIVER_OUTBOX_MAX_PAYLOAD", "65MiB"},
+             {"SYNNAX_DRIVER_OUTBOX_SIZE", "64XB"},
+             {"SYNNAX_DRIVER_OUTBOX_SIZE", "0"},
          }) {
         x::env::set(name, value);
         ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);
@@ -789,7 +811,7 @@ TEST_F(RackConfigTest, RefuseOutOfRangeOutboxSettings) {
 /// @brief it should refuse a duration too large for a TimeSpan, or not a number, and
 /// keep the default.
 TEST_F(RackConfigTest, RefuseOutOfRangeOutboxDurations) {
-    for (const auto *value: {"1e12", "nan", "inf"}) {
+    for (const auto *value: {"1e12", "nan", "inf", "5 parsecs"}) {
         x::env::set("SYNNAX_DRIVER_OUTBOX_SEND_TIMEOUT", value);
         ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);
         x::env::unset("SYNNAX_DRIVER_OUTBOX_SEND_TIMEOUT");
@@ -838,6 +860,20 @@ TEST_F(RackConfigTest, ChecksOutboxSettingsAfterEnvironment) {
     ASSERT_EQ(cfg.outbox.retry.max_interval, 500 * x::telem::MILLISECOND);
 }
 
+/// @brief it should load the most status keys from the environment, and default to
+/// DEFAULT_MAX_KEYS.
+TEST_F(RackConfigTest, LoadStatusKeysFromEnvironmentVariables) {
+    ASSERT_EQ(
+        ASSERT_NIL_P(Config::resolve(args, brk)).status_keys,
+        arc::status::DEFAULT_MAX_KEYS
+    );
+    x::env::set("SYNNAX_DRIVER_OUTBOX_STATUS_KEYS", "7");
+    x::defer::defer unset_env([] {
+        x::env::unset("SYNNAX_DRIVER_OUTBOX_STATUS_KEYS");
+    });
+    ASSERT_EQ(ASSERT_NIL_P(Config::resolve(args, brk)).status_keys, 7);
+}
+
 /// @brief it should refuse an outbox setting that is not greater than 0.
 TEST_F(RackConfigTest, RefuseNonPositiveOutboxSetting) {
     x::env::set("SYNNAX_DRIVER_OUTBOX_RETRY_INTERVAL", "0");
@@ -845,6 +881,63 @@ TEST_F(RackConfigTest, RefuseNonPositiveOutboxSetting) {
         x::env::unset("SYNNAX_DRIVER_OUTBOX_RETRY_INTERVAL");
     });
     ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);
+}
+
+/// @brief it should keep the keepalive of the client by default.
+TEST_F(RackConfigTest, DefaultKeepalive) {
+    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    const freighter::grpc::Keepalive def;
+    ASSERT_EQ(cfg.connection.keepalive.time, def.time);
+    ASSERT_EQ(cfg.connection.keepalive.timeout, def.timeout);
+}
+
+/// @brief it should load the keepalive from the outage section of the config file.
+TEST_F(RackConfigTest, LoadKeepaliveFromFile) {
+    const std::string config_path = DIR + "/keepalive-config.json";
+    std::ofstream(config_path)
+        << R"({"outage": {"keepalive_time": 5, "keepalive_timeout": "2500ms"}})";
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    x::args::Parser config_args(
+        std::vector<
+            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
+    );
+    const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
+    ASSERT_EQ(cfg.connection.keepalive.time, std::chrono::seconds(5));
+    ASSERT_EQ(cfg.connection.keepalive.timeout, std::chrono::milliseconds(2500));
+}
+
+/// @brief it should load the keepalive from environment variables.
+TEST_F(RackConfigTest, LoadKeepaliveFromEnvironmentVariables) {
+    const std::vector<std::pair<std::string, std::string>> vars = {
+        {"SYNNAX_DRIVER_KEEPALIVE_TIME", "1m"},
+        {"SYNNAX_DRIVER_KEEPALIVE_TIMEOUT", "7"},
+    };
+    for (const auto &[k, v]: vars)
+        x::env::set(k, v);
+    x::defer::defer unset_env([&] {
+        for (const auto &[k, _]: vars)
+            x::env::unset(k);
+    });
+    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    ASSERT_EQ(cfg.connection.keepalive.time, std::chrono::minutes(1));
+    ASSERT_EQ(cfg.connection.keepalive.timeout, std::chrono::seconds(7));
+}
+
+/// @brief it should refuse a keepalive time that the Core would refuse, a keepalive
+/// timeout under a millisecond, and either one over 24 days.
+TEST_F(RackConfigTest, RefuseOutOfRangeKeepalive) {
+    for (const auto &[name, value]: std::vector<std::pair<std::string, std::string>>{
+             {"SYNNAX_DRIVER_KEEPALIVE_TIME", "4.999"},
+             {"SYNNAX_DRIVER_KEEPALIVE_TIME", "0"},
+             {"SYNNAX_DRIVER_KEEPALIVE_TIMEOUT", "0"},
+             {"SYNNAX_DRIVER_KEEPALIVE_TIMEOUT", "500us"},
+             {"SYNNAX_DRIVER_KEEPALIVE_TIME", "30d"},
+             {"SYNNAX_DRIVER_KEEPALIVE_TIMEOUT", "25d"},
+         }) {
+        x::env::set(name, value);
+        ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);
+        x::env::unset(name);
+    }
 }
 
 /// @brief it should load the secrets folder from the config file as an absolute path.

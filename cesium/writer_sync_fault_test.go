@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -57,7 +58,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			"",
 			cesium.WithFS(syncFaultFS{FS: mem, faults: &faults}),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithInstrumentation(ins),
 		))
 		var runCtx context.Context
@@ -322,10 +323,11 @@ func (f syncFaultFS) Open(name string, flag int) (xfs.File, error) {
 	switch {
 	case strings.HasSuffix(name, ".log"):
 		return &syncFaultFile{
-			File: file,
-			sync: &f.faults.logSyncs,
-			lose: &f.faults.lose,
-			full: &f.faults.logFull,
+			File:  file,
+			sync:  &f.faults.logSyncs,
+			lose:  &f.faults.lose,
+			full:  &f.faults.logFull,
+			marks: true,
 		}, nil
 	case strings.HasSuffix(name, ".seg"):
 		return &syncFaultFile{
@@ -351,16 +353,28 @@ func (f syncFaultFS) Remove(name string) error {
 
 // syncFaultFile fails each Sync while sync is set, and zeros the writes since its last
 // Sync then when lose is set. It fails each WriteAt with ENOSPC while full is set. lose
-// and full may be nil.
+// and full may be nil. With marks set, a Sync of marks alone succeeds: the log writes a
+// mark after it acks a frame, so a spec that sets sync after a write would otherwise
+// fail the mark of that write, not the frame of the next one.
 type syncFaultFile struct {
 	xfs.File
 	sync, lose, full *atomic.Bool
+	marks            bool
 	// unsynced holds the offsets and lengths of the writes since the last Sync.
 	unsynced [][2]int64
 }
 
+// onlyMarks returns whether the file has writes since the last Sync, each the size of a
+// mark.
+func (f *syncFaultFile) onlyMarks() bool {
+	return f.marks && len(f.unsynced) > 0 &&
+		!slices.ContainsFunc(f.unsynced, func(w [2]int64) bool {
+			return w[1] != log.FrameHeaderSize
+		})
+}
+
 func (f *syncFaultFile) Sync() error {
-	if f.sync == nil || !f.sync.Load() {
+	if f.sync == nil || !f.sync.Load() || f.onlyMarks() {
 		f.unsynced = f.unsynced[:0]
 		return f.File.Sync()
 	}

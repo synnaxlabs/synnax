@@ -19,12 +19,14 @@ import {
   type HandlerResult,
   type Handlers,
 } from "@/tcp/server/actions.gen";
-import type { Server } from "@/tcp/server/types.gen";
+import { type Server, serverZ } from "@/tcp/server/types.gen";
 
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
   address: net.endpointZ,
+  reads: serverZ.shape.reads,
+  writes: serverZ.shape.writes,
 });
 
 const applyPath = (state: Draft<Server>, action: patch.Action): HandlerResult =>

@@ -415,9 +415,9 @@ func stored(name, pemText string) certificate.Certificate {
 // file returns a file certificate named name, on the rack r.
 func file(name string, r rack.Key) certificate.Certificate {
 	return certificate.Certificate{Variant: certificate.FileCertificate{
-		Base:            certificate.Base{Name: name},
-		CertificatePath: "/etc/plant/cert.pem",
-		Rack:            r,
+		Base: certificate.Base{Name: name},
+		Path: "/etc/plant/cert.pem",
+		Rack: r,
 	}}
 }
 
@@ -522,9 +522,9 @@ var _ = Describe("Service", func() {
 		e.open(ctx, telem.Hour)
 		Expect(e.retrieve(ctx, base.Key)).To(Equal(certificate.Certificate{
 			Variant: certificate.FileCertificate{
-				Base:            certificate.Base{Key: base.Key, Name: base.Name},
-				CertificatePath: "/c.pem",
-				Rack:            coreRack,
+				Base: certificate.Base{Key: base.Key, Name: base.Name},
+				Path: "/c.pem",
+				Rack: coreRack,
 			},
 		}))
 	})
@@ -736,6 +736,44 @@ var _ = Describe("Service", func() {
 		)
 	})
 
+	Describe("Observe", func() {
+		It("Should notify on each committed create, replace, and delete",
+			func(ctx SpecContext) {
+				e := newEnv(ctx, telem.Hour)
+				var kinds []gorp.ChangeKind
+				DeferCleanup(e.svc.Observe().OnChange(func(
+					_ context.Context,
+					r gorp.TxReader[certificate.Key, certificate.Certificate],
+				) {
+					for ch := range r {
+						kinds = append(kinds, ch.Kind)
+					}
+				}))
+				c := e.create(
+					ctx, stored("CA", newCertificate(newKey(), "a", time.Hour)), nil,
+				)
+				Expect(e.write(ctx, func(w certificate.Writer) error {
+					_, err := w.Apply(
+						ctx,
+						c.Base().Key,
+						certificate.NewReplacePemAction(
+							certificate.ReplacePemPayload{
+								Pem: newCertificate(newKey(), "b", time.Hour),
+							},
+						),
+					)
+					return err
+				})).To(Succeed())
+				Expect(e.write(ctx, func(w certificate.Writer) error {
+					return w.Delete(ctx, c.Base().Key)
+				})).To(Succeed())
+				Expect(kinds).To(Equal([]gorp.ChangeKind{
+					gorp.ChangeCreate, gorp.ChangeUpdate, gorp.ChangeDelete,
+				}))
+			},
+		)
+	})
+
 	Describe("Expiry", func() {
 		DescribeTable("Should write the expiry status when a certificate is created",
 			func(
@@ -839,9 +877,9 @@ var _ = Describe("Service", func() {
 				e := newEnv(ctx, telem.Hour)
 				c := e.create(ctx, certificate.Certificate{
 					Variant: certificate.FileCertificate{
-						Base:            certificate.Base{Name: "Plant"},
-						CertificatePath: "/etc/plant/cert.pem",
-						Rack:            coreRack,
+						Base: certificate.Base{Name: "Plant"},
+						Path: "/etc/plant/cert.pem",
+						Rack: coreRack,
 					},
 				}, nil)
 				var found []status.Status[any]
@@ -857,9 +895,9 @@ var _ = Describe("Service", func() {
 				e := newEnv(ctx, telem.Hour)
 				c := e.create(ctx, certificate.Certificate{
 					Variant: certificate.FileCertificate{
-						Base:            certificate.Base{Name: "Plant"},
-						CertificatePath: "/etc/plant/cert.pem",
-						Rack:            coreRack,
+						Base: certificate.Base{Name: "Plant"},
+						Path: "/etc/plant/cert.pem",
+						Rack: coreRack,
 						Details: &certificate.Details{
 							NotAfter: telem.NewTimeStamp(start.Add(-time.Hour)),
 						},

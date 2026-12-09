@@ -12,6 +12,7 @@ package write
 import (
 	"context"
 	"slices"
+	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -20,8 +21,8 @@ import (
 )
 
 // detach removes from wm, which sends a message of ic, each binding of a field that the
-// message lacks. It leaves wm as it is when ic lacks the message, for the check to
-// report. detach reports whether it changed wm.
+// message lacks. It leaves wm as it is when ic lacks the message, and a binding that
+// names no field, for the checks to report. detach reports whether it changed wm.
 func detach(ic icd.ICD, wm *icd.WriteMessage) bool {
 	i := slices.IndexFunc(ic.Messages, func(m icd.Message) bool {
 		return m.Key == wm.Message
@@ -34,7 +35,8 @@ func detach(ic icd.ICD, wm *icd.WriteMessage) bool {
 		func(b icd.BaseField, _ int) icd.FieldKey { return b.Key },
 	)...)
 	bound := lo.Filter(wm.Bindings, func(b icd.WriteBinding, _ int) bool {
-		return fields.Contains(b.Base().Field)
+		f := b.Base().Field
+		return f == uuid.Nil() || fields.Contains(f)
 	})
 	if len(bound) == len(wm.Bindings) {
 		return false

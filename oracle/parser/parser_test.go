@@ -636,7 +636,9 @@ var _ = Describe("Parser", func() {
 
 			// Second value also has a body
 			Expect(values[1].IDENT().GetText()).To(Equal("running"))
-			Expect(values[1].EnumValueBody()).NotTo(BeNil())
+			domains1 := values[1].EnumValueBody().AllDomain()
+			Expect(domains1).To(HaveLen(1))
+			Expect(domains1[0].IDENT().GetText()).To(Equal("doc"))
 
 			// Third value has no body
 			Expect(values[2].IDENT().GetText()).To(Equal("completed"))
@@ -804,7 +806,9 @@ var _ = Describe("Parser", func() {
 			values := enumDef.EnumBody().AllEnumValue()
 			Expect(values).To(HaveLen(2))
 			Expect(values[0].EQUALS()).To(BeNil())
-			Expect(values[1].EnumValueBody()).NotTo(BeNil())
+			domains := values[1].EnumValueBody().AllDomain()
+			Expect(domains).To(HaveLen(1))
+			Expect(domains[0].IDENT().GetText()).To(Equal("doc"))
 		})
 
 		It("Should parse an enum that extends other enums", func() {

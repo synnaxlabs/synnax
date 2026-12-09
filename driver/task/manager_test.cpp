@@ -4941,6 +4941,105 @@ TEST_F(ShutdownTest, StuckWorkerDetach) {
     ASSERT_LT(elapsed.milliseconds(), 2000);
 }
 
+/// @brief builds tasks whose delete teardown blocks until released, and tasks that
+/// record their shutdown.
+class GatedDeleteFactory final : public Factory {
+    class Instance final : public Task {
+        GatedDeleteFactory &factory;
+        const bool gated;
+
+    public:
+        Instance(GatedDeleteFactory &factory, const bool gated):
+            factory(factory), gated(gated) {}
+
+        void stop(const bool will_reconfigure) override {
+            if (!this->gated) {
+                if (!will_reconfigure) this->factory.shut_down = true;
+                return;
+            }
+            this->factory.deleting = true;
+            std::unique_lock lock{this->factory.mu};
+            this->factory.cv.wait(lock, [this] { return this->factory.released; });
+        }
+    };
+
+public:
+    std::atomic<int> built{0};
+    std::atomic<bool> deleting{false};
+    std::atomic<bool> shut_down{false};
+    std::mutex mu;
+    std::condition_variable cv;
+    bool released = false;
+
+    std::pair<std::unique_ptr<Task>, bool> configure_task(
+        const std::shared_ptr<Context> &,
+        const synnax::task::Task &task,
+        const std::string &,
+        x::breaker::Breaker &
+    ) override {
+        if (task.type != SYNTHETIC_TASK_TYPE && task.type != ALT_SYNTHETIC_TASK_TYPE)
+            return {nullptr, false};
+        ++this->built;
+        return {
+            std::make_unique<Instance>(*this, task.type == SYNTHETIC_TASK_TYPE),
+            true
+        };
+    }
+
+    void release() {
+        {
+            std::lock_guard lock{this->mu};
+            this->released = true;
+        }
+        this->cv.notify_all();
+    }
+};
+
+/// @brief it should not wait out the shutdown timeout for a task deleted while the
+/// Driver shuts down.
+TEST_F(ShutdownTest, DeleteDuringShutdownDoesNotWaitOutTheTimeout) {
+    auto factory = std::make_unique<GatedDeleteFactory>();
+    auto *f = factory.get();
+    x::defer::defer release([f] { f->release(); });
+    manager = std::make_unique<Manager>(
+        rack,
+        client,
+        std::move(factory),
+        std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL},
+        ManagerConfig{.shutdown_timeout = 10 * x::telem::SECOND}
+    );
+    std::promise<void> started;
+    thread = std::thread([&] { manager->run([&] { started.set_value(); }); });
+    ASSERT_EQ(
+        started.get_future().wait_for((5 * x::telem::SECOND).chrono()),
+        std::future_status::ready
+    );
+    auto deleted = synnax::task::Task{
+        .rack = rack.key,
+        .name = "deleted",
+        .type = SYNTHETIC_TASK_TYPE,
+    };
+    ASSERT_NIL(rack.tasks.create(deleted));
+    auto kept = synnax::task::Task{
+        .rack = rack.key,
+        .name = "kept",
+        .type = ALT_SYNTHETIC_TASK_TYPE,
+    };
+    ASSERT_NIL(rack.tasks.create(kept));
+    send_start(client, deleted);
+    send_start(client, kept);
+    ASSERT_EVENTUALLY_EQ(f->built.load(), 2);
+    ASSERT_NIL(rack.tasks.del(deleted.key));
+    ASSERT_EVENTUALLY_TRUE(f->deleting.load());
+    manager->stop();
+    // The shutdown of the kept task shows that the shutdown of each task is queued.
+    ASSERT_EVENTUALLY_TRUE(f->shut_down.load());
+    const auto before = x::telem::TimeStamp::now();
+    f->release();
+    thread.join();
+    EXPECT_LT((x::telem::TimeStamp::now() - before).milliseconds(), 3000);
+}
+
 class ContextCaptureFactory final : public Factory {
 public:
     std::shared_ptr<Context> captured_ctx;
@@ -5239,6 +5338,65 @@ TEST_F(SynnaxContextTest, ResendsDeviceStatuses) {
         ASSERT_TRUE(stored.status.has_value());
         EXPECT_EQ(stored.status.value().message, message);
     }
+}
+
+/// @brief it should write a status that a task reports as a typed status, with the
+/// name and rack of its device.
+TEST_F(SynnaxContextTest, WritesATypedDeviceStatus) {
+    const auto ctx = std::make_shared<SynnaxContext>(
+        client,
+        std::make_shared<StatusCache>(client->statuses),
+        std::make_shared<DeviceStatusCache>(client, rack.key),
+        std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL},
+        nullptr,
+        nullptr,
+        rack.key
+    );
+    synnax::device::Device dev{
+        .key = x::uuid::create().to_string(),
+        .rack = rack.key,
+        .location = "typed",
+        .make = "test_make",
+        .model = "test_model",
+        .name = "typed",
+    };
+    ASSERT_NIL(client->devices.create(dev));
+    ctx->set_device_status(
+        synnax::status::Status<x::json::json>{
+            .variant = synnax::status::VARIANT_SUCCESS,
+            .message = "Device connected",
+            .time = x::telem::TimeStamp::now(),
+            .details = {{"connected", true}},
+            .owner = synnax::device::resource_id(dev.key),
+        }
+    );
+    ASSERT_NIL(ctx->flush_device_statuses());
+    const auto stored = ASSERT_NIL_P(client->devices.retrieve(
+        dev.key,
+        synnax::device::RetrieveOptions{.include_status = true}
+    ));
+    ASSERT_TRUE(stored.status.has_value());
+    EXPECT_EQ(stored.status.value().message, "Device connected");
+    EXPECT_EQ(stored.status.value().name, "typed");
+    EXPECT_EQ(stored.status.value().details.rack, rack.key);
+}
+
+/// @brief it should keep each typed status that a task reports, apart from the statuses
+/// of legacy devices.
+TEST(MockContextTest, KeepsTypedDeviceStatuses) {
+    MockContext ctx(nullptr);
+    ctx.set_device_status(
+        synnax::status::Status<x::json::json>{
+            .message = "Server connected",
+            .owner = synnax::resource::ID{.type = "tcp_server", .key = "feed"},
+        }
+    );
+    const auto statuses = ctx.resource_snapshot();
+    ASSERT_EQ(statuses.size(), 1);
+    EXPECT_EQ(statuses[0].message, "Server connected");
+    EXPECT_TRUE(ctx.device_snapshot().empty());
+    ctx.clear();
+    EXPECT_TRUE(ctx.resource_snapshot().empty());
 }
 
 /// @brief it should forget the status of a device that the Core no longer holds, so a
@@ -6349,5 +6507,18 @@ TEST_F(ScriptedControlTest, StopIsPromptAfterAFailedSync) {
     thread.join();
     ASSERT_LT(std::chrono::steady_clock::now() - began, std::chrono::seconds(5));
     pipe->resume();
+}
+
+/// @brief it should show the rack warning until its clear time.
+TEST(RackWarningTest, ShowsUntilItClears) {
+    SynnaxContext ctx(nullptr, nullptr, nullptr, {nullptr, x::errors::NIL});
+    ASSERT_TRUE(ctx.rack_warning().empty());
+    ctx.set_rack_warning({.message = "Failed to reach the Core"});
+    ASSERT_EQ(ctx.rack_warning().message, "Failed to reach the Core");
+    ctx.set_rack_warning({
+        .message = "Failed to reach the Core",
+        .clears_at = x::telem::TimeStamp::now() - x::telem::SECOND,
+    });
+    ASSERT_TRUE(ctx.rack_warning().empty());
 }
 }

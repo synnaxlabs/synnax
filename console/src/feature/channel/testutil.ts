@@ -16,12 +16,13 @@ import {
   type Synnax,
   type task,
 } from "@synnaxlabs/client";
-import { uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { expect } from "vitest";
 
 import { Channel } from "@/feature/channel";
+import { CSS } from "@/platform/css";
 import { findLastButton } from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
 import {
@@ -38,26 +39,22 @@ export const createVirtualChannel = async (client: Synnax): Promise<channel.Chan
     virtual: true,
   });
 
-/** Creates a Modbus read task, on a rack and device of its own, that reads channels. */
+/** Creates a Modbus read task, on a rack and server of its own, that reads channels. */
 export const createReadTask = async (
   client: Synnax,
   channels: channel.Key[],
 ): Promise<task.Task> => {
   const rack = await client.racks.create({ name: uniqueName("rack") });
-  const device = await client.devices.create({
-    key: uuid.create(),
+  const server = await client.modbus.servers.create({
     rack: rack.key,
-    location: "127.0.0.1:502",
     name: uniqueName("plc"),
-    make: "modbus",
-    model: "modbus",
-    properties: {},
+    connection: { transport: "tcp", address: { host: "127.0.0.1", port: 502 } },
   });
   return await rack.createTask({
     name: uniqueName("read"),
     type: "modbus_read",
     config: {
-      device: device.key,
+      device: server.key,
       channels: channels.map((ch, i) => ({
         type: "coil",
         key: `coil-${i}`,
@@ -81,10 +78,35 @@ export const createPlot = async (
   });
 };
 
-/** Opens the delete dialog of channels from the channel tree menu, as client. */
+/** The spinner that the delete dialog shows while its first plan is slow. */
+const LISTING = "Listing the records that this delete touches";
+
+/**
+ * Waits until the delete dialog shows its first plan and, when it lists a pick, gives
+ * the focus to the first pick. That focus closes a selector opened before it.
+ */
+const waitForShown = async (): Promise<void> =>
+  await waitFor(() => {
+    const frame = document.querySelector<HTMLElement>(`.${CSS.B("impact")}`);
+    assertDefined(frame);
+    expect(frame).not.toHaveClass(CSS.BM("impact", "unpainted"));
+    // A slow first plan shows the dialog with this spinner and no pick yet.
+    expect(within(frame).queryByText(LISTING)).toBeNull();
+    const first = frame.querySelector(
+      `.${CSS.BE("impact", "pick")} :is(input, button)`,
+    );
+    if (first != null) expect(first).toHaveFocus();
+  });
+
+/**
+ * Opens the delete dialog of channels from the channel tree menu, as client, and waits
+ * until it shows. extra renders beside the menu, such as a feed of the statuses that
+ * the dialog adds.
+ */
 export const openDelete = async (
   client: Synnax,
   channels: channel.Channel[],
+  extra?: ReactNode,
 ): Promise<void> => {
   const menu = Channel.TREE_ITEMS.channel.ContextMenu;
   assertDefined(menu);
@@ -93,8 +115,52 @@ export const openDelete = async (
     resources: channels.map((ch) =>
       createResource(channel.resourceID(ch.key), ch.name),
     ),
+    extra,
   });
   fireEvent.click(await screen.findByText("Delete"));
+  await waitForShown();
+};
+
+/** Returns the drawn box of a check, inside the larger area that takes its click. */
+export const boxOf = (check: HTMLElement): Element => {
+  const box = check.nextElementSibling;
+  assertDefined(box);
+  return box;
+};
+
+/** Returns the right edge of the content of the delete dialog entry that holds el. */
+export const entryEndOf = (el: Element): number => {
+  const entry = el.closest(`.${CSS.BE("impact", "entry")}`);
+  assertDefined(entry);
+  return (
+    entry.getBoundingClientRect().right -
+    parseFloat(getComputedStyle(entry).paddingRight)
+  );
+};
+
+/**
+ * Finds the selector of the pick for the record named name in the delete dialog, once
+ * the dialog shows. The dialog focuses its first pick control when it shows, which
+ * closes a selector opened before.
+ */
+export const findChoiceOf = async (name: string): Promise<HTMLElement> => {
+  const choice = await screen.findByRole("button", {
+    name: (accessible) => accessible.startsWith(`${name} `),
+  });
+  await waitFor(() =>
+    expect(document.querySelector(`.${CSS.BM("impact", "unpainted")}`)).toBeNull(),
+  );
+  return choice;
+};
+
+/** Picks option, by its name, in the selector of the record named name. */
+export const pickChoice = async (name: string, option: string): Promise<void> => {
+  fireEvent.click(await findChoiceOf(name));
+  fireEvent.click(
+    await screen.findByRole("option", {
+      name: (accessible) => accessible.startsWith(option),
+    }),
+  );
 };
 
 /** Waits until the dialog's Delete button takes a click. */

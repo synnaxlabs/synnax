@@ -34,17 +34,19 @@ type Provider interface {
 	// check every client performs when dialing this node. It does not check the issuer:
 	// an externally issued certificate is a valid choice. No-op in insecure mode.
 	VerifyCertHost(src cert.Source, host string) error
-	// VerifyCertForDriver confirms that the embedded Driver can verify the certificate
-	// src serves: it chains to one of the Core's trust anchors, and no certificate in
-	// the chain uses an ML-DSA key or signature, which the Driver's TLS library cannot
-	// verify. No-op in insecure mode.
-	VerifyCertForDriver(src cert.Source) error
+	// VerifyCertTrustAnchors confirms src serves a certificate chaining to one of the
+	// Core's trust anchors, the list the embedded Driver verifies against. No-op in
+	// insecure mode.
+	VerifyCertTrustAnchors(src cert.Source) error
 }
 
 // ProviderConfig is the configuration for creating a new Provider.
 type ProviderConfig struct {
 	// Insecure indicates whether the node should run in insecure mode.
 	Insecure *bool
+	// KeyExchange sets the TLS key exchange groups that each listener accepts. The
+	// Provider logs one warning for each remote host that it refuses.
+	KeyExchange KeyExchange
 	cert.LoaderConfig
 }
 
@@ -54,6 +56,7 @@ var _ config.Config[ProviderConfig] = ProviderConfig{}
 func (pc ProviderConfig) Override(other ProviderConfig) ProviderConfig {
 	pc.LoaderConfig = pc.LoaderConfig.Override(other.LoaderConfig)
 	pc.Insecure = override.Nil(pc.Insecure, other.Insecure)
+	pc.KeyExchange = override.String(pc.KeyExchange, other.KeyExchange)
 	return pc
 }
 
@@ -61,6 +64,13 @@ func (pc ProviderConfig) Override(other ProviderConfig) ProviderConfig {
 func (pc ProviderConfig) Validate() error {
 	v := validate.New("security.provider")
 	v.NotNil("insecure", pc.Insecure)
+	v.Ternaryf(
+		"key_exchange",
+		!pc.KeyExchange.IsValid(),
+		"unknown mode %q, must be %s",
+		pc.KeyExchange,
+		KeyExchangeModes,
+	)
 	v.Exec(pc.LoaderConfig.Validate)
 	return v.Error()
 }
@@ -70,6 +80,7 @@ func NewProvider(configs ...ProviderConfig) (Provider, error) {
 	cfg, err := config.New(ProviderConfig{
 		LoaderConfig: cert.DefaultLoaderConfig,
 		Insecure:     new(true),
+		KeyExchange:  KeyExchangeAny,
 	}, configs...)
 	if err != nil {
 		return nil, err

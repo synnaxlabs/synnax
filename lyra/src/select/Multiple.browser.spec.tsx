@@ -361,6 +361,40 @@ describe("Select.Multiple", () => {
     });
   });
 
+  describe("drag out", () => {
+    const Target = (): ReactElement => {
+      const dropProps = Haul.useDrop({
+        type: "target",
+        canDrop: Haul.canDropOfType("test-item"),
+        onDrop: ({ items }) => items,
+      });
+      return <div data-testid="target" {...dropProps} />;
+    };
+
+    const dragOut = (props: Partial<Select.MultipleProps<string, TestEntry>>) => {
+      const { SelectMultiple, onChange } = createSelectMultiple(["1"]);
+      const c = render(
+        <Haul.Provider>
+          <SelectMultiple haulType="test-item" {...props} />
+          <Target />
+        </Haul.Provider>,
+      );
+      fireEvent.dragStart(c.getByText("First Item"), {
+        dataTransfer: new DataTransfer(),
+      });
+      fireEvent.drop(c.getByTestId("target"));
+      return onChange;
+    };
+
+    it("should remove a dropped tag from the selection", () => {
+      expect(dragOut({})).toHaveBeenCalledWith([]);
+    });
+
+    it("should keep the last tag when allowNone is false", () => {
+      expect(dragOut({ allowNone: false })).not.toHaveBeenCalled();
+    });
+  });
+
   describe("selected first", () => {
     const options = (c: RenderResult): string[] =>
       c.getAllByRole("option").map((option) => option.textContent ?? "");

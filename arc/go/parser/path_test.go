@@ -68,20 +68,18 @@ var _ = Describe("Bare paths", func() {
 			To(name("stand", "valves.cmd"))
 	})
 
-	DescribeTable("Should mark a qualified name that a call follows",
+	DescribeTable("Should mark a name that a call follows",
 		func(src string, callee bool) {
 			Expect(primaryName(src).Callee).To(Equal(callee))
 		},
+		Entry("a bare call", "avg(x)", true),
 		Entry("a module call", "math.avg(x)", true),
 		Entry("a call of three segments", "a.b.c(x)", true),
 		Entry("a module constant", "math.inf", false),
 		Entry("a path", "stand.pt_01", false),
 		Entry("a path that is indexed", "stand.pt_01[0]", false),
+		Entry("a bare name", "x", false),
 	)
-
-	It("Should not mark a bare name that a call follows", func() {
-		Expect(primaryName("avg(x)").Callee).To(BeFalse())
-	})
 
 	DescribeTable("Should report a dotted name with a keyword segment",
 		func(src string, keyword bool) {

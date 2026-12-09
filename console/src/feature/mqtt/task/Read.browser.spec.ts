@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type device, icd, mqtt, type rack, type Synnax } from "@synnaxlabs/client";
+import { icd, mqtt, type rack, type Synnax } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
@@ -45,12 +45,10 @@ import {
   retype,
   searchMessageFormats,
   selectedIn,
-  setField,
 } from "@/platform/icd/testutil";
 import {
   clickDeploy,
   clickFailedDeploy,
-  countFailedSaves,
   deployAndAwaitTask,
   expectRedeployTooltip,
   findDetailsButton,
@@ -61,7 +59,6 @@ import {
   reportTaskRunning,
   reportTaskStopped,
   START_FAILURE,
-  toggleRefused,
 } from "@/platform/task/testutil";
 import { createKeyEndingIn, findDialogTriggerByText } from "@/testutil";
 
@@ -119,14 +116,14 @@ interface EntryParams {
 }
 
 interface RenderParams extends Partial<Omit<EntryParams, "topic">> {
-  properties?: Partial<MQTT.Device.Properties>;
+  properties?: Partial<MQTT.Task.StoredProperties>;
   /** The entries the task reads after the one that the fields make. */
   entries?: MQTT.Task.ReadEntry[];
   /**
    * Runs after the task is saved, before the form opens. The Core saves no task that an
    * ICD edit here would make invalid.
    */
-  beforeRender?: (dev: device.Device) => Promise<unknown>;
+  beforeRender?: (dev: mqtt.broker.Broker) => Promise<unknown>;
   /** The client that renders the form, when not the one that saves the task. */
   as?: Synnax;
 }
@@ -163,6 +160,21 @@ const createEntry = async ({
 };
 
 // The form body renders against a configured broker only.
+/**
+ * Creates a time channel and a temperature channel that it indexes, and returns them as
+ * the read that a broker stores for a message. A broker stores no read with no
+ * channels.
+ */
+const createStoredRead = async () => {
+  const time = await createTimeChannel();
+  const ch = await client.channels.create({
+    name: uniqueName("temperature"),
+    dataType: DataType.FLOAT64,
+    index: time.key,
+  });
+  return { index: time.key, channels: { "/temperature": ch.key } };
+};
+
 const renderRead = async ({
   fields,
   index,
@@ -322,8 +334,7 @@ const edit = async (label: string | RegExp, value: string) => {
 };
 
 const retrieveRead = async (key: string) =>
-  (await client.devices.retrieve({ key, schemas: MQTT.Device.SCHEMAS })).properties
-    .read;
+  MQTT.Task.storedBrokerOf(await client.mqtt.brokers.retrieve({ key })).properties.read;
 
 /** @returns the channels that the device stores for the message of the topic. */
 const retrieveStored = async (key: string, message: string) =>
@@ -1974,9 +1985,7 @@ describe("MQTT read form", () => {
         const rendered = await renderRead({
           entries,
           as,
-          properties: {
-            read: { [`${PUMP}#${twin.key}`]: { index: 0, channels: {} } },
-          },
+          properties: { read: { [`${PUMP}#${twin.key}`]: await createStoredRead() } },
         });
         // The Core deletes no ICD that a task uses.
         onTestFinished(async () => {
@@ -2190,7 +2199,7 @@ describe("MQTT read form", () => {
             as: fresh,
             properties: {
               read: {
-                [`${PUMP}#${entry.messages[0].message}`]: { index: 0, channels: {} },
+                [`${PUMP}#${entry.messages[0].message}`]: await createStoredRead(),
               },
             },
           });
@@ -2690,21 +2699,21 @@ describe("MQTT read form", () => {
     await screen.findByRole("dialog");
   });
 
-  it("should offer no add in the empty details pane while it cannot bind", async () => {
-    const missing = 2 ** 31 - 1;
-    await renderRead({
-      properties: { read: { stored: { index: 0, channels: { "/x": missing } } } },
-    });
-    const details = await findDetailsPane();
-    await within(details).findByText("No entry selected");
-    expect(within(details).queryByRole("button", { name: "Add data" })).toBeNull();
-  });
-
   it("should offer no add in the empty details pane of a preview", async () => {
     await renderRead({ as: await createTestClientWithRole(client, "Viewer") });
     const details = await findDetailsPane();
     await within(details).findByText("No entry selected");
     expect(within(details).queryByRole("button", { name: "Add data" })).toBeNull();
+  });
+
+  it("should focus the tree on the entry that an add selects", async () => {
+    const { dev } = await renderRead();
+    await addFields(dev.rack, TOPIC, "temperature");
+    const item = await screen.findByRole("treeitem", {
+      name: new RegExp(`JSON.*${TOPIC}`),
+    });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("tree")));
+    expect(item.getAttribute("aria-selected")).toBe("true");
   });
 
   it("should name a new ICD after the device while the task has no name", async () => {
@@ -2806,6 +2815,24 @@ describe("MQTT read form", () => {
       expect(indexed.messages[0].bindings.map(({ field }) => field)).toEqual([
         temperature.key,
       ]);
+    });
+  });
+
+  it("should let the user read the arrival time when the index field stops being a timestamp", async () => {
+    const time = createTimeField();
+    const temperature = createField("temperature", "float");
+    const entry = await createEntry({ fields: [time, temperature], index: time.key });
+    const { draft } = await renderRead({ entries: [entry] });
+    await screen.findByRole("button", { name: "Payload value" });
+    await retype(client, messageOf(entry), time, "float");
+    await screen.findByText(
+      "The field time is no longer a timestamp, so it cannot be the index.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Arrival time" }));
+    await waitFor(async () => {
+      const [read] = plainOf((await retrieveEntries(draft.key))[0]).messages;
+      expect(read.index).toBeUndefined();
+      expect(read.bindings.map(({ field }) => field)).toEqual([temperature.key]);
     });
   });
 
@@ -3147,17 +3174,20 @@ describe("MQTT read form", () => {
     );
   });
 
-  it("should show a note for a topic whose message is gone", async () => {
+  it("should show an error for a topic whose message is gone", async () => {
     const entry = await createEntry({ fields: [createField("temperature", "float")] });
     await renderRead({ entries: [entry], beforeRender: () => removeMessage(entry) });
-    await screen.findByText("Message not found");
+    expect((await screen.findByText("Message not found")).classList).toContain(
+      "lyra--status-error",
+    );
   });
 
-  it("should mark a topic whose message is gone in the tree", async () => {
+  it("should mark a topic whose message is gone in the tree with an error", async () => {
     const entry = await createEntry({ fields: [createField("temperature", "float")] });
     await renderRead({ entries: [entry], beforeRender: () => removeMessage(entry) });
     const item = await screen.findByRole("treeitem", { name: /plant\/oven/ });
-    await within(item).findByRole("img", { name: "Message not found" });
+    const mark = await within(item).findByRole("img", { name: "Message not found" });
+    expect(mark.style.color).toBe("var(--pluto-error-z)");
   });
 
   it("should drop the mark of a topic once its message has a field", async () => {
@@ -3301,43 +3331,6 @@ describe("MQTT read form", () => {
     expect(option.textContent).toContain(
       "It has a constant default, so it cannot be the index.",
     );
-  });
-
-  it("should send a refused correction of a read once, and again on the next format change", async () => {
-    const time = createTimeField();
-    const temperature = createField("temperature", "float");
-    const mode = createField("mode", "string");
-    const entry = await createEntry({
-      fields: [time, temperature, mode],
-      index: time.key,
-    });
-    const { draft, statuses } = await renderRead({ entries: [entry] });
-    fireEvent.click(await screen.findByRole("treeitem", { name: /JSON.*plant\/oven/ }));
-    const { message } = messageOf(entry);
-    const fields = ["messages", message, "payload", "fields"];
-    // The index field takes a default, so the Core refuses each save.
-    const defaulted = icd.jsonFieldZ.parse({
-      ...time,
-      default: { type: "constant", value: TimeStamp.milliseconds(1_700_000_000_000) },
-    });
-    // A read cannot take bytes at pointer "", so the form unbinds mode. The Core
-    // unbinds only a field that is gone, so only the form corrects the read.
-    const unreadable = icd.jsonFieldZ.parse({ ...mode, type: "bytes", pointer: "" });
-    await client.icds.dispatch(entry.icd, [
-      icd.set({ path: [...fields, mode.key], value: unreadable }),
-      icd.set({ path: [...fields, time.key], value: defaulted }),
-    ]);
-    await waitFor(() => expect(countFailedSaves(statuses)).toBeGreaterThan(0));
-    await toggleRefused("Ignore retained");
-    expect(countFailedSaves(statuses)).toBe(2);
-    await setField(client, messageOf(entry), time);
-    await waitFor(async () =>
-      expect((await retrieveBindings(draft.key)).map(({ field }) => field)).toEqual([
-        time.key,
-        temperature.key,
-      ]),
-    );
-    expect(countFailedSaves(statuses)).toBe(2);
   });
 
   describe("messages", () => {
@@ -4300,7 +4293,7 @@ describe("MQTT read form", () => {
         fireEvent.click(screen.getByRole("treeitem", { name: /TEXT.*plant\/b/ }));
         // The next topic shows no payload before its own listen answers.
         expect(screen.queryByText("21.7")).toBeNull();
-        expect(screen.getByText(MQTT.Device.LISTENING)).toBeTruthy();
+        expect(screen.getByText(MQTT.Broker.LISTENING)).toBeTruthy();
       });
 
       it("should say that the last payload is empty", async () => {
@@ -4351,7 +4344,7 @@ describe("MQTT read form", () => {
         holdRequests(client, "/task/dispatch");
         for (const topic of ["plant/a", "plant/ab", "plant/abc"])
           await edit("Topic", topic);
-        await screen.findByText("Listening for 3 seconds");
+        await screen.findByText("Listening for up to 3 seconds");
         expect(screen.queryByText("1.5")).toBeNull();
         const cmd = await scanner.answer(sampled("text", "7,8"));
         expect(cmd.args).toMatchObject({ topics: ["plant/abc"] });
@@ -4807,10 +4800,11 @@ describe("MQTT read form", () => {
       const next = createField("temperature", kind);
       const { shared, message } = await createShared([next]);
       const stored = `${TOPIC}#${entry.messages[0].message}`;
+      const time = await createTimeChannel();
       const { draft } = await renderRead({
         entries: [entry],
         properties: {
-          read: { [stored]: { index: 0, channels: { "/temperature": ch.key } } },
+          read: { [stored]: { index: time.key, channels: { "/temperature": ch.key } } },
         },
       });
       await openTopic();
@@ -4841,13 +4835,14 @@ describe("MQTT read form", () => {
       // A new client has no channels cached, so the form fetches the stored one.
       const viewer = createTestClient();
       await viewer.connect();
+      const time = await createTimeChannel();
       const { release } = holdRequests(viewer, "/channel/retrieve");
       await renderRead({
         entries: [entry],
         properties: {
           read: {
             [`${TOPIC}#${entry.messages[0].message}`]: {
-              index: 0,
+              index: time.key,
               channels: { "/temperature": ch.key },
             },
           },
@@ -4900,12 +4895,13 @@ describe("MQTT read form", () => {
         scale: 0.5,
       });
       const entry = await createEntry({ fields: [count], bound: {} });
+      const time = await createTimeChannel();
       const { draft } = await renderRead({
         entries: [entry],
         properties: {
           read: {
             [`${TOPIC}#${entry.messages[0].message}`]: {
-              index: 0,
+              index: time.key,
               channels: { "/count": ch.key },
             },
           },
@@ -5045,11 +5041,20 @@ describe("MQTT read form", () => {
         virtual: true,
       });
       const temperature = createField("temperature", "float");
-      const { draft } = await renderRead({
+      const entry = await createEntry({
         fields: [temperature, createField("pressure", "float")],
         bound: { [temperature.key]: ch.key },
+      });
+      const time = await createTimeChannel();
+      const { draft } = await renderRead({
+        entries: [entry],
         properties: {
-          read: { [TOPIC]: { index: 0, channels: { "/temperature": ch.key } } },
+          read: {
+            [`${TOPIC}#${entry.messages[0].message}`]: {
+              index: time.key,
+              channels: { "/temperature": ch.key },
+            },
+          },
         },
       });
       await selectField("temperature");
@@ -5191,80 +5196,116 @@ describe("MQTT read form", () => {
       );
     });
 
-    it("should unbind a channel that the kind of its field no longer converts to", async () => {
+    /** Deploys the task, then @returns the channel that the field count reads into. */
+    const deployCount = async ({
+      container,
+      dev,
+      draft,
+    }: Awaited<ReturnType<typeof renderRead>>) => {
+      await deploy(container, draft.key);
+      const { channels } = await retrieveStored(dev.key, firstMessage(draft));
+      return await client.channels.retrieve(channels["/count"]);
+    };
+
+    /** Creates the int64 channel that an integer field named count reads into. */
+    const createCount = async () => {
       const ch = await client.channels.create({
         name: uniqueName("count"),
         dataType: DataType.INT64,
         virtual: true,
       });
       const count = createField("count", "integer");
+      return { ch, count };
+    };
+
+    it("should keep a channel that the kind of its field no longer converts to, and replace it on deploy", async () => {
+      const { ch, count } = await createCount();
       const entry = await createEntry({
         fields: [count],
         bound: { [count.key]: ch.key },
       });
-      const { draft } = await renderRead({
+      const rendered = await renderRead({
         entries: [entry],
         beforeRender: () => retype(client, messageOf(entry), count, "float"),
       });
-      await waitFor(async () =>
-        expect(await retrieveBindings(draft.key)).toEqual([
-          { field: count.key, channel: 0 },
-        ]),
-      );
+      await selectField("count");
+      await screen.findByDisplayValue(`${rendered.dev.name}_plant_oven_count`);
+      expect(await retrieveBindings(rendered.draft.key)).toEqual([
+        { field: count.key, channel: ch.key },
+      ]);
+      const replaced = await deployCount(rendered);
+      expect(replaced.key).not.toBe(ch.key);
+      expect(replaced.dataType.toString()).toBe("float64");
     });
 
-    it("should unbind an integer channel when its field gains a scale", async () => {
-      const ch = await client.channels.create({
-        name: uniqueName("count"),
-        dataType: DataType.INT64,
-        virtual: true,
-      });
-      const count = createField("count", "integer");
+    it("should warn at the field that its channel no longer fits it", async () => {
+      const { ch, count } = await createCount();
       const entry = await createEntry({
         fields: [count],
         bound: { [count.key]: ch.key },
       });
-      const { draft } = await renderRead({ entries: [entry] });
+      await renderRead({
+        entries: [entry],
+        beforeRender: () => retype(client, messageOf(entry), count, "float"),
+      });
       await selectField("count");
-      const scale = await screen.findByLabelText("Scale");
-      fireEvent.change(scale, { target: { value: "0.5" } });
-      fireEvent.blur(scale);
-      await waitFor(async () =>
-        expect(await retrieveBindings(draft.key)).toEqual([
-          { field: count.key, channel: 0 },
-        ]),
+      const help = await screen.findByText(
+        "This field no longer fits its channel. Deploy creates a new channel for it.",
+      );
+      expect(help.classList).toContain("lyra--status-warning");
+    });
+
+    it("should say at the field that its data type no longer fits it", async () => {
+      const count = createField("count", "integer");
+      const entry = await createEntry({ fields: [count] });
+      const [read] = entry.messages;
+      const binding = { field: count.key, channel: 0, dataType: "int64" };
+      await renderRead({
+        entries: [{ ...entry, messages: [{ ...read, bindings: [binding] }] }],
+        beforeRender: () => retype(client, messageOf(entry), count, "float"),
+      });
+      await selectField("count");
+      await screen.findByText(
+        "This field no longer fits this data type. Pick another.",
       );
     });
 
-    it("should unbind a channel when the same edit drops the data type of its binding", async () => {
-      const ch = await client.channels.create({
-        name: uniqueName("count"),
-        dataType: DataType.INT64,
-        virtual: true,
+    it("should replace an integer channel with a float channel on deploy when its field gains a scale", async () => {
+      const { ch, count } = await createCount();
+      const entry = await createEntry({
+        fields: [count],
+        bound: { [count.key]: ch.key },
       });
-      const count = createField("count", "integer");
+      const rendered = await renderRead({ entries: [entry] });
+      await selectField("count");
+      await edit("Scale", "0.5");
+      const replaced = await deployCount(rendered);
+      expect(replaced.key).not.toBe(ch.key);
+      expect(replaced.dataType.toString()).toBe("float64");
+    });
+
+    it("should drop the data type of a binding that a scaled field does not take on deploy", async () => {
+      const { ch, count } = await createCount();
       const entry = await createEntry({
         fields: [count],
         bound: { [count.key]: ch.key },
       });
       const [read] = entry.messages;
       const binding = { field: count.key, channel: ch.key, dataType: "int64" };
-      const { draft } = await renderRead({
+      const rendered = await renderRead({
         entries: [{ ...entry, messages: [{ ...read, bindings: [binding] }] }],
       });
       await selectField("count");
       await screen.findByDisplayValue(ch.name);
-      const scale = await screen.findByLabelText("Scale");
-      fireEvent.change(scale, { target: { value: "0.5" } });
-      fireEvent.blur(scale);
-      await waitFor(async () =>
-        expect(await retrieveBindings(draft.key)).toEqual([
-          { field: count.key, channel: 0 },
-        ]),
-      );
+      await edit("Scale", "0.5");
+      const replaced = await deployCount(rendered);
+      expect(replaced.dataType.toString()).toBe("float64");
+      expect(await retrieveBindings(rendered.draft.key)).toEqual([
+        { field: count.key, channel: replaced.key },
+      ]);
     });
 
-    it("should stop reading the time of a field that is no longer a timestamp", async () => {
+    it("should keep the index of a field that is no longer a timestamp, and say that the task cannot start", async () => {
       const timeCh = await createTimeChannel();
       const time = createTimeField();
       const temperature = createField("temperature", "float");
@@ -5283,12 +5324,15 @@ describe("MQTT read form", () => {
             "float",
           ),
       });
-      await waitFor(async () =>
-        expect(plainOf((await retrieveEntries(draft.key))[0]).messages[0]).toEqual({
-          message: entry.messages[0].message,
-          bindings: [{ field: temperature.key, channel: 0 }],
-        }),
-      );
+      await screen.findByText("Task cannot start");
+      expect(plainOf((await retrieveEntries(draft.key))[0]).messages[0]).toEqual({
+        message: entry.messages[0].message,
+        index: time.key,
+        bindings: [
+          { field: time.key, channel: timeCh.key },
+          { field: temperature.key, channel: 0 },
+        ],
+      });
     });
 
     it("should stop reading a field that leaves the message format", async () => {
@@ -5368,7 +5412,12 @@ describe("MQTT read form", () => {
           });
         },
         properties: {
-          read: { [TOPIC]: { index: time.key, channels: { "/count": countCh.key } } },
+          read: {
+            [`${TOPIC}#${entry.messages[0].message}`]: {
+              index: time.key,
+              channels: { "/count": countCh.key },
+            },
+          },
         },
       });
       // The numbered name of temperature shows that the plan of the message is done.
@@ -5637,7 +5686,7 @@ describe("MQTT read form", () => {
       const dialog = await openAddData();
       fireEvent.click(dialog.getByRole("button", { name: "Sparkplug B" }));
       fireEvent.click(await dialog.findByRole("button", { name: "Add a tag by name" }));
-      const group = await screen.findByPlaceholderText("plant");
+      const group = await screen.findByLabelText(/^Group/);
       await waitFor(() => expect(document.activeElement).toBe(group));
     });
 
@@ -5650,7 +5699,7 @@ describe("MQTT read form", () => {
       expect(screen.getByText("Group")).toBeTruthy();
       expect(screen.getByText("Data type")).toBeTruthy();
       expect(screen.queryByText("Timestamp")).toBeNull();
-      const tag = screen.getByPlaceholderText("oven/temperature");
+      const tag = screen.getByLabelText(/^Tag( \*)?$/);
       fireEvent.change(tag, { target: { value: "zone 1/temperature" } });
       await waitFor(async () =>
         expect(await retrieveEntries(draft.key)).toMatchObject([
@@ -5930,9 +5979,10 @@ describe("MQTT read form", () => {
       const mode = createField("mode", "string");
       const { container, dev, draft } = await renderRead({ fields: [mode] });
       await deploy(container, draft.key);
-      const { index, channels } = await retrieveStored(dev.key, firstMessage(draft));
-      expect(index).toBe(0);
-      const ch = await client.channels.retrieve(channels["/mode"]);
+      // A broker stores no read for a message with no index.
+      expect(await retrieveStored(dev.key, firstMessage(draft))).toBeUndefined();
+      const [{ channel }] = await retrieveBindings(draft.key);
+      const ch = await client.channels.retrieve(channel);
       expect(ch.virtual).toBe(true);
       expect(ch.dataType.equals(DataType.STRING)).toBe(true);
     });
@@ -6093,11 +6143,20 @@ describe("MQTT read form", () => {
       ]);
       const mode = createField("mode", "string");
       const temperature = createField("temperature", "float");
-      const { container, dev, draft } = await renderRead({
+      const entry = await createEntry({
         fields: [mode, temperature],
         bound: { [mode.key]: boundCh.key, [temperature.key]: 0 },
+      });
+      const time = await createTimeChannel();
+      const { container, dev, draft } = await renderRead({
+        entries: [entry],
         properties: {
-          read: { [TOPIC]: { index: 0, channels: { "/mode": storedCh.key } } },
+          read: {
+            [`${TOPIC}#${entry.messages[0].message}`]: {
+              index: time.key,
+              channels: { "/mode": storedCh.key },
+            },
+          },
         },
       });
       await deploy(container, draft.key);
@@ -6138,7 +6197,12 @@ describe("MQTT read form", () => {
         entries: [entry],
         beforeRender: () => retype(client, messageOf(entry), mode, "float"),
         properties: {
-          read: { [TOPIC]: { index: 0, channels: { "/mode": streamed.key } } },
+          read: {
+            [`${TOPIC}#${entry.messages[0].message}`]: {
+              index: (await createTimeChannel()).key,
+              channels: { "/mode": streamed.key },
+            },
+          },
         },
       });
       const created = await deploy(container, draft.key);
@@ -6208,11 +6272,10 @@ describe("MQTT read form", () => {
       );
       const created = await deploy(container, draft.key);
       const [, deployed] = plainOf(created.config.entries[0]).messages;
-      const { index, channels } = await retrieveStored(dev.key, status.key);
-      expect(index).toBe(0);
+      expect(await retrieveStored(dev.key, status.key)).toBeUndefined();
       expect(deployed.index).toBeUndefined();
-      expect(deployed.bindings[0].channel).toBe(channels["/mode"]);
-      const ch = await client.channels.retrieve(channels["/mode"]);
+      const ch = await client.channels.retrieve(deployed.bindings[0].channel);
+      expect(ch.virtual).toBe(true);
       expect(ch.name).toBe(`${dev.name}_plant_oven_mode`);
     });
 
@@ -6244,7 +6307,7 @@ describe("MQTT read form", () => {
           retype(client, messageOf(entry), count, "float", temperature.key),
         properties: {
           read: {
-            [TOPIC]: {
+            [`${TOPIC}#${entry.messages[0].message}`]: {
               index: time.key,
               channels: { "/temperature": temperatureCh.key, "/count": countCh.key },
             },
@@ -6285,7 +6348,12 @@ describe("MQTT read form", () => {
         entries: [entry],
         beforeRender: () => repoint(entry, temperature, "oven"),
         properties: {
-          read: { [TOPIC]: { index: time.key, channels: { "/temperature": ch.key } } },
+          read: {
+            [`${TOPIC}#${entry.messages[0].message}`]: {
+              index: time.key,
+              channels: { "/temperature": ch.key },
+            },
+          },
         },
       });
       await screen.findByRole("checkbox", { name: "Read oven" });
@@ -6309,10 +6377,7 @@ describe("MQTT read form", () => {
     });
 
     it("should keep the stored index of a message after the message before it is removed", async () => {
-      const [before, own] = await Promise.all([
-        createTimeChannel(),
-        createTimeChannel(),
-      ]);
+      const own = await createTimeChannel();
       const valueCh = await client.channels.create({
         name: uniqueName("value"),
         dataType: DataType.FLOAT64,
@@ -6333,7 +6398,6 @@ describe("MQTT read form", () => {
         entries: [entry],
         properties: {
           read: {
-            [TOPIC]: { index: before.key, channels: {} },
             [`${TOPIC}#${status.key}`]: {
               index: own.key,
               channels: { "/value": valueCh.key },
@@ -6343,29 +6407,6 @@ describe("MQTT read form", () => {
       });
       const created = await deploy(container, draft.key);
       expect(plainOf(created.config.entries[0]).messages[0].bindings).toEqual(bindings);
-    });
-
-    it("should move the channels stored under a topic to the message that binds them", async () => {
-      const time = await createTimeChannel();
-      const ch = await client.channels.create({
-        name: uniqueName("temperature"),
-        dataType: DataType.FLOAT64,
-        index: time.key,
-      });
-      const temperature = createField("temperature", "float");
-      const entry = await createEntry({
-        fields: [temperature],
-        bound: { [temperature.key]: ch.key },
-      });
-      const stored = { index: time.key, channels: { "/temperature": ch.key } };
-      const { container, dev, draft } = await renderRead({
-        entries: [entry],
-        properties: { read: { [TOPIC]: stored } },
-      });
-      await deploy(container, draft.key);
-      expect(await retrieveRead(dev.key)).toEqual({
-        [`${TOPIC}#${entry.messages[0].message}`]: stored,
-      });
     });
 
     it("should create no channel when a later message fails to plan", async () => {
@@ -6378,137 +6419,28 @@ describe("MQTT read form", () => {
       });
       const error = vi.spyOn(console, "error").mockImplementation(() => {});
       onTestFinished(() => error.mockRestore());
-      const { container, dev, statuses } = await renderRead({ entries: [entry] });
-      // Only the plan of the later message names a channel after its field.
+      // Only the plan of the later message names a channel after its field. The form
+      // plans on load, and the client cache answers a repeat of a load that succeeded,
+      // so the rejection starts before the form loads.
       const reject = rejectRequests(
         client,
         (target, req) =>
           target === "/channel/retrieve" && JSON.stringify(req).includes("rejected"),
         new Error("plan failed"),
       );
-      try {
-        await clickFailedDeploy(container);
-      } finally {
-        reject.mockRestore();
-      }
-      expect(statuses).toContainEqual(START_FAILURE);
-      const made = await client.channels.retrieve({ searchTerm: dev.name });
-      expect(
-        made.map(({ name }) => name).filter((n) => n.startsWith(dev.name)),
-      ).toEqual([]);
-    });
-
-    it("should store the channels under a topic for their message when an earlier message fails", async () => {
-      const time = await createTimeChannel();
-      const createFloat = async (name: string) =>
-        await client.channels.create({
-          name: uniqueName(name),
-          dataType: DataType.FLOAT64,
-          index: time.key,
-        });
-      const value = await createFloat("value");
-      const notIndex = await createFloat("not_index");
-      const entry = await createEntry({
-        fields: [createField("temperature", "float")],
-      });
-      const match = (value: string): icd.JSONMatch => ({ ...KIND_MATCH, value });
-      const failing = await addMessage(
-        entry,
-        "failing",
-        [createField("pressure", "float")],
-        match("failing"),
-      );
-      const valueField = createField("value", "float");
-      const owner = await addMessage(entry, "owner", [valueField], match("owner"));
-      entry.messages[2].bindings = [{ field: valueField.key, channel: value.key }];
-      const legacy = { index: time.key, channels: { "/value": value.key } };
-      const { container, dev, statuses } = await renderRead({
-        entries: [entry],
-        properties: {
-          read: {
-            [TOPIC]: legacy,
-            [`${TOPIC}#${failing.key}`]: { index: notIndex.key, channels: {} },
-          },
-        },
-      });
-      await clickDeploy(container);
-      await waitFor(() =>
-        expect(statuses).toContainEqual(
-          expect.objectContaining({ message: "Failed to start task" }),
-        ),
-      );
-      const read = await retrieveRead(dev.key);
-      expect(read[`${TOPIC}#${owner.key}`]).toEqual(legacy);
-      expect(read).not.toHaveProperty(TOPIC);
-    });
-
-    it("should give the index stored under a topic to an enabled entry before a disabled one", async () => {
-      const time = await createTimeChannel();
-      const [a, b] = await client.channels.create([
-        { name: uniqueName("a"), dataType: DataType.FLOAT64, index: time.key },
-        { name: uniqueName("b"), dataType: DataType.FLOAT64, index: time.key },
-      ]);
-      const aField = createField("a", "float");
-      const disabled = await createEntry({
-        fields: [aField],
-        bound: { [aField.key]: a.key },
-      });
-      disabled.disabled = true;
-      const bField = createField("b", "float");
-      const enabled = await createEntry({
-        fields: [bField],
-        bound: { [bField.key]: b.key },
-      });
-      const legacy = { index: time.key, channels: { "/a": a.key, "/b": b.key } };
-      const { container, dev, draft } = await renderRead({
-        entries: [disabled, enabled],
-        properties: { read: { [TOPIC]: legacy } },
-      });
-      const created = await deploy(container, draft.key);
-      expect(plainOf(created.config.entries[1]).messages[0].bindings[0].channel).toBe(
-        b.key,
-      );
-      const read = await retrieveRead(dev.key);
-      expect(read).not.toHaveProperty(TOPIC);
-      expect(read[`${TOPIC}#${disabled.messages[0].message}`]).toEqual({
-        index: 0,
-        channels: { "/a": a.key },
-      });
-      expect(read[`${TOPIC}#${enabled.messages[0].message}`]).toEqual(legacy);
-    });
-
-    it("should read a new index field into the index stored under the topic before a disabled entry", async () => {
-      const time = await createTimeChannel();
-      const [a, b] = await client.channels.create([
-        { name: uniqueName("a"), dataType: DataType.FLOAT64, index: time.key },
-        { name: uniqueName("b"), dataType: DataType.FLOAT64, index: time.key },
-      ]);
-      const aField = createField("a", "float");
-      const disabled = await createEntry({
-        fields: [aField],
-        bound: { [aField.key]: a.key },
-      });
-      disabled.disabled = true;
-      const bField = createField("b", "float");
-      const stamp = createTimeField();
-      const enabled = await createEntry({
-        fields: [bField, stamp],
-        bound: { [bField.key]: b.key },
-      });
-      const legacy = { index: time.key, channels: { "/a": a.key, "/b": b.key } };
-      const { draft } = await renderRead({
-        entries: [disabled, enabled],
-        properties: { read: { [TOPIC]: legacy } },
-      });
-      const topics = await screen.findAllByRole("treeitem", {
-        name: new RegExp(TOPIC),
-      });
-      fireEvent.click(topics[topics.length - 1]);
-      fireEvent.click(await screen.findByRole("button", { name: "Payload value" }));
-      await waitFor(async () =>
-        expect(
-          plainOf((await retrieveEntries(draft.key))[1]).messages[0].bindings,
-        ).toContainEqual({ field: stamp.key, channel: time.key }),
+      const prefix = await (async () => {
+        try {
+          const { container, dev, statuses } = await renderRead({ entries: [entry] });
+          await clickFailedDeploy(container);
+          await waitFor(() => expect(statuses).toContainEqual(START_FAILURE));
+          return dev.name;
+        } finally {
+          reject.mockRestore();
+        }
+      })();
+      const made = await client.channels.retrieve({ searchTerm: prefix });
+      expect(made.map(({ name }) => name).filter((n) => n.startsWith(prefix))).toEqual(
+        [],
       );
     });
 
@@ -6601,10 +6533,9 @@ describe("MQTT read form", () => {
         ],
       });
       const created = await deploy(container, draft.key);
-      const updated = await client.devices.retrieve({
-        key: dev.key,
-        schemas: MQTT.Device.SCHEMAS,
-      });
+      const updated = MQTT.Task.storedBrokerOf(
+        await client.mqtt.brokers.retrieve({ key: dev.key }),
+      );
       const [deviceTag, nodeTag] = created.config.entries.map(sparkplugOf);
       const dataCh = await client.channels.retrieve(deviceTag.channel);
       const flowCh = await client.channels.retrieve(nodeTag.channel);

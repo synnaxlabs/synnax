@@ -653,6 +653,72 @@ Channel struct {
 			))
 		})
 
+		Describe("Removed members", func() {
+			const shippedMode = `
+Mode enum {
+    read  = "read"
+    write = "write"
+}
+
+Channel struct {
+    key  uuid @key
+    mode Mode = read
+
+    @go marshal
+}
+`
+			const removedMode = `
+Mode enum {
+    read = "read"
+
+    @removed write "v1_drop_write_modes"
+}
+
+Channel struct {
+    key  uuid @key
+    mode Mode = read
+
+    @go marshal
+}
+`
+			BeforeEach(func() {
+				write(releaseRoot, v0Path, shippedMode)
+				write(root, v0Path, removedMode)
+			})
+
+			DescribeTable("Should pass a member that @removed names with a migration",
+				func(src string) {
+					write(root, "core/migrate.go", "package core\n\n"+src+"\n")
+					Expect(messages()).To(BeEmpty())
+				},
+				Entry("in a quoted string", `const key = "v1_drop_write_modes"`),
+				Entry("in a raw string", "const key = `v1_drop_write_modes`"),
+			)
+
+			It("Should fail a migration key that only a comment holds", func() {
+				write(root, "core/migrate.go", `package core
+
+// "v1_drop_write_modes"
+const key = "other"
+`)
+				Expect(messages()).To(HaveLen(1))
+			})
+
+			It("Should fail a removed member whose migration key no Go file holds",
+				func() {
+					write(root, "core/migrate_test.go", `package core
+
+const key = "v1_drop_write_modes"
+`)
+					Expect(messages()).To(ConsistOf(
+						`enum Mode removes member write with migration ` +
+							`"v1_drop_write_modes", but no Go file declares that ` +
+							`migration key`,
+					))
+				},
+			)
+		})
+
 		It("Should fail a renumbered member of a stored enum", func() {
 			write(releaseRoot, v0Path, `
 Mode enum {

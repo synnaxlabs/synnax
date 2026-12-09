@@ -34,7 +34,7 @@ func (s *Service) PlanRename(
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	p, _, err := s.planRename(ctx, snap, key, name, chosen, opts.Visible)
+	p, _, err := s.planRename(ctx, snap, key, name, chosen)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -45,9 +45,10 @@ func (s *Service) PlanRename(
 // ApplyRename renames the channel key to name in tx, and heals the tombstone at its new
 // path with the picks of opts, as PlanRename plans. It plans the rename in tx, as
 // PlanRename does, and fails with an impact.PlanChangedError before any write when
-// opts.Token names another plan. An empty token skips the check, and the plan it
-// returns then holds only the records. A name that another channel holds, or the rename
-// of a built-in channel, fails, as channel.Writer.Rename does.
+// opts.Token names another plan. An empty token skips the check. With no picks and no
+// token, the plan it returns holds only the records; otherwise it holds the entries
+// that it applied. A name that another channel holds, or the rename of a built-in
+// channel, fails, as channel.Writer.Rename does.
 func (s *Service) ApplyRename(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -55,15 +56,11 @@ func (s *Service) ApplyRename(
 	name string,
 	opts impact.ApplyOptions,
 ) (impact.Plan, error) {
-	chosen, err := impact.NewPicks(impact.PlanOptions{
-		Picks:   opts.Picks,
-		Hidden:  opts.Hidden,
-		Visible: opts.Visible,
-	})
+	chosen, err := impact.NewPicks(impact.PlanOptions{Picks: opts.Picks})
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	p, h, err := s.planRename(ctx, tx, key, name, chosen, opts.Visible)
+	p, h, err := s.planRename(ctx, tx, key, name, chosen)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -81,7 +78,7 @@ func (s *Service) ApplyRename(
 	if err = h.apply(ctx, w, s.cfg.RecordOf); err != nil {
 		return impact.Plan{}, err
 	}
-	if opts.Token == "" {
+	if len(opts.Picks) == 0 && opts.Token == "" {
 		return impact.Plan{Records: p.Records}, nil
 	}
 	return p, nil
@@ -95,15 +92,12 @@ func (s *Service) planRename(
 	key channel.Key,
 	name string,
 	chosen impact.Picks,
-	visible func(resource.ID) bool,
 ) (impact.Plan, healing, error) {
 	renames := map[channel.Key]string{key: name}
-	h, err := s.planHeals(ctx, snap, nil, renames, &chosen, visible)
+	h, err := s.planHeals(ctx, snap, nil, renames, &chosen)
 	if err != nil {
 		return impact.Plan{}, healing{}, err
 	}
 	records := []resource.ID{channel.ResourceID(key)}
-	p := impact.Seen(impact.Plan{Entries: h.entries, Kept: h.kept}, records, visible)
-	p.Hidden.Delete += h.hidden
-	return p, h, nil
+	return impact.Plan{Records: records, Entries: h.entries, Kept: h.kept}, h, nil
 }

@@ -49,6 +49,7 @@ export const Container = ({
     initialValue: initial,
   });
   const positionRef = useRef<sticky.XY>(position);
+  const latestRef = useSyncedRef(position);
   const disabledRef = useSyncedRef(draggable === false);
   const ref = useRef<HTMLDivElement | null>(null);
 
@@ -85,6 +86,7 @@ export const Container = ({
 
   const handleCursorDragStart = Cursor.useDrag({
     onStart: () => {
+      positionRef.current = latestRef.current;
       // Recompute the sticky position from the new size of the parent, or the element
       // jumps when the drag starts.
       if (ref.current == null || ref.current.parentElement == null) return;
@@ -102,11 +104,6 @@ export const Container = ({
       if (disabledRef.current) return;
       const pos = calculatePosition(box);
       if (pos !== null) setPosition(pos);
-    },
-    onEnd: (box: box.Box) => {
-      if (disabledRef.current) return;
-      const pos = calculatePosition(box);
-      if (pos !== null) positionRef.current = pos;
     },
   });
 

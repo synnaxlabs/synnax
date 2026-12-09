@@ -349,6 +349,26 @@ describe("Tooltip.Dialog", () => {
       expect(btn.getAttribute("aria-describedby")).toBeNull();
     });
 
+    it("should keep the trigger's own description while open", () => {
+      const res = render(
+        <Tooltip.Dialog>
+          Tip content
+          <button aria-describedby="help">Target</button>
+        </Tooltip.Dialog>,
+        { wrapper: Wrapper },
+      );
+      const btn = res.getByText("Target");
+      mockRect(btn);
+      hover(btn);
+      advance(PAST_DELAY);
+      const tooltip = getTooltip();
+      assert(tooltip != null);
+      expect(btn.getAttribute("aria-describedby")).toBe(`help ${tooltip.id}`);
+      unhover(btn);
+      advance(PAST_CLOSE);
+      expect(btn.getAttribute("aria-describedby")).toBe("help");
+    });
+
     it("should open instantly on keyboard focus and close on blur", () => {
       const { btn } = mountButton();
       act(() => btn.focus());

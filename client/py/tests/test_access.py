@@ -46,11 +46,10 @@ class TestAccessClient:
         )
 
     def test_create_list(self, two_policies: list[sy.Policy]) -> None:
-        assert len(two_policies) == 2
+        assert [p.name for p in two_policies] == ["Test Policy 1", "Test Policy 2"]
         for policy in two_policies:
             assert "create" in policy.actions
             assert policy.key is not None
-            assert policy.name is not None
 
     def test_create_single(self, client: sy.Synnax, role: sy.Role) -> None:
         p = _create_policy("Single Test Policy", role)
@@ -346,7 +345,7 @@ class TestRoleClient:
 
         # Retrieve only internal roles (built-in system roles)
         internal_roles = client.access.roles.retrieve(internal=True)
-        assert len(internal_roles) > 0
+        assert {r.name for r in internal_roles} >= {"Owner", "Engineer", "Driver"}
         assert all(r.internal is True for r in internal_roles)
         assert not any(r.key == created.key for r in internal_roles)
 
@@ -373,7 +372,7 @@ class TestAccessAuthClient:
             port=port,
             username=username,
             password="pwd2",
-            secure=False,
+            insecure=True,
         )
 
         with pytest.raises(sy.AccessDenied):

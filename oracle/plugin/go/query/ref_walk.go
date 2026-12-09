@@ -496,6 +496,9 @@ type nestedRef struct {
 	// DetachBody is the body of the reference's Detach function, empty when the
 	// reference cannot drop a target.
 	DetachBody string
+	// DropBody is the body of the reference's Drop function, empty when a site of the
+	// reference holds its field outside every array and map.
+	DropBody string
 	// InlineBody is the body of the reference's Inline function, empty unless OnDelete
 	// is "Inline".
 	InlineBody string
@@ -861,8 +864,19 @@ func (rd *renderer) locateLeaf(
 // detachBody returns the code that removes the target t from e, or nothing when the
 // sites of ref hold no array or map to remove a required field's element or entry from.
 func (rd *renderer) detachBody(ref *walkedRef) string {
+	if mode := ref.sites[0].mode; mode != leafRequired {
+		return rd.detachLeafBody(ref, mode)
+	}
+	return rd.dropBody(ref)
+}
+
+// dropBody returns the code that removes from e each array element or map entry that
+// holds the target t: the key itself for an array or map of keys, or else the nearest
+// element or entry above the field. It returns nothing when a site of ref holds its
+// field outside every array and map.
+func (rd *renderer) dropBody(ref *walkedRef) string {
 	mode := ref.sites[0].mode
-	if mode != leafRequired {
+	if mode == leafSlice || mode == leafMap {
 		return rd.detachLeafBody(ref, mode)
 	}
 	groups, ok := elemGroups(ref)
@@ -871,7 +885,7 @@ func (rd *renderer) detachBody(ref *walkedRef) string {
 	}
 	var b strings.Builder
 	for _, g := range groups {
-		rd.detachElemBody(&b, g)
+		rd.detachElemBody(&b, g, mode)
 	}
 	return b.String()
 }
@@ -977,9 +991,9 @@ func elemGroups(ref *walkedRef) ([]elemGroup, bool) {
 	return groups, true
 }
 
-// detachElemBody writes to b the code that removes each element that holds the target
-// t from the array or map of g.
-func (rd *renderer) detachElemBody(b *strings.Builder, g elemGroup) {
+// detachElemBody writes to b the code that removes each element that holds the target t
+// from the array or map of g, whose field holds targets in mode.
+func (rd *renderer) detachElemBody(b *strings.Builder, g elemGroup, mode leafMode) {
 	container := g.prefix[len(g.prefix)-1]
 	elem := rd.r.ResolveTypeRef(container.elem, rd.ctx)
 	holder := g.prefix[len(g.prefix)-2]
@@ -1023,7 +1037,16 @@ func (rd *renderer) detachElemBody(b *strings.Builder, g elemGroup) {
 				walkRead,
 				nil,
 				func(b *strings.Builder, expr string, _ []string) {
-					fmt.Fprintf(b, "if %s == t {\nreturn true\n}\n", rd.target(expr))
+					if mode == leafOptional {
+						fmt.Fprintf(
+							b,
+							"if %s != nil && %s == t {\nreturn true\n}\n",
+							expr,
+							rd.operand("*"+expr),
+						)
+						return
+					}
+					fmt.Fprintf(b, "if %s == t {\nreturn true\n}\n", rd.operand(expr))
 				},
 			)
 			b.WriteString("return false\n})\n")
@@ -1342,6 +1365,9 @@ func renderNestedRefs(
 		}
 		nr.RetargetBody = rd.retargetBody(ref.tree(), mode)
 		nr.LocateBody = rd.locateBody(ref)
+		if info.Drops() {
+			nr.DropBody = rd.dropBody(ref)
+		}
 		nr.usesSlices, nr.usesMaps = rd.usesSlices, rd.usesMaps
 		nr.usesStrconv, nr.usesFmt = rd.usesStrconv, rd.usesFmt
 		out = append(out, nr)

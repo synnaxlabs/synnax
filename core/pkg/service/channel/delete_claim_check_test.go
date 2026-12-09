@@ -144,18 +144,18 @@ var _ = Describe("Delete claims", func() {
 	It("Should claim nothing in the commit of a transaction whose delete the guard "+
 		"refused", func(ctx SpecContext) {
 		virtual := createVirtual(ctx)
-		builtIn := channel.Channel{
+		builtin := channel.Channel{
 			Name:     channeltestutil.UniqueChannelName(),
 			DataType: telem.Int64T,
 			Virtual:  true,
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return chSvc.NewWriter(tx).Declare(ctx, &builtIn)
+			return chSvc.NewWriter(tx).Declare(ctx, &builtin)
 		})).To(Succeed())
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			Expect(chSvc.NewWriter(tx).DeleteManyByNames(
 				ctx,
-				[]string{virtual.Name, builtIn.Name},
+				[]string{virtual.Name, builtin.Name},
 				false,
 			)).To(MatchError(ContainSubstring("can't delete built-in channel")))
 			gorp.BeforeCommit(tx, func(context.Context) error {
@@ -164,7 +164,7 @@ var _ = Describe("Delete claims", func() {
 			})
 			return nil
 		})).To(Succeed())
-		exists(ctx, virtual.Key(), builtIn.Key())
+		exists(ctx, virtual.Key(), builtin.Key())
 	})
 
 	It("Should fail the commit, not the Delete call, when a writer opens on the "+

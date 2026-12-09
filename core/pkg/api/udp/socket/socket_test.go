@@ -10,6 +10,8 @@
 package socket_test
 
 import (
+	"bytes"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -41,7 +43,7 @@ var (
 
 var _ = Describe("Service", func() {
 	var u user.User
-	BeforeEach(func(ctx SpecContext) { u = createUser(ctx) })
+	BeforeEach(func(ctx SpecContext) { u = testutil.CreateUser(ctx, db, svc) })
 
 	newSocket := func(overrides ...func(*socket.Socket)) socket.Socket {
 		s := socket.Socket{
@@ -232,7 +234,7 @@ var _ = Describe("Service", func() {
 				},
 			))
 			Expect(res.Sockets).To(HaveLen(1))
-			Expect(res.Sockets[0].Status.Message).To(Equal("Waiting for the Driver"))
+			Expect(res.Sockets[0].Status.Message).To(Equal("Connection not monitored"))
 		})
 
 		It("Should leave out the sockets the subject cannot retrieve", func(
@@ -291,6 +293,119 @@ var _ = Describe("Service", func() {
 				},
 			))
 			Expect(res.Sockets).To(BeEmpty())
+		})
+
+		Describe("Order", func() {
+			var (
+				prefix string
+				byName []socket.Key
+			)
+			BeforeEach(func(ctx SpecContext) {
+				prefix = uuid.New().String()
+				named := func(name string) socket.Key {
+					GinkgoHelper()
+					s := newSocket(func(s *socket.Socket) { s.Name = prefix + name })
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.UDP.Sockets.NewWriter(tx).Create(ctx, &s)
+					})).To(Succeed())
+					DeferCleanup(func(ctx SpecContext) { deleteSocket(ctx, s.Key) })
+					return s.Key
+				}
+				beta := named("beta")
+				upper := named("Alpha")
+				gamma := named("Gamma")
+				lower := named("alpha")
+				tie := []socket.Key{upper, lower}
+				// Gorp orders equal names by the trailing bytes of the key.
+				slices.SortFunc(tie, func(a, b socket.Key) int {
+					slices.Reverse(a[:])
+					slices.Reverse(b[:])
+					return bytes.Compare(a[:], b[:])
+				})
+				byName = []socket.Key{tie[0], tie[1], beta, gamma}
+				grantRetrieve(ctx)
+			})
+			page := func(ctx SpecContext, order apisocket.Order) []socket.Key {
+				GinkgoHelper()
+				var (
+					keys  []socket.Key
+					after *apisocket.Cursor
+				)
+				for {
+					res := MustSucceed(retrieve(
+						testutil.AuthedCtx(ctx, u),
+						apisocket.RetrieveRequest{
+							Where: &socket.Where{Name: &filter.String{
+								In: []string{
+									prefix + "beta",
+									prefix + "Alpha",
+									prefix + "Gamma",
+									prefix + "alpha",
+								},
+							}},
+							Order: &order,
+							After: after,
+							Limit: new(uint32(1)),
+						},
+					))
+					if len(res.Sockets) == 0 {
+						return keys
+					}
+					last := res.Sockets[len(res.Sockets)-1]
+					keys = append(keys, last.Key)
+					after = &apisocket.Cursor{Key: last.Key, Name: &last.Name}
+				}
+			}
+
+			It("Should page by name, ignoring case", func(ctx SpecContext) {
+				order := apisocket.Order{Field: apisocket.OrderFieldName}
+				Expect(page(ctx, order)).To(Equal(byName))
+			})
+
+			It("Should page by name in descending order", func(ctx SpecContext) {
+				order := apisocket.Order{
+					Field:      apisocket.OrderFieldName,
+					Descending: true,
+				}
+				desc := slices.Clone(byName)
+				slices.Reverse(desc)
+				Expect(page(ctx, order)).To(Equal(desc))
+			})
+
+			DescribeTable("Should reject a request",
+				func(ctx SpecContext, req apisocket.RetrieveRequest, message string) {
+					Expect(
+						retrieve(testutil.AuthedCtx(ctx, u), req),
+					).Error().
+						To(SatisfyAll(
+							BeAssignableToTypeOf(validate.PathError{}),
+							MatchError(message),
+						))
+				},
+				Entry(
+					"that resumes an order without the order's value",
+					apisocket.RetrieveRequest{
+						Order: &apisocket.Order{Field: apisocket.OrderFieldName},
+						After: &apisocket.Cursor{Key: uuid.New()},
+					},
+					"after.name: is required to resume an order by name: validation error",
+				),
+				Entry(
+					"that sorts a search",
+					apisocket.RetrieveRequest{
+						SearchTerm: "Plant",
+						Order:      &apisocket.Order{Field: apisocket.OrderFieldName},
+					},
+					"order: a search sorts by relevance: validation error",
+				),
+				Entry(
+					"that sorts by an unknown field",
+					apisocket.RetrieveRequest{
+						Order: &apisocket.Order{Field: "color"},
+					},
+					`order.field: "color" is not a field to sort by: validation error`,
+				),
+			)
 		})
 	})
 

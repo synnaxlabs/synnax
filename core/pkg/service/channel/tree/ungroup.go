@@ -44,15 +44,13 @@ type ungrouping struct {
 // path is taken drops: it is an entry with the effect drop and its current path. A
 // channel that moves onto the path of a tombstone heals it, as PlanMove plans, and each
 // record that the heal moves is an entry with the effect retarget. No entry offers a
-// choice. An entry whose record or path visible hides counts in Plan.Hidden. A group
-// that is not a channel folder fails with a validation error.
+// choice. A group that is not a channel folder fails with a validation error.
 func (s *Service) PlanUngroup(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	groups []group.Key,
-	visible func(resource.ID) bool,
 ) (impact.Plan, error) {
-	u, err := s.planUngroup(ctx, snap, groups, visible)
+	u, err := s.planUngroup(ctx, snap, groups)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -72,9 +70,8 @@ func (s *Service) ApplyUngroup(
 	tx gorp.Tx,
 	groups []group.Key,
 	token string,
-	visible func(resource.ID) bool,
 ) (impact.Plan, error) {
-	u, err := s.planUngroup(ctx, tx, groups, visible)
+	u, err := s.planUngroup(ctx, tx, groups)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -113,7 +110,6 @@ func (s *Service) planUngroup(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	groups []group.Key,
-	visible func(resource.ID) bool,
 ) (ungrouping, error) {
 	folders, ids, err := s.channelFolders(ctx, snap, groups)
 	if err != nil {
@@ -137,7 +133,7 @@ func (s *Service) planUngroup(
 	if err != nil {
 		return ungrouping{}, err
 	}
-	shown, hidden, err := s.entries(ctx, snap, dropped, impact.EffectDrop, visible)
+	drops, err := s.entries(ctx, snap, dropped, impact.EffectDrop)
 	if err != nil {
 		return ungrouping{}, err
 	}
@@ -152,28 +148,24 @@ func (s *Service) planUngroup(
 	for _, c := range members {
 		moves[c.Key()] = u.moves[*c.Group]
 	}
-	if u.heals, err = s.planHeals(ctx, snap, moves, nil, nil, visible); err != nil {
+	if u.heals, err = s.planHeals(ctx, snap, moves, nil, nil); err != nil {
 		return ungrouping{}, err
 	}
-	entries := slices.Concat(shown, u.heals.entries)
+	entries := slices.Concat(drops, u.heals.entries)
 	slices.SortFunc(entries, impact.CompareEntries)
-	u.plan = impact.Seen(
-		impact.Plan{Entries: entries, Kept: u.heals.kept},
-		ids,
-		visible,
-	)
-	u.plan.Hidden.Drop += uint32(len(hidden))
-	u.plan.Hidden.Delete += u.heals.hidden
+	u.plan = impact.Plan{Records: ids, Entries: entries, Kept: u.heals.kept}
 	return u, nil
 }
 
 // outerParent returns the parent of the outermost ancestor of f in ungrouped, or of f
 // when its parent is not in ungrouped, with that parent's group key, or nil when the
-// parent is not a group.
+// parent is not a group. A chain of ungrouped folders that comes back to a folder it
+// passed, as a v0.62 Core could store, has no parent.
 func outerParent(
 	f group.Group,
 	ungrouped map[group.Key]group.Group,
 ) (*resource.ID, *group.Key, error) {
+	passed := set.New(f.Key)
 	for f.Parent != nil && f.Parent.Type == resource.TypeGroup {
 		k, err := group.KeyFromResourceID(*f.Parent)
 		if err != nil {
@@ -183,6 +175,10 @@ func outerParent(
 		if !ok {
 			return f.Parent, &k, nil
 		}
+		if passed.Contains(k) {
+			return nil, nil, nil
+		}
+		passed.Add(k)
 		f = outer
 	}
 	return f.Parent, nil, nil

@@ -45,20 +45,19 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Rack is used to manage rack-related operations for tasks.
+	// Rack manages the racks that tasks run on.
 	//
 	// [REQUIRED]
 	Rack *rack.Service
-	// Status is used to define and process statuses for tasks.
+	// Status defines and processes task statuses.
 	//
 	// [REQUIRED]
 	Status *status.Service
-	// Channel is used to create channels related to task operations.
+	// Channel creates the channels that tasks use.
 	//
 	// [OPTIONAL]
 	Channel *channel.Service
-	// Signals is used to propagate task changes through the Synnax signals' channel
-	// communication mechanism.
+	// Signals propagates task changes through Synnax signal channels.
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider

@@ -101,10 +101,8 @@ jobs:
             sleep $((attempt * 10))
           done
 
-      # The tag hashes the Git objects of every path the Dockerfile copies and the files
-      # that drive the build. A Dockerfile that copies nothing hashes alone, so only its
-      # own edits rebuild it. The Dockerfile pins each base image by digest, so two
-      # commits with the same sources share an image.
+      # The Dockerfile pins each base image by digest, so two commits with the same
+      # sources share an image.
       - name: Tag the image
         id: tag
         env:
@@ -121,16 +119,8 @@ jobs:
               exit 1
             fi
           fi
-          sources=$(awk '$1 == "COPY" && $2 !~ /^--/ { $1 = $NF = ""; print }' \
-            "$dockerfile")
-          paths=("$dockerfile")
-          if [ -n "$sources" ]; then
-            read -ra paths <<< "${sources//$'\n'/ } $dockerfile .dockerignore \
-              .github/workflows/build.docker.yaml"
-          fi
-          objects=$(git rev-parse "${paths[@]/#/HEAD:}")
-          hash=$(sha256sum <<< "$objects" | cut -c1-32)
-          echo "image=$REPOSITORY:src-$hash" >> "$GITHUB_OUTPUT"
+          tag=$(.github/scripts/docker_source_tag.sh "$dockerfile")
+          echo "image=$REPOSITORY:$tag" >> "$GITHUB_OUTPUT"
 
       # A failed inspect also builds, which is always correct.
       - name: Check for the image
@@ -144,12 +134,14 @@ jobs:
             echo "found=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # A build bot keeps the caches and leftovers of earlier jobs on its disk.
+      # A build bot keeps the caches and leftovers of earlier jobs on its disk. A cold
+      # Core build keeps a copy of each package's output in $WORK until it ends, so it
+      # needs about 28 GB: twice what it adds to the Go cache.
       - name: Free disk space
         if:
           runner.environment == 'self-hosted' && (steps.check.outputs.found != 'true' ||
           github.ref == 'refs/heads/main')
-        run: integration/scripts/clean_build_caches.sh 25
+        run: integration/scripts/clean_build_caches.sh 40
 
       # Main builds the binary even when it finds the image, to save the Go cache that
       # pull requests and merge groups restore.

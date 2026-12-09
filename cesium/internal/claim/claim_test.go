@@ -10,6 +10,8 @@
 package claim_test
 
 import (
+	"fmt"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
@@ -333,6 +335,35 @@ var _ = Describe("Claim", func() {
 			cfg.Holder = holder
 			return cfg
 		}
+
+		DescribeTable("Should build the refusal of a time range that a claim reaches",
+			func(resize bool) {
+				tr := (10 * telem.SecondTS).Range(20 * telem.SecondTS)
+				refused := (15 * telem.SecondTS).Range(30 * telem.SecondTS)
+				reached := (15 * telem.SecondTS).Range(20 * telem.SecondTS)
+				err := claim.NewHeldError(tr, refused, []any{"a"}, resize)
+				Expect(err).To(heldBy(tr, reached, "a"))
+				if resize {
+					Expect(err).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(fmt.Sprintf(
+							"time range %v: held by another writer: validation error",
+							reached,
+						)),
+					))
+				} else {
+					Expect(err).To(SatisfyAll(
+						Not(MatchError(validate.ErrValidation)),
+						MatchError(fmt.Sprintf(
+							"time range %v: held by another writer",
+							reached,
+						)),
+					))
+				}
+			},
+			Entry("for an open or a hold", false),
+			Entry("for a resize", true),
+		)
 
 		It("Should carry the time range and each holder of a region", func() {
 			MustSucceed(s.Open(withHolder(live(10*telem.SecondTS), "a")))

@@ -69,7 +69,6 @@ var _ = Describe("Creator", Ordered, func() {
 				Expect(out.Name).To(Equal(name))
 				Expect(out.Expression).To(Equal("return " + input + " * 2"))
 				Expect(out.Key()).ToNot(BeZero())
-				Expect(out.Index()).ToNot(BeZero())
 				Expect(out.Virtual).To(BeTrue())
 				Expect(out.Leaseholder).To(Equal(node.KeyFree))
 				var stored channel.Channel
@@ -78,6 +77,13 @@ var _ = Describe("Creator", Ordered, func() {
 					Entry(&stored).
 					Exec(ctx, creator.DB)).To(Succeed())
 				Expect(stored.Expression).To(Equal(out.Expression))
+				var index channel.Channel
+				Expect(creator.Channel.NewRetrieve().
+					Where(channel.MatchKeys(out.Index())).
+					Entry(&index).
+					Exec(ctx, creator.DB)).To(Succeed())
+				Expect(index.Name).To(Equal(name + "_time"))
+				Expect(index.IsIndex).To(BeTrue())
 			},
 		)
 		It(

@@ -78,7 +78,7 @@ describe("TaskControls", () => {
       ),
     );
     fireEvent.click(await findDialogTrigger());
-    await pickOption(rck.name, "Search drivers...");
+    await pickOption(rck.name, "Search Drivers...");
     await waitFor(async () => {
       const tsk = await client.arcs.task.retrieve(a.key);
       expect(tsk).not.toBeNull();

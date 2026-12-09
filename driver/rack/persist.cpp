@@ -178,7 +178,6 @@ x::errors::Error rack::Config::load_persisted_state(x::args::Parser &args) {
     auto conn_parser = x::json::Parser(conn);
     this->connection.override(conn_parser);
 
-    // Load the cached remote info
     std::string remote_info = "{}";
     const auto r_err = kv->get("remote_info", remote_info);
     if (r_err && !r_err.matches(x::errors::NOT_FOUND)) return r_err;

@@ -29,6 +29,7 @@ package symbol
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -282,6 +283,9 @@ type Symbol struct {
 	moduleResolver ModuleResolver
 	// parserConfig is how the programs of the root are lexed. Set on the root only.
 	parserConfig parser.Config
+	// localChannelLimit bounds the IDs of the root counter, which key the
+	// program-local channels. Set on the root only.
+	localChannelLimit int
 }
 
 // RootOption configures a root built by NewRoot.
@@ -296,6 +300,27 @@ func WithModules(r ModuleResolver) RootOption {
 // channel only by a path that Arc can read. The default is the zero parser.Config.
 func WithParserConfig(cfg parser.Config) RootOption {
 	return func(root *Symbol) { root.parserConfig = cfg }
+}
+
+// DefaultLocalChannelLimit is the default and the largest limit on the program-local
+// channels of a program. Local channel keys stay below it, so they never match the key
+// of a real channel.
+const DefaultLocalChannelLimit = 1 << 20
+
+// WithLocalChannelLimit sets the most program-local channels that a program of the root
+// can have. Each top-level variable takes one, and so do the flow expressions,
+// constants, and sequences that the root names. The limit covers only this root: the
+// root of each imported module keeps the default. The limit must be in
+// (0, DefaultLocalChannelLimit], or WithLocalChannelLimit panics.
+func WithLocalChannelLimit(limit int) RootOption {
+	if limit <= 0 || limit > DefaultLocalChannelLimit {
+		panic(fmt.Sprintf(
+			"local channel limit %d is not in (0, %d]",
+			limit,
+			DefaultLocalChannelLimit,
+		))
+	}
+	return func(root *Symbol) { root.localChannelLimit = limit }
 }
 
 // ErrModuleNotFound is returned by a module resolver when no module has the path.
@@ -332,9 +357,10 @@ func NewRoot(
 ) *Symbol {
 	ambient := &Symbol{Kind: KindAmbient}
 	root := &Symbol{
-		Kind:           KindBlock,
-		counter:        new(int),
-		globalResolver: dynamicResolver,
+		Kind:              KindBlock,
+		counter:           new(int),
+		globalResolver:    dynamicResolver,
+		localChannelLimit: DefaultLocalChannelLimit,
 	}
 	ambient.AddChild(root)
 	for _, sym := range ambientGlobals {
@@ -396,10 +422,6 @@ func (s *Symbol) AutoName(prefix string) *Symbol {
 	return s
 }
 
-// maxProgramLocalChannelKey is the exclusive upper bound on top-level variable
-// channel keys.
-const maxProgramLocalChannelKey = 1 << 20
-
 // Add creates a new child Symbol from sym and appends it to s.children.
 //
 // If sym has a non-empty Name, Add checks for naming conflicts in the lexical
@@ -432,11 +454,12 @@ func (s *Symbol) Add(ctx context.Context, sym Symbol) (*Symbol, error) {
 	switch sym.Kind {
 	case KindVariable, KindStatefulVariable:
 		if _, err := s.ClosestAncestorOfKind(KindFunction); err != nil {
-			child.ID = s.Root().addIndex()
-			if child.ID >= maxProgramLocalChannelKey {
+			root := s.Root()
+			child.ID = root.addIndex()
+			if child.ID >= root.localChannelLimit {
 				return nil, codes.ChannelLimit.Errorf(
 					"program exceeds the maximum of %d program-local channels",
-					maxProgramLocalChannelKey,
+					root.localChannelLimit,
 				)
 			}
 		} else {
@@ -631,6 +654,9 @@ type resolveOpts struct {
 	// consulted. Read-only callers operating on an already-analyzed tree
 	// set this so the lookup leaves no trace; see WithoutUsageTracking.
 	suppressUsage bool
+	// excludeGlobals stops Resolve from asking the global resolver, so a channel
+	// never hides a function of the same name.
+	excludeGlobals bool
 }
 
 // IncludeInternal causes Resolve to walk past the user-visibility filters:
@@ -647,6 +673,10 @@ func IncludeInternal(o *resolveOpts) { o.includeInternal = true }
 // such snapshots and must pass this; the analysis pass that builds the tree and
 // reports unused imports must not, since it relies on the usage record.
 func WithoutUsageTracking(o *resolveOpts) { o.suppressUsage = true }
+
+// withoutGlobals causes Resolve to skip the global resolver, so it finds only the
+// symbols of the tree. A scope that SetLexicalResolver links stays in the walk.
+func withoutGlobals(o *resolveOpts) { o.excludeGlobals = true }
 
 // Resolve looks up a single name using lexical scoping rules: children →
 // global resolver → parent. A KindModule or KindModuleAlias searches only its own
@@ -697,6 +727,16 @@ func (s *Symbol) ResolveMember(
 	return sym.Resolve(ctx, tail)
 }
 
+// ResolveCallee resolves the function that a call or a node names, as ResolveMember
+// does. A callee is never a channel, so a channel never hides a function of its name.
+func (s *Symbol) ResolveCallee(
+	ctx context.Context,
+	head, tail string,
+	options ...ResolveOption,
+) (*Symbol, error) {
+	return s.ResolveMember(ctx, head, tail, append(options, withoutGlobals)...)
+}
+
 // resolve does the actual lexical walk. origin is the scope the caller
 // invoked Resolve on; it is propagated unchanged through the parent walk
 // so that UndefinedSymbolError reports the original scope (where "did
@@ -726,16 +766,20 @@ func (s *Symbol) resolve(
 	return s.resolveLexical(ctx, name, opts, origin)
 }
 
-// ResolveName resolves the name that a value site in Arc source holds. A dotted name
-// that no call follows is the member of an imported module or the channel at that path,
-// and fails when it is both. A dotted name with a keyword segment is a member only. Any
-// other name resolves as ResolveMember does.
+// ResolveName resolves the name that a value site in Arc source holds. A name that a
+// call follows resolves as ResolveCallee does. A dotted name that no call follows is
+// the member of an imported module or the channel at that path, and fails when it is
+// both. A dotted name with a keyword segment is a member only. Any other name resolves
+// as ResolveMember does.
 func (s *Symbol) ResolveName(
 	ctx context.Context,
 	n parser.Name,
 	options ...ResolveOption,
 ) (*Symbol, error) {
-	if n.Tail == "" || n.Callee {
+	if n.Callee {
+		return s.ResolveCallee(ctx, n.Head, n.Tail, options...)
+	}
+	if n.Tail == "" {
 		return s.ResolveMember(ctx, n.Head, n.Tail, options...)
 	}
 	var opts resolveOpts
@@ -940,14 +984,8 @@ func (s *Symbol) resolveLexical(
 			return child, nil
 		}
 	}
-	if s.globalResolver != nil {
-		sym, err := s.globalResolver.Resolve(ctx, name)
-		if err != nil && !isUndefined(err) {
-			return nil, err
-		}
-		if err == nil && (opts.includeInternal || !sym.Internal) {
-			return sym, nil
-		}
+	if sym, err := s.resolveGlobal(ctx, name, opts, origin); sym != nil || err != nil {
+		return sym, err
 	}
 	if s.Parent != nil {
 		return s.Parent.resolveLexical(ctx, name, opts, origin)
@@ -955,6 +993,35 @@ func (s *Symbol) resolveLexical(
 	return nil, codes.SymbolUndefined.Mark(
 		&UndefinedSymbolError{ctx: ctx, Name: name, scope: origin},
 	)
+}
+
+// resolveGlobal returns the symbol that the global resolver of s gives for name, or nil
+// when it gives none.
+func (s *Symbol) resolveGlobal(
+	ctx context.Context,
+	name string,
+	opts resolveOpts,
+	origin *Symbol,
+) (*Symbol, error) {
+	var (
+		sym *Symbol
+		err error
+	)
+	switch r := s.globalResolver.(type) {
+	case nil:
+		return nil, nil
+	case scopeResolver:
+		sym, err = r.scope.resolve(ctx, name, opts, origin)
+	default:
+		if opts.excludeGlobals {
+			return nil, nil
+		}
+		sym, err = r.Resolve(ctx, name)
+	}
+	if isUndefined(err) || (err == nil && sym.Internal && !opts.includeInternal) {
+		return nil, nil
+	}
+	return sym, err
 }
 
 // Search returns symbols matching the given prefix or fuzzy term using the

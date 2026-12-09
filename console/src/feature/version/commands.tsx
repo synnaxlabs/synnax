@@ -14,7 +14,7 @@ import { Version } from "@/platform/version";
 import { Session } from "@/session";
 
 const OpenInfoCommand = Command.create({
-  key: "open_version_info",
+  key: "version_info_show",
   name: "Show version info",
   icon: <Icon.Info />,
   useVisible: () => Session.Runtime.ENGINE === "tauri",

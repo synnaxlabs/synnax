@@ -17,6 +17,11 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -277,5 +282,161 @@ var _ = Describe("Service", func() {
 			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
 			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
 		)
+	})
+})
+
+var _ = Describe("Channels", func() {
+	var (
+		channelSvc *channel.Service
+		ch         channel.Keys
+		svc        *server.Service
+		rackKey    rack.Key
+	)
+	BeforeEach(func(ctx SpecContext) {
+		groups := MustOpen(group.OpenService(
+			ctx,
+			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+		))
+		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
+		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
+		rackSvc := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+			DB:         db,
+			HostKey:    node.Identity.HostKey,
+			Status:     stat,
+			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roles)),
+		}))
+		rackKey = rackSvc.EmbeddedKey
+		svc = MustOpen(
+			server.OpenService(ctx, server.ServiceConfig{DB: db, Status: stat}),
+		)
+		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+			Channel: node.Channel,
+			TS:      node.Storage.TS,
+			Framer:  node.Framer,
+			DB:      db,
+			HostKey: node.Identity.HostKey,
+			Status:  stat,
+			Group:   groups,
+		}))
+		ch = MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 4))
+	})
+
+	createWithChannels := func(ctx context.Context) server.Server {
+		GinkgoHelper()
+		s := server.Server{
+			Rack:    rackKey,
+			Name:    "PLC",
+			Address: net.Endpoint{Host: "10.0.0.5", Port: 502},
+			Reads: map[string]server.ReadChannels{
+				"entry#message": {
+					Index:    ch[0],
+					Channels: map[string]channel.Key{"/lat": ch[1], "/lon": ch[2]},
+				},
+			},
+			Writes: map[string]server.WriteChannel{"target#cmd": {Channel: ch[3]}},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &s)
+		})).To(Succeed())
+		return s
+	}
+	retrieve := func(ctx context.Context, key server.Key) server.Server {
+		GinkgoHelper()
+		var s server.Server
+		Expect(svc.NewRetrieve().
+			Where(server.MatchKeys(key)).
+			Entry(&s).
+			Exec(ctx, db)).To(Succeed())
+		return s
+	}
+	deleteChannel := func(ctx context.Context, key channel.Key) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channeltestutil.Delete(ctx, channelSvc, tx, key)
+		})).To(Succeed())
+	}
+	apply := func(ctx context.Context, key server.Key, path string, value any) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Apply(ctx, key, server.NewSetAction(
+				server.SetPayload{Path: []string{path}, Value: value},
+			))
+		})).To(Succeed())
+	}
+
+	It("Should keep the channels that deploys made", func(ctx SpecContext) {
+		s := createWithChannels(ctx)
+		got := retrieve(ctx, s.Key)
+		Expect(got.Reads).To(Equal(s.Reads))
+		Expect(got.Writes).To(Equal(s.Writes))
+	})
+
+	It("Should make the server a use that writes its read channels and reads its "+
+		"command channels", func(ctx SpecContext) {
+		s := createWithChannels(ctx)
+		holder := HaveField("Holder.Key", gorp.FormatKey(s.Key))
+		Expect(channelSvc.Uses(ctx, db, []channel.Key{ch[1], ch[3]})).
+			To(HaveExactElements(
+				HaveExactElements(SatisfyAll(
+					holder,
+					HaveField("Direction", channel.DirectionWrite),
+				)),
+				HaveExactElements(SatisfyAll(
+					holder,
+					HaveField("Direction", channel.DirectionRead),
+				)),
+			))
+	})
+
+	It("Should drop a deleted field channel from its message", func(
+		ctx SpecContext,
+	) {
+		s := createWithChannels(ctx)
+		deleteChannel(ctx, ch[1])
+		Expect(retrieve(ctx, s.Key).Reads["entry#message"].Channels).
+			To(Equal(map[string]channel.Key{"/lon": ch[2]}))
+	})
+
+	It("Should clear a deleted index channel", func(ctx SpecContext) {
+		s := createWithChannels(ctx)
+		deleteChannel(ctx, ch[0])
+		read := retrieve(ctx, s.Key).Reads["entry#message"]
+		Expect(read.Index).To(BeZero())
+		Expect(read.Channels).To(HaveLen(2))
+	})
+
+	It("Should clear a deleted command channel", func(ctx SpecContext) {
+		s := createWithChannels(ctx)
+		deleteChannel(ctx, ch[3])
+		Expect(retrieve(ctx, s.Key).Writes["target#cmd"].Channel).To(BeZero())
+	})
+
+	It("Should replace the reads as one set", func(ctx SpecContext) {
+		s := createWithChannels(ctx)
+		reads := map[string]server.ReadChannels{
+			"entry#other": {
+				Index:    ch[0],
+				Channels: map[string]channel.Key{"/alt": ch[2]},
+			},
+		}
+		apply(ctx, s.Key, "reads", reads)
+		Expect(retrieve(ctx, s.Key).Reads).To(Equal(reads))
+	})
+
+	It("Should replace the writes as one set", func(ctx SpecContext) {
+		s := createWithChannels(ctx)
+		writes := map[string]server.WriteChannel{"target#other": {Channel: ch[2]}}
+		apply(ctx, s.Key, "writes", writes)
+		Expect(retrieve(ctx, s.Key).Writes).To(Equal(writes))
+	})
+
+	It("Should detach a channel that a whole-map patch adds", func(ctx SpecContext) {
+		s := createWithChannels(ctx)
+		apply(ctx, s.Key, "writes", map[string]server.WriteChannel{
+			"target#other": {Channel: ch[2]},
+		})
+		deleteChannel(ctx, ch[2])
+		Expect(retrieve(ctx, s.Key).Writes["target#other"].Channel).To(BeZero())
 	})
 })

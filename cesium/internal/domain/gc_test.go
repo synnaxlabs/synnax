@@ -1124,9 +1124,8 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 			})
 
 			Context("Regression", func() {
-				// This regression test is used to verify that when GC is run, there is
-				// no readers on the old file that is still symlinking to the old file,
-				// causing the reading of incorrect data.
+				// GC must leave no reader on the old file, which would read incorrect
+				// data.
 				Specify("Reader should be recycled", func(ctx SpecContext) {
 					db = MustOpen(domain.Open(domain.Config{
 						FS:              fs,
@@ -1197,10 +1196,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 					Expect(i.Close()).To(Succeed())
 				})
 
-				// This regression test is used to verify that when calling gcReaders()
-				// in garbage collection, the slice will be popped correctly.
-				// Previously, the slice was being popped while iterated, causing
-				// out-of-bounds errors.
+				// gcReaders must not pop the reader slice while it iterates it.
 				Specify("Reader gc", func(ctx SpecContext) {
 					db = MustOpen(domain.Open(domain.Config{
 						FS:              fs,
@@ -1407,4 +1403,23 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 		}))
 		Expect(db.GarbageCollect(ctx)).To(Succeed())
 	})
+	It(
+		"Should collect a DB whose counter names keys with no file",
+		func(ctx SpecContext) {
+			memFS := fs.NewMem()
+			createCounter(memFS, 3)
+			db := MustOpen(domain.Open(domain.Config{
+				FS:              memFS,
+				FileSize:        4 * telem.Byte,
+				GCThreshold:     math.SmallestNonzeroFloat32,
+				Instrumentation: PanicLogger(),
+			}))
+			tr := (10 * telem.SecondTS).Range(14 * telem.SecondTS)
+			Expect(testutil.WriteDomain(ctx, db, tr, []byte{1, 2, 3, 4})).To(Succeed())
+			MustSucceed(db.Delete(ctx, tr, fixedOffset(0), fixedOffset(4)))
+			Expect(db.GarbageCollect(ctx)).To(Succeed())
+			Expect(MustSucceed(memFS.Stat("4.domain")).Size()).To(BeZero())
+			Expect(db.Close()).To(Succeed())
+		},
+	)
 })

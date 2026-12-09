@@ -121,6 +121,32 @@ func (r *Resolver) EmitStateStoreSeries(w *wasm.Writer, wID int, elemType types.
 	)
 }
 
+// EmitStateSetSeriesElement emits a call to stateful.set_series_element, which sets
+// an element of a series handle and of the stateful series it was loaded from.
+func (r *Resolver) EmitStateSetSeriesElement(
+	w *wasm.Writer,
+	wID int,
+	elemType types.Type,
+) {
+	ct := types.Function(types.FunctionProperties{
+		Inputs: types.Params{
+			{Type: types.I32()},
+			{Type: types.I32()},
+			{Type: types.I32()},
+			{Type: elemType},
+		},
+		Outputs: types.Params{{Type: types.I32()}},
+	})
+	r.emitImportCallWithSuffix(
+		w,
+		wID,
+		"stateful",
+		"set_series_element",
+		ct,
+		suffixForType(elemType),
+	)
+}
+
 var opToArithName = map[string]string{
 	"+": "add",
 	"-": "sub",

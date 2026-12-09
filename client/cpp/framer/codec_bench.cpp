@@ -12,7 +12,6 @@
 #include "benchmark/benchmark.h"
 
 #include "client/cpp/framer/framer.h"
-
 namespace {
 constexpr size_t N_CHANNELS = 10;
 constexpr synnax::channel::Key INDEX_KEY = 100;
@@ -49,6 +48,11 @@ static void BM_CodecEncode(benchmark::State &state) {
     auto codec = create_codec();
     const auto fr = create_frame(state.range(0));
     std::vector<uint8_t> out;
+    // The first encode declares the data types, which later encodes skip.
+    if (const auto err = codec.encode(fr, out)) {
+        state.SkipWithError(err.message());
+        return;
+    }
     for (auto _: state)
         benchmark::DoNotOptimize(codec.encode(fr, out));
 }

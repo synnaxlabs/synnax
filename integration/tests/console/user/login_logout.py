@@ -16,10 +16,15 @@ from x import random_name
 class UserLoginLogout(ConsoleCase):
     """Test logging out and logging back in as a different user."""
 
+    user_name = "Test User"
+
+    def log_out(self) -> None:
+        self.console.access.log_out()
+
     def run(self) -> None:
         username = f"testuser_{random_name()}"
         password = "testpassword123"
-        name = "Test User"
+        name = self.user_name
         role_name = "Operator"
 
         self.log(f"Registering user: {username}")
@@ -33,7 +38,7 @@ class UserLoginLogout(ConsoleCase):
 
         self.log("User registered, now logging out...")
 
-        self.console.access.log_out()
+        self.log_out()
         self.log("Logged out successfully")
 
         self.log(f"Logging in as {username}...")
@@ -43,5 +48,3 @@ class UserLoginLogout(ConsoleCase):
         user_badge = self.page.get_by_text(name, exact=True)
         user_badge.wait_for(state="visible", timeout=10000)
         self.log(f"Logged in successfully - user badge shows: {name}")
-
-        self.log("Login/logout test passed")

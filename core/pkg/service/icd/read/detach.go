@@ -13,6 +13,7 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -22,8 +23,9 @@ import (
 )
 
 // detach returns msgs, which read messages of ic, without each binding or index of a
-// field that its message lacks. It leaves a read of a message that ic lacks as it is,
-// for the check to report. detach reports whether it changed msgs.
+// field that its message lacks. It leaves a read of a message that ic lacks, and a
+// binding or index that names no field, for the checks to report. detach reports
+// whether it changed msgs.
 func detach(ic icd.ICD, msgs []icd.ReadMessage) ([]icd.ReadMessage, bool) {
 	changed := false
 	out := slices.Clone(msgs)
@@ -38,15 +40,16 @@ func detach(ic icd.ICD, msgs []icd.ReadMessage) ([]icd.ReadMessage, bool) {
 			ic.Messages[i].Payload.FieldBases(),
 			func(b icd.BaseField, _ int) icd.FieldKey { return b.Key },
 		)...)
+		held := func(f icd.FieldKey) bool { return f == uuid.Nil() || fields.Contains(f) }
 		bound := lo.Filter(rm.Bindings, func(b icd.ReadBinding, _ int) bool {
-			return fields.Contains(b.Field)
+			return held(b.Field)
 		})
 		if len(bound) < len(rm.Bindings) {
 			changed = true
 			out[j].Bindings = bound
 		}
 		if rm.Index != nil {
-			if !fields.Contains(*rm.Index) {
+			if !held(*rm.Index) {
 				changed = true
 				out[j].Index = nil
 			}

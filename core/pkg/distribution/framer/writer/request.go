@@ -46,7 +46,6 @@ const (
 	ModeStreamOnly
 )
 
-// stream returns true when the mode streams written frames.
 func (m Mode) stream() bool { return m != ModePersistOnly }
 
 // AlwaysIndexPersistOnAutoCommit is the AutoIndexPersistInterval of a writer that syncs
@@ -61,7 +60,7 @@ type Request struct {
 	// Frame is the telemetry frame. This field is only acknowledged during Write
 	// commands.
 	Frame frame.Frame
-	// SeqNum is used to match the request with the response.
+	// SeqNum matches the request with its response.
 	SeqNum int
 	// Command is the command to execute on the writer.
 	Command Command
@@ -75,8 +74,8 @@ type Response struct {
 	// SeqNum is the current sequence number of the command. This value will correspond
 	// to the Request.SeqNum that executed the command.
 	SeqNum int
-	// End is the end timestamp of the domain on commit. This value is only valid during
-	// calls to WriterCommit, and it is zero if the commit fails or lacks control.
+	// End is the end timestamp of the domain on commit. This value is only valid for
+	// CommandCommit, and it is zero if the commit fails or lacks control.
 	End telem.TimeStamp
 	// Command is the command that was executed on the writer.
 	Command Command

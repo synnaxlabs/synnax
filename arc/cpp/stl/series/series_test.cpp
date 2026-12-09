@@ -12,6 +12,7 @@
 #include <limits>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1491,7 +1492,7 @@ TEST(SeriesModule, SliceNullHandleReturnsZero) {
 }
 
 /// @brief slices a series of 10, 20, 30, 40 from start to end and returns the values of
-/// the result. A zero handle gives no values.
+/// the result.
 std::vector<int32_t> slice_of_four(Fixture &f, const int32_t start, const int32_t end) {
     auto h_r = f.get("create_empty_i32")
                    .call(f.store, {wasmtime::Val(int32_t{4})})
@@ -1513,9 +1514,10 @@ std::vector<int32_t> slice_of_four(Fixture &f, const int32_t start, const int32_
                           {wasmtime::Val(h), wasmtime::Val(start), wasmtime::Val(end)}
                       )
                       .unwrap();
-    std::vector<int32_t> values;
     const auto *s = f.state->get(result[0].i32());
-    if (s == nullptr) return values;
+    if (s == nullptr) throw std::runtime_error("slice returned no series");
+    std::vector<int32_t> values;
+    values.reserve(s->size());
     for (size_t i = 0; i < s->size(); i++)
         values.push_back(s->at<int32_t>(static_cast<int>(i)));
     return values;
@@ -1543,8 +1545,8 @@ TEST(SeriesModule, SliceNegativeBoundBeforeSeriesStopsAtStart) {
     EXPECT_TRUE(slice_of_four(f, 0, -10).empty());
 }
 
-/// @brief it should give no series when the start is past the length.
-TEST(SeriesModule, SliceStartPastLengthGivesNoSeries) {
+/// @brief it should give an empty series when the start is past the length.
+TEST(SeriesModule, SliceStartPastLengthGivesEmptySeries) {
     Fixture f{std::string(MISC_WAT)};
     EXPECT_TRUE(slice_of_four(f, 4, INT32_MAX).empty());
 }
@@ -1593,7 +1595,8 @@ TEST(SeriesModule, SliceHasItsOwnData) {
     EXPECT_EQ(f.state->get(sliced)->at<int32_t>(1), 30);
 }
 
-TEST(SeriesModule, SliceStartGEEndReturnsZero) {
+/// @brief it should return an empty series when the start is not before the end.
+TEST(SeriesModule, SliceStartGEEndReturnsEmptySeries) {
     Fixture f{std::string(MISC_WAT)};
     auto h_r = f.get("create_empty_i32")
                    .call(f.store, {wasmtime::Val(int32_t{3})})
@@ -1607,7 +1610,10 @@ TEST(SeriesModule, SliceStartGEEndReturnsZero) {
                            wasmtime::Val(int32_t{1})}
                       )
                       .unwrap();
-    EXPECT_EQ(result[0].i32(), 0);
+    const auto *s = f.state->get(result[0].i32());
+    ASSERT_NE(s, nullptr);
+    EXPECT_EQ(s->data_type(), x::telem::INT32_T);
+    EXPECT_EQ(s->size(), 0);
 }
 
 const std::string_view STR_WAT = R"wat(
@@ -1657,8 +1663,8 @@ TEST(SeriesModule, CreateEmptyStrReturnsDistinctHandles) {
     EXPECT_NE(create_empty_str(f, 0), create_empty_str(f, 0));
 }
 
-/// @brief it should return 0 when slicing an empty string series.
-TEST(SeriesModule, SliceEmptyStrReturnsZero) {
+/// @brief it should return an empty series when slicing an empty string series.
+TEST(SeriesModule, SliceEmptyStrReturnsEmptySeries) {
     Fixture f{std::string(STR_WAT)};
     auto h = create_empty_str(f, 0);
     auto result = f.get("slice")
@@ -1669,7 +1675,10 @@ TEST(SeriesModule, SliceEmptyStrReturnsZero) {
                            wasmtime::Val(int32_t{1})}
                       )
                       .unwrap();
-    EXPECT_EQ(result[0].i32(), 0);
+    const auto *s = f.state->get(result[0].i32());
+    ASSERT_NE(s, nullptr);
+    EXPECT_EQ(s->data_type(), x::telem::STRING_T);
+    EXPECT_EQ(s->size(), 0);
 }
 
 }

@@ -16,6 +16,8 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	apilabel "github.com/synnaxlabs/synnax/pkg/api/label"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -23,9 +25,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/errors"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("AuthedCtx", func() {
@@ -47,7 +50,7 @@ var _ = Describe("StreamDispatchKeys", func() {
 		"Should return the dispatch key of the batch for the given entry",
 		func(ctx SpecContext) {
 			node := testutil.NewNode(ctx)
-			svc := svctestutil.StartLayer(ctx, node)
+			svc := layer.Start(ctx, node)
 			next := StreamDispatchKeys(ctx, node.DB, svc, "sy_label_action_set")
 			other := label.Label{
 				Name:  "Other",
@@ -73,7 +76,7 @@ var _ = Describe("StreamDispatchKeys", func() {
 var _ = Describe("CreateUser and Grant", func() {
 	It("Should create a stored user that has no access", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
-		svc := svctestutil.StartLayer(ctx, node)
+		svc := layer.Start(ctx, node)
 		u := CreateUser(ctx, node.DB, svc)
 		Expect(u.Name).To(HavePrefix("user-"))
 		Expect(
@@ -89,7 +92,7 @@ var _ = Describe("CreateUser and Grant", func() {
 
 	It("Should let the user take the granted actions", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
-		svc := svctestutil.StartLayer(ctx, node)
+		svc := layer.Start(ctx, node)
 		u := CreateUser(ctx, node.DB, svc)
 		obj := rack.NewKey(1, 2).ResourceID()
 		Grant(ctx, node.DB, svc, u, []access.Action{access.ActionRetrieve}, obj)
@@ -102,6 +105,59 @@ var _ = Describe("CreateUser and Grant", func() {
 		req.Action = access.ActionDelete
 		Expect(svc.RBAC.NewEnforcer(node.DB).Enforce(ctx, req)).
 			To(MatchError(access.ErrDenied))
+	})
+})
+
+var _ = Describe("NewGrant", func() {
+	It("Should grant only the action to the user behind the subject", func(
+		ctx SpecContext,
+	) {
+		node := testutil.NewNode(ctx)
+		svc := layer.Start(ctx, node)
+		u := CreateUser(ctx, node.DB, svc)
+		obj := rack.NewKey(1, 2).ResourceID()
+		NewGrant(node.DB, svc)(ctx, access.ActionRetrieve, u.ResourceID(), obj)
+		req := access.Request{
+			Subject: u.ResourceID(),
+			Action:  access.ActionRetrieve,
+			Objects: []resource.ID{obj},
+		}
+		Expect(svc.RBAC.NewEnforcer(node.DB).Enforce(ctx, req)).To(Succeed())
+		req.Action = access.ActionDelete
+		Expect(svc.RBAC.NewEnforcer(node.DB).Enforce(ctx, req)).
+			To(MatchError(access.ErrDenied))
+	})
+})
+
+var _ = Describe("NewBinder", func() {
+	It("Should let only a granted user run a bound route", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		svc := layer.Start(ctx, node)
+		apiSvc := MustSucceed(apilabel.NewService(apilabel.ServiceConfig{
+			Label: svc.Label,
+		}))
+		create := bind.Write(NewBinder(node.DB, svc), apiSvc.Create)
+		l := label.Label{
+			Key:   uuid.New(),
+			Name:  "Bound",
+			Color: color.Ref{Variant: color.FixedRef{}},
+		}
+		req := apilabel.CreateRequest{Labels: []label.Label{l}}
+		u := CreateUser(ctx, node.DB, svc)
+		Expect(create(AuthedCtx(ctx, u), req)).Error().
+			To(Denied(u, access.ActionCreate, l.ResourceID()))
+		Grant(
+			ctx,
+			node.DB,
+			svc,
+			u,
+			[]access.Action{access.ActionCreate},
+			resource.ID{Type: resource.TypeLabel},
+		)
+		MustSucceed(create(AuthedCtx(ctx, u), req))
+		Expect(
+			svc.Label.NewRetrieve().Where(label.MatchKeys(l.Key)).Exists(ctx, node.DB),
+		).To(BeTrue())
 	})
 })
 

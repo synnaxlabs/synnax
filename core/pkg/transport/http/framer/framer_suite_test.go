@@ -10,17 +10,21 @@
 package framer_test
 
 import (
+	"context"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -42,9 +46,14 @@ func TestFramer(t *testing.T) {
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	node := testutil.NewNode(ctx)
+	openServices(ctx, testutil.NewNode(ctx))
+})
+
+// openServices opens the service layer on node and points the specs at it.
+func openServices(ctx context.Context, node testutil.Node) {
+	GinkgoHelper()
 	db = node.DB
-	svc := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+	svc := MustOpenContext(layer.Open(ctx, node))
 	StartRun(svc.Framer.Run)
 	channelSvc, framerSvc = svc.Channel, svc.Framer
 	creator = calctestutil.Creator{DB: db, Channel: channelSvc}
@@ -57,7 +66,29 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Impact:  svc.Impact,
 		Tree:    svc.Tree,
 	}))
-})
+}
+
+// onPointerLog runs each spec of the container on a node of its own whose storage is on
+// the pointer log layout, where a backfill takes a higher alignment number than the
+// data written after it.
+func onPointerLog() {
+	BeforeEach(func(ctx SpecContext) {
+		suiteDB, suiteChannel, suiteFramer := db, channelSvc, framerSvc
+		suiteCreator, suiteAPIChannel := creator, apiChannelSvc
+		DeferCleanup(func() {
+			db, channelSvc, framerSvc = suiteDB, suiteChannel, suiteFramer
+			creator, apiChannelSvc = suiteCreator, suiteAPIChannel
+		})
+		st := DeferClose(storagetestutil.OpenLayer(
+			GinkgoT().Context(),
+			storage.LayerConfig{PointerLogEnabled: new(true)},
+		))
+		openServices(ctx, testutil.NewNode(
+			ctx,
+			distribution.LayerConfig{Storage: st.Layer},
+		))
+	})
+}
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
 

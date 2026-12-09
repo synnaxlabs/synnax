@@ -16,15 +16,15 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apienvironment "github.com/synnaxlabs/synnax/pkg/api/sift/environment"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -60,7 +60,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(layer.Open(ctx, node))
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		s := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Name: "Sift API key"},
@@ -82,12 +82,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Environment: svc.Sift.Environments,
 		Status:      svc.Status,
 	}))
-	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		Holders: svc.TaskHolders,
-		DB:      node.DB,
-		RBAC:    svc.RBAC,
-		Held:    apiauth.HeldTables(),
-	}))
+	binder := apitestutil.NewBinder(node.DB, svc)
 	create = bind.Write(binder, apiSvc.Create)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	del = bind.Write(binder, apiSvc.Delete)

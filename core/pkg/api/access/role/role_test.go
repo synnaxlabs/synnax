@@ -58,7 +58,7 @@ func newRole() role.Role {
 
 var _ = Describe("Create", func() {
 	It("Should refuse a subject that cannot create the role", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		r := newRole()
 		Expect(create(AuthedCtx(ctx, u), apirole.CreateRequest{
 			Roles: []role.Role{r},
@@ -69,7 +69,7 @@ var _ = Describe("Create", func() {
 	It("Should create a role for a subject that can create roles", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		grantOn(ctx, u.ResourceID(), access.ActionCreate, roleType)
 		r := newRole()
 		MustSucceed(create(AuthedCtx(ctx, u), apirole.CreateRequest{
@@ -81,7 +81,7 @@ var _ = Describe("Create", func() {
 	It(
 		"Should stamp the dispatch key onto the create broadcast",
 		func(ctx SpecContext) {
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, svc)
 			grantOn(ctx, u.ResourceID(), access.ActionCreate, roleType)
 			rec := &Recorder[role.Key, role.Action]{}
 			DeferCleanup(svc.RBAC.Role.Actions().OnChange(rec.Record))
@@ -96,7 +96,7 @@ var _ = Describe("Create", func() {
 	)
 
 	It("Should refuse a role whose key exists", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		r := createRole(ctx)
 		grantOn(ctx, u.ResourceID(), access.ActionUpdate, r.ResourceID())
 		renamed := r
@@ -141,7 +141,7 @@ var _ = Describe("Delete", func() {
 		refused int,
 	) {
 		r, p, needs := createWithPolicy(ctx)
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		grantAll(ctx, u, slices.Delete(slices.Clone(needs), refused, refused+1)...)
 		grantAll(ctx, u, need{access.ActionRetrieve, p.ResourceID()})
 		Expect(del(AuthedCtx(ctx, u), apirole.DeleteRequest{
@@ -158,7 +158,7 @@ var _ = Describe("Delete", func() {
 
 	It("Should delete a role and its policies", func(ctx SpecContext) {
 		r, p, needs := createWithPolicy(ctx)
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		grantAll(ctx, u, needs...)
 		MustSucceed(del(AuthedCtx(ctx, u), apirole.DeleteRequest{
 			Keys: []role.Key{r.Key},
@@ -174,7 +174,7 @@ var _ = Describe("Retrieve", func() {
 	It("Should leave out the roles that the subject cannot retrieve", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		granted := createRole(ctx)
 		createRole(ctx)
 		grantOn(ctx, u.ResourceID(), access.ActionRetrieve, granted.ResourceID())
@@ -185,7 +185,7 @@ var _ = Describe("Retrieve", func() {
 	It("Should return the roles the request selects when retrieve is granted", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		r := grantOn(ctx, u.ResourceID(), access.ActionRetrieve, roleType)
 		res := MustSucceed(retrieve(AuthedCtx(ctx, u), apirole.RetrieveRequest{
 			Where: &role.Where{Key: &filter.Set[role.Key]{Eq: &r.Key}},
@@ -197,8 +197,14 @@ var _ = Describe("Retrieve", func() {
 		ctx SpecContext,
 	) {
 		r := createRole(ctx)
-		Expect(retrieve(AuthedCtx(ctx, createUser(ctx)), apirole.RetrieveRequest{
-			Where: &role.Where{Key: &filter.Set[role.Key]{Eq: &r.Key}},
-		})).Error().To(MatchError(access.ErrDenied))
+		Expect(
+			retrieve(
+				AuthedCtx(ctx, CreateUser(ctx, db, svc)),
+				apirole.RetrieveRequest{
+					Where: &role.Where{Key: &filter.Set[role.Key]{Eq: &r.Key}},
+				},
+			),
+		).Error().
+			To(MatchError(access.ErrDenied))
 	})
 })

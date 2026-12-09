@@ -20,6 +20,7 @@
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
 #include "client/cpp/status/types.gen.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
@@ -27,14 +28,20 @@
 #include "x/cpp/net/types.gen.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "core/pkg/api/udp/socket/pb/udp_socket.pb.h"
+#include "core/pkg/service/udp/socket/pb/udp_socket.pb.h"
+
 namespace synnax::udp::socket {
 
 struct StatusDetails;
 struct Where;
 struct Cursor;
+struct Order;
 struct RetrieveRequest;
 struct Socket;
 struct RetrieveResponse;
+
+constexpr const char *ORDER_FIELD_NAME = "name";
 
 using Key = x::uuid::UUID;
 
@@ -47,6 +54,12 @@ struct StatusDetails {
 
     static StatusDetails parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::udp_socket::pb::StatusDetails;
+    [[nodiscard]] std::pair<::service::udp_socket::pb::StatusDetails, x::errors::Error>
+    to_proto() const;
+    static std::pair<StatusDetails, x::errors::Error>
+    from_proto(const ::service::udp_socket::pb::StatusDetails &pb);
 };
 
 /// @brief Where is a filter that selects UDP sockets.
@@ -91,6 +104,12 @@ struct Where {
 
     static Where parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::udp_socket::pb::Where;
+    [[nodiscard]] std::pair<::service::udp_socket::pb::Where, x::errors::Error>
+    to_proto() const;
+    static std::pair<Where, x::errors::Error>
+    from_proto(const ::service::udp_socket::pb::Where &pb);
 };
 
 /// @brief Cursor is a position in an order of sockets: the sort value and the key of a
@@ -98,9 +117,36 @@ struct Where {
 struct Cursor {
     /// @brief key is the key of the socket at the position.
     Key key;
+    /// @brief name is the name of the socket at the position, when the order sorts by
+    /// it.
+    std::optional<std::string> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::udp_socket::pb::Cursor;
+    [[nodiscard]] std::pair<::api::udp_socket::pb::Cursor, x::errors::Error>
+    to_proto() const;
+    static std::pair<Cursor, x::errors::Error>
+    from_proto(const ::api::udp_socket::pb::Cursor &pb);
+};
+
+/// @brief Order is a sort of sockets.
+struct Order {
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
+    std::string field;
+    /// @brief descending sorts from the greatest value to the least.
+    bool descending = false;
+
+    static Order parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::udp_socket::pb::Order;
+    [[nodiscard]] std::pair<::api::udp_socket::pb::Order, x::errors::Error>
+    to_proto() const;
+    static std::pair<Order, x::errors::Error>
+    from_proto(const ::api::udp_socket::pb::Order &pb);
 };
 
 using Status = ::synnax::status::Status<StatusDetails>;
@@ -109,6 +155,8 @@ using Status = ::synnax::status::Status<StatusDetails>;
 struct RetrieveOptions {
     /// @brief search_term keeps the sockets that match the term, closest match first.
     std::string search_term = "";
+    /// @brief order sorts the sockets. An absent order returns them in no set order.
+    std::optional<Order> order;
     /// @brief after starts the sockets strictly past this position in their order.
     std::optional<Cursor> after;
     /// @brief limit is the most sockets to return.
@@ -124,6 +172,8 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the sockets that match the term, closest match first.
     std::string search_term = "";
+    /// @brief order sorts the sockets. An absent order returns them in no set order.
+    std::optional<Order> order;
     /// @brief after starts the sockets strictly past this position in their order.
     std::optional<Cursor> after;
     /// @brief limit is the most sockets to return.
@@ -136,6 +186,7 @@ struct RetrieveRequest {
         return {
             .where = std::move(where),
             .search_term = options.search_term,
+            .order = options.order,
             .after = options.after,
             .limit = options.limit,
             .include_status = options.include_status,
@@ -144,6 +195,12 @@ struct RetrieveRequest {
 
     static RetrieveRequest parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::udp_socket::pb::RetrieveRequest;
+    [[nodiscard]] std::pair<::api::udp_socket::pb::RetrieveRequest, x::errors::Error>
+    to_proto() const;
+    static std::pair<RetrieveRequest, x::errors::Error>
+    from_proto(const ::api::udp_socket::pb::RetrieveRequest &pb);
 };
 
 /// @brief Socket is a UDP socket that a rack's Driver opens.
@@ -165,6 +222,12 @@ struct Socket {
 
     static Socket parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::udp_socket::pb::Socket;
+    [[nodiscard]] std::pair<::service::udp_socket::pb::Socket, x::errors::Error>
+    to_proto() const;
+    static std::pair<Socket, x::errors::Error>
+    from_proto(const ::service::udp_socket::pb::Socket &pb);
 };
 
 /// @brief RetrieveResponse holds the sockets a RetrieveRequest selects.
@@ -177,6 +240,12 @@ struct RetrieveResponse {
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::udp_socket::pb::RetrieveResponse;
+    [[nodiscard]] std::pair<::api::udp_socket::pb::RetrieveResponse, x::errors::Error>
+    to_proto() const;
+    static std::pair<RetrieveResponse, x::errors::Error>
+    from_proto(const ::api::udp_socket::pb::RetrieveResponse &pb);
 };
 
 const synnax::resource::ID TYPE_RESOURCE_ID("udp_socket", "");

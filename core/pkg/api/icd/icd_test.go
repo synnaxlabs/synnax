@@ -527,7 +527,9 @@ var _ = Describe("ICD", func() {
 				},
 			))
 			Expect(res.ICD.Key).To(Equal(ic.Key))
-			Expect(res.ICD.Messages).ToNot(BeEmpty())
+			Expect(lo.Map(res.ICD.Messages, func(m icd.Message, _ int) string {
+				return m.Name
+			})).To(ConsistOf("Engine", "Battery", "Imu", "Position", "Bulk"))
 		})
 
 		It("Should stamp the dispatch key onto the create broadcast", func(
@@ -582,7 +584,9 @@ var _ = Describe("ICD", func() {
 			))
 			Expect(res.ICD.Key).To(Equal(key))
 			Expect(res.ICD.Name).To(Equal("Vehicle"))
-			Expect(res.ICD.Messages).ToNot(BeEmpty())
+			Expect(lo.Map(res.ICD.Messages, func(m icd.Message, _ int) string {
+				return m.Name
+			})).To(ConsistOf("Engine", "Battery", "Imu", "Position", "Bulk"))
 			Expect(retrieveICD(ctx, key)).To(Equal(res.ICD))
 		})
 

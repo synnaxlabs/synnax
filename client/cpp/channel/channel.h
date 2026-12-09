@@ -20,6 +20,9 @@
 #include "core/pkg/transport/grpc/channel/channel.pb.h"
 
 namespace synnax::channel {
+const std::string SET_CHANNEL = "sy_channel_set";
+const std::string DELETE_CHANNEL = "sy_channel_delete";
+
 /// @brief freighter retrieve transport.
 using RetrieveClient = freighter::
     UnaryClient<grpc::channel::RetrieveRequest, ::api::channel::pb::RetrieveResponse>;
@@ -55,7 +58,7 @@ map_channel_keys(const std::vector<Channel> &channels) {
     return map;
 }
 
-/// @brief ChannelClient for creating and retrieving channels from a Synnax cluster.
+/// @brief creates and retrieves channels in a Synnax cluster.
 class Client {
 public:
     Client() = default;

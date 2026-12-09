@@ -166,7 +166,7 @@ class TestSeries:
         assert list(as_bool) == [False, True, True, True, False]
 
     def test_construction_from_np_timestamp(self) -> None:
-        d = telem.Series([telem.TimeStamp.now()])
+        d = telem.Series([telem.Timestamp.now()])
         assert len(d) == 1
 
     def test_construction_from_int(self) -> None:
@@ -463,8 +463,8 @@ class TestSeries:
             telem.Series([True, 2])
 
     def test_infer_timestamp_scalar(self) -> None:
-        """Should infer a timestamp series from a single TimeStamp"""
-        assert telem.Series(telem.TimeStamp(5)).data_type == telem.DataType.TIMESTAMP
+        """Should infer a timestamp series from a single Timestamp"""
+        assert telem.Series(telem.Timestamp(5)).data_type == telem.DataType.TIMESTAMP
 
     def test_construction_from_np_strings(self) -> None:
         """Should build a string series from a NumPy string array"""
@@ -484,7 +484,7 @@ class TestSeries:
         """Should convert datetime64 samples of any unit to nanoseconds"""
         s = telem.Series(crude)
         assert s.data_type == telem.DataType.TIMESTAMP
-        assert list(s) == [telem.TimeStamp(10**9), telem.TimeStamp(2 * 10**9)]
+        assert list(s) == [telem.Timestamp(10**9), telem.Timestamp(2 * 10**9)]
 
     @pytest.mark.parametrize("data_type", [None, telem.DataType.TIMESTAMP])
     def test_construction_from_tz_aware_pd_series(
@@ -496,7 +496,7 @@ class TestSeries:
         )
         s = telem.Series(pd.Series(times), data_type=data_type)
         assert s.data_type == telem.DataType.TIMESTAMP
-        assert list(s) == [telem.TimeStamp(10**9), telem.TimeStamp(2 * 10**9)]
+        assert list(s) == [telem.Timestamp(10**9), telem.Timestamp(2 * 10**9)]
 
     def test_construction_from_datetime64_out_of_range(self) -> None:
         """Should reject a datetime64 that does not fit in nanoseconds"""
@@ -506,13 +506,13 @@ class TestSeries:
     def test_construction_from_datetime64_list(self) -> None:
         """Should build a timestamp series from a list of datetime64"""
         s = telem.Series([np.datetime64(1, "s")])
-        assert s[0] == telem.TimeStamp(10**9)
+        assert s[0] == telem.Timestamp(10**9)
 
     def test_construction_from_datetime64_scalar(self) -> None:
         """Should build a timestamp series from one datetime64"""
         s = telem.Series(np.datetime64(1, "ms"))
         assert s.data_type == telem.DataType.TIMESTAMP
-        assert s[0] == telem.TimeStamp(10**6)
+        assert s[0] == telem.Timestamp(10**6)
 
     def test_uuid_list_rejects_non_uuid(self) -> None:
         """Should reject a value that is not a UUID instead of dropping it"""
@@ -1250,7 +1250,7 @@ class TestSampleConversion:
 
     @pytest.mark.parametrize(
         ("value", "expected"),
-        [(3, 3), (np.int64(4), 4), (telem.TimeStamp(7), 7)],
+        [(3, 3), (np.int64(4), 4), (telem.Timestamp(7), 7)],
     )
     def test_to_int(self, value: telem.SampleValue, expected: int) -> None:
         """Should convert an integer or timestamp sample to an int"""
@@ -1410,6 +1410,21 @@ class TestSeriesModel:
         restored = _SERIES.validate_json(_SERIES.dump_json(s))
         assert list(restored) == ["a", "b"]
 
+    def test_json_round_trip_binary(self) -> None:
+        """Should round-trip a Series whose data is not UTF-8 through JSON"""
+        s = telem.Series([1.5, -2.25])
+        restored = _SERIES.validate_json(_SERIES.dump_json(s))
+        assert restored.data == s.data
+
+    def test_json_data_base64(self) -> None:
+        """Should read and write the data as base64, as the Core and TS client do"""
+        data = telem.Series([1.5]).data
+        restored = _SERIES.validate_json(
+            '{"data_type": "float64", "data": "AAAAAAAA+D8="}'
+        )
+        assert restored.data == data
+        assert _SERIES.dump_python(restored, mode="json")["data"] == "AAAAAAAA+D8="
+
     def test_instance(self) -> None:
         """Should accept a Series instance as is"""
         s = _series()
@@ -1510,7 +1525,7 @@ class TestSeriesNarrowing:
             (telem.Series([True]), np.bool_, np.True_),
             (telem.Series(["a"]), str, "a"),
             (telem.Series([uuid.UUID(int=1)]), uuid.UUID, uuid.UUID(int=1)),
-            (telem.Series([telem.TimeStamp(5)]), telem.TimeStamp, telem.TimeStamp(5)),
+            (telem.Series([telem.Timestamp(5)]), telem.Timestamp, telem.Timestamp(5)),
             (
                 telem.Series(b"\x01\x00\x00\x00x", data_type=telem.DataType.BYTES),
                 bytes,
@@ -1531,16 +1546,16 @@ class TestSeriesNarrowing:
         assert isinstance(narrowed[0], sample_type)
 
     def test_timestamp_type(self) -> None:
-        """Should type the samples of a timestamp series as TimeStamps"""
-        s = telem.Series([telem.TimeStamp(5)]).as_(telem.TimeStamp)
-        assert_type(s[0], telem.TimeStamp)
+        """Should type the samples of a timestamp series as Timestamps"""
+        s = telem.Series([telem.Timestamp(5)]).as_(telem.Timestamp)
+        assert_type(s[0], telem.Timestamp)
 
     @pytest.mark.parametrize(
         ("series", "sample_type"),
         [
             (telem.Series([1.5]), np.float32),
             (telem.Series([1]), float),
-            (telem.Series([telem.TimeStamp(5)]), np.int64),
+            (telem.Series([telem.Timestamp(5)]), np.int64),
             (telem.Series([{"a": 1}]), dict),
         ],
         ids=["float-width", "python-float", "timestamp-int", "json"],
@@ -1579,11 +1594,11 @@ class TestSeriesNarrowing:
 @pytest.mark.series
 class TestSeriesSamples:
     def test_timestamp(self) -> None:
-        """Should return TimeStamps from a timestamp series"""
-        s = telem.Series([telem.TimeStamp(1), telem.TimeStamp(2)])
-        assert isinstance(s[-1], telem.TimeStamp)
+        """Should return Timestamps from a timestamp series"""
+        s = telem.Series([telem.Timestamp(1), telem.Timestamp(2)])
+        assert isinstance(s[-1], telem.Timestamp)
         assert s[-1] == 2
-        assert all(isinstance(v, telem.TimeStamp) for v in s)
+        assert all(isinstance(v, telem.Timestamp) for v in s)
 
     def test_json_any_value(self) -> None:
         """Should return any JSON value from a JSON series"""
@@ -1706,7 +1721,7 @@ class TestPandasLoading:
             "from x import telem\n"
             "telem.Series([1.0, 2.0])\n"
             "telem.Series(__import__('numpy').array([1, 2]))\n"
-            "telem.TimeStamp.now() + telem.TimeSpan.from_seconds(1)\n"
+            "telem.Timestamp.now() + telem.TimeSpan.from_seconds(1)\n"
             "print('pandas' in sys.modules)\n"
         )
         result = subprocess.run(

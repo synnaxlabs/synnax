@@ -162,7 +162,7 @@ class Task:
         """Update device properties before task configuration.
 
         Default implementation for base Task class does nothing and returns None.
-        Tasks that need to update device properties (LabJack, Modbus, OPC UA)
+        Tasks that need to update device properties (LabJack, Modbus)
         should override this method in their respective classes.
 
         :returns: None - base implementation performs no updates.
@@ -210,19 +210,19 @@ class Task:
         timer: timer_.Start = timer_.start,
     ) -> Status:
         """Executes a command on the task and waits for the final status that the
-        driver sends for it. A loading status acknowledges the command, and the wait
+        Driver sends for it. A loading status acknowledges the command, and the wait
         goes on until a status that is not loading.
 
         :param type_: The type of command to execute.
         :param args: The arguments to pass to the command.
-        :param timeout: How long to wait for the driver to acknowledge the command.
+        :param timeout: How long to wait for the Driver to acknowledge the command.
         Once it does, each loading status restarts the wait for the next status, which
         lasts two minutes or the timeout, whichever is longer.
         :param timer: Starts each wait for a status. Defaults to a timer on the system
         clock.
-        :raises TimeoutError: If the driver does not acknowledge the command or send
+        :raises TimeoutError: If the Driver does not acknowledge the command or send
         its final status in time.
-        :raises RuntimeError: If the rack of the task reports that its driver is down
+        :raises RuntimeError: If the rack of the task reports that its Driver is down
         while the command waits.
         """
         span = TimeSpan.from_seconds(timeout)
@@ -240,7 +240,7 @@ class Task:
                 if frame is None:
                     step = "finish" if acknowledged else "acknowledge"
                     raise TimeoutError(
-                        f"timed out waiting for driver to {step} {type_} command"
+                        f"timed out waiting for the Driver to {step} {type_} command"
                     )
                 if _TASK_STATE_CHANNEL not in frame:
                     warnings.warn(
@@ -292,7 +292,7 @@ def _raise_if_rack_down(sample: object, rack_id: ID) -> None:
 
 
 def _raise_if_failed(status: Status) -> None:
-    """Raises the final status of a command as an error when the driver failed it."""
+    """Raises the final status of a command as an error when the Driver failed it."""
     if status.variant == VARIANT_ERROR:
         raise _status_error(status.message, status.description)
 
@@ -315,7 +315,7 @@ class Protocol(BaseProtocol):
         """Update device properties before task configuration.
 
         This method can be overridden by tasks that need to synchronize
-        their configuration with device properties (e.g., Modbus, OPC UA, LabJack).
+        their configuration with device properties (e.g., Modbus, LabJack).
         The default implementation does nothing.
 
         :param device_client: Client for accessing device operations
@@ -340,30 +340,30 @@ class StarterStopperMixin:
 
     @deprecate_positional("timeout")
     def start(self, *, timeout: CrudeTimeSpan = 5) -> None:
-        """Starts the task and blocks until the driver sends the final status of the
+        """Starts the task and blocks until the Driver sends the final status of the
         start.
 
-        :param timeout: How long to wait for the driver to acknowledge the start. Once
+        :param timeout: How long to wait for the Driver to acknowledge the start. Once
             it does, each loading status restarts the wait for the next status, which
             lasts two minutes or the timeout, whichever is longer.
-        :raises TimeoutError: If the driver does not acknowledge the start or send its
+        :raises TimeoutError: If the Driver does not acknowledge the start or send its
             final status in time.
-        :raises RuntimeError: If the driver fails to start the task, or if the driver
+        :raises RuntimeError: If the Driver fails to start the task, or if the Driver
             goes down during the wait.
         """
         _raise_if_failed(self._internal.execute_command_sync("start", timeout=timeout))
 
     @deprecate_positional("timeout")
     def stop(self, *, timeout: CrudeTimeSpan = 5) -> None:
-        """Stops the task and blocks until the driver sends the final status of the
+        """Stops the task and blocks until the Driver sends the final status of the
         stop.
 
-        :param timeout: How long to wait for the driver to acknowledge the stop. Once
+        :param timeout: How long to wait for the Driver to acknowledge the stop. Once
             it does, each loading status restarts the wait for the next status, which
             lasts two minutes or the timeout, whichever is longer.
-        :raises TimeoutError: If the driver does not acknowledge the stop or send its
+        :raises TimeoutError: If the Driver does not acknowledge the stop or send its
             final status in time.
-        :raises RuntimeError: If the driver of the task goes down during the wait. An
+        :raises RuntimeError: If the Driver of the task goes down during the wait. An
             error status does not raise, because the stop status carries the last error
             of the task.
         """
@@ -499,7 +499,7 @@ class Client:
 
     def configure(self, task: P) -> P:
         """Saves the task's configuration to the cluster. The config is deployed
-        to the driver on the next start command. A task that names devices, in its
+        to the Driver on the next start command. A task that names devices, in its
         config or its channels, goes on their rack, whatever rack it holds. A task
         that names no device goes on its rack, or, when it has none, on the
         embedded rack that runs its integration: the start of its type, before the

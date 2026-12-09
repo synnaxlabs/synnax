@@ -109,7 +109,7 @@ const stream = await client.projects.export(project.key, { encoding: "JSON" });
 await writeFile(file, new Uint8Array(await new Response(stream).arrayBuffer()));
 
 const bundle = new Uint8Array(await readFile(file));
-const copy = await client.projects.import(bundle, { fileName: file });
+const copy = await client.projects.import(bundle, { filename: file });
 ```
 
 `export` returns the project as a stream of bytes. `import` creates a new project from

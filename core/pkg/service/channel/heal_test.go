@@ -238,19 +238,19 @@ var _ = Describe("Heal", func() {
 			})).To(Succeed())
 			display := hold(ctx, dead.Key())
 			del(ctx, dead.Key())
-			builtIn := channel.Channel{
+			builtin := channel.Channel{
 				Name:        dead.Name,
 				DataType:    telem.Float32T,
 				Virtual:     true,
 				Leaseholder: leaseholder,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Declare(ctx, &builtIn)
+				return svc.NewWriter(tx).Declare(ctx, &builtin)
 			})).To(Succeed())
-			Expect(builtIn.Key().Free()).To(Equal(leaseholder == node.KeyFree))
+			Expect(builtin.Key().Free()).To(Equal(leaseholder == node.KeyFree))
 			Expect(held(ctx, display)).To(Equal(dead.Key()))
 			Expect(svc.Heal(ctx)).To(Succeed())
-			Expect(held(ctx, display)).To(Equal(builtIn.Key()))
+			Expect(held(ctx, display)).To(Equal(builtin.Key()))
 			Expect(tombstoneKeys(ctx)).ToNot(ContainElement(dead.Key()))
 		},
 		Entry("leased to the host", node.Key(0)),
@@ -591,17 +591,17 @@ var _ = Describe("Heal across starts", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return first.NewWriter(tx).Delete(ctx, dead.Key(), false)
 		})).To(Succeed())
-		builtIn := declare(first)
+		builtin := declare(first)
 		// The start fails before Heal runs.
 		firstOpen = false
 		Expect(first.Close()).To(Succeed())
 		second := MustOpen(channel.OpenService(ctx, cfg))
-		Expect(declare(second).Key()).To(Equal(builtIn.Key()))
+		Expect(declare(second).Key()).To(Equal(builtin.Key()))
 		Expect(second.Heal(ctx)).To(Succeed())
 		Expect(displays.NewRetrieve().
 			Where(gorp.MatchKeys[string, healHolder](display.Key)).
 			Entry(&display).
 			Exec(ctx, db)).To(Succeed())
-		Expect(display.Channel).To(Equal(builtIn.Key()))
+		Expect(display.Channel).To(Equal(builtin.Key()))
 	})
 })

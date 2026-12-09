@@ -62,10 +62,11 @@ import { util } from "@/util";
 export const ACTION_CHANNEL_NAME = "sy_range_action_set";
 export const DELETE_CHANNEL_NAME = "sy_range_delete";
 
-const kvDeleteZ = z
-  .string()
-  .transform((val) => val.split("<--->"))
-  .transform(([range, key]) => ({ key, range }));
+// A range key never holds the separator, but a pair key can.
+const kvDeleteZ = z.string().transform((val) => {
+  const [range, ...key] = val.split("<--->");
+  return { key: key.join("<--->"), range };
+});
 
 interface Stores {
   ranges: query.Table<Key, Range>;
@@ -85,7 +86,7 @@ const createTables = (
   });
 
   const kvPairs = cache.createTable<string, kv.Pair>({
-    name: "range_kv",
+    name: "range metadata",
     listen: [
       query.createSetListener(kv.SET_CHANNEL_NAME, kv.pairZ, {
         key: (changed) => kv.createPairKey(changed),
@@ -487,16 +488,12 @@ export class Client extends query.Retriever<
 
   /** Subscribes to every range set delivered to the cache. */
   onSet(handler: (range: Range) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value);
-    });
+    return util.onSet(this.store, (value) => handler(value));
   }
 
   /** Subscribes to every range delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   private createKVClient(key: Key): kv.Client {

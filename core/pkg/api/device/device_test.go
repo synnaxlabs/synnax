@@ -121,7 +121,7 @@ var _ = Describe("Create", func() {
 	It(
 		"Should stamp the dispatch key onto the create broadcast",
 		func(ctx SpecContext) {
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, svc)
 			d := newDevice("create-dispatch-key")
 			grantAll(ctx, u, newDeviceNeeds(d.ResourceID())...)
 			rec := &Recorder[device.Key, device.Action]{}
@@ -138,7 +138,7 @@ var _ = Describe("Create", func() {
 	It(
 		"Should leave out the status of each device the caller cannot retrieve",
 		func(ctx SpecContext) {
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, svc)
 			d := newDevice("create-only-hidden")
 			grantAll(ctx, u, newDeviceNeeds(d.ResourceID())...)
 			res := MustSucceed(create(
@@ -153,7 +153,7 @@ var _ = Describe("Create", func() {
 	DescribeTable(
 		"Should refuse a new device and store nothing",
 		func(ctx SpecContext, refused int, key string) {
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, svc)
 			d := newDevice(key)
 			needs := newDeviceNeeds(d.ResourceID())
 			grantAll(ctx, u, slices.Delete(slices.Clone(needs), refused, refused+1)...)
@@ -170,14 +170,14 @@ var _ = Describe("Create", func() {
 	)
 	authedCtx := func(ctx SpecContext) context.Context {
 		GinkgoHelper()
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		grantAll(ctx, u, newDeviceNeeds(deviceType)...)
 		grant(ctx, access.ActionUpdate, u.ResourceID(), deviceType)
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), deviceType)
 		return AuthedCtx(ctx, u)
 	}
 	It("Should check read access on each device in a batch", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		readable := newDevice("batch-readable")
 		hidden := newDevice("batch-hidden")
 		grantAll(ctx, u, newDeviceNeeds(deviceType)...)
@@ -227,7 +227,7 @@ var _ = Describe("Dispatch rename", func() {
 	It("Should rename the device and its status with update on both", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		d := createDevice(ctx, "rename-granted")
 		grant(
 			ctx,
@@ -245,7 +245,7 @@ var _ = Describe("Dispatch rename", func() {
 		Expect(renamed.Location).To(Equal(d.Location))
 	})
 	It("Should reject an empty name", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		d := createDevice(ctx, "rename-empty")
 		grant(
 			ctx,
@@ -261,7 +261,7 @@ var _ = Describe("Dispatch rename", func() {
 		Expect(retrieveDevice(ctx, d.Key).Name).To(Equal("Before"))
 	})
 	It("Should return a not found error for a missing device", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		grant(ctx, access.ActionUpdate, u.ResourceID(), device.ResourceID("missing"))
 		Expect(dispatch(
 			AuthedCtx(ctx, u),
@@ -279,7 +279,7 @@ var _ = Describe("Dispatch rename", func() {
 			granted func(SpecContext, device.Device) resource.ID,
 			refused func(SpecContext, device.Device) resource.ID,
 		) {
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, svc)
 			d := createDevice(ctx, key)
 			grant(ctx, access.ActionUpdate, u.ResourceID(), granted(ctx, d))
 			Expect(dispatch(
@@ -316,7 +316,7 @@ var _ = Describe("Delete", func() {
 			Exists(ctx, db))
 	}
 	It("Should delete the device and its status", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		d := createDevice(ctx, "delete-granted")
 		grantAll(ctx, u, deleteNeeds(ctx, d)...)
 		MustSucceed(del(
@@ -332,7 +332,7 @@ var _ = Describe("Delete", func() {
 	DescribeTable(
 		"Should refuse the delete and keep the device",
 		func(ctx SpecContext, refused int, key string) {
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, svc)
 			d := createDevice(ctx, key)
 			needs := deleteNeeds(ctx, d)
 			grantAll(ctx, u, slices.Delete(slices.Clone(needs), refused, refused+1)...)
@@ -353,7 +353,7 @@ var _ = Describe("Retrieve", func() {
 	It("Should leave out the devices that the subject cannot retrieve", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		granted := createDevice(ctx, "leave-out-granted")
 		createDevice(ctx, "leave-out-denied")
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), granted.ResourceID())
@@ -362,7 +362,7 @@ var _ = Describe("Retrieve", func() {
 	})
 
 	It("Should attach only each device's own status", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		withStatus := createDevice(ctx, "retrieve-with-status")
 		withoutStatus := createDevice(ctx, "retrieve-without-status")
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -391,7 +391,7 @@ var _ = Describe("Retrieve", func() {
 	})
 
 	It("Should filter devices by parent and by nesting", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), resource.ID{
 			Type: resource.TypeDevice,
 		})
@@ -431,7 +431,7 @@ var _ = Describe("Retrieve", func() {
 	})
 
 	It("Should treat a missing key as a non-match", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		d := createDevice(ctx, "present_device")
 		grant(
 			ctx,
@@ -453,7 +453,7 @@ var _ = Describe("Retrieve", func() {
 	})
 
 	It("Should return a path error for an invalid regex", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		Expect(retrieve(AuthedCtx(ctx, u), apidevice.RetrieveRequest{
 			Where: &device.Where{Make: &filter.String{Regex: new("(a")}},
 		})).Error().To(SatisfyAll(
@@ -503,7 +503,7 @@ var _ = Describe("Dispatch group move", func() {
 	It(
 		"Should refuse the move without update on the destination group",
 		func(ctx SpecContext) {
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, svc)
 			d := createDevice(ctx, "set-group-denied")
 			g := createRackGroup(ctx, "Set group denied")
 			grant(ctx, access.ActionUpdate, u.ResourceID(), d.ResourceID())
@@ -515,7 +515,7 @@ var _ = Describe("Dispatch group move", func() {
 	It(
 		"Should refuse the move without update on the source group",
 		func(ctx SpecContext) {
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, svc)
 			d := createDevice(ctx, "set-group-source-denied")
 			from := createRackGroup(ctx, "Set group source denied")
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -537,7 +537,7 @@ var _ = Describe("Dispatch group move", func() {
 		},
 	)
 	It("Should refuse the move without update on the device", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		d := createDevice(ctx, "set-group-device-denied")
 		g := createRackGroup(ctx, "Set group device denied")
 		grant(ctx, access.ActionUpdate, u.ResourceID(), g.ResourceID())
@@ -548,7 +548,7 @@ var _ = Describe("Dispatch group move", func() {
 	It(
 		"Should move the device with update on the device and both groups",
 		func(ctx SpecContext) {
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, svc)
 			d := createDevice(ctx, "set-group-granted")
 			from := createRackGroup(ctx, "Set group source granted")
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -579,7 +579,7 @@ var _ = Describe("Create in a group", func() {
 	It(
 		"Should refuse the create without update on the group",
 		func(ctx SpecContext) {
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, svc)
 			g := createRackGroup(ctx, "Create denied")
 			grantAll(ctx, u, newDeviceNeeds(deviceType)...)
 			Expect(create(
@@ -591,7 +591,7 @@ var _ = Describe("Create in a group", func() {
 		},
 	)
 	It("Should create the device with update on the group", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		g := createRackGroup(ctx, "Create granted")
 		grantAll(ctx, u, newDeviceNeeds(deviceType)...)
 		grant(ctx, access.ActionUpdate, u.ResourceID(), g.ResourceID())
@@ -614,7 +614,7 @@ var _ = Describe("Dispatch", func() {
 		})},
 	}
 	It("Should apply the actions with update on the device", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		d := createDevice(ctx, "dispatch-granted")
 		grant(ctx, access.ActionUpdate, u.ResourceID(), d.ResourceID())
 		req := locate
@@ -625,7 +625,7 @@ var _ = Describe("Dispatch", func() {
 	It("Should refuse the actions without update on the device", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		d := createDevice(ctx, "dispatch-denied")
 		req := locate
 		req.Key = d.Key
@@ -643,7 +643,7 @@ var _ = Describe("Move to another rack", func() {
 		other rack.Rack
 	)
 	BeforeEach(func(ctx SpecContext) {
-		u = createUser(ctx)
+		u = CreateUser(ctx, db, svc)
 		g = createRackGroup(ctx, "Rack move")
 		d = createDevice(ctx, "rack-move-"+uuid.New().String())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

@@ -110,6 +110,12 @@ class TestWriter:
                 }
             )
             w.commit()
+        frame = client.read(sy.TimeRange.MAX, [idx_ch.key, data_ch.key])
+        assert list(frame[idx_ch.key]) == [
+            1 * sy.TimeSpan.SECOND,
+            2 * sy.TimeSpan.SECOND,
+        ]
+        assert list(frame[data_ch.key]) == [123.4, 123.5]
 
     def test_write_without_start(
         self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
@@ -155,6 +161,7 @@ class TestWriter:
                 )
             )
             w.commit()
+        assert list(client.read(sy.TimeRange.MAX, data_ch.key)) == [253.2, 253.3]
 
     def test_write_by_name_sends_no_retrieves(
         self, counted_client: tuple[sy.Synnax, RetrieveCounter]
@@ -183,7 +190,7 @@ class TestWriter:
         client: sy.Synnax,
     ) -> None:
         """Should throw a validation error when writing to an unknown channel"""
-        with client.open_writer(start=sy.TimeStamp.now(), channels=indexed_pair) as w:
+        with client.open_writer(start=sy.Timestamp.now(), channels=indexed_pair) as w:
             data = np.random.rand(10).astype(np.float64)
             with pytest.raises(sy.ValidationError):
                 w.write(pd.DataFrame({"missing": data}))
@@ -194,7 +201,7 @@ class TestWriter:
         client: sy.Synnax,
     ) -> None:
         """Should throw a validation error when writing an unknown frame by key"""
-        with client.open_writer(start=sy.TimeStamp.now(), channels=indexed_pair) as w:
+        with client.open_writer(start=sy.Timestamp.now(), channels=indexed_pair) as w:
             data = np.random.rand(10).astype(np.float64)
             with pytest.raises(sy.ValidationError):
                 w.write(pd.DataFrame({123: data}))
@@ -223,7 +230,7 @@ class TestWriter:
         """Should generate timestamps for a writer opened with only a data channel
         when auto_index is true."""
         idx_ch, data_ch = indexed_pair
-        before = sy.TimeStamp.now()
+        before = sy.Timestamp.now()
         with client.open_writer(
             start=before, channels=[data_ch.key], auto_index=True
         ) as w:
@@ -231,7 +238,7 @@ class TestWriter:
             w.write({data_ch.key: data})
             w.commit()
         f = client.read(
-            sy.TimeRange(before, sy.TimeStamp.now() + sy.TimeSpan.SECOND), idx_ch.key
+            sy.TimeRange(before, sy.Timestamp.now() + sy.TimeSpan.SECOND), idx_ch.key
         )
         assert len(f) == 4
 
@@ -241,7 +248,7 @@ class TestWriter:
         """Should auto-stamp the index when the caller opens with both index and data
         channels but omits the index series from a write."""
         idx_ch, data_ch = indexed_pair
-        before = sy.TimeStamp.now()
+        before = sy.Timestamp.now()
         with client.open_writer(
             start=before, channels=[idx_ch.key, data_ch.key], auto_index=True
         ) as w:
@@ -249,7 +256,7 @@ class TestWriter:
             w.write({data_ch.key: data})
             w.commit()
         f = client.read(
-            sy.TimeRange(before, sy.TimeStamp.now() + sy.TimeSpan.SECOND), idx_ch.key
+            sy.TimeRange(before, sy.Timestamp.now() + sy.TimeSpan.SECOND), idx_ch.key
         )
         assert len(f) == 3
 
@@ -260,7 +267,7 @@ class TestWriter:
         index series across separate write calls."""
         idx_ch, data_ch = indexed_pair
         user_stamps = seconds_linspace(200, count=2)
-        before_auto = sy.TimeStamp.now()
+        before_auto = sy.Timestamp.now()
         with client.open_writer(
             start=200 * sy.TimeSpan.SECOND,
             channels=[idx_ch.key, data_ch.key],
@@ -279,7 +286,7 @@ class TestWriter:
         )
         assert list(user_f) == user_stamps
         auto_f = client.read(
-            sy.TimeRange(before_auto, sy.TimeStamp.now() + sy.TimeSpan.SECOND),
+            sy.TimeRange(before_auto, sy.Timestamp.now() + sy.TimeSpan.SECOND),
             idx_ch.key,
         )
         assert len(auto_f) == 3
@@ -407,7 +414,7 @@ class TestWriter:
         self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
     ) -> None:
         """Should throw an error when a writer is opened to error on unauthorized"""
-        start = sy.TimeStamp.now()
+        start = sy.Timestamp.now()
         w1 = client.open_writer(start=start, channels=indexed_pair, name="writer1")
         with (
             pytest.raises(sy.UnauthorizedError),
@@ -453,7 +460,7 @@ class TestWriter:
             ) as w:
                 w.write(
                     {
-                        time_ch.key: [sy.TimeStamp.now()],
+                        time_ch.key: [sy.Timestamp.now()],
                         data_ch.key: sy.Series([1], data_type=sy.DataType.INT64),
                     }
                 )
@@ -536,7 +543,7 @@ class TestWriter:
             index=idx.key,
         )
         # Write some data
-        start = sy.TimeStamp.now()
+        start = sy.Timestamp.now()
         with client.open_writer(start, [idx.key, data.key]) as w:
             w.write({idx.key: [start], data.key: [1]})
 
@@ -584,7 +591,7 @@ class TestWriter:
         def frame(second: int) -> pd.DataFrame:
             return pd.DataFrame(
                 {
-                    idx_ch.key: [sy.TimeStamp(sy.TimeSpan.SECOND * second)],
+                    idx_ch.key: [sy.Timestamp(sy.TimeSpan.SECOND * second)],
                     data_ch.key: np.random.rand(1).astype(np.float64),
                 }
             )
@@ -871,7 +878,7 @@ class TestWriter:
             name=random_name(), index=idx.key, data_type=sy.DataType.JSON
         )
         with client.open_writer(
-            start=sy.TimeStamp.now(), channels=[js.key], auto_index=True
+            start=sy.Timestamp.now(), channels=[js.key], auto_index=True
         ) as w:
             w.write(js.key, values)
             w.commit()
@@ -946,7 +953,7 @@ class _EndableStream[RQ: BaseModel, RS: BaseModel]:
             raise EOF()
         return self._res_t(
             command=WriterCommand.OPEN,
-            end=sy.TimeStamp(0),
+            end=sy.Timestamp(0),
             err=ExceptionPayload(type=None, data=None),
             authorized=True,
         )

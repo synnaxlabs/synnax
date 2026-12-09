@@ -112,6 +112,23 @@ void write_source(
     source.output_time(0) = x::mem::make_local_shared<x::telem::Series>(timestamps);
     source.mark_fresh(0);
 }
+
+/// @brief runs a select node once on a source of data at timestamps.
+/// @returns the indices of the outputs that the node marks changed.
+std::set<size_t> run_select(
+    TestSetup &setup,
+    const std::vector<uint8_t> &data,
+    const std::vector<int64_t> &timestamps
+) {
+    Select node(setup.make_select_node(), 0);
+    auto source = setup.make_source_node();
+    write_source(source, data, timestamps);
+    std::set<size_t> changed;
+    auto ctx = make_context();
+    ctx.mark_changed = [&](size_t i) { changed.insert(i); };
+    EXPECT_NIL(node.next(ctx));
+    return changed;
+}
 }
 
 /// @brief Test that module returns NOT_FOUND for non-select node types.
@@ -154,15 +171,7 @@ TEST(SelectTest, HandlesNoInput) {
 /// @brief Test that all-true input routes entirely to true output.
 TEST(SelectTest, AllTrueInput) {
     TestSetup setup;
-    Select node(setup.make_select_node(), 0);
-
-    auto source = setup.make_source_node();
-    write_source(source, {1, 1, 1}, {100, 200, 300});
-
-    std::set<size_t> changed_params;
-    auto ctx = make_context();
-    ctx.mark_changed = [&](size_t i) { changed_params.insert(i); };
-    ASSERT_NIL(node.next(ctx));
+    const auto changed_params = run_select(setup, {1, 1, 1}, {100, 200, 300});
 
     EXPECT_TRUE(changed_params.contains(TRUE_OUTPUT_IDX));
     EXPECT_FALSE(changed_params.contains(FALSE_OUTPUT_IDX));
@@ -210,15 +219,7 @@ TEST(SelectTest, ResetKeepsConsumedEdgeFedInput) {
 /// @brief Test that all-false input routes entirely to false output.
 TEST(SelectTest, AllFalseInput) {
     TestSetup setup;
-    Select node(setup.make_select_node(), 0);
-
-    auto source = setup.make_source_node();
-    write_source(source, {0, 0, 0}, {100, 200, 300});
-
-    std::set<size_t> changed_params;
-    auto ctx = make_context();
-    ctx.mark_changed = [&](size_t i) { changed_params.insert(i); };
-    ASSERT_NIL(node.next(ctx));
+    const auto changed_params = run_select(setup, {0, 0, 0}, {100, 200, 300});
 
     EXPECT_FALSE(changed_params.contains(TRUE_OUTPUT_IDX));
     EXPECT_TRUE(changed_params.contains(FALSE_OUTPUT_IDX));
@@ -234,15 +235,7 @@ TEST(SelectTest, AllFalseInput) {
 /// @brief Test that mixed input is split correctly.
 TEST(SelectTest, MixedInput) {
     TestSetup setup;
-    Select node(setup.make_select_node(), 0);
-
-    auto source = setup.make_source_node();
-    write_source(source, {1, 0, 1, 0}, {100, 200, 300, 400});
-
-    std::set<size_t> changed_params;
-    auto ctx = make_context();
-    ctx.mark_changed = [&](size_t i) { changed_params.insert(i); };
-    ASSERT_NIL(node.next(ctx));
+    const auto changed_params = run_select(setup, {1, 0, 1, 0}, {100, 200, 300, 400});
 
     EXPECT_TRUE(changed_params.contains(TRUE_OUTPUT_IDX));
     EXPECT_TRUE(changed_params.contains(FALSE_OUTPUT_IDX));
@@ -295,15 +288,7 @@ TEST(SelectTest, FalseTimestampsMatchSource) {
 /// @brief Test single true value. Mirrors Go test "Should handle single true value".
 TEST(SelectTest, SingleTrueValue) {
     TestSetup setup;
-    Select node(setup.make_select_node(), 0);
-
-    auto source = setup.make_source_node();
-    write_source(source, {1}, {100});
-
-    std::set<size_t> changed_params;
-    auto ctx = make_context();
-    ctx.mark_changed = [&](size_t i) { changed_params.insert(i); };
-    ASSERT_NIL(node.next(ctx));
+    const auto changed_params = run_select(setup, {1}, {100});
 
     EXPECT_TRUE(changed_params.contains(TRUE_OUTPUT_IDX));
     EXPECT_FALSE(changed_params.contains(FALSE_OUTPUT_IDX));
@@ -317,15 +302,7 @@ TEST(SelectTest, SingleTrueValue) {
 /// value".
 TEST(SelectTest, SingleFalseValue) {
     TestSetup setup;
-    Select node(setup.make_select_node(), 0);
-
-    auto source = setup.make_source_node();
-    write_source(source, {0}, {100});
-
-    std::set<size_t> changed_params;
-    auto ctx = make_context();
-    ctx.mark_changed = [&](size_t i) { changed_params.insert(i); };
-    ASSERT_NIL(node.next(ctx));
+    const auto changed_params = run_select(setup, {0}, {100});
 
     EXPECT_FALSE(changed_params.contains(TRUE_OUTPUT_IDX));
     EXPECT_TRUE(changed_params.contains(FALSE_OUTPUT_IDX));

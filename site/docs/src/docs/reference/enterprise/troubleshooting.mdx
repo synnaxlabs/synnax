@@ -225,7 +225,7 @@ The Core has no active license. Hover over the status to see the reason.
 </Problem.Fix>
 </Problem.Body>
 
-### invalid credentials
+### Incorrect username or password
 
 <Problem.Body>
 <Problem.Cause>
@@ -274,7 +274,7 @@ A standalone Driver on another minor version starts no tasks. See
 <Problem.Cause>
 
 The clocks of this computer and the Core differ by more than the clock skew limit. The
-rack status gives the measured skew and the limit.
+Driver status gives the measured skew and the limit.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -284,12 +284,14 @@ Synchronize both clocks with NTP.
 </Problem.Fix>
 </Problem.Body>
 
-### Live updates are unavailable
+### No live updates
 
 <Problem.Body>
 <Problem.Cause>
 
-The role of the user cannot read the channels that carry live changes.
+The role of the user cannot read the channels that carry live changes. The top bar shows
+**No live updates**, and lists and statuses do not change on their own. Reload the
+window to see the latest data.
 
 </Problem.Cause>
 <Problem.Fix>

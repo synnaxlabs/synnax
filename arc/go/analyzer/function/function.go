@@ -243,7 +243,7 @@ func Analyze(ctx acontext.Context[parser.IFunctionDeclarationContext]) {
 	if block := ctx.AST.Block(); block != nil {
 		statement.AnalyzeBlock(ctx.Child(block).WithScope(fn))
 		oParam, hasOutput := fn.Type.Outputs.Get(ir.DefaultOutputParam)
-		if hasOutput && !BlockAlwaysReturns(block) {
+		if hasOutput && !blockAlwaysReturns(block) {
 			ctx.Diagnostics.Add(codes.ReturnValue.Atf(ctx.AST,
 				"function '%s' must return a value of type %s on all paths",
 				name,
@@ -393,7 +393,7 @@ func addTriggersToScope(
 	}
 }
 
-func BlockAlwaysReturns(block parser.IBlockContext) bool {
+func blockAlwaysReturns(block parser.IBlockContext) bool {
 	if block == nil {
 		return false
 	}
@@ -403,23 +403,23 @@ func BlockAlwaysReturns(block parser.IBlockContext) bool {
 			return true
 		}
 		if ifStmt := statement.IfStatement(); ifStmt != nil &&
-			IfStmtAlwaysReturns(ifStmt) {
+			ifStmtAlwaysReturns(ifStmt) {
 			return true
 		}
 	}
 	return false
 }
 
-func IfStmtAlwaysReturns(ifStmt parser.IIfStatementContext) bool {
-	if ifStmt.ElseClause() == nil || !BlockAlwaysReturns(ifStmt.Block()) {
+func ifStmtAlwaysReturns(ifStmt parser.IIfStatementContext) bool {
+	if ifStmt.ElseClause() == nil || !blockAlwaysReturns(ifStmt.Block()) {
 		return false
 	}
 	for _, elseIf := range ifStmt.AllElseIfClause() {
-		if !BlockAlwaysReturns(elseIf.Block()) {
+		if !blockAlwaysReturns(elseIf.Block()) {
 			return false
 		}
 	}
-	return BlockAlwaysReturns(ifStmt.ElseClause().Block())
+	return blockAlwaysReturns(ifStmt.ElseClause().Block())
 }
 
 // addInputsToScope adds input parameters to the function's scope.

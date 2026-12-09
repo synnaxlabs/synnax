@@ -23,8 +23,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 )
 
-// Retrieve is used to retrieve Task records from the database using a
-// builder pattern for constructing queries.
+// Retrieve is a query builder that retrieves Tasks from the database.
 type Retrieve struct {
 	gorp      gorp.Retrieve[Key, Task]
 	indexes   indexes

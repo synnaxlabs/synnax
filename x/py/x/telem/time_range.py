@@ -15,37 +15,37 @@ from pydantic import BaseModel, ConfigDict
 
 from x.params import deprecate_positional
 from x.telem.time_span import CrudeTimeSpan, TimeSpan
-from x.telem.timestamp import CrudeTimeStamp, TimeStamp
+from x.telem.timestamp import CrudeTimestamp, Timestamp
 
 
 class TimeRange(BaseModel):
-    """TimeRange is a range of time marked by a start and end TimeStamp. A TimeRange
+    """TimeRange is a range of time marked by a start and end Timestamp. A TimeRange
     is start inclusive and end exclusive.
     """
 
     model_config = ConfigDict(frozen=True)
 
-    start: TimeStamp
-    """The starting TimeStamp of the TimeRange.
+    start: Timestamp
+    """The starting Timestamp of the TimeRange.
 
     Note that this value is not guaranteed to be before or equal to the ending value.
     To ensure that this is the case, call TimeRange.make_valid().
 
     In most cases, operations should treat start as inclusive.
     """
-    end: TimeStamp
-    """The ending TimeStamp of the TimeRange.
+    end: Timestamp
+    """The ending Timestamp of the TimeRange.
 
-    Note that this value is not guaranteed to be after or equal to the ending value. To
-    ensure that this is the case, call TimeRange.make_valid()
+    Note that this value is not guaranteed to be after or equal to the starting value.
+    To ensure that this is the case, call TimeRange.make_valid()
 
     In most cases, operations should treat end as exclusive.
     """
 
     def __init__(
         self,
-        start: CrudeTimeStamp | TimeRange,
-        end: CrudeTimeStamp | None = None,
+        start: CrudeTimestamp | TimeRange,
+        end: CrudeTimestamp | None = None,
         *args: Any,
         **kwargs: Any,
     ):
@@ -53,11 +53,11 @@ class TimeRange(BaseModel):
             end = start.end
             start = start.start
         end = start if end is None else end
-        super().__init__(start=TimeStamp(start), end=TimeStamp(end))
+        super().__init__(start=Timestamp(start), end=Timestamp(end))
 
     @property
     def span(self) -> TimeSpan:
-        """:returns: the TimeSpan between the start and end TimeStamps of the
+        """:returns: the TimeSpan between the start and end Timestamps of the
         TimeRange.
         """
         return TimeSpan(self.end - self.start)
@@ -88,20 +88,20 @@ class TimeRange(BaseModel):
             start = bound.end
         return TimeRange(start, end)
 
-    def contains(self, value: TimeRange | CrudeTimeStamp) -> bool:
-        """Checks if the TimeRange contains the given TimeRange or TimeStamp. If
+    def contains(self, value: TimeRange | CrudeTimestamp) -> bool:
+        """Checks if the TimeRange contains the given TimeRange or Timestamp. If
         value is a TimeRange, it is considered contained if value's start is after or
         equal to the TimeRange start and value's end is before or equal to the TimeRange
         end. This means that two equal time ranges contain each other.
 
-        If the value is a TimeStamp, it is considered contained if value is after
+        If the value is a Timestamp, it is considered contained if value is after
         or equal to the TimeRange start and value is STRICTLY before the TimeRange end.
 
-        :param value: The TimeRange or TimeStamp to check.
+        :param value: The TimeRange or Timestamp to check.
         """
         if isinstance(value, TimeRange):
             return value.start.after_eq(self.start) and value.end.before_eq(self.end)
-        pv = TimeStamp(value)
+        pv = Timestamp(value)
         return pv.after_eq(self.start) and pv.before(self.end)
 
     @deprecate_positional("delta")
@@ -124,10 +124,9 @@ class TimeRange(BaseModel):
         return TimeSpan(int(end) - int(start)) >= TimeSpan(delta)
 
     def swap(self) -> TimeRange:
-        """:returns: A new TimeRange with the start and end values swapped. Note that
-        this may make the TimeRange invalid.
+        """:returns: A new TimeRange with the start and end values swapped, which may be
+        invalid.
         """
-        self.copy()
         return TimeRange(start=self.end, end=self.start)
 
     @override
@@ -157,17 +156,17 @@ class TimeRange(BaseModel):
         return hash((self.start, self.end))
 
     MAX: ClassVar[TimeRange]
-    """The maximum possible TimeRange, starting at TimeStamp.MIN and ending
-    a TimeStamp.MAX
+    """The maximum possible TimeRange, starting at Timestamp.MIN and ending
+    a Timestamp.MAX
     """
     MIN: ClassVar[TimeRange]
-    """The minimum possible TimeRange, starting at TimeStamp.MAX and ending at
-    TimeStamp.MIN. Note that this TimeRange is invalid.
+    """The minimum possible TimeRange, starting at Timestamp.MAX and ending at
+    Timestamp.MIN. Note that this TimeRange is invalid.
     """
     ZERO: ClassVar[TimeRange]
-    """A TimeRange starting and ending at the unix epoch in UTC (TimeStamp.ZERO)."""
+    """A TimeRange starting and ending at the unix epoch in UTC (Timestamp.ZERO)."""
 
 
-TimeRange.MAX = TimeRange(TimeStamp.MIN, TimeStamp.MAX)
-TimeRange.MIN = TimeRange(TimeStamp.MAX, TimeStamp.MIN)
+TimeRange.MAX = TimeRange(Timestamp.MIN, Timestamp.MAX)
+TimeRange.MIN = TimeRange(Timestamp.MAX, Timestamp.MIN)
 TimeRange.ZERO = TimeRange(0, 0)

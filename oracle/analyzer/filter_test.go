@@ -810,6 +810,33 @@ var _ = Describe("Filter definitions", func() {
 			Expect(start.Type.Name).To(Equal("int64"))
 		})
 
+		It("Should sort by a field of a union's generic base", func() {
+			table, diag := Analyze(`
+				import "schemas/x/filter"
+
+				Base struct<T> {
+					start T
+				}
+				A struct {
+					x int32
+				}
+				Span union on type extends Base<int64> {
+					a A
+				}
+				Thing struct {
+					key  uuid { @key }
+					span Span { @index sorted start }
+				}
+				Where filter Thing {
+					key
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			cursor, ok := table.MustGet("test.Cursor").Form.(resolution.StructForm)
+			Expect(ok).To(BeTrue())
+			Expect(lo.Must(cursor.Field("span_start")).Type.Name).To(Equal("int64"))
+		})
+
 		It("Should derive no order without sorted fields", func() {
 			table, diag := Analyze(`
 				import "schemas/x/filter"

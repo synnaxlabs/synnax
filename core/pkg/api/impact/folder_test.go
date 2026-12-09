@@ -31,7 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -53,11 +53,12 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer = MustOpenContext(svclayer.Open(ctx, node))
 		svc := MustSucceed(apiimpact.NewService(apiimpact.ServiceConfig{
-			RBAC:   layer.RBAC,
-			Impact: layer.Impact,
-			Tree:   layer.Tree,
+			RBAC:    layer.RBAC,
+			Impact:  layer.Impact,
+			Tree:    layer.Tree,
+			Channel: layer.Channel,
 		}))
 		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
 			Holders: layer.TaskHolders,
@@ -226,7 +227,16 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 			AuthedCtx(ctx, u),
 			apiimpact.PlanRequest{Change: deleteGroups(g.Key)},
 		))
-		deleteShown(ctx, g)
+		later := deleteShown(ctx, g)
+		MustSucceed(rbactestutil.Grant(
+			ctx,
+			db,
+			layer.RBAC,
+			layer.User,
+			u.Key,
+			[]access.Action{access.ActionRetrieve},
+			channel.ResourceID(later.Key()),
+		))
 		applied, err := apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
 			Change: deleteGroups(g.Key),
 			Token:  planned.Token,
@@ -234,36 +244,14 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 		Expect(applied).To(BeZero())
 		changed, ok := errors.AsType[impact.PlanChangedError](err)
 		Expect(ok).To(BeTrue())
-		Expect(changed.Plan.Hidden.Delete).To(BeEquivalentTo(1))
+		Expect(changed.Plan.Entries).To(ContainElement(impact.Entry{
+			Record: channel.ResourceID(later.Key()),
+			Effect: impact.EffectDelete,
+			Path:   new(g.Name + "." + later.Name),
+		}))
 		Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 		Expect(folderExists(ctx, g.Key)).To(BeTrue())
 	})
-
-	It("Should hide a tombstone whose path holds a folder the subject cannot retrieve",
-		func(ctx SpecContext) {
-			parent := createFolder(ctx)
-			g := group.Group{
-				Name:   UniqueChannelName(),
-				Scope:  resource.TypeChannel,
-				Parent: new(parent.ResourceID()),
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Group.NewWriter(tx).Create(ctx, &g)
-			})).To(Succeed())
-			dead := deleteShown(ctx, g)
-			u := createUser(
-				ctx,
-				[]access.Action{access.ActionRetrieve, access.ActionDelete},
-				g.ResourceID(),
-				channel.ResourceID(dead.Key()),
-			)
-			planned := MustSucceed(plan(
-				AuthedCtx(ctx, u),
-				apiimpact.PlanRequest{Change: deleteGroups(g.Key)},
-			))
-			Expect(planned.Entries).To(BeEmpty())
-			Expect(planned.Hidden.Delete).To(BeEquivalentTo(1))
-		})
 
 	DescribeTable(
 		"Should refuse a folder that the subject cannot retrieve",
@@ -290,7 +278,6 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 			ctx SpecContext,
 			change func(...group.Key) apiimpact.Change,
 			picks map[string]impact.Effect,
-			hidden *impact.Effect,
 		) {
 			g := createFolder(ctx)
 			u := createUser(
@@ -301,14 +288,12 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 			Expect(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
 				Change: change(g.Key),
 				Picks:  picks,
-				Hidden: hidden,
 			})).Error().To(MatchError(
 				ContainSubstring("a folder delete or ungroup takes no picks"),
 			))
 			Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
 				Change: change(g.Key),
 				Picks:  picks,
-				Hidden: hidden,
 			})).Error().To(MatchError(validate.ErrValidation))
 			Expect(folderExists(ctx, g.Key)).To(BeTrue())
 		},
@@ -316,20 +301,11 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 			"a pick on a delete",
 			deleteGroups,
 			map[string]impact.Effect{"channel:1": impact.EffectDelete},
-			nil,
 		),
-		Entry("a hidden pick on a delete", deleteGroups, nil, new(impact.EffectCancel)),
 		Entry(
 			"a pick on an ungroup",
 			ungroupGroups,
 			map[string]impact.Effect{"channel:1": impact.EffectDrop},
-			nil,
-		),
-		Entry(
-			"a hidden pick on an ungroup",
-			ungroupGroups,
-			nil,
-			new(impact.EffectCancel),
 		),
 	)
 

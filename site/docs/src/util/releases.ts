@@ -224,13 +224,20 @@ export class Releases {
   }
 
   /**
-   * Returns the newest stable release of a product on a train, such as `0.60`.
+   * Returns the newest release of a product on a train, such as `0.60`.
+   * @param channel - `stable` (default) or `next`, which includes candidates.
    * @throws {Error} if the API is unreachable or lists no such release.
    */
-  async onTrain(product: Product, train: string): Promise<string> {
-    const version = highest(await this.list(), product, "stable", train);
+  async onTrain(
+    product: Product,
+    train: string,
+    channel: Channel = "stable",
+  ): Promise<string> {
+    const version = highest(await this.list(), product, channel, train);
     if (version == null)
-      throw new Error(`GitHub lists no stable ${product} release on train ${train}`);
+      throw new Error(
+        `GitHub lists no ${channel} ${product} release on train ${train}`,
+      );
     return version;
   }
 

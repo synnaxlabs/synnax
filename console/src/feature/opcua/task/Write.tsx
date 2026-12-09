@@ -91,6 +91,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
 ) => {
+  if (config.device == null) throw new Error("Select a server for the task");
   const target = await Device.retrieveTarget(client, config.device);
   const before = deep.copy(target.bindings);
   try {

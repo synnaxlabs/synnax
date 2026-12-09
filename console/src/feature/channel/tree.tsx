@@ -24,7 +24,6 @@ import type { ReactElement } from "react";
 import { ContextMenu } from "@/feature/channel/ContextMenu";
 import { Open } from "@/feature/channel/open";
 import { Channel } from "@/platform/channel";
-import { ContextMenu as PlatformContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Group } from "@/platform/group";
 import { Tree } from "@/platform/tree";
@@ -65,7 +64,7 @@ const useRename = () => {
   const client = PSynnax.use();
   return (resource: Tree.Resource) => {
     const ch = client?.channels.watch(Number(resource.id.key)).getCached();
-    if (query.isLive(ch) && ch.builtIn) return;
+    if (query.isLive(ch) && ch.builtin) return;
     rename(resource);
   };
 };
@@ -76,7 +75,6 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
     <ContextMenu
       keys={props.selection.ids.map(({ key }) => Number(key))}
       onRename={(record) => rename(toResource(record))}
-      renameShortcut={PlatformContextMenu.RENAME_COMMAND}
       editMenuItems={<Group.CreateFromSelectionItem {...props} />}
     />
   );
@@ -99,7 +97,7 @@ const Content = ({ resource, icon: _, ...rest }: Tree.ContentProps) => {
         overflow="fade"
         className={CSS.BE("channel-tree-item", "name")}
         grow
-        disabled={kind?.builtIn === true}
+        disabled={kind?.builtin === true}
         onChange
         highlight={highlight}
       />
@@ -146,7 +144,7 @@ export const listTreeRoot = (client: Synnax): Tree.Source[] => [
   ),
   Tree.createSource(
     client.channels,
-    { where: { grouped: false, builtIn: { eq: false } } },
+    { where: { grouped: false, builtin: { eq: false } } },
     toResource,
   ),
 ];

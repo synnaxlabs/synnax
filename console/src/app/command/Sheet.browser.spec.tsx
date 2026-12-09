@@ -18,6 +18,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Command } from "@/app/command";
 import { Panel } from "@/app/panel";
+import { Settings } from "@/app/settings";
 import { Command as FeatureCommand } from "@/feature/command";
 import { focusResource, primePanel } from "@/platform/panel/testutil";
 import { Session } from "@/session";
@@ -229,7 +230,7 @@ describe("Command.Sheet", () => {
     const changeKeys = vi.fn();
     await renderSheet(
       undefined,
-      <Provide command="open_keyboard_settings" onRun={changeKeys} />,
+      <Provide command={Settings.OPEN_KEYBOARD_COMMAND} onRun={changeKeys} />,
     );
     toggleSheet();
     fireEvent.click(screen.getByText("Change keys"));

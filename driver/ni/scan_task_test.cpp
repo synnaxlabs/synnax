@@ -36,12 +36,12 @@
 #include "driver/ni/scan_task.h"
 #include "driver/ni/store.h"
 #include "driver/ni/syscfg/api.h"
+#include "driver/ni/testutil/testutil.h"
 #include "driver/outbox/testutil/testutil.h"
 
 namespace driver::ni {
 /// @brief it should parse scan task configuration with defaults and custom values.
 TEST(ScanTaskTest, testConfigParse) {
-    // Test default configuration
     x::json::json j = {{"disabled", false}};
     auto p = x::json::Parser(j);
     ScanTaskConfig cfg(p);
@@ -49,7 +49,6 @@ TEST(ScanTaskTest, testConfigParse) {
     EXPECT_FALSE(cfg.disabled);
     EXPECT_EQ(cfg.rate.hz(), common::DEFAULT_SCAN_RATE.hz());
 
-    // Test custom configuration
     x::json::json j2 = {{"disabled", true}, {"rate", 10.0}};
     auto p2 = x::json::Parser(j2);
     ScanTaskConfig cfg2(p2);
@@ -256,14 +255,12 @@ std::string unique_serial() {
     return x::uuid::create().to_string().substr(0, 8);
 }
 
-/// @brief returns a new rack on the Core.
 synnax::rack::Rack create_rack(synnax::Synnax &client) {
     synnax::rack::Rack rack{.name = "ni_scan_rack"};
     EXPECT_NIL(client.racks.create(rack));
     return rack;
 }
 
-/// @brief returns the scan task config.
 ScanTaskConfig scan_config(x::json::json j = {{"disabled", false}}) {
     auto p = x::json::Parser(std::move(j));
     return ScanTaskConfig(p);
@@ -498,8 +495,10 @@ TEST(ScannerTest, testMarksMissingDeviceDisconnected) {
 }
 
 /// @brief an NI-DAQmx API whose device reads fail while failing is true.
-class FlakyAPI final : public daqmx::MockAPI {
+class FlakyAPI final : public testutil::ErrorTextAPI {
 public:
+    FlakyAPI(): ErrorTextAPI("Device not found.") {}
+
     bool failing = false;
     /// @brief whether the device has the voltage port Dev1/ai0, which accepts RSE and
     /// Diff.
@@ -588,13 +587,6 @@ public:
     ) override {
         MockAPI::GetChanAttributeInt32(task, channel, attr, value);
         *value = DAQmx_Val_Diff;
-        return 0;
-    }
-
-    int32 GetExtendedErrorInfo(char errorString[], const uInt32 bufferSize) override {
-        const std::string message = "Device not found.";
-        if (errorString == nullptr) return static_cast<int32>(message.size() + 1);
-        std::strncpy(errorString, message.c_str(), bufferSize);
         return 0;
     }
 

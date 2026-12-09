@@ -17,6 +17,7 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
@@ -162,6 +163,29 @@ var _ = Describe("storage", func() {
 		Expect(fields).To(HaveKeyWithValue("error", syscall.EIO.Error()))
 	})
 
+	It("Should warn about a Gorp wait past GorpWaitWarning", func(ctx SpecContext) {
+		core, logs := observer.New(zapcore.WarnLevel)
+		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+			ZapLogger: zap.New(core),
+		}))
+		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+			Instrumentation: alamos.New("storage", alamos.WithLogger(logger)),
+			InMemory:        new(true),
+			GorpWaitWarning: 10 * time.Millisecond,
+		}))
+		first := l.Gorp.OpenTx()
+		opened := make(chan gorp.Tx, 1)
+		go func() { opened <- l.Gorp.OpenTx() }()
+		Consistently(opened, 300*time.Millisecond).ShouldNot(Receive())
+		Expect(first.Close()).To(Succeed())
+		var second gorp.Tx
+		Eventually(opened).Should(Receive(&second))
+		Expect(second.Close()).To(Succeed())
+		Expect(logs.FilterMessage(
+			"gorp transaction waited long for the write lock",
+		).Len()).To(Equal(1))
+	})
+
 	It("Should open the time-series engine on the pointer log when it is enabled", func(
 		ctx SpecContext,
 	) {
@@ -173,6 +197,7 @@ var _ = Describe("storage", func() {
 			TSFS:              tsFS,
 			Random:            rand.NewPCG(1, 2),
 			PointerLogEnabled: new(true),
+			LogFileSize:       8 << 20,
 		}))
 		StartRun(l.Run)()
 		Expect(tsFS.Exists(
@@ -210,6 +235,87 @@ var _ = Describe("storage", func() {
 			PointerLogEnabled: new(true),
 			LogFileSize:       1 << 20,
 		})).Error().To(MatchError(ContainSubstring("log file size 1048576")))
+	})
+
+	It("Should make each log file of the pointer log 8 times the log delete reserve "+
+		"of the config", func(ctx SpecContext) {
+		tsFS := xfs.NewMem()
+		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname:           "data",
+			Version:           "0.0.0",
+			KVFS:              vfs.NewMem(),
+			TSFS:              tsFS,
+			Random:            rand.NewPCG(1, 2),
+			PointerLogEnabled: new(true),
+			LogFileSize:       512 << 10,
+			LogDeleteReserve:  64 << 10,
+		}))
+		StartRun(l.Run)()
+		info := MustSucceed(tsFS.Stat(
+			path.Join("data", "cesium", "0000000000000001.log"),
+		))
+		Expect(info.Size()).To(Equal(int64(512 << 10)))
+	})
+
+	It("Should refuse a log delete reserve below the minimum of the pointer log",
+		func(ctx SpecContext) {
+			Expect(storage.OpenLayer(ctx, storage.LayerConfig{
+				Dirname:           "data",
+				Version:           "0.0.0",
+				KVFS:              vfs.NewMem(),
+				TSFS:              xfs.NewMem(),
+				PointerLogEnabled: new(true),
+				LogDeleteReserve:  32 << 10,
+			})).Error().To(MatchError(ContainSubstring("log delete reserve 32768")))
+		})
+
+	It("Should check the blocks of each data read of the pointer log when read checks "+
+		"are on", func(ctx SpecContext) {
+		tsFS := xfs.NewMem()
+		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname:           "data",
+			Version:           "0.0.0",
+			KVFS:              vfs.NewMem(),
+			TSFS:              tsFS,
+			Random:            rand.NewPCG(1, 2),
+			PointerLogEnabled: new(true),
+			LogFileSize:       8 << 20,
+			ReadsChecked:      new(true),
+		}))
+		StartRun(l.Run)
+		keys := []cesium.ChannelKey{1, 2}
+		Expect(l.TS.CreateChannel(
+			ctx,
+			cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
+		)).To(Succeed())
+		w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    1,
+			Start:    10 * telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(10, 11, 12),
+			telem.NewSeriesV[int64](1, 2, 3),
+		}), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
+		dir := path.Join("data", "cesium", "2")
+		var segs []string
+		for _, e := range MustSucceed(tsFS.List(dir)) {
+			if strings.HasSuffix(e.Name(), ".seg") {
+				segs = append(segs, e.Name())
+			}
+		}
+		Expect(segs).To(HaveLen(1))
+		f := MustSucceed(tsFS.Open(path.Join(dir, segs[0]), os.O_RDWR))
+		b := make([]byte, 1)
+		MustSucceed(f.ReadAt(b, 8))
+		b[0] ^= 1
+		MustSucceed(f.WriteAt(b, 8))
+		Expect(f.Close()).To(Succeed())
+		Expect(l.TS.Read(ctx, telem.TimeRangeMax, 2)).Error().
+			To(MatchError(ContainSubstring("of key 2 fails two reads")))
 	})
 
 	Describe("Run", func() {
@@ -412,6 +518,13 @@ var _ = Describe("storage", func() {
 					return cfg
 				},
 				"key-value engine",
+			),
+			Entry("Negative Gorp wait warning",
+				func(cfg storage.LayerConfig) storage.LayerConfig {
+					cfg.GorpWaitWarning = -time.Millisecond
+					return cfg
+				},
+				"gorp_wait_warning",
 			),
 			Entry("Invalid permissions",
 				func(cfg storage.LayerConfig) storage.LayerConfig {

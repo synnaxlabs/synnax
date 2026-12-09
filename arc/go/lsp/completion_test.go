@@ -788,6 +788,28 @@ var _ = Describe("Completion", func() {
 			).To(BeFalse(), "Should NOT suggest 'timeout' not matching prefix 'th'")
 		})
 
+		It(
+			"should suggest the parameters of a built-in func that a channel shares a "+
+				"name with",
+			func(ctx SpecContext) {
+				server = MustSucceed(lsp.New(lsp.Config{
+					NewRoot: func() *symbol.Symbol {
+						return NewRoot(StaticResolver{{
+							Name: "stable_for",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F64()),
+							ID:   44,
+						}})
+					},
+				}))
+				server.SetClient(&MockClient{})
+				OpenArcDocument(server, ctx, docURI, "stable_for()")
+				completions := Completion(server, ctx, docURI, 0, 11)
+				Expect(completions).ToNot(BeNil())
+				Expect(HasCompletion(completions.Items, "duration")).To(BeTrue())
+			},
+		)
+
 		It("should show type details for input parameters", func(ctx SpecContext) {
 			content := "myTask()"
 			OpenArcDocument(server, ctx, docURI, content)

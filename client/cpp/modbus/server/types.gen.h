@@ -28,7 +28,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/net/types.gen.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/time_span.h"
 #include "x/cpp/telem/types.gen.h"
 #include "x/cpp/uuid/uuid.h"
 

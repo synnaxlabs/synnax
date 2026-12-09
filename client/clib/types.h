@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 // Shared C types for the Synnax C-ABI library (synnax_clib): the error struct and
-// the opaque handles. Included by both synnax.h and framer/framer.h.
+// the opaque handles. Included by synnax.h, channel/channel.h, and framer/framer.h.
 
 #pragma once
 

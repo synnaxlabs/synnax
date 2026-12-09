@@ -1823,6 +1823,22 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 
 			It(
+				"Should end a hex escape before a hex digit in a string default",
+				func() {
+					source := `
+					@cpp output "out"
+
+					Config struct {
+						sep string = "\u0001F"
+					}
+				`
+					resp := MustGenerate(source, "config", loader, jsonPlugin)
+					ExpectContent(resp, "out/json.gen.h").
+						ToContain(`parser.field<std::string>("sep", "\x01""F")`)
+				},
+			)
+
+			It(
 				"Should wrap distinct numeric defaults in their constructors",
 				func() {
 					loader.Add("schemas/telem", `

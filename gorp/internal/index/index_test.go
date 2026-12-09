@@ -57,16 +57,28 @@ func (m singleValue) Stage(s *scope, key int, value string) {
 	m.Multi.Stage(s, key, []string{value})
 }
 
-var _ = Describe("Index", func() {
-	for name, newEngine := range map[string]func() engine{
-		"Lookup": func() engine { return index.NewLookup[*scope, int, string]() },
+// engines returns a constructor for each engine, keyed by engine name.
+func engines() map[string]func() engine {
+	return map[string]func() engine{
+		"Lookup": func() engine {
+			return index.NewLookup[*scope, int, string](index.DefaultRetained)
+		},
 		"Sorted": func() engine {
-			return index.NewSorted[*scope, int, string](cmp.Compare[int])
+			return index.NewSorted[*scope, int, string](
+				cmp.Compare[int],
+				index.DefaultRetained,
+			)
 		},
 		"Multi": func() engine {
-			return singleValue{index.NewMulti[*scope, int, string]()}
+			return singleValue{
+				index.NewMulti[*scope, int, string](index.DefaultRetained),
+			}
 		},
-	} {
+	}
+}
+
+var _ = Describe("Index", func() {
+	for name, newEngine := range engines() {
 		Describe(name, func() {
 			Describe("Bulk load", func() {
 				It("Should serve the loaded mappings", func() {
@@ -260,7 +272,10 @@ var _ = Describe("Index", func() {
 			return out
 		}
 		BeforeEach(func() {
-			s = index.NewSorted[*scope, int, int](cmp.Compare[int])
+			s = index.NewSorted[*scope, int, int](
+				cmp.Compare[int],
+				index.DefaultRetained,
+			)
 			insert, finish := s.Populate()
 			for _, k := range []int{5, 3, 1, 4, 2} {
 				insert(k, k*10)
@@ -348,7 +363,10 @@ var _ = Describe("Index", func() {
 		})
 
 		It("Should return nil when the load failed", func() {
-			failed := index.NewSorted[*scope, int, int](cmp.Compare[int])
+			failed := index.NewSorted[*scope, int, int](
+				cmp.Compare[int],
+				index.DefaultRetained,
+			)
 			insert, finish := failed.Populate()
 			insert(2, 20)
 			insert(1, 10)
@@ -358,7 +376,10 @@ var _ = Describe("Index", func() {
 		})
 
 		It("Should return nil for an empty index", func() {
-			empty := index.NewSorted[*scope, int, int](cmp.Compare[int])
+			empty := index.NewSorted[*scope, int, int](
+				cmp.Compare[int],
+				index.DefaultRetained,
+			)
 			_, finish := empty.Populate()
 			finish(nil)
 			Expect(empty.Walk(false, nil, 0, nil)).To(BeNil())
@@ -433,7 +454,10 @@ var _ = Describe("Index", func() {
 			})
 
 			It("Should return the load error", func() {
-				failed := index.NewSorted[*scope, int, int](cmp.Compare[int])
+				failed := index.NewSorted[*scope, int, int](
+					cmp.Compare[int],
+					index.DefaultRetained,
+				)
 				_, finish := failed.Populate()
 				finish(errLoad)
 				Expect(failed.Range(nil, nil, nil)).Error().To(MatchError(errLoad))

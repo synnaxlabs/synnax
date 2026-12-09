@@ -61,7 +61,7 @@ class Base(BaseModel):
 
     key: Key = Field(default_factory=uuid4)
     name: str = Field(min_length=1)
-    updated: telem.TimeStamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+    updated: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
     uses: list[resource.ID] | None = None
 
     @_override
@@ -139,7 +139,7 @@ class FileSecret(Base):
     """
 
     source: Literal["file"] = "file"
-    file_name: str
+    filename: str
     rack: rack_.Key = Field(gt=0, le=4294967295)
 
 

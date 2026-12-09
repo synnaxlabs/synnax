@@ -68,7 +68,7 @@ func (s *demandState) withdraw() bool {
 // tapper tracks the channels that readers demand to stream, and filters the frames that
 // the writers of this node write down to those channels for the relay's delta.
 type tapper struct {
-	// UnarySink is where we receive demands from.
+	// UnarySink receives the demands of readers.
 	confluence.UnarySink[demand]
 	confluence.AbstractUnarySource[Response]
 	writes confluence.Outlet[Response]
@@ -127,8 +127,7 @@ func (t *tapper) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	t.tap = &writeTap{writes: t.writes}
 	_, t.closeTap = t.startTap(sCtx, t.tap, "write_tap")
 	t.UnarySink.Flow(sCtx, append(opts,
-		// Order is very important here, we need to make sure the tapper deferral runs
-		// before we close the inlet to the delta.
+		// The tapper's deferral must run before the inlet to the delta closes.
 		confluence.WithClosables(t.Out),
 		confluence.Defer(t.close),
 	)...)

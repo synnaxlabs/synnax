@@ -51,6 +51,17 @@ const std::string CLOCK_TROUBLESHOOTING_URL = "https://docs.synnaxlabs.com/refer
                                               "enterprise/troubleshooting"
                                               "#clock-out-of-sync-with-the-core";
 
+/// @brief returns warning as a health when health is a success, and health otherwise.
+inline Health with_warning(const Health &health, const task::RackWarning &warning) {
+    if (health.variant != ::synnax::status::VARIANT_SUCCESS || warning.empty())
+        return health;
+    return Health{
+        .variant = ::synnax::status::VARIANT_WARNING,
+        .message = warning.message,
+        .description = warning.description,
+    };
+}
+
 /// @brief returns a warning when the clock skew in conn exceeds its threshold, and
 /// health otherwise. A health that is not a success takes precedence.
 inline Health
@@ -98,12 +109,14 @@ public:
     }
 };
 
-/// @brief returns the health that alert raised when health is a success, and health
-/// otherwise.
-inline Health with_alert(const Health &health, const std::shared_ptr<Alert> &alert) {
-    if (alert == nullptr || health.variant != ::synnax::status::VARIANT_SUCCESS)
-        return health;
-    return alert->get().value_or(health);
+/// @brief returns the health that the first raised alert of alerts raised when health
+/// is a success, and health otherwise.
+inline Health
+with_alerts(const Health &health, const std::vector<std::shared_ptr<Alert>> &alerts) {
+    if (health.variant != ::synnax::status::VARIANT_SUCCESS) return health;
+    for (const auto &alert: alerts)
+        if (auto raised = alert->get()) return *raised;
+    return health;
 }
 
 class Source final : public driver::pipeline::Base {
@@ -114,7 +127,7 @@ class Source final : public driver::pipeline::Base {
     x::loop::Timer loop;
     std::shared_ptr<task::Context> ctx;
     const Health health;
-    std::shared_ptr<Alert> alert;
+    std::vector<std::shared_ptr<Alert>> alerts;
 
 public:
     Source(
@@ -122,7 +135,7 @@ public:
         synnax::task::Task task,
         const std::shared_ptr<task::Context> &ctx,
         Health health,
-        std::shared_ptr<Alert> alert
+        std::vector<std::shared_ptr<Alert>> alerts
     ):
         Base(
             x::breaker::Config{
@@ -139,7 +152,7 @@ public:
         loop(x::loop::Timer(EMISSION_RATE)),
         ctx(ctx),
         health(std::move(health)),
-        alert(std::move(alert)) {}
+        alerts(std::move(alerts)) {}
 
     /// @brief writes the started status, then starts the heartbeat. The status is in
     /// place when this returns, so a status that the last run left is never kept.
@@ -155,7 +168,10 @@ public:
         while (breaker.running()) {
             this->loop.wait(breaker);
             const auto health = with_clock_skew(
-                with_alert(this->health, this->alert),
+                with_warning(
+                    with_alerts(this->health, this->alerts),
+                    this->ctx->rack_warning()
+                ),
                 this->ctx->client->connectivity->state()
             );
             synnax::rack::Status status{
@@ -243,9 +259,9 @@ public:
         const synnax::task::Task &task,
         const std::shared_ptr<task::Context> &ctx,
         Health health = {},
-        std::shared_ptr<Alert> alert = nullptr
+        std::vector<std::shared_ptr<Alert>> alerts = {}
     ):
-        pipe(rack, task, ctx, std::move(health), std::move(alert)) {
+        pipe(rack, task, ctx, std::move(health), std::move(alerts)) {
         this->pipe.start();
     }
 
@@ -260,7 +276,7 @@ public:
         const std::shared_ptr<task::Context> &ctx,
         const synnax::task::Task &task,
         Health health = {},
-        std::shared_ptr<Alert> alert = nullptr
+        std::vector<std::shared_ptr<Alert>> alerts = {}
     ) {
         auto rack_key = task.rack;
         auto [rack, rack_err] = ctx->client->racks.retrieve(rack_key);
@@ -280,7 +296,7 @@ public:
             task,
             ctx,
             std::move(health),
-            std::move(alert)
+            std::move(alerts)
         );
     }
 };
@@ -288,11 +304,15 @@ public:
 struct Factory final : task::Factory {
     /// @brief what the heartbeat of each configured task reports.
     const Health health;
-    /// @brief a health that the heartbeat reports over a health that is a success.
-    const std::shared_ptr<Alert> alert;
+    /// @brief the healths that the heartbeat reports over a health that is a success,
+    /// the first raised one first.
+    const std::vector<std::shared_ptr<Alert>> alerts;
 
-    explicit Factory(Health health = {}, std::shared_ptr<Alert> alert = nullptr):
-        health(std::move(health)), alert(std::move(alert)) {}
+    explicit Factory(
+        Health health = {},
+        std::vector<std::shared_ptr<Alert>> alerts = {}
+    ):
+        health(std::move(health)), alerts(std::move(alerts)) {}
 
     std::pair<std::unique_ptr<task::Task>, bool> configure_task(
         const std::shared_ptr<task::Context> &ctx,
@@ -301,7 +321,7 @@ struct Factory final : task::Factory {
         x::breaker::Breaker &cancel
     ) override {
         if (task.type == TASK_TYPE)
-            return {Task::configure(ctx, task, this->health, this->alert), true};
+            return {Task::configure(ctx, task, this->health, this->alerts), true};
         return {nullptr, false};
     }
 

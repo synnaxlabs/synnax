@@ -144,11 +144,12 @@ export class Client extends query.Retriever<
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
         fetch: async (req) => await this.fetchThrough(req),
-        // A certificate whose uses the client does not hold fetches the query again.
-        matches: (certificate, req) =>
-          req.includeUses === true && !uses.has(certificate.key)
-            ? null
-            : matches(LINES, certificate, req.where),
+        // A matching certificate whose uses the client does not hold fetches the query
+        // again.
+        matches: (certificate, req) => {
+          if (!matches(LINES, certificate, req.where)) return false;
+          return req.includeUses === true && !uses.has(certificate.key) ? null : true;
+        },
         serverComputed: (req) => serverComputed(LINES, req.where),
       },
       compose: (certificate, q) =>

@@ -13,6 +13,7 @@ package symbol
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
 	"github.com/synnaxlabs/gorp"
@@ -122,6 +123,17 @@ func newIndexes() indexes {
 						e.Data.States[i3].Variant = v4
 					}
 				}
+			},
+			Drop: func(e *Symbol, t enumeration.Key) {
+				e.Data.States = slices.DeleteFunc(e.Data.States, func(v10 State) bool {
+					switch v11 := v10.Variant.(type) {
+					case EnumerationState:
+						if v11.Enumeration != nil && *v11.Enumeration == t {
+							return true
+						}
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,

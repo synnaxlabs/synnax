@@ -118,6 +118,15 @@ const EDITABLE_PROPS: ReactFlowProps = {
   connectionRadius: 30,
 };
 
+const KEY_CODES: Record<BaseViewport.Modifier, string[]> = {
+  Shift: ["Shift"],
+  Alt: ["Alt"],
+  Mod: ["Meta", "Control"],
+};
+
+// The key that pans a diagram that no one can edit, in each mode.
+const NOT_EDITABLE_PAN_MODIFIER: BaseViewport.Modifier = "Shift";
+
 // The canvas stays navigable outside edit mode: Shift+drag pans, scroll and pinch zoom,
 // and selection is fully off so Shift can never start a rubber-band box.
 const NOT_EDITABLE_PROPS: ReactFlowProps = {
@@ -126,7 +135,7 @@ const NOT_EDITABLE_PROPS: ReactFlowProps = {
   nodesConnectable: false,
   elementsSelectable: false,
   panOnDrag: false,
-  panActivationKeyCode: "Shift",
+  panActivationKeyCode: KEY_CODES[NOT_EDITABLE_PAN_MODIFIER],
   selectionOnDrag: false,
   selectionKeyCode: null,
   panOnScroll: false,
@@ -143,25 +152,96 @@ const PRO_OPTIONS: ProOptions = {
   hideAttribution: true,
 };
 
+const MULTI_SELECT_MODIFIER: BaseViewport.Modifier = "Shift";
+
 /**
  * The keys that turn a click into a toggle of that element in the selection. Command
  * (Control) is not one of these keys: held during a drag, it inverts snapping.
  */
-export const MULTI_SELECT_KEYS: string[] = ["Shift"];
+export const MULTI_SELECT_KEYS: string[] = KEY_CODES[MULTI_SELECT_MODIFIER];
 
-const KEY_CODES: Record<BaseViewport.Modifier, string[]> = {
-  Shift: ["Shift"],
-  Alt: ["Alt"],
-  Mod: ["Meta", "Control"],
-};
+// React Flow starts a mode with a key held when a gesture of the mode holds one, and
+// then ignores the other gestures of the mode.
+const modifierOf = (
+  gestures: BaseViewport.Gesture[],
+): BaseViewport.Modifier | undefined =>
+  gestures.find((g) => g.modifier != null)?.modifier;
 
 /**
  * @returns the React Flow key code of the first gesture of a mode that holds a key, or
  * null when a plain drag starts the mode.
  */
 const keyCodeOf = (gestures: BaseViewport.Gesture[]): string[] | null => {
-  const modifier = gestures.find((g) => g.modifier != null)?.modifier;
+  const modifier = modifierOf(gestures);
   return modifier == null ? null : KEY_CODES[modifier];
+};
+
+export interface DescribeGesturesParams {
+  gestures: BaseViewport.Gestures;
+  /** Whether a person can edit the diagram now. */
+  editable: boolean;
+}
+
+const ZOOM_DESCRIPTION: BaseViewport.GestureDescription = {
+  key: "zoom",
+  name: "Zoom",
+  bindings: [BaseViewport.scrollBindingOf()],
+};
+
+const LEFT: BaseViewport.Gesture = { button: "left" };
+const MIDDLE: BaseViewport.Gesture = { button: "middle" };
+
+/**
+ * @returns the mouse gestures of a diagram with the gestures, as a person reads them.
+ */
+export const describeGestures = ({
+  gestures,
+  editable,
+}: DescribeGesturesParams): BaseViewport.GestureDescription[] => {
+  const fit: BaseViewport.GestureDescription = {
+    key: "fit",
+    name: "Fit to view",
+    bindings: gestures.zoomReset.map(BaseViewport.bindingOf),
+  };
+  // A diagram that no one can edit selects nothing.
+  if (!editable)
+    return [
+      {
+        key: "pan",
+        name: "Pan",
+        bindings: [
+          BaseViewport.dragBindingOf({ ...LEFT, modifier: NOT_EDITABLE_PAN_MODIFIER }),
+        ],
+      },
+      ZOOM_DESCRIPTION,
+      fit,
+    ];
+  const panModifier = modifierOf(gestures.pan);
+  return [
+    {
+      key: "select",
+      name: "Select an area",
+      bindings: [
+        BaseViewport.dragBindingOf({ ...LEFT, modifier: modifierOf(gestures.select) }),
+      ],
+    },
+    {
+      key: "multi",
+      name: "Add to or remove from the selection",
+      bindings: [BaseViewport.bindingOf({ ...LEFT, modifier: MULTI_SELECT_MODIFIER })],
+    },
+    {
+      key: "pan",
+      name: "Pan",
+      // React Flow pans on a left or a middle drag when no key starts a pan.
+      bindings:
+        panModifier == null
+          ? [BaseViewport.dragBindingOf(LEFT), BaseViewport.dragBindingOf(MIDDLE)]
+          : [BaseViewport.dragBindingOf({ ...LEFT, modifier: panModifier })],
+    },
+    ZOOM_DESCRIPTION,
+    fit,
+  ];
 };
 
 export type ClipboardHandler = (
@@ -173,7 +253,7 @@ export type ClipboardHandler = (
 export interface DiagramProps
   extends
     Omit<ComponentPropsWithRef<"div">, "onError" | "onCopy" | "onCut" | "onPaste">,
-    Pick<z.infer<typeof diagram.Diagram.stateZ>, "visible" | "autoRenderInterval">,
+    Pick<z.infer<typeof diagram.Diagram.stateZ>, "visible">,
     Aether.ComponentProps,
     Pick<
       ReactFlowProps,
@@ -247,6 +327,8 @@ export interface DiagramProps
 const FIT_VIEW_DEBOUNCE = TimeSpan.milliseconds(50);
 
 const ZOOMS = record.keys(ZOOM_COMMANDS);
+// A held key steps these zooms again on each repeat, as a held arrow key scrolls.
+const STEPPED_ZOOMS = new Set<View.ZoomCommand>(["in", "out"]);
 
 const NOOP = (): void => {};
 
@@ -345,7 +427,6 @@ export const create = ({
     snapToGrid = false,
     viewportMode,
     onViewportModeChange,
-    autoRenderInterval,
     onDoubleClick,
     onCopy,
     onCut,
@@ -370,13 +451,9 @@ export const create = ({
         region: box.ZERO,
         zoom: viewport.zoom,
         visible,
-        autoRenderInterval,
       },
     });
-    useEffect(
-      () => setState((prev) => ({ ...prev, visible, autoRenderInterval })),
-      [visible, autoRenderInterval],
-    );
+    useEffect(() => setState((prev) => ({ ...prev, visible })), [visible]);
 
     const fitView = View.useFit();
     const debouncedFitView = useDebouncedCallback(
@@ -667,6 +744,7 @@ export const create = ({
                 key={command}
                 command={ZOOM_COMMANDS[command]}
                 onRun={() => applyZoom(command)}
+                repeat={STEPPED_ZOOMS.has(command)}
               />
             ))}
             {editable && (

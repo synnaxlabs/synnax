@@ -11,7 +11,7 @@
 
 from __future__ import annotations
 
-from typing import TypeAlias, TypedDict, override as _override
+from typing import Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -20,7 +20,24 @@ from synnax import rack as rack_, status as status_
 from synnax.resource import ID
 from x import filter, net
 
+ORDER_FIELD_NAME: Literal["name"] = "name"
+
+
+OrderField = Literal["name"]
+
 Key: TypeAlias = UUID
+
+
+class Order(BaseModel):
+    """Is a sort of sockets.
+
+    Attributes:
+        field: Is the field to sort by. Records with equal values sort in storage order.
+        descending: Sorts from the greatest value to the least.
+    """
+
+    field: OrderField
+    descending: bool = False
 
 
 class StatusDetails(BaseModel):
@@ -78,9 +95,11 @@ class Cursor(BaseModel):
 
     Attributes:
         key: Is the key of the socket at the position.
+        name: Is the name of the socket at the position, when the order sorts by it.
     """
 
     key: Key
+    name: str | None = None
 
 
 Status: TypeAlias = status_.Status[StatusDetails]
@@ -92,6 +111,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the sockets to retrieve. An absent where selects all of them.
         search_term: Keeps the sockets that match the term, closest match first.
+        order: Sorts the sockets. An absent order returns them in no set order.
         after: Starts the sockets strictly past this position in their order.
         limit: Is the most sockets to return.
         include_status: Includes the status of each record.
@@ -101,6 +121,7 @@ class RetrieveRequest(BaseModel):
 
     where: Where | None = None
     search_term: str = ""
+    order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
     include_status: bool = False

@@ -47,7 +47,7 @@ describe("zod.parse", () => {
     });
 
     it("should not throw on the success path", () => {
-      expect(() => zod.parse(z.string(), "hello")).not.toThrow();
+      expect(zod.parse(z.string(), "hello")).toBe("hello");
     });
   });
 

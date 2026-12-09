@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -29,13 +30,11 @@
 
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
-#include "client/cpp/device/device.h"
-#include "client/cpp/device/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/rack/types.gen.h"
 #include "client/cpp/resource/id.h"
 #include "client/cpp/status/status.h"
-#include "client/cpp/tcp/types.gen.h"
+#include "client/cpp/tcp/server/types.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/defer/defer.h"
@@ -49,6 +48,7 @@
 #include "driver/bus/receiver.h"
 #include "driver/bus/sender.h"
 #include "driver/bus/tasks.h"
+#include "driver/bus/testutil/testutil.h"
 #include "driver/common/common.h"
 #include "driver/common/read_task.h"
 #include "driver/common/write_task.h"
@@ -62,34 +62,7 @@
 
 namespace driver::tcp {
 namespace {
-/// @returns a channel of dt with key that index indexes.
-synnax::channel::Channel channel(
-    const synnax::channel::Key key,
-    const x::telem::DataType &dt,
-    const synnax::channel::Key index
-) {
-    synnax::channel::Channel ch;
-    ch.key = key;
-    ch.data_type = dt;
-    ch.index = index;
-    ch.is_index = dt == x::telem::TIMESTAMP_T;
-    ch.is_virtual = index == 0 && !ch.is_index;
-    return ch;
-}
-
-/// @returns an ICD of lines such as "T,12.5" whose message has the text field v.
-synnax::icd::ICD lines(const synnax::icd::DelimitedTextField &v) {
-    synnax::icd::Message m;
-    m.key = x::uuid::create();
-    m.name = "reading";
-    m.payload = synnax::icd::TextPayload{.prefix = "T", .fields = {v}};
-    synnax::icd::ICD ic;
-    ic.key = x::uuid::create();
-    ic.name = "sensor";
-    ic.framing = synnax::icd::DelimitedFraming{};
-    ic.messages = {m};
-    return ic;
-}
+using bus::testutil::channel;
 
 /// @brief Server is a TCP server on the loopback interface that plays the device.
 struct Server {
@@ -118,8 +91,11 @@ struct Server {
     }
 };
 
-/// @brief a status set transport that echoes each write, and holds each write of a
-/// device status after the first until release.
+/// @brief the key of the TCP server in the TCP task specs.
+const synnax::tcp::server::Key SERVER_KEY = x::uuid::create();
+
+/// @brief a status set transport that echoes each write, and holds each write of the
+/// status of the TCP server after the first until release.
 class HeldDeviceStatuses final : public synnax::status::SetClient {
     std::mutex mu;
     std::condition_variable cv;
@@ -136,7 +112,7 @@ public:
             req.statuses(0).owner()
         );
         if (err) return {{}, err};
-        if (owner == synnax::device::resource_id("device") &&
+        if (owner == synnax::tcp::server::resource_id(SERVER_KEY) &&
             this->device_writes++ > 0) {
             std::unique_lock lock(this->mu);
             this->cv.wait(lock, [this] { return this->released; });
@@ -158,26 +134,18 @@ public:
 /// @brief the rack of the Driver in the TCP task specs.
 constexpr synnax::rack::Key RACK = 1;
 
-/// @brief a device read transport that answers each read with the device of the
-/// server, on RACK.
-class KnownDevice final : public synnax::device::RetrieveClient {
-public:
-    void use(std::shared_ptr<freighter::Middleware>) override {}
+/// @brief returns the lookup that finds the TCP server on RACK.
+task::StatusOwnerLookup known_server() {
+    return [](const std::vector<std::string> &keys) {
+        std::unordered_map<std::string, task::StatusOwner> found;
+        for (const auto &key: keys)
+            if (key == SERVER_KEY.to_string())
+                found[key] = task::StatusOwner{.name = "server", .rack = RACK};
+        return std::pair{found, x::errors::NIL};
+    };
+}
 
-    std::pair<::api::device::pb::RetrieveResponse, x::errors::Error>
-    send(const std::string &, grpc::device::RetrieveRequest &) override {
-        return synnax::device::RetrieveResponse{
-            .devices = {synnax::device::Device{
-                .key = "device",
-                .rack = RACK,
-                .name = "device"
-            }},
-        }
-            .to_proto();
-    }
-};
-
-/// @brief TCPTasks runs TCP tasks against a server that plays the device.
+/// @brief TCPTasks runs TCP tasks against a server that plays the TCP server.
 class TCPTasks : public ::testing::Test {
 protected:
     x::breaker::Breaker cancel;
@@ -197,9 +165,9 @@ protected:
         if (this->writer != nullptr) this->writer->stop("", false);
     }
 
-    /// @returns the device on the server.
+    /// @returns the TCP server that the server plays.
     [[nodiscard]] Device device() const {
-        Device dev{.key = "device", .name = "device"};
+        Device dev{.key = SERVER_KEY.to_string(), .name = "server", .rack = RACK};
         dev.props.host = "127.0.0.1";
         dev.props.port = this->server.acceptor.local_endpoint().port();
         return dev;
@@ -219,21 +187,15 @@ protected:
     /// fixture when null.
     void create_read(std::shared_ptr<task::Context> ctx = nullptr) {
         if (ctx == nullptr) ctx = this->ctx;
-        synnax::icd::DelimitedTextField v;
-        v.key = x::uuid::create();
-        v.name = "v";
-        v.position = 1;
-        const auto ic = lines(v);
+        const auto v = bus::testutil::text_field("v", 1);
+        const auto ic = bus::testutil::text_icd(v, {.prefix = "T"});
         const std::map<synnax::channel::Key, synnax::channel::Channel> channels{
             {1, channel(1, x::telem::TIMESTAMP_T, 1)},
             {2, channel(2, x::telem::FLOAT64_T, 1)},
         };
         auto receiver = ASSERT_NIL_P(
             bus::Receiver::create(
-                {{.icd = ic.key,
-                  .messages =
-                      {{.message = ic.messages[0].key,
-                        .bindings = {{.field = v.key, .channel = 2}}}}}},
+                {bus::testutil::read_entry(ic, v, 2)},
                 {ic},
                 channels,
                 {},
@@ -248,8 +210,8 @@ protected:
             ctx,
             common::unlimited_retry_config(t.name),
             std::make_unique<bus::Source>(
-                this->acquire(bus::report_status(ctx, this->device())),
-                ASSERT_NIL_P(this->claims.claim("device", t)),
+                this->acquire(report_status(ctx, this->device())),
+                ASSERT_NIL_P(this->claims.claim(this->device().key, t)),
                 std::move(receiver),
                 std::vector{channels.at(2)},
                 true
@@ -303,12 +265,9 @@ TEST_F(TCPTasks, ReadsWhileDeviceStatusWriteBlocks) {
         std::make_shared<task::StatusCache>(statuses),
         std::make_shared<task::DeviceStatusCache>(
             statuses,
-            std::make_shared<const synnax::device::Client>(
-                nullptr,
-                std::make_unique<KnownDevice>(),
-                nullptr,
-                nullptr
-            ),
+            std::unordered_map<std::string, task::StatusOwnerLookup>{
+                {synnax::tcp::server::TYPE_RESOURCE_ID.type, known_server()},
+            },
             RACK
         ),
         std::pair{::driver::outbox::testutil::open(statuses), x::errors::NIL}
@@ -362,24 +321,11 @@ TEST_F(TCPTasks, ReadsWhileDeviceStatusWriteBlocks) {
 
 /// @brief it should send the message of a command to the server.
 TEST_F(TCPTasks, SendsCommandedMessage) {
-    synnax::icd::DelimitedTextField v;
-    v.key = x::uuid::create();
-    v.name = "v";
-    synnax::icd::Message m;
-    m.key = x::uuid::create();
-    m.name = "setpoint";
-    m.payload = synnax::icd::TextPayload{.fields = {v}};
-    synnax::icd::ICD ic;
-    ic.key = x::uuid::create();
-    ic.name = "valve";
-    ic.framing = synnax::icd::DelimitedFraming{};
-    ic.messages = {m};
-    synnax::icd::ChannelWriteBinding b;
-    b.field = v.key;
-    b.channel = 2;
+    const auto v = bus::testutil::text_field("v");
+    const auto ic = bus::testutil::text_icd(v, {.icd = "valve", .message = "setpoint"});
     auto sender = ASSERT_NIL_P(
         bus::Sender::create(
-            {{.icd = ic.key, .message = {.message = m.key, .bindings = {b}}}},
+            {bus::testutil::write_target(ic, v, 2)},
             {ic},
             {{2, channel(2, x::telem::FLOAT64_T, 0)}},
             {},

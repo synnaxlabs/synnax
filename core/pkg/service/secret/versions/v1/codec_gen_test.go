@@ -47,7 +47,7 @@ var _ = Describe("Codec", func() {
 			Entry("stored variant", v1.Secret{Variant: v1.StoredSecret{Base: fullyPopulatedBase, Value: []byte{1, 2, 3}}}),
 			Entry("file variant", v1.Secret{Variant: v1.FileSecret{
 				Base:     fullyPopulatedBase,
-				FileName: "test_1",
+				Filename: "test_1",
 				Rack:     rack.Key(3),
 			}}),
 		)
@@ -83,7 +83,7 @@ func FuzzDecodeSecret(f *testing.F) {
 	{
 		seed := v1.Secret{Variant: v1.FileSecret{
 			Base:     fullyPopulatedBase,
-			FileName: "test_1",
+			Filename: "test_1",
 			Rack:     rack.Key(3),
 		}}
 		w := orc.NewWriter(0)

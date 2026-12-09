@@ -9,44 +9,30 @@
 
 import { opcua, status } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Form } from "@synnaxlabs/lyra/form";
-import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
 import { Device } from "@/platform/device";
-import { renderWithDeviceForm } from "@/platform/device/testutil";
+import { renderSelectInForm, renderWithDeviceForm } from "@/platform/device/testutil";
 import { findDialogTrigger } from "@/testutil";
 
-const path = deep.path<{ rack: number }>();
-
 const client = createTestClient();
-
-const RackProbe = (): ReactElement => {
-  const value = Form.useFieldValue(path.rack, { optional: true });
-  return <div>{`rack:${value ?? "none"}`}</div>;
-};
-RackProbe.displayName = "RackProbe";
 
 const renderSelect = async (
   onConfigure: (key: string) => void,
   variant?: Device.SelectProps["variant"],
 ) =>
-  await renderWithDeviceForm(
-    <>
-      <Device.Select
-        make={OPCUA.Device.MAKE}
-        icon={OPCUA.Device.NETWORK.icon}
-        onConfigure={onConfigure}
-        variant={variant}
-        source={OPCUA.Server.TYPED_SOURCE}
-      />
-      <RackProbe />
-    </>,
-    { deviceKey: "", client },
+  await renderSelectInForm(
+    {
+      make: OPCUA.Device.MAKE,
+      icon: OPCUA.Device.NETWORK.icon,
+      onConfigure,
+      variant,
+      source: OPCUA.Server.TYPED_SOURCE,
+    },
+    { client },
   );
 
 // Other specs share the Core, so the first page of the list can leave the server out.

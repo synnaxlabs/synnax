@@ -104,7 +104,7 @@ Python does not create channels. Create them first.
 import synnax as sy
 from synnax import modbus
 
-dev = client.devices.retrieve(name="Pump skid PLC")
+dev = client.modbus.servers.retrieve(name="Pump skid PLC")
 time = client.channels.create(
     name="plc_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -139,9 +139,7 @@ TypeScript does not create channels. Create them first.
 ```typescript
 import { modbus } from "@synnaxlabs/client";
 
-const [dev] = await client.devices.retrieve({
-  where: { name: { eq: "Pump skid PLC" } },
-});
+const dev = await client.modbus.servers.retrieve({ name: "Pump skid PLC" });
 const time = await client.channels.create({
   name: "plc_time",
   isIndex: true,
@@ -344,10 +342,11 @@ and the addresses of the request. Check the address map of the device. Some devi
 count addresses from 1, so try the address minus 1. If the server does not have the
 addresses between two channels, set **Max gap** of the server to `0`.
 
-### "unsupported data type: ..."
+### "must be a numeric data type, not ..."
 
-The Driver does not support the data type of the channel. Select a data type from the
-[channel reference](#channel-reference).
+A holding register or input register channel reads only numeric data types. Select a
+data type from the [channel reference](#channel-reference). To read text, use a holding
+register string or input register string channel.
 
 ### The values are wrong
 

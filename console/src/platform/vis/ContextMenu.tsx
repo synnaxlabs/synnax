@@ -28,8 +28,6 @@ export interface ContextMenuProps<K extends string, R extends record.KeyedNamed<
   primaryMenuItems?: ReactNode;
   /** Edits the name of the visualization. Without it, Rename is absent. */
   onRename?: (record: R) => void;
-  /** The command whose keys Rename shows on this surface. Rename binds nothing. */
-  renameShortcut?: string;
   /** Items the surface adds after Rename, such as Group selection in a tree. */
   editMenuItems?: ReactNode;
   /** Items the surface adds among the copy and export items. */
@@ -70,7 +68,6 @@ export const createContextMenu = <K extends string, R extends record.KeyedNamed<
     keys,
     primaryMenuItems,
     onRename,
-    renameShortcut,
     editMenuItems,
     extraMenuItems,
   }: ContextMenuProps<K, R>): ReactElement => {
@@ -78,6 +75,7 @@ export const createContextMenu = <K extends string, R extends record.KeyedNamed<
     const ids = resourceID(keys);
     const canUpdate = Access.useUpdateGranted(ids);
     const canDelete = Access.useDeleteGranted(ids);
+    const { rename } = Tree.useMenuCommands();
     const dispatch = Session.useDispatch();
     const handleLink = Core.useCopyLinkToClipboard();
     const handleExport = Export.useResource();
@@ -104,10 +102,7 @@ export const createContextMenu = <K extends string, R extends record.KeyedNamed<
         {canUpdate && (
           <>
             {single != null && onRename != null && (
-              <Base.RenameItem
-                onClick={() => onRename(single)}
-                shortcut={renameShortcut}
-              />
+              <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
             )}
             {editMenuItems}
           </>

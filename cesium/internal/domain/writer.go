@@ -107,10 +107,10 @@ func (w WriterConfig) Override(other WriterConfig) WriterConfig {
 	return w
 }
 
-// Writer is used to write a telemetry domain to the DB. A Writer is opened using
-// DB.OpenWriter and a provided WriterConfig, which defines the starting bound of the
-// domain. If no other domain overlaps with the starting bound, the caller can write
-// telemetry data the Writer using an io.TypedWriter interface.
+// Writer writes a telemetry domain to the DB. DB.OpenWriter opens a Writer with a
+// WriterConfig, which sets the starting bound of the domain. If no other domain
+// overlaps the starting bound, the caller writes telemetry to the Writer through
+// io.Writer.
 //
 // Once the caller is done writing telemetry data, they must call Commit and provide the
 // ending bound of the domain. If the ending bound of the domain overlaps with any other
@@ -296,7 +296,7 @@ func (w *Writer) Write(p []byte) (int, error) {
 // than the previous commit, Commit will return an error. If the domain formed by the
 // WriterConfig.Start and the provided timestamp overlaps with any other domains within
 // the DB, Commit will return an ErrWriteConflict. If
-// WriterCommit.AutoIndexPersistInterval is greater than 0, then the changes committed
+// WriterConfig.AutoIndexPersistInterval is greater than 0, then the changes committed
 // would only be persisted to disk after the set interval.
 //
 // When g is not nil, the commit is in g: readers see the domain as it was before the

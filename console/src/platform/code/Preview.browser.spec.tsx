@@ -13,7 +13,7 @@ import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Code } from "@/platform/code";
-import { renderWithConsole } from "@/testutil";
+import { MONACO_TIMEOUT, renderWithConsole } from "@/testutil";
 
 const CODE = Array.from({ length: 30 }, (_, i) => `x${i} := ${i}`).join("\n");
 
@@ -37,12 +37,12 @@ const renderWithMonaco = async (box: ReactElement) => {
   const result = await renderWithConsole(box);
   await waitFor(
     () => expect(result.container.querySelector("pre span")).not.toBeNull(),
-    { timeout: 10_000 },
+    { timeout: MONACO_TIMEOUT },
   );
   return result;
 };
 
-describe("Code.Preview", () => {
+describe("Code.Preview", { timeout: MONACO_TIMEOUT }, () => {
   it("should show the line count when the height of its box cuts the code", async () => {
     const { findByText } = await renderWithMonaco(<Box height="10rem" />);
     expect(await findByText("30 lines")).toBeTruthy();

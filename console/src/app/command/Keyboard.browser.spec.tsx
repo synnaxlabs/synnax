@@ -176,7 +176,7 @@ describe("Command.Keyboard", () => {
       init: { key: "F", code: "KeyF", shiftKey: true, altKey: true },
     },
     { command: "Filter files", init: { key: "f", code: "KeyF", ctrlKey: true } },
-    { command: "Zoom in on the drawing", init: { key: "=", code: "Equal" } },
+    { command: "Zoom in", init: { key: "=", code: "Equal", ctrlKey: true } },
     { command: "Group selection", init: { key: "g", code: "KeyG", ctrlKey: true } },
   ])(
     "should ask before Close dialog takes the key of $command, which runs in a dialog",

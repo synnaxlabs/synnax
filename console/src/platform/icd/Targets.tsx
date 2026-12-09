@@ -15,23 +15,16 @@ import { Status } from "@synnaxlabs/lyra/status";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
 import { deep, id, payload, TimeSpan, unique } from "@synnaxlabs/x";
-import {
-  type Dispatch,
-  type ReactElement,
-  type RefObject,
-  type SetStateAction,
-  useRef,
-  useState,
-} from "react";
+import { type ReactElement, type RefObject, useRef, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
 import { CycleField } from "@/platform/icd/CycleField";
 import {
   AddField,
+  MessageError,
   MessageFrame,
   MessageMark,
-  MessageWarning,
 } from "@/platform/icd/Details";
 import {
   formatOf,
@@ -172,7 +165,8 @@ const TargetDetails = ({ target: key, onAddField, made }: TargetDetailsProps) =>
             formats={payload.FORMATS}
             preview={isPreview}
           />
-          <MessageWarning message={message} written />
+          <MessageError message={message} written />
+          <Write.ChannelError path={path.message.bindings} message={message} />
           <CycleField
             path={path.period}
             label="Period"
@@ -218,30 +212,19 @@ export interface TargetsProps {
 interface PanesProps extends TargetsProps {
   /** The escaped name of the device, which starts the names of new channels. */
   prefix: string;
-  /** The key of each selected tree item. */
-  selected: string[];
-  onSelect: Dispatch<SetStateAction<string[]>>;
-  expanded: string[];
-  onExpand: Dispatch<SetStateAction<string[]>>;
-  /** The key of each message that the task made. */
-  made: RefObject<Set<string>>;
 }
 
 /** The targets as a tree, beside the details of the selected item. */
-const Panes = ({
-  device,
-  prefix,
-  selected,
-  onSelect,
-  expanded,
-  onExpand,
-  made,
-}: PanesProps): ReactElement => {
+const Panes = ({ device, prefix }: PanesProps): ReactElement => {
   const client = PSynnax.use();
   const ctx = PForm.useContext();
   const handleError = Status.useErrorHandler();
   const formats = useFormats();
   const targets = PForm.useFieldValue(TARGETS);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [expanded, setExpanded] = useState(() => Write.expandedOf(targets));
+  const made = useRef(new Set<string>());
+  const treeRef = useRef<HTMLDivElement>(null);
   const addDisabledReason = useAddDisabledReason(targets);
   const commandChannelsOf = Write.useCommandChannels();
   const others = Write.useOthers(device.key, othersParams(prefix));
@@ -276,9 +259,9 @@ const Panes = ({
     }),
     duplicate,
     selected,
-    onSelect,
+    onSelect: setSelected,
     expanded,
-    onExpand,
+    onExpand: setExpanded,
   });
 
   /**
@@ -305,8 +288,9 @@ const Panes = ({
       message: Write.create(message),
     });
     PForm.fieldListUtils(ctx, TARGETS).push(target);
-    onSelect([target.key]);
-    onExpand((prev) => unique.unique([...prev, ...Write.expandedOf([target])]));
+    setSelected([target.key]);
+    setExpanded((prev) => unique.unique([...prev, ...Write.expandedOf([target])]));
+    treeRef.current?.focus();
   };
   // Adds run one at a time, so a second click cannot make a second ICD.
   const addExclusive = useExclusiveCallback(add);
@@ -319,6 +303,7 @@ const Panes = ({
       list={
         <Task.Views.TreeList
           {...tree}
+          ref={treeRef}
           onSelect={handleSelect}
           menu={contextMenu}
           emptyMessage="No targets"
@@ -340,9 +325,6 @@ const Panes = ({
           onClick={handleAdd}
         />
       )}
-      {targets.map(({ key, icd: icdKey }) => (
-        <Write.Suit key={key} icdKey={icdKey} path={TARGETS[key].message} />
-      ))}
     </Task.Views.Panes>
   );
 };
@@ -356,21 +338,9 @@ const Panes = ({
  */
 export const Targets = ({ device }: TargetsProps): ReactElement => {
   const targets = PForm.useFieldValue(TARGETS);
-  // A new ICD mounts the children of WithFormats again, so their state lives here.
-  const [selected, setSelected] = useState<string[]>([]);
-  const [expanded, setExpanded] = useState(() => Write.expandedOf(targets));
-  const made = useRef(new Set<string>());
   return (
     <WithFormats icdKeys={targets.map(({ icd }) => icd)}>
-      <Panes
-        device={device}
-        prefix={channel.escapeInvalidName(device.name)}
-        selected={selected}
-        onSelect={setSelected}
-        expanded={expanded}
-        onExpand={setExpanded}
-        made={made}
-      />
+      <Panes device={device} prefix={channel.escapeInvalidName(device.name)} />
     </WithFormats>
   );
 };

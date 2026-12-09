@@ -73,11 +73,16 @@ jobs:
           fi
 
   surface:
-    name: Compare ${{ matrix.surface }}
+    name: Compare ${{ matrix.title }}
     needs: windows-runner
+    # The Core report builds the whole Core twice. A hosted runner has 4 CPUs and only
+    # main's cache, so a pull request on an older base took up to 41 minutes there. A
+    # fork never runs on a build bot.
     runs-on:
-      ${{ matrix.surface == 'core-windows' && needs.windows-runner.outputs.os ||
-      'ubuntu-latest' }}
+      ${{ matrix.surface == 'core-windows' && needs.windows-runner.outputs.os ==
+      'windows-latest' && 'windows-latest' || matrix.surface == 'core' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      'ubuntu-build-bot' || 'ubuntu-latest' }}
     defaults:
       run:
         shell: bash
@@ -89,41 +94,51 @@ jobs:
       matrix:
         include:
           - surface: oracle
-            paths: schemas oracle x/go licenses
+            title: Oracle schemas
+            paths: schemas oracle x/go alamos/go licenses
             go: oracle/go.mod
           - surface: client-ts
+            title: TypeScript client API
             paths: client/ts x/ts freighter/ts alamos/ts configs pnpm-lock.yaml
             node: true
           - surface: console-state
+            title: Console saved state
             paths: >-
               console/src console/scripts console/vite.config.ts console/tsconfig.json
               console/package.json alamos/ts arc/ts client/ts configs drift freighter/ts
               lyra pluto x/ts pnpm-lock.yaml
             node: true
           - surface: client-py
+            title: Python client API
             paths: client/py scripts/surface_py.py scripts/pyproject.toml uv.lock
             uv: true
           - surface: client-py-cli
+            title: Python client CLI
             paths: client/py scripts/surface_py_cli.py scripts/pyproject.toml uv.lock
             uv: true
           - surface: client-py-state
+            title: Python client saved state
             paths: client/py scripts/surface_py_state.py scripts/pyproject.toml uv.lock
             uv: true
           - surface: core
-            paths: core x/go
+            title: Core flags and config keys
+            paths: core x/go alamos/go arc/go cesium freighter/go gorp
             go: core/go.mod
           # The Core builds its service commands for Windows only.
           - surface: core-windows
+            title: Core commands and flags on Windows
             paths: core/cmd
             go: core/go.mod
           - surface: driver
+            title: Driver commands and config keys
             paths: driver client/cpp scripts/surface_driver.py
             uv: true
           - surface: client-cpp
+            title: C++ client API
             paths: client/cpp scripts/surface_cpp.py
             uv: true
-    # The Core surfaces build the Core once without a cache, in about 20 minutes on
-    # Windows. The base build then reuses each package the pull request did not change.
+    # The Windows Core surface builds the Core once without a cache, in about 20 minutes.
+    # The base build then reuses each package the pull request did not change.
     timeout-minutes: 45
     steps:
       - name: Checkout repository
@@ -158,6 +173,11 @@ jobs:
           Add-Content $env:GITHUB_ENV "GOMODCACHE=$env:RUNNER_TEMP\gomod"
           Add-Content $env:GITHUB_ENV "GOTMPDIR=$env:RUNNER_TEMP\gotmp"
 
+      # Two Core builds take about 25 GB of scratch and cache.
+      - name: Free disk space
+        if: steps.base.outputs.touched == 'true' && runner.environment == 'self-hosted'
+        run: integration/scripts/clean_build_caches.sh 40
+
       - name: Set up Go
         if: steps.base.outputs.touched == 'true' && matrix.go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -166,6 +186,39 @@ jobs:
           # A pull request's cache serves only that pull request, and a Core one holds
           # 1.5 GB, so saving it evicts the caches that main saves for every run.
           cache: false
+
+      # The cache paths are part of the cache version, so they match the save in
+      # build.docker.yaml.
+      - name: Key the Core build cache
+        id: go-key
+        if: steps.base.outputs.touched == 'true' && matrix.surface == 'core'
+        env:
+          SUM: ${{ hashFiles('core/go.sum') }}
+        run: |
+          {
+            echo "build=$(go env GOCACHE)"
+            echo "modules=$(go env GOMODCACHE)"
+            echo "sum=go-build-core-$SUM-"
+          } >> "$GITHUB_OUTPUT"
+
+      # Without a cache, the head and the base each build the whole Core, which takes up
+      # to 45 minutes when the pull request changes a package that all of the Core
+      # imports. Main saves this cache from the Core image build.
+      # A build bot keeps its own Go caches, and Go makes the module cache read-only, so
+      # an extract over it fails.
+      - name: Restore the Core build cache
+        if:
+          steps.base.outputs.touched == 'true' && matrix.surface == 'core' &&
+          runner.environment == 'github-hosted'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ steps.go-key.outputs.build }}
+            ${{ steps.go-key.outputs.modules }}
+          key: ${{ steps.go-key.outputs.sum }}${{ github.run_id }}
+          restore-keys: |
+            ${{ steps.go-key.outputs.sum }}
+            go-build-core-
 
       - name: Download the Go modules
         if: steps.base.outputs.touched == 'true' && matrix.go
@@ -191,6 +244,9 @@ jobs:
         if: steps.base.outputs.touched == 'true'
         env:
           BASE: ${{ steps.base.outputs.sha }}
+          # The cached Core build has no cgo, and cgo changes the cache key of each
+          # package that imports net. No surface reads a cgo file.
+          CGO_ENABLED: 0
           # The head's surface.sh runs, and a head older than its -trimpath flag would
           # build the Core twice without a cache, which takes more than 45 minutes on
           # Windows. Go applies this flag only to the commands that take it.
@@ -211,6 +267,9 @@ jobs:
             echo skipped > "out/surface-$SURFACE/status"
             exit 0
           fi
+          # A build bot keeps the base worktree of its last job.
+          git worktree remove --force ../base 2> /dev/null || rm -rf ../base
+          git worktree prune
           # No surface reads a Git LFS file, so the base takes no LFS download.
           GIT_LFS_SKIP_SMUDGE=1 git worktree add --detach ../base "$BASE"
           .github/scripts/surface.sh "$SURFACE" ../base . "out/surface-$SURFACE"

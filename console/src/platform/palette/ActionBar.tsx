@@ -30,13 +30,13 @@ export interface Action {
 }
 
 /** Runs the second action of the highlighted result. The action bar provides it. */
-export const SECOND_ACTION_COMMAND = "palette_second_action";
+export const SECOND_ACTION_COMMAND = "palette_run_second_action";
 
 /** Runs the third action of the highlighted result. The action bar provides it. */
-export const THIRD_ACTION_COMMAND = "palette_third_action";
+export const THIRD_ACTION_COMMAND = "palette_run_third_action";
 
 /** Opens the menu of the highlighted result. The action bar provides it. */
-export const MORE_ACTIONS_COMMAND = "palette_more_actions";
+export const MORE_ACTIONS_COMMAND = "palette_show_more_actions";
 
 // Enter is the click of the highlighted result, which the list cursor runs.
 const SHORTCUTS: Record<Slot, string | Shortcut.Binding> = {

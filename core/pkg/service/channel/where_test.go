@@ -36,7 +36,7 @@ type record struct {
 	IsIndex     bool           `json:"is_index"`
 	Index       channel.Key    `json:"index"`
 	Virtual     bool           `json:"virtual"`
-	BuiltIn     bool           `json:"built_in"`
+	Builtin     bool           `json:"builtin"`
 	Expression  string         `json:"expression"`
 }
 
@@ -75,7 +75,7 @@ var _ = Describe("Where", Ordered, func() {
 		chDB = cfg.DB
 		// The built-in records are the channels that Declare adopts by name.
 		for _, r := range v.Records {
-			if !r.BuiltIn {
+			if !r.Builtin {
 				continue
 			}
 			ch := channel.Channel{

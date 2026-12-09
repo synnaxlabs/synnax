@@ -11,12 +11,11 @@ import { schematic } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access, Schematic as PSchematic } from "@synnaxlabs/pluto";
 
-import { Symbol } from "@/feature/schematic/symbol";
 import { Command } from "@/platform/command";
 import { Schematic } from "@/platform/schematic";
 
 const CreateCommand = Command.create({
-  key: "create_schematic",
+  key: "schematic_create",
   name: "Create schematic",
   icon: <PSchematic.CreateIcon />,
   useOnSelect: Schematic.useCreate,
@@ -26,7 +25,7 @@ const CreateCommand = Command.create({
 /**
  * The commands that move, turn, flip, or reorder the selected symbols. A schematic in
  * edit mode provides them, their keys act only while the canvas has the focus, and the
- * Arrange menu shows their keys.
+ * Align and Arrange menus show their keys.
  */
 export const ARRANGE_COMMANDS = {
   alignLeft: Command.create({
@@ -151,5 +150,4 @@ export const COMMANDS = [
   CreateCommand,
   ...Object.values(ARRANGE_COMMANDS),
   ...Object.values(PROPERTIES_COMMANDS),
-  ...Symbol.Edit.COMMANDS,
 ];

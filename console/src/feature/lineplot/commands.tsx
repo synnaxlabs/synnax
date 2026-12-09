@@ -16,7 +16,7 @@ import { Command } from "@/platform/command";
 import { LinePlot as PlatformLinePlot } from "@/platform/lineplot";
 
 const CreateCommand = Command.create({
-  key: "create_line_plot",
+  key: "lineplot_create",
   name: "Create line plot",
   icon: <LinePlot.CreateIcon />,
   useOnSelect: PlatformLinePlot.useCreate,

@@ -1099,13 +1099,15 @@ func (s *Server) resolveFunctionType(
 	root *symbol.Symbol,
 ) (types.Type, bool) {
 	if doc.IR.Symbols != nil {
-		sym, err := doc.IR.Symbols.Resolve(ctx, name, symbol.WithoutUsageTracking)
+		sym, err := doc.IR.Symbols.ResolveCallee(
+			ctx, name, "", symbol.WithoutUsageTracking,
+		)
 		if err == nil && sym.Type.Kind == types.KindFunction {
 			return sym.Type, true
 		}
 	}
 	if root != nil {
-		sym, err := root.Resolve(ctx, name, symbol.WithoutUsageTracking)
+		sym, err := root.ResolveCallee(ctx, name, "", symbol.WithoutUsageTracking)
 		if err == nil && sym.Type.Kind == types.KindFunction {
 			return sym.Type, true
 		}

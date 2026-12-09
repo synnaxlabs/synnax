@@ -26,7 +26,7 @@ import {
   user,
 } from "@synnaxlabs/client";
 import {
-  type BuiltInRole,
+  type BuiltinRole,
   createTestClient,
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
@@ -154,7 +154,7 @@ const isTaskType = ({ type, key }: resource.ID): boolean =>
 // The toolbar lists every task its user can read, and other spec files leave tasks on
 // the Core. The policies of a built-in role, with the reading of tasks narrowed to the
 // tasks of the test, show the same rows on any Core.
-const createTestTasksClient = async (roleName: BuiltInRole): Promise<Client> => {
+const createTestTasksClient = async (roleName: BuiltinRole): Promise<Client> => {
   const roles = await client.access.roles.retrieve({});
   const role = roles.find((r) => r.name === roleName);
   assertDefined(role, `no built-in role named ${roleName}`);
@@ -185,7 +185,7 @@ const createTestTasksClient = async (roleName: BuiltInRole): Promise<Client> => 
 };
 
 interface RenderToolbarOptions {
-  as?: Client | BuiltInRole;
+  as?: Client | BuiltinRole;
   analytics?: Analytics.Sink;
   onStatuses?: CaptureStatusesProps["onStatuses"];
 }

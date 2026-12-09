@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
@@ -47,14 +47,7 @@ var _ = Describe("Uses", func() {
 			ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
 		))
 		ch = createChannel(ctx, telem.Float32T)
-		dev := device.Device{
-			Key:      UniqueChannelName(),
-			Rack:     layer.Rack.EmbeddedKey,
-			Name:     "plc",
-			Make:     "modbus",
-			Model:    "modbus",
-			Location: "127.0.0.1:502",
-		}
+		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 		proj := project.Project{Name: "Uses"}
 		var value schematic.ValueNodeConfig
 		value.SetDefaults()
@@ -80,7 +73,7 @@ var _ = Describe("Uses", func() {
 			},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := layer.Device.NewWriter(tx).Create(ctx, &dev); err != nil {
+			if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
 				return err
 			}
 			if err := layer.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
@@ -203,15 +196,15 @@ var _ = Describe("Uses", func() {
 })
 
 var _ = Describe("Built-in channels", func() {
-	var builtIn channel.Channel
+	var builtin channel.Channel
 	BeforeEach(func(ctx SpecContext) {
-		builtIn = channel.Channel{
+		builtin = channel.Channel{
 			Name:     UniqueChannelName(),
 			DataType: telem.JSONT,
 			Virtual:  true,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Declare(ctx, &builtIn)
+			return channelSvc.NewWriter(tx).Declare(ctx, &builtin)
 		})).To(Succeed())
 	})
 
@@ -223,25 +216,25 @@ var _ = Describe("Built-in channels", func() {
 			ctx,
 			u.ResourceID(),
 			[]access.Action{access.ActionRetrieve},
-			channel.ResourceID(builtIn.Key()),
+			channel.ResourceID(builtin.Key()),
 		)
 		res := MustSucceed(
 			retrieveChannels(AuthedCtx(ctx, u), apichannel.RetrieveRequest{
 				Where: &channel.Where{
-					Key: &filter.Set[channel.Key]{Eq: new(builtIn.Key())},
+					Key: &filter.Set[channel.Key]{Eq: new(builtin.Key())},
 				},
 			}),
 		)
 		Expect(res.Channels).To(HaveLen(1))
-		Expect(res.Channels[0].BuiltIn).To(BeTrue())
+		Expect(res.Channels[0].Builtin).To(BeTrue())
 	})
 
-	retrieveBuiltIn := func(ctx SpecContext, u user.User) []apichannel.Channel {
+	retrieveBuiltin := func(ctx SpecContext, u user.User) []apichannel.Channel {
 		GinkgoHelper()
 		return MustSucceed(retrieveChannels(
 			AuthedCtx(ctx, u),
 			apichannel.RetrieveRequest{
-				Where: &channel.Where{BuiltIn: &filter.Bool{Eq: new(true)}},
+				Where: &channel.Where{Builtin: &filter.Bool{Eq: new(true)}},
 			},
 		)).Channels
 	}
@@ -266,13 +259,13 @@ var _ = Describe("Built-in channels", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Create(ctx, &plain)
 		})).To(Succeed())
-		chs := retrieveBuiltIn(ctx, u)
+		chs := retrieveBuiltin(ctx, u)
 		keys := make([]channel.Key, 0, len(chs))
 		for _, ch := range chs {
-			Expect(ch.BuiltIn).To(BeTrue())
+			Expect(ch.Builtin).To(BeTrue())
 			keys = append(keys, ch.Key)
 		}
-		Expect(keys).To(ContainElement(builtIn.Key()))
+		Expect(keys).To(ContainElement(builtin.Key()))
 		Expect(keys).ToNot(ContainElement(plain.Key()))
 	})
 
@@ -282,6 +275,6 @@ var _ = Describe("Built-in channels", func() {
 		u := MustSucceed(rbactestutil.CreateUser(
 			ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
 		))
-		Expect(retrieveBuiltIn(ctx, u)).To(BeEmpty())
+		Expect(retrieveBuiltin(ctx, u)).To(BeEmpty())
 	})
 })

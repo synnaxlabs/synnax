@@ -38,8 +38,6 @@ export interface ContextMenuProps {
   replacedItems?: readonly MenuItemKey[];
   /** Edits the name of the Arc. Without it, Rename is absent. */
   onRename?: (record: arc.Arc) => void;
-  /** The command whose keys Rename shows on this surface. Rename binds nothing. */
-  renameShortcut?: string;
   /** Items the surface adds among the copy and link items. */
   extraMenuItems?: ReactNode;
 }
@@ -54,7 +52,6 @@ export const ContextMenu = ({
   primaryMenuItems,
   replacedItems = NO_ITEMS,
   onRename,
-  renameShortcut,
   extraMenuItems,
 }: ContextMenuProps): ReactElement => {
   const arcs = Arc.useResultMultiple({ keys }).data ?? [];
@@ -64,6 +61,7 @@ export const ContextMenu = ({
   const ids = arc.resourceID(keys);
   const canUpdate = Access.useUpdateGranted(ids);
   const canDelete = Access.useDeleteGranted(ids);
+  const { rename } = Tree.useMenuCommands();
   const canControl = Framer.useCanCommand();
   const captureDeploy = useCaptureDeploy();
   const { update: runCommand } = Task.useCommand({ afterSuccess: captureDeploy });
@@ -135,7 +133,7 @@ export const ContextMenu = ({
       )}
       <Menu.Divider />
       {canUpdate && single != null && onRename != null && (
-        <Base.RenameItem onClick={() => onRename(single)} shortcut={renameShortcut} />
+        <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
       )}
       <Menu.Divider />
       <Tree.CopyContextMenuItem resources={arcs.map(toResource)} />

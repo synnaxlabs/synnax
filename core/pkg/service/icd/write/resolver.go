@@ -114,19 +114,25 @@ func (r Resolver) NewChecker(
 	return c, nil
 }
 
-// Check builds the encoder of each of writes from its ICD, from icds or else retrieved
-// through snap, and the data types of the channels that the lookup finds. enumerations
-// holds the enumerations that a write has yet to create, as in NewChecker. It skips a
-// write whose ICD does not exist, which the reference check of the write reports. It
-// also skips a write with no bindings of a message with no fields, so a draft of it
-// saves, and CheckBound reports it. It returns the validation error of the first write
-// that does not build, at the path of its message.
+// Check checks the encoder of each of writes, built from its ICD, from icds or else
+// retrieved through snap, and the data types of the channels that the lookup finds.
+// enumerations holds the enumerations that a write has yet to create, as in NewChecker.
+// It skips a write whose ICD does not exist, which the reference check of the write
+// reports. It also saves a write with no bindings of a message that its ICD holds as a
+// draft, while a user builds the message, and CheckBound reports it. It passes the
+// error of a draft to keep but goes on past it, so a later save can keep that break. It
+// checks each write fully, and returns the first validation error that keep, when not
+// nil, does not go on past. Each error is at the path of the value that the user
+// changes to fix it: the binding of a field, the key of a field under the bindings when
+// no binding names it, or the message key for an error of the ICD alone. The error of a
+// message that its ICD lacks names the write.
 func (r Resolver) Check(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	writes []Write,
 	icds map[icd.Key]icd.ICD,
 	enumerations []enumeration.Enumeration,
+	keep func(err error) bool,
 ) error {
 	c, err := r.NewChecker(ctx, snap, writes, nil, icds, enumerations)
 	if err != nil {
@@ -138,28 +144,30 @@ func (r Resolver) Check(
 	)
 	for _, w := range writes {
 		ic, ok := c.icds[w.ICD]
-		if !ok || unfilled(ic, w.Message) {
+		if !ok {
 			continue
 		}
-		path := slices.Concat(w.Path, []string{"message"})
-		if _, ok = ic.Message(w.Message.Message); !ok {
-			err = noMessage(ic)
-			if w.Name != "" {
-				err = errors.Wrap(err, w.Name)
+		if unfilled(ic, w.Message) {
+			if keep != nil {
+				msg, _ := ic.Message(w.Message.Message)
+				keep(validate.PathError{
+					Err:  unsent(msg),
+					Path: slices.Concat(w.Path, []string{"message", "message"}),
+				})
 			}
-			return validate.PathedError(err, path...)
+			continue
 		}
-		if _, err = newEncoder(w.Message, ic, dataTypes, c.enumerations); err != nil {
-			return validate.PathedError(err, path...)
+		if err = check(w, ic, dataTypes, c.enumerations, keep); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
 // CheckBound returns a validation error at the path of the message of the first of
-// writes that Check skips: a write with no bindings of a message with no fields, which
-// a task cannot start with. It reads each ICD through snap, and skips a write of an ICD
-// or a message that does not exist, which Check reports.
+// writes that Check skips: a write with no bindings, which a task cannot start with. It
+// reads each ICD through snap, and skips a write of an ICD or a message that does not
+// exist, which Check reports.
 func (r Resolver) CheckBound(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -221,15 +229,13 @@ func (c Checker) Payloads(
 // does not exist is absent.
 func (c Checker) Channels() map[channel.Key]icdv0.Channel { return c.channels }
 
-// unfilled reports whether wm has no bindings and sends a message of ic with no fields.
+// unfilled reports whether wm has no bindings and sends a message that ic holds.
 func unfilled(ic icd.ICD, wm icd.WriteMessage) bool {
 	if len(wm.Bindings) > 0 {
 		return false
 	}
-	m, ok := lo.Find(ic.Messages, func(m icd.Message) bool {
-		return m.Key == wm.Message
-	})
-	return ok && len(fieldsOf(m.Payload)) == 0
+	_, ok := ic.Message(wm.Message)
+	return ok
 }
 
 // Hash writes to h the payload of each ICD message that writes send, retrieved through

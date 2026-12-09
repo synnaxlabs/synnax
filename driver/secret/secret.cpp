@@ -94,7 +94,7 @@ std::pair<synnax::secret::Values, x::errors::Error> Reader::read(
             const std::string item = "secret \"" + file->name + "\"";
             if (const auto rack_err = check_rack(item, file->rack, this->cfg))
                 return {{}, rack_err};
-            auto [value, file_err] = this->read_file(item, file->file_name);
+            auto [value, file_err] = this->read_file(item, file->filename);
             if (file_err) return {{}, file_err};
             values[file->key] = x::strings::trim_trailing_line_breaks(std::move(value));
             continue;
@@ -207,7 +207,7 @@ std::pair<std::string, x::errors::Error> Reader::read_file_chain(
     const synnax::certificate::Key &key,
     const synnax::certificate::FileCertificate &file
 ) const {
-    auto [data, read_err] = x::fs::read_file(file.certificate_path);
+    auto [data, read_err] = x::fs::read_file(file.path);
     if (read_err)
         return {
             "",

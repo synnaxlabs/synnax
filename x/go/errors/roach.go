@@ -28,7 +28,8 @@ func roachEncode(err error) Payload {
 	return Payload{Type: TypeRoach, Data: hex.EncodeToString(b)}
 }
 
-// Decode implements Provider.
+// roachDecode decodes a TypeRoach payload into a cockroachdb error, and returns false
+// for any other payload type.
 func roachDecode(pld Payload) (error, bool) {
 	if pld.Type != TypeRoach {
 		return nil, false

@@ -18,15 +18,15 @@
 // The Logger (L) is an enhanced version of zap's logger that provides no-op logging
 // when nil.
 //
-// The Tracer (T) is uses both open-telemetry and go's internal tracing APIs to provide
-// tracing. It can also propagate tracing information across RPC boundaries.
+// The Tracer (T) uses OpenTelemetry to provide tracing. It can also propagate tracing
+// information across RPC boundaries.
 //
 // The Reporter (R) allows for attaching metadata to the instrumentation, and is ideal
 // for recording the configuration of the application.
 package alamos
 
 // Instrumentation is the Alamos core data type, and represents a collection of
-// instrumentation tools: a logger, a devTracer, and a reporter.
+// instrumentation tools: a logger, a tracer, and a reporter.
 //
 // The zero-value represents a no-op instrumentation that does no logging, tracing, or
 // reporting. We recommend embedding Instrumentation within the configs of your

@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/lsp"
 	"github.com/synnaxlabs/x/set"
 	"go.lsp.dev/protocol"
@@ -137,6 +138,7 @@ func extractSemanticTokens(
 			t,
 			prevType,
 			nextType,
+			calleeAt(allTokens, i),
 			importIdents.Contains(i),
 			docIR,
 			qualifier,
@@ -320,11 +322,12 @@ func appendTokenPerLine(
 	t antlr.Token,
 	tokenType uint32,
 ) []lsp.Token {
+	start := diagnostics.TokenStart(t)
 	return appendTextTokenPerLine(
 		tokens,
 		t.GetText(),
-		uint32(t.GetLine()-1),
-		uint32(t.GetColumn()),
+		start.Line,
+		start.Character,
 		tokenType,
 	)
 }
@@ -366,7 +369,7 @@ func classifyToken(
 	ctx context.Context,
 	t antlr.Token,
 	prevTokenType, nextTokenType int,
-	inImport bool,
+	callee, inImport bool,
 	docIR ir.IR,
 	qualifier string,
 ) *uint32 {
@@ -375,6 +378,7 @@ func classifyToken(
 		t,
 		prevTokenType,
 		nextTokenType,
+		callee,
 		inImport,
 		docIR,
 		t.GetLine(),
@@ -385,12 +389,13 @@ func classifyToken(
 
 // Variant with explicit (line1, col0) for tokens lexed out of a sub-string.
 // qualifier is the identifier preceding the DOT when t is a member access
-// (e.g. "time" in "time.now"); it is empty otherwise.
+// (e.g. "time" in "time.now"); it is empty otherwise. callee is true when a call
+// follows the name that t is a segment of.
 func classifyTokenAt(
 	ctx context.Context,
 	t antlr.Token,
 	prevTokenType, nextTokenType int,
-	inImport bool,
+	callee, inImport bool,
 	docIR ir.IR,
 	line1, col0 int,
 	qualifier string,
@@ -444,7 +449,14 @@ func classifyTokenAt(
 		return &tokenType
 	}
 	if antlrType == parser.ArcLexerIDENTIFIER && docIR.Symbols != nil {
-		return classifyIdentifierAt(ctx, t.GetText(), line1, col0, docIR.Symbols)
+		return classifyIdentifierAt(
+			ctx,
+			t.GetText(),
+			callee,
+			line1,
+			col0,
+			docIR.Symbols,
+		)
 	}
 	return mapLexerTokenType(antlrType)
 }
@@ -452,11 +464,14 @@ func classifyTokenAt(
 func classifyIdentifierAt(
 	ctx context.Context,
 	name string,
+	callee bool,
 	line1, col0 int,
 	rootScope *symbol.Symbol,
 ) *uint32 {
 	scope := symbol.ScopeAt(rootScope, line1, col0)
-	sym, err := scope.Resolve(ctx, name, symbol.WithoutUsageTracking)
+	sym, err := scope.ResolveName(
+		ctx, parser.Name{Head: name, Callee: callee}, symbol.WithoutUsageTracking,
+	)
 	if err != nil || sym == nil {
 		return nil
 	}
@@ -620,17 +635,15 @@ func fmtStrSegments(text string) (int, []literal.FmtStrSegment, bool) {
 
 // tokenPositions returns the position of each byte of the text of t, and of its end.
 func tokenPositions(t antlr.Token) []protocol.Position {
-	return textPositions(protocol.Position{
-		Line:      uint32(t.GetLine() - 1),
-		Character: uint32(t.GetColumn()),
-	}, t.GetText())
+	return textPositions(diagnostics.TokenStart(t), t.GetText())
 }
 
 // plainStringTokens colors the prefix of t as a function and the rest as a string.
 func plainStringTokens(t antlr.Token, prefixLen int) []lsp.Token {
 	text := t.GetText()
 	var out []lsp.Token
-	line, col := uint32(t.GetLine()-1), uint32(t.GetColumn())
+	start := diagnostics.TokenStart(t)
+	line, col := start.Line, start.Character
 	if prefixLen > 0 {
 		out = appendTextTokenPerLine(
 			out,
@@ -707,6 +720,7 @@ func (e *fmtStrEmitter) emitInner(seg literal.FmtStrSegment) {
 			it,
 			prev,
 			next,
+			calleeAt(inner, i),
 			false,
 			e.docIR,
 			int(e.at[a].Line)+1,

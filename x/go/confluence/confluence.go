@@ -28,10 +28,11 @@
 // to send messages to segments with different addresses based on some criteria.
 //
 // Collections of segments also be composed into a pipeline using the plumber package's
-// plumber.Pipeline. The Pipeline type is itself a Segment that can be connected to
-// other Segments. This allows for a flexible and powerful composition capabilities.
+// plumber.Pipeline. A plumber.Segment wraps a Pipeline as a Segment that can be
+// connected to other Segments. This allows for a flexible and powerful composition
+// capabilities.
 //
-// The confluence package provides a number of built-in Frame that can be used by
+// The confluence package provides a number of built-in Segments that can be used by
 // themselves or embedded into custom Segment(sink) that provide functionality specific
 // to your use case.
 //
@@ -82,10 +83,10 @@ import (
 // Value represents an item that can be sent through a Stream.
 type Value = any
 
-// Segment is a type that reads a value from a set of Inlet(sink), performs some
-// operation, transformation, etc.and writes a value to a set of Outlet(sink). The user
-// of a Segment should be unaware of what occurs internally, and should only pass values
-// through the Inlet and Outlet interfaces.
+// Segment is a type that reads values from a set of Outlets, performs some operation,
+// transformation, etc. and writes values to a set of Inlets. The user of a Segment
+// should be unaware of what occurs internally, and should only pass values through the
+// Inlet and Outlet interfaces.
 type Segment[I, O Value] interface {
 	Sink[I]
 	Source[O]
@@ -130,7 +131,7 @@ type Inlet[V Value] interface {
 	Inlet() chan<- V
 	// InletAddress returns the address of the Inlet.
 	InletAddress() address.Address
-	// SetInletAddress sets the OutletAddress of the Inlet.
+	// SetInletAddress sets the InletAddress of the Inlet.
 	SetInletAddress(addr address.Address)
 	Closable
 }

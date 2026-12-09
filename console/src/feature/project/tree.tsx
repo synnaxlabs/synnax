@@ -19,7 +19,6 @@ import { Project as Base, Synnax } from "@synnaxlabs/pluto";
 import { map } from "@synnaxlabs/x";
 
 import { ContextMenu } from "@/feature/project/ContextMenu";
-import { ContextMenu as PlatformContextMenu } from "@/platform/context-menu";
 import { Group } from "@/platform/group";
 import { Tree } from "@/platform/tree";
 import { Session } from "@/session";
@@ -38,7 +37,6 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
     <ContextMenu
       keys={props.selection.ids.map(({ key }) => key)}
       onRename={(record) => rename(toResource(record))}
-      renameShortcut={PlatformContextMenu.RENAME_COMMAND}
       editMenuItems={<Group.CreateFromSelectionItem {...props} />}
     />
   );

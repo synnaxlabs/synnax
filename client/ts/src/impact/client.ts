@@ -24,7 +24,7 @@ import {
 } from "@/impact/types.gen";
 import { resource } from "@/resource";
 
-/** A pick for the record of a visible entry of a plan. */
+/** A pick for the record of an entry of a plan. */
 export interface Pick {
   /** record is the record of the entry. */
   record: resource.ID;
@@ -36,8 +36,6 @@ export interface Pick {
 export interface PlanOptions {
   /** picks has at most one pick for each record. */
   picks?: Pick[];
-  /** hidden is the pick for every hidden entry that offers it. */
-  hidden?: Effect;
 }
 
 /** The token and picks of {@link Client.apply}. A missing token skips the check. */
@@ -64,7 +62,10 @@ export interface ClientConfig {
   unaryNoRetry: UnaryClient;
 }
 
-/** Lists every record that a delete of records touches, and carries the delete out. */
+/**
+ * Lists every record that a change to records touches, such as a delete, a move, or a
+ * rename, and carries the change out.
+ */
 export class Client {
   private readonly unary: UnaryClient;
   private readonly unaryNoRetry: UnaryClient;
@@ -76,15 +77,15 @@ export class Client {
 
   /**
    * Returns the plan of every record that change touches with the picks of options: an
-   * entry for each record that the caller can see, a count of the others, and the
-   * token that {@link Client.apply} checks. A delete pick on a channel adds the records
-   * that hold it. Writes nothing. Throws a {@link ValidationError} when two picks name
-   * one record.
+   * entry for each record, and the token that {@link Client.apply} checks. A delete
+   * pick on a channel adds the records that hold it. Writes nothing. Throws a
+   * {@link ValidationError} when two picks name one record, and an `AccessDeniedError`
+   * that names no record when the plan holds a record that the caller cannot retrieve.
    */
-  async plan(change: Change, { picks, hidden }: PlanOptions = {}): Promise<Plan> {
+  async plan(change: Change, { picks }: PlanOptions = {}): Promise<Plan> {
     const res = await this.unary.send(
       "/impact/plan",
-      { change, picks: wirePicks(picks), hidden },
+      { change, picks: wirePicks(picks) },
       planRequestZ,
       responseZ,
     );
@@ -96,15 +97,14 @@ export class Client {
    * that it applied. With a token, it throws a {@link PlanChangedError} before any
    * write when the plan is no longer the one that the token names. It makes one
    * attempt, so a caller waits for at most one request. Throws a
-   * {@link ValidationError} when two picks name one record.
+   * {@link ValidationError} when two picks name one record, and an `AccessDeniedError`
+   * that names no record, and writes nothing, when the plan holds a record that the
+   * caller cannot retrieve.
    */
-  async apply(
-    change: Change,
-    { token, picks, hidden }: ApplyOptions = {},
-  ): Promise<Plan> {
+  async apply(change: Change, { token, picks }: ApplyOptions = {}): Promise<Plan> {
     const res = await this.unaryNoRetry.send(
       "/impact/apply",
-      { change, token, picks: wirePicks(picks), hidden },
+      { change, token, picks: wirePicks(picks) },
       applyRequestZ,
       responseZ,
     );

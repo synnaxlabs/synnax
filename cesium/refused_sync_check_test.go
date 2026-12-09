@@ -87,7 +87,7 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+			cesium.WithLogFileSize(minLogFileSize),
 		))
 		return db, GoRun(ctx, db.Run)
 	}
@@ -191,8 +191,10 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 			// Log 2 is not ready, so the log takes commits past three quarters, up to
 			// the delete reserve, then deletes into the reserve, where a Commit does
 			// not fit.
-			const fence = log.MinFileSize - log.DeleteReserve
-			Expect(fillLog(ctx, db, filler, end, fence-4*log.BlockSize)).To(Succeed())
+			const fence = minLogFileSize - log.DeleteReserve
+			Expect(
+				fillLog(ctx, db, filler, endsPast(end, fence-4*log.BlockSize)),
+			).To(Succeed())
 			for key := cesium.ChannelKey(100); end.Load() <= fence; key++ {
 				Expect(db.CreateChannel(ctx, cesium.Channel{
 					Key:      key,

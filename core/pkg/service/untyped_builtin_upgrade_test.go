@@ -16,23 +16,23 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Untyped built-in name upgrade", func() {
-	const builtIn = "sy_task_cmd"
+	const builtin = "sy_task_cmd"
 
-	expectBuiltIn := func(ctx SpecContext, n testutil.Node, l *service.Layer) {
+	expectBuiltin := func(ctx SpecContext, n testutil.Node, l *service.Layer) {
 		GinkgoHelper()
 		var ch channel.Channel
 		Expect(l.Channel.NewRetrieve().
-			Where(channel.MatchNames(builtIn)).
+			Where(channel.MatchNames(builtin)).
 			Entry(&ch).
 			Exec(ctx, n.DB)).To(Succeed())
 		Expect(ch.DataType).To(Equal(telem.JSONT))
-		Expect(l.Channel.IsBuiltIn(ch.Key())).To(BeTrue())
+		Expect(l.Channel.IsBuiltin(ch.Key())).To(BeTrue())
 	}
 
 	It("Should start on a v0.62 channel with no data type that holds a built-in's name",
@@ -41,11 +41,11 @@ var _ = Describe("Untyped built-in name upgrade", func() {
 			stored := storeV062(
 				ctx,
 				n,
-				[]string{builtIn},
+				[]string{builtin},
 				func(cs []channelv1.Channel) { cs[0].DataType = "" },
 			)
-			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
-			expectBuiltIn(ctx, n, l)
+			l := MustOpenContext(layer.Open(ctx, n))
+			expectBuiltin(ctx, n, l)
 			// The upgrade deletes each channel with no data type that nothing holds.
 			Expect(l.Channel.NewRetrieve().
 				Where(channel.MatchKeys(stored[0].Key())).
@@ -58,17 +58,17 @@ var _ = Describe("Untyped built-in name upgrade", func() {
 		stored := storeV062(
 			ctx,
 			n,
-			[]string{builtIn},
+			[]string{builtin},
 			func(cs []channelv1.Channel) {
 				cs[0].DataType = ""
 				cs[0].Expression = "x f32 := 1.0"
 			},
 		)
-		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
-		expectBuiltIn(ctx, n, l)
+		l := MustOpenContext(layer.Open(ctx, n))
+		expectBuiltin(ctx, n, l)
 		// The upgrade keeps a calculation with no data type, under a free name.
 		Expect(namesOf(ctx, n, stored)).
-			To(HaveKeyWithValue(stored[0].Key(), builtIn+"_2"))
-		Expect(renameStatuses(ctx, n)).To(HaveKey(builtIn + "_2"))
+			To(HaveKeyWithValue(stored[0].Key(), builtin+"_2"))
+		Expect(renameStatuses(ctx, n)).To(HaveKey(builtin + "_2"))
 	})
 })

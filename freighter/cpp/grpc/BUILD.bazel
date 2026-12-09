@@ -16,10 +16,17 @@ cc_library(
     hdrs = ["grpc.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":keepalive",
         "//freighter/cpp:freighter",
         "//x/cpp/fs",
         "@grpc//:grpc++",
     ],
+)
+
+cc_library(
+    name = "keepalive",
+    hdrs = ["keepalive.h"],
+    visibility = ["//visibility:public"],
 )
 
 cc_test(
@@ -60,6 +67,14 @@ cc_test(
         "//freighter/cpp/grpc/testutil:test_key.pem",
         "//freighter/cpp/grpc/testutil:test_leaf_cert.pem",
         "//freighter/cpp/grpc/testutil:test_leaf_key.pem",
+        "//freighter/cpp/grpc/testutil:test_ml_dsa_ca_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_ml_dsa_leaf_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_ml_dsa_leaf_key.pem",
+        "//freighter/cpp/grpc/testutil:test_ml_dsa_signed_rsa_leaf_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_ml_dsa_signed_rsa_leaf_key.pem",
+        "//freighter/cpp/grpc/testutil:test_rsa_ca_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_rsa_signed_ml_dsa_leaf_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_rsa_signed_ml_dsa_leaf_key.pem",
     ],
     deps = [
         "//freighter/cpp/grpc/testutil:server",

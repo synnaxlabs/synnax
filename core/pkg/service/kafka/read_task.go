@@ -171,7 +171,7 @@ func (f *factory) buildReadRecords(
 		groups  []*readGroup
 	)
 	if err = f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		c, err := check(ctx, snap, f.reads, &cfg, nil, nil)
+		c, err := check(ctx, snap, f.reads, &cfg, nil, nil, nil)
 		if err != nil {
 			return err
 		}
@@ -346,6 +346,7 @@ func (t *readTask) consumerOpts() []kgo.Opt {
 		kgo.ConsumeResetOffset(resetOffset(t.cfg.StartOffset)),
 		kgo.AutoCommitMarks(),
 		kgo.FetchMaxWait(t.factoryCfg.FetchMaxWait.Duration()),
+		kgo.MetadataMinAge(t.factoryCfg.MetadataMinAge.Duration()),
 		kgo.OnPartitionsAssigned(
 			func(context.Context, *kgo.Client, map[string][]int32) {
 				t.reassigned.Store(true)

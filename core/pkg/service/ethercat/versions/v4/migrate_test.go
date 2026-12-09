@@ -295,15 +295,13 @@ var _ = Describe("Migrate", func() {
 	It("Should leave an unresolved channel with no slave unresolved", func(
 		ctx SpecContext,
 	) {
-		cfg := v4.ReadConfig{Channels: []v4.ReadChannel{{
-			Variant: v4.UnresolvedReadChannel{
-				BaseReadChannel: v4.BaseReadChannel{Key: "a"},
-				PDO:             "Value",
-			},
-		}}}
+		unresolved := v4.UnresolvedReadChannel{
+			Key: "a",
+			PDO: "Value",
+		}
+		cfg := v4.ReadConfig{Channels: []v4.ReadChannel{{Variant: unresolved}}}
 		Expect(v4.ResolveReadConfig(ctx, nil, failLookup, &cfg)).To(Succeed())
-		_, ok := cfg.Channels[0].Variant.(v4.UnresolvedReadChannel)
-		Expect(ok).To(BeTrue())
+		Expect(cfg.Channels[0].Variant).To(Equal(unresolved))
 	})
 
 	Describe("Failed resolution", func() {

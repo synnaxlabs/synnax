@@ -91,6 +91,7 @@ interface Handler {
   order: number;
   run: RefObject<() => void>;
   onKey: RefObject<() => void>;
+  repeat: RefObject<boolean>;
 }
 
 const overlayOf = (node: Node | null): Node | null => {
@@ -131,6 +132,11 @@ export interface ContextValue {
   available: (command: string) => boolean;
   /** @returns the bindings of the command. */
   bindings: (command: string) => Binding[];
+  /**
+   * @returns each command that has bindings, with its bindings. The map stays the same
+   * object until the bindings change.
+   */
+  allBindings: () => ReadonlyMap<string, Binding[]>;
   /** @returns the command that the binding runs now, or undefined when none does. */
   commandOf: (binding: Binding) => string | undefined;
   /**
@@ -149,11 +155,14 @@ export interface ContextValue {
   os: runtime.OS | undefined;
 }
 
+const NO_COMMAND_BINDINGS: ReadonlyMap<string, Binding[]> = new Map();
+
 // Outside a provider, no command runs and none has keys.
 const INERT: ContextValue = {
   run: () => false,
   available: () => false,
   bindings: () => [],
+  allBindings: () => NO_COMMAND_BINDINGS,
   commandOf: () => undefined,
   areaOf: () => undefined,
   onChange: () => () => {},
@@ -195,7 +204,10 @@ export const CUT_COMMAND = "cut";
  */
 export const PASTE_COMMAND = "paste";
 
-const DEFAULT_BINDINGS: Record<string, string[]> = {
+/**
+ * The keys of Lyra's own commands, which {@link ProviderProps.bindings} can replace.
+ */
+export const DEFAULT_BINDINGS = {
   [CANCEL_COMMAND]: ["Escape"],
   [SUBMIT_COMMAND]: ["Mod+Enter"],
   [UNDO_COMMAND]: ["Mod+Z"],
@@ -203,7 +215,7 @@ const DEFAULT_BINDINGS: Record<string, string[]> = {
   [COPY_COMMAND]: ["Mod+C"],
   [CUT_COMMAND]: ["Mod+X"],
   [PASTE_COMMAND]: ["Mod+V"],
-};
+} satisfies Record<string, string[]>;
 
 const [PendingContext, usePending] = context.create<Binding>({
   defaultValue: [],
@@ -241,9 +253,9 @@ const index = (bindings: Record<string, string[]>, mac: boolean): Index => {
 /** Props for {@link Provider}. */
 export interface ProviderProps extends PropsWithChildren {
   /**
-   * The bindings of each command, such as { "palette.open": ["Mod+P"] }. They replace
-   * the default bindings of the same command, such as Escape for
-   * {@link CANCEL_COMMAND}. Defaults to none.
+   * The bindings of each command, such as { save: ["Mod+S"] }. They replace the
+   * default bindings of the same command, such as Escape for {@link CANCEL_COMMAND}.
+   * Defaults to none.
    */
   bindings?: Record<string, string[]>;
   /**
@@ -255,17 +267,19 @@ export interface ProviderProps extends PropsWithChildren {
   os?: runtime.OS;
 }
 
+const NO_BINDINGS: Record<string, string[]> = {};
 const NO_CHORDS: string[] = [];
 
 /**
  * Listens for keydown on the document and runs the command a press is bound to. A key
  * that runs a command or starts a sequence goes no further, so a listener on the
- * window does not see it. In a text field, only Escape and Mod chords reach commands,
- * and the field keeps its own Mod chords: copy, paste, undo, redo, select all, and the
- * caret and delete keys. Mount one near the root.
+ * window does not see it. In a text field, only Escape, Mod chords, and Alt with a key
+ * that types nothing, such as Alt+Enter, reach commands. The field keeps its own Mod
+ * chords: select all, copy, cut, paste, undo, redo, and the caret and delete keys.
+ * Mount one near the root.
  */
 export const Provider = ({
-  bindings = {},
+  bindings = NO_BINDINGS,
   preventDefaultOn = NO_CHORDS,
   os = runtime.getOS(),
   children,
@@ -292,8 +306,15 @@ export const Provider = ({
       name: { current: undefined },
     },
     next: () => ++order.current,
-    provide: (command, node, run, onKey) => {
-      const handler: Handler = { command, node, order: order.current++, run, onKey };
+    provide: (command, node, run, onKey, repeat) => {
+      const handler: Handler = {
+        command,
+        node,
+        order: order.current++,
+        run,
+        onKey,
+        repeat,
+      };
       handlers.current.set(command, [
         ...(handlers.current.get(command) ?? []),
         handler,
@@ -316,10 +337,15 @@ export const Provider = ({
     return best;
   };
 
+  // The handler the last press ran, which a repeat of the held key may run again.
+  const ran = useRef<Handler | null>(null);
+
   const runBinding = (binding: Binding): boolean => {
     const h = winner(parsed.byBinding.get(format(binding)) ?? [], true);
-    h?.onKey.current();
-    return h != null;
+    if (h == null) return false;
+    ran.current = h;
+    h.onKey.current();
+    return true;
   };
 
   const continues = (binding: Binding): boolean => {
@@ -364,9 +390,17 @@ export const Provider = ({
     return started != null;
   };
 
-  // A held key repeats. A repeat runs nothing, but it still blocks the default when the
-  // first press ran or started a binding, so the browser does not act on it.
+  // A held key repeats. A repeat runs the handler of the first press again only when
+  // that handler opts in and still wins its command. Otherwise it runs nothing, but it
+  // still blocks the default when the first press ran or started a binding, so the
+  // browser does not act on it.
   const claimed = useRef<Set<string>>(new Set());
+
+  const runAgain = (): void => {
+    const h = ran.current;
+    if (h?.repeat.current === true && winner([h.command], true) === h)
+      h.onKey.current();
+  };
 
   const handleKeyDown = (e: KeyboardEvent): void => {
     let chords = eventChords(e, os);
@@ -374,8 +408,11 @@ export const Provider = ({
     if (chords.length === 0) return;
     const texts = chords.map((c) => format([c]));
     let handled: boolean;
-    if (e.repeat) handled = texts.some((t) => claimed.current.has(t));
-    else {
+    if (e.repeat) {
+      handled = texts.some((t) => claimed.current.has(t));
+      if (handled) runAgain();
+    } else {
+      ran.current = null;
       handled = press(chords);
       claimed.current = new Set(handled ? texts : []);
     }
@@ -410,6 +447,7 @@ export const Provider = ({
     },
     available: (command) => winner([command], false) != null,
     bindings: (command) => parsed.byCommand.get(command) ?? [],
+    allBindings: () => parsed.byCommand,
     commandOf: (binding) =>
       winner(parsed.byBinding.get(format(binding)) ?? [], true)?.command,
     areaOf: (command) => {

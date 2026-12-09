@@ -165,7 +165,7 @@ TypeScript does not create channels. Create them first.
 ```typescript
 import { ethercat } from "@synnaxlabs/client";
 
-const module = await client.devices.retrieve({ key: "<module key>" });
+const module = await client.ethercat.slaves.retrieve({ key: "<module key>" });
 const time = await client.channels.create({
   name: "ai1_time",
   isIndex: true,
@@ -200,9 +200,9 @@ await task.start();
 ```
 
 To find an entry by its name, use `ethercat.findEntry(inputs, "<name>")`, where `inputs`
-is `pdos.inputs` of the device properties. It throws `NotFoundError` if no entry has the
-name, and `MultipleFoundError` if entries at more than one address have it. To select
-one of them, pass the name of the PDO that holds the entry as the third argument.
+is `module.pdos.inputs`. It throws `NotFoundError` if no entry has the name, and
+`MultipleFoundError` if entries at more than one address have it. To select one of them,
+pass the name of the PDO that holds the entry as the third argument.
 
   </Fragment>
 </Client.Tabs>

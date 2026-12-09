@@ -50,10 +50,13 @@
 #include "core/pkg/transport/grpc/ranger/ranger.pb.h"
 #include "core/pkg/transport/grpc/secret/secret.grpc.pb.h"
 #include "core/pkg/transport/grpc/secret/secret.pb.h"
+#include "core/pkg/transport/grpc/serial/port/port.grpc.pb.h"
 #include "core/pkg/transport/grpc/status/status.grpc.pb.h"
 #include "core/pkg/transport/grpc/status/status.pb.h"
 #include "core/pkg/transport/grpc/task/task.grpc.pb.h"
 #include "core/pkg/transport/grpc/task/task.pb.h"
+#include "core/pkg/transport/grpc/tcp/server/server.grpc.pb.h"
+#include "core/pkg/transport/grpc/udp/socket/socket.grpc.pb.h"
 
 namespace synnax::details {
 Transport::Transport(
@@ -258,6 +261,10 @@ Transport::Transport(
         grpc::opcua_server::DispatchRequest,
         grpc::opcua_server::DispatchResponse,
         grpc::opcua_server::OPCUAServerDispatchService>>(pool, base_target);
+    this->opcua_server_delete = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::opcua_server::DeleteRequest,
+        google::protobuf::Empty,
+        grpc::opcua_server::OPCUAServerDeleteService>>(pool, base_target);
     this->modbus_server_create = std::make_unique<freighter::grpc::UnaryClient<
         grpc::modbus_server::CreateRequest,
         grpc::modbus_server::CreateResponse,
@@ -266,6 +273,30 @@ Transport::Transport(
         ::api::modbus_server::pb::RetrieveRequest,
         ::api::modbus_server::pb::RetrieveResponse,
         grpc::modbus_server::ModbusServerRetrieveService>>(pool, base_target);
+    this->tcp_server_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::tcp_server::CreateRequest,
+        grpc::tcp_server::CreateResponse,
+        grpc::tcp_server::TCPServerCreateService>>(pool, base_target);
+    this->tcp_server_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        ::api::tcp_server::pb::RetrieveRequest,
+        ::api::tcp_server::pb::RetrieveResponse,
+        grpc::tcp_server::TCPServerRetrieveService>>(pool, base_target);
+    this->serial_port_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::serial_port::CreateRequest,
+        grpc::serial_port::CreateResponse,
+        grpc::serial_port::SerialPortCreateService>>(pool, base_target);
+    this->serial_port_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        ::api::serial_port::pb::RetrieveRequest,
+        ::api::serial_port::pb::RetrieveResponse,
+        grpc::serial_port::SerialPortRetrieveService>>(pool, base_target);
+    this->udp_socket_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::udp_socket::CreateRequest,
+        grpc::udp_socket::CreateResponse,
+        grpc::udp_socket::UDPSocketCreateService>>(pool, base_target);
+    this->udp_socket_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        ::api::udp_socket::pb::RetrieveRequest,
+        ::api::udp_socket::pb::RetrieveResponse,
+        grpc::udp_socket::UDPSocketRetrieveService>>(pool, base_target);
     this->control_retrieve = std::make_shared<freighter::grpc::UnaryClient<
         grpc::control::RetrieveRequest,
         grpc::control::RetrieveResponse,
@@ -396,8 +427,15 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     http_server_retrieve->use(mw);
     opcua_server_retrieve->use(mw);
     opcua_server_dispatch->use(mw);
+    opcua_server_delete->use(mw);
     modbus_server_create->use(mw);
     modbus_server_retrieve->use(mw);
+    tcp_server_create->use(mw);
+    tcp_server_retrieve->use(mw);
+    serial_port_create->use(mw);
+    serial_port_retrieve->use(mw);
+    udp_socket_create->use(mw);
+    udp_socket_retrieve->use(mw);
     control_retrieve->use(mw);
     status_retrieve->use(mw);
     status_set->use(mw);

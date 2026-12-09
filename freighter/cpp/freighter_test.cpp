@@ -7,7 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <memory>
 #include <stdexcept>
+#include <string>
 
 #include "gtest/gtest.h"
 
@@ -169,6 +171,33 @@ TEST(testFreighter, testDefaultSendCancellable) {
     );
     ASSERT_EQ(client.sent, 0);
     ASSERT_EQ(ASSERT_NIL_P(client.send_cancellable("", req, nullptr)), 1);
+}
+
+/// @brief it should fail a stream_cancellable whose canceler cancelled without opening,
+/// and open otherwise, for a client that keeps the default stream_cancellable.
+TEST(testFreighter, testDefaultStreamCancellable) {
+    class Client final : public StreamClient<int, int> {
+    public:
+        int opened = 0;
+
+        void use(std::shared_ptr<Middleware>) override {}
+
+        std::pair<std::unique_ptr<Stream<int, int>>, x::errors::Error>
+        stream(const std::string &) override {
+            this->opened++;
+            return {nullptr, x::errors::NIL};
+        }
+    };
+    Client client;
+    const auto cancelled = std::make_shared<Canceler>();
+    cancelled->cancel();
+    ASSERT_OCCURRED_AS_P(
+        client.stream_cancellable("", cancelled),
+        x::errors::CANCELLED
+    );
+    ASSERT_EQ(client.opened, 0);
+    ASSERT_NIL_P(client.stream_cancellable("", nullptr));
+    ASSERT_EQ(client.opened, 1);
 }
 }
 

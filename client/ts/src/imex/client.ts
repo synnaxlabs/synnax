@@ -34,30 +34,54 @@ export interface Options {
 /** The standard options for a JSON import or export. */
 export const JSON_OPTIONS: Options = { encoding: "JSON" };
 
-/** The wire shape of the per-import request params. */
-const importParamsZ = z.object({
-  fileName: z.string().min(1),
-  parent: resource.idZ.transform((id) => resource.idToString(id)).optional(),
-  group: group.keyZ.optional(),
-});
+/** The per-import request params. */
+const importParamsZ = z
+  .object({
+    filename: z.string().min(1).optional(),
+    fileName: z.string().min(1).optional(),
+    parent: resource.idZ.transform((id) => resource.idToString(id)).optional(),
+    group: group.keyZ.optional(),
+  })
+  .refine(({ filename, fileName }) => filename != null || fileName != null, {
+    message: "required",
+    path: ["filename"],
+  })
+  .transform(({ filename, fileName, ...rest }) => ({
+    ...rest,
+    filename: filename ?? fileName,
+  }));
+
+/** The name of the file that an import reads. */
+export type FilenameOptions =
+  | {
+      /**
+       * The name of the file the resource was read from. When the file's contents
+       * carry no top-level `name` field, the Core names the imported resource after
+       * the file, with any trailing extension stripped. A `name` in the file always
+       * wins.
+       */
+      filename: string;
+      fileName?: never;
+    }
+  | {
+      /** @deprecated Use `filename`. The next minor release removes it. */
+      fileName: string;
+      filename?: never;
+    };
 
 /** Options for a single import call. */
-export interface ImportOptions extends Options {
-  /**
-   * The name of the file the resource was read from. When the file's contents carry no
-   * top-level `name` field, the Core names the imported resource after the file, with
-   * any trailing extension stripped. A `name` in the file always wins.
-   */
-  fileName: string;
-  /**
-   * The resource to create the imported resource under, such as the project of a
-   * project item. The Core creates the resource with its parent in a single
-   * transaction, so a parenting failure rolls back the import. Symbols take no parent.
-   */
-  parent?: resource.ID;
-  /** The group to put the imported resource in, if any. */
-  group?: group.Key;
-}
+export type ImportOptions = Options &
+  FilenameOptions & {
+    /**
+     * The resource to create the imported resource under, such as the project of a
+     * project item. The Core creates the resource with its parent in a single
+     * transaction, so a parenting failure rolls back the import. Symbols take no
+     * parent.
+     */
+    parent?: resource.ID;
+    /** The group to put the imported resource in, if any. */
+    group?: group.Key;
+  };
 
 /**
  * Imports and exports resources to and from a Synnax cluster as serialized bytes — the

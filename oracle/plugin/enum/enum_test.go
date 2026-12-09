@@ -16,6 +16,49 @@ import (
 	"github.com/synnaxlabs/oracle/resolution"
 )
 
+func outputDomain(path string) resolution.Domain {
+	return resolution.Domain{Expressions: []resolution.Expression{{
+		Name:   "output",
+		Values: []resolution.ExpressionValue{{StringValue: path}},
+	}}}
+}
+
+func enumType(namespace, name, value string) resolution.Type {
+	return resolution.Type{
+		Name:          name,
+		Namespace:     namespace,
+		QualifiedName: namespace + "." + name,
+		Form: resolution.EnumForm{
+			Values: []resolution.EnumValue{{Name: value}},
+		},
+	}
+}
+
+func addTaskStruct(table *resolution.Table) {
+	GinkgoHelper()
+	Expect(table.Add(resolution.Type{
+		Name:          "Task",
+		QualifiedName: "task.Task",
+		Namespace:     "task",
+		Form:          resolution.StructForm{},
+		Domains: map[string]resolution.Domain{
+			"ts": outputDomain("client/ts/task"),
+		},
+	})).To(Succeed())
+}
+
+// addTaskAndTelemEnums adds task.TaskState and telem.DataType, each in the schema file
+// of its namespace.
+func addTaskAndTelemEnums(table *resolution.Table) {
+	GinkgoHelper()
+	taskState := enumType("task", "TaskState", "active")
+	taskState.FilePath = "schemas/task.oracle"
+	Expect(table.Add(taskState)).To(Succeed())
+	dataType := enumType("telem", "DataType", "float32")
+	dataType.FilePath = "schemas/telem.oracle"
+	Expect(table.Add(dataType)).To(Succeed())
+}
+
 var _ = Describe("CollectReferenced", func() {
 	It("should return empty for structs without enum fields", func() {
 		table := resolution.NewTable()
@@ -34,15 +77,7 @@ var _ = Describe("CollectReferenced", func() {
 
 	It("should collect enums from struct fields", func() {
 		table := resolution.NewTable()
-		taskStateType := resolution.Type{
-			Name:          "TaskState",
-			Namespace:     "task",
-			QualifiedName: "task.TaskState",
-			Form: resolution.EnumForm{
-				Values: []resolution.EnumValue{{Name: "active"}},
-			},
-		}
-		Expect(table.Add(taskStateType)).To(Succeed())
+		Expect(table.Add(enumType("task", "TaskState", "active"))).To(Succeed())
 
 		structs := []resolution.Type{{
 			Name:          "Task",
@@ -62,15 +97,7 @@ var _ = Describe("CollectReferenced", func() {
 
 	It("should deduplicate enums by qualified name", func() {
 		table := resolution.NewTable()
-		taskStateType := resolution.Type{
-			Name:          "TaskState",
-			Namespace:     "task",
-			QualifiedName: "task.TaskState",
-			Form: resolution.EnumForm{
-				Values: []resolution.EnumValue{{Name: "active"}},
-			},
-		}
-		Expect(table.Add(taskStateType)).To(Succeed())
+		Expect(table.Add(enumType("task", "TaskState", "active"))).To(Succeed())
 
 		structs := []resolution.Type{
 			{
@@ -101,24 +128,7 @@ var _ = Describe("CollectReferenced", func() {
 
 	It("should only collect same-namespace enums", func() {
 		table := resolution.NewTable()
-		Expect(table.Add(resolution.Type{
-			Name:          "TaskState",
-			Namespace:     "task",
-			FilePath:      "schemas/task.oracle",
-			QualifiedName: "task.TaskState",
-			Form: resolution.EnumForm{
-				Values: []resolution.EnumValue{{Name: "active"}},
-			},
-		})).To(Succeed())
-		Expect(table.Add(resolution.Type{
-			Name:          "DataType",
-			Namespace:     "telem",
-			FilePath:      "schemas/telem.oracle",
-			QualifiedName: "telem.DataType",
-			Form: resolution.EnumForm{
-				Values: []resolution.EnumValue{{Name: "float32"}},
-			},
-		})).To(Succeed())
+		addTaskAndTelemEnums(table)
 
 		structs := []resolution.Type{{
 			Name:          "Record",
@@ -140,24 +150,7 @@ var _ = Describe("CollectReferenced", func() {
 
 	It("should collect same-namespace enums and exclude cross-namespace enums", func() {
 		table := resolution.NewTable()
-		Expect(table.Add(resolution.Type{
-			Name:          "TaskState",
-			Namespace:     "task",
-			FilePath:      "schemas/task.oracle",
-			QualifiedName: "task.TaskState",
-			Form: resolution.EnumForm{
-				Values: []resolution.EnumValue{{Name: "active"}},
-			},
-		})).To(Succeed())
-		Expect(table.Add(resolution.Type{
-			Name:          "DataType",
-			Namespace:     "telem",
-			FilePath:      "schemas/telem.oracle",
-			QualifiedName: "telem.DataType",
-			Form: resolution.EnumForm{
-				Values: []resolution.EnumValue{{Name: "float32"}},
-			},
-		})).To(Succeed())
+		addTaskAndTelemEnums(table)
 
 		structs := []resolution.Type{{
 			Name:          "Record",
@@ -218,33 +211,11 @@ var _ = Describe("FindOutputPath", func() {
 			Namespace: "task",
 			Form:      resolution.EnumForm{},
 			Domains: map[string]resolution.Domain{
-				"ts": {Expressions: []resolution.Expression{
-					{
-						Name: "output",
-						Values: []resolution.ExpressionValue{
-							{StringValue: "client/ts/enums"},
-						},
-					},
-				}},
+				"ts": outputDomain("client/ts/enums"),
 			},
 		}
 		table := resolution.NewTable()
-		Expect(table.Add(resolution.Type{
-			Name:          "Task",
-			QualifiedName: "task.Task",
-			Namespace:     "task",
-			Form:          resolution.StructForm{},
-			Domains: map[string]resolution.Domain{
-				"ts": {Expressions: []resolution.Expression{
-					{
-						Name: "output",
-						Values: []resolution.ExpressionValue{
-							{StringValue: "client/ts/task"},
-						},
-					},
-				}},
-			},
-		})).To(Succeed())
+		addTaskStruct(table)
 		Expect(enum.FindOutputPath(e, table, "ts")).To(Equal("client/ts/enums"))
 	})
 
@@ -255,22 +226,7 @@ var _ = Describe("FindOutputPath", func() {
 			Form:      resolution.EnumForm{},
 		}
 		table := resolution.NewTable()
-		Expect(table.Add(resolution.Type{
-			Name:          "Task",
-			QualifiedName: "task.Task",
-			Namespace:     "task",
-			Form:          resolution.StructForm{},
-			Domains: map[string]resolution.Domain{
-				"ts": {Expressions: []resolution.Expression{
-					{
-						Name: "output",
-						Values: []resolution.ExpressionValue{
-							{StringValue: "client/ts/task"},
-						},
-					},
-				}},
-			},
-		})).To(Succeed())
+		addTaskStruct(table)
 		Expect(enum.FindOutputPath(e, table, "ts")).To(Equal("client/ts/task"))
 	})
 
@@ -287,14 +243,7 @@ var _ = Describe("FindOutputPath", func() {
 			Namespace:     "other",
 			Form:          resolution.StructForm{},
 			Domains: map[string]resolution.Domain{
-				"ts": {Expressions: []resolution.Expression{
-					{
-						Name: "output",
-						Values: []resolution.ExpressionValue{
-							{StringValue: "client/ts/other"},
-						},
-					},
-				}},
+				"ts": outputDomain("client/ts/other"),
 			},
 		})).To(Succeed())
 		Expect(enum.FindOutputPath(e, table, "ts")).To(BeEmpty())
@@ -330,18 +279,8 @@ var _ = Describe("FindOutputPath", func() {
 			Namespace:     "test",
 			Form:          resolution.StructForm{},
 			Domains: map[string]resolution.Domain{
-				"go": {Expressions: []resolution.Expression{{
-					Name:   "output",
-					Values: []resolution.ExpressionValue{{StringValue: "core/test"}},
-				}}},
-				"py": {Expressions: []resolution.Expression{
-					{
-						Name: "output",
-						Values: []resolution.ExpressionValue{
-							{StringValue: "client/py/test"},
-						},
-					},
-				}},
+				"go": outputDomain("core/test"),
+				"py": outputDomain("client/py/test"),
 			},
 		})).To(Succeed())
 		Expect(enum.FindOutputPath(e, table, "go")).To(Equal("core/test"))
@@ -358,14 +297,7 @@ var _ = Describe("CollectWithOwnOutput", func() {
 				QualifiedName: "test.Status",
 				Form:          resolution.EnumForm{},
 				Domains: map[string]resolution.Domain{
-					"ts": {Expressions: []resolution.Expression{
-						{
-							Name: "output",
-							Values: []resolution.ExpressionValue{
-								{StringValue: "client/ts/status"},
-							},
-						},
-					}},
+					"ts": outputDomain("client/ts/status"),
 				},
 			},
 			{
@@ -406,10 +338,7 @@ var _ = Describe("CollectWithOwnOutput", func() {
 			QualifiedName: "test.Status",
 			Form:          resolution.EnumForm{},
 			Domains: map[string]resolution.Domain{
-				"go": {Expressions: []resolution.Expression{{
-					Name:   "output",
-					Values: []resolution.ExpressionValue{{StringValue: "core/status"}},
-				}}},
+				"go": outputDomain("core/status"),
 			},
 		}}
 		Expect(enum.CollectWithOwnOutput(enums, "ts")).To(BeEmpty())
@@ -421,10 +350,7 @@ var _ = Describe("FindPBOutputPath", func() {
 		// File-level @pb and @go output propagate to every type declared in
 		// the file, so the enum carries the same domains as the struct.
 		fileDomains := map[string]resolution.Domain{
-			"go": {Expressions: []resolution.Expression{{
-				Name:   "output",
-				Values: []resolution.ExpressionValue{{StringValue: "core/task"}},
-			}}},
+			"go": outputDomain("core/task"),
 			"pb": {Expressions: []resolution.Expression{}},
 		}
 		e := resolution.Type{
@@ -459,14 +385,7 @@ var _ = Describe("FindPBOutputPath", func() {
 				FilePath:  "schemas/text.oracle",
 				Form:      resolution.EnumForm{},
 				Domains: map[string]resolution.Domain{
-					"go": {Expressions: []resolution.Expression{
-						{
-							Name: "output",
-							Values: []resolution.ExpressionValue{
-								{StringValue: "x/go/text"},
-							},
-						},
-					}},
+					"go": outputDomain("x/go/text"),
 				},
 			}
 			table := resolution.NewTable()
@@ -477,14 +396,7 @@ var _ = Describe("FindPBOutputPath", func() {
 				FilePath:      "schemas/arc/text.oracle",
 				Form:          resolution.StructForm{},
 				Domains: map[string]resolution.Domain{
-					"go": {Expressions: []resolution.Expression{
-						{
-							Name: "output",
-							Values: []resolution.ExpressionValue{
-								{StringValue: "arc/go/text"},
-							},
-						},
-					}},
+					"go": outputDomain("arc/go/text"),
 					"pb": {Expressions: []resolution.Expression{}},
 				},
 			})).To(Succeed())
@@ -505,10 +417,7 @@ var _ = Describe("FindPBOutputPath", func() {
 			Namespace:     "task",
 			Form:          resolution.StructForm{},
 			Domains: map[string]resolution.Domain{
-				"go": {Expressions: []resolution.Expression{{
-					Name:   "output",
-					Values: []resolution.ExpressionValue{{StringValue: "core/task"}},
-				}}},
+				"go": outputDomain("core/task"),
 			},
 		})).To(Succeed())
 		Expect(enum.FindPBOutputPath(e, table)).To(BeEmpty())
@@ -537,30 +446,8 @@ var _ = Describe("FindPBOutputPath", func() {
 var _ = Describe("CollectNamespaceEnums", func() {
 	It("should collect enums in the same namespace with matching output path", func() {
 		table := resolution.NewTable()
-		Expect(table.Add(resolution.Type{
-			Name:          "Status",
-			Namespace:     "task",
-			QualifiedName: "task.Status",
-			Form: resolution.EnumForm{
-				Values: []resolution.EnumValue{{Name: "active"}},
-			},
-		})).To(Succeed())
-		Expect(table.Add(resolution.Type{
-			Name:          "Task",
-			QualifiedName: "task.Task",
-			Namespace:     "task",
-			Form:          resolution.StructForm{},
-			Domains: map[string]resolution.Domain{
-				"ts": {Expressions: []resolution.Expression{
-					{
-						Name: "output",
-						Values: []resolution.ExpressionValue{
-							{StringValue: "client/ts/task"},
-						},
-					},
-				}},
-			},
-		})).To(Succeed())
+		Expect(table.Add(enumType("task", "Status", "active"))).To(Succeed())
+		addTaskStruct(table)
 		result := enum.CollectNamespaceEnums("task", "client/ts/task", table, "ts", nil)
 		Expect(result).To(HaveLen(1))
 		Expect(result[0].Name).To(Equal("Status"))
@@ -568,93 +455,28 @@ var _ = Describe("CollectNamespaceEnums", func() {
 
 	It("should exclude enums from different namespaces", func() {
 		table := resolution.NewTable()
-		Expect(table.Add(resolution.Type{
-			Name:          "OtherEnum",
-			Namespace:     "other",
-			QualifiedName: "other.OtherEnum",
-			Form: resolution.EnumForm{
-				Values: []resolution.EnumValue{{Name: "value"}},
-			},
-		})).To(Succeed())
-		Expect(table.Add(resolution.Type{
-			Name:          "Task",
-			QualifiedName: "task.Task",
-			Namespace:     "task",
-			Form:          resolution.StructForm{},
-			Domains: map[string]resolution.Domain{
-				"ts": {Expressions: []resolution.Expression{
-					{
-						Name: "output",
-						Values: []resolution.ExpressionValue{
-							{StringValue: "client/ts/task"},
-						},
-					},
-				}},
-			},
-		})).To(Succeed())
+		Expect(table.Add(enumType("other", "OtherEnum", "value"))).To(Succeed())
+		addTaskStruct(table)
 		result := enum.CollectNamespaceEnums("task", "client/ts/task", table, "ts", nil)
 		Expect(result).To(BeEmpty())
 	})
 
 	It("should exclude omitted enums", func() {
 		table := resolution.NewTable()
-		Expect(table.Add(resolution.Type{
-			Name:          "Status",
-			Namespace:     "task",
-			QualifiedName: "task.Status",
-			Form: resolution.EnumForm{
-				Values: []resolution.EnumValue{{Name: "active"}},
-			},
-			Domains: map[string]resolution.Domain{
-				"ts": {Expressions: []resolution.Expression{{Name: "omit"}}},
-			},
-		})).To(Succeed())
-		Expect(table.Add(resolution.Type{
-			Name:          "Task",
-			QualifiedName: "task.Task",
-			Namespace:     "task",
-			Form:          resolution.StructForm{},
-			Domains: map[string]resolution.Domain{
-				"ts": {Expressions: []resolution.Expression{
-					{
-						Name: "output",
-						Values: []resolution.ExpressionValue{
-							{StringValue: "client/ts/task"},
-						},
-					},
-				}},
-			},
-		})).To(Succeed())
+		status := enumType("task", "Status", "active")
+		status.Domains = map[string]resolution.Domain{
+			"ts": {Expressions: []resolution.Expression{{Name: "omit"}}},
+		}
+		Expect(table.Add(status)).To(Succeed())
+		addTaskStruct(table)
 		result := enum.CollectNamespaceEnums("task", "client/ts/task", table, "ts", nil)
 		Expect(result).To(BeEmpty())
 	})
 
 	It("should deduplicate by qualified name", func() {
 		table := resolution.NewTable()
-		Expect(table.Add(resolution.Type{
-			Name:          "Status",
-			Namespace:     "task",
-			QualifiedName: "task.Status",
-			Form: resolution.EnumForm{
-				Values: []resolution.EnumValue{{Name: "active"}},
-			},
-		})).To(Succeed())
-		Expect(table.Add(resolution.Type{
-			Name:          "Task",
-			QualifiedName: "task.Task",
-			Namespace:     "task",
-			Form:          resolution.StructForm{},
-			Domains: map[string]resolution.Domain{
-				"ts": {Expressions: []resolution.Expression{
-					{
-						Name: "output",
-						Values: []resolution.ExpressionValue{
-							{StringValue: "client/ts/task"},
-						},
-					},
-				}},
-			},
-		})).To(Succeed())
+		Expect(table.Add(enumType("task", "Status", "active"))).To(Succeed())
+		addTaskStruct(table)
 		result := enum.CollectNamespaceEnums("task", "client/ts/task", table, "ts", nil)
 		Expect(result).To(HaveLen(1))
 	})
@@ -663,10 +485,7 @@ var _ = Describe("CollectNamespaceEnums", func() {
 		// File-level @go and @pb propagate to every type in the file, so
 		// the enum carries the same domains as the struct.
 		fileDomains := map[string]resolution.Domain{
-			"go": {Expressions: []resolution.Expression{{
-				Name:   "output",
-				Values: []resolution.ExpressionValue{{StringValue: "x/go/control"}},
-			}}},
+			"go": outputDomain("x/go/control"),
 			"pb": {Expressions: []resolution.Expression{}},
 		}
 		table := resolution.NewTable()
@@ -702,24 +521,14 @@ var _ = Describe("CollectNamespaceEnums", func() {
 
 	It("should not find enum with default path func when pb path differs", func() {
 		table := resolution.NewTable()
-		Expect(table.Add(resolution.Type{
-			Name:          "Status",
-			Namespace:     "control",
-			QualifiedName: "control.Status",
-			Form: resolution.EnumForm{
-				Values: []resolution.EnumValue{{Name: "active"}},
-			},
-		})).To(Succeed())
+		Expect(table.Add(enumType("control", "Status", "active"))).To(Succeed())
 		Expect(table.Add(resolution.Type{
 			Name:          "Subject",
 			QualifiedName: "control.Subject",
 			Namespace:     "control",
 			Form:          resolution.StructForm{},
 			Domains: map[string]resolution.Domain{
-				"go": {Expressions: []resolution.Expression{{
-					Name:   "output",
-					Values: []resolution.ExpressionValue{{StringValue: "x/go/control"}},
-				}}},
+				"go": outputDomain("x/go/control"),
 				"pb": {Expressions: []resolution.Expression{}},
 			},
 		})).To(Succeed())
@@ -738,14 +547,7 @@ var _ = Describe("CollectNamespaceEnums", func() {
 var _ = Describe("CollectReferenced edge cases", func() {
 	It("should collect enums from array type args", func() {
 		table := resolution.NewTable()
-		Expect(table.Add(resolution.Type{
-			Name:          "Status",
-			Namespace:     "test",
-			QualifiedName: "test.Status",
-			Form: resolution.EnumForm{
-				Values: []resolution.EnumValue{{Name: "active"}},
-			},
-		})).To(Succeed())
+		Expect(table.Add(enumType("test", "Status", "active"))).To(Succeed())
 
 		structs := []resolution.Type{{
 			Name:          "Container",
@@ -768,14 +570,7 @@ var _ = Describe("CollectReferenced edge cases", func() {
 
 	It("should collect enums from type param defaults", func() {
 		table := resolution.NewTable()
-		Expect(table.Add(resolution.Type{
-			Name:          "Variant",
-			Namespace:     "test",
-			QualifiedName: "test.Variant",
-			Form: resolution.EnumForm{
-				Values: []resolution.EnumValue{{Name: "success"}},
-			},
-		})).To(Succeed())
+		Expect(table.Add(enumType("test", "Variant", "success"))).To(Succeed())
 
 		structs := []resolution.Type{{
 			Name:          "Result",
@@ -800,14 +595,7 @@ var _ = Describe("CollectReferenced edge cases", func() {
 
 	It("should collect enums through an alias", func() {
 		table := resolution.NewTable()
-		Expect(table.Add(resolution.Type{
-			Name:          "Status",
-			Namespace:     "test",
-			QualifiedName: "test.Status",
-			Form: resolution.EnumForm{
-				Values: []resolution.EnumValue{{Name: "active"}},
-			},
-		})).To(Succeed())
+		Expect(table.Add(enumType("test", "Status", "active"))).To(Succeed())
 		Expect(table.Add(resolution.Type{
 			Name:          "State",
 			Namespace:     "test",

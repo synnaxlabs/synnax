@@ -53,9 +53,8 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
     /// client to fetch any remote data from the Synnax cluster.
     /// @param client - Synnax client used to fetch remote data from the cluster.
     /// @param cfg - The JSON configuration for the task.
-    /// @details any errors encountered while parsing the configuration will be added
-    /// as field errors to the provided parser. The caller should use cfg.error() after
-    /// this constructor to check for these errors.
+    /// @details adds parse errors to cfg as field errors. Check cfg.error() after the
+    /// constructor.
     explicit WriteTaskConfig(
         const std::shared_ptr<synnax::Synnax> &client,
         x::json::Parser &cfg,
@@ -157,16 +156,21 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
         return group_by_key(locations);
     }
 
-    /// @brief applies the outputs at positions to the DAQmx task.
+    /// @brief applies the outputs at positions to the DAQmx task, then verifies it. A
+    /// value that DAQmx rejects comes back as a field error.
     [[nodiscard]] x::errors::Error apply(
         const std::shared_ptr<daqmx::SugaredAPI> &dmx,
         TaskHandle task_handle,
         const std::vector<std::size_t> &positions
     ) const {
         const auto outs = this->outputs();
-        for (const auto i: positions)
+        std::vector<const channel::Output *> applied;
+        applied.reserve(positions.size());
+        for (const auto i: positions) {
             if (const auto err = outs[i]->apply(dmx, task_handle)) return err;
-        return x::errors::NIL;
+            applied.push_back(outs[i]);
+        }
+        return channel::verify(dmx, task_handle, applied);
     }
 };
 

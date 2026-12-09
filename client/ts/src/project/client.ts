@@ -41,6 +41,7 @@ import {
   serverComputed,
 } from "@/project/where.gen";
 import { query } from "@/query";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_project_action_set";
 export const DELETE_CHANNEL_NAME = "sy_project_delete";
@@ -57,20 +58,37 @@ const createReqZ = z.object({ projects: projectZ.array(), dispatchKey: z.string(
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const exportReqZ = z.object({ key: keyZ, encoding: imex.encodingZ });
 
-const importParamsZ = z.object({ fileName: z.string().min(1) });
+/** The import request params. */
+const importParamsZ = z
+  .object({
+    filename: z.string().min(1).optional(),
+    fileName: z.string().min(1).optional(),
+  })
+  .refine(({ filename, fileName }) => filename != null || fileName != null, {
+    message: "required",
+    path: ["filename"],
+  })
+  .transform(({ filename, fileName }) => ({ filename: filename ?? fileName }));
 
 const createResZ = z.object({ projects: projectZ.array() });
 const importResZ = z.object({ project: projectZ });
 const emptyResZ = z.object({});
 
 /** Options for a project import call. */
-export interface ImportOptions {
-  /**
-   * The name of the uploaded archive or picked directory. Its extension-stripped form
-   * names the project when the bundle carries no name.
-   */
-  fileName: string;
-}
+export type ImportOptions =
+  | {
+      /**
+       * The name of the uploaded archive or picked directory. Its extension-stripped
+       * form names the project when the bundle carries no name.
+       */
+      filename: string;
+      fileName?: never;
+    }
+  | {
+      /** @deprecated Use `filename`. The next minor release removes it. */
+      fileName: string;
+      filename?: never;
+    };
 
 export interface ClientConfig {
   unary: UnaryClient;
@@ -230,9 +248,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
 
   /** Subscribes to every project delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   // Undefined fields are dropped: the server keeps prior values for them.

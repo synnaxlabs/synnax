@@ -12,7 +12,6 @@ package search_test
 import (
 	"cmp"
 	"fmt"
-	"maps"
 	"math/rand/v2"
 	"slices"
 
@@ -93,7 +92,7 @@ func (o weightedOracle) search(term string) []int {
 // order the oracle accepts.
 func (o weightedOracle) expectRanked(keys []int, term string) {
 	GinkgoHelper()
-	Expect(keys).To(ConsistOf(o.search(term)), "term %q", term)
+	expectSameKeys(keys, o.search(term), term)
 	words := oracleWords(term)
 	for i := 1; i < len(keys); i++ {
 		prev, _, _ := o.match(keys[i-1], words)
@@ -222,33 +221,7 @@ var _ = Describe("Secondary text", func() {
 				term := randomText(rng)
 				unlimited := find(term)
 				o.expectRanked(unlimited, term)
-				n := 1 + rng.IntN(4)
-				Expect(
-					idx.Search(search.Query[int]{Term: term, Limit: n}).Keys,
-				).To(Equal(unlimited[:min(n, len(unlimited))]))
-				merged := search.Merge(
-					0,
-					split[0].Search(search.Query[int]{Term: term}),
-					split[1].Search(search.Query[int]{Term: term}),
-				)
-				o.expectRanked(merged.Keys, term)
-				Expect(
-					search.Merge(
-						n,
-						split[0].Search(search.Query[int]{Term: term, Limit: n}),
-						split[1].Search(search.Query[int]{Term: term, Limit: n}),
-					).Keys,
-				).To(Equal(merged.Keys[:min(n, len(merged.Keys))]))
-				except := rng.IntN(40)
-				without := maps.Clone(o)
-				delete(without, except)
-				without.expectRanked(
-					idx.Search(search.Query[int]{
-						Term:   term,
-						Except: func(k int) bool { return k == except },
-					}).Keys,
-					term,
-				)
+				expectAgreement(rng, idx, split, o, term, unlimited)
 			}
 		},
 		states,

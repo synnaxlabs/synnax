@@ -18,10 +18,10 @@
 #include <vector>
 
 #include "client/cpp/channel/types.gen.h"
-#include "client/cpp/device/key.h"
+#include "client/cpp/labjack/device/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/rate.h"
 #include "x/cpp/thermocouple/types.gen.h"
 
 namespace synnax::labjack {
@@ -199,7 +199,9 @@ ReadChannel parse_read_channel(x::json::Parser parser);
 }
 
 /// @brief WriteConfig configures a LabJack write task.
-struct WriteConfig : public ::synnax::task::WriteConfig {
+struct WriteConfig : public ::synnax::task::PersistConfig {
+    /// @brief device is the key of the device the task writes to.
+    std::optional<::synnax::labjack::device::Key> device;
     /// @brief state_rate is the rate at which output state is reported to Synnax, in
     /// Hertz.
     ::x::telem::Rate state_rate = ::x::telem::Rate(10);
@@ -213,7 +215,7 @@ struct WriteConfig : public ::synnax::task::WriteConfig {
 /// @brief ReadConfig configures a LabJack read task.
 struct ReadConfig : public ::synnax::task::ReadConfig {
     /// @brief device is the key of the device the task acquires from.
-    ::synnax::device::Key device = "";
+    std::optional<::synnax::labjack::device::Key> device;
     /// @brief channels are the channels the task acquires.
     std::vector<ReadChannel> channels;
     /// @brief device_scan_backlog_warn_on_count is the device-side scan backlog above

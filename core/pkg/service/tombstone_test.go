@@ -33,7 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
@@ -52,7 +52,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer = MustOpenContext(svclayer.Open(ctx, node))
 		proj = project.Project{Name: "Tombstones"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Project.NewWriter(tx).Create(ctx, &proj)
@@ -164,7 +164,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			parent := createFolder(ctx)
 			g := createFolderIn(ctx, &parent)
 			dead := deleteShown(ctx, g)
-			plan := MustSucceed(layer.Tree.PlanDelete(ctx, db, []group.Key{g.Key}, nil))
+			plan := MustSucceed(layer.Tree.PlanDelete(ctx, db, []group.Key{g.Key}))
 			Expect(plan.Records).To(Equal([]resource.ID{g.ResourceID()}))
 			Expect(plan.Entries).To(Equal([]impact.Entry{{
 				Record: channel.ResourceID(dead.Key()),
@@ -172,22 +172,6 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				Path:   new(parent.Name + "." + g.Name + "." + dead.Name),
 			}}))
 			Expect(plan.Token).ToNot(BeEmpty())
-		})
-
-		It("Should count a tombstone whose channel the caller cannot see", func(
-			ctx SpecContext,
-		) {
-			g := createFolder(ctx)
-			dead := deleteShown(ctx, g)
-			hidden := channel.ResourceID(dead.Key())
-			plan := MustSucceed(layer.Tree.PlanDelete(
-				ctx,
-				db,
-				[]group.Key{g.Key},
-				func(id resource.ID) bool { return id != hidden },
-			))
-			Expect(plan.Entries).To(BeEmpty())
-			Expect(plan.Hidden.Delete).To(BeEquivalentTo(1))
 		})
 
 		It(
@@ -200,7 +184,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return layer.Group.NewWriter(tx).Create(ctx, &g)
 				})).To(Succeed())
-				Expect(layer.Tree.PlanDelete(ctx, db, []group.Key{g.Key}, nil)).
+				Expect(layer.Tree.PlanDelete(ctx, db, []group.Key{g.Key})).
 					Error().To(MatchError(validate.ErrValidation))
 			},
 		)
@@ -208,7 +192,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		It("Should apply the delete with the token of its plan", func(ctx SpecContext) {
 			g := createFolder(ctx)
 			dead := deleteShown(ctx, g)
-			plan := MustSucceed(layer.Tree.PlanDelete(ctx, db, []group.Key{g.Key}, nil))
+			plan := MustSucceed(layer.Tree.PlanDelete(ctx, db, []group.Key{g.Key}))
 			var applied impact.Plan
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 				applied, err = layer.Tree.ApplyDelete(
@@ -216,7 +200,6 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 					tx,
 					[]group.Key{g.Key},
 					plan.Token,
-					nil,
 				)
 				return err
 			})).To(Succeed())
@@ -231,7 +214,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			ctx SpecContext,
 		) {
 			g := createFolder(ctx)
-			plan := MustSucceed(layer.Tree.PlanDelete(ctx, db, []group.Key{g.Key}, nil))
+			plan := MustSucceed(layer.Tree.PlanDelete(ctx, db, []group.Key{g.Key}))
 			dead := deleteShown(ctx, g)
 			err := db.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := layer.Tree.ApplyDelete(
@@ -239,7 +222,6 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 					tx,
 					[]group.Key{g.Key},
 					plan.Token,
-					nil,
 				)
 				return err
 			})
@@ -637,7 +619,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		})).To(Succeed())
 		expectShows(ctx, sch, dead.Key())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := layer.Tree.ApplyUngroup(ctx, tx, []group.Key{g.Key}, "", nil)
+			_, err := layer.Tree.ApplyUngroup(ctx, tx, []group.Key{g.Key}, "")
 			return err
 		})).To(Succeed())
 		expectShows(ctx, sch, live.Key())
@@ -1185,7 +1167,7 @@ var _ = Describe("Channel heals across starts", func() {
 	It("Should heal a schematic's link onto a metrics channel that a start makes again",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
-			first := MustSucceed(svctestutil.OpenLayer(ctx, n))
+			first := MustSucceed(svclayer.Open(ctx, n))
 			firstOpen := true
 			DeferCleanup(func(ctx SpecContext) {
 				if firstOpen {
@@ -1221,7 +1203,7 @@ var _ = Describe("Channel heals across starts", func() {
 			})).To(Succeed())
 			firstOpen = false
 			Expect(first.Close(ctx)).To(Succeed())
-			second := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			second := MustOpenContext(svclayer.Open(ctx, n))
 			var live channel.Channel
 			Expect(second.Channel.NewRetrieve().
 				Where(channel.MatchNames(metricName)).

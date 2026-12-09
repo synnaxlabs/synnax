@@ -219,7 +219,7 @@ export class Client extends query.Retriever<
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     // Composed rows carry any cached status; includeStatus only gates fetch flags.
     const composed = cache.derive<Key, Omit<Device, "status">, Device>({
-      name: "device.composed",
+      name: "devices",
       source: store,
       compose: (record) => this.compose(record, true),
       triggers: [
@@ -433,17 +433,12 @@ export class Client extends query.Retriever<
       added: boolean,
     ) => void,
   ): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "set")
-        handler(event.value, event.origin, event.added === true);
-    });
+    return util.onSet(this.store, handler);
   }
 
   /** Subscribes to every device delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   private compose(cached: Omit<Device, "status">, includeStatus: boolean): Device {

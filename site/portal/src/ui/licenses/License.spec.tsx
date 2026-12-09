@@ -39,6 +39,7 @@ const ACME: schema.Organization = {
   clerkOrgID: "org_acme",
   ownerUserID: null,
   desktopChannels: null,
+  bannedAt: null,
   createdAt: NOW,
 };
 

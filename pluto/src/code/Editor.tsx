@@ -88,7 +88,8 @@ const applyMinimalEdit = (model: Monaco.editor.ITextModel, next: string): void =
 export interface EditorHandle {
   /** setValue reconciles the editor's model to next as a minimal edit, preserving the
    * local cursor and selection. It is a no-op when the model already holds next, and
-   * does not fire onChange, since the edit did not originate from the user. */
+   * does not call onValueChange or onEdit, since the edit did not come from the user.
+   */
   setValue: (next: string) => void;
 }
 
@@ -390,17 +391,6 @@ const use = ({
     editorRef.current = editor;
     setEditor(editor);
 
-    // The page owns Mod+Enter (submit) and the palette keys. A rule with no command
-    // leaves a key unbound in Monaco, so it reaches the page as it does from any field.
-    const { KeyMod, KeyCode } = monaco;
-    const pageKeyDisposes = [
-      KeyMod.CtrlCmd | KeyCode.Enter,
-      KeyMod.CtrlCmd | KeyCode.KeyP,
-      KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.KeyP,
-    ].map((keybinding) =>
-      monaco.editor.addKeybindingRule({ keybinding, command: null }),
-    );
-
     const contentDispose = editor.onDidChangeModelContent((e) => {
       if (suppressChange.current) return;
       onValueChangeRef.current?.(editor.getValue());
@@ -425,7 +415,6 @@ const use = ({
     );
 
     return () => {
-      pageKeyDisposes.forEach((d) => d.dispose());
       contentDispose.dispose();
       contextMenuDispose.dispose();
       extensionDisposables.forEach((d) => d.dispose());

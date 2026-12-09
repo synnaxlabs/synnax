@@ -42,6 +42,7 @@ import {
   retrieveInputZ,
   serverComputed,
 } from "@/table/where.gen";
+import { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_table_set";
 export const DELETE_CHANNEL_NAME = "sy_table_delete";
@@ -232,9 +233,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ta
 
   /** Subscribes to every table delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<Table>> {

@@ -364,26 +364,7 @@ var _ = Describe("Router", func() {
 				server := router.NewStreamServer[testutil.Request, testutil.Response](
 					"/stream",
 				)
-				server.Use(freighter.MiddlewareFunc(func(
-					ctx freighter.Context,
-					next freighter.Next,
-				) (freighter.Context, error) {
-					dCtx, cancel := context.WithCancelCause(ctx.Context)
-					defer cancel(nil)
-					go func() {
-						select {
-						case <-endSession:
-							cancel(errEnded)
-						case <-dCtx.Done():
-						}
-					}()
-					ctx.Context = dCtx
-					oCtx, err := next(ctx)
-					if cause := context.Cause(dCtx); errors.Is(cause, errEnded) {
-						return oCtx, cause
-					}
-					return oCtx, err
-				}))
+				server.Use(testutil.CancelOnClose(endSession, errEnded))
 				handlerEntered := make(chan struct{})
 				received := make(chan error, 1)
 				server.BindHandler(func(

@@ -48,8 +48,6 @@ class ChannelClient(ResourceClient):
         super().__init__(layout)
         self.client = client
 
-    # ── Private Helpers ──────────────────────────────────────────────────
-
     def _ctx_menu_action(self, name: str, action: str) -> Locator:
         """Show channels, find item, perform context menu action, return item."""
         self.show_channels()

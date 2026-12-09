@@ -14,8 +14,10 @@ import type Synnax from "@/client";
 import { group } from "@/group";
 import type { RequestCount, spyOnSend } from "@/testutil/client";
 
+/** @returns a new index channel and a data channel of dataType that it indexes. */
 export const newIndexedPair = async (
   client: Synnax,
+  dataType: DataType = DataType.FLOAT64,
 ): Promise<[channel.Channel, channel.Channel]> => {
   const index = await client.channels.create({
     leaseholder: 1,
@@ -26,25 +28,7 @@ export const newIndexedPair = async (
   const data = await client.channels.create({
     leaseholder: 1,
     name: id.create(),
-    dataType: DataType.FLOAT64,
-    index: index.key,
-  });
-  return [index, data];
-};
-
-export const newIndexedBoolPair = async (
-  client: Synnax,
-): Promise<[channel.Channel, channel.Channel]> => {
-  const index = await client.channels.create({
-    leaseholder: 1,
-    name: id.create(),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-  });
-  const data = await client.channels.create({
-    leaseholder: 1,
-    name: id.create(),
-    dataType: DataType.BOOLEAN,
+    dataType,
     index: index.key,
   });
   return [index, data];
@@ -87,19 +71,19 @@ export const newVirtualBoolChannel = async (
 };
 
 /** @returns whether a request is a client's fetch of the built-in channel keys. */
-export const isBuiltInsFetch = (target: string, req: unknown): boolean =>
+export const isBuiltinsFetch = (target: string, req: unknown): boolean =>
   target === "/channel/retrieve" &&
-  (req as channel.RetrieveRequest).where?.builtIn?.eq === true;
+  (req as channel.RetrieveRequest).where?.builtin?.eq === true;
 
 /**
  * @returns the response of each fetch of the built-in channel keys that send saw, in
  * the order the client sent them.
  */
-export const builtInsFetches = (
+export const builtinsFetches = (
   send: ReturnType<typeof spyOnSend>,
 ): Promise<unknown>[] =>
   send.mock.calls.flatMap(([target, req], i) =>
-    isBuiltInsFetch(target, req)
+    isBuiltinsFetch(target, req)
       ? [send.mock.results[i].value as Promise<unknown>]
       : [],
   );

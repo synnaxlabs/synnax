@@ -65,7 +65,8 @@ struct Config {
     size_t output_queue_capacity = 1024;
     /// @brief Loop configuration. Fields with default values are auto-selected.
     loop::Config loop;
-    /// @brief Additional node factories provided by the caller (e.g. set_status).
+    /// @brief Additional node factories provided by the caller (e.g. the Driver's
+    /// status module).
     /// This allows external code to register custom node types without the
     /// runtime needing a dedicated config field for each one.
     std::vector<std::shared_ptr<node::Factory>> factories;
@@ -278,6 +279,36 @@ public:
     }
 
     bool read(Output &out) { return this->outputs.pop(out); }
+
+    /// @brief runs the program on frame on the caller's thread, one cycle after
+    /// another until a cycle writes nothing. Call it only on a runtime that is not
+    /// started. A node error goes to the node error handler. A loop budget overrun
+    /// ends the computation and discards what it wrote, and the next call runs again.
+    /// @param frame the input. Its series move into the runtime.
+    /// @returns the frame that the program wrote.
+    x::telem::Frame compute(const x::telem::Frame &frame) {
+        this->state->ingest(frame);
+        this->mod->resume();
+        x::telem::Frame out;
+        while (true) {
+            const node::Cycle cycle{
+                .now = this->clock.now(),
+                .elapsed = this->stopwatch.elapsed(),
+                .reason = node::RunReason::ChannelInput,
+            };
+            this->time_module->set_now(cycle.now);
+            this->mod->reset_loop_budget();
+            this->clock.advance(this->scheduler->next(cycle));
+            if (this->mod->loop_budget_used()) {
+                x::telem::Frame discarded;
+                this->state->flush_into(discarded, cycle.now);
+                return {};
+            }
+            const auto size = out.size();
+            this->clock.advance(this->state->flush_into(out, cycle.now));
+            if (out.size() == size) return out;
+        }
+    }
 };
 
 /// @brief Builds a per-channel authority vector from the static Authorities

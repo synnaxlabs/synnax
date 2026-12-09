@@ -9,14 +9,14 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import { BUILT_INS } from "@/schematic/node/builtIns";
+import { BUILTINS } from "@/schematic/node/builtins";
 import { Custom } from "@/schematic/node/common/custom";
 import { Symbol } from "@/schematic/symbol";
 
 /** The symbol that a node draws, before the node's bindings apply. */
 export interface Resolved {
   spec?: schematic.symbol.Spec;
-  builtIn: boolean;
+  builtin: boolean;
   missing: boolean;
   failed: boolean;
   invalid: boolean;
@@ -27,10 +27,10 @@ export const useResolved = (ref: schematic.symbol.Ref): Resolved => {
   const custom = Symbol.useResolved(ref.type === "custom" ? ref.key : null);
   switch (ref.type) {
     case "builtin": {
-      const spec = BUILT_INS.get(ref.name);
+      const spec = BUILTINS.get(ref.name);
       return {
         spec,
-        builtIn: true,
+        builtin: true,
         missing: spec == null,
         failed: false,
         invalid: false,
@@ -41,9 +41,9 @@ export const useResolved = (ref: schematic.symbol.Ref): Resolved => {
       // The check parses the markup, so it runs here, where it is cached on the spec.
       const invalid = spec != null && !Custom.isValidSVG(spec.drawing.markup);
       const { missing, failed } = custom;
-      return { spec, builtIn: false, missing, failed, invalid };
+      return { spec, builtin: false, missing, failed, invalid };
     }
     case "missing":
-      return { builtIn: false, missing: true, failed: false, invalid: false };
+      return { builtin: false, missing: true, failed: false, invalid: false };
   }
 };

@@ -12,16 +12,17 @@
 __lazy_modules__ = ["synnax"]
 
 import os
+import ssl
 import threading
 import weakref
 from collections.abc import Callable
 from typing import Self, overload
 
-from urllib3.exceptions import MaxRetryError
+from urllib3.exceptions import MaxRetryError, SSLError
 
 from alamos import NOOP, Instrumentation
 from freighter import URL
-from freighter.exceptions import Timeout, Unreachable
+from freighter.exceptions import NoTLS, Timeout, Unreachable
 from synnax import (
     access as access_,
     arc,
@@ -41,12 +42,14 @@ from synnax import (
     icd,
     imex as imex_,
     impact as impact_,
+    kafka as kafka_,
     label,
     labjack as labjack_,
     license as license_,
     lineplot,
     log,
     modbus as modbus_,
+    mqtt as mqtt_,
     ni as ni_,
     opcua as opcua_,
     panel,
@@ -122,6 +125,60 @@ def _connect_failed(e: BaseException | None) -> bool:
     return False
 
 
+def _plaintext_reply(e: BaseException | None) -> bool:
+    """Reports whether a TLS handshake that caused e got a reply that is not TLS."""
+    while e is not None:
+        if isinstance(e, MaxRetryError) and isinstance(e.reason, SSLError):
+            return any(
+                isinstance(a, ssl.SSLError) and a.reason == "WRONG_VERSION_NUMBER"
+                for a in e.reason.args
+            )
+        e = e.__cause__
+    return False
+
+
+def _set(*names: str) -> bool:
+    return any(os.environ.get(n, "").strip() for n in names)
+
+
+def _no_tls_fix(
+    host: str,
+    insecure: bool | None,
+    secure: bool | None,
+    ca_cert: str | None,
+    embedded: bool,
+) -> str:
+    """Names the fix in the source that set the TLS options, in the order that
+    load_options reads them.
+    """
+    if ca_cert or insecure is not None or secure is not None:
+        # insecure and secure that disagree raise ValidationError.
+        fix = "pass insecure=True" + (
+            " in place of secure" if secure is not None else ""
+        )
+        return fix + (" and remove ca_cert" if ca_cert else "")
+    if _set(
+        "SYNNAX_CLIENT_INSECURE",
+        "SYNNAX_SECURE",
+        "SYNNAX_CLIENT_CA_CERT",
+        "SYNNAX_CA_CERT",
+    ):
+        fix = "set SYNNAX_CLIENT_INSECURE=true"
+        if _set("SYNNAX_SECURE") and not _set("SYNNAX_CLIENT_INSECURE"):
+            fix += " in place of SYNNAX_SECURE"
+        # With TLS off, the client ignores SYNNAX_CA_CERT, so only the new name needs
+        # unsetting.
+        if _set("SYNNAX_CLIENT_CA_CERT"):
+            fix += " and unset SYNNAX_CLIENT_CA_CERT"
+        return fix
+    if not host and not _set("SYNNAX_CLIENT_HOST", "SYNNAX_HOST"):
+        # Synnax Desktop runs its Core without TLS and saves that choice in its file.
+        if embedded:
+            return "restart Synnax Desktop, which saves the options of its Core again"
+        return 'run sy login again and answer y to "Connect without TLS?"'
+    return "set insecure=True or SYNNAX_CLIENT_INSECURE=true"
+
+
 class Synnax(framer.Client):
     """Client to perform operations against a Synnax Core.
 
@@ -140,7 +197,6 @@ class Synnax(framer.Client):
             port=9090,
             username="synnax",
             password="seldon",
-            secure=True,
             ca_cert="/path/to/ca.crt",
         )
 
@@ -174,6 +230,7 @@ class Synnax(framer.Client):
         username: str = "",
         password: str = "",
         secure: bool | None = None,
+        insecure: bool | None = None,
         open_timeout: CrudeTimeSpan = TimeSpan.SECOND * 5,
         read_timeout: CrudeTimeSpan = TimeSpan.SECOND * 5,
         keep_alive: CrudeTimeSpan = TimeSpan.SECOND * 5,
@@ -187,17 +244,21 @@ class Synnax(framer.Client):
         """Creates a new client. Each option comes from the argument, then from its
         SYNNAX_* environment variable, then from the default. When neither gives a host,
         the Core that `sy login` saved, or else the Core of Synnax Desktop on this
-        computer, comes before the default. The credentials and the TLS options (secure,
-        ca_cert) each come whole from the first source that sets one of them.
+        computer, comes before the default. The credentials and the TLS options
+        (insecure, ca_cert) each come whole from the first source that sets one of
+        them.
 
         :param host: Hostname of a Core in the Synnax cluster.
         :param port: Port of the Core.
         :param username: Username to authenticate with.
         :param password: Password to authenticate with.
-        :param secure: Whether to use TLS when connecting to the Core. None means True
-            with a ca_cert, else the choice of the next source. The client verifies the
-            Core's certificate against only ca_cert, or against the operating system
-            certificate store when ca_cert is None.
+        :param insecure: Whether to connect without TLS, as to a Core that runs with
+            --insecure. None means the choice of the next source, and TLS when no
+            source sets it. With TLS, the client verifies the Core's certificate against
+            only ca_cert, or against the operating system certificate store when
+            ca_cert is None.
+        :param secure: Deprecated: the inverse of insecure. It stops working in Synnax
+            0.64.
         :param open_timeout: The time to wait for a connection. A bare number is
             seconds.
         :param read_timeout: The time to wait for a response. A bare number is seconds.
@@ -226,6 +287,7 @@ class Synnax(framer.Client):
             port=port,
             username=username,
             password=password,
+            insecure=insecure,
             secure=secure,
             ca_cert=ca_cert,
             api_key=api_key,
@@ -253,6 +315,13 @@ class Synnax(framer.Client):
         try:
             self.auth.authenticate()
         except Unreachable as e:
+            if _plaintext_reply(e):
+                raise NoTLS(
+                    target=e.target,
+                    message=f"The Core at {opts.host}:{opts.port} does not use TLS. "
+                    "If it runs with --insecure, "
+                    f"{_no_tls_fix(host, insecure, secure, ca_cert, embedded)}.",
+                ) from e
             if embedded and _connect_failed(e):
                 raise Unreachable(
                     target=e.target, message=DESKTOP_NOT_RUNNING_MSG
@@ -353,6 +422,16 @@ class Synnax(framer.Client):
     def http(self) -> http_.Client:
         """The clients of the HTTP resources in the Core."""
         return http_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def kafka(self) -> kafka_.Client:
+        """The clients of the Kafka resources in the Core."""
+        return kafka_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def mqtt(self) -> mqtt_.Client:
+        """The clients of the MQTT resources in the Core."""
+        return mqtt_.Client(client=self._transport.unary)
 
     @_Lazy
     def ni(self) -> ni_.Client:
@@ -515,7 +594,7 @@ def _configure_transport(
         instrumentation=instrumentation,
         registry=registry,
         url=URL(host=opts.host, port=opts.port),
-        secure=opts.secure,
+        secure=not opts.insecure,
         ca_cert=opts.ca_cert,
         open_timeout=open_timeout,
         read_timeout=read_timeout,

@@ -73,6 +73,7 @@ export const Tab = ({
   const frameID = useFrameID("Tabs.Tab");
   const { size, variant } = useSelectorContext("Tabs.Tab");
   const { selected, focused, head, onSelect } = Select.useItemState(itemKey);
+  const reselectNoop = Select.useReselectNoop();
   const handleClick: MouseEventHandler<HTMLDivElement> = (e) => {
     onClick?.(e);
     onSelect();
@@ -109,7 +110,7 @@ export const Tab = ({
       align="center"
       empty
       square={false}
-      preventClick={head}
+      preventClick={head && reselectNoop}
       onClick={handleClick}
       onKeyDown={handleKeyDown}
       {...BUTTON_PROPS[variant]}

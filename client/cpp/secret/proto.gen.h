@@ -412,7 +412,7 @@ StoredSecret::from_proto(const ::service::secret::pb::SecretStoredPayload &pb) {
 inline std::pair<::service::secret::pb::SecretFilePayload, x::errors::Error>
 FileSecret::to_proto() const {
     ::service::secret::pb::SecretFilePayload pb;
-    pb.set_file_name(this->file_name);
+    pb.set_filename(this->filename);
     pb.set_rack(this->rack);
     return {pb, x::errors::NIL};
 }
@@ -420,7 +420,7 @@ FileSecret::to_proto() const {
 inline std::pair<FileSecret, x::errors::Error>
 FileSecret::from_proto(const ::service::secret::pb::SecretFilePayload &pb) {
     FileSecret cpp;
-    cpp.file_name = pb.file_name();
+    cpp.filename = pb.filename();
     cpp.rack = pb.rack();
     return {cpp, x::errors::NIL};
 }

@@ -10,6 +10,7 @@
 import type { ReactElement } from "react";
 
 import { COMMANDS } from "@/app/command/commands";
+import { Settings } from "@/app/settings";
 import { Command } from "@/feature/command";
 
 // The commands that act on nothing in the workspace, so they also run on the login
@@ -17,21 +18,21 @@ import { Command } from "@/feature/command";
 // them throw while it does not show.
 const BEFORE_WORKSPACE = [
   "window_close",
-  "select_color_theme",
-  "read_the_docs",
-  "open_version_info",
-  "clear_local_storage",
+  "theme_select",
+  "docs_read",
+  "version_info_show",
+  "local_storage_clear",
   ...(DESKTOP
     ? [
-        "open_usage_data",
-        "open-diagnostics",
-        "connect-from-code",
-        "restart-synnax",
-        "show-logs",
-        "show-data-folder",
-        "erase-all-data",
+        "usage_data_settings_open",
+        "core_open_diagnostics",
+        "core_connect_from_code",
+        "core_restart",
+        "core_show_logs",
+        "core_show_data_folder",
+        "core_erase_all_data",
       ]
-    : ["logout", "register_user"]),
+    : ["core_log_out", "user_register"]),
   "project_create",
   "project_import",
   "project_open_sample",
@@ -46,10 +47,6 @@ const findCommand = (key: string): Command.Command => {
 const WINDOW_COMMANDS = BEFORE_WORKSPACE.map(findCommand);
 
 const WORKSPACE_COMMANDS = COMMANDS.filter((c) => !WINDOW_COMMANDS.includes(c));
-
-// The button of the shortcut sheet runs it on every platform, so the window provides it
-// with no keys.
-const CHANGE_KEYS_COMMAND = findCommand("open_keyboard_settings").key;
 
 const NO_KEYS: string[] = [];
 
@@ -70,6 +67,8 @@ export const Handlers = ({ menu }: HandlersProps): ReactElement => (
 export const WorkspaceHandlers = ({ menu = NO_KEYS }: HandlersProps): ReactElement => (
   <Command.Handlers
     commands={WORKSPACE_COMMANDS}
-    menu={[...menu, CHANGE_KEYS_COMMAND]}
+    // The button of the shortcut sheet runs it on every platform, so the window
+    // provides it with no keys.
+    menu={[...menu, Settings.OPEN_KEYBOARD_COMMAND]}
   />
 );

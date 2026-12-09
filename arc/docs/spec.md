@@ -512,7 +512,8 @@ func threshold() {value f64} (above f64, below f64) {
 
 ### Stateful variables
 
-Functions can declare **stateful variables** using `$=` that persist across invocations:
+Functions can declare **stateful variables** using `$=` that persist across invocations.
+They reset each time the stage, sequence, or step that calls the function starts:
 
 ```arc
 func counter() i64 {
@@ -793,11 +794,14 @@ taking only `(...)` inputs.
 
 When entering a stage or a sequence:
 
-1. Local variables (`:=`) reset to their initial values; stateful variables (`$=`) keep
-   their state
+1. Local variables (`:=`) reset to their initial values. Stateful variables (`$=`) of
+   the stage or sequence keep their state, and the `$=` of each function that the scope
+   calls resets. The `$=` of a function that a step calls also resets each time that
+   step starts.
 2. Reactive flows start fresh; a sequence restarts at its first step
 
-Aside from stateful variables (`$=`), a scope keeps no memory between entries.
+Aside from the stateful variables (`$=`) of stages and sequences, a scope keeps no
+memory between entries.
 
 When a scope stops, every stage and sequence inside it stops too. A body that a trigger
 starts inside a stage runs again after the stage re-enters only when that trigger fires
@@ -852,10 +856,8 @@ These simplify implementation while maintaining expressiveness:
    time
 3. **No assignment in expressions**: Separate statements required
 4. **No partial function application**: Must provide all required arguments
-5. **Inputs are compile-time constants**: Only literals, global constants, or channel
-   IDs may be supplied in the `()` of a flow call
-6. **No closures**: Functions cannot capture variables from enclosing scope
-7. **No nested functions**: Functions cannot be defined inside other functions
+5. **No closures**: Functions cannot capture variables from enclosing scope
+6. **No nested functions**: Functions cannot be defined inside other functions
 
 ## Error handling
 

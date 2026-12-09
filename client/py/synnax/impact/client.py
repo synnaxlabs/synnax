@@ -37,7 +37,7 @@ from synnax.impact.types_gen import (
 
 
 class Pick(BaseModel):
-    """A pick for the record of a visible entry of a plan.
+    """A pick for the record of an entry of a plan.
 
     Attributes:
         record: Is the record of the entry.
@@ -135,7 +135,9 @@ def _response_type(
 
 
 class Client:
-    """Lists every record that a delete of records touches, and carries it out."""
+    """Lists every record that a change to records touches, such as a delete, a move,
+    or a rename, and carries the change out.
+    """
 
     _client: UnaryClient
 
@@ -147,14 +149,14 @@ class Client:
         change: Change,
         *,
         picks: list[Pick] | None = None,
-        hidden: Effect | None = None,
     ) -> Plan:
-        """Returns the plan of every record that change touches with the picks: an
-        entry for each record that the caller can see, a count of the others, and the
+        """Returns the plan of every record that change touches with the picks, and the
         token that apply checks. A delete pick on a channel adds the records that hold
-        it. Writes nothing. Raises ValidationError when two picks name one record.
+        it. Writes nothing. Raises ValidationError when two picks name one record, and
+        AccessDenied, which names no record, when the plan holds a record that the
+        caller cannot retrieve.
         """
-        req = PlanRequest(change=change, picks=_wire_picks(picks), hidden=hidden)
+        req = PlanRequest(change=change, picks=_wire_picks(picks))
         return self._client.send("/impact/plan", req, _response_type(change)).plan
 
     def apply(
@@ -163,14 +165,12 @@ class Client:
         *,
         token: str = "",
         picks: list[Pick] | None = None,
-        hidden: Effect | None = None,
     ) -> Plan:
         """Carries out change with the picks and returns the plan of the entries that
         it applied. With a token, it raises PlanChangedError before any write when the
         plan is no longer the one that the token names. Raises ValidationError when two
-        picks name one record.
+        picks name one record, and AccessDenied, which names no record, with no write
+        when the plan holds a record that the caller cannot retrieve.
         """
-        req = ApplyRequest(
-            change=change, token=token, picks=_wire_picks(picks), hidden=hidden
-        )
+        req = ApplyRequest(change=change, token=token, picks=_wire_picks(picks))
         return self._client.send("/impact/apply", req, _response_type(change)).plan

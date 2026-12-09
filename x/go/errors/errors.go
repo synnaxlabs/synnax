@@ -290,8 +290,8 @@ func AsType[E error](err error) (E, bool) {
 // CheapIs is a zero-allocation alternative to Is for cases where the reference error is
 // a known sentinel value (package-level var). It uses the standard library's errors.Is
 // which walks the Unwrap chain with pointer comparison and Is() method delegation, but
-// skips Pebble's expensive marker-based fallback that formats the entire error
-// tree.
+// skips the expensive marker-based fallback of cockroachdb/errors that formats the
+// entire error tree.
 //
 // Use this in error encode functions where the reference is always a sentinel. If
 // CheapIs returns a false negative the error falls through to roach encoding, so

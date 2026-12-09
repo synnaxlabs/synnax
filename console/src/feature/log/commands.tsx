@@ -15,7 +15,7 @@ import { Command } from "@/platform/command";
 import { Log as PlatformLog } from "@/platform/log";
 
 const CreateCommand = Command.create({
-  key: "create_log",
+  key: "log_create",
   name: "Create log",
   icon: <Log.CreateIcon />,
   useOnSelect: PlatformLog.useCreate,
@@ -38,7 +38,7 @@ const ClearSelectionCommand = Command.create({
 });
 
 const PauseCommand = Command.create({
-  key: Log.PAUSE_COMMAND,
+  key: Log.HOLD_COMMAND,
   name: "Pause or resume log scrolling",
   icon: <Icon.Pause />,
   keys: ["H"],

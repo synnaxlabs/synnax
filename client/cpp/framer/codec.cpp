@@ -62,6 +62,7 @@ constexpr std::uint8_t RESERVED_KINDS = 0b1111'1100;
 constexpr std::uint32_t NO_OVERRIDE = 0xFFFFFFFF;
 
 constexpr std::size_t ALIGNMENT_SIZE = 8;
+constexpr std::size_t MULTIPLE_SIZE = 4;
 constexpr std::size_t DATA_LENGTH_SIZE = 4;
 constexpr std::size_t KEY_SIZE = 4;
 constexpr std::size_t FLAGS_SIZE = 1;
@@ -209,11 +210,14 @@ Codec::State::State(
         this->enc.data_types[this->index.at(keys[i])] = data_types[i];
 }
 
-x::errors::Error Codec::update(const std::vector<channel::Key> &keys) {
+x::errors::Error Codec::update(
+    const std::vector<channel::Key> &keys,
+    const std::shared_ptr<freighter::Canceler> &canceler
+) {
     // The Core counts every update that carries keys, and both sides must agree on the
     // sequence number of each state.
     if (keys.empty()) return x::errors::NIL;
-    auto [channels, err] = this->channel_client.retrieve(keys);
+    auto [channels, err] = this->channel_client.retrieve(keys, canceler);
     if (err) return err;
     std::vector<channel::Key> state_keys;
     std::vector<x::telem::DataType> data_types;
@@ -389,6 +393,7 @@ Codec::encode(const x::telem::Frame &frame, std::vector<uint8_t> &output) {
         const auto &series = series_of(e);
         byte_array_size += series_wire_byte_length(series);
         if (series.data_type().is_variable()) flags.equal_lens = false;
+        if (series.alignment_multiple > 1) flags.multiples_present = true;
         if (first_series) {
             cur_data_size = series.size();
             ref_tr = series.time_range;
@@ -409,6 +414,7 @@ Codec::encode(const x::telem::Frame &frame, std::vector<uint8_t> &output) {
         byte_array_size += (flags.equal_time_ranges ? 1 : n) * TIME_RANGE_SIZE;
     if (!flags.zero_alignments)
         byte_array_size += (flags.equal_alignments ? 1 : n) * ALIGNMENT_SIZE;
+    if (flags.multiples_present) byte_array_size += n * MULTIPLE_SIZE;
     if (plan.ext != 0) byte_array_size += 1 + plan.codes.size();
     if (plan.ext & CLOCKS_DECLARED)
         byte_array_size += KEY_SIZE * (1 + plan.declared.size());
@@ -478,6 +484,8 @@ Codec::encode(const x::telem::Frame &frame, std::vector<uint8_t> &output) {
             buf.int64(ser.time_range.end.nanoseconds());
         }
         if (!flags.equal_alignments) buf.uint64(ser.alignment.uint64());
+        if (flags.multiples_present)
+            buf.uint32(std::max<std::uint32_t>(ser.alignment_multiple, 1));
     }
     ag.types_declared = true;
     if (overrides) ag.clocks = std::move(plan.clocks);
@@ -508,14 +516,6 @@ Codec::decode(const uint8_t *data, const size_t size) {
     State *state = nullptr;
     try {
         const auto flags = CodecFlags::decode(r.u8());
-        if (flags.multiples_present)
-            return {
-                std::move(frame),
-                invalid(
-                    "remote sent alignment multiples, which this codec does not "
-                    "support"
-                )
-            };
         const auto seq_n = r.u32();
         const auto it = this->states.find(seq_n);
         if (it == this->states.end())
@@ -664,6 +664,10 @@ Codec::decode(const uint8_t *data, const size_t size) {
                 );
             }
             if (!flags.equal_alignments) s.alignment = x::telem::Alignment(r.u64());
+            if (flags.multiples_present) {
+                const auto multiple = r.u32();
+                if (multiple > 1) s.alignment_multiple = multiple;
+            }
             if (frame.channels == nullptr) {
                 frame.channels = std::make_unique<std::vector<channel::Key>>();
                 frame.series = std::make_unique<std::vector<x::telem::Series>>();

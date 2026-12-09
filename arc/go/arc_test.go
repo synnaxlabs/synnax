@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/stl/channels"
 	"github.com/synnaxlabs/arc/symbol"
+	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -385,6 +386,52 @@ ox_pt_1 -> calc() -> ox_pt_doubled`,
 		Expect(node.Outputs[0].Type).To(Equal(types.I64()))
 		Expect(mod.WASM).ToNot(BeEmpty())
 	})
+
+	DescribeTable(
+		"Should call a built-in function when a channel has its name",
+		func(ctx SpecContext, source string) {
+			resolver := StaticResolver{
+				{
+					Name: "label",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.String()),
+					ID:   1,
+				},
+				{
+					Name: "count",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.I64()),
+					ID:   2,
+				},
+				{
+					Name: "cmd",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.U8()),
+					ID:   3,
+				},
+				{
+					Name: "len",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F32()),
+					ID:   4,
+				},
+				{
+					Name: "set_authority",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F32()),
+					ID:   5,
+				},
+			}
+			root := symbol.NewRoot(resolver, stl.NewSymbols())
+			MustSucceed(arc.CompileText(ctx, arc.Text{Raw: source}, root))
+		},
+		Entry("in a flow expression", `len(label) -> count`),
+		Entry(
+			"in a func body",
+			"func size() {s str} i64 { return len(s) }\nlabel -> size() -> count",
+		),
+		Entry("as a flow node", `cmd -> set_authority(value=200, channel=cmd)`),
+	)
 
 	It("Should compile a three stage sequence", func(ctx SpecContext) {
 		mod := compile(ctx, `
@@ -799,8 +846,8 @@ stage abort {
 				)
 
 				abort := findTopLevelScope(mod, "abort")
-				// Top-level stages are now parallel scopes directly under root,
-				// not wrapped in a single-step sequence.
+				// A top-level stage is a parallel scope directly under the root, not a
+				// single-step sequence.
 				Expect(abort.Mode).To(Equal(ir.ScopeModeParallel))
 				Expect(abort.Key).To(Equal("abort"))
 				Expect(scopeNodeRefs(abort)).ToNot(BeEmpty())
@@ -1342,7 +1389,7 @@ var _ = Describe("Source limits", func() {
 	It("Should return a diagnostic for nesting past the parser limit", func(
 		ctx SpecContext,
 	) {
-		n := 100_000
+		n := 1_000
 		src := "func f() f64 { return " + strings.Repeat("(", n) + "1.0" +
 			strings.Repeat(")", n) + " }"
 		Expect(arc.CompileText(ctx, arc.Text{Raw: src}, root())).Error().

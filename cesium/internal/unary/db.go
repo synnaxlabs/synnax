@@ -43,7 +43,7 @@ type DB struct {
 	// resolver handles sample-to-byte offset translation. Fixed-density channels
 	// carry a zero cache; variable-length channels carry a per-domain offset cache.
 	resolver *offsetResolver
-	// Config contains validated configuration parameters for the DB.
+	// cfg is the validated configuration of the DB.
 	cfg Config
 }
 

@@ -36,6 +36,8 @@ class TestHTTPServerClient:
         assert got.address.host == "weather.example.com"
         assert got.rack == rack.key
         assert got.status is not None
+        assert got.status.details is not None
+        assert got.status.details.server == created.key
 
     def test_create_existing_key(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should raise a validation error when the key exists."""

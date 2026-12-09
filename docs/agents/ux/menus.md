@@ -118,6 +118,7 @@
 - An outlined group, such as a select in a form, keeps its outline at every step.
 - A field in a list item uses the `shadow` variant: no box at rest, a border on hover,
   and a box while open. Fields in forms and detail panes keep their box.
+- A field that asks for a decision before a confirm keeps its box, even in a list item.
 - A `shadow` select hides its caret at rest and shows it on hover, on focus, and while
   open. The caret keeps its space while hidden, so the value never moves. A select that
   shows only its icon has no caret.

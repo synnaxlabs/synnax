@@ -77,6 +77,40 @@ TEST(testGRPC, testMiddlewareInjection) {
     mes.set_payload("Sending to Server");
     auto res = ASSERT_NIL_P(client.send("", mes));
     ASSERT_EQ(res.payload(), "Read request: Sending to Server");
+    ASSERT_TRUE(mw->ack);
+}
+
+/// @brief it should pass the initial metadata of a stream to middleware.
+TEST(testGRPC, testStreamMiddlewareInjection) {
+    const testutil::Server server;
+    const auto pool = std::make_shared<Pool>();
+    auto client = StreamClient<RQ, RS, STREAM_RPC>(pool, server.target);
+    const auto mw = std::make_shared<myMiddleware>();
+    client.use(mw);
+    const auto stream = ASSERT_NIL_P(client.stream(""));
+    stream->close_send();
+    ASSERT_TRUE(mw->ack);
+}
+
+class errorMiddleware : public PassthroughMiddleware {
+public:
+    std::pair<Context, x::errors::Error>
+    operator()(Context context, Next &next) override {
+        context.set("error", "sy.test.open---stream failed to open");
+        return next(context);
+    }
+};
+
+/// @brief it should return the error that the server sends when a stream opens.
+TEST(testGRPC, testStreamOpenError) {
+    const testutil::Server server;
+    const auto pool = std::make_shared<Pool>();
+    auto client = StreamClient<RQ, RS, STREAM_RPC>(pool, server.target);
+    client.use(std::make_shared<errorMiddleware>());
+    const auto [stream, err] = client.stream("");
+    ASSERT_EQ(stream, nullptr);
+    ASSERT_OCCURRED_AS(err, x::errors::Error("sy.test.open", ""));
+    ASSERT_EQ(err.data(), "stream failed to open");
 }
 
 /// @brief it should return an unreachable error when server is not available.

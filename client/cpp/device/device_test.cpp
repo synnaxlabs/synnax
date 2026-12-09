@@ -46,17 +46,8 @@ TEST(DeviceTests, testCreateDevice) {
     const auto client = new_test_client();
     auto r = rack::Rack{.name = "test_rack"};
     ASSERT_NIL(client.racks.create(r));
-    auto d = Device{
-        .key = "asdfjahsdfkasjdfhaks_" + std::to_string(gen_rand_device()),
-        .rack = r.key,
-        .location = "test_location",
-        .make = "test_make",
-        .model = "test_model",
-        .name = "test_device",
-        .properties = {{"test", "properties"}}
-    };
-    ASSERT_NIL(client.devices.create(d));
-    ASSERT_EQ(d.name, "test_device");
+    const auto d = create_numbered_device(client, r.key, 1);
+    ASSERT_EQ(d.name, "test_device_1");
 }
 
 /// @brief it should correctly retrieve a device.
@@ -64,18 +55,9 @@ TEST(DeviceTests, testRetrieveDevice) {
     const auto client = new_test_client();
     auto r = rack::Rack{.name = "test_rack"};
     ASSERT_NIL(client.racks.create(r));
-    auto d = Device{
-        .key = "asdfjahsdfkasjdfhaks_" + std::to_string(gen_rand_device()),
-        .rack = r.key,
-        .location = "test_location",
-        .make = "test_make",
-        .model = "test_model",
-        .name = "test_device",
-        .properties = {{"test", "properties"}}
-    };
-    ASSERT_NIL(client.devices.create(d));
+    const auto d = create_numbered_device(client, r.key, 1);
     const auto d2 = ASSERT_NIL_P(client.devices.retrieve(d.key));
-    ASSERT_EQ(d2.name, "test_device");
+    ASSERT_EQ(d2.name, "test_device_1");
     ASSERT_EQ(d2.key, d.key);
 }
 
@@ -320,16 +302,7 @@ TEST(DeviceTests, testDeleteDevice) {
     auto r = rack::Rack{.name = "test_rack"};
     ASSERT_NIL(client.racks.create(r));
 
-    auto d = Device{
-        .key = "device_key_" + std::to_string(gen_rand_device()),
-        .rack = r.key,
-        .location = "test_location",
-        .make = "test_make",
-        .model = "test_model",
-        .name = "test_device",
-        .properties = {{"test", "properties"}}
-    };
-    ASSERT_NIL(client.devices.create(d));
+    const auto d = create_numbered_device(client, r.key, 1);
     ASSERT_NIL(client.devices.del(d.key));
 
     ASSERT_OCCURRED_AS_P(client.devices.retrieve(d.key), x::errors::NOT_FOUND);
@@ -341,27 +314,9 @@ TEST(DeviceTests, testDeleteDevices) {
     auto r = rack::Rack{.name = "test_rack"};
     ASSERT_NIL(client.racks.create(r));
 
-    auto d1 = Device{
-        .key = "device1_key_" + std::to_string(gen_rand_device()),
-        .rack = r.key,
-        .location = "location_1",
-        .make = "make_1",
-        .model = "model_1",
-        .name = "device_1",
-        .properties = {{"key", "properties_1"}}
-    };
-    ASSERT_NIL(client.devices.create(d1));
+    const auto d1 = create_numbered_device(client, r.key, 1);
 
-    auto d2 = Device{
-        .key = "device2_key_" + std::to_string(gen_rand_device()),
-        .rack = r.key,
-        .location = "location_2",
-        .make = "make_2",
-        .model = "model_2",
-        .name = "device_2",
-        .properties = {{"key", "properties_2"}}
-    };
-    ASSERT_NIL(client.devices.create(d2));
+    const auto d2 = create_numbered_device(client, r.key, 2);
 
     const std::vector keys = {d1.key, d2.key};
     ASSERT_NIL(client.devices.del(keys));

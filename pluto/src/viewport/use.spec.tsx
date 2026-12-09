@@ -7,11 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { type bounds, box, location, xy } from "@synnaxlabs/x";
 import { act, fireEvent, renderHook } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement, RefObject } from "react";
-import { afterEach, assert, describe, expect, it, type Mock, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type Mock,
+  vi,
+} from "vitest";
 
 import { Viewport } from "@/viewport";
 
@@ -48,7 +58,13 @@ interface Handle {
 
 const canvases: HTMLElement[] = [];
 
+// A drag sends its moves once per frame, so each move below runs the next frame.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   canvases.forEach((c) => c.remove());
   canvases.length = 0;
 });
@@ -102,8 +118,12 @@ const press = (canvas: HTMLElement, at: xy.XY, button = LEFT_BUTTON, held: Held 
   fireEvent.pointerDown(canvas, pointer(at, button, held));
 
 // The canvas captures the pointer of a drag, so each move goes to the canvas.
-const move = (canvas: HTMLElement, to: xy.XY, held: Held = {}) =>
+const move = (canvas: HTMLElement, to: xy.XY, held: Held = {}): void => {
   fireEvent.pointerMove(canvas, pointer(to, NO_BUTTON, held));
+  act(() => {
+    vi.advanceTimersToNextFrame();
+  });
+};
 
 const release = (
   canvas: HTMLElement,
@@ -724,9 +744,8 @@ describe("viewport/use", () => {
   });
 
   describe("wheel zoom", () => {
-    // Regression: the window-level wheel handler measured the canvas before checking
-    // that the event targeted it, forcing a layout read per mounted viewport on every
-    // wheel event anywhere in the app.
+    // The wheel handler listens on the window, so a measure per event would force a
+    // layout read per mounted viewport.
     it("should not measure the canvas for wheel events outside it", () => {
       const h = setup();
       const outside = document.createElement("div");
@@ -926,5 +945,35 @@ describe("viewport/use", () => {
     renderHook(() => Viewport.use({ onChange }), { wrapper: Wrapper });
     drag(detached, { x: 20, y: 20 }, { x: 80, y: 80 });
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+// Each gesture as its name and its bindings, such as "Pan: Shift+Drag, Middle drag".
+const print = (gestures: Viewport.GestureDescription[]): string[] =>
+  gestures.map(
+    ({ name, bindings }) => `${name}: ${bindings.map(Shortcut.format).join(", ")}`,
+  );
+
+describe("Viewport.describeGestures", () => {
+  it("should zoom to an area on a drag in zoom mode", () => {
+    expect(print(Viewport.describeGestures(Viewport.DEFAULT_GESTURES.zoom))).toEqual([
+      "Zoom to an area: Drag",
+      "Pan: Shift+Drag, Middle drag",
+      "Select a span: Alt+Drag, Right drag",
+      "Reset the zoom: Mod+Click",
+      "Zoom: Scroll",
+      "Zoom along X: Alt+Scroll",
+      "Zoom along Y: Mod+Scroll",
+    ]);
+  });
+
+  it("should select a span on a drag in select mode", () => {
+    expect(
+      print(Viewport.describeGestures(Viewport.DEFAULT_GESTURES.select)).slice(0, 3),
+    ).toEqual([
+      "Zoom to an area: Alt+Drag",
+      "Pan: Shift+Drag, Middle drag",
+      "Select a span: Drag",
+    ]);
   });
 });

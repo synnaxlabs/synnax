@@ -180,11 +180,6 @@ const DEFAULT_AUTO_SAVE_DEBOUNCE = TimeSpan.milliseconds(200);
 const covers = (pending: Set<string>, path: string): boolean =>
   [...pending].some((p) => deep.pathsMatch(path, p));
 
-const toTarget = (path: string): deep.Target<unknown> =>
-  path
-    .split(deep.SEPARATOR)
-    .reduce<deep.Path<unknown>>((parent, key) => parent[key], deep.path<unknown>());
-
 const ABSENT = Symbol("absent");
 
 /**
@@ -274,7 +269,7 @@ const markRefusedField = <Schema extends z.ZodType<query.Data>>(
   const { path: camel } = caseconv.snakeToCamelPath(error.path, { schema });
   const path = deep.resolvePath(camel.join(deep.SEPARATOR), written);
   if (!deep.equal(deep.get(form.value(), path), deep.get(written, path))) return false;
-  const target = toTarget(path);
+  const target = deep.target(path);
   const field = strings.toSentence(deep.element(path, -1));
   const message = `${field} ${error.error.message}`;
   form.setStatus(target, { key: path, variant: "error", message });
@@ -524,7 +519,7 @@ export const createForm = <
       for (const p of kept) {
         const edit = readLive(live, p);
         if (edit === ABSENT || !deep.canSet(form.value(), p)) continue;
-        form.set(toTarget(p), edit, { notifyOnChange: false });
+        form.set(deep.target(p), edit, { notifyOnChange: false });
       }
     };
     const listenerReset = (next?: z.infer<Schema>) => {

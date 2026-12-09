@@ -502,6 +502,58 @@ var _ = Describe("Writer control moved from Cesium", func() {
 				)
 
 				It(
+					"Should commit the samples of a writer that another writer's commit "+
+						"stored, after control returns to it",
+					func(ctx SpecContext) {
+						key := GenerateChannelKey()
+						Expect(db.CreateChannel(ctx, cesium.Channel{
+							Key:      key,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						})).To(Succeed())
+						open := func(
+							start telem.TimeStamp,
+							auth control.Authority,
+						) *storageWriter {
+							GinkgoHelper()
+							return MustSucceed(db.OpenWriter(ctx, storageConfig{
+								ControlSubject: testSubject,
+								Channels:       []cesium.ChannelKey{key},
+								Start:          start,
+								Authorities:    []control.Authority{auth},
+							}))
+						}
+						stamp := func(s telem.TimeStamp) cesium.Frame {
+							return telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(s))
+						}
+						w1 := open(10*telem.SecondTS, 100)
+						MustSucceed(w1.Write(ctx, stamp(10)))
+						w2 := open(20*telem.SecondTS, 200)
+						MustSucceed(w2.Write(ctx, stamp(20)))
+						Expect(
+							MustSucceed(w2.Commit(ctx)),
+						).To(Equal(20*telem.SecondTS + 1))
+						Expect(w2.SetAuthority(storageConfig{
+							Authorities: []control.Authority{50},
+						})).To(Succeed())
+						Expect(
+							MustSucceed(w1.Commit(ctx)),
+						).To(Equal(10*telem.SecondTS + 1))
+						Expect(w1.Close()).To(Succeed())
+						Expect(w2.Close()).To(Succeed())
+						fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key))
+						var stamps []telem.TimeStamp
+						for _, s := range fr.Get(key).Series {
+							stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
+						}
+						Expect(stamps).To(Equal([]telem.TimeStamp{
+							10 * telem.SecondTS,
+							20 * telem.SecondTS,
+						}))
+					},
+				)
+
+				It(
 					"Should write below its start in a claim that another writer has written",
 					func(ctx SpecContext) {
 						key := GenerateChannelKey()
@@ -1224,6 +1276,284 @@ func (f persistHoldFile) Truncate(size int64) error {
 	f.block()
 	return f.File.Truncate(size)
 }
+
+// writeHoldFS holds the first Write to a domain data file, or the first WriteAt to a
+// segment of the pointer log, in one of the directories dirs once armed, until release.
+type writeHoldFS struct {
+	xfs.FS
+	*hold
+	dirs []string
+	// sub is the directory the FS is rooted at.
+	sub string
+}
+
+func newWriteHoldFS(dirs ...string) *writeHoldFS {
+	return &writeHoldFS{
+		FS:   xfs.NewMem(),
+		hold: &hold{entered: make(chan struct{}), release: make(chan struct{})},
+		dirs: dirs,
+	}
+}
+
+func (f *writeHoldFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	return &writeHoldFS{FS: sub, hold: f.hold, dirs: f.dirs, sub: name}, nil
+}
+
+func (f *writeHoldFS) Open(name string, flag int) (xfs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil {
+		return file, err
+	}
+	m := segmentFile.FindStringSubmatch(name)
+	if m != nil && slices.Contains(f.dirs, m[1]) {
+		return segmentHoldFile{File: file, hold: f.hold}, nil
+	}
+	if !slices.Contains(f.dirs, f.sub) || !domainFile.MatchString(name) {
+		return file, nil
+	}
+	return writeHoldFile{File: file, hold: f.hold}, nil
+}
+
+// segmentFile matches the name of a segment of the pointer log, with the directory of
+// its channel as the first group.
+var segmentFile = regexp.MustCompile(`^(\d+)/[0-9a-f]+\.seg$`)
+
+// segmentHoldFile holds a WriteAt, which each write of samples to a segment makes.
+type segmentHoldFile struct {
+	xfs.File
+	*hold
+}
+
+func (f segmentHoldFile) WriteAt(p []byte, off int64) (int, error) {
+	f.block()
+	return f.File.WriteAt(p, off)
+}
+
+// writeHoldFile holds a Write, which each write of samples makes.
+type writeHoldFile struct {
+	xfs.File
+	*hold
+}
+
+func (f writeHoldFile) Write(p []byte) (int, error) {
+	f.block()
+	return f.File.Write(p)
+}
+
+var _ = Describe("Calls while control moves", func() {
+	var idx, d1, d2 cesium.ChannelKey
+	BeforeEach(func() {
+		idx, d1, d2 = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
+	})
+	dirOf := func(key cesium.ChannelKey) string { return strconv.Itoa(int(key)) }
+	openWriter := func(
+		ctx SpecContext,
+		db *testDB,
+		name string,
+		auth control.Authority,
+		channels ...cesium.ChannelKey,
+	) *storageWriter {
+		GinkgoHelper()
+		return MustSucceed(db.OpenWriter(ctx, storageConfig{
+			ControlSubject: control.Subject{Key: name, Name: name},
+			Channels:       channels,
+			Start:          10 * telem.SecondTS,
+			Authorities:    []control.Authority{auth},
+		}))
+	}
+	openLow := func(ctx SpecContext, db *testDB) *storageWriter {
+		GinkgoHelper()
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: d1, Index: idx, DataType: telem.Int64T},
+			cesium.Channel{Key: d2, Index: idx, DataType: telem.Int64T},
+		)).To(Succeed())
+		return openWriter(ctx, db, "low", 2, idx, d1, d2)
+	}
+	frameAt := func(s telem.TimeStamp) cesium.Frame {
+		return telem.MultiFrame(
+			[]cesium.ChannelKey{idx, d1, d2},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(s),
+				telem.NewSeriesV(int64(s)),
+				telem.NewSeriesV(int64(s)),
+			},
+		)
+	}
+	// handOff raises high over channels in the background, and returns a channel that
+	// closes once the handoff lands.
+	handOff := func(high *storageWriter, channels ...cesium.ChannelKey) chan struct{} {
+		handed := make(chan struct{})
+		go func() {
+			defer GinkgoRecover()
+			Expect(high.SetAuthority(storageConfig{
+				Channels:    channels,
+				Authorities: []control.Authority{3},
+			})).To(Succeed())
+			close(handed)
+		}()
+		return handed
+	}
+	expectFirstTwo := func(ctx SpecContext, db *testDB) {
+		GinkgoHelper()
+		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx, d1, d2))
+		joined := func(key cesium.ChannelKey, dt telem.DataType) telem.Series {
+			return telem.Series{DataType: dt, Data: fr.Get(key).Data()}
+		}
+		Expect(joined(idx, telem.TimestampT)).To(
+			MatchSeriesDataV(10*telem.SecondTS, 11*telem.SecondTS),
+		)
+		Expect(joined(d1, telem.Int64T)).To(MatchSeriesDataV[int64](10, 11))
+		Expect(joined(d2, telem.Int64T)).To(MatchSeriesDataV[int64](10, 11))
+	}
+	// expectPaired expects each stored sample of key at the index sample of the frame
+	// that wrote it. Each frame writes the seconds of its stamp to every channel.
+	expectPaired := func(ctx SpecContext, db *testDB, key cesium.ChannelKey) {
+		GinkgoHelper()
+		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx, key))
+		seconds := make(map[telem.Alignment]int64)
+		for _, s := range fr.Get(idx).Series {
+			for i, ts := range s.Unmarshal[telem.TimeStamp]() {
+				seconds[s.Alignment.AddSamples(uint32(i))] = int64(ts / telem.SecondTS)
+			}
+		}
+		var values, stamps []int64
+		for _, s := range fr.Get(key).Series {
+			for i, v := range s.Unmarshal[int64]() {
+				values = append(values, v)
+				stamps = append(stamps, seconds[s.Alignment.AddSamples(uint32(i))])
+			}
+		}
+		Expect(values).To(Equal(stamps))
+	}
+
+	DescribeTable(
+		"Should keep each channel of a write in progress when a handoff lands",
+		func(ctx SpecContext, highChannels func() []cesium.ChannelKey) {
+			fs := newWriteHoldFS(dirOf(d1), dirOf(d2))
+			DeferCleanup(fs.free)
+			db := mustOpenDBOnFS(ctx, fs)
+			low := openLow(ctx, db)
+			high := openWriter(ctx, db, "high", 1, highChannels()...)
+			MustSucceed(low.Write(ctx, frameAt(10)))
+			MustSucceed(low.Commit(ctx))
+			fs.armed.Store(true)
+			written := make(chan cesium.Frame, 1)
+			go func() {
+				defer GinkgoRecover()
+				written <- MustSucceed(low.Write(ctx, frameAt(11)))
+			}()
+			Eventually(fs.entered).Should(BeClosed())
+			handed := handOff(high, highChannels()...)
+			Eventually(handed).Should(BeClosed())
+			fs.free()
+			Eventually(written).Should(Receive())
+			Expect(high.Close()).To(Succeed())
+			MustSucceed(low.Commit(ctx))
+			expectFirstTwo(ctx, db)
+			Expect(low.Close()).To(Succeed())
+		},
+		Entry(
+			"from a session that writes the index",
+			func() []cesium.ChannelKey { return []cesium.ChannelKey{idx, d1, d2} },
+		),
+		Entry(
+			"from a session that writes only data channels",
+			func() []cesium.ChannelKey { return []cesium.ChannelKey{d1, d2} },
+		),
+	)
+
+	It(
+		"Should keep each channel of a commit in progress when a handoff lands",
+		func(ctx SpecContext) {
+			fs := newHoldFS(dirOf(idx))
+			DeferCleanup(fs.free)
+			// With files of 16 bytes, the index commit of the second sample opens a new
+			// file, which the hold stops before the data channels commit.
+			db := mustOpenDBOnFS(ctx, fs, cesium.WithFileSizeCap(16))
+			low := openLow(ctx, db)
+			high := openWriter(ctx, db, "high", 1, idx, d1, d2)
+			MustSucceed(low.Write(ctx, frameAt(10)))
+			MustSucceed(low.Commit(ctx))
+			MustSucceed(low.Write(ctx, frameAt(11)))
+			fs.armed.Store(true)
+			committed := make(chan telem.TimeStamp, 1)
+			go func() {
+				defer GinkgoRecover()
+				committed <- MustSucceed(low.Commit(ctx))
+			}()
+			Eventually(fs.entered).Should(BeClosed())
+			handed := handOff(high, idx, d1, d2)
+			Eventually(handed).Should(BeClosed())
+			fs.free()
+			Eventually(committed).Should(Receive())
+			expectFirstTwo(ctx, db)
+			Expect(high.Close()).To(Succeed())
+			Expect(low.Close()).To(Succeed())
+		},
+	)
+
+	It(
+		"Should hold the next holder's write until a write in progress ends, and keep "+
+			"each sample at its index sample",
+		func(ctx SpecContext) {
+			lowFS := newWriteHoldFS(dirOf(d1))
+			DeferCleanup(lowFS.free)
+			highFS := &writeHoldFS{
+				FS: lowFS,
+				hold: &hold{
+					entered: make(chan struct{}),
+					release: make(chan struct{}),
+				},
+				dirs: []string{dirOf(idx)},
+			}
+			DeferCleanup(highFS.free)
+			db := mustOpenDBOnFS(ctx, highFS)
+			low := openLow(ctx, db)
+			high := openWriter(ctx, db, "high", 1, idx, d1, d2)
+			MustSucceed(low.Write(ctx, frameAt(10)))
+			MustSucceed(low.Commit(ctx))
+			lowFS.armed.Store(true)
+			lowWritten := make(chan cesium.Frame, 1)
+			go func() {
+				defer GinkgoRecover()
+				lowWritten <- MustSucceed(low.Write(ctx, frameAt(11)))
+			}()
+			Eventually(lowFS.entered).Should(BeClosed())
+			handed := handOff(high, idx, d1, d2)
+			Eventually(handed).Should(BeClosed())
+			highFS.armed.Store(true)
+			highWritten := make(chan cesium.Frame, 1)
+			go func() {
+				defer GinkgoRecover()
+				highWritten <- MustSucceed(high.Write(ctx, telem.MultiFrame(
+					[]cesium.ChannelKey{idx, d2, d1},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(12),
+						telem.NewSeriesV[int64](12),
+						telem.NewSeriesV[int64](12),
+					},
+				)))
+			}()
+			Consistently(highFS.entered).ShouldNot(BeClosed())
+			lowFS.free()
+			Eventually(lowWritten).Should(Receive())
+			Eventually(highFS.entered).Should(BeClosed())
+			highFS.free()
+			Eventually(highWritten).Should(Receive())
+			MustSucceed(high.Commit(ctx))
+			expectPaired(ctx, db, d1)
+			expectPaired(ctx, db, d2)
+			Expect(high.Close()).To(Succeed())
+			Expect(low.Close()).To(Succeed())
+		},
+	)
+})
 
 // recordTransfers records the transfers on the channels of names in the order that db
 // notifies them. Each reads "<name>: <from>-><to>" with subject keys, and an empty key

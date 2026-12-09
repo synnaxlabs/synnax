@@ -22,12 +22,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -44,7 +44,7 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer = MustOpenContext(svclayer.Open(ctx, node))
 		proj = project.Project{Name: "Impact delete"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Project.NewWriter(tx).Create(ctx, &proj)
@@ -98,14 +98,7 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 		chs ...channel.Key,
 	) task.Task {
 		GinkgoHelper()
-		dev := device.Device{
-			Key:      UniqueChannelName(),
-			Rack:     layer.Rack.EmbeddedKey,
-			Name:     "plc",
-			Make:     "modbus",
-			Model:    "modbus",
-			Location: "127.0.0.1:502",
-		}
+		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 		entries := make([]any, len(chs))
 		for i, ch := range chs {
 			entries[i] = map[string]any{
@@ -125,7 +118,7 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 			},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := layer.Device.NewWriter(tx).Create(ctx, &dev); err != nil {
+			if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
 				return err
 			}
 			return layer.Task.NewWriter(tx).Create(ctx, &tsk)
@@ -184,7 +177,11 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 	entry := func(id resource.ID, effect impact.Effect) impact.Entry {
 		e := impact.Entry{Record: id, Effect: effect}
 		if effect == impact.EffectRestrict {
-			e.Choices = []impact.Effect{impact.EffectCancel, impact.EffectDelete}
+			e.Choices = []impact.Effect{impact.EffectCancel}
+			if id.Type == resource.TypeTask {
+				e.Choices = append(e.Choices, impact.EffectDrop)
+			}
+			e.Choices = append(e.Choices, impact.EffectDelete)
 			e.Default = new(impact.EffectCancel)
 		}
 		return e
@@ -231,32 +228,32 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 			func(ctx SpecContext) {
 				var internal []channel.Channel
 				Expect(layer.Channel.NewRetrieve().
-					Where(channel.MatchBuiltIn(true)).
+					Where(channel.MatchBuiltin(true)).
 					Entries(&internal).
 					Exec(ctx, db)).To(Succeed())
-				builtIns := channel.KeysFromChannels(internal)
-				Expect(builtIns).ToNot(BeEmpty())
-				builtIn := builtIns[0]
-				tsk := createTask(ctx, builtIn)
+				builtins := channel.KeysFromChannels(internal)
+				Expect(builtins).ToNot(BeEmpty())
+				builtin := builtins[0]
+				tsk := createTask(ctx, builtin)
 				DeferCleanup(func(ctx SpecContext) {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return layer.Task.NewWriter(tx).Delete(ctx, tsk.Key, false)
 					})).To(Succeed())
 				})
-				want := deleteManyErr(ctx, builtIn)
+				want := deleteManyErr(ctx, builtin)
 				Expect(want).To(MatchError(ContainSubstring("can't delete built-in")))
-				Expect(apply(ctx, nil, builtIn)).Error().To(MatchError(want.Error()))
+				Expect(apply(ctx, nil, builtin)).Error().To(MatchError(want.Error()))
 			})
 
 		It("Should leave a task picked for delete in place when Apply through the DB "+
 			"fails on a built-in channel", func(ctx SpecContext) {
 			var internal []channel.Channel
 			Expect(layer.Channel.NewRetrieve().
-				Where(channel.MatchBuiltIn(true)).
+				Where(channel.MatchBuiltin(true)).
 				Entries(&internal).
 				Exec(ctx, db)).To(Succeed())
-			builtIn := channel.KeysFromChannels(internal)[0]
-			tsk := createTask(ctx, builtIn)
+			builtin := channel.KeysFromChannels(internal)[0]
+			tsk := createTask(ctx, builtin)
 			DeferCleanup(func(ctx SpecContext) {
 				if taskExists(ctx, tsk.Key) {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -268,9 +265,9 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 			Expect(apply(
 				ctx,
 				map[string]impact.Effect{id: impact.EffectDelete},
-				builtIn,
+				builtin,
 			)).Error().To(MatchError(ContainSubstring("can't delete built-in channel")))
-			Expect(exists(ctx, builtIn)).To(BeTrue())
+			Expect(exists(ctx, builtin)).To(BeTrue())
 			Expect(taskExists(ctx, tsk.Key)).To(BeTrue())
 		})
 	})
@@ -306,5 +303,89 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 				Expect(want).To(MatchError(ContainSubstring("cannot delete channel")))
 				Expect(apply(ctx, nil, ch.Key())).Error().To(MatchError(want.Error()))
 			})
+	})
+
+	Describe("Drop", func() {
+		// entryKeysOf returns the key of each channel entry of the task with k.
+		entryKeysOf := func(ctx SpecContext, k task.Key) []string {
+			GinkgoHelper()
+			var t task.Task
+			Expect(layer.Task.NewRetrieve().
+				Where(task.MatchKeys(k)).
+				Entry(&t).
+				Exec(ctx, db)).To(Succeed())
+			entries, ok := t.Config["channels"].([]any)
+			Expect(ok).To(BeTrue())
+			keys := make([]string, len(entries))
+			for i, e := range entries {
+				fields, ok := e.(map[string]any)
+				Expect(ok).To(BeTrue())
+				keys[i], ok = fields["key"].(string)
+				Expect(ok).To(BeTrue())
+			}
+			return keys
+		}
+		dropFrom := func(tsk task.Task) map[string]impact.Effect {
+			return map[string]impact.Effect{
+				task.ResourceID(tsk.Key).String(): impact.EffectDrop,
+			}
+		}
+
+		It(
+			"Should offer cancel, drop, and delete on a task that reads the channel",
+			func(
+				ctx SpecContext,
+			) {
+				ch := createChannel(ctx, channel.Channel{})
+				tsk := createTask(ctx, ch.Key())
+				p := MustSucceed(layer.Impact.Plan(
+					ctx,
+					db,
+					deleteOf(ch.Key()),
+					impact.PlanOptions{},
+				))
+				Expect(p.Entries).To(ContainElement(SatisfyAll(
+					HaveField("Record", task.ResourceID(tsk.Key)),
+					HaveField("Choices", Equal([]impact.Effect{
+						impact.EffectCancel,
+						impact.EffectDrop,
+						impact.EffectDelete,
+					})),
+				)))
+			},
+		)
+
+		It("Should remove the entry of each deleted channel and keep the task", func(
+			ctx SpecContext,
+		) {
+			a := createChannel(ctx, channel.Channel{})
+			b := createChannel(ctx, channel.Channel{})
+			kept := createChannel(ctx, channel.Channel{})
+			tsk := createTask(ctx, a.Key(), b.Key(), kept.Key())
+			MustSucceed(apply(ctx, dropFrom(tsk), a.Key(), b.Key()))
+			Expect(exists(ctx, a.Key())).To(BeFalse())
+			Expect(exists(ctx, b.Key())).To(BeFalse())
+			Expect(taskExists(ctx, tsk.Key)).To(BeTrue())
+			Expect(entryKeysOf(ctx, tsk.Key)).To(Equal([]string{"coil-2"}))
+		})
+
+		It("Should keep a task that loses its only channel", func(ctx SpecContext) {
+			ch := createChannel(ctx, channel.Channel{})
+			tsk := createTask(ctx, ch.Key())
+			MustSucceed(apply(ctx, dropFrom(tsk), ch.Key()))
+			Expect(exists(ctx, ch.Key())).To(BeFalse())
+			Expect(taskExists(ctx, tsk.Key)).To(BeTrue())
+			Expect(entryKeysOf(ctx, tsk.Key)).To(BeEmpty())
+		})
+
+		It("Should stop a task that a pick drops from", func(ctx SpecContext) {
+			ch := createChannel(ctx, channel.Channel{})
+			tsk := createTask(ctx, ch.Key())
+			Expect(
+				layer.Impact.Stopping(ctx, db, deleteOf(ch.Key()), impact.ApplyOptions{
+					Picks: picksOf(dropFrom(tsk)),
+				}),
+			).To(Equal([]resource.ID{task.ResourceID(tsk.Key)}))
+		})
 	})
 })

@@ -75,6 +75,16 @@ algorithm until an administrator sets them again.
 
 </Field.Item>
 
+<Field.Item name="--key-exchange" type="string" default='"any"' env="SYNNAX_KEY_EXCHANGE">
+
+Sets the TLS key exchange groups that the Core accepts. `any` accepts the Go defaults.
+`hybrid` accepts only ML-KEM groups. `cnsa2` accepts only the ML-KEM-1024 groups,
+SecP384r1MLKEM1024 and MLKEM1024. Other clients fail the TLS handshake. `hybrid` and
+`cnsa2` are not valid with `--insecure`, and `cnsa2` needs `--no-driver`. See
+[Choose the key exchange](/reference/enterprise/tls#choose-the-key-exchange).
+
+</Field.Item>
+
 <Field.Item name="--mem" short="-m" env="SYNNAX_MEM">
 
 Keeps all data in memory. The Core writes nothing to disk, and loses all data when it
@@ -106,7 +116,7 @@ matches its issuer. See
 
 </Field.Item>
 
-<Field.Item name="--key-size" type="int" default="2048" env="SYNNAX_KEY_SIZE">
+<Field.Item name="--key-size" type="int" default="3072" env="SYNNAX_KEY_SIZE">
 
 The size in bits of the RSA keys that `--auto-cert` creates.
 
@@ -115,7 +125,7 @@ The size in bits of the RSA keys that `--auto-cert` creates.
 <Field.Item name="--key-algorithm" type="string" default='"rsa"' env="SYNNAX_KEY_ALGORITHM">
 
 The algorithm of the keys that `--auto-cert` creates: `rsa`, `ml-dsa-44`, `ml-dsa-65`,
-or `ml-dsa-87`. An ML-DSA value needs `--no-driver`. See
+or `ml-dsa-87`. See
 [Use ML-DSA certificates](/reference/enterprise/tls#use-ml-dsa-certificates).
 
 </Field.Item>
@@ -251,7 +261,7 @@ rarely need to change it.
 <Field.Item name="--no-driver" env="SYNNAX_NO_DRIVER">
 
 Disables the Driver embedded in the Core. Use it to run Synnax without device
-integrations. The Core then creates no rack for that Driver. A rack from an earlier
+integrations. The Core then does not register that Driver. A Driver from an earlier
 start stays, shows "Driver disabled", and you can delete it.
 
 </Field.Item>
@@ -277,17 +287,17 @@ a service, because a service has no standard input.
 <Field.Item name="--disable-integrations" type="list" env="SYNNAX_DISABLE_INTEGRATIONS">
 
 The integrations of the embedded Driver to disable. All integrations are enabled by
-default. The options are `arc`, `ethercat`, `file`, `http`, `labjack`, `modbus`, `ni`,
-`opc`, `serial`, `tcp`, and `udp`. You cannot use it with `--enable-integrations`.
+default. The options are `arc`, `can`, `ethercat`, `file`, `http`, `labjack`, `modbus`,
+`ni`, `opc`, `serial`, `tcp`, and `udp`. You cannot use it with `--enable-integrations`.
 
 </Field.Item>
 
 <Field.Item name="--enable-integrations" type="list" env="SYNNAX_ENABLE_INTEGRATIONS">
 
 The only integrations of the embedded Driver to enable, when you want only some of them.
-All integrations are enabled by default. The options are `arc`, `ethercat`, `file`,
-`http`, `labjack`, `modbus`, `ni`, `opc`, `serial`, `tcp`, and `udp`. You cannot use it
-with `--disable-integrations`.
+All integrations are enabled by default. The options are `arc`, `can`, `ethercat`,
+`file`, `http`, `labjack`, `modbus`, `ni`, `opc`, `serial`, `tcp`, and `udp`. You cannot
+use it with `--disable-integrations`.
 
 </Field.Item>
 
@@ -598,9 +608,12 @@ Fields of a provider:
 | 0    | The Core stopped.                                                                                                 |
 | 1    | The Core failed. A later start can succeed, for example after another process frees the port.                     |
 | 65   | The Core refuses its data: a newer Core opened it, a restore did not finish, or an update to this version failed. |
+| 69   | The embedded Driver cannot load on this computer.                                                                 |
+| 75   | Another process holds the data folder. A start after that process exits works.                                    |
 | 78   | A flag, a config value, or a certificate is not valid.                                                            |
 
-After code 65 or 78, the Core fails the same way at each start until you fix the cause.
+After code 65, 69, or 78, the Core fails the same way at each start until you fix the
+cause.
 
 <Divider.Divider x />
 

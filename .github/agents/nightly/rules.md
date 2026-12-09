@@ -52,25 +52,36 @@ range:
 ## Batches
 
 Each PR is one batch: the fixes of your theme in one package, or in one top-level
-directory (such as `console/` or `site/`) when its packages are small. Each PR costs a
-CI run, a review, and a merge queue slot, so a PR of a few lines wastes them.
+directory (such as `console/` or `site/`) when its packages are small, or mechanical
+fixes of one kind from several packages (below). Each PR costs a CI run, a review, and a
+merge queue slot, so a PR of a few lines wastes them.
 
-- Add each fix to the open batch, commit it there, and push the branch, so a stop loses
-  nothing. Open the PR when the batch passes about 200 changed lines
-  (`git diff --shortstat main`), when the next fix is outside its package or directory,
-  or when no candidate is left. Then start the next batch from `main`.
+- Keep one batch open at a time, and never start a batch while another has no PR. Add
+  each fix to the open batch, commit it there, and push the branch, so a stop loses
+  nothing. Then start the next batch from `main`.
+- Open the PR when the batch passes about 200 changed lines
+  (`git diff --shortstat main`), or when no candidate is left. Open it also when the
+  next fix is outside the batch's package or directory, unless the batch holds only
+  mechanical fixes of one kind, such as comment cuts or docs updates. Such a batch takes
+  the next fix of its kind from any package, since a PR of a few mechanical lines wastes
+  a review. A PR of a few lines is correct only for a fix that cannot wait, such as a
+  fault that fails CI on `main`.
 - Work the candidates of one package or directory together, so that each batch fills
   before you move on.
-- Mechanical fixes of one kind, such as comment cuts or docs updates, never go in a PR
-  of their own. A PR of a few lines is correct only for a fix that cannot wait, such as
-  a fault that fails CI on `main`.
 - **The PR cap is 6 PRs a theme a run**, resumed sessions and earlier attempts of this
   run included. Before each PR, count the PRs you opened and the PRs whose body has the
   `Nightly run` line of this run and theme
   (`gh pr list --state all --search "<line> in:body"`), and take the larger count. The
-  search lags new PRs, so it can miss your own. After the last PR the cap allows, stop:
-  put each candidate and each "Start here" entry you did not finish in `not_reached`, so
-  the next night continues, and write the report.
+  search lags new PRs, so it can miss your own.
+- Never push a branch that you will not open as a PR. A stopped attempt can leave one:
+  before your first batch, list the branches of this run and theme
+  (`agent/nightly-<theme>-<run>-*`) that have no PR, with the loop above. Open the PR of
+  each, or continue one as the open batch. When the cap is already reached, put its
+  entries in `not_reached` and delete the branch.
+- In the last batch the cap allows, do not commit a fix that does not fit it: revert it
+  and put its entry in `not_reached`. After the last PR, stop: put each candidate and
+  each "Start here" entry you did not finish in `not_reached`, so the next night starts
+  with them, and write the report.
 
 ## Progress
 
@@ -120,7 +131,8 @@ change such code as a side effect of a cleanup. In your report, write only
 - Branch: `agent/nightly-<theme>-<run>-<short-slug>`, where `<run>` is the run ID of the
   `Nightly run` line.
 - Title: `[<package>] Sentence case description` that names the batch, as in
-  `[gorp] Fix three flaky create tests`.
+  `[gorp] Fix three flaky create tests`. A batch across packages names each, as in
+  `[x, client] Cut filler from comments`.
 - Body: fill `.github/pull_request_template.md`. Write `None` for the Linear issue when
   there is none. Say what changed and why in one short paragraph, then list the fixes,
   one line each.

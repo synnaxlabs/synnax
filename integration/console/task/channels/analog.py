@@ -7,15 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import ClassVar, Literal, TypedDict
+from typing import Literal, TypedDict
 
 import synnax as sy
 from console.layout import LayoutClient
 from console.task.channels.labels import label as console_label
 from console.task.channels.utils import (
     FormMixin,
-    get_port,
-    set_port,
 )
 
 ScaleType = Literal["none", "linear", "map", "table"]
@@ -38,13 +36,6 @@ class Options(OutputOptions, total=False):
 
 class Analog(FormMixin):
     """Base class for analog channel types in NI tasks."""
-
-    name: str
-    layout: LayoutClient
-    device: str
-    form_values: dict[str, str | bool]
-    chan_type: ClassVar[str]
-    """The channel type that the form names, such as "Voltage"."""
 
     def __init__(
         self,
@@ -70,27 +61,9 @@ class Analog(FormMixin):
         :param max_val: Maximum value
         :param custom_scale: Custom scale type
         """
+        self._open_form(layout, name, device, port, exact=True)
         chan_type = self.chan_type
-        self.layout = layout
-        self.device = device
-        self.name = name
-
-        values: dict[str, str | bool] = {}
-
-        # Configure channel type
-        layout.click_btn("Channel type")
-        layout.select_from_dropdown(chan_type, exact=True)
-        values["Channel type"] = chan_type
-
-        # Get device (set by task.add_channel)
-        values["Device"] = layout.get_dropdown_value("Device")
-
-        # Optional configurations
-        if port is not None:
-            set_port(layout, port)
-            values["Port"] = str(port)
-        else:
-            values["Port"] = get_port(layout)
+        values = self.form_values
 
         if terminal_config is not None:
             layout.click_btn("Terminal configuration")
@@ -106,21 +79,9 @@ class Analog(FormMixin):
             )
 
         no_min_max_types = ("Microphone", "Temperature built-in sensor", "Thermocouple")
-        if min_val is not None:
-            layout.page.get_by_label("Minimum value", exact=True).fill(str(min_val))
-            values["Minimum value"] = str(min_val)
-        elif chan_type not in no_min_max_types:
-            values["Minimum value"] = layout.page.get_by_label(
-                "Minimum value", exact=True
-            ).input_value()
-
-        if max_val is not None:
-            layout.page.get_by_label("Maximum value", exact=True).fill(str(max_val))
-            values["Maximum value"] = str(max_val)
-        elif chan_type not in no_min_max_types:
-            values["Maximum value"] = layout.page.get_by_label(
-                "Maximum value", exact=True
-            ).input_value()
+        has_bounds = chan_type not in no_min_max_types
+        self._configure_bound("Minimum value", min_val, read=has_bounds)
+        self._configure_bound("Maximum value", max_val, read=has_bounds)
 
         no_custom_scale_types = ("RTD", "Temperature built-in sensor", "Thermocouple")
         if custom_scale is not None:
@@ -133,8 +94,6 @@ class Analog(FormMixin):
             values["Custom scaling"] = scale_label
         elif chan_type not in no_custom_scale_types:
             values["Custom scaling"] = layout.get_dropdown_value("Custom scaling")
-
-        self.form_values = values
 
     def has_terminal_config(self) -> bool:
         try:

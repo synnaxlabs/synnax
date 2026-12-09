@@ -27,17 +27,23 @@ const { initialize, registerLinkOpener } = vi.hoisted(() => ({
 }));
 
 // The real runtime does not load in jsdom, so each module the bootstrap imports is a
-// stub, and initialize records the start.
+// stub, and initialize records the start. The package root resolves to `services.js`,
+// so this stub also serves the `/services` import of the page keys.
 vi.mock("@codingame/monaco-vscode-api", () => ({
   initialize,
   LogLevel: { Warning: 4 },
+  IKeybindingService: {},
+  getService: async () => ({ getKeybindings: () => [] }),
 }));
 vi.mock("@codingame/monaco-vscode-api/extensions", () => ({
   ExtensionHostKind: { LocalProcess: 1 },
   registerExtension: () => ({ registerFileUrl: () => {}, whenReady: async () => {} }),
 }));
 vi.mock("@codingame/monaco-vscode-editor-api", () => ({
-  editor: { registerLinkOpener },
+  editor: {
+    registerLinkOpener,
+    addKeybindingRules: () => ({ dispose: () => {} }),
+  },
 }));
 vi.mock("@codingame/monaco-vscode-extension-api/localExtensionHost", () => ({}));
 vi.mock("@codingame/monaco-vscode-languages-service-override", () => ({

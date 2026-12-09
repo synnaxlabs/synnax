@@ -40,8 +40,8 @@ type StreamServer[RQ, RS Payload] interface {
 	// form of an 'Details' struct field in the response type RS.
 	//
 	// Fatal errors (errors that prevent the server from processing any future requests)
-	// should be returned from the handle function itself (f). If the handle function
-	// returns nil, the server will close the stream, returning a final io.EOF
+	// should be returned from the handle function itself (handler). If the handle
+	// function returns nil, the server will close the stream, returning a final io.EOF
 	// error to the client. If the handle function returns an error, the server will
 	// close the stream and return the error to the client.
 	//
@@ -135,7 +135,7 @@ type ServerStream[RQ, RS Payload] interface {
 	// 3. If the transport fails -> Returns the error that caused the transport
 	// to fail.
 	//
-	// Repeated calls to Receive will immediately return the same error.
+	// Repeated calls to Send will immediately return the same error.
 	StreamSender[RS]
 }
 

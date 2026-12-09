@@ -359,11 +359,8 @@ interface Rendered {
   onSelectionChange: ReturnType<
     typeof vi.fn<NonNullable<Schematic.SchematicProps["onSelectionChange"]>>
   >;
-  /** edit turns edit mode on or off. */
   edit: () => void;
-  /** order runs an order change on the selection. */
   order: (step: Schematic.Order.Step) => Promise<void>;
-  /** flip flips the selection. */
   flip: (dir: direction.Direction) => Promise<void>;
   /** hovered returns the node under the pointer, which the arrange keys hold still. */
   hovered: () => string | null;
@@ -1590,7 +1587,7 @@ describe("Schematic editing", () => {
     });
 
     it("should skip the lines of a custom symbol that has not loaded, and convert them at the next edit", async () => {
-      const data = Schematic.Node.BUILT_INS.get("valve");
+      const data = Schematic.Node.BUILTINS.get("valve");
       if (data == null) throw new Error("no built-in valve");
       const symbol = await client.schematics.symbols.create({
         name: `valve_${uuid.create()}`,

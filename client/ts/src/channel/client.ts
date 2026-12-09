@@ -73,7 +73,7 @@ import {
   serverComputed,
 } from "@/channel/where.gen";
 import type { Writer } from "@/channel/writer";
-import { NotFoundError, ValidationError } from "@/errors";
+import { InternalError, NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
 import { group } from "@/group";
 import { query } from "@/query";
@@ -127,7 +127,7 @@ export class Channel {
   /** This is set to true if the channel is an index channel, and false otherwise. */
   readonly isIndex: boolean;
   /** This is set to true if the channel is built-in, and false otherwise. */
-  readonly builtIn: boolean;
+  readonly builtin: boolean;
   /**
    * Whether the channel is virtual. Virtual channels do not store any data in the
    * database, but can still be used for streaming purposes.
@@ -160,7 +160,7 @@ export class Channel {
 
   constructor(args: New & { frameClient?: framer.Client; uses?: Use[] });
 
-  // Only the Core sets builtIn, so New leaves it out. A payload from the Core holds it.
+  // Only the Core sets builtin, so New leaves it out. A payload from the Core holds it.
   constructor({
     dataType,
     name,
@@ -168,7 +168,7 @@ export class Channel {
     key = 0,
     isIndex = false,
     index = 0,
-    builtIn = false,
+    builtin = false,
     virtual = false,
     frameClient,
     status: argsStatus,
@@ -179,14 +179,14 @@ export class Channel {
     uses,
     path,
     description = "",
-  }: New & { frameClient?: framer.Client; uses?: Use[]; builtIn?: boolean }) {
+  }: New & { frameClient?: framer.Client; uses?: Use[]; builtin?: boolean }) {
     this.key = zod.parse(keyZ, key, { label: "channel key" });
     this.name = name;
     this.dataType = new DataType(dataType);
     this.leaseholder = leaseholder;
     this.index = zod.parse(keyZ, index, { label: "channel index" });
     this.isIndex = isIndex;
-    this.builtIn = builtIn;
+    this.builtin = builtin;
     this.virtual = virtual;
     this.expression = expression;
     this.operations = zod.parse(operationsZ, operations, {
@@ -223,7 +223,7 @@ export class Channel {
         leaseholder: this.leaseholder,
         index: this.index,
         isIndex: this.isIndex,
-        builtIn: this.builtIn,
+        builtin: this.builtin,
         virtual: this.virtual,
         expression: this.expression,
         status: this.status,
@@ -248,7 +248,7 @@ export class Channel {
 
   /**
    * Reads telemetry from the channel between the two timestamps.
-   * @returns A typed array containing the retrieved
+   * @returns the series of the channel in the time range.
    */
   async read(tr: CrudeTimeRange): Promise<MultiSeries> {
     return await this.framer.read(tr, this.key);
@@ -339,11 +339,7 @@ const inLookupOrder = (lookups: Lookup[], payloads: Payload[]): Payload[] => {
   return unique.by(found, ({ key }) => key);
 };
 
-/**
- * The main client class for executing channel operations against a Synnax Core. This
- * class should not be instantiated directly, and instead should be used through the
- * `channels` property of an {@link Synnax} client.
- */
+/** The dependencies of the channel {@link Client}. */
 export interface ClientConfig {
   framer: framer.Client;
   unary: UnaryClient;
@@ -428,7 +424,7 @@ export class Client extends query.Retriever<
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     const composed = cache.derive<Key, Channel, Channel>({
-      name: "channel.composed",
+      name: "channels",
       source: store,
       compose: (record) => this.compose(record.payload, { status: true, uses: false }),
       equal: (a, b) => deep.equal(a.payload, b.payload),
@@ -455,19 +451,24 @@ export class Client extends query.Retriever<
     // Each connection asks the Core for the built-in channels, and the Core checks the
     // built-in line until the first answer lands. A reconnect keeps the last keys until
     // the next answer, since a list that checks the line itself needs them.
-    let builtIns: Set<Key> | null = null;
+    let builtins: Set<Key> | null = null;
     cache.onEpoch(() => {
-      this.execRetrieve({ where: { builtIn: { eq: true } } })
+      this.execRetrieve({ where: { builtin: { eq: true } } })
         .then(({ records: channels }) => {
-          builtIns = new Set(channels.map(({ key }) => key));
+          builtins = new Set(channels.map(({ key }) => key));
         })
         .catch((exc: unknown) => {
           // The next connection fetches the built-in keys again.
           if (query.isOffline(exc)) return;
-          cache.onError(new Error("failed to fetch built-in channels", { cause: exc }));
+          cache.onError(
+            new InternalError("recordLoad", {
+              cause: new Error("failed to fetch built-in channels", { cause: exc }),
+              records: store.name,
+            }),
+          );
         });
     });
-    const lines = createLines(() => builtIns);
+    const lines = createLines(() => builtins);
     // A query ranks as a search only for a line that stays the Core's. The built-in
     // line waits for the built-in keys instead, so its list pages by key.
     const lasting = createLines(() => new Set());
@@ -496,12 +497,13 @@ export class Client extends query.Retriever<
         list: { cursor, compare: compareCursors },
         schema: retrieveParamsZ,
         fetch: async (query) => await this.fetchRequest(query),
-        // A channel whose uses the client does not hold fetches the query again, as
-        // does one that a built-in line checks before the built-in keys arrive.
+        // A matching channel whose uses the client does not hold fetches the query
+        // again, as does a channel that a built-in line checks before the built-in keys
+        // arrive.
         matches: (ch, query) =>
-          uses.lacks(ch, query) || serverComputed(lines, query.where)
+          serverComputed(lines, query.where)
             ? null
-            : matches(lines, ch, query.where),
+            : uses.match(ch, query, matches(lines, ch, query.where)),
         serverComputed: (query) => serverComputed(lasting, query.where),
         triggers: [
           query.trigger(
@@ -531,15 +533,10 @@ export class Client extends query.Retriever<
   /**
    * Creates a single channel with the given properties.
    * @param name - A human-readable name for the channel.
-   * @param rate - The rate of the channel. This only applies to fixed rate channels.
    * @param dataType - The data type for the samples stored in the channel.
-   * @param index - The key of the index channel that this channel should be associated
-   * with. An 'index' channel is a channel that stores timestamps for other channels.
-   * Refer to the Synnax documentation (https://docs.synnaxlabs.com/reference/channels)
-   * for more information. The index channel must have already been created. This field
-   * does not need to be specified if the channel is an index channel, or the channel is
-   * a fixed rate channel. If this value is specified, the 'rate' parameter will be
-   * ignored.
+   * @param index - The key of the index channel that stores the timestamps of this
+   * channel. See https://docs.synnaxlabs.com/reference/channels. Create the index
+   * channel first. Leave it out for an index channel or a virtual channel.
    * @param isIndex - Set to true if the channel is an index channel, and false
    * otherwise. Index channels must have a data type of `DataType.TIMESTAMP`.
    * @returns the created channel. {@link Channel}
@@ -557,7 +554,7 @@ export class Client extends query.Retriever<
    *
    * const dataChannel = await client.channels.create({
    *    name: "temperature",
-   *    dataType: DataType.FLOAT,
+   *    dataType: DataType.FLOAT32,
    *    index: indexChannel.key,
    * });
    * ```
@@ -570,16 +567,10 @@ export class Client extends query.Retriever<
    * @param channels - An array of channel properties to create. For each channel, the
    * following properties should be considered:
    * @param name - A human-readable name for the channel.
-   * @param rate - The rate of the channel. This only applies to fixed rate channels. If
-   * the 'index' parameter is specified or 'isIndex' is set to true, this parameter will
-   * be ignored.
    * @param dataType - The data type for the samples stored in the channel.
-   * @param index - The key of the index channel that this channel should be associated
-   * with. An 'index' channel is a channel that stores timestamps for other channels.
-   * Refer to the Synnax documentation (https://docs.synnaxlabs.com) for more
-   * information. The index channel must have already been created. This field does not
-   * need to be specified if the channel is an index channel, or the channel is a fixed
-   * rate channel. If this value is specified, the 'rate' parameter will be ignored.
+   * @param index - The key of the index channel that stores the timestamps of this
+   * channel. See https://docs.synnaxlabs.com/reference/channels. Create the index
+   * channel first. Leave it out for an index channel or a virtual channel.
    * @param isIndex - Set to true if the channel is an index channel, and false
    * otherwise. Index channels must have a data type of `DataType.TIMESTAMP`.
    */

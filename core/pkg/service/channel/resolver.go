@@ -45,7 +45,7 @@ func (r *symbolResolver) toSymbol(ch Channel) *symbol.Symbol {
 		Kind:       symbol.KindChannel,
 		Type:       types.Chan(types.FromTelem(ch.DataType)),
 		ID:         int(ch.Key()),
-		Renameable: !r.svc.IsBuiltIn(ch.Key()),
+		Renameable: !r.svc.IsBuiltin(ch.Key()),
 	}
 }
 
@@ -130,7 +130,7 @@ func (r *symbolResolver) Search(
 	}
 	var results []Channel
 	if err = q.
-		Where(MatchBuiltIn(false)).
+		Where(MatchBuiltin(false)).
 		Search(name).
 		Entries(&results).Exec(ctx, r.snap); err != nil {
 		return nil, err

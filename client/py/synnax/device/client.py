@@ -27,7 +27,14 @@ from synnax.device.types_gen import (
     WhereInput,
 )
 from synnax.transport import send_batch
-from synnax.util import request_where, returns_one, sole, sole_or_none
+from synnax.util import (
+    DeleteRequest,
+    DispatchRequest,
+    request_where,
+    returns_one,
+    sole,
+    sole_or_none,
+)
 from x import filter
 from x.lists import normalize
 
@@ -37,16 +44,6 @@ class _CreateRequest(BaseModel):
 
 
 _CreateResponse = _CreateRequest
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 class Client:
@@ -129,7 +126,7 @@ class Client:
         return res.devices[0] if is_single else res.devices
 
     def delete(self, keys: list[Key]) -> None:
-        req = _DeleteRequest(keys=keys)
+        req = DeleteRequest[Key](keys=keys)
         self._client.send("/device/delete", req, Empty)
 
     def rename(self, key: Key, name: str) -> None:
@@ -155,7 +152,10 @@ class Client:
         send_batch(
             self._client,
             "/device/dispatch",
-            [_DispatchRequest(key=k, actions=[action]) for k in keys],
+            [
+                DispatchRequest[Key, actions_gen.Action](key=k, actions=[action])
+                for k in keys
+            ],
         )
 
     def dispatch(
@@ -169,7 +169,9 @@ class Client:
         :raises NotFoundError: If no device has the given key.
         :raises ValidationError: If an action is invalid.
         """
-        req = _DispatchRequest(key=key, actions=normalize(actions))
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/device/dispatch", req, Empty)
 
     @overload

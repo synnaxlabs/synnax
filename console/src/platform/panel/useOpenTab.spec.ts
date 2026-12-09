@@ -9,7 +9,7 @@
 
 import { panel, project, ranger, type Synnax as Client } from "@synnaxlabs/client";
 import {
-  type BuiltInRole,
+  type BuiltinRole,
   createTestClient,
   RoleClients,
 } from "@synnaxlabs/client/testutil";
@@ -84,6 +84,17 @@ const leafTabs = (root: panel.Node): panel.Tab[] => {
   return root.tabs;
 };
 
+// Renders useOpenTab in the wrapper and opens a tab with the args.
+const openTab = async (
+  wrapper: FC<PropsWithChildren>,
+  ...args: Parameters<Panel.OpenTab>
+): Promise<void> => {
+  const { result } = renderHook(() => Panel.useOpenTab(), { wrapper });
+  await act(async () => {
+    result.current(...args);
+  });
+};
+
 describe("Panel.useOpenTab", () => {
   describe("inserting into an existing panel", () => {
     it("inserts the tab into the scoped panel on the Core and focuses it", async () => {
@@ -93,11 +104,8 @@ describe("Panel.useOpenTab", () => {
         panelKey: existing.key,
       });
       await primePanel(wrapper, existing.key);
-      const { result } = renderHook(() => Panel.useOpenTab(), { wrapper });
       const newTabKey = uuid.create();
-      await act(async () => {
-        result.current({ variant: "view", key: newTabKey, type: "added" });
-      });
+      await openTab(wrapper, { variant: "view", key: newTabKey, type: "added" });
       await waitFor(async () => {
         const doc = await client.panels.retrieve(existing.key);
         expect(panel.findTab(doc.root, newTabKey)).toBeDefined();
@@ -118,11 +126,8 @@ describe("Panel.useOpenTab", () => {
         Session.Panel.select({ key: existing.key, windowKey: MAIN_WINDOW }),
       );
       await primePanel(wrapper, existing.key);
-      const { result } = renderHook(() => Panel.useOpenTab(), { wrapper });
       const newTabKey = uuid.create();
-      await act(async () => {
-        result.current({ variant: "view", key: newTabKey, type: "added" });
-      });
+      await openTab(wrapper, { variant: "view", key: newTabKey, type: "added" });
       await waitFor(async () => {
         const doc = await client.panels.retrieve(existing.key);
         expect(panel.findTab(doc.root, newTabKey)).toBeDefined();
@@ -146,11 +151,8 @@ describe("Panel.useOpenTab", () => {
       );
       await primePanel(wrapper, scoped.key);
       await primePanel(wrapper, selected.key);
-      const { result } = renderHook(() => Panel.useOpenTab(), { wrapper });
       const newTabKey = uuid.create();
-      await act(async () => {
-        result.current({ variant: "view", key: newTabKey, type: "added" });
-      });
+      await openTab(wrapper, { variant: "view", key: newTabKey, type: "added" });
       await waitFor(async () => {
         const doc = await client.panels.retrieve(scoped.key);
         expect(panel.findTab(doc.root, newTabKey)).toBeDefined();
@@ -171,10 +173,7 @@ describe("Panel.useOpenTab", () => {
         panelKey: existing.key,
       });
       await primePanel(wrapper, existing.key);
-      const { result } = renderHook(() => Panel.useOpenTab(), { wrapper });
-      await act(async () => {
-        result.current({ variant: "resource", key: uuid.create(), resource });
-      });
+      await openTab(wrapper, { variant: "resource", key: uuid.create(), resource });
       await waitFor(() =>
         expect(
           Session.Panel.selectSelectedTabs(store.getState(), existing.key)[0],
@@ -193,10 +192,7 @@ describe("Panel.useOpenTab", () => {
         tabKey: seedTabKey,
       });
       await primePanel(wrapper, existing.key);
-      const { result } = renderHook(() => Panel.useOpenTab(), { wrapper });
-      await act(async () => {
-        result.current({ variant: "view", type: "added" });
-      });
+      await openTab(wrapper, { variant: "view", type: "added" });
       await waitFor(async () => {
         const doc = await client.panels.retrieve(existing.key);
         expect(leafTabs(doc.root)).toHaveLength(2);
@@ -216,14 +212,7 @@ describe("Panel.useOpenTab", () => {
         tabKey: seedTabKey,
       });
       await primePanel(wrapper, existing.key);
-      const { result } = renderHook(() => Panel.useOpenTab(), { wrapper });
-      await act(async () => {
-        result.current({
-          variant: "view",
-          key: seedTabKey,
-          type: "replaced",
-        });
-      });
+      await openTab(wrapper, { variant: "view", key: seedTabKey, type: "replaced" });
       await waitFor(async () => {
         const doc = await client.panels.retrieve(existing.key);
         const tab = panel.findTab(doc.root, seedTabKey);
@@ -246,13 +235,11 @@ describe("Panel.useOpenTab", () => {
         panelKey: existing.key,
       });
       await primePanel(wrapper, existing.key);
-      const { result } = renderHook(() => Panel.useOpenTab(), { wrapper });
-      await act(async () => {
-        result.current(
-          { variant: "view", type: "range_explorer" },
-          { singleton: true },
-        );
-      });
+      await openTab(
+        wrapper,
+        { variant: "view", type: "range_explorer" },
+        { singleton: true },
+      );
       await waitFor(() =>
         expect(
           Session.Panel.selectSelectedTabs(store.getState(), existing.key)[0],
@@ -278,13 +265,11 @@ describe("Panel.useOpenTab", () => {
         tabKey: otherTabKey,
       });
       await primePanel(wrapper, existing.key);
-      const { result } = renderHook(() => Panel.useOpenTab(), { wrapper });
-      await act(async () => {
-        result.current(
-          { variant: "view", type: "range_explorer" },
-          { focus: (tab) => tab.variant === "view" && tab.type === "match" },
-        );
-      });
+      await openTab(
+        wrapper,
+        { variant: "view", type: "range_explorer" },
+        { focus: (tab) => tab.variant === "view" && tab.type === "match" },
+      );
       await waitFor(() =>
         expect(
           Session.Panel.selectSelectedTabs(store.getState(), existing.key)[0],
@@ -303,11 +288,8 @@ describe("Panel.useOpenTab", () => {
         tabKey: curTabKey,
       });
       await primePanel(wrapper, existing.key);
-      const { result } = renderHook(() => Panel.useOpenTab(), { wrapper });
       const resource = await createRangeID();
-      await act(async () => {
-        result.current({ variant: "resource", resource });
-      });
+      await openTab(wrapper, { variant: "resource", resource });
       await waitFor(async () => {
         const doc = await client.panels.retrieve(existing.key);
         expect(leafTabs(doc.root)).toHaveLength(2);
@@ -330,14 +312,12 @@ describe("Panel.useOpenTab", () => {
         panelKey: existing.key,
       });
       await primePanel(wrapper, existing.key);
-      const { result } = renderHook(() => Panel.useOpenTab(), { wrapper });
       const newTabKey = uuid.create();
-      await act(async () => {
-        result.current(
-          { variant: "view", key: newTabKey, type: "dropped" },
-          { placement: { leaf: panel.ROOT_NODE_KEY, location: "left" } },
-        );
-      });
+      await openTab(
+        wrapper,
+        { variant: "view", key: newTabKey, type: "dropped" },
+        { placement: { leaf: panel.ROOT_NODE_KEY, location: "left" } },
+      );
       await waitFor(async () => {
         const { root } = await client.panels.retrieve(existing.key);
         if (root.variant !== "split") throw new Error("root did not split");
@@ -354,14 +334,12 @@ describe("Panel.useOpenTab", () => {
         panelKey: existing.key,
       });
       await primePanel(wrapper, existing.key);
-      const { result } = renderHook(() => Panel.useOpenTab(), { wrapper });
       const newTabKey = uuid.create();
-      await act(async () => {
-        result.current(
-          { variant: "view", key: newTabKey, type: "dropped" },
-          { placement: { leaf: STALE_LEAF, location: "left" } },
-        );
-      });
+      await openTab(
+        wrapper,
+        { variant: "view", key: newTabKey, type: "dropped" },
+        { placement: { leaf: STALE_LEAF, location: "left" } },
+      );
       await waitFor(async () => {
         const doc = await client.panels.retrieve(existing.key);
         expect(panel.findTab(doc.root, newTabKey)).toBeDefined();
@@ -382,10 +360,7 @@ describe("Panel.useOpenTab", () => {
         tabKey: seedTabKey,
       });
       await primePanel(wrapper, existing.key);
-      const { result } = renderHook(() => Panel.useOpenTab(), { wrapper });
-      await act(async () => {
-        result.current({ variant: "view", type: "range_explorer" });
-      });
+      await openTab(wrapper, { variant: "view", type: "range_explorer" });
       await waitFor(async () => {
         const doc = await client.panels.retrieve(existing.key);
         expect(leafTabs(doc.root)).toHaveLength(2);
@@ -396,11 +371,8 @@ describe("Panel.useOpenTab", () => {
   describe("creating a new panel", () => {
     it("creates a panel on the Core seeding the opened tab", async () => {
       const { wrapper, store } = await createPanelWrapper({ client });
-      const { result } = renderHook(() => Panel.useOpenTab(), { wrapper });
       const tabKey = uuid.create();
-      await act(async () => {
-        result.current({ variant: "view", key: tabKey, type: "created" });
-      });
+      await openTab(wrapper, { variant: "view", key: tabKey, type: "created" });
       const tab = await resolveFocusedTab(store, client, (t) => t.key === tabKey);
       expect(tab.variant).toBe("view");
       const panelKey = Session.Panel.selectSelected(store.getState());
@@ -428,11 +400,8 @@ describe("Panel.useOpenTab", () => {
 
     it("selects the new panel and focuses the seeded tab in the session", async () => {
       const { wrapper, store } = await createPanelWrapper({ client });
-      const { result } = renderHook(() => Panel.useOpenTab(), { wrapper });
       const tabKey = uuid.create();
-      await act(async () => {
-        result.current({ variant: "view", key: tabKey, type: "created" });
-      });
+      await openTab(wrapper, { variant: "view", key: tabKey, type: "created" });
       const focused = await waitForFocusedTab(store);
       expect(focused).toBe(tabKey);
       expect(Session.Panel.selectSelected(store.getState())).toBeDefined();
@@ -467,14 +436,12 @@ describe("Panel.useOpenTab", () => {
 
     it("creates a named draft of the user when the selected panel is shared", async () => {
       const { me, shared, wrapper, store } = await setup();
-      const { result } = renderHook(() => Panel.useOpenTab(), { wrapper });
       const tabKey = uuid.create();
-      await act(async () => {
-        result.current(
-          { variant: "view", key: tabKey, type: "drafted" },
-          { draft: DRAFT },
-        );
-      });
+      await openTab(
+        wrapper,
+        { variant: "view", key: tabKey, type: "drafted" },
+        { draft: DRAFT },
+      );
       await waitFor(() => expect(selected(store)).not.toBe(shared.key));
       const draft = await client.panels.retrieve(selected(store));
       expect(draft).toMatchObject({ owner: me, ...DRAFT });
@@ -497,14 +464,12 @@ describe("Panel.useOpenTab", () => {
         panelKey: draft.key,
       });
       await primePanel(wrapper, draft.key);
-      const { result } = renderHook(() => Panel.useOpenTab(), { wrapper });
       const tabKey = uuid.create();
-      await act(async () => {
-        result.current(
-          { variant: "view", key: tabKey, type: "drafted" },
-          { draft: DRAFT },
-        );
-      });
+      await openTab(
+        wrapper,
+        { variant: "view", key: tabKey, type: "drafted" },
+        { draft: DRAFT },
+      );
       await waitFor(async () => {
         const doc = await client.panels.retrieve(draft.key);
         expect(panel.findTab(doc.root, tabKey)).toBeDefined();
@@ -522,13 +487,11 @@ describe("Panel.useOpenTab", () => {
         owner: me,
       });
       await primePanel(wrapper, draft.key);
-      const { result } = renderHook(() => Panel.useOpenTab(), { wrapper });
-      await act(async () => {
-        result.current(
-          { variant: "view", type: "single" },
-          { singleton: true, draft: DRAFT },
-        );
-      });
+      await openTab(
+        wrapper,
+        { variant: "view", type: "single" },
+        { singleton: true, draft: DRAFT },
+      );
       await waitFor(() => expect(selected(store)).toBe(draft.key));
       const doc = await client.panels.retrieve(draft.key);
       expect(leafTabs(doc.root).map(({ key }) => key)).toEqual([viewKey]);
@@ -628,7 +591,7 @@ describe("Panel.useCanOpenTab", () => {
     );
   };
 
-  it.each<BuiltInRole>(["Viewer", "Operator"])(
+  it.each<BuiltinRole>(["Viewer", "Operator"])(
     "should refuse both to a %s",
     async (role) => {
       const existing = await createServerPanel(client, viewLeaf(uuid.create(), "seed"));
@@ -638,7 +601,7 @@ describe("Panel.useCanOpenTab", () => {
     },
   );
 
-  it.each<BuiltInRole>(["Viewer", "Operator"])(
+  it.each<BuiltinRole>(["Viewer", "Operator"])(
     "should allow both on a draft of a %s",
     async (role) => {
       const as = await roles.get(role);

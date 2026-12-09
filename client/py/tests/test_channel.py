@@ -21,7 +21,7 @@ from synnax import schematic
 from synnax.channel.types_gen import RetrieveRequest, RetrieveResponse
 from tests.conftest import HOST, PORT
 from tests.user import create_user
-from x import control, filter, spatial
+from x import control, filter, net, spatial
 from x.strings import random_name
 from x.telem import seconds_linspace
 from x.testutil import assert_eventually, untyped
@@ -57,7 +57,7 @@ class TestChannel:
             )
 
     def test_create_index_no_data_type_provided(self, client: sy.Synnax) -> None:
-        """Should infer the data type as TimeStamp when creating an index channel
+        """Should infer the data type as Timestamp when creating an index channel
         without a data type
         """
         ch = client.channels.create(name=channel_name(), is_index=True)
@@ -495,14 +495,13 @@ class TestChannel:
     ) -> None:
         """Should refuse deleting a channel that a task config names"""
         rack = client.racks.create(name=channel_name())
-        device = client.devices.create(
-            sy.Device(
-                key=channel_name(),
-                name="plc",
+        device = client.modbus.servers.create(
+            sy.modbus.server.Server(
                 rack=rack.key,
-                location="127.0.0.1:502",
-                make="modbus",
-                model="modbus",
+                name="plc",
+                connection=sy.modbus.server.TCPConnection(
+                    address=net.Address(host="127.0.0.1")
+                ),
             )
         )
         task = client.tasks.create(
@@ -510,7 +509,7 @@ class TestChannel:
             type="modbus_read",
             rack=rack.key,
             config={
-                "device": device.key,
+                "device": str(device.key),
                 "channels": [
                     {"type": "coil", "key": "coil", "channel": virtual_channel.key}
                 ],
@@ -931,15 +930,15 @@ class TestChannelRetrieveFilters:
             create_channels[2].key,
         }
 
-    def test_built_in(
+    def test_builtin(
         self,
         client: sy.Synnax,
         create_channels: tuple[sy.Channel, sy.Channel, sy.Channel],
     ) -> None:
         """Should keep only built-in or only other channels"""
         names = self.names(create_channels)
-        assert client.channels.retrieve(names, built_in=True) == []
-        assert len(client.channels.retrieve(names, built_in=False)) == 3
+        assert client.channels.retrieve(names, builtin=True) == []
+        assert len(client.channels.retrieve(names, builtin=False)) == 3
 
     def test_node_key(
         self,
@@ -1159,7 +1158,7 @@ class TestChannelRetrieveAccess:
         username = str(uuid4())
         create_user(client, username, "retrieve", role.key)
         return sy.Synnax(
-            host=HOST, port=PORT, username=username, password="retrieve", secure=False
+            host=HOST, port=PORT, username=username, password="retrieve", insecure=True
         )
 
     @pytest.mark.parametrize("hidden_by", ["key", "path"])
@@ -1319,7 +1318,7 @@ class TestChannelGroup:
             group=g.key,
         )
         idx_path, data_path = f"{g.name}.{idx.name}", f"{g.name}.{data.name}"
-        start = sy.TimeStamp.now()
+        start = sy.Timestamp.now()
         with client.open_writer(start=start, channels=[idx_path, data_path]) as w:
             w.write({idx_path: [start], data_path: [1.5]})
         frame = client.read(
@@ -1369,21 +1368,21 @@ class TestChannelUses:
         )
         assert client.channels.retrieve(ch.key).uses is None
 
-    def test_retrieved_channel_reads_built_in(self, client: sy.Synnax) -> None:
+    def test_retrieved_channel_reads_builtin(self, client: sy.Synnax) -> None:
         """Should read the built-in flag on each channel that a retrieve returns."""
-        assert client.channels.retrieve("sy_task_cmd").built_in is True
+        assert client.channels.retrieve("sy_task_cmd").builtin is True
         made = client.channels.create(
             name=channel_name(), virtual=True, data_type=sy.DataType.FLOAT32
         )
-        assert client.channels.retrieve(made.key).built_in is False
+        assert client.channels.retrieve(made.key).builtin is False
 
-    def test_retrieve_built_in(self, client: sy.Synnax) -> None:
+    def test_retrieve_builtin(self, client: sy.Synnax) -> None:
         """Should retrieve the built-in channels through the built-in filter."""
         cmd = client.channels.retrieve("sy_task_cmd")
         plain = client.channels.create(
             name=channel_name(), virtual=True, data_type=sy.DataType.FLOAT32
         )
-        keys = [ch.key for ch in client.channels.retrieve(built_in=True)]
+        keys = [ch.key for ch in client.channels.retrieve(builtin=True)]
         assert cmd.key in keys
         assert plain.key not in keys
 

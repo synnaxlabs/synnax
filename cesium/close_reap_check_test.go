@@ -64,8 +64,8 @@ func reapSegs(fs xfs.FS, key cesium.ChannelKey) []string {
 	return out
 }
 
-// reapEnv is a DB whose writer faulted holds one dead segment of idx and one of data,
-// which the log covers and which no reap has taken yet.
+// reapEnv is a DB whose writer faulted has one new segment of idx and one of data,
+// which discard makes dead.
 type reapEnv struct {
 	mem                xfs.FS
 	db                 *cesium.DB
@@ -77,7 +77,7 @@ type reapEnv struct {
 	stop               func() error
 }
 
-var _ = Describe("Check: the Close of a writer with a failed unlink of dead segments",
+var _ = Describe("Check: a failed unlink of the dead segments of a faulted writer",
 	func() {
 		setup := func(ctx context.Context, handler func(error)) *reapEnv {
 			GinkgoHelper()
@@ -89,8 +89,8 @@ var _ = Describe("Check: the Close of a writer with a failed unlink of dead segm
 				idx:    GenerateChannelKey(),
 				data:   GenerateChannelKey(),
 			}
-			// The held removal of gone keeps Run in removeDeleted, so only the Close of
-			// a writer reaps.
+			// The held removal of gone keeps Run in removeDeleted, so no reap of Run
+			// takes the dead segments.
 			gone := GenerateChannelKey()
 			hold := removeHoldFS{
 				FS:      e.mem,
@@ -111,6 +111,7 @@ var _ = Describe("Check: the Close of a writer with a failed unlink of dead segm
 				"",
 				cesium.WithFS(fs),
 				cesium.WithPointerLog(),
+				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithErrorHandler(handler),
 			))
 			var runCtx context.Context
@@ -148,19 +149,22 @@ var _ = Describe("Check: the Close of a writer with a failed unlink of dead segm
 				telem.NewSeriesV[int64](1),
 			}), nil))
 			MustSucceed2(e.faulted.Commit(ctx, nil))
-			// A failed directory sync discards both new segments of faulted as dead
-			// segments, and the next durable entry of clean covers their record.
+			return e
+		}
+		// discard makes a failed directory sync discard both new segments of faulted
+		// as dead segments, and the next durable entry of clean cover their record.
+		// Their unlink can run from the sync on, or at the latest at the Close of a
+		// writer, so a spec sets its removal faults before discard.
+		discard := func(ctx context.Context, e *reapEnv) {
+			GinkgoHelper()
 			e.faults.dirs.Store(true)
 			Expect(e.faulted.Sync()).To(MatchError(errSyncFault))
 			e.faults.dirs.Store(false)
-			Expect(reapSegs(e.mem, e.idx)).To(HaveLen(1))
-			Expect(reapSegs(e.mem, e.data)).To(HaveLen(1))
 			MustSucceed2(e.clean.Write(
 				ctx, telem.UnaryFrame(e.other, telem.NewSeriesSecondsTSV(3)), nil,
 			))
 			MustSucceed2(e.clean.Commit(ctx, nil))
 			Expect(e.clean.Sync()).To(Succeed())
-			return e
 		}
 		shut := func(e *reapEnv) {
 			GinkgoHelper()
@@ -170,20 +174,31 @@ var _ = Describe("Check: the Close of a writer with a failed unlink of dead segm
 			Expect(e.db.Close()).To(Succeed())
 		}
 
-		It("Should return only the writer's own error, and hand the reap fault to "+
-			"the handler, when both fail at one Close", func(ctx SpecContext) {
+		It("Should return only the writer's own error from its Close, and hand the "+
+			"unlink fault to the handler as a failed clean", func(ctx SpecContext) {
 			handled := make(chan error, 8)
 			e := setup(ctx, func(err error) { handled <- err })
 			e.faults.segmentRemoves.Store(true)
+			discard(ctx, e)
 			err := e.faulted.Close()
-			e.faults.segmentRemoves.Store(false)
 			Expect(err).To(MatchError(errSyncFault))
 			Expect(err).ToNot(MatchError(errRemoveFault))
-			Expect(handled).To(Receive(SatisfyAll(
-				MatchError(errRemoveFault),
-				MatchError(ContainSubstring(fmt.Sprintf("of channel %d", e.idx))),
-				MatchError(ContainSubstring(fmt.Sprintf("of channel %d", e.data))),
-			)))
+			// The unlink may take the two dead segments in one pass or in two.
+			idxName := fmt.Sprintf("of channel %d", e.idx)
+			dataName := fmt.Sprintf("of channel %d", e.data)
+			text := ""
+			for !strings.Contains(text, idxName) || !strings.Contains(text, dataName) {
+				var got error
+				Eventually(handled).Should(Receive(&got))
+				Expect(got).To(SatisfyAll(
+					beMarked(cesium.ErrCleanFailed),
+					MatchError(errRemoveFault),
+				))
+				text += got.Error()
+			}
+			e.faults.segmentRemoves.Store(false)
+			Expect(reapSegs(e.mem, e.idx)).To(HaveLen(1))
+			Expect(reapSegs(e.mem, e.data)).To(HaveLen(1))
 			Expect(e.clean.Close()).To(Succeed())
 			shut(e)
 		})
@@ -194,18 +209,21 @@ var _ = Describe("Check: the Close of a writer with a failed unlink of dead segm
 				handled := make(chan error, 8)
 				e := setup(ctx, func(err error) { handled <- err })
 				e.part.Store(true)
+				discard(ctx, e)
 				Expect(e.clean.Close()).To(Succeed())
-				e.part.Store(false)
 				var got error
-				Expect(handled).To(Receive(&got))
-				Expect(got).To(MatchError(errRemoveFault))
-				Expect(got).To(MatchError(ContainSubstring(
-					fmt.Sprintf("of channel %d", e.data),
-				)))
-				Expect(got).ToNot(MatchError(ContainSubstring(
-					fmt.Sprintf("of channel %d", e.idx),
-				)))
-				Expect(reapSegs(e.mem, e.idx)).To(BeEmpty())
+				Eventually(handled).Should(Receive(&got))
+				Eventually(func() []string { return reapSegs(e.mem, e.idx) }).
+					Should(BeEmpty())
+				e.part.Store(false)
+				Expect(got).To(SatisfyAll(
+					beMarked(cesium.ErrCleanFailed),
+					MatchError(errRemoveFault),
+					MatchError(ContainSubstring(fmt.Sprintf("of channel %d", e.data))),
+					Not(MatchError(ContainSubstring(
+						fmt.Sprintf("of channel %d", e.idx),
+					))),
+				))
 				Expect(reapSegs(e.mem, e.data)).To(HaveLen(1))
 				Expect(e.faulted.Close()).To(MatchError(errSyncFault))
 				shut(e)
@@ -215,6 +233,7 @@ var _ = Describe("Check: the Close of a writer with a failed unlink of dead segm
 					"",
 					cesium.WithFS(e.mem),
 					cesium.WithPointerLog(),
+					cesium.WithLogFileSize(minLogFileSize),
 					cesium.WithErrorHandler(func(err error) { reopened <- err }),
 				))
 				runCtx, cancel := context.WithCancel(ctx)
@@ -233,9 +252,12 @@ var _ = Describe("Check: the Close of a writer with a failed unlink of dead segm
 			func(ctx SpecContext) {
 				e := setup(ctx, nil)
 				e.faults.segmentRemoves.Store(true)
+				discard(ctx, e)
 				Expect(e.clean.Close()).To(Succeed())
-				e.faults.segmentRemoves.Store(false)
 				Expect(e.faulted.Close()).To(MatchError(errSyncFault))
 				shut(e)
+				e.faults.segmentRemoves.Store(false)
+				Expect(reapSegs(e.mem, e.idx)).To(HaveLen(1))
+				Expect(reapSegs(e.mem, e.data)).To(HaveLen(1))
 			})
 	})

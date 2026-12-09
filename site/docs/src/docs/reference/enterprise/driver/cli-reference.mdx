@@ -63,9 +63,9 @@ service.
 ## login
 
 Asks for the address of the Core, the username, and the password. It creates an API key
-for the saved rack of the Driver, or for a new rack when it cannot use the saved rack
-(see [install](/reference/enterprise/driver/install)), and saves only the key in the
-[state file](/reference/enterprise/driver/configuration#state-file).
+for the Driver it saved in the Core, or registers a new Driver when it cannot use the
+saved one (see [install](/reference/enterprise/driver/install)), and saves only the key
+in the [state file](/reference/enterprise/driver/configuration#state-file).
 
 ```bash
 sudo synnax-driver login
@@ -148,17 +148,17 @@ or `false`.
 </Field.Item>
 
 <Field.Item name="--api-key" default='""'>
-  The API key of the Driver's rack. The Driver logs in as that rack.
+  The API key of the Driver. The Driver logs in with it.
 </Field.Item>
 
 <Field.Item name="--username" default="synnax">
-  The username to log in with once, to create a rack and its API key. Ignored when an
-  API key is set.
+  The username to log in with once, to register the Driver and create its API key.
+  Ignored when an API key is set.
 </Field.Item>
 
 <Field.Item name="--password" default="seldon">
-  The password to log in with once, to create a rack and its API key. Ignored when an
-  API key is set.
+  The password to log in with once, to register the Driver and create its API key.
+  Ignored when an API key is set.
 </Field.Item>
 
 <Field.Item name="--secure" default="false">
@@ -177,7 +177,7 @@ or `false`.
 
 <Field.Item name="--clock-skew-threshold" default="1000000000">
   The difference between the clock of the computer and the clock of the Core above which
-  the rack status shows the warning [Clock out of sync with the
+  the Driver status shows the warning [Clock out of sync with the
   Core](/reference/enterprise/troubleshooting#clock-out-of-sync-with-the-core). A plain
   number is in nanoseconds.
 </Field.Item>
@@ -206,6 +206,11 @@ or `false`.
   The number of seconds that the Driver retries before its first run when it cannot use
   the Core. It then exits. Set it to `0` to retry with no limit. After its first run,
   the Driver waits for the Core with no limit.
+</Field.Item>
+
+<Field.Item name="--core-warning-delay" default="30">
+  The number of seconds that a task or the Driver retries a Core error before its status
+  warns "Failed to reach the Core". It must be more than 0 and at most 3600.
 </Field.Item>
 
 <Field.Item name="--enable-integrations">
@@ -257,8 +262,11 @@ synnax-driver status
 
 - **Linux** -> prints the output of `systemctl status synnax-driver`. When the service
   does not run, the command fails with `Service is not running`.
-- **NI Linux Real-Time and Windows** -> prints `Synnax Driver is running (PID: 28191)`,
-  or `Synnax Driver is not running`.
+- **NI Linux Real-Time** -> prints `Synnax Driver is running (PID: 28191)`, or
+  `Synnax Driver is not running`. When the service does not run, the command fails with
+  `Service is not running`.
+- **Windows** -> prints `Synnax Driver is running (PID: 28191)`, or
+  `Synnax Driver is not running`.
 - **macOS** -> prints the output of `launchctl print system/com.synnaxlabs.driver`.
 
 <Divider.Divider x />

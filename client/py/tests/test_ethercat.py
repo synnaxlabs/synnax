@@ -312,7 +312,10 @@ class TestEtherCATReadTask:
             type="ethercat_read",
             config=task.config.model_dump(),
         )
-        sy.ethercat.ReadTask(created_task)
+        retrieved = sy.ethercat.ReadTask(client.tasks.retrieve(key=created_task.key))
+        assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
+            exclude={"key"}
+        )
 
 
 @pytest.mark.ethercat
@@ -466,7 +469,10 @@ class TestEtherCATWriteTask:
             type="ethercat_write",
             config=task.config.model_dump(),
         )
-        sy.ethercat.WriteTask(created_task)
+        retrieved = sy.ethercat.WriteTask(client.tasks.retrieve(key=created_task.key))
+        assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
+            exclude={"key"}
+        )
 
     def test_write_task_serialization_round_trip(
         self, client: sy.Synnax, task_targets: TaskTargets
@@ -705,7 +711,7 @@ class TestEtherCATSlaveResource:
     def test_parses_the_switch_time(self) -> None:
         """Should parse the time of the last switch to Synnax only."""
         slave = sy.ethercat.slave.Slave.model_validate({**self.SLAVE, "switched_at": 5})
-        assert slave.switched_at == sy.TimeStamp(5)
+        assert slave.switched_at == sy.Timestamp(5)
 
     @pytest.mark.parametrize("cycle", [0, 2**32])
     def test_rejects_an_op_mode_cycle_the_esc_cannot_hold(self, cycle: int) -> None:

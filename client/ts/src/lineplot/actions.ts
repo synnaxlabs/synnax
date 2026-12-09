@@ -191,9 +191,9 @@ const handlers: Handlers = {
     };
   },
 
-  // addChannel appends the y-channel and reconciles the line set, materializing
-  // a line for every (x-axis, range) combination it now participates in.
-  // removeChannel is its inverse and tears those lines back down.
+  // addChannel appends the y-channel and reconciles the line set, which adds one
+  // line for the channel, plotted against the x1 channel. removeChannel is its
+  // inverse and removes that line.
   addChannel: (state, payload) => {
     const axis = payload.axisKey;
     const slice = state.channels[axis];

@@ -1514,12 +1514,13 @@ var _ = Describe("Expressions", func() {
 			`),
 		)
 
-		DescribeTable("Should reject a non-numeric power operand",
+		DescribeTable(
+			"Should reject a non-numeric power operand",
 			func(ctx SpecContext, expr, message string) {
 				expectFailure(
 					ctx,
 					"func f() {n f64} {\n    flags := [true]\n    words := [\"a\"]\n"+
-						"    y := "+expr+"\n}",
+						"    nums := [1.0]\n    y := "+expr+"\n}",
 					nil,
 					message,
 				)
@@ -1529,6 +1530,12 @@ var _ = Describe("Expressions", func() {
 			Entry("a string base", `"a" ^ 2`, "cannot use str in ^ operation"),
 			Entry("a bool series", "flags ^ flags", "cannot use bool in ^ operation"),
 			Entry("a string series", "words ^ 2", "cannot use str in ^ operation"),
+			Entry("a numeric series base", "nums ^ 2.0", "cannot use series f64 in ^"),
+			Entry(
+				"a numeric series exponent",
+				"n ^ nums",
+				"cannot use series f64 in ^",
+			),
 		)
 
 		DescribeTable("invalid power expressions",

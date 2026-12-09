@@ -25,6 +25,12 @@ namespace synnax::auth {
 namespace {
 const std::string CREDENTIAL = "8c1d2e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f";
 
+using MockCreateClient = freighter::testutil::
+    UnaryClient<grpc::auth::SessionCreateRequest, grpc::auth::SessionCreateResponse>;
+
+using MockDeleteClient = freighter::testutil::
+    UnaryClient<grpc::auth::SessionDeleteRequest, google::protobuf::Empty>;
+
 grpc::auth::SessionCreateResponse session_response(const std::string &token) {
     grpc::auth::SessionCreateResponse res;
     res.set_token(token);
@@ -33,6 +39,27 @@ grpc::auth::SessionCreateResponse session_response(const std::string &token) {
     res.mutable_session()->mutable_subject()->set_type("user");
     res.mutable_session()->mutable_subject()->set_key("u");
     return res;
+}
+
+/// @brief a login transport that answers one login with the session "abc" and err.
+std::unique_ptr<MockCreateClient>
+login_client(const x::errors::Error &err = x::errors::NIL) {
+    return std::make_unique<MockCreateClient>(session_response("abc"), err);
+}
+
+/// @brief a login transport that answers two logins with the sessions "abc" and
+/// "def".
+std::unique_ptr<MockCreateClient> two_login_client() {
+    return std::make_unique<MockCreateClient>(
+        std::vector{session_response("abc"), session_response("def")},
+        std::vector<x::errors::Error>{x::errors::NIL, x::errors::NIL}
+    );
+}
+
+/// @brief a logout transport that answers one logout with err.
+std::unique_ptr<MockDeleteClient>
+logout_client(const x::errors::Error &err = x::errors::NIL) {
+    return std::make_unique<MockDeleteClient>(google::protobuf::Empty(), err);
 }
 
 /// @brief a login transport whose first login waits for release.
@@ -70,10 +97,7 @@ std::shared_ptr<Middleware> middleware_with(
 
 /// @brief it should correctly authenticate with a Synnax cluster.
 TEST(TestAuth, LoginHappyPath) {
-    auto mock_create_client = std::make_unique<freighter::testutil::UnaryClient<
-        grpc::auth::SessionCreateRequest,
-        grpc::auth::SessionCreateResponse>>(session_response("abc"), x::errors::NIL);
-    const auto mw = middleware_with(std::move(mock_create_client));
+    const auto mw = middleware_with(login_client());
     auto mock_client = freighter::testutil::UnaryClient<int, int>{1, x::errors::NIL};
     mock_client.use(mw);
     auto v = 1;
@@ -84,9 +108,7 @@ TEST(TestAuth, LoginHappyPath) {
 
 /// @brief it should log in by the deadline of the request that needs the session.
 TEST(TestAuth, LoginUsesTheDeadlineOfTheRequest) {
-    auto mock_create_client = std::make_unique<freighter::testutil::UnaryClient<
-        grpc::auth::SessionCreateRequest,
-        grpc::auth::SessionCreateResponse>>(session_response("abc"), x::errors::NIL);
+    auto mock_create_client = login_client();
     auto *create = mock_create_client.get();
     const auto mw = middleware_with(std::move(mock_create_client));
     auto mock_client = freighter::testutil::UnaryClient<int, int>{1, x::errors::NIL};
@@ -100,9 +122,7 @@ TEST(TestAuth, LoginUsesTheDeadlineOfTheRequest) {
 
 /// @brief it should not send the login of a request whose canceler cancelled.
 TEST(TestAuth, LoginCancelledWithRequest) {
-    auto mock_create_client = std::make_unique<freighter::testutil::UnaryClient<
-        grpc::auth::SessionCreateRequest,
-        grpc::auth::SessionCreateResponse>>(session_response("abc"), x::errors::NIL);
+    auto mock_create_client = login_client();
     auto *create = mock_create_client.get();
     const auto mw = middleware_with(std::move(mock_create_client));
     auto mock_client = freighter::testutil::UnaryClient<int, int>{1, x::errors::NIL};
@@ -143,9 +163,7 @@ TEST(TestAuth, LoginCancelledWhileOtherLoginRuns) {
 
 /// @brief it should send a password proof when logging in.
 TEST(TestAuth, LoginSendsPasswordProof) {
-    auto mock_create_client = std::make_unique<freighter::testutil::UnaryClient<
-        grpc::auth::SessionCreateRequest,
-        grpc::auth::SessionCreateResponse>>(session_response("abc"), x::errors::NIL);
+    auto mock_create_client = login_client();
     auto *create = mock_create_client.get();
     const auto mw = middleware_with(std::move(mock_create_client));
     ASSERT_NIL(mw->authenticate());
@@ -157,9 +175,7 @@ TEST(TestAuth, LoginSendsPasswordProof) {
 
 /// @brief it should log in with an API key proof.
 TEST(TestAuth, LoginSendsAPIKeyProof) {
-    auto mock_create_client = std::make_unique<freighter::testutil::UnaryClient<
-        grpc::auth::SessionCreateRequest,
-        grpc::auth::SessionCreateResponse>>(session_response("abc"), x::errors::NIL);
+    auto mock_create_client = login_client();
     auto *create = mock_create_client.get();
     const auto mw = std::make_shared<Middleware>(
         std::move(mock_create_client),
@@ -175,13 +191,7 @@ TEST(TestAuth, LoginSendsAPIKeyProof) {
 
 /// @brief it should return an error if credentials are invalid.
 TEST(TestAuth, LoginInvalidCredentials) {
-    auto mock_create_client = std::make_unique<freighter::testutil::UnaryClient<
-        grpc::auth::SessionCreateRequest,
-        grpc::auth::SessionCreateResponse>>(
-        session_response("abc"),
-        ERR_INVALID_CREDENTIALS
-    );
-    const auto mw = middleware_with(std::move(mock_create_client));
+    const auto mw = middleware_with(login_client(ERR_INVALID_CREDENTIALS));
     auto mock_client = freighter::testutil::UnaryClient<int, int>{1, x::errors::NIL};
     mock_client.use(mw);
     auto v = 1;
@@ -190,13 +200,7 @@ TEST(TestAuth, LoginInvalidCredentials) {
 
 /// @brief it should retry authentication if the authentication token is invalid.
 TEST(TestAuth, LoginRetry) {
-    auto mock_create_client = std::make_unique<freighter::testutil::UnaryClient<
-        grpc::auth::SessionCreateRequest,
-        grpc::auth::SessionCreateResponse>>(
-        std::vector{session_response("abc"), session_response("def")},
-        std::vector<x::errors::Error>{x::errors::NIL, x::errors::NIL}
-    );
-    const auto mw = middleware_with(std::move(mock_create_client));
+    const auto mw = middleware_with(two_login_client());
     auto mock_client = freighter::testutil::UnaryClient<int, int>{
         {1, 1},
         {x::errors::Error(ERR_INVALID_TOKEN, ""), x::errors::NIL}
@@ -210,12 +214,7 @@ TEST(TestAuth, LoginRetry) {
 /// @brief it should return a session-ended error instead of retrying, and log in again
 /// on the next request.
 TEST(TestAuth, SessionEndedReturnsWithoutRetry) {
-    auto mock_create_client = std::make_unique<freighter::testutil::UnaryClient<
-        grpc::auth::SessionCreateRequest,
-        grpc::auth::SessionCreateResponse>>(
-        std::vector{session_response("abc"), session_response("def")},
-        std::vector<x::errors::Error>{x::errors::NIL, x::errors::NIL}
-    );
+    auto mock_create_client = two_login_client();
     auto *create = mock_create_client.get();
     const auto mw = middleware_with(std::move(mock_create_client));
     auto mock_client = freighter::testutil::UnaryClient<int, int>{
@@ -250,12 +249,7 @@ public:
 
 /// @brief it should keep a newer session when a request on an older one fails.
 TEST(TestAuth, StaleFailureKeepsNewerSession) {
-    auto mock_create_client = std::make_unique<freighter::testutil::UnaryClient<
-        grpc::auth::SessionCreateRequest,
-        grpc::auth::SessionCreateResponse>>(
-        std::vector{session_response("abc"), session_response("def")},
-        std::vector<x::errors::Error>{x::errors::NIL, x::errors::NIL}
-    );
+    auto mock_create_client = two_login_client();
     auto *create = mock_create_client.get();
     const auto mw = middleware_with(std::move(mock_create_client));
     auto mock_client = freighter::testutil::UnaryClient<int, int>{
@@ -273,12 +267,8 @@ TEST(TestAuth, StaleFailureKeepsNewerSession) {
 
 /// @brief it should end the session on logout and send the token with the request.
 TEST(TestAuth, Logout) {
-    auto mock_create_client = std::make_unique<freighter::testutil::UnaryClient<
-        grpc::auth::SessionCreateRequest,
-        grpc::auth::SessionCreateResponse>>(session_response("abc"), x::errors::NIL);
-    auto mock_delete_client = std::make_unique<freighter::testutil::UnaryClient<
-        grpc::auth::SessionDeleteRequest,
-        google::protobuf::Empty>>(google::protobuf::Empty(), x::errors::NIL);
+    auto mock_create_client = login_client();
+    auto mock_delete_client = logout_client();
     auto *del = mock_delete_client.get();
     const auto mw = middleware_with(
         std::move(mock_create_client),
@@ -308,12 +298,8 @@ public:
 
 /// @brief it should bound the logout request so an unanswered Core cannot hang it.
 TEST(TestAuth, LogoutCarriesDeadline) {
-    auto mock_create_client = std::make_unique<freighter::testutil::UnaryClient<
-        grpc::auth::SessionCreateRequest,
-        grpc::auth::SessionCreateResponse>>(session_response("abc"), x::errors::NIL);
-    auto mock_delete_client = std::make_unique<freighter::testutil::UnaryClient<
-        grpc::auth::SessionDeleteRequest,
-        google::protobuf::Empty>>(google::protobuf::Empty(), x::errors::NIL);
+    auto mock_create_client = login_client();
+    auto mock_delete_client = logout_client();
     auto *del = mock_delete_client.get();
     const auto mw = middleware_with(
         std::move(mock_create_client),
@@ -328,18 +314,9 @@ TEST(TestAuth, LogoutCarriesDeadline) {
 
 /// @brief it should treat a session the Core already ended as logged out.
 TEST(TestAuth, LogoutAfterSessionEnded) {
-    auto mock_create_client = std::make_unique<freighter::testutil::UnaryClient<
-        grpc::auth::SessionCreateRequest,
-        grpc::auth::SessionCreateResponse>>(session_response("abc"), x::errors::NIL);
-    auto mock_delete_client = std::make_unique<freighter::testutil::UnaryClient<
-        grpc::auth::SessionDeleteRequest,
-        google::protobuf::Empty>>(
-        google::protobuf::Empty(),
-        x::errors::Error(ERR_SESSION_ENDED, "")
-    );
     const auto mw = middleware_with(
-        std::move(mock_create_client),
-        std::move(mock_delete_client)
+        login_client(),
+        logout_client(x::errors::Error(ERR_SESSION_ENDED, ""))
     );
     ASSERT_NIL(mw->authenticate());
     ASSERT_NIL(mw->log_out());
@@ -348,12 +325,8 @@ TEST(TestAuth, LogoutAfterSessionEnded) {
 
 /// @brief it should keep its own session when ending another one.
 TEST(TestAuth, DeleteOtherSession) {
-    auto mock_create_client = std::make_unique<freighter::testutil::UnaryClient<
-        grpc::auth::SessionCreateRequest,
-        grpc::auth::SessionCreateResponse>>(session_response("abc"), x::errors::NIL);
-    auto mock_delete_client = std::make_unique<freighter::testutil::UnaryClient<
-        grpc::auth::SessionDeleteRequest,
-        google::protobuf::Empty>>(google::protobuf::Empty(), x::errors::NIL);
+    auto mock_create_client = login_client();
+    auto mock_delete_client = logout_client();
     auto *del = mock_delete_client.get();
     const auto mw = middleware_with(
         std::move(mock_create_client),
@@ -368,16 +341,7 @@ TEST(TestAuth, DeleteOtherSession) {
 
 /// @brief it should forget its own session when ending it.
 TEST(TestAuth, DeleteOwnSession) {
-    auto mock_create_client = std::make_unique<freighter::testutil::UnaryClient<
-        grpc::auth::SessionCreateRequest,
-        grpc::auth::SessionCreateResponse>>(session_response("abc"), x::errors::NIL);
-    auto mock_delete_client = std::make_unique<freighter::testutil::UnaryClient<
-        grpc::auth::SessionDeleteRequest,
-        google::protobuf::Empty>>(google::protobuf::Empty(), x::errors::NIL);
-    const auto mw = middleware_with(
-        std::move(mock_create_client),
-        std::move(mock_delete_client)
-    );
+    const auto mw = middleware_with(login_client(), logout_client());
     ASSERT_NIL(mw->authenticate());
     ASSERT_NIL(mw->delete_sessions({mw->current_session().key}));
     ASSERT_TRUE(mw->current_session().key.is_nil());
@@ -388,9 +352,7 @@ TEST(TestAuth, DeleteOwnSession) {
 TEST(TestAuth, AuthenticateRejectsNonUUIDSessionKey) {
     auto bad = session_response("abc");
     bad.mutable_session()->set_key("not-a-uuid");
-    auto mock_create_client = std::make_unique<freighter::testutil::UnaryClient<
-        grpc::auth::SessionCreateRequest,
-        grpc::auth::SessionCreateResponse>>(
+    auto mock_create_client = std::make_unique<MockCreateClient>(
         std::vector{bad, session_response("def")},
         std::vector<x::errors::Error>{x::errors::NIL, x::errors::NIL}
     );
@@ -410,9 +372,7 @@ TEST(TestAuth, AuthenticateRejectsNonUUIDSessionKey) {
 TEST(TestAuth, AuthenticateRejectsNonUUIDCredential) {
     auto bad = session_response("abc");
     bad.mutable_session()->set_credential("not-a-uuid");
-    auto mock_create_client = std::make_unique<freighter::testutil::UnaryClient<
-        grpc::auth::SessionCreateRequest,
-        grpc::auth::SessionCreateResponse>>(
+    auto mock_create_client = std::make_unique<MockCreateClient>(
         std::vector{bad, session_response("def")},
         std::vector<x::errors::Error>{x::errors::NIL, x::errors::NIL}
     );

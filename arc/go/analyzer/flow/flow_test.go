@@ -2830,6 +2830,61 @@ sequence main {
 		)
 
 		It(
+			"Should map routing entries to a built-in func that a channel shares a name with",
+			func(bCtx SpecContext) {
+				ast := MustSucceed(parser.Parse(`
+			func demux() {value f64} (high f64, low f64) {
+			    if (value > 100.0) {
+			        high = value
+			    } else {
+			        low = value
+			    }
+			}
+
+			sensor_chan -> demux() -> {
+			    high: output_chan: a,
+			    low: temp_sensor: b
+			} -> ge()`))
+				channels := StaticResolver{{
+					Name: "ge",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   90,
+				}}
+				ctx := context.NewRoot(bCtx, ast, NewRoot(channels, resolver...))
+				analyzer.AnalyzeProgram(ctx)
+				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			},
+		)
+
+		It(
+			"Should check a sink fed by a built-in func that a channel shares a name with",
+			func(bCtx SpecContext) {
+				ast := MustSucceed(parser.Parse(
+					"sensor_chan -> stable_for(duration=10ms) -> label",
+				))
+				channels := StaticResolver{
+					{
+						Name: "stable_for",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.F64()),
+						ID:   90,
+					},
+					{
+						Name: "label",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.String()),
+						ID:   91,
+					},
+				}
+				ctx := context.NewRoot(bCtx, ast, NewRoot(channels, resolver...))
+				analyzer.AnalyzeProgram(ctx)
+				Expect(ctx.Diagnostics.String()).
+					To(ContainSubstring("func stable_for output type"))
+			},
+		)
+
+		It(
 			"Should detect invalid parameter name in routing table",
 			func(bCtx SpecContext) {
 				ast := MustSucceed(parser.Parse(`

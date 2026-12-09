@@ -17,6 +17,7 @@ import {
   createPanelProject,
   createTestClient,
   expectLive,
+  waitForStreamLive,
 } from "@/testutil";
 import type { user } from "@/user";
 
@@ -148,6 +149,31 @@ describe("Panel Client", () => {
       expect(panel.findTab(cached.root, tab.key)).toBeDefined();
       const stored = await createTestClient().panels.retrieve(key);
       expect(panel.findTab(stored.root, tab.key)).toBeDefined();
+    });
+  });
+
+  describe("cache", () => {
+    it("should report a panel that another client creates", async () => {
+      const other = createTestClient();
+      await other.connect();
+      await waitForStreamLive(other.connection);
+      const seen: string[] = [];
+      const stop = other.panels.onSet((v) => seen.push(v.key));
+      const created = await createPanel();
+      await expect.poll(() => seen).toContain(created.key);
+      stop();
+    });
+
+    it("should report a panel that another client deletes", async () => {
+      const created = await createPanel();
+      const other = createTestClient();
+      await other.panels.retrieve(created.key);
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.panels.onDelete((key) => deleted.push(key));
+      await client.panels.delete(created.key);
+      await expect.poll(() => deleted).toContain(created.key);
+      stop();
     });
   });
 });

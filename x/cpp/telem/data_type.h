@@ -17,7 +17,8 @@
 #include <vector>
 
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/sample_value.h"
+#include "x/cpp/telem/timestamp.h"
 #include "x/cpp/telem/types.gen.h"
 
 namespace x::telem {
@@ -157,7 +158,8 @@ public:
     /// type
     /// @param value The numeric sample value to cast
     /// @returns A new numeric sample value of the appropriate type
-    /// @throws std::runtime_error if the data type is not numeric
+    /// @throws std::runtime_error if this data type is not numeric, boolean, timestamp,
+    /// or variable, such as UUID or an unknown type.
     [[nodiscard]] SampleValue cast(const SampleValue &value) const {
         if (*this == details::FLOAT64_T) return telem::cast<double>(value);
         if (*this == details::FLOAT32_T) return telem::cast<float>(value);
@@ -195,7 +197,9 @@ public:
     /// @param value The void pointer to cast
     /// @param value_type - The data type of the value
     /// @returns A new sample value of the appropriate type
-    /// @throws std::runtime_error if the data type is not numeric
+    /// @throws std::runtime_error if value_type is not numeric, boolean, timestamp,
+    /// string, or JSON, or if this data type cannot take the value (see the other
+    /// overload).
     SampleValue cast(const void *value, const DataType &value_type) const {
         if (value_type == details::FLOAT64_T)
             return this->cast(*static_cast<const double *>(value));

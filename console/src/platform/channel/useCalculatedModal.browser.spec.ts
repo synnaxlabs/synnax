@@ -23,6 +23,7 @@ import {
   type ModalOpenerHandle,
   renderModalOpener,
 } from "@/platform/modals/testutil";
+import { MONACO_TIMEOUT } from "@/testutil";
 
 const client = createTestClient();
 
@@ -38,12 +39,12 @@ const openModal = async (
   // The expression editor suspends until Monaco loads. A suspension during the
   // synchronous act of a later fireEvent fails the test.
   await waitFor(() => expect(document.querySelector(".pluto-editor")).not.toBeNull(), {
-    timeout: 10_000,
+    timeout: MONACO_TIMEOUT,
   });
   return handle;
 };
 
-describe("useCalculatedModal", () => {
+describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
   describe("operation selection", () => {
     it("should hide the window and reset-channel fields for the none operation", async () => {
       await openModal();

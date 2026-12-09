@@ -14,7 +14,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer"
 	"github.com/synnaxlabs/arc/analyzer/context"
-	"github.com/synnaxlabs/arc/analyzer/function"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
@@ -1249,18 +1248,12 @@ var _ = Describe("Function Analyzer", func() {
 		})
 	})
 
-	Describe("BlockAlwaysReturns", func() {
-		parseBlock := func(src string) parser.IBlockContext {
-			GinkgoHelper()
-			prog := MustSucceed(parser.Parse(src))
-			return prog.TopLevelItem(0).FunctionDeclaration().Block()
-		}
+	Describe("Return paths", func() {
 		DescribeTable(
-			"should return true when all paths return",
-			func(src string) {
-				Expect(function.BlockAlwaysReturns(parseBlock(src))).To(BeTrue())
+			"should accept a function when all paths return",
+			func(bCtx SpecContext, src string) {
+				analyzeExpectSuccess(bCtx, src, nil)
 			},
-			Entry("bare return", `func f() { return }`),
 			Entry("return with value", `func f() i64 { return 1 }`),
 			Entry(
 				"if/else both return",
@@ -1277,21 +1270,19 @@ var _ = Describe("Function Analyzer", func() {
 			Entry("return after non-returning statement",
 				`func f() i64 { x := 1 return x }`),
 		)
-		DescribeTable("should return false when some paths do not return",
-			func(src string) {
-				Expect(function.BlockAlwaysReturns(parseBlock(src))).To(BeFalse())
+		DescribeTable("should reject a function when some paths do not return",
+			func(bCtx SpecContext, src string) {
+				analyzeExpectError(bCtx, src, nil, Equal(
+					"invalid return: function 'f' must return a value of type i64 on all paths",
+				))
 			},
-			Entry("empty body", `func f() {}`),
-			Entry("no return", `func f() { x := 1 }`),
-			Entry("if without else", `func f() { if 1 > 0 { return } }`),
+			Entry("empty body", `func f() i64 {}`),
+			Entry("if without else", `func f() i64 { if 1 > 0 { return 1 } }`),
 			Entry("if/else with one branch missing return",
-				`func f() { if 1 > 0 { return } else { x := 1 } }`),
+				`func f() i64 { if 1 > 0 { return 1 } else { x := 1 } }`),
 			Entry("if/else-if missing else",
-				`func f() { if 1 > 0 { return } else if 2 > 0 { return } }`),
+				`func f() i64 { if 1 > 0 { return 1 } else if 2 > 0 { return 2 } }`),
 		)
-		It("should return false for nil block", func() {
-			Expect(function.BlockAlwaysReturns(nil)).To(BeFalse())
-		})
 	})
 
 	Describe("Named Output Parameters", func() {

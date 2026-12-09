@@ -25,7 +25,7 @@
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/api/secret/pb/secret.pb.h"
@@ -177,8 +177,8 @@ struct StoredSecret : public Base {
 /// admin sets on the rack that uses it.
 struct FileSecret : public Base {
     std::string source = SOURCE_FILE;
-    /// @brief file_name is the name of the file in the secrets folder of the rack.
-    std::string file_name;
+    /// @brief filename is the name of the file in the secrets folder of the rack.
+    std::string filename;
     /// @brief rack is the rack that reads the file.
     ::synnax::rack::Key rack = 0;
 

@@ -78,10 +78,9 @@ or past `end`, the body does not run.
 | `range(10, 0, -3)` | 10, 7, 4, 1   |
 | `range(10, 5)`     | None          |
 
-The type of `i` is the integer type of the arguments, or `i64` for literals. An `i64`
-index into a series compiles, but the automation fails to start (known bug). To index a
-series with `i`, use `range(i32(n))`. Typed arguments must all have the same integer
-type: `range(n, i64(100))` with an `i32` `n` fails with
+The type of `i` is the integer type of the arguments, or `i64` for literals. A series
+takes an index of any integer type. Typed arguments must all have the same integer type:
+`range(n, i64(100))` with an `i32` `n` fails with
 `type mismatch: cannot use i32 and i64 in range()`. Cast them to one type, as in
 `range(i64(n), i64(100))`. Arc reads `end` and `step` once, before the first pass. A
 float argument fails, such as `range(1.5)` with
@@ -144,8 +143,7 @@ does not exist fails with `undefined symbol: name`.
 Compound assignment works on numbers, and `+=` also joins strings. On a `bool` it fails
 with `invalid operand: compound assignment requires numeric type, got bool`. On a float,
 `%=` fails with `float modulo not yet implemented`. In a sequence or a stage, it fails
-with
-`invalid assignment: compound and indexed assignment to a variable are not yet supported`.
+with `invalid assignment: compound assignment to a variable is not supported`.
 
 ```arc bodies="next_power_of_two"
 func next_power_of_two(n i64) i64 {

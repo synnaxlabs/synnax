@@ -27,7 +27,7 @@ These properties are the same for each message format.
 
 <Field.Item id="icd-name" label="Name" field="name" type="string" required>
   The name of the ICD. A new ICD that the Console creates for a task has the name of the
-  task.
+  device. For an HTTP task, it has the name of the task.
 </Field.Item>
 
 <Field.Item
@@ -225,14 +225,15 @@ lists only the data types that fit.
 ### Match rules
 
 A topic can carry more than one kind of document. A match rule selects the documents of
-a message by the value at one pointer.
+a message by the value at one pointer, or by a value that is present at a pointer.
 
 <Field.List>
 
 <Field.Item id="match-type" label="Type" field="type" console="Match" type="string">
   The type of the value: **String**, **Signed integer**, **Unsigned integer**,
-  **Float**, or **Boolean**. In Python, the class sets the type, such as
-  `StringJSONMatch`.
+  **Float**, **Boolean**, or **Present**. A **Present** rule matches each document that
+  holds a value other than null at the pointer. In Python, the class sets the type, such
+  as `StringJSONMatch`.
 </Field.Item>
 
 <Field.Item id="match-pointer" label="Pointer" field="pointer" type="string">
@@ -241,14 +242,15 @@ a message by the value at one pointer.
 
 <Field.Item id="match-value" label="Value" field="value" required>
   The value that the document must hold at the pointer, such as `status`. A float value
-  must be finite.
+  must be finite. A **Present** rule has no value.
 </Field.Item>
 
 </Field.List>
 
 When a task reads more than one message from a topic:
 
-- **One pointer** -> every rule tests the same pointer.
+- **One pointer** -> every value rule tests the same pointer. A **Present** rule can
+  test a different pointer, but not a pointer at or above the pointer of another rule.
 - **One message for each value** -> two messages cannot match the same value.
 - **One message with no rule** -> at most one message has no rule. It reads each
   document that matches no rule.
@@ -617,19 +619,29 @@ and adds the checksum. Keep the fields of the message after the header.
   `AA 55`.
 </Field.Item>
 
-<Field.Item label="Length offset" field="length_offset" type="number" default="0">
+<Field.Item
+  label="Length offset"
+  field={{ py: "length_offset", ts: "lengthOffset" }}
+  type="number"
+  default="0"
+>
   The position of the length field from the start of the frame, in bytes. It must not
   overlap the sync bytes. A new framing in the Console starts at `2`.
 </Field.Item>
 
-<Field.Item label="Length size" field="length_size" type="string" default='"one"'>
+<Field.Item
+  label="Length size"
+  field={{ py: "length_size", ts: "lengthSize" }}
+  type="string"
+  default='"one"'
+>
   The size of the length field: **1 byte**, **2 bytes**, or **4 bytes** (`"one"`,
   `"two"`, or `"four"`).
 </Field.Item>
 
 <Field.Item
   label="Length byte order"
-  field="byte_order"
+  field={{ py: "byte_order", ts: "byteOrder" }}
   type="string"
   default='"little_endian"'
 >
@@ -638,7 +650,7 @@ and adds the checksum. Keep the fields of the message after the header.
 
 <Field.Item
   label="Length adjustment"
-  field="length_adjustment"
+  field={{ py: "length_adjustment", ts: "lengthAdjustment" }}
   type="number"
   default="0"
 >
@@ -647,7 +659,12 @@ and adds the checksum. Keep the fields of the message after the header.
   body and a 2-byte checksum follows it.
 </Field.Item>
 
-<Field.Item label="Max length" field="max_length" type="number" default="65536">
+<Field.Item
+  label="Max length"
+  field={{ py: "max_length", ts: "maxLength" }}
+  type="number"
+  default="65536"
+>
   The most bytes in a frame, sync bytes included and checksum excluded, from 1 to 65536.
   A read task drops a frame whose length field is larger.
 </Field.Item>
@@ -656,8 +673,8 @@ and adds the checksum. Keep the fields of the message after the header.
   The CRC at the end of each frame, which covers each byte before it. Empty means that
   frames have no checksum. The algorithm is **CRC-16/CCITT-FALSE**
   (`"crc16_ccitt_false"`), **CRC-16/MODBUS** (`"crc16_modbus"`), or **CRC-32**
-  (`"crc32"`). **Checksum byte order** (`byte_order`) is `"little_endian"` by default. A
-  read task drops a frame with a bad checksum.
+  (`"crc32"`). **Checksum byte order** (`byte_order`, or `byteOrder` in TypeScript) is
+  `"little_endian"` by default. A read task drops a frame with a bad checksum.
 </Field.Item>
 
 </Field.List>
@@ -1131,8 +1148,8 @@ save.
 ### Match rules on a topic
 
 These errors come from the [match rules](#match-rules) of the messages that one topic
-reads. A task gives the first three when it deploys, and it does not start. It gives the
-last one while it runs, and it skips the document.
+reads. A task gives the first four when it deploys, and it does not start. It gives the
+last two while it runs, and it skips the document.
 
 <Problem.List>
 
@@ -1144,13 +1161,39 @@ last one while it runs, and it skips the document.
 <Problem.Item
   message={'messages <a> and <b> match at different pointers "<p>" and "<q>"'}
 >
-  <Problem.Cause>The rules of two messages test different pointers.</Problem.Cause>
-  <Problem.Fix>Give each rule of the topic the same pointer.</Problem.Fix>
+  <Problem.Cause>
+    The value rules of two messages test different pointers.
+  </Problem.Cause>
+  <Problem.Fix>
+    Give each value rule of the topic the same pointer, or change one rule to
+    **Present**.
+  </Problem.Fix>
 </Problem.Item>
 
 <Problem.Item message={"messages <a> and <b> match the same value <value>"}>
   <Problem.Cause>The rules of two messages test for the same value.</Problem.Cause>
   <Problem.Fix>Change the value of one rule.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={'messages <a> and <b> both match a value at "<p>"'}>
+  <Problem.Cause>
+    A **Present** rule tests a pointer at or above the pointer of another rule, so it
+    matches each document that the other rule matches.
+  </Problem.Cause>
+  <Problem.Fix>
+    Move the **Present** rule to a pointer that no other rule is below.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"document matches messages <a> and <b>"}>
+  <Problem.Cause>
+    A document holds a value at the pointer of a **Present** rule, and it also matches a
+    value rule or a second **Present** rule.
+  </Problem.Cause>
+  <Problem.Fix>
+    Change the rules so that each document can match only one message, such as by moving
+    the **Present** rule to a pointer that only its own documents hold.
+  </Problem.Fix>
 </Problem.Item>
 
 <Problem.Item message={"the payload matches no message"}>

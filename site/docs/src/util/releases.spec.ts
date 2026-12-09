@@ -314,6 +314,17 @@ describe("releases", () => {
       expect(await releases.trains("core")).toEqual(["0.60", "0.59"]);
     });
 
+    it("should include candidates on a train for next", async () => {
+      const listing = [
+        release("core/v0.60.1"),
+        release("core/v0.60.2-rc.1", true),
+        release("core/v0.61.0"),
+      ];
+      const releases = new Releases({ fetch: vi.fn(async () => respond(listing)) });
+      expect(await releases.onTrain("core", "0.60")).toEqual("0.60.1");
+      expect(await releases.onTrain("core", "0.60", "next")).toEqual("0.60.2-rc.1");
+    });
+
     it("should take the newest release without a train", async () => {
       const listing = [release("core/v0.59.3"), release("core/v0.60.1")];
       const releases = new Releases({ fetch: vi.fn(async () => respond(listing)) });

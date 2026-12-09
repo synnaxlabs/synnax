@@ -21,7 +21,7 @@ import { Channel } from "@/feature/channel";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { renderPane, renderRows } from "@/platform/search/testutil";
 import { createResource } from "@/platform/tree/testutil";
-import { createTestClientWithGrants } from "@/testutil";
+import { createTestClientWithGrants, MONACO_TIMEOUT } from "@/testutil";
 
 const client = createTestClient();
 
@@ -35,7 +35,7 @@ const renderCalculatedPane = async (as: Synnax = client): Promise<void> => {
   });
 };
 
-describe("channel/search pane", () => {
+describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
   it("should edit the calculation of a calculated channel in place of a rename", async () => {
     await renderCalculatedPane();
     expect(await screen.findByText("Edit calculation")).toBeTruthy();

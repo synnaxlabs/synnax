@@ -27,10 +27,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
@@ -50,11 +50,12 @@ var _ = Describe("Routes", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer = MustOpenContext(svclayer.Open(ctx, node))
 		svc := MustSucceed(apiimpact.NewService(apiimpact.ServiceConfig{
-			RBAC:   layer.RBAC,
-			Impact: layer.Impact,
-			Tree:   layer.Tree,
+			RBAC:    layer.RBAC,
+			Impact:  layer.Impact,
+			Tree:    layer.Tree,
+			Channel: layer.Channel,
 		}))
 		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
 			Holders: layer.TaskHolders,
@@ -81,14 +82,7 @@ var _ = Describe("Routes", Ordered, func() {
 	}
 	createTask := func(ctx SpecContext, ch channel.Key) task.Task {
 		GinkgoHelper()
-		dev := device.Device{
-			Key:      UniqueChannelName(),
-			Rack:     layer.Rack.EmbeddedKey,
-			Name:     "plc",
-			Make:     "modbus",
-			Model:    "modbus",
-			Location: "127.0.0.1:502",
-		}
+		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 		tsk := task.Task{
 			Name: "modbus_read",
 			Type: "modbus_read",
@@ -102,7 +96,7 @@ var _ = Describe("Routes", Ordered, func() {
 			},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := layer.Device.NewWriter(tx).Create(ctx, &dev); err != nil {
+			if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
 				return err
 			}
 			return layer.Task.NewWriter(tx).Create(ctx, &tsk)
@@ -149,21 +143,6 @@ var _ = Describe("Routes", Ordered, func() {
 			Exists(ctx, db))
 	}
 
-	It("Should count a record that the subject cannot retrieve as hidden", func(
-		ctx SpecContext,
-	) {
-		ch := createChannel(ctx)
-		createTask(ctx, ch)
-		u := createUser(ctx)
-		grant(ctx, u, retrieve, channel.ResourceID(ch))
-		p := MustSucceed(
-			plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{Change: deleteOf(ch)}),
-		)
-		Expect(p.Entries).To(BeEmpty())
-		Expect(p.Hidden).To(Equal(impact.Hidden{Restrict: 1}))
-		Expect(p.Token).To(HaveLen(16))
-	})
-
 	It("Should list a record that the subject can retrieve", func(ctx SpecContext) {
 		ch := createChannel(ctx)
 		tsk := createTask(ctx, ch)
@@ -172,7 +151,6 @@ var _ = Describe("Routes", Ordered, func() {
 		p := MustSucceed(
 			plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{Change: deleteOf(ch)}),
 		)
-		Expect(p.Hidden).To(BeZero())
 		Expect(p.Entries).To(HaveLen(1))
 		Expect(p.Entries[0].Record).To(Equal(task.ResourceID(tsk.Key)))
 	})
@@ -297,36 +275,6 @@ var _ = Describe("Routes", Ordered, func() {
 		Expect(exists(ctx, ch)).To(BeTrue())
 	})
 
-	It("Should refuse a hidden delete with a denial that names no record", func(
-		ctx SpecContext,
-	) {
-		ch := createChannel(ctx)
-		tsk := createTask(ctx, ch)
-		u := createUser(ctx)
-		grant(
-			ctx,
-			u,
-			[]access.Action{access.ActionRetrieve, access.ActionDelete},
-			channel.ResourceID(ch),
-		)
-		// The task delete also needs update on its rack, which is checked first.
-		grant(ctx, u, []access.Action{access.ActionUpdate}, tsk.Rack.ResourceID())
-		applied, err := apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
-			Change: deleteOf(ch),
-			Hidden: new(impact.EffectDelete),
-		})
-		Expect(applied).To(BeZero())
-		Expect(err).To(And(
-			MatchError(access.ErrDenied),
-			MatchError(ContainSubstring(
-				user.ResourceID(u.Key).String()+
-					" cannot delete a record that it cannot retrieve",
-			)),
-		))
-		Expect(err.Error()).ToNot(ContainSubstring(tsk.Key.String()))
-		Expect(exists(ctx, ch)).To(BeTrue())
-	})
-
 	It("Should name a record that the subject can retrieve in a denial", func(
 		ctx SpecContext,
 	) {
@@ -370,6 +318,7 @@ var _ = Describe("Routes", Ordered, func() {
 			u,
 			[]access.Action{access.ActionRetrieve, access.ActionDelete},
 			channel.ResourceID(ch),
+			task.ResourceID(tsk.Key),
 		)
 		picks := map[string]impact.Effect{
 			task.ResourceID(tsk.Key).String(): impact.EffectDelete,
@@ -406,8 +355,7 @@ var _ = Describe("Routes", Ordered, func() {
 				},
 				Default: new(impact.EffectCancel),
 			}},
-			Hidden: impact.Hidden{Restrict: 2},
-			Token:  "0123456789abcdef0123456789abcdef",
+			Token: "0123456789abcdef0123456789abcdef",
 		}}
 		codec := errors.NewCodec(apiimpact.ErrorProvider())
 		decoded := codec.Decode(codec.Encode(changed, false))

@@ -504,6 +504,38 @@ var _ = Describe("Graph", func() {
 			Expect(flat[2].Channel.Name).To(Equal("flat3"))
 		})
 
+		It("Should return independent modules in key order", func(ctx SpecContext) {
+			bases := []channel.Channel{
+				{Name: "orderbase", DataType: telem.Int64T, Virtual: true},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
+			})).To(Succeed())
+			calculations := make([]calctestutil.Calculation, 8)
+			for i := range calculations {
+				calculations[i] = calctestutil.Calculation{
+					Name:       fmt.Sprintf("order%d", i),
+					DataType:   telem.Int64T,
+					Expression: "return orderbase",
+				}
+			}
+			calcs := MustSucceed(creator.CreateMany(ctx, calculations))
+			for _, c := range calcs {
+				Expect(g.Add(ctx, c)).To(Succeed())
+			}
+			keys := func() []channel.Key {
+				return lo.Map(
+					g.CalculateFlat(),
+					func(m compiler.Module, _ int) channel.Key { return m.Channel.Key() },
+				)
+			}
+			first := keys()
+			Expect(slices.IsSorted(first)).To(BeTrue())
+			for range 20 {
+				Expect(keys()).To(Equal(first))
+			}
+		})
+
 		It("Should return empty list when no channels", func() {
 			flat := g.CalculateFlat()
 			Expect(flat).To(BeEmpty())
@@ -1624,7 +1656,7 @@ var _ = Describe("Graph", func() {
 						copy(origWASM, mod.WASM)
 					}
 				}
-				Expect(origWASM).ToNot(BeEmpty())
+				Expect(origWASM).To(HavePrefix("\x00asm"))
 
 				// Change calc1 from f64 to i64. This triggers cascade:
 				// calc2 recompiles successfully (explicit cast handles i64),

@@ -15,6 +15,7 @@ import "schemas/x/patch"
 
 @cpp output "client/cpp/udp/socket"
 @go output  "core/pkg/service/udp/socket"
+@pb
 @py output  "client/py/synnax/udp/socket"
 @ts output  "client/ts/src/udp/socket"
 
@@ -53,6 +54,7 @@ Socket struct {
         @doc value         "is a human-readable name for the socket."
         @filter
         @go validate       pattern "[^[:space:]]" "Name must contain a character that is not a space"
+        @index sorted
         @patch
         @search
         @validate required

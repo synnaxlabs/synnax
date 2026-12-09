@@ -36,6 +36,28 @@ var _ = Describe("Hover", func() {
 		server, uri = SetupTestServer()
 	})
 
+	It(
+		"Should hover a call of a built-in func that a channel shares a name with",
+		func(ctx SpecContext) {
+			server, uri = SetupTestServer(lsp.Config{
+				NewRoot: func() *symbol.Symbol {
+					return NewRoot(StaticResolver{{
+						Name: "len",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.I64()),
+						ID:   44,
+					}})
+				},
+			})
+			OpenArcDocument(server, ctx, uri, "func test() {s str} i64 {\n"+
+				"    return len(s)\n"+
+				"}")
+			hover := Hover(server, ctx, uri, 1, 11)
+			Expect(hover).ToNot(BeNil())
+			Expect(HoverContents(hover)).ToNot(ContainSubstring("chan"))
+		},
+	)
+
 	DescribeTable(
 		"keyword hover",
 		func(ctx SpecContext, content string, char uint32, expectedTitle, expectedSubstring string) {

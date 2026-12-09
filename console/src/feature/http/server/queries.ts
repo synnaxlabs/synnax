@@ -9,7 +9,7 @@
 
 import { actions, http, rack, resource } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
+import { deep, primitive, type record, uuid, verbs } from "@synnaxlabs/x";
 import { z } from "zod";
 
 const RESOURCE_NAME = "HTTP server";
@@ -19,7 +19,7 @@ const BASE_QUERY = { includeStatus: true } as const;
 export type RetrieveQuery = http.server.RetrieveSingleParams;
 
 /** The HTTP server with the key, with its status, from the typed server table. */
-export const { useResult: useRetrieve } = Flux.createRetrieve<
+export const { use, useResult: useRetrieve } = Flux.createRetrieve<
   RetrieveQuery,
   http.server.Server
 >({
@@ -29,6 +29,35 @@ export const { useResult: useRetrieve } = Flux.createRetrieve<
   onChange: ({ client, query }, handler) =>
     client.http.servers.watch(query).onChange(handler),
   getCached: ({ client, query }) => client.http.servers.watch(query).getCached(),
+});
+
+export const { useUpdate: useRename } = Flux.createUpdate<
+  record.KeyedNamed<http.server.Key>
+>({
+  name: RESOURCE_NAME,
+  verbs: verbs.RENAME,
+  update: async ({ client, data }) => {
+    const { key, name } = data;
+    await client.http.servers.dispatch(
+      key,
+      http.server.set({ path: ["name"], value: name }),
+    );
+    return data;
+  },
+});
+
+/** The HTTP servers that match the query, from the typed server table. */
+export const { use: useMultiple } = Flux.createRetrieve<
+  http.server.RetrieveRequest,
+  http.server.Server[]
+>({
+  name: "HTTP servers",
+  retrieve: async ({ client, query }) =>
+    (await client.http.servers.watch(query).retrieve()).records,
+  onChange: ({ client, query }, handler) =>
+    client.http.servers.watch(query).onChange((w) => handler(w?.records)),
+  getCached: ({ client, query }) =>
+    client.http.servers.watch(query).getCached()?.records,
 });
 
 export type DeleteParams = http.server.Key | http.server.Key[];
@@ -68,7 +97,7 @@ const PICKED = {
 
 /** The fields of a server that its connect form edits. An empty key is a new server. */
 export const formSchema = http.server.serverZ.pick(PICKED).extend({
-  rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
+  rack: rack.keyZ.refine((v) => v !== 0, "Driver is required"),
   key: http.server.keyZ.or(z.literal("")),
   status: http.server.statusZ.optional(),
 });

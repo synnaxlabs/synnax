@@ -615,9 +615,8 @@ describe("panel selectors", () => {
       expect(renders()).toBe(before);
     });
 
-    // Regression: this previously read only the scoped panel's tab selection, so a
-    // mounted-but-unselected panel's tabs stayed visible and kept rendering into the
-    // shared canvas once panels were kept alive across switches.
+    // Panels stay mounted across switches, so the tabs of an unselected panel must hide
+    // or they render into the shared canvas.
     it("should hide every tab of a panel that is not the window's selected panel", async () => {
       const { Wrapper, store } = await setup({ scope: PANEL });
       const { result } = renderHook(
@@ -643,8 +642,7 @@ describe("panel selectors", () => {
       expect(result.current.foreign).toBe(false);
     });
 
-    // Regression: a leaf whose stored selection named a vanished tab rendered
-    // nothing. The reconcile synchronizer repairs the selection to the live tree.
+    // The reconcile synchronizer repairs a stored selection that names a vanished tab.
     it("should show a leaf's tab when the stored selection names a vanished tab", async () => {
       const client = createTestClient();
       const { Wrapper, store } = await setup({ client });

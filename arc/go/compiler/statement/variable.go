@@ -98,7 +98,6 @@ func compileLocalVariable(ctx context.Context[parser.ILocalVariableContext]) err
 	return nil
 }
 
-// channelSourceKind indicates the type of channel source found in an expression.
 // resolveChannelSource returns the channel symbol expr names when expr is a lone name
 // whose channel key a declaration can copy. It returns nil otherwise, and the
 // declaration compiles expr as a value.
@@ -139,8 +138,7 @@ func compileStatefulVariable(
 	}
 	varType := scope.Type
 
-	// Emit state load-or-initialize operation
-	// Push state key (variable ID)
+	// The variable ID is the state key.
 	ctx.Writer.WriteI32Const(xmath.MustNarrow[int32](scope.ID))
 
 	// Compile the initialization expression (analyzer guarantees type correctness)
@@ -160,7 +158,6 @@ func compileStatefulVariable(
 	}
 
 	// Stack is now: [varID, initValue/initHandle]
-	// Call appropriate state load function based on type
 	if varType.Kind == types.KindSeries {
 		ctx.Resolver.EmitStateLoadSeries(ctx.Writer, ctx.WriterID, *varType.Elem)
 	} else {
@@ -168,7 +165,6 @@ func compileStatefulVariable(
 	}
 
 	// Stack is now: [value/handle]
-	// Store in local variable
 	ctx.Writer.WriteLocalSet(scope.ID)
 	return nil
 }
@@ -182,7 +178,7 @@ func compileIndexedAssignment(
 	elemType := scope.Type.Unwrap()
 
 	// Step 1: Push series handle onto stack
-	ctx.Writer.WriteLocalGet(scope.ID)
+	emitSetElementTarget(ctx, scope)
 
 	// Step 2: Compile and push index expression
 	indexExpressions := indexOrSlice.AllExpression()
@@ -205,11 +201,36 @@ func compileIndexedAssignment(
 
 	// Stack is now: [series_handle, index, value]
 	// Step 4: Call series_set_element_<type>(handle, index, value) -> handle
-	ctx.Resolver.EmitSeriesSetElement(ctx.Writer, ctx.WriterID, elemType)
-
-	ctx.Writer.WriteOpcode(wasm.OpDrop)
-
+	emitSetElement(ctx, scope, elemType)
 	return nil
+}
+
+// emitSetElementTarget pushes the series handle of an indexed write, after the state
+// ID when the series is stateful.
+func emitSetElementTarget(
+	ctx context.Context[parser.IAssignmentContext],
+	scope *symbol.Symbol,
+) {
+	if scope.Kind == symbol.KindStatefulVariable {
+		ctx.Writer.WriteI32Const(xmath.MustNarrow[int32](scope.ID))
+	}
+	ctx.Writer.WriteLocalGet(scope.ID)
+}
+
+// emitSetElement sets the element of an indexed write and drops the handle it returns.
+// A load of a stateful series can give a copy, so a stateful write also goes to the
+// state.
+func emitSetElement(
+	ctx context.Context[parser.IAssignmentContext],
+	scope *symbol.Symbol,
+	elemType types.Type,
+) {
+	if scope.Kind == symbol.KindStatefulVariable {
+		ctx.Resolver.EmitStateSetSeriesElement(ctx.Writer, ctx.WriterID, elemType)
+	} else {
+		ctx.Resolver.EmitSeriesSetElement(ctx.Writer, ctx.WriterID, elemType)
+	}
+	ctx.Writer.WriteOpcode(wasm.OpDrop)
 }
 
 // compileCompoundValue compiles the value that op joins to the target on the stack.
@@ -254,7 +275,7 @@ func compileIndexedCompoundAssignment(
 	op := compoundOpToString(compoundOp)
 
 	// Step 1: Push handle and index for eventual set_element call
-	ctx.Writer.WriteLocalGet(scope.ID)
+	emitSetElementTarget(ctx, scope)
 	if err := expression.CompileIndex(ctx, indexExprs[0]); err != nil {
 		return errors.Wrap(err, "failed to compile index expression")
 	}
@@ -286,8 +307,7 @@ func compileIndexedCompoundAssignment(
 	}
 	// Stack: [handle, index, new_value]
 
-	ctx.Resolver.EmitSeriesSetElement(ctx.Writer, ctx.WriterID, elemType)
-	ctx.Writer.WriteOpcode(wasm.OpDrop)
+	emitSetElement(ctx, scope, elemType)
 	// Stack: []
 
 	return nil
@@ -349,7 +369,6 @@ func compileCompoundAssignment(
 	scope *symbol.Symbol,
 	compoundOp parser.ICompoundOpContext,
 ) error {
-	// Handle indexed compound assignment (arr[i] += value)
 	if indexOrSlice := ctx.AST.IndexOrSlice(); indexOrSlice != nil {
 		return compileIndexedCompoundAssignment(ctx, scope, indexOrSlice, compoundOp)
 	}
@@ -357,7 +376,6 @@ func compileCompoundAssignment(
 	sym := *scope
 	varType := sym.Type
 
-	// Handle whole-series compound assignment
 	if varType.Kind == types.KindSeries {
 		return compileSeriesCompoundAssignment(ctx, scope, compoundOp)
 	}
@@ -553,7 +571,6 @@ func compileOutputAssignment(
 	ctx.Writer.WriteLocalGet(scope.ID)
 	// Stack: [address, value]
 
-	// Write the appropriate store instruction based on type
 	if err := emitOutputStore(ctx.Writer, scope.Type); err != nil {
 		return err
 	}

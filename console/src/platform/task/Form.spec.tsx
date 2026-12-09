@@ -40,14 +40,14 @@ import {
   reportTaskRunning,
 } from "@/platform/task/testutil";
 import { Session } from "@/session";
-import { findIconButton } from "@/testutil";
+import { findIconButton, getLabeledInput } from "@/testutil";
 
 const path = deep.path<Task.Values<typeof schemas>>();
 
 const schemas = {
   type: z.literal("opc_read"),
   config: z.object({
-    device: z.string().default(""),
+    device: z.string().optional(),
     channels: z.array(z.object({ key: z.string(), disabled: z.boolean() })).default([]),
   }),
   statusData: z.object({ running: z.boolean() }).nullish(),
@@ -77,7 +77,7 @@ interface MakeRendererParams {
 const INITIAL_VALUES = {
   name: "New Test Task",
   type: "opc_read",
-  config: { device: "", channels: [] },
+  config: { channels: [] },
 };
 
 const createRenderer = ({
@@ -99,7 +99,7 @@ const createTask = async (client: Synnax) =>
   await client.tasks.create({
     name: "New Test Task",
     type: "opc_read",
-    config: { device: "", channels: [] },
+    config: { channels: [] },
   });
 
 const findNameInput = (): HTMLInputElement => {
@@ -110,12 +110,12 @@ const findNameInput = (): HTMLInputElement => {
   return input;
 };
 
-// Unique keys, since the Core keeps the devices of an earlier run.
+// An OPC UA read config names a typed server, so each device key also keys a server.
 const DEVICES = {
-  dev: uniqueName("dev"),
-  valid: uniqueName("valid"),
-  filled: uniqueName("filled"),
-  remote: uniqueName("remote"),
+  dev: uuid.create(),
+  valid: uuid.create(),
+  filled: uuid.create(),
+  remote: uuid.create(),
 };
 
 const DeviceStatusProbe: FC = () => {
@@ -127,6 +127,16 @@ const DeviceStatusProbe: FC = () => {
   );
 };
 DeviceStatusProbe.displayName = "DeviceStatusProbe";
+
+const createServers = async (client: Synnax, rack: rack.Key, keys: string[]) =>
+  await client.opcua.servers.create(
+    keys.map((key) => ({
+      key,
+      rack,
+      name: uniqueName("server"),
+      connection: { endpoint: "opc.tcp://localhost:4840" },
+    })),
+  );
 
 describe("wrapForm", () => {
   // The Core refuses a config that names a device it does not hold.
@@ -144,6 +154,7 @@ describe("wrapForm", () => {
         properties: {},
       })),
     );
+    await createServers(client, rack.key, Object.values(DEVICES));
   });
 
   it("should produce a renderer whose displayName references the child form", () => {
@@ -232,7 +243,7 @@ describe("wrapForm", () => {
       const tsk = await rack.createTask({
         name: uniqueName("tsk"),
         type: "opc_read",
-        config: { device: "", channels: [] },
+        config: { channels: [] },
       });
       const Renderer = createRenderer({ Form: RackProbe });
       await renderTaskFormTab(Renderer, { client, taskKey: tsk.key });
@@ -250,11 +261,13 @@ describe("wrapForm", () => {
 
   describe("deploy validation gate", () => {
     const requiredDeviceZ = schemas.config.extend({
-      device: z.string().min(1, "Device is required"),
+      device: z.string({ error: "Device is required" }).min(1, "Device is required"),
     });
 
     const noPortZ = schemas.config.extend({
-      device: z.string().min(1, "The device has no such port"),
+      device: z
+        .string({ error: "The device has no such port" })
+        .min(1, "The device has no such port"),
     });
 
     const PortCheckProbe: FC = () => {
@@ -632,7 +645,8 @@ describe("wrapForm", () => {
     it("should not re-render the form when the device's status changes", async () => {
       const client = createTestClient();
       const rack = await client.racks.create({ name: uniqueName("rack") });
-      const deviceKey = uniqueName("dev");
+      const deviceKey = uuid.create();
+      await createServers(client, rack.key, [deviceKey]);
       await client.devices.create({
         key: deviceKey,
         rack: rack.key,
@@ -1163,5 +1177,149 @@ describe("wrapForm", () => {
       await act(async () => {});
       expect(screen.queryByText("Failed to start task")).toBeNull();
     });
+  });
+});
+
+describe("Driver field errors", () => {
+  const readSchemas = {
+    type: z.literal("opc_read"),
+    config: z.object({
+      sampleRate: z.number().min(1, "Must be at least 1").default(50),
+      channels: z.array(z.object({ key: z.string(), nodeId: z.string() })).default([]),
+    }),
+    statusData: Task.fieldErrorsZ.nullish(),
+  };
+  const readPath = deep.path<Task.Values<typeof readSchemas>>();
+
+  const ReadForm: FC = () => (
+    <>
+      <PForm.NumericField path={readPath.config.sampleRate} />
+      <PForm.TextField path={readPath.config.channels.second.nodeId} />
+    </>
+  );
+  ReadForm.displayName = "ReadForm";
+
+  const createReadRenderer = (rackKey: rack.Key = 0) =>
+    Task.wrapForm<typeof readSchemas>({
+      Form: ReadForm,
+      schemas: readSchemas,
+      deployConfigZ: readSchemas.config,
+      type: "opc_read",
+      onConfigure: async (_client, config) => [config, rackKey],
+    });
+
+  const RATE_ERROR = "Device would run at 1612.9 Hz";
+
+  const createReadTask = async (client: Synnax) =>
+    await client.tasks.create({
+      name: "Read Task",
+      type: "opc_read",
+      config: {
+        sampleRate: 10,
+        channels: [
+          { key: "first", nodeId: "ns=2;i=1" },
+          { key: "second", nodeId: "ns=2;i=2" },
+        ],
+      },
+    });
+
+  const setStatus = async (
+    client: Synnax,
+    key: task.Key,
+    errors?: { path: string; message: string }[],
+  ) =>
+    await client.statuses.set({
+      owner: task.resourceID(key),
+      name: "Read Task",
+      variant: errors == null ? "success" : "error",
+      message: errors == null ? "Started task" : "Failed to start task",
+      time: TimeStamp.now(),
+      details: { running: errors == null, data: errors == null ? null : { errors } },
+    });
+
+  const renderWithRateError = async (
+    client: Synnax,
+    Renderer = createReadRenderer(),
+  ) => {
+    const tsk = await createReadTask(client);
+    const rendered = await renderTaskFormTab(Renderer, { client, taskKey: tsk.key });
+    await screen.findByText("Sample rate");
+    await setStatus(client, tsk.key, [{ path: "sample_rate", message: RATE_ERROR }]);
+    await screen.findByText(RATE_ERROR);
+    return { ...rendered, tsk };
+  };
+
+  it("should show each field error of the task status on its field", async () => {
+    const client = createTestClient();
+    const tsk = await createReadTask(client);
+    await renderTaskFormTab(createReadRenderer(), { client, taskKey: tsk.key });
+    await screen.findByText("Sample rate");
+    await setStatus(client, tsk.key, [
+      { path: "sample_rate", message: RATE_ERROR },
+      { path: "channels.1.node_id", message: "Node not found" },
+    ]);
+    expect(await screen.findByText(RATE_ERROR)).toBeTruthy();
+    expect(screen.getByText("Node not found")).toBeTruthy();
+  });
+
+  it("should clear the field errors when a later status has none", async () => {
+    const client = createTestClient();
+    const { tsk } = await renderWithRateError(client);
+    await setStatus(client, tsk.key);
+    await waitFor(() => expect(screen.queryByText(RATE_ERROR)).toBeNull());
+  });
+
+  it("should clear a field error when the user edits its field", async () => {
+    const client = createTestClient();
+    await renderWithRateError(client);
+    commitFieldInput(getLabeledInput("Sample rate"), "20");
+    await waitFor(() => expect(screen.queryByText(RATE_ERROR)).toBeNull());
+  });
+
+  it("should keep a form error that replaced a field error at the next start", async () => {
+    const client = createTestClient();
+    const { container } = await renderWithRateError(client);
+    commitFieldInput(getLabeledInput("Sample rate"), "0");
+    await screen.findByText("Must be at least 1");
+    await clickDeploy(container);
+    await waitFor(() => expect(screen.getByText("Must be at least 1")).toBeTruthy());
+    expect(screen.queryByText(RATE_ERROR)).toBeNull();
+  });
+
+  it("should start a task after a field error on a path the form does not hold", async () => {
+    const client = createTestClient();
+    const rck = await client.racks.create({ name: uniqueName("rack") });
+    const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+    try {
+      const tsk = await createReadTask(client);
+      const { container } = await renderTaskFormTab(createReadRenderer(rck.key), {
+        client,
+        taskKey: tsk.key,
+      });
+      await screen.findByText("Sample rate");
+      await setStatus(client, tsk.key, [{ path: "", message: "Device not found" }]);
+      await screen.findByText("Failed to start task");
+      await clickDeploy(container);
+      expect((await awaitCommand(streamer, tsk.key)).type).toBe("start");
+    } finally {
+      streamer.close();
+    }
+  });
+
+  it("should clear the field errors and start a task whose status holds them", async () => {
+    const client = createTestClient();
+    const rck = await client.racks.create({ name: uniqueName("rack") });
+    const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+    try {
+      const { container, tsk } = await renderWithRateError(
+        client,
+        createReadRenderer(rck.key),
+      );
+      await clickDeploy(container);
+      expect((await awaitCommand(streamer, tsk.key)).type).toBe("start");
+      expect(screen.queryByText(RATE_ERROR)).toBeNull();
+    } finally {
+      streamer.close();
+    }
   });
 });

@@ -227,6 +227,13 @@ func newIndexes() indexes {
 					}
 				}
 			},
+			Drop: func(e *Device, t channel.Key) {
+				for k8, v9 := range e.AnalogInput.Channels {
+					if v9 == t {
+						delete(e.AnalogInput.Channels, k8)
+					}
+				}
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -272,6 +279,14 @@ func newIndexes() indexes {
 					}
 					e.AnalogOutput[k3] = v2
 				}
+			},
+			Drop: func(e *Device, t channel.Key) {
+				maps.DeleteFunc(e.AnalogOutput, func(_ uint16, v8 AnalogOutputChannels) bool {
+					if v8.StateIndex != nil && *v8.StateIndex == t {
+						return true
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,
@@ -321,6 +336,14 @@ func newIndexes() indexes {
 					e.AnalogOutput[k3] = v2
 				}
 			},
+			Drop: func(e *Device, t channel.Key) {
+				maps.DeleteFunc(e.AnalogOutput, func(_ uint16, v8 AnalogOutputChannels) bool {
+					if v8.Command != nil && *v8.Command == t {
+						return true
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -368,6 +391,14 @@ func newIndexes() indexes {
 					}
 					e.AnalogOutput[k3] = v2
 				}
+			},
+			Drop: func(e *Device, t channel.Key) {
+				maps.DeleteFunc(e.AnalogOutput, func(_ uint16, v8 AnalogOutputChannels) bool {
+					if v8.State != nil && *v8.State == t {
+						return true
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,
@@ -417,6 +448,14 @@ func newIndexes() indexes {
 					e.CounterInput[k3] = v2
 				}
 			},
+			Drop: func(e *Device, t channel.Key) {
+				maps.DeleteFunc(e.CounterInput, func(_ uint16, v8 CounterInputChannels) bool {
+					if v8.Index != nil && *v8.Index == t {
+						return true
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -465,6 +504,14 @@ func newIndexes() indexes {
 					e.CounterInput[k3] = v2
 				}
 			},
+			Drop: func(e *Device, t channel.Key) {
+				maps.DeleteFunc(e.CounterInput, func(_ uint16, v8 CounterInputChannels) bool {
+					if v8.Channel != nil && *v8.Channel == t {
+						return true
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -512,6 +559,14 @@ func newIndexes() indexes {
 					}
 					e.DigitalInput[k3] = v2
 				}
+			},
+			Drop: func(e *Device, t channel.Key) {
+				maps.DeleteFunc(e.DigitalInput, func(_ uint16, v8 DigitalInputChannels) bool {
+					if v8.Index != nil && *v8.Index == t {
+						return true
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,
@@ -565,6 +620,16 @@ func newIndexes() indexes {
 					e.DigitalInput[k4] = v3
 				}
 			},
+			Drop: func(e *Device, t channel.Key) {
+				for k16, v15 := range e.DigitalInput {
+					for k17, v18 := range v15.Lines {
+						if v18 == t {
+							delete(v15.Lines, k17)
+						}
+					}
+					e.DigitalInput[k16] = v15
+				}
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -613,6 +678,14 @@ func newIndexes() indexes {
 					}
 					e.DigitalOutput[k3] = v2
 				}
+			},
+			Drop: func(e *Device, t channel.Key) {
+				maps.DeleteFunc(e.DigitalOutput, func(_ uint16, v8 DigitalOutputChannels) bool {
+					if v8.StateIndex != nil && *v8.StateIndex == t {
+						return true
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,
@@ -665,6 +738,17 @@ func newIndexes() indexes {
 						return false
 					})
 					e.DigitalOutput[k4] = v3
+				}
+			},
+			Drop: func(e *Device, t channel.Key) {
+				for k15, v14 := range e.DigitalOutput {
+					maps.DeleteFunc(v14.Lines, func(_ uint8, v16 channel.CommandStatePair) bool {
+						if v16.Command == t {
+							return true
+						}
+						return false
+					})
+					e.DigitalOutput[k15] = v14
 				}
 			},
 			Retarget: func(
@@ -721,6 +805,17 @@ func newIndexes() indexes {
 						v3.Lines[k6] = v5
 					}
 					e.DigitalOutput[k4] = v3
+				}
+			},
+			Drop: func(e *Device, t channel.Key) {
+				for k16, v15 := range e.DigitalOutput {
+					maps.DeleteFunc(v15.Lines, func(_ uint8, v17 channel.CommandStatePair) bool {
+						if v17.State != nil && *v17.State == t {
+							return true
+						}
+						return false
+					})
+					e.DigitalOutput[k16] = v15
 				}
 			},
 			Retarget: func(

@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"net"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -38,6 +39,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	kcluster "github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -54,6 +56,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
+	xnet "github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
@@ -69,6 +72,7 @@ var (
 	// faultyFS holds the time-series data, so a spec can hold a write in progress.
 	faultyFS       *FaultyFS
 	db             *gorp.DB
+	groupSvc       *group.Service
 	statusSvc      *status.Service
 	rackSvc        *rack.Service
 	deviceSvc      *device.Service
@@ -105,6 +109,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: db,
 	}))
+	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        db,
+		NameRules: channeltestutil.NameRules(),
+	}))
 	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: db,
 	}))
@@ -124,10 +132,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Status: statusSvc,
 		Rack:   rackSvc,
 	}))
-	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        db,
-		NameRules: channeltestutil.NameRules(),
-	}))
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
@@ -135,13 +139,13 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:      db,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
-		Group:   groups,
+		Group:   groupSvc,
 	}))
 	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:      db,
 		Channel: channelSvc,
 		Status:  statusSvc,
-		Group:   groups,
+		Group:   groupSvc,
 	}))
 	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 		DB:           db,
@@ -206,7 +210,6 @@ func newFactory(cfgs ...kafka.FactoryConfig) driver.Factory {
 	GinkgoHelper()
 	return MustSucceed(kafka.NewFactory(append([]kafka.FactoryConfig{{
 		DB:           db,
-		Device:       deviceSvc,
 		Clusters:     kafkaSvc.Clusters,
 		Secret:       secretSvc,
 		Certificate:  certSvc,
@@ -217,6 +220,17 @@ func newFactory(cfgs ...kafka.FactoryConfig) driver.Factory {
 		PingTimeout:  2 * telem.Second,
 		FetchMaxWait: 100 * telem.Millisecond,
 	}}, cfgs...)...))
+}
+
+// newShortTimeoutFactory returns a factory with a stage timeout of 1 s and a fetch
+// timeout of 1.5 s, for a spec that waits out one of them. The two differ, so a spec
+// that checks one in a failure text fails when the factory swaps them.
+func newShortTimeoutFactory() driver.Factory {
+	GinkgoHelper()
+	return newFactory(kafka.FactoryConfig{
+		StageTimeout: telem.Second,
+		FetchTimeout: 1500 * telem.Millisecond,
+	})
 }
 
 // clusterProperties are device properties pointing at the suite's fake cluster.
@@ -234,29 +248,67 @@ func toJSON(v any, opts ...json.Options) msgpack.EncodedJSON {
 	return m
 }
 
-// createDevice creates a Kafka cluster device with props on the embedded rack, and
-// deletes it when the spec ends.
-func createDevice(ctx context.Context, props kafka.Properties) device.Device {
+// createCluster creates a Kafka cluster on the embedded rack, and makes the rack run
+// Kafka. The cluster reaches the brokers of props, over TLS with the system roots when
+// props is secure, and with the PLAIN SASL of props. It deletes the cluster when the
+// spec ends.
+func createCluster(ctx context.Context, props kafka.Properties) kcluster.Cluster {
 	GinkgoHelper()
-	dev := device.Device{
-		Key:        uuid.New().String(),
-		Rack:       rackSvc.EmbeddedKey,
-		Location:   "kafka",
-		Make:       kafka.Make,
-		Model:      "cluster",
-		Name:       "cluster-" + uuid.New().String()[:8],
-		Configured: true,
-		Properties: toJSON(props),
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return rackSvc.NewWriter(tx).Apply(
+			ctx,
+			rackSvc.EmbeddedKey,
+			rack.NewSetAction(rack.SetPayload{
+				Path:  []string{"integrations"},
+				Value: []string{kcluster.Integration},
+			}),
+		)
+	})).To(Succeed())
+	c := kcluster.Cluster{
+		Rack: rackSvc.EmbeddedKey,
+		Name: "cluster-" + uuid.New().String()[:8],
+	}
+	c.SetDefaults()
+	for _, b := range props.Brokers {
+		addr := xnet.Address{Host: b}
+		if host, port, err := net.SplitHostPort(b); err == nil {
+			p := uint16(MustSucceed(strconv.ParseUint(port, 10, 16)))
+			addr = xnet.Address{Host: host, Port: &p}
+		}
+		c.Brokers = append(c.Brokers, addr)
+	}
+	if props.Secure {
+		var t kcluster.TLSTransport
+		t.SetDefaults()
+		c.Transport = kcluster.Transport{Variant: t}
+	}
+	if plain, ok := props.Sasl.Variant.(kafka.PlainSASL); ok {
+		password := secret.Secret{Variant: secret.StoredSecret{
+			Base: secret.Base{Name: "Cluster password"},
+		}}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return secretSvc.NewWriter(tx).Create(
+				ctx,
+				&password,
+				[]byte(plain.Password),
+			)
+		})).To(Succeed())
+		c.Auth = kcluster.Auth{
+			Variant: kcluster.PlainAuth{Credentials: kcluster.Credentials{
+				Username: plain.Username,
+				Password: password.Base().Key,
+			}},
+		}
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return deviceSvc.NewWriter(tx).Create(ctx, &dev)
+		return kafkaSvc.Clusters.NewWriter(tx).Create(ctx, &c)
 	})).To(Succeed())
 	DeferCleanup(func(ctx SpecContext) {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return deviceSvc.NewWriter(tx).Delete(ctx, dev.Key)
+			return kafkaSvc.Clusters.NewWriter(tx).Delete(ctx, c.Key)
 		})).To(Succeed())
 	})
-	return dev
+	return c
 }
 
 // createIndexed creates an index channel and one data channel of dt on it.
@@ -320,17 +372,6 @@ func retrieveTaskStatus(ctx context.Context, g Gomega, t task.Task) task.Status 
 	var stat task.Status
 	g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
 		Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
-		Entry(&stat).
-		Exec(ctx, db)).To(Succeed())
-	return stat
-}
-
-// deviceStatus retrieves the status of dev.
-func deviceStatus(ctx context.Context, dev device.Device) device.Status {
-	GinkgoHelper()
-	var stat device.Status
-	Expect(statusSvc.NewRetrieve[device.StatusDetails]().
-		Where(status.MatchOwners[device.StatusDetails](dev.ResourceID())).
 		Entry(&stat).
 		Exec(ctx, db)).To(Succeed())
 	return stat

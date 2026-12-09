@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NIL, stringify, v4 as uuid, v5 } from "uuid";
+import { NIL, parse, stringify, v4 as uuid, v5 } from "uuid";
 
 /**
  * Creates a random version 4 UUID from a cryptographically secure random number
@@ -47,6 +47,13 @@ export const fromName = (name: string, namespace: string): string =>
  */
 export const fromBytes = (bytes: Uint8Array, offset?: number): string =>
   stringify(bytes, offset);
+
+/**
+ * Converts a UUID string to its 16 bytes.
+ * @param id - A UUID string in the format 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx'.
+ * @throws {TypeError} If id is not a valid UUID.
+ */
+export const toBytes = (id: string): Uint8Array => parse(id);
 
 /** The zero value for a UUID - 00000000-0000-0000-0000-000000000000 */
 export const ZERO = NIL;

@@ -51,7 +51,7 @@ class TestNITask:
                     "range": {"lower": 0, "upper": 1},
                     "units": "DegC",
                     "thermocouple_type": "J",
-                    "cjc": {"source": "built_in"},
+                    "cjc": {"source": "builtin"},
                 },
                 {
                     "name": "",
@@ -741,6 +741,10 @@ class TestNITask:
                     "channels": [{"type": "not_a_channel", "key": "test"}],
                 }
             )
+
+    def test_deprecated_built_in_cjc(self) -> None:
+        """Should alias the deprecated BuiltInCJC to BuiltinCJC."""
+        assert sy.ni.BuiltInCJC is sy.ni.BuiltinCJC
 
 
 @pytest.mark.ni

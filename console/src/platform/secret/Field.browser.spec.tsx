@@ -406,7 +406,7 @@ describe("Secret.Field", () => {
       expect.objectContaining({
         name: defaultName,
         source: "file",
-        fileName: "opcua-password",
+        filename: "opcua-password",
       }),
     );
   });

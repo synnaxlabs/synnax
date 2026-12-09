@@ -9,12 +9,11 @@
 
 import { lineplot, query } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { LinePlot as Base } from "@synnaxlabs/pluto";
+import { LinePlot as Base, Viewport } from "@synnaxlabs/pluto";
 
 import { Selectable } from "@/feature/lineplot/Selectable";
 import { Panel } from "@/platform/panel";
 import type { Selector } from "@/platform/selector";
-import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
 export * from "@/feature/lineplot/commands";
@@ -53,7 +52,9 @@ const TAB = {
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Guard: Panel.createGuard({ useTombstone: Base.useTombstone }),
   gestures: ({ state, key }) =>
-    Vis.createPlotGestures(Session.LinePlot.selectViewportMode({ state, key })),
+    Viewport.describeGestures(
+      Viewport.DEFAULT_GESTURES[Session.LinePlot.selectViewportMode({ state, key })],
+    ),
 } satisfies Panel.Tab;
 
 export const TABS = {

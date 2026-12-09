@@ -446,19 +446,24 @@ func analyzePower(ctx context.Context[parser.IPowerExpressionContext]) {
 	}
 
 	if ctx.AST.CARET() != nil && exponent != nil {
-		baseType := types.InferPostfix(ctx.Child(ctx.AST.PostfixExpression())).
-			Unwrap()
-		expType := types.InferFromUnaryExpression(ctx.Child(exponent)).Unwrap()
-		for _, t := range []basetypes.Type{baseType, expType} {
-			if t.IsValid() && !t.IsNumeric() {
-				ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
-					ctx.AST,
-					"cannot use %s in ^ operation",
-					t,
-				))
-				return
+		base := types.InferPostfix(ctx.Child(ctx.AST.PostfixExpression())).UnwrapChan()
+		exp := types.InferFromUnaryExpression(ctx.Child(exponent)).UnwrapChan()
+		for _, t := range []basetypes.Type{base, exp} {
+			invalid := t.Unwrap()
+			// The runtimes have no element-wise power.
+			if invalid.IsNumeric() && t.Kind == basetypes.KindSeries {
+				invalid = t
+			} else if !invalid.IsValid() || invalid.IsNumeric() {
+				continue
 			}
+			ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
+				ctx.AST,
+				"cannot use %s in ^ operation",
+				invalid,
+			))
+			return
 		}
+		baseType, expType := base.Unwrap(), exp.Unwrap()
 
 		if baseType.Unit != nil || expType.Unit != nil {
 			_, isLiteral := getSignedIntegerLiteral(exponent)
@@ -573,7 +578,7 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 	primary := ctx.AST.PrimaryExpression()
 	name := parser.PrimaryName(primary)
 	funcName := name.String()
-	scope, err := ctx.ResolveQualified(name.Head, name.Tail)
+	scope, err := ctx.ResolveCallee(name.Head, name.Tail)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, primary))
 		return
@@ -721,6 +726,9 @@ func analyzeNamedPrimary(
 		)
 	}
 	if tracksChannelRead(resolved) {
+		if !ctx.KeyOnly {
+			types.CheckChannel(ctx, resolved)
+		}
 		recordChannelRead(ctx.Scope, resolved)
 	}
 }

@@ -140,6 +140,44 @@ var _ = Describe("Extract", func() {
 		Expect(result.KeyField.Name).To(Equal("key"))
 	})
 
+	It("should apply the type arguments of a union's generic base", func() {
+		table := resolution.NewTable()
+		Expect(table.Add(resolution.Type{
+			Name:          "Base",
+			Namespace:     "view",
+			QualifiedName: "view.Base",
+			Form: resolution.StructForm{
+				TypeParams: []resolution.TypeParam{{Name: "K"}},
+				Fields: []resolution.Field{{
+					Name: "key",
+					Type: resolution.TypeRef{
+						TypeParam: &resolution.TypeParam{Name: "K"},
+					},
+					Domains: map[string]resolution.Domain{"key": {}},
+				}},
+			},
+		})).To(Succeed())
+		types := []resolution.Type{{
+			Name: "View",
+			Form: resolution.UnionForm{
+				Extends: []resolution.TypeRef{{
+					Name:     "view.Base",
+					TypeArgs: []resolution.TypeRef{{Name: "uuid"}},
+				}},
+			},
+			Domains: map[string]resolution.Domain{
+				"resource": {Expressions: []resolution.Expression{{
+					Name:   "type",
+					Values: []resolution.ExpressionValue{{StringValue: "view"}},
+				}}},
+			},
+		}}
+		result := resource.Extract(types, nil, nil, table)
+		Expect(result).NotTo(BeNil())
+		Expect(result.KeyField.Primitive).To(Equal("uuid"))
+		Expect(result.KeyField.Type).To(Equal(resolution.TypeRef{Name: "uuid"}))
+	})
+
 	It("should skip types when skip function returns true", func() {
 		types := []resolution.Type{{
 			Name: "Skipped",

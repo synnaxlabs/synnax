@@ -221,7 +221,7 @@ var _ = Describe("OtelProvider", func() {
 				},
 			)
 		})
-		Describe("VerifyCertForDriver", func() {
+		Describe("VerifyCertTrustAnchors", func() {
 			It("Should accept a certificate the Core CA signed", func() {
 				fs := xfs.NewMem()
 				testutil.GenerateCerts(fs)
@@ -233,7 +233,7 @@ var _ = Describe("OtelProvider", func() {
 					"/usr/local/synnax/certs/node.crt",
 					"/usr/local/synnax/certs/node.key",
 				))
-				Expect(prov.VerifyCertForDriver(src)).To(Succeed())
+				Expect(prov.VerifyCertTrustAnchors(src)).To(Succeed())
 			})
 			It("Should accept the node certificate when its CA is absent", func() {
 				fs := xfs.NewMem()
@@ -246,7 +246,7 @@ var _ = Describe("OtelProvider", func() {
 					"/usr/local/synnax/certs/node.crt",
 					"/usr/local/synnax/certs/node.key",
 				))
-				Expect(prov.VerifyCertForDriver(src)).To(Succeed())
+				Expect(prov.VerifyCertTrustAnchors(src)).To(Succeed())
 			})
 			It("Should reject a certificate outside the trust anchors", func() {
 				fs := xfs.NewMem()
@@ -262,7 +262,7 @@ var _ = Describe("OtelProvider", func() {
 					"/usr/local/synnax/certs/node.key",
 				))
 				Expect(
-					prov.VerifyCertForDriver(foreign),
+					prov.VerifyCertTrustAnchors(foreign),
 				).To(MatchError(ContainSubstring(
 					"certificate signed by unknown authority",
 				)))
@@ -282,9 +282,9 @@ var _ = Describe("OtelProvider", func() {
 					"/usr/local/synnax/certs/chain.crt",
 					"/usr/local/synnax/certs/chain.key",
 				))
-				Expect(prov.VerifyCertForDriver(src)).To(Succeed())
+				Expect(prov.VerifyCertTrustAnchors(src)).To(Succeed())
 			})
-			DescribeTable("Should reject a chain that uses ML-DSA",
+			DescribeTable("Should accept a chain that uses ML-DSA",
 				func(caAlgorithm, nodeAlgorithm cert.KeyAlgorithm) {
 					fs := xfs.NewMem()
 					newFactory := func(a cert.KeyAlgorithm) *cert.Factory {
@@ -306,8 +306,7 @@ var _ = Describe("OtelProvider", func() {
 						"/usr/local/synnax/certs/node.crt",
 						"/usr/local/synnax/certs/node.key",
 					))
-					Expect(prov.VerifyCertForDriver(src)).
-						To(MatchError(ContainSubstring("uses ML-DSA")))
+					Expect(prov.VerifyCertTrustAnchors(src)).To(Succeed())
 				},
 				Entry(
 					"ML-DSA key and signature",
@@ -332,7 +331,7 @@ var _ = Describe("OtelProvider", func() {
 					FS:       fs,
 					Insecure: new(false),
 				}))
-				Expect(prov.VerifyCertForDriver(errSource{})).
+				Expect(prov.VerifyCertTrustAnchors(errSource{})).
 					To(MatchError(ContainSubstring("source failed")))
 			})
 		})
@@ -352,7 +351,7 @@ var _ = Describe("OtelProvider", func() {
 					Insecure: new(true),
 				}))
 				Expect(prov.VerifyCertHost(nil, "")).To(Succeed())
-				Expect(prov.VerifyCertForDriver(nil)).To(Succeed())
+				Expect(prov.VerifyCertTrustAnchors(nil)).To(Succeed())
 			})
 		})
 	})

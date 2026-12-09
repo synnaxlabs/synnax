@@ -19,6 +19,7 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
@@ -90,9 +91,9 @@ func (s *Server) Rename(
 	}
 	s.logUnexpectedSymbolError(targetSym, err)
 	// Reference matching for global symbols (no AST) re-resolves each identifier
-	// through GlobalResolver, so it must run before OnRename — otherwise an
-	// OnRename that renames the backing resource (e.g., a Synnax channel) makes
-	// the old name unresolvable and renameTextEdits returns nothing.
+	// through the global resolver of the root, so it must run before OnRename.
+	// Otherwise an OnRename that renames the backing resource (e.g., a Synnax channel)
+	// makes the old name unresolvable and renameTextEdits returns nothing.
 	edits := s.renameTextEdits(ctx, doc, targetSym, params.NewName)
 	if len(edits) == 0 {
 		return nil, nil
@@ -178,12 +179,13 @@ func (s *Server) tokenRenameEdits(
 		if tokenText != name {
 			continue
 		}
-		start := protocol.Position{
-			Line:      uint32(t.GetLine() - 1),
-			Character: uint32(t.GetColumn()),
-		}
+		start := diagnostics.TokenStart(t)
 		scope := doc.findScopeAtPosition(start)
-		sym, err := scope.Resolve(ctx, tokenText, symbol.WithoutUsageTracking)
+		sym, err := scope.ResolveName(
+			ctx,
+			parser.Name{Head: tokenText, Callee: calleeAt(tokens, i)},
+			symbol.WithoutUsageTracking,
+		)
 		if !isRenameable(sym, err) {
 			continue
 		}
@@ -196,10 +198,8 @@ func (s *Server) tokenRenameEdits(
 			(channel && sym.ID != targetSym.ID) {
 			continue
 		}
-		end := start
-		end.Character += uint32(len(tokenText))
 		edits = append(edits, protocol.TextEdit{
-			Range:   protocol.Range{Start: start, End: end},
+			Range:   protocol.Range{Start: start, End: diagnostics.TokenEnd(t)},
 			NewText: newName,
 		})
 	}

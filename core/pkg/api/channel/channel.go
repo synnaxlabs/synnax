@@ -225,7 +225,7 @@ func (s *Service) Create(
 		return CreateResponse{}, err
 	}
 	return CreateResponse{
-		Channels: translateChannelsForward(translated, s.internal.IsBuiltIn),
+		Channels: translateChannelsForward(translated, s.internal.IsBuiltin),
 	}, nil
 }
 
@@ -254,7 +254,7 @@ func (s *Service) Retrieve(
 		return RetrieveResponse{}, err
 	}
 	res := RetrieveResponse{
-		Channels: translateChannelsForward(resChannels, s.internal.IsBuiltIn),
+		Channels: translateChannelsForward(resChannels, s.internal.IsBuiltin),
 		Seq:      snap.Seq(),
 	}
 	if req.IncludeStatus {
@@ -587,7 +587,7 @@ func looksUp(w channel.Where) bool {
 // lookupsOnly reports whether w holds no match but key, name, path, and or.
 func lookupsOnly(w channel.Where) bool {
 	return len(w.And) == 0 && w.Not == nil && w.Leaseholder == nil &&
-		w.DataType == nil && w.IsIndex == nil && w.BuiltIn == nil &&
+		w.DataType == nil && w.IsIndex == nil && w.Builtin == nil &&
 		w.Virtual == nil && len(w.Groups) == 0 && w.Grouped == nil
 }
 
@@ -615,7 +615,7 @@ func exactLookups(where *channel.Where) []channel.Where {
 
 func translateChannelsForward(
 	channels []channel.Channel,
-	builtIn func(channel.Key) bool,
+	builtin func(channel.Key) bool,
 ) []Channel {
 	translated := make([]Channel, len(channels))
 	for i, ch := range channels {
@@ -628,7 +628,7 @@ func translateChannelsForward(
 			Index:       ch.Index(),
 			Virtual:     ch.Virtual,
 			Concurrency: ch.Concurrency,
-			BuiltIn:     builtIn(ch.Key()),
+			Builtin:     builtin(ch.Key()),
 			Expression:  ch.Expression,
 			Operations:  ch.Operations,
 			Group:       ch.Group,

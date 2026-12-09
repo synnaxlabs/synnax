@@ -386,46 +386,6 @@ var _ = Describe("Move", func() {
 			}))
 		})
 
-		It(
-			"Should count a holder that the caller cannot see, with the hidden pick",
-			func(
-				ctx SpecContext,
-			) {
-				g := createFolder(ctx, nil)
-				dead, p, _ := deletedAt(ctx, &g)
-				live := create(ctx, dead.Name, nil)
-				keys := []channel.Key{live.Key()}
-				visible := func(id resource.ID) bool { return id != panelID(p) }
-				planned := plan(ctx, keys, &g, impact.PlanOptions{Visible: visible})
-				Expect(planned.Entries).To(Equal([]impact.Entry{
-					deleteOf(dead, g.Name+"."+dead.Name),
-				}))
-				Expect(planned.Hidden.Retarget).To(BeEquivalentTo(1))
-				kept := plan(ctx, keys, &g, impact.PlanOptions{
-					Visible: visible,
-					Hidden:  new(impact.EffectKeep),
-				})
-				Expect(kept.Hidden.Keep).To(BeEquivalentTo(1))
-				Expect(kept.Hidden.Retarget).To(BeZero())
-			},
-		)
-
-		It("Should count a healed tombstone behind a folder the caller cannot see",
-			func(ctx SpecContext) {
-				outer := createFolder(ctx, nil)
-				g := createFolder(ctx, &outer)
-				dead, p, _ := deletedAt(ctx, &g)
-				live := create(ctx, dead.Name, nil)
-				planned := plan(ctx, []channel.Key{live.Key()}, &g, impact.PlanOptions{
-					Visible: func(id resource.ID) bool { return id != outer.ResourceID() },
-				})
-				Expect(planned.Entries).To(Equal([]impact.Entry{
-					retargetOf(p, impact.EffectRetarget),
-				}))
-				Expect(planned.Hidden.Delete).To(BeEquivalentTo(1))
-			},
-		)
-
 		It("Should refuse a group that is not a channel folder", func(
 			ctx SpecContext,
 		) {
@@ -532,6 +492,27 @@ var _ = Describe("Move", func() {
 			Expect(shown(ctx, p)).To(Equal([]channel.Key{live.Key()}))
 		})
 
+		It("Should return the entries that it applied for picks with no token", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx, nil)
+			dead, p, _ := deletedAt(ctx, &g)
+			live := create(ctx, dead.Name, nil)
+			keys := []channel.Key{live.Key()}
+			picks := map[resource.ID]impact.Effect{panelID(p): impact.EffectKeep}
+			planned := plan(ctx, keys, &g, impact.PlanOptions{Picks: picks})
+			planned.Token = ""
+			applied := MustSucceed(move(
+				ctx,
+				keys,
+				&g,
+				impact.ApplyOptions{Picks: picks},
+			))
+			Expect(applied).To(Equal(planned))
+			Expect(applied.Entries).To(ContainElement(retargetOf(p, impact.EffectKeep)))
+			Expect(shown(ctx, p)).To(Equal([]channel.Key{dead.Key()}))
+		})
+
 		It("Should refuse a folder that does not exist", func(ctx SpecContext) {
 			live := create(ctx, UniqueChannelName(), nil)
 			missing := group.Group{Key: uuid.New()}
@@ -600,30 +581,6 @@ var _ = Describe("Move", func() {
 				tokenOf(UniqueChannelName()),
 			).ToNot(Equal(tokenOf(UniqueChannelName())))
 		})
-
-		It("Should count a healed tombstone behind a folder the caller cannot see",
-			func(ctx SpecContext) {
-				outer := createFolder(ctx, nil)
-				g := createFolder(ctx, &outer)
-				dead, p, _ := deletedAt(ctx, &g)
-				live := create(ctx, UniqueChannelName(), &g)
-				planned := MustSucceed(svc.PlanRename(
-					ctx,
-					db,
-					live.Key(),
-					dead.Name,
-					impact.PlanOptions{
-						Visible: func(id resource.ID) bool {
-							return id != outer.ResourceID()
-						},
-					},
-				))
-				Expect(planned.Entries).To(Equal([]impact.Entry{
-					retargetOf(p, impact.EffectRetarget),
-				}))
-				Expect(planned.Hidden.Delete).To(BeEquivalentTo(1))
-			},
-		)
 
 		It("Should refuse a pick that an entry does not offer", func(ctx SpecContext) {
 			g := createFolder(ctx, nil)
@@ -794,25 +751,51 @@ var _ = Describe("Move", func() {
 			Expect(shown(ctx, p)).To(Equal([]channel.Key{live.Key()}))
 		})
 
+		It("Should return the entries that it applied for picks with no token", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx, nil)
+			dead, p, _ := deletedAt(ctx, &g)
+			live := create(ctx, UniqueChannelName(), &g)
+			picks := map[resource.ID]impact.Effect{panelID(p): impact.EffectKeep}
+			planned := MustSucceed(svc.PlanRename(
+				ctx,
+				db,
+				live.Key(),
+				dead.Name,
+				impact.PlanOptions{Picks: picks},
+			))
+			planned.Token = ""
+			applied := MustSucceed(rename(
+				ctx,
+				live.Key(),
+				dead.Name,
+				impact.ApplyOptions{Picks: picks},
+			))
+			Expect(applied).To(Equal(planned))
+			Expect(applied.Entries).To(ContainElement(retargetOf(p, impact.EffectKeep)))
+			Expect(shown(ctx, p)).To(Equal([]channel.Key{dead.Key()}))
+		})
+
 		It("Should refuse the rename of a built-in channel", func(ctx SpecContext) {
-			builtIn := channel.Channel{
+			builtin := channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).Declare(ctx, &builtIn)
+				return channels.NewWriter(tx).Declare(ctx, &builtin)
 			})).To(Succeed())
 			Expect(rename(
 				ctx,
-				builtIn.Key(),
+				builtin.Key(),
 				UniqueChannelName(),
 				impact.ApplyOptions{},
 			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("can't rename built-in channel")),
 			))
-			Expect(nameOf(ctx, builtIn.Key())).To(Equal(builtIn.Name))
+			Expect(nameOf(ctx, builtin.Key())).To(Equal(builtin.Name))
 		})
 
 		It("Should refuse a name that another channel holds", func(ctx SpecContext) {
@@ -927,20 +910,14 @@ var _ = Describe("Move", func() {
 			f := createFolder(ctx, &parent)
 			dead, p, _ := deletedAt(ctx, &parent)
 			live := create(ctx, dead.Name, &f)
-			planned := MustSucceed(svc.PlanUngroup(ctx, db, []group.Key{f.Key}, nil))
+			planned := MustSucceed(svc.PlanUngroup(ctx, db, []group.Key{f.Key}))
 			Expect(planned.Entries).To(Equal([]impact.Entry{
 				deleteOf(dead, parent.Name+"."+dead.Name),
 				{Record: panelID(p), Effect: impact.EffectRetarget},
 			}))
 			Expect(planned.Kept).To(BeEquivalentTo(1))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := svc.ApplyUngroup(
-					ctx,
-					tx,
-					[]group.Key{f.Key},
-					planned.Token,
-					nil,
-				)
+				_, err := svc.ApplyUngroup(ctx, tx, []group.Key{f.Key}, planned.Token)
 				return err
 			})).To(Succeed())
 			Expect(groupOf(ctx, live.Key())).To(Equal(&parent.Key))

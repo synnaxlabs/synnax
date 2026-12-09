@@ -7,14 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import ClassVar, TypedDict
+from typing import TypedDict
 
 from console.layout import LayoutClient
 from console.task.channels.labels import label as console_label
 from console.task.channels.utils import (
     FormMixin,
-    get_port,
-    set_port,
 )
 
 
@@ -28,13 +26,6 @@ class Options(TypedDict, total=False):
 
 class Counter(FormMixin):
     """Base class for counter read channel types in NI tasks."""
-
-    name: str
-    layout: LayoutClient
-    device: str
-    form_values: dict[str, str | bool]
-    chan_type: ClassVar[str]
-    """The channel type that the form names, such as "Frequency"."""
 
     def __init__(
         self,
@@ -56,46 +47,10 @@ class Counter(FormMixin):
         :param min_val: Minimum value
         :param max_val: Maximum value
         """
-        chan_type = self.chan_type
-        self.layout = layout
-        self.device = device
-        self.name = name
-
-        values: dict[str, str | bool] = {}
-
-        # Configure channel type
-        layout.click_btn("Channel type")
-        layout.select_from_dropdown(chan_type)
-        values["Channel type"] = chan_type
-
-        # Get device (set by task.add_channel)
-        values["Device"] = layout.get_dropdown_value("Device")
-
-        # Optional configurations
-        if port is not None:
-            set_port(layout, port)
-            values["Port"] = str(port)
-        else:
-            values["Port"] = get_port(layout)
-
-        # Min/Max values (not all counter types have these)
-        if min_val is not None:
-            layout.page.get_by_label("Minimum value", exact=True).fill(str(min_val))
-            values["Minimum value"] = str(min_val)
-        elif self.has_min_max():
-            values["Minimum value"] = layout.page.get_by_label(
-                "Minimum value", exact=True
-            ).input_value()
-
-        if max_val is not None:
-            layout.page.get_by_label("Maximum value", exact=True).fill(str(max_val))
-            values["Maximum value"] = str(max_val)
-        elif self.has_min_max():
-            values["Maximum value"] = layout.page.get_by_label(
-                "Maximum value", exact=True
-            ).input_value()
-
-        self.form_values = values
+        self._open_form(layout, name, device, port, exact=False)
+        # Not all counter types have bounds.
+        self._configure_bound("Minimum value", min_val, read=self.has_min_max())
+        self._configure_bound("Maximum value", max_val, read=self.has_min_max())
 
     def has_min_max(self) -> bool:
         """Check if this channel type has min/max value fields."""

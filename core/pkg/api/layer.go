@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	canbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/api/certificate"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
@@ -101,6 +102,15 @@ type Transport struct {
 	AuthOIDCRetrieve freighter.UnaryServer[oidc.RetrieveRequest, oidc.RetrieveResponse]
 	// AuthOIDCUnlink removes provider links and ends their sessions.
 	AuthOIDCUnlink freighter.UnaryServer[oidc.UnlinkRequest, struct{}]
+	// AuthOIDCInviteCreate replaces a user's invite and returns its token.
+	AuthOIDCInviteCreate freighter.UnaryServer[oidc.CreateInviteRequest, oidc.CreateInviteResponse]
+	// AuthOIDCInviteRetrieve lists live invites.
+	AuthOIDCInviteRetrieve freighter.UnaryServer[oidc.RetrieveInvitesRequest, oidc.RetrieveInvitesResponse]
+	// AuthOIDCInviteDelete revokes invites.
+	AuthOIDCInviteDelete freighter.UnaryServer[oidc.DeleteInvitesRequest, struct{}]
+	// AuthOIDCInviteRedeem links a provider account through an invite and opens a
+	// session. It needs no session.
+	AuthOIDCInviteRedeem freighter.UnaryServer[oidc.RedeemInviteRequest, session.CreateResponse]
 	// AuthPasswordCreate gives the caller or another user its first password.
 	AuthPasswordCreate freighter.UnaryServer[password.CreateRequest, struct{}]
 	// AuthPasswordRetrieve lists passwords by subject or username, without hashes.
@@ -122,9 +132,10 @@ type Transport struct {
 	ChannelCreate   freighter.UnaryServer[channel.CreateRequest, channel.CreateResponse]
 	ChannelRetrieve freighter.UnaryServer[channel.RetrieveRequest, channel.RetrieveResponse]
 	ChannelDelete   freighter.UnaryServer[channel.DeleteRequest, channel.DeleteResponse]
-	// ImpactPlan returns what a delete of records would do.
+	// ImpactPlan returns what a change to records, such as a delete, a move, or a
+	// rename, would do.
 	ImpactPlan freighter.UnaryServer[apiimpact.PlanRequest, apiimpact.Response]
-	// ImpactApply carries out a delete of records with the caller's picks.
+	// ImpactApply carries out a change to records with the caller's picks.
 	ImpactApply freighter.UnaryServer[apiimpact.ApplyRequest, apiimpact.Response]
 	// ChannelCountLimited returns how many channels count against the license channel
 	// limit.
@@ -408,6 +419,16 @@ type Transport struct {
 	]
 	SerialPortDispatch freighter.UnaryServer[serialport.DispatchRequest, struct{}]
 	SerialPortDelete   freighter.UnaryServer[serialport.DeleteRequest, struct{}]
+
+	// CAN BUS
+	CANBusCreate   freighter.UnaryServer[canbus.CreateRequest, canbus.CreateResponse]
+	CANBusRetrieve freighter.UnaryServer[
+		canbus.RetrieveRequest,
+		canbus.RetrieveResponse,
+	]
+	CANBusDispatch freighter.UnaryServer[canbus.DispatchRequest, struct{}]
+	CANBusDelete   freighter.UnaryServer[canbus.DeleteRequest, struct{}]
+
 	// ACCESS
 	AccessCreatePolicy   freighter.UnaryServer[policy.CreateRequest, policy.CreateResponse]
 	AccessDeletePolicy   freighter.UnaryServer[policy.DeleteRequest, struct{}]
@@ -527,6 +548,7 @@ type Layer struct {
 	TCPServer       *tcpserver.Service
 	UDPSocket       *udpsocket.Service
 	SerialPort      *serialport.Service
+	CANBus          *canbus.Service
 }
 
 // Errors returns the codec that encodes the errors the API sends to clients.
@@ -562,6 +584,7 @@ func (l *Layer) BindTo(t Transport) {
 		insecureMiddleware,
 		t.AuthMethods,
 		t.AuthSessionCreate,
+		t.AuthOIDCInviteRedeem,
 		t.ConnectivityCheck,
 	)
 
@@ -592,6 +615,9 @@ func (l *Layer) BindTo(t Transport) {
 		t.AuthOIDCLink,
 		t.AuthOIDCRetrieve,
 		t.AuthOIDCUnlink,
+		t.AuthOIDCInviteCreate,
+		t.AuthOIDCInviteRetrieve,
+		t.AuthOIDCInviteDelete,
 		t.AuthPasswordCreate,
 		t.AuthPasswordRetrieve,
 		t.AuthPasswordDispatch,
@@ -821,6 +847,12 @@ func (l *Layer) BindTo(t Transport) {
 		t.SerialPortDispatch,
 		t.SerialPortDelete,
 
+		// CAN BUS
+		t.CANBusCreate,
+		t.CANBusRetrieve,
+		t.CANBusDispatch,
+		t.CANBusDelete,
+
 		// ACCESS
 		t.AccessCreatePolicy,
 		t.AccessDeletePolicy,
@@ -914,6 +946,16 @@ func (l *Layer) BindTo(t Transport) {
 		return l.OIDC.Retrieve(ctx, snap, req)
 	}))
 	t.AuthOIDCUnlink.BindHandler(bind.Write(l.binder, l.OIDC.Unlink))
+	t.AuthOIDCInviteCreate.BindHandler(bind.Write(l.binder, l.OIDC.CreateInvite))
+	t.AuthOIDCInviteRetrieve.BindHandler(bind.Read(l.binder, func(
+		ctx context.Context,
+		snap bind.Snapshot,
+		req oidc.RetrieveInvitesRequest,
+	) (oidc.RetrieveInvitesResponse, error) {
+		return l.OIDC.RetrieveInvites(ctx, snap, req)
+	}))
+	t.AuthOIDCInviteDelete.BindHandler(bind.Write(l.binder, l.OIDC.DeleteInvites))
+	t.AuthOIDCInviteRedeem.BindHandler(l.OIDC.RedeemInvite)
 	t.AuthPasswordCreate.BindHandler(bind.WritePrepared(
 		l.binder,
 		l.Password.PrepareCreate,
@@ -1191,6 +1233,12 @@ func (l *Layer) BindTo(t Transport) {
 	t.SerialPortDispatch.BindHandler(bind.Write(l.binder, l.SerialPort.Dispatch))
 	t.SerialPortDelete.BindHandler(bind.Write(l.binder, l.SerialPort.Delete))
 
+	// CAN BUS
+	t.CANBusCreate.BindHandler(bind.Write(l.binder, l.CANBus.Create))
+	t.CANBusRetrieve.BindHandler(bind.Read(l.binder, l.CANBus.Retrieve))
+	t.CANBusDispatch.BindHandler(bind.Write(l.binder, l.CANBus.Dispatch))
+	t.CANBusDelete.BindHandler(bind.Write(l.binder, l.CANBus.Delete))
+
 	// ACCESS
 	t.AccessCreatePolicy.BindHandler(bind.Write(l.binder, l.Policy.Create))
 	t.AccessDeletePolicy.BindHandler(bind.Write(l.binder, l.Policy.Delete))
@@ -1305,8 +1353,10 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.OIDC, err = oidc.NewService(oidc.ServiceConfig{
-		Auth: cfg.Service.Auth,
-		OIDC: cfg.Service.OIDC,
+		Auth:    cfg.Service.Auth,
+		OIDC:    cfg.Service.OIDC,
+		Invite:  cfg.Service.Invite,
+		Session: l.Session,
 	}); err != nil {
 		return nil, err
 	}
@@ -1363,9 +1413,10 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Impact, err = apiimpact.NewService(apiimpact.ServiceConfig{
-		RBAC:   cfg.Service.RBAC,
-		Impact: cfg.Service.Impact,
-		Tree:   cfg.Service.Tree,
+		RBAC:    cfg.Service.RBAC,
+		Impact:  cfg.Service.Impact,
+		Tree:    cfg.Service.Tree,
+		Channel: cfg.Service.Channel,
 	}); err != nil {
 		return nil, err
 	}
@@ -1511,6 +1562,12 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	if l.SerialPort, err = serialport.NewService(serialport.ServiceConfig{
 		Port:   cfg.Service.Serial.Ports,
+		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.CANBus, err = canbus.NewService(canbus.ServiceConfig{
+		Bus:    cfg.Service.CAN.Buses,
 		Status: cfg.Service.Status,
 	}); err != nil {
 		return nil, err

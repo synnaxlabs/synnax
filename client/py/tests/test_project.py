@@ -204,8 +204,8 @@ class TestProjectExportImport:
         src = client.projects.create(name=f"Unnamed {uuid4()}")
         exported = tmp_path / "exported.zip"
         client.projects.export(src.key, exported)
-        file_name = f"From File {uuid4()}"
-        nameless = tmp_path / f"{file_name}.zip"
+        filename = f"From File {uuid4()}"
+        nameless = tmp_path / f"{filename}.zip"
         with (
             zipfile.ZipFile(exported) as archive,
             zipfile.ZipFile(nameless, "w") as out,
@@ -217,7 +217,7 @@ class TestProjectExportImport:
                     del manifest["name"]
                     data = json.dumps(manifest).encode()
                 out.writestr(member, data)
-        assert client.projects.import_(nameless).name == file_name
+        assert client.projects.import_(nameless).name == filename
 
     def test_export_missing_raises(self, client: sy.Synnax, tmp_path: Path) -> None:
         """Should raise NotFoundError when exporting a missing project."""

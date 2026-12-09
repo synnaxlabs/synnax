@@ -91,8 +91,8 @@ export const GROUPS: Group[] = [
     name: "Dialogs",
     commands: Modals.COMMANDS,
     // The file browser is a dialog. The calculated channel dialog holds a code editor,
-    // and the symbol editor dialog holds its zoom keys and Group selection.
-    overlaps: [CODE_GROUP, FILE_BROWSER_GROUP, SCHEMATIC_GROUP, DIAGRAM_GROUP],
+    // and the symbol editor dialog holds the diagram zoom keys and Group selection.
+    overlaps: [CODE_GROUP, FILE_BROWSER_GROUP, DIAGRAM_GROUP],
   },
   // The search palette provides Rename for each result.
   { name: "Search", commands: Search.COMMANDS, overlaps: [TOOLBAR_ITEMS_GROUP] },

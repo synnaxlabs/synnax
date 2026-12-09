@@ -108,6 +108,7 @@ var _ = Describe("Codec", func() {
 			Entry("a struct", struct{ Name string }{Name: "valve"}),
 			Entry("a string map", map[string]string{"a.json": "1"}),
 			Entry("a byte slice", []byte("valve")),
+			Entry("nil", nil),
 		)
 		It("Should encode nested entry paths", func() {
 			files := xzip.Files{

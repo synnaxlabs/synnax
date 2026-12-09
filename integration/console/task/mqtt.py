@@ -29,7 +29,6 @@ _EXPAND_SELECTOR = ".lyra-tree__expansion-indicator"
 _SUBMIT_PICKS = re.compile(r"^Add \d+ ")
 # A listen of the dialog takes a few seconds before it lists anything.
 _LISTEN_TIMEOUT = 30000
-_TAG_NAME_PLACEHOLDER = "oven/temperature"
 _NO_COMMAND_CHANNEL = "No command channel"
 
 
@@ -77,7 +76,7 @@ class MQTTTask(PanesTask):
     def select_broker(self, name: str) -> None:
         """Pick the broker the task talks to and wait for the form body.
 
-        :param name: Name of the broker device.
+        :param name: Name of the broker.
         """
         self.select_device(BROKER_FIELD_LABEL, name=name)
         self._add_button().wait_for(state="visible", timeout=10000)
@@ -228,10 +227,11 @@ class MQTTEdge(TaskPage):
 
     @staticmethod
     def _name_input(row: Locator) -> Locator:
-        return row.get_by_placeholder(_TAG_NAME_PLACEHOLDER, exact=True)
+        return row.get_by_label("Tag name", exact=True)
 
-    def _fill(self, placeholder: str, value: str) -> None:
-        self._pane().get_by_placeholder(placeholder, exact=True).fill(value)
+    def _fill(self, label: str, value: str) -> None:
+        name = re.compile(rf"^{re.escape(label)}( \*)?$")
+        self._pane().get_by_role("textbox", name=name).fill(value)
         self.page.keyboard.press("Tab")
 
     def _row(self, name: str) -> Locator:
@@ -245,15 +245,15 @@ class MQTTEdge(TaskPage):
     def select_broker(self, name: str) -> None:
         """Pick the broker the edge node publishes to and wait for the form body.
 
-        :param name: Name of the broker device.
+        :param name: Name of the broker.
         """
         self.select_device(BROKER_FIELD_LABEL, name=name)
         self._add_button().wait_for(state="visible", timeout=10000)
 
     def set_node(self, group: str, edge_node: str) -> None:
         """Set the Sparkplug B identity of the edge node."""
-        self._fill("plant", group)
-        self._fill("line1", edge_node)
+        self._fill("Group", group)
+        self._fill("Edge node", edge_node)
 
     def add_tag(self, channel_name: str, *, name: str | None = None) -> None:
         """Add a tag that publishes ``channel_name``. The tag takes the name of the

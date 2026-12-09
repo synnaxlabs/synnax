@@ -62,7 +62,7 @@ describe("Core.useLogOut", () => {
     onTestFinished(clearMocks);
     const client = createTestClient();
     await client.connect();
-    vi.spyOn(client.auth, "logout").mockRejectedValueOnce(new Error("unreachable"));
+    vi.spyOn(client.auth, "logOut").mockRejectedValueOnce(new Error("unreachable"));
     const core = createCore("Local", { password: "typed" });
     const { result } = await renderHookWithConsole(() => Core.useLogOut(), {
       client,
@@ -82,7 +82,7 @@ describe("Core.useLogOut", () => {
     const client = createTestClient();
     await client.connect();
     onTestFinished(async () => await client.close());
-    vi.spyOn(client.auth, "logout").mockReturnValueOnce(new Promise(() => {}));
+    vi.spyOn(client.auth, "logOut").mockReturnValueOnce(new Promise(() => {}));
     const core = createCore("Local", { password: "typed" });
     const { result } = await renderHookWithConsole(() => Core.useLogOut(), {
       client,

@@ -29,8 +29,6 @@ protected:
         ASSERT_TRUE(this->server->wait_until_ready());
 
         conn_cfg.endpoint = server->endpoint();
-        conn_cfg.security_mode = "None";
-        conn_cfg.security_policy = "None";
     }
 
     void TearDown() override {
@@ -59,7 +57,6 @@ TEST_F(ConnectionPoolKeepAliveTest, RepeatedAcquireKeepsConnectionAlive) {
         EXPECT_EQ(session_state, UA_SESSIONSTATE_ACTIVATED)
             << "Iteration " << i << ": Session not activated";
 
-        // Simulate some work
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
 
         // Connection auto-released when connection goes out of scope
@@ -77,7 +74,6 @@ TEST_F(ConnectionPoolKeepAliveTest, RepeatedAcquireKeepsConnectionAlive) {
 TEST_F(ConnectionPoolKeepAliveTest, ConnectionSurvivesIdlePeriods) {
     Pool pool(testutil::create_store());
 
-    // Initial acquisition
     { auto connection = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] ")); }
 
     EXPECT_EQ(pool.available_count(conn_cfg.endpoint), 1);
@@ -196,7 +192,6 @@ TEST_F(ConnectionPoolKeepAliveTest, ShortTimeoutKeepAlive) {
         EXPECT_EQ(session_state, UA_SESSIONSTATE_ACTIVATED)
             << "Iteration " << i << ": Session not activated";
 
-        // Wait before next iteration
         // Connection released when connection goes out of scope
         if (i < num_iterations - 1) std::this_thread::sleep_for(interval);
     }

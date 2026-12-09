@@ -661,8 +661,10 @@ var _ = Describe("Codec", func() {
 					[]telem.DataType{telem.TimestampT},
 				)
 				fr := frame.NewUnary(1, telem.NewSeriesV[int64](1778020940471336961))
-				encoded := MustSucceed(c.Encode(ctx, fr))
-				Expect(encoded).ToNot(BeEmpty())
+				decoded := MustSucceed(c.Decode(MustSucceed(c.Encode(ctx, fr))))
+				s := decoded.Get(1).Series[0]
+				Expect(s.DataType).To(Equal(telem.TimestampT))
+				Expect(s.Data).To(Equal(fr.Get(1).Series[0].Data))
 			},
 		)
 
@@ -674,8 +676,10 @@ var _ = Describe("Codec", func() {
 					[]telem.DataType{telem.Int64T},
 				)
 				fr := frame.NewUnary(1, telem.NewSeriesSecondsTSV(1, 2, 3))
-				encoded := MustSucceed(c.Encode(ctx, fr))
-				Expect(encoded).ToNot(BeEmpty())
+				decoded := MustSucceed(c.Decode(MustSucceed(c.Encode(ctx, fr))))
+				s := decoded.Get(1).Series[0]
+				Expect(s.DataType).To(Equal(telem.Int64T))
+				Expect(s.Data).To(Equal(fr.Get(1).Series[0].Data))
 			},
 		)
 	})

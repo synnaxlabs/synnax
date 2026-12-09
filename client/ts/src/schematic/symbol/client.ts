@@ -108,7 +108,7 @@ export class Client extends query.Retriever<
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
     const store = cache.createTable<Key, Symbol>({
-      name: "schematicSymbols",
+      name: "symbols",
       fetch: async (keys) => await this.execRetrieve(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });
@@ -146,9 +146,10 @@ export class Client extends query.Retriever<
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
         fetch: async (req) => await uses.fetch(req),
-        // A symbol whose uses the client does not hold fetches the query again.
+        // A matching symbol whose uses the client does not hold fetches the query
+        // again.
         matches: (sym, req) =>
-          uses.lacks(sym, req) ? null : matches(group.MEMBER_LINES, sym, req.where),
+          uses.match(sym, req, matches(group.MEMBER_LINES, sym, req.where)),
         serverComputed: (req) => serverComputed(group.MEMBER_LINES, req.where),
         triggers: [uses.trigger],
       },
