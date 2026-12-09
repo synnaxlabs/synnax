@@ -14,7 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select as LSelect } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Device as PDevice, Flux, Status } from "@synnaxlabs/pluto";
+import { Flux, Status } from "@synnaxlabs/pluto";
 import type { FC, ReactElement } from "react";
 
 import { NETWORK, useConnectModal } from "@/feature/http/server/Connect";
@@ -52,7 +52,7 @@ const DIALOG_PROPS = { className: CSS.BE("http-server-select", "dialog") };
 const renderStatus = (entry: unknown): ReactElement | undefined => {
   const parsed = http.server.serverZ.safeParse(entry);
   return parsed.success ? (
-    <PDevice.StatusBadge status={parsed.data.status} />
+    <Status.ConnectionBadge status={parsed.data.status} />
   ) : undefined;
 };
 

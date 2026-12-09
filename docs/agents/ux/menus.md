@@ -135,7 +135,7 @@
   (`--pluto-dialog-max-width`), so long descriptions wrap.
 - A select that shows only its icon is a square button, never a wide box.
 - A device select shows the selected device's status as a badge at the end of the
-  trigger, before the caret (`Device.StatusBadge`). The badge says "Connected" or
+  trigger, before the caret (`Status.ConnectionBadge`). The badge says "Connected" or
   "Disconnected" from the status `connected` flag, in the color of the status variant.
   Its tooltip shows the message and the description. A word from the variant was
   rejected, because one variant covers both states. The Core gives a device that no

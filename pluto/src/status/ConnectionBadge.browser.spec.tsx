@@ -7,26 +7,25 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type device, status } from "@synnaxlabs/client";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { sleep, TimeSpan } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { Device } from "@/device";
+import { Status } from "@/status";
 
-describe("StatusBadge", () => {
+describe("ConnectionBadge", () => {
   it("should show the message and the description in its tooltip", async () => {
-    const s = status.create<typeof device.statusDetailsZ>({
+    const s: Status.ConnectionStatus = {
       variant: "error",
       message: "Health check failed",
       description: "The server returned 503.",
-      details: { rack: 1, connected: true },
-    });
+      details: { connected: true },
+    };
     const c = await renderThemed(
       <Tooltip.Config delay={TimeSpan.milliseconds(1)}>
-        <Device.StatusBadge status={s} />
+        <Status.ConnectionBadge status={s} />
       </Tooltip.Config>,
     );
     await userEvent.hover(c.getByText("Connected"));
@@ -36,14 +35,14 @@ describe("StatusBadge", () => {
   });
 
   it("should show the message of a disabled status in its tooltip", async () => {
-    const s = status.create<typeof device.statusDetailsZ>({
+    const s: Status.ConnectionStatus = {
       variant: "disabled",
       message: "Device disabled",
-      details: { rack: 1, connected: false },
-    });
+      details: { connected: false },
+    };
     const c = await renderThemed(
       <Tooltip.Config delay={TimeSpan.milliseconds(1)}>
-        <Device.StatusBadge status={s} />
+        <Status.ConnectionBadge status={s} />
       </Tooltip.Config>,
     );
     await userEvent.hover(c.getByText("Disconnected"));
@@ -55,7 +54,7 @@ describe("StatusBadge", () => {
   it("should show no tooltip for a device without a status", async () => {
     const c = await renderThemed(
       <Tooltip.Config delay={TimeSpan.milliseconds(1)}>
-        <Device.StatusBadge />
+        <Status.ConnectionBadge />
       </Tooltip.Config>,
     );
     await userEvent.hover(c.getByText("Unknown"));

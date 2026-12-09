@@ -14,7 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select as LSelect } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Device as PDevice, Flux, Location, Status } from "@synnaxlabs/pluto";
+import { Flux, Location, Status } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { NETWORK, useConnectModal } from "@/feature/tcp/server/Connect";
@@ -61,7 +61,7 @@ const DIALOG_PROPS = { className: CSS.BE("tcp-server-select", "dialog") };
 const renderStatus = (entry: unknown): ReactElement | undefined => {
   const parsed = tcp.server.serverZ.safeParse(entry);
   return parsed.success ? (
-    <PDevice.StatusBadge status={parsed.data.status} />
+    <Status.ConnectionBadge status={parsed.data.status} />
   ) : undefined;
 };
 

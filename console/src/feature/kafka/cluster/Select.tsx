@@ -14,7 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select as LSelect } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Device as PDevice, Flux, Location, Status } from "@synnaxlabs/pluto";
+import { Flux, Location, Status } from "@synnaxlabs/pluto";
 import type { net } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 
@@ -61,7 +61,7 @@ const DIALOG_PROPS = { className: CSS.BE("kafka-cluster-select", "dialog") };
 const renderStatus = (entry: unknown): ReactElement | undefined => {
   const parsed = kafka.cluster.clusterZ.safeParse(entry);
   return parsed.success ? (
-    <PDevice.StatusBadge status={parsed.data.status} />
+    <Status.ConnectionBadge status={parsed.data.status} />
   ) : undefined;
 };
 

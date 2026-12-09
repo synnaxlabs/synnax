@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type device, status } from "@synnaxlabs/client";
+import type { status } from "@synnaxlabs/client";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { Device } from "@/device";
+import { Status } from "@/status";
 
 interface CreateStatusArgs {
   variant: status.Variant;
@@ -19,20 +19,19 @@ interface CreateStatusArgs {
   connected: boolean;
 }
 
-const createStatus = ({ connected, ...rest }: CreateStatusArgs): device.Status =>
-  status.create<typeof device.statusDetailsZ>({
-    details: { rack: 1, connected },
-    ...rest,
-  });
+const createStatus = ({
+  connected,
+  ...rest
+}: CreateStatusArgs): Status.ConnectionStatus => ({ ...rest, details: { connected } });
 
-describe("StatusBadge", () => {
+describe("ConnectionBadge", () => {
   it("should say connected when the Driver reaches the device", () => {
     const s = createStatus({
       variant: "success",
       message: "Device connected",
       connected: true,
     });
-    const c = render(<Device.StatusBadge status={s} />);
+    const c = render(<Status.ConnectionBadge status={s} />);
     expect(c.getByText("Connected").classList).toContain("lyra--status-success");
   });
 
@@ -42,7 +41,7 @@ describe("StatusBadge", () => {
       message: "Health check failed",
       connected: true,
     });
-    const c = render(<Device.StatusBadge status={s} />);
+    const c = render(<Status.ConnectionBadge status={s} />);
     expect(c.getByText("Connected").classList).toContain("lyra--status-error");
   });
 
@@ -52,12 +51,12 @@ describe("StatusBadge", () => {
       message: "Failed to reach device",
       connected: false,
     });
-    const c = render(<Device.StatusBadge status={s} />);
+    const c = render(<Status.ConnectionBadge status={s} />);
     expect(c.getByText("Disconnected").classList).toContain("lyra--status-warning");
   });
 
   it("should say unknown in gray for a device without a status", () => {
-    const c = render(<Device.StatusBadge />);
+    const c = render(<Status.ConnectionBadge />);
     expect(c.getByText("Unknown").className).toBe("lyra-badge");
   });
 
@@ -67,7 +66,7 @@ describe("StatusBadge", () => {
       message: "Device status unknown",
       connected: false,
     });
-    const c = render(<Device.StatusBadge status={s} />);
+    const c = render(<Status.ConnectionBadge status={s} />);
     expect(c.getByText("Disconnected").classList).toContain("lyra--status-disabled");
   });
 });
