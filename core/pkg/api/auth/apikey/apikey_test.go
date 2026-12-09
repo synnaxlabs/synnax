@@ -10,7 +10,9 @@
 package apikey_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"strings"
 	"time"
 	"uuid"
@@ -351,8 +353,9 @@ var _ = Describe("API keys", func() {
 				)
 				Expect(rec.Data).ToNot(BeEmpty())
 				Expect(string(rec.Data)).ToNot(ContainSubstring(first.Token))
-				secret := first.Token[strings.LastIndex(first.Token, "_")+1:]
-				Expect(string(rec.Data)).ToNot(ContainSubstring(secret))
+				body := first.Token[strings.Index(first.Token, "_")+1:]
+				raw := MustSucceed(base64.RawURLEncoding.DecodeString(body))
+				Expect(bytes.Contains(rec.Data, raw[len(raw)-32:])).To(BeFalse())
 			})
 
 			It("Should create a new key for a retry after the record expires", func(
