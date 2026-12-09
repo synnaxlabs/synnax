@@ -1,0 +1,179 @@
+{
+  "$schema": "test_schema.json",
+  "sequences": [
+    {
+      "sequence_name": "Outage_Repro",
+      "sequence_order": "sequential",
+      "tests": [
+        {
+          "case": "driver/outage_data",
+          "name": "OutageDataStall_1",
+          "parameters": {
+            "round": 1
+          }
+        },
+        {
+          "case": "driver/outage_control",
+          "name": "OutageControlKill_1",
+          "parameters": {
+            "round": 1
+          }
+        },
+        {
+          "case": "driver/outage_data",
+          "name": "OutageDataStall_2",
+          "parameters": {
+            "round": 2
+          }
+        },
+        {
+          "case": "driver/outage_control",
+          "name": "OutageControlKill_2",
+          "parameters": {
+            "round": 2
+          }
+        },
+        {
+          "case": "driver/outage_data",
+          "name": "OutageDataStall_3",
+          "parameters": {
+            "round": 3
+          }
+        },
+        {
+          "case": "driver/outage_control",
+          "name": "OutageControlKill_3",
+          "parameters": {
+            "round": 3
+          }
+        },
+        {
+          "case": "driver/outage_data",
+          "name": "OutageDataStall_4",
+          "parameters": {
+            "round": 4
+          }
+        },
+        {
+          "case": "driver/outage_control",
+          "name": "OutageControlKill_4",
+          "parameters": {
+            "round": 4
+          }
+        },
+        {
+          "case": "driver/outage_data",
+          "name": "OutageDataStall_5",
+          "parameters": {
+            "round": 5
+          }
+        },
+        {
+          "case": "driver/outage_control",
+          "name": "OutageControlKill_5",
+          "parameters": {
+            "round": 5
+          }
+        },
+        {
+          "case": "driver/outage_data",
+          "name": "OutageDataStall_6",
+          "parameters": {
+            "round": 6
+          }
+        },
+        {
+          "case": "driver/outage_control",
+          "name": "OutageControlKill_6",
+          "parameters": {
+            "round": 6
+          }
+        },
+        {
+          "case": "driver/outage_data",
+          "name": "OutageDataStall_7",
+          "parameters": {
+            "round": 7
+          }
+        },
+        {
+          "case": "driver/outage_control",
+          "name": "OutageControlKill_7",
+          "parameters": {
+            "round": 7
+          }
+        },
+        {
+          "case": "driver/outage_data",
+          "name": "OutageDataStall_8",
+          "parameters": {
+            "round": 8
+          }
+        },
+        {
+          "case": "driver/outage_control",
+          "name": "OutageControlKill_8",
+          "parameters": {
+            "round": 8
+          }
+        },
+        {
+          "case": "driver/outage_data",
+          "name": "OutageDataStall_9",
+          "parameters": {
+            "round": 9
+          }
+        },
+        {
+          "case": "driver/outage_control",
+          "name": "OutageControlKill_9",
+          "parameters": {
+            "round": 9
+          }
+        },
+        {
+          "case": "driver/outage_data",
+          "name": "OutageDataStall_10",
+          "parameters": {
+            "round": 10
+          }
+        },
+        {
+          "case": "driver/outage_control",
+          "name": "OutageControlKill_10",
+          "parameters": {
+            "round": 10
+          }
+        },
+        {
+          "case": "driver/outage_data",
+          "name": "OutageDataStall_11",
+          "parameters": {
+            "round": 11
+          }
+        },
+        {
+          "case": "driver/outage_control",
+          "name": "OutageControlKill_11",
+          "parameters": {
+            "round": 11
+          }
+        },
+        {
+          "case": "driver/outage_data",
+          "name": "OutageDataStall_12",
+          "parameters": {
+            "round": 12
+          }
+        },
+        {
+          "case": "driver/outage_control",
+          "name": "OutageControlKill_12",
+          "parameters": {
+            "round": 12
+          }
+        }
+      ]
+    }
+  ]
+}
