@@ -16,7 +16,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import trustme
 
 import freighter
 import synnax as sy
@@ -87,6 +86,17 @@ class TestTLS:
         for name in [n for n in os.environ if n.startswith("SYNNAX_")]:
             monkeypatch.delenv(name)
 
+    @pytest.fixture
+    def ca_cert(self, tmp_path: Path) -> Path:
+        """Writes a CA certificate and returns its path."""
+        # trustme does not install on Windows ARM, so only the specs that use it
+        # import it.
+        import trustme
+
+        path = tmp_path / "ca.crt"
+        trustme.CA().cert_pem.write_to_path(str(path))
+        return path
+
     def _fix(self, core: tuple[str, int], **kwargs: Any) -> str:
         with pytest.raises(sy.NoTLS) as e:
             sy.Synnax(max_retries=0, **kwargs)
@@ -105,12 +115,10 @@ class TestTLS:
         ) == ("set insecure=True or SYNNAX_CLIENT_INSECURE=true.")
 
     def test_arguments(
-        self, login_info: tuple[str, int, str, str], tmp_path: Path
+        self, login_info: tuple[str, int, str, str], ca_cert: Path
     ) -> None:
         """Should name the arguments when they set TLS."""
         host, port, username, password = login_info
-        ca_cert = tmp_path / "ca.crt"
-        trustme.CA().cert_pem.write_to_path(str(ca_cert))
         creds: dict[str, Any] = {
             "host": host,
             "port": port,
@@ -132,7 +140,7 @@ class TestTLS:
     def test_environment(
         self,
         login_info: tuple[str, int, str, str],
-        tmp_path: Path,
+        ca_cert: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Should name the variables when they set TLS."""
@@ -145,8 +153,6 @@ class TestTLS:
         }
         monkeypatch.setenv("SYNNAX_CLIENT_INSECURE", "false")
         assert self._fix((host, port), **creds) == "set SYNNAX_CLIENT_INSECURE=true."
-        ca_cert = tmp_path / "ca.crt"
-        trustme.CA().cert_pem.write_to_path(str(ca_cert))
         monkeypatch.setenv("SYNNAX_CLIENT_CA_CERT", str(ca_cert))
         assert self._fix((host, port), **creds) == (
             "set SYNNAX_CLIENT_INSECURE=true and unset SYNNAX_CLIENT_CA_CERT."
