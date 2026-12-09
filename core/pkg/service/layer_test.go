@@ -2080,7 +2080,7 @@ var _ = Describe("Idempotency secret", func() {
 	open := func(ctx SpecContext, key secret.EncryptionKey) []byte {
 		GinkgoHelper()
 		node := testutil.NewNode(ctx)
-		return MustOpenContext(svctestutil.OpenLayer(
+		return MustOpenContext(svclayer.Open(
 			ctx,
 			node,
 			service.LayerConfig{SecretsKey: key},
