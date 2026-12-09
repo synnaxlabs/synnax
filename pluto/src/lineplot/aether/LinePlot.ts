@@ -326,6 +326,13 @@ export class LinePlot
     const axes = this.layoutAxes(first, canvases, firstErrors);
     if (!canvases.includes(AXES.canvas)) {
       errors.push(...firstErrors);
+      // A tool frame lays out the range strips but not the ticks. A strip that changes
+      // height, as when it hides or a range arrives, asks for a frame that sizes the
+      // tracks.
+      const moved = axes.some(({ layout }) =>
+        layout.strips.some(({ key, size }) => tracks[key]?.size !== size),
+      );
+      if (moved) this.requestRender("layout");
       return { ...first, axes };
     }
     const next = this.placeTracks(axes, tracks);

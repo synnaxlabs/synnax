@@ -372,6 +372,8 @@ interface GLPlot {
   glRegion: () => box.Box | undefined;
   /** Renders the plot, and drops the 2D calls of earlier renders. */
   render: () => void;
+  /** @returns the reason of each frame that the last render asked for. */
+  asked: () => Array<render.RenderReason | undefined>;
   /** @returns the text that the last render drew. */
   texts: () => string[];
   /** @returns the count of 2D line segments that the last render drew. */
@@ -408,6 +410,7 @@ const mountGLPlot = (teardowns: (() => void)[], core = false): GLPlot => {
   const set = (path: string[], type: string, state: State): void =>
     stack.driver.update([...base, ...path], type, state);
   set([], lineplot.LinePlot.TYPE, PLOT_STATE);
+  let asked: Array<render.RenderReason | undefined> = [];
   return {
     plot: stack.driver.find<lineplot.LinePlot>(base),
     path: base,
@@ -442,8 +445,11 @@ const mountGLPlot = (teardowns: (() => void)[], core = false): GLPlot => {
     render: () => {
       recorder.upper2d.calls.length = 0;
       recorder.scissorCalls.length = 0;
+      const before = recorder.loopCalls.length;
       recorder.renderLast(lineplot.LinePlot.TYPE);
+      asked = recorder.loopCalls.slice(before).map(({ args: [r] }) => r.reason);
     },
+    asked: () => asked,
     texts: () =>
       recorder.upper2d.calls
         .filter((c) => c.op === "fillText")
@@ -1009,13 +1015,15 @@ describe("LinePlot tracks", () => {
       delay: undefined,
       held: null,
     }));
+    // setStrip sets the strip, draws the tool frame that it asks for, and then the
+    // frame that the tool frame asks for.
     const setStrip = (visible: boolean): void => {
       p.set(["x1", "ranges"], range.Provider.TYPE, {
         hovered: null,
         count: 0,
         visible,
       });
-      p.setPlot();
+      p.render();
       p.render();
     };
     setStrip(true);
@@ -1026,6 +1034,53 @@ describe("LinePlot tracks", () => {
     });
     setStrip(false);
     expect(p.plot.state.tracks[STRIP].size).toBe(0);
+  });
+
+  it("should ask for one more frame when the plot box it moves to moves the tracks again", () => {
+    const p = mount(1, true);
+    const strip = vi.spyOn(range.Provider.prototype, "layout");
+    const stripOf = (height: number) => (props: range.LayoutContext) => ({
+      props,
+      now: TimeStamp.now(),
+      bars: [],
+      lanes: height > 0 ? 1 : 0,
+      height,
+      count: 0,
+      windows: [],
+      delay: undefined,
+      held: null,
+    });
+    strip.mockImplementation(stripOf(0));
+    p.set(["x1", "ranges"], range.Provider.TYPE, {
+      hovered: null,
+      count: 0,
+      visible: true,
+    });
+    p.render();
+    p.render();
+    // Fifteen ticks fit the plot, so they step by 0.5. Fourteen fit once a strip takes
+    // 28 pixels, so they step by 1, and the labels narrow by a character.
+    const tickSpacing = Math.floor(box.height(p.region()) / 15);
+    p.set(["x1", "y1"], lineplot.YAxis.TYPE, {
+      location: "left",
+      bounds: { lower: 0, upper: 10 },
+      manualBounds: { lower: true, upper: true },
+      tickSpacing,
+    });
+    p.render();
+    p.render();
+    const wide = p.plot.state.tracks[Y1].ticks;
+    strip.mockImplementation(stripOf(28));
+    p.plot.requestRender("tool");
+    p.render();
+    expect(p.asked()).toEqual(["layout"]);
+    p.render();
+    expect(p.asked()).toEqual(["layout"]);
+    expect(p.plot.state.tracks[Y1].ticks).toBe(wide);
+    p.render();
+    expect(p.asked()).toEqual([]);
+    expect(p.plot.state.tracks[Y1].ticks).toBe(wide - canvasTest.GLYPH_WIDTH);
+    expect(p.plot.state.tracks[STRIP].size).toBe(28);
   });
 
   it("should keep the tracks in a frame that draws only tools", () => {

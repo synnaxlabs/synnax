@@ -95,7 +95,7 @@ export interface XAxisLayout {
   axis: axis.Layout | null;
   /** The height of the tallest range strip, which the bands of the breaks cross. */
   strip: number;
-  /** The height of each range strip, 0 for a hidden one, or none in a tool frame. */
+  /** The height of each range strip that draws in the frame, 0 for a hidden one. */
   strips: Strip[];
   yAxes: Array<{ element: YAxis; layout: YAxisLayout }>;
   /**
