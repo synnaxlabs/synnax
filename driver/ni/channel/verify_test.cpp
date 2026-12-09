@@ -17,7 +17,6 @@
 
 #include "driver/ni/channel/channels.h"
 #include "driver/ni/channel/verify.h"
-#include "driver/ni/daqmx/mock.h"
 #include "driver/ni/testutil/testutil.h"
 
 namespace driver::ni::channel {
