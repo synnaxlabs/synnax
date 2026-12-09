@@ -11,6 +11,7 @@ package idempotency_test
 
 import (
 	"context"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -34,7 +35,7 @@ var _ = Describe("Sweeper", func() {
 	var (
 		db    *gorp.DB
 		table *gorp.Table[uint32, entry]
-		now   telem.TimeStamp
+		clock atomic.Int64
 		ticks chan time.Time
 		ttl   = time.Hour
 	)
@@ -43,9 +44,11 @@ var _ = Describe("Sweeper", func() {
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
 		table = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, entry]{DB: db}))
-		now = telem.TimeStamp(10 * telem.Hour)
+		clock.Store(int64(10 * telem.Hour))
 		ticks = make(chan time.Time)
 	})
+
+	now := func() telem.TimeStamp { return telem.TimeStamp(clock.Load()) }
 
 	var interval time.Duration
 
@@ -53,7 +56,7 @@ var _ = Describe("Sweeper", func() {
 		return MustSucceed(idempotency.NewSweeper(idempotency.SweeperConfig{
 			DB:  db,
 			TTL: ttl,
-			Now: func() telem.TimeStamp { return now },
+			Now: now,
 			NewTicker: func(i time.Duration) (<-chan time.Time, func()) {
 				interval = i
 				return ticks, func() {}
@@ -64,16 +67,17 @@ var _ = Describe("Sweeper", func() {
 	// run runs s until the spec ends.
 	run := func(ctx context.Context, s *idempotency.Sweeper) {
 		runCtx, cancel := context.WithCancel(ctx)
-		done := make(chan error)
+		done := make(chan error, 1)
 		go func() { done <- s.Run(runCtx) }()
 		DeferCleanup(func() {
 			cancel()
-			Expect(<-done).ToNot(HaveOccurred())
+			Eventually(done).Should(Receive(BeNil()))
 		})
 	}
 
-	// tick runs one sweep and waits for it to return. Each tick is taken only once the
-	// sweep before it has returned.
+	// tick returns once a sweep that started after the call has returned: Run takes the
+	// second tick only after the sweep of the first returns. The sweep of the second
+	// tick may still be running.
 	tick := func() {
 		ticks <- time.Time{}
 		ticks <- time.Time{}
@@ -118,7 +122,7 @@ var _ = Describe("Sweeper", func() {
 	)
 
 	It("Should sweep once when it starts", func(ctx SpecContext) {
-		set(ctx, "old", now.Add(-telem.TimeSpan(ttl)-1))
+		set(ctx, "old", now().Add(-telem.TimeSpan(ttl)-1))
 		run(ctx, open(ttl))
 		Eventually(func() bool { return exists("old") }).Should(BeFalse())
 	})
@@ -126,15 +130,15 @@ var _ = Describe("Sweeper", func() {
 	It(
 		"Should delete the records older than the TTL on each tick",
 		func(ctx SpecContext) {
-			set(ctx, "old", now.Add(-telem.TimeSpan(ttl)-1))
-			set(ctx, "edge", now.Add(-telem.TimeSpan(ttl)))
-			set(ctx, "new", now)
+			set(ctx, "old", now().Add(-telem.TimeSpan(ttl)-1))
+			set(ctx, "edge", now().Add(-telem.TimeSpan(ttl)))
+			set(ctx, "new", now())
 			run(ctx, open(ttl))
 			tick()
 			Expect(exists("old")).To(BeFalse())
 			Expect(exists("edge")).To(BeTrue())
 			Expect(exists("new")).To(BeTrue())
-			now = now.Add(telem.TimeSpan(2 * ttl))
+			clock.Store(int64(now().Add(telem.TimeSpan(2 * ttl))))
 			tick()
 			Expect(exists("edge")).To(BeFalse())
 			Expect(exists("new")).To(BeFalse())
@@ -143,7 +147,7 @@ var _ = Describe("Sweeper", func() {
 	It("Should keep running after a sweep fails", func(ctx SpecContext) {
 		corrupt := []byte("gorp.idempotency.entry\x00\x04userbad")
 		Expect(db.Set(ctx, corrupt, []byte{0xc1})).To(Succeed())
-		set(ctx, "old", now.Add(-telem.TimeSpan(ttl)-1))
+		set(ctx, "old", now().Add(-telem.TimeSpan(ttl)-1))
 		run(ctx, open(ttl))
 		tick()
 		Expect(exists("old")).To(BeTrue())
@@ -153,17 +157,17 @@ var _ = Describe("Sweeper", func() {
 	})
 
 	It("Should sweep on a real ticker by default", func(ctx SpecContext) {
-		set(ctx, "old", now.Add(-telem.TimeSpan(ttl)-1))
+		set(ctx, "old", now().Add(-telem.TimeSpan(ttl)-1))
 		s := MustSucceed(idempotency.NewSweeper(idempotency.SweeperConfig{
 			DB:  db,
 			TTL: ttl,
-			Now: func() telem.TimeStamp { return now },
+			Now: now,
 		}))
 		runCtx, cancel := context.WithCancel(ctx)
 		done := make(chan error, 1)
 		go func() { done <- s.Run(runCtx) }()
 		Eventually(func() bool { return exists("old") }).Should(BeFalse())
 		cancel()
-		Expect(<-done).ToNot(HaveOccurred())
+		Eventually(done).Should(Receive(BeNil()))
 	})
 })
