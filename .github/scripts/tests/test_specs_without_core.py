@@ -38,7 +38,9 @@ FILES = {
     "src/client.spec.ts": (
         'import { createTestClient } from "@/testutil";\ncreateTestClient();\n'
     ),
-    "src/clock.spec.ts": 'import { ManualClock } from "@/testutil";\nnew ManualClock();\n',
+    "src/clock.spec.ts": (
+        'import { ManualClock } from "@/testutil";\nnew ManualClock();\n'
+    ),
     "src/vectors.spec.ts": 'import { vectors } from "@/testutil/vectors";\n',
     "src/pure.spec.ts": "it('adds', () => expect(1 + 1).toBe(2));\n",
 }
