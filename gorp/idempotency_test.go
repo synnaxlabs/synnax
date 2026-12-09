@@ -256,6 +256,30 @@ var _ = Describe("Idempotency", func() {
 		})
 	})
 
+	Describe("Target", func() {
+		DescribeTable(
+			"Should return the Target that a write of the entry records",
+			func(ctx SpecContext, named bool) {
+				tx := DeferClose(db.OpenTx())
+				var target gorp.Target
+				if named {
+					Expect(entries.NewCreate().Entry(&entry{ID: 7}).Exec(ctx, tx)).
+						To(Succeed())
+					target = entries.Idempotency().Target(7)
+				} else {
+					k := uuid.New()
+					Expect(uuids.NewCreate().Entry(&uuidEntry{ID: k}).Exec(ctx, tx)).
+						To(Succeed())
+					target = uuids.Idempotency().Target(k)
+				}
+				Expect(gorp.ChangesOf(tx)).
+					To(HaveExactElements(HaveField("Record", target)))
+			},
+			Entry("a table with a name", true),
+			Entry("a table named by its type", false),
+		)
+	})
+
 	Describe("Found", func() {
 		It("Should store and return the keys that a create found", func(
 			ctx SpecContext,
