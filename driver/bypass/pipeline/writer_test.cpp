@@ -647,7 +647,7 @@ TEST(WriterTest, SetAuthorityIncreaseEndToEnd) {
     ASSERT_EQ(abort_filtered.size(), 1);
 }
 
-TEST(WriterTest, WriteFiltersUnauthorizedChannels) {
+TEST(WriterTest, WriteFiltersUnauthorizedChannelsFromBus) {
     auto bus = std::make_shared<Bus>();
     auto states = std::make_shared<control::States>();
     const x::control::Subject arc{"arc", "arc-1"};
@@ -669,15 +669,13 @@ TEST(WriterTest, WriteFiltersUnauthorizedChannels) {
     frame.emplace(2, x::telem::Series(static_cast<float>(2.0)));
     ASSERT_NIL(writer->write(frame));
     ASSERT_EVENTUALLY_EQ(mock_factory->writes->size(), 1);
-    // The Core records what the bus sent, not the channel that another writer holds.
-    ASSERT_EQ(mock_factory->writes->at(0).size(), 1);
-    ASSERT_TRUE(mock_factory->writes->at(0).contains(2));
+    ASSERT_EQ(mock_factory->writes->at(0).size(), 2);
     x::telem::Frame received;
     ASSERT_TRUE(sub->try_pop(received));
     ASSERT_EQ(received.size(), 1);
 }
 
-TEST(WriterTest, WriteSendsNothingWhenFullyUnauthorized) {
+TEST(WriterTest, WritePublishesNothingToBusWhenFullyUnauthorized) {
     auto bus = std::make_shared<Bus>();
     auto states = std::make_shared<control::States>();
     const x::control::Subject arc{"arc", "arc-1"};
@@ -697,8 +695,7 @@ TEST(WriterTest, WriteSendsNothingWhenFullyUnauthorized) {
     x::telem::Frame frame;
     frame.emplace(1, x::telem::Series(static_cast<float>(1.0)));
     ASSERT_NIL(writer->write(frame));
-    ASSERT_NIL(writer->close());
-    ASSERT_TRUE(mock_factory->writes->empty());
+    ASSERT_EVENTUALLY_EQ(mock_factory->writes->size(), 1);
     x::telem::Frame received;
     ASSERT_FALSE(sub->try_pop(received));
 }
@@ -1695,6 +1692,67 @@ TEST(WriterTest, SpoolsAFrameWrittenBeforeALaterHandOff) {
     }
     ASSERT_EQ(spooled.size(), 1);
     EXPECT_EQ(spooled[0].size(), 1);
+}
+
+/// @brief it should send the Core the full frame while it is reachable, and spool only
+/// the channels that the writer held at the write.
+TEST(WriterTest, SpoolsTheChannelsItHeldAtALiveWrite) {
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("writer_test_" + x::uuid::create().to_string());
+    x::defer::defer remove([&] { std::filesystem::remove_all(dir); });
+    const std::shared_ptr spool = ASSERT_NIL_P(spool::Spool::open({.dir = dir}));
+    const auto server = std::make_shared<StallingFactory>();
+    WriterFactory factory(
+        server,
+        std::make_shared<Bus>(),
+        std::make_shared<control::States>(),
+        7,
+        [](const std::vector<synnax::channel::Key> &,
+           const std::shared_ptr<freighter::Canceler> &) {
+            return std::pair{
+                std::vector<synnax::channel::Channel>{
+                    {.key = 1, .data_type = x::telem::FLOAT32_T},
+                    {.key = 2, .data_type = x::telem::FLOAT32_T},
+                },
+                x::errors::NIL,
+            };
+        },
+        {.breaker = {.base_interval = x::telem::HOUR}},
+        {.spool = spool, .header = {.cluster = x::uuid::create(), .rack = 7}}
+    );
+    auto high = ASSERT_NIL_P(factory.open_writer(
+        {.channels = {2},
+         .authorities = {200},
+         .subject = {.key = "high", .name = "high"}},
+        nullptr
+    ));
+    auto low = ASSERT_NIL_P(factory.open_writer(
+        {.channels = {1, 2},
+         .authorities = {100, 100},
+         .subject = {.key = "low", .name = "low"}},
+        nullptr
+    ));
+    x::telem::Frame fr;
+    fr.emplace(1, x::telem::Series(1.5f));
+    fr.emplace(2, x::telem::Series(2.5f));
+    ASSERT_NIL(low->write(fr));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    server->lose();
+    ASSERT_NIL(low->close());
+    ASSERT_NIL(high->close());
+    std::vector<x::telem::Frame> spooled;
+    for (const auto &key: spool->segments()) {
+        const auto reader = ASSERT_NIL_P(spool->open_reader(key));
+        if (reader->header.subject.name != "low") continue;
+        while (true) {
+            auto next = ASSERT_NIL_P(reader->read());
+            if (!next.has_value()) break;
+            spooled.push_back(std::move(next.value()));
+        }
+    }
+    ASSERT_EQ(spooled.size(), 1);
+    ASSERT_EQ(spooled[0].size(), 1);
+    EXPECT_TRUE(spooled[0].contains(1));
 }
 
 /// @brief it should drop and count the frames of an outage as unspooled until it gets

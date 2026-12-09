@@ -106,13 +106,6 @@ class Writer final : public ::driver::pipeline::Writer {
     /// write returns.
     control::Publish publish;
 
-    /// @brief queues kept, the channels of a frame that the bus took, for the Core, so
-    /// the Core records what the bus sent.
-    x::errors::Error forward(x::telem::Frame &&kept) {
-        if (kept.empty()) return x::errors::NIL;
-        return this->forwarder->write(std::move(kept), true);
-    }
-
 public:
     Writer(
         std::unique_ptr<Forwarder> forwarder,
@@ -133,20 +126,17 @@ public:
     /// @brief publishes fr to the bus and queues a copy of it for the Core.
     /// @returns the Core error that stopped delivery, if any.
     [[nodiscard]] x::errors::Error write(const x::telem::Frame &fr) override {
+        // The Core gets the full frame and decides what to take. The spool keeps the
+        // channels that the bus took, as the Core cannot decide during an outage.
         auto routed = this->states->route(fr, this->cfg.subject, this->publish);
-        if (!routed.kept) return this->forwarder->write(fr, routed.checked);
-        return this->forward(std::move(*routed.kept));
+        return this->forwarder->write(fr, std::move(routed));
     }
 
     /// @brief publishes fr to the bus and moves it into the queue for the Core.
     /// @returns the Core error that stopped delivery, if any.
     [[nodiscard]] x::errors::Error write_and_clear(x::telem::Frame &fr) override {
         auto routed = this->states->route(fr, this->cfg.subject, this->publish);
-        if (routed.kept) {
-            fr.clear();
-            return this->forward(std::move(*routed.kept));
-        }
-        if (auto err = this->forwarder->write(fr, routed.checked)) return err;
+        if (auto err = this->forwarder->write(fr, std::move(routed))) return err;
         fr.clear();
         return x::errors::NIL;
     }
