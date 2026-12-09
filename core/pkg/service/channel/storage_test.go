@@ -90,6 +90,40 @@ var _ = Describe("Storage", func() {
 		return st, err
 	}
 
+	Describe("Run", func() {
+		It("Should return an error from a second Run", func(ctx SpecContext) {
+			svc := openService(ctx, node)
+			Expect(svc.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+		})
+		It("Should not close while Run runs", func(ctx SpecContext) {
+			svc := openService(ctx, node)
+			Expect(svc.Close()).To(MatchError(ContainSubstring("while Run runs")))
+		})
+		It("Should return an error from a Run after Close", func(ctx SpecContext) {
+			cfg, _ := serviceConfig(ctx, node, node.DB)
+			svc := MustSucceed(channel.OpenService(ctx, cfg))
+			Expect(svc.Close()).To(Succeed())
+			Expect(svc.Run(ctx)).To(MatchError(ContainSubstring("after close")))
+		})
+		It("Should run a delete that Run did not run at the next start", func(
+			ctx SpecContext,
+		) {
+			cfg, _ := serviceConfig(ctx, node, node.DB)
+			stopped := MustSucceed(channel.OpenService(ctx, cfg))
+			ch := createIndex(ctx, stopped)
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return stopped.NewWriter(tx).Delete(ctx, ch.Key(), false)
+			})).To(Succeed())
+			Expect(stopped.Close()).To(Succeed())
+			Expect(pendingDrops(ctx, node.DB)).To(HaveLen(1))
+			MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key())))
+			openService(ctx, node)
+			Expect(pendingDrops(ctx, node.DB)).To(BeEmpty())
+			Expect(node.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key()))).Error().
+				To(MatchError(cesium.ErrChannelNotFound))
+		})
+	})
+
 	Describe("Delete", func() {
 		It("Should save a pending drop with the delete's records, and clear it once "+
 			"the storage is gone", func(ctx SpecContext) {

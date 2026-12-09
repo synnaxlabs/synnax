@@ -50,6 +50,7 @@ var _ = Describe("Delete hook", func() {
 		})
 		cfg, _ := serviceConfig(ctx, node, node.DB)
 		svc := MustOpen(channel.OpenService(ctx, cfg))
+		StartRun(svc.Run)
 		// A Core always has readers of Observe, which order the delivery of commits.
 		DeferCleanup(node.DB.Observe().OnChange(func(context.Context, gorp.Commit) {}))
 		ch := index()
