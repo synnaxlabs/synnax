@@ -9,9 +9,11 @@
 
 #include <chrono>
 #include <string>
+#include <vector>
 
 #include "benchmark/benchmark.h"
 
+#include "x/cpp/bench/latency.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/http/errors/errors.h"
@@ -20,96 +22,89 @@
 
 namespace driver::http {
 namespace {
-testutil::Route slow_route(const x::telem::TimeSpan &delay) {
+testutil::Route route(const std::string &path, const x::telem::TimeSpan &delay) {
     return {
         .method = Method::GET,
-        .path = "/slow",
+        .path = path,
         .status_code = 200,
-        .response_body = "ok",
-        .content_type = "text/plain",
+        .response_body = R"({"pressure": 12.5, "temperature": 21.0})",
+        .content_type = "application/json",
         .delay = delay,
     };
 }
-
-Request make_request(const std::string &url, const x::telem::TimeSpan &timeout) {
-    return Request{.url = url, .method = Method::GET, .timeout = timeout};
 }
 
-x::telem::TimeSpan poll_timeout(const benchmark::State &state) {
-    return state.range(0) * x::telem::MILLISECOND;
-}
-}
-
-/// Real time is the server delay. Process CPU time is mostly the io thread polling
-/// while the one request waits.
-static void BM_InFlightWait(benchmark::State &state) {
-    const auto delay = 1 * x::telem::SECOND;
+/// @brief the latency of one read task cycle: a batch of GET requests to a device that
+/// answers at once, through the batch overload that read and write tasks call. Arg:
+/// requests per batch.
+static void BM_ExecuteBatch(benchmark::State &state) {
     testutil::ServerConfig cfg;
-    cfg.routes = {slow_route(delay)};
+    cfg.routes = {route("/read", x::telem::TimeSpan(0))};
     testutil::Server server(cfg);
     if (const auto err = server.start()) {
         state.SkipWithError(err.message());
         return;
     }
-    Processor proc(poll_timeout(state));
-    const auto req = make_request(server.base_url() + "/slow", 5 * x::telem::SECOND);
-    for (auto _: state) {
-        auto [resp, err] = proc.execute(req);
-        if (err) {
-            state.SkipWithError(err.message());
-            break;
+    Processor proc;
+    const std::vector<Request> batch(
+        static_cast<size_t>(state.range(0)),
+        Request{
+            .url = server.base_url() + "/read",
+            .method = Method::GET,
+            .timeout = x::telem::SECOND,
         }
+    );
+    x::bench::Latency latency;
+    for (auto _: state) {
+        const auto start = std::chrono::steady_clock::now();
+        const auto results = proc.execute(batch);
+        latency.record(std::chrono::steady_clock::now() - start);
+        for (const auto &[resp, err]: results)
+            if (err) {
+                state.SkipWithError(err.message());
+                return;
+            }
     }
+    latency.report(state);
 }
 
-BENCHMARK(BM_InFlightWait)
-    ->Arg(1)
-    ->Arg(10)
-    ->Arg(100)
-    ->Iterations(3)
-    ->Repetitions(1)
-    ->MeasureProcessCPUTime()
-    ->UseRealTime()
-    ->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_ExecuteBatch)->Arg(1)->Arg(10)->UseRealTime();
 
-/// Overshoot is how late a request timeout fires when the server stays silent. It
-/// stays near zero when libcurl's own timers cap the poll wait.
+/// @brief how late a request timeout fires when the device stays silent, with the
+/// production poll timeout. P50, P99 and P100 are of the overshoot past the timeout.
 static void BM_TimeoutOvershoot(benchmark::State &state) {
     const auto timeout = 50 * x::telem::MILLISECOND;
     testutil::ServerConfig cfg;
-    cfg.routes = {slow_route(200 * x::telem::MILLISECOND)};
+    cfg.routes = {route("/slow", 200 * x::telem::MILLISECOND)};
     testutil::Server server(cfg);
     if (const auto err = server.start()) {
         state.SkipWithError(err.message());
         return;
     }
-    Processor proc(poll_timeout(state));
-    const auto req = make_request(server.base_url() + "/slow", timeout);
-    double overshoot_ms = 0;
+    Processor proc;
+    const std::vector<Request> batch{
+        Request{
+            .url = server.base_url() + "/slow",
+            .method = Method::GET,
+            .timeout = timeout,
+        },
+    };
+    x::bench::Latency overshoot;
     for (auto _: state) {
         const auto start = std::chrono::steady_clock::now();
-        auto [resp, err] = proc.execute(req);
-        const auto elapsed = std::chrono::duration<double, std::milli>(
-            std::chrono::steady_clock::now() - start
-        );
-        if (!err.matches(errors::UNREACHABLE_ERROR)) {
+        const auto results = proc.execute(batch);
+        const auto elapsed = std::chrono::steady_clock::now() - start;
+        if (!results[0].second.matches(errors::UNREACHABLE_ERROR)) {
             state.SkipWithError("expected a timeout");
             break;
         }
-        overshoot_ms += elapsed.count() - timeout.milliseconds();
+        overshoot.record(elapsed - timeout.chrono());
     }
-    state.counters["overshoot_ms"] = benchmark::Counter(
-        overshoot_ms,
-        benchmark::Counter::kAvgIterations
-    );
+    overshoot.report(state);
 }
 
 BENCHMARK(BM_TimeoutOvershoot)
-    ->Arg(1)
-    ->Arg(10)
-    ->Arg(100)
-    ->Iterations(20)
-    ->Repetitions(1)
+    ->Iterations(30)
     ->UseRealTime()
     ->Unit(benchmark::kMillisecond);
 }
