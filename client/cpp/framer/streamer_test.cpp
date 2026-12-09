@@ -126,6 +126,15 @@ TEST(StreamerTests, SetChannelsMissingKeyKeepsChannels) {
     ASSERT_NIL(streamer.close());
 }
 
+/// @brief it should return NOT_FOUND from open_streamer for a key that has no channel.
+TEST(StreamerTests, OpenMissingKey) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS_P(
+        client.telem.open_streamer(synnax::framer::StreamerConfig{{1000}}),
+        x::errors::NOT_FOUND
+    );
+}
+
 /// @brief it should read frames after setting the channels the streamer already has.
 TEST(StreamerTests, StreamSetSameChannels) {
     auto client = new_test_client();

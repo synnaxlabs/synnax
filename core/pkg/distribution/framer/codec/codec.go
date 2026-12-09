@@ -247,7 +247,8 @@ type ChannelResolver interface {
 
 // NewDynamic creates a new codec that can be dynamically updated by resolving channel
 // data types through the provided ChannelResolver. Codec.Update must be called before
-// the first call to Codec.Encode and Codec.Decode.
+// the first call to Codec.Encode, and Update or UpdateDecodeOnly before the first call
+// to Codec.Decode.
 func NewDynamic(channelResolver ChannelResolver, opts ...Option) *Codec {
 	c := newCodec(opts)
 	c.channelResolver = channelResolver
@@ -351,8 +352,8 @@ func (c *Codec) resolve(ctx context.Context, keys []channel.Key) (*state, error)
 	return newState(keys, dataTypes), nil
 }
 
-// Initialized returns true if the codec was initialized using NewStatic or Update
-// has been called at least once when using NewDynamic.
+// Initialized returns true if the codec was initialized using NewStatic, or if Update
+// or UpdateDecodeOnly has been called at least once when using NewDynamic.
 func (c *Codec) Initialized() bool {
 	return c.mu.seqNum > 0 || c.mu.updateAvailable.Load()
 }
