@@ -8,9 +8,15 @@
 #  included in the file licenses/APL.txt.
 
 import json
+import os
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
+import pytest
+from scripts_common import FakeGH
+
+import pull_unmergeable
 from pull_unmergeable import choose, reason, sweep
 
 REPO = "synnaxlabs/synnax"
@@ -164,3 +170,42 @@ class TestSweep:
         api = FakeAPI([entry(1, "AWAITING_CHECKS")], {})
         assert sweep(api.read, api.write, REPO, NOW) is None
         assert api.writes == []
+
+
+class TestMain:
+    """Tests the entry point, which reads with retries and writes once."""
+
+    def test_should_print_the_removal(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        api = FakeAPI([entry(1, "UNMERGEABLE", mergeable="CONFLICTING")], {})
+        retries: list[bool] = []
+
+        def gh(*args: str, retry: bool) -> str:
+            retries.append(retry)
+            return api.read(*args) if retry else api.write(*args)
+
+        monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+        monkeypatch.setattr(pull_unmergeable, "_gh", gh)
+        pull_unmergeable.main()
+        assert capsys.readouterr().out.startswith("Removed #10001")
+        assert retries == [True, False, False]
+
+    def test_should_print_nothing_without_a_removal(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        api = FakeAPI([], {})
+        monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+        monkeypatch.setattr(pull_unmergeable, "_gh", lambda *a, retry: api.read(*a))
+        pull_unmergeable.main()
+        assert capsys.readouterr().out == ""
+
+
+def test_gh_should_call_gh_api_without_retries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gh = FakeGH(tmp_path)
+    gh.serve("api graphql", {"ok": True})
+    monkeypatch.setenv("PATH", f"{gh.bin_dir}:{os.environ['PATH']}")
+    assert json.loads(pull_unmergeable._gh("graphql", retry=False)) == {"ok": True}
+    assert gh.calls() == [["api", "graphql"]]
