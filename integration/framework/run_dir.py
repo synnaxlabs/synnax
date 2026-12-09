@@ -16,6 +16,7 @@ Every conductor invocation creates a single run directory under
 - ``summary.json``    -> structured per-test outcomes
 - ``tests/<case>/``   -> per-test bundle (trace.zip, sliced server.log,
                          screenshots, exports)
+- ``tests/<case> (attempt <n>)/`` -> the bundle of a retry
 
 ``ExecutionClient`` creates each test's bundle and passes it to the test case as
 ``results_dir``.

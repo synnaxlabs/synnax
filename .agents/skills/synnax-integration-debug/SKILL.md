@@ -92,7 +92,9 @@ Fields:
 
 - `case` -> registry path like `console/pages/open_close`
 - `name` -> display name (a renamed test has the bundle `tests/<case> (<name>)/`)
-- `status` -> `PASSED`, `FLAKY`, `SKIPPED`, `FAILED`, `TIMEOUT`, `KILLED`
+- `status` -> `PASSED`, `FLAKY`, `SKIPPED`, `FAILED`, `TIMEOUT`, `KILLED`. A `FLAKY`
+  test failed, then passed on a retry. The retry has the bundle
+  `tests/<case> (attempt 2)/`, and `tests/<case>/` keeps the failed attempt.
 - `started_at` / `ended_at` -> ISO UTC; use these to correlate with external logs
 - `duration_s` -> wall-clock seconds
 - `error_message` -> populated when the test called `self.fail(msg)`
