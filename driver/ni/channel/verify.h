@@ -26,7 +26,7 @@
 
 namespace driver::ni::channel {
 /// @brief the channel config field that each DAQmx channel property sets.
-const std::unordered_map<std::string, std::string> CHANNEL_FIELDS = {
+inline const std::unordered_map<std::string, std::string> CHANNEL_FIELDS = {
     {"DAQmx_AI_Min", "range.lower"},
     {"DAQmx_AI_Max", "range.upper"},
     {"DAQmx_AO_Min", "range.lower"},
@@ -39,7 +39,7 @@ const std::unordered_map<std::string, std::string> CHANNEL_FIELDS = {
 };
 
 /// @brief the task config field that each DAQmx timing property sets.
-const std::unordered_map<std::string, std::string> TASK_FIELDS = {
+inline const std::unordered_map<std::string, std::string> TASK_FIELDS = {
     {"DAQmx_SampClk_Rate", "sample_rate"},
     {"DAQmx_SampClk_Src", "timing_source"},
 };
@@ -74,7 +74,7 @@ inline std::string format_number(const std::string &value) {
 
 /// @brief the config value of each DAQmx value that differs from its DAQmx name. A
 /// terminal configuration such as "RSE" has its DAQmx name.
-const std::unordered_map<std::string, std::string> CONFIG_VALUES = {
+inline const std::unordered_map<std::string, std::string> CONFIG_VALUES = {
     {"BuiltIn", "builtin"},
     {"ConstVal", "const_val"},
     {"Chan", "chan"},
