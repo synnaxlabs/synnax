@@ -34,7 +34,8 @@ func heapAlloc() int64 {
 // txn allocate, after a first run. MemStats counts the allocations of every goroutine,
 // and in a parallel run Ginkgo polls its server over HTTP every 500 ms. Those
 // allocations only add bytes, so the least of several short windows is the cost of
-// stage alone.
+// stage alone. Storage that grows across runs passes retained within a few runs, and
+// reset then drops it, so each window holds a new allocation.
 func bytesPerScope(txn *scope, stage func()) uint64 {
 	const (
 		windows = 10
