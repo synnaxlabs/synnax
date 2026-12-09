@@ -58,17 +58,8 @@ std::pair<Bus, x::errors::Error> Client::retrieve(
     x::filter::One,
     const RetrieveOptions &options
 ) const {
-    if (options.limit.has_value() || options.after.has_value())
-        return {Bus{}, errors::paged_one_error()};
-    auto [buses, err] = this->retrieve(where, options);
-    if (err) return {Bus{}, err};
-    if (const auto one_err = errors::check_one(
-            "CAN bus",
-            where.to_json(),
-            options.search_term,
-            buses.size()
-        ))
-        return {Bus{}, one_err};
-    return {std::move(buses[0]), x::errors::NIL};
+    return errors::retrieve_one("CAN bus", where, options, [&] {
+        return this->retrieve(where, options);
+    });
 }
 }
