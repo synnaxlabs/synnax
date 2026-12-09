@@ -72,6 +72,20 @@ TEST(AnalogReaderTest, SkewRecoversAfterFailedAcquiredQuery) {
     EXPECT_EQ(res.skew, 0);
 }
 
+/// @brief it should not report a skew while the query of the acquired samples fails.
+TEST(AnalogReaderTest, NoSkewDuringFailedAcquiredQueries) {
+    const auto api = std::make_shared<SkewAPI>();
+    api->totals = {10, std::nullopt, std::nullopt, std::nullopt};
+    daqmx::AnalogReader reader(std::make_shared<ni::daqmx::SugaredAPI>(api), nullptr);
+    std::vector<double> data(10);
+    ASSERT_NIL(reader.read(10, data).error);
+    for (int i = 0; i < 3; i++) {
+        const auto res = reader.read(10, data);
+        ASSERT_NIL(res.error);
+        EXPECT_EQ(res.skew, 0);
+    }
+}
+
 /// @brief it should read each part into the positions of its channels, in the
 /// channel layout of one DAQmx task.
 TEST(SplitReaderTest, MergesPartsIntoChannelLayout) {
