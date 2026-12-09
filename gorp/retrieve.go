@@ -402,7 +402,7 @@ func (f Filter[K, E]) read(
 		match, err = f.matchRaw(encoded, value)
 	}
 	if match && err == nil {
-		err = reader.decode(value, e)
+		err = reader.snap.Decode(value, e)
 	}
 	if match && err == nil {
 		match, err = f.matchEval(ctx, e, encoded, value)
