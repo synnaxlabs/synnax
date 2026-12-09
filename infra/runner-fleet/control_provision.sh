@@ -13,9 +13,9 @@
 # `control.sh start` then starts the runners.
 #
 # Each runner is a systemd service that takes one job, then exits. Before each start,
-# root gives it a fresh copy of the runner install, an empty home, and a one-time
-# registration from GitHub. Each runner runs as its own user with no sudo. So nothing a
-# job leaves, a file or a process, reaches another job.
+# root gives it a fresh slot folder, an empty home, and a one-time registration from
+# GitHub. The slot mounts the runner install read-only. Each runner runs as its own user
+# with no sudo. So nothing a job leaves, a file or a process, reaches another job.
 
 set -euxo pipefail
 
@@ -75,9 +75,10 @@ ExecStart=/usr/local/bin/control-imds.sh
 WantedBy=multi-user.target
 EOF
 
-# Keeps the root-owned runner install at the latest release, so a runner never spends
-# a job updating its own copy. It swaps the install under the lock that
-# control-prepare.sh copies it under.
+# Keeps the root-owned runner install at the latest release. Each release gets its own
+# folder, and /opt/actions-runner links to the newest. A slot mounts bin and externals
+# through the link when it starts, so an idle slot keeps the release it started with:
+# the update keeps the previous release and deletes only older ones.
 cat > /usr/local/bin/control-update.sh << 'EOF'
 #!/bin/bash
 set -euo pipefail
@@ -89,6 +90,7 @@ if [ "$(cat "$install/.control-version" 2> /dev/null)" = "$latest" ]; then
     exit 0
 fi
 new=$(mktemp -d /opt/actions-runner.XXXXXX)
+target=$install-$latest
 url=https://github.com/actions/runner/releases/download/v$latest
 # The slots mount these files, so root must own them, not the uid in the archive.
 curl -fsSL "$url/actions-runner-linux-x64-$latest.tar.gz" \
@@ -99,10 +101,21 @@ chmod 755 "$new"
 mkdir -p /var/lib/control-runner
 exec 9> /var/lib/control-runner/install.lock
 flock 9
-rm -rf "$install.old"
-if [ -d "$install" ]; then mv "$install" "$install.old"; fi
-mv "$new" "$install"
-rm -rf "$install.old"
+# A host from before the release folders has a plain folder here.
+if [ -d "$install" ] && [ ! -L "$install" ]; then
+    old=$install-$(cat "$install/.control-version" 2> /dev/null || echo old)
+    rm -rf "$old"
+    mv "$install" "$old"
+    ln -s "$old" "$install"
+fi
+previous=$(readlink -f "$install" 2> /dev/null || true)
+rm -rf "$target"
+mv "$new" "$target"
+ln -sfn "$target" "$install.new"
+mv -T "$install.new" "$install"
+for d in "$install"-*; do
+    case $d in "$target" | "$previous") ;; *) rm -rf "$d" ;; esac
+done
 EOF
 cat > /etc/systemd/system/control-update.service << 'EOF'
 [Unit]
@@ -120,9 +133,9 @@ Persistent=true
 WantedBy=timers.target
 EOF
 
-# Gives runner slot $1 a fresh install, an empty home, and a one-time registration in
-# the control-runners group. systemd runs it as root before each start. The GitHub App
-# in the synnax-control-runner/github-app secret mints the registration.
+# Gives runner slot $1 a fresh slot folder, an empty home, and a one-time registration
+# in the control-runners group. systemd runs it as root before each start. The GitHub
+# App in the synnax-control-runner/github-app secret mints the registration.
 cat > /usr/local/bin/control-prepare.sh << 'EOF'
 #!/bin/bash
 set -euo pipefail
@@ -215,7 +228,7 @@ install -d -o "$user" -g "$user" -m 700 "/home/$user"
 mkdir -p "$dir/bin" "$dir/externals"
 (
     flock 9
-    find /opt/actions-runner -mindepth 1 -maxdepth 1 ! -name bin ! -name externals \
+    find /opt/actions-runner/ -mindepth 1 -maxdepth 1 ! -name bin ! -name externals \
         -exec cp -a -t "$dir/" {} +
 ) 9> "$state/install.lock"
 echo PATH=/usr/local/bin:/usr/bin:/bin > "$dir/.env"
