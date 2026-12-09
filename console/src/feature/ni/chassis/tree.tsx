@@ -22,6 +22,7 @@ import { Tree } from "@/platform/tree";
 
 const useDeleteChassis = Tree.createUseDelete({
   type: "NI chassis",
+  icon: "Logo.NI",
   description: "Deleting a chassis also deletes the devices it holds.",
   useUpdate: useDelete,
   convertKey: String,

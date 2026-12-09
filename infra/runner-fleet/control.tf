@@ -23,9 +23,11 @@
 # Put it with `aws secretsmanager put-secret-value --secret-id
 # synnax-control-runner/github-app --secret-string file://app.json`.
 
+# Each of the control_runners slots runs checkout and setup, which use CPU: size the
+# host by vCPU, not by memory.
 variable "control_instance_type" {
   type    = string
-  default = "t3.large"
+  default = "c7a.2xlarge"
 }
 
 # Each runner runs one job at a time. An idle runner uses about 80 MiB. A merge group's
@@ -175,8 +177,11 @@ resource "aws_instance" "control" {
   vpc_security_group_ids = [aws_security_group.control.id]
   iam_instance_profile   = aws_iam_instance_profile.control.name
   user_data              = file("${path.module}/control_provision.sh")
-  credit_specification {
-    cpu_credits = "unlimited"
+  dynamic "credit_specification" {
+    for_each = startswith(var.control_instance_type, "t") ? [1] : []
+    content {
+      cpu_credits = "unlimited"
+    }
   }
   root_block_device {
     volume_type = "gp3"
