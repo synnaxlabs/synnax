@@ -907,7 +907,43 @@ TEST_F(RackConfigTest, RefuseNonPositiveOutboxSetting) {
     ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);
 }
 
-<<<<<<< /private/tmp/claude-501/s/589468953944/scratchpad/m3/ours
+/// @brief it should load the API key renewal settings from the config file.
+TEST_F(RackConfigTest, LoadKeyRenewalFromFile) {
+    const std::string config_path = DIR + "/renewal-config.json";
+    std::ofstream config_file(config_path);
+    config_file << R"({"api_key_renewal": {
+        "renew_lead": 0.5,
+        "renew_retry_base_interval": 3,
+        "renew_retry_max_interval": 30
+    }})";
+    config_file.close();
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    x::args::Parser config_args(
+        std::vector<
+            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
+    );
+    const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
+    ASSERT_EQ(cfg.key_renewal.renew_lead, 0.5);
+    ASSERT_EQ(cfg.key_renewal.retry_base_interval, 3 * x::telem::SECOND);
+    ASSERT_EQ(cfg.key_renewal.retry_max_interval, 30 * x::telem::SECOND);
+}
+
+/// @brief it should load the API key renewal settings from environment variables.
+TEST_F(RackConfigTest, LoadKeyRenewalFromEnvironmentVariables) {
+    x::env::set("SYNNAX_DRIVER_RENEW_LEAD", "0.5");
+    x::env::set("SYNNAX_DRIVER_RENEW_RETRY_BASE_INTERVAL", "3");
+    x::env::set("SYNNAX_DRIVER_RENEW_RETRY_MAX_INTERVAL", "30");
+    x::defer::defer unset_env([] {
+        x::env::unset("SYNNAX_DRIVER_RENEW_LEAD");
+        x::env::unset("SYNNAX_DRIVER_RENEW_RETRY_BASE_INTERVAL");
+        x::env::unset("SYNNAX_DRIVER_RENEW_RETRY_MAX_INTERVAL");
+    });
+    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    ASSERT_EQ(cfg.key_renewal.renew_lead, 0.5);
+    ASSERT_EQ(cfg.key_renewal.retry_base_interval, 3 * x::telem::SECOND);
+    ASSERT_EQ(cfg.key_renewal.retry_max_interval, 30 * x::telem::SECOND);
+}
+
 /// @brief it should keep the keepalive of the client by default.
 TEST_F(RackConfigTest, DefaultKeepalive) {
     const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
@@ -963,44 +999,6 @@ TEST_F(RackConfigTest, RefuseOutOfRangeKeepalive) {
         ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);
         x::env::unset(name);
     }
-||||||| /private/tmp/claude-501/s/589468953944/scratchpad/m3/base
-=======
-/// @brief it should load the API key renewal settings from the config file.
-TEST_F(RackConfigTest, LoadKeyRenewalFromFile) {
-    const std::string config_path = DIR + "/renewal-config.json";
-    std::ofstream config_file(config_path);
-    config_file << R"({"api_key_renewal": {
-        "renew_lead": 0.5,
-        "renew_retry_base_interval": 3,
-        "renew_retry_max_interval": 30
-    }})";
-    config_file.close();
-    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
-    x::args::Parser config_args(
-        std::vector<
-            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
-    );
-    const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
-    ASSERT_EQ(cfg.key_renewal.renew_lead, 0.5);
-    ASSERT_EQ(cfg.key_renewal.retry_base_interval, 3 * x::telem::SECOND);
-    ASSERT_EQ(cfg.key_renewal.retry_max_interval, 30 * x::telem::SECOND);
-}
-
-/// @brief it should load the API key renewal settings from environment variables.
-TEST_F(RackConfigTest, LoadKeyRenewalFromEnvironmentVariables) {
-    x::env::set("SYNNAX_DRIVER_RENEW_LEAD", "0.5");
-    x::env::set("SYNNAX_DRIVER_RENEW_RETRY_BASE_INTERVAL", "3");
-    x::env::set("SYNNAX_DRIVER_RENEW_RETRY_MAX_INTERVAL", "30");
-    x::defer::defer unset_env([] {
-        x::env::unset("SYNNAX_DRIVER_RENEW_LEAD");
-        x::env::unset("SYNNAX_DRIVER_RENEW_RETRY_BASE_INTERVAL");
-        x::env::unset("SYNNAX_DRIVER_RENEW_RETRY_MAX_INTERVAL");
-    });
-    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
-    ASSERT_EQ(cfg.key_renewal.renew_lead, 0.5);
-    ASSERT_EQ(cfg.key_renewal.retry_base_interval, 3 * x::telem::SECOND);
-    ASSERT_EQ(cfg.key_renewal.retry_max_interval, 30 * x::telem::SECOND);
->>>>>>> /private/tmp/claude-501/s/589468953944/scratchpad/m3/theirs
 }
 
 /// @brief it should load the secrets folder from the config file as an absolute path.
