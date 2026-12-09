@@ -500,7 +500,7 @@ class TestAPIKeys:
 
         def race(ctx: Context, _next: Next) -> Context:
             res = _next(ctx)
-            if ctx.target.endswith("/auth/api-key/rotate"):
+            if "/auth/api-key/rotate" in ctx.target:
                 racer.rotate()
             return res
 

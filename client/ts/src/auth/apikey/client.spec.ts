@@ -217,7 +217,7 @@ describe("apiKey", () => {
         const { host, port } = testClientParams();
         const transport = new Transport({
           url: new url.URL({ host, port: Number(port) }),
-          secure: false,
+          insecure: true,
         });
         const client = new auth.Client(transport.unary, { apiKey: token });
         transport.use(client.middleware());
