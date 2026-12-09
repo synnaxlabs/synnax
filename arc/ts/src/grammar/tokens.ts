@@ -105,12 +105,12 @@ export const tokens = {
     ],
   },
   stage: {
-    dark: "#BB55F0",
+    dark: "#9E49F3",
     light: "#7C3AED",
     scopes: ["support.function.builtin.stage.arc", "entity.name.type.stage.arc"],
   },
   sequence: {
-    dark: "#BB55F0",
+    dark: "#9E49F3",
     light: "#7C3AED",
     scopes: ["entity.name.type.sequence.arc"],
   },
