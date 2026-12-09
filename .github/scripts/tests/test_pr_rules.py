@@ -135,6 +135,13 @@ class TestPerformance:
         )
         assert performance_problem(body) is not None
 
+    def test_skips_the_greptile_review(self) -> None:
+        body = (
+            "## Performance\n\n<!-- greptile_comment -->\n<h3>Summary</h3>\nText\n"
+            "<!-- /greptile_comment -->\n"
+        )
+        assert performance_problem(body) is not None
+
     def test_reads_a_section_after_the_sedosaur_review(self) -> None:
         body = (
             "## Description\n\nx\n\n<!-- sedosaur_comment -->\n<h2>Score</h2>\n"
@@ -162,12 +169,12 @@ class TestStackDeadline:
     """Tests the time until which a pull request in no stack is read again."""
 
     def test_counts_from_the_open(self) -> None:
-        deadline = stack_deadline(pull(), window=180, since="")
+        deadline = stack_deadline(pull(), window=180, base_changes=[])
         assert deadline == datetime.fromisoformat(OLD).timestamp() + 180
 
     def test_counts_from_a_later_base_change(self) -> None:
         later = "2026-02-01T00:00:00Z"
-        deadline = stack_deadline(pull(), window=180, since=later)
+        deadline = stack_deadline(pull(), window=180, base_changes=[OLD, later])
         assert deadline == datetime.fromisoformat(later).timestamp() + 180
 
 
@@ -175,12 +182,18 @@ class TestMain:
     """Tests the reads and the exit status of the command."""
 
     def run(
-        self, monkeypatch: pytest.MonkeyPatch, reads: list[dict[str, Any]], *argv: str
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        reads: list[dict[str, Any]],
+        *argv: str,
+        base_changes: str = "",
     ) -> None:
         def gh(*args: str) -> str:
             path = args[-3] if "--jq" in args else args[-1]
             if path.endswith("/files"):
                 return "core/a.go\n"
+            if path.endswith("/timeline"):
+                return base_changes
             if "head=" in path:
                 return "3\n"
             return json.dumps(reads.pop(0) if len(reads) > 1 else reads[0])
@@ -220,7 +233,8 @@ class TestMain:
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
         linked = pull(base="sy-1-parent", stack={"id": 1})
-        self.run(monkeypatch, [pull(base="sy-1-parent"), linked], "180", now())
+        reads = [pull(base="sy-1-parent"), linked]
+        self.run(monkeypatch, reads, "180", base_changes=f"{OLD}\n{now()}\n")
         assert "#12 follows" in capsys.readouterr().out
 
     def test_does_not_wait_past_the_window(

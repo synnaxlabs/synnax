@@ -111,6 +111,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      issues: read
       pull-requests: read
     timeout-minutes: 10
     steps:
@@ -125,10 +126,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-          SINCE:
-            ${{ github.event.changes.base && github.event.pull_request.updated_at || ''
-            }}
-        run: python3 .github/scripts/pr_rules.py "$PR" 180 "$SINCE"
+        run: python3 .github/scripts/pr_rules.py "$PR" 180
 
   sedosaur:
     name: Relay review request

@@ -9,15 +9,15 @@
 
 """Checks the shape of a pull request and fails with one line for each broken rule.
 
-    python3 pr_rules.py <pr_number> [stack_window_seconds] [base_changed_at]
+    python3 pr_rules.py <pr_number> [stack_window_seconds]
 
 A pull request whose base is not main or a release branch is in a native GitHub
 stack. It has one tier label, and review/human when it changes a schema. Its body has
 a ## Performance section with text. The script reads the pull request through the API
 and never changes it. `gh stack link` often comes just after the pull request opens or
 gets a new base, and starts no run of this check. So a pull request in no stack is read
-again until stack_window_seconds pass after it opened or after base_changed_at, an ISO
-8601 time. Every run waits, since a later event cancels the run of the first one.
+again until stack_window_seconds pass after it opened or last got a new base, whatever
+event started the run, since a later event cancels the run of the first one.
 Environment: GH_TOKEN, GITHUB_REPOSITORY.
 """
 
@@ -35,9 +35,9 @@ from classify import BOT, HUMAN
 TIERS = {BOT, HUMAN}
 STACK_POLL_SECONDS = 15
 PERFORMANCE = "## Performance"
-# Review - Sedosaur writes its review between these markers (review/render.py).
-SEDOSAUR_BLOCK = re.compile(
-    r"<!-- sedosaur_comment -->.*?<!-- /sedosaur_comment -->", re.DOTALL
+# Reviewers write these blocks into the body (review/render.py, Greptile).
+REVIEWS = re.compile(
+    r"<!-- (greptile|sedosaur)_comment -->.*?<!-- /\1_comment -->", re.DOTALL
 )
 HEADING = re.compile(r"^#{1,2}\s")
 COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -83,7 +83,7 @@ def tier_problem(labels: list[str], *, files: list[str]) -> str | None:
 
 def performance_text(body: str) -> str:
     """Returns the text of the ## Performance section without HTML comments."""
-    body = SEDOSAUR_BLOCK.sub("", body)
+    body = REVIEWS.sub("", body)
     lines = body.splitlines()
     headings = [line.rstrip() for line in lines]
     if PERFORMANCE not in headings:
@@ -138,19 +138,33 @@ def find_parent(repo: str, pull: dict[str, Any]) -> int | None:
     return int(numbers[0]) if numbers else None
 
 
-def stack_deadline(pull: dict[str, Any], *, window: float, since: str) -> float:
+def stack_deadline(
+    pull: dict[str, Any], *, window: float, base_changes: list[str]
+) -> float:
     """Returns the Unix time until which a pull request in no stack is read again."""
-    times = [pull["created_at"], *([since] if since else [])]
+    times = [pull["created_at"], *base_changes]
     return max(datetime.fromisoformat(t).timestamp() for t in times) + window
+
+
+def read_base_changes(repo: str, number: int) -> list[str]:
+    return gh(
+        "api",
+        "--paginate",
+        f"repos/{repo}/issues/{number}/timeline",
+        "--jq",
+        '.[] | select(.event == "base_ref_changed") | .created_at',
+    ).split()
 
 
 def main() -> None:
     number = int(sys.argv[1])
     window = float(sys.argv[2]) if len(sys.argv) > 2 else 0
-    since = sys.argv[3] if len(sys.argv) > 3 else ""
     repo = os.environ["GITHUB_REPOSITORY"]
     pull = read_pull(repo, number)
-    deadline = stack_deadline(pull, window=window, since=since)
+    deadline = 0.0
+    if stack_problem(pull, parent=None):
+        changes = read_base_changes(repo, number)
+        deadline = stack_deadline(pull, window=window, base_changes=changes)
     while stack_problem(pull, parent=None) and time.time() < deadline:
         time.sleep(STACK_POLL_SECONDS)
         pull = read_pull(repo, number)
