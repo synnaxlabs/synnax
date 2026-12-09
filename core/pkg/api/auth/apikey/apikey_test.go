@@ -230,7 +230,7 @@ var _ = Describe("API keys", func() {
 						MatchError(idempotency.ErrInProgress),
 					)))
 				}
-				MustSucceed(authSvc.LogIn(ctx, keyProof(first.Token)))
+				MustSucceed2(authSvc.LogIn(ctx, keyProof(first.Token)))
 			})
 
 			It("Should not store the token as plain text", func(ctx SpecContext) {

@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -122,9 +123,9 @@ func (i IdempotencyIndex[K]) ClearData(ctx context.Context, tx Tx, keys ...K) er
 	if len(keys) == 0 {
 		return nil
 	}
-	formatted := make(map[string]struct{}, len(keys))
+	formatted := make(set.Set[string], len(keys))
 	for _, k := range keys {
-		formatted[key.Format(k)] = struct{}{}
+		formatted.Add(key.Format(k))
 	}
 	it, err := tx.OpenIterator(
 		kv.IterPrefix([]byte(key.IdempotencyPrefix + i.typeName + "\x00")),
@@ -136,7 +137,7 @@ func (i IdempotencyIndex[K]) ClearData(ctx context.Context, tx Tx, keys ...K) er
 		key    []byte
 		record storedIdempotencyRecord
 	}
-	var clear []cleared
+	var toClear []cleared
 	for it.First(); it.Valid(); it.Next() {
 		var stored storedIdempotencyRecord
 		if err = msgpack.Unmarshal(it.Value(), &stored); err != nil {
@@ -146,9 +147,9 @@ func (i IdempotencyIndex[K]) ClearData(ctx context.Context, tx Tx, keys ...K) er
 			continue
 		}
 		for _, k := range stored.Keys {
-			if _, ok := formatted[k]; ok {
+			if formatted.Contains(k) {
 				stored.Data = nil
-				clear = append(clear, cleared{
+				toClear = append(toClear, cleared{
 					key:    append([]byte(nil), it.Key()...),
 					record: stored,
 				})
@@ -159,7 +160,7 @@ func (i IdempotencyIndex[K]) ClearData(ctx context.Context, tx Tx, keys ...K) er
 	if err = errors.Combine(it.Error(), it.Close()); err != nil {
 		return err
 	}
-	for _, c := range clear {
+	for _, c := range toClear {
 		b, err := msgpack.Marshal(c.record)
 		if err != nil {
 			return err
