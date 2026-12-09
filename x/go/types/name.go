@@ -49,7 +49,7 @@ var customTypeNameType = reflect.TypeFor[CustomTypeName]()
 // zero value of typ, never from a nil pointer.
 func elemName(typ reflect.Type) string {
 	if typ.Implements(customTypeNameType) {
-		ct, ok := reflect.Zero(typ).Interface().(CustomTypeName)
+		ct, ok := reflect.TypeAssert[CustomTypeName](reflect.Zero(typ))
 		if ok {
 			return ct.CustomTypeName()
 		}

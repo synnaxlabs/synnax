@@ -18,7 +18,9 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	. "github.com/synnaxlabs/gorp/testutil"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -291,6 +293,79 @@ var _ = Describe("Pointer entries", func() {
 				Exists(ctx, db)).To(BeFalse())
 		})
 	})
+
+	DescribeTable(
+		"Should read the links before an update and a delete of a pointer entry",
+		func(ctx SpecContext, loaded bool) {
+			kvs := DeferClose(memkv.New())
+			pre := gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec))
+			Expect(gorp.NewCreate[uint32, refRack]().
+				Entries(&[]refRack{{Key: 1}, {Key: 2}}).
+				Exec(ctx, pre)).To(Succeed())
+			Expect(gorp.NewCreate[string, refDevice]().
+				Entry(&refDevice{Key: "d", Rack: 1}).
+				Exec(ctx, pre)).To(Succeed())
+			store := kvs
+			if !loaded {
+				store = &failOnceDB{DB: kvs, err: errors.New("populate failed")}
+			}
+			db := gorp.Wrap(store, gorp.WithCodec(msgpack.Codec))
+			StartRun(db.Run)
+			rack := gorp.NewKeyReference(
+				gorp.KeyReferenceConfig[string, *refDevice, uint32]{
+					Name:     "rack",
+					Table:    "rack",
+					OnDelete: gorp.Restrict,
+					Kind:     gorp.Place,
+					Targets:  func(d **refDevice) []uint32 { return []uint32{(*d).Rack} },
+				},
+			)
+			devices := MustOpen(
+				gorp.OpenTable(ctx, gorp.TableConfig[string, *refDevice]{
+					DB:         db,
+					Name:       "device",
+					References: []gorp.Reference[string, *refDevice]{rack},
+				}),
+			)
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, refRack]{
+				DB:   db,
+				Name: "rack",
+			}))
+			if loaded {
+				Expect(rack.Get(ctx, nil, 1)).To(ConsistOf("d"))
+			} else {
+				Expect(
+					rack.Get(ctx, nil, 1),
+				).Error().
+					To(MatchError(gorp.ErrIndexInvalid))
+			}
+			update := db.OpenTx()
+			Expect(devices.NewUpdate().
+				Where(gorp.MatchKeys[string, *refDevice]("d")).
+				Change(func(_ gorp.Context, d *refDevice) *refDevice {
+					d.Rack = 2
+					return d
+				}).
+				Exec(ctx, update)).To(Succeed())
+			Expect(gorp.ChangesOf(update)).To(HaveExactElements(SatisfyAll(
+				HaveField("Added", []gorp.Link{rackLink(2)}),
+				HaveField("Removed", []gorp.Link{rackLink(1)}),
+			)))
+			Expect(update.Close()).To(Succeed())
+			del := DeferClose(db.OpenTx())
+			Expect(devices.NewDelete().
+				Where(gorp.MatchKeys[string, *refDevice]("d")).
+				Exec(ctx, del)).To(Succeed())
+			Expect(gorp.ChangesOf(del)).To(HaveExactElements(gorp.Change{
+				Record:  gorp.NewTarget("device", "d"),
+				Kind:    gorp.ChangeDelete,
+				Removed: []gorp.Link{rackLink(1)},
+				Links:   []gorp.Link{rackLink(1)},
+			}))
+		},
+		Entry("when the index has loaded", true),
+		Entry("when the index has not loaded", false),
+	)
 
 	Describe("Orc codec", func() {
 		It("Should write and read pointer entries", func(ctx SpecContext) {

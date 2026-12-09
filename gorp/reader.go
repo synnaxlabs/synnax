@@ -31,6 +31,8 @@ type Reader[K Key, E Entry[K]] struct {
 	// keyCodec encodes K to prefixed pebble keys and decodes the reverse.
 	keyCodec key.Codec[K]
 	snap     Snapshot
+	// pointer is true when E is a pointer type.
+	pointer bool
 }
 
 // WrapReader wraps the given Snapshot to provide a strongly typed Reader.
@@ -44,7 +46,11 @@ func wrapReader[K Key, E Entry[K]](snap Snapshot, prefix []byte) Reader[K, E] {
 	if prefix == nil {
 		prefix = key.Prefix[E]()
 	}
-	return Reader[K, E]{snap: snap, keyCodec: key.NewCodec[K](prefix)}
+	return Reader[K, E]{
+		snap:     snap,
+		keyCodec: key.NewCodec[K](prefix),
+		pointer:  isPointer[E](),
+	}
 }
 
 // Get retrieves a single entry from the database. If the entry does not exist,
@@ -67,10 +73,18 @@ func (r *Reader[K, E]) get(
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := decode(r.snap, b, entry); err != nil {
+	if err := r.decode(b, entry); err != nil {
 		return nil, nil, errors.Combine(err, closer.Close())
 	}
 	return b, closer, nil
+}
+
+// decode decodes data into e. It is decode, with the form of E read once per Reader.
+func (r *Reader[K, E]) decode(data []byte, e *E) error {
+	if r.pointer {
+		return decodePointer(r.snap, data, e)
+	}
+	return r.snap.Decode(data, e)
 }
 
 func (r *Reader[K, E]) has(key K) (bool, error) {
@@ -118,7 +132,7 @@ func (r Reader[K, E]) OpenIterator(opts IterOptions) (iter *Iterator[E], err err
 	if err != nil {
 		return nil, err
 	}
-	return &Iterator[E]{Iterator: base, decoder: r.snap}, nil
+	return &Iterator[E]{Iterator: base, decoder: r.snap, pointer: r.pointer}, nil
 }
 
 // OpenNexter opens a new Nexter that can be used to iterate over the entries in the
@@ -155,6 +169,8 @@ type Iterator[E any] struct {
 	value *E
 	// decoder decodes the raw bytes of the iterator into E.
 	decoder encoding.Decoder
+	// pointer is true when E is a pointer type.
+	pointer bool
 }
 
 // Value returns the decoded value from the iterator. Iterator.Valid must be true for
@@ -166,7 +182,13 @@ func (k *Iterator[E]) Value() (entry *E) {
 	}
 	var zero E
 	*k.value = zero
-	if err := decode(k.decoder, k.Iterator.Value(), k.value); err != nil {
+	var err error
+	if k.pointer {
+		err = decodePointer(k.decoder, k.Iterator.Value(), k.value)
+	} else {
+		err = k.decoder.Decode(k.Iterator.Value(), k.value)
+	}
+	if err != nil {
 		k.err = err
 		return nil
 	}

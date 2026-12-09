@@ -165,12 +165,16 @@ func isNil[E any](e E) bool {
 }
 
 // decode decodes data into e. For a pointer E, it decodes into a new value and points e
-// at it, so the result of an earlier decode does not change. D is a type argument, not
-// an encoding.Decoder, so that a call converts no interface.
-func decode[D encoding.Decoder, E any](d D, data []byte, e *E) error {
+// at it, so the result of an earlier decode does not change.
+func decode[E any](d encoding.Decoder, data []byte, e *E) error {
 	if !isPointer[E]() {
 		return d.Decode(data, e)
 	}
+	return decodePointer(d, data, e)
+}
+
+// decodePointer is decode for a pointer E.
+func decodePointer[E any](d encoding.Decoder, data []byte, e *E) error {
 	v := reflect.New(reflect.TypeFor[E]().Elem())
 	if err := d.Decode(data, v.Interface()); err != nil {
 		return err
