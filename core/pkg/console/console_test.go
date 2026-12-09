@@ -17,6 +17,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing/fstest"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
@@ -141,10 +142,14 @@ var _ = Describe("Console", func() {
 		Describe("BindTo", func() {
 			It("Should serve the Console from a Fiber app", func() {
 				fiberApp := fiber.New()
+				DeferCleanup(func() { Expect(fiberApp.Shutdown()).To(Succeed()) })
 				cons.BindTo(fiberApp)
-				res := MustSucceed(fiberApp.Test(httptest.NewRequest(
-					http.MethodGet, "/assets/index-abc123.js", nil,
-				)))
+				// The default timeout of 1 s is too short for a race build on a loaded
+				// runner.
+				res := MustSucceed(fiberApp.Test(
+					httptest.NewRequest(http.MethodGet, "/assets/index-abc123.js", nil),
+					fiber.TestConfig{Timeout: 10 * time.Second, FailOnTimeout: true},
+				))
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
 				Expect(string(MustSucceed(io.ReadAll(res.Body)))).To(Equal(entryScript))
 				Expect(res.Header.Get("X-Content-Type-Options")).To(Equal("nosniff"))
