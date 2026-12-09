@@ -41,9 +41,11 @@ if args[:2] == ["event", "subscription"]:
     if command == "list":
         print(json.dumps(state["subs"]))
     elif command == "create":
+        url = args[args.index("--resource") + 1]
         if state.get("refuse"):
             sys.exit(state["refuse"])
-        url = args[args.index("--resource") + 1]
+        if url in state.get("refuse_urls", []):
+            sys.exit(f"no pull request at {url}")
         events = args[args.index("--event") + 1].split(",")
         state["next"] = state.get("next", 0) + 1
         id = f"sub_new{state['next']}"
@@ -52,6 +54,8 @@ if args[:2] == ["event", "subscription"]:
         state_path.write_text(json.dumps(state))
         print(id)
     elif command == "delete":
+        if state.get("fail_delete"):
+            sys.exit("connection reset")
         state["subs"] = [s for s in state["subs"] if s["id"] != args[3]]
         state_path.write_text(json.dumps(state))
 elif args[:2] == ["event", "listen"]:
@@ -244,22 +248,35 @@ class TestSupervisor:
         assert sup.listeners[1].proc is not old
         assert gh.subs() == [sub(1, "sub_old")]
 
-    def test_a_refusal_falls_back_to_the_3_minute_poll_and_says_so_once(
+    def test_a_refusal_reads_the_prs_every_3_minutes_and_says_so_once(
         self, gh: FakeGitHub, setup: tuple[Supervisor, Reader, Clock, Path]
     ) -> None:
         sup, reader, clock, root = setup
         gh.state({"subs": [], "refuse": "event subscriptions are a preview"})
-        Fleet("s1", root=root).add_prs([1])
+        Fleet("s1", root=root).add_prs([1, 2, 3])
         sup.step(0)
-        assert sup.next_poll == clock.now + pr_watch.FALLBACK_POLL
+        assert len(gh.calls("create")) == 2
         clock.now += pr_watch.FALLBACK_POLL
         sup.step(0)
-        assert len(reader.reads) == 2
+        assert reader.reads[-1] == ([1, 2, 3], 0)
         [note] = lines(root, "s1")
         assert note["type"] == "watch_mode"
-        assert "polling every 3 minutes" in note["detail"]
+        assert "no event subscription for #1, #2, #3" in note["detail"]
         assert "preview" in note["detail"]
-        assert len(gh.calls("create")) == 1
+
+    def test_a_refused_pr_waits_twice_as_long_each_time_up_to_an_hour(
+        self, gh: FakeGitHub, setup: tuple[Supervisor, Reader, Clock, Path]
+    ) -> None:
+        sup, _, clock, root = setup
+        gh.state({"subs": [], "refuse": "limit reached"})
+        Fleet("s1", root=root).add_prs([1])
+        waits = []
+        for _ in range(8):
+            sup.reconcile()
+            waits.append(sup.failed[1].delay)
+            clock.now = sup.failed[1].retry_at
+        assert waits == [60, 120, 240, 480, 960, 1920, 3600, 3600]
+        assert len(gh.calls("create")) == 8
 
     def test_subscriptions_are_tried_again_and_the_return_is_noted(
         self, gh: FakeGitHub, setup: tuple[Supervisor, Reader, Clock, Path]
@@ -269,11 +286,124 @@ class TestSupervisor:
         Fleet("s1", root=root).add_prs([1])
         sup.reconcile()
         gh.state({"subs": []})
-        clock.now += pr_watch.RETRY
+        clock.now += pr_watch.RECONCILE
         sup.reconcile()
         assert 1 in sup.listeners
-        assert sup.refused is None
+        assert sup.fallback is None
         assert lines(root, "s1")[-1]["detail"].startswith("events on")
+
+    def test_one_pr_that_cannot_subscribe_skips_only_itself(
+        self, gh: FakeGitHub, setup: tuple[Supervisor, Reader, Clock, Path]
+    ) -> None:
+        sup, reader, clock, root = setup
+        gh.state({"subs": [], "refuse_urls": [f"{URL}1"]})
+        Fleet("s1", root=root).add_prs([1, 2, 3])
+        sup.step(0)
+        assert sorted(sup.listeners) == [2, 3]
+        clock.now += pr_watch.FALLBACK_POLL
+        sup.step(0)
+        assert ([1], 0) in reader.reads
+        [note] = lines(root, "s1")
+        assert "no event subscription for #1 (no pull request at" in note["detail"]
+
+    def test_a_failed_delete_leaves_the_subscription_to_expire(
+        self,
+        gh: FakeGitHub,
+        setup: tuple[Supervisor, Reader, Clock, Path],
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        sup, _, _, root = setup
+        gh.state({"subs": [sub(1, "sub_old")], "fail_delete": True})
+        fleet = Fleet("s1", root=root)
+        fleet.add_prs([1])
+        sup.reconcile()
+        fleet.remove_prs([1])
+        sup.reconcile()
+        assert sup.listeners == {}
+        assert "could not delete subscription sub_old" in capsys.readouterr().err
+
+    def test_a_running_listener_is_renewed_before_its_subscription_expires(
+        self, gh: FakeGitHub, setup: tuple[Supervisor, Reader, Clock, Path]
+    ) -> None:
+        sup, _, clock, root = setup
+        Fleet("s1", root=root).add_prs([1])
+        sup.reconcile()
+        old = sup.listeners[1]
+        clock.now = old.expires - pr_watch.RENEW + 1
+        sup.reconcile()
+        assert old.proc.poll() is not None
+        assert sup.listeners[1].sub == "sub_new2"
+        assert [s["id"] for s in gh.subs()] == ["sub_new2"]
+
+    def test_a_merged_pr_loses_its_listener_and_subscription(
+        self, gh: FakeGitHub, setup: tuple[Supervisor, Reader, Clock, Path]
+    ) -> None:
+        sup, reader, _, root = setup
+        gh.state({"subs": [sub(1, "sub_old")]})
+        Fleet("s1", root=root).add_prs([1])
+        sup.step(0)
+        reader.summary = {**open_pr(), "merged": True, "state": "merged"}
+        sup.watcher.poll()
+        sup.reconcile()
+        assert sup.listeners == {}
+        assert gh.subs() == []
+
+    def test_a_failed_event_read_is_tried_again(
+        self, gh: FakeGitHub, setup: tuple[Supervisor, Reader, Clock, Path]
+    ) -> None:
+        sup, reader, clock, root = setup
+        Fleet("s1", root=root).add_prs([1])
+        sup.step(0)
+        reader.summary = {**open_pr(), "conflicts": True, "stale": True}
+        sup.pending.add(1)
+        sup.step(0)
+        assert sup.retry == {1}
+        reader.summary = {**open_pr(), "conflicts": True}
+        clock.now += pr_watch.RECONCILE
+        sup.step(0)
+        assert sup.retry == set()
+        assert [e["type"] for e in lines(root, "s1")] == ["conflict"]
+
+    def test_a_failed_full_poll_runs_again_soon(
+        self, gh: FakeGitHub, setup: tuple[Supervisor, Reader, Clock, Path]
+    ) -> None:
+        sup, _, clock, root = setup
+        Fleet("s1", root=root).add_prs([1])
+
+        def down(_: list[int], __: float) -> list[dict[str, Any]]:
+            raise pr_board.Transient("HTTP 502")
+
+        sup.watcher.read = down
+        sup.step(0)
+        assert sup.next_poll == clock.now + pr_watch.RECONCILE
+
+    def test_a_pr_on_its_way_to_the_queue_is_read_every_3_minutes(
+        self, gh: FakeGitHub, setup: tuple[Supervisor, Reader, Clock, Path]
+    ) -> None:
+        sup, reader, clock, root = setup
+        Fleet("s1", root=root).add_prs([1, 2])
+        reader.summary = {**open_pr(), "queued": True}
+        sup.step(0)
+        reader.reads.clear()
+        clock.now += pr_watch.FALLBACK_POLL
+        sup.step(0)
+        assert ([1, 2], 0) in reader.reads
+
+    def test_a_second_supervisor_exits(
+        self,
+        gh: FakeGitHub,
+        setup: tuple[Supervisor, Reader, Clock, Path],
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        import fcntl
+
+        sup, reader, _, root = setup
+        Fleet("s1", root=root).add_prs([1])
+        with (root / "supervisor.lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            sup.run()
+        assert reader.reads == []
+        assert "another watcher runs" in capsys.readouterr().err
 
     def test_with_events_the_full_poll_runs_every_15_minutes(
         self, gh: FakeGitHub, setup: tuple[Supervisor, Reader, Clock, Path]

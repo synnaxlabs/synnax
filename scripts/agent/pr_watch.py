@@ -18,15 +18,18 @@ It reads the PRs of `fleet/*.json`, reads their state with pr_board.py, and appe
 one JSON line per change to `events/<fleet>.jsonl`, all in SYNNAX_AGENT_CACHE (default
 ~/.cache/synnax-agent). The changes are a new review or requested change, new review
 threads, a new Sedosaur score of the head, a CI failure, a conflict, a dequeue, a PR
-that became ready, a merge, and a close. A PR seen the first time gives no event, and a
-PR that merged or closed is not read again.
+that became ready, a merge, a close, and a reopen. A PR seen the first time, or the
+first time after it left the fleet, gives no event. A merged PR is not read again; a
+closed one only by the full poll.
 
 GitHub events drive it: one `gh event listen --follow` per watched PR, on a
 subscription it reuses or makes, renews before the 24 hour expiry, and deletes when the
-PR leaves every fleet. Each event, and each attach of a listener, reads that PR again,
-past the cache. A full poll every 15 minutes catches the queue (which sends no event)
-and events lost in a reconnect. When GitHub refuses subscriptions, it polls every 3
-minutes instead, and says so in each events file with a `watch_mode` line.
+PR leaves every fleet or closes. Each event, and each attach of a listener, reads that
+PR again, past the cache; a read that fails is tried again a minute later. A full poll
+every 15 minutes catches events lost in a reconnect. Every 3 minutes it reads the PRs
+in or on their way to the merge queue, which sends no event, and each PR with no
+subscription (the account limit, the preview off, a bad number). A `watch_mode` line in
+each events file says when a PR loses its subscription and when all have one again.
 
 launchd keeps it running. --once polls one time and exits. `install` writes the
 launchd agent from `com.synnaxlabs.pr-watch.plist` and loads it; --dry-run prints the
@@ -70,7 +73,7 @@ FALLBACK_POLL = 180.0
 RECONCILE = 60.0
 # A subscription that expires within RENEW seconds is replaced.
 RENEW = 3600.0
-# After a refusal, subscriptions are tried again after RETRY seconds.
+# A PR whose subscription failed is tried again after at most RETRY seconds.
 RETRY = 3600.0
 LIFETIME = 24 * 3600.0
 LABEL = "com.synnaxlabs.pr-watch"
@@ -88,6 +91,8 @@ def events(old: dict[str, Any], new: dict[str, Any]) -> list[tuple[str, str]]:
         return [("merged", "merged")]
     if new["state"] == "closed" and old["state"] != "closed":
         return [("closed", "closed without a merge")]
+    if old["state"] == "closed" and new["state"] == "open":
+        out.append(("reopened", "reopened"))
     if old["queued"] and not new["queued"]:
         out.append(("dequeued", "left the merge queue without a merge"))
     if new["conflicts"] and not old["conflicts"]:
@@ -97,7 +102,8 @@ def events(old: dict[str, Any], new: dict[str, Any]) -> list[tuple[str, str]]:
         names = ", ".join(ci["failed"][:5]) or "OK"
         out.append(("ci_failed", f"CI failed: {names}"))
     sed, was = new["sedosaur"], old["sedosaur"]
-    if sed["on_head"] and (sed["score"], sed["sha"]) != (was["score"], was["sha"]):
+    scored = sed["on_head"] and sed["score"] is not None
+    if scored and (sed["score"], sed["sha"]) != (was["score"], was["sha"]):
         out.append(("score", f"Sedosaur {sed['score']}/5 on {sed['sha'][:7]}"))
     approved = set(new["approvals"]) - set(old["approvals"])
     out += [("review", f"{login} approved") for login in sorted(approved)]
@@ -107,6 +113,20 @@ def events(old: dict[str, Any], new: dict[str, Any]) -> list[tuple[str, str]]:
         out.append(("threads", f"{new['threads']} open review threads"))
     if new["ready"] and not old["ready"]:
         out.append(("ready", "ready: " + _ready(new)))
+    return out
+
+
+def _reads(seen: dict[str, Any], prs: list[int], only: set[int] | None) -> list[int]:
+    """The PRs of a fleet that a poll reads: never a merged one, and a closed one only
+    in a full poll, which sees a reopen."""
+    out = []
+    for n in prs:
+        state = seen.get(str(n), {}).get("state")
+        if state == "merged":
+            continue
+        if only is not None and (n not in only or state == "closed"):
+            continue
+        out.append(n)
     return out
 
 
@@ -132,6 +152,8 @@ class Watcher:
         self.clock = clock
         self.sleep = sleep
         self.read = read or self._board
+        # The PRs the last poll asked for and got no fresh summary of.
+        self.unread: set[int] = set()
 
     def _board(self, numbers: list[int], max_age: float) -> list[dict[str, Any]]:
         cache = Cache(self.root, clock=self.clock)
@@ -141,28 +163,49 @@ class Watcher:
         )
 
     def _watched(self) -> list[tuple[str, dict[str, Any], list[int]]]:
+        """Each fleet with its saved summaries, pruned to the PRs it still holds,
+        so a PR that leaves and comes back is seen the first time again."""
         watched = []
         for fleet in fleets(self.root):
             seen = self._seen(fleet["name"])
-            live = [
-                n for n in fleet["prs"] if seen.get(str(n), {}).get("state") not in DONE
-            ]
-            watched.append((fleet["name"], seen, live))
+            prs = fleet["prs"]
+            seen = {k: v for k, v in seen.items() if int(k) in prs}
+            watched.append((fleet["name"], seen, prs))
         return watched
 
     def live(self) -> set[int]:
         """The PRs of every fleet that have not merged or closed."""
-        return {n for _, _, live in self._watched() for n in live}
+        return {
+            n
+            for _, seen, prs in self._watched()
+            for n in prs
+            if seen.get(str(n), {}).get("state") not in DONE
+        }
+
+    def queued(self) -> set[int]:
+        """The live PRs that are in the merge queue or on the way to it, which the
+        queue can drop without an event."""
+        return {
+            n
+            for _, seen, prs in self._watched()
+            for n in prs
+            if (s := seen.get(str(n)))
+            and s["state"] == "open"
+            and (s["queued"] or s["auto_merge"] or s["ready"])
+        }
 
     def poll(self, only: set[int] | None = None, max_age: float = MAX_AGE) -> int:
-        """Reads the watched PRs, or those of them in only, and appends the changes.
-        Returns the number of events."""
+        """Reads the PRs in only, or every PR that has not merged (a closed one can
+        reopen), and appends the changes. Returns the number of events."""
         watched = [
-            (name, seen, [n for n in live if only is None or n in only])
-            for name, seen, live in self._watched()
+            (name, seen, _reads(seen, prs, only), prs)
+            for name, seen, prs in self._watched()
         ]
-        numbers = sorted({n for _, _, live in watched for n in live})
+        numbers = sorted({n for _, _, read, _ in watched for n in read})
+        self.unread = set()
         if not numbers:
+            for name, seen, _, _ in watched:
+                self._save(name, seen)
             return 0
         # A stale summary or an error row comes while GitHub fails: no news.
         summaries = {
@@ -170,10 +213,11 @@ class Watcher:
             for s in self.read(numbers, max_age)
             if not s.get("stale") and "error" not in s
         }
+        self.unread = set(numbers) - set(summaries)
         count = 0
-        for name, seen, live in watched:
+        for name, seen, read, _ in watched:
             lines = []
-            for n in live:
+            for n in read:
                 new = summaries.get(n)
                 if new is None:
                     continue
@@ -250,6 +294,7 @@ class Watcher:
                 self.poll(only, max_age)
             except (Transient, RuntimeError, subprocess.SubprocessError) as e:
                 print(f"poll failed: {e}", file=sys.stderr)
+                self.unread = set(only or ())
                 return False
         return True
 
@@ -263,10 +308,20 @@ class Listener:
     proc: subprocess.Popen[str]
 
 
+@dataclass
+class Failure:
+    """A PR whose subscription failed, and when to try it again."""
+
+    reason: str
+    delay: float
+    retry_at: float
+
+
 class Supervisor:
     """Runs a listener per watched PR and reads a PR again on each of its events. A
-    full poll runs every FULL_POLL seconds, or every FALLBACK_POLL seconds while GitHub
-    refuses subscriptions."""
+    full poll runs every FULL_POLL seconds. Every FALLBACK_POLL seconds it reads the
+    PRs with no listener and the PRs on their way to the merge queue, which sends no
+    event. A read that fails is tried again after RECONCILE seconds."""
 
     def __init__(
         self, watcher: Watcher, *, clock: Callable[[], float] = time.time
@@ -276,9 +331,13 @@ class Supervisor:
         self.listeners: dict[int, Listener] = {}
         self.selector = selectors.DefaultSelector()
         self.pending: set[int] = set()
-        self.refused: str | None = None
+        self.retry: set[int] = set()
         self.retry_at = 0.0
+        self.failed: dict[int, Failure] = {}
+        # Why some live PR has no listener; None while every one has.
+        self.fallback: str | None = None
         self.next_poll = 0.0
+        self.next_fast_poll = 0.0
         self.next_reconcile = 0.0
 
     def step(self, timeout: float) -> None:
@@ -288,12 +347,29 @@ class Supervisor:
             self.reconcile()
             self.next_reconcile = now + RECONCILE
         if now >= self.next_poll:
-            self.watcher.poll_logged()
-            self.next_poll = now + (FALLBACK_POLL if self.refused else FULL_POLL)
+            ok = self.watcher.poll_logged()
+            self.next_poll = now + (FULL_POLL if ok else RECONCILE)
+            self.next_fast_poll = now + FALLBACK_POLL
+        elif now >= self.next_fast_poll:
+            unheard = self.watcher.live() - set(self.listeners)
+            self._read_now(self.watcher.queued() | unheard)
+            self.next_fast_poll = now + FALLBACK_POLL
         self._read(timeout)
-        if self.pending:
-            only, self.pending = self.pending, set()
-            self.watcher.poll_logged(only, max_age=0)
+        due, self.pending = self.pending, set()
+        if self.retry and self.clock() >= self.retry_at:
+            due, self.retry = due | self.retry, set()
+        self._read_now(due)
+
+    def _read_now(self, only: set[int]) -> None:
+        """Reads only past the cache; a PR that got no fresh summary is read again
+        later."""
+        if not only:
+            return
+        ok = self.watcher.poll_logged(only, max_age=0)
+        missed = only if not ok else self.watcher.unread & only
+        if missed:
+            self.retry |= missed
+            self.retry_at = self.clock() + RECONCILE
 
     def reconcile(self) -> None:
         """Starts a listener for each live PR, restarts one that exited, renews one
@@ -305,32 +381,73 @@ class Supervisor:
                 self._stop(n, delete=True)
             elif listener.proc.poll() is not None:
                 self._stop(n, delete=False)
-        new = sorted(live - set(self.listeners))
-        if not new or (self.refused and now < self.retry_at):
-            return
+        self.failed = {n: f for n, f in self.failed.items() if n in live}
+        due = [
+            n
+            for n in sorted(live - set(self.listeners))
+            if n not in self.failed or now >= self.failed[n].retry_at
+        ]
+        if due:
+            self._subscribe(due, now)
+        self._mode(live)
+
+    def _subscribe(self, numbers: list[int], now: float) -> None:
+        """Starts a listener for each PR. A failure skips only its PR, which is
+        tried again later, each time after twice the wait, up to RETRY seconds. Two
+        failures in a row look like a refusal for the account (a limit, the preview
+        off, no network), so the PRs not yet tried wait as well, and no loop of
+        creates probes the limit."""
+        errors = (pr_events.Refused, subprocess.SubprocessError, OSError)
         try:
             subs = pr_events.subscriptions()
-            for n in new:
-                url = f"{URL}{n}"
+        except errors as e:
+            for n in numbers:
+                self._fail(n, str(e), now)
+            return
+        streak = 0
+        for i, n in enumerate(numbers):
+            if streak >= 2:
+                reason = self.failed[numbers[i - 1]].reason
+                for rest in numbers[i:]:
+                    self._fail(rest, reason, now)
+                return
+            url = f"{URL}{n}"
+            try:
                 sub = pr_events.find(subs, url)
                 if sub and _unix(sub["expiresAt"]) - now >= RENEW:
                     self._start(n, sub["id"], _unix(sub["expiresAt"]))
-                    continue
-                if sub:
-                    pr_events.delete(sub["id"])
-                self._start(n, pr_events.create(url), now + LIFETIME)
-        except (pr_events.Refused, subprocess.SubprocessError, OSError) as e:
-            if self.refused is None:
+                else:
+                    if sub:
+                        pr_events.delete(sub["id"])
+                    self._start(n, pr_events.create(url), now + LIFETIME)
+                self.failed.pop(n, None)
+                streak = 0
+            except errors as e:
+                self._fail(n, str(e), now)
+                streak += 1
+
+    def _fail(self, n: int, reason: str, now: float) -> None:
+        old = self.failed.get(n)
+        delay = min(old.delay * 2, RETRY) if old else RECONCILE
+        self.failed[n] = Failure(" ".join(reason.split()), delay, now + delay)
+
+    def _mode(self, live: set[int]) -> None:
+        """Says in the events files when some live PR loses its listener, so it is
+        read every FALLBACK_POLL seconds, and when every PR has one again."""
+        missing = sorted(live - set(self.listeners))
+        if missing:
+            reasons = {self.failed[n].reason for n in missing if n in self.failed}
+            reason = "; ".join(sorted(reasons)) or "not started"
+            if self.fallback is None:
+                prs = ", ".join(f"#{n}" for n in missing)
                 self.watcher.notice(
-                    f"event subscriptions refused ({e}); polling every 3 minutes"
+                    f"no event subscription for {prs} ({reason}); "
+                    "polling them every 3 minutes"
                 )
-            self.refused = str(e)
-            self.retry_at = now + RETRY
-            self.next_poll = min(self.next_poll, now + FALLBACK_POLL)
-            return
-        if self.refused is not None:
-            self.refused = None
-            self.watcher.notice("events on; full poll every 15 minutes")
+            self.fallback = reason
+        elif self.fallback is not None:
+            self.fallback = None
+            self.watcher.notice("events on for every PR; full poll every 15 minutes")
 
     def _start(self, n: int, sub: str, expires: float) -> None:
         proc = pr_events.listen(sub)

@@ -70,6 +70,16 @@ class TestEvents:
         assert kind == "score"
         assert detail == "Sedosaur 5/5 on 6623a96"
 
+    def test_a_review_that_has_not_scored_the_head_gives_no_event(self) -> None:
+        running = copy.deepcopy(open_pr())
+        running["sedosaur"].update(score=None, conclusion="in_progress")
+        assert pr_watch.events(open_pr(), running) == []
+        assert pr_watch.events(running, open_pr())[0][0] == "score"
+
+    def test_a_reopen(self) -> None:
+        closed = {**open_pr(), "state": "closed"}
+        assert pr_watch.events(closed, open_pr()) == [("reopened", "reopened")]
+
     def test_a_push_that_makes_the_score_old_gives_no_event(self) -> None:
         new = copy.deepcopy(open_pr())
         new["sedosaur"]["on_head"] = False
@@ -160,6 +170,53 @@ class TestWatcher:
         assert w.poll() == 0
         assert len(reader.asked) == 2
         assert [e["type"] for e in lines(tmp_path, "s1")] == ["merged"]
+
+    def test_a_closed_pr_is_read_only_by_the_full_poll_which_sees_a_reopen(
+        self, tmp_path: Path
+    ) -> None:
+        Fleet("s1", root=tmp_path).add_prs([10758])
+        closed = {**open_pr(), "state": "closed"}
+        reader = Reader([open_pr()], [closed], [open_pr()])
+        w = Watcher(root=tmp_path, read=reader)
+        w.poll()
+        w.poll()
+        assert w.live() == set()
+        assert w.poll({10758}, 0) == 0
+        assert w.poll() == 1
+        assert [e["type"] for e in lines(tmp_path, "s1")] == ["closed", "reopened"]
+        assert w.live() == {10758}
+
+    def test_a_pr_that_leaves_and_comes_back_is_seen_the_first_time_again(
+        self, tmp_path: Path
+    ) -> None:
+        fleet = Fleet("s1", root=tmp_path)
+        fleet.add_prs([10758, 4335])
+        conflicting = {**open_pr(), "conflicts": True}
+        reader = Reader([open_pr(), summary(4335)], [summary(4335)], [conflicting])
+        w = Watcher(root=tmp_path, read=reader)
+        w.poll()
+        fleet.remove_prs([10758])
+        w.poll()
+        saved = json.loads((tmp_path / "watch" / "s1.json").read_text())
+        assert list(saved) == ["4335"]
+        fleet.remove_prs([4335])
+        fleet.add_prs([10758])
+        assert w.poll() == 0
+        assert lines(tmp_path, "s1") == []
+
+    def test_a_pr_without_a_fresh_summary_is_unread(self, tmp_path: Path) -> None:
+        Fleet("s1", root=tmp_path).add_prs([10758, 4335])
+        stale = {**open_pr(), "stale": True}
+        w = Watcher(root=tmp_path, read=Reader([stale, summary(4335)]))
+        w.poll({10758, 4335}, 0)
+        assert w.unread == {10758}
+
+    def test_queued_lists_the_prs_the_queue_can_drop(self, tmp_path: Path) -> None:
+        Fleet("s1", root=tmp_path).add_prs([10758, 4335])
+        queued = {**open_pr(), "queued": True}
+        w = Watcher(root=tmp_path, read=Reader([queued, summary(4335)]))
+        w.poll()
+        assert w.queued() == {10758}
 
     def test_a_stale_summary_gives_no_event(self, tmp_path: Path) -> None:
         Fleet("s1", root=tmp_path).add_prs([10758])

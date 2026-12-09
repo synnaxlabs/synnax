@@ -65,6 +65,11 @@ class TestFleet:
         with pytest.raises(KeyError):
             Fleet("s1").resolve_decision(9, None)
 
+    def test_a_pr_number_below_1_is_refused(self, root: Path) -> None:
+        with pytest.raises(ValueError, match="1 or more"):
+            Fleet("s1").add_prs([0, -5])
+        assert Fleet("s1").read()["prs"] == []
+
     def test_a_name_that_could_leave_the_folder_is_refused(self, root: Path) -> None:
         with pytest.raises(ValueError, match="bad fleet name"):
             Fleet("../x")
@@ -126,6 +131,11 @@ class TestMain:
 
     def test_resolving_an_unknown_decision_fails(self, root: Path) -> None:
         assert fleet.main(["s1", "decision", "resolve", "3"]) == 1
+
+    def test_add_pr_refuses_a_number_below_1(self, root: Path) -> None:
+        with pytest.raises(SystemExit):
+            fleet.main(["s1", "add-pr", "--", "-5"])
+        assert Fleet("s1").read()["prs"] == []
 
     def test_a_bad_name_fails(self, root: Path) -> None:
         with pytest.raises(SystemExit):

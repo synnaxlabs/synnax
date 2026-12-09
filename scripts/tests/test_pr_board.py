@@ -206,6 +206,53 @@ class TestSummarize:
                 c["status"] = "IN_PROGRESS"
         assert pr_board.summarize(pr)["checks"]["ci"] == "pending"
 
+    def test_a_required_check_that_still_runs_is_not_a_pass(self) -> None:
+        pr = raw()[10758]
+        for c in _contexts(pr):
+            if c.get("name") == "CodeQL gate":
+                c["status"] = "IN_PROGRESS"
+        s = pr_board.summarize(pr)
+        assert s["checks"]["ci"] == "pending"
+        assert s["ready"] is False
+
+    def test_a_running_sedosaur_review_is_a_wait(self) -> None:
+        pr = raw()[10758]
+        pr["mergeQueueEntry"] = None
+        _runs(pr, 0).append(_run("10758:main", None, "2026-12-10T00:00:00Z"))
+        s = pr_board.summarize(pr)
+        assert s["sedosaur"]["conclusion"] == "queued"
+        assert "Sedosaur pending" in s["blockers"]
+        assert "#10758" not in pr_board.todo([s])
+
+    def test_the_head_run_wins_over_a_newer_run_on_an_older_commit(self) -> None:
+        pr = raw()[10758]
+        newer = _run("10758:main", 3, "2027-01-01T00:00:00Z")
+        suite = {"app": {"slug": "sedosaur"}, "checkRuns": {"nodes": [newer]}}
+        old = {"commit": {"oid": "a" * 40, "checkSuites": {"nodes": [suite]}}}
+        pr["reviewed"]["nodes"].insert(0, old)
+        s = pr_board.summarize(pr)["sedosaur"]
+        assert (s["score"], s["on_head"]) == (5, True)
+
+    def test_a_run_of_another_key_or_none_does_not_count(self) -> None:
+        pr = raw()[10758]
+        _runs(pr, 0)[0]["externalId"] = None
+        assert pr_board.summarize(pr)["sedosaur"]["score"] is None
+
+    def test_an_approved_human_pull_request_waits_on_its_merge(self) -> None:
+        pr = raw()[10758]
+        pr["mergeQueueEntry"] = None
+        pr["latestOpinionatedReviews"]["nodes"] = [
+            {
+                "state": "APPROVED",
+                "author": {"login": "reviewer", "__typename": "User"},
+                "commit": {"oid": pr["headRefOid"]},
+            }
+        ]
+        s = pr_board.summarize(pr)
+        s["blockers"], s["ready"] = [], True
+        assert "Review #10758" not in pr_board.todo([s])
+        assert pr_board.render_markdown([s]).count("| merge |") == 1
+
     def test_no_tier_label_draft_and_changes_requested_block(self) -> None:
         pr = raw()[10758]
         pr["labels"]["nodes"] = []
@@ -226,6 +273,32 @@ class TestSummarize:
             "no tier label",
             "changes requested",
         ]
+
+
+def _runs(pr: dict[str, Any], commit: int) -> list[dict[str, Any]]:
+    """The Sedosaur runs of one commit of the recorded PR."""
+    node = pr["reviewed"]["nodes"][commit]["commit"]
+    runs: list[dict[str, Any]] = node["checkSuites"]["nodes"][0]["checkRuns"]["nodes"]
+    return runs
+
+
+def _run(key: str, score: int | None, started: str) -> dict[str, Any]:
+    """A Sedosaur run: scored when score is set, else queued."""
+    if score is None:
+        return {
+            "title": None,
+            "conclusion": None,
+            "status": "QUEUED",
+            "startedAt": None,
+            "externalId": key,
+        }
+    return {
+        "title": f"Confidence Score: {score}/5",
+        "conclusion": "SUCCESS",
+        "status": "COMPLETED",
+        "startedAt": started,
+        "externalId": key,
+    }
 
 
 def _rollup(pr: dict[str, Any]) -> dict[str, Any]:
@@ -276,6 +349,22 @@ class TestBoard:
 
         [s] = pr_board.board([10746], query=limited, cache=cache)
         assert s["stale"] is True
+
+    def test_a_stale_row_is_never_ready_or_asked_for(self, tmp_path: Path) -> None:
+        clock = Clock()
+        cache = Cache(tmp_path, clock=clock)
+        ready = {**pr_board.summarize(raw()[10758]), "queued": False, "queue": None}
+        cache.put(ready)
+        clock.now += 3600
+
+        def limited(_: str) -> dict[str, Any]:
+            raise Transient("API rate limit exceeded")
+
+        [s] = pr_board.board([10758], query=limited, cache=cache)
+        assert s["ready"] is False
+        out = pr_board.todo([s])
+        assert "Review #10758" not in out
+        assert "#10758: could not read it again; the row is old" in out
 
     def test_a_transient_failure_with_no_cache_gives_an_error_row(
         self, tmp_path: Path
@@ -363,6 +452,36 @@ class TestBackoff:
         run = pr_board.with_backoff(down, sleep=no_sleep, delays=(1.0,))
         with pytest.raises(Transient):
             run("q")
+
+    def test_after_one_call_runs_out_of_retries_later_calls_fail_at_once(
+        self,
+    ) -> None:
+        calls: list[str] = []
+        waits: list[float] = []
+
+        def limited(q: str) -> dict[str, Any]:
+            calls.append(q)
+            raise Transient("API rate limit exceeded")
+
+        run = pr_board.with_backoff(limited, sleep=waits.append, delays=(1.0, 2.0))
+        with pytest.raises(Transient):
+            run("batch 1")
+        with pytest.raises(Transient):
+            run("batch 2")
+        assert calls == ["batch 1"] * 3
+        assert waits == [1.0, 2.0]
+
+    def test_a_board_in_a_rate_limit_waits_once(self, tmp_path: Path) -> None:
+        waits: list[float] = []
+
+        def limited(_: str) -> dict[str, Any]:
+            raise Transient("API rate limit exceeded")
+
+        run = pr_board.with_backoff(limited, sleep=waits.append, delays=(1.0,))
+        numbers = list(range(1, 3 * pr_board.BATCH + 1))
+        rows = pr_board.board(numbers, query=run, cache=Cache(tmp_path))
+        assert len(rows) == len(numbers)
+        assert waits == [1.0]
 
 
 class TestSearchMine:
@@ -510,6 +629,24 @@ class TestMain:
         Cache().put(pr_board.summarize(raw()[10758]))
         pr_board.main(["10758", "--format", "markdown"])
         assert "[#10758]" in capsys.readouterr().out
+
+    def test_a_failed_search_still_prints_the_given_pull_requests(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        monkeypatch.setenv("SYNNAX_AGENT_CACHE", str(tmp_path))
+        Cache().put(pr_board.summarize(raw()[10758]))
+
+        def down(_: Any) -> list[int]:
+            raise Transient("API rate limit exceeded")
+
+        monkeypatch.setattr(pr_board, "search_mine", down)
+        assert pr_board.main(["10758", "--mine", "--format", "json"]) == 0
+        out = capsys.readouterr()
+        assert json.loads(out.out)[0]["number"] == 10758
+        assert "--mine: the search failed" in out.err
 
     def test_it_needs_a_pull_request(self) -> None:
         with pytest.raises(SystemExit):
