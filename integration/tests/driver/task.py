@@ -615,6 +615,26 @@ class StatusWatch:
                 )
             self._read(remaining)
 
+    def wait_started(self, *, timeout: sy.TimeSpan) -> None:
+        """Waits for the next "Started task" status and checks that it is a plain
+        success of a running task.
+
+        :raises AssertionError: If the status differs.
+        :raises TimeoutError: If no such status arrives within timeout.
+        """
+        started = self.wait(
+            lambda s: s.message == "Started task",
+            timeout=timeout,
+            expected='"Started task"',
+        )
+        expect_status(
+            started,
+            variant="success",
+            message="Started task",
+            description="",
+            running=True,
+        )
+
     def answer(self, key: str, *, timeout: sy.TimeSpan) -> sy.task.Status:
         """Returns the final status that answers the command key."""
         return self.wait(
