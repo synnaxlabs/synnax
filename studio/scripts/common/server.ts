@@ -23,6 +23,8 @@ export interface Connection {
   title: string;
   /** The name to give the server. */
   name: string;
+  /** The prefix of the id of the server's tree item. Defaults to `device:`. */
+  treePrefix?: string;
   /** Fills the fields of the protocol. */
   fill: (session: capture.CaptureSession, modal: Locator) => Promise<void>;
 }
@@ -242,7 +244,9 @@ export const connectServerScript =
       const rack = rackItem(page, server.rack ?? DRIVER);
       await session.waitFor(rack);
       await session.click(rack, { text: true });
-      await session.waitFor(capture.treeItem(page, "device:", server.name));
+      await session.waitFor(
+        capture.treeItem(page, server.treePrefix ?? "device:", server.name),
+      );
       await session.moveTo({ x: 1000, y: 500 });
       await session.hold(3000);
     } finally {

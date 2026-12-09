@@ -67,6 +67,9 @@ class HardwareCase(TestCase):
         self._test_ni_device_keys: list[sy.ni.device.Key] = []
         self._test_opcua_server_keys: list[sy.opcua.server.Key] = []
         self._test_modbus_server_keys: list[sy.modbus.server.Key] = []
+        self._test_http_server_keys: list[sy.http.server.Key] = []
+        self._test_serial_port_keys: list[sy.serial.port.Key] = []
+        self._test_tcp_server_keys: list[sy.tcp.server.Key] = []
         self._test_task_keys: list[sy.task.Key] = []
         self._test_icd_keys: list[sy.icd.Key] = []
 
@@ -133,6 +136,18 @@ class HardwareCase(TestCase):
             self.client.modbus.servers.delete(self._test_modbus_server_keys)
             self._test_modbus_server_keys = []
 
+    def track_test_http_servers(self, keys: list[sy.http.server.Key]) -> None:
+        """Mark existing HTTP servers for deletion in teardown."""
+        self._test_http_server_keys.extend(keys)
+
+    def track_test_serial_ports(self, keys: list[sy.serial.port.Key]) -> None:
+        """Mark existing serial ports for deletion in teardown."""
+        self._test_serial_port_keys.extend(keys)
+
+    def track_test_tcp_servers(self, keys: list[sy.tcp.server.Key]) -> None:
+        """Mark existing TCP servers for deletion in teardown."""
+        self._test_tcp_server_keys.extend(keys)
+
     def track_test_racks(self, racks: list[sy.Rack]) -> None:
         """Mark existing racks for deletion in teardown."""
         self._test_rack_keys.extend(r.key for r in racks)
@@ -156,9 +171,21 @@ class HardwareCase(TestCase):
                     records.delete([r.key for r in found])
         self.client.racks.delete(keys)
 
+    def delete_test_http_servers(self, tasks: list[sy.task.Key]) -> None:
+        """Delete tasks, then the tracked HTTP servers. A server binds the channels of
+        its tasks, so it must go before a teardown deletes those channels.
+        """
+        with self._try_to("delete HTTP tasks"):
+            if tasks:
+                self.client.tasks.delete(tasks)
+        with self._try_to("delete test HTTP servers"):
+            if self._test_http_server_keys:
+                self.client.http.servers.delete(self._test_http_server_keys)
+                self._test_http_server_keys.clear()
+
     def teardown(self) -> None:
-        """Run the chained teardown, then delete tracked tasks, ICDs, devices, OPC UA
-        and Modbus servers, and racks.
+        """Run the chained teardown, then delete tracked tasks, ICDs, devices, OPC UA,
+        Modbus, HTTP, and TCP servers, serial ports, and racks.
 
         The deletions are server-side, so they run after the chain to stay out of
         Console traces captured by earlier teardowns.
@@ -186,6 +213,13 @@ class HardwareCase(TestCase):
                 self._delete_test_opcua_servers()
             with self._try_to("delete test Modbus servers"):
                 self._delete_test_modbus_servers()
+            self.delete_test_http_servers([])
+            with self._try_to("delete test serial ports"):
+                if self._test_serial_port_keys:
+                    self.client.serial.ports.delete(self._test_serial_port_keys)
+            with self._try_to("delete test TCP servers"):
+                if self._test_tcp_server_keys:
+                    self.client.tcp.servers.delete(self._test_tcp_server_keys)
             with self._try_to("delete test racks"):
                 if self._test_rack_keys:
                     self.delete_racks(self._test_rack_keys)

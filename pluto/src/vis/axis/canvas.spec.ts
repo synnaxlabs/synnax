@@ -40,8 +40,8 @@ describe("axis/canvas", () => {
       vi.unstubAllGlobals();
     });
 
-    // What Draw2D.text leaves on a shared canvas when a caller passes justify "center"
-    // and align "middle" and restores neither.
+    // The text alignment and baseline that another element can leave on a shared
+    // canvas.
     const glyphsAfter = (
       loc: location.Outer,
       align: CanvasTextAlign,
@@ -202,13 +202,20 @@ describe("axis/canvas", () => {
     });
 
     it("should measure each label in the font of the axis", () => {
-      const { calls } = render([
+      const r = canvasTest.record();
+      const fonts: string[] = [];
+      const dimensions = r.text.dimensions.bind(r.text);
+      vi.spyOn(r.text, "dimensions").mockImplementation((value, font, opts) => {
+        fonts.push(font);
+        return dimensions(value, font, opts);
+      });
+      const canvas = new axis.Bottom(r.context, state("bottom"));
+      vi.spyOn(canvas.tickFactory, "create").mockReturnValue([
         { position: 40, label: "10:00", anchorLabel: "Nov 17 10:00", segment: 0 },
       ]);
-      const font = calls.findIndex((c) => c.op === "set:font");
-      const measure = calls.findIndex((c) => c.op === "textDimensions");
-      expect(calls[font].args).toEqual([state("bottom").font]);
-      expect(measure).toBeGreaterThan(font);
+      canvas.render({ ...PROPS, segments: SEGMENTS });
+      expect(fonts.length).toBeGreaterThan(0);
+      fonts.forEach((font) => expect(font).toEqual(state("bottom").font));
     });
 
     it("should draw every label of an axis with no breaks", () => {

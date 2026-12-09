@@ -74,8 +74,8 @@ export interface CreateGrantProbeProps {
 }
 
 /**
- * Shows whether the client may create the resource, or "pending" while the query
- * loads. A spec waits for its text before it asserts that a gated action is absent.
+ * Shows whether the client may create the resource, or "pending" while the query loads.
+ * A spec waits for its text before it asserts that a gated action is absent.
  */
 export const CreateGrantProbe = ({ resource }: CreateGrantProbeProps): ReactElement => {
   const { data } = Access.useResultGranted({ objects: resource, action: "create" });
@@ -275,8 +275,8 @@ export const RackProbe = (): ReactElement => {
 RackProbe.displayName = "RackProbe";
 
 /**
- * Mounts a device change listener hook in the Console provider stack of the client,
- * and waits until its change stream is live. statuses returns the notifications the
+ * Mounts a device change listener hook in the Console provider stack of the client, and
+ * waits until its change stream is live. statuses returns the notifications the
  * listener has raised.
  */
 export const renderListener = async (
