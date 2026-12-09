@@ -52,8 +52,9 @@ func newTimedFactory(rebirthInterval, birthGrace time.Duration) driver.Factory {
 		Channel: channelSvc,
 		Framer:  framerSvc,
 		DB:      db, Status: statusSvc, ICD: icdSvc,
-		RebirthInterval: rebirthInterval,
-		BirthGrace:      birthGrace,
+		RebirthInterval:   rebirthInterval,
+		BirthGrace:        birthGrace,
+		ReconnectInterval: testReconnectInterval,
 	}))
 }
 

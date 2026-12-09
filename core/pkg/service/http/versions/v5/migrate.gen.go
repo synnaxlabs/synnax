@@ -20,6 +20,7 @@ import (
 )
 
 func autoMigrateReadConfig(ctx context.Context, old v4.ReadConfig) (ReadConfig, error) {
+	device := migrateReadConfigDevice(ctx, old.Device)
 	endpoints, err := lo.MapErr(old.Endpoints, func(v v4.ReadEndpoint, _ int) (ReadEndpoint, error) {
 		return MigrateReadEndpoint(ctx, v)
 	})
@@ -28,7 +29,7 @@ func autoMigrateReadConfig(ctx context.Context, old v4.ReadConfig) (ReadConfig, 
 	}
 	return ReadConfig{
 		PersistConfig:  old.PersistConfig,
-		Device:         old.Device,
+		Device:         device,
 		Rate:           old.Rate,
 		Endpoints:      endpoints,
 		NaNFillEnabled: old.NaNFillEnabled,
@@ -36,6 +37,7 @@ func autoMigrateReadConfig(ctx context.Context, old v4.ReadConfig) (ReadConfig, 
 }
 
 func autoMigrateWriteConfig(ctx context.Context, old v4.WriteConfig) (WriteConfig, error) {
+	device := migrateWriteConfigDevice(ctx, old.Device)
 	endpoints, err := lo.MapErr(old.Endpoints, func(v v4.WriteEndpoint, _ int) (WriteEndpoint, error) {
 		return MigrateWriteEndpoint(ctx, v)
 	})
@@ -44,7 +46,7 @@ func autoMigrateWriteConfig(ctx context.Context, old v4.WriteConfig) (WriteConfi
 	}
 	return WriteConfig{
 		StartConfig: old.StartConfig,
-		Device:      old.Device,
+		Device:      device,
 		Endpoints:   endpoints,
 	}, nil
 }
