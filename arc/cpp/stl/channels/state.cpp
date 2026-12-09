@@ -22,16 +22,19 @@ State::State(const std::vector<Digest> &digests) {
 }
 
 void State::ingest(const x::telem::Frame &frame) {
-    for (size_t i = 0; i < frame.size(); i++)
-        this->reads[frame.channels->at(i)].emplace_back(std::move(frame.series->at(i)));
+    for (size_t i = 0; i < frame.size(); i++) {
+        auto &[series, ingested] = this->reads[frame.channels->at(i)];
+        series.emplace_back(std::move(frame.series->at(i)));
+        ingested++;
+    }
 }
 
 std::pair<x::telem::MultiSeries, bool> State::read_value(const types::ChannelKey key) {
     const auto it = this->reads.find(key);
-    if (it == this->reads.end() || it->second.empty())
+    if (it == this->reads.end() || it->second.series.empty())
         return {x::telem::MultiSeries{}, false};
     x::telem::MultiSeries ms;
-    for (const auto &s: it->second)
+    for (const auto &s: it->second.series)
         ms.series.push_back(s->deep_copy());
     return {std::move(ms), true};
 }
@@ -180,23 +183,27 @@ IMPL_WRITE_CHANNEL(bool, bool, x::telem::BOOLEAN_T)
 
 #undef IMPL_WRITE_CHANNEL
 
-std::tuple<x::telem::MultiSeries, x::telem::MultiSeries, bool>
-State::read_series(const types::ChannelKey key) {
+Read State::read_series(const types::ChannelKey key) {
+    Read read;
     auto [data, ok] = this->read_value(key);
-    if (!ok) return {x::telem::MultiSeries{}, x::telem::MultiSeries{}, false};
+    if (const auto it = this->reads.find(key); it != this->reads.end())
+        read.first = it->second.ingested - it->second.series.size();
+    read.data = std::move(data);
+    if (!ok) return read;
     std::vector<std::uint32_t> clocks;
-    for (const auto &s: data.series)
+    for (const auto &s: read.data.series)
         if (s.clock != 0 && std::ranges::find(clocks, s.clock) == clocks.end())
             clocks.push_back(s.clock);
     x::telem::MultiSeries time;
     for (const auto clock: clocks) {
         auto [t, time_ok] = this->read_value(clock);
-        if (!time_ok) return {x::telem::MultiSeries{}, x::telem::MultiSeries{}, false};
+        if (!time_ok) return read;
         for (auto &s: t.series)
             time.series.push_back(std::move(s));
     }
-    const bool has_data = !data.series.empty();
-    return {std::move(data), std::move(time), has_data};
+    read.time = std::move(time);
+    read.ok = true;
+    return read;
 }
 
 void State::write_series(
@@ -374,7 +381,7 @@ x::telem::Timestamp State::stamp_group(
 
 x::telem::Timestamp
 State::flush_into(x::telem::Frame &out, const x::telem::Timestamp now) {
-    for (auto &series_vec: this->reads | std::views::values) {
+    for (auto &[series_vec, _]: this->reads | std::views::values) {
         if (series_vec.size() <= 1) continue;
         auto last = std::move(series_vec.back());
         series_vec.clear();
@@ -395,7 +402,8 @@ State::flush_into(x::telem::Frame &out, const x::telem::Timestamp now) {
 }
 
 void State::reset() {
-    this->reads.clear();
+    for (auto &[series, _]: this->reads | std::views::values)
+        series.clear();
     this->writes.clear();
     this->unstamped.clear();
     this->positions.clear();

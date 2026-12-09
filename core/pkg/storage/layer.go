@@ -131,10 +131,17 @@ type LayerConfig struct {
 	// [OPTIONAL] - Defaults to the executor of the engine.
 	Executor func(f func())
 	// LogFileSize is the size of each new log file of the pointer log layout, a whole
-	// number of 4 KiB blocks of at least 8 MiB.
+	// number of 4 KiB blocks of at least 8 times LogDeleteReserve.
 	//
 	// [OPTIONAL] - Defaults to 64 MiB.
 	LogFileSize telem.Size
+	// LogDeleteReserve is the space at the end of each log file of the pointer log
+	// layout that only deletes, Restarts, and take-back Seals may use, a whole number
+	// of 4 KiB blocks from 64 KiB to 1 GiB. A live log smaller than 8 times the
+	// reserve does not open. Reserves under 1 MiB are for tests.
+	//
+	// [OPTIONAL] - Defaults to 1 MiB.
+	LogDeleteReserve telem.Size
 	// PointerLogEnabled opens the time-series engine on its pointer log layout.
 	//
 	// [OPTIONAL] - Defaults to false.
@@ -204,6 +211,10 @@ func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 	cfg.PointerLogEnabled = override.Nil(cfg.PointerLogEnabled, other.PointerLogEnabled)
 	cfg.ReadsChecked = override.Nil(cfg.ReadsChecked, other.ReadsChecked)
 	cfg.LogFileSize = override.Numeric(cfg.LogFileSize, other.LogFileSize)
+	cfg.LogDeleteReserve = override.Numeric(
+		cfg.LogDeleteReserve,
+		other.LogDeleteReserve,
+	)
 	cfg.Version = override.String(cfg.Version, other.Version)
 	cfg.UpdateBackupDisabled = override.Nil(
 		cfg.UpdateBackupDisabled,
@@ -697,6 +708,9 @@ func openTS(ctx context.Context, cfg LayerConfig, fs xfs.FS) (*cesium.DB, error)
 	}
 	if cfg.LogFileSize != 0 {
 		opts = append(opts, cesium.WithLogFileSize(cfg.LogFileSize))
+	}
+	if cfg.LogDeleteReserve != 0 {
+		opts = append(opts, cesium.WithLogDeleteReserve(cfg.LogDeleteReserve))
 	}
 	return cesium.Open(ctx, path.Join(cfg.Dirname, cesiumDir), opts...)
 }

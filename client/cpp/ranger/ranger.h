@@ -15,12 +15,13 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/color/json.gen.h"
 #include "client/cpp/ranger/actions.gen.h"
 #include "client/cpp/ranger/json.gen.h"
-#include "client/cpp/ranger/proto.gen.h"
 #include "client/cpp/ranger/types.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/filter/field.h"
+#include "x/cpp/filter/json.gen.h"
 #include "x/cpp/telem/telem.h"
 
 #include "core/pkg/api/ranger/pb/ranger.pb.h"

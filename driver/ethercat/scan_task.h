@@ -20,8 +20,13 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/channel/channel.h"
+#include "client/cpp/device/device.h"
+#include "client/cpp/ethercat/slave/slave.h"
+#include "client/cpp/task/task.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/common/scan_task.h"

@@ -16,6 +16,7 @@
 
 #include <include/gtest/gtest.h>
 
+#include "client/cpp/ranger/proto.gen.h"
 #include "client/cpp/synnax.h"
 #include "client/cpp/testutil/testutil.h"
 #include "freighter/cpp/testutil/testutil.h"
