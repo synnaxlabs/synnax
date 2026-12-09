@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <memory>
 #include <thread>
 
 #include "gtest/gtest.h"
@@ -157,24 +158,42 @@ TEST(BusTest, CloseUnblocksPop) {
 
 /// @brief it should wake a pop that is about to wait when the subscription closes.
 TEST(BusTest, CloseNeverLosesWakeupOfPop) {
-    for (int i = 0; i < 20000; i++) {
-        Subscription sub(std::vector<synnax::channel::Key>{1});
-        std::atomic<bool> returned{false};
-        std::thread popper([&sub, &returned] {
+    constexpr int iterations = 20000;
+    std::vector<std::unique_ptr<Subscription>> subs;
+    subs.reserve(iterations);
+    for (int i = 0; i < iterations; i++)
+        subs.push_back(
+            std::make_unique<Subscription>(std::vector<synnax::channel::Key>{1})
+        );
+    std::atomic<int> started{0};
+    std::atomic<int> returned{0};
+    std::thread popper([&] {
+        for (int i = 0; i < iterations; i++) {
+            while (started.load() <= i)
+                std::this_thread::yield();
             x::telem::Frame received;
-            sub.pop(received);
-            returned = true;
-        });
-        sub.close();
+            subs[i]->pop(received);
+            returned.store(i + 1);
+        }
+    });
+    int missed_at = -1;
+    for (int i = 0; i < iterations && missed_at < 0; i++) {
+        started.store(i + 1);
+        subs[i]->close();
         const auto deadline = std::chrono::steady_clock::now() +
                               std::chrono::seconds(2);
-        while (!returned && std::chrono::steady_clock::now() < deadline)
+        while (returned.load() <= i && std::chrono::steady_clock::now() < deadline)
             std::this_thread::yield();
-        const bool missed = !returned;
-        if (missed) sub.push(x::telem::Frame{});
-        popper.join();
-        ASSERT_FALSE(missed) << "pop missed close at iteration " << i;
+        if (returned.load() <= i) missed_at = i;
     }
+    if (missed_at >= 0) {
+        subs[missed_at]->push(x::telem::Frame{});
+        for (int i = missed_at + 1; i < iterations; i++)
+            subs[i]->close();
+        started.store(iterations);
+    }
+    popper.join();
+    ASSERT_EQ(missed_at, -1) << "pop missed close at iteration " << missed_at;
 }
 
 TEST(BusTest, SingleDeliveryPerPublish) {
