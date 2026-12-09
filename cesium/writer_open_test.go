@@ -289,6 +289,7 @@ var _ = Describe("Writer open", func() {
 			// dataKey once the gate holds its read of the data of idxKey.
 			gate = gfs.gateFor(idxKey)
 			gate.armed.Store(true)
+			DeferCleanup(gate.open)
 			deleted = make(chan error, 1)
 			go func() {
 				deleted <- db.DeleteTimeRange(
@@ -297,7 +298,6 @@ var _ = Describe("Writer open", func() {
 					(10 * telem.SecondTS).Range(12*telem.SecondTS),
 				)
 			}()
-			DeferCleanup(gate.open)
 			Eventually(gate.entered).Should(Receive())
 		})
 
@@ -373,6 +373,8 @@ var _ = Describe("Writer open", func() {
 		})
 
 		It("Should let an index writer write after it", func(ctx SpecContext) {
+			// Only the hold of the delete may keep the writer waiting, not the gate.
+			gate.armed.Store(false)
 			opened := make(chan *cesium.Writer, 1)
 			go func() {
 				defer GinkgoRecover()
