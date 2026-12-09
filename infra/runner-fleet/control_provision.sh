@@ -90,7 +90,9 @@ if [ "$(cat "$install/.control-version" 2> /dev/null)" = "$latest" ]; then
 fi
 new=$(mktemp -d /opt/actions-runner.XXXXXX)
 url=https://github.com/actions/runner/releases/download/v$latest
-curl -fsSL "$url/actions-runner-linux-x64-$latest.tar.gz" | tar -C "$new" -xz
+# The slots link to these files, so root must own them, not the uid in the archive.
+curl -fsSL "$url/actions-runner-linux-x64-$latest.tar.gz" \
+    | tar -C "$new" --no-same-owner -xz
 "$new/bin/installdependencies.sh" > /dev/null
 echo "$latest" > "$new/.control-version"
 chmod 755 "$new"
@@ -204,12 +206,19 @@ id -u "$user" > /dev/null 2>&1 \
 mkdir -p "$dir" "/home/$user"
 find "$dir" "/home/${user:?}" -mindepth 1 -delete
 install -d -o "$user" -g "$user" -m 700 "/home/$user"
+# bin and externals hold 680 MB in 9,000 files, and a slot rebuilds after each job, so
+# it links them to the root-owned install instead of copying them. The runner never
+# writes to them.
 (
     flock 9
-    cp -a /opt/actions-runner/. "$dir/"
+    cp -al /opt/actions-runner/bin /opt/actions-runner/externals "$dir/"
+    find /opt/actions-runner -mindepth 1 -maxdepth 1 ! -name bin ! -name externals \
+        -exec cp -a -t "$dir/" {} +
 ) 9> "$state/install.lock"
 echo PATH=/usr/local/bin:/usr/bin:/bin > "$dir/.env"
-chown -R "$user:$user" "$dir"
+chown "$user:$user" "$dir"
+find "$dir" -mindepth 1 -maxdepth 1 ! -name bin ! -name externals \
+    -exec chown -R "$user:$user" {} +
 chmod 700 "$dir"
 install -o "$user" -g "$user" -m 600 /dev/null "$dir/.jitconfig"
 jq -r .encoded_jit_config <<< "$resp" > "$dir/.jitconfig"
