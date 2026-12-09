@@ -36,13 +36,13 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 )
 
-var _ = Describe("HTTP/2", Ordered, func() {
+var _ = Describe("HTTP/2", func() {
 	var (
 		base    string
 		anchors *x509.CertPool
 		secure  chan bool
 	)
-	BeforeAll(func(ctx SpecContext) {
+	BeforeEach(func(ctx SpecContext) {
 		fs := xfs.NewMem()
 		testutil.GenerateCerts(fs)
 		prov := MustSucceed(security.NewProvider(security.ProviderConfig{
@@ -60,6 +60,9 @@ var _ = Describe("HTTP/2", Ordered, func() {
 			ctx,
 			fhttp.RouterConfig{Errors: errors.NewCodec(freighter.ErrorProvider())},
 		))
+		router.NewUnaryServer[int, int]("/api/basic").BindHandler(
+			func(_ context.Context, req int) (int, error) { return req + 1, nil },
+		)
 		secure = make(chan bool, 200)
 		router.Use(freighter.MiddlewareFunc(func(
 			ctx freighter.Context,
@@ -68,9 +71,6 @@ var _ = Describe("HTTP/2", Ordered, func() {
 			secure <- ctx.Sec.TLS.Used
 			return next(ctx)
 		}))
-		router.NewUnaryServer[int, int]("/api/basic").BindHandler(
-			func(_ context.Context, req int) (int, error) { return req + 1, nil },
-		)
 		srv := MustSucceed(server.Serve(server.Config{
 			Listeners: []server.Listener{
 				{Address: "localhost:0", TLS: prov.TLSConfigFor(src)},

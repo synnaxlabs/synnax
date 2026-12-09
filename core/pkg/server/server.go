@@ -186,7 +186,7 @@ func (s *Server) start() (err error) {
 			address.Newf("%s:%d", l.Address.Host(), tcpAddr.Port),
 		)
 		sCtx.Go(func(ctx context.Context) error {
-			mux := cmux.New(lis)
+			mux := newMux(lis)
 			if *s.Security.Insecure {
 				return s.serveInsecure(sCtx, l, mux)
 			}
@@ -221,6 +221,18 @@ func (s *Server) closeListeners() (err error) {
 	return err
 }
 
+// matchTimeout bounds how long a multiplexer waits for a connection to show which
+// Branch it belongs to. A connection that sends no request in this time closes. It is
+// as long as gRPC waits before it closes a silent connection: the keepalive time and
+// then the keepalive timeout.
+const matchTimeout = defaultKeepaliveTime + defaultKeepaliveTimeout
+
+func newMux(l net.Listener) cmux.CMux {
+	mux := cmux.New(l)
+	mux.SetReadTimeout(matchTimeout)
+	return mux
+}
+
 // sharedListener is a bound listener that the Server and each of its Branches close,
 // because closing a cmux listener closes the listener at its root. Only the first Close
 // closes it, and every Close returns the result of that first one.
@@ -238,8 +250,8 @@ func (l *sharedListener) Close() error {
 
 func (s *Server) serveSecure(sCtx signal.Context, l Listener, root cmux.CMux) error {
 	var (
-		insecure = cmux.New(root.Match(cmux.HTTP1Fast()))
-		secure   = cmux.New(tls.NewListener(root.Match(cmux.Any()), l.TLS))
+		insecure = newMux(root.Match(cmux.HTTP1Fast()))
+		secure   = newMux(tls.NewListener(root.Match(cmux.Any()), l.TLS))
 	)
 
 	s.startBranches(sCtx, l, secure /*insecureMux*/, false)
