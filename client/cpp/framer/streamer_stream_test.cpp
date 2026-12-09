@@ -46,8 +46,9 @@ public:
         return {grpc::framer::StreamerResponse(), this->status};
     }
 
-    x::errors::Error send(grpc::framer::StreamerRequest &) const override {
-        return x::errors::NIL;
+    std::pair<grpc::framer::StreamerRequest, x::errors::Error>
+    send(grpc::framer::StreamerRequest &&) const override {
+        return {grpc::framer::StreamerRequest(), x::errors::NIL};
     }
 
     void close_send() override {}
@@ -97,9 +98,10 @@ public:
         return {res, x::errors::NIL};
     }
 
-    x::errors::Error send(grpc::framer::StreamerRequest &req) const override {
+    std::pair<grpc::framer::StreamerRequest, x::errors::Error>
+    send(grpc::framer::StreamerRequest &&req) const override {
         *this->requested = req.missed_requested();
-        return x::errors::NIL;
+        return {grpc::framer::StreamerRequest(), x::errors::NIL};
     }
 
     void close_send() override {}
@@ -171,8 +173,9 @@ public:
         return {res, x::errors::NIL};
     }
 
-    x::errors::Error send(grpc::framer::StreamerRequest &) const override {
-        return x::errors::NIL;
+    std::pair<grpc::framer::StreamerRequest, x::errors::Error>
+    send(grpc::framer::StreamerRequest &&) const override {
+        return {grpc::framer::StreamerRequest(), x::errors::NIL};
     }
 
     void close_send() override {}

@@ -33,7 +33,7 @@ std::pair<Streamer, x::errors::Error> Client::open_streamer(
     if (err) return {Streamer(), err};
     grpc::framer::StreamerRequest req;
     config.to_proto(req);
-    if (!net_stream->send(req).ok()) net_stream->close_send();
+    if (!net_stream->send(std::move(req)).second.ok()) net_stream->close_send();
     Codec codec(this->channel_client);
     if (const auto codec_err = codec.update(config.channels, canceler))
         return {Streamer(), codec_err};
@@ -81,7 +81,7 @@ x::errors::Error Streamer::set_channels(const std::vector<channel::Key> &channel
     this->cfg.channels = channels;
     grpc::framer::StreamerRequest req;
     this->cfg.to_proto(req);
-    return this->stream->send(req);
+    return this->stream->send(std::move(req)).second;
 }
 
 void Streamer::assert_open() const {

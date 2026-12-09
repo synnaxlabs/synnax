@@ -152,7 +152,7 @@ TEST(testGRPC, testBasicStream) {
 
     auto streamer = ASSERT_NIL_P(client.stream(""));
     mes.set_payload("Sending to Streaming Server");
-    ASSERT_NIL(streamer->send(mes));
+    ASSERT_NIL(streamer->send(std::move(mes)).second);
     streamer->close_send();
     auto res = ASSERT_NIL_P(streamer->receive());
     ASSERT_EQ(res.payload(), "Read request: Sending to Streaming Server");
@@ -175,9 +175,9 @@ TEST(testGRPC, testMultipleStreamObjects) {
     auto streamer_two = ASSERT_NIL_P(client.stream(target_two));
     mes_one.set_payload("Sending to Streaming Server from Streamer One");
     mes_two.set_payload("Sending to Streaming Server from Streamer Two");
-    ASSERT_NIL(streamer_one->send(mes_one));
+    ASSERT_NIL(streamer_one->send(std::move(mes_one)).second);
     streamer_one->close_send();
-    ASSERT_NIL(streamer_two->send(mes_two));
+    ASSERT_NIL(streamer_two->send(std::move(mes_two)).second);
     streamer_two->close_send();
     auto res_one = ASSERT_NIL_P(streamer_one->receive());
     auto res_two = ASSERT_NIL_P(streamer_two->receive());
@@ -204,12 +204,12 @@ TEST(testGRPC, testSendMultipleMessages) {
 
     auto streamer = ASSERT_NIL_P(client.stream(""));
     mes.set_payload("Sending to Streaming Server");
-    streamer->send(mes);
+    ASSERT_NIL(streamer->send(std::move(mes)).second);
     auto res = ASSERT_NIL_P(streamer->receive());
     ASSERT_EQ(res.payload(), "Read request: Sending to Streaming Server");
 
     mes_two.set_payload("Sending New Message");
-    streamer->send(mes_two);
+    ASSERT_NIL(streamer->send(std::move(mes_two)).second);
     streamer->close_send();
     auto res_two = ASSERT_NIL_P(streamer->receive());
     ASSERT_EQ(res_two.payload(), "Read request: Sending New Message");
@@ -224,7 +224,7 @@ TEST(testGRPC, testStreamError) {
     auto mes = test::Message();
 
     auto streamer = ASSERT_NIL_P(client.stream(testutil::UNREACHABLE_TARGET));
-    ASSERT_OCCURRED_AS(streamer->send(mes), STREAM_CLOSED);
+    ASSERT_OCCURRED_AS(streamer->send(std::move(mes)).second, STREAM_CLOSED);
 
     ASSERT_OCCURRED_AS_P(streamer->receive(), UNREACHABLE);
 }
@@ -246,7 +246,7 @@ TEST(testGRPC, testTrySend) {
     auto stream = ASSERT_NIL_P(client.stream(""));
     auto mes = test::Message();
     mes.set_payload("one");
-    ASSERT_NIL(stream->try_send(mes));
+    ASSERT_NIL(stream->try_send(std::move(mes)).second);
     auto res = ASSERT_NIL_P(stream->receive());
     ASSERT_EQ(res.payload(), "Read request: one");
     stream->close_send();
@@ -262,7 +262,7 @@ TEST(testGRPC, testSendsQueuedRequestsInOrder) {
     for (int i = 0; i < 100; i++) {
         auto mes = test::Message();
         mes.set_payload(std::to_string(i));
-        ASSERT_NIL(stream->send(mes));
+        ASSERT_NIL(stream->send(std::move(mes)).second);
     }
     for (int i = 0; i < 100; i++) {
         auto res = ASSERT_NIL_P(stream->receive());
@@ -272,8 +272,8 @@ TEST(testGRPC, testSendsQueuedRequestsInOrder) {
     ASSERT_OCCURRED_AS_P(stream->receive(), ERR_EOF);
 }
 
-/// @brief it should return STREAM_FULL at once, and keep the request, once its sends
-/// wait on a server that reads nothing.
+/// @brief it should return STREAM_FULL and the request at once, once its sends wait on
+/// a server that reads nothing.
 TEST(testGRPC, testTrySendDoesNotBlockOnAStalledServer) {
     const testutil::Server server;
     auto pool = std::make_shared<Pool>();
@@ -286,9 +286,10 @@ TEST(testGRPC, testTrySendDoesNotBlockOnAStalledServer) {
         auto mes = test::Message();
         mes.set_payload(payload);
         const auto start = std::chrono::steady_clock::now();
-        err = stream->try_send(mes);
+        auto [back, send_err] = stream->try_send(std::move(mes));
+        err = send_err;
         ASSERT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(1));
-        if (err) ASSERT_EQ(mes.payload().size(), payload.size());
+        if (err) ASSERT_EQ(back.payload(), payload);
     }
     ASSERT_OCCURRED_AS(err, STREAM_FULL);
 }
@@ -304,7 +305,7 @@ TEST(testGRPC, testDestroyEndsAStalledStream) {
     for (int i = 0; i < 256; i++) {
         auto mes = test::Message();
         mes.set_payload(payload);
-        if (stream->try_send(mes)) break;
+        if (stream->try_send(std::move(mes)).second) break;
     }
     auto done = std::async(std::launch::async, [&stream] { stream.reset(); });
     ASSERT_EQ(done.wait_for(std::chrono::seconds(5)), std::future_status::ready);
@@ -350,7 +351,7 @@ void stream_send(
     auto mes = test::Message();
     mes.set_payload(std::to_string(num));
     const auto stream = ASSERT_NIL_P(client->stream(""));
-    ASSERT_NIL(stream->send(mes));
+    ASSERT_NIL(stream->send(std::move(mes)).second);
     const auto res = ASSERT_NIL_P(stream->receive());
     ASSERT_EQ(res.payload(), "Read request: " + std::to_string(num));
 }
@@ -408,7 +409,7 @@ TEST(testGRPC, testCloseSendOnDeadConnection) {
     auto streamer = ASSERT_NIL_P(client.stream(""));
     auto mes = test::Message();
     mes.set_payload("test");
-    streamer->send(mes);
+    static_cast<void>(streamer->send(std::move(mes)));
     ASSERT_OCCURRED_AS_P(streamer->receive(), UNREACHABLE);
     streamer->close_send();
 }

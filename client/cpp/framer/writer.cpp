@@ -37,7 +37,7 @@ std::pair<Writer, x::errors::Error> Client::open_writer(
     req.set_command(OPEN);
     if (const auto cfg_err = cfg.to_proto(req.mutable_config()))
         return {Writer(), cfg_err};
-    if (!net_writer->send(req).ok()) net_writer->close_send();
+    if (!net_writer->send(std::move(req)).second.ok()) net_writer->close_send();
     auto [_, res_exc] = net_writer->receive();
     auto writer = Writer(std::move(net_writer), cfg, std::move(codec));
     return {std::move(writer), res_exc};
@@ -118,7 +118,7 @@ x::errors::Error Writer::close() {
 x::errors::Error Writer::init_request(const x::telem::Frame &fr) {
     if (this->cached_write_req == nullptr)
         this->cached_write_req = std::make_unique<grpc::framer::WriterRequest>();
-    // A send gives back an earlier request, which may hold other fields.
+    // A request that the stream sent may hold other fields.
     this->cached_write_req->Clear();
     this->cached_write_req->set_command(WRITE);
     if (const auto err = this->codec.encode(fr, this->codec_data)) return err;
@@ -147,7 +147,10 @@ x::errors::Error Writer::close(const x::errors::Error &err) {
 std::pair<grpc::framer::WriterResponse, x::errors::Error>
 Writer::exec(grpc::framer::WriterRequest &req, const bool ack) {
     const auto command = req.command();
-    if (const auto err = this->stream->send(req); err) {
+    auto [spent, err] = this->stream->send(std::move(req));
+    // Refills the memory of a sent request on the next write, with no allocation.
+    req = std::move(spent);
+    if (err) {
         // A send fails once the stream has ended. The stream status holds the cause,
         // such as an unreachable Core. A stream that ended with no error keeps the
         // send error, so the caller still sees the write fail.

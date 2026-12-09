@@ -5747,8 +5747,9 @@ public:
         return {std::move(res), x::errors::NIL};
     }
 
-    x::errors::Error send(grpc::framer::StreamerRequest &) const override {
-        return x::errors::NIL;
+    std::pair<grpc::framer::StreamerRequest, x::errors::Error>
+    send(grpc::framer::StreamerRequest &&) const override {
+        return {grpc::framer::StreamerRequest(), x::errors::NIL};
     }
 
     void close_send() override {
@@ -5793,8 +5794,9 @@ public:
             receive() override {
                 return this->s->receive();
             }
-            x::errors::Error send(grpc::framer::StreamerRequest &req) const override {
-                return this->s->send(req);
+            std::pair<grpc::framer::StreamerRequest, x::errors::Error>
+            send(grpc::framer::StreamerRequest &&req) const override {
+                return this->s->send(std::move(req));
             }
             void close_send() override { this->s->close_send(); }
         };

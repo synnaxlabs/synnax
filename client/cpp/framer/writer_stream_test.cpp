@@ -38,10 +38,11 @@ public:
         return {grpc::framer::WriterResponse(), x::errors::NIL};
     }
 
-    x::errors::Error send(grpc::framer::WriterRequest &) const override {
-        if (this->opened) return freighter::STREAM_CLOSED;
+    std::pair<grpc::framer::WriterRequest, x::errors::Error>
+    send(grpc::framer::WriterRequest &&req) const override {
+        if (this->opened) return {std::move(req), freighter::STREAM_CLOSED};
         this->opened = true;
-        return x::errors::NIL;
+        return {grpc::framer::WriterRequest(), x::errors::NIL};
     }
 
     void close_send() override {}

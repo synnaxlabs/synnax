@@ -389,14 +389,17 @@ public:
     /// that fails after it returns makes the next send fail, and receive returns the
     /// cause. It is not safe to call send concurrently with itself, try_send, or
     /// close_send.
-    /// @param request - the request to send. The stream may take its content and give
-    /// it the content of an earlier request.
-    virtual x::errors::Error send(RQ &request) const = 0;
+    /// @param request - the request to send, which the stream takes.
+    /// @returns a request for the caller to refill: one that the stream sent and no
+    /// longer needs, so a refill need not allocate, or an empty one. When the send
+    /// fails at once, returns request itself and the error.
+    virtual std::pair<RQ, x::errors::Error> send(RQ &&request) const = 0;
 
-    /// @brief sends request as send does, but returns STREAM_FULL at once, and leaves
-    /// request unchanged, when send would wait. A stream that cannot tell always
-    /// returns STREAM_FULL.
-    virtual x::errors::Error try_send(RQ & /*request*/) const { return STREAM_FULL; }
+    /// @brief sends request as send does, but returns request and STREAM_FULL at once
+    /// when send would wait. A stream that cannot tell always does.
+    virtual std::pair<RQ, x::errors::Error> try_send(RQ &&request) const {
+        return {std::move(request), STREAM_FULL};
+    }
 
     /// @brief Closes the sending end of the stream, signaling to the server that no
     /// more requests will be sent, and (if desired) allowing the server to close

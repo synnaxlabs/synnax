@@ -45,7 +45,9 @@ static void BM_StreamRoundTrip(benchmark::State &state) {
     const std::string payload(state.range(0), 'x');
     x::bench::run_with_latency(state, [&] {
         msg.set_payload(payload);
-        if (const auto err = stream->send(msg)) state.SkipWithError(err.message());
+        auto [spent, err] = stream->send(std::move(msg));
+        if (err) state.SkipWithError(err.message());
+        msg = std::move(spent);
         benchmark::DoNotOptimize(stream->receive());
     });
     close(*stream);
@@ -65,7 +67,9 @@ static void BM_StreamSend(benchmark::State &state) {
     const std::string payload(state.range(0), 'x');
     x::bench::run_with_latency(state, [&] {
         msg.set_payload(payload);
-        if (const auto err = stream->send(msg)) state.SkipWithError(err.message());
+        auto [spent, err] = stream->send(std::move(msg));
+        if (err) state.SkipWithError(err.message());
+        msg = std::move(spent);
     });
     stream->close_send();
     reader.join();

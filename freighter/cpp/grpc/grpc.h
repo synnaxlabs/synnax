@@ -323,16 +323,14 @@ class Stream final
                 this->cv.notify_all();
                 return;
             }
-            if (this->spare.size() < MAX_QUEUED_SENDS) {
-                this->spare.emplace_back();
-                this->spare.back().Swap(&this->sending);
-            }
+            if (this->spare.size() < MAX_QUEUED_SENDS)
+                this->spare.push_back(std::move(this->sending));
             if (this->queued.empty()) {
                 this->writing = false;
                 this->cv.notify_all();
                 return;
             }
-            this->sending.Swap(&this->queued.front());
+            this->sending = std::move(this->queued.front());
             this->queued.pop_front();
             // Wakes a waiting send once half the queue is free, not after each write.
             if (this->queued.size() == MAX_QUEUED_SENDS / 2) this->cv.notify_all();
@@ -396,26 +394,27 @@ class Stream final
         this->reactor.cv.wait(lock, [this] { return this->reactor.done; });
     }
 
-    /// @brief starts writing request, or queues it behind the write in flight. Takes
-    /// the content of request and gives it the memory of a sent request. Requires lock
-    /// on reactor.mu, and may give it up.
-    x::errors::Error enqueue(std::unique_lock<std::mutex> &lock, RQ &request) const {
+    /// @brief starts writing request, or queues it behind the write in flight.
+    /// Requires lock on reactor.mu, and may give it up.
+    /// @returns a sent request, or an empty one, for the caller to refill.
+    std::pair<RQ, x::errors::Error>
+    enqueue(std::unique_lock<std::mutex> &lock, RQ &&request) const {
         auto &r = this->reactor;
-        if (r.broken || this->released) return STREAM_CLOSED;
-        if (r.writing) {
-            r.queued.emplace_back();
-            r.queued.back().Swap(&request);
-            if (!r.spare.empty()) {
-                request.Swap(&r.spare.back());
-                r.spare.pop_back();
-            }
-            return x::errors::NIL;
+        if (r.broken || this->released) return {std::move(request), STREAM_CLOSED};
+        RQ spent;
+        if (!r.spare.empty()) {
+            spent = std::move(r.spare.back());
+            r.spare.pop_back();
         }
-        r.sending.Swap(&request);
+        if (r.writing) {
+            r.queued.push_back(std::move(request));
+            return {std::move(spent), x::errors::NIL};
+        }
+        r.sending = std::move(request);
         r.writing = true;
         lock.unlock();
         r.StartWrite(&r.sending);
-        return x::errors::NIL;
+        return {std::move(spent), x::errors::NIL};
     }
 
 public:
@@ -466,20 +465,21 @@ public:
     }
 
     /// @brief implements Stream::send.
-    x::errors::Error send(RQ &request) const override {
+    std::pair<RQ, x::errors::Error> send(RQ &&request) const override {
         std::unique_lock lock(this->reactor.mu);
         this->reactor.cv.wait(lock, [this] {
             return this->reactor.broken ||
                    this->reactor.queued.size() < MAX_QUEUED_SENDS;
         });
-        return this->enqueue(lock, request);
+        return this->enqueue(lock, std::move(request));
     }
 
     /// @brief implements Stream::try_send.
-    x::errors::Error try_send(RQ &request) const override {
+    std::pair<RQ, x::errors::Error> try_send(RQ &&request) const override {
         std::unique_lock lock(this->reactor.mu);
-        if (this->reactor.queued.size() >= MAX_QUEUED_SENDS) return STREAM_FULL;
-        return this->enqueue(lock, request);
+        if (this->reactor.queued.size() >= MAX_QUEUED_SENDS)
+            return {std::move(request), STREAM_FULL};
+        return this->enqueue(lock, std::move(request));
     }
 
     /// @brief implements Stream::receive.
