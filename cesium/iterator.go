@@ -45,8 +45,9 @@ type IteratorConfig struct {
 	// Timed are the channels whose stamps each frame also holds: for each series of a
 	// timed channel, a series of its clock with the same alignment bounds and multiple,
 	// under the key of the clock. A frame holds stamps once when a series of stamps
-	// that it holds covers them. Each timed channel must be a data channel of Channels
-	// whose index Channels does not hold.
+	// that it holds covers them, so the point of a group that a channel holds only in
+	// part can take the stamp of that group in another channel. Each timed channel must
+	// be a data channel of Channels whose index Channels does not hold.
 	Timed []channel.Key
 }
 
@@ -304,7 +305,7 @@ func (i *Iterator) read(
 		fr = fr.Extend(u.Value())
 		stamps = addStamps(stamps, u.Time())
 	}
-	if err := emitFrame(emit, withStamps(fr, stamps)); err != nil {
+	if err := emitFrame(emit, fr.Extend(stamps)); err != nil {
 		return false, err
 	}
 	return ok, nil
@@ -357,7 +358,7 @@ func (i *Iterator) readInChunks(
 			chunk = chunk.Extend(u.Value())
 			stamps = addStamps(stamps, u.Time())
 		}
-		if err = emitFrame(emit, withStamps(chunk, stamps)); err != nil {
+		if err = emitFrame(emit, chunk.Extend(stamps)); err != nil {
 			return false, err
 		}
 		if end >= last {
@@ -453,14 +454,6 @@ func covers(held, s telem.Series) bool {
 	return held.Multiple() == s.Multiple() &&
 		h.Lower <= bounds.Lower && h.Upper >= bounds.Upper &&
 		uint32(bounds.Lower-h.Lower)%s.Multiple() == 0
-}
-
-// withStamps returns fr with the series of stamps after its own.
-func withStamps(fr, stamps Frame) Frame {
-	if stamps.Empty() {
-		return fr
-	}
-	return fr.Extend(stamps)
 }
 
 // emitFrame hands fr to emit unless it holds no series.

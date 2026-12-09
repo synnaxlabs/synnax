@@ -120,7 +120,7 @@ func (db *DB) validateTimed(cfg IteratorConfig) error {
 		if read.Contains(ch.Index) {
 			return channel.Wrap(key, errors.Wrapf(
 				validate.ErrValidation,
-				"index %d of the timed channel is a channel of the read",
+				"index <%d> of the timed channel is a channel of the read",
 				ch.Index,
 			))
 		}

@@ -248,8 +248,8 @@ var _ = Describe("Timed read", func() {
 					Channels: []cesium.ChannelKey{timedIdx, timedData},
 					Timed:    []cesium.ChannelKey{timedData},
 				}, fmt.Sprintf(
-					"channel <%d>: index %d of the timed channel is a channel of the "+
-						"read",
+					"channel <%d>: index <%d> of the timed channel is a channel of "+
+						"the read",
 					timedData,
 					timedIdx,
 				)),
@@ -292,5 +292,37 @@ var _ = Describe("Timed read", func() {
 		clockErr := MustBeOk(errors.AsType[cesium.ChannelError](dataErr.Err))
 		Expect(clockErr.Key).To(Equal(timedIdx))
 		Expect(iter.Close()).To(MatchError(dataErr))
+	})
+})
+
+var _ = Describe("Timed read of a group that two channels hold in part", func() {
+	It("Should give the stamp of the first channel's group to both", func(
+		ctx SpecContext,
+	) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem())
+		createTimed(ctx, db, 12, 10)
+		Expect(db.DeleteTimeRange(
+			ctx,
+			[]cesium.ChannelKey{timedOther},
+			(10 * telem.SecondTS).Range(13*telem.SecondTS),
+		)).To(Succeed())
+		fr := readWhole(db, cesium.IteratorConfig{
+			Channels: []cesium.ChannelKey{timedData, timedOther},
+			Timed:    []cesium.ChannelKey{timedData, timedOther},
+			Reduction: telem.Reduction{Variant: telem.LimitReduction{
+				PointLimit:  3,
+				Aggregation: telem.AggregationAverage,
+			}},
+		})
+		data, other := fr.Get(timedData).Series, fr.Get(timedOther).Series
+		Expect(other).To(HaveLen(1))
+		Expect(other[0].AlignmentBounds()).To(Equal(data[0].AlignmentBounds()))
+		held := fr.Get(timedIdx).Series
+		Expect(held).To(HaveLen(1))
+		Expect(held[0].Unmarshal[telem.TimeStamp]()).To(Equal([]telem.TimeStamp{
+			11500 * telem.MillisecondTS,
+			15500 * telem.MillisecondTS,
+			19500 * telem.MillisecondTS,
+		}))
 	})
 })

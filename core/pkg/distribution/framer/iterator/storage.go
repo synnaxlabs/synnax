@@ -61,10 +61,10 @@ func (s *storage) Flow(sCtx signal.Context, opts ...confluence.Option) {
 		for {
 			select {
 			case <-ctx.Done():
-				return errors.Combine(s.close(), ctx.Err())
+				return errors.Combine(s.iter.Close(), ctx.Err())
 			case req, ok := <-s.In.Outlet():
 				if !ok {
-					return s.close()
+					return s.iter.Close()
 				}
 				seqNum := s.seqNum
 				s.seqNum++
@@ -76,14 +76,12 @@ func (s *storage) Flow(sCtx signal.Context, opts ...confluence.Option) {
 					Ack:     ok,
 					Error:   err,
 				}); sendErr != nil {
-					return errors.Combine(s.close(), sendErr)
+					return errors.Combine(s.iter.Close(), sendErr)
 				}
 			}
 		}
 	}, o.Signal...)
 }
-
-func (s *storage) close() error { return s.iter.Close() }
 
 func (s *storage) exec(ctx context.Context, req Request, seqNum int) (bool, error) {
 	emit := func(fr cesium.Frame) error {
@@ -137,7 +135,7 @@ func (s *Service) timedOf(ctx context.Context, cfg Config) (channel.Keys, error)
 			return nil, err
 		}
 		index := channel.Key(ch.Index)
-		if ch.IsIndex || index == 0 || cfg.Keys.Contains(index) {
+		if index == 0 || cfg.Keys.Contains(index) {
 			continue
 		}
 		timed = append(timed, key)

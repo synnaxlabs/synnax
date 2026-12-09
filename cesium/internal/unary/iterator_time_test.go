@@ -10,68 +10,31 @@
 package unary_test
 
 import (
-	"sync/atomic"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// readCountFS counts the ReadAt calls on the files that it opens.
-type readCountFS struct {
-	xfs.FS
-	reads *atomic.Int64
-}
-
-func (f readCountFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil {
-		return nil, err
-	}
-	return readCountFile{File: file, reads: f.reads}, nil
-}
-
-func (f readCountFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return readCountFS{FS: sub, reads: f.reads}, nil
-}
-
-type readCountFile struct {
-	xfs.File
-	reads *atomic.Int64
-}
-
-func (f readCountFile) ReadAt(p []byte, off int64) (int, error) {
-	f.reads.Add(1)
-	return f.File.ReadAt(p, off)
-}
-
 var _ = Describe("Timed iteration", func() {
 	for fsName, openFS := range FileSystems {
 		Context("FS: "+fsName, func() {
 			var (
-				clockReads           atomic.Int64
+				clock                *Recorder
 				indexDB, data, other *unary.DB
 				stamps               []telem.TimeStamp
+				openData             func(dir string, dt telem.DataType) *unary.DB
 			)
 			BeforeEach(func(ctx SpecContext) {
-				clockReads.Store(0)
 				fs := openFS()
+				clock = NewRecorder(MustSucceed(fs.Sub("index")))
 				indexKey := GenerateChannelKey()
 				indexDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS: readCountFS{
-						FS:    MustSucceed(fs.Sub("index")),
-						reads: &clockReads,
-					},
+					FS: clock,
 					Channel: channel.Channel{
 						Key:      indexKey,
 						DataType: telem.TimestampT,
@@ -79,20 +42,26 @@ var _ = Describe("Timed iteration", func() {
 						Index:    indexKey,
 					},
 				}))
-				openData := func(dir string) *unary.DB {
+				openData = func(dir string, dt telem.DataType) *unary.DB {
 					GinkgoHelper()
 					db := MustOpen(unary.Open(ctx, unary.Config{
 						FS: MustSucceed(fs.Sub(dir)),
 						Channel: channel.Channel{
 							Key:      GenerateChannelKey(),
-							DataType: telem.Int64T,
+							DataType: dt,
 							Index:    indexKey,
 						},
 					}))
 					db.SetIndex(indexDB.Index())
 					return db
 				}
-				data, other = openData("data"), openData("other")
+				data, other = openData(
+					"data",
+					telem.Int64T,
+				), openData(
+					"other",
+					telem.Int64T,
+				)
 				stamps = make([]telem.TimeStamp, 12)
 				values := make([]int64, len(stamps))
 				for i := range stamps {
@@ -122,6 +91,29 @@ var _ = Describe("Timed iteration", func() {
 				Expect(iter.SeekFirst(ctx)).To(BeTrue())
 				Expect(iter.Next(ctx, telem.TimeSpan(1e6)*telem.Second)).To(BeTrue())
 				return iter.Value(), iter.Time()
+			}
+
+			// readTimedBack reads db as readTimed does, from the last sample back.
+			readTimedBack := func(
+				ctx SpecContext,
+				db *unary.DB,
+				cfg unary.IteratorConfig,
+			) (channel.Frame, channel.Frame) {
+				GinkgoHelper()
+				iter := MustOpen(db.OpenIterator(
+					unary.IterRange(telem.TimeRangeMax),
+					cfg,
+				))
+				Expect(iter.SeekLast(ctx)).To(BeTrue())
+				Expect(iter.Prev(ctx, telem.TimeSpan(1e6)*telem.Second)).To(BeTrue())
+				return iter.Value(), iter.Time()
+			}
+
+			// clockReads returns the reads of the clock since its last call.
+			clockReads := func() int {
+				n := clock.Count(MatchOp(OpReadAt))
+				clock.Reset()
+				return n
 			}
 
 			It("Should give the stamps of each series of a timed read under the key "+
@@ -173,34 +165,106 @@ var _ = Describe("Timed iteration", func() {
 					To(Equal(iter.Value().SeriesAt(0).AlignmentBounds()))
 			})
 
+			DescribeTable(
+				"Should give each reduced point the stamp of its own samples",
+				func(
+					ctx SpecContext,
+					read func(
+						SpecContext,
+						*unary.DB,
+						unary.IteratorConfig,
+					) (channel.Frame, channel.Frame),
+					spans ...[2]int,
+				) {
+					db := openData("spans", telem.Float64T)
+					for _, span := range spans {
+						values := make([]float64, 0, span[1]-span[0])
+						for i := span[0]; i < span[1]; i++ {
+							values = append(
+								values,
+								float64(stamps[i])/float64(telem.Second),
+							)
+						}
+						Expect(unary.Write(
+							ctx,
+							db,
+							stamps[span[0]],
+							telem.NewSeries(values),
+						)).To(Succeed())
+					}
+					fr, time := read(ctx, db, unary.IteratorConfig{
+						Timed: true,
+						Reduction: telem.Reduction{Variant: telem.LimitReduction{
+							PointLimit:  3,
+							Aggregation: telem.AggregationAverage,
+						}},
+					})
+					Expect(time.Count()).To(Equal(fr.Count()))
+					for i, s := range fr.SeriesI() {
+						held := time.SeriesAt(i)
+						Expect(held.AlignmentBounds()).To(Equal(s.AlignmentBounds()))
+						got := held.Unmarshal[telem.TimeStamp]()
+						want := s.Unmarshal[float64]()
+						Expect(got).To(HaveLen(len(want)))
+						for j, v := range want {
+							Expect(float64(got[j])).
+								To(BeNumerically("~", v*float64(telem.Second), 1))
+						}
+					}
+				},
+				Entry(
+					"for a group that two domains cut",
+					readTimed,
+					[2]int{0, 6},
+					[2]int{6, 12},
+				),
+				Entry(
+					"for a group that two domains cut, read backward",
+					readTimedBack,
+					[2]int{0, 6},
+					[2]int{6, 12},
+				),
+				Entry(
+					"for a key that starts late in a group",
+					readTimed,
+					[2]int{3, 12},
+				),
+				Entry(
+					"for a skip inside a group",
+					readTimed,
+					[2]int{0, 5},
+					[2]int{6, 12},
+				),
+			)
+
 			Describe("StampCache", func() {
 				It("Should read the stamps of a segment of a shared clock once for "+
 					"timed reads that share it", func(ctx SpecContext) {
-					clockReads.Store(0)
+					clockReads()
 					readTimed(ctx, other, unary.IteratorConfig{})
-					untimed := clockReads.Swap(0)
+					untimed := clockReads()
 					cache := unary.NewStampCache()
 					cfg := unary.IteratorConfig{Timed: true, Stamps: cache}
 					_, first := readTimed(ctx, data, cfg)
-					Expect(clockReads.Swap(0)).To(BeNumerically(">", untimed))
+					Expect(clockReads()).To(BeNumerically(">", untimed))
 					_, second := readTimed(ctx, other, cfg)
-					Expect(clockReads.Swap(0)).To(Equal(untimed))
+					Expect(clockReads()).To(Equal(untimed))
 					Expect(second.SeriesAt(0).Data).To(Equal(first.SeriesAt(0).Data))
 				})
 
 				It("Should read the stamps again after a Reset", func(
 					ctx SpecContext,
 				) {
-					clockReads.Store(0)
+					clockReads()
 					readTimed(ctx, other, unary.IteratorConfig{})
-					untimed := clockReads.Swap(0)
+					untimed := clockReads()
 					cache := unary.NewStampCache()
 					cfg := unary.IteratorConfig{Timed: true, Stamps: cache}
 					readTimed(ctx, data, cfg)
-					clockReads.Store(0)
+					clockReads()
 					cache.Reset()
 					_, time := readTimed(ctx, other, cfg)
-					Expect(clockReads.Load()).To(BeNumerically(">", untimed))
+					Expect(clockReads()).To(BeNumerically(">", untimed))
 					Expect(time.SeriesAt(0).Unmarshal[telem.TimeStamp]()).
 						To(Equal(stamps))
 				})

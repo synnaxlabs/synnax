@@ -153,9 +153,9 @@ func BenchmarkStream(b *testing.B) {
 	}
 }
 
-// BenchmarkTimed reads data channels without their index through the framer's
-// iterator, with one Next of the whole range, so each frame holds the stamps of its
-// series. A limited read reduces the stamps as it reduces the data.
+// BenchmarkTimed reads data channels without their index through the framer's iterator,
+// with one Next of the whole range, so each frame holds the stamps of its series. A
+// limited read reduces the stamps as it reduces the data.
 func BenchmarkTimed(b *testing.B) {
 	const samples = 1_000_000
 	for _, data := range []int{1, 16} {
@@ -170,7 +170,6 @@ func BenchmarkTimed(b *testing.B) {
 						Aggregation: telem.AggregationAverage,
 					}}
 				}
-				var want int64
 				b.ReportAllocs()
 				b.ResetTimer()
 				for range b.N {
@@ -178,20 +177,26 @@ func BenchmarkTimed(b *testing.B) {
 					if err != nil {
 						b.Fatal(err)
 					}
-					var n int64
+					var held, stamps int64
 					if iter.SeekFirst() && iter.Next(tr.Span()) {
-						for s := range iter.Value().Series() {
-							n += s.Len()
+						for key, s := range iter.Value().Entries() {
+							if key == keys[0] {
+								stamps += s.Len()
+							} else {
+								held += s.Len()
+							}
 						}
 					}
 					if err = iter.Close(); err != nil {
 						b.Fatal(err)
 					}
-					if want == 0 {
-						want = n
-					}
-					if n == 0 || n != want {
-						b.Fatalf("read %d samples, want %d", n, want)
+					if stamps == 0 || stamps*int64(data) != held {
+						b.Fatalf(
+							"read %d stamps for %d samples of %d channels",
+							stamps,
+							held,
+							data,
+						)
 					}
 				}
 			})

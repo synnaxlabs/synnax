@@ -718,6 +718,7 @@ func (i *Iterator) loadSegments(ctx context.Context, start, end int64) (err erro
 		i.segments = append(i.segments[:0], index.Segment{
 			TimeRange: i.internal.TimeRange(),
 			Alignment: i.internal.Alignment().AddSamples(uint32(start)),
+			Offset:    start,
 			Len:       end - start,
 		})
 		return nil
@@ -896,19 +897,20 @@ func (i *Iterator) readTime(
 		res.series.TimeRange = series.TimeRange
 		return res, nil
 	}
+	defer func() { err = channel.Wrap(idx.Channel.Key, err) }()
 	cursor := idx.DB.OpenCursor(domain.IterRange(seg.TimeRange))
 	defer func() { err = errors.Combine(err, cursor.Close()) }()
 	density := series.DataType.Density()
 	if !cursor.SeekFirst(ctx) || cursor.TimeRange() != seg.TimeRange ||
 		cursor.Size() < density.Size(seg.Offset+seg.Len) {
-		return segmentRead{}, channel.Wrap(idx.Channel.Key, errors.Newf(
+		return segmentRead{}, errors.Newf(
 			"has no stamps for the samples in %s",
 			series.TimeRange,
-		))
+		)
 	}
 	r, err := cursor.OpenReader(ctx)
 	if err != nil {
-		return segmentRead{}, channel.Wrap(idx.Channel.Key, err)
+		return segmentRead{}, err
 	}
 	defer func() { err = errors.Combine(err, r.Close()) }()
 	if res, err = i.readSamples(
@@ -917,7 +919,7 @@ func (i *Iterator) readTime(
 		density.Size(seg.Offset),
 		density.Size(seg.Len),
 	); err != nil {
-		return segmentRead{}, channel.Wrap(idx.Channel.Key, err)
+		return segmentRead{}, err
 	}
 	i.Stamps.put(key, res)
 	return res, nil
