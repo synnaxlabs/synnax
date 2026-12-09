@@ -63,7 +63,7 @@ constexpr auto MISMATCH_DESCRIPTION = "Install the Driver release that matches t
                                       "Core, then restart the Driver.";
 
 std::string mismatch_message(const std::string &core_version) {
-    return "Driver " + std::string(SYNNAX_DRIVER_VERSION) + " cannot work with Core " +
+    return "Driver " + std::string(driver::version::get()) + " cannot work with Core " +
            core_version;
 }
 

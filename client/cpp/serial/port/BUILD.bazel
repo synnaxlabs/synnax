@@ -45,7 +45,6 @@ cc_test(
     srcs = ["port_test.cpp"],
     deps = [
         ":port",
-        "//client/cpp/serial",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],

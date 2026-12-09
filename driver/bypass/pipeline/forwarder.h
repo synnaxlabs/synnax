@@ -491,13 +491,8 @@ class Forwarder {
                       (queued * 4 >= bytes || this->waited.exchange(false)))
         )
             this->lagging = true;
-        if (this->dropped_total.load(std::memory_order_relaxed) > 0) {
-            if (this->shown_message != "Dropped frames" ||
-                std::chrono::steady_clock::now() - this->drops_shown_at >=
-                    this->drop_report_interval)
-                this->show_drops(this->dropped());
-            return;
-        }
+        // A failed sync shows for one report interval, before a drop count that
+        // stays.
         if (this->sync_err && std::chrono::steady_clock::now() - this->sync_failed_at >=
                                   this->drop_report_interval)
             this->sync_err = x::errors::NIL;
@@ -506,6 +501,13 @@ class Forwarder {
                 "Failed to store spooled frames",
                 "Frames from the Core outage can be lost. " + this->sync_err.data()
             );
+            return;
+        }
+        if (this->dropped_total.load(std::memory_order_relaxed) > 0) {
+            if (this->shown_message != "Dropped frames" ||
+                std::chrono::steady_clock::now() - this->drops_shown_at >=
+                    this->drop_report_interval)
+                this->show_drops(this->dropped());
             return;
         }
         if (!this->lagging) {
@@ -621,8 +623,12 @@ class Forwarder {
             this->segment = std::move(seg);
         }
         const auto err = this->segment->write(fr);
-        if (err) this->close_segment();
-        return err;
+        if (!err) return err;
+        // The segment keeps a frame whose sync fails, so the frame is not a drop.
+        const bool kept = this->segment->kept_last();
+        if (kept) this->failed_sync(err);
+        this->close_segment();
+        return kept ? x::errors::NIL : err;
     }
 
     /// @returns the channels of the frames of batch that the forwarder may write, in
