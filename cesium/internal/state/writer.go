@@ -816,9 +816,9 @@ func (r *sealEmptyRequest) run(s *State) {
 	r.w.done <- nil
 }
 
-// SealEmpty seals each open segment that w holds with committed bytes but no pointer,
-// durable or not, as a delete that empties the segment leaves it, and returns their
-// Seals, which the caller logs.
+// SealEmpty seals each open segment that w holds with committed bytes but no visible
+// pointer, as a delete that empties the segment leaves it, and returns their Seals,
+// which the caller logs.
 func (w *Writer) SealEmpty() ([]log.Seal, error) {
 	r := &sealEmptyRequest{w: w}
 	if err := w.call(r); err != nil {
