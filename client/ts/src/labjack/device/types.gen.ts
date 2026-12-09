@@ -238,12 +238,7 @@ export const t8DigitalPortZ = z.enum(T_8_DIGITAL_PORTS);
 export type T8DigitalPort = z.infer<typeof t8DigitalPortZ>;
 
 /** Order is a sort of devices. */
-export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort in storage order. */
-  field: orderFieldZ,
-  /** descending sorts from the greatest value to the least. */
-  descending: z.boolean().default(false),
-});
+export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
@@ -329,10 +324,7 @@ export const statusDetailsZ = z.object({
   rack: rack.keyZ,
   /** device is the key of the device. */
   device: keyZ,
-  /**
-   * connected is true while the Driver confirms that it can reach the device. A device
-   * whose state is unknown is not connected.
-   */
+  /** connected is true when the latest Driver scan found the device. */
   connected: z.boolean().default(false),
 });
 export interface StatusDetails extends z.infer<typeof statusDetailsZ> {}
@@ -350,34 +342,25 @@ export type Where = {
   groups?: group.Key[];
   grouped?: boolean;
 };
-export const whereZ: z.ZodType<Where> = z.strictObject({
-  /** and matches when every child matches. */
-  get and() {
-    return zod.nullToUndefined(whereZ.array());
+export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
+  {
+    /** key selects by key. */
+    key: filter.setZ(keyZ).optional(),
+    /** name selects by name. */
+    name: filter.stringZ.optional(),
+    /** serial selects by serial. */
+    serial: filter.orderedZ(z.uint32()).optional(),
+    /** model selects by model. */
+    model: filter.setZ(modelZ).optional(),
+    /** rack selects by rack. */
+    rack: filter.setZ(rack.keyZ).optional(),
+    /** groups matches the devices in any of the given groups. */
+    groups: zod.nullToUndefined(group.keyZ.array()),
+    /** grouped matches the devices in a group, or in no group when false. */
+    grouped: z.boolean().optional(),
   },
-  /** or matches when any child matches. */
-  get or() {
-    return zod.nullToUndefined(whereZ.array());
-  },
-  /** not matches when the child does not match. */
-  get not() {
-    return whereZ.optional();
-  },
-  /** key selects by key. */
-  key: filter.setZ(keyZ).optional(),
-  /** name selects by name. */
-  name: filter.stringZ.optional(),
-  /** serial selects by serial. */
-  serial: filter.orderedZ(z.uint32()).optional(),
-  /** model selects by model. */
-  model: filter.setZ(modelZ).optional(),
-  /** rack selects by rack. */
-  rack: filter.setZ(rack.keyZ).optional(),
-  /** groups matches the devices in any of the given groups. */
-  groups: zod.nullToUndefined(group.keyZ.array()),
-  /** grouped matches the devices in a group, or in no group when false. */
-  grouped: z.boolean().optional(),
-});
+  () => whereZ,
+);
 
 /**
  * Cursor is a position in an order of devices: the sort value and the key of a device.
@@ -394,17 +377,13 @@ export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
 
 /** RetrieveRequest is a request to retrieve devices. */
-export const retrieveRequestZ = z.strictObject({
-  /** where selects the devices to retrieve. An absent where selects all of them. */
-  where: whereZ.optional(),
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the devices that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the devices. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the devices strictly past this position in their order. */
   after: cursorZ.optional(),
-  /** limit is the most devices to return. */
-  limit: z.uint32().optional(),
   /** includeStatus includes the status of each record. */
   includeStatus: z.boolean().optional(),
 });
@@ -446,14 +425,9 @@ export interface Device extends z.infer<typeof deviceZ> {}
 export interface New extends z.input<typeof deviceZ> {}
 
 /** RetrieveResponse holds the devices a RetrieveRequest selects. */
-export const retrieveResponseZ = z.object({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** devices are the devices the request selects. */
   devices: deviceZ.array().default(() => []),
-  /**
-   * seq is the number of the last commit that the retrieve reads. The response holds
-   * each action batch with a seq at or below it.
-   */
-  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

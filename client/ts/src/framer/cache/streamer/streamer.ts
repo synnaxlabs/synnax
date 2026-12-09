@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { alamos } from "@synnaxlabs/alamos";
+import type { alamos } from "@synnaxlabs/alamos";
 import {
   breaker,
   type CrudeTimeSpan,
@@ -151,10 +151,11 @@ const RECONNECTING: status.Crude = { variant: "warning", message: "reconnecting"
  */
 export class Multiplexed {
   private readonly props: Required<
-    Omit<MultiplexedProps, "removalDelay" | "breaker">
-  > & {
-    removalDelay: TimeSpan;
-  };
+    Omit<MultiplexedProps, "removalDelay" | "breaker" | "instrumentation">
+  > &
+    Pick<MultiplexedProps, "instrumentation"> & {
+      removalDelay: TimeSpan;
+    };
 
   // Serializes stream open, update, and close against each other. An open or update
   // retries while holding it, so close() interrupts them before acquiring it.
@@ -202,7 +203,7 @@ export class Multiplexed {
       joins,
       onWait,
       openStreamer,
-      instrumentation = alamos.NOOP,
+      instrumentation,
       removalDelay = TimeSpan.seconds(5),
     } = props;
     this.props = {
@@ -241,7 +242,7 @@ export class Multiplexed {
   ): Demand {
     if (this.connMu.closed)
       throw new UnexpectedError("demand() called on a closed telemetry streamer");
-    this.props.instrumentation.L.debug("adding stream demand", { keys });
+    this.props.instrumentation?.L.debug("adding stream demand", { keys });
     const entry: Entry = {
       handler,
       keys: new Set(keys),
@@ -335,7 +336,7 @@ export class Multiplexed {
       try {
         await this.releaseStream();
       } catch (e) {
-        ins.L.error("failed to close streamer", { error: e });
+        ins?.L.error("failed to close streamer", { error: e });
       }
     });
   }
@@ -412,11 +413,7 @@ export class Multiplexed {
         try {
           handler(key, next);
         } catch (err) {
-          this.props.instrumentation.L.error(
-            "status handler failed",
-            { error: err },
-            true,
-          );
+          this.logFailure("status handler failed", err);
         }
       });
     });
@@ -441,28 +438,28 @@ export class Multiplexed {
       try {
         handler();
       } catch (err) {
-        this.props.instrumentation.L.error("drop handler failed", { error: err }, true);
+        this.logFailure("drop handler failed", err);
       }
     });
   }
 
   // Records the span a marker outdates for each streamed channel that the Core stores:
-  // the time range of the lost samples of its index's channels, or from the start of
+  // the time range of the lost samples of its clock's channels, or from the start of
   // its open block on when the range is zero or the Core sent none. A cut renumbers the
-  // samples a read places after it, so every channel of an index takes one span. The
+  // samples a read places after it, so every channel of a clock takes one span. The
   // open block is read now, since the stream can move to the next block before the
   // throttled outdate runs.
   private recordMiss(ranges?: Map<channel.Key, TimeRange>): void {
     const { store } = this.props;
-    const byIndex = new Map<channel.Key, TimeRange>();
+    const byClock = new Map<number, TimeRange>();
     ranges?.forEach((tr, key) => {
-      const index = store.index(key) ?? key;
-      const held = byIndex.get(index);
-      byIndex.set(index, held == null ? tr : mergeLost(held, tr));
+      const clock = store.clock(key) ?? key;
+      const held = byClock.get(clock);
+      byClock.set(clock, held == null ? tr : mergeLost(held, tr));
     });
     for (const key of this.sentKeys) {
       if (!store.stored(key)) continue;
-      let tr = byIndex.get(store.index(key) ?? key);
+      let tr = byClock.get(store.clock(key) ?? key);
       if (ranges != null && tr == null) continue;
       if (tr == null || tr.isZero) {
         const start = store.open(key)?.range.start;
@@ -526,7 +523,7 @@ export class Multiplexed {
           await this.releaseStream();
           this.flushBuffers(removed);
           this.breaker.reset();
-          ins.L.info("streamer closed, no keys to stream");
+          ins?.L.info("streamer closed, no keys to stream");
           this.releaseDeferred();
           return;
         }
@@ -540,7 +537,7 @@ export class Multiplexed {
           return this.releaseDeferred();
         const removed = Array.from(this.sentKeys).filter((k) => !desired.has(k));
         if (this.streamer == null) {
-          ins.L.info("creating new streamer", { keys: arrKeys });
+          ins?.L.info("creating new streamer", { keys: arrKeys });
           this.streamAbort = new AbortController();
           const streamer = await this.props.openStreamer(
             { channels: arrKeys, untimedKeys, throttleRate: THROTTLE_RATE },
@@ -565,7 +562,7 @@ export class Multiplexed {
           this.refresh();
           this.runLoop = this.run(streamer);
         } else {
-          ins.L.debug("updating streamer", () => ({
+          ins?.L.debug("updating streamer", () => ({
             prev: Array.from(this.sentKeys),
             next: arrKeys,
           }));
@@ -589,7 +586,7 @@ export class Multiplexed {
         this.breaker.reset();
         this.releaseDeferred();
       } catch (e) {
-        ins.L.error("failed to update streamer", { error: e });
+        ins?.L.error("failed to update streamer", { error: e });
         const failure = status.fromException(e, "Failed to stream channel");
         if (isDefinitive(e) && !this.connMu.closed && fresh.length > 0) {
           // One of the new keys caused the rejection. Retry with one of them, and
@@ -623,6 +620,13 @@ export class Multiplexed {
     this.reconcileNow();
   }
 
+  // Logs a failure even with no instrumentation, so it is never lost.
+  private logFailure(msg: string, error: unknown): void {
+    const { instrumentation } = this.props;
+    if (instrumentation == null) console.error(msg, error);
+    else instrumentation.L.error(msg, { error }, true);
+  }
+
   // Keeps statuses for demanded keys, so a rejected key keeps its error.
   private pruneStatuses(): void {
     const demanded = this.demandedKeys();
@@ -632,7 +636,7 @@ export class Multiplexed {
   }
 
   private async run(streamer: Streamer): Promise<void> {
-    const { joins, onWait, instrumentation: ins } = this.props;
+    const { joins, onWait } = this.props;
     try {
       for await (const frame of streamer) {
         // Group series by key in one pass; per-key get() scans the whole frame.
@@ -653,12 +657,12 @@ export class Multiplexed {
             try {
               e.handler(grouped);
             } catch (err) {
-              ins.L.error("stream handler failed", { error: err }, true);
+              this.logFailure("stream handler failed", err);
             }
           });
       }
     } catch (e) {
-      ins.L.error("streamer run loop failed", { error: e }, true);
+      this.logFailure("streamer run loop failed", e);
     } finally {
       // A loop that ends while demand remains is an outage, not a shutdown.
       if (!this.connMu.closed && this.streamer === streamer) {

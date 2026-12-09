@@ -54,13 +54,23 @@ class OPCUAGrantLogin(SimulatorCase):
         self.scan = self.client.tasks.retrieve(
             type="opc_scan", rack=self.rack.key, one=True
         )
-        device = self.client.devices.retrieve(name=self.device_name)
-        connection = device.properties["connection"]
-        assert isinstance(connection, dict)
-        self.connection = connection
-        own = self.client.certificates.retrieve(
-            key=UUID(str(connection["client_certificate"]))
-        )
+        server = self.client.opcua.servers.retrieve(name=self.device_name)
+        auth = server.connection.auth
+        security = server.connection.security
+        assert isinstance(auth, sy.opcua.server.UsernameAuth)
+        assert isinstance(security, sy.opcua.server.SignAndEncryptSecurity)
+        assert isinstance(security.server_trust, sy.opcua.server.PinnedTrust)
+        assert security.client_certificate is not None
+        # The scan task takes the connection of a test command in the legacy form.
+        self.connection: dict[str, object] = {
+            "endpoint": server.connection.endpoint,
+            "security_mode": "SignAndEncrypt",
+            "security_policy": security.policy,
+            "username": auth.username,
+            "client_certificate": str(security.client_certificate),
+            "server_certificate": str(security.server_trust.certificate),
+        }
+        own = self.client.certificates.retrieve(key=security.client_certificate)
         assert isinstance(own, certificate.StoredCertificate)
         assert own.private_key is not None
         # The rack reads the private key of the client certificate only through a grant.

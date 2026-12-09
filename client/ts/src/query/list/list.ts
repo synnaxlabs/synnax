@@ -451,9 +451,11 @@ export class Lists<
   ): Promise<void> {
     this.clearRefetch(entry);
     const { ranked } = entry;
-    // A refetch keeps the records that more added.
+    // A refetch keeps the records that more added. A page that fills its size shows no
+    // end, so a window that holds every match asks for one more to stay whole.
+    const whole = !ranked && entry.fetched && entry.end == null;
     const size = finite(
-      ranked ? entry.limit : Math.max(entry.limit, entry.keys.length),
+      ranked ? entry.limit : Math.max(entry.limit, entry.keys.length + (whole ? 1 : 0)),
     );
     // A change during the fetch marks the window stale again, so the next read re-asks.
     entry.stale = false;
@@ -513,6 +515,7 @@ export class Lists<
     entry.rechecks = rechecks;
     // A change that lands during the fetch reaches no unmaintained window.
     const before = this.seen();
+    const maintenance = entry.teardown;
     return await table.track(async (since) => {
       let records: V[];
       let seq: number | undefined;
@@ -530,6 +533,8 @@ export class Lists<
         entry.ingesting = false;
       }
       if (entry.teardown == null) entry.seen = missed ? before : this.seen();
+      // Maintenance that began during the fetch saw no change from before it began.
+      else if (entry.teardown !== maintenance && missed) this.scheduleRefetch(entry);
       return { records, rechecks };
     });
   }

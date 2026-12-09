@@ -133,6 +133,13 @@ on:
       use_simple_artifact_names:
         type: boolean
         default: false
+      # Outage tests run a Driver against a Core on another minor.
+      version_skew:
+        description:
+          Stamps the Core 0.2.0 and also builds a Driver stamped 0.1.0 as the
+          synnax-driver-release artifact
+        type: boolean
+        default: false
       version:
         type: string
         required: false
@@ -393,6 +400,9 @@ jobs:
         --remote_cache=${{ vars.BAZEL_REMOTE_CACHE_GRPC_URL }}
         --remote_cache_compression=true
       VERSION: ${{ needs.setup.outputs.VERSION }}
+      # Fixed, so a Driver and a Core that the cache reuses from different runs still
+      # differ by one minor. Dev components are 0.0, which pairs with every version.
+      RELEASE_DRIVER_VERSION: 0.1.0
       OS_NAME: ${{ matrix.os-name }}
       EXE: ${{ matrix.executable }}
       # build-macos shares this environment and does not need driver-image, so the
@@ -683,6 +693,51 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      # Bazel reruns only the actions that read the version, so this build is short.
+      - name: Build release-stamped Driver (Windows)
+        if:
+          inputs.driver && inputs.version_skew && env.DRIVER_REF_RUN_ID == '' &&
+          matrix.os == 'windows-build-bot'
+        shell: bash
+        env:
+          OPT_CONFIG: ${{ inputs.lto_disabled && 'opt-windows-test' || 'opt-windows' }}
+        run: |
+          export MSYS_NO_PATHCONV=1
+          read -ra flags <<< "$BAZEL_BUILD_FLAGS $BAZEL_REMOTE_CACHE_FLAGS"
+          scripts/run_bazel.sh build "${flags[@]}" \
+            ${{ !inputs.debug && '--config=$OPT_CONFIG' || '' }} \
+            --define=SYNNAX_DRIVER_VERSION="$RELEASE_DRIVER_VERSION" //driver
+
+      - name: Build release-stamped Driver (Linux)
+        if:
+          inputs.driver && inputs.version_skew && env.DRIVER_REF_RUN_ID == '' &&
+          matrix.os == 'ubuntu-build-bot'
+        env:
+          OPT_CONFIG: ${{ inputs.lto_disabled && 'opt-unix-test' || 'opt-unix' }}
+        run: |
+          read -ra flags <<< "$BAZEL_BUILD_FLAGS $BAZEL_REMOTE_CACHE_FLAGS"
+          exec .github/scripts/bazel_glibc_floor.sh build "${flags[@]}" \
+            --config="$OPT_CONFIG" \
+            --define=SYNNAX_DRIVER_VERSION="$RELEASE_DRIVER_VERSION" //driver
+
+      - name: Rename release-stamped Driver
+        if: inputs.driver && inputs.version_skew && env.DRIVER_REF_RUN_ID == ''
+        shell: bash
+        run: |
+          mv "bazel-bin/driver/driver$EXE" \
+            "bazel-bin/driver/synnax-driver-release-$OS_NAME$EXE"
+
+      - name: Upload release-stamped Driver as artifact
+        if: inputs.driver && inputs.version_skew && env.DRIVER_REF_RUN_ID == ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: synnax-driver-release-${{ matrix.os-name }}
+          path:
+            bazel-bin/driver/synnax-driver-release-${{ matrix.os-name }}${{
+            matrix.executable }}
+          retention-days: 7
+          if-no-files-found: error
+
       - name: Upload Driver to release
         if: inputs.driver && inputs.release_tag != '' && env.SIGNING_DEFERRED != 'true'
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4
@@ -861,19 +916,34 @@ jobs:
         shell: bash
         run: .github/scripts/go_mod_download.sh core
 
+      # A cold Core build keeps a copy of each package's output in $WORK until it ends,
+      # as much as it adds to the Go cache. A Windows bot keeps both on C:, so $WORK
+      # moves to RUNNER_TEMP on the NVMe drive.
+      - name: Move the Go build scratch off the OS disk
+        if:
+          inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true' &&
+          matrix.os == 'windows-build-bot'
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\gotmp" | Out-Null
+          Add-Content $env:GITHUB_ENV "GOTMPDIR=$env:RUNNER_TEMP\gotmp"
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free
+
       # Some Core packages take 2 GB each to compile. Eight at once ran a 16 GB build bot
-      # out of memory.
+      # out of memory. The Windows linker reads every object into memory, and their DWARF
+      # made the Core link page for about 5 minutes. -w drops it from the binary anyway.
       - name: Build Core
         if: inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true'
         working-directory: core
         shell: bash
         env:
           GO_BUILD_TAGS: ${{ needs.setup.outputs.GO_BUILD_TAGS }}
+          CORE_VERSION: ${{ inputs.version_skew && '0.2.0' || env.VERSION }}
         run: |
           read -ra tags <<< "$GO_BUILD_TAGS"
-          go build -p 4 "${tags[@]}" \
+          go build -p 4 "${tags[@]}" -gcflags=all=-dwarf=false \
             -ldflags="-w -s \
-              -X github.com/synnaxlabs/synnax/pkg/version.version=$VERSION \
+              -X github.com/synnaxlabs/synnax/pkg/version.version=$CORE_VERSION \
               -X github.com/synnaxlabs/synnax/pkg/version.gitCommit=$GITHUB_SHA \
               -X github.com/synnaxlabs/synnax/pkg/version.buildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             -o "synnax-v$VERSION$EXE"
@@ -1062,6 +1132,82 @@ jobs:
       ENTITLEMENTS: allow-jit allow-unsigned-executable-memory
     steps: *sign_macos_steps
 
+  # Signs each Core and Driver binary of the release with the ML-DSA release key, next
+  # to the minisign signature that the sign jobs of the release add. The job reads only
+  # the ML-DSA key and runs only the signing tool of the checkout. It downloads the
+  # binaries by exact name, so a rerun signs no signature file.
+  sign-ml-dsa:
+    name: Sign binaries with ML-DSA
+    needs: [setup, build, build-macos, sign-macos-driver, sign-macos-core]
+    if: >-
+      ${{ !cancelled() && !failure() && inputs.sign_binaries && inputs.release_tag != ''
+      && (inputs.core || inputs.driver) }}
+    environment: release-signing
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.setup.outputs.VERSION }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache: false
+
+      - name: Build the signing tool
+        working-directory: core
+        run: go build -o "$RUNNER_TEMP/sign" ./cmd/release/sign
+
+      - name: Download binaries
+        env:
+          CORE: ${{ inputs.core }}
+          DRIVER: ${{ inputs.driver }}
+          LINUX: ${{ inputs.ubuntu }}
+          MACOS: ${{ inputs.macos }}
+          WINDOWS: ${{ inputs.windows }}
+          NILINUXRT: ${{ inputs.nilinuxrt }}
+        run: |
+          PREFIXES=()
+          if [ "$CORE" = "true" ]; then PREFIXES+=("synnax-v$VERSION"); fi
+          if [ "$DRIVER" = "true" ]; then PREFIXES+=("synnax-driver-v$VERSION"); fi
+          NAMES=()
+          for PREFIX in "${PREFIXES[@]}"; do
+            if [ "$LINUX" = "true" ]; then NAMES+=("$PREFIX-linux"); fi
+            if [ "$MACOS" = "true" ]; then NAMES+=("$PREFIX-macos"); fi
+            if [ "$WINDOWS" = "true" ]; then NAMES+=("$PREFIX-windows.exe"); fi
+          done
+          if [ "$DRIVER" = "true" ] && [ "$NILINUXRT" = "true" ]; then
+            NAMES+=("synnax-driver-v$VERSION-nilinuxrt")
+          fi
+          # One call per name, so a missing binary fails the job.
+          for NAME in "${NAMES[@]}"; do
+            gh release download "$RELEASE_TAG" --dir files --pattern "$NAME"
+          done
+
+      - name: Sign binaries
+        env:
+          RELEASE_ML_DSA_KEY: ${{ secrets.RELEASE_ML_DSA_KEY }}
+        run: |
+          if [ -z "$RELEASE_ML_DSA_KEY" ]; then
+            echo "::error::release-signing has no RELEASE_ML_DSA_KEY"
+            exit 1
+          fi
+          for FILE in files/*; do
+            "$RUNNER_TEMP/sign" -kid 1 -version "$VERSION" "$FILE" \
+              > "$FILE.mldsa"
+          done
+
+      - name: Upload signatures
+        run: gh release upload --clobber "$RELEASE_TAG" files/*.mldsa
+
   republish:
     name: Republish cached (${{ matrix.os-name }})
     needs: setup
@@ -1111,6 +1257,24 @@ jobs:
           path:
             driver-out/synnax-driver-v${{ needs.setup.outputs.VERSION }}-${{
             matrix.os-name }}${{ matrix.executable }}
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Download cached release-stamped Driver
+        if: inputs.driver && inputs.version_skew && env.DRIVER_REF_RUN_ID != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: synnax-driver-release-${{ matrix.os-name }}
+          path: driver-release
+          run-id: ${{ env.DRIVER_REF_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Upload release-stamped Driver as artifact
+        if: inputs.driver && inputs.version_skew && env.DRIVER_REF_RUN_ID != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: synnax-driver-release-${{ matrix.os-name }}
+          path: driver-release/
           retention-days: 7
           if-no-files-found: error
 

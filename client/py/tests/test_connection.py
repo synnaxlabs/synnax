@@ -10,10 +10,13 @@
 import gc
 import subprocess
 import sys
+import threading
 import time
 import weakref
+from typing import override
 
 import pytest
+from pydantic import BaseModel
 
 import synnax as sy
 from freighter.exceptions import Unreachable
@@ -34,6 +37,39 @@ def _make_response(
         node_time=node_time or Timestamp.now(),
         license=license,
     )
+
+
+class _InSyncClient(MockUnaryClient):
+    """Answers each check with the midpoint of its own call, as a Core with a clock in
+    sync with the host would. The second call blocks until the third call ends."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._lock = threading.Lock()
+        self._calls = 0
+        self.second_entered = threading.Event()
+        self._third_done = threading.Event()
+
+    @override
+    def send[RQ: BaseModel, RS: BaseModel](
+        self, target: str, req: RQ, res_t: type[RS]
+    ) -> RS:
+        start = int(Timestamp.now())
+        with self._lock:
+            self._calls += 1
+            call = self._calls
+        if call == 2:
+            self.second_entered.set()
+            self._third_done.wait()
+        end = int(Timestamp.now())
+        with self._lock:
+            self.responses.append(
+                _make_response(node_time=Timestamp(start + (end - start) // 2))
+            )
+            res = super().send(target, req, res_t)
+        if call == 3:
+            self._third_done.set()
+        return res
 
 
 class TestVersionsCompatible:
@@ -95,6 +131,28 @@ class TestChecker:
             clock_skew_threshold=TimeSpan.SECOND,
         )
         assert checker.state.clock_skew_exceeded is True
+        checker.stop()
+
+    def test_concurrent_checks_measure_their_own_skew(self) -> None:
+        """Should measure the skew of each check from its own start when two checks
+        run at once."""
+        client = _InSyncClient()
+        checker = Checker(
+            client=client,
+            poll_freq=TimeSpan.SECOND * 30,
+            client_version="0.54.0",
+            clock_skew_threshold=TimeSpan.MILLISECOND * 100,
+        )
+        slow: list[State] = []
+        thread = threading.Thread(target=lambda: slow.append(checker.check()))
+        thread.start()
+        client.second_entered.wait()
+        time.sleep(0.3)
+        fast = checker.check()
+        thread.join()
+        assert abs(fast.clock_skew) < TimeSpan.MILLISECOND * 50
+        assert abs(slow[0].clock_skew) < TimeSpan.MILLISECOND * 50
+        assert slow[0].clock_skew_exceeded is False
         checker.stop()
 
     def test_clock_skew_within_threshold(self) -> None:
@@ -235,7 +293,7 @@ class TestClientShutdown:
         script = (
             "import synnax as sy\n"
             f"sy.Synnax(host={host!r}, port={port}, username={username!r}, "
-            f"password={password!r}, secure=False)\n"
+            f"password={password!r}, insecure=True)\n"
         )
         proc = subprocess.run(
             [sys.executable, "-c", script], capture_output=True, timeout=15
@@ -248,7 +306,7 @@ class TestClientShutdown:
         """Should stop the polling thread when an unclosed client is collected."""
         host, port, username, password = login_info
         client = sy.Synnax(
-            host=host, port=port, username=username, password=password, secure=False
+            host=host, port=port, username=username, password=password, insecure=True
         )
         thread = client.connectivity._thread
         # Sub-clients refer back to the client, so building one must not pin it.
@@ -264,7 +322,7 @@ class TestClientShutdown:
         """Should tolerate repeated close calls."""
         host, port, username, password = login_info
         client = sy.Synnax(
-            host=host, port=port, username=username, password=password, secure=False
+            host=host, port=port, username=username, password=password, insecure=True
         )
         client.close()
         client.close()

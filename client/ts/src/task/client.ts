@@ -170,7 +170,7 @@ export interface ExecuteCommandSyncParams<StatusData extends z.ZodType> extends 
 
 /**
  * A unit of work a rack runs against hardware: its config, its running status, and the
- * commands it accepts. Get one from `client.hardware.tasks` rather than building it.
+ * commands it accepts. Get one from `client.tasks` rather than building it.
  */
 export class Task<S extends Schemas = Schemas> {
   readonly key: Key;
@@ -383,7 +383,7 @@ interface Parsed {
 
 /**
  * Creates, reads, deletes, and commands tasks on a Core. Reach it through
- * `client.hardware.tasks`. Reads are served from a cache a change stream keeps current.
+ * `client.tasks`. Reads are served from a cache a change stream keeps current.
  */
 export class Client extends query.Retriever<
   typeof retrieveMultiParamsZ,

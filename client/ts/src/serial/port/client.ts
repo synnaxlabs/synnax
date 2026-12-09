@@ -7,13 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, type destructor, filter } from "@synnaxlabs/x";
-import { z } from "zod";
-
-import { actions } from "@/actions";
 import { group } from "@/group";
-import { query } from "@/query";
 import { createOf, reduceAll } from "@/serial/port/actions";
 import {
   type Action,
@@ -28,9 +22,9 @@ import {
   type Port,
   portZ,
   resourceID,
-  type RetrieveRequest,
   retrieveRequestZ,
   retrieveResponseZ,
+  type Status,
   statusZ,
 } from "@/serial/port/types.gen";
 import {
@@ -41,8 +35,8 @@ import {
   retrieveInputZ,
   serverComputed,
 } from "@/serial/port/where.gen";
-import type { status } from "@/status";
-import { util } from "@/util";
+import { statused } from "@/statused";
+import type { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_serial_port_set";
 export const ACTION_CHANNEL_NAME = "sy_serial_port_action_set";
@@ -50,254 +44,60 @@ export const DELETE_CHANNEL_NAME = "sy_serial_port_delete";
 
 type Stored = Omit<Port, "status">;
 
-const createReqZ = z.object({ ports: portZ.array(), dispatchKey: z.string() });
-const createResZ = z.object({ ports: portZ.array() });
-const deleteReqZ = z.object({ keys: keyZ.array() });
-const emptyResZ = z.object({});
+const schemas = statused.createSchemas(
+  keyZ,
+  retrieveRequestZ,
+  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
+);
 
-const filterParamsZ = retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape);
-type FilterParams = query.RequestInput<typeof filterParamsZ>;
-const requestParamsZ = filter.requestInputZ(retrieveRequestZ, filterParamsZ);
+export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
-const retrieveMultiParamsZ = z.union([query.keysRequestZ(keyZ), requestParamsZ]);
+export interface ClientConfig extends statused.Config {}
 
-type OneParams = query.OneInput<typeof retrieveMultiParamsZ>;
-
-const singleRetrieveParamsZ = z
-  .strictObject({ key: keyZ, includeStatus: z.boolean().optional() })
-  .transform(({ key, includeStatus }): RetrieveRequest => ({
-    where: { key: { eq: key } },
-    includeStatus,
-  }));
-
-export type RetrieveSingleParams = z.input<typeof singleRetrieveParamsZ>;
-
-const retrieveParamsZ = z.union([singleRetrieveParamsZ, requestParamsZ]);
-
-type RetrieveParams = RetrieveSingleParams | RetrieveRequest;
-
-type SingleQuery = { key: Key; includeStatus?: boolean };
-
-const includesStatusZ = z.object({ includeStatus: z.literal(true) });
-
-const SERVER_FIELDS = ["searchTerm", "limit", "after"] as const;
-
-/** Drops includeStatus when unset so equivalent queries hash identically. */
-const normalizeSingle = ({ key, includeStatus }: RetrieveSingleParams): SingleQuery =>
-  includeStatus === true ? { key, includeStatus: true } : { key };
-
-const singleQueryZ = z
-  .union([
-    z.strictObject({ key: keyZ, includeStatus: z.boolean().optional() }),
-    keyZ.transform((key) => ({ key })),
-  ])
-  .transform(normalizeSingle);
-
-const stripStatus = ({ status: _, ...port }: Port): Stored => port;
-
-export interface ClientConfig {
-  unary: UnaryClient;
-  cache: query.Cache;
-  statuses: status.Client;
-}
-
-/** Client creates, retrieves, dispatches actions to, and deletes serial ports. */
-export class Client extends query.Retriever<
-  typeof retrieveMultiParamsZ,
-  Key,
+/**
+ * Client creates, retrieves, dispatches actions to, and deletes serial ports.
+ *
+ * create gives each new port a pending status. It throws a ValidationError if a port is
+ * invalid, its rack does not exist, or another port holds its key.
+ */
+export class Client extends statused.Client<
+  typeof schemas.multiZ,
   Stored,
-  Port,
-  RetrieveSingleParams,
-  SingleQuery
+  Status,
+  Action,
+  New,
+  "ports"
 > {
-  private readonly cfg: ClientConfig;
-  private readonly store: query.Table<Key, Stored>;
-  private readonly dispatcher: actions.Controller<Key, Stored, Action>;
   /**
    * Builds requests that move ports between groups. The group must sit under
    * the rack of each one.
    */
-  readonly setGroupRequest: group.MoveRequest<Key>;
+  readonly setGroupRequest: group.MoveRequest<Key> = group.createMoveRequest(
+    (key, acts) => this.dispatchRequest(key, acts),
+  );
 
   constructor(cfg: ClientConfig) {
-    const { cache, statuses } = cfg;
-    const statusStore = statuses.store;
-    const affectedKeys = (event: query.TableEvent<status.Key, status.Status>) =>
-      statuses.ownerKeys(event, "serial_port");
-    // The status table is the single home of statuses.
-    const store = cache.createTable<Key, Stored>({
-      name: "serial ports",
-      fetch: async (keys) =>
-        (
-          await this.fetchThrough({ ...query.keysRequest(keys), includeStatus: true })
-        ).map(stripStatus),
-      listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
-    });
-    // Every write to a port reaches the client as actions.
-    const dispatcher = new actions.Controller<Key, Stored, Action>({
-      store,
-      listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      applied: async () => await cache.applied(),
-      send: actions.sender(
-        cfg.unary,
-        "/serial/port/dispatch",
-        dispatchReqZ,
-        dispatchResZ,
-      ),
-      reduce: reduceAll,
-      createOf: (action) => {
-        const created = createOf(action);
-        return created == null ? undefined : stripStatus(created);
-      },
-    });
-    cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
-    const composed = cache.derive<Key, Stored, Port>({
-      name: "serial ports",
-      source: store,
-      compose: (record) => this.compose(record, true),
-      triggers: [query.deriveTrigger(statusStore, (event) => affectedKeys(event))],
-    });
-    statuses.holdOwned(store, resourceID);
-    const single = cache.queries<SingleQuery, Port, Key, Port>({
+    super(cfg, schemas, {
+      type: "serial_port",
       name: "serial.port",
-      table: composed,
-      fetch: async (q) => [
-        (await util.retrieveSingleWithStatus(this.store, "serial port", q)).key,
-      ],
-      compose: (records, q) =>
-        q.includeStatus === true ? records[0] : stripStatus(records[0]),
-      keyOf: (q) => q.key,
-      // The stream and status-free fetches cache ports with no status.
-      covers: (d, q) => q.includeStatus !== true || d.status != null,
-      single: true,
-    });
-    super(cache, {
-      name: "serial.port",
-      table: store,
+      table: "serial ports",
+      prose: "serial port",
+      path: "/serial/port",
+      records: "ports",
+      channels: { action: ACTION_CHANNEL_NAME, delete: DELETE_CHANNEL_NAME },
+      keyZ,
+      recordZ: portZ,
+      statusZ,
+      retrieveResponseZ,
+      resourceID,
+      strip: ({ status: _, ...port }: Port): Stored => port,
       request: {
         list: { cursor, compare: compareCursors },
-        schema: retrieveMultiParamsZ,
-        fetch: async (req) => (await this.fetchThrough(req)).map(stripStatus),
         matches: (d, req) => matches(group.MEMBER_LINES, d, req.where),
         serverComputed: (req) => serverComputed(group.MEMBER_LINES, req.where),
-        serverFields: SERVER_FIELDS,
-        triggers: [
-          query.trigger(
-            statusStore,
-            (event, q: RetrieveRequest) =>
-              q.includeStatus === true ? affectedKeys(event) : null,
-            { contentOnly: true },
-          ),
-        ],
       },
-      compose: (record, q) =>
-        this.compose(record, includesStatusZ.safeParse(q).success),
-      single: { schema: singleQueryZ, space: single },
+      listFields: LIST_FIELDS,
+      actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },
     });
-    this.cfg = cfg;
-    this.store = store;
-    this.dispatcher = dispatcher;
-    this.setGroupRequest = group.createMoveRequest((key, acts) =>
-      dispatcher.request("/serial/port/dispatch", key, acts, dispatchResZ),
-    );
-  }
-
-  /**
-   * Creates the ports. The Core gives each new port a pending status.
-   * @throws {ValidationError} if a port is invalid, its rack does not exist, or
-   * another port holds its key.
-   */
-  async create(port: New, opts?: query.WriteOptions): Promise<Port>;
-  async create(ports: New[], opts?: query.WriteOptions): Promise<Port[]>;
-  async create(
-    ports: New | New[],
-    opts: query.WriteOptions = {},
-  ): Promise<Port | Port[]> {
-    const isSingle = !Array.isArray(ports);
-    const normalized = array.toArray(ports).map((s) => portZ.parse(s));
-    const rollbacks = [this.store.set(normalized.map(stripStatus))];
-    const res = await this.dispatcher.create(
-      normalized.map(({ key }) => key),
-      async (dispatchKey) =>
-        await query.optimistic({
-          rollbacks,
-          onOptimistic: opts.onOptimistic,
-          commit: async () =>
-            await this.cfg.unary.send(
-              "/serial/port/create",
-              { ports: normalized, dispatchKey },
-              createReqZ,
-              createResZ,
-            ),
-        }),
-    );
-    this.store.set(res.ports.map(stripStatus));
-    return isSingle ? res.ports[0] : res.ports;
-  }
-
-  /**
-   * Applies the actions to the cached port until the Core echoes them, and sends them
-   * to the Core to apply in one transaction. Paths and values take the snake_case form
-   * that the Core stores.
-   * @throws {Error} if the cached port cannot hold an action, before any send.
-   * @throws {NotFoundError} if the port does not exist.
-   * @throws {ValidationError} if an action fails or the result is invalid.
-   */
-  async dispatch(key: Key, actions: Action | Action[]): Promise<void> {
-    await this.dispatcher.send(key, array.toArray(actions));
-  }
-
-  /** Deletes the ports with their statuses. */
-  async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
-      onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/serial/port/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
-    });
-    drop();
-  }
-
-  /** Subscribes to every port set delivered to the cache. Statuses excluded. */
-  onSet(handler: (port: Stored) => void): destructor.Destructor {
-    return util.onSet(this.store, (value) => handler(value));
-  }
-
-  /** Subscribes to every port delete delivered to the cache. */
-  onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return util.onDelete(this.store, handler);
-  }
-
-  private compose(cached: Stored, includeStatus: boolean): Port {
-    if (!includeStatus) return cached;
-    const parsed = statusZ.safeParse(this.cfg.statuses.ownedBy(resourceID(cached.key)));
-    return parsed.success ? { ...cached, status: parsed.data } : cached;
-  }
-
-  private async fetchThrough(
-    req: RetrieveParams | OneParams | FilterParams,
-  ): Promise<Port[]> {
-    return await util.fetchWithStatuses(
-      { store: this.store, statuses: this.cfg.statuses.store, strip: stripStatus },
-      async () => {
-        const { ports, seq } = await this.cfg.unary.send(
-          "/serial/port/retrieve",
-          req,
-          retrieveParamsZ,
-          retrieveResponseZ,
-        );
-        return { records: ports, seq };
-      },
-    );
   }
 }

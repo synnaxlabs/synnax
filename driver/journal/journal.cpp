@@ -226,9 +226,10 @@ std::pair<std::unique_ptr<Writer>, x::errors::Error> Writer::open(WriterConfig c
         if (err = file->truncate(0); err) return {nullptr, err};
         if (err = file->write(encode_header(cfg.magic, header)); err)
             return {nullptr, err};
-        if (err = cfg.on_sync(file->sync()); err) return {nullptr, err};
+        if (err = cfg.on_sync(cfg.disk.sync(*file)); err) return {nullptr, err};
         const auto dir = cfg.path.parent_path();
-        if (err = x::fs::sync_dir(dir.empty() ? "." : dir); err) return {nullptr, err};
+        if (err = cfg.disk.sync_dir(dir.empty() ? "." : dir); err)
+            return {nullptr, err};
     } else {
         header = reader->header;
         if (header.version < VERSION)
@@ -248,7 +249,7 @@ std::pair<std::unique_ptr<Writer>, x::errors::Error> Writer::open(WriterConfig c
             if (err = file->truncate(size); err) return {nullptr, err};
         // An earlier process can leave its writes only in the OS cache.
         if (!created || cut > 0)
-            if (err = cfg.on_sync(file->sync()); err) return {nullptr, err};
+            if (err = cfg.on_sync(cfg.disk.sync(*file)); err) return {nullptr, err};
     }
     // A crash leaves no more unsynced bytes than the file start allows.
     cfg.sync_bytes = std::min(cfg.sync_bytes, header.sync_bytes);
@@ -275,14 +276,42 @@ x::errors::Error Writer::write(const Record &record) {
     {
         std::lock_guard lock(this->mu);
         if (this->failed) return this->failed;
-        if (auto err = this->file->write(buf)) {
-            this->failed = err;
-            return err;
+        if (this->cfg.buffer_bytes == 0) {
+            if (auto err = this->file->write(buf)) {
+                this->failed = err;
+                return err;
+            }
+            this->size += buf.size();
+            this->unsynced += buf.size();
+        } else {
+            this->pending += buf;
+            this->size += buf.size();
+            this->unsynced += buf.size();
+            if (this->pending.size() >= this->cfg.buffer_bytes)
+                if (auto err = this->flush_locked()) return err;
         }
-        this->size += buf.size();
-        this->unsynced += buf.size();
     }
     return this->sync_if_due();
+}
+
+x::errors::Error Writer::flush_locked() {
+    if (this->pending.empty()) return x::errors::NIL;
+    if (auto err = this->file->write(this->pending)) {
+        // A write can store some records before it fails. A retry could then write
+        // them twice, and a reopen would read records that pos() left out.
+        this->size -= this->pending.size();
+        this->unsynced -= this->pending.size();
+        this->pending.clear();
+        this->failed = err;
+        if (const auto cut_err = this->file->truncate(this->size))
+            this->failed = x::errors::Error(
+                err,
+                err.data() + ", then failed to cut the file back: " + cut_err.data()
+            );
+        return this->failed;
+    }
+    this->pending.clear();
+    return x::errors::NIL;
 }
 
 x::errors::Error Writer::sync_if_due() {
@@ -303,13 +332,18 @@ x::errors::Error Writer::sync() {
         std::lock_guard lock(this->mu);
         if (this->file == nullptr || this->sync_failed || this->unsynced == 0)
             return this->failed;
+        if (const auto err = this->flush_locked()) return err;
         target = this->size;
     }
-    const auto err = this->cfg.on_sync(this->file->sync());
+    const auto err = this->cfg.on_sync(this->cfg.disk.sync(*this->file));
     std::lock_guard lock(this->mu);
     if (err) {
         this->sync_failed = err;
         if (!this->failed) this->failed = err;
+        // No later sync writes the records that a write buffered during this one.
+        this->size -= this->pending.size();
+        this->unsynced -= this->pending.size();
+        this->pending.clear();
         return err;
     }
     this->unsynced = this->size - target;
@@ -325,6 +359,11 @@ x::errors::Error Writer::close() {
     this->file.reset();
     if (!this->failed) this->failed = x::errors::Error(BASE_ERROR, "writer is closed");
     return err;
+}
+
+std::size_t Writer::buffered() const {
+    std::lock_guard lock(this->mu);
+    return this->pending.size();
 }
 
 std::uint64_t Writer::pos() const {
@@ -588,17 +627,22 @@ std::pair<std::optional<Slots>, x::errors::Error> load_slots(
 OffsetFile::OffsetFile(
     std::filesystem::path path,
     const Magic &magic,
-    x::fs::OnCreate on_create
+    x::fs::OnCreate on_create,
+    x::fs::Disk disk
 ):
-    path(std::move(path)), magic(magic), on_create(std::move(on_create)) {}
+    path(std::move(path)),
+    magic(magic),
+    on_create(std::move(on_create)),
+    disk(std::move(disk)) {}
 
 std::pair<std::unique_ptr<OffsetFile>, x::errors::Error> OffsetFile::open(
     std::filesystem::path path,
     const Magic &magic,
-    x::fs::OnCreate on_create
+    x::fs::OnCreate on_create,
+    x::fs::Disk disk
 ) {
     auto f = std::unique_ptr<OffsetFile>(
-        new OffsetFile(std::move(path), magic, std::move(on_create))
+        new OffsetFile(std::move(path), magic, std::move(on_create), std::move(disk))
     );
     std::error_code ec;
     if (!std::filesystem::exists(f->path, ec)) {
@@ -657,9 +701,9 @@ x::errors::Error OffsetFile::commit(const Offset &offset) {
         encode_slot(buf, header.salt, {.seq = 1, .offset = offset});
         buf.resize(HEADER_SIZE + 2 * slot_size(header), '\0');
         if (auto err = this->file->write_at(0, buf)) return err;
-        if (auto err = this->file->sync()) return err;
+        if (auto err = this->disk.sync(*this->file)) return err;
         const auto dir = this->path.parent_path();
-        if (auto err = x::fs::sync_dir(dir.empty() ? "." : dir)) return err;
+        if (auto err = this->disk.sync_dir(dir.empty() ? "." : dir)) return err;
         this->salt = header.salt;
         this->slot_bytes = slot_size(header);
         this->seq = 1;
@@ -672,7 +716,7 @@ x::errors::Error OffsetFile::commit(const Offset &offset) {
     const auto other = 1 - this->index;
     if (auto err = this->file->write_at(HEADER_SIZE + other * this->slot_bytes, buf))
         return err;
-    if (auto err = this->file->sync()) return err;
+    if (auto err = this->disk.sync(*this->file)) return err;
     this->seq++;
     this->index = other;
     this->committed = offset;

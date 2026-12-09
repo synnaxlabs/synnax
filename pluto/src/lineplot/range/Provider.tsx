@@ -13,7 +13,6 @@ import type { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useSyncedRef, useUniqueKey } from "@synnaxlabs/lyra/hooks";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { xy } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useRef } from "react";
 
 import { Aether } from "@/aether";
@@ -51,14 +50,13 @@ export const Provider = ({
   const { toggleZoom, toggleBreak, zoomedKey } = useContext("Range.Provider");
   const reported = useRef(false);
   const onHasAnnotationsChangeRef = useSyncedRef(onHasAnnotationsChange);
-  const [, { hovered, height }, setState] = Aether.use({
+  const [{ path }, { hovered, height }, setState] = Aether.use({
     aetherKey: cKey,
     type: range.Provider.TYPE,
     schema: range.providerStateZ,
     initialState: {
       ...rest,
       visible,
-      cursor: null,
       menuOpen: false,
       hovered: null,
       count: 0,
@@ -85,21 +83,11 @@ export const Provider = ({
   );
 
   const menuProps = Menu.useContextMenu();
-  const visibleRef = useSyncedRef(menuProps.visible);
   useEffect(() => {
     setState((s) => ({ ...s, menuOpen: menuProps.visible }));
   }, [menuProps.visible, setState]);
 
-  const handleMouseMove: React.MouseEventHandler<HTMLDivElement> = (e) => {
-    const topLeft = Canvas.topLeft();
-    if (topLeft == null) return;
-    const cursor = xy.sub(xy.construct(e), topLeft);
-    setState((state) => ({ ...state, cursor }));
-  };
-
-  const handleMouseLeave: React.MouseEventHandler<HTMLDivElement> = () => {
-    if (!visibleRef.current) setState((state) => ({ ...state, cursor: null }));
-  };
+  const pointerRef = Canvas.usePointer(path);
 
   return (
     <Menu.ContextMenu
@@ -114,6 +102,7 @@ export const Provider = ({
       }}
     >
       <Flex.Box
+        ref={pointerRef}
         style={gridStyle}
         onContextMenu={menuProps.open}
         className={CSS.cls(
@@ -126,8 +115,6 @@ export const Provider = ({
           if (hovered != null) toggleZoom(hovered.key, hovered.viewport);
           else if (!breaksDisabled) toggleBreak(e.clientX, "plot");
         }}
-        onMouseMove={handleMouseMove}
-        onMouseLeave={handleMouseLeave}
       />
     </Menu.ContextMenu>
   );

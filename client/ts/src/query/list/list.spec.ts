@@ -182,6 +182,20 @@ describe("Lists", () => {
       expect(names(await list.retrieve())).toEqual(["a", "b"]);
     });
 
+    it("should fetch again on a change before a subscribe during its first fetch", async () => {
+      const { lists, table, fetch, core } = setup([rec("1", "a")]);
+      const list = lists.list({ order: byName });
+      fetch.mockImplementationOnce(async () => {
+        core.records.push(rec("2", "b"));
+        table.set("2", rec("2", "b"));
+        list.onChange(vi.fn());
+        return [rec("1", "a")];
+      });
+      await list.retrieve();
+      await expect.poll(() => names(list.getCached())).toEqual(["a", "b"]);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
     it("should fetch again on every read of an unmaintained window", async () => {
       const { lists, fetch } = setup([rec("1", "a")]);
       const list = lists.list({ order: byName, limit: 1 });
@@ -1021,6 +1035,26 @@ describe("Lists", () => {
       bump(2);
       await expect.poll(() => fetch.mock.calls.length).toBe(3);
       expect(fetch).toHaveBeenLastCalledWith({ order: byName, limit: 2 }, undefined);
+    });
+
+    it("should keep a window whole when a new epoch refetches it", async () => {
+      let bump = (_: number): void => {};
+      const { lists, fetch } = setup([rec("1", "a"), rec("2", "b"), rec("3", "c")], {
+        onEpoch: (callback) => {
+          bump = callback;
+          return () => {};
+        },
+      });
+      const list = lists.list({ order: byName, limit: 2 });
+      list.onChange(vi.fn());
+      await list.retrieve();
+      expect((await list.more(2)).end).toBeNull();
+      bump(2);
+      await expect.poll(() => fetch.mock.calls.length).toBe(3);
+      const window = await list.retrieve();
+      expect(names(window)).toEqual(["a", "b", "c"]);
+      expect(window.end).toBeNull();
+      expect(fetch).toHaveBeenLastCalledWith({ order: byName, limit: 4 }, undefined);
     });
 
     it("should refetch a maintained window on a miss", async () => {

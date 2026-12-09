@@ -21,7 +21,7 @@ from synnax import schematic
 from synnax.channel.types_gen import RetrieveRequest, RetrieveResponse
 from tests.conftest import HOST, PORT
 from tests.user import create_user
-from x import control, filter, spatial
+from x import control, filter, net, spatial
 from x.strings import random_name
 from x.telem import seconds_linspace
 from x.testutil import assert_eventually, untyped
@@ -495,14 +495,13 @@ class TestChannel:
     ) -> None:
         """Should refuse deleting a channel that a task config names"""
         rack = client.racks.create(name=channel_name())
-        device = client.devices.create(
-            sy.Device(
-                key=channel_name(),
-                name="plc",
+        device = client.modbus.servers.create(
+            sy.modbus.server.Server(
                 rack=rack.key,
-                location="127.0.0.1:502",
-                make="modbus",
-                model="modbus",
+                name="plc",
+                connection=sy.modbus.server.TCPConnection(
+                    address=net.Address(host="127.0.0.1")
+                ),
             )
         )
         task = client.tasks.create(
@@ -510,7 +509,7 @@ class TestChannel:
             type="modbus_read",
             rack=rack.key,
             config={
-                "device": device.key,
+                "device": str(device.key),
                 "channels": [
                     {"type": "coil", "key": "coil", "channel": virtual_channel.key}
                 ],
@@ -1159,7 +1158,7 @@ class TestChannelRetrieveAccess:
         username = str(uuid4())
         create_user(client, username, "retrieve", role.key)
         return sy.Synnax(
-            host=HOST, port=PORT, username=username, password="retrieve", secure=False
+            host=HOST, port=PORT, username=username, password="retrieve", insecure=True
         )
 
     @pytest.mark.parametrize("hidden_by", ["key", "path"])

@@ -169,6 +169,8 @@ func (w *Write) Patch(c patch.Cursor) error {
 		return w.Request.Patch(c)
 	case "channel":
 		return patch.Value(&w.Channel, c.Next())
+	case "field":
+		return patch.OptionalValue(&w.Field, c.Next())
 	default:
 		return c.UnknownField()
 	}

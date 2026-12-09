@@ -13,21 +13,14 @@ from playwright.sync_api import expect
 
 import synnax as sy
 from console.case import ConsoleCase
-from console.schematic import Schematic, Symbol, Valve
+from console.schematic import Schematic, Symbol, Valve, stored_node
 from x import random_name
 
 GRID = 6
 
 
-def _node(stored: sy.Schematic, key: str) -> sy.schematic.Node:
-    node = next((n for n in stored.nodes if n.key == key), None)
-    if node is None:
-        raise AssertionError(f"No node {key}")
-    return node
-
-
 def _z(stored: sy.Schematic, key: str) -> int:
-    return _node(stored, key).z_index
+    return stored_node(stored, key).z_index
 
 
 def _stack(stored: sy.Schematic) -> dict[str, tuple[str | None, int]]:
@@ -91,7 +84,8 @@ class LayersAndView(ConsoleCase):
         key = Schematic.node_key(symbol)
         schematic.layers.drag(key, onto=group, zone="inside")
         schematic.wait_for_stored(
-            lambda s: _node(s, key).parent == group, what=f"{symbol.label} in the group"
+            lambda s: stored_node(s, key).parent == group,
+            what=f"{symbol.label} in the group",
         )
 
     def test_resize(self, schematic: Schematic) -> float:
@@ -132,13 +126,13 @@ class LayersAndView(ConsoleCase):
         """Press the right arrow on the focused node, as after a click on it, and return
         how far it moved. React Flow moves the selection only from a focused node.
         """
-        start = _node(schematic.stored(), key).position
+        start = stored_node(schematic.stored(), key).position
         schematic.node(key).focus()
         schematic.page.keyboard.press("ArrowRight")
         stored = schematic.wait_for_stored(
-            lambda s: _node(s, key).position != start, what="the nudge"
+            lambda s: stored_node(s, key).position != start, what="the nudge"
         )
-        end = _node(stored, key).position
+        end = stored_node(stored, key).position
         return end.x - start.x, end.y - start.y
 
     def test_zoom(self, schematic: Schematic, *, symbol: Symbol) -> None:

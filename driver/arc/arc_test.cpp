@@ -11,15 +11,18 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <future>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <thread>
 #include <variant>
+#include <vector>
 
 #include "gtest/gtest.h"
 #include "httplib.h"
@@ -1443,6 +1446,120 @@ TEST(ArcErrorHandling, NodeWarningKeepsProgramRunning) {
         warning->description,
         "The time.wait node failed: The wait duration must be positive, not 0ns."
     );
+    EXPECT_EQ(
+        find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
+        nullptr
+    );
+}
+
+/// @brief returns a frame that holds stamp for the input index of io and value for its
+/// input channel, both at alignment.
+x::telem::Frame stamped(
+    const IOChannels &io,
+    const x::telem::TimeStamp stamp,
+    x::telem::Series value,
+    const std::uint32_t alignment
+) {
+    x::telem::Frame fr(2);
+    auto idx = x::telem::Series(stamp);
+    idx.alignment = x::telem::Alignment(1, alignment);
+    value.alignment = x::telem::Alignment(1, alignment);
+    fr.emplace(io.input_idx.key, std::move(idx));
+    fr.emplace(io.input_ch.key, std::move(value));
+    return fr;
+}
+
+/// @brief it should keep running when a channel it reads changes data type, as after an
+/// edit of the expression of a calculated channel: it reads each series of the new type
+/// by that type, and warns of a value that the flow's type cannot hold.
+TEST(ArcErrorHandling, ReadsChannelThatChangedType) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto io = create_io_channels(
+        client,
+        "calc_level",
+        "calc_level_out",
+        x::telem::UINT8_T
+    );
+    synnax::arc::AutomationArc arc_prog{
+        {.name = make_unique_channel_name("type_change_test")}
+    };
+    arc_prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = "func pass() {val u8} u8 { return val }\n" + io.input_ch.name +
+                   " -> pass() -> " + io.output_ch.name + "\n"
+        }
+    };
+    ASSERT_NIL(create_automation(client, arc_prog));
+    auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("arc_type_change_rack"))
+    );
+    synnax::task::Task task_meta{
+        .rack = rack.key,
+        .name = "arc_type_change_test",
+        .type = "arc_runtime",
+    };
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
+    const auto now = x::telem::TimeStamp::now();
+    auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
+    input_frames->push_back(
+        stamped(io, now, x::telem::Series(static_cast<std::uint8_t>(5)), 0)
+    );
+    input_frames->push_back(stamped(
+        io,
+        now + x::telem::MILLISECOND,
+        x::telem::Series(static_cast<std::int64_t>(7)),
+        1
+    ));
+    input_frames->push_back(stamped(
+        io,
+        now + 2 * x::telem::MILLISECOND,
+        x::telem::Series(static_cast<std::int64_t>(300)),
+        2
+    ));
+    input_frames->push_back(stamped(
+        io,
+        now + 3 * x::telem::MILLISECOND,
+        x::telem::Series(static_cast<std::int64_t>(9)),
+        3
+    ));
+    auto mock_writer = std::make_shared<driver::pipeline::testutil::WriterFactory>();
+    auto ctx = create_context(client);
+    auto task = ASSERT_NIL_P(
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            driver::pipeline::testutil::simple_streamer_factory(
+                {io.input_idx.key, io.input_ch.key},
+                input_frames
+            )
+        )
+    );
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    task->start("test_start");
+    const auto warning = wait_for_status(*ctx, synnax::status::VARIANT_WARNING);
+    ASSERT_NE(warning, nullptr);
+    expect_status(*warning, synnax::status::VARIANT_WARNING, true);
+    EXPECT_EQ(warning->message, "Node failed");
+    EXPECT_EQ(
+        warning->description,
+        "The on node failed: channel " + io.input_ch.name + " (" +
+            std::to_string(io.input_ch.key) +
+            "): value 300 of an int64 series is out of range of uint8"
+    );
+    const auto written = [&] {
+        std::vector<std::uint8_t> out;
+        for (const auto &fr: mock_writer->writes->snapshot())
+            for (const auto &[key, s]: fr)
+                if (key == io.output_ch.key)
+                    for (std::size_t i = 0; i < s.size(); i++)
+                        out.push_back(s.at<std::uint8_t>(static_cast<int>(i)));
+        return out;
+    };
+    ASSERT_EVENTUALLY_EQ(written().size(), 3);
+    EXPECT_EQ(written(), (std::vector<std::uint8_t>{5, 7, 9}));
     EXPECT_EQ(
         find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
         nullptr
@@ -3011,9 +3128,14 @@ TEST(ArcTests, testDynamicSetAuthorityInSequence) {
     ASSERT_EVENTUALLY_GE(mock_writer->authority_changes->size(), 1);
 
     const auto &change = mock_writer->authority_changes->at(0);
-    ASSERT_EQ(change.authorities.size(), 1);
-    EXPECT_EQ(change.authorities[0], 150);
-    EXPECT_TRUE(change.keys.empty());
+    EXPECT_EQ(
+        std::set(change.keys.begin(), change.keys.end()),
+        (std::set{valve_cmd_ch.key, valve_cmd_idx.key})
+    );
+    EXPECT_EQ(
+        change.authorities,
+        std::vector<x::control::Authority>(change.keys.size(), 150)
+    );
 }
 
 /// @brief it should forward per-channel dynamic authority changes from a
@@ -3127,6 +3249,114 @@ TEST(ArcTests, testDynamicPerChannelSetAuthority) {
     EXPECT_EQ(change.keys[0], valve_cmd_ch.key);
 }
 
+/// @brief it should apply a global and a per-channel set_authority call that run in
+/// the same cycle, expanding the global call to each write channel.
+TEST(ArcTests, testGlobalAndPerChannelSetAuthorityInOneCycle) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+
+    auto start_cmd_idx = synnax::channel::Channel{
+        .name = make_unique_channel_name("mix_auth_start_cmd_idx"),
+        .data_type = x::telem::TIMESTAMP_T,
+        .is_index = true,
+    };
+    ASSERT_NIL(client->channels.create(start_cmd_idx));
+    auto start_cmd_ch = synnax::channel::Channel{
+        .name = make_unique_channel_name("mix_auth_start_cmd"),
+        .data_type = x::telem::UINT8_T,
+        .index = start_cmd_idx.key,
+    };
+    ASSERT_NIL(client->channels.create(start_cmd_ch));
+    auto valve_cmd_idx = synnax::channel::Channel{
+        .name = make_unique_channel_name("mix_auth_valve_cmd_idx"),
+        .data_type = x::telem::TIMESTAMP_T,
+        .is_index = true,
+    };
+    ASSERT_NIL(client->channels.create(valve_cmd_idx));
+    auto valve_cmd_ch = synnax::channel::Channel{
+        .name = make_unique_channel_name("mix_auth_valve_cmd"),
+        .data_type = x::telem::UINT8_T,
+        .index = valve_cmd_idx.key,
+    };
+    ASSERT_NIL(client->channels.create(valve_cmd_ch));
+
+    synnax::arc::AutomationArc arc_prog{
+        {.name = make_unique_channel_name("mix_auth_test")}
+    };
+    arc_prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = "sequence main {\n"
+                   "    stage run {\n"
+                   "        1 -> " +
+                   valve_cmd_ch.name +
+                   "\n"
+                   "        set_authority(value=150)\n"
+                   "        set_authority(value=200, channel=" +
+                   valve_cmd_ch.name +
+                   ")\n"
+                   "    }\n"
+                   "}\n"
+                   "\n" +
+                   start_cmd_ch.name + " => main\n"
+        }
+    };
+    ASSERT_NIL(create_automation(client, arc_prog));
+
+    auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("arc_mix_auth_rack"))
+    );
+    synnax::task::Task task_meta{
+        .rack = rack.key,
+        .name = "arc_mix_auth_test",
+        .type = "arc_runtime",
+    };
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
+    auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
+
+    auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
+    x::telem::Frame trigger_fr(2);
+    auto trigger_idx_series = x::telem::Series(x::telem::TimeStamp::now());
+    trigger_idx_series.alignment = x::telem::Alignment(1, 0);
+    auto trigger_val_series = x::telem::Series(static_cast<uint8_t>(1));
+    trigger_val_series.alignment = x::telem::Alignment(1, 0);
+    trigger_fr.emplace(start_cmd_idx.key, std::move(trigger_idx_series));
+    trigger_fr.emplace(start_cmd_ch.key, std::move(trigger_val_series));
+    input_frames->push_back(std::move(trigger_fr));
+    auto mock_streamer = pipeline::testutil::simple_streamer_factory(
+        {start_cmd_idx.key, start_cmd_ch.key},
+        input_frames
+    );
+
+    auto ctx = create_context(client);
+    auto task = ASSERT_NIL_P(
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            mock_streamer
+        )
+    );
+
+    task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(mock_writer->authority_changes->size(), 1);
+
+    const auto change = mock_writer->authority_changes->at(0);
+    ASSERT_NIL(change.validate());
+    ASSERT_EQ(change.keys.size(), change.authorities.size());
+    const auto has = [&](const synnax::channel::Key key,
+                         const x::control::Authority authority) {
+        for (size_t i = 0; i < change.keys.size(); i++)
+            if (change.keys[i] == key && change.authorities[i] == authority)
+                return true;
+        return false;
+    };
+    EXPECT_TRUE(has(valve_cmd_idx.key, 150));
+    EXPECT_TRUE(has(valve_cmd_ch.key, 150));
+    EXPECT_TRUE(has(valve_cmd_ch.key, 200));
+}
+
 /// @brief it should process data and set authority in the same execution cycle
 /// using top-level flows (not sequences).
 TEST(ArcTests, testSetAuthorityWithCalcInTopLevelFlow) {
@@ -3213,9 +3443,14 @@ TEST(ArcTests, testSetAuthorityWithCalcInTopLevelFlow) {
     EXPECT_TRUE(found_output);
 
     const auto &change = mock_writer->authority_changes->at(0);
-    ASSERT_EQ(change.authorities.size(), 1);
-    EXPECT_EQ(change.authorities[0], 100);
-    EXPECT_TRUE(change.keys.empty());
+    EXPECT_EQ(
+        std::set(change.keys.begin(), change.keys.end()),
+        (std::set{io.output_ch.key, io.output_idx.key})
+    );
+    EXPECT_EQ(
+        change.authorities,
+        std::vector<x::control::Authority>(change.keys.size(), 100)
+    );
 }
 
 /// @brief Arc tasks should open their writer with err_on_unauthorized = false so that
@@ -3920,8 +4155,8 @@ TEST(ArcFactory, BootConfigureErrorWritesStatus) {
     EXPECT_FALSE(statuses[0].details.running);
 }
 
-/// @brief it should write an error status for a flow over a bytes channel, whose node
-/// output the runtime cannot hold, instead of stopping the Driver.
+/// @brief it should write an error status that names the channel for a flow over a
+/// bytes channel, which the Core does not compile.
 TEST(ArcFactory, BytesFlowWritesAnErrorStatus) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto in = synnax::channel::Channel{
@@ -3955,11 +4190,9 @@ TEST(ArcFactory, BytesFlowWritesAnErrorStatus) {
     ASSERT_EQ(statuses.size(), 1);
     EXPECT_EQ(statuses[0].variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(statuses[0].message, "Failed to configure task");
-    EXPECT_EQ(
-        statuses[0].description,
-        "node on_" + in.name +
-            "_0 output output has type invalid, which has no data type"
-    );
+    const auto &description = statuses[0].description;
+    EXPECT_NE(description.find("E5016"), std::string::npos) << description;
+    EXPECT_NE(description.find("'" + in.name + "'"), std::string::npos) << description;
     EXPECT_FALSE(statuses[0].details.running);
 }
 

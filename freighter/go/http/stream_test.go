@@ -602,10 +602,13 @@ var _ = Describe("Stream", func() {
 			short = testutil.Response{ID: 2}
 		})
 
-		// serve sends msgs on each stream, then waits for the client to close it.
-		serve := func(
+		// serveHandler serves handler on its own router.
+		serveHandler := func(
 			cfg fhttp.RouterConfig,
-			msgs ...testutil.Response,
+			handler func(
+				context.Context,
+				freighter.ServerStream[testutil.Request, testutil.Response],
+			) error,
 		) address.Address {
 			GinkgoHelper()
 			// The router outlives this node, so it cannot take its context.
@@ -616,7 +619,19 @@ var _ = Describe("Stream", func() {
 			ownServer := router.NewStreamServer[testutil.Request, testutil.Response](
 				"/",
 			)
-			ownServer.BindHandler(func(
+			ownServer.BindHandler(handler)
+			ownApp, ownAddr := serveRouter(router)
+			DeferCleanup(func() { Expect(ownApp.Shutdown()).To(Succeed()) })
+			return ownAddr
+		}
+
+		// serve sends msgs on each stream, then waits for the client to close it.
+		serve := func(
+			cfg fhttp.RouterConfig,
+			msgs ...testutil.Response,
+		) address.Address {
+			GinkgoHelper()
+			return serveHandler(cfg, func(
 				_ context.Context,
 				stream freighter.ServerStream[testutil.Request, testutil.Response],
 			) error {
@@ -628,9 +643,6 @@ var _ = Describe("Stream", func() {
 				_, err := stream.Receive()
 				return err
 			})
-			ownApp, ownAddr := serveRouter(router)
-			DeferCleanup(func() { Expect(ownApp.Shutdown()).To(Succeed()) })
-			return ownAddr
 		}
 
 		dial := func(ctx context.Context, addr address.Address, query string) *ws.Conn {
@@ -652,9 +664,13 @@ var _ = Describe("Stream", func() {
 			interleaved bool
 		}
 
-		// read joins the parts of the next message, and sleeps for pause after each
-		// part but the last.
-		read := func(conn *ws.Conn, size int, pause time.Duration) received {
+		// readPaced joins the parts of the next message, and sleeps for pause(r) after
+		// each part but the last.
+		readPaced := func(
+			conn *ws.Conn,
+			size int,
+			pause func(r received) time.Duration,
+		) received {
 			GinkgoHelper()
 			var (
 				r      received
@@ -681,10 +697,17 @@ var _ = Describe("Stream", func() {
 				}
 				Expect(data).To(HaveLen(size))
 				marked = false
-				time.Sleep(pause)
+				time.Sleep(pause(r))
 			}
 			Expect(json.Codec.Decode(joined, &r.msg)).To(Succeed())
 			return r
+		}
+
+		// read joins the parts of the next message, and sleeps for pause after each
+		// part but the last.
+		read := func(conn *ws.Conn, size int, pause time.Duration) received {
+			GinkgoHelper()
+			return readPaced(conn, size, func(received) time.Duration { return pause })
 		}
 
 		It("Should send a large message in parts to a client that asks for "+
@@ -735,9 +758,15 @@ var _ = Describe("Stream", func() {
 			addr := serve(fhttp.RouterConfig{StreamPartSize: size}, huge)
 			conn := dial(ctx, addr, keepAlive)
 			read(conn, size, 0)
-			// The socket buffers fill, so the server waits inside the message.
-			time.Sleep(1500 * time.Millisecond)
-			r := read(conn, size, 0)
+			// The server encodes the whole message before its first part, which takes
+			// more than one interval under the race detector. Slow reads from the first
+			// part on keep the server inside the message for several intervals.
+			r := readPaced(conn, size, func(r received) time.Duration {
+				if r.interleaved {
+					return 0
+				}
+				return 20 * time.Millisecond
+			})
 			Expect(r.msg.Payload).To(Equal(huge))
 			Expect(r.interleaved).To(BeTrue())
 		})
@@ -745,17 +774,30 @@ var _ = Describe("Stream", func() {
 		It("Should apply the write deadline to each part", func(ctx SpecContext) {
 			huge := testutil.Response{Message: strings.Repeat("a", 16<<20)}
 			size := 256 << 10
-			deadline := 300 * time.Millisecond
-			addr := serve(fhttp.RouterConfig{
+			deadline := time.Second
+			sent := make(chan time.Duration, 1)
+			addr := serveHandler(fhttp.RouterConfig{
 				StreamPartSize:      size,
 				StreamWriteDeadline: deadline,
-			}, huge)
+			}, func(
+				_ context.Context,
+				stream freighter.ServerStream[testutil.Request, testutil.Response],
+			) error {
+				start := time.Now()
+				if err := stream.Send(huge); err != nil {
+					return err
+				}
+				sent <- time.Since(start)
+				_, err := stream.Receive()
+				return err
+			})
 			conn := dial(ctx, addr, keepAlive)
 			read(conn, size, 0)
-			start := time.Now()
-			r := read(conn, size, 20*time.Millisecond)
+			// Each part waits about one pause for room in the socket buffers, far below
+			// the deadline.
+			r := read(conn, size, 50*time.Millisecond)
 			Expect(r.msg.Payload).To(Equal(huge))
-			Expect(time.Since(start)).To(BeNumerically(">", deadline))
+			Eventually(sent).Should(Receive(BeNumerically(">", deadline)))
 		})
 
 		It("Should default the part size to 1 MiB", func(ctx SpecContext) {

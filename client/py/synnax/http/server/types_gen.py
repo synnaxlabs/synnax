@@ -19,6 +19,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validat
 from synnax import (
     channel as channel_,
     group as group_,
+    icd,
     rack as rack_,
     secret,
     status as status_,
@@ -246,11 +247,13 @@ class Write(BaseModel):
         key: Uniquely identifies the binding within the server.
         request: Is the request that commands send.
         channel: Is the channel whose commands send the request.
+        field: Is the ICD field whose values the commands of the channel set, if any.
     """
 
     key: str = Field(min_length=1, default_factory=lambda: str(uuid4()))
     request: Request
     channel: channel_.Key = Field(gt=0, le=4294967295)
+    field: icd.FieldKey | None = None
 
 
 class Read(BaseModel):

@@ -256,7 +256,6 @@ class ConsolePage:
         if not tab_box:
             raise RuntimeError("Could not get tab bounding box")
 
-        # Calculate drop position based on viewport and direction
         viewport_size = self.page.viewport_size
         if not viewport_size:
             raise RuntimeError("Could not get viewport size")
@@ -270,15 +269,14 @@ class ConsolePage:
         """Calculate the drop position based on direction and viewport."""
         width, height = viewport_size["width"], viewport_size["height"]
 
-        # Define drop zones near the edges for split pane creation
-        margin_tb = 200  # Distance from edge to trigger split
-        margin_lr = 100  # Distance from edge to trigger split
+        # A drop this close to an edge splits the pane.
+        margin_tb = 200
+        margin_lr = 100
         positions = {
             "left": (margin_lr, height // 2),
             "right": (width - margin_lr, height // 2),
             "top": (width // 2, margin_tb),
             "bottom": (width // 2, height - margin_tb),
-            # Corner positions
             "top-left": (margin_lr, margin_tb),
             "top-right": (width - margin_lr, margin_tb),
             "bottom-left": (margin_lr, height - margin_tb),
@@ -291,7 +289,6 @@ class ConsolePage:
         self, tab_box: FloatRect, drop_x: float, drop_y: float
     ) -> None:
         """Perform the actual drag and drop operation."""
-        # Start position (center of tab)
         start_x = tab_box["x"] + tab_box["width"] / 2
         start_y = tab_box["y"] + tab_box["height"] / 2
 
@@ -333,12 +330,9 @@ class ConsolePage:
             "button", name="Export layout", exact=True
         )
 
-        with self.page.expect_download(timeout=5000) as download_info:
-            click_past(export_button)
-
-        download = download_info.value
-        save_path = str(self.layout.results_dir / f"{self.page_name}.json")
-        download.save_as(save_path)
+        save_path = self.layout.download(
+            lambda: click_past(export_button), f"{self.page_name}.json"
+        )
         return read_json_object(save_path)
 
     def get_value(self, channel_name: str) -> float | None:

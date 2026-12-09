@@ -214,8 +214,8 @@ or `false`.
 </Field.Item>
 
 <Field.Item name="--enable-integrations">
-  The only integrations to run, separated by commas: `arc`, `ethercat`, `file`, `http`,
-  `labjack`, `modbus`, `ni`, `opc`, `serial`, `tcp`, or `udp`. For example,
+  The only integrations to run, separated by commas: `arc`, `can`, `ethercat`, `file`,
+  `http`, `labjack`, `modbus`, `ni`, `opc`, `serial`, `tcp`, or `udp`. For example,
   `--enable-integrations http`. You cannot use it with `--disable-integrations`.
 </Field.Item>
 
@@ -262,8 +262,11 @@ synnax-driver status
 
 - **Linux** -> prints the output of `systemctl status synnax-driver`. When the service
   does not run, the command fails with `Service is not running`.
-- **NI Linux Real-Time and Windows** -> prints `Synnax Driver is running (PID: 28191)`,
-  or `Synnax Driver is not running`.
+- **NI Linux Real-Time** -> prints `Synnax Driver is running (PID: 28191)`, or
+  `Synnax Driver is not running`. When the service does not run, the command fails with
+  `Service is not running`.
+- **Windows** -> prints `Synnax Driver is running (PID: 28191)`, or
+  `Synnax Driver is not running`.
 - **macOS** -> prints the output of `launchctl print system/com.synnaxlabs.driver`.
 
 <Divider.Divider x />

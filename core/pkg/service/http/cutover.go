@@ -17,10 +17,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -29,6 +31,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -65,14 +68,15 @@ type legacyHealthCheck struct {
 // legacyProperties is a frozen copy of the properties of an HTTP device in the legacy
 // device table, in both the v0 and the v1 shapes that the Console writes.
 type legacyProperties struct {
-	Secure                *bool              `json:"secure"`
-	VerifySSL             *bool              `json:"verify_ssl"`
-	TimeoutMs             *float64           `json:"timeout_ms"`
-	Auth                  legacyAuth         `json:"auth"`
-	MaxConcurrentRequests *float64           `json:"max_concurrent_requests"`
-	HealthCheck           *legacyHealthCheck `json:"health_check"`
-	QueryParams           map[string]string  `json:"query_params"`
-	Version               int                `json:"version"`
+	Secure                *bool                  `json:"secure"`
+	VerifySSL             *bool                  `json:"verify_ssl"`
+	TimeoutMs             *float64               `json:"timeout_ms"`
+	Auth                  legacyAuth             `json:"auth"`
+	MaxConcurrentRequests *float64               `json:"max_concurrent_requests"`
+	HealthCheck           *legacyHealthCheck     `json:"health_check"`
+	QueryParams           map[string]string      `json:"query_params"`
+	Write                 map[string]channel.Key `json:"write"`
+	Version               int                    `json:"version"`
 }
 
 const (
@@ -88,8 +92,8 @@ const (
 // read fields and write endpoints of its tasks become bindings, and it keeps its
 // status. It must run after the ICD migrations, as it reads read fields from ICDs. A
 // device whose properties do not decode, whose location does not parse, or whose server
-// is invalid is quarantined. Legacy devices stay in legacy, as task configs still
-// reference them. A device that already has a server is skipped.
+// is invalid is quarantined. A device that already has a server is skipped. Every HTTP
+// device leaves legacy, and a task config whose server did not move loses its server.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_http_typed_servers",
@@ -111,13 +115,28 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 			if err != nil {
 				return err
 			}
+			w := legacy.NewWriter(tx)
 			for _, d := range rows {
 				m := move{svc: s, tx: tx, ins: ins, d: d, bindings: bindings}
-				if err := m.run(ctx); err != nil {
+				if err = m.run(ctx); err != nil {
+					return err
+				}
+				if err = w.Delete(ctx, d.Key); err != nil {
 					return err
 				}
 			}
-			return nil
+			if err = clearMissingServers(
+				ctx, tx, s.Servers, ins, func(c *ReadConfig) **server.Key {
+					return &c.Device
+				},
+			); err != nil {
+				return err
+			}
+			return clearMissingServers(
+				ctx, tx, s.Servers, ins, func(c *WriteConfig) **server.Key {
+					return &c.Device
+				},
+			)
 		},
 	)
 }
@@ -127,7 +146,7 @@ type move struct {
 	tx       gorp.Tx
 	ins      alamos.Instrumentation
 	d        device.Device
-	bindings map[device.Key][]binding
+	bindings map[server.Key][]binding
 	secrets  []secret.Key
 }
 
@@ -189,6 +208,10 @@ func (m *move) run(ctx context.Context) error {
 	); err != nil {
 		return err
 	}
+	m.bindings[next.Key] = append(
+		m.bindings[next.Key],
+		m.legacyWrites(p, m.bindings[next.Key])...,
+	)
 	return m.bind(ctx, next.Key)
 }
 
@@ -385,4 +408,55 @@ func (m *move) response(r legacyResponse) *server.Response {
 		return nil
 	}
 	return &next
+}
+
+// clearMissingServers clears the server of each stored config whose server does not
+// exist, such as the server of a quarantined device, with a warning.
+func clearMissingServers[E gorp.Entry[uuid.UUID]](
+	ctx context.Context,
+	tx gorp.Tx,
+	servers *server.Service,
+	ins alamos.Instrumentation,
+	serverOf func(*E) **server.Key,
+) error {
+	var cfgs []E
+	if err := gorp.NewRetrieve[uuid.UUID, E]().Entries(&cfgs).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	keys := make(set.Set[server.Key])
+	for i := range cfgs {
+		if k := *serverOf(&cfgs[i]); k != nil {
+			keys.Add(*k)
+		}
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	var found []server.Server
+	if err := servers.NewRetrieve().
+		Where(server.MatchKeys(keys.Slice()...)).
+		SkipMissingKeys().
+		Entries(&found).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	for _, srv := range found {
+		keys.Remove(srv.Key)
+	}
+	var cleared []E
+	for i := range cfgs {
+		k := serverOf(&cfgs[i])
+		if *k == nil || !keys.Contains(**k) {
+			continue
+		}
+		ins.L.Warn(
+			"cleared the server of an HTTP task config, as its device did not move",
+			zap.Stringer("config", cfgs[i].GorpKey()),
+			zap.Stringer("server", **k),
+		)
+		*k = nil
+		cleared = append(cleared, cfgs[i])
+	}
+	return gorp.WrapWriter[uuid.UUID, E](tx).Set(ctx, cleared...)
 }

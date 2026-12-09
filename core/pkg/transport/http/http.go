@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
+	canbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/api/certificate"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
@@ -128,6 +129,22 @@ func Bind(layer *api.Layer, router *http.Router) {
 		AuthOIDCUnlink: unary[oidc.UnlinkRequest, struct{}](
 			router,
 			"/api/v1/auth/oidc/unlink",
+		),
+		AuthOIDCInviteCreate: unary[oidc.CreateInviteRequest, oidc.CreateInviteResponse](
+			router,
+			"/api/v1/auth/oidc/invite/create",
+		),
+		AuthOIDCInviteRetrieve: unary[
+			oidc.RetrieveInvitesRequest,
+			oidc.RetrieveInvitesResponse,
+		](router, "/api/v1/auth/oidc/invite/retrieve"),
+		AuthOIDCInviteDelete: unary[oidc.DeleteInvitesRequest, struct{}](
+			router,
+			"/api/v1/auth/oidc/invite/delete",
+		),
+		AuthOIDCInviteRedeem: unary[oidc.RedeemInviteRequest, session.CreateResponse](
+			router,
+			"/api/v1/auth/oidc/invite/redeem",
 		),
 		AuthPasswordCreate: unary[password.CreateRequest, struct{}](
 			router,
@@ -863,6 +880,24 @@ func Bind(layer *api.Layer, router *http.Router) {
 		SerialPortDelete: unary[serialport.DeleteRequest, struct{}](
 			router,
 			"/api/v1/serial/port/delete",
+		),
+
+		// CAN BUS
+		CANBusCreate: unary[canbus.CreateRequest, canbus.CreateResponse](
+			router,
+			"/api/v1/can/bus/create",
+		),
+		CANBusRetrieve: unary[canbus.RetrieveRequest, canbus.RetrieveResponse](
+			router,
+			"/api/v1/can/bus/retrieve",
+		),
+		CANBusDispatch: unary[canbus.DispatchRequest, struct{}](
+			router,
+			"/api/v1/can/bus/dispatch",
+		),
+		CANBusDelete: unary[canbus.DeleteRequest, struct{}](
+			router,
+			"/api/v1/can/bus/delete",
 		),
 
 		// ACCESS

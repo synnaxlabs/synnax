@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("DeviceMigration", func() {
@@ -63,6 +64,7 @@ var _ = Describe("DeviceMigration", func() {
 			Enumeration: enumerationSvc,
 			Status:      statusSvc,
 			Secret:      secretSvc,
+			Certificate: certSvc,
 		}))
 	})
 
@@ -372,7 +374,7 @@ var _ = Describe("DeviceMigration", func() {
 			Expect(string(b)).To(ContainSubstring(dev.Key))
 			Expect(devices.NewRetrieve().
 				Where(device.MatchKeys(dev.Key)).
-				Exists(ctx, db)).To(BeTrue())
+				Exists(ctx, db)).To(BeFalse())
 			Expect(secretSvc.NewRetrieve().Count(ctx, db)).To(Equal(secrets))
 		},
 		Entry("a location with user info", "me@10.0.0.5", map[string]any{}),
@@ -413,5 +415,72 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(retrieve(ctx, dev)).Error().To(MatchError(query.ErrNotFound))
 		Expect(db.Get([]byte("sy_device_quarantine/" + dev.Key))).Error().
 			To(MatchError(query.ErrNotFound))
+	})
+
+	It("Should delete each moved device from the legacy table", func(ctx SpecContext) {
+		dev := create(ctx, "http", "10.0.0.5", map[string]any{"version": 1})
+		run(ctx)
+		MustSucceed(retrieve(ctx, dev))
+		Expect(devices.NewRetrieve().
+			Where(device.MatchKeys(dev.Key)).
+			Exists(ctx, db)).To(BeFalse())
+	})
+
+	storeRead := func(ctx SpecContext, srv *server.Key) http.ReadConfig {
+		GinkgoHelper()
+		cfg := http.ReadConfig{Device: srv}
+		cfg.SetKey(uuid.New())
+		Expect(gorp.NewCreate[uuid.UUID, http.ReadConfig]().
+			Entry(&cfg).
+			Exec(ctx, db)).To(Succeed())
+		return cfg
+	}
+
+	readServer := func(ctx SpecContext, key uuid.UUID) *server.Key {
+		GinkgoHelper()
+		var cfg http.ReadConfig
+		Expect(gorp.NewRetrieve[uuid.UUID, http.ReadConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, http.ReadConfig](key)).
+			Entry(&cfg).
+			Exec(ctx, db)).To(Succeed())
+		return cfg.Device
+	}
+
+	It("Should clear the server of a config whose device did not move", func(
+		ctx SpecContext,
+	) {
+		moved := create(ctx, "http", "10.0.0.5", map[string]any{"version": 1})
+		gone := create(ctx, "http", "10.0.0.5:99999", map[string]any{})
+		keep := storeRead(ctx, new(device.TypedKey(moved.Key)))
+		cleared := storeRead(ctx, new(device.TypedKey(gone.Key)))
+		var write http.WriteConfig
+		write.Device = new(device.TypedKey(gone.Key))
+		write.SetKey(uuid.New())
+		Expect(gorp.NewCreate[uuid.UUID, http.WriteConfig]().
+			Entry(&write).
+			Exec(ctx, db)).To(Succeed())
+		run(ctx)
+		Expect(readServer(ctx, keep.Key)).
+			To(HaveValue(Equal(device.TypedKey(moved.Key))))
+		Expect(readServer(ctx, cleared.Key)).To(BeNil())
+		var got http.WriteConfig
+		Expect(gorp.NewRetrieve[uuid.UUID, http.WriteConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, http.WriteConfig](write.Key)).
+			Entry(&got).
+			Exec(ctx, db)).To(Succeed())
+		Expect(got.Device).To(BeNil())
+	})
+
+	It("Should refuse to delete a moved server that a task config uses", func(
+		ctx SpecContext,
+	) {
+		dev := create(ctx, "http", "10.0.0.5", map[string]any{"version": 1})
+		run(ctx)
+		key := device.TypedKey(dev.Key)
+		storeRead(ctx, &key)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Servers.NewWriter(tx).Delete(ctx, key)
+		})).To(MatchError(validate.ErrValidation))
+		MustSucceed(retrieve(ctx, dev))
 	})
 })

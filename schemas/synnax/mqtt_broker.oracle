@@ -99,10 +99,16 @@ Read union on type {
         }
         index   channel.Key     {
             @doc value         "is the index channel of the channel."
+            @ref direction     write
+            @ref kind          use
+            @ref on_delete     restrict
             @validate required
         }
         channel channel.Key     {
             @doc value         "is the channel that holds the samples of the value."
+            @ref direction     write
+            @ref kind          use
+            @ref on_delete     restrict
             @validate required
         }
 
@@ -130,10 +136,16 @@ Read union on type {
         }
         index     channel.Key {
             @doc value         "is the index channel of the channel."
+            @ref direction     write
+            @ref kind          use
+            @ref on_delete     restrict
             @validate required
         }
         channel   channel.Key {
             @doc value         "is the channel that holds the samples of the tag."
+            @ref direction     write
+            @ref kind          use
+            @ref on_delete     restrict
             @validate required
         }
 
@@ -161,6 +173,9 @@ Write union on type {
         }
         channel channel.Key  {
             @doc value         "is the channel whose commands publish the message."
+            @ref direction     read
+            @ref kind          use
+            @ref on_delete     restrict
             @validate required
         }
 
@@ -188,6 +203,9 @@ Write union on type {
         }
         channel   channel.Key {
             @doc value         "is the channel whose commands write the tag."
+            @ref direction     read
+            @ref kind          use
+            @ref on_delete     restrict
             @validate required
         }
 
@@ -216,6 +234,9 @@ EdgeCommand struct {
     }
     channel   channel.Key {
         @doc value         "is the command channel of the tag."
+        @ref direction     write
+        @ref kind          use
+        @ref on_delete     restrict
         @validate required
     }
 

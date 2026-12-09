@@ -29,8 +29,6 @@ protected:
         ASSERT_TRUE(this->server->wait_until_ready());
 
         conn_cfg.endpoint = server->endpoint();
-        conn_cfg.security_mode = "None";
-        conn_cfg.security_policy = "None";
     }
 
     void TearDown() override {

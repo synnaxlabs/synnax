@@ -18,7 +18,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -39,7 +38,7 @@ var _ = Describe("Delete on the pointer log, broken", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(log.MinFileSize),
+			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
 		StartRun(db.Run)
@@ -101,6 +100,12 @@ var _ = Describe("Delete on the pointer log, broken", func() {
 	It("Should read a pinned segment after a delete empties it, and unlink it after "+
 		"the iterator moves off it", func(ctx SpecContext) {
 		write(ctx, 10, 11)
+		// A later session appends to an open segment, so a reopen after a crash seals
+		// the first one, and the next session starts a new one.
+		crashed := xfs.NewMem()
+		Expect(xfs.CopyDir(fs, crashed, "")).To(Succeed())
+		fs = crashed
+		open(ctx)
 		write(ctx, 20, 21, 22)
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
