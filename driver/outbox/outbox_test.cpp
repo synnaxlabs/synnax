@@ -1216,12 +1216,19 @@ TEST_F(OutboxTest, ReportsWriteFaultUntilSent) {
     );
     ASSERT_NIL(outbox->set_status(set_of("second"), nullptr));
     ASSERT_EVENTUALLY_GE(faults_of().size(), 1);
-    ASSERT_TRUE(faults_of()[0]);
+    ASSERT_TRUE(faults_of().front());
     failing = false;
     ASSERT_NIL(outbox->set_status(set_of("third"), nullptr));
     ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
-    ASSERT_EVENTUALLY_EQ(faults_of().size(), 2);
-    ASSERT_NIL(faults_of()[1]);
+    // The sync thread removes the sent segment at its next save.
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        faults_of().size(),
+        2,
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    const auto got = faults_of();
+    ASSERT_NIL(got[1]);
     ASSERT_EQ(
         messages_of(*transport),
         (std::vector<std::string>{"first", "second", "third"})
