@@ -13,7 +13,6 @@ import (
 	"bufio"
 	"crypto/tls"
 	"crypto/x509"
-	"net"
 	"os"
 	"os/exec"
 	"strings"
@@ -122,9 +121,7 @@ var _ = Describe("Cipher suite", func() {
 		It("Should refuse a client that offers no AES-256 suite", func() {
 			offer(tls.TLS_AES_128_GCM_SHA256, tls.TLS_CHACHA20_POLY1305_SHA256)
 			_, err := negotiate(cnsa2Addr())
-			var opErr *net.OpError
-			Expect(err).To(BeAssignableToTypeOf(opErr))
-			Expect(err).To(MatchError(ContainSubstring("handshake failure")))
+			Expect(err).To(MatchError("remote error: tls: handshake failure"))
 		})
 
 		It("Should refuse to start with GODEBUG fips140 on", func() {
