@@ -58,6 +58,7 @@ class TestIsLintInput:
             "MODULE.bazel",
             ".bazelrc",
             "BUILD.bazel",
+            "scripts/clang_tidy_wrapper.sh",
             "x/go/analyzers/must/must.go",
         ],
     )

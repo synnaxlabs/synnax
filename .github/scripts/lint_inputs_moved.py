@@ -38,6 +38,7 @@ PATHS = (
     ".bazelrc",
     "BUILD.bazel",
     "MODULE.bazel",
+    "scripts/clang_tidy_wrapper.sh",
 )
 # The custom golangci-lint analyzers.
 DIRS = ("x/go/analyzers/",)
