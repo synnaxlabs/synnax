@@ -149,6 +149,7 @@ class SimulatorCase(HardwareCase):
             return
         if issubclass(sim_cls, CANSim):
             self._connect_can_bus_for(sim_cls, rack)
+            return
         if issubclass(sim_cls, HTTPSim):
             self._connect_http_server_for(sim_cls, rack)
             return

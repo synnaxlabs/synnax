@@ -70,4 +70,12 @@ var _ = Describe("CAN cut", func() {
 			canbus.ResourceID(key),
 		}))
 	})
+
+	It("Should give a policy on every device the CAN bus type", func(ctx SpecContext) {
+		all := resource.ID{Type: resource.TypeDevice}
+		policyKey := storeRetrievePolicy(ctx, node.DB, all)
+		layer := MustOpenContext(svclayer.Open(ctx, node))
+		Expect(policyObjects(ctx, layer, node.DB, policyKey)).
+			To(ContainElement(resource.ID{Type: resource.TypeCANBus}))
+	})
 })
