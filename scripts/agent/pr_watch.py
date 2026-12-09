@@ -128,8 +128,12 @@ class Watcher:
         numbers = sorted({n for _, _, live in watched for n in live})
         if not numbers:
             return 0
-        # A stale summary comes from the cache while GitHub fails: no news.
-        summaries = {s["number"]: s for s in self.read(numbers) if not s.get("stale")}
+        # A stale summary or an error row comes while GitHub fails: no news.
+        summaries = {
+            s["number"]: s
+            for s in self.read(numbers)
+            if not s.get("stale") and "error" not in s
+        }
         count = 0
         for name, seen, live in watched:
             lines = []

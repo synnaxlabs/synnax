@@ -166,6 +166,19 @@ class TestWatcher:
         w.poll()
         assert w.poll() == 0
 
+    def test_an_error_row_gives_no_event_and_keeps_the_last_summary(
+        self, tmp_path: Path
+    ) -> None:
+        Fleet("s1", root=tmp_path).add_prs([10758])
+        error = pr_board.error_row(10758, "could not read: HTTP 502")
+        conflicting = {**open_pr(), "conflicts": True}
+        reader = Reader([open_pr()], [error], [conflicting])
+        w = Watcher(root=tmp_path, read=reader)
+        w.poll()
+        assert w.poll() == 0
+        assert w.poll() == 1
+        assert [e["type"] for e in lines(tmp_path, "s1")] == ["conflict"]
+
     def test_no_fleet_needs_no_read(self, tmp_path: Path) -> None:
         reader = Reader()
         assert Watcher(root=tmp_path, read=reader).poll() == 0
