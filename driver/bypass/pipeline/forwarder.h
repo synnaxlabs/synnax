@@ -1518,7 +1518,8 @@ class Forwarder {
             // The close cancels a Core open or write at the drain deadline, which
             // says nothing about the Core, so the queue goes to the spool too.
             this->stop_queue(
-                (transient || err.matches(x::errors::CANCELLED)) && this->open_segment
+                (transient || err.matches(x::errors::CANCELLED)) &&
+                this->spool != nullptr
             );
             this->settle();
             return false;
