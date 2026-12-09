@@ -402,7 +402,8 @@ class TestReplayable:
         )
         checker = Checker(client=base)
         checker.check()
-        assert [r.replayable_hash for r in base.requests] == ["", "a" * 16]
+        hashes = [r.model_dump()["replayable_hash"] for r in base.requests]
+        assert hashes == ["", "a" * 16]
         assert checker.replayable.allows("/label/retrieve")
         checker.stop()
 
