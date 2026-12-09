@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type box, type dimensions, direction, type location } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { grid } from "@/vis/grid";
 

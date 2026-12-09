@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { box, type destructor, scale, xy } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { status } from "@/status/aether";

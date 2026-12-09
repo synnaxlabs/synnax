@@ -38,9 +38,9 @@ type verifier interface {
 type hasher interface {
 	verifier
 	hash(plaintext string) ([]byte, error)
-	// weaker returns true when hash, which the hasher made, has weaker parameters
-	// than the hashes the hasher makes now: for Argon2id, less memory, or the same
-	// memory and less time; for PBKDF2, fewer iterations.
+	// weaker returns true when hash, which the hasher made, has weaker parameters than
+	// the hashes the hasher makes now: for Argon2id, less memory, or the same memory
+	// and less time; for PBKDF2, fewer iterations.
 	weaker(hash []byte) bool
 }
 

@@ -252,13 +252,7 @@ TEST(SelectTest, MixedInput) {
 /// @brief Test that true output timestamps match source timestamps.
 TEST(SelectTest, TrueTimestampsMatchSource) {
     TestSetup setup;
-    Select node(setup.make_select_node(), 0);
-
-    auto source = setup.make_source_node();
-    write_source(source, {0, 1, 0, 1}, {100, 200, 300, 400});
-
-    auto ctx = make_context();
-    ASSERT_NIL(node.next(ctx));
+    run_select(setup, {0, 1, 0, 1}, {100, 200, 300, 400});
 
     auto checker = setup.make_select_node();
     const auto &true_time = checker.output_time(0);
@@ -270,13 +264,7 @@ TEST(SelectTest, TrueTimestampsMatchSource) {
 /// @brief Test that false output timestamps match source timestamps.
 TEST(SelectTest, FalseTimestampsMatchSource) {
     TestSetup setup;
-    Select node(setup.make_select_node(), 0);
-
-    auto source = setup.make_source_node();
-    write_source(source, {0, 1, 0, 1}, {100, 200, 300, 400});
-
-    auto ctx = make_context();
-    ASSERT_NIL(node.next(ctx));
+    run_select(setup, {0, 1, 0, 1}, {100, 200, 300, 400});
 
     auto checker = setup.make_select_node();
     const auto &false_time = checker.output_time(1);
@@ -316,8 +304,6 @@ TEST(SelectTest, SingleFalseValue) {
 /// long series".
 TEST(SelectTest, LongSeries) {
     TestSetup setup;
-    Select node(setup.make_select_node(), 0);
-
     std::vector<uint8_t> data(1000);
     std::vector<int64_t> timestamps(1000);
     for (size_t i = 0; i < 1000; i++) {
@@ -325,11 +311,7 @@ TEST(SelectTest, LongSeries) {
         timestamps[i] = static_cast<int64_t>(i) * 1000;
     }
 
-    auto source = setup.make_source_node();
-    write_source(source, data, timestamps);
-
-    auto ctx = make_context();
-    ASSERT_NIL(node.next(ctx));
+    run_select(setup, data, timestamps);
 
     auto checker = setup.make_select_node();
     EXPECT_EQ(checker.output(0)->size(), 500);
@@ -340,13 +322,7 @@ TEST(SelectTest, LongSeries) {
 /// Mirrors Go test "Should handle consecutive true values".
 TEST(SelectTest, ConsecutiveTrueValues) {
     TestSetup setup;
-    Select node(setup.make_select_node(), 0);
-
-    auto source = setup.make_source_node();
-    write_source(source, {0, 0, 1, 1, 1, 0}, {100, 200, 300, 400, 500, 600});
-
-    auto ctx = make_context();
-    ASSERT_NIL(node.next(ctx));
+    run_select(setup, {0, 0, 1, 1, 1, 0}, {100, 200, 300, 400, 500, 600});
 
     auto checker = setup.make_select_node();
     EXPECT_EQ(checker.output(0)->size(), 3);
@@ -360,13 +336,7 @@ TEST(SelectTest, ConsecutiveTrueValues) {
 /// Mirrors Go test "Should handle consecutive false values".
 TEST(SelectTest, ConsecutiveFalseValues) {
     TestSetup setup;
-    Select node(setup.make_select_node(), 0);
-
-    auto source = setup.make_source_node();
-    write_source(source, {1, 1, 0, 0, 0, 1}, {100, 200, 300, 400, 500, 600});
-
-    auto ctx = make_context();
-    ASSERT_NIL(node.next(ctx));
+    run_select(setup, {1, 1, 0, 0, 0, 1}, {100, 200, 300, 400, 500, 600});
 
     auto checker = setup.make_select_node();
     EXPECT_EQ(checker.output(1)->size(), 3);

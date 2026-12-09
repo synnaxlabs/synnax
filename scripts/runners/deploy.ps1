@@ -47,7 +47,8 @@ $Tasks = [ordered]@{
 }
 
 # The scripts that must start before a deploy stops anything.
-$Checked = 'controller.py', 'dispatch.py', 'agent_deploy.py', 'agent.py'
+$Checked = 'controller.py', 'dispatch.py', 'agent_deploy.py', 'agent.py',
+    'scaler_check.py'
 $AgentDeploy = Join-Path $Staging 'agent_deploy.py'
 $Renewal = 'certificate.ps1'
 

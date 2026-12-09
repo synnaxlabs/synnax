@@ -255,7 +255,7 @@ public:
         const std::string &key_or_name,
         const std::string &message,
         const std::string &variant,
-        const x::telem::TimeStamp time,
+        const x::telem::Timestamp time,
         const std::optional<x::telem::TimeSpan> timeout = std::nullopt
     ) const {
         grpc::status::SetByKeyOrNameRequest req;

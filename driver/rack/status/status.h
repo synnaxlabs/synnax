@@ -164,7 +164,7 @@ public:
 
     void run() override {
         bool resend_pending = false;
-        auto last_beat = x::telem::TimeStamp::now();
+        auto last_beat = x::telem::Timestamp::now();
         while (breaker.running()) {
             this->loop.wait(breaker);
             const auto health = with_clock_skew(
@@ -179,7 +179,7 @@ public:
                 .variant = health.variant,
                 .message = health.message,
                 .description = health.description,
-                .time = x::telem::TimeStamp::now(),
+                .time = x::telem::Timestamp::now(),
                 .details = synnax::rack::StatusDetails{.running = true},
                 .owner = synnax::rack::resource_id(this->rack_key),
             };
@@ -192,7 +192,7 @@ public:
             VLOG(1) << "[rack_status] successfully set status for rack "
                     << this->rack_key;
             // A sleep or a slow write leaves a gap without a failed write.
-            const auto now = x::telem::TimeStamp::now();
+            const auto now = x::telem::Timestamp::now();
             if (now - last_beat > LATE_GAP) resend_pending = true;
             last_beat = now;
             // A re-send also writes the device statuses that changed.
@@ -219,7 +219,7 @@ public:
             .variant = ::synnax::status::VARIANT_ERROR,
             .message = "Failed to report Driver status",
             .description = err.data(),
-            .time = x::telem::TimeStamp::now(),
+            .time = x::telem::Timestamp::now(),
             .details =
                 synnax::task::StatusDetails{
                     .running = false,
@@ -237,7 +237,7 @@ private:
             .name = this->task.name,
             .variant = ::synnax::status::VARIANT_SUCCESS,
             .message = message,
-            .time = x::telem::TimeStamp::now(),
+            .time = x::telem::Timestamp::now(),
             .details =
                 synnax::task::StatusDetails{
                     .running = running,

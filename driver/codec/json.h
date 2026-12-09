@@ -244,7 +244,7 @@ class JSONEncoder {
         /// @brief now writes the time that NOW writes.
         x::json::Encoder now;
         /// @brief sample is scratch space for the time that NOW writes.
-        x::telem::Series sample = x::telem::Series(x::telem::TimeStamp(0));
+        x::telem::Series sample = x::telem::Series(x::telem::Timestamp(0));
 
         /// @brief returns the default of f, or no default when f has none. A field with
         /// words sends the first word whose entry has the default's value. A default
@@ -279,8 +279,9 @@ class JSONEncoder {
         synnax::icd::BaseField base;
         /// @brief fallback is the default that an empty series writes.
         Default fallback;
-        /// @brief density is the size of a sample, or 0 for a variable sample.
-        std::size_t density = 0;
+        /// @brief data_type is the data type of the field's channel at configure. The
+        /// field reads a sample of another type by the type of its series.
+        x::telem::DataType data_type;
         /// @brief sample holds the bytes of the last sample that check passed, and text
         /// its JSON text, which encode writes again for an equal sample. sample is
         /// empty until check passes one.
@@ -292,16 +293,20 @@ class JSONEncoder {
             const x::telem::DataType &dt,
             const Enumerations &enumerations
         );
-        /// @brief appends JSON text to out: sample i of s.
+        /// @brief appends JSON text to out: sample i of s. A number field reads a
+        /// sample of another type than data_type as a number of its series' type, and
+        /// any other field converts it to data_type.
+        /// @returns VALIDATION when the sample does not convert, or the field refuses
+        /// it.
         [[nodiscard]] x::errors::Error
         append(const x::telem::Series &s, std::size_t i, std::string &out) const;
         /// @brief appends JSON text to out: n, unscaled and rounded to the nearest
         /// integer. It checks the limits against the value that the integer decodes to.
         [[nodiscard]] x::errors::Error
         append_integer(const x::json::Number &n, std::string &out) const;
-        /// @brief returns the bytes of sample i of s, which has the field's data type.
-        [[nodiscard]] std::string_view
-        bytes(const x::telem::Series &s, std::size_t i) const;
+        /// @brief returns the bytes of sample i of s.
+        [[nodiscard]] static std::string_view
+        bytes(const x::telem::Series &s, std::size_t i);
     };
 
     /// @brief Slot is a value of the document that changes between encodes.

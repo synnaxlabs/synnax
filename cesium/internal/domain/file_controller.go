@@ -143,8 +143,8 @@ func dataFileSizes(fsys fs.FS) (map[uint16]int64, error) {
 
 // realFileSizeCap returns the maximum allowed size of a file — though it may be
 // exceeded if commits are sparse. fc.Config.FileSize is the nominal file size to not
-// exceed, in reality, this size is set to 0.8 * the actual file size cap, therefore
-// the real size is 1.25 * the nominal size.
+// exceed, in reality, this size is set to 0.8 * the actual file size cap, therefore the
+// real size is 1.25 * the nominal size.
 func (fc *fileController) realFileSizeCap() telem.Size {
 	return telem.Size(math.Round(1.25 * float64(fc.FileSize)))
 }
