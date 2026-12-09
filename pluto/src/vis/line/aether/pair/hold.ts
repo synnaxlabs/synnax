@@ -179,8 +179,8 @@ class Intervals {
 
 // The samples of x's look-back before x's first sample, oldest first, as values
 // relative to the GL offset, with the hold limit at each from the intervals up to it.
-// end is the look-back's end. edge is the limit at the earlier of end and x's first
-// sample, with the interval to it from the look-back's last sample.
+// edge is the limit at the earlier of end and x's first sample, with the interval to it
+// from the look-back's last sample.
 interface Back {
   stamps: bigint[];
   values: number[];
@@ -201,8 +201,8 @@ const backOf = (
   lookBack.data.series.forEach((s, i) => {
     const times = lookBack.time.series[i].data as BigInt64Array;
     const read = reader(s, offset);
-    // x holds its own samples from its first, which a look-back read before x's first
-    // sample moved left can also hold.
+    // A look-back read before x's first sample moved left can hold samples that x now
+    // holds itself.
     for (let j = 0; j < s.length && times[j] < first; j++) {
       const prev = back.stamps.at(-1);
       if (prev != null) intervals.add(Number(times[j] - prev));
@@ -507,7 +507,8 @@ export const stamps = (
   return new MultiSeries(out);
 };
 
-// Returns the held values of y's samples [start, end), relative to offset.
+// Returns the held values of y's samples [start, end), relative to offset. x has a
+// sample.
 const compute = (
   xs: Series[],
   xTimes: BigInt64Array[],

@@ -636,7 +636,7 @@ export class ChannelData
       backTime != null &&
       (this.lookBack?.data !== series || this.lookBack.time !== backTime)
     )
-      this.holdBack({ data: series, time: backTime, end: new TimeStamp(stamp) });
+      this.holdLookBack({ data: series, time: backTime, end: new TimeStamp(stamp) });
     return this.lookBack;
   }
 
@@ -644,7 +644,7 @@ export class ChannelData
     this.back?.close();
     this.back = null;
     this.backFirst = null;
-    this.holdBack(undefined);
+    this.holdLookBack(undefined);
   }
 
   private closeBounds(): void {
@@ -668,7 +668,7 @@ export class ChannelData
     [this.drawn, this.drawnTime] = [series, time];
   }
 
-  private holdBack(lookBack: LookBack | undefined): void {
+  private holdLookBack(lookBack: LookBack | undefined): void {
     swap([lookBack?.data, lookBack?.time], [this.lookBack?.data, this.lookBack?.time]);
     this.lookBack = lookBack;
   }

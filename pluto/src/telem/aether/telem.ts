@@ -85,13 +85,13 @@ export interface ValueProps {
   lookBack?: number;
 }
 
-/** Samples of a channel before its first sample in data, and their time. */
+/** Samples of a channel before the first sample in a result's data, and their time. */
 export interface LookBack {
   data: MultiSeries;
   time: MultiSeries;
   /**
-   * The stamp the samples were read up to: that of the first sample in data at the
-   * read. The channel can have samples between end and the first sample in data now, so
+   * The stamp the samples were read up to: that of the result's first sample at the
+   * read. The channel can have samples from end up to the result's first sample now, so
    * the look-back gives no value at or after end.
    */
   end: TimeStamp;
@@ -137,8 +137,9 @@ export interface Result<V> {
    */
   time?: MultiSeries;
   /**
-   * The samples before the first sample in data that the props asked for. Undefined
-   * while they load, or when their time is unknown.
+   * The samples before the first sample in data that the props asked for, or the last
+   * of them while a read for a new first sample loads. Undefined until the first read
+   * lands, or when their time is unknown.
    */
   lookBack?: LookBack;
   /**
