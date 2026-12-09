@@ -84,21 +84,33 @@ if ((Test-Path $outputBase) -and (Test-Path $repoRoot)) {
         Write-Output "$free - keeping it warm"
     }
     # A server the runner kills at job end can leave its server files held, and the
-    # next job's server then fails to start with exit 37.
+    # next job's server then fails to start with exit 37. A cancelled command can still
+    # hold the server, so shutdown does not wait for it and the kill follows.
     $server = Get-BazelServer
     if ($server) {
-        bazel shutdown 2>&1 | Out-Null
-        $server | Wait-Process -Timeout 60 -ErrorAction SilentlyContinue
+        $bazel = (Get-Command bazel).Source
+        $shutdown = Start-Process $bazel -NoNewWindow -PassThru `
+            -ArgumentList '--noblock_for_lock', 'shutdown'
+        $shutdown | Wait-Process -Timeout 60 -ErrorAction SilentlyContinue
+        $shutdown | Stop-Process -Force -ErrorAction SilentlyContinue
+        $server | Wait-Process -Timeout 30 -ErrorAction SilentlyContinue
         if (Get-BazelServer) {
             $server | Stop-Process -Force -ErrorAction SilentlyContinue
             $server | Wait-Process -Timeout 30 -ErrorAction SilentlyContinue
+            Remove-Item (Join-Path $outputBase 'server\server_info.rawproto') `
+                -Force -ErrorAction SilentlyContinue
+            Write-Output "  Killed the busy Bazel server (pid $($server.Id))"
+        } else {
+            Write-Output "  Shut down the Bazel server (pid $($server.Id))"
         }
-        Write-Output "  Shut down the Bazel server (pid $($server.Id))"
     }
     Pop-Location
 } else {
     Write-Output "  skipped (no output base or repo)"
 }
+# The step exits with the last native exit code, and a failed clean or shutdown must
+# not fail the job.
+$global:LASTEXITCODE = 0
 Write-Output ""
 
 $diskBefore = Get-DiskUsedGB
@@ -107,9 +119,9 @@ Write-Output "=== Build Cache Cleanup (target: ${MinFreeGB} GB free) ==="
 Write-Output "  Current free space: ${freeGB} GB (target: ${MinFreeGB} GB)"
 Write-Output ""
 
-# --- Above threshold: Keep Bazel cache warm ---
+# --- Above threshold: keep the Go cache and the binaries ---
 if (Test-EnoughSpace) {
-    Write-Output "Free space ${freeGB} GB >= target ${MinFreeGB} GB - keeping caches warm (no clean)."
+    Write-Output "Free space ${freeGB} GB >= target ${MinFreeGB} GB - keeping the C: caches."
     Write-Output ""
     $diskAfter = Get-DiskUsedGB
     $diskFreed = $diskBefore - $diskAfter
@@ -161,7 +173,7 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
 }
 Write-Output ""
 
-# --- Check if we already have enough space after bazel clean ---
+# --- Check if we already have enough space after the junk and Docker cleanup ---
 if (Test-EnoughSpace) {
     $freeGB = Get-DiskFreeGB
     Write-Output "Free space ${freeGB} GB >= target ${MinFreeGB} GB - skipping cache cleanup."
