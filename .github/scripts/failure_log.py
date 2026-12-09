@@ -25,7 +25,8 @@ lost runner only to the annotations. It returns one of these kinds:
 - unknown: none of the above, such as a build or lint error.
 
 `flaky` matches tests against the list of files in `.github/flakes.json`, which holds
-the test files that two or more flake fixes changed.
+the test files that two or more flake fixes changed. An entry for a file that a later
+change renamed only stops matching, so no check fails on it.
 """
 
 import json
@@ -45,7 +46,12 @@ _HARD = (
         "runner lost",
         r"lost communication with the server|runner has received a shutdown signal",
     ),
-    ("disk full", r"No space left on device|not enough space on the disk|\bENOSPC\b"),
+    # The runner prints these. A test that injects ENOSPC prints only the soft text.
+    (
+        "disk full",
+        r"System\.IO\.IOException: No space left on device"
+        r"|not enough space on the disk|You are running out of disk space",
+    ),
     (
         "out of memory",
         r"JavaScript heap out of memory|fatal error: (runtime: )?out of memory"
@@ -68,6 +74,7 @@ _SOFT = (
         r"Could not resolve host|Temporary failure in name resolution"
         r"|getaddrinfo (ENOTFOUND|EAI_AGAIN)|TLS handshake timeout",
     ),
+    ("disk full", r"(?i:no space left on device)|\bENOSPC\b"),
     ("package mirror", r"^E: (Failed to fetch|Unable to fetch some archives)"),
     (
         "timeout",
@@ -82,15 +89,18 @@ _GINKGO = re.compile(r"^\s*\[(FAIL|TIMEDOUT|PANICKED|INTERRUPTED)\] (.+)$")
 _LOCATION = re.compile(r"^\s*(\S+\.go):\d+")
 _GO_TEST = re.compile(r"^\s*--- FAIL: (\S+)")
 _VITEST = re.compile(
-    r"^\s*FAIL\s+(?:\S+\s+)?(\S+\.(?:spec|test)\.[cm]?[jt]sx?)"
+    r"^\s*FAIL\s+(?:\S+(?:\s+\(\S+\))?\s+)?(\S+\.(?:spec|test)\.[cm]?[jt]sx?)"
     r"(?:\s+>\s+(.+?)|\s+\[.*\])?\s*$"
 )
 _PACKAGE = re.compile(r"command \((\S+)\)")
-_PYTEST = re.compile(r"^(?:FAILED|ERROR) (\S+?\.py)(?:::(\S+?))?(?: - .*)?$")
+# A parametrized id in brackets can hold spaces and ` - `.
+_PYTEST = re.compile(
+    r"^(?:FAILED|ERROR) (\S+?\.py)(?:::(\S+?(?:\[.*?\])?))?(?: - .*)?$"
+)
 _ROOTDIR = re.compile(r"^rootdir: (.+)$")
-_GTEST = re.compile(r"^\[\s+FAILED\s+\] ([\w/]+\.[\w/]+)(?: \(| *$)")
-_BAZEL = re.compile(r"^(//[^\s:]+):(\S+)\s+FAILED in")
-_CONDUCTOR = re.compile(r"^❌ (\S+)")
+_GTEST = re.compile(r"^\[\s+FAILED\s+\] ([\w/]+\.[\w/]+)(?:,| \(| *$)")
+_BAZEL = re.compile(r"^(//[^\s:]+):(\S+)\s+(FAILED|TIMEOUT) in")
+_CONDUCTOR = re.compile(r"^(?:❌|⏰|💀) (\S+)")
 _TAIL_LINES = 60
 
 
@@ -178,14 +188,20 @@ def _pytest(lines: list[str]) -> list[FailedTest]:
 
 
 def _bazel(lines: list[str]) -> list[FailedTest]:
-    targets = [m for m in map(_BAZEL.match, lines) if m]
-    files = [f"{m.group(1)[2:]}/{m.group(2)}" for m in targets]
+    failed: list[str] = []
+    timed_out: list[str] = []
+    for m in map(_BAZEL.match, lines):
+        if m:
+            path = f"{m.group(1)[2:]}/{m.group(2)}"
+            (failed if m.group(3) == "FAILED" else timed_out).append(path)
     names = [m.group(1) for m in map(_GTEST.match, lines) if m]
-    if not names:
-        return [FailedTest(file=f, name=f.rsplit("/", 1)[1]) for f in files]
-    # A test name maps to a target only when one target failed.
-    file = files[0] if len(files) == 1 else ""
-    return [FailedTest(file=file, name=n) for n in names]
+    # A test name maps to a target only when one target failed. With more, the log
+    # does not tell which target printed no name, such as one that crashed, so each
+    # target is named too. A timed-out target prints no test name.
+    file = failed[0] if len(failed) == 1 else ""
+    found = [FailedTest(file=file, name=n) for n in names]
+    targets = timed_out if names and len(failed) == 1 else failed + timed_out
+    return found + [FailedTest(file=t, name=t.rsplit("/", 1)[1]) for t in targets]
 
 
 def _conductor(lines: list[str]) -> list[FailedTest]:

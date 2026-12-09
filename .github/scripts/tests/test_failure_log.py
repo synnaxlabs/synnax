@@ -63,6 +63,36 @@ VITEST_SUITE = (
     " exited (1)\n"
 )
 BAZEL = "//driver/task:manager_test                FAILED in 12.4s\n"
+BAZEL_TIMEOUT = "//driver/task:manager_test               TIMEOUT in 315.0s\n"
+# One target printed a GoogleTest name, and the other crashed without one.
+BAZEL_CRASH = (
+    "[  FAILED  ] ModbusDevice.CountsRequestsOfEachUnit (5012 ms)\n"
+    "//driver/modbus/device:device_test                FAILED in 7.1s\n"
+    "//driver/rack:state_test                          FAILED in 0.4s\n"
+)
+GTEST_PARAM = (
+    "[  FAILED  ] Units/DeviceTest.Reads/0, where GetParam() = 1 (12 ms)\n"
+    "//driver/modbus/device:device_test                FAILED in 7.1s\n"
+)
+PYTEST_IDS = (
+    "FAILED tests/test_telem.py::TestTimeStamp::test_add[stamp + stamp] - Assertion\n"
+    "FAILED tests/test_telem.py::TestTimeStamp::test_sub[span - stamp] - Assertion\n"
+)
+VITEST_BROWSER = (
+    " FAIL   chromium (chromium)  src/framer/streamer.spec.ts > Streamer > closes\n"
+    "##[error]command (/home/runner/work/synnax/synnax/client/ts) pnpm run test"
+    " exited (1)\n"
+)
+CONDUCTOR = "⏰ task/modbus_read (120.0s)\n💀 arc/control (3.1s)\n"
+GO_DISK = (
+    "go: write /tmp/go-build123/b001/exe/a.out: no space left on device\n"
+    "##[error]Process completed with exit code 1.\n"
+)
+FAULT_SPEC = (
+    "  [FAIL] Fault FS Should write the bytes that fit and fail with ENOSPC\n"
+    "  /home/runner/work/synnax/synnax/x/go/io/fs/testutil/fault/disk_test.go:41\n"
+    "  write: no space left on device\n"
+)
 
 
 def fixture(name: str) -> str:
@@ -169,6 +199,45 @@ class TestReadInfra:
 
 
 class TestReadTests:
+    def test_should_name_a_vitest_test_of_a_browser_project(self) -> None:
+        assert keys(VITEST_BROWSER) == [
+            "client/ts/src/framer/streamer.spec.ts: Streamer > closes"
+        ]
+
+    def test_should_name_pytest_ids_with_spaces(self) -> None:
+        assert [t.name for t in read(PYTEST_IDS).tests] == [
+            "TestTimeStamp::test_add[stamp + stamp]",
+            "TestTimeStamp::test_sub[span - stamp]",
+        ]
+
+    def test_should_name_a_parametrized_googletest(self) -> None:
+        assert keys(GTEST_PARAM) == [
+            "driver/modbus/device/device_test: Units/DeviceTest.Reads/0"
+        ]
+
+    def test_should_name_a_bazel_target_that_timed_out(self) -> None:
+        assert keys(BAZEL_TIMEOUT) == ["driver/task/manager_test: manager_test"]
+
+    def test_should_name_a_crashed_target_next_to_googletest_names(self) -> None:
+        assert keys(BAZEL_CRASH) == [
+            "ModbusDevice.CountsRequestsOfEachUnit",
+            "driver/modbus/device/device_test: device_test",
+            "driver/rack/state_test: state_test",
+        ]
+
+    def test_should_name_conductor_timeouts_and_kills(self) -> None:
+        assert keys(CONDUCTOR) == [
+            "integration task/modbus_read",
+            "integration arc/control",
+        ]
+
+    def test_should_call_a_full_disk_in_a_go_build_infra(self) -> None:
+        verdict = read(GO_DISK)
+        assert (verdict.kind, verdict.reason) == ("infra", "disk full")
+
+    def test_should_keep_a_failed_spec_that_injects_enospc_a_test(self) -> None:
+        assert read(FAULT_SPEC).kind == "tests"
+
     def test_should_name_go_tests_and_subtests(self) -> None:
         assert keys(GO_TEST) == ["TestHTTPStream", "TestHTTPStream/write_deadline"]
 
@@ -206,8 +275,5 @@ class TestFlaky:
 
 
 class TestFlakes:
-    def test_should_list_only_files_that_exist(self) -> None:
-        assert [f["path"] for f in FLAKES if not (ROOT / f["path"]).is_file()] == []
-
     def test_should_list_two_or_more_fixes_for_each_file(self) -> None:
         assert [f["path"] for f in FLAKES if len(f["fixes"]) < 2] == []
