@@ -128,6 +128,8 @@ export interface TaskShot {
   device: string;
   /** The name of the rack that holds the device. Defaults to the Driver. */
   rack?: string;
+  /** The prefix of the id of the device's tree item. Defaults to `device:`. */
+  treePrefix?: string;
   /** The context menu item that creates the task. */
   item: string;
   /** Sets the task properties that are not numbers. */
@@ -153,6 +155,7 @@ export const recordTask = async (
   {
     device,
     rack = DRIVER,
+    treePrefix = "device:",
     item,
     properties,
     rates = {},
@@ -167,7 +170,7 @@ export const recordTask = async (
   const parent = rackItem(page, rack);
   await session.waitFor(parent);
   await session.click(parent, { text: true });
-  const node = capture.treeItem(page, "device:", device);
+  const node = capture.treeItem(page, treePrefix, device);
   await session.waitFor(node);
   await session.moveTo({ x: 800, y: 450 });
 
