@@ -11,10 +11,11 @@ before each candidate and before each long check. Start a candidate only when mo
 40 minutes are left. Between 40 and 20 minutes, finish the open candidate, open the PR
 of the open batch, and update the progress file. At 20 minutes, stop and write the
 report, even mid-candidate. A report that lists work not reached while more than 40
-minutes were left is a failed run, unless the session reached the PR cap. Write the
-report earlier only when the candidate list is empty or the session reached the PR cap.
-For the slop, test-quality, and docs-drift themes, the list is empty only when the
-search below finds nothing more. Name any work you could not push in the report.
+minutes were left is a failed run, unless the session reached the PR cap or the entry
+waits for an area that has its PR this run ("Batches"). Write the report earlier only
+when the candidate list is empty or the session reached the PR cap. For the slop,
+test-quality, and docs-drift themes, the list is empty only when the search below finds
+nothing more. Name any work you could not push in the report.
 
 For each candidate, open the code and read it with its callers and tests. Then decide:
 fix it, or skip it with a reason that names what you read. "Did not read" and "did not
@@ -56,19 +57,32 @@ one top-level directory (such as `console/` or `site/`) when its packages are sm
 Each PR costs a CI run, a review, and about three merge queue runs, so a PR of a few
 lines wastes them.
 
-- **Open at most one PR per area a run.** Before you start a batch, list the files of
-  the PRs of this run and theme (`gh pr view <n> --json files`). When one of them
-  already changes the area, put the area's candidates in `not_reached` for the next run.
+- **Open at most one PR per area a run.** Before you start a batch, and before you add a
+  fix from an area the batch does not change yet, list the files that the branches of
+  this run and theme change. The branches show a PR at once, with no search lag:
+
+  ```sh
+  for b in $(git ls-remote --heads origin "agent/nightly-$theme-$run-*" \
+    | sed 's#.*refs/heads/##'); do
+    git fetch -q origin "$b" && git diff --name-only main...FETCH_HEAD
+  done
+  ```
+
+  When a branch other than the open batch already changes the area, put the area's
+  candidates in `not_reached` for the next run, and go on to the next area.
+
 - Keep one batch open at a time, and never start a batch while another has no PR. Add
   each fix to the open batch, commit it there, and push the branch, so a stop loses
   nothing. Then start the next batch from `main`.
 - Open the PR when the batch passes about 200 changed lines
   (`git diff --shortstat main`), or when the area has no candidate left. Never let a
-  batch pass 400 changed lines: put a fix that would pass it in `not_reached`. A single
-  fix of over 400 lines opens no PR; name it in the report for a person to plan.
+  batch pass 400 changed lines: put a fix that would pass it in `not_reached`. Measure a
+  fix before you make it. A single fix of over 400 lines opens no PR: name it under "Too
+  large" in the report for a person to plan, and leave it out of `not_reached`, so the
+  next run does not measure it again.
 - A batch of mechanical fixes of one kind, such as comment cuts or docs updates, takes
-  fixes from several areas until it passes about 200 lines. It is then the one PR of
-  each area it changes.
+  fixes from several areas that pass the check above, until it passes about 200 lines.
+  It is then the one PR of each area it changes.
 - A PR of a few lines is correct only for a fix that cannot wait, such as a fault that
   fails CI on `main`.
 - Work the candidates of one area together, so that each batch fills before you move on.
