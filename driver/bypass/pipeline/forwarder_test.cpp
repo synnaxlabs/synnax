@@ -2257,6 +2257,9 @@ TEST_F(ForwarderSpoolTest, SpoolsATakenBatchWithTheFilterBeforeALaterChange) {
     auto release = std::make_shared<std::promise<void>>();
     auto released = release->get_future().share();
     auto calls = std::make_shared<std::atomic<int>>(0);
+    // A write filters on this thread while the Core is unreachable, so the filter
+    // waits only when the forwarder calls it.
+    const auto spec = std::this_thread::get_id();
     Forwarder forwarder(
         server,
         {.channels = {1}},
@@ -2264,7 +2267,7 @@ TEST_F(ForwarderSpoolTest, SpoolsATakenBatchWithTheFilterBeforeALaterChange) {
          .spool = this->spool,
          .segment_header = segment_header(),
          .filter = [=](const x::telem::Frame &fr) {
-             if ((*calls)++ == 0) {
+             if (std::this_thread::get_id() != spec && (*calls)++ == 0) {
                  entered->set_value();
                  released.wait();
              }
@@ -3374,6 +3377,9 @@ TEST_F(ForwarderSpoolTest, SpillsFramesBeforeAChangeWithTheFilterBeforeIt) {
     auto release = std::make_shared<std::promise<void>>();
     auto released = release->get_future().share();
     auto calls = std::make_shared<std::atomic<int>>(0);
+    // A write filters on this thread while the Core is unreachable, so the filter
+    // waits only when the forwarder calls it.
+    const auto spec = std::this_thread::get_id();
     Forwarder forwarder(
         server,
         {.channels = {1}},
@@ -3382,7 +3388,7 @@ TEST_F(ForwarderSpoolTest, SpillsFramesBeforeAChangeWithTheFilterBeforeIt) {
          .spool = this->spool,
          .segment_header = segment_header(),
          .filter = [=](const x::telem::Frame &fr) {
-             if ((*calls)++ == 0) {
+             if (std::this_thread::get_id() != spec && (*calls)++ == 0) {
                  entered->set_value();
                  released.wait();
              }
@@ -3415,6 +3421,7 @@ class OrderedCore final : public ::driver::pipeline::WriterFactory {
     std::mutex mu;
     x::telem::TimeStamp last{0};
     std::vector<float> values;
+    std::vector<float> others;
 
     class Writer final : public ::driver::pipeline::Writer {
         OrderedCore &core;
@@ -3426,8 +3433,11 @@ class OrderedCore final : public ::driver::pipeline::WriterFactory {
             if (this->core.down) return freighter::UNREACHABLE;
             std::lock_guard lock(this->core.mu);
             for (size_t i = 0; i < fr.size(); i++) {
-                if (fr.channels->at(i) != 1) continue;
                 const auto &series = fr.series->at(i);
+                if (fr.channels->at(i) != 1) {
+                    this->core.others.push_back(series.at<float>(0));
+                    continue;
+                }
                 if (series.time_range.start < this->core.last)
                     return x::errors::Error(
                         x::errors::VALIDATION,
@@ -3480,6 +3490,12 @@ public:
     std::vector<float> taken() {
         std::lock_guard lock(this->mu);
         return this->values;
+    }
+
+    /// @returns the values that the Core took on the other channels, in order.
+    std::vector<float> taken_others() {
+        std::lock_guard lock(this->mu);
+        return this->others;
     }
 };
 
@@ -3578,6 +3594,60 @@ TEST_F(ForwarderSpoolTest, SendsAHandOffOfAnOutageInTimeOrder) {
     ASSERT_EQ(high.dropped().total(), 0);
     ASSERT_EQ(low.dropped().total(), 0);
     ASSERT_TRUE(this->spool->order().empty());
+}
+
+/// @brief it should not replay the channels that a forwarder wrote during an outage
+/// while another forwarder held them locally, as the Core ignores the channels that a
+/// writer does not control. It keeps the other channels of the frame.
+TEST_F(ForwarderSpoolTest, DropsTheChannelsAWriterDidNotHoldDuringAnOutage) {
+    const auto core = std::make_shared<OrderedCore>();
+    const auto high_holds = std::make_shared<std::atomic<bool>>(true);
+    Forwarder high(
+        core,
+        {.channels = {1}, .subject = {.key = "high", .name = "high"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    Forwarder low(
+        core,
+        {.channels = {1, 2}, .subject = {.key = "low", .name = "low"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1, 2}),
+         .filter = [high_holds](const x::telem::Frame &fr) {
+             x::telem::Frame out;
+             for (auto [key, series]: fr)
+                 if (key != 1 || !high_holds->load())
+                     out.emplace(key, series.shallow_copy());
+             return out;
+         }}
+    );
+    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    // Before the hand-off, low holds only channel 2.
+    ASSERT_NIL(low.write(at(100, base, 2)));
+    ASSERT_NIL(low.write(at(101, base + x::telem::MILLISECOND)));
+    for (int i = 1; i <= 3; i++)
+        ASSERT_NIL(high.write(
+            at(static_cast<float>(i), base + x::telem::MILLISECOND * (10 + i))
+        ));
+    ASSERT_NIL(high.set_authority({.keys = {}, .authorities = {0}}));
+    *high_holds = false;
+    const auto later = x::telem::TimeStamp::now();
+    for (int i = 6; i <= 8; i++)
+        ASSERT_NIL(
+            low.write(at(static_cast<float>(i), later + x::telem::MILLISECOND * i))
+        );
+    core->down = false;
+    high.retry();
+    low.retry();
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 6);
+    ASSERT_NIL(low.close());
+    ASSERT_NIL(high.close());
+    ASSERT_EQ(core->taken(), (std::vector<float>{1, 2, 3, 6, 7, 8}));
+    ASSERT_EQ(core->taken_others(), (std::vector<float>{100}));
+    ASSERT_EQ(high.dropped().total(), 0);
+    ASSERT_EQ(low.dropped().total(), 0);
 }
 
 /// @brief it should send the frames of a forwarder that took a channel during an

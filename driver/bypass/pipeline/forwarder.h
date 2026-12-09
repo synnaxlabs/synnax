@@ -206,7 +206,8 @@ struct ForwarderConfig {
     /// write the segment in the gap.
     size_t read_attempts = 3;
     /// @brief keeps the channels of a frame that the forwarder may write, before the
-    /// frame goes to the spool. Null keeps all of them.
+    /// frame goes to the spool, and before a write queues it while the Core is
+    /// unreachable. Null keeps all of them.
     Filter filter;
 };
 
@@ -1889,6 +1890,16 @@ public:
     /// @brief queues fr as write(x::telem::Frame &) does, but leaves fr empty once it
     /// takes it.
     x::errors::Error write_frame(x::telem::Frame &fr) {
+        // The Core ignores the channels that a writer does not control. While it is
+        // unreachable, the filter tells which those are, as the hand-offs of the
+        // outage happen in this Driver.
+        if (this->filter && !this->reachable) {
+            fr = this->filter(fr);
+            if (fr.empty()) {
+                std::lock_guard lock(this->mu);
+                return this->err;
+            }
+        }
         this->wait_for_pace();
         const auto bytes = frame_bytes(fr);
         while (true) {
