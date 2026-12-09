@@ -106,7 +106,9 @@ export const search = (x: Series, value: number): number => {
   return finiteFrom(gaps, i);
 };
 
-/** @returns the index of the last finite sample of x before i, or -1 if there is none. */
+/**
+ * @returns the index of the last finite sample of x before i, or -1 if there is none.
+ */
 export const finiteBefore = (x: Series, i: number): number => {
   const gaps = x.nonFiniteRanges;
   const g = array.partitionPoint(gaps.length, (k) => gaps[k].upper >= i);

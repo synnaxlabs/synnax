@@ -630,6 +630,22 @@ describe("Latest", () => {
         await close();
       }
     });
+
+    it("should stream the index of a timed window once an update makes it stream", async () => {
+      const core = createCore();
+      const { open, close } = createLatest(core);
+      const latest = open(17, undefined, core.data[0].key, ENDED);
+      try {
+        await expect.poll(() => latest.value().time?.length, POLL).toBe(17);
+        latest.update(dynamicWindow(TimeSpan.seconds(10)), 17);
+        await expect.poll(() => core.streams(core.index.key), POLL).toBe(true);
+        latest.update(ENDED, 17);
+        await expect.poll(() => core.streams(core.index.key), POLL).toBe(false);
+      } finally {
+        latest.close();
+        await close();
+      }
+    });
   });
 
   describe("a channel the Core stores nothing of", () => {

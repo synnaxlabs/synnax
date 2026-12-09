@@ -456,12 +456,12 @@ const EMPTY: readonly Series[] = [];
  * Hold pairs the samples of y with the samples of x by time when no series of x is on
  * the clock of a series of y. Each y sample takes x's last value at or before its
  * stamp, for at most x's hold limit: 3 times the median of x's last 16 intervals, as
- * the calculation join holds an input. With fewer than 2 samples of x, or no steady
- * rate, where fewer than 3 in 4 of those intervals lie within a factor of 2 of their
- * median, x holds with no limit. Those intervals include x's look-back, the samples
- * before its first: a y sample before x's first sample holds the look-back. A y sample
- * with no sample of x at or before it, or past the limit, takes NaN, so it draws no
- * point.
+ * the calculation join holds an input. With no steady rate, where fewer than 3 in 4 of
+ * those intervals lie within a factor of 2 of their median, x holds with no limit. With
+ * one sample of x at or before the y stamp, x holds with the limit of its look-back,
+ * the samples before its first, or with no limit when it has none. A y sample before
+ * x's first sample holds the look-back, at the look-back's own limit. A y sample with
+ * no sample of x at or before it, or past the limit, takes NaN, so it draws no point.
  *
  * Hold keeps each series it builds, and each time series of y that stamps gives as x,
  * until its y series leaves the line's data, and owns their GPU buffers. Call release
