@@ -92,14 +92,17 @@ const finiteFrom = (gaps: readonly Readonly<bounds.Bounds>[], i: number): number
 };
 
 /**
+ * @param gaps - x.nonFiniteRanges, which a caller that searches x more than once reads
+ * once, as each read allocates.
  * @returns the index of the first finite sample of x at or above value, or the length
  * of x when there is none. The finite samples of x must ascend. A line draws no point
  * at a non-finite x, such as a held x of NaN, so the search passes over them.
  */
-export const search = (x: Series, value: number): number => {
-  const gaps = x.nonFiniteRanges;
-  return gaps.length === 0 ? x.binarySearch(value) : searchGaps(x, gaps, value);
-};
+export const search = (
+  x: Series,
+  value: number,
+  gaps: readonly Readonly<bounds.Bounds>[] = x.nonFiniteRanges,
+): number => (gaps.length === 0 ? x.binarySearch(value) : searchGaps(x, gaps, value));
 
 // The closure is in its own function, so a search of a finite x makes no context.
 const searchGaps = (
@@ -115,10 +118,14 @@ const searchGaps = (
 };
 
 /**
+ * @param gaps - x.nonFiniteRanges, as in {@link search}.
  * @returns the index of the last finite sample of x before i, or -1 if there is none.
  */
-export const finiteBefore = (x: Series, i: number): number => {
-  const gaps = x.nonFiniteRanges;
+export const finiteBefore = (
+  x: Series,
+  i: number,
+  gaps: readonly Readonly<bounds.Bounds>[] = x.nonFiniteRanges,
+): number => {
   const g = array.partitionPoint(gaps.length, (k) => gaps[k].upper >= i);
   return g < gaps.length && gaps[g].lower < i ? gaps[g].lower - 1 : i - 1;
 };
@@ -129,6 +136,7 @@ export const finiteBefore = (x: Series, i: number): number => {
  */
 const clip = (
   x: Series,
+  gaps: readonly Readonly<bounds.Bounds>[],
   y: Series,
   xWindow: bounds.Bounds,
   start: bigint,
@@ -136,8 +144,8 @@ const clip = (
 ): [number, number] | null => {
   if (y.dataType.isVariable) return null;
   const mult = x.alignmentMultiple;
-  const xLo = search(x, xWindow.lower);
-  let xHi = search(x, xWindow.upper);
+  const xLo = search(x, xWindow.lower, gaps);
+  let xHi = search(x, xWindow.upper, gaps);
   if (xHi < x.length && Number(x.at(xHi, true)) === xWindow.upper) xHi++;
   const winStart = x.alignment + BigInt(xLo) * mult;
   const winEnd = x.alignment + BigInt(xHi) * mult;
@@ -164,10 +172,10 @@ export const windowBounds = (
 ): bounds.Bounds => {
   const result = { lower: Infinity, upper: -Infinity };
   forEach(xData.series, yData.series, overlapThreshold, (x, y, start, end) => {
-    const range = clip(x, y, xWindow, start, end);
+    const gaps = x.nonFiniteRanges;
+    const range = clip(x, gaps, y, xWindow, start, end);
     if (range == null) return;
     // A y sample with a non-finite x draws no point.
-    const gaps = x.nonFiniteRanges;
     let from = range[0];
     if (gaps.length > 0) {
       const offset = Number((x.alignment - y.alignment) / x.alignmentMultiple);

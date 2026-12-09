@@ -797,13 +797,14 @@ const nearest = (
   let distance = Infinity;
   for (const op of ops) {
     const { x, xOffset, count } = op;
-    const first = Math.max(0, pair.search(x, span.lower) - xOffset);
-    const end = Math.min(count, pair.search(x, span.upper) - xOffset);
+    const gaps = x.nonFiniteRanges;
+    const first = Math.max(0, pair.search(x, span.lower, gaps) - xOffset);
+    const end = Math.min(count, pair.search(x, span.upper, gaps) - xOffset);
     const after = bounds.clamp(
       { lower: first, upper: end },
-      pair.search(x, target) - xOffset,
+      pair.search(x, target, gaps) - xOffset,
     );
-    for (const i of [pair.finiteBefore(x, xOffset + after) - xOffset, after]) {
+    for (const i of [pair.finiteBefore(x, xOffset + after, gaps) - xOffset, after]) {
       if (i < first || i >= end) continue;
       const d = Math.abs(Number(x.at(xOffset + i, true)) - target);
       if (Number.isNaN(d) || d >= distance) continue;
