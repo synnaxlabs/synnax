@@ -26,8 +26,14 @@ lost runner only to the annotations. It returns one of these kinds:
 - unknown: none of the above, such as a build or lint error.
 
 `flaky` matches tests against the list of files in `.github/flakes.json`, which holds
-the test files that two or more flake fixes changed. An entry for a file that a later
-change renamed only stops matching, so no check fails on it.
+the test files that two or more flake fixes changed. Each entry has:
+
+- path: the test file from the repository root.
+- fixes: the numbers of the flake-fix pull requests that changed it.
+- last_fixed: the ISO date (YYYY-MM-DD) that the newest of them merged.
+
+An entry for a file that a later change renamed only stops matching, so no check fails
+on it.
 """
 
 import json

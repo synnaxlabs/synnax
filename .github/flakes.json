@@ -1,51 +1,142 @@
 [
-  { "path": "cesium/internal/domain/index_persist_test.go", "fixes": [4322, 10226] },
-  { "path": "client/ts/src/framer/streamer.spec.ts", "fixes": [8150, 8225] },
-  { "path": "client/ts/src/testutil/client.spec.ts", "fixes": [5136, 9335] },
-  { "path": "client/ts/src/transport/keepAlive.spec.ts", "fixes": [8225, 8386] },
+  {
+    "path": "cesium/internal/domain/index_persist_test.go",
+    "fixes": [4322, 10226],
+    "last_fixed": "2026-12-08"
+  },
+  {
+    "path": "client/ts/src/framer/streamer.spec.ts",
+    "fixes": [8150, 8225],
+    "last_fixed": "2026-11-28"
+  },
+  {
+    "path": "client/ts/src/testutil/client.spec.ts",
+    "fixes": [5136, 9335],
+    "last_fixed": "2026-12-04"
+  },
+  {
+    "path": "client/ts/src/transport/keepAlive.spec.ts",
+    "fixes": [8225, 8386],
+    "last_fixed": "2026-11-28"
+  },
   {
     "path": "console/src/feature/ethercat/task/Read.browser.spec.ts",
-    "fixes": [5616, 5734]
+    "fixes": [5616, 5734],
+    "last_fixed": "2026-11-15"
   },
   {
     "path": "console/src/feature/lineplot/toolbar/Data.browser.spec.ts",
-    "fixes": [6886, 6895, 6977]
+    "fixes": [6886, 6895, 6977],
+    "last_fixed": "2026-11-20"
   },
   {
     "path": "console/src/feature/project/Toolbar.browser.spec.ts",
-    "fixes": [5095, 5138]
+    "fixes": [5095, 5138],
+    "last_fixed": "2026-11-09"
   },
   {
     "path": "console/src/feature/range/explorer/Explorer.browser.spec.tsx",
-    "fixes": [6612, 6956]
+    "fixes": [6612, 6956],
+    "last_fixed": "2026-11-20"
   },
-  { "path": "core/pkg/api/framer/records_test.go", "fixes": [9840, 10129] },
-  { "path": "core/pkg/api/task/task_test.go", "fixes": [4561, 4788, 6684] },
+  {
+    "path": "core/pkg/api/framer/records_test.go",
+    "fixes": [9840, 10129],
+    "last_fixed": "2026-12-07"
+  },
+  {
+    "path": "core/pkg/api/task/task_test.go",
+    "fixes": [4561, 4788, 6684],
+    "last_fixed": "2026-11-19"
+  },
   {
     "path": "core/pkg/distribution/framer/codec/codec_test.go",
-    "fixes": [3748, 10469]
+    "fixes": [3748, 10469],
+    "last_fixed": "2026-12-09"
   },
-  { "path": "core/pkg/distribution/framer/relay/relay_test.go", "fixes": [4788, 8967] },
-  { "path": "core/pkg/service/arc/service_test.go", "fixes": [5491, 9932] },
-  { "path": "core/pkg/service/kafka/discover_test.go", "fixes": [10296, 10308] },
-  { "path": "core/pkg/service/kafka/factory_test.go", "fixes": [10296, 10308] },
+  {
+    "path": "core/pkg/distribution/framer/relay/relay_test.go",
+    "fixes": [4788, 8967],
+    "last_fixed": "2026-12-01"
+  },
+  {
+    "path": "core/pkg/service/arc/service_test.go",
+    "fixes": [5491, 9932],
+    "last_fixed": "2026-12-06"
+  },
+  {
+    "path": "core/pkg/service/kafka/discover_test.go",
+    "fixes": [10296, 10308],
+    "last_fixed": "2026-12-08"
+  },
+  {
+    "path": "core/pkg/service/kafka/factory_test.go",
+    "fixes": [10296, 10308],
+    "last_fixed": "2026-12-08"
+  },
   {
     "path": "core/pkg/service/kafka/kafka_suite_test.go",
-    "fixes": [4384, 10296, 10308, 10610]
+    "fixes": [4384, 10296, 10308, 10610],
+    "last_fixed": "2026-12-09"
   },
-  { "path": "core/pkg/service/kafka/read_task_test.go", "fixes": [4384, 5410] },
-  { "path": "core/pkg/service/mqtt/edge_task_test.go", "fixes": [4896, 10305, 10434] },
-  { "path": "driver/common/status_test.cpp", "fixes": [5655, 6791] },
+  {
+    "path": "core/pkg/service/kafka/read_task_test.go",
+    "fixes": [4384, 5410],
+    "last_fixed": "2026-11-12"
+  },
+  {
+    "path": "core/pkg/service/mqtt/edge_task_test.go",
+    "fixes": [4896, 10305, 10434],
+    "last_fixed": "2026-12-08"
+  },
+  {
+    "path": "driver/common/status_test.cpp",
+    "fixes": [5655, 6791],
+    "last_fixed": "2026-11-19"
+  },
   {
     "path": "driver/ethercat/soem/master_test.cpp",
-    "fixes": [4655, 5137, 5580, 5603, 5615]
+    "fixes": [4655, 5137, 5580, 5603, 5615],
+    "last_fixed": "2026-11-14"
   },
-  { "path": "driver/modbus/device/device_test.cpp", "fixes": [4046, 4678, 8880, 8964] },
-  { "path": "driver/modbus/scan_task_test.cpp", "fixes": [4046, 6793] },
-  { "path": "driver/task/manager_test.cpp", "fixes": [9838, 10022, 10404] },
-  { "path": "freighter/go/http/stream_test.go", "fixes": [9286, 10383] },
-  { "path": "freighter/py/tests/test_keep_alive.py", "fixes": [8375, 8457] },
-  { "path": "freighter/py/tests/test_ws.py", "fixes": [3921, 8182] },
-  { "path": "freighter/ts/src/websocket.spec.ts", "fixes": [8225, 8242] },
-  { "path": "x/py/tests/test_timing.py", "fixes": [3913, 4232] }
+  {
+    "path": "driver/modbus/device/device_test.cpp",
+    "fixes": [4046, 4678, 8880, 8964],
+    "last_fixed": "2026-12-01"
+  },
+  {
+    "path": "driver/modbus/scan_task_test.cpp",
+    "fixes": [4046, 6793],
+    "last_fixed": "2026-11-19"
+  },
+  {
+    "path": "driver/task/manager_test.cpp",
+    "fixes": [9838, 10022, 10404],
+    "last_fixed": "2026-12-08"
+  },
+  {
+    "path": "freighter/go/http/stream_test.go",
+    "fixes": [9286, 10383],
+    "last_fixed": "2026-12-08"
+  },
+  {
+    "path": "freighter/py/tests/test_keep_alive.py",
+    "fixes": [8375, 8457],
+    "last_fixed": "2026-11-29"
+  },
+  {
+    "path": "freighter/py/tests/test_ws.py",
+    "fixes": [3921, 8182],
+    "last_fixed": "2026-11-27"
+  },
+  {
+    "path": "freighter/ts/src/websocket.spec.ts",
+    "fixes": [8225, 8242],
+    "last_fixed": "2026-11-28"
+  },
+  {
+    "path": "x/py/tests/test_timing.py",
+    "fixes": [3913, 4232],
+    "last_fixed": "2026-11-02"
+  }
 ]

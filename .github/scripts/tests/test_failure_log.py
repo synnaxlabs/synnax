@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import json
+import re
 from pathlib import Path
 
 from failure_log import FailedTest, flaky, read
@@ -290,5 +291,12 @@ class TestFlaky:
 
 
 class TestFlakes:
+    def test_should_give_each_file_the_date_of_its_last_fix(self) -> None:
+        assert [
+            f["path"]
+            for f in FLAKES
+            if not re.fullmatch(r"\d{4}-\d\d-\d\d", f.get("last_fixed", ""))
+        ] == []
+
     def test_should_list_two_or_more_fixes_for_each_file(self) -> None:
         assert [f["path"] for f in FLAKES if len(f["fixes"]) < 2] == []
