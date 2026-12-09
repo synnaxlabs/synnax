@@ -22,6 +22,7 @@ const TreeItem = Device.createStatusTreeItem({
   retrieve: async (client, key) => await client.can.buses.retrieve({ key }),
   useRetrieve: Bus.useRetrieve,
   useDelete: Bus.useDelete,
+  useRename: Bus.useRename,
   useConnectModal: Bus.useConnectModal,
   taskItems: TASK_ITEMS,
   linkable: true,
