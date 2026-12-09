@@ -385,6 +385,39 @@ var _ = Describe("CodeAction", func() {
 	})
 
 	Describe("Unused import quick fix", func() {
+		unusedImportEdits := func(
+			ctx SpecContext,
+			content string,
+			count int,
+		) map[uint32]protocol.TextEdit {
+			GinkgoHelper()
+			OpenArcDocument(server, ctx, uri, content)
+			diags := client.Diagnostics()
+			Expect(diags).To(HaveLen(count))
+			for _, d := range diags {
+				Expect(DiagnosticCode(d)).To(Equal(string(codes.UnusedImport.Code)))
+			}
+			actions := asCodeActions(
+				MustSucceed(server.CodeAction(ctx, codeActionParams(diags))),
+			)
+			Expect(actions).To(HaveLen(count))
+			byStart := map[uint32]protocol.TextEdit{}
+			for _, a := range actions {
+				Expect(a.Edit).ToNot(BeNil())
+				edits := a.Edit.Changes[uri]
+				Expect(edits).To(HaveLen(1))
+				byStart[edits[0].Range.Start.Character] = edits[0]
+			}
+			return byStart
+		}
+
+		expectEditEnd := func(byStart map[uint32]protocol.TextEdit, start, end uint32) {
+			GinkgoHelper()
+			edit, ok := byStart[start]
+			Expect(ok).To(BeTrue())
+			Expect(edit.Range.End).To(Equal(protocol.Position{Line: 0, Character: end}))
+		}
+
 		It(
 			"should delete the whole statement when it imports a single module",
 			func(ctx SpecContext) {
@@ -427,38 +460,11 @@ var _ = Describe("CodeAction", func() {
 			"should delete just the item from a parenthesized multi-import block",
 			func(ctx SpecContext) {
 				content := "import (time control)\n\nfunc test() i64 { return 0 }\n"
-				OpenArcDocument(server, ctx, uri, content)
+				byStart := unusedImportEdits(ctx, content, 2)
 
-				diags := client.Diagnostics()
-				Expect(diags).To(HaveLen(2))
-				for _, d := range diags {
-					Expect(DiagnosticCode(d)).To(Equal(string(codes.UnusedImport.Code)))
-				}
+				expectEditEnd(byStart, 8, 13)
 
-				actions := asCodeActions(
-					MustSucceed(server.CodeAction(ctx, codeActionParams(diags))),
-				)
-				Expect(actions).To(HaveLen(2))
-
-				byStart := map[uint32]protocol.TextEdit{}
-				for _, a := range actions {
-					Expect(a.Edit).ToNot(BeNil())
-					edits := a.Edit.Changes[uri]
-					Expect(edits).To(HaveLen(1))
-					byStart[edits[0].Range.Start.Character] = edits[0]
-				}
-
-				timeEdit, ok := byStart[8]
-				Expect(ok).To(BeTrue())
-				Expect(
-					timeEdit.Range.End,
-				).To(Equal(protocol.Position{Line: 0, Character: 13}))
-
-				controlEdit, ok := byStart[12]
-				Expect(ok).To(BeTrue())
-				Expect(
-					controlEdit.Range.End,
-				).To(Equal(protocol.Position{Line: 0, Character: 20}))
+				expectEditEnd(byStart, 12, 20)
 			},
 		)
 
@@ -466,47 +472,16 @@ var _ = Describe("CodeAction", func() {
 			"should delete a middle item from a 3-item parenthesized block",
 			func(ctx SpecContext) {
 				content := "import (time control math)\n\nfunc test() i64 { return 0 }\n"
-				OpenArcDocument(server, ctx, uri, content)
-
-				diags := client.Diagnostics()
-				Expect(diags).To(HaveLen(3))
-				for _, d := range diags {
-					Expect(DiagnosticCode(d)).To(Equal(string(codes.UnusedImport.Code)))
-				}
-
-				actions := asCodeActions(
-					MustSucceed(server.CodeAction(ctx, codeActionParams(diags))),
-				)
-				Expect(actions).To(HaveLen(3))
-
-				byStart := map[uint32]protocol.TextEdit{}
-				for _, a := range actions {
-					Expect(a.Edit).ToNot(BeNil())
-					edits := a.Edit.Changes[uri]
-					Expect(edits).To(HaveLen(1))
-					byStart[edits[0].Range.Start.Character] = edits[0]
-				}
+				byStart := unusedImportEdits(ctx, content, 3)
 
 				// First item eats forward: start of "time" -> start of "control".
-				timeEdit, ok := byStart[8]
-				Expect(ok).To(BeTrue())
-				Expect(
-					timeEdit.Range.End,
-				).To(Equal(protocol.Position{Line: 0, Character: 13}))
+				expectEditEnd(byStart, 8, 13)
 
 				// Middle item eats forward: start of "control" -> start of "math".
-				controlEdit, ok := byStart[13]
-				Expect(ok).To(BeTrue())
-				Expect(
-					controlEdit.Range.End,
-				).To(Equal(protocol.Position{Line: 0, Character: 21}))
+				expectEditEnd(byStart, 13, 21)
 
 				// Last item eats backward: end of "control" -> end of "math".
-				mathEdit, ok := byStart[20]
-				Expect(ok).To(BeTrue())
-				Expect(
-					mathEdit.Range.End,
-				).To(Equal(protocol.Position{Line: 0, Character: 25}))
+				expectEditEnd(byStart, 20, 25)
 			},
 		)
 
@@ -597,21 +572,24 @@ var _ = Describe("CodeAction", func() {
 			return out
 		}
 
+		deprecatedActions := func(ctx SpecContext, content string) []protocol.CodeAction {
+			GinkgoHelper()
+			OpenArcDocument(server, ctx, uri, content)
+			diags := filterByCode(
+				client.Diagnostics(),
+				string(codes.DeprecatedSymbol.Code),
+			)
+			Expect(diags).ToNot(BeEmpty())
+			return asCodeActions(
+				MustSucceed(server.CodeAction(ctx, codeActionParams(diags))),
+			)
+		}
+
 		It(
 			"should replace a bare deprecated call and add the missing import",
 			func(ctx SpecContext) {
 				content := "func test() i64 {\n    return now()\n}\n"
-				OpenArcDocument(server, ctx, uri, content)
-
-				diags := filterByCode(
-					client.Diagnostics(),
-					string(codes.DeprecatedSymbol.Code),
-				)
-				Expect(diags).ToNot(BeEmpty())
-
-				actions := asCodeActions(
-					MustSucceed(server.CodeAction(ctx, codeActionParams(diags))),
-				)
+				actions := deprecatedActions(ctx, content)
 				Expect(actions).To(HaveLen(1))
 
 				action := actions[0]
@@ -646,17 +624,7 @@ var _ = Describe("CodeAction", func() {
 			"should skip the import edit when the module is already imported",
 			func(ctx SpecContext) {
 				content := "import time\n\nfunc test() i64 {\n    return now()\n}\n"
-				OpenArcDocument(server, ctx, uri, content)
-
-				diags := filterByCode(
-					client.Diagnostics(),
-					string(codes.DeprecatedSymbol.Code),
-				)
-				Expect(diags).ToNot(BeEmpty())
-
-				actions := asCodeActions(
-					MustSucceed(server.CodeAction(ctx, codeActionParams(diags))),
-				)
+				actions := deprecatedActions(ctx, content)
 				Expect(actions).To(HaveLen(1))
 
 				edits := actions[0].Edit.Changes[uri]
@@ -669,17 +637,7 @@ var _ = Describe("CodeAction", func() {
 			"should reuse an existing alias when the module is imported under one",
 			func(ctx SpecContext) {
 				content := "import time as t\n\nfunc test() i64 {\n    return now()\n}\n"
-				OpenArcDocument(server, ctx, uri, content)
-
-				diags := filterByCode(
-					client.Diagnostics(),
-					string(codes.DeprecatedSymbol.Code),
-				)
-				Expect(diags).ToNot(BeEmpty())
-
-				actions := asCodeActions(
-					MustSucceed(server.CodeAction(ctx, codeActionParams(diags))),
-				)
+				actions := deprecatedActions(ctx, content)
 				Expect(actions).To(HaveLen(1))
 				Expect(actions[0].Title).To(Equal("Replace 'now' with 't.now'"))
 

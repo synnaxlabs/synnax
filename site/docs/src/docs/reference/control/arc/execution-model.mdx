@@ -181,6 +181,8 @@ and an index outside a series.
 
 When a part of the automation has an error, Synnax drops the output of that part for the
 cycle, shows a warning, and keeps running. This is the same on the Core and on a Driver.
+A cycle that uses its whole loop budget stops the automation with **Program ran too
+long**. See [limits](/reference/control/arc/reference/statements#limits).
 
 A failed `status.set` or `ranges` call also shows a warning.
 

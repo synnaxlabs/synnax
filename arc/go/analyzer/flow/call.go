@@ -33,9 +33,8 @@ func analyzeBodyCall(ctx context.Context[parser.IFunctionContext]) bool {
 		(body.Kind != symbol.KindSequence && body.Kind != symbol.KindStage) {
 		return false
 	}
-	checkBodyCall(
-		ctx, body, parser.FunctionName(ctx.AST), inputArguments(ctx, ctx.AST),
-	)
+	args := inputArguments(ctx, ctx.AST, body.Type, "")
+	checkBodyCall(ctx, body, parser.FunctionName(ctx.AST), args)
 	return true
 }
 

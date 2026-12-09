@@ -11,6 +11,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <future>
@@ -1390,7 +1391,7 @@ TEST(ArcErrorHandling, NodeWarningKeepsProgramRunning) {
                 "        time.wait(2s) => reenter\n"
                 "    }\n"
                 "    stage reenter {\n"
-                "        time.wait(10ms) -> inline sequence { hold = i64 ns(100ms) }\n"
+                "        time.wait(10ms) => inline sequence { hold = i64 ns(100ms) }\n"
                 "        time.wait(50ms) => parked\n"
                 "    }\n"
                 "}\n" +
@@ -1446,6 +1447,120 @@ TEST(ArcErrorHandling, NodeWarningKeepsProgramRunning) {
         warning->description,
         "The time.wait node failed: The wait duration must be positive, not 0ns."
     );
+    EXPECT_EQ(
+        find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
+        nullptr
+    );
+}
+
+/// @brief returns a frame that holds stamp for the input index of io and value for its
+/// input channel, both at alignment.
+x::telem::Frame stamped(
+    const IOChannels &io,
+    const x::telem::TimeStamp stamp,
+    x::telem::Series value,
+    const std::uint32_t alignment
+) {
+    x::telem::Frame fr(2);
+    auto idx = x::telem::Series(stamp);
+    idx.alignment = x::telem::Alignment(1, alignment);
+    value.alignment = x::telem::Alignment(1, alignment);
+    fr.emplace(io.input_idx.key, std::move(idx));
+    fr.emplace(io.input_ch.key, std::move(value));
+    return fr;
+}
+
+/// @brief it should keep running when a channel it reads changes data type, as after an
+/// edit of the expression of a calculated channel: it reads each series of the new type
+/// by that type, and warns of a value that the flow's type cannot hold.
+TEST(ArcErrorHandling, ReadsChannelThatChangedType) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto io = create_io_channels(
+        client,
+        "calc_level",
+        "calc_level_out",
+        x::telem::UINT8_T
+    );
+    synnax::arc::AutomationArc arc_prog{
+        {.name = make_unique_channel_name("type_change_test")}
+    };
+    arc_prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = "func pass() {val u8} u8 { return val }\n" + io.input_ch.name +
+                   " -> pass() -> " + io.output_ch.name + "\n"
+        }
+    };
+    ASSERT_NIL(create_automation(client, arc_prog));
+    auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("arc_type_change_rack"))
+    );
+    synnax::task::Task task_meta{
+        .rack = rack.key,
+        .name = "arc_type_change_test",
+        .type = "arc_runtime",
+    };
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
+    const auto now = x::telem::TimeStamp::now();
+    auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
+    input_frames->push_back(
+        stamped(io, now, x::telem::Series(static_cast<std::uint8_t>(5)), 0)
+    );
+    input_frames->push_back(stamped(
+        io,
+        now + x::telem::MILLISECOND,
+        x::telem::Series(static_cast<std::int64_t>(7)),
+        1
+    ));
+    input_frames->push_back(stamped(
+        io,
+        now + 2 * x::telem::MILLISECOND,
+        x::telem::Series(static_cast<std::int64_t>(300)),
+        2
+    ));
+    input_frames->push_back(stamped(
+        io,
+        now + 3 * x::telem::MILLISECOND,
+        x::telem::Series(static_cast<std::int64_t>(9)),
+        3
+    ));
+    auto mock_writer = std::make_shared<driver::pipeline::testutil::WriterFactory>();
+    auto ctx = create_context(client);
+    auto task = ASSERT_NIL_P(
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            driver::pipeline::testutil::simple_streamer_factory(
+                {io.input_idx.key, io.input_ch.key},
+                input_frames
+            )
+        )
+    );
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    task->start("test_start");
+    const auto warning = wait_for_status(*ctx, synnax::status::VARIANT_WARNING);
+    ASSERT_NE(warning, nullptr);
+    expect_status(*warning, synnax::status::VARIANT_WARNING, true);
+    EXPECT_EQ(warning->message, "Node failed");
+    EXPECT_EQ(
+        warning->description,
+        "The on node failed: channel " + io.input_ch.name + " (" +
+            std::to_string(io.input_ch.key) +
+            "): value 300 of an int64 series is out of range of uint8"
+    );
+    const auto written = [&] {
+        std::vector<std::uint8_t> out;
+        for (const auto &fr: mock_writer->writes->snapshot())
+            for (const auto &[key, s]: fr)
+                if (key == io.output_ch.key)
+                    for (std::size_t i = 0; i < s.size(); i++)
+                        out.push_back(s.at<std::uint8_t>(static_cast<int>(i)));
+        return out;
+    };
+    ASSERT_EVENTUALLY_EQ(written().size(), 3);
+    EXPECT_EQ(written(), (std::vector<std::uint8_t>{5, 7, 9}));
     EXPECT_EQ(
         find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
         nullptr
@@ -4041,8 +4156,8 @@ TEST(ArcFactory, BootConfigureErrorWritesStatus) {
     EXPECT_FALSE(statuses[0].details.running);
 }
 
-/// @brief it should write an error status for a flow over a bytes channel, whose node
-/// output the runtime cannot hold, instead of stopping the Driver.
+/// @brief it should write an error status that names the channel for a flow over a
+/// bytes channel, which the Core does not compile.
 TEST(ArcFactory, BytesFlowWritesAnErrorStatus) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto in = synnax::channel::Channel{
@@ -4076,11 +4191,9 @@ TEST(ArcFactory, BytesFlowWritesAnErrorStatus) {
     ASSERT_EQ(statuses.size(), 1);
     EXPECT_EQ(statuses[0].variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(statuses[0].message, "Failed to configure task");
-    EXPECT_EQ(
-        statuses[0].description,
-        "node on_" + in.name +
-            "_0 output output has type invalid, which has no data type"
-    );
+    const auto &description = statuses[0].description;
+    EXPECT_NE(description.find("E5016"), std::string::npos) << description;
+    EXPECT_NE(description.find("'" + in.name + "'"), std::string::npos) << description;
     EXPECT_FALSE(statuses[0].details.running);
 }
 

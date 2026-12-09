@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -17,7 +16,8 @@ import { z } from "zod";
 
 import type { Invited } from "@/server/invitation";
 import { Card } from "@/ui/auth/Card";
-import { Fields } from "@/ui/auth/Fields";
+import { CodeForm, useCodeForm } from "@/ui/auth/Code";
+import { Fields, Submit } from "@/ui/auth/Fields";
 import { OAuth } from "@/ui/auth/OAuth";
 import { withTarget } from "@/ui/auth/redirect";
 import { ReleaseNotes } from "@/ui/auth/ReleaseNotes";
@@ -27,16 +27,12 @@ import { useAction } from "@/ui/useAction";
 
 const path = deep.path<z.infer<typeof schema>>();
 
-const codePath = deep.path<z.infer<typeof codeSchema>>();
-
 const schema = z.object({
   firstName: z.string().trim().min(1, "Enter your first name"),
   lastName: z.string().trim().min(1, "Enter your last name"),
   email: z.email("Enter your email address"),
   password: z.string().min(8, "Use at least 8 characters"),
 });
-
-const codeSchema = z.object({ code: z.string().trim().min(1, "Enter the code") });
 
 type Step = "details" | "verify";
 
@@ -64,7 +60,7 @@ export const SignUp = ({ target, invited }: SignUpProps): ReactElement => {
     },
     schema,
   });
-  const codeMethods = Form.use({ values: { code: "" }, schema: codeSchema });
+  const codeMethods = useCodeForm();
 
   const create = useAction(async () => {
     if (clerk?.client == null || !methods.validate()) return;
@@ -97,27 +93,7 @@ export const SignUp = ({ target, invited }: SignUpProps): ReactElement => {
         description={`We sent a code to ${methods.value().email}`}
         error={verify.error}
       >
-        <Form.Form<typeof codeSchema> {...codeMethods}>
-          <Fields onSubmit={verify.run} disabled={verify.loading}>
-            <Form.TextField
-              path={codePath.code}
-              label="Code"
-              required={false}
-              padHelpText={false}
-              inputProps={{ autoFocus: true, autoComplete: "one-time-code" }}
-            />
-            <Button.Button
-              type="submit"
-              variant="filled"
-              size="large"
-              full="x"
-              justify="center"
-              status={verify.loading ? "loading" : undefined}
-            >
-              Verify
-            </Button.Button>
-          </Fields>
-        </Form.Form>
+        <CodeForm methods={codeMethods} verify={verify} />
       </Card>
     );
 
@@ -165,17 +141,9 @@ export const SignUp = ({ target, invited }: SignUpProps): ReactElement => {
           />
           <Password />
           <div id="clerk-captcha" />
-          <Button.Button
-            type="submit"
-            variant="filled"
-            size="large"
-            full="x"
-            justify="center"
-            disabled={clerk == null}
-            status={create.loading ? "loading" : undefined}
-          >
+          <Submit loading={create.loading} disabled={clerk == null}>
             Create account
-          </Button.Button>
+          </Submit>
         </Fields>
       </Form.Form>
     </Card>

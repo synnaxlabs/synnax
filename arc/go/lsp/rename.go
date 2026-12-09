@@ -91,9 +91,9 @@ func (s *Server) Rename(
 	}
 	s.logUnexpectedSymbolError(targetSym, err)
 	// Reference matching for global symbols (no AST) re-resolves each identifier
-	// through GlobalResolver, so it must run before OnRename — otherwise an
-	// OnRename that renames the backing resource (e.g., a Synnax channel) makes
-	// the old name unresolvable and renameTextEdits returns nothing.
+	// through the global resolver of the root, so it must run before OnRename.
+	// Otherwise an OnRename that renames the backing resource (e.g., a Synnax channel)
+	// makes the old name unresolvable and renameTextEdits returns nothing.
 	edits := s.renameTextEdits(ctx, doc, targetSym, params.NewName)
 	if len(edits) == 0 {
 		return nil, nil

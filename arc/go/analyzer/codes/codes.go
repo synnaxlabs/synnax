@@ -580,12 +580,12 @@ source() -> sink()`,
 			"such as `next` outside a stage or sequence.",
 		Example: `sensor > 10 => next`,
 	}
-	// FlowOperator is a => where the flow needs a ->.
+	// FlowOperator is the wrong arrow for the target of a flow.
 	FlowOperator = diagnostics.Kind{
 		Code:     "E5006",
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "invalid flow operator",
-		Problem:  "A `=>` sends values into `select` or into a routing table.",
+		Problem:  "A flow has the wrong arrow for its target.",
 		Example: `sensor -> select() => {
     true: 1 -> valve_cmd,
     false: 0 -> valve_cmd
@@ -602,12 +602,13 @@ source() -> sink()`,
 
 sensor > 10 => main`,
 	}
-	// NamedFlowBody is a stage or sequence in a flow that has a name.
+	// NamedFlowBody is a named stage or sequence written after inline or in a flow.
 	NamedFlowBody = diagnostics.Kind{
 		Code:     "E5008",
 		Severity: protocol.DiagnosticSeverityError,
-		Message:  "a stage or sequence in a flow cannot have a name",
-		Problem:  "A stage or sequence in a flow has a name.",
+		Message:  "a stage or sequence cannot have a name here",
+		Problem: "A stage or sequence that is written after `inline` or in a flow " +
+			"has a name.",
 		Example: `sequence main {
     stage a {
         sensor -> select() -> {
@@ -701,9 +702,19 @@ sensor -> split() -> {
 		Message:  "channel limit exceeded",
 		Problem:  "A program has more top-level variables than Arc allows.",
 	}
+	// UnsupportedChannel is a read or a write of a channel whose data type has no Arc
+	// type.
+	UnsupportedChannel = diagnostics.Kind{
+		Code:     "E5016",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "unsupported channel",
+		Problem: "The code reads or writes a channel whose data type Arc has no " +
+			"type for, such as bytes.",
+		Example: `frame -> sensor`,
+	}
 	// BodyDeclaration is a stage or sequence declared in a form that is not valid.
 	BodyDeclaration = diagnostics.Kind{
-		Code:     "E5016",
+		Code:     "E5017",
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "invalid stage or sequence declaration",
 		Problem: "Only a named top-level stage or sequence can have parameters. " +
@@ -715,7 +726,7 @@ sensor -> split() -> {
 	}
 	// InlineRequired is a stage or sequence that runs in place with no inline.
 	InlineRequired = diagnostics.Kind{
-		Code:     "E5017",
+		Code:     "E5018",
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "missing inline",
 		Problem: "A stage or sequence that runs in place has no `inline` in front of " +
@@ -828,6 +839,7 @@ var All = []diagnostics.Kind{
 	RoutingName,
 	FlowLoop,
 	ChannelLimit,
+	UnsupportedChannel,
 	BodyDeclaration,
 	InlineRequired,
 	DeclarationAfterStep,

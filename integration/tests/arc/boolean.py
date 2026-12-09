@@ -32,7 +32,7 @@ func do_literals() {a bool} {
 }
 bool_a1_trigger -> do_literals()
 
-bool_flow_trigger -> inline sequence {
+bool_flow_trigger => inline sequence {
     true -> bool_lit_true_out
     false -> bool_lit_false_out
     not true -> bool_not_true_out
@@ -54,7 +54,7 @@ func do_logical_a0() {a bool} {
 }
 bool_a0_trigger -> do_logical_a0()
 
-bool_flow_trigger -> inline stage {
+bool_flow_trigger => inline stage {
     not bool_flow_trigger -> bool_not_0_out
     bool_flow_trigger and bool_and_00_b -> bool_and_00_out
     bool_flow_trigger and bool_and_01_b -> bool_and_01_out
@@ -73,7 +73,7 @@ func do_logical_a1() {a bool} {
 }
 bool_a1_trigger -> do_logical_a1()
 
-bool_flow_trigger -> inline stage {
+bool_flow_trigger => inline stage {
     not bool_flow_trigger -> bool_not_1_out
     bool_flow_trigger and bool_and_10_b -> bool_and_10_out
     bool_flow_trigger and bool_and_11_b -> bool_and_11_out
@@ -111,7 +111,7 @@ func do_compare() {a i64} {
 }
 bool_i64_trigger -> do_compare()
 
-bool_i64_flow_trigger -> inline stage {
+bool_i64_flow_trigger => inline stage {
     bool_i64_flow_trigger > bool_cmp_gt_b -> bool_cmp_gt_out
     bool_i64_flow_trigger < bool_cmp_lt_b -> bool_cmp_lt_out
     bool_i64_flow_trigger == bool_cmp_eq_b -> bool_cmp_eq_out

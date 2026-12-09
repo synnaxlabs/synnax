@@ -12,11 +12,13 @@ package v5
 import (
 	"context"
 
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
+	"go.uber.org/zap"
 )
 
 // InlineArc returns a with inline on each anonymous stage or sequence of its text.
@@ -43,8 +45,32 @@ func InlineArc(a Arc, cfgs ...parser.Config) Arc {
 
 // NewInlineMigration returns the migration that runs InlineArc on every stored Arc.
 func NewInlineMigration(cfg parser.Config) gorp.Migration {
-	return migrate.NewEntry(
+	return migrate.NewInstrumentedEntry(
 		"v63_inline_bodies",
-		func(_ context.Context, a Arc) (Arc, error) { return InlineArc(a, cfg), nil },
+		func(_ context.Context, old Arc, ins alamos.Instrumentation) (Arc, error) {
+			before := rawText(old)
+			a := InlineArc(old, cfg)
+			after := rawText(a)
+			if after == before {
+				return a, nil
+			}
+			if _, diag := parser.Parse(after, cfg); diag != nil {
+				ins.L.Warn(
+					"added inline to an Arc that does not parse",
+					zap.Stringer("arc", a.Base().Key),
+					zap.Error(diag),
+				)
+			}
+			return a, nil
+		},
 	)
+}
+
+// rawText returns the text of a, or nothing when a holds no text.
+func rawText(a Arc) string {
+	src, ok := a.Base().Source.Variant.(TextSource)
+	if !ok {
+		return ""
+	}
+	return src.Text.Materialize().Raw
 }

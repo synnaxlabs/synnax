@@ -78,7 +78,6 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 		},
 		Entry("arguments by position", `start => main(50.0, valve_a)`),
 		Entry("arguments by name", `start => main(valve=valve_a, limit=50.0)`),
-		Entry("a continuous arrow", `start -> main(50.0, valve_a)`),
 		Entry("a negative literal", `start => main(-1.0, valve_a)`),
 		Entry("two calls with different arguments", `
 			start => main(50.0, valve_a)
@@ -531,6 +530,65 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			stage plain {
 			}
 			start => plain()
+		`),
+	)
+
+	DescribeTable("Should report only the default for a call of one with a bad default",
+		func(bCtx SpecContext, source, message string) {
+			ctx := analyze(bCtx, source)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			Expect((*ctx.Diagnostics)[0].Message).To(Equal(message))
+		},
+		Entry("a sequence called with no argument", `
+			sequence other(gain f64 = "a") {
+				stage idle {
+				}
+			}
+			start => other()
+		`, "type mismatch: cannot assign string to f64 "+
+			"(invalid default value for input parameter gain)"),
+		Entry("a stage called with no argument", `
+			stage other(gain f64 = "a") {
+			}
+			start => other()
+		`, "type mismatch: cannot assign string to f64 "+
+			"(invalid default value for input parameter gain)"),
+		Entry("a sequence called with an argument", `
+			sequence other(gain f64 = "a") {
+				stage idle {
+				}
+			}
+			start => other(2.0)
+		`, "type mismatch: cannot assign string to f64 "+
+			"(invalid default value for input parameter gain)"),
+		Entry("a default that is out of range", `
+			sequence other(count u8 = 300) {
+				stage idle {
+				}
+			}
+			start => other()
+		`, "constant overflow: value 300 out of range for u8 (must be in [0, 255]) "+
+			"(invalid default value for input parameter count)"),
+	)
+
+	DescribeTable("Should report only the order for a call of one with a bad order",
+		func(bCtx SpecContext, source string) {
+			ctx := analyze(bCtx, source)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			Expect((*ctx.Diagnostics)[0].Message).To(Equal("invalid parameter order: " +
+				"required input parameter out cannot follow optional input parameters"))
+		},
+		Entry("a sequence called with each argument", `
+			sequence other(gain f64 = 1.0, out chan f64) {
+				stage idle {
+				}
+			}
+			start => other(2.0, valve_a)
+		`),
+		Entry("a stage called with each argument", `
+			stage other(gain f64 = 1.0, out chan f64) {
+			}
+			start => other(2.0, valve_a)
 		`),
 	)
 

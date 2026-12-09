@@ -377,7 +377,7 @@ var _ = Describe("Sequence", func() {
 				h := newRuntimeHarness(ctx, `
 				sequence main {
 				    "before" -> log
-				    1 -> inline sequence {
+				    1 => inline sequence {
 				        "s1" -> log
 				        "s2" -> log
 				    }
@@ -528,7 +528,7 @@ var _ = Describe("Sequence", func() {
 				h := newRuntimeHarness(ctx, `
 				sequence main {
 				    stage m {
-				        1 -> inline sequence {
+				        1 => inline sequence {
 				            "body" -> log
 				        }
 				        trigger == 1 => next
@@ -1471,7 +1471,7 @@ var _ = Describe("Sequence", func() {
 				stage outer {
 				    src u8 := 0
 				    level -> src
-				    1 -> inline sequence {
+				    1 => inline sequence {
 				        latched u8 := 1
 				        src => latched
 				        latched -> out
@@ -1892,12 +1892,8 @@ var _ = Describe("Sequence", func() {
 			},
 			Entry("sibling, =>, false", sibling, "=>", uint8(0), []string{"a"}),
 			Entry("sibling, =>, true", sibling, "=>", uint8(1), []string{"a", "b"}),
-			Entry("sibling, ->, false", sibling, "->", uint8(0), []string{"a", "b"}),
-			Entry("sibling, ->, true", sibling, "->", uint8(1), []string{"a", "b"}),
 			Entry("next, =>, false", next, "=>", uint8(0), []string{"a"}),
 			Entry("next, =>, true", next, "=>", uint8(1), []string{"a", "b"}),
-			Entry("next, ->, false", next, "->", uint8(0), []string{"a", "b"}),
-			Entry("next, ->, true", next, "->", uint8(1), []string{"a", "b"}),
 			Entry(
 				"named body, =>, false",
 				named, "=>", uint8(0), []string{"flight", "hold"},
@@ -1907,14 +1903,6 @@ var _ = Describe("Sequence", func() {
 				named, "=>", uint8(1), []string{"flight", "abort"},
 			),
 			Entry(
-				"named body, ->, false",
-				named, "->", uint8(0), []string{"flight", "abort"},
-			),
-			Entry(
-				"named body, ->, true",
-				named, "->", uint8(1), []string{"flight", "abort"},
-			),
-			Entry(
 				"inline copy, =>, false",
 				copied, "=>", uint8(0), []string{"flight", "hold"},
 			),
@@ -1922,28 +1910,10 @@ var _ = Describe("Sequence", func() {
 				"inline copy, =>, true",
 				copied, "=>", uint8(1), []string{"flight", "abort", "hold"},
 			),
-			Entry(
-				"inline copy, ->, false",
-				copied, "->", uint8(0), []string{"flight", "abort", "abort", "hold"},
-			),
-			Entry(
-				"inline copy, ->, true",
-				copied, "->", uint8(1), []string{"flight", "abort", "abort", "hold"},
-			),
 			Entry("root, =>, false", root, "=>", uint8(0), []string(nil)),
 			Entry("root, =>, true", root, "=>", uint8(1), []string{"main"}),
-			Entry("root, ->, false", root, "->", uint8(0), []string{"main", "main"}),
-			Entry("root, ->, true", root, "->", uint8(1), []string{"main", "main"}),
 			Entry("anonymous, =>, false", anonymous, "=>", uint8(0), []string(nil)),
 			Entry("anonymous, =>, true", anonymous, "=>", uint8(1), []string{"body"}),
-			Entry(
-				"anonymous, ->, false",
-				anonymous, "->", uint8(0), []string{"body", "body"},
-			),
-			Entry(
-				"anonymous, ->, true",
-				anonymous, "->", uint8(1), []string{"body", "body"},
-			),
 		)
 	})
 
@@ -3055,7 +3025,7 @@ var _ = Describe("Sequence", func() {
 				        flag -> select() -> {
 				            true: inline stage {
 				                1 -> first_out,
-				                1 -> second_stage
+				                1 => second_stage
 				            }
 				        }
 				    }
@@ -3097,7 +3067,7 @@ var _ = Describe("Sequence", func() {
 				sequence main {
 				    stage first {
 				        flag -> select() -> {
-				            true: inline stage { 1 -> following_stage }
+				            true: inline stage { 1 => following_stage }
 				        }
 				    }
 				    stage following_stage {
@@ -3289,7 +3259,7 @@ var _ = Describe("Sequence", func() {
 				})
 				h := newRuntimeHarness(ctx, `
 				inline stage {
-				    flag -> inline stage { 1 -> true_out }
+				    flag => inline stage { 1 -> true_out }
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
@@ -3316,7 +3286,7 @@ var _ = Describe("Sequence", func() {
 				start_cmd => main
 
 				stage main {
-				    flag -> inline stage { 1 -> true_out }
+				    flag => inline stage { 1 -> true_out }
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
@@ -3350,7 +3320,7 @@ var _ = Describe("Sequence", func() {
 				})
 				h := newRuntimeHarness(ctx, `
 				inline stage {
-				    flag -> inline sequence {
+				    flag => inline sequence {
 				        1 -> out_a
 				        2 -> out_b
 				    }
@@ -3383,7 +3353,7 @@ var _ = Describe("Sequence", func() {
 				start_cmd => main
 
 				sequence main {
-				    flag -> inline stage { 1 -> true_out }
+				    flag => inline stage { 1 -> true_out }
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
@@ -3415,9 +3385,9 @@ var _ = Describe("Sequence", func() {
 
 				sequence main {
 				    stage first_stage {
-				        flag -> inline stage {
+				        flag => inline stage {
 				            1 -> first_out,
-				            1 -> second_stage
+				            1 => second_stage
 				        }
 				    }
 				    stage second_stage {
@@ -3457,7 +3427,7 @@ var _ = Describe("Sequence", func() {
 
 				sequence main {
 				    stage first {
-				        flag -> inline stage { 1 -> following_stage }
+				        flag => inline stage { 1 => following_stage }
 				    }
 				    stage following_stage {
 				        1 -> reached_out
@@ -3494,7 +3464,7 @@ var _ = Describe("Sequence", func() {
 
 				sequence main {
 				    stage first {
-				        flag -> inline stage { 1 -> anonymous_out }
+				        flag => inline stage { 1 -> anonymous_out }
 				    }
 				    stage second {
 				        1 -> second_out
@@ -3533,8 +3503,8 @@ var _ = Describe("Sequence", func() {
 
 				sequence main {
 				    stage hold {
-				        1 -> inline stage {
-				            1 -> inline stage { 1 -> inner_out }
+				        1 => inline stage {
+				            1 => inline stage { 1 -> inner_out }
 				        }
 				    }
 				}`, resolver,
@@ -3563,9 +3533,9 @@ var _ = Describe("Sequence", func() {
 
 				sequence main {
 				    stage hold {
-				        1 -> inline stage {
-				            1 -> inline stage {
-				                1 -> inline stage { 1 -> innermost_out }
+				        1 => inline stage {
+				            1 => inline stage {
+				                1 => inline stage { 1 -> innermost_out }
 				            }
 				        }
 				    }
@@ -3595,10 +3565,10 @@ var _ = Describe("Sequence", func() {
 
 				sequence main {
 				    stage hold {
-				        1 -> inline stage {
-				            1 -> inline stage {
-				                1 -> inline stage {
-				                    1 -> inline stage { 1 -> innermost_out }
+				        1 => inline stage {
+				            1 => inline stage {
+				                1 => inline stage {
+				                    1 => inline stage { 1 -> innermost_out }
 				                }
 				            }
 				        }
@@ -3631,7 +3601,7 @@ var _ = Describe("Sequence", func() {
 
 				sequence main {
 				    stage hold {
-				        1 -> inline stage {
+				        1 => inline stage {
 				            true -> select() -> {
 				                true: inline stage { 1 -> inner_out }
 				            }
@@ -3665,7 +3635,7 @@ var _ = Describe("Sequence", func() {
 				    stage hold {
 				        true -> select() -> {
 				            true: inline stage {
-				                1 -> inline stage { 1 -> inner_out }
+				                1 => inline stage { 1 -> inner_out }
 				            }
 				        }
 				    }
@@ -3695,10 +3665,10 @@ var _ = Describe("Sequence", func() {
 
 				sequence main {
 				    stage hold {
-				        1 -> inline stage {
+				        1 => inline stage {
 				            true -> select() -> {
 				                true: inline stage {
-				                    1 -> inline stage { 1 -> innermost_out }
+				                    1 => inline stage { 1 -> innermost_out }
 				                }
 				            }
 				        }
@@ -3727,7 +3697,7 @@ var _ = Describe("Sequence", func() {
 					"out":     {types.U8(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				trigger -> inline stage { 1 -> out }`, resolver,
+				trigger => inline stage { 1 -> out }`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 				)
@@ -3751,7 +3721,7 @@ var _ = Describe("Sequence", func() {
 				})
 				h := newRuntimeHarness(ctx, `
 				trigger -> direct_out
-				trigger -> inline stage { 1 -> stage_out }`, resolver,
+				trigger => inline stage { 1 -> stage_out }`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -3780,7 +3750,7 @@ var _ = Describe("Sequence", func() {
 					"out_c":   {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				trigger -> inline stage {
+				trigger => inline stage {
 				    1 -> out_a
 				    2 -> out_b
 				    3 -> out_c
@@ -3814,7 +3784,7 @@ var _ = Describe("Sequence", func() {
 					"out_c":   {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				trigger -> inline sequence {
+				trigger => inline sequence {
 				    1 -> out_a
 				    2 -> out_b
 				    3 -> out_c
@@ -3846,8 +3816,8 @@ var _ = Describe("Sequence", func() {
 					"inner_out": {types.U8(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				trigger -> inline stage {
-				    1 -> inline stage { 1 -> inner_out }
+				trigger => inline stage {
+				    1 => inline stage { 1 -> inner_out }
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
@@ -3876,13 +3846,13 @@ var _ = Describe("Sequence", func() {
 				h := newRuntimeHarness(ctx, `
 				sequence main {
 				    stage s1 {
-				        1 -> inline stage {
+				        1 => inline stage {
 				            1 -> out_a
 				            1 => s2
 				        }
 				    }
 				    stage s2 {
-				        1 -> inline sequence {
+				        1 => inline sequence {
 				            1 -> out_b
 				            1 => s3
 				        }
@@ -3923,13 +3893,13 @@ var _ = Describe("Sequence", func() {
 				h := newRuntimeHarness(ctx, `
 				sequence main {
 				    stage s1 {
-				        ext -> inline stage {
+				        ext => inline stage {
 				            1 -> out_a
 				            1 => s2
 				        }
 				    }
 				    stage s2 {
-				        1 -> inline sequence {
+				        1 => inline sequence {
 				            1 -> out_b
 				            1 => s3
 				        }
@@ -3972,13 +3942,13 @@ var _ = Describe("Sequence", func() {
 				h := newRuntimeHarness(ctx, `
 				sequence main {
 				    stage s1 {
-				        1 -> inline stage {
+				        1 => inline stage {
 				            1 -> out_a
 				            1 => s2
 				        }
 				    }
 				    stage s2 {
-				        1 -> inline sequence {
+				        1 => inline sequence {
 				            1 -> out_b
 				            1 => s3
 				        }
@@ -5974,7 +5944,7 @@ var _ = Describe("Sequence", func() {
 				    x u8 := 3
 				    time.interval(period=d) -> `+`f"v={x}"`+` -> log
 				}
-				1 -> main`, resolver, digests...)
+				1 => main`, resolver, digests...)
 				defer h.Close(ctx)
 				for elapsed := telem.TimeSpan(0); elapsed <= 5*period/2; elapsed += period / 4 {
 					advance(h, ctx, elapsed)
@@ -5995,11 +5965,11 @@ var _ = Describe("Sequence", func() {
 				stage main {
 				    d := 2s
 				    time.interval(d) -> "tick" -> log
-				    raw -> inline sequence {
+				    raw => inline sequence {
 				        1s -> d
 				    }
 				}
-				1 -> main`, resolver, digests...)
+				1 => main`, resolver, digests...)
 			defer h.Close(ctx)
 			// ticksUntil advances in quarter seconds to end and returns the fire times.
 			elapsed := telem.TimeSpan(0)
@@ -6653,7 +6623,7 @@ var _ = Describe("Sequence", func() {
 				    x u8 := 3
 				    time.interval(period=10ms + 10ms) -> `+`f"v={x}"`+` -> log
 				}
-				1 -> main`, resolver, digests...)
+				1 => main`, resolver, digests...)
 			defer h.Close(ctx)
 			for elapsed := telem.TimeSpan(0); elapsed <= 50*telem.Millisecond; elapsed += 5 * telem.Millisecond {
 				advance(h, ctx, elapsed)
@@ -8582,7 +8552,7 @@ var _ = Describe("Sequence", func() {
 				inline stage {
 				    x := cpu * 2
 				    x -> out
-				    go2 -> inline sequence {
+				    go2 => inline sequence {
 				        x = cpu * 3
 				    }
 				}`, resolver,
@@ -9162,7 +9132,7 @@ var _ = Describe("Sequence", func() {
         set_ch -> x
         time.interval(50ms) -> `+`f"v={x}"`+` -> out
     }
-    1 -> main`)
+    1 => main`)
 			defer h.Close(ctx)
 			advance(h, ctx, 0)
 			advance(h, ctx, 60*telem.Millisecond)
@@ -9561,7 +9531,7 @@ var _ = Describe("Sequence", func() {
         rate := i64 ns(100ms)
         stage s1 {
             interval(rate) -> tick_ch
-            wait(1s) -> inline sequence {
+            wait(1s) => inline sequence {
                 rate = i64 ns(2s)
             }
         }
@@ -9612,7 +9582,7 @@ var _ = Describe("Sequence", func() {
     sequence main {
         hold := i64 ns(5s)
         stage s1 {
-            wait(300ms) -> inline sequence {
+            wait(300ms) => inline sequence {
                 hold = i64 ns(1s)
             }
             wait(duration=hold) -> done_ch
@@ -9649,7 +9619,7 @@ var _ = Describe("Sequence", func() {
     sequence main {
         hold := i64 ns(500ms)
         stage s1 {
-            wait(200ms) -> inline sequence {
+            wait(200ms) => inline sequence {
                 hold = i64 ns(3s)
             }
             wait(duration=hold) -> done_ch
@@ -9689,7 +9659,7 @@ var _ = Describe("Sequence", func() {
         rate := 10hz
         stage s1 {
             interval(period=rate) -> tick_ch
-            wait(1s) -> inline sequence {
+            wait(1s) => inline sequence {
                 rate = 1hz
             }
         }
@@ -9736,7 +9706,7 @@ var _ = Describe("Sequence", func() {
         rate := 10hz
         stage s1 {
             interval(period=rate) -> tick_ch
-            wait(300ms) -> inline sequence {
+            wait(300ms) => inline sequence {
                 rate = 0hz
             }
         }
@@ -9844,7 +9814,7 @@ var _ = Describe("Sequence", func() {
         text := "hello"
         stage s1 {
             interval(300ms) -> text -> log_ch
-            wait(100ms) -> inline sequence {
+            wait(100ms) => inline sequence {
                 text = "goodbye"
             }
         }
@@ -9888,7 +9858,7 @@ var _ = Describe("Sequence", func() {
         k u8 := 5
         stage s1 {
             interval(300ms) -> k -> out_ch
-            wait(100ms) -> inline sequence {
+            wait(100ms) => inline sequence {
                 k = 9
             }
         }
@@ -9926,7 +9896,7 @@ var _ = Describe("Sequence", func() {
         stage s1 {
             interval(10s) -> k -> slow_out
             k -> live_out
-            wait(100ms) -> inline sequence {
+            wait(100ms) => inline sequence {
                 k = 9
             }
         }
@@ -9969,7 +9939,7 @@ var _ = Describe("Sequence", func() {
         k u8 $= 5
         stage s1 {
             interval(300ms) -> k -> out_ch
-            wait(100ms) -> inline sequence {
+            wait(100ms) => inline sequence {
                 k = 9
             }
         }

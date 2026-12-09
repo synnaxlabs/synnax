@@ -13,6 +13,13 @@ options {
     tokenVocab = ArcLexer;
 }
 
+// The lexer never makes these tokens. The fast parse shows a '(' or '[' after a postfix
+// expression to prediction as one of them, so prediction stops at that token.
+tokens {
+    CALL_LPAREN,
+    INDEX_LBRACKET
+}
+
 // =============================================================================
 // Entry Point
 // =============================================================================
@@ -425,12 +432,12 @@ postfixExpression
     ;
 
 indexOrSlice
-    : LBRACKET expression RBRACKET                           // Index
-    | LBRACKET expression? COLON expression? RBRACKET        // Slice
+    : (LBRACKET | INDEX_LBRACKET) expression RBRACKET                       // Index
+    | (LBRACKET | INDEX_LBRACKET) expression? COLON expression? RBRACKET    // Slice
     ;
 
 functionCallSuffix
-    : LPAREN argumentList? RPAREN
+    : (LPAREN | CALL_LPAREN) argumentList? RPAREN
     ;
 
 primaryExpression

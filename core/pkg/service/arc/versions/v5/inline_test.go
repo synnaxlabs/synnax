@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	graph "github.com/synnaxlabs/arc/graph/versions/v1"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/text"
@@ -21,6 +22,9 @@ import (
 	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // textOf returns the text of b, failing the spec when b is not text-mode.
@@ -123,5 +127,36 @@ var _ = Describe("NewInlineMigration", func() {
 		}
 		Expect(stored(old.Base().Key)).To(Equal(inlineText))
 		Expect(stored(current.Base().Key)).To(Equal(inlineText))
+	})
+
+	It("Should log a warning for each changed Arc that does not parse", func(
+		ctx SpecContext,
+	) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		table := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v5.Key, v5.Arc]{
+			DB: db,
+		}))
+		broken := textArc(text.Text{Doc: text.Create("trig => stage { 1 -> out")})
+		valid := textArc(text.Text{Doc: text.Create(anonymousText)})
+		unchanged := textArc(text.Text{Doc: text.Create("trig => inline stage {")})
+		for _, a := range []v5.Arc{broken, valid, unchanged} {
+			Expect(table.NewCreate().Entry(&a).Exec(ctx, db)).To(Succeed())
+		}
+		Expect(table.Close()).To(Succeed())
+		core, logs := observer.New(zapcore.WarnLevel)
+		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+			ZapLogger: zap.New(core),
+		}))
+		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+			Instrumentation: alamos.New("arc", alamos.WithLogger(logger)),
+			DB:              db,
+			Namespace:       "Arc",
+			Migrations:      []gorp.Migration{v5.NewInlineMigration(parser.Config{})},
+		})).To(Succeed())
+		entries := logs.FilterMessage("added inline to an Arc that does not parse").
+			All()
+		Expect(entries).To(HaveLen(1))
+		Expect(entries[0].ContextMap()["arc"]).To(Equal(broken.Base().Key.String()))
 	})
 })

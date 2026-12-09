@@ -6673,38 +6673,6 @@ time.wait(duration=500ms) -> output`
 				},
 			)
 
-			It("Should handle continuous flow to sequence", func(ctx SpecContext) {
-				resolver := []symbol.Symbol{
-					{
-						Name: "sensor",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-						ID:   10061,
-					},
-				}
-				source := `
-				sequence main {
-				    stage run {}
-				}
-
-				sensor -> main`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-
-				// Continuous flow into a sequence activates the sequence
-				// scope just like a conditional transition would; the
-				// difference in source syntax doesn't change the IR shape.
-				Expect(inter.Edges).To(BeEmpty())
-				main := findTopLevelScope(inter, "main")
-				Expect(main.Activations).To(HaveLen(1))
-				Expect(main.Activations[0].On.Node).To(Equal("on_sensor_0"))
-			})
-
 			It(
 				"Should handle sequence with multiple stages - activates first stage",
 				func(ctx SpecContext) {
@@ -7247,7 +7215,7 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				trigger -> inline stage {
+				trigger => inline stage {
 				    1 -> ch_a
 				    "fired" -> log
 				}`
@@ -7303,7 +7271,7 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				trigger -> inline sequence {
+				trigger => inline sequence {
 				    1 -> ch_a
 				    2 -> ch_b
 				}`
@@ -7361,8 +7329,8 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				trigger -> inline stage { 1 -> yes_ch }
-				other -> inline stage { 1 -> no_ch }`
+				trigger => inline stage { 1 -> yes_ch }
+				other => inline stage { 1 -> no_ch }`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
 						ctx,
@@ -7416,7 +7384,7 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				trigger -> inline stage { "yes_anonymous" -> log }
+				trigger => inline stage { "yes_anonymous" -> log }
 				trigger -> sink`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -7466,8 +7434,8 @@ time.wait(duration=500ms) -> output`
 					}
 					source := `
 				stage main {
-				    flag -> inline stage { "true_branch" -> log_str }
-				    other -> inline stage { "false_branch" -> log_str }
+				    flag => inline stage { "true_branch" -> log_str }
+				    other => inline stage { "false_branch" -> log_str }
 				}
 				inline stage {
 				    inline main
@@ -7511,7 +7479,7 @@ time.wait(duration=500ms) -> output`
 					}
 					source := `
 				sequence main {
-				    trigger -> inline stage { 1 -> ch_a }
+				    trigger => inline stage { 1 -> ch_a }
 				}
 				inline stage {
 				    inline main
@@ -7562,7 +7530,7 @@ time.wait(duration=500ms) -> output`
 					source := `
 				sequence main {
 				    stage first {
-				        flag -> inline stage { 1 -> anonymous_out }
+				        flag => inline stage { 1 -> anonymous_out }
 				    }
 				    stage second {
 				        1 -> second_out
@@ -7613,7 +7581,7 @@ time.wait(duration=500ms) -> output`
 				trigger => main
 
 				stage main {
-				    flag -> inline stage { "true_branch" -> log_str }
+				    flag => inline stage { "true_branch" -> log_str }
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -7648,8 +7616,8 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				trigger -> inline stage {
-				    1 -> inline stage { 1 -> inner_ch }
+				trigger => inline stage {
+				    1 => inline stage { 1 -> inner_ch }
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -7720,10 +7688,10 @@ time.wait(duration=500ms) -> output`
 				                flag => next
 				            }
 				        }`),
-				Entry("a stage in a flow", `flag -> inline stage {
+				Entry("a stage in a flow", `flag => inline stage {
 				            flag => next
 				        }`),
-				Entry("a sequence in a flow", `flag -> inline sequence {
+				Entry("a sequence in a flow", `flag => inline sequence {
 				            flag => next
 				        }`),
 			)
@@ -7831,7 +7799,6 @@ time.wait(duration=500ms) -> output`
 					Expect(main.Transitions[0].Kind).To(Equal(kind))
 				},
 				Entry("=>", "=>", ir.EdgeKindConditional),
-				Entry("->", "->", ir.EdgeKindContinuous),
 			)
 		})
 
@@ -9036,7 +9003,7 @@ time.wait(duration=500ms) -> output`
 				Entry("the last stage of a sequence in an anonymous stage", `
 				sequence main {
 				    stage first {
-				        input > 10 -> inline stage {
+				        input > 10 => inline stage {
 				            sequence inner {
 				                stage only {
 				                    input > 10 => next
@@ -11352,9 +11319,9 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			"an anonymous stage needs inline",
 			"start => inline stage {\n1.0 -> valve\n}"),
 		Entry("an anonymous sequence after an arrow",
-			"start -> sequence {\n1.0 -> valve\n}",
+			"start => sequence {\n1.0 -> valve\n}",
 			"an anonymous sequence needs inline",
-			"start -> inline sequence {\n1.0 -> valve\n}"),
+			"start => inline sequence {\n1.0 -> valve\n}"),
 		Entry("an anonymous stage that is a step",
 			"sequence outer {\n    stage {\n1.0 -> valve\n}\n}\nstart => outer",
 			"an anonymous stage needs inline",
@@ -12188,6 +12155,34 @@ var _ = Describe("Sequences and stages with parameters", func() {
 				stage idle {
 					start => main(src * 2.0, valve)
 				}
+			}
+		`),
+		Entry("a call of a function with a channel as its argument", `
+			start => main(double(pressure), valve)
+			func double(x f64) f64 {
+				return x * 2.0
+			}
+		`),
+		Entry("an expression for an inline copy", `
+			stage holder {
+				inline main(pressure * 2.0, valve)
+			}
+			start => holder
+		`),
+		Entry("a channel-read variable for an inline copy", `
+			stage holder {
+				double := pressure * 2.0
+				inline main(double, valve)
+			}
+			start => holder
+		`),
+		Entry("a call of a function with a channel for an inline copy", `
+			stage holder {
+				inline main(double(pressure), valve)
+			}
+			start => holder
+			func double(x f64) f64 {
+				return x * 2.0
 			}
 		`),
 	)

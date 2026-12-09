@@ -2084,7 +2084,7 @@ sequence main {
 				msgs = append(msgs, d.Message)
 			}
 			Expect(msgs).To(ContainElement(
-				"a stage or sequence in a flow cannot have a name",
+				"a stage or sequence cannot have a name here",
 			), "diagnostics: %v", msgs)
 		})
 
@@ -2128,7 +2128,7 @@ sequence main {
 					msgs = append(msgs, d.Message)
 				}
 				Expect(msgs).To(ContainElement(
-					"a stage or sequence in a flow cannot have a name",
+					"a stage or sequence cannot have a name here",
 				), "diagnostics: %v", msgs)
 			},
 		)
@@ -2405,7 +2405,7 @@ sequence main {
 			"Should accept a top-level anonymous stage with multiple parallel flow statements",
 			func(bCtx SpecContext) {
 				ast := MustSucceed(parser.Parse(`
-			flag -> inline stage {
+			flag => inline stage {
 			    "branch_a" -> log_str
 			    "branch_b" -> log_str
 			    1 -> log_num
@@ -2420,7 +2420,7 @@ sequence main {
 			"Should accept a top-level anonymous sequence with multiple sequential steps",
 			func(bCtx SpecContext) {
 				ast := MustSucceed(parser.Parse(`
-			flag -> inline sequence {
+			flag => inline sequence {
 			    "step_1" -> log_str
 			    "step_2" -> log_str
 			    1 -> log_num
@@ -2452,8 +2452,8 @@ sequence main {
 					},
 				}
 				ast := MustSucceed(parser.Parse(`
-			flag -> inline stage { "first_branch" -> log_str }
-			other -> inline stage { "second_branch" -> log_str }`))
+			flag => inline stage { "first_branch" -> log_str }
+			other => inline stage { "second_branch" -> log_str }`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
@@ -2490,11 +2490,11 @@ sequence main {
 					},
 				}
 				ast := MustSucceed(parser.Parse(`
-			flag -> inline sequence {
+			flag => inline sequence {
 			    "first_a" -> log_str
 			    "first_b" -> log_str
 			}
-			other -> inline sequence {
+			other => inline sequence {
 			    "second_a" -> log_str
 			    "second_b" -> log_str
 			}`))
@@ -2517,7 +2517,7 @@ sequence main {
 			"Should reject a named top-level anonymous stage flow target",
 			func(bCtx SpecContext) {
 				ast := MustSucceed(parser.Parse(`
-			flag -> stage my_step { "branch" -> log_str }`))
+			flag => stage my_step { "branch" -> log_str }`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
@@ -2526,7 +2526,7 @@ sequence main {
 					msgs = append(msgs, d.Message)
 				}
 				Expect(msgs).To(ContainElement(
-					"a stage or sequence in a flow cannot have a name",
+					"a stage or sequence cannot have a name here",
 				), "diagnostics: %v", msgs)
 			},
 		)
@@ -2535,7 +2535,7 @@ sequence main {
 			"Should reject a named top-level anonymous sequence flow target",
 			func(bCtx SpecContext) {
 				ast := MustSucceed(parser.Parse(`
-			flag -> sequence my_seq { "branch" -> log_str }`))
+			flag => sequence my_seq { "branch" -> log_str }`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
@@ -2544,7 +2544,7 @@ sequence main {
 					msgs = append(msgs, d.Message)
 				}
 				Expect(msgs).To(ContainElement(
-					"a stage or sequence in a flow cannot have a name",
+					"a stage or sequence cannot have a name here",
 				), "diagnostics: %v", msgs)
 			},
 		)
@@ -2572,7 +2572,7 @@ sequence main {
 				ast := MustSucceed(parser.Parse(`
 			sequence main {
 			    stage owner {
-			        flag -> stage child { "took" -> log_str }
+			        flag => stage child { "took" -> log_str }
 			    }
 			    stage peer {
 			        trigger => child
@@ -2590,7 +2590,7 @@ sequence main {
 			"Should accept a top-level scope mixing one anonymous flow target and one plain flow chain",
 			func(bCtx SpecContext) {
 				ast := MustSucceed(parser.Parse(`
-			flag -> inline stage {
+			flag => inline stage {
 			    "anonymous_branch" -> log_str
 			    1 -> log_num
 			}
@@ -2605,14 +2605,14 @@ sequence main {
 			"Should reject a type mismatch inside a top-level anonymous stage flow target",
 			func(bCtx SpecContext) {
 				ast := MustSucceed(parser.Parse(`
-			flag -> inline stage {
+			flag => inline stage {
 			    "wrong_type" -> log_num
 			}`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
 				Expect(
-					(*ctx.Diagnostics)[0].Message,
+					ctx.Diagnostics.Errors()[0].Message,
 				).To(ContainSubstring("does not match"))
 			},
 		)
@@ -2621,14 +2621,14 @@ sequence main {
 			"Should reject a type mismatch inside a top-level anonymous sequence flow target",
 			func(bCtx SpecContext) {
 				ast := MustSucceed(parser.Parse(`
-			flag -> inline sequence {
+			flag => inline sequence {
 			    "wrong_type" -> log_num
 			}`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
 				Expect(
-					(*ctx.Diagnostics)[0].Message,
+					ctx.Diagnostics.Errors()[0].Message,
 				).To(ContainSubstring("does not match"))
 			},
 		)
@@ -2637,14 +2637,14 @@ sequence main {
 			"Should report an undefined symbol referenced inside a top-level anonymous stage flow target",
 			func(bCtx SpecContext) {
 				ast := MustSucceed(parser.Parse(`
-			flag -> inline stage {
+			flag => inline stage {
 			    "hello" -> mystery_chan
 			}`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
 				Expect(
-					(*ctx.Diagnostics)[0].Message,
+					ctx.Diagnostics.Errors()[0].Message,
 				).To(ContainSubstring("mystery_chan"))
 			},
 		)
@@ -2670,8 +2670,8 @@ sequence main {
 					},
 				}
 				ast := MustSucceed(parser.Parse(`
-			outer_flag -> inline stage {
-			    inner_flag -> inline stage { "inner" -> log_str }
+			outer_flag => inline stage {
+			    inner_flag => inline stage { "inner" -> log_str }
 			}`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
 				analyzer.AnalyzeProgram(ctx)
@@ -2700,7 +2700,7 @@ sequence main {
 					},
 				}
 				ast := MustSucceed(parser.Parse(`
-			outer_flag -> inline stage {
+			outer_flag => inline stage {
 			    inner_flag -> select() -> {
 			        true: inline stage { "inner" -> log_str }
 			    }
@@ -2734,7 +2734,7 @@ sequence main {
 				ast := MustSucceed(parser.Parse(`
 			outer_flag -> select() -> {
 			    true: inline stage {
-			        inner_flag -> inline stage { "inner" -> log_str }
+			        inner_flag => inline stage { "inner" -> log_str }
 			    }
 			}`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
@@ -2805,7 +2805,7 @@ sequence main {
 				// Should fail because 'low' route is missing a required argument
 				Expect(*ctx.Diagnostics).To(HaveLen(1))
 				Expect(
-					(*ctx.Diagnostics)[0].Message,
+					ctx.Diagnostics.Errors()[0].Message,
 				).To(ContainSubstring("missing required argument"))
 			},
 		)
@@ -3744,6 +3744,79 @@ var _ = Describe("Routing entry strictness", func() {
 			"flag -> select() -> { true: true => next, false: flag -> select() }",
 		),
 	)
+
+	DescribeTable("Should reject '->' in front of a stage or sequence, with a fix",
+		func(bCtx SpecContext, source, fixed string) {
+			ast := MustSucceed(parser.Parse(source))
+			ctx := context.NewRoot(bCtx, ast, NewRoot(routingResolver))
+			analyzer.AnalyzeProgram(ctx)
+			errs := ctx.Diagnostics.Errors()
+			Expect(errs).To(HaveLen(1), ctx.Diagnostics.String())
+			Expect(errs[0].Message).To(Equal("invalid flow operator: " +
+				"'->' cannot start a stage or sequence, use '=>'"))
+			Expect(errs[0].Fixes).To(HaveLen(1))
+			Expect(errs[0].Fixes[0].Title).To(Equal("Change to `=>`"))
+			Expect(testutil.ApplyFix(source, errs[0].Fixes[0])).To(Equal(fixed))
+		},
+		Entry(
+			"a stage with no name",
+			"flag -> inline stage {\n    true -> vlv_cmd\n}",
+			"flag => inline stage {\n    true -> vlv_cmd\n}",
+		),
+		Entry(
+			"a sequence with no name",
+			"flag -> inline sequence {\n    stage a {}\n}",
+			"flag => inline sequence {\n    stage a {}\n}",
+		),
+		Entry(
+			"the name of a sequence",
+			"sequence main {\n    stage a {}\n}\nflag -> main",
+			"sequence main {\n    stage a {}\n}\nflag => main",
+		),
+		Entry(
+			"a call of a stage",
+			"stage main(out chan bool) {\n    true -> out\n}\nflag -> main(vlv_cmd)",
+			"stage main(out chan bool) {\n    true -> out\n}\nflag => main(vlv_cmd)",
+		),
+		Entry(
+			"an inline copy of a stage",
+			"stage hold {\n    true -> vlv_cmd\n}\nflag -> inline hold",
+			"stage hold {\n    true -> vlv_cmd\n}\nflag => inline hold",
+		),
+		Entry(
+			"a sibling stage",
+			"sequence main {\n    stage a {\n        flag -> b\n    }\n"+
+				"    stage b {}\n}\nflag => main",
+			"sequence main {\n    stage a {\n        flag => b\n    }\n"+
+				"    stage b {}\n}\nflag => main",
+		),
+		Entry(
+			"a sequence in a routing entry",
+			"sequence alarm {\n    stage active {}\n}\n"+
+				"flag -> select() -> { true: true -> alarm }",
+			"sequence alarm {\n    stage active {}\n}\n"+
+				"flag -> select() -> { true: true => alarm }",
+		),
+	)
+
+	It("Should reject '->' in front of next, with a fix", func(bCtx SpecContext) {
+		source := "sequence main {\n    stage a {\n        flag -> next\n    }\n" +
+			"    stage b {}\n}\nflag => main"
+		ast := MustSucceed(parser.Parse(source))
+		ctx := context.NewRoot(bCtx, ast, NewRoot(routingResolver))
+		analyzer.AnalyzeProgram(ctx)
+		errs := ctx.Diagnostics.Errors()
+		Expect(errs).To(HaveLen(1), ctx.Diagnostics.String())
+		Expect(errs[0].Message).To(Equal(
+			"invalid flow operator: '->' cannot go to next, use '=>'",
+		))
+		Expect(errs[0].Fixes).To(HaveLen(1))
+		Expect(errs[0].Fixes[0].Title).To(Equal("Change to `=>`"))
+		Expect(testutil.ApplyFix(source, errs[0].Fixes[0])).To(Equal(
+			"sequence main {\n    stage a {\n        flag => next\n    }\n" +
+				"    stage b {}\n}\nflag => main",
+		))
+	})
 
 	It("Should report every '=>' feeding select", func(bCtx SpecContext) {
 		ast := MustSucceed(parser.Parse(`

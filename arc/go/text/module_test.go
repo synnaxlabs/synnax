@@ -854,12 +854,12 @@ trig > 0 => main
 			ctx SpecContext,
 		) {
 			sources["m"] = `
-export sequence s { stage a { trig -> inline sequence { stage b { trig -> out8 } } } }
+export sequence s { stage a { trig => inline sequence { stage b { trig -> out8 } } } }
 `
 			i, diag := analyzeIR(ctx, `
 import m
 
-trig -> inline sequence { stage c { trig -> out8 } }
+trig => inline sequence { stage c { trig -> out8 } }
 trig > 0 => m.s
 `)
 			Expect(diag.Ok()).To(BeTrue(), diag.String())

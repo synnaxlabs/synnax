@@ -49,9 +49,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				)
 				defer h.Close(ctx)
 
-				h.Ingest(100, telem.NewSeriesV(75.0))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 100, telem.NewSeriesV(75.0))
 
 				highResult := h.Output("demux_0", 0)
 				Expect(highResult.Len()).To(Equal(int64(1)))
@@ -97,9 +95,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				)
 				defer h.Close(ctx)
 
-				h.Ingest(100, telem.NewSeriesV(25.0))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 100, telem.NewSeriesV(25.0))
 
 				highResult := h.Output("demux_0", 0)
 				Expect(highResult.Len()).To(Equal(int64(0)))
@@ -143,9 +139,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				)
 				defer h.Close(ctx)
 
-				h.Ingest(100, telem.NewSeriesV(80.0, 20.0, 90.0, 10.0))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 100, telem.NewSeriesV(80.0, 20.0, 90.0, 10.0))
 
 				highResult := h.Output("demux_0", 0)
 				Expect(
@@ -204,9 +198,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				)
 				defer h.Close(ctx)
 
-				h.Ingest(100, telem.NewSeriesV[int64](-5, 0, 42))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 100, telem.NewSeriesV[int64](-5, 0, 42))
 
 				negResult := h.Output("classify_0", 0)
 				Expect(negResult.Unmarshal[int64]()).To(Equal([]int64{-5}))
@@ -257,9 +249,7 @@ var _ = Describe("Routing Table Runtime", func() {
 
 				// One input sets both outputs, so both entries run in the same
 				// tick regardless of their output types.
-				h.Ingest(100, telem.NewSeriesV(75.0))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 100, telem.NewSeriesV(75.0))
 
 				// mode is written first, so a too-wide bool store clobbers it.
 				Expect(
@@ -331,9 +321,7 @@ var _ = Describe("Routing Table Runtime", func() {
 
 				// Values need every byte of their width and are written in reverse
 				// declaration order, so a wrong store width fails the readbacks.
-				h.Ingest(100, telem.NewSeriesV(75.0))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 100, telem.NewSeriesV(75.0))
 
 				Expect(
 					h.Output("spread_0", 0).Unmarshal[uint16](),
@@ -394,9 +382,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				// gate sets level to 0. Setting the output fires the entry, and
 				// the transition gates on the entry's own constant, so the
 				// falsy output value still activates the sequence.
-				h.Ingest(100, telem.NewSeriesV(25.0))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 100, telem.NewSeriesV(25.0))
 
 				out, changed := h.Flush()
 				Expect(changed).To(BeTrue())
@@ -429,9 +415,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				)
 				defer h.Close(ctx)
 
-				h.Ingest(100, telem.NewSeriesV(80.0))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 100, telem.NewSeriesV(80.0))
 
 				demuxHigh := h.Output("demux_0", 0)
 				Expect(
@@ -474,9 +458,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				)
 				defer h.Close(ctx)
 
-				h.Ingest(100, telem.NewSeriesV(25.0))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 100, telem.NewSeriesV(25.0))
 
 				demuxHigh := h.Output("demux_0", 0)
 				Expect(demuxHigh.Len()).To(Equal(int64(0)))
@@ -509,9 +491,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				)
 				defer h.Close(ctx)
 
-				h.Ingest(100, telem.NewSeriesV(80.0, 30.0, 90.0))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 100, telem.NewSeriesV(80.0, 30.0, 90.0))
 
 				demuxHigh := h.Output("demux_0", 0)
 				Expect(
@@ -602,9 +582,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				// Tick 1: above threshold. demux fires high, one-shot activates
 				// the alarm sequence's active stage. The constant node writes
 				// 1 to vlv_cmd on the activation tick.
-				h.Ingest(100, telem.NewSeriesV(75.0))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 100, telem.NewSeriesV(75.0))
 
 				out, changed := h.Flush()
 				Expect(changed).To(BeTrue())
@@ -714,9 +692,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				defer h.Close(ctx)
 
 				// Tick 1: above threshold. Only open_valve activates.
-				h.Ingest(100, telem.NewSeriesV(150.0))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 100, telem.NewSeriesV(150.0))
 
 				out, changed := h.Flush()
 				Expect(changed).To(BeTrue())
@@ -786,9 +762,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				// (constant 1) and evaluates the pressure check. Pressure is
 				// below 100 so no transition occurs.
 				h.Ingest(100, telem.NewSeriesV(75.0))
-				h.Ingest(101, telem.NewSeriesV[float32](50.0))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 101, telem.NewSeriesV[float32](50.0))
 
 				out, changed := h.Flush()
 				Expect(changed).To(BeTrue())
@@ -853,9 +827,7 @@ var _ = Describe("Routing Table Runtime", func() {
 
 				// Tick 1: flag=1 (truthy). select routes to "true" output,
 				// activating open_valve.
-				h.Ingest(100, telem.NewSeriesV(true))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 100, telem.NewSeriesV(true))
 
 				selectTrue := h.Output("select_0", 0)
 				Expect(selectTrue.Len()).To(Equal(int64(1)))
@@ -923,9 +895,7 @@ var _ = Describe("Routing Table Runtime", func() {
 			)
 			defer h.Close(ctx)
 
-			h.Ingest(100, telem.NewSeriesV(true))
-			h.Tick(ctx, telem.Millisecond)
-			h.channelState.ClearReads()
+			h.Step(ctx, 100, telem.NewSeriesV(true))
 
 			selectTrue := h.Output("select_0", 0)
 			Expect(selectTrue.Len()).To(Equal(int64(1)))
@@ -958,9 +928,7 @@ var _ = Describe("Routing Table Runtime", func() {
 			defer h.Close(ctx)
 
 			// True branch: the entry writes its own literal true.
-			h.Ingest(100, telem.NewSeriesV(true))
-			h.Tick(ctx, telem.Millisecond)
-			h.channelState.ClearReads()
+			h.Step(ctx, 100, telem.NewSeriesV(true))
 
 			out, changed := h.Flush()
 			Expect(changed).To(BeTrue())
@@ -1005,9 +973,7 @@ var _ = Describe("Routing Table Runtime", func() {
 
 				// True branch activates the anonymous stage; its body fires on
 				// activation with no upstream flow in the entry.
-				h.Ingest(100, telem.NewSeriesV(true))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 100, telem.NewSeriesV(true))
 
 				out, changed := h.Flush()
 				Expect(changed).To(BeTrue())
@@ -1071,9 +1037,7 @@ var _ = Describe("Routing Table Runtime", func() {
 
 				// Tick 1: activate the sequence via trigger. The first stage
 				// becomes active but has no sensor data yet.
-				h.Ingest(50, telem.NewSeriesV[uint8](1))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 50, telem.NewSeriesV[uint8](1))
 
 				_, changed := h.Flush()
 				Expect(changed).To(BeFalse())

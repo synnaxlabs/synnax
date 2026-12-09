@@ -39,11 +39,11 @@ class ModbusCase(ConsoleTaskCase):
         assert listed == expected, f"Channel rows should be {expected}, got {listed}"
 
     def assert_connect_failed(self, name: str) -> None:
-        """Assert the connect modal shows a failure and that no device named name
+        """Assert the connect modal shows a failure and that no server named name
         exists."""
         self.console.devices.modal.get_by_text(
             re.compile("Failed to connect")
         ).wait_for(state="visible", timeout=15000)
-        assert self.client.devices.retrieve(name=name, ignore_not_found=True) is None, (
+        assert not self.client.modbus.servers.retrieve(name=[name]), (
             f"'{name}' should not exist after a failed connection"
         )

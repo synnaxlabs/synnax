@@ -11,12 +11,14 @@ import {
   type border,
   box,
   type destructor,
-  type dimensions,
+  type GLBufferController,
   scale,
   xy,
 } from "@synnaxlabs/x";
 
-import type { render } from "@/vis/render";
+import { text } from "@/text/aether";
+import { draw2d } from "@/vis/draw2d";
+import { render } from "@/vis/render";
 
 /** A single recorded canvas method call or property assignment. */
 export interface Call {
@@ -42,8 +44,8 @@ const PASSTHROUGH: Record<string, unknown> = {
 /** Style/state properties seeded so reads before a write return canvas-shaped defaults
  * instead of a recording stub. Mirrors the defaults a real 2D context exposes. */
 const STYLE_DEFAULTS: Record<string, unknown> = {
-  fillStyle: "",
-  strokeStyle: "",
+  fillStyle: "#000000",
+  strokeStyle: "#000000",
   lineWidth: 1,
   lineCap: "butt",
   lineJoin: "miter",
@@ -54,42 +56,28 @@ const STYLE_DEFAULTS: Record<string, unknown> = {
   textBaseline: "alphabetic",
 };
 
-/** Recording analog of `SugaredOffscreenCanvasRenderingContext2D`. It is itself the
- * drawing surface — every method call and property assignment is captured in
- * {@link calls} in encounter order — so it can stand in directly wherever production
- * reads `render.Context.lower2d` / `upper2d` (e.g. constructing a `Draw2D`). */
-export interface RecordingCanvas {
+/** A canvas context that records every method call and property assignment in
+ * {@link calls}, in encounter order. It stands in for a raw 2D or WebGL context. */
+export interface RecordedContext {
   /** Recorded method calls and property sets, in encounter order. */
   calls: Call[];
-  /** Restrict drawing to a region; records the call and returns a no-op destructor. */
-  scissor(
-    region: box.Box,
-    overScan?: xy.XY,
-    radius?: border.CrudeRadius,
-  ): destructor.Destructor;
-  /** Records the call and returns this same recording surface, so chained draw calls
-   * land on the same {@link calls} list (production returns a scaled sub-context). */
-  applyScale(scale: scale.XY): RecordingCanvas;
-  /** Records the call and returns a deterministic size derived from the label length,
-   * so width-dependent layout logic under test gets stable, varied inputs. */
-  textDimensions(label: string, options?: unknown): dimensions.Dimensions;
   /** Records the call and returns a gradient that records each stop added to it. */
   createLinearGradient(x0: number, y0: number, x1: number, y1: number): CanvasGradient;
   [op: string]: unknown;
 }
 
-const buildCanvas = (width = 800, height = 600): RecordingCanvas => {
+/** @returns a context that records every call made on it. */
+const recordContext = (width = 800, height = 600): RecordedContext => {
   const calls: Call[] = [];
   const target: Record<string, unknown> = {
     canvas: { width, height },
     calls,
-    scissor: (
-      region: box.Box,
-      overScan: xy.XY = xy.ZERO,
-      radius?: border.CrudeRadius,
-    ) => {
-      calls.push({ op: "scissor", args: [region, overScan, radius] });
-      return () => {};
+    createLinearGradient: (...args: number[]): CanvasGradient => {
+      calls.push({ op: "createLinearGradient", args });
+      return {
+        addColorStop: (...stop: unknown[]) =>
+          calls.push({ op: "addColorStop", args: stop }),
+      };
     },
     ...STYLE_DEFAULTS,
   };
@@ -111,24 +99,62 @@ const buildCanvas = (width = 800, height = 600): RecordingCanvas => {
       return true;
     },
   };
-  const proxy = new Proxy(target, handler) as unknown as RecordingCanvas;
-  target.applyScale = (s: scale.XY): RecordingCanvas => {
-    calls.push({ op: "applyScale", args: [s] });
-    return proxy;
-  };
-  target.textDimensions = (label: string): dimensions.Dimensions => {
-    calls.push({ op: "textDimensions", args: [label] });
-    return { width: label.length * 8, height: 12 };
-  };
-  target.createLinearGradient = (...args: number[]): CanvasGradient => {
-    calls.push({ op: "createLinearGradient", args });
-    return {
-      addColorStop: (...stop: unknown[]) =>
-        calls.push({ op: "addColorStop", args: stop }),
-    };
-  };
-  return proxy;
+  return new Proxy(target, handler) as unknown as RecordedContext;
 };
+
+/** Width of each character the recorder measures, in pixels. */
+export const GLYPH_WIDTH = 8;
+/** Height of all text the recorder measures, in pixels. */
+export const TEXT_HEIGHT = 12;
+const ASCENT = 9;
+
+/** @returns a measure context that gives each character {@link GLYPH_WIDTH}. */
+const createMeasureContext = (): text.MeasureContext => ({
+  font: "",
+  textBaseline: "alphabetic",
+  measureText: (value: string) =>
+    ({
+      width: value.length * GLYPH_WIDTH,
+      actualBoundingBoxLeft: 0,
+      actualBoundingBoxRight: value.length * GLYPH_WIDTH,
+      actualBoundingBoxAscent: ASCENT,
+      actualBoundingBoxDescent: TEXT_HEIGHT - ASCENT,
+    }) as TextMetrics,
+});
+
+/** A `draw2d.Canvas` that draws on a {@link RecordedContext}. Shapes record the calls
+ * they make on the context. Text and scissors record one call each, so a spec sees
+ * them whole: `fillText` with its options, which never reaches an atlas. */
+export class RecordingCanvas extends draw2d.Canvas {
+  /** The context the canvas draws on. */
+  readonly raw: RecordedContext;
+  /** Recorded method calls and property sets, in encounter order. */
+  readonly calls: Call[];
+
+  constructor(texts: text.Service, raw: RecordedContext = recordContext()) {
+    super(raw as unknown as OffscreenCanvasRenderingContext2D, texts);
+    this.raw = raw;
+    this.calls = raw.calls;
+  }
+
+  override fillText(
+    value: string,
+    x: number,
+    y: number,
+    options: draw2d.FillTextOptions = {},
+  ): void {
+    this.calls.push({ op: "fillText", args: [value, x, y, options] });
+  }
+
+  override scissor(
+    region: box.Box,
+    overScan: xy.XY = xy.ZERO,
+    radius?: border.CrudeRadius,
+  ): destructor.Destructor {
+    this.calls.push({ op: "scissor", args: [region, overScan, radius] });
+    return () => {};
+  }
+}
 
 /** A single `scissor()` call recorded on the recorder. */
 export interface ScissorCall {
@@ -153,12 +179,15 @@ export interface LoopCall {
  *
  * Pass as the `render` option to `renderAether` (or `render`) to make a component under
  * test see this recorder as its `render.Context`. The 2D canvases are themselves
- * recording drawing surfaces, so components that draw (via `Draw2D`) work unchanged;
+ * recording drawing surfaces, so components that draw work unchanged;
  * recorded data is available on the recorder for assertion afterward. */
 export class Recorder {
+  /** Measures each character as {@link GLYPH_WIDTH} wide, and all text as
+   * {@link TEXT_HEIGHT} tall. */
+  readonly text = new text.Service(createMeasureContext);
   readonly upper2d: RecordingCanvas;
   readonly lower2d: RecordingCanvas;
-  readonly gl: RecordingCanvas;
+  readonly gl: RecordedContext;
 
   /** Calls to `Recorder.scissor` in encounter order. */
   readonly scissorCalls: ScissorCall[] = [];
@@ -171,6 +200,8 @@ export class Recorder {
   dpr: number = 1;
   /** Incremented by {@link restore}. */
   generation: number = 0;
+  /** Records what components count while on. */
+  readonly stats = new render.Stats();
   private readonly restoreHandlers = new Set<() => void>();
   private readonly restore2DHandlers = new Set<() => void>();
 
@@ -191,15 +222,27 @@ export class Recorder {
     req.args[0].render();
   }
 
+  /**
+   * Buffers series data on {@link gl}, and counts each buffer in {@link stats}. Each
+   * read wraps the current gl, so a spec can replace gl.
+   */
+  get buffers(): GLBufferController {
+    return render.createBufferController(
+      this.stats,
+      this.gl as unknown as WebGL2RenderingContext,
+      () => this.generation,
+    );
+  }
+
   /** The recorder as a render context, for code that runs outside an Aether tree. */
   get context(): render.Context {
     return this as unknown as render.Context;
   }
 
   constructor() {
-    this.upper2d = buildCanvas();
-    this.lower2d = buildCanvas();
-    this.gl = buildCanvas();
+    this.upper2d = new RecordingCanvas(this.text);
+    this.lower2d = new RecordingCanvas(this.text);
+    this.gl = recordContext();
   }
 
   onRestore(f: () => void): destructor.Destructor {

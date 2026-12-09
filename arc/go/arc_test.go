@@ -1336,9 +1336,7 @@ var _ = Describe("Bool expression pipelines end-to-end runtime", func() {
 		)
 		defer h.Close(ctx)
 
-		h.Ingest(100, telem.NewSeriesV[float32](15))
-		h.Tick(ctx, telem.Millisecond)
-		h.channelState.ClearReads()
+		h.Step(ctx, 100, telem.NewSeriesV[float32](15))
 		out, changed := h.Flush()
 		Expect(changed).To(BeTrue())
 		Expect(
@@ -1370,9 +1368,7 @@ var _ = Describe("Bool expression pipelines end-to-end runtime", func() {
 			defer h.Close(ctx)
 
 			h.Ingest(100, telem.NewSeriesV[float32](1))
-			h.Ingest(200, telem.NewSeriesV[float32](2))
-			h.Tick(ctx, telem.Millisecond)
-			h.channelState.ClearReads()
+			h.Step(ctx, 200, telem.NewSeriesV[float32](2))
 			out, changed := h.Flush()
 			Expect(changed).To(BeTrue())
 			Expect(
@@ -1404,9 +1400,7 @@ var _ = Describe("Bool expression pipelines end-to-end runtime", func() {
 		defer h.Close(ctx)
 
 		h.Ingest(100, telem.NewSeriesV(true))
-		h.Ingest(200, telem.NewSeriesV(true))
-		h.Tick(ctx, telem.Millisecond)
-		h.channelState.ClearReads()
+		h.Step(ctx, 200, telem.NewSeriesV(true))
 		out, changed := h.Flush()
 		Expect(changed).To(BeTrue())
 		Expect(
@@ -1441,9 +1435,7 @@ var _ = Describe("Cycle stamps end-to-end runtime", func() {
 			stepped := 10 * telem.SecondTS
 			h.clock.Source = func() telem.TimeStamp { return stepped }
 
-			h.Ingest(100, telem.NewSeriesV[float32](1, 2, 3))
-			h.Tick(ctx, telem.Millisecond)
-			h.channelState.ClearReads()
+			h.Step(ctx, 100, telem.NewSeriesV[float32](1, 2, 3))
 			out, changed := h.Flush()
 			Expect(changed).To(BeTrue())
 			Expect(

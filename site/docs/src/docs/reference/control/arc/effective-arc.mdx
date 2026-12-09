@@ -73,16 +73,15 @@ compiler gives the warning [W2000](/reference/control/arc/reference/errors#w2000
 ### Use `=>` for conditions and `->` for values
 
 `->` passes every value, true or false. `=>` passes only new true values.
-`tank_pt > 300 -> next` compiles with no warning, but moves on at the first `tank_pt`
-value, even when it is false. Use `=>` for every transition. See
+`tank_pt > 300 -> next` fails to compile. Use `=>` for every transition. See
 [`->` and `=>`](/reference/control/arc/execution-model#conditions-and-transitions).
 
 ### Return the type of the channel
 
 A function that writes to a `uint8` command channel must return `u8`. A `bool` result
 does not compile:
-`func bang_bang output type bool does not match channel heater_cmd value type u8`. Use
-`u8(on)` to turn a `bool` into `0` or `1`.
+`type mismatch: func bang_bang output type bool does not match channel heater_cmd value type u8`.
+Use `u8(on)` to turn a `bool` into `0` or `1`.
 
 ### Plot a value before you set a limit
 

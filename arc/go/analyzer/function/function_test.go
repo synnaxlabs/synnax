@@ -1245,7 +1245,27 @@ var _ = Describe("Function Analyzer", func() {
 					`func foo(s str = f"{x}") str { return s }`,
 					ContainSubstring("is not a compile-time constant"),
 				),
+				Entry(
+					"a call with an argument for a parameter with an invalid default",
+					`func h(a f64, b f64 = "a") f64 { return a + b }
+					func k() {v f64} f64 { return h(v, 2.0) }`,
+					ContainSubstring("invalid default value for input parameter b"),
+				),
 			)
+
+			It("should keep a parameter with an invalid default as optional", func(
+				bCtx SpecContext,
+			) {
+				ctx := analyzeExpectError(
+					bCtx,
+					`func foo() {x i8 = 128} i8 { return x }`,
+					nil,
+					ContainSubstring("out of range for i8"),
+				)
+				Expect(ctx.Scope.Children()[0].Type.Inputs).To(Equal(types.Params{
+					{Name: "x", Type: types.I8(), Value: int8(0)},
+				}))
+			})
 		})
 	})
 
@@ -1483,6 +1503,18 @@ var _ = Describe("Input lists", func() {
 			var inputs types.Params
 			function.CollectInputs(ctx, nil, &inputs)
 			Expect(inputs).To(BeEmpty())
+		})
+
+		It("Should keep an input with a default of the wrong type as optional", func(
+			bCtx SpecContext,
+		) {
+			ctx, list := inputList(bCtx, `limit f64 = "high"`)
+			var inputs types.Params
+			function.CollectInputs(ctx, list, &inputs)
+			Expect(*ctx.Diagnostics).To(HaveLen(1))
+			Expect(inputs).To(Equal(types.Params{
+				{Name: "limit", Type: types.F64(), Value: float64(0)},
+			}))
 		})
 
 		DescribeTable("rejections",

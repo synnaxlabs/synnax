@@ -25,7 +25,7 @@ sequence main {
         time.wait(2s) => reenter
     }
     stage reenter {
-        time.wait(10ms) -> inline sequence {
+        time.wait(10ms) => inline sequence {
             hold = i64 ns(100ms)
         }
         time.wait(50ms) => parked

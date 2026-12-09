@@ -153,12 +153,15 @@ describe("device/tree", () => {
   });
 
   it("reports a delete that a task config refuses", async () => {
-    const dev = await createTestDevice(client);
+    const dev = await createTestDevice(client, {
+      make: "can",
+      properties: { port: "can0" },
+    });
     const rack = await client.racks.retrieve({ key: dev.rack });
     const task = await rack.createTask({
       name: uniqueName("read"),
-      type: "modbus_read",
-      config: { device: dev.key, channels: [] },
+      type: "can_read",
+      config: { device: dev.key, entries: [] },
     });
     let statuses: Status.NotificationSpec[] = [];
     await renderDeviceTree(
@@ -209,7 +212,9 @@ describe("device/tree", () => {
     const host = hostDevices(dev);
     await renderDeviceTree(host);
     await openTreeRowContextMenu(dev.name);
-    fireEvent.click(await screen.findByText("Edit connection"));
+    const item = await screen.findByText("Edit connection");
+    // The connect form suspends while it loads the server.
+    await act(async () => fireEvent.click(item));
     expect(await screen.findByText("Modbus server")).toBeTruthy();
     await waitFor(() => expect(screen.getByDisplayValue(dev.name)).toBeTruthy());
   });

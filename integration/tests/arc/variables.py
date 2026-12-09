@@ -102,11 +102,11 @@ sequence inherit_main {
     }
 
     stage inherit_run {
-        1 -> inline stage {
+        1 => inline stage {
             vc -> inherit_out_anonymous_stage
             f"vc={vc}" -> inherit_out_anonymous_fmt
         }
-        1 -> inline sequence {
+        1 => inline sequence {
             vc -> inherit_out_anonymous_seq
         }
     }

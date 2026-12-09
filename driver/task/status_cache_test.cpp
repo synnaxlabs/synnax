@@ -27,9 +27,11 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/device/device.h"
+#include "client/cpp/device/proto.gen.h"
 #include "client/cpp/device/types.gen.h"
 #include "client/cpp/rack/types.gen.h"
 #include "client/cpp/status/status.h"
+#include "client/cpp/task/proto.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/errors/errors.h"
@@ -59,8 +61,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::status::SetResponse, x::errors::Error>
-    send(const std::string &, grpc::status::SetRequest &req) override {
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
         std::unique_lock lock{this->mu};
         auto &statuses = this->requests.emplace_back();
         bool held = false;
@@ -412,8 +417,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::status::SetResponse, x::errors::Error>
-    send(const std::string &, grpc::status::SetRequest &req) override {
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
         std::unique_lock lock{this->mu};
         for (const auto &pb: req.statuses()) {
             auto [status, err] = synnax::status::Status<x::json::json>::from_proto(pb);
@@ -470,8 +478,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<::api::device::pb::RetrieveResponse, x::errors::Error>
-    send(const std::string &, grpc::device::RetrieveRequest &) override {
+    std::pair<::api::device::pb::RetrieveResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::device::RetrieveRequest &,
+        const freighter::SendOptions &
+    ) override {
         ++this->reads;
         std::lock_guard lock{this->mu};
         if (!this->failures.empty()) {

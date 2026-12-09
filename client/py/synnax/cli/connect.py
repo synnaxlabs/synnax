@@ -30,9 +30,9 @@ def _prompt_client_options(prompt: Prompt) -> Options:
     port = prompt.ask_int("Port", default=9090)
     username = prompt.ask("Username", default="synnax")
     password = prompt.secret("Password")
-    secure = not prompt.confirm("Connect without TLS?")
+    insecure = prompt.confirm("Connect without TLS?")
     ca_cert = None
-    if secure:
+    if not insecure:
         path = prompt.ask("CA certificate path (empty for system roots)")
         if path:
             ca_cert = str(Path(path).expanduser().resolve())
@@ -41,7 +41,7 @@ def _prompt_client_options(prompt: Prompt) -> Options:
         port=port,
         username=username,
         password=password,
-        secure=secure,
+        insecure=insecure,
         ca_cert=ca_cert,
     )
 
@@ -64,7 +64,7 @@ def _save_api_key(
                 options=Options(
                     host=opts.host,
                     port=opts.port,
-                    secure=opts.secure,
+                    insecure=opts.insecure,
                     ca_cert=opts.ca_cert,
                     api_key=token,
                 )

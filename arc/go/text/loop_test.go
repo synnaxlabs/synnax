@@ -647,7 +647,7 @@ var _ = Describe("Channel loops", func() {
 					`    v f32 $= 0.0`,
 					`    stage s {`,
 					`        b -> v`,
-					`        v -> next`,
+					`        v > 0 => next`,
 					`    }`,
 					`    stage t {`,
 					`        a -> v`,
@@ -1120,6 +1120,83 @@ var _ = Describe("Channel loops", func() {
 					3, "'a' -> 'b' -> 'a'",
 				)
 			})
+
+		Describe("A stage of a module with channel parameters", func() {
+			BeforeEach(func() {
+				modules["m"] = program(
+					`export stage relay(src chan f32, dst chan f32) {`,
+					`    src -> dst`,
+					`}`,
+				)
+			})
+
+			DescribeTable("Should report a loop that the arguments make, at the call",
+				expectLoop,
+				Entry("an inline copy with one channel for both parameters",
+					program(
+						`import m`,
+						``,
+						`stage main {`,
+						`    inline m.relay(a, a)`,
+						`}`,
+						`true => main`,
+					),
+					4, "'a' -> 'a'"),
+				Entry("a line at the top level with one channel for both parameters",
+					program(`import m`, ``, `tick > 0 => m.relay(a, a)`),
+					3, "'a' -> 'a'"),
+				Entry("an inline copy and a flow of the program",
+					program(
+						`import m`,
+						``,
+						`stage main {`,
+						`    inline m.relay(a, b)`,
+						`    b -> a`,
+						`}`,
+						`true => main`,
+					),
+					4, "'a' -> 'b' -> 'a'"),
+			)
+
+			DescribeTable("Should warn about two copies that cross their channels",
+				expectWarning,
+				Entry("copies of a stage of a module",
+					program(
+						`import m`,
+						``,
+						`stage main {`,
+						`    inline m.relay(a, b)`,
+						`    inline m.relay(b, a)`,
+						`}`,
+						`true => main`,
+					),
+					4, "'a' -> 'b' -> 'a'"),
+				Entry("copies of a stage of the program",
+					program(
+						`stage relay(src chan f32, dst chan f32) {`,
+						`    src -> dst`,
+						`}`,
+						`stage main {`,
+						`    inline relay(a, b)`,
+						`    inline relay(b, a)`,
+						`}`,
+						`true => main`,
+					),
+					2, "'a' -> 'b' -> 'a'"),
+			)
+
+			It("Should give no diagnostic when the arguments make no loop",
+				func(ctx SpecContext) {
+					expectNone(ctx, program(
+						`import m`,
+						``,
+						`stage main {`,
+						`    inline m.relay(a, b)`,
+						`}`,
+						`true => main`,
+					))
+				})
+		})
 
 		It("Should fail the import of a module that has a loop", func(ctx SpecContext) {
 			modules["m"] = program(`export stage s {`, `    a + 1 -> a`, `}`)

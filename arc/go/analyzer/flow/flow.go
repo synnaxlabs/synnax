@@ -59,7 +59,7 @@ func AnalyzeSingleFunction(ctx context.Context[parser.IFunctionContext]) {
 		return
 	}
 	freshType := types.Freshen(funcType.Type, freshenKey(ctx.AST, name))
-	args := inputArguments(ctx, ctx.AST)
+	args := inputArguments(ctx, ctx.AST, freshType, funcType.Trigger.Target)
 	AnalyzeComputedArgs(ctx, args)
 	expression.AnalyzeCall(
 		ctx,
@@ -89,6 +89,7 @@ func Analyze(ctx context.Context[parser.IFlowStatementContext]) {
 		analyzeRoutingTable(ctx.Child(routingTable))
 	}
 	rejectTransitionIntoBranch(ctx)
+	rejectArrowIntoBody(ctx)
 	warnTruthyTransitions(ctx)
 }
 
@@ -116,6 +117,55 @@ func rejectTransitionIntoBranch[T antlr.ParserRuleContext](ctx context.Context[T
 			).WithEdits("Change to `->`", fix))
 		}
 	}
+}
+
+// rejectArrowIntoBody blocks a `->` in front of a stage, a sequence, or `next`.
+func rejectArrowIntoBody[T antlr.ParserRuleContext](ctx context.Context[T]) {
+	children := ctx.AST.GetChildren()
+	for i, child := range children {
+		op, ok := child.(parser.IFlowOperatorContext)
+		if !ok || op.ARROW() == nil || i+1 >= len(children) {
+			continue
+		}
+		next, ok := children[i+1].(parser.IFlowNodeContext)
+		if !ok {
+			continue
+		}
+		action := "start a stage or sequence"
+		if next.NEXT() != nil {
+			action = "go to next"
+		} else if !isBody(ctx, next) {
+			continue
+		}
+		ctx.Diagnostics.Add(codes.FlowOperator.Atf(
+			op, "'->' cannot %s, use '=>'", action,
+		).WithEdits(
+			"Change to `=>`",
+			formatter.ReplaceToken(op.ARROW().GetSymbol(), "=>"),
+		))
+	}
+}
+
+// isBody reports whether the flow node is a stage or sequence, by name or in place.
+func isBody[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	node parser.IFlowNodeContext,
+) bool {
+	if isBodyInPlace(node) {
+		return true
+	}
+	var name parser.Name
+	switch {
+	case node.Identifier() != nil:
+		name = parser.IdentifierName(node.Identifier())
+	case node.Function() != nil:
+		name.Head, name.Tail = parser.FunctionNameParts(node.Function())
+	default:
+		return false
+	}
+	sym, err := ctx.Scope.ResolveMember(ctx, name.Head, name.Tail)
+	return err == nil &&
+		(sym.Kind == symbol.KindStage || sym.Kind == symbol.KindSequence)
 }
 
 // warnTruthyTransitions flags a non-boolean value feeding a `=>` transition. That is
@@ -181,7 +231,7 @@ func parseFunction(
 	}
 
 	freshType := types.Freshen(funcType.Type, freshenKey(ctx.AST, name))
-	args := inputArguments(ctx, ctx.AST)
+	args := inputArguments(ctx, ctx.AST, freshType, funcType.Trigger.Target)
 	AnalyzeComputedArgs(ctx, args)
 
 	var externallySatisfied []string
@@ -459,6 +509,9 @@ func analyzeIdentifier(
 		ctx.Diagnostics.Add(d)
 		return
 	}
+	if !atypes.CheckChannel(ctx, sym) {
+		return
+	}
 	if prevNode != nil {
 		if sym.IsReactive() {
 			ctx.Diagnostics.Add(codes.ReadOnlyWrite.Atf(ctx.AST,
@@ -634,14 +687,25 @@ func resolveFuncOutput[T antlr.ParserRuleContext](
 	return types.Type{}
 }
 
-// inputArguments analyzes each argument of a flow function node and returns them.
+// inputArguments analyzes each argument of a flow function node of type fnType and
+// returns them. trigger is the parameter that positional arguments skip.
 func inputArguments[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	fn parser.IFunctionContext,
+	fnType types.Type,
+	trigger string,
 ) []symbol.Argument {
 	args := symbol.FunctionArguments(fn)
+	positional := fnType.Inputs.Positional(trigger)
 	for _, arg := range args {
-		expression.Analyze(ctx.Child(arg.Expr))
+		name := arg.Name
+		if name == "" && arg.Index < len(positional) {
+			name = positional[arg.Index].Name
+		}
+		argCtx := ctx.Child(arg.Expr)
+		argCtx.KeyOnly = parser.ExpressionName(arg.Expr).Head != "" &&
+			atypes.KeyOnly(fnType, name)
+		expression.Analyze(argCtx)
 	}
 	return args
 }
@@ -704,6 +768,7 @@ func analyzeRoutingTable(ctx context.Context[parser.IRoutingTableContext]) {
 
 	for _, entry := range ctx.AST.AllRoutingEntry() {
 		rejectTransitionIntoBranch(ctx.Child(entry))
+		rejectArrowIntoBody(ctx.Child(entry))
 	}
 
 	switch {
@@ -1044,7 +1109,7 @@ func analyzeRoutingTargetWithParam(
 		}
 
 		freshType := types.Freshen(fnType.Type, freshenKey(fn, fnName))
-		args := inputArguments(ctx, fn)
+		args := inputArguments(ctx, fn, freshType, fnType.Trigger.Target)
 		AnalyzeComputedArgs(ctx, args)
 		var externallySatisfied []string
 		if fnType.Trigger.Target != "" {

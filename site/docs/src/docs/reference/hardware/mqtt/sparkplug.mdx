@@ -46,11 +46,15 @@ The IDs cannot hold `/`, `+`, or `#`.
 
 The **Sparkplug B** settings of the broker control the host application:
 
-- **Host ID** -> with an ID, Synnax publishes the retained message
+- **Sparkplug mode** -> **Passive**, the default, makes Synnax a host that publishes
+  nothing. **Primary host** with a **Host ID** makes Synnax publish the retained message
   `spBv1.0/STATE/<host_id>`. It says that Synnax is online while the Core has a
-  connection to the broker. Empty makes Synnax a passive host that publishes nothing.
-- **Groups** -> the group IDs that the **Add data** dialog searches. Empty searches all
-  groups.
+  connection to the broker.
+- `sparkplug.groups` -> in code only, the group IDs that the **Add data** dialog
+  searches. Empty searches all groups.
+
+In code, `sparkplug.mode` is `mqtt.broker.PrimarySparkplugMode(host_id="synnax")` or
+`mqtt.broker.PassiveSparkplugMode()`.
 
 Set a host ID only when your edge nodes name Synnax as their primary host and hold their
 data until that host is online. Each host ID must be in use by one application only.
@@ -104,7 +108,7 @@ Python does not create channels. Give each tag a channel with its own index.
 ```python
 import synnax as sy
 
-broker = client.devices.retrieve(name="Plant broker")
+broker = client.mqtt.brokers.retrieve(name="Plant broker")
 time = client.channels.create(
     name="pump1_speed_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -160,7 +164,7 @@ The Console creates a command channel for each tag.
 ```python
 import synnax as sy
 
-broker = client.devices.retrieve(name="Plant broker")
+broker = client.mqtt.brokers.retrieve(name="Plant broker")
 cmd_time = client.channels.create(
     name="pump1_setpoint_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -217,7 +221,7 @@ their births, deaths, and sequence numbers.
 ```python
 import synnax as sy
 
-broker = client.devices.retrieve(name="Plant broker")
+broker = client.mqtt.brokers.retrieve(name="Plant broker")
 temperature = client.channels.retrieve("line1_temperature")
 setpoint = client.channels.retrieve("line1_setpoint")
 setpoint_cmd = client.channels.retrieve("line1_setpoint_cmd")
