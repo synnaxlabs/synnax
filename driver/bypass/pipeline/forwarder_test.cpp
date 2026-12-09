@@ -3731,25 +3731,29 @@ TEST_F(ForwarderSpoolTest, SpillsFramesBeforeAChangeWithTheFilterBeforeIt) {
     auto release = std::make_shared<std::promise<void>>();
     auto released = release->get_future().share();
     auto calls = std::make_shared<std::atomic<int>>(0);
-    // A write filters on this thread while the Core is unreachable, so the filter
-    // waits only when the forwarder calls it.
+    // A write filters on this thread while the Core is unreachable, so the spec writes
+    // once the Core is open, and the filter waits only when the forwarder calls it.
     const auto spec = std::this_thread::get_id();
+    auto opened = std::make_shared<std::atomic<bool>>(false);
     Forwarder forwarder(
         server,
         {.channels = {1}},
         {.budget = std::make_shared<Budget>(2 * FRAME_SIZE),
          .drain_timeout = SHORT_DRAIN,
+         .on_open = [opened] { *opened = true; },
          .spool = this->spool,
          .segment_header = segment_header(),
-         .filter = [=](const x::telem::Frame &fr) {
-             if (std::this_thread::get_id() != spec && (*calls)++ == 0) {
-                 entered->set_value();
-                 released.wait();
-             }
-             if (handed_off->load()) return x::telem::Frame();
-             return fr.shallow_copy();
-         }}
+         .filter =
+             [=](const x::telem::Frame &fr) {
+                 if (std::this_thread::get_id() != spec && (*calls)++ == 0) {
+                     entered->set_value();
+                     released.wait();
+                 }
+                 if (handed_off->load()) return x::telem::Frame();
+                 return fr.shallow_copy();
+             }}
     );
+    ASSERT_EVENTUALLY_TRUE(opened->load());
     for (int i = 0; i < 10; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
     entered->get_future().wait();
