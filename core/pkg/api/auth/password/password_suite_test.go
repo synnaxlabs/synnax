@@ -119,14 +119,18 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	})
 })
 
+// configuredRoot is the root username of the test Core, which no user holds.
+const configuredRoot = "configured-root"
+
 func newService(svc *auth.Service) *apipassword.Service {
 	GinkgoHelper()
 	return MustSucceed(apipassword.NewService(apipassword.ServiceConfig{
-		DB:       db,
-		Auth:     svc,
-		Password: passwordSvc,
-		User:     userSvc,
-		RBAC:     rbacSvc,
+		DB:           db,
+		Auth:         svc,
+		Password:     passwordSvc,
+		User:         userSvc,
+		RBAC:         rbacSvc,
+		RootUsername: configuredRoot,
 	}))
 }
 

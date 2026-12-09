@@ -1328,11 +1328,12 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Password, err = password.NewService(password.ServiceConfig{
-		DB:       cfg.Distribution.DB,
-		Auth:     cfg.Service.Auth,
-		Password: cfg.Service.Password,
-		User:     cfg.Service.User,
-		RBAC:     cfg.Service.RBAC,
+		DB:           cfg.Distribution.DB,
+		Auth:         cfg.Service.Auth,
+		Password:     cfg.Service.Password,
+		User:         cfg.Service.User,
+		RBAC:         cfg.Service.RBAC,
+		RootUsername: cfg.RootUsername,
 	}); err != nil {
 		return nil, err
 	}
