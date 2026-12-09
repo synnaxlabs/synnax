@@ -228,6 +228,55 @@ var _ = Describe("@ref", func() {
 			)
 	})
 
+	It("Should refuse two referenced packages that share their name and their "+
+		"parent's name", func() {
+		loader.Add("schemas/one_bus", `
+			@go output "core/pkg/service/one/bus"
+
+			Key = uuid
+
+			Bus struct {
+				key Key {
+					@key
+				}
+				@resource type "one_bus"
+			}
+		`)
+		loader.Add("schemas/other_bus", `
+			@go output "core/pkg/distribution/one/bus"
+
+			Key = uuid
+
+			Bus struct {
+				key Key {
+					@key
+				}
+				@resource type "other_bus"
+			}
+		`)
+		req := MustGenerateRequest(`
+			import "schemas/one_bus"
+			import "schemas/other_bus"
+
+			@go output "core/pkg/service/can"
+
+			Key = uuid
+
+			Config struct {
+				key   Key {
+					@key
+				}
+				one   one_bus.Key @ref on_delete restrict @ref kind use
+				other other_bus.Key @ref on_delete restrict @ref kind use
+				@resource type "can_config"
+				@retrieve
+			}
+		`, "can", loader)
+		Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+			"unresolvable import alias conflicts",
+		)))
+	})
+
 	DescribeTable(
 		"Should declare the kind of a reference",
 		func(field, kind string) {
