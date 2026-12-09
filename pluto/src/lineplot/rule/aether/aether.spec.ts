@@ -70,6 +70,14 @@ const mount = (state: Partial<z.input<typeof rule.ruleStateZ>> = { position: 2 }
 };
 
 describe("Rule", () => {
+  it("should lay out its pixel and set no state", () => {
+    const { component } = mount();
+    const layout = component.layout(CTX);
+    expect(layout.pixel).toBe(20);
+    expect(layout.clearValue).toBe(false);
+    expect(component.state.pixelPosition).toBeUndefined();
+  });
+
   it("should draw at the position that main stores", () => {
     const { component, draw } = mount();
     draw();

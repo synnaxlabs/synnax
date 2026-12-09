@@ -28,12 +28,15 @@ import { aether } from "@/aether/aether";
 import { aetherTest } from "@/aether/testutil";
 import { lineplot } from "@/lineplot/aether";
 import { measure } from "@/lineplot/measure/aether";
+import { range } from "@/lineplot/range/aether";
+import { rule } from "@/lineplot/rule/aether";
 import { tooltip } from "@/lineplot/tooltip/aether";
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { buildStack } from "@/testutil/internal";
 import { line } from "@/vis/line/aether";
 import { lineTest } from "@/vis/line/aether/testutil";
+import type { render } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
 
 const stubLineStateZ = z.object({
@@ -271,6 +274,9 @@ type State = Record<string, unknown>;
 interface GLPlot {
   plot: lineplot.LinePlot;
   glCalls: canvasTest.RecordingGL["calls"];
+  lower2d: canvasTest.Recorder["lower2d"];
+  /** @returns the message of each status that the plot reported. */
+  statuses: () => string[];
   /** Sets the state of the plot over PLOT_STATE. */
   setPlot: (state?: State) => void;
   /** Sets the state of the element at path, from the plot down. */
@@ -286,12 +292,13 @@ interface GLPlot {
   texts: () => string[];
   /** @returns the count of 2D line segments that the last render drew. */
   lines: () => number;
-  /** Moves the pointer over the plot, in canvas pixels. */
-  point: (position: xy.XY) => void;
+  /** Moves the pointer over target, the plot by default, in canvas pixels. */
+  point: (position: xy.XY, target?: string[]) => void;
 }
 
-// mountGLPlot mounts a plot whose lines draw through a recording GL context.
-const mountGLPlot = (teardowns: (() => void)[]): GLPlot => {
+// mountGLPlot mounts a plot whose lines draw through a recording GL context. With
+// core, the plot reaches the test Core, which its range strips need.
+const mountGLPlot = (teardowns: (() => void)[], core = false): GLPlot => {
   const recorder = new canvasTest.Recorder();
   const { gl, calls } = canvasTest.createGL();
   (recorder as { gl: unknown }).gl = gl;
@@ -304,8 +311,11 @@ const mountGLPlot = (teardowns: (() => void)[]): GLPlot => {
       [line.Line.TYPE]: line.Line,
       [tooltip.Tooltip.TYPE]: tooltip.Tooltip,
       [measure.Measure.TYPE]: measure.Measure,
+      [rule.Rule.TYPE]: rule.Rule,
+      [range.Provider.TYPE]: range.Provider,
     },
     render: recorder,
+    ...(core ? { synnax: { props: testClientParams() } } : {}),
   });
   teardowns.push(() => stack.driver.delete([aetherTest.ROOT_KEY]));
   const host = [...stack.basePath, "gl"];
@@ -317,6 +327,9 @@ const mountGLPlot = (teardowns: (() => void)[]): GLPlot => {
   return {
     plot: stack.driver.find<lineplot.LinePlot>(base),
     glCalls: calls,
+    lower2d: recorder.lower2d,
+    statuses: () =>
+      (stack.providers.status?.state.statuses ?? []).map(({ message }) => message),
     setPlot: (state = {}) =>
       set([], lineplot.LinePlot.TYPE, { ...PLOT_STATE, ...state }),
     set,
@@ -342,8 +355,8 @@ const mountGLPlot = (teardowns: (() => void)[]): GLPlot => {
         .filter((c) => c.op === "fillText")
         .map((c) => String(c.args[0])),
     lines: () => recorder.upper2d.calls.filter((c) => c.op === "lineTo").length,
-    point: (position) =>
-      stack.providers.render?.pointer.set({ position, target: base }),
+    point: (position, target = base) =>
+      stack.providers.render?.pointer.set({ position, target }),
   };
 };
 
@@ -782,7 +795,7 @@ describe("LinePlot against a Core", () => {
   });
 });
 
-describe("LinePlot with lines on two y axes", () => {
+describe("LinePlot with raised lines", () => {
   const teardowns: (() => void)[] = [];
   afterEach(() => {
     for (const teardown of teardowns) teardown();
@@ -802,5 +815,125 @@ describe("LinePlot with lines on two y axes", () => {
       .map((c) => [...(c.args[1] as Iterable<number>)]);
     expect(colors.length).toBeGreaterThan(1);
     expect(colors.at(-1)).toEqual(color.rgba1(color.construct(RAISED)));
+  });
+
+  it("should draw a raised line over the lines of every x axis", () => {
+    const RAISED = "#00ff00";
+    const p = mountGLPlot(teardowns);
+    p.setAxes("x1");
+    p.setAxes("x2");
+    p.setLine(["x1", "y1", "raised"], [0, 10], [1, 2], { color: RAISED, raised: true });
+    p.setLine(["x2", "y1", "plain"], [0, 10], [3, 4]);
+    p.render();
+    const colors = p.glCalls
+      .filter((c) => c.op === "uniform4fv")
+      .map((c) => [...(c.args[1] as Iterable<number>)]);
+    expect(colors.length).toBeGreaterThan(1);
+    expect(colors.at(-1)).toEqual(color.rgba1(color.construct(RAISED)));
+  });
+});
+
+// Draws is a spy on the draw method of an element class. A draw MAY leave out its
+// context, but the frame always passes it.
+interface Draws {
+  mock: {
+    calls: ReadonlyArray<readonly unknown[]>;
+    invocationCallOrder: readonly number[];
+  };
+}
+
+// drawOrder returns the name of each element and the key of each pass that draws
+// spied on, in the order of the draws.
+const drawOrder = (draws: Record<string, Draws>): string[] =>
+  Object.entries(draws)
+    .flatMap(([name, { mock }]) =>
+      mock.calls.map((args, i) => ({
+        order: mock.invocationCallOrder[i],
+        draw: `${name} ${(args[1] as render.DrawContext<unknown>).pass.key}`,
+      })),
+    )
+    .sort((a, b) => a.order - b.order)
+    .map(({ draw }) => draw);
+
+describe("LinePlot frames", () => {
+  const teardowns: (() => void)[] = [];
+  afterEach(() => {
+    vi.restoreAllMocks();
+    for (const teardown of teardowns) teardown();
+    teardowns.length = 0;
+  });
+
+  // mount mounts a plot with one line on x1, draws it, and adds a tooltip.
+  const mount = (core = false): GLPlot => {
+    const p = mountGLPlot(teardowns, core);
+    p.setAxes("x1");
+    p.setLine(["x1", "y1", "l"], [0, 10], [1, 2]);
+    p.render();
+    p.set(["tooltip"], tooltip.Tooltip.TYPE, {});
+    return p;
+  };
+
+  it("should draw its passes from the axes up to the measures", () => {
+    const p = mount(true);
+    p.set(["x1", "y1", "rule"], rule.Rule.TYPE, { color: "#ff0000", position: 1 });
+    p.set(["x1", "ranges"], range.Provider.TYPE, { hovered: null, count: 0 });
+    p.set(["measure"], measure.Measure.TYPE, { one: null, two: null });
+    const draws = {
+      "x axis": vi.spyOn(lineplot.XAxis.prototype, "draw"),
+      "y axis": vi.spyOn(lineplot.YAxis.prototype, "draw"),
+      line: vi.spyOn(line.Line.prototype, "draw"),
+      rule: vi.spyOn(rule.Rule.prototype, "draw"),
+      range: vi.spyOn(range.Provider.prototype, "draw"),
+      tooltip: vi.spyOn(tooltip.Tooltip.prototype, "draw"),
+      measure: vi.spyOn(measure.Measure.prototype, "draw"),
+    };
+    // A change to the plot draws every canvas.
+    p.setPlot();
+    p.render();
+    expect(drawOrder(draws)).toEqual([
+      "x axis axes",
+      "y axis axes",
+      "line lines",
+      "rule rules",
+      "range strips",
+      "x axis breaks",
+      "range rangeTooltip",
+      "tooltip tooltips",
+      "measure measures",
+    ]);
+  });
+
+  it("should draw and lay out only for the upper canvas in a tool frame", () => {
+    const p = mount();
+    const laidOut = vi.spyOn(line.Line.prototype, "layout");
+    p.glCalls.length = 0;
+    p.lower2d.calls.length = 0;
+    p.point({ x: 500, y: 250 });
+    p.render();
+    expect(p.texts()).not.toEqual([]);
+    expect(p.glCalls).toEqual([]);
+    expect(p.lower2d.calls).toEqual([]);
+    expect(laidOut).not.toHaveBeenCalled();
+  });
+
+  it("should give its tools no pointer while it is over another component", () => {
+    const p = mount();
+    p.point({ x: 500, y: 250 });
+    p.render();
+    expect(p.texts()).not.toEqual([]);
+    p.point({ x: 500, y: 250 }, ["other"]);
+    p.render();
+    expect(p.texts()).toEqual([]);
+  });
+
+  it("should draw the ticks of an axis whose bounds fail, then report the error", () => {
+    const p = mount();
+    vi.spyOn(line.Line.prototype, "xBounds").mockImplementation(() => {
+      throw new Error("x source failed");
+    });
+    p.setPlot();
+    p.render();
+    expect(p.lower2d.calls.some((c) => c.op === "fillText")).toBe(true);
+    expect(p.statuses()).toContain("Failed to render line plot");
   });
 });

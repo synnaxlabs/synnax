@@ -222,6 +222,19 @@ describe("line", () => {
       timeRange: new TimeRange(100, 200),
     });
 
+    it("should lay out its draw operations and make no draw call", () => {
+      const m = mount([X1_LONG], [Y1_LONG]);
+      const layout = m.line.layout({ ...PROPS, canvases: ["gl"], pointer: null });
+      expect(layout.ops).not.toHaveLength(0);
+      expect(m.draws()).toEqual([]);
+    });
+
+    it("should lay out no draw operations while hidden", () => {
+      const m = mount([X1_LONG], [Y1_LONG], { visible: false });
+      const layout = m.line.layout({ ...PROPS, canvases: ["gl"], pointer: null });
+      expect(layout.ops).toEqual([]);
+    });
+
     it("should keep a source that takes the props of a new spec in place", () => {
       const m = mount([X1], [Y1]);
       lineTest.frame(m.line, PROPS);

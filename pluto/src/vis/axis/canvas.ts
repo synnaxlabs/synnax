@@ -225,8 +225,8 @@ type Measure = (label: string) => dimensions.Dimensions;
 
 // labelsOf returns the label that each tick draws. The first tick of each segment whose
 // anchor label is clear of the seams and of the anchors before it, and inside ends,
-// draws its anchor label. Any other tick after the anchor of its segment draws its label
-// when it is clear of the seams and anchors, and inside ends.
+// draws its anchor label. Any other tick after the anchor of its segment draws its
+// label when it is clear of the seams and anchors, and inside ends.
 const labelsOf = (
   ticks: Tick[],
   seams: number[],

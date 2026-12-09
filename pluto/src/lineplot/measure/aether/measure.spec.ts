@@ -52,12 +52,8 @@ const arcs = (recorder: canvasTest.Recorder): number =>
 // HOVER is a pointer over the plot, near the first point.
 const HOVER = { x: 300, y: 150 };
 
-const mount = (
-  relative: boolean,
-  broken = false,
-  pointer: xy.XY | null = null,
-  recorder: canvasTest.Recorder = canvasTest.record(),
-) => {
+// create mounts a measure with two clicks, on a relative x axis when relative is true.
+const create = (relative: boolean, recorder: canvasTest.Recorder): measure.Measure => {
   const h = renderAether(Requestor, {
     state: {},
     theming: { theme: theme.themeZ.parse(theme.SYNNAX_DARK), fontURLs: [] },
@@ -74,12 +70,22 @@ const mount = (
       },
     },
   });
+  return h.child<measure.Measure>(MEASURE_KEY);
+};
+
+const mount = (
+  relative: boolean,
+  broken = false,
+  pointer: xy.XY | null = null,
+  recorder: canvasTest.Recorder = canvasTest.record(),
+) => {
+  const m = create(relative, recorder);
   const one = point(
     { x: 0.75, y: 0.75 },
     { x: Number(TimeSpan.seconds(10).valueOf()), y: 0 },
   );
   const two = point({ x: 0.25, y: 0.25 }, { x: 0, y: 10 });
-  canvasTest.frame(h.child<measure.Measure>(MEASURE_KEY), {
+  canvasTest.frame(m, {
     findByXDecimal: (x) => [x > 0.5 ? one : two],
     findByXValue: (x) => [x > 0 ? one : two],
     closedBetween: () => broken,
@@ -120,6 +126,21 @@ describe("Measure", () => {
 
   it("should label a point with its time from zero on a relative axis", () => {
     expect(mount(true).texts).toContain("T+10.000 s");
+  });
+
+  describe("layout", () => {
+    it("should lay out the value nearest the pointer, and none with no pointer", () => {
+      const m = create(false, canvasTest.record());
+      const ctx = {
+        findByXDecimal: () => [point({ x: 0.75, y: 0.75 }, { x: 1, y: 0 })],
+        findByXValue: () => [],
+        closedBetween: () => false,
+        region: REGION,
+        canvases: ["upper2d" as const],
+      };
+      expect(m.layout({ ...ctx, pointer: HOVER }).hover?.key).toEqual("line");
+      expect(m.layout({ ...ctx, pointer: null }).hover).toBeNull();
+    });
   });
 
   describe("hover", () => {

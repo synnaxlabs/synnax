@@ -161,6 +161,52 @@ describe("YAxis", () => {
     };
   };
 
+  describe("layout", () => {
+    const REGION = box.construct(0, 0, 800, 600);
+    const ctx = (canvases: render.CanvasVariant[]): lineplot.YAxisLayoutContext => ({
+      grid: {},
+      plot: REGION,
+      viewport: box.DECIMAL,
+      container: REGION,
+      hold: false,
+      breaksHidden: false,
+      openBreaks: [],
+      region: REGION,
+      canvases,
+      pointer: null,
+      coordinates: across({ lower: 0, upper: 50 }),
+    });
+
+    it("should lay out ticks only in a frame of the lower canvas", () => {
+      const m = mount();
+      expect(m.axis.layout(ctx(["lower2d"])).axis?.ticks).not.toHaveLength(0);
+      expect(m.axis.layout(ctx(["gl"])).axis).toBeNull();
+    });
+
+    it("should lay out its lines only in a frame of the GL canvas", () => {
+      const m = mount();
+      expect(m.axis.layout(ctx(["gl"])).children).toHaveLength(2);
+      expect(m.axis.layout(ctx(["upper2d"])).children).toHaveLength(0);
+    });
+
+    it("should store the size of its ticks only after it draws", () => {
+      const m = mount();
+      m.axis.layout(ctx(["lower2d"]));
+      expect(m.axis.state.size).toBe(0);
+      canvasTest.frame(m.axis, ctx(["lower2d"]));
+      expect(m.axis.state.size).toBeGreaterThan(0);
+    });
+
+    it("should lay out each y axis on its x axis, and only the lines that draw", () => {
+      const m = mount();
+      const { coordinates: _, ...props } = ctx(["upper2d"]);
+      const layout = m.xAxis.layout(props);
+      expect(layout.yAxes.map(({ element }) => element)).toEqual([m.axis]);
+      expect(layout.children).toHaveLength(1);
+      expect(m.xAxis.layout({ ...props, canvases: ["gl"] }).children).toHaveLength(3);
+    });
+  });
+
   describe("frame", () => {
     it("should draw a raised line over the other lines", () => {
       const RAISED = color.construct("#00ff00");

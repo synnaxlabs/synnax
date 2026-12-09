@@ -74,10 +74,10 @@ export const join = (
 };
 
 /**
- * Coordinates maps the values of an x axis to decimal positions across its home view and
- * across its viewport. Its segments sit side by side in value order and share one scale
- * per unit of value. The values between two segments map to the position where the
- * segments meet, and the first and last segments extend past their bounds.
+ * Coordinates maps the values of an x axis to decimal positions across its home view
+ * and across its viewport. Its segments sit side by side in value order and share one
+ * scale per unit of value. The values between two segments map to the position where
+ * the segments meet, and the first and last segments extend past their bounds.
  */
 export class Coordinates {
   /** The segments, in value order. */

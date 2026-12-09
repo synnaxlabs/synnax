@@ -17,7 +17,9 @@ export interface Pass {
   readonly canvas: CanvasVariant;
 }
 
-/** What a view gives each element to lay out. A view extends it with its coordinates. */
+/**
+ * What a view gives each element to lay out. A view extends it with its coordinates.
+ */
 export interface LayoutContext {
   /** The region that the view draws in, in canvas pixels. */
   region: box.Box;

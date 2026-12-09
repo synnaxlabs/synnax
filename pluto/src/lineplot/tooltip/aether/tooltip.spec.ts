@@ -104,6 +104,37 @@ const found = (key: string, y: number): line.FindResult => ({
 });
 
 describe("Tooltip", () => {
+  describe("layout", () => {
+    const CTX = {
+      hiddenAt: noBreak,
+      region: REGION,
+      canvases: ["upper2d" as const],
+      pointer: CURSOR,
+    };
+
+    it("should lay out the line nearest the pointer and set no state", () => {
+      const { component } = mount();
+      const near = found("near", 1);
+      const far = { ...found("far", 2), position: { x: 0.5, y: 0.1 } };
+      const layout = component.layout({ ...CTX, findByXDecimal: () => [near, far] });
+      expect(layout.cursor).toEqual(CURSOR);
+      expect(layout.values.map(({ key }) => key)).toEqual(["near", "far"]);
+      expect(layout.hovered?.key).toEqual("near");
+      expect(component.state.hovered).toBeNull();
+    });
+
+    it("should lay out nothing with no pointer", () => {
+      const { component } = mount();
+      const layout = component.layout({
+        ...CTX,
+        pointer: null,
+        findByXDecimal: () => [FOUND],
+      });
+      expect(layout.cursor).toBeNull();
+      expect(layout.hovered).toBeNull();
+    });
+  });
+
   it("should list a non-finite value without a dot", () => {
     const { recorder, component } = mount();
     const results = [
