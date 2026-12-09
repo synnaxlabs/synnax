@@ -30,7 +30,8 @@ read. A read that fails is tried again a minute later; a number with no PR is no
 full poll every 15 minutes catches events lost in a reconnect. Every 3 minutes it reads
 the PRs in or on their way to the merge queue, which sends no event, and each PR with no
 subscription (the account limit, the preview off, a bad number). A `watch_mode` line in
-each events file says when a PR loses its subscription and when all have one again.
+the events file of each fleet that holds the PR says when it loses its subscription and
+when all have one again.
 
 launchd keeps it running. --once polls one time and exits. `install` writes the
 launchd agent from `com.synnaxlabs.pr-watch.plist` and loads it; --dry-run prints the
