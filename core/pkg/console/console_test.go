@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -361,5 +362,96 @@ var _ = Describe("Console", func() {
 				Expect(cons.Report()["console"]).To(Equal("disabled"))
 			})
 		})
+	})
+})
+
+// faultFS is a file system whose files fail in the ways that its fields name.
+type faultFS struct {
+	fstest.MapFS
+	openFails     bool
+	statFails     bool
+	notSeekable   bool
+	readFileFails bool
+	closeFails    bool
+}
+
+func (f faultFS) Open(name string) (fs.File, error) {
+	if f.openFails {
+		return nil, fs.ErrPermission
+	}
+	file, err := f.MapFS.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	if f.statFails {
+		return statFailFile{file}, nil
+	}
+	if f.notSeekable {
+		return plainFile{file}, nil
+	}
+	if seeker, ok := file.(io.Seeker); ok && f.closeFails {
+		return closeFailFile{File: file, Seeker: seeker}, nil
+	}
+	return file, nil
+}
+
+func (f faultFS) ReadFile(name string) ([]byte, error) {
+	if f.readFileFails {
+		return nil, fs.ErrPermission
+	}
+	return f.MapFS.ReadFile(name)
+}
+
+// plainFile hides the Seek method of the file that it holds.
+type plainFile struct{ fs.File }
+
+type statFailFile struct{ fs.File }
+
+func (statFailFile) Stat() (fs.FileInfo, error) { return nil, fs.ErrPermission }
+
+type closeFailFile struct {
+	fs.File
+	io.Seeker
+}
+
+func (closeFailFile) Close() error { return fs.ErrClosed }
+
+var _ = Describe("File faults", func() {
+	get := func(fsys fs.FS, path string) *http.Response {
+		GinkgoHelper()
+		cons := MustSucceed(console.New(console.Config{FS: fsys, Insecure: new(false)}))
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		return serve(cons, req)
+	}
+
+	It("Should answer 404 when a file does not open", func() {
+		res := get(faultFS{MapFS: testFS, openFails: true}, "/favicon.svg")
+		Expect(res.StatusCode).To(Equal(http.StatusNotFound))
+	})
+
+	It("Should answer 500 when a file does not stat", func() {
+		res := get(faultFS{MapFS: testFS, statFails: true}, "/favicon.svg")
+		Expect(res.StatusCode).To(Equal(http.StatusInternalServerError))
+	})
+
+	It("Should answer 500 when a file does not seek", func() {
+		res := get(faultFS{MapFS: testFS, notSeekable: true}, "/favicon.svg")
+		Expect(res.StatusCode).To(Equal(http.StatusInternalServerError))
+	})
+
+	It("Should send a file that does not close", func() {
+		res := get(faultFS{MapFS: testFS, closeFails: true}, "/favicon.svg")
+		Expect(res.StatusCode).To(Equal(http.StatusOK))
+	})
+
+	It("Should send a file as is when it does not gzip", func() {
+		res := get(
+			faultFS{MapFS: testFS, readFileFails: true},
+			"/assets/vendor-abc123.js",
+		)
+		Expect(res.StatusCode).To(Equal(http.StatusOK))
+		Expect(res.Header.Get("Content-Encoding")).To(BeEmpty())
+		Expect(string(MustSucceed(io.ReadAll(res.Body)))).To(Equal(vendorScript))
 	})
 })

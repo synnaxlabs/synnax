@@ -125,6 +125,13 @@ var _ = Describe("Update", func() {
 		return serve(app, req)
 	}
 
+	It("Should finish a manifest request when the client is gone", func() {
+		w := &failingWriter{header: http.Header{}}
+		req := httptest.NewRequest(http.MethodGet, "/console/update/latest.json", nil)
+		open(updateFS, false).ServeHTTP(w, req)
+		Expect(w.status).To(Equal(http.StatusOK))
+	})
+
 	getManifestJSON := func(app http.Handler, host, forwardedProto string) []byte {
 		GinkgoHelper()
 		req := httptest.NewRequest(http.MethodGet, "/console/update/latest.json", nil)
@@ -357,3 +364,15 @@ var _ = Describe("Update", func() {
 		),
 	)
 })
+
+// failingWriter is a response writer whose client has gone away.
+type failingWriter struct {
+	header http.Header
+	status int
+}
+
+func (w *failingWriter) Header() http.Header { return w.header }
+
+func (w *failingWriter) WriteHeader(status int) { w.status = status }
+
+func (*failingWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
