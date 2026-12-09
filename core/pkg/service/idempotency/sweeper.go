@@ -115,20 +115,20 @@ func (s *Sweeper) sweep(ctx context.Context) error {
 	})
 }
 
-// Run sweeps every 24th of the TTL, and at least every second, until ctx ends, then
-// returns nil. It logs the error of a
-// failed sweep and keeps running.
+// Run sweeps when it starts, then every 24th of the TTL, and at least every second,
+// until ctx ends, then returns nil. It logs the error of a failed sweep and keeps
+// running.
 func (s *Sweeper) Run(ctx context.Context) error {
 	ticks, stop := s.cfg.NewTicker(s.interval())
 	defer stop()
 	for {
+		if err := s.sweep(ctx); err != nil && ctx.Err() == nil {
+			s.cfg.L.Error("idempotency sweep failed", zap.Error(err))
+		}
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-ticks:
-		}
-		if err := s.sweep(ctx); err != nil && ctx.Err() == nil {
-			s.cfg.L.Error("idempotency sweep failed", zap.Error(err))
 		}
 	}
 }

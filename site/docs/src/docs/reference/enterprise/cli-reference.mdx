@@ -247,7 +247,7 @@ Ends a login session after this long with no request from its client.
 How long the Core keeps the record of a create that carried an idempotency key. A retry
 of that create with the same key in this time returns what the first call made, and
 creates nothing. The Driver uses this when it enrolls, so keep it at least as long as a
-Driver can stay offline. It must be positive.
+Driver can stay offline. A value of 0 uses the default.
 
 </Field.Item>
 
@@ -482,6 +482,7 @@ password = "seldon"
 license-file = "/usr/local/synnax/synnax.lic"
 debug = false
 session-idle-timeout = "168h"
+idempotency-ttl = "336h"
 slow-consumer-timeout = "2.5s"
 no-driver = false
 disable-integrations = []

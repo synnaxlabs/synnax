@@ -208,10 +208,10 @@ func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
 		}
 		durations[flag] = d
 	}
-	if durations[FlagIdempotencyTTL] <= 0 {
+	if durations[FlagIdempotencyTTL] < 0 {
 		return CoreConfig{}, errors.Wrapf(
 			validate.ErrValidation,
-			"--%s must be positive",
+			"--%s must not be negative",
 			FlagIdempotencyTTL,
 		)
 	}

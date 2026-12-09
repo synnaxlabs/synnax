@@ -201,6 +201,33 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		})
 	})
 
+	Describe("Idempotency TTL", func() {
+		It("Should fill the default when the flag is unset", func() {
+			viper.Set(start.FlagInsecure, true)
+			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			Expect(cfg.Validate()).
+				ToNot(MatchError(ContainSubstring("idempotency_ttl")))
+		})
+
+		It("Should read a TTL as text", func() {
+			viper.Set(start.FlagInsecure, true)
+			viper.Set(start.FlagIdempotencyTTL, "2h")
+			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			Expect(cfg.Validate()).
+				ToNot(MatchError(ContainSubstring("idempotency_ttl")))
+		})
+
+		It("Should reject a negative TTL", func() {
+			viper.Set(start.FlagInsecure, true)
+			viper.Set(start.FlagIdempotencyTTL, -time.Second)
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{})).Error().
+				To(And(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(start.FlagIdempotencyTTL)),
+				))
+		})
+	})
+
 	Describe("Stream part size", func() {
 		It("Should fill the default when the flag is unset", func() {
 			viper.Set(start.FlagInsecure, true)
