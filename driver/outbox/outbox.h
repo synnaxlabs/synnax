@@ -53,6 +53,9 @@ constexpr std::uint16_t COMPACTED_FLAG = 0x0001;
 inline const x::errors::Error BASE_ERROR = x::errors::Error("outbox", "");
 /// @brief the outbox has no room for a call.
 inline const x::errors::Error FULL = BASE_ERROR.sub("full");
+/// @brief the outbox has no room for a call because it holds max_unwritten_bytes of
+/// calls that it has not written to the disk.
+inline const x::errors::Error BEHIND = FULL.sub("behind");
 /// @brief a call in a segment file passes its checksum but does not decode.
 inline const x::errors::Error CORRUPT = BASE_ERROR.sub("corrupt");
 /// @brief a segment file has a call kind this Driver cannot send.
@@ -378,10 +381,10 @@ public:
     /// A full segment takes the set when the sync thread has not opened the next.
     /// @param req the set, with its time stamped by the caller.
     /// @param done called once the Core answers the set.
-    /// @returns FULL when the outbox holds max_bytes, max_calls, or
-    /// max_unwritten_bytes, and counts the set in refused(). journal::TOO_LARGE when
-    /// the encoded set is larger than max_payload. The error of a failed segment open,
-    /// and then the outbox does not hold the set.
+    /// @returns FULL when the outbox holds max_bytes or max_calls, and BEHIND when it
+    /// holds max_unwritten_bytes. Both count the set in refused(). journal::TOO_LARGE
+    /// when the encoded set is larger than max_payload. The error of a failed segment
+    /// open, and then the outbox does not hold the set.
     x::errors::Error
     set_status(const ::grpc::status::SetByKeyOrNameRequest &req, SetStatusDone done);
 

@@ -1946,7 +1946,7 @@ TEST_F(OutboxTest, RefusesWhenWritesFallBehind) {
     x::errors::Error err;
     for (int i = 0; i < 100 && !err; i++)
         err = outbox->set_status(set_of(std::to_string(i)), nullptr);
-    ASSERT_OCCURRED_AS(err, FULL);
+    ASSERT_OCCURRED_AS(err, BEHIND);
     EXPECT_NE(err.data().find("not written to the disk"), std::string::npos);
     ASSERT_EQ(outbox->refused(), 1);
     {

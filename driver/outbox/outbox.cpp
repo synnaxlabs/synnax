@@ -472,7 +472,7 @@ x::errors::Error Outbox::push(pb::Call request, Call call) {
             }
             if (unwritten_full && !bytes_full)
                 return x::errors::Error(
-                    FULL,
+                    BEHIND,
                     "The Driver holds " + std::to_string(this->unwritten_bytes) +
                         " bytes of changes that it has not written to the disk. "
                         "Check the disk of the Driver."
