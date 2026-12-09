@@ -13,11 +13,16 @@
 #include <string>
 #include <vector>
 
-#include "client/cpp/arc/proto.gen.h"
+#include "client/cpp/arc/json.gen.h"
 #include "client/cpp/arc/types.gen.h"
+#include "client/cpp/status/json.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/filter/field.h"
+#include "x/cpp/filter/json.gen.h"
 
+#include "arc/cpp/graph/json.gen.h"
+#include "arc/cpp/program/json.gen.h"
+#include "arc/cpp/text/json.gen.h"
 #include "core/pkg/api/arc/pb/arc.pb.h"
 #include "core/pkg/transport/grpc/arc/arc.pb.h"
 
