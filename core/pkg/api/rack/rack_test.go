@@ -18,7 +18,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
@@ -133,19 +132,18 @@ var _ = Describe("Create", func() {
 		}
 
 		It("Should return the same rack for a retry", func(ctx SpecContext) {
-			first := MustSucceed(send(ctx, "New"))
-			second := MustSucceed(send(ctx, "New"))
+			name := "New-" + key
+			first := MustSucceed(send(ctx, name))
+			second := MustSucceed(send(ctx, name))
 			Expect(second.Racks).To(HaveLen(1))
 			Expect(second.Racks[0].Key).To(Equal(first.Racks[0].Key))
 			Expect(second.Racks[0].Status).ToNot(BeNil())
 			var racks []rack.Rack
 			Expect(svc.Rack.NewRetrieve().
-				Where(rack.MatchNames("New")).
+				Where(rack.MatchNames(name)).
 				Entries(&racks).
 				Exec(ctx, db)).To(Succeed())
-			Expect(lo.Filter(racks, func(r rack.Rack, _ int) bool {
-				return r.Key == first.Racks[0].Key
-			})).To(HaveLen(1))
+			Expect(racks).To(HaveLen(1))
 		})
 
 		It("Should send no broadcast for a retry", func(ctx SpecContext) {

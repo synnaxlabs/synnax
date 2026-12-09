@@ -127,8 +127,7 @@ var _ bind.Returns = CreateResponse{}
 func (CreateResponse) Returned() []resource.ID { return nil }
 
 // Replay rotates the secret of the API key of a create that carried an idempotency
-// key, and returns the new token. The first token never reached the client, so no
-// holder of it breaks.
+// key, ends the sessions of the old secret, and returns the new token.
 func (s *Service) Replay() bind.Replay[CreateResponse, apikey.Key] {
 	return bind.Replay[CreateResponse, apikey.Key]{
 		Index: s.apiKey.Idempotency(),
@@ -140,8 +139,14 @@ func (s *Service) Replay() bind.Replay[CreateResponse, apikey.Key] {
 			tx gorp.Tx,
 			keys []apikey.Key,
 		) (CreateResponse, error) {
+			if err := s.auth.Accepts(auth.MethodAPIKey); err != nil {
+				return CreateResponse{}, err
+			}
 			k, token, err := s.apiKey.NewWriter(tx).Rotate(ctx, keys[0])
 			if err != nil {
+				return CreateResponse{}, err
+			}
+			if err = s.auth.NewWriter(tx).RevokeCredential(ctx, k.Key); err != nil {
 				return CreateResponse{}, err
 			}
 			return CreateResponse{Token: token, Key: apiKey(k)}, nil

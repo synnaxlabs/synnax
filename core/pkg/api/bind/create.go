@@ -40,7 +40,7 @@ type Replay[RS freighter.Payload, K gorp.Key] struct {
 	// Retrieve returns the response of a create that made keys, read through tx. It
 	// returns query.ErrNotFound when a record is gone. A write it makes, such as a new
 	// secret for a record whose secret the Core does not keep, finishes the create, so
-	// it needs the access of a create, not of an update.
+	// it needs the access of a create, not of an update or a delete.
 	Retrieve func(ctx context.Context, tx gorp.Tx, keys []K) (RS, error)
 }
 
@@ -48,9 +48,10 @@ type Replay[RS freighter.Payload, K gorp.Key] struct {
 // idempotency key. A request with no key runs create as Write runs it. A request with a
 // key runs create once, and records what it made in replay.Index, in the same
 // transaction. A later request from the same subject with the same key and request
-// replays the create: it returns the records that replay.Retrieve reads, writes
-// nothing, and needs create and retrieve on each record that the response returns. The
-// response must implement Returns. A request with the same key and another request
+// replays the create: it returns what replay.Retrieve reads, and needs create and
+// retrieve on each record that the response returns. Each write that replay.Retrieve
+// makes needs what the same write would need in a create. The response must implement
+// Returns. A request with the same key and another request
 // returns idempotency.ErrMismatch, and one whose key is still running returns
 // idempotency.ErrInProgress.
 func Create[RQ freighter.Payload, RS interface {
@@ -142,9 +143,7 @@ func (s *Service) checkReplay(
 ) error {
 	changes := gorp.ChangesOf(tx)
 	for i := range changes {
-		if changes[i].Kind == gorp.ChangeUpdate {
-			changes[i].Kind = gorp.ChangeCreate
-		}
+		changes[i].Kind = gorp.ChangeCreate
 	}
 	if err := s.checkChanges(
 		ctx,

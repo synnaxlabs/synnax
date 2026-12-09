@@ -118,6 +118,19 @@ var _ = Describe("Disabled API key method", func() {
 			apiapikey.CreateRequest{Name: "ci"},
 		)).Error().To(MatchError(validate.ErrValidation))
 	})
+
+	It("Should refuse to replay an API key create", func(ctx SpecContext) {
+		other := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(other.Run)
+		disabled := newService(MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
+			DB: other,
+			Authenticators: map[auth.Method]auth.Authenticator{
+				auth.MethodPassword: passwordSvc,
+			},
+		})))
+		Expect(disabled.Replay().Retrieve(ctx, nil, []apikey.Key{uuid.New()})).
+			Error().To(MatchError(validate.ErrValidation))
+	})
 })
 
 var _ = Describe("API keys", func() {
@@ -167,8 +180,11 @@ var _ = Describe("API keys", func() {
 			) {
 				req := apiapikey.CreateRequest{Subject: rackID, Name: "driver"}
 				first := MustSucceed(send(ctx, rootToken, req))
+				oldSession := logIn(ctx, keyProof(first.Token))
 				second := MustSucceed(send(ctx, rootToken, req))
 				Expect(second.Key).To(Equal(first.Key))
+				Expect(authSvc.Authenticate(ctx, oldSession)).Error().
+					To(MatchError(auth.ErrInvalidToken))
 				Expect(second.Token).ToNot(Equal(first.Token))
 				Expect(authSvc.LogIn(ctx, keyProof(first.Token))).
 					Error().To(MatchError(auth.ErrInvalidCredentials))
@@ -189,8 +205,11 @@ var _ = Describe("API keys", func() {
 			) {
 				req := apiapikey.CreateRequest{Name: "ci"}
 				first := MustSucceed(send(ctx, bobToken, req))
+				oldSession := logIn(ctx, keyProof(first.Token))
 				second := MustSucceed(send(ctx, bobToken, req))
 				Expect(second.Key.Key).To(Equal(first.Key.Key))
+				Expect(authSvc.Authenticate(ctx, oldSession)).Error().
+					To(MatchError(auth.ErrInvalidToken))
 			})
 
 			It("Should return a not found error for a deleted key", func(
