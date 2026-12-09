@@ -34,6 +34,7 @@ cpp: &cpp
   - .clang-tidy
   - .github/actions/setup-uv/**
   - .github/scripts/apt_install.sh
+  - .github/scripts/apt_lock_timeout.sh
   - .github/workflows/test.cpp.yaml
   - BUILD.bazel
   - scripts/check_clang_format.sh
@@ -44,6 +45,7 @@ cpp: &cpp
 
 go: &go
   - .github/scripts/go_mod_download.sh
+  - .github/scripts/go_shard_suites.sh
   - .github/scripts/pin_mtimes.py
   - .github/workflows/test.go.yaml
   - .golangci.yaml
@@ -59,6 +61,7 @@ py: &py
 ts: &ts
   - .github/actions/setup-browsers/**
   - .github/actions/setup-pnpm/**
+  - .github/scripts/apt_lock_timeout.sh
   - .github/workflows/test.ts.yaml
   - configs/**
   - knip.json
@@ -231,6 +234,7 @@ console: &console
 desktop_shell:
   - *console
   - .github/scripts/apt_install.sh
+  - .github/scripts/apt_lock_timeout.sh
 
 site_common: &site_common
   - *lyra
@@ -405,6 +409,7 @@ driver: &driver
 # Every path that changes a C++ CodeQL analysis.
 codeql_cpp:
   - *driver
+  - .github/codeql/c-cpp.yaml
   - .github/workflows/codeql.yaml
 
 # Every path that changes a Go CodeQL analysis.
@@ -553,6 +558,7 @@ integration:
   - *py
   - *x_py
   - .github/scripts/apt_install.sh
+  - .github/scripts/apt_lock_timeout.sh
   - .github/scripts/check_artifact_cache.sh
   - .github/workflows/build.synnax.yaml
   - .github/workflows/test.integration.worker.yaml

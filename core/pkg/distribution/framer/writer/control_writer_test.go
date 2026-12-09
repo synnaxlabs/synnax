@@ -502,6 +502,58 @@ var _ = Describe("Writer control moved from Cesium", func() {
 				)
 
 				It(
+					"Should commit the samples of a writer that another writer's commit "+
+						"stored, after control returns to it",
+					func(ctx SpecContext) {
+						key := GenerateChannelKey()
+						Expect(db.CreateChannel(ctx, cesium.Channel{
+							Key:      key,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						})).To(Succeed())
+						open := func(
+							start telem.TimeStamp,
+							auth control.Authority,
+						) *storageWriter {
+							GinkgoHelper()
+							return MustSucceed(db.OpenWriter(ctx, storageConfig{
+								ControlSubject: testSubject,
+								Channels:       []cesium.ChannelKey{key},
+								Start:          start,
+								Authorities:    []control.Authority{auth},
+							}))
+						}
+						stamp := func(s telem.TimeStamp) cesium.Frame {
+							return telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(s))
+						}
+						w1 := open(10*telem.SecondTS, 100)
+						MustSucceed(w1.Write(ctx, stamp(10)))
+						w2 := open(20*telem.SecondTS, 200)
+						MustSucceed(w2.Write(ctx, stamp(20)))
+						Expect(
+							MustSucceed(w2.Commit(ctx)),
+						).To(Equal(20*telem.SecondTS + 1))
+						Expect(w2.SetAuthority(storageConfig{
+							Authorities: []control.Authority{50},
+						})).To(Succeed())
+						Expect(
+							MustSucceed(w1.Commit(ctx)),
+						).To(Equal(10*telem.SecondTS + 1))
+						Expect(w1.Close()).To(Succeed())
+						Expect(w2.Close()).To(Succeed())
+						fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key))
+						var stamps []telem.TimeStamp
+						for _, s := range fr.Get(key).Series {
+							stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
+						}
+						Expect(stamps).To(Equal([]telem.TimeStamp{
+							10 * telem.SecondTS,
+							20 * telem.SecondTS,
+						}))
+					},
+				)
+
+				It(
 					"Should write below its start in a claim that another writer has written",
 					func(ctx SpecContext) {
 						key := GenerateChannelKey()

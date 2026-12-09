@@ -29,6 +29,7 @@ import { createHTTPDevice } from "@/feature/http/testutil";
 import { ICD } from "@/platform/icd";
 import { createICDReaderClient, pickMessageFormat } from "@/platform/icd/testutil";
 import {
+  clickListButton,
   deployAndAwaitTask,
   expectRedeployTooltip,
   findDetailsButton,
@@ -143,7 +144,7 @@ const deployEndpoint = async (
 };
 
 const addEndpoint = async (): Promise<void> => {
-  fireEvent.click(await findListButton("Add endpoint"));
+  await clickListButton("Add endpoint");
   await screen.findByText("Request");
 };
 

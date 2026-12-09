@@ -18,6 +18,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	claims "github.com/synnaxlabs/cesium/internal/claim"
+	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -27,7 +28,7 @@ import (
 
 var (
 	// errConflict is the error of a writer open or a commit that reaches stored data.
-	errConflict = errors.Wrap(validate.ErrValidation, "write conflict")
+	errConflict = errors.Wrap(domain.ErrWriteConflict, "write conflict")
 	// ErrExhausted is returned by NewAlignment when every stored alignment number is
 	// given out.
 	ErrExhausted = errors.New("alignment numbers are exhausted")
@@ -143,8 +144,6 @@ type Writer struct {
 	// stretch is the alignment number of the writer's last commit, or zero before its
 	// first.
 	stretch uint32
-	// kept is the stretch that the Close of w keeps for its clock, or a zero Stretch.
-	kept Stretch
 }
 
 // call queues r for the owner and waits for its error.
@@ -561,19 +560,42 @@ func (*refusedRequest) fail(error) {}
 
 func (r *refusedRequest) run(s *State) {
 	s.endDeletes(r.records, r.err)
+	reserve := false
+	var e log.Entry
 	for _, rec := range r.records {
-		if _, ok := rec.(*log.Reserve); ok {
-			s.core.reserved = s.core.limits
-			s.blocks = s.refusedBlocks
-			s.failParked(r.err)
-			return
+		switch rec := rec.(type) {
+		case *log.Reserve:
+			reserve = true
+		case *log.Seal:
+			seg := s.core.segments[rec.Segment]
+			switch {
+			case seg == nil:
+			case seg.unused() && !seg.sealRetried:
+				seg.sealRetried = true
+				seal := *rec
+				e.AddDeleteSeal(&seal)
+			default:
+				seg.sealDue = true
+			}
 		}
+	}
+	if e.Len() > 0 {
+		s.cfg.Append(&e)
+	}
+	if reserve {
+		s.core.reserved = s.core.limits
+		s.blocks = s.refusedBlocks
+		s.failParked(r.err)
 	}
 }
 
 // Refused queues the refusal of an entry of records by the log, with the error err that
 // refused it. A refused Reserve fails every request that waits for its values, and a
-// refused delete ends, with err. Refused returns at once.
+// refused delete ends, with err. The first refused Seal of a segment that no writer
+// holds and no pointer uses goes back to the log at once, in an entry that may use the
+// delete reserve, since it frees a file. The state logs any other refused Seal again
+// with the delete that empties its segment, or else in the first entry of the next log.
+// Refused returns at once.
 func (s *State) Refused(records []log.Record, err error) error {
 	return s.enqueue(&refusedRequest{records: records, err: err})
 }
@@ -919,11 +941,12 @@ func sortSeals(seals []log.Seal) {
 
 type switchRequest struct{ generation uint64 }
 
-// run takes the durable snapshot that the head of the new log holds. It then seals
-// each unheld open segment that is at a bound, then, while the durable pointers of the
-// rest pass the OpenPointers of s, the ones with the most pointers. It appends the
-// Seals and hands the snapshot over. An unheld open segment that no durable Create made
-// has no durable byte, so it leaves the state for the database to unlink.
+// run takes the durable snapshot that the head of the new log holds. It then seals each
+// unheld open segment that is at a bound, then, while the durable pointers of the rest
+// pass the OpenPointers of s, the ones with the most pointers. It appends the Seals
+// with each Seal that the log refused, and hands the snapshot over. An unheld open
+// segment that no durable Create made has no durable byte, so it leaves the state for
+// the database to unlink.
 func (r *switchRequest) run(s *State) {
 	snap := s.core.snapshot()
 	var (
@@ -934,6 +957,13 @@ func (r *switchRequest) run(s *State) {
 	now := s.cfg.Now()
 	for _, seg := range s.core.segments {
 		switch {
+		case seg.sealDue:
+			seg.sealDue = false
+			seals = append(seals, log.Seal{
+				Segment: seg.vis.ID,
+				Length:  seg.vis.Length,
+				TailCRC: seg.vis.TailCRC,
+			})
 		case seg.holder != nil || seg.vis.Sealed:
 		case !seg.dur.created:
 			s.discard(seg)
@@ -1009,13 +1039,16 @@ func (s *State) discard(seg *segEntry) {
 // takes the durable snapshot there, so it covers exactly the entries before the switch,
 // and hands it to the OnHead hook. It seals the open segments that no writer holds and
 // that are at a bound, or past the OpenPointers of s, and appends their Seals to the
-// new log. Every other open segment stays open for a later writer to take over. Switch
-// returns at once.
+// new log with each Seal that the log refused. Every other open segment stays open for
+// a later writer to take over. Switch returns at once.
 func (s *State) Switch(generation uint64) error {
 	return s.enqueue(&switchRequest{generation: generation})
 }
 
-type closeRequest struct{ w *Writer }
+type closeRequest struct {
+	w    *Writer
+	kept Stretch
+}
 
 func (r *closeRequest) fail(err error) { r.w.done <- err }
 
@@ -1027,8 +1060,9 @@ func (r *closeRequest) run(s *State) {
 	for _, seg := range r.w.held {
 		seg.holder = nil
 	}
-	if r.w.kept.Number != 0 {
-		s.core.stretches[r.w.cfg.Clock] = r.w.kept
+	if o, ok := s.core.stretches[r.w.cfg.Clock]; r.kept.Number != 0 &&
+		(!ok || r.kept.Last > o.Last) {
+		s.core.stretches[r.w.cfg.Clock] = r.kept
 	}
 	clear(r.w.held)
 	clear(r.w.claims)
@@ -1063,14 +1097,46 @@ func (r *continueRequest) fail(err error) { r.w.done <- err }
 
 func (r *continueRequest) run(s *State) {
 	r.stretch = s.core.stretches[r.w.cfg.Clock]
-	r.continues = r.stretch.continues(r.first)
 	delete(s.core.stretches, r.w.cfg.Clock)
+	gap := r.stretch.Last + 1
+	r.continues = r.stretch.continues(r.first) && s.free(r.w, gap, r.first-1)
+	if r.continues {
+		for _, c := range r.w.claims {
+			c.start = min(c.start, gap)
+		}
+	}
 	r.w.done <- nil
 }
 
+// free returns true when no stored pointer of a key of w, and no claim of another
+// writer or of a delete on it, reaches [first, last].
+func (s *State) free(w *Writer, first, last telem.TimeStamp) bool {
+	if first > last {
+		return true
+	}
+	for key := range w.claims {
+		ch := s.core.channels[key]
+		if ch == nil {
+			continue
+		}
+		if _, ok := ch.overlaps(first, last, false); ok {
+			return false
+		}
+		for _, o := range ch.claims {
+			if o.w != w && o.reaches(first, last) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // Continue returns the stretch that the clock of w kept, or a zero Stretch, and true
-// when a session whose first stamp is first goes on with it. The clock then keeps no
-// stretch until a Keep, so only the session right after a clean one goes on.
+// when a session whose first stamp is first goes on with it: first comes within 3 steps
+// after its last stamp, and no stored pointer of a key of w, and no claim of another
+// writer or of a delete, lies between them. The claims of w then start right after that
+// last stamp. The clock keeps no stretch until the next CloseKeeping, so only the
+// session right after a clean one goes on.
 func (w *Writer) Continue(first telem.TimeStamp) (Stretch, bool, error) {
 	r := &continueRequest{w: w, first: first}
 	if err := w.call(r); err != nil {
@@ -1078,22 +1144,6 @@ func (w *Writer) Continue(first telem.TimeStamp) (Stretch, bool, error) {
 	}
 	return r.stretch, r.continues, nil
 }
-
-type keepRequest struct {
-	w       *Writer
-	stretch Stretch
-}
-
-func (r *keepRequest) fail(err error) { r.w.done <- err }
-
-func (r *keepRequest) run(*State) {
-	r.w.kept = r.stretch
-	r.w.done <- nil
-}
-
-// Keep makes the Close of w keep s as the stretch of its clock, for a later session to
-// go on with. Call it only when every alignment of s that w gave out is committed.
-func (w *Writer) Keep(s Stretch) error { return w.call(&keepRequest{w: w, stretch: s}) }
 
 type handOnRequest struct {
 	w      *Writer
@@ -1167,6 +1217,14 @@ func (w *Writer) HandOn(
 // Close releases the claims of w and the open segments it holds, which a later writer
 // may take over. Call it once the last entry of w is durable.
 func (w *Writer) Close() error { return w.call(&closeRequest{w: w}) }
+
+// CloseKeeping closes w as Close does, and keeps s as the stretch of its clock for a
+// later session to go on with, unless s has no number or the clock keeps a stretch
+// whose last stamp is not before that of s. Call it only when every alignment of s that
+// w gave out is committed.
+func (w *Writer) CloseKeeping(s Stretch) error {
+	return w.call(&closeRequest{w: w, kept: s})
+}
 
 type claimedRequest struct {
 	snap    *Snapshot

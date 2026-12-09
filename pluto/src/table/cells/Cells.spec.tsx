@@ -45,7 +45,7 @@ const renderValue = (config: Partial<table.ValueCellConfig>): void => {
     registry: { [CapturingValue.TYPE]: CapturingValue },
   });
   render(
-    <Aether.Provider worker={mainSide}>
+    <Aether.Provider worker={mainSide} strictWriters>
       <table>
         <tbody>
           <tr>
@@ -78,7 +78,7 @@ class OldSampleFactory implements telem.Factory {
   create(spec: telem.Spec): telem.Telem | null {
     if (spec.type !== STREAM_VALUE_TYPE) return null;
     const source = telemTest.source<number>(1);
-    source.time = TimeStamp.now().sub(TimeSpan.minutes(1));
+    source.end = TimeStamp.now().sub(TimeSpan.minutes(1));
     this.sources.push(source);
     return source;
   }

@@ -1,0 +1,135 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package cesium_test
+
+import (
+	"context"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Check: the kept stretch of a clock", func() {
+	const index, data cesium.ChannelKey = 1, 2
+	keys := []cesium.ChannelKey{index, data}
+	var db *cesium.DB
+	BeforeEach(func(ctx SpecContext) {
+		db = MustOpen(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(xfs.NewMem()),
+			cesium.WithPointerLog(),
+		))
+		DeferCleanup(StartRun(db.Run))
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: data, Index: index, DataType: telem.Int64T},
+		)).To(Succeed())
+	})
+	// sessionFrom writes a sample of each key at each of the seconds in one writer that
+	// starts at second start, then commits and closes.
+	sessionFrom := func(ctx context.Context, start int, seconds ...int) {
+		GinkgoHelper()
+		stamps := make([]telem.TimeStamp, len(seconds))
+		values := make([]int64, len(seconds))
+		for i, s := range seconds {
+			stamps[i], values[i] = telem.TimeStamp(s)*telem.SecondTS, int64(s)
+		}
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    index,
+			Start:    telem.TimeStamp(start) * telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeries(stamps),
+			telem.NewSeries(values),
+		}), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
+	}
+	// session writes as sessionFrom does, in a writer that starts at the first second.
+	session := func(ctx context.Context, seconds ...int) {
+		GinkgoHelper()
+		sessionFrom(ctx, seconds[0], seconds...)
+	}
+	// alignments returns the alignment of the stamp at each second.
+	alignments := func(ctx context.Context) map[int]telem.Alignment {
+		GinkgoHelper()
+		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, index))
+		of := make(map[int]telem.Alignment)
+		for _, s := range fr.Get(index).Series {
+			for i, stamp := range s.Unmarshal[telem.TimeStamp]() {
+				of[int(stamp/telem.SecondTS)] = s.Alignment.AddSamples(uint32(i))
+			}
+		}
+		return of
+	}
+
+	DescribeTable("Should take a new number for a session more than 3 steps of the "+
+		"clock after a session of one stamp that a gap broke off", func(
+		ctx SpecContext,
+		broken, after int,
+	) {
+		session(ctx, 10, 11, 12)
+		session(ctx, broken)
+		session(ctx, after)
+		of := alignments(ctx)
+		Expect(of[broken].SampleIndex()).To(BeZero())
+		Expect(of[broken].DomainIndex()).ToNot(Equal(of[12].DomainIndex()))
+		Expect(of[after].SampleIndex()).To(BeZero())
+		Expect(of[after].DomainIndex()).ToNot(Equal(of[broken].DomainIndex()))
+	},
+		Entry("88 steps, then 200 steps", 100, 300),
+		Entry("8 steps, then 20 steps", 20, 40),
+	)
+
+	DescribeTable("Should report the first commit of a session that goes on with the "+
+		"kept stretch from the stamp after the last stamp of the stretch", func(
+		ctx SpecContext,
+		first int,
+	) {
+		session(ctx, 100, 101)
+		session(ctx, 10, 11, 12)
+		var changes []cesium.HistoryChange
+		DeferCleanup(db.OnHistoryChange(
+			func(_ context.Context, c cesium.HistoryChange) {
+				changes = append(changes, c)
+			},
+		))
+		session(ctx, first, first+1)
+		of := alignments(ctx)
+		Expect(of[first]).To(Equal(of[12].AddSamples(1)))
+		tr := (12*telem.SecondTS + 1).Range(telem.TimeStamp(first+1)*telem.SecondTS + 1)
+		Expect(changes).To(ConsistOf(
+			cesium.HistoryChange{Key: index, TimeRange: tr},
+			cesium.HistoryChange{Key: data, TimeRange: tr},
+		))
+	},
+		Entry("one step after", 13),
+		Entry("3 steps after", 15),
+	)
+
+	It(
+		"Should go on with the kept stretch in a session whose writer starts in "+
+			"the gap before its first stamp",
+		func(ctx SpecContext) {
+			session(ctx, 10, 11, 12)
+			sessionFrom(ctx, 13, 14, 15)
+			of := alignments(ctx)
+			Expect(of[14]).To(Equal(of[12].AddSamples(1)))
+			Expect(of[15]).To(Equal(of[12].AddSamples(2)))
+		},
+	)
+})

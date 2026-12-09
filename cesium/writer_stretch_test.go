@@ -19,6 +19,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Writer stretches on the pointer log", func() {
@@ -94,6 +95,16 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 		}
 		return of
 	}
+	// bounded opens a writer of the keys that claims only what it commits, at start.
+	bounded := func(ctx context.Context, start telem.TimeStamp) *cesium.Writer {
+		GinkgoHelper()
+		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    idx,
+			Start:    start,
+			Bounded:  true,
+		}))
+	}
 	// expectNew expects the stamp at to start a stretch with a new number after the
 	// stretch of the stamp before.
 	expectNew := func(of map[telem.TimeStamp]telem.Alignment, before, at telem.TimeStamp) {
@@ -125,6 +136,76 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 			expectNew(alignments(ctx), second(12), second(15)+1)
 		},
 	)
+
+	It(
+		"Should take a new number for a session whose gap since the last stamp holds "+
+			"the claim of another writer",
+		func(ctx SpecContext) {
+			a := bounded(ctx, second(10))
+			write(ctx, a, second(10), second(11), second(12))
+			MustSucceed2(a.Commit(ctx, nil))
+			Expect(a.Close()).To(Succeed())
+			b, c := bounded(ctx, second(14)), bounded(ctx, second(13))
+			write(ctx, b, second(14))
+			MustSucceed2(b.Commit(ctx, nil))
+			write(ctx, c, second(13))
+			MustSucceed2(c.Commit(ctx, nil))
+			Expect(b.Close()).To(Succeed())
+			Expect(c.Close()).To(Succeed())
+			of := alignments(ctx)
+			Expect(of).To(HaveKey(second(13)))
+			expectNew(of, second(12), second(14))
+		},
+	)
+
+	It(
+		"Should go on with no stretch that a writer kept at a close after another "+
+			"writer stored later stamps",
+		func(ctx SpecContext) {
+			a := bounded(ctx, second(10))
+			write(ctx, a, second(10), second(11), second(12))
+			MustSucceed2(a.Commit(ctx, nil))
+			c := bounded(ctx, second(13))
+			write(ctx, c, second(13), second(14))
+			MustSucceed2(c.Commit(ctx, nil))
+			Expect(c.Close()).To(Succeed())
+			Expect(a.Close()).To(Succeed())
+			session(ctx, second(15))
+			of := alignments(ctx)
+			Expect(
+				of[second(15)].DomainIndex(),
+			).ToNot(Equal(of[second(12)].DomainIndex()))
+			Expect(of[second(15)]).To(Equal(of[second(14)].AddSamples(1)))
+		},
+	)
+
+	It("Should refuse a writer that starts in the gap that a session that went on "+
+		"stores", func(ctx SpecContext) {
+		session(ctx, second(10), second(11), second(12))
+		session(ctx, second(14), second(15))
+		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    idx,
+			Start:    second(13),
+			Bounded:  true,
+		})).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("inside its stored data")),
+		))
+	})
+
+	It("Should take new numbers for the first two one-stamp sessions after a break, "+
+		"and go on with the stretch of the second", func(ctx SpecContext) {
+		session(ctx, second(10), second(11), second(12))
+		for _, at := range []telem.TimeStamp{100, 110, 120, 130} {
+			session(ctx, second(at))
+		}
+		of := alignments(ctx)
+		expectNew(of, second(12), second(100))
+		expectNew(of, second(100), second(110))
+		Expect(of[second(120)]).To(Equal(of[second(110)].AddSamples(1)))
+		Expect(of[second(130)]).To(Equal(of[second(110)].AddSamples(2)))
+	})
 
 	It("Should take a new number for the first session after a restart", func(
 		ctx SpecContext,

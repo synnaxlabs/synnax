@@ -26,6 +26,7 @@ time_channel = client.channels.create(
     name="export_to_csv_time",
     data_type=sy.DataType.TIMESTAMP,
     is_index=True,
+    retrieve_if_name_exists=True,
 )
 
 # Create a data channel that will be used to store our data.
@@ -33,21 +34,26 @@ data_channel = client.channels.create(
     name="export_to_csv_data",
     data_type=sy.DataType.FLOAT32,
     index=time_channel.key,
+    retrieve_if_name_exists=True,
 )
 
 
-# We'll start our write at the current time. This timestamp should be the same as or
-# before the first timestamp we write.
-start = sy.Timestamp.now()
-
-# We'll end our write 1 minute later
-end = start + sy.TimeSpan.MINUTE
-
-# We'll write 1000 samples of data to Synnax.
+# We'll write 1000 samples of data at 10 Hz.
+RATE = 10 * sy.Rate.HZ
 SAMPLE_COUNT = 1000
 
-# Generate linearly spaced timestamps
-timestamps = np.linspace(start, end, SAMPLE_COUNT)
+# We'll start our write at the current time. A second run reuses the same channels, so
+# if an earlier run wrote data that ends after now, start one period after that data
+# instead. Writing over stored data fails.
+start = sy.Timestamp.now()
+latest = client.read_latest(time_channel.key)
+if len(latest) > 0:
+    start = max(start, sy.Timestamp(int(latest.to_numpy()[-1]) + int(RATE.period)))
+
+# Space the int64 timestamps one period apart. The end of the time range is exclusive,
+# so it is one period after the last timestamp.
+timestamps = int(start) + np.arange(SAMPLE_COUNT, dtype=np.int64) * int(RATE.period)
+end = sy.Timestamp(int(timestamps[-1]) + int(RATE.period))
 
 # Generate linearly spaced data with some noise
 data = np.linspace(0, 100, SAMPLE_COUNT) + np.random.randn(SAMPLE_COUNT) * 5

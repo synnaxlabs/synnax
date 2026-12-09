@@ -26,10 +26,6 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// entryLimit is the size of the records since the last sync at which a commit syncs, so
-// that the entry of a sync always fits in one log frame.
-const entryLimit = log.MaxFrame / 4
-
 // logWriter writes one clock and the channels it times to the segments of the pointer
 // log layout. Write appends with no sync, Commit makes the written samples visible, and
 // Sync makes the commits durable with one log entry.
@@ -51,9 +47,10 @@ type logWriter struct {
 	// number is the alignment number of the stretch, or zero before its first write,
 	// and next the index of the next sample in it.
 	number, next uint32
-	// last is the last stamp of the clock that w wrote or that the clock kept, and
-	// known is true once last is set. step is the time from the stamp before last, or
-	// zero while the clock has one known stamp.
+	// last is the last stamp of the clock that w wrote or that the clock kept. step is
+	// the time to last from the stamp before it, or zero when that time is unknown or
+	// was a break. known is true when the time from last to the next stamp may become
+	// the step.
 	last  telem.TimeStamp
 	step  telem.TimeSpan
 	known bool
@@ -83,8 +80,8 @@ type logWriter struct {
 	// it the records of an entry before it answers the Append. free holds the Commits
 	// to fill again.
 	logged, spent, free []*log.Commit
-	// pendingSeals holds each Seal that w added to an entry since the last flush that
-	// the log took, so a sync that loses the entry can log them again.
+	// pendingSeals holds each Seal of entry, so a failed segment sync that empties the
+	// entry can add them again.
 	pendingSeals []log.Seal
 }
 
@@ -443,9 +440,7 @@ func (w *logWriter) stretch(
 		if err != nil {
 			return false, err
 		}
-		if kept.Number != 0 {
-			w.last, w.step, w.known = kept.Last, kept.Step, true
-		}
+		w.follow(kept, continues)
 		if continues && uint64(kept.Next)+uint64(n) <= math.MaxUint32 {
 			w.number, w.next, w.since = kept.Number, kept.Next, kept.Last+1
 			return false, nil
@@ -454,6 +449,19 @@ func (w *logWriter) stretch(
 	var err error
 	w.number, err = w.st.NewAlignment()
 	return false, err
+}
+
+// follow takes the last stamp and step of kept, the stretch that the clock kept, when
+// it has one. A gap that the step of kept judged a break, when continues is false,
+// never becomes a step.
+func (w *logWriter) follow(kept state.Stretch, continues bool) {
+	if kept.Number == 0 {
+		return
+	}
+	w.last, w.step, w.known = kept.Last, kept.Step, true
+	if !continues && kept.Step != 0 {
+		w.step, w.known = 0, false
+	}
 }
 
 // validate checks the series of fr for the keys of w: exactly one per key, of the key's
@@ -685,7 +693,7 @@ func (w *logWriter) commit(
 		w.samples, w.lastCommit, w.since = 0, end, end
 	}
 	err := w.sealFull(ctx)
-	if err == nil && len(w.entry.Bytes()) > entryLimit {
+	if err == nil && int64(len(w.entry.Bytes())) > w.e.entryLimit {
 		err = w.sync(ctx)
 	}
 	return w.lastCommit, held, err
@@ -929,8 +937,8 @@ func (w *logWriter) dropKept() error {
 // sync syncs every segment with unsynced bytes, then logs the records since the last
 // sync and waits until they are durable. A failed segment sync, or an entry that the
 // log refuses, takes the samples that no durable record covers out of view, reports
-// their time ranges to history, and logs the Seal of each segment at its durable length
-// and each Seal of the lost entry again, in the delete reserve.
+// their time ranges to history, and logs the Seal of each segment at its durable
+// length. A full log refuses those Seals too, and the state then holds them.
 func (w *logWriter) sync(ctx context.Context) error {
 	handles := slices.Clone(w.sealed)
 	for _, lk := range w.keys {
@@ -941,6 +949,11 @@ func (w *logWriter) sync(ctx context.Context) error {
 	err := w.e.budget.Sync(handles)
 	if err != nil {
 		w.resetEntry()
+		// Each goes in as a copy, since the log hands the records of an entry to the
+		// state.
+		for _, seal := range w.pendingSeals {
+			w.entry.Add(&seal)
+		}
 		err = errors.Join(err, w.takeBack(ctx))
 	} else {
 		for _, lk := range w.keys {
@@ -968,17 +981,12 @@ func (w *logWriter) sync(ctx context.Context) error {
 
 // takeBack takes back the samples of w that no durable record covers after a lost
 // entry, reports their time ranges to history, and adds the Seals of their segments to
-// the entry, then each Seal of the lost entry again. The entry may use the delete
-// reserve, since a full log refuses a fenced Seal.
+// the entry.
 func (w *logWriter) takeBack(ctx context.Context) error {
 	seals, taken, err := w.st.TakeBack()
 	w.reportTaken(ctx, taken)
 	for i := range seals {
-		w.entry.AddDeleteSeal(&seals[i])
-	}
-	// Each goes in as a copy, since the log hands the records of an entry to the state.
-	for _, seal := range w.pendingSeals {
-		w.entry.AddDeleteSeal(&seal)
+		w.entry.Add(&seals[i])
 	}
 	w.pendingSeals = append(w.pendingSeals, seals...)
 	return err
@@ -991,17 +999,16 @@ func (w *logWriter) reportTaken(ctx context.Context, taken []state.Taken) {
 	}
 }
 
-// flush logs the records since the last sync and waits until they are durable.
+// flush logs the records since the last sync and waits until they are durable. The
+// state holds the Seals of an entry that the log refuses.
 func (w *logWriter) flush() error {
 	if w.entry.Len() == 0 {
 		return nil
 	}
 	ack := w.e.log.Append(&w.entry)
 	w.resetEntry()
+	w.pendingSeals = w.pendingSeals[:0]
 	_, err := ack.Wait()
-	if err == nil {
-		w.pendingSeals = w.pendingSeals[:0]
-	}
 	return err
 }
 
@@ -1017,15 +1024,11 @@ func (w *logWriter) close() error {
 		return nil
 	}
 	err := w.sync(context.Background())
+	var kept state.Stretch
 	if err == nil && w.samples == 0 {
-		err = w.st.Keep(state.Stretch{
-			Number: w.number,
-			Next:   w.next,
-			Last:   w.last,
-			Step:   w.step,
-		})
+		kept = state.Stretch{Number: w.number, Next: w.next, Last: w.last, Step: w.step}
 	}
-	err = errors.Join(err, w.st.Close(), w.closeFiles())
+	err = errors.Join(err, w.st.CloseKeeping(kept), w.closeFiles())
 	// A Delete of a key that w claims waits for this close.
 	w.e.askDelete()
 	return err
