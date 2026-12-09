@@ -787,12 +787,11 @@ struct WriteNode final : public node::Node {
             std::ignore = spin.call({}, results);
         }
         if (this->runs++ >= this->writes) return x::errors::NIL;
-        this->state.write_series(
+        return this->state.write_series(
             1,
             x::mem::make_local_shared<x::telem::Series>(1.0),
             x::mem::make_local_shared<x::telem::Series>(ctx.cycle.now)
         );
-        return x::errors::NIL;
     }
 
     void reset(node::Context &) override {}

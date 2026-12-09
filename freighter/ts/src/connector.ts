@@ -122,8 +122,8 @@ const loadUndici = async (ca?: string) => {
     requestTls: tls,
     // Undici's WebSocket over HTTP/2 is experimental.
     allowH2: false,
-    // A proxy forwards a plain HTTP request without a tunnel, and many proxies do
-    // not forward a WebSocket upgrade.
+    // A proxy forwards a plain HTTP request without a tunnel, and many proxies do not
+    // forward a WebSocket upgrade.
     proxyTunnel: true,
   });
   return { fetch, WebSocket, dispatcher };

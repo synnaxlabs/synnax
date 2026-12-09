@@ -223,6 +223,10 @@ func {{.Name}}{{$.Type.Name}}(input telem.Series, prevCount int64, {{if eq .Name
 }
 {{end}}`
 
+// When both series have equal lengths, a binary template takes a fast path with none of
+// the per-iteration branches of the broadcast loop, so the compiler can keep the inner
+// loop tight. A comparison stores its result once, which compiles to a branchless
+// conditional set.
 const funcTemplate = `{{range $.Operations}}{{if .IsComp}}
 func {{.Name}}{{$.Type.Name}}(lhs, rhs telem.Series, output *telem.Series) {
 	lhsLen := lhs.Len()
@@ -237,9 +241,6 @@ func {{.Name}}{{$.Type.Name}}(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](rhs.Data)
 	outData := output.Data
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
-	// The single-store result pattern compiles to a branchless conditional-set.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			var v uint8
@@ -291,8 +292,6 @@ func {{.Name}}{{$.Type.Name}}(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](rhs.Data)
 	outData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = lhsData[i] {{.Op}} rhsData[i]
@@ -340,7 +339,6 @@ func {{.Name}}{{$.Type.Name}}(series telem.Series, scalar {{$.Type.GoType}}, out
 {{end}}`
 
 // Template for scalar comparison operations (series op scalar -> uint8)
-// The single-store result pattern compiles to a branchless conditional-set.
 const scalarCompFuncTemplate = `{{range $.Operations}}
 func {{.Name}}{{$.Type.Name}}(series telem.Series, scalar {{$.Type.GoType}}, output *telem.Series) {
 	length := series.Len()
@@ -421,8 +419,6 @@ func Modulo{{$.Type.Name}}(lhs, rhs telem.Series, output *telem.Series) {
 	rhsData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](rhs.Data)
 	outData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](output.Data)
 
-	// Equal-length fast path: avoids the per-iteration branches in the broadcast
-	// loop below, which defeat the compiler's ability to keep the inner loop tight.
 	if lhsLen == rhsLen {
 		for i := int64(0); i < lhsLen; i++ {
 			outData[i] = {{$.Type.GoType}}(math.Mod(float64(lhsData[i]), float64(rhsData[i])))

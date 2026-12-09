@@ -100,6 +100,12 @@ var _ = Describe("Delete on the pointer log, broken", func() {
 	It("Should read a pinned segment after a delete empties it, and unlink it after "+
 		"the iterator moves off it", func(ctx SpecContext) {
 		write(ctx, 10, 11)
+		// A later session appends to an open segment, so a reopen after a crash seals
+		// the first one, and the next session starts a new one.
+		crashed := xfs.NewMem()
+		Expect(xfs.CopyDir(fs, crashed, "")).To(Succeed())
+		fs = crashed
+		open(ctx)
 		write(ctx, 20, 21, 22)
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
