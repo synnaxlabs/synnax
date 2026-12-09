@@ -62,7 +62,8 @@ let initPromise: Promise<Monaco> | null = null;
 
 /** initializeMonaco performs the one-time, ordered bootstrap of the monaco-vscode-api
  * runtime and registers the given languages. It is memoized: monaco-vscode-api can only
- * be initialized once per page, so every caller shares a single promise. */
+ * be initialized once per page, so every caller shares a single promise. After a
+ * failure, the next call runs only the steps that did not finish. */
 const initializeMonaco = async (
   languages: Language[],
   openLink?: (url: string) => void,
@@ -76,10 +77,36 @@ const initializeMonaco = async (
   }
 };
 
-const doInitialize = async (
-  languages: Language[],
-  openLink?: (url: string) => void,
-): Promise<Monaco> => {
+// Each step is kept on its own, so a retry after a failure does not run initialize()
+// or register a language a second time.
+let startPromise: Promise<void> | null = null;
+const registered = new Map<string, Promise<void>>();
+
+const startRuntime = async (): Promise<void> => {
+  const start = (startPromise ??= doStartRuntime());
+  try {
+    await start;
+  } catch (e) {
+    if (startPromise === start) startPromise = null;
+    throw errors.fromUnknown(e);
+  }
+};
+
+const registerLanguageOnce = async (language: Language): Promise<void> => {
+  let register = registered.get(language.name);
+  if (register == null) {
+    register = registerLanguage(language);
+    registered.set(language.name, register);
+  }
+  try {
+    await register;
+  } catch (e) {
+    if (registered.get(language.name) === register) registered.delete(language.name);
+    throw errors.fromUnknown(e);
+  }
+};
+
+const doStartRuntime = async (): Promise<void> => {
   self.MonacoEnvironment = { getWorker };
   // Everything in this batch must load BEFORE initialize(). In particular importing
   // vscode/localExtensionHost registers the participant that publishes the default
@@ -113,8 +140,15 @@ const doInitialize = async (
       developmentOptions: { logLevel: LogLevel.Warning },
     },
   );
+};
+
+const doInitialize = async (
+  languages: Language[],
+  openLink?: (url: string) => void,
+): Promise<Monaco> => {
+  await startRuntime();
   const monaco = await import("@codingame/monaco-vscode-editor-api");
-  for (const language of languages) await registerLanguage(language);
+  for (const language of languages) await registerLanguageOnce(language);
   // Monaco asks a registered opener first for every link, so only web links stop here.
   if (openLink != null)
     monaco.editor.registerLinkOpener({
