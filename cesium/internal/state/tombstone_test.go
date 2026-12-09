@@ -903,11 +903,7 @@ var _ = Describe("Tombstone", func() {
 				Expect(a.seals()).To(HaveExactElements(seal))
 				Expect(s.Switch(4)).To(Succeed())
 				Eventually(a.switched).Should(HaveLen(1))
-				Expect(a.seals()).To(HaveExactElements(
-					seal,
-					seal,
-					log.Seal{Segment: 4, Length: 16, TailCRC: 2},
-				))
+				Expect(a.seals()).To(HaveExactElements(seal, seal))
 			})
 
 		It("Should go to the log once, in the first entry of the next log", func() {
@@ -916,11 +912,62 @@ var _ = Describe("Tombstone", func() {
 			Eventually(a.switched).Should(HaveLen(1))
 			Expect(s.Switch(5)).To(Succeed())
 			Eventually(a.switched).Should(HaveLen(2))
-			Expect(a.seals()).To(HaveExactElements(
-				seal,
-				log.Seal{Segment: 4, Length: 16, TailCRC: 2},
-			))
+			Expect(a.seals()).To(HaveExactElements(seal))
 		})
+	})
+
+	It("Should seal a held segment that a durable Tombstone emptied for its writer to "+
+		"log, and no held segment that keeps a pointer", func() {
+		a = &appended{}
+		s = MustSucceed(state.Open(config(a), sample()))
+		run(s)
+		w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+			Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+			Clock: 5,
+			Start: 40,
+		}))
+		Expect(w.SealEmpty()).To(BeEmpty())
+		Expect(s.Durable(10, []log.Record{
+			&log.Tombstone{Key: 6, Start: 0, End: 35},
+		})).To(Succeed())
+		Expect(w.SealEmpty()).To(HaveExactElements(
+			log.Seal{Segment: 3, Length: 12, TailCRC: 3},
+		))
+		_, held := MustSucceed2(w.Held(6))
+		Expect(held).To(BeFalse())
+		Expect(segments(s.Channel(6))).To(ContainElement(SatisfyAll(
+			HaveField("ID", uint64(3)),
+			HaveField("Sealed", BeTrue()),
+		)))
+		Expect(w.SealEmpty()).To(BeEmpty())
+		Expect(w.Close()).To(Succeed())
+		MustSucceed(s.Snapshot())
+		Expect(a.seals()).To(BeEmpty())
+	})
+
+	It("Should keep a held segment that a durable Tombstone emptied unsealed while a "+
+		"commit that is not yet durable points into it", func() {
+		a = &appended{}
+		s = MustSucceed(state.Open(config(a), sample()))
+		a.s, a.seq = s, sample().Sequence
+		run(s)
+		w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+			Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+			Clock: 5,
+			Start: 40,
+		}))
+		seg, held := MustSucceed2(w.Held(6))
+		Expect(held).To(BeTrue())
+		Expect(a.durable([]log.Record{
+			&log.Tombstone{Key: 6, Start: 0, End: 35},
+		})).To(Succeed())
+		n := MustSucceed(w.NewAlignment())
+		Expect(w.Commit(commit(1, n, 0, 40, 40, slot(seg.ID, seg.Length+4)))).
+			To(Succeed())
+		Expect(w.SealEmpty()).To(BeEmpty())
+		_, held = MustSucceed2(w.Held(6))
+		Expect(held).To(BeTrue())
+		Expect(w.Close()).To(Succeed())
 	})
 
 	It("Should apply a durable tombstone to what readers see", func() {
