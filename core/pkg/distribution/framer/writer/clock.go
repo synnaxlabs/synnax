@@ -81,8 +81,7 @@ type clockMember struct {
 	// which its next call returns.
 	err error
 	// lost holds the error of a transfer, or of a sync or close of the writer, that
-	// lost samples that the session wrote, which its next commit, sync, or close
-	// returns
+	// lost samples that the session wrote. Its next commit, sync, or close returns it
 	// once.
 	lost atomic.Pointer[error]
 }
@@ -255,8 +254,8 @@ func (e *clockEntry) sync(caller *clockMember) error {
 	return err
 }
 
-// loseMarked records err as a loss on each member of e but except whose mark a sync or
-// close of the writer covered when it failed. The caller holds e.mu.
+// loseMarked records err as a loss on each member of e, other than except, whose mark
+// a sync or close of the writer covered when it failed. The caller holds e.mu.
 func (e *clockEntry) loseMarked(except *clockMember, err error) {
 	for _, m := range e.members {
 		if m != except && e.unsynced(m) {
