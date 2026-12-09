@@ -96,15 +96,10 @@ const finiteFrom = (gaps: readonly Readonly<bounds.Bounds>[], i: number): number
  * of x when there is none. The finite samples of x must ascend. A line draws no point
  * at a non-finite x, such as a held x of NaN, so the search passes over them.
  */
-export const search = (x: Series, value: number): number =>
-  searchIn(x, x.nonFiniteRanges, value);
-
-// Returns search(x, value), where gaps are the ranges of the non-finite samples of x.
-const searchIn = (
-  x: Series,
-  gaps: readonly Readonly<bounds.Bounds>[],
-  value: number,
-): number => (gaps.length === 0 ? x.binarySearch(value) : searchGaps(x, gaps, value));
+export const search = (x: Series, value: number): number => {
+  const gaps = x.nonFiniteRanges;
+  return gaps.length === 0 ? x.binarySearch(value) : searchGaps(x, gaps, value);
+};
 
 // The closure is in its own function, so a search of a finite x makes no context.
 const searchGaps = (
@@ -134,7 +129,6 @@ export const finiteBefore = (x: Series, i: number): number => {
  */
 const clip = (
   x: Series,
-  gaps: readonly Readonly<bounds.Bounds>[],
   y: Series,
   xWindow: bounds.Bounds,
   start: bigint,
@@ -142,8 +136,8 @@ const clip = (
 ): [number, number] | null => {
   if (y.dataType.isVariable) return null;
   const mult = x.alignmentMultiple;
-  const xLo = searchIn(x, gaps, xWindow.lower);
-  let xHi = searchIn(x, gaps, xWindow.upper);
+  const xLo = search(x, xWindow.lower);
+  let xHi = search(x, xWindow.upper);
   if (xHi < x.length && Number(x.at(xHi, true)) === xWindow.upper) xHi++;
   const winStart = x.alignment + BigInt(xLo) * mult;
   const winEnd = x.alignment + BigInt(xHi) * mult;
@@ -170,10 +164,10 @@ export const windowBounds = (
 ): bounds.Bounds => {
   const result = { lower: Infinity, upper: -Infinity };
   forEach(xData.series, yData.series, overlapThreshold, (x, y, start, end) => {
-    const gaps = x.nonFiniteRanges;
-    const range = clip(x, gaps, y, xWindow, start, end);
+    const range = clip(x, y, xWindow, start, end);
     if (range == null) return;
     // A y sample with a non-finite x draws no point.
+    const gaps = x.nonFiniteRanges;
     let from = range[0];
     if (gaps.length > 0) {
       const offset = Number((x.alignment - y.alignment) / x.alignmentMultiple);

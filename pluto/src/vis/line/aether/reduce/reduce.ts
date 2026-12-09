@@ -283,6 +283,9 @@ class Pair {
   // The op index where the last complete group ends.
   private reach = 0;
   private complete: Reduced | null = null;
+  // The props of a new series of the complete points of x and of y.
+  private readonly xProps = (): Props => this.props(this.x, this.origin);
+  private readonly yProps = (): Props => this.props(this.y, this.origin);
   // The last point of complete, as GL values.
   private last: { x: number; y: number } | null = null;
   private tail: Reduced | null = null;
@@ -466,10 +469,6 @@ class Pair {
     const data = new Series({ data: values, dataType: source.glDataType });
     return grow(s, data, MIN_CAPACITY, props);
   }
-
-  // The props of a new series of the complete points of x and of y.
-  private readonly xProps = (): Props => this.props(this.x, this.origin);
-  private readonly yProps = (): Props => this.props(this.y, this.origin);
 
   private series(source: Series, values: number[]): Series {
     const at = this.last == null ? this.next : this.next - this.step;
