@@ -18,6 +18,8 @@
 
 #include "client/cpp/serial/port/port.h"
 #include "client/cpp/serial/port/types.gen.h"
+#include "client/cpp/tcp/server/server.h"
+#include "client/cpp/tcp/server/types.gen.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/task/status_cache.h"
@@ -151,6 +153,30 @@ serial_ports(std::shared_ptr<const synnax::serial::port::Client> ports) {
         return std::pair{found, x::errors::NIL};
     };
 }
+
+/// @returns the lookup of the name and rack of the TCP servers that servers reads. A
+/// key that is not a UUID names no server.
+StatusOwnerLookup
+tcp_servers(std::shared_ptr<const synnax::tcp::server::Client> servers) {
+    return [servers = std::move(servers)](const std::vector<std::string> &keys) {
+        std::unordered_map<std::string, StatusOwner> found;
+        std::vector<synnax::tcp::server::Key> server_keys;
+        for (const auto &key: keys)
+            if (auto [server_key, err] = x::uuid::UUID::parse(key); !err)
+                server_keys.push_back(server_key);
+        if (server_keys.empty()) return std::pair{found, x::errors::NIL};
+        auto [found_servers, err] = servers->retrieve(
+            synnax::tcp::server::Where{.key = server_keys}
+        );
+        if (err) return std::pair{found, err};
+        for (const auto &server: found_servers)
+            found[server.key.to_string()] = StatusOwner{
+                .name = server.name,
+                .rack = server.rack,
+            };
+        return std::pair{found, x::errors::NIL};
+    };
+}
 }
 
 DeviceStatusCache::DeviceStatusCache(
@@ -188,6 +214,13 @@ DeviceStatusCache::DeviceStatusCache(
                  std::shared_ptr<const synnax::serial::port::Client>(
                      client,
                      &client->serial.ports
+                 )
+             )},
+            {synnax::tcp::server::TYPE_RESOURCE_ID.type,
+             tcp_servers(
+                 std::shared_ptr<const synnax::tcp::server::Client>(
+                     client,
+                     &client->tcp.servers
                  )
              )},
         },

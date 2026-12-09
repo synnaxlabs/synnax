@@ -105,6 +105,7 @@ class _Case(HardwareCase):
         self._test_modbus_server_keys = []
         self._test_http_server_keys = []
         self._test_serial_port_keys = []
+        self._test_tcp_server_keys = []
         self._test_task_keys = []
         self._test_icd_keys = []
 
@@ -174,6 +175,7 @@ class Case(HardwareCase):
         self._test_modbus_server_keys = []
         self._test_http_server_keys = []
         self._test_serial_port_keys = []
+        self._test_tcp_server_keys = []
         self._test_task_keys = []
         self._test_icd_keys = []
 
@@ -355,3 +357,13 @@ class TestTeardown:
         case.track_test_serial_ports([tracked])
         case.teardown()
         assert client.keys("serial.ports", rack=1) == [kept]
+
+    def test_should_delete_the_tracked_tcp_servers(self) -> None:
+        tracked, kept = uuid4(), uuid4()
+        client = _Client(racks=[1])
+        client.add("tcp.servers", tracked, rack=1)
+        client.add("tcp.servers", kept, rack=1)
+        case = _Case(client)
+        case.track_test_tcp_servers([tracked])
+        case.teardown()
+        assert client.keys("tcp.servers", rack=1) == [kept]

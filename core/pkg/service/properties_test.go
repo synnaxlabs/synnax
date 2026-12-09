@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
-	"github.com/synnaxlabs/synnax/pkg/service/tcp"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/udp"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -67,9 +66,6 @@ var _ = Describe("Device properties", Ordered, func() {
 			Expect(err).To(MatchError(validate.ErrValidation))
 			Expect(err).To(MatchError(ContainSubstring(path + ": " + message)))
 		},
-		Entry("TCP with no host", tcp.Make, msgpack.EncodedJSON{
-			"port": 502,
-		}, "properties.host", "required"),
 		Entry("UDP with a remote with no port", udp.Make, msgpack.EncodedJSON{
 			"remote": map[string]any{"host": "127.0.0.1"},
 		}, "properties.remote.port", "must be greater than or equal to 1"),
@@ -81,7 +77,7 @@ var _ = Describe("Device properties", Ordered, func() {
 		}, "properties.local_port", "is required when the device has no remote"),
 	)
 
-	DescribeTable("Should refuse malformed read channels on a TCP or UDP device",
+	DescribeTable("Should refuse malformed read channels on a UDP device",
 		func(ctx SpecContext, deviceMake string, props msgpack.EncodedJSON) {
 			props["read"] = map[string]any{
 				"entry#message": map[string]any{"index": "seven"},
@@ -90,7 +86,6 @@ var _ = Describe("Device properties", Ordered, func() {
 			Expect(err).To(MatchError(validate.ErrValidation))
 			Expect(err).To(MatchError(ContainSubstring(`"/read/entry#message/index"`)))
 		},
-		Entry("TCP", tcp.Make, msgpack.EncodedJSON{"host": "127.0.0.1", "port": 502}),
 		Entry("UDP", udp.Make, msgpack.EncodedJSON{"local_port": 5032}),
 	)
 
@@ -101,7 +96,6 @@ var _ = Describe("Device properties", Ordered, func() {
 			Expect(err).To(MatchError(validate.ErrValidation))
 			Expect(err).To(MatchError(ContainSubstring(`"/write/target#field"`)))
 		},
-		Entry("TCP", tcp.Make, msgpack.EncodedJSON{"host": "127.0.0.1", "port": 502}),
 		Entry("UDP", udp.Make, msgpack.EncodedJSON{"local_port": 5032}),
 	)
 
@@ -119,17 +113,6 @@ var _ = Describe("Device properties", Ordered, func() {
 		func(ctx SpecContext, deviceMake string, props msgpack.EncodedJSON) {
 			Expect(create(ctx, newDevice(deviceMake, props))).To(Succeed())
 		},
-		Entry("TCP", tcp.Make, msgpack.EncodedJSON{"host": "127.0.0.1", "port": 502}),
-		Entry("TCP with write channels", tcp.Make, msgpack.EncodedJSON{
-			"host":  "127.0.0.1",
-			"port":  502,
-			"write": write,
-		}),
-		Entry("TCP with read channels", tcp.Make, msgpack.EncodedJSON{
-			"host": "127.0.0.1",
-			"port": 502,
-			"read": read,
-		}),
 		Entry(
 			"UDP with a local port",
 			udp.Make,

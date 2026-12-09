@@ -25,6 +25,8 @@ import {
   renderLiveTree,
   renderTreeContextMenu,
 } from "@/platform/tree/testutil";
+import { Session } from "@/session";
+import { createTestStore, resolveFocusedTab } from "@/testutil";
 
 const client = createTestClient();
 
@@ -41,7 +43,7 @@ const renderTree = async (key: tcp.server.Key) =>
           Tree.toResource("tcp_server"),
         ),
       ]),
-      ...TCP.Server.TREE_ITEMS,
+      ...TCP.TREE_ITEMS,
     },
   });
 
@@ -57,12 +59,47 @@ describe("TCP server tree context menu", async () => {
     expect(await screen.findByDisplayValue("127.0.0.1")).toBeTruthy();
   });
 
+  it("should offer read and write tasks for one server", async () => {
+    const server = await createServer(client, rack.key);
+    const { ContextMenu } = TCP.TREE_ITEMS.tcp_server;
+    assertDefined(ContextMenu);
+    await renderTreeContextMenu(ContextMenu, {
+      client,
+      resources: [createResource(tcp.server.resourceID(server.key), server.name)],
+    });
+    await screen.findByText("Create read task");
+    expect(screen.getByText("Create write task")).toBeTruthy();
+  });
+
+  it.each(["read", "write"])(
+    "should create a %s task draft bound to the server from its menu",
+    async (verb) => {
+      const server = await createServer(client, rack.key);
+      const { ContextMenu } = TCP.TREE_ITEMS.tcp_server;
+      assertDefined(ContextMenu);
+      const store = await createTestStore();
+      await renderTreeContextMenu(ContextMenu, {
+        client,
+        store,
+        resources: [createResource(tcp.server.resourceID(server.key), server.name)],
+      });
+      const proj = await client.projects.create({ name: uniqueName("proj") });
+      store.dispatch(Session.Project.select(proj.key));
+      fireEvent.click(await screen.findByText(`Create ${verb} task`));
+      const tab = await resolveFocusedTab(store, client);
+      if (tab.variant !== "resource") throw new Error("expected a resource tab");
+      const created = await client.tasks.retrieve({ key: tab.resource.key });
+      expect(created.type).toBe(`tcp_${verb}`);
+      expect(created.config).toMatchObject({ device: server.key });
+    },
+  );
+
   it("should not offer Edit connection for several servers", async () => {
     const servers = [
       await createServer(client, rack.key),
       await createServer(client, rack.key),
     ];
-    const { ContextMenu } = TCP.Server.TREE_ITEMS.tcp_server;
+    const { ContextMenu } = TCP.TREE_ITEMS.tcp_server;
     assertDefined(ContextMenu);
     await renderTreeContextMenu(ContextMenu, {
       client,
@@ -72,6 +109,7 @@ describe("TCP server tree context menu", async () => {
     });
     await screen.findByText("Delete");
     expect(screen.queryByText("Edit connection")).toBeNull();
+    expect(screen.queryByText("Create read task")).toBeNull();
   });
 });
 

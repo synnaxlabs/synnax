@@ -257,15 +257,11 @@ const TreeItem = Tree.createItem({
       { where: { rack: { eq: Number(id.key) } } },
       Tree.toResource("modbus_server"),
     ),
-    ...(FLAGS.typedTCPServers
-      ? [
-          Tree.createSource(
-            client.tcp.servers,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("tcp_server"),
-          ),
-        ]
-      : []),
+    Tree.createSource(
+      client.tcp.servers,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("tcp_server"),
+    ),
     Tree.createSource(
       client.serial.ports,
       { where: { rack: { eq: Number(id.key) } } },

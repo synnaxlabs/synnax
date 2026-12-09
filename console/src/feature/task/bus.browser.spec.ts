@@ -7,14 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type bus,
-  type device,
-  icd,
-  type rack,
-  type Synnax,
-  type task,
-} from "@synnaxlabs/client";
+import { type bus, icd, type rack, type Synnax, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -24,7 +17,7 @@ import { describe, expect, it } from "vitest";
 import { Serial } from "@/feature/serial";
 import { createPort, createPortRack } from "@/feature/serial/testutil";
 import { TCP } from "@/feature/tcp";
-import { createTCPDevice } from "@/feature/tcp/testutil";
+import { createServer } from "@/feature/tcp/testutil";
 import { UDP } from "@/feature/udp";
 import { createUDPDevice } from "@/feature/udp/testutil";
 import { Bus } from "@/platform/bus";
@@ -79,8 +72,12 @@ const MAKES: Make[] = [
   {
     name: "TCP",
     task: TCP.Task,
-    channels: Bus.createDeviceChannels(TCP.Device.SCHEMAS),
-    createDevice: createTCPDevice,
+    channels: TCP.Server.CHANNELS,
+    createDevice: async (client) =>
+      await createServer(
+        client,
+        (await client.racks.create({ name: uniqueName("tcp_rack") })).key,
+      ),
   },
   {
     name: "UDP",
@@ -255,7 +252,7 @@ describe.each(MAKES)("$name write task form", ({ task: t, channels, createDevice
   const deployWrite = async (container: HTMLElement, key: task.Key) =>
     (await deployAndAwaitTask(client, container, key, WRITE_SCHEMAS)).config.targets;
 
-  const retrieveWrite = async (key: device.Key) =>
+  const retrieveWrite = async (key: string) =>
     (await channels.retrieve(client, key)).write;
 
   /** Adds a target in the form and waits for the tree to show it. */

@@ -40,10 +40,16 @@ def _transports(kind: str) -> list[object]:
     ]
 
 
-def _device(transport: str) -> dict[str, Any]:
-    """Returns the device argument of a task of the transport, which task_targets
-    points at a new device. A serial task names a serial port by its UUID key."""
-    return {"device": uuid4() if transport == "serial" else "some-device"}
+def _device(transport: str, task_targets: TaskTargets) -> dict[str, Any]:
+    """Returns the device argument of a task of the transport. A serial task names a
+    serial port by its UUID key, which task_targets points at a new port. A TCP task
+    names a TCP server, which must exist. The other transports name a legacy device,
+    which task_targets creates."""
+    if transport == "serial":
+        return {"device": uuid4()}
+    if transport == "tcp":
+        return {"device": task_targets.tcp_server()}
+    return {"device": "some-device"}
 
 
 @pytest.mark.parametrize(("transport", "task_type", "framing"), _transports("ReadTask"))
@@ -73,7 +79,7 @@ class TestReadTask:
         """Should store a read config that the task class parses again."""
         task = task_type(
             name="Read",
-            **_device(transport),
+            **_device(transport, task_targets),
             data_saving_disabled=True,
             entries=[create_read_entry(client, framing)],
         )
@@ -117,7 +123,7 @@ class TestWriteTask:
         target = create_write_target(client, framing)
         task = task_type(
             name="Write",
-            **_device(transport),
+            **_device(transport, task_targets),
             targets=[
                 target,
                 sy.bus.WriteTarget(
