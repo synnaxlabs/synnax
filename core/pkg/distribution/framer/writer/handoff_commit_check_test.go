@@ -79,7 +79,7 @@ func (e *handoffEngine) openOn(
 	keys channel.Keys,
 ) (*writer.Writer, error) {
 	return e.node.Framer.OpenWriter(ctx, writer.Config{
-		ControlSubject:   control.Subject{Key: subject},
+		ControlSubject:   control.Subject{Key: subject, Name: subject},
 		Keys:             keys,
 		Start:            start,
 		Authorities:      []control.Authority{authority},
@@ -95,7 +95,8 @@ func (e *handoffEngine) frameOn(
 	start telem.TimeStamp,
 	payload []byte,
 ) frame.Frame {
-	series := []telem.Series{telem.NewSeries(stampsFrom(start, len(payload)))}
+	series := make([]telem.Series, 1, len(keys))
+	series[0] = telem.NewSeries(stampsFrom(start, len(payload)))
 	for range keys[1:] {
 		series = append(series, telem.NewSeries(slices.Clone(payload)))
 	}

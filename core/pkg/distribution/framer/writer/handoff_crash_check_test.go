@@ -162,7 +162,7 @@ func (e *handoffEngine) open(
 	start telem.TimeStamp,
 ) (*writer.Writer, error) {
 	return e.node.Framer.OpenWriter(ctx, writer.Config{
-		ControlSubject:   control.Subject{Key: subject},
+		ControlSubject:   control.Subject{Key: subject, Name: subject},
 		Keys:             e.channels.keys(),
 		Start:            start,
 		Authorities:      []control.Authority{authority},
