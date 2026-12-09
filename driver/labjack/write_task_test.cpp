@@ -84,6 +84,19 @@ protected:
     }
 };
 
+/// @brief it should give each output its command channel, the name of the channel, a
+/// float64 data type, and its state channel.
+TEST_F(SinkClaimTest, testOutputsNameTheirCommandChannels) {
+    parse_config();
+    const auto outs = cfg->output_channels();
+    ASSERT_EQ(outs.size(), 1);
+    EXPECT_EQ(outs[0].command, cmd_ch.key);
+    EXPECT_EQ(outs[0].name, cmd_ch.name);
+    EXPECT_EQ(outs[0].data_type, x::telem::FLOAT64_T);
+    ASSERT_TRUE(outs[0].state.has_value());
+    EXPECT_EQ(outs[0].state.value().key, state_ch.key);
+}
+
 /// @brief it should claim the device on start and release it on stop, so a device
 /// that disconnects and returns between runs gets a fresh handle on the next start.
 TEST_F(SinkClaimTest, testSinkClaimsDeviceOnStart) {

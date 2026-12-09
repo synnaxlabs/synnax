@@ -143,8 +143,7 @@ func (s *streamer) Flow(ctx signal.Context, opts ...confluence.Option) {
 	ctx.Go(func(ctx context.Context) error {
 		// Set demands only when the streamer starts, and before it connects to the
 		// delta, or extreme load can deadlock it. With an open ack, ack blocks below
-		// until the relay applies the demand to its taps, so the ack signals
-		// readiness.
+		// until the relay applies the demand to its taps, so the ack signals readiness.
 		var ack chan struct{}
 		if s.sendOpenAck {
 			ack = make(chan struct{})

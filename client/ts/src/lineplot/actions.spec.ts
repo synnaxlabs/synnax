@@ -570,6 +570,19 @@ describe("lineplot reducer", () => {
       },
     );
 
+    it.each([
+      ["swaps", [keyRef("00000000-0000-4000-8000-000000000002")]],
+      ["recolors", [{ ...keyRef(r1), color: fixed("#ff0000") }]],
+    ])(
+      "should keep relative time when undoing a setRanges that %s the range with a zero",
+      (_, ranges) => {
+        const state = relativeOver([keyRef(r1)]);
+        const action = lineplot.setRanges({ ranges });
+        expect(lineplot.reduceAll(state, [action]).targets).toContain("axis:x1");
+        expect(roundTrip(state, action)).toEqual(state);
+      },
+    );
+
     it("should keep relative time while a range with a zero remains", () => {
       const state = relativeOver([fixedRef, keyRef(r1)]);
       const out = apply(state, lineplot.removeRange({ range: keyRef(r1) }));

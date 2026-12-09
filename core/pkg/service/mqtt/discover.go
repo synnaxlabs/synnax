@@ -22,14 +22,13 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"uuid"
 
 	paho "github.com/eclipse/paho.mqtt.golang"
 	"github.com/eclipse/paho.mqtt.golang/packets"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
 	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
@@ -48,77 +47,6 @@ const (
 	// sampleByteLimit is the most payload bytes that a sample holds while it reads.
 	sampleByteLimit = 16 << 20
 )
-
-// testConnectionArgs describe a broker that need not be a stored device yet, so that
-// the Console can test a connection before it saves the device.
-type testConnectionArgs struct {
-	// Device is the key of the broker device that the test edits. Empty for a broker
-	// that is not a device yet.
-	Device device.Key `json:"device"`
-	// Location is the host of the broker.
-	Location string `json:"location"`
-	// Properties are the connection properties of the broker device.
-	Properties msgpack.EncodedJSON `json:"properties"`
-}
-
-// test tests a connection to the broker of args one stage at a time: dial, TLS, and
-// connect, where the broker checks the credentials. It returns a driver.Failure for the
-// first stage that fails. A broker whose tasks hold a connection with the same settings
-// reports that connection instead. A test does not connect with the client ID of a
-// connection that tasks hold, because the broker would drop that connection. It
-// returns a driver.Failure when the properties of args are not valid or a certificate
-// file fails to load, and the error of ctx when ctx ends first.
-func (s *scanner) test(ctx context.Context, args testConnectionArgs) error {
-	dev := device.Device{
-		Key:        args.Device,
-		Location:   args.Location,
-		Properties: args.Properties,
-	}
-	props, err := parseProperties(dev)
-	if err != nil {
-		return err
-	}
-	cfg, err := newClientConfigOf(dev, props)
-	if err != nil {
-		return err
-	}
-	held, connected, inUse := s.pool.running(args.Device)
-	if inUse && held.equal(cfg) {
-		if !connected {
-			return driver.Failure{
-				Message: "Connection down",
-				Description: "The tasks of this broker hold a connection with these " +
-					"settings. It is down and tries again on its own.",
-			}
-		}
-		return nil
-	}
-	// A broker drops the older of two sessions with one client ID, so each test derives
-	// an ID of its own. A set ID is kept, because a broker can allow only it.
-	if props.ClientID == "" {
-		cfg.clientID = deriveClientID(uuid.New().String())
-	}
-	if err = dialBroker(ctx, cfg, s.operationTimeout); err == nil {
-		if inUse && held.clientID == cfg.clientID {
-			return driver.Failure{
-				Message: "Client ID in use",
-				Description: fmt.Sprintf(
-					"A running task of this broker connects with client ID %q. The "+
-						"broker would drop that task to let the test log in with the "+
-						"same ID. Stop the tasks of this broker to test these settings.",
-					cfg.clientID,
-				),
-			}
-		}
-		if err = probe(ctx, s.ins, cfg, s.operationTimeout); err != nil {
-			err = connectFailure(err)
-		}
-	}
-	if err != nil && ctx.Err() != nil {
-		return ctx.Err()
-	}
-	return err
-}
 
 // dialBroker dials the broker of cfg and, when cfg uses TLS, completes a handshake. It
 // returns a driver.Failure when the broker is not reachable.
@@ -180,6 +108,15 @@ func connect(
 	return nil, nil, err
 }
 
+// settingsFailure returns the failure of a browse whose broker settings are not valid,
+// for err, an error that names its subject.
+func settingsFailure(err error) error {
+	return driver.Failure{
+		Message:     "Invalid broker settings",
+		Description: task.Sentences(err) + " Edit the broker settings.",
+	}
+}
+
 func connectFailure(err error) error {
 	switch {
 	case errors.Is(err, packets.ErrorRefusedNotAuthorised),
@@ -212,8 +149,8 @@ func connectFailure(err error) error {
 
 // browseArgs select what a browse listens to.
 type browseArgs struct {
-	// Device is the key of the broker device to browse.
-	Device device.Key `json:"device"`
+	// Broker is the key of the broker to browse.
+	Broker broker.Key `json:"broker"`
 	// Filter is the topic filter to subscribe to. Empty selects every topic.
 	Filter string `json:"filter"`
 	// Duration is the longest time to listen for, in milliseconds. Zero selects 3 s,
@@ -302,7 +239,7 @@ func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 	}
 	listened, err := s.listen(
 		ctx,
-		args.Device,
+		args.Broker,
 		[]string{args.Filter},
 		browseDuration(args.Duration),
 		func(m paho.Message) bool {
@@ -358,8 +295,8 @@ func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 
 // sampleArgs select the messages that a sample reads.
 type sampleArgs struct {
-	// Device is the key of the broker device to sample.
-	Device device.Key `json:"device"`
+	// Broker is the key of the broker to sample.
+	Broker broker.Key `json:"broker"`
 	// Topics are the topic filters to subscribe to.
 	Topics []string `json:"topics"`
 	// Count is the most messages to keep from each topic. Zero selects 20, and the most
@@ -436,7 +373,7 @@ func (s *scanner) sample(ctx context.Context, args sampleArgs) (sampleResult, er
 		topics:  len(args.Topics),
 	}
 	if _, err := s.listen(
-		ctx, args.Device, args.Topics, duration, h.hear, nil,
+		ctx, args.Broker, args.Topics, duration, h.hear, nil,
 	); err != nil {
 		return sampleResult{}, err
 	}
@@ -551,15 +488,15 @@ func newSampleResult(by map[string][]heardMessage) (sampleResult, [][]sampledMes
 	return res, sampled
 }
 
-// listen subscribes a client of its own to filters on the broker device key, and passes
-// each message to handle until duration passes, ctx ends, handle returns true, or full
+// listen subscribes a client of its own to filters on the broker key, and passes each
+// message to handle until duration passes, ctx ends, handle returns true, or full
 // returns true. A nil full is never true. listen checks full each fullCheckInterval,
 // once it has listened for min(duration, minBrowseListen) after the broker took the
 // subscription, and returns the error of full. It returns how long it listened, from
 // the subscribe request to its end, so that a rate covers every message it counts.
 func (s *scanner) listen(
 	ctx context.Context,
-	key device.Key,
+	key broker.Key,
 	filters []string,
 	duration time.Duration,
 	handle func(paho.Message) (stop bool),

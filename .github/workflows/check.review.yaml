@@ -57,7 +57,7 @@ jobs:
       github.event_name == 'workflow_dispatch' || (github.event.context == 'license/cla'
       && (!github.event.branches[0] || startsWith(github.event.branches[0].name,
       'dependabot/')))
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     timeout-minutes: 10
     steps:
       # A release branch keeps the scripts it was cut with, so they judge nothing.

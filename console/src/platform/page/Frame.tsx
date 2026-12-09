@@ -16,7 +16,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { box } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, Suspense, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import type { Group } from "@/platform/page/section";
@@ -165,7 +165,9 @@ export const Frame = ({ page, name, groups, back }: FrameProps): ReactElement =>
               {section.icon}
               {section.name}
             </Text.Text>
-            <section.Content />
+            <Suspense fallback={null}>
+              <section.Content />
+            </Suspense>
           </Flex.Box>
         )}
       </div>
