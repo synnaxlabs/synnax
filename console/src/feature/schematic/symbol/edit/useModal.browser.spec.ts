@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, enumeration, type group, schematic } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { theming } from "@synnaxlabs/pluto/ether";
@@ -625,9 +625,8 @@ describe("Schematic.Symbol.Edit.useModal", () => {
     ): Promise<schematic.symbol.Symbol> =>
       await createTestClient().schematics.symbols.retrieve(key);
 
-    // renderEditor waits for the stored symbol and its uses. Until they load, Save does
-    // nothing and a close drops edits without a prompt.
-    const renderEditor = async (
+    // openEditor opens the editor and returns before the symbol loads.
+    const openEditor = async (
       symbolKey: schematic.symbol.Key,
       grp: group.Key,
       extra?: ReactElement,
@@ -642,7 +641,20 @@ describe("Schematic.Symbol.Edit.useModal", () => {
           bindings: BINDINGS,
         },
       );
-      await screen.findByText(/^(Used on|No schematic uses this symbol)/);
+      return handle;
+    };
+
+    // renderEditor opens the editor and waits for the uses of the symbol, which load
+    // after the form. Save ignores a click until they load.
+    const renderEditor = async (
+      symbolKey: schematic.symbol.Key,
+      grp: group.Key,
+      extra?: ReactElement,
+    ) => {
+      const handle = await openEditor(symbolKey, grp, extra);
+      await screen.findByText(
+        /^(No schematic uses this symbol yet|Used on \d+ schematics?)$/,
+      );
       return handle;
     };
 
@@ -909,6 +921,29 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await openStored();
       fireEvent.click(findButton("Cancel"));
       await expectClosed();
+    });
+
+    it("asks before Cancel drops edits made while the uses load", async () => {
+      const grp = await createParentGroup();
+      const symbol = await client.schematics.symbols.create({
+        ...createSymbolPayload(uniqueName("loading")),
+        group: grp.key,
+      });
+      holdRequests(
+        client,
+        (target, req) =>
+          target === "/schematic/symbol/retrieve" &&
+          typeof req === "object" &&
+          req != null &&
+          "includeUses" in req &&
+          req.includeUses === true,
+      );
+      await openEditor(symbol.key, grp.key);
+      await waitFor(() => expect(findNameInput().value).toBe(symbol.name));
+      fireEvent.change(findNameInput(), { target: { value: uniqueName("renamed") } });
+      fireEvent.click(findButton("Cancel"));
+      expect(await screen.findByText("Discard unsaved edits?")).toBeDefined();
+      expect(screen.queryByText("No schematic uses this symbol yet")).toBeNull();
     });
 
     it("asks before Cancel drops unsaved edits", async () => {

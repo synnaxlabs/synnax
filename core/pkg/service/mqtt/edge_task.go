@@ -670,12 +670,20 @@ func (e *edgeSession) writeCommand(ctx context.Context, cmd sparkplug.Command) e
 // A sample carries the timestamp of its index when the frame holds it. A sample that
 // does not fit its tag is left out, and the temporary error names it.
 func (e *edgeSession) Write(ctx context.Context, fr framer.Frame) error {
-	var metrics []sparkplug.Metric
+	var (
+		metrics []sparkplug.Metric
+		unfit   error
+	)
 	for key, series := range fr.Entries() {
 		for _, t := range e.tags[key] {
 			stamps := indexOf(fr, t.index, series)
 			for i := range int(series.Len()) {
-				m := sparkplug.Metric{Name: t.name, Value: sparkplug.ValueAt(series, i)}
+				v, err := sparkplug.ValueAt(series, i)
+				if err != nil {
+					unfit = errors.Join(unfit, errors.Wrapf(err, "tag %s", t.name))
+					continue
+				}
+				m := sparkplug.Metric{Name: t.name, Value: v}
 				if stamps != nil {
 					m.Timestamp = stamps.ValueAt[telem.TimeStamp](i)
 				}
@@ -683,10 +691,12 @@ func (e *edgeSession) Write(ctx context.Context, fr framer.Frame) error {
 			}
 		}
 	}
+	unfit = errors.Mark(unfit, driver.ErrTemporary)
 	if len(metrics) == 0 {
-		return nil
+		return unfit
 	}
 	token, err := e.queueData(metrics)
+	err = errors.Join(unfit, err)
 	if token == nil {
 		return err
 	}

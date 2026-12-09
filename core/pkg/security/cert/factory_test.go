@@ -112,6 +112,48 @@ var _ = Describe("Factory", func() {
 			Expect(cas[0].Equal(first[0])).To(BeTrue())
 			Expect(faulty.OpenFiles()).To(BeZero())
 		})
+		It("Should reuse the key when the CA certificate is missing", func() {
+			f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+				FS:            fs,
+				AllowKeyReuse: new(true),
+				KeySize:       testutil.SmallKeySize,
+			}))
+			Expect(f.CreateCAPair()).To(Succeed())
+			_, before := MustSucceed2(f.Loader.LoadCAPair())
+			cfg := f.Config()
+			Expect(cfg.FS.Remove(cfg.CACertPath)).To(Succeed())
+			Expect(f.CreateCAPair()).To(Succeed())
+			_, after := MustSucceed2(f.Loader.LoadCAPair())
+			Expect(after).To(Equal(before))
+		})
+		It("Should return an error when the reused CA key has no PEM data", func() {
+			f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+				FS:            fs,
+				AllowKeyReuse: new(true),
+				KeySize:       testutil.SmallKeySize,
+			}))
+			cfg := f.Config()
+			file := MustSucceed(cfg.FS.Open(cfg.CAKeyPath, os.O_CREATE|os.O_WRONLY))
+			Expect(file.Close()).To(Succeed())
+			Expect(f.CreateCAPair()).To(MatchError(ContainSubstring(
+				"contains no PEM data",
+			)))
+			Expect(f.CreateCAPairIfMissing()).To(MatchError(ContainSubstring(
+				"contains no PEM data",
+			)))
+		})
+		It("Should not replace a CA key without its certificate by default", func() {
+			f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+				FS:      fs,
+				KeySize: testutil.SmallKeySize,
+			}))
+			Expect(f.CreateCAPair()).To(Succeed())
+			cfg := f.Config()
+			Expect(cfg.FS.Remove(cfg.CACertPath)).To(Succeed())
+			Expect(f.CreateCAPair()).To(MatchError(ContainSubstring(
+				"already exists, but reuse is not allowed",
+			)))
+		})
 	})
 	Describe("Permissions", func() {
 		It("Should keep the certificates directory and private keys private", func() {
