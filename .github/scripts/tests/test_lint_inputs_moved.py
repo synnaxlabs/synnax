@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+import lint_inputs_moved
 from lint_inputs_moved import (
     Api,
     changed,
@@ -168,3 +169,29 @@ class TestChanged:
         head = git("rev-parse", "HEAD")
         monkeypatch.chdir(tmp_path)
         assert changed(base, head) == [".golangci.yaml"]
+
+
+class TestMain:
+    """Tests the command line entry."""
+
+    def test_should_print_true_when_the_api_fails(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+        monkeypatch.setattr(lint_inputs_moved, "_gh_api", failing_api)
+        lint_inputs_moved.main(["lint_inputs_moved.py", HEAD_REF, "base", "parent"])
+        assert capsys.readouterr().out == "true\n"
+
+    def test_should_call_the_api_through_gh_api_sh(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        calls: list[list[str]] = []
+
+        def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+            calls.append(args)
+            return subprocess.CompletedProcess(args, 0, stdout="sha\n")
+
+        monkeypatch.setattr(subprocess, "run", run)
+        assert lint_inputs_moved._gh_api("repos/o/r/pulls/1") == "sha\n"
+        assert calls[0][0].endswith("gh_api.sh")
+        assert calls[0][1:] == ["repos/o/r/pulls/1"]
