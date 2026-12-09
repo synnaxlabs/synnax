@@ -268,7 +268,7 @@ func (s *Service) Create(
 	if err != nil {
 		return CreateResponse{}, err
 	}
-	calcs, err := s.calculations.Outputs(ctx, tx, virtualKeys(stored)...)
+	calcs, err := s.calculations.Outputs(ctx, tx, channel.VirtualKeys(stored)...)
 	if err != nil {
 		return CreateResponse{}, err
 	}
@@ -334,7 +334,7 @@ func (s *Service) Retrieve(
 	calcs, err := s.calculations.Outputs(
 		ctx,
 		snap.Snapshot,
-		virtualKeys(resChannels)...,
+		channel.VirtualKeys(resChannels)...,
 	)
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -792,27 +792,6 @@ func (s *Service) translateForward(
 		translated[i].Operations = calculation.ToChannelOperations(c.Operations)
 	}
 	return translated
-}
-
-// virtualKeys returns the keys of the virtual channels of channels, the only channels
-// that a calculation can write.
-func virtualKeys(channels []channel.Channel) channel.Keys {
-	n := 0
-	for _, ch := range channels {
-		if ch.Virtual {
-			n++
-		}
-	}
-	if n == 0 {
-		return nil
-	}
-	keys := make(channel.Keys, 0, n)
-	for _, ch := range channels {
-		if ch.Virtual {
-			keys = append(keys, ch.Key())
-		}
-	}
-	return keys
 }
 
 // shown returns the calculations of calcs that readable allows, given the record and
