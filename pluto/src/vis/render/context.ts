@@ -42,14 +42,6 @@ const CANVAS_VARIANTS: CanvasVariant[] = ["lower2d", "gl", "upper2d"];
 const CANVAS_2D_VARIANTS: Canvas2DVariant[] = ["lower2d", "upper2d"];
 const MAX_MSAA_SAMPLES = 4;
 
-const applyDefaultCanvasOpts = (
-  ctx: OffscreenCanvasRenderingContext2D,
-): OffscreenCanvasRenderingContext2D => {
-  ctx.textRendering = "optimizeSpeed";
-  ctx.imageSmoothingEnabled = false;
-  return ctx;
-};
-
 const createMeasureContext = (): OffscreenCanvasRenderingContext2D => {
   const ctx = new OffscreenCanvas(1, 1).getContext("2d");
   if (ctx == null) throw new Error("Could not get 2D context");
@@ -183,18 +175,10 @@ export class Context {
     const countText = (): void => this.stats.addText();
     const lowerCtx = this.lower2dCanvas.getContext("2d");
     if (lowerCtx == null) throw new Error("Could not get 2D context");
-    this.lower2d = new draw2d.Canvas(
-      applyDefaultCanvasOpts(lowerCtx),
-      this.text,
-      countText,
-    );
+    this.lower2d = new draw2d.Canvas(lowerCtx, this.text, countText);
     const upperCtx = this.upper2dCanvas.getContext("2d");
     if (upperCtx == null) throw new Error("Could not get 2D context");
-    this.upper2d = new draw2d.Canvas(
-      applyDefaultCanvasOpts(upperCtx),
-      this.text,
-      countText,
-    );
+    this.upper2d = new draw2d.Canvas(upperCtx, this.text, countText);
 
     this.gl = gl;
     this.buffers = createBufferController(this.stats, gl, () => this._generation);

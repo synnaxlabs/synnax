@@ -10,7 +10,7 @@
 import interVariable from "@fontsource-variable/inter/files/inter-latin-standard-normal.woff2";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { box } from "@synnaxlabs/x";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 
 import { aether } from "@/aether/aether";
@@ -47,18 +47,6 @@ class Label extends aether.Leaf<typeof labelStateZ> {
 /** A prose font, with kerning pairs in KERNED. */
 const PROSE = theme.fontString(theme.SYNNAX_LIGHT, { level: "h1" });
 const KERNED = "AVA To Ta WAV";
-
-let measured: text.Service | null = null;
-
-/** Keeps the text service of the render context it mounts in. */
-class Measurer extends aether.Leaf<typeof labelStateZ> {
-  static readonly TYPE = "test.Measurer";
-  override schema = labelStateZ;
-
-  override afterUpdate(ctx: aether.Context): void {
-    measured = render.Context.use(ctx).text;
-  }
-}
 
 type TextStyle = Pick<
   OffscreenCanvasRenderingContext2D,
@@ -105,27 +93,45 @@ describe("Canvas", () => {
     vi.unstubAllGlobals();
   });
 
-  it("should measure text as wide as the canvas draws it", () => {
-    const stack = buildStack({
-      registry: { ...canvas.REGISTRY, [Measurer.TYPE]: Measurer },
+  describe("text measure", () => {
+    /** Mounts a canvas whose region stays zero, so it has not resized yet. */
+    const mountUnsized = (): render.Context => {
+      const stack = buildStack({ registry: canvas.REGISTRY });
+      const canvasPath = [...stack.basePath, "canvas"];
+      stack.driver.update(canvasPath, canvas.Canvas.TYPE, {
+        bootstrap: true,
+        glCanvas: new OffscreenCanvas(0, 0),
+        lower2dCanvas: new OffscreenCanvas(0, 0),
+        upper2dCanvas: new OffscreenCanvas(0, 0),
+        region: box.ZERO,
+        dpr: 1,
+        os: "macOS",
+      });
+      onTestFinished(() => stack.driver.delete([aetherTest.ROOT_KEY]));
+      const { renderCtx } = stack.driver.find<canvas.Canvas>(canvasPath);
+      if (renderCtx == null) throw new Error("no render context");
+      return renderCtx;
+    };
+
+    const expectMeasureToMatchDraw = (renderCtx: render.Context): void =>
+      [renderCtx.lower2dCanvas, renderCtx.upper2dCanvas].forEach((c) => {
+        const drawn = c.getContext("2d");
+        if (drawn == null) throw new Error("no 2d context");
+        drawn.font = PROSE;
+        expect(renderCtx.text.width(KERNED, PROSE)).toEqual(
+          drawn.measureText(KERNED).width,
+        );
+      });
+
+    it("should measure text as wide as each 2D canvas draws it before a resize", () => {
+      expectMeasureToMatchDraw(mountUnsized());
     });
-    const canvasPath = [...stack.basePath, "canvas"];
-    const lower2dCanvas = new OffscreenCanvas(0, 0);
-    stack.driver.update(canvasPath, canvas.Canvas.TYPE, {
-      bootstrap: true,
-      glCanvas: new OffscreenCanvas(0, 0),
-      lower2dCanvas,
-      upper2dCanvas: new OffscreenCanvas(0, 0),
-      region: box.construct(0, 0, WIDTH, HEIGHT),
-      dpr: 1,
-      os: "macOS",
+
+    it("should measure text as wide as each 2D canvas draws it after a resize", () => {
+      const renderCtx = mountUnsized();
+      renderCtx.resize(box.construct(0, 0, WIDTH, HEIGHT), 2);
+      expectMeasureToMatchDraw(renderCtx);
     });
-    stack.driver.update([...canvasPath, "measurer"], Measurer.TYPE, {});
-    const drawn = lower2dCanvas.getContext("2d");
-    if (drawn == null || measured == null) throw new Error("no render context");
-    drawn.font = PROSE;
-    expect(measured.width(KERNED, PROSE)).toEqual(drawn.measureText(KERNED).width);
-    stack.driver.delete([aetherTest.ROOT_KEY]);
   });
 
   it("should redraw atlas text with a font that loads after the first draw", async () => {
