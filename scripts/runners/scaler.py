@@ -28,6 +28,9 @@ from pools import POOLS, Pool, pool_of
 SCALER_CMD = "runner_scaler_cmd"
 # Beats the scaler's current state every heartbeat interval;
 SCALER_ENABLED = "runner_scaler_enabled"
+SCALER_ENABLED_INDEX = "runner_scaler_enabled_time"
+# A controller that beat no state for this long does not run.
+BEAT_WINDOW = 30 * sy.TimeSpan.SECOND
 # Every line the scaler logs, one sample per line, stored on runner_scaler_history_time.
 SCALER_LOG = "runner_scaler_history"
 
