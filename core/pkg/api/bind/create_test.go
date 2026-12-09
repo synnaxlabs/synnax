@@ -315,4 +315,36 @@ var _ = Describe("Create", func() {
 			r.Copies = []resource.ID{id}
 		}),
 	)
+
+	It("Should check a write of a replay as a create", func(ctx SpecContext) {
+		writing := network.UnaryServer("")
+		bind.Create(
+			binder,
+			writing,
+			func(ctx context.Context, tx gorp.Tx, req labelsRequest) (labelsResponse, error) {
+				err := svc.Label.NewWriter(tx).CreateMany(ctx, &req.Labels)
+				return labelsResponse{Labels: req.Labels}, err
+			},
+			bind.Replay[labelsResponse, label.Key]{
+				Index: svc.Label.Idempotency(),
+				Keys: func(res labelsResponse) []label.Key {
+					return []label.Key{res.Labels[0].Key}
+				},
+				Retrieve: func(
+					ctx context.Context,
+					tx gorp.Tx,
+					keys []label.Key,
+				) (labelsResponse, error) {
+					l := label.Label{Key: keys[0], Name: "replayed", Color: labelColor}
+					err := svc.Label.NewWriter(tx).Create(ctx, &l)
+					return labelsResponse{Labels: []label.Label{l}}, err
+				},
+			},
+		)
+		req := labelsRequest{Labels: []label.Label{{Name: "a", Color: labelColor}}}
+		MustSucceed(client.Send(ctx, writing.Address(), req))
+		req.Labels[0].Key = uuid.Nil()
+		second := MustSucceed(client.Send(ctx, writing.Address(), req))
+		Expect(second.Labels[0].Name).To(Equal("replayed"))
+	})
 })
