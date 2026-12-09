@@ -138,6 +138,8 @@ type Writer struct {
 	// len is the number of bytes written by all internal writers of the domain writer
 	// since it last ended a domain.
 	len int64
+	// committed is the number of bytes of the current file that the last commit holds.
+	committed int64
 	// lastIndexPersist is the clock reading when changes to the index were last flushed
 	// to disk.
 	lastIndexPersist time.Time
@@ -269,6 +271,7 @@ func (w *Writer) switchFile(ctx context.Context) error {
 	w.fileKey = key
 	w.internal = internal
 	w.fileSize = telem.Size(size)
+	w.committed = 0
 	return nil
 }
 
@@ -303,6 +306,22 @@ func (w *Writer) Write(p []byte) (int, error) {
 // commit until g publishes. A writer holds one such domain at a time, so readers also
 // see it once the writer commits to another domain or closes.
 func (w *Writer) Commit(ctx context.Context, end telem.TimeStamp, g *Group) error {
+	return w.CommitPrefix(ctx, end, w.len, g)
+}
+
+// CommitPrefix commits the first size bytes that the writer wrote to its domain, as
+// Commit commits every byte. size counts as Len does, so a commit of every written byte
+// passes Len. The bytes past size stay written for a later commit. CommitPrefix returns
+// an error that wraps validate.ErrValidation when size is past Len, or before the bytes
+// that an earlier commit or file of the domain holds. The writer moves to a new file
+// only at a commit of every byte, so a file grows past its size limit while bytes past
+// size wait.
+func (w *Writer) CommitPrefix(
+	ctx context.Context,
+	end telem.TimeStamp,
+	size int64,
+	g *Group,
+) error {
 	var (
 		now = w.clock.Now()
 		// the only time we do not shouldPersist is when EnableAutoCommit and the
@@ -315,7 +334,7 @@ func (w *Writer) Commit(ctx context.Context, end telem.TimeStamp, g *Group) erro
 		w.lastIndexPersist = now
 	}
 
-	return w.commit(ctx, end, shouldPersist, g)
+	return w.commit(ctx, end, size, shouldPersist, g)
 }
 
 // Persist writes the index of the DB to disk, so that a reopen of the DB sees every
@@ -326,6 +345,7 @@ func (w *Writer) Persist() error { return w.idx.persist() }
 func (w *Writer) commit(
 	ctx context.Context,
 	end telem.TimeStamp,
+	size int64,
 	shouldPersist bool,
 	g *Group,
 ) error {
@@ -344,12 +364,21 @@ func (w *Writer) commit(
 		))
 	}
 
-	length := w.internal.Len()
+	length := w.internal.Len() - (w.len - size)
+	if size > w.len || length < w.committed {
+		return span.Error(errors.Wrapf(
+			validate.ErrValidation,
+			"commit size %d must be from %d to %d bytes",
+			size,
+			w.len-w.internal.Len()+w.committed,
+			w.len,
+		))
+	}
 	if length == 0 {
 		return nil
 	}
 
-	commitEnd, switchingFile := w.resolveCommitEnd(end)
+	commitEnd, switchingFile := w.resolveCommitEnd(end, length == w.internal.Len())
 	if err := w.validateCommitRange(commitEnd); err != nil {
 		return span.Error(err)
 	}
@@ -367,6 +396,7 @@ func (w *Writer) commit(
 	if err := w.index(ctx, ptr, shouldPersist, g); err != nil {
 		return span.Error(err)
 	}
+	w.committed = length
 
 	if switchingFile {
 		if err := w.rollover(ctx, commitEnd); err != nil {
@@ -415,13 +445,16 @@ func (w *Writer) rollover(ctx context.Context, end telem.TimeStamp) error {
 	return nil
 }
 
-// resolveCommitEnd returns whether a file change is needed, the resolved commit end,
-// and any errors.
-func (w *Writer) resolveCommitEnd(end telem.TimeStamp) (telem.TimeStamp, bool) {
+// resolveCommitEnd returns the resolved commit end, and whether a file change is
+// needed. A commit that leaves bytes of the file uncommitted never changes the file.
+func (w *Writer) resolveCommitEnd(
+	end telem.TimeStamp,
+	full bool,
+) (telem.TimeStamp, bool) {
 	// fc.Config.FileSize is the nominal file size to not exceed, in reality, this value
 	// is set to 0.8 * the actual file size cap. Therefore, we only need to switch files
 	// once we write to over 1.25 * that nominal value.
-	if w.fileSize >= w.fc.realFileSizeCap() {
+	if full && w.fileSize >= w.fc.realFileSizeCap() {
 		return end, true
 	}
 

@@ -13,6 +13,8 @@ import (
 	"encoding/binary"
 	"math"
 	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -399,6 +401,112 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Expect(w.Finish(ctx)).To(Succeed())
 						Expect(w.CommitEnd()).To(BeZero())
 						Expect(w.Close()).To(Succeed())
+					},
+				)
+			})
+			Describe("CommitPrefix", func() {
+				var w *domain.Writer
+				BeforeEach(func(ctx SpecContext) {
+					w = DeferClose(MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
+						Start: 10 * telem.SecondTS,
+					})))
+					MustSucceed(w.Write([]byte{1, 2, 3, 4, 5}))
+				})
+				committed := func(ctx SpecContext) (telem.TimeRange, []byte) {
+					GinkgoHelper()
+					i := db.OpenCursor(domain.IterRange(telem.TimeRangeMax))
+					defer func() { Expect(i.Close()).To(Succeed()) }()
+					Expect(i.SeekFirst(ctx)).To(BeTrue())
+					tr := i.TimeRange()
+					r := MustSucceed(i.OpenReader(ctx))
+					defer func() { Expect(r.Close()).To(Succeed()) }()
+					buf := make([]byte, i.Size())
+					Expect(r.ReadAt(buf, 0)).To(Equal(len(buf)))
+					Expect(i.Next()).To(BeFalse())
+					return tr, buf
+				}
+				It("Should commit the first size bytes and leave the rest written",
+					func(ctx SpecContext) {
+						Expect(
+							w.CommitPrefix(ctx, 13*telem.SecondTS, 3, nil),
+						).To(Succeed())
+						tr, buf := committed(ctx)
+						Expect(
+							tr,
+						).To(Equal((10 * telem.SecondTS).Range(13 * telem.SecondTS)))
+						Expect(buf).To(Equal([]byte{1, 2, 3}))
+						Expect(w.Len()).To(Equal(int64(5)))
+					},
+				)
+				It(
+					"Should grow the same domain at a later commit",
+					func(ctx SpecContext) {
+						Expect(
+							w.CommitPrefix(ctx, 13*telem.SecondTS, 3, nil),
+						).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 15*telem.SecondTS, 5, nil),
+						).To(Succeed())
+						tr, buf := committed(ctx)
+						Expect(
+							tr,
+						).To(Equal((10 * telem.SecondTS).Range(15 * telem.SecondTS)))
+						Expect(buf).To(Equal([]byte{1, 2, 3, 4, 5}))
+					},
+				)
+				DescribeTable("Should refuse a size outside the bytes it can commit",
+					func(ctx SpecContext, before, size int64) {
+						if before > 0 {
+							Expect(
+								w.CommitPrefix(ctx, 13*telem.SecondTS, before, nil),
+							).To(Succeed())
+						}
+						end := w.CommitEnd()
+						Expect(
+							w.CommitPrefix(ctx, 15*telem.SecondTS, size, nil),
+						).To(MatchError(validate.ErrValidation))
+						Expect(w.CommitEnd()).To(Equal(end))
+					},
+					Entry("past the written bytes", int64(0), int64(6)),
+					Entry("before the bytes of an earlier commit", int64(3), int64(2)),
+				)
+				It("Should move to a new file only at a commit of every byte",
+					func(ctx SpecContext) {
+						fs2 := openFS()
+						db2 := MustOpen(domain.Open(domain.Config{
+							FS:              fs2,
+							FileSize:        10 * telem.Byte,
+							Instrumentation: PanicLogger(),
+						}))
+						w2 := DeferClose(MustSucceed(db2.OpenWriter(
+							ctx,
+							domain.WriterConfig{Start: 1 * telem.SecondTS},
+						)))
+						sizes := func() []int64 {
+							GinkgoHelper()
+							var sizes []int64
+							for _, info := range MustSucceed(fs2.List("")) {
+								stem, _ := strings.CutSuffix(info.Name(), ".domain")
+								if _, err := strconv.Atoi(stem); err == nil {
+									sizes = append(sizes, info.Size())
+								}
+							}
+							return sizes
+						}
+						MustSucceed(w2.Write(make([]byte, 14)))
+						Expect(
+							w2.CommitPrefix(ctx, 11*telem.SecondTS, 11, nil),
+						).To(Succeed())
+						MustSucceed(w2.Write([]byte{1}))
+						Expect(sizes()).To(Equal([]int64{15}))
+						Expect(
+							w2.CommitPrefix(ctx, 15*telem.SecondTS, 15, nil),
+						).To(Succeed())
+						MustSucceed(w2.Write([]byte{2}))
+						Expect(
+							w2.CommitPrefix(ctx, 16*telem.SecondTS, 16, nil),
+						).To(Succeed())
+						Expect(sizes()).To(ConsistOf(int64(15), int64(1)))
 					},
 				)
 			})
