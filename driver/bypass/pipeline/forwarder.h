@@ -236,8 +236,9 @@ class Forwarder {
         Op op;
         size_t bytes;
         /// @brief for an authority change, the filter of the frames queued before it.
-        /// Null uses the filter of the forwarder.
-        Filter before;
+        /// Null uses the filter of the forwarder. A pointer, so a frame entry stays a
+        /// plain move on the write path.
+        std::unique_ptr<const Filter> before;
     };
 
     std::shared_ptr<::driver::pipeline::WriterFactory> server;
@@ -390,7 +391,7 @@ class Forwarder {
     /// @brief queues entry, whose bytes the budget holds. Requires mu. Returns true
     /// when the forwarder thread must wake for it: it waits with no time limit, the
     /// queue just passed forward_size, or a spooled backoff waits for its first frame.
-    bool push_locked(Entry entry) {
+    bool push_locked(Entry &&entry) {
         const bool first = this->queue.empty();
         if (first) this->first_queued = std::chrono::steady_clock::now();
         const bool below = this->pending_bytes < this->forward_size;
@@ -593,7 +594,7 @@ class Forwarder {
         const Filter *keep = nullptr;
         size_t tail = this->batch.size();
         for (size_t i = this->batch.size(); i-- > 0;) {
-            if (this->batch[i].before) keep = &this->batch[i].before;
+            if (this->batch[i].before) keep = this->batch[i].before.get();
             if (keep == nullptr) tail = i;
             const auto *fr = std::get_if<x::telem::Frame>(&this->batch[i].op);
             if (fr != nullptr) kept[i] = apply(keep ? *keep : this->filter, *fr);
@@ -601,19 +602,20 @@ class Forwarder {
         // The frames after the last change of the batch keep the channels from before
         // the first change in the queue. The writer queues a change before the
         // authority changes, so with none queued, the live filter above holds.
-        Filter queued;
+        // Only this thread removes entries from the queue, so the filter stays.
+        const Filter *queued = nullptr;
         {
             std::lock_guard lock(this->mu);
             for (const auto &entry: this->queue)
                 if (entry.before) {
-                    queued = entry.before;
+                    queued = entry.before.get();
                     break;
                 }
         }
-        if (queued)
+        if (queued != nullptr)
             for (size_t i = tail; i < this->batch.size(); i++)
                 if (const auto *fr = std::get_if<x::telem::Frame>(&this->batch[i].op))
-                    kept[i] = queued(*fr);
+                    kept[i] = (*queued)(*fr);
         return kept;
     }
 
@@ -1657,11 +1659,12 @@ public:
         Entry entry{
             .op = authorities,
             .bytes = authorities_bytes(authorities),
-            .before = std::move(before),
+            .before = before ? std::make_unique<const Filter>(std::move(before))
+                             : nullptr,
         };
         bool wake = false;
         std::shared_ptr<Spill> ended;
-        auto kept = entry.before;
+        Filter kept = entry.before ? *entry.before : nullptr;
         {
             std::lock_guard lock(this->mu);
             if (this->err) return this->err;
