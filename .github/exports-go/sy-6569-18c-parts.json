@@ -1,0 +1,8 @@
+[
+  {
+    "module": "cesium",
+    "package": "github.com/synnaxlabs/cesium/internal/place",
+    "name": "Part",
+    "caller": "sy-6569-18c-parts"
+  }
+]

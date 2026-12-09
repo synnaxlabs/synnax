@@ -1,0 +1,20 @@
+[
+  {
+    "module": "x/go",
+    "package": "github.com/synnaxlabs/x/http",
+    "name": "Negotiate",
+    "caller": "sy-7438-net-http-router"
+  },
+  {
+    "module": "x/go",
+    "package": "github.com/synnaxlabs/x/http",
+    "name": "AcceptsMediaType",
+    "caller": "sy-7438-net-http-router"
+  },
+  {
+    "module": "x/go",
+    "package": "github.com/synnaxlabs/x/http",
+    "name": "AcceptsCoding",
+    "caller": "sy-7438-net-http-router"
+  }
+]

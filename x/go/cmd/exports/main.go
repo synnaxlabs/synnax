@@ -13,19 +13,22 @@
 // modules and usages that the -gates file lists. -workspace adds modules that the
 // checked modules depend on, without checking them.
 //
-//	go run ./cmd/exports [-goos linux] [-base dir] [-gates file] [-workspace a,b] \
-//	  <module dir>...
+//	go run ./cmd/exports [-goos linux] [-base dir] [-gates file] [-pending dir] \
+//	  [-workspace a,b] <module dir>...
 //
 // The gates file holds {"gated": [{"module": "core", "usage": "unused"}, ...]}, where
-// usage is "unused" or "tests-only". Its "pending" list holds identifiers whose first
-// caller is in an open pull request: {"module", "package", "receiver" (for a method),
-// "name", "caller" (the pull request URL)}. With -base, the command drops their
-// findings and fails on an entry of a checked module that matches no finding, so delete
-// the entry when its caller lands. The nightly "Check - Go exports" workflow passes
-// neither -base nor -gates, so it still reports each pending identifier.
+// usage is "unused" or "tests-only". Each JSON file in the -pending folder lists the
+// identifiers whose first caller is in one open pull request: {"module", "package",
+// "receiver" (for a method), "name", "caller" (the pull request's branch or URL)}. One
+// file per caller keeps two pull requests with different callers from conflicting.
+// With -base, the command drops their findings and fails on an entry of a checked
+// module that matches no finding, so delete the file when its caller lands. The
+// nightly "Check - Go exports" workflow passes none of these flags, so it still
+// reports each pending identifier.
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
@@ -45,6 +48,9 @@ func main() {
 		"base", "", "checkout to compare with; print only the findings it lacks",
 	)
 	gates := flag.String("gates", "", "JSON file of the gated modules and usages")
+	pending := flag.String(
+		"pending", "", "folder of JSON files of identifiers whose caller is pending",
+	)
 	workspace := flag.String(
 		"workspace", "", "comma-separated modules to add to the workspace",
 	)
@@ -58,20 +64,22 @@ func main() {
 		cfg.Workspace = strings.Split(*workspace, ",")
 	}
 	if *gates != "" {
-		data, err := os.ReadFile(*gates)
+		var file struct {
+			Gated []exports.Gate `json:"gated"`
+		}
+		if err := decodeStrict(*gates, &file); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		cfg.Gated = file.Gated
+	}
+	if *pending != "" {
+		entries, err := readPending(*pending)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
 		}
-		var file struct {
-			Gated   []exports.Gate
-			Pending []exports.Pending
-		}
-		if err := json.Unmarshal(data, &file); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(2)
-		}
-		cfg.Gated, cfg.Pending = file.Gated, file.Pending
+		cfg.Pending = entries
 	}
 	findings, err := exports.Check(context.Background(), cfg)
 	if err != nil {
@@ -97,4 +105,36 @@ func main() {
 		fmt.Fprintf(os.Stderr, summary, len(findings))
 		os.Exit(1)
 	}
+}
+
+// decodeStrict decodes the JSON file at path into v. A key that v lacks is an error, so
+// a pending list left in the gates file fails.
+func decodeStrict(path string, v any) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
+}
+
+// readPending reads the entries of every JSON file in dir.
+func readPending(dir string) ([]exports.Pending, error) {
+	paths, err := filepath.Glob(filepath.Join(dir, "*.json"))
+	if err != nil {
+		return nil, err
+	}
+	var all []exports.Pending
+	for _, p := range paths {
+		var entries []exports.Pending
+		if err := decodeStrict(p, &entries); err != nil {
+			return nil, err
+		}
+		all = append(all, entries...)
+	}
+	return all, nil
 }

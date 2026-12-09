@@ -333,6 +333,7 @@ exports_go:
   - *freighter_integration
   - *oracle
   - .github/exports-go.json
+  - .github/exports-go/**
   - .github/scripts/go_affected.py
 
 exports_py:
