@@ -328,7 +328,7 @@ export class LinePlot
       renderCtx.erase(eraseRegion, this.state.clearOverScan, ...canvases);
   }
 
-  requestRender(priority: render.Priority, reason: string): void {
+  requestRender(priority: render.Priority, reason: render.RenderReason): void {
     const { renderCtx: ctx } = this.internal;
     let canvases = RENDER_CANVASES;
     // Tooltips, measures, and other tools render only the upper2d canvas.
@@ -338,6 +338,7 @@ export class LinePlot
       render: () => this.render(canvases),
       priority,
       canvases,
+      reason,
     });
   }
 }

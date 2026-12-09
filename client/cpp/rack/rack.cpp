@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/rack/proto.gen.h"
 #include "client/cpp/rack/rack.h"
 #include "client/cpp/task/task.h"
 #include "x/cpp/errors/errors.h"

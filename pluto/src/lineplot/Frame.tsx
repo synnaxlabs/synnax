@@ -269,7 +269,7 @@ export const Frame = ({
 
   const regionRef = Canvas.useRegion(handleResize, { debounce });
 
-  // Worker pushes can carry an older view, so the frame tracks the last one it set.
+  // The newest view the frame set, for code that resumes after an await.
   const appliedRef = useRef<box.Box>(box.DECIMAL);
   const holdRef = useRef(hold);
   const holdPropRef = useRef(hold);
