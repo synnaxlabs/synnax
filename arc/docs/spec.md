@@ -707,6 +707,10 @@ parameter list, and the list cannot be empty.
   but a variable cannot alias it.
 - A sequence or stage cannot hold an inline copy of itself, directly or through other
   sequences or stages.
+- A `stage` or `sequence` parameter takes a stage or a sequence. A line that names the
+  parameter acts on the argument.
+- A call that passes a top-level sequence or stage has its own copy of it. Only an
+  `inline` call can pass a stage of its own sequence.
 
 ## Sequences
 
