@@ -35,13 +35,22 @@ type pipeListener struct {
 
 func (l pipeListener) Accept() (net.Conn, error) { return l.conn, nil }
 
-// filter sends in through a settingsAckConn and returns what the reader gets.
-func filter(in string) string {
+// filter sends in through a settingsAckConn and returns what the reader gets. The
+// client writes in one write, or in writes of chunk bytes when chunk is set.
+func filter(in string, chunk ...int) string {
 	GinkgoHelper()
 	client, server := net.Pipe()
+	size := len(in)
+	if len(chunk) > 0 {
+		size = chunk[0]
+	}
 	go func() {
 		defer GinkgoRecover()
-		Expect(MustSucceed(io.WriteString(client, in))).To(Equal(len(in)))
+		for rest := in; len(rest) > 0; {
+			n := min(size, len(rest))
+			Expect(MustSucceed(io.WriteString(client, rest[:n]))).To(Equal(n))
+			rest = rest[n:]
+		}
 		Expect(client.Close()).To(Succeed())
 	}()
 	conn := MustSucceed(settingsAckListener{
@@ -77,7 +86,7 @@ var _ = Describe("settingsAckConn", func() {
 		Expect(filter(http2Preface[:10])).To(Equal(http2Preface[:10]))
 	})
 
-	It("Should drop the first acknowledgement after the headers", func() {
+	It("Should drop an acknowledgement in one read with other frames", func() {
 		Expect(filter(
 			http2Preface + settings + window + headers + ack + ack + data,
 		)).To(Equal(http2Preface + settings + window + headers + ack + data))
@@ -87,6 +96,26 @@ var _ = Describe("settingsAckConn", func() {
 		Expect(filter(
 			http2Preface + settings + ack + headers + ack + data,
 		)).To(Equal(http2Preface + settings + headers + ack + data))
+	})
+
+	It("Should drop an acknowledgement that arrives one byte at a time", func() {
+		Expect(filter(
+			http2Preface+settings+headers+ack+ack+data,
+			1,
+		)).To(Equal(http2Preface + settings + headers + ack + data))
+	})
+
+	It("Should drop an acknowledgement that a read splits", func() {
+		in := http2Preface + settings + headers + ack + ack + data
+		split := len(http2Preface+settings+headers) + 4
+		Expect(filter(in, split)).
+			To(Equal(http2Preface + settings + headers + ack + data))
+	})
+
+	It("Should pass every frame of a client that never acknowledges", func() {
+		Expect(filter(
+			http2Preface + settings + headers + data + data,
+		)).To(Equal(http2Preface + settings + headers + data + data))
 	})
 
 	It("Should drop one acknowledgement for each SETTINGS before the headers", func() {
