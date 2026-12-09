@@ -31,6 +31,21 @@ export const { useResult: useRetrieve } = Flux.createRetrieve<
   getCached: ({ client, query }) => client.sift.environments.watch(query).getCached(),
 });
 
+/** The Sift environments that match the query, with their statuses. */
+export const { useResult: useRetrieveMultiple } = Flux.createRetrieve<
+  sift.environment.RetrieveRequest,
+  sift.environment.Environment[]
+>({
+  name: "Sift environments",
+  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
+  retrieve: async ({ client, query }) =>
+    (await client.sift.environments.watch(query).retrieve()).records,
+  onChange: ({ client, query }, handler) =>
+    client.sift.environments.watch(query).onChange((w) => handler(w?.records)),
+  getCached: ({ client, query }) =>
+    client.sift.environments.watch(query).getCached()?.records,
+});
+
 export interface RenameParams extends Pick<
   sift.environment.Environment,
   "key" | "name"

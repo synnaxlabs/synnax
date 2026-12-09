@@ -11,7 +11,7 @@ import { type ranger, sift, status, type Synnax, TimeSpan } from "@synnaxlabs/cl
 import { Flux, Status } from "@synnaxlabs/pluto";
 import * as z from "zod";
 
-import { Device } from "@/feature/sift/device";
+import { Environment } from "@/feature/sift/environment";
 import { KEY_PREFIX } from "@/feature/sift/range/types";
 
 const LIST_TIMEOUT = TimeSpan.seconds(15);
@@ -26,18 +26,18 @@ const listResultZ = z.object({ uploads: status.keyZ.array() });
  */
 const list = async (client: Synnax, range: ranger.Key): Promise<status.Key[]> => {
   const [rack] = await client.racks.retrieve({
-    where: { embedded: { eq: true }, integrations: { any: [Device.INTEGRATION] } },
+    where: { embedded: { eq: true }, integrations: { any: [Environment.INTEGRATION] } },
     limit: 1,
   });
   if (rack == null) return [];
   const scanTask = await client.tasks.retrieve({
-    type: Device.SCAN_TYPE,
+    type: Environment.SCAN_TYPE,
     rack: rack.key,
     one: true,
-    schemas: Device.SCAN_SCHEMAS,
+    schemas: Environment.SCAN_SCHEMAS,
   });
   const res = await scanTask.executeCommandSync({
-    type: Device.LIST_UPLOADS_COMMAND_TYPE,
+    type: Environment.LIST_UPLOADS_COMMAND_TYPE,
     timeout: LIST_TIMEOUT,
     args: { range },
   });

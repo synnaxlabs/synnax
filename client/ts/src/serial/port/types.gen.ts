@@ -82,6 +82,8 @@ export const statusDetailsZ = z.object({
   rack: rack.keyZ,
   /** port is the key of the port. */
   port: keyZ,
+  /** connected is true when a task on the port holds it open. */
+  connected: z.boolean().default(false),
 });
 export interface StatusDetails extends z.infer<typeof statusDetailsZ> {}
 
