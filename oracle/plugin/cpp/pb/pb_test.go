@@ -1337,6 +1337,27 @@ var _ = Describe("C++ PB Plugin", func() {
 					ToContain("payload")
 			})
 
+			It("Should translate an optional bytes field only when it is set", func() {
+				source := `
+					@cpp output "client/cpp/types"
+					@pb output "core/pkg/service/types/pb"
+
+					Frame struct {
+						payload bytes?
+					}
+				`
+				resp := MustGenerate(source, "types", loader, pbPlugin)
+
+				ExpectContent(resp, "proto.gen.h").
+					ToContain(
+						"if (this->payload.has_value()) "+
+							"pb.set_payload(this->payload->data(), this->payload->size());",
+						"if (pb.has_payload()) "+
+							"cpp.payload.emplace(pb.payload().begin(), pb.payload().end());",
+					).
+					ToNotContain("this->payload.data()", "cpp.payload.assign(")
+			})
+
 			It(
 				"Should translate each item of a bytes array with its data and size",
 				func() {

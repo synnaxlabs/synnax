@@ -965,6 +965,22 @@ func plainConversion(
 	primitive, cppFieldName, pbAccessorName, pbSetter string,
 	isOptional bool,
 ) (forward, backward string) {
+	if primitive == "bytes" && isOptional {
+		return fmt.Sprintf(
+				"if (this->%s.has_value()) pb.set_%s(this->%s->data(), this->%s->size())",
+				cppFieldName,
+				pbAccessorName,
+				cppFieldName,
+				cppFieldName,
+			),
+			fmt.Sprintf(
+				"if (pb.has_%s()) cpp.%s.emplace(pb.%s().begin(), pb.%s().end());",
+				pbAccessorName,
+				cppFieldName,
+				pbAccessorName,
+				pbAccessorName,
+			)
+	}
 	if primitive == "bytes" {
 		return fmt.Sprintf(
 				"pb.set_%s(this->%s.data(), this->%s.size())",
