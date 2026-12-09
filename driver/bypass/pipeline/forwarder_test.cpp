@@ -1119,14 +1119,7 @@ class SlowFactory final : public ::driver::pipeline::WriterFactory {
         explicit Writer(SlowFactory &factory): factory(factory) {}
 
         x::errors::Error write(const x::telem::Frame &) override {
-            const auto now = std::chrono::steady_clock::now();
-            if (this->factory.written > 0)
-                this->factory.max_gap = std::max(
-                    this->factory.max_gap.load(),
-                    now - this->factory.last
-                );
             std::this_thread::sleep_for(this->factory.delay.load());
-            this->factory.last = std::chrono::steady_clock::now();
             this->factory.written++;
             return x::errors::NIL;
         }
@@ -1138,9 +1131,6 @@ public:
     /// @brief how long the Core takes each frame.
     std::atomic<std::chrono::nanoseconds> delay;
     std::atomic<size_t> written = 0;
-    /// @brief the longest time the Core sat idle between two writes.
-    std::atomic<std::chrono::steady_clock::duration> max_gap;
-    std::chrono::steady_clock::time_point last;
 
     /// @brief false while opens fail as if the Core is unreachable.
     std::atomic<bool> reachable = true;
@@ -1254,8 +1244,6 @@ TEST(ForwarderTest, PacesWritesToACoreSlowerThanTheTask) {
             most_queued = std::max(most_queued, frames - server->written.load());
     }
     EXPECT_LT(most_queued, 20);
-    // A Core that sits idle while writes wait would fall behind a direct Core writer.
-    EXPECT_LT(server->max_gap.load(), std::chrono::milliseconds(30));
     bool lagged = false;
     for (size_t i = 0; i < warnings->size(); i++)
         lagged = lagged || warnings->at(i).first == "Falling behind the Core";
@@ -1263,6 +1251,34 @@ TEST(ForwarderTest, PacesWritesToACoreSlowerThanTheTask) {
     // The warning clears once the queue empties.
     ASSERT_EVENTUALLY_EQ(warnings->at(warnings->size() - 1).first, "");
     ASSERT_NIL(forwarder.close());
+}
+
+/// @brief it should send each frame to the Core at once, and end the wait of the next
+/// write as soon as the Core takes that frame, not at the stall bound.
+TEST(ForwarderTest, EndsTheWaitOfAPacedWriteOnceTheCoreTakesTheFrameBefore) {
+    const auto server = std::make_shared<GatedFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.drain_timeout = SHORT_DRAIN, .stall_floor = 3600 * x::telem::SECOND}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.opened());
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    for (size_t i = 1; i < 10; i++) {
+        auto paced = std::async(std::launch::async, [&] {
+            return forwarder.write(frame(static_cast<float>(i)));
+        });
+        ASSERT_EQ(paced.wait_for(BLOCKED), std::future_status::timeout);
+        server->allow(1);
+        ASSERT_EQ(paced.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+        ASSERT_NIL(paced.get());
+        ASSERT_EVENTUALLY_EQ(server->started.load(), i + 1);
+    }
+    server->allow(1);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->written, 10);
 }
 
 /// @brief it should not make a write wait for the frames that queued during an outage
@@ -2023,26 +2039,22 @@ TEST_F(ForwarderSpoolTest, SpoolsItsQueueWhenItCancelsAStuckOpen) {
 /// @brief it should spool each write of a backoff at once.
 TEST_F(ForwarderSpoolTest, SpoolsEachWriteOfABackoffAtOnce) {
     const auto server = factory({freighter::UNREACHABLE});
-    std::atomic<size_t> stored = 0;
-    // The write filters a frame on the spec thread too, before the forwarder stores it.
-    const auto spec = std::this_thread::get_id();
+    // A write reserves its bytes in the budget, and the store releases them.
+    const auto budget = std::make_shared<Budget>(4 * FRAME_SIZE);
     Forwarder forwarder(
         server,
         {.channels = {1}},
-        {.drop_report_interval = x::telem::HOUR,
+        {.budget = budget,
+         .drop_report_interval = x::telem::HOUR,
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
-         .segment_header = segment_header(),
-         .filter = [&stored, spec](const x::telem::Frame &fr) {
-             if (std::this_thread::get_id() != spec) stored++;
-             return fr.shallow_copy();
-         }}
+         .segment_header = segment_header()}
     );
     ASSERT_NIL(forwarder.opened());
     ASSERT_NIL(forwarder.write(frame(0)));
-    ASSERT_EVENTUALLY_EQ(stored.load(), 1);
+    ASSERT_EVENTUALLY_EQ(budget->used(), 0);
     ASSERT_NIL(forwarder.write(frame(1)));
-    ASSERT_EVENTUALLY_EQ(stored.load(), 2);
+    ASSERT_EVENTUALLY_EQ(budget->used(), 0);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(this->spooled(), (std::vector<float>{0, 1}));
 }
@@ -2422,15 +2434,12 @@ TEST_F(ForwarderSpoolTest, SpoolsFramesBeforeAChangeWithTheFilterBeforeIt) {
 /// @brief it should spool a batch that it took before an authority change with the
 /// filter from before the change, also when the change comes while it spools.
 TEST_F(ForwarderSpoolTest, SpoolsATakenBatchWithTheFilterBeforeALaterChange) {
-    const auto server = factory({freighter::UNREACHABLE});
+    const auto server = std::make_shared<GatedFactory>();
     auto handed_off = std::make_shared<std::atomic<bool>>(false);
     auto entered = std::make_shared<std::promise<void>>();
     auto release = std::make_shared<std::promise<void>>();
     auto released = release->get_future().share();
     auto calls = std::make_shared<std::atomic<int>>(0);
-    // A write filters on this thread while the Core is unreachable, so the filter
-    // waits only when the forwarder calls it.
-    const auto spec = std::this_thread::get_id();
     Forwarder forwarder(
         server,
         {.channels = {1}},
@@ -2438,7 +2447,7 @@ TEST_F(ForwarderSpoolTest, SpoolsATakenBatchWithTheFilterBeforeALaterChange) {
          .spool = this->spool,
          .segment_header = segment_header(),
          .filter = [=](const x::telem::Frame &fr) {
-             if (std::this_thread::get_id() != spec && (*calls)++ == 0) {
+             if ((*calls)++ == 0) {
                  entered->set_value();
                  released.wait();
              }
@@ -2446,8 +2455,12 @@ TEST_F(ForwarderSpoolTest, SpoolsATakenBatchWithTheFilterBeforeALaterChange) {
              return fr.shallow_copy();
          }}
     );
+    // The write finds the Core reachable, which then goes away, so the forwarder
+    // filters the frame when it stores it.
     ASSERT_NIL(forwarder.opened());
     ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    server->lose();
     entered->get_future().wait();
     ASSERT_NIL(forwarder.set_authority(
         {.keys = {1}, .authorities = {0}},
@@ -2830,12 +2843,60 @@ TEST_F(ForwarderSpoolTest, ShowsASpillSyncThatFailsAtClose) {
     server->allow(frames);
     ASSERT_EVENTUALLY_EQ(server->written.load(), frames);
     ASSERT_EVENTUALLY_TRUE(std::ranges::any_of(warnings->snapshot(), [](const auto &w) {
-        return w.first == "Failed to store spooled frames";
+        return w.first == "Failed to store spooled frames" &&
+               w.second.starts_with("Frames written while the queue was full");
     }));
     ASSERT_GE(syncs->load(), 1);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(forwarder.dropped().total(), 0);
     ASSERT_TRUE(std::ranges::is_sorted(server->written_values()));
+}
+
+/// @brief it should keep a failed close of a spill segment on the task status after
+/// a later outage segment closes.
+TEST_F(ForwarderSpoolTest, KeepsAFailedSpillCloseAfterAnOutageSegment) {
+    // The spill fits in one segment, so its first sync is the one at its close.
+    auto syncs = std::make_shared<std::atomic<int>>(-1);
+    this->spool = nullptr;
+    this->spool = ASSERT_NIL_P(
+        spool::Spool::open({
+            .dir = this->dir,
+            .on_sync = [syncs](const x::errors::Error &err) {
+                if (syncs->load() >= 0 && (*syncs)++ == 0)
+                    return x::errors::Error("test.disk", "disk failed");
+                return err;
+            },
+        })
+    );
+    const auto server = std::make_shared<GatedFactory>();
+    const auto warnings = std::make_shared<Warnings>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .warn = record(warnings),
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    *syncs = 0;
+    constexpr size_t frames = 20;
+    for (size_t i = 1; i < frames; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    server->allow(frames);
+    ASSERT_EVENTUALLY_EQ(server->written.load(), frames);
+    ASSERT_EVENTUALLY_TRUE(std::ranges::any_of(warnings->snapshot(), [](const auto &w) {
+        return w.first == "Failed to store spooled frames";
+    }));
+    server->lose();
+    ASSERT_NIL(forwarder.write(frame(static_cast<float>(frames))));
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+    const auto shown = warnings->snapshot();
+    ASSERT_FALSE(shown.empty());
+    ASSERT_EQ(shown.back().first, "Failed to store spooled frames");
 }
 
 /// @brief it should count a spilled frame as dropped when the sync in its write
@@ -4043,9 +4104,7 @@ TEST_F(ForwarderSpoolTest, GivesARefusedReplayToTheDrainer) {
     ASSERT_NIL(forwarder.write(at(6, x::telem::TimeStamp::now() + x::telem::SECOND)));
     ASSERT_EVENTUALLY_EQ(core->taken().size(), 1);
     ASSERT_EQ(core->taken(), std::vector<float>{6});
-    ASSERT_EVENTUALLY_TRUE(
-        warned(*warnings, "The Core refused frames from the outage")
-    );
+    ASSERT_EVENTUALLY_TRUE(warned(*warnings, "The Core refused frames"));
     ASSERT_NIL(forwarder.close());
 }
 
@@ -4169,6 +4228,353 @@ TEST_F(ForwarderSpoolTest, SendsPastTheDrainerWhileOpen) {
     ASSERT_NIL(open.close());
 }
 
+/// @brief a Core that gives channel 1 to the open writer with the highest authority,
+/// or to the first to open on a tie, and leaves out the channel 1 frames of any other
+/// writer, as a Core does when a writer does not fail on an unauthorized write.
+class ControlCore final : public ::driver::pipeline::WriterFactory {
+    std::mutex mu;
+    std::condition_variable cv;
+    std::uint64_t next_open = 0;
+    /// @brief the number of drop() calls, which end the streams of earlier writers.
+    std::uint64_t drops = 0;
+    std::vector<float> values;
+    std::vector<float> left_out;
+    /// @brief the start of the last frame that the Core took, as for a shared index.
+    x::telem::TimeStamp last{0};
+
+    class Writer;
+    std::vector<Writer *> open;
+
+    class Writer final : public ::driver::pipeline::Writer {
+        ControlCore &core;
+
+    public:
+        const std::uint64_t opened;
+        const std::uint64_t drop;
+        x::control::Authority authority;
+        bool closed = false;
+        /// @brief the refusal that ended the stream, if any.
+        x::errors::Error refusal;
+
+        Writer(
+            ControlCore &core,
+            const std::uint64_t opened,
+            const std::uint64_t drop,
+            const x::control::Authority authority
+        ):
+            core(core), opened(opened), drop(drop), authority(authority) {}
+
+        ~Writer() override {
+            std::lock_guard lock(this->core.mu);
+            std::erase(this->core.open, this);
+        }
+
+        [[nodiscard]] bool ended() const {
+            return this->core.down || this->core.drops != this->drop || this->refusal;
+        }
+
+        x::errors::Error write(const x::telem::Frame &fr) override {
+            std::lock_guard lock(this->core.mu);
+            if (this->ended()) return freighter::UNREACHABLE;
+            for (size_t i = 0; i < fr.size(); i++) {
+                if (fr.channels->at(i) != 1) continue;
+                const auto value = fr.series->at(i).at<float>(0);
+                if (this->core.controller() != this) {
+                    this->core.left_out.push_back(value);
+                    continue;
+                }
+                // As on the Core, a frame older than the last one on the index ends
+                // the stream.
+                const auto start = fr.series->at(i).time_range.start;
+                if (start < this->core.last) {
+                    this->refusal = x::errors::Error(
+                        x::errors::VALIDATION,
+                        "index out of order"
+                    );
+                    this->core.cv.notify_all();
+                    return this->refusal;
+                }
+                this->core.last = start;
+                this->core.values.push_back(value);
+            }
+            return x::errors::NIL;
+        }
+
+        [[nodiscard]] x::errors::Error
+        set_authority(const ::driver::pipeline::Authorities &auth) override {
+            std::lock_guard lock(this->core.mu);
+            if (this->ended()) return freighter::UNREACHABLE;
+            this->authority = auth.authorities.at(0);
+            return x::errors::NIL;
+        }
+
+        [[nodiscard]] x::errors::Error commit() override {
+            std::lock_guard lock(this->core.mu);
+            if (this->ended()) return freighter::UNREACHABLE;
+            return x::errors::NIL;
+        }
+
+        [[nodiscard]] bool wait() override {
+            std::unique_lock lock(this->core.mu);
+            this->core.cv.wait(lock, [this] { return this->ended() || this->closed; });
+            return !this->closed;
+        }
+
+        x::errors::Error close() override {
+            bool ended = false;
+            {
+                std::lock_guard lock(this->core.mu);
+                this->closed = true;
+                ended = this->ended();
+            }
+            this->core.cv.notify_all();
+            // As with the client, close returns why the stream ended.
+            if (this->refusal) return this->refusal;
+            return ended ? freighter::UNREACHABLE : x::errors::NIL;
+        }
+    };
+
+    /// @returns the writer that holds channel 1. Requires mu.
+    Writer *controller() {
+        Writer *best = nullptr;
+        for (auto *w: this->open)
+            if (best == nullptr || w->authority > best->authority ||
+                (w->authority == best->authority && w->opened < best->opened))
+                best = w;
+        return best;
+    }
+
+public:
+    /// @brief true while each open fails as unreachable, and the streams of open
+    /// writers end.
+    std::atomic<bool> down = false;
+
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_writer(
+        const synnax::framer::WriterConfig &config,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        std::lock_guard lock(this->mu);
+        if (this->down) return {nullptr, freighter::UNREACHABLE};
+        const auto authority = config.authorities.empty() ? x::control::Authority(0)
+                                                          : config.authorities.at(0);
+        auto w = std::make_unique<Writer>(
+            *this,
+            this->next_open++,
+            this->drops,
+            authority
+        );
+        this->open.push_back(w.get());
+        return {std::move(w), x::errors::NIL};
+    }
+
+    /// @brief ends the stream of each open writer, and fails opens until up().
+    void lose() {
+        {
+            std::lock_guard lock(this->mu);
+            this->down = true;
+            this->drops++;
+        }
+        this->cv.notify_all();
+    }
+
+    /// @brief takes opens again.
+    void up() {
+        std::lock_guard lock(this->mu);
+        this->down = false;
+    }
+
+    /// @returns the channel 1 values that the Core took, in order.
+    std::vector<float> taken() {
+        std::lock_guard lock(this->mu);
+        return this->values;
+    }
+
+    /// @returns the channel 1 values that the Core left out for lack of control.
+    std::vector<float> uncontrolled() {
+        std::lock_guard lock(this->mu);
+        return this->left_out;
+    }
+};
+
+/// @brief it should deliver the frames of a task that took a channel from a lower
+/// authority task during an outage, whichever of the two opens first after it.
+TEST_F(ForwarderSpoolTest, DeliversTheFramesOfATakerAfterAnOutage) {
+    const auto core = std::make_shared<ControlCore>();
+    const auto high_holds = std::make_shared<std::atomic<bool>>(false);
+    Forwarder low(
+        core,
+        {.channels = {1},
+         .authorities = {100},
+         .subject = {.key = "low", .name = "low"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1}),
+         .filter = [high_holds](const x::telem::Frame &fr) {
+             return high_holds->load() ? x::telem::Frame() : fr.shallow_copy();
+         }}
+    );
+    Forwarder high(
+        core,
+        {.channels = {1},
+         .authorities = {0},
+         .subject = {.key = "high", .name = "high"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    ASSERT_NIL(low.opened());
+    ASSERT_NIL(high.opened());
+    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    ASSERT_NIL(low.write(at(0, base)));
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 1);
+    core->lose();
+    ASSERT_NIL(high.set_authority({.keys = {}, .authorities = {200}}));
+    *high_holds = true;
+    for (int i = 2; i <= 4; i++)
+        ASSERT_NIL(high.write(at(1, base + x::telem::MILLISECOND * i)));
+    ASSERT_NIL(low.write(at(0, base + x::telem::MILLISECOND * 5)));
+    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    core->up();
+    low.retry();
+    high.retry();
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 4);
+    ASSERT_NIL(low.close());
+    ASSERT_NIL(high.close());
+    ASSERT_EQ(core->taken(), (std::vector<float>{0, 1, 1, 1}));
+    ASSERT_TRUE(core->uncontrolled().empty());
+}
+
+/// @brief it should deliver the frames of a task that took a channel during an
+/// outage when the Core goes away again while the task waits for its turn.
+TEST_F(ForwarderSpoolTest, DeliversTheFramesOfATakerAfterASecondOutage) {
+    const auto core = std::make_shared<ControlCore>();
+    const auto high_warnings = std::make_shared<Warnings>();
+    const auto high_holds = std::make_shared<std::atomic<bool>>(false);
+    Forwarder low(
+        core,
+        {.channels = {1},
+         .authorities = {100},
+         .subject = {.key = "low", .name = "low"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1}),
+         .filter = [high_holds](const x::telem::Frame &fr) {
+             return high_holds->load() ? x::telem::Frame() : fr.shallow_copy();
+         }}
+    );
+    Forwarder high(
+        core,
+        {.channels = {1},
+         .authorities = {0},
+         .subject = {.key = "high", .name = "high"}},
+        {.warn = record(high_warnings),
+         .breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    ASSERT_NIL(low.opened());
+    ASSERT_NIL(high.opened());
+    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    core->lose();
+    ASSERT_NIL(low.write(at(0, base)));
+    ASSERT_NIL(low.write(at(0, base + x::telem::MILLISECOND)));
+    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    ASSERT_NIL(high.set_authority({.keys = {}, .authorities = {200}}));
+    *high_holds = true;
+    for (int i = 2; i <= 4; i++)
+        ASSERT_NIL(high.write(at(1, base + x::telem::MILLISECOND * i)));
+    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    // high comes back first and waits for the earlier frames of low, then the Core
+    // goes away again.
+    core->up();
+    high.retry();
+    ASSERT_EVENTUALLY_TRUE(warned(*high_warnings, TURN_WARNING));
+    core->lose();
+    core->up();
+    low.retry();
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 5);
+    ASSERT_NIL(low.close());
+    ASSERT_NIL(high.close());
+    ASSERT_EQ(core->taken(), (std::vector<float>{0, 0, 1, 1, 1}));
+    ASSERT_TRUE(core->uncontrolled().empty());
+}
+
+/// @brief it should go on after the Core refuses a frame of a writer that takes a
+/// shared index, when another writer sent a later frame first.
+TEST_F(ForwarderSpoolTest, GoesOnAfterTheCoreRefusesALateFrameOfATaker) {
+    const auto core = std::make_shared<ControlCore>();
+    const auto high_warnings = std::make_shared<Warnings>();
+    Forwarder low(
+        core,
+        {.channels = {1},
+         .authorities = {100},
+         .subject = {.key = "low", .name = "low"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    Forwarder high(
+        core,
+        {.channels = {1},
+         .authorities = {0},
+         .subject = {.key = "high", .name = "high"}},
+        {.warn = record(high_warnings),
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    ASSERT_NIL(low.opened());
+    ASSERT_NIL(high.opened());
+    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    ASSERT_NIL(low.write(at(0, base + x::telem::MILLISECOND * 10)));
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 1);
+    ASSERT_NIL(high.set_authority({.keys = {}, .authorities = {200}}));
+    ASSERT_NIL(high.write(at(1, base + x::telem::MILLISECOND * 5)));
+    ASSERT_EVENTUALLY_TRUE(warned(*high_warnings, "The Core refused frames"));
+    ASSERT_NIL(high.write(at(1, base + x::telem::MILLISECOND * 20)));
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 2);
+    ASSERT_NIL(high.close());
+    ASSERT_NIL(low.close());
+    ASSERT_EQ(core->taken(), (std::vector<float>{0, 1}));
+}
+
+/// @brief it should spool a frame that a task wrote during an outage, when another
+/// task takes the channel before the forwarder stores the frame.
+TEST_F(ForwarderSpoolTest, KeepsAFrameWrittenBeforeAHandOffDuringAnOutage) {
+    const auto core = std::make_shared<ControlCore>();
+    const auto handing_off = std::make_shared<std::atomic<bool>>(false);
+    const auto taken = std::make_shared<std::atomic<bool>>(false);
+    Forwarder forwarder(
+        core,
+        {.channels = {1}, .subject = {.key = "low", .name = "low"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1}),
+         // The other task takes the channel right after the write keeps the frame.
+         .filter = [handing_off, taken](const x::telem::Frame &fr) {
+             if (taken->load()) return x::telem::Frame();
+             if (handing_off->load()) *taken = true;
+             return fr.shallow_copy();
+         }}
+    );
+    ASSERT_NIL(forwarder.opened());
+    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    ASSERT_NIL(forwarder.write(at(0, base)));
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 1);
+    core->lose();
+    ASSERT_NIL(forwarder.write(at(1, base + x::telem::MILLISECOND)));
+    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    *handing_off = true;
+    ASSERT_NIL(forwarder.write(at(2, base + x::telem::MILLISECOND * 2)));
+    ASSERT_TRUE(taken->load());
+    core->up();
+    forwarder.retry();
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 3);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(core->taken(), (std::vector<float>{0, 1, 2}));
+}
+
 /// @brief it should spool an op that waits for its turn past the close deadline,
 /// instead of sending it before the earlier frames of another writer.
 TEST_F(ForwarderSpoolTest, SpoolsAnOpThatWaitsForItsTurnPastTheClose) {
@@ -4220,9 +4626,7 @@ TEST_F(ForwarderSpoolTest, GivesARefusedReplayCommitToTheDrainer) {
     ASSERT_NIL(forwarder.write(at(4, x::telem::TimeStamp::now())));
     ASSERT_EVENTUALLY_EQ(core->taken().size(), 4);
     ASSERT_EQ(core->taken(), (std::vector<float>{1, 2, 3, 4}));
-    ASSERT_EVENTUALLY_TRUE(
-        warned(*warnings, "The Core refused frames from the outage")
-    );
+    ASSERT_EVENTUALLY_TRUE(warned(*warnings, "The Core refused frames"));
     ASSERT_NIL(forwarder.close());
 }
 }
