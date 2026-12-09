@@ -16,12 +16,12 @@ The manifest lists the module, package, and -bench pattern of each benchmarked p
 The script builds a test binary of each package in each checkout. In each round, every
 binary runs once per checkout with -count 1, and the checkout that runs first
 alternates. The output of each package and checkout goes to <out dir>, and benchstat
-compares the two. A benchmark regresses when its median allocations grow, or when its
-time or bytes per operation grow with p < 0.05, by more than 2%, and by more than 20 ns
-or 16 B. --flagged writes the regressed benchmarks to a file, and the script then exits
-0, so that a new job can run them again with --only. Without --flagged, the script exits
-1 on a regression, unless advisory. It exits 1 when a head binary fails to build or
-run, or measures no benchmark of a package. A base that fails is a warning, and its
+compares the two. A benchmark regresses when a median grows with p < 0.05: any rise in
+allocations, or a rise in time or bytes per operation of more than 2% and more than
+20 ns or 16 B. --flagged writes the regressed benchmarks to a file, and the script then
+exits 0, so that a new job can run them again with --only. Without --flagged, the script
+exits 1 on a regression, unless advisory. It exits 1 when a head binary fails to build
+or run, or measures no benchmark of a package. A base that fails is a warning, and its
 benchmarks show as new.
 """
 
@@ -74,7 +74,7 @@ def regressed(unit: str, m: Measure) -> bool:
     if m.base is None or m.head is None:
         return False
     if unit == "allocs/op":
-        return m.head > m.base
+        return m.p < ALPHA and m.head > m.base
     percent, size = FLOORS[unit]
     delta = m.head - m.base
     return m.p < ALPHA and delta > size and delta > m.base * percent / 100
@@ -230,7 +230,7 @@ def value(unit: str, v: float | None) -> str:
         return f"{v * 1e9:.3g} ns"
     if unit == "B/op":
         return f"{v:.0f} B"
-    return f"{v:.0f}"
+    return f"{v:.10g}"
 
 
 def cell(unit: str, m: Measure | None) -> str:
@@ -255,8 +255,8 @@ def table(results: dict[str, dict[str, dict[str, Measure]]]) -> str:
             rows.append((not bad, pkg_id, name, f"| `{pkg_id}` | `{name}` | {cells} |"))
     return "\n".join(
         [
-            "Medians of base → head. Bold regresses: more allocations, or time or "
-            "bytes over 2% and 20 ns or 16 B with p < 0.05.",
+            "Medians of base → head. Bold regresses with p < 0.05: more allocations, "
+            "or time or bytes over 2% and 20 ns or 16 B.",
             "",
             "| Package | Benchmark | Time | Bytes | Allocations |",
             "| --- | --- | --- | --- | --- |",

@@ -63,7 +63,10 @@ class TestRegressed:
     @pytest.mark.parametrize(
         ("unit", "measure", "expected"),
         [
-            ("allocs/op", Measure(5, 6, 1.0), True),
+            ("allocs/op", Measure(5, 6, 0.0), True),
+            ("allocs/op", Measure(6991, 6992, 0.0), True),
+            ("allocs/op", Measure(6991, 6992, 0.4), False),
+            ("allocs/op", Measure(6991, 6991.5, 0.2), False),
             ("allocs/op", Measure(5, 5, 0.0), False),
             ("allocs/op", Measure(6, 5, 0.0), False),
             ("sec/op", Measure(1e-06, 1.05e-06, 0.01), True),
