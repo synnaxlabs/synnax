@@ -48,12 +48,12 @@ export const tokens = {
   },
   edgeContinuous: {
     dark: "#4EC9B0",
-    light: "#267F99",
+    light: "#0D8E7A",
     scopes: ["keyword.operator.flow.arc"],
   },
   string: {
     dark: "#98C379",
-    light: "#0A7D00",
+    light: "#2F9400",
     scopes: ["string.quoted.arc", "constant.character.escape.arc"],
   },
   stringPlaceholder: {
@@ -66,22 +66,22 @@ export const tokens = {
   },
   number: {
     dark: "#98C379",
-    light: "#0A7D00",
+    light: "#2F9400",
     scopes: ["constant.numeric"],
   },
   boolean: {
     dark: "#98C379",
-    light: "#0A7D00",
+    light: "#2F9400",
     scopes: ["constant.language.boolean.arc"],
   },
   type: {
     dark: "#4EC9B0",
-    light: "#267F99",
+    light: "#0D8E7A",
     scopes: ["support.type.primitive.arc", "support.type.composite.arc"],
   },
   channel: {
     dark: "#61AFEF",
-    light: "#009AC4",
+    light: "#00A2CE",
     scopes: ["support.type.channel.arc"],
   },
   namespace: {
@@ -121,7 +121,7 @@ export const tokens = {
   },
   channelVariable: {
     dark: "#61AFEF",
-    light: "#009AC4",
+    light: "#00A2CE",
     scopes: [],
   },
   block: {
@@ -146,7 +146,7 @@ export const tokens = {
   },
   constant: {
     dark: "#98C379",
-    light: "#0A7D00",
+    light: "#2F9400",
     scopes: [],
   },
 } as const;
