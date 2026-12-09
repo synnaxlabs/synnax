@@ -91,13 +91,13 @@ const Live = ({
 interface CopyLinksProps {
   links: Core.InviteLinks;
   // A browser logs in through a provider only over HTTPS.
-  secure: boolean;
+  insecure: boolean;
 }
 
-const CopyLinks = ({ links, secure }: CopyLinksProps): ReactElement => (
+const CopyLinks = ({ links, insecure }: CopyLinksProps): ReactElement => (
   <Flex.Box y gap="tiny">
     <Flex.Box x gap="small">
-      {secure && (
+      {!insecure && (
         <Button.Copy text={links.browser} variant="text" size="small">
           Copy browser link
         </Button.Copy>
@@ -108,7 +108,7 @@ const CopyLinks = ({ links, secure }: CopyLinksProps): ReactElement => (
         </Button.Copy>
       )}
     </Flex.Box>
-    {!secure && (
+    {insecure && (
       <Text.Text level="small" color={9}>
         A browser link needs a Core with TLS.
       </Text.Text>
@@ -187,7 +187,7 @@ export const Invite = ({ subject, grants, onMessage }: InviteProps): ReactElemen
             ) : (
               <CopyLinks
                 links={Core.createInviteLinks(core, token)}
-                secure={core.secure}
+                insecure={core.insecure}
               />
             ))}
         </Flex.Box>
