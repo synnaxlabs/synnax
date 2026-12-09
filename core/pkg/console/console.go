@@ -197,7 +197,10 @@ func (c *Console) sendFile(
 	if compressible(contentType) && info.Size() >= minCompressedSize {
 		h.Add("Vary", "Accept-Encoding")
 		if acceptsGzip(r) {
-			if body, err := c.gzip(fsys, name); err == nil {
+			body, err := c.gzip(fsys, name)
+			if err != nil {
+				zap.S().Warnw("failed to gzip console file", "name", name, "error", err)
+			} else {
 				h.Set("Content-Encoding", "gzip")
 				content = bytes.NewReader(body)
 			}

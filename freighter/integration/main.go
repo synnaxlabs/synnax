@@ -31,7 +31,7 @@ func main() {
 	}
 	srv := &http.Server{
 		Addr:              ":8080",
-		Handler:           logRequests(handler),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	interruptC := make(chan os.Signal, 1)
@@ -53,20 +53,6 @@ func main() {
 	if err != nil {
 		zap.S().Fatalw("failed to start server", "error", err)
 	}
-}
-
-// logRequests logs the method and path of each request.
-func logRequests(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now()
-		next.ServeHTTP(w, r)
-		zap.S().Infow(
-			"request",
-			"method", r.Method,
-			"path", r.URL.Path,
-			"duration", time.Since(start),
-		)
-	})
 }
 
 func configureInstrumentation() {

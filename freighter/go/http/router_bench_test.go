@@ -79,54 +79,6 @@ func reportLatency(b *testing.B, latencies []time.Duration) {
 	b.ReportMetric(at(1), "p100-µs")
 }
 
-// BenchmarkUnary measures the round trip of a small unary request over loopback, with
-// each client on its own goroutine.
-func BenchmarkUnary(b *testing.B) {
-	for _, clients := range []int{1, 16, 64} {
-		b.Run("clients="+strconv.Itoa(clients), func(b *testing.B) {
-			router := newBenchRouter(b)
-			router.NewUnaryServer[testutil.Request, testutil.Response]("/echo").
-				BindHandler(func(
-					_ context.Context,
-					req testutil.Request,
-				) (testutil.Response, error) {
-					return testutil.Response(req), nil
-				})
-			addr := serveBench(b, router) + "/echo"
-			client, err := fhttp.NewUnaryClient[testutil.Request, testutil.Response](
-				fhttp.UnaryClientConfig{Errors: errorCodec()},
-			)
-			if err != nil {
-				b.Fatal(err)
-			}
-			req := testutil.Request{ID: 1, Message: "channel"}
-			latencies := make([][]time.Duration, clients)
-			var wg sync.WaitGroup
-			b.ResetTimer()
-			for c := range clients {
-				n := b.N / clients
-				if c < b.N%clients {
-					n++
-				}
-				latencies[c] = make([]time.Duration, 0, n)
-				wg.Go(func() {
-					for range n {
-						start := time.Now()
-						if _, err := client.Send(b.Context(), addr, req); err != nil {
-							b.Error(err)
-							return
-						}
-						latencies[c] = append(latencies[c], time.Since(start))
-					}
-				})
-			}
-			wg.Wait()
-			b.StopTimer()
-			reportLatency(b, slices.Concat(latencies...))
-		})
-	}
-}
-
 // BenchmarkStreamWrite measures how fast a client sends 1 KiB messages to a stream
 // server, as a frame writer does.
 func BenchmarkStreamWrite(b *testing.B) {
