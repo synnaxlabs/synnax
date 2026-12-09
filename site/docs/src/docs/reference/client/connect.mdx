@@ -560,6 +560,10 @@ const client = new Synnax({
 });
 ```
 
+In Node.js and Bun, the client then trusts only that CA. In Node.js, a certificate that
+the operating system trusts needs no `caCert`. Bun and Deno do not read the operating
+system store.
+
 `caCert` works in Node.js and Bun. In Deno, leave out `caCert` and give Deno the CA file
 with `--cert /path/to/ca.crt` or `DENO_CERT`. In Deno, `SYNNAX_CLIENT_CA_CERT` turns on
 TLS, but the client does not read the file. Set `DENO_CERT` to the same file. Deno does
@@ -984,10 +988,10 @@ A Node.js script does not exit until you close the client.
 
 <Field.Item name="caCert" id="typescript-ca-cert" type="string">
   The PEM text of the CA certificate that signs the certificate of the Core. With
-  `caCert` and `insecure` set to true, the client throws an error. The client also
-  trusts the default CA certificates of the runtime. With no `caCert` and no `insecure`,
-  the default is the text of the file at `SYNNAX_CLIENT_CA_CERT`. Node.js and Bun only.
-  In Deno, use `--cert` or `DENO_CERT`.
+  `caCert` and `insecure` set to true, the client throws an error. In Node.js and Bun,
+  the client trusts only that CA. With no `caCert` and no `insecure`, the default is the
+  text of the file at `SYNNAX_CLIENT_CA_CERT`. Node.js and Bun only. In Deno, use
+  `--cert` or `DENO_CERT`.
 </Field.Item>
 
 <Field.Item

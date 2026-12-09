@@ -31,9 +31,8 @@ cc_binary(
         "//driver/bypass",
         "//driver/bypass/pipeline",
         "//driver/control",
-        "//driver/pipeline/testutil",
+        "//driver/pipeline",
         "//x/cpp/bench:latency",
-        "//x/cpp/sync",
         "@google_benchmark//:benchmark_main",
     ],
 )
