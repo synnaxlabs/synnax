@@ -19,7 +19,7 @@ import pytest
 from scripts_common import FakeGH
 
 from agent import pr_board
-from agent.pr_board import Cache, Transient
+from agent.pr_board import Cache, RateLimited, Transient
 
 # A fetch of PRs 10746, 10731, 4335, and 10758 recorded from GitHub: the first page of
 # each PR, the second page of each rollup, then a second read of mergeable. The
@@ -237,6 +237,17 @@ class TestSummarize:
         pr = raw()[10758]
         _runs(pr, 0)[0]["externalId"] = None
         assert pr_board.summarize(pr)["sedosaur"]["score"] is None
+
+    def test_an_approval_of_an_older_head_does_not_count(self) -> None:
+        pr = raw()[10758]
+        pr["latestOpinionatedReviews"]["nodes"] = [
+            {
+                "state": "APPROVED",
+                "author": {"login": "reviewer", "__typename": "User"},
+                "commit": {"oid": "a" * 40},
+            }
+        ]
+        assert pr_board.summarize(pr)["approvals"] == []
 
     def test_an_approved_human_pull_request_waits_on_its_merge(self) -> None:
         pr = raw()[10758]
@@ -461,7 +472,7 @@ class TestBackoff:
 
         def limited(q: str) -> dict[str, Any]:
             calls.append(q)
-            raise Transient("API rate limit exceeded")
+            raise RateLimited("API rate limit exceeded")
 
         run = pr_board.with_backoff(limited, sleep=waits.append, delays=(1.0, 2.0))
         with pytest.raises(Transient):
@@ -475,13 +486,28 @@ class TestBackoff:
         waits: list[float] = []
 
         def limited(_: str) -> dict[str, Any]:
-            raise Transient("API rate limit exceeded")
+            raise RateLimited("API rate limit exceeded")
 
         run = pr_board.with_backoff(limited, sleep=waits.append, delays=(1.0,))
         numbers = list(range(1, 3 * pr_board.BATCH + 1))
         rows = pr_board.board(numbers, query=run, cache=Cache(tmp_path))
         assert len(rows) == len(numbers)
         assert waits == [1.0]
+
+    def test_a_server_error_fails_only_its_own_call(self) -> None:
+        calls: list[str] = []
+
+        def flaky(q: str) -> dict[str, Any]:
+            calls.append(q)
+            if q == "batch 1":
+                raise Transient("HTTP 502")
+            return {"ok": True}
+
+        run = pr_board.with_backoff(flaky, sleep=no_sleep, delays=(1.0,))
+        with pytest.raises(Transient):
+            run("batch 1")
+        assert run("batch 2") == {"ok": True}
+        assert calls == ["batch 1", "batch 1", "batch 2"]
 
 
 class TestSearchMine:
@@ -559,10 +585,16 @@ class TestGhQuery:
         with pytest.raises(Transient):
             pr_board.gh_query("{}")
 
-    def test_a_rate_limit_is_transient(self, gh: FakeGH) -> None:
+    def test_a_rate_limit_is_rate_limited(self, gh: FakeGH) -> None:
         gh.fail("api graphql", "gh: API rate limit exceeded for user")
-        with pytest.raises(Transient):
+        with pytest.raises(RateLimited):
             pr_board.gh_query("{}")
+
+    def test_a_server_error_is_not_a_rate_limit(self, gh: FakeGH) -> None:
+        gh.fail("api graphql", "gh: HTTP 502")
+        with pytest.raises(Transient) as e:
+            pr_board.gh_query("{}")
+        assert not isinstance(e.value, RateLimited)
 
     def test_a_missing_pull_request_is_not_an_error(self, gh: FakeGH) -> None:
         body = {
