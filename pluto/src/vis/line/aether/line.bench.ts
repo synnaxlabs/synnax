@@ -426,7 +426,7 @@ interface LiveCase {
 }
 
 /**
- * @param clocks - the clocks of x and y. On two clocks, x samples at half the rate of y.
+ * @param clocks - the clocks of x and y. On two clocks, x samples at half y's rate.
  * @param flushEvery - the frames between two flushes of the live series, or 0 for none.
  * @returns a function that adds LIVE_STEP samples to y, and as many as x takes in that
  * time, then renders one frame of the line.

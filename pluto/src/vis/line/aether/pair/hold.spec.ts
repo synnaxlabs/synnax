@@ -161,6 +161,13 @@ describe("Hold", () => {
         expect(held([[t.map(() => 0), t]], [20, 24])).toEqual([0, NaN]);
       });
 
+      it("should take the median of no more than the last 16 intervals", () => {
+        // The last 16 intervals are 8 of 1 s and 8 of 3 s, so the limit is 6 s. One
+        // interval more or less would leave x with no steady rate.
+        const t = steps([...Array(12).fill(1), ...Array(8).fill(3)]);
+        expect(held([[t.map(() => 1), t]], [42, 43])).toEqual([1, NaN]);
+      });
+
       it("should average the two middle intervals of an even count", () => {
         // Intervals of 1 s and 3 s: the median is 2 s, so the limit is 6 s.
         expect(
@@ -189,6 +196,15 @@ describe("Hold", () => {
         // Steady, so 10 s past the last sample is past the limit of 6 s.
         const t = steps(intervals);
         expect(held([[t.map(() => 1), t]], [t[t.length - 1] + 10])).toEqual([NaN]);
+      });
+
+      it.each([
+        ["under half the median", [1, 1, 1, 4, 4, 4, 4, 4]],
+        ["over twice the median", [1, 1, 1, 1, 1, 3, 3, 3]],
+      ])("should not count an interval %s as near it", (_, intervals) => {
+        // 3 in 8 intervals are not near, so x has no steady rate and no limit.
+        const t = steps(intervals);
+        expect(held([[t.map(() => 1), t]], [1000])).toEqual([1]);
       });
     });
 

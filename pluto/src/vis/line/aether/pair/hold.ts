@@ -169,8 +169,8 @@ class Intervals {
   }
 }
 
-// Returns true when the series of two clocks never pair by alignment: x and y each
-// have a clock, and the clocks differ.
+// Returns true when the series of two clocks never pair by alignment: x and y each have
+// a clock, and the clocks differ.
 const apart = (x: Series, y: Series): boolean =>
   x.clock !== y.clock && x.clock !== 0 && y.clock !== 0;
 
@@ -382,12 +382,12 @@ const offsetOf = (xs: Series[], xTimes: Series[], stamp: bigint): number => {
 
 /**
  * Hold pairs the samples of y with the samples of x by time when no series of x is on
- * the clock of a series of y. Each y sample takes x's last value at or before its stamp,
- * for at most x's hold limit: 3 times the median of x's last 16 intervals, as the
- * calculation join holds an input. With fewer than 2 samples of x, or no steady rate,
- * where fewer than 3 in 4 of those intervals lie within a factor of 2 of their median, x
- * holds with no limit. A y sample before x's first sample, or past the limit, takes NaN,
- * so it draws no point.
+ * the clock of a series of y. Each y sample takes x's last value at or before its
+ * stamp, for at most x's hold limit: 3 times the median of x's last 16 intervals, as
+ * the calculation join holds an input. With fewer than 2 samples of x, or no steady
+ * rate, where fewer than 3 in 4 of those intervals lie within a factor of 2 of their
+ * median, x holds with no limit. A y sample before x's first sample, or past the limit,
+ * takes NaN, so it draws no point.
  *
  * Hold keeps each series it builds until its y series leaves the line's data, and owns
  * their GPU buffers. Call release when the line stops drawing.

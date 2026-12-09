@@ -706,6 +706,29 @@ describe("reduce.Reducer", () => {
       expect(second).toHaveLength(first.length);
     });
 
+    it("should keep its groups once an op past it changed the samples a group read", () => {
+      const XS = Array.from({ length: 20 }, (_, i) => i);
+      const YS = XS.map((i) => (i * 7) % 11);
+      const series = (values: number[], start: number): Series =>
+        new Series({ data: new Float32Array(values), alignment: BigInt(start) });
+      const a = op(series(XS.slice(0, 14), 0), series(YS.slice(0, 14), 0));
+      const past = (shift: number): line.DrawOperation =>
+        op(
+          series(XS.slice(14), 14),
+          series(
+            YS.slice(14).map((v) => v + shift),
+            14,
+          ),
+        );
+      const reducer = new reduce.Reducer();
+      reducer.reduce([a, past(0)], "min_max", 8);
+      const second = reducer.reduce([a, past(100)], "min_max", 8);
+      const third = reducer.reduce([a, past(200)], "min_max", 8);
+      expect(third[0].y).toBe(second[0].y);
+      const fresh = new reduce.Reducer().reduce([a, past(200)], "min_max", 8);
+      expect(values(third, "y")).toEqual(values(fresh, "y"));
+    });
+
     // A seeded mulberry32 generator, so each random case reproduces from its seed.
     const random = (seed: number) => (): number => {
       seed = (seed + 0x6d2b79f5) | 0;
