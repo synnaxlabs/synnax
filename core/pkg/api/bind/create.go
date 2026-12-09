@@ -356,7 +356,6 @@ func (s *Service) mark(
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	servers.Add(server)
-	s.replayable = nil
 }
 
 // holdsMiddleware reports whether Use on t keeps its middleware. A server held by

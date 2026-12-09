@@ -211,7 +211,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 
 		// CONNECTIVITY
-		ConnectivityCheck: unary[struct{}, connectivity.CheckResponse](
+		ConnectivityCheck: unary[connectivity.CheckRequest, connectivity.CheckResponse](
 			router,
 			"/api/v1/connectivity/check",
 		),

@@ -48,14 +48,19 @@ var _ = Describe("Check", func() {
 		{Path: "/label/create", Keyed: true},
 		{Path: "/label/retrieve"},
 	}
-	check := func(ctx SpecContext, lic *license.Service) connectivity.CheckResponse {
+	newService := func(lic *license.Service, routes []bind.Route) *connectivity.Service {
 		GinkgoHelper()
-		svc := MustSucceed(connectivity.NewService(connectivity.ServiceConfig{
+		return MustSucceed(connectivity.NewService(connectivity.ServiceConfig{
 			Identity:   node.Identity,
 			License:    lic,
 			Replayable: func() []bind.Route { return routes },
 		}))
-		return MustSucceed(svc.Check(ctx, struct{}{}))
+	}
+	check := func(ctx SpecContext, lic *license.Service) connectivity.CheckResponse {
+		GinkgoHelper()
+		return MustSucceed(
+			newService(lic, routes).Check(ctx, connectivity.CheckRequest{}),
+		)
 	}
 
 	It("Should describe the Core", func(ctx SpecContext) {
@@ -66,11 +71,66 @@ var _ = Describe("Check", func() {
 	})
 
 	It(
-		"Should list the routes that a client can safely send again",
+		"Should list the routes and their hash for a client that sends no hash",
 		func(ctx SpecContext) {
-			Expect(check(ctx, openLicense(ctx)).ReplayableRoutes).To(Equal(routes))
+			res := check(ctx, openLicense(ctx))
+			Expect(res.ReplayableRoutes).To(Equal(routes))
+			Expect(res.ReplayableHash).To(HaveLen(16))
 		},
 	)
+
+	It("Should leave out the routes for a client that holds the hash", func(
+		ctx SpecContext,
+	) {
+		svc := newService(openLicense(ctx), routes)
+		first := MustSucceed(svc.Check(ctx, connectivity.CheckRequest{}))
+		res := MustSucceed(svc.Check(ctx, connectivity.CheckRequest{
+			ReplayableHash: first.ReplayableHash,
+		}))
+		Expect(res.ReplayableRoutes).To(BeNil())
+		Expect(res.ReplayableHash).To(Equal(first.ReplayableHash))
+	})
+
+	It("Should list the routes for a client that holds another hash", func(
+		ctx SpecContext,
+	) {
+		res := MustSucceed(newService(openLicense(ctx), routes).Check(
+			ctx,
+			connectivity.CheckRequest{ReplayableHash: "0000000000000000"},
+		))
+		Expect(res.ReplayableRoutes).To(Equal(routes))
+	})
+
+	It("Should give another hash to another list", func(ctx SpecContext) {
+		lic := openLicense(ctx)
+		hash := func(routes []bind.Route) string {
+			return MustSucceed(newService(lic, routes).Check(
+				ctx,
+				connectivity.CheckRequest{},
+			)).ReplayableHash
+		}
+		Expect(hash(routes)).ToNot(Equal(hash(routes[:1])))
+		Expect(hash(routes)).ToNot(Equal(hash([]bind.Route{
+			{Path: "/label/create"},
+			{Path: "/label/retrieve"},
+		})))
+	})
+
+	It("Should read the routes once", func(ctx SpecContext) {
+		reads := 0
+		svc := MustSucceed(connectivity.NewService(connectivity.ServiceConfig{
+			Identity: node.Identity,
+			License:  openLicense(ctx),
+			Replayable: func() []bind.Route {
+				reads++
+				return routes
+			},
+		}))
+		for range 3 {
+			MustSucceed(svc.Check(ctx, connectivity.CheckRequest{}))
+		}
+		Expect(reads).To(Equal(1))
+	})
 
 	It("Should encode the routes for a client", func(ctx SpecContext) {
 		b := MustSucceed(json.Marshal(check(ctx, openLicense(ctx))))
@@ -78,6 +138,27 @@ var _ = Describe("Check", func() {
 			`"replayable_routes":[{"path":"/label/create","keyed":true},` +
 				`{"path":"/label/retrieve","keyed":false}]`,
 		))
+	})
+
+	It("Should encode no routes for a client that holds the hash", func(
+		ctx SpecContext,
+	) {
+		svc := newService(openLicense(ctx), routes)
+		first := MustSucceed(svc.Check(ctx, connectivity.CheckRequest{}))
+		res := MustSucceed(svc.Check(ctx, connectivity.CheckRequest{
+			ReplayableHash: first.ReplayableHash,
+		}))
+		b := MustSucceed(json.Marshal(res))
+		Expect(string(b)).ToNot(ContainSubstring("replayable_routes"))
+		Expect(string(b)).To(ContainSubstring(
+			`"replayable_hash":"` + first.ReplayableHash + `"`,
+		))
+	})
+
+	It("Should decode the request of a client that sends no hash", func() {
+		var req connectivity.CheckRequest
+		Expect(json.Unmarshal([]byte(`{}`), &req)).To(Succeed())
+		Expect(req.ReplayableHash).To(BeEmpty())
 	})
 
 	It("Should report a missing license", func(ctx SpecContext) {
