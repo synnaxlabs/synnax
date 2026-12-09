@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -273,6 +274,37 @@ var _ = Describe("Router", func() {
 				}
 			},
 		)
+
+		It("should report the TLS state of the connection", func(ctx SpecContext) {
+			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+				Errors: errorCodec(),
+			}))
+			server := router.NewUnaryServer[testutil.Request, testutil.Response]("/tls")
+			server.BindHandler(func(
+				ctx context.Context,
+				_ testutil.Request,
+			) (testutil.Response, error) {
+				sec := freighter.MDFromContext(ctx).Sec
+				return testutil.Response{
+					Message: fmt.Sprint(sec.TLS.Used, sec.TLS.HandshakeComplete),
+				}, nil
+			})
+			srv := httptest.NewTLSServer(router)
+			DeferCleanup(srv.Close)
+			DeferCleanup(router.Stop)
+			req := MustSucceed(http.NewRequestWithContext(
+				ctx, http.MethodPost, srv.URL+"/tls",
+				bytes.NewReader(MustSucceed(json.Codec.Encode(testutil.Request{}))),
+			))
+			req.Header.Set("Content-Type", "application/json")
+			req.Close = true
+			res := MustSucceed(srv.Client().Do(req))
+			DeferCleanup(res.Body.Close)
+			var got testutil.Response
+			Expect(json.Codec.Decode(MustSucceed(io.ReadAll(res.Body)), &got)).
+				To(Succeed())
+			Expect(got.Message).To(Equal("true true"))
+		})
 
 		DescribeTable(
 			"should refuse a request that no route takes",
