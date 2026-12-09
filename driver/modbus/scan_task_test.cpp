@@ -359,7 +359,7 @@ TEST_F(ScanTaskCore, testScanSavesServerStatuses) {
         testutil::create_server(*client, rack.key, local_connection(9998))
     );
 
-    EXPECT_TRUE(ASSERT_NIL_P(scanner.scan({})).empty());
+    ASSERT_NIL(scanner.scan({}));
     const auto connected = stored_status(live);
     EXPECT_EQ(connected.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(connected.message, "Server connected");
@@ -383,7 +383,7 @@ TEST_F(ScanTaskCore, testScanSkipsOtherRacks) {
         testutil::create_server(*client, other.key, local_connection(1684))
     );
 
-    ASSERT_NIL_P(scanner.scan({}));
+    ASSERT_NIL(scanner.scan({}));
     EXPECT_EQ(stored_status(server).message, "Waiting for the Driver");
     EXPECT_EQ(slave.connections(), 0);
 }

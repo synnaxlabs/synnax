@@ -137,7 +137,6 @@ protected:
 
     /// @returns the last status that the tasks set on the TCP server.
     synnax::tcp::server::Status status() {
-        EXPECT_TRUE(this->ctx->device_snapshot().empty());
         const auto statuses = this->ctx->resource_snapshot();
         EXPECT_FALSE(statuses.empty());
         if (statuses.empty()) return synnax::tcp::server::Status{};

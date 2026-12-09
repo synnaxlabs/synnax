@@ -26,9 +26,6 @@
 
 #include "gtest/gtest.h"
 
-#include "client/cpp/device/device.h"
-#include "client/cpp/device/proto.gen.h"
-#include "client/cpp/device/types.gen.h"
 #include "client/cpp/rack/types.gen.h"
 #include "client/cpp/status/status.h"
 #include "client/cpp/task/proto.gen.h"
@@ -460,65 +457,71 @@ public:
     }
 };
 
-/// @brief a device read transport that answers each read with every device it holds,
-/// fails the next reads with the errors that fail queues, and counts the reads.
-class DeviceRetrieveClient final : public synnax::device::RetrieveClient {
+/// @brief a double of the Core that holds devices, fails the next lookups with the
+/// errors that fail queues, and counts the lookups.
+class HeldDevices {
     std::mutex mu;
-    std::vector<synnax::device::Device> held;
+    std::unordered_map<std::string, StatusOwner> held;
     std::deque<x::errors::Error> failures;
 
 public:
     std::atomic<std::size_t> reads = 0;
 
-    void use(std::shared_ptr<freighter::Middleware>) override {}
-
-    std::pair<::api::device::pb::RetrieveResponse, x::errors::Error>
-    send(const std::string &, grpc::device::RetrieveRequest &) override {
-        ++this->reads;
+    /// @brief holds the device with key, name, and rack in place of the device with
+    /// its key.
+    void
+    put(const std::string &key,
+        const std::string &name = "boiler",
+        const synnax::rack::Key rack = 1) {
         std::lock_guard lock{this->mu};
-        if (!this->failures.empty()) {
-            const auto err = this->failures.front();
-            this->failures.pop_front();
-            return {{}, err};
-        }
-        return synnax::device::RetrieveResponse{.devices = this->held}.to_proto();
-    }
-
-    /// @brief holds dev in place of the device with its key.
-    void put(const synnax::device::Device &dev) {
-        this->remove(dev.key);
-        std::lock_guard lock{this->mu};
-        this->held.push_back(dev);
+        this->held[key] = StatusOwner{.name = name, .rack = rack};
     }
 
     void remove(const std::string &key) {
         std::lock_guard lock{this->mu};
-        std::erase_if(this->held, [&](const auto &dev) { return dev.key == key; });
+        this->held.erase(key);
     }
 
     void fail(const x::errors::Error &err) {
         std::lock_guard lock{this->mu};
         this->failures.push_back(err);
     }
+
+    /// @returns the held devices with the given keys, or the next failure.
+    std::pair<std::unordered_map<std::string, StatusOwner>, x::errors::Error>
+    find(const std::vector<std::string> &keys) {
+        ++this->reads;
+        std::lock_guard lock{this->mu};
+        std::unordered_map<std::string, StatusOwner> found;
+        if (!this->failures.empty()) {
+            const auto err = this->failures.front();
+            this->failures.pop_front();
+            return {found, err};
+        }
+        for (const auto &key: keys)
+            if (const auto it = this->held.find(key); it != this->held.end())
+                found[key] = it->second;
+        return {found, x::errors::NIL};
+    }
 };
 
-/// @returns a device with key and name on rack.
-synnax::device::Device held_device(
-    const std::string &key,
-    const std::string &name = "boiler",
-    const synnax::rack::Key rack = 1
-) {
-    return synnax::device::Device{.key = key, .rack = rack, .name = name};
+/// @brief the type of the devices that HeldDevices holds.
+const std::string DEVICE_TYPE = "test_device";
+
+/// @returns the lookup that reads devices.
+StatusOwnerLookup lookup(const std::shared_ptr<HeldDevices> &devices) {
+    return
+        [devices](const std::vector<std::string> &keys) { return devices->find(keys); };
 }
 
 /// @returns a status of the device with key, with message.
-synnax::device::Status
+synnax::status::Status<x::json::json>
 device_status(const std::string &key, const std::string &message) {
-    return synnax::device::Status{
+    return synnax::status::Status<x::json::json>{
         .variant = synnax::status::VARIANT_SUCCESS,
         .message = message,
-        .details = {.connected = true},
-        .owner = synnax::device::resource_id(key),
+        .details = {{"connected", true}},
+        .owner = synnax::resource::ID{.type = DEVICE_TYPE, .key = key},
     };
 }
 
@@ -527,23 +530,17 @@ device_status(const std::string &key, const std::string &message) {
 class DeviceStatusCacheTest : public ::testing::Test {
 protected:
     std::shared_ptr<DeviceSetClient> transport = std::make_shared<DeviceSetClient>();
-    /// @brief owned by the device client of cache.
-    DeviceRetrieveClient *devices = nullptr;
+    std::shared_ptr<HeldDevices> devices = std::make_shared<HeldDevices>();
     std::unique_ptr<DeviceStatusCache> cache;
 
     void SetUp() override {
-        auto retrieve = std::make_unique<DeviceRetrieveClient>();
-        this->devices = retrieve.get();
-        this->devices->put(held_device("a"));
-        this->devices->put(held_device("b"));
+        this->devices->put("a");
+        this->devices->put("b");
         this->cache = std::make_unique<DeviceStatusCache>(
             synnax::status::Client(nullptr, this->transport, nullptr, nullptr),
-            std::make_shared<const synnax::device::Client>(
-                nullptr,
-                std::move(retrieve),
-                nullptr,
-                nullptr
-            ),
+            std::unordered_map<std::string, StatusOwnerLookup>{
+                {DEVICE_TYPE, lookup(this->devices)},
+            },
             1
         );
     }
@@ -578,7 +575,7 @@ TEST_F(DeviceStatusCacheTest, FlushWritesOnlyNewStatuses) {
     ASSERT_NIL(this->cache->flush());
     const auto sent = this->transport->sent();
     ASSERT_EQ(sent.size(), 3);
-    EXPECT_EQ(sent[2].owner, synnax::device::resource_id("a"));
+    EXPECT_EQ(sent[2].owner.value().key, "a");
     EXPECT_EQ(sent[2].message, "Failed to reach device");
 }
 
@@ -595,7 +592,7 @@ TEST_F(DeviceStatusCacheTest, FlushWithNoNewStatusCallsNothing) {
 
 /// @brief it should write each status with the current name and rack of its device.
 TEST_F(DeviceStatusCacheTest, WritesTheCurrentNameAndRack) {
-    this->devices->put(held_device("a", "kettle"));
+    this->devices->put("a", "kettle");
     auto status = device_status("a", "Device connected");
     status.name = "boiler";
     this->cache->set(status);
@@ -635,7 +632,7 @@ TEST_F(DeviceStatusCacheTest, ForgetsADeviceTheCoreDoesNotHold) {
     this->devices->remove("a");
     this->cache->set(device_status("a", "Device connected"));
     ASSERT_NIL(this->cache->flush());
-    this->devices->put(held_device("a"));
+    this->devices->put("a");
     ASSERT_NIL(this->cache->resend());
     EXPECT_TRUE(this->transport->sent().empty());
 }
@@ -643,11 +640,11 @@ TEST_F(DeviceStatusCacheTest, ForgetsADeviceTheCoreDoesNotHold) {
 /// @brief it should forget a device that moved to another rack, so a re-send does not
 /// write over the status that the other rack writes.
 TEST_F(DeviceStatusCacheTest, ForgetsADeviceOnAnotherRack) {
-    this->devices->put(held_device("a", "boiler", 2));
+    this->devices->put("a", "boiler", 2);
     this->cache->set(device_status("a", "Device not connected"));
     ASSERT_NIL(this->cache->flush());
     EXPECT_TRUE(this->transport->sent().empty());
-    this->devices->put(held_device("a"));
+    this->devices->put("a");
     ASSERT_NIL(this->cache->resend());
     EXPECT_TRUE(this->transport->sent().empty());
 }
@@ -658,7 +655,7 @@ TEST_F(DeviceStatusCacheTest, ResendWritesEveryDevice) {
     this->cache->set(device_status("a", "Device connected"));
     auto released = device_status("b", "Device not connected");
     released.variant = synnax::status::VARIANT_DISABLED;
-    released.details.connected = false;
+    released.details["connected"] = false;
     this->cache->set(released);
     ASSERT_NIL(this->cache->flush());
     const auto before = x::telem::TimeStamp::now();
@@ -677,8 +674,8 @@ TEST_F(DeviceStatusCacheTest, ResendWritesEveryDevice) {
     );
 }
 
-/// @brief a device status cache of rack 1 over doubles of the Core that hold legacy
-/// device a and TCP server feed on rack 1.
+/// @brief a device status cache of rack 1 over doubles of the Core that hold device a
+/// and TCP server feed on rack 1.
 class TypedStatusCacheTest : public ::testing::Test {
 protected:
     std::shared_ptr<DeviceSetClient> transport = std::make_shared<DeviceSetClient>();
@@ -690,25 +687,12 @@ protected:
     std::unique_ptr<DeviceStatusCache> cache;
 
     void SetUp() override {
-        auto devices = std::make_unique<DeviceRetrieveClient>();
-        devices->put(held_device("a"));
-        auto device_client = std::make_shared<const synnax::device::Client>(
-            nullptr,
-            std::move(devices),
-            nullptr,
-            nullptr
-        );
+        auto devices = std::make_shared<HeldDevices>();
+        devices->put("a");
         this->cache = std::make_unique<DeviceStatusCache>(
             synnax::status::Client(nullptr, this->transport, nullptr, nullptr),
             std::unordered_map<std::string, StatusOwnerLookup>{
-                {"device",
-                 [device_client](const std::vector<std::string> &keys) {
-                     std::unordered_map<std::string, StatusOwner> found;
-                     auto [devs, err] = device_client->retrieve(keys);
-                     for (const auto &dev: devs)
-                         found[dev.key] = {.name = dev.name, .rack = dev.rack};
-                     return std::pair{found, err};
-                 }},
+                {DEVICE_TYPE, lookup(devices)},
                 {"tcp_server",
                  [looked_up = this->looked_up, failures = this->lookup_failures](
                      const std::vector<std::string> &keys
@@ -763,7 +747,7 @@ TEST_F(TypedStatusCacheTest, FlushWritesEachTypeThroughItsLookup) {
     for (const auto &status: this->transport->sent())
         owners.push_back(status.owner.value().type);
     std::ranges::sort(owners);
-    EXPECT_EQ(owners, (std::vector<std::string>{"device", "tcp_server"}));
+    EXPECT_EQ(owners, (std::vector<std::string>{"tcp_server", DEVICE_TYPE}));
 }
 
 /// @brief it should forget a typed device that its lookup does not find.
@@ -783,7 +767,7 @@ TEST_F(TypedStatusCacheTest, LookupFailureOfOneTypeLeavesTheOthers) {
     ASSERT_OCCURRED_AS(this->cache->flush(), freighter::UNREACHABLE);
     auto sent = this->transport->sent();
     ASSERT_EQ(sent.size(), 1);
-    EXPECT_EQ(sent[0].owner.value().type, "device");
+    EXPECT_EQ(sent[0].owner.value().type, DEVICE_TYPE);
     ASSERT_NIL(this->cache->flush());
     sent = this->transport->sent();
     ASSERT_EQ(sent.size(), 2);

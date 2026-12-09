@@ -324,7 +324,7 @@ TEST(ScannerTest, testLogsIgnoredDeviceOnce) {
     );
     CaptureSink sink;
     for (std::size_t i = 0; i < 3; i++)
-        ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{.count = i}));
+        ASSERT_NIL(s.scanner.scan(common::ScannerContext{.count = i}));
     const auto devices = s.devices();
     ASSERT_EQ(devices.size(), 1);
     EXPECT_EQ(devices[0].serial, serial);
@@ -337,7 +337,7 @@ TEST(ScannerTest, testLogsIgnoredDeviceOnce) {
 TEST(ScannerTest, testSessionTimeoutAtFastRate) {
     auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{});
     CoreScanner s(api, std::make_shared<daqmx::MockAPI>(), {{"rate", 10.0}});
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     EXPECT_EQ(api->session_timeout_ms, 1000);
 }
 
@@ -346,7 +346,7 @@ TEST(ScannerTest, testSessionTimeoutAtFastRate) {
 TEST(ScannerTest, testSessionTimeoutAtOneHz) {
     auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{});
     CoreScanner s(api, std::make_shared<daqmx::MockAPI>(), {{"rate", 1.0}});
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     EXPECT_EQ(api->session_timeout_ms, 1000);
 }
 
@@ -360,7 +360,7 @@ TEST(ScannerTest, testReturnsErrorWhenEnumerationFails) {
         });
         api->fail_after = fail_after;
         CoreScanner s(api);
-        ASSERT_OCCURRED_AS_P(
+        ASSERT_OCCURRED_AS(
             s.scanner.scan(common::ScannerContext{}),
             x::errors::Error(
                 "failed to retrieve error message for status code -2147467263"
@@ -381,7 +381,7 @@ TEST(ScannerTest, testSkipsDeviceWithUnreadableSimulatedProperty) {
     });
     api->unreadable_serial = unreadable;
     CoreScanner s(api);
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     const auto devices = s.devices();
     ASSERT_EQ(devices.size(), 1);
     EXPECT_EQ(devices[0].serial, serial);
@@ -402,7 +402,7 @@ TEST(ScannerTest, testSkipsIgnoredModels) {
             {serial, "NI 9485"},
         })
     );
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     const auto devices = s.devices();
     ASSERT_EQ(devices.size(), 1);
     EXPECT_EQ(devices[0].serial, serial);
@@ -421,7 +421,7 @@ TEST(ScannerTest, testKeepsOtherModels) {
             {unique_serial(), "Regular-Device"},
         })
     );
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     EXPECT_EQ(
         s.models(),
         std::vector<std::string>({"NI-DAQ", "PXI-6255", "Regular-Device", "cDAQ-9178"})
@@ -440,7 +440,7 @@ TEST(ScannerTest, testIgnoresSavedPatterns) {
         std::make_shared<daqmx::MockAPI>(),
         {{"ignored_models", x::json::json::array({"^Test.*", "^Mock.*", "PXI-.*"})}}
     );
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     EXPECT_EQ(
         s.models(),
         std::vector<std::string>({"MockDevice123", "PXI-6255", "TestDevice"})
@@ -454,28 +454,12 @@ TEST(ScannerTest, testStoresAlias) {
             {unique_serial(), "NI 9485"},
         })
     );
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     const auto devices = s.devices();
     ASSERT_EQ(devices.size(), 1);
     EXPECT_EQ(devices[0].alias, "Dev1");
     EXPECT_EQ(devices[0].resource_name, "3BA1A71A-1D33-4C5E-9F6A-0B7C8D9E0F12");
     EXPECT_FALSE(devices[0].identifier.has_value());
-}
-
-/// @brief it should write no legacy devices.
-TEST(ScannerTest, testWritesNoLegacyDevices) {
-    CoreScanner s(
-        std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
-            {unique_serial(), "NI 9485"},
-        })
-    );
-    const auto legacy = ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
-    EXPECT_TRUE(legacy.empty());
-    const auto stored = ASSERT_NIL_P(s.client->devices.retrieve(
-        synnax::device::Where{.rack = s.rack.key},
-        synnax::device::RetrieveOptions{}
-    ));
-    EXPECT_TRUE(stored.empty());
 }
 
 /// @brief it should mark a stored device as disconnected when a scan finds no hardware.
@@ -484,10 +468,10 @@ TEST(ScannerTest, testMarksMissingDeviceDisconnected) {
         {unique_serial(), "NI 9485"},
     });
     CoreScanner s(api);
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     ASSERT_TRUE(s.devices().at(0).status.value().details.connected);
     api->resources.clear();
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     const auto devices = s.devices();
     ASSERT_EQ(devices.size(), 1);
     EXPECT_EQ(devices[0].status.value().message, "Device disconnected");
@@ -634,7 +618,7 @@ struct HardwareScanner {
 
     /// @brief scans once and returns the stored hardware of the device.
     std::optional<::synnax::ni::device::Hardware> scan() {
-        ASSERT_NIL_P(this->core.scanner.scan(common::ScannerContext{}));
+        ASSERT_NIL(this->core.scanner.scan(common::ScannerContext{}));
         const auto devices = this->core.devices();
         EXPECT_EQ(devices.size(), 1);
         if (devices.empty()) return std::nullopt;

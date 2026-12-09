@@ -222,7 +222,6 @@ cc_test(
         "//client/cpp/can",
         "//client/cpp/can/bus",
         "//client/cpp/channel",
-        "//client/cpp/device",
         "//client/cpp/icd",
         "//client/cpp/task",
         "//client/cpp/testutil",

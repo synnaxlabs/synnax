@@ -21,8 +21,6 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/device/device.h"
-#include "client/cpp/device/types.gen.h"
 #include "client/cpp/rack/types.gen.h"
 #include "client/cpp/synnax.h"
 #include "x/cpp/errors/errors.h"
@@ -110,9 +108,8 @@ using StatusOwnerLookup = std::function<
 
 /// @brief keeps the latest status of each device that this Driver reports, and writes
 /// the new ones to the Core on a flush, so a report never waits for the Core. A device
-/// is a legacy device or a typed resource, such as a TCP server, and a status names it
-/// by its owner. Writes only the statuses of devices on its rack. Safe for concurrent
-/// use.
+/// is a typed resource, such as a TCP server, and a status names it by its owner.
+/// Writes only the statuses of devices on its rack. Safe for concurrent use.
 class DeviceStatusCache {
     struct Entry {
         synnax::status::Status<x::json::json> status;
@@ -147,17 +144,6 @@ public:
         synnax::rack::Key rack
     );
 
-    /// @brief makes a cache for the legacy devices on rack.
-    /// @param statuses writes the device statuses.
-    /// @param devices reads the name and rack of each device before its status is
-    /// written.
-    /// @param rack the rack of this Driver.
-    DeviceStatusCache(
-        synnax::status::Client statuses,
-        std::shared_ptr<const synnax::device::Client> devices,
-        synnax::rack::Key rack
-    );
-
     /// @brief makes a cache for the devices on rack that writes through the clients of
     /// client. It reads the owners of the status of each type of device that a Driver
     /// task reports.
@@ -173,9 +159,6 @@ public:
     /// the cache has no lookup for the type of the owner or the details are not an
     /// object.
     void set(synnax::status::Status<x::json::json> status);
-
-    /// @brief keeps the status of a legacy device as set does.
-    void set(const synnax::device::Status &status);
 
     /// @brief writes the status of each device that changed since its last write, one
     /// device at a time, with the current name of the device and the rack in its

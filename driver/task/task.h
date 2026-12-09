@@ -159,10 +159,6 @@ public:
     /// @returns the first error of the writes. Call it again on error.
     [[nodiscard]] virtual x::errors::Error resend_statuses() = 0;
 
-    /// @brief keeps the status as the latest status of its device, for the next flush
-    /// to write. Never waits for the Core.
-    virtual void set_device_status(synnax::device::Status status) = 0;
-
     /// @brief keeps the status as the latest status of its device, a typed resource
     /// such as a TCP server, for the next flush to write. Never waits for the Core.
     virtual void set_device_status(synnax::status::Status<x::json::json> status) = 0;
@@ -186,7 +182,6 @@ public:
 /// @brief a mock context that can be used for testing tasks.
 class MockContext final : public Context {
     std::mutex mu;
-    std::vector<synnax::device::Status> device_statuses;
     std::vector<synnax::status::Status<x::json::json>> resource_statuses;
     std::shared_ptr<::driver::outbox::Outbox> calls;
     x::errors::Error calls_err;
@@ -236,11 +231,6 @@ public:
 
     x::errors::Error resend_statuses() override { return x::errors::NIL; }
 
-    void set_device_status(synnax::device::Status status) override {
-        std::lock_guard lock(this->mu);
-        this->device_statuses.push_back(std::move(status));
-    }
-
     void set_device_status(synnax::status::Status<x::json::json> status) override {
         std::lock_guard lock(this->mu);
         this->resource_statuses.push_back(std::move(status));
@@ -265,13 +255,6 @@ public:
         return this->statuses;
     }
 
-    /// @brief returns a copy of the device statuses, safe to read while tasks send
-    /// more.
-    std::vector<synnax::device::Status> device_snapshot() {
-        std::lock_guard lock(this->mu);
-        return this->device_statuses;
-    }
-
     /// @brief returns a copy of the statuses of typed devices, safe to read while tasks
     /// send more.
     std::vector<synnax::status::Status<x::json::json>> resource_snapshot() {
@@ -283,7 +266,6 @@ public:
     void clear() {
         std::lock_guard lock(this->mu);
         this->statuses.clear();
-        this->device_statuses.clear();
         this->resource_statuses.clear();
     }
 };
@@ -386,10 +368,6 @@ public:
         const auto err = this->statuses->resend();
         const auto device_err = this->device_statuses->resend();
         return err ? err : device_err;
-    }
-
-    void set_device_status(synnax::device::Status status) override {
-        this->device_statuses->set(status);
     }
 
     void set_device_status(synnax::status::Status<x::json::json> status) override {

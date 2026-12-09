@@ -18,14 +18,11 @@
 #include <vector>
 
 #include "client/cpp/bus/types.gen.h"
-#include "client/cpp/device/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
-#include "client/cpp/status/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/bus/device.h"
@@ -44,40 +41,6 @@ template<typename Properties>
 using Connect = std::function<std::pair<
     std::shared_ptr<transport::Connection>,
     x::errors::Error>(const Device<Properties> &dev, const transport::Report &report)>;
-
-/// @brief returns a report that sets the status of dev to whether its tasks reach it.
-/// The report keeps the status in ctx, and never waits for the Core.
-template<typename Properties>
-transport::Report
-report_status(std::shared_ptr<task::Context> ctx, const Device<Properties> &dev) {
-    return [ctx = std::move(ctx),
-            key = dev.key](const transport::Reach reach, const x::errors::Error &err) {
-        synnax::device::Status status{
-            .variant = synnax::status::VARIANT_SUCCESS,
-            .message = "Device connected",
-            .time = x::telem::TimeStamp::now(),
-            .details = {.connected = reach == transport::Reach::REACHED},
-            .owner = synnax::device::resource_id(key),
-        };
-        if (reach == transport::Reach::UNREACHED) {
-            status.variant = synnax::status::VARIANT_WARNING;
-            status.message = "Failed to reach device";
-            status.description = err.data();
-        } else if (reach == transport::Reach::RELEASED) {
-            status.variant = synnax::status::VARIANT_DISABLED;
-            status.message = "Device not connected";
-            status.description = "The Driver connects to the device while a task on "
-                                 "it runs.";
-        }
-        ctx->set_device_status(std::move(status));
-    };
-}
-
-/// @brief returns the key of the device that a task config names, or an empty string
-/// when it names none.
-inline std::string device_key(const std::string &key) {
-    return key;
-}
 
 /// @brief returns the key of the typed device that a task config names, or an empty
 /// string when it names none or a nil key.
@@ -112,15 +75,11 @@ struct FactoryConfig {
     std::string kind;
     /// @brief connect acquires the connection to a device.
     Connect<Properties> connect;
-    /// @brief retrieve reads the device of a task. Defaults to the legacy device with
-    /// the key.
-    Retrieve<Properties> retrieve = [](const synnax::Synnax &client,
-                                       const std::string &key) {
-        return retrieve_device<Properties>(client.devices, key);
-    };
-    /// @brief report_status returns the report that sets the status of a device.
-    /// Defaults to the status of the legacy device.
-    ReportStatus<Properties> report_status = bus::report_status<Properties>;
+    /// @brief retrieve reads the device of a task.
+    Retrieve<Properties> retrieve;
+    /// @brief report_status returns the report that sets the status of a device. A
+    /// connectionless integration needs none.
+    ReportStatus<Properties> report_status;
     /// @brief datagram is true when each read and write on a connection is one
     /// datagram.
     bool datagram = false;

@@ -25,7 +25,6 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp:synnax",
-        "//client/cpp/device",
         "//client/cpp/rack",
         "//client/cpp/serial/port",
         "//client/cpp/task",
@@ -49,7 +48,6 @@ cc_test(
     srcs = ["manager_test.cpp"],
     tags = ["requires-core"],
     deps = [
-        "//client/cpp/device",
         "//client/cpp/errors",
         "//client/cpp/status",
         "//client/cpp/testutil",
@@ -75,7 +73,6 @@ cc_test(
     name = "status_cache_test",
     srcs = ["status_cache_test.cpp"],
     deps = [
-        "//client/cpp/device",
         "//client/cpp/rack",
         "//client/cpp/status",
         "//driver/task",

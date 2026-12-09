@@ -49,7 +49,7 @@ Devices<Properties> idle_devices() {
     );
 }
 
-/// @brief parses the stored properties of a device, as retrieve_device does.
+/// @brief parses the stored properties of a device.
 template<typename Properties>
 Device<Properties> device(const x::json::json &stored) {
     x::json::Parser parser(stored);

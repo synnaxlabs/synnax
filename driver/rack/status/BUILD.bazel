@@ -38,7 +38,6 @@ cc_test(
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp/connection",
-        "//client/cpp/device",
         "//client/cpp/status",
         "//client/cpp/testutil",
         "//driver/outbox/testutil",

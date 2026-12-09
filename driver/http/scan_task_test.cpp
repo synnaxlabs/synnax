@@ -440,8 +440,7 @@ TEST(HTTPScanTask, ScanSetsStatusesOfRackServers) {
         std::make_shared<Processor>(),
         std::make_shared<secret::Reader>(client, secret::Config{})
     );
-    const auto devices = ASSERT_NIL_P(scanner.scan(common::ScannerContext{}));
-    EXPECT_TRUE(devices.empty());
+    ASSERT_NIL(scanner.scan(common::ScannerContext{}));
     const auto healthy_status = status_of(healthy);
     ASSERT_TRUE(healthy_status.has_value());
     EXPECT_EQ(healthy_status.value().variant, synnax::status::VARIANT_SUCCESS);
@@ -493,8 +492,7 @@ TEST(HTTPScanTask, ScanReportsFailedStatusWrite) {
     while (mock->received_requests().empty())
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     pipe.pause();
-    const auto devices = ASSERT_OCCURRED_AS_P(scan.get(), common::PARTIAL_SCAN_ERROR);
-    EXPECT_TRUE(devices.empty());
+    ASSERT_OCCURRED_AS(scan.get(), common::PARTIAL_SCAN_ERROR);
     pipe.resume();
     mock->stop();
 }

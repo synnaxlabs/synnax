@@ -26,7 +26,6 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp/channel",
-        "//client/cpp/device",
         "//client/cpp/errors",
         "//client/cpp/rack:key",
         "//client/cpp/status",
@@ -85,22 +84,6 @@ cc_test(
         "@abseil-cpp//absl/log:log_entry",
         "@abseil-cpp//absl/log:log_sink",
         "@abseil-cpp//absl/log:log_sink_registry",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "scan_task_core_test",
-    srcs = ["scan_task_core_test.cpp"],
-    tags = ["requires-core"],
-    deps = [
-        "//client/cpp/testutil",
-        "//driver/common",
-        "//driver/outbox/testutil",
-        "//driver/task",
-        "//x/cpp/defer",
-        "//x/cpp/testutil",
-        "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],
 )

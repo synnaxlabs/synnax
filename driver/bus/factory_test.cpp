@@ -119,25 +119,6 @@ TEST_F(BusFactory, WriteTaskRetrievesThroughConfig) {
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
 }
 
-/// @brief it should default to a report that sets the status of the legacy device.
-TEST(BusFactoryConfig, DefaultReportSetsLegacyDeviceStatus) {
-    const auto ctx = std::make_shared<task::MockContext>(
-        std::make_shared<synnax::Synnax>(new_test_client())
-    );
-    const FactoryConfig<Props> cfg;
-    const auto report = cfg.report_status(ctx, Device<Props>{.key = "boiler"});
-    report(transport::Reach::REACHED, x::errors::NIL);
-    const auto statuses = ctx->device_snapshot();
-    ASSERT_EQ(statuses.size(), 1);
-    EXPECT_EQ(statuses[0].owner, synnax::device::resource_id("boiler"));
-    EXPECT_TRUE(statuses[0].details.connected);
-}
-/// @brief it should return the key of a legacy device as written.
-TEST(DeviceKey, LegacyKey) {
-    EXPECT_EQ(device_key(std::string("boiler")), "boiler");
-    EXPECT_EQ(device_key(std::string()), "");
-}
-
 /// @brief it should return the string form of a typed device key.
 TEST(DeviceKey, TypedKey) {
     const auto key = x::uuid::create();

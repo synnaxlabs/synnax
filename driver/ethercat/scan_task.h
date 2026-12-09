@@ -21,7 +21,6 @@
 #include <vector>
 
 #include "client/cpp/channel/channel.h"
-#include "client/cpp/device/device.h"
 #include "client/cpp/ethercat/slave/slave.h"
 #include "client/cpp/task/task.h"
 #include "x/cpp/errors/errors.h"
@@ -94,12 +93,10 @@ public:
     /// @brief returns scanner configuration for common::ScanTask.
     [[nodiscard]] common::ScannerConfig config() const override;
 
-    /// @brief finds the masters and slaves of the rack and saves them. It returns no
-    /// devices, as it saves them itself. Returns common::PARTIAL_SCAN_ERROR, naming
-    /// each interface it could not scan or whose replies a filter blocks, after it
-    /// saves the slaves of the others.
-    std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-    scan(const common::ScannerContext &ctx) override;
+    /// @brief finds the masters and slaves of the rack and saves them. Returns
+    /// common::PARTIAL_SCAN_ERROR, naming each interface it could not scan or whose
+    /// replies a filter blocks, after it saves the slaves of the others.
+    x::errors::Error scan(const common::ScannerContext &ctx) override;
 
     /// @brief returns the interfaces whose replies the last scan found the DewesoftX
     /// filter blocks, as "filtered", or std::nullopt when it found none.

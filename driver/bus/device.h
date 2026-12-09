@@ -14,7 +14,7 @@
 #include <string>
 #include <utility>
 
-#include "client/cpp/device/device.h"
+#include "client/cpp/rack/key.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 
@@ -69,25 +69,4 @@ public:
         );
     }
 };
-
-/// @brief retrieves the device with key.
-/// @returns the error of the retrieve, or VALIDATION when the properties of the device
-/// are not valid Properties.
-template<typename Properties>
-std::pair<Device<Properties>, x::errors::Error>
-retrieve_device(const synnax::device::Client &devices, const std::string &key) {
-    auto [dev, err] = devices.retrieve(key);
-    if (err) return {Device<Properties>{}, err};
-    x::json::Parser parser(x::json::json(dev.properties));
-    auto props = Properties::parse(parser);
-    return {
-        Device<Properties>{
-            .key = dev.key,
-            .name = dev.name,
-            .props = std::move(props),
-            .rack = dev.rack,
-        },
-        parser.error(),
-    };
-}
 }

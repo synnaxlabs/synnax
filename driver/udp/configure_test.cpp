@@ -243,6 +243,6 @@ TEST_F(UDPConfigure, LeavesDeviceStatusWhileReadTaskReads) {
     synnax::task::Command start{.type = "start", .key = "start"};
     tsk->exec(start, this->cancel);
     tsk->stop(false);
-    EXPECT_TRUE(this->ctx->device_snapshot().empty());
+    EXPECT_TRUE(this->ctx->resource_snapshot().empty());
 }
 }

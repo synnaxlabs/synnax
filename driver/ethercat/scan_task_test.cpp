@@ -203,7 +203,7 @@ protected:
 
     /// @brief scans once and returns the status of the only slave.
     [[nodiscard]] SlaveStatus scan_status(const std::size_t count = 1) const {
-        ASSERT_NIL_P(this->scanner->scan(common::ScannerContext{.count = count}));
+        ASSERT_NIL(this->scanner->scan(common::ScannerContext{.count = count}));
         const auto got = this->slaves();
         EXPECT_EQ(got.size(), 1);
         return got.at(0).status.value();
@@ -327,7 +327,7 @@ TEST_F(EtherCATScanTest, ScanReturnsPermissionDenied) {
         .internal = true
     };
     Scanner scanner(this->ctx, task, ScanTaskConfig{}, pool, NO_FILTER);
-    ASSERT_OCCURRED_AS_P(scanner.scan({}), errors::PERMISSION_DENIED);
+    ASSERT_OCCURRED_AS(scanner.scan({}), errors::PERMISSION_DENIED);
 }
 
 /// @brief it should report an interface that fails to open.
@@ -389,7 +389,7 @@ protected:
         );
     }
 
-    void scan() { ASSERT_NIL_P(this->scanner->scan({.count = this->scans++})); }
+    void scan() { ASSERT_NIL(this->scanner->scan({.count = this->scans++})); }
 };
 
 /// @brief it should probe an interface with no slaves only on every sixth scan.
@@ -422,7 +422,7 @@ TEST_F(EtherCATScanProbeTest, ScansAnEmptyInterfaceWithConfiguredDevicesOnEachSc
         x::errors::Error(errors::NO_SLAVES_FOUND, "no EtherCAT modules found on eth0")
     );
     for (std::size_t i = 0; i < 7; ++i) {
-        const auto err = this->scanner->scan({.count = i}).second;
+        const auto err = this->scanner->scan({.count = i});
         ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
         EXPECT_EQ(
             err.data(),
@@ -436,7 +436,7 @@ TEST_F(EtherCATScanProbeTest, ScansAnEmptyInterfaceWithConfiguredDevicesOnEachSc
     this->master->add_slave(
         slave::Properties{.position = 1, .vendor_id = 0x1, .product_code = 0x2}
     );
-    ASSERT_NIL_P(this->scanner->scan({.count = 7}));
+    ASSERT_NIL(this->scanner->scan({.count = 7}));
     EXPECT_EQ(this->slave_at(1).vendor_id, 0x1);
 }
 
@@ -448,7 +448,7 @@ TEST_F(EtherCATScanProbeTest, ProbesAnEmptyInterfaceWithUnconfiguredDevices) {
         x::errors::Error(errors::NO_SLAVES_FOUND, "no EtherCAT modules found on eth0")
     );
     for (std::size_t i = 0; i < 7; ++i)
-        ASSERT_NIL_P(this->scanner->scan({.count = i}));
+        ASSERT_NIL(this->scanner->scan({.count = i}));
     EXPECT_EQ(this->master->call_count("scan"), 2);
 }
 
@@ -463,7 +463,7 @@ TEST_F(EtherCATScanProbeTest, ScansABlockedInterfaceWithConfiguredDevicesOnEachS
     );
     this->master->inject_scan_error(blocked);
     for (std::size_t i = 0; i < 7; ++i) {
-        const auto err = this->scanner->scan({.count = i}).second;
+        const auto err = this->scanner->scan({.count = i});
         ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
         EXPECT_EQ(err.data(), blocked.data());
     }
@@ -483,7 +483,7 @@ TEST_F(EtherCATScanProbeTest, ShowsWhyAnInterfaceWithConfiguredDevicesHasNoLink)
         "No EtherCAT modules found on igh:0. Its network port has no link."
     );
     this->master->inject_scan_error(no_link);
-    const auto err = this->scanner->scan({.count = 0}).second;
+    const auto err = this->scanner->scan({.count = 0});
     ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
     EXPECT_EQ(err.data(), no_link.data());
 }
@@ -498,19 +498,18 @@ TEST_F(EtherCATScanProbeTest, ReportsAnInterfaceWhoseRepliesAreBlockedOnEachScan
     );
     this->master->inject_scan_error(blocked);
     for (std::size_t i = 0; i < 7; ++i) {
-        const auto [devices, err] = this->scanner->scan({.count = i});
+        const auto err = this->scanner->scan({.count = i});
         ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
         EXPECT_EQ(err.data(), blocked.data());
-        EXPECT_TRUE(devices.empty());
     }
     EXPECT_EQ(this->master->call_count("scan"), 2);
     this->master->inject_scan_error(x::errors::NIL);
     for (std::size_t i = 7; i < 12; ++i)
-        ASSERT_OCCURRED_AS_P(
+        ASSERT_OCCURRED_AS(
             this->scanner->scan({.count = i}),
             common::PARTIAL_SCAN_ERROR
         );
-    ASSERT_NIL_P(this->scanner->scan({.count = 12}));
+    ASSERT_NIL(this->scanner->scan({.count = 12}));
 }
 
 /// @brief scans an adapter with a filter and a slave that the Core holds from it, and
@@ -587,32 +586,32 @@ protected:
 /// @brief it should send the interfaces whose replies the filter blocks as status data,
 /// and no data once it reports none.
 TEST_F(EtherCATScanFilterTest, SendsTheFilteredInterfacesAsStatusData) {
-    ASSERT_OCCURRED_AS_P(this->scanner->scan({}), common::PARTIAL_SCAN_ERROR);
+    ASSERT_OCCURRED_AS(this->scanner->scan({}), common::PARTIAL_SCAN_ERROR);
     EXPECT_EQ(
         this->scanner->status_data(),
         (x::json::json::object_t{{"filtered", x::json::json::array({"eth0"})}})
     );
     this->delete_saved();
-    ASSERT_NIL_P(this->scanner->scan({}));
+    ASSERT_NIL(this->scanner->scan({}));
     EXPECT_EQ(this->scanner->status_data(), std::nullopt);
 }
 
 /// @brief it should report no filtered interface once a scan lacks the permission to
 /// open an adapter.
 TEST_F(EtherCATScanFilterTest, ReportsNoFilterWhenAScanLacksPermission) {
-    ASSERT_OCCURRED_AS_P(this->scanner->scan({}), common::PARTIAL_SCAN_ERROR);
+    ASSERT_OCCURRED_AS(this->scanner->scan({}), common::PARTIAL_SCAN_ERROR);
     ASSERT_NE(this->scanner->status_data(), std::nullopt);
     this->filtered->inject_scan_error(
         x::errors::Error(errors::PERMISSION_DENIED, "permission denied opening eth0")
     );
     // The scanner probes an adapter with no slaves again on the sixth scan.
-    ASSERT_OCCURRED_AS_P(this->scanner->scan({.count = 6}), errors::PERMISSION_DENIED);
+    ASSERT_OCCURRED_AS(this->scanner->scan({.count = 6}), errors::PERMISSION_DENIED);
     EXPECT_EQ(this->scanner->status_data(), std::nullopt);
 }
 
 /// @brief it should turn off the filter on the interfaces that the last scan reported.
 TEST_F(EtherCATScanFilterTest, TurnsOffTheFilterOnTheReportedInterfaces) {
-    ASSERT_OCCURRED_AS_P(this->scanner->scan({}), common::PARTIAL_SCAN_ERROR);
+    ASSERT_OCCURRED_AS(this->scanner->scan({}), common::PARTIAL_SCAN_ERROR);
     const auto status = this->disable_filter();
     ASSERT_EQ(this->disabled.size(), 1);
     EXPECT_EQ(this->disabled[0], std::vector<std::string>{"eth0"});
@@ -630,25 +629,25 @@ TEST_F(EtherCATScanFilterTest, TurnsOffTheFilterOnTheReportedInterfaces) {
 /// @brief it should report no filter on the interfaces it started to turn off until
 /// their next probe, a full interval later.
 TEST_F(EtherCATScanFilterTest, ReportsNoFilterUntilTheProbeAfterATurnOff) {
-    ASSERT_OCCURRED_AS_P(this->scanner->scan({}), common::PARTIAL_SCAN_ERROR);
+    ASSERT_OCCURRED_AS(this->scanner->scan({}), common::PARTIAL_SCAN_ERROR);
     ASSERT_EQ(this->disable_filter().variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(this->disable_filter().variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(this->disabled.size(), 1);
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
-    ASSERT_NIL_P(this->scanner->scan({.count = 6}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 6}));
     EXPECT_EQ(this->scanner->status_data(), std::nullopt);
-    ASSERT_OCCURRED_AS_P(this->scanner->scan({.count = 7}), common::PARTIAL_SCAN_ERROR);
+    ASSERT_OCCURRED_AS(this->scanner->scan({.count = 7}), common::PARTIAL_SCAN_ERROR);
     EXPECT_NE(this->scanner->status_data(), std::nullopt);
 }
 
 /// @brief it should report no filter on an interface that a command started to turn off
 /// during the scan.
 TEST_F(EtherCATScanFilterTest, ReportsNoFilterTurnedOffDuringAScan) {
-    ASSERT_OCCURRED_AS_P(this->scanner->scan({}), common::PARTIAL_SCAN_ERROR);
+    ASSERT_OCCURRED_AS(this->scanner->scan({}), common::PARTIAL_SCAN_ERROR);
     this->bus->on_scan([this] {
         EXPECT_EQ(this->disable_filter().variant, synnax::status::VARIANT_SUCCESS);
     });
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     EXPECT_EQ(this->scanner->status_data(), std::nullopt);
 }
 
@@ -658,7 +657,7 @@ TEST_F(EtherCATScanFilterTest, ReportsWhyTheFilterIsStillOn) {
         errors::FILTER_ERROR,
         "Windows could not start PowerShell (error 5)."
     );
-    ASSERT_OCCURRED_AS_P(this->scanner->scan({}), common::PARTIAL_SCAN_ERROR);
+    ASSERT_OCCURRED_AS(this->scanner->scan({}), common::PARTIAL_SCAN_ERROR);
     const auto status = this->disable_filter();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to turn off the DewesoftX filter");
@@ -670,7 +669,7 @@ TEST_F(EtherCATScanFilterTest, ReportsWhyTheFilterIsStillOn) {
 /// @brief it should change nothing when the last scan reported no filter.
 TEST_F(EtherCATScanFilterTest, ChangesNothingWhenTheScanReportedNoFilter) {
     this->delete_saved();
-    ASSERT_NIL_P(this->scanner->scan({}));
+    ASSERT_NIL(this->scanner->scan({}));
     const auto status = this->disable_filter();
     EXPECT_TRUE(this->disabled.empty());
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
@@ -681,14 +680,14 @@ TEST_F(EtherCATScanFilterTest, ChangesNothingWhenTheScanReportedNoFilter) {
 /// adapter shows slaves.
 TEST_F(EtherCATScanFilterTest, IgnoresTheFilterOfAnAdapterWithNoDevices) {
     this->delete_saved();
-    ASSERT_NIL_P(this->scanner->scan({}));
+    ASSERT_NIL(this->scanner->scan({}));
     EXPECT_EQ(this->master_on("eth1").slaves.size(), 1);
 }
 
 /// @brief it should report the filter of an adapter that the Core holds slaves from,
 /// and save the slaves of the other adapter.
 TEST_F(EtherCATScanFilterTest, ReportsTheFilterOfAnAdapterThatHadDevices) {
-    const auto err = this->scanner->scan({}).second;
+    const auto err = this->scanner->scan({});
     ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
     EXPECT_EQ(err.data(), this->blocked.data());
     EXPECT_EQ(this->master_on("eth1").slaves.size(), 1);
@@ -700,12 +699,12 @@ TEST_F(EtherCATScanProbeTest, ReturnsAnInterfaceItCannotScanAsAPartialScan) {
     this->master->inject_scan_error(
         x::errors::Error(errors::MASTER_INIT_ERROR, "cannot open eth0")
     );
-    const auto err = this->scanner->scan({}).second;
+    const auto err = this->scanner->scan({});
     ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
     EXPECT_EQ(err.data(), "Cannot open eth0.");
     EXPECT_TRUE(this->slaves().empty());
     this->master->inject_scan_error(x::errors::NIL);
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
 }
 
 /// @brief it should fail to configure the scan task and report an error status when the
@@ -740,7 +739,7 @@ TEST_F(EtherCATScanTest, ScanTaskFailsToConfigureWithoutAPacketCaptureLibrary) {
 /// user knows.
 TEST_F(EtherCATScanStatusTest, NamesTheMasterAfterItsNetwork) {
     this->master->set_name("Ethernet 2");
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     const auto m = this->master_on();
     EXPECT_EQ(m.name, "Ethernet 2");
     EXPECT_EQ(m.network_name, "Ethernet 2");
@@ -757,7 +756,7 @@ TEST_F(EtherCATScanStatusTest, SlaveOnStoppedBusShowsDiscovery) {
 
 /// @brief it should save the identity and PDO entries of a new slave.
 TEST_F(EtherCATScanStatusTest, SavesTheIdentityOfANewSlave) {
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     const auto s = this->slave_at(1);
     EXPECT_EQ(s.name, "Test Module");
     EXPECT_EQ(s.serial, 12345U);
@@ -770,9 +769,9 @@ TEST_F(EtherCATScanStatusTest, SavesTheIdentityOfANewSlave) {
 
 /// @brief it should keep the key of a slave on a rescan.
 TEST_F(EtherCATScanStatusTest, KeepsTheKeyOfASlaveOnARescan) {
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     const auto key = this->slave_at(1).key;
-    ASSERT_NIL_P(this->scanner->scan({.count = 2}));
+    ASSERT_NIL(this->scanner->scan({.count = 2}));
     EXPECT_EQ(this->slave_at(1).key, key);
     EXPECT_EQ(this->slaves().size(), 1);
 }
@@ -800,7 +799,7 @@ slave::Properties identity(
 /// moves to another position.
 TEST_F(EtherCATScanStatusTest, KeepsTheSlaveThatMoved) {
     const auto stored = this->store(identity(4, 0x2, 12345));
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     EXPECT_EQ(this->slave_at(1).key, stored.key);
     EXPECT_EQ(this->master_on().slaves.size(), 1);
 }
@@ -809,7 +808,7 @@ TEST_F(EtherCATScanStatusTest, KeepsTheSlaveThatMoved) {
 TEST_F(EtherCATScanStatusTest, KeepsTheSlaveWithNoSerialAtItsPosition) {
     this->master->replace_slave(1, identity(1, 0x2, 0));
     const auto stored = this->store(identity(1, 0x2, 0));
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     EXPECT_EQ(this->slave_at(1).key, stored.key);
 }
 
@@ -817,7 +816,7 @@ TEST_F(EtherCATScanStatusTest, KeepsTheSlaveWithNoSerialAtItsPosition) {
 /// position of a slave of the same model.
 TEST_F(EtherCATScanStatusTest, GivesTheSerialToASlaveSavedWithoutOne) {
     const auto stored = this->store(identity(1, 0x2, 0));
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     const auto s = this->slave_at(1);
     EXPECT_EQ(s.key, stored.key);
     EXPECT_EQ(s.serial, 12345U);
@@ -827,7 +826,7 @@ TEST_F(EtherCATScanStatusTest, GivesTheSerialToASlaveSavedWithoutOne) {
 /// another model.
 TEST_F(EtherCATScanStatusTest, KeepsASlaveOfAnotherModelAtThePosition) {
     const auto stored = this->store(identity(1, 0x3, 0));
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     EXPECT_NE(this->slave_at(1).key, stored.key);
     EXPECT_EQ(this->slaves().size(), 2);
 }
@@ -836,7 +835,7 @@ TEST_F(EtherCATScanStatusTest, KeepsASlaveOfAnotherModelAtThePosition) {
 /// another unit of its model.
 TEST_F(EtherCATScanStatusTest, KeepsTheSlaveOfAnotherUnitAtThePosition) {
     const auto stored = this->store(identity(1, 0x2, 777));
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     EXPECT_NE(this->slave_at(1).key, stored.key);
     EXPECT_EQ(this->slaves().size(), 2);
 }
@@ -847,7 +846,7 @@ TEST_F(EtherCATScanStatusTest, GivesANewKeyWhenAMovedSlaveHoldsTheKey) {
     this->master->replace_slave(1, identity(1, 0x2, 0));
     this->master->add_slave(identity(2, 0x2, 777));
     const auto stored = this->store(identity(1, 0x2, 777));
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     EXPECT_NE(this->slave_at(1).key, stored.key);
     EXPECT_EQ(this->slave_at(2).key, stored.key);
 }
@@ -857,7 +856,7 @@ TEST_F(EtherCATScanStatusTest, GivesANewKeyWhenAMovedSlaveHoldsTheKey) {
 TEST_F(EtherCATScanStatusTest, KeepsTheSlaveWithNoSerialThatMoved) {
     this->master->replace_slave(1, identity(1, 0x2, 0));
     const auto stored = this->store(identity(4, 0x2, 0));
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     EXPECT_EQ(this->slave_at(1).key, stored.key);
 }
 
@@ -866,7 +865,7 @@ TEST_F(EtherCATScanStatusTest, KeepsTheSlaveWithNoSerialThatMoved) {
 TEST_F(EtherCATScanStatusTest, GivesANewSlaveToASlaveWithNoSerialOnAnotherNetwork) {
     this->master->replace_slave(1, identity(1, 0x2, 0));
     const auto stored = this->store(identity(1, 0x2, 0, "eth1"));
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     EXPECT_NE(this->slave_at(1).key, stored.key);
 }
 
@@ -885,7 +884,7 @@ TEST_F(EtherCATScanTest, GivesASlaveToOneSlaveAcrossNetworks) {
     );
     Scanner scanner(this->ctx, this->scan_task(), ScanTaskConfig{}, pool, NO_FILTER);
     const auto stored = this->store(identity(1, 0x2, 777));
-    ASSERT_NIL_P(scanner.scan({.count = 1}));
+    ASSERT_NIL(scanner.scan({.count = 1}));
     EXPECT_EQ(this->slave_at(1, "eth0").key, stored.key);
     EXPECT_NE(this->slave_at(1, "eth1").key, stored.key);
     EXPECT_EQ(this->slaves().size(), 2);
@@ -898,7 +897,7 @@ TEST_F(EtherCATScanStatusTest, SkipsAndReportsASlaveWhoseSerialReadFails) {
     this->master->fail_serial_read(1, "failed to read 0x1018:04: no response");
     this->store(identity(2, 0x2, 777));
     for (size_t i = 0; i < 13; ++i) {
-        const auto err = this->scanner->scan({.count = i}).second;
+        const auto err = this->scanner->scan({.count = i});
         EXPECT_EQ(this->slaves().size(), 1);
         if (i < 12) {
             ASSERT_NIL(err);
@@ -919,7 +918,7 @@ TEST_F(EtherCATScanStatusTest, SkipsAndReportsASlaveWhoseSerialReadFails) {
 TEST_F(EtherCATScanStatusTest, KeepsTheSlaveWhoseSerialReadFails) {
     this->master->fail_serial_read(1, "failed to read 0x1018:04: no response");
     const auto stored = this->store(identity(1, 0x2, 777));
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     const auto s = this->slave_at(1);
     EXPECT_EQ(s.key, stored.key);
     EXPECT_EQ(s.serial, 777U);
@@ -932,7 +931,7 @@ TEST_F(EtherCATScanStatusTest, ShowsASlaveBelowPreOpAsStartingUp) {
     this->master->set_starting(1, true);
     const auto stored = this->store(identity(1, 0x2, 12345));
     for (size_t i = 0; i < 6; ++i) {
-        ASSERT_NIL_P(this->scanner->scan({.count = i}));
+        ASSERT_NIL(this->scanner->scan({.count = i}));
         const auto s = this->slave_at(1);
         EXPECT_EQ(s.key, stored.key);
         EXPECT_EQ(s.pdos.to_json(), stored.pdos.to_json());
@@ -947,7 +946,7 @@ TEST_F(EtherCATScanStatusTest, ShowsASlaveBelowPreOpAsStartingUp) {
         );
     }
     this->master->set_starting(1, false);
-    ASSERT_NIL_P(this->scanner->scan({.count = 6}));
+    ASSERT_NIL(this->scanner->scan({.count = 6}));
     const auto read = this->slave_at(1);
     EXPECT_EQ(read.key, stored.key);
     EXPECT_EQ(read.status.value().message, "Discovered (1 inputs, 0 outputs)");
@@ -957,7 +956,7 @@ TEST_F(EtherCATScanStatusTest, ShowsASlaveBelowPreOpAsStartingUp) {
 /// the bus order.
 TEST_F(EtherCATScanStatusTest, SkipsANewSlaveBelowPreOp) {
     this->master->set_starting(1, true);
-    ASSERT_NIL_P(this->scanner->scan({.count = 0}));
+    ASSERT_NIL(this->scanner->scan({.count = 0}));
     EXPECT_TRUE(this->slaves().empty());
     EXPECT_EQ(this->master_on().slaves.size(), 1);
 }
@@ -1039,7 +1038,7 @@ TEST_F(EtherCATScanStatusTest, KeepsTheStoredPDOsOfAnIncompleteRead) {
         "failed to read the PDO layout: no answer, so the Driver uses the PDOs in its "
         "SII"
     );
-    ASSERT_NIL_P(this->scanner->scan({.count = 0}));
+    ASSERT_NIL(this->scanner->scan({.count = 0}));
     const auto s = this->slave_at(1);
     EXPECT_EQ(s.pdos.to_json(), stored.pdos.to_json());
     const auto status = s.status.value();
@@ -1062,7 +1061,7 @@ TEST_F(EtherCATScanStatusTest, GivesTheStatusOfTheStoredSettingsAfterAFailedRead
     scanned.settings.reset();
     this->master->replace_slave(1, scanned);
     this->master->fail_settings_read(1, "failed to read 0x8020:09: no response");
-    ASSERT_NIL_P(this->scanner->scan({.count = 0}));
+    ASSERT_NIL(this->scanner->scan({.count = 0}));
     const auto s = this->slave_at(1);
     EXPECT_EQ(s.settings.value().to_json(), stored.settings.value().to_json());
     EXPECT_EQ(s.status.value().message, "Set up for DewesoftX");
@@ -1075,7 +1074,7 @@ TEST_F(EtherCATScanStatusTest, KeepsTheStoredPDOsOfASlaveWithNoStoredMode) {
     const auto stored = this->store(props);
     this->master->replace_slave(1, card({input(1)}, 1));
     this->master->fall_back_pdo_discovery(1, "failed to read the PDO layout");
-    ASSERT_NIL_P(this->scanner->scan({.count = 0}));
+    ASSERT_NIL(this->scanner->scan({.count = 0}));
     EXPECT_EQ(this->slave_at(1).pdos.to_json(), stored.pdos.to_json());
 }
 
@@ -1085,7 +1084,7 @@ TEST_F(EtherCATScanStatusTest, ReplacesTheStoredReadOfASlaveInAnotherMode) {
     this->store(card({input(1), input(2)}, 1));
     this->master->replace_slave(1, card({input(1)}, 2));
     this->master->fall_back_pdo_discovery(1, "failed to read the PDO layout");
-    ASSERT_NIL_P(this->scanner->scan({.count = 0}));
+    ASSERT_NIL(this->scanner->scan({.count = 0}));
     EXPECT_EQ(this->slave_at(1).pdos.inputs.size(), 1);
 }
 
@@ -1111,7 +1110,7 @@ TEST_F(EtherCATScanStatusTest, FallbackPDODiscoveryShowsItsPDOsAsAWarning) {
 TEST_F(EtherCATScanStatusTest, FailedPDODiscoveryRediscoversEverySixthScan) {
     this->master->fail_pdo_discovery(1, "no PDO objects found in object dictionary");
     for (size_t i = 0; i < 13; ++i)
-        ASSERT_NIL_P(this->scanner->scan({.count = i}));
+        ASSERT_NIL(this->scanner->scan({.count = i}));
     EXPECT_EQ(this->master->call_count("deactivate"), 2);
 }
 
@@ -1121,7 +1120,7 @@ TEST_F(EtherCATScanStatusTest, FailedPDODiscoveryRediscoversEverySixthScan) {
 TEST_F(EtherCATScanStatusTest, SkipsASlaveWithNoIdentity) {
     this->master->add_slave(slave::Properties{.network = "eth0", .position = 2});
     for (size_t i = 0; i < 19; ++i) {
-        const auto err = this->scanner->scan({.count = i}).second;
+        const auto err = this->scanner->scan({.count = i});
         const auto got = this->slaves();
         ASSERT_EQ(got.size(), 1);
         EXPECT_EQ(got.at(0).serial, 12345U);
@@ -1148,7 +1147,7 @@ TEST_F(EtherCATScanStatusTest, OrdersTheSlavesAroundASlaveWithNoIdentity) {
             .name = "Added Module",
         }
     );
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     EXPECT_EQ(this->master_on().slaves.size(), 3);
     EXPECT_EQ(this->slave_at(1).serial, 12345U);
     EXPECT_EQ(this->slave_at(3).serial, 6789U);
@@ -1159,10 +1158,10 @@ TEST_F(EtherCATScanStatusTest, OrdersTheSlavesAroundASlaveWithNoIdentity) {
 TEST_F(EtherCATScanStatusTest, ReportsOnlyASlaveWithNoIdentityAtTwoRediscoveries) {
     this->master->add_slave(slave::Properties{.network = "eth0", .position = 2});
     for (size_t i = 0; i < 12; ++i)
-        ASSERT_NIL_P(this->scanner->scan({.count = i}));
+        ASSERT_NIL(this->scanner->scan({.count = i}));
     this->master->add_slave(slave::Properties{.network = "eth0", .position = 3});
     for (size_t i = 12; i < 18; ++i) {
-        const auto err = this->scanner->scan({.count = i}).second;
+        const auto err = this->scanner->scan({.count = i});
         ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
         EXPECT_EQ(err.data(), "Module 2 on eth0 gives no identity. Restart its power.");
     }
@@ -1173,11 +1172,8 @@ TEST_F(EtherCATScanStatusTest, ReportsOnlyASlaveWithNoIdentityAtTwoRediscoveries
 TEST_F(EtherCATScanStatusTest, StopsReportingASlaveOnceItHasAnIdentity) {
     this->master->add_slave(slave::Properties{.network = "eth0", .position = 2});
     for (size_t i = 0; i < 12; ++i)
-        ASSERT_NIL_P(this->scanner->scan({.count = i}));
-    ASSERT_OCCURRED_AS_P(
-        this->scanner->scan({.count = 12}),
-        common::PARTIAL_SCAN_ERROR
-    );
+        ASSERT_NIL(this->scanner->scan({.count = i}));
+    ASSERT_OCCURRED_AS(this->scanner->scan({.count = 12}), common::PARTIAL_SCAN_ERROR);
     EXPECT_EQ(this->master_on().slaves.size(), 2);
     this->master->replace_slave(
         2,
@@ -1190,7 +1186,7 @@ TEST_F(EtherCATScanStatusTest, StopsReportingASlaveOnceItHasAnIdentity) {
             .name = "Restarted Module",
         }
     );
-    ASSERT_NIL_P(this->scanner->scan({.count = 18}));
+    ASSERT_NIL(this->scanner->scan({.count = 18}));
     EXPECT_EQ(this->slaves().size(), 2);
     EXPECT_EQ(this->slave_at(2).name, "Restarted Module");
 }
@@ -1236,7 +1232,7 @@ TEST_F(EtherCATScanStatusTest, FailedSettingsReadRediscoversEverySixthScan) {
         "failed to read 0x8050:03: Object does not exist in the object dictionary"
     );
     for (size_t i = 0; i < 13; ++i)
-        ASSERT_NIL_P(this->scanner->scan({.count = i}));
+        ASSERT_NIL(this->scanner->scan({.count = i}));
     EXPECT_EQ(this->master->call_count("deactivate"), 2);
 }
 
@@ -1244,23 +1240,23 @@ TEST_F(EtherCATScanStatusTest, FailedSettingsReadRediscoversEverySixthScan) {
 /// discovery failed.
 TEST_F(EtherCATScanStatusTest, DisabledSlaveIsNotRediscovered) {
     this->master->fail_pdo_discovery(1, "no PDO objects found in object dictionary");
-    ASSERT_NIL_P(this->scanner->scan({.count = 0}));
+    ASSERT_NIL(this->scanner->scan({.count = 0}));
     this->set(this->slave_at(1).key, "disabled", true);
     for (size_t i = 1; i < 13; ++i)
-        ASSERT_NIL_P(this->scanner->scan({.count = i}));
+        ASSERT_NIL(this->scanner->scan({.count = i}));
     EXPECT_EQ(this->master->call_count("deactivate"), 0);
 }
 
 /// @brief it should keep the chosen mode of a slave when a scan finds the slave again.
 TEST_F(EtherCATScanStatusTest, KeepsTheChosenModeOnARescan) {
-    ASSERT_NIL_P(this->scanner->scan({.count = 0}));
+    ASSERT_NIL(this->scanner->scan({.count = 0}));
     const auto key = this->slave_at(1).key;
     const synnax::ethercat::slave::OpModeChoice choice{
         .index = 1,
         .assign_activate = 0x0700,
     };
     this->set(key, "op_mode", choice.to_json());
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     EXPECT_EQ(this->slave_at(1).op_mode.value().to_json(), choice.to_json());
 }
 
@@ -1281,7 +1277,7 @@ TEST_F(EtherCATScanStatusTest, StoresTheSettingsThatAScanReads) {
             .settings = settings,
         }
     );
-    ASSERT_NIL_P(this->scanner->scan({.count = 0}));
+    ASSERT_NIL(this->scanner->scan({.count = 0}));
     const auto stg = this->slave_at(2);
     ASSERT_TRUE(stg.settings.has_value());
     EXPECT_TRUE(stg.settings.value().channels.empty());
@@ -1295,7 +1291,7 @@ TEST_F(EtherCATScanStatusTest, StoresTheSettingsThatAScanReads) {
             {"settings", x::json::json::array()},
             {"requires", x::json::json::array()}}}}}
     );
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     EXPECT_TRUE(this->slave_at(2).settings.value().channels.empty());
     EXPECT_FALSE(this->slave_at(1).settings.has_value());
 }
@@ -1378,7 +1374,7 @@ TEST_F(EtherCATScanStatusTest, KeepsTheStoredSettingsWhenTheirReadFails) {
         1,
         "failed to read 0x8050:03: Object does not exist in the object dictionary"
     );
-    ASSERT_NIL_P(this->scanner->scan({.count = 0}));
+    ASSERT_NIL(this->scanner->scan({.count = 0}));
     const auto key = this->slave_at(1).key;
     EXPECT_FALSE(this->slave_at(1).settings.has_value());
     const x::json::json settings{
@@ -1386,14 +1382,14 @@ TEST_F(EtherCATScanStatusTest, KeepsTheStoredSettingsWhenTheirReadFails) {
         {"channels", x::json::json::array()},
     };
     this->set(key, "settings", settings);
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     EXPECT_TRUE(this->slave_at(1).settings.has_value());
 }
 
 /// @brief it should not discover the slaves again while every slave has its PDOs.
 TEST_F(EtherCATScanStatusTest, DiscoveredSlavesAreNotRediscovered) {
     for (size_t i = 0; i < 13; ++i)
-        ASSERT_NIL_P(this->scanner->scan({.count = i}));
+        ASSERT_NIL(this->scanner->scan({.count = i}));
     EXPECT_EQ(this->master->call_count("deactivate"), 0);
 }
 
@@ -1551,7 +1547,7 @@ TEST_F(EtherCATScanStatusTest, LeftOutSlaveShowsFailedToStart) {
         engine->begin_start(this->cancel)
     ));
     ASSERT_EVENTUALLY_EQ(engine->health().size(), 2);
-    ASSERT_NIL_P(this->scanner->scan(common::ScannerContext{.count = 1}));
+    ASSERT_NIL(this->scanner->scan(common::ScannerContext{.count = 1}));
     const auto got = this->slaves();
     const auto s = std::ranges::find(got, "Left Out Module", &SlaveResource::name);
     ASSERT_NE(s, got.end());
@@ -1591,7 +1587,7 @@ TEST_F(EtherCATScanStatusTest, LeftOutSlaveShowsTheDCSyncAdvice) {
         engine->begin_start(this->cancel)
     ));
     ASSERT_EVENTUALLY_EQ(engine->health().size(), 2);
-    ASSERT_NIL_P(this->scanner->scan(common::ScannerContext{.count = 1}));
+    ASSERT_NIL(this->scanner->scan(common::ScannerContext{.count = 1}));
     const auto got = this->slaves();
     const auto s = std::ranges::find(got, "Left Out Module", &SlaveResource::name);
     ASSERT_NE(s, got.end());
@@ -1631,7 +1627,7 @@ TEST_F(EtherCATScanStatusTest, SlaveLeavingOpShowsAWarning) {
 
 /// @brief it should show a slave that the user disabled as disabled.
 TEST_F(EtherCATScanStatusTest, ShowsADisabledSlave) {
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     this->set(this->slave_at(1).key, "disabled", true);
     const auto status = this->scan_status(2);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_DISABLED);
@@ -1674,7 +1670,7 @@ protected:
 
 /// @brief it should report a slave that a user disables.
 TEST_F(EtherCATScanSignalTest, ReportsASlaveThatAUserDisables) {
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     auto s = this->slave_at(1);
     s.disabled = true;
     this->signal_set(s);
@@ -1687,15 +1683,15 @@ TEST_F(EtherCATScanSignalTest, ReportsASlaveThatAUserDisables) {
 
 /// @brief it should mark a slave that a scan finds as connected.
 TEST_F(EtherCATScanSignalTest, MarksAFoundSlaveConnected) {
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     EXPECT_TRUE(this->status(this->slave_at(1).key).details.connected);
 }
 
 /// @brief it should report a disabled slave that a user enables.
 TEST_F(EtherCATScanSignalTest, ReportsASlaveThatAUserEnables) {
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     this->set(this->slave_at(1).key, "disabled", true);
-    ASSERT_NIL_P(this->scanner->scan({.count = 2}));
+    ASSERT_NIL(this->scanner->scan({.count = 2}));
     auto s = this->slave_at(1);
     s.disabled = false;
     this->signal_set(s);
@@ -1707,7 +1703,7 @@ TEST_F(EtherCATScanSignalTest, ReportsASlaveThatAUserEnables) {
 /// @brief it should keep the disabled status of a slave that a user disables while a
 /// scan discovers the bus.
 TEST_F(EtherCATScanSignalTest, KeepsTheStatusOfASlaveDisabledDuringAScan) {
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     auto s = this->slave_at(1);
     s.disabled = true;
     this->master->on_scan([this, s] {
@@ -1715,7 +1711,7 @@ TEST_F(EtherCATScanSignalTest, KeepsTheStatusOfASlaveDisabledDuringAScan) {
         this->signal_set(s);
         this->master->on_scan(nullptr);
     });
-    ASSERT_NIL_P(this->scanner->scan({.count = 2}));
+    ASSERT_NIL(this->scanner->scan({.count = 2}));
     const auto status = this->status(s.key);
     EXPECT_EQ(status.message, "Device disabled");
     EXPECT_TRUE(status.details.connected);
@@ -1723,7 +1719,7 @@ TEST_F(EtherCATScanSignalTest, KeepsTheStatusOfASlaveDisabledDuringAScan) {
 
 /// @brief it should write no status for a slave of another rack that a user disables.
 TEST_F(EtherCATScanSignalTest, IgnoresASlaveOfAnotherRack) {
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     auto s = this->slave_at(1);
     s.rack = ASSERT_NIL_P(this->client->racks.create("other_rack")).key;
     s.disabled = true;
@@ -1734,21 +1730,21 @@ TEST_F(EtherCATScanSignalTest, IgnoresASlaveOfAnotherRack) {
 /// @brief it should not create again under its key a slave that a user deletes while
 /// a scan discovers the bus.
 TEST_F(EtherCATScanSignalTest, GivesANewKeyToASlaveDeletedDuringAScan) {
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     const auto key = this->slave_at(1).key;
     this->master->on_scan([this, key] {
         this->del(key);
         this->master->on_scan(nullptr);
     });
-    ASSERT_NIL_P(this->scanner->scan({.count = 2}));
+    ASSERT_NIL(this->scanner->scan({.count = 2}));
     EXPECT_TRUE(this->slaves().empty());
-    ASSERT_NIL_P(this->scanner->scan({.count = 3}));
+    ASSERT_NIL(this->scanner->scan({.count = 3}));
     EXPECT_NE(this->slave_at(1).key, key);
 }
 
 /// @brief it should keep the status of an enabled slave that a user edits.
 TEST_F(EtherCATScanSignalTest, KeepsTheStatusOfAnEditedSlave) {
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     auto s = this->slave_at(1);
     s.name = "Renamed";
     this->signal_set(s);
@@ -1856,7 +1852,7 @@ protected:
 
     /// @brief scans once and returns the status of the slave at position 1.
     [[nodiscard]] SlaveStatus scan_status() const {
-        ASSERT_NIL_P(this->scanner->scan(common::ScannerContext{.count = 1}));
+        ASSERT_NIL(this->scanner->scan(common::ScannerContext{.count = 1}));
         return this->slave_at(1).status.value();
     }
 
@@ -2090,7 +2086,7 @@ TEST_F(EtherCATScanModeTest, ScansWriteTheSwitchTime) {
     this->start(true);
     const auto before = x::telem::TimeStamp::now();
     ASSERT_EQ(this->set_standalone().variant, synnax::status::VARIANT_SUCCESS);
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     const auto at = this->slave_at(1).switched_at.value();
     EXPECT_GE(at, before);
     EXPECT_LE(at, x::telem::TimeStamp::now());
@@ -2103,7 +2099,7 @@ TEST_F(EtherCATScanModeTest, ScansWriteTheSwitchTimeOfAWideSerial) {
     this->props.serial = 0x1'0000'0001;
     this->serve();
     ASSERT_EQ(this->set_standalone().variant, synnax::status::VARIANT_SUCCESS);
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     EXPECT_TRUE(this->slave_at(1).switched_at.has_value());
 }
 
@@ -2117,7 +2113,7 @@ TEST_F(EtherCATScanModeTest, ScansLeaveOutTheSwitchTimeOfAReplacedModule) {
     replacement.serial = this->props.serial + 1;
     this->master->replace_slave(1, replacement);
     this->master->deactivate();
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     const auto s = this->slave_at(1);
     EXPECT_NE(s.key, switched.key);
     EXPECT_FALSE(s.switched_at.has_value());
@@ -2137,7 +2133,7 @@ TEST_F(EtherCATScanModeTest, ScansLeaveOutTheSwitchTimeOfAReplacedModuleWithNoSe
     this->master->remove_slave(1);
     this->master->add_slave(replacement);
     this->master->deactivate();
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     const auto s = this->slave_at(1);
     EXPECT_EQ(s.key, switched.key);
     EXPECT_FALSE(s.switched_at.has_value());
@@ -2147,9 +2143,9 @@ TEST_F(EtherCATScanModeTest, ScansLeaveOutTheSwitchTimeOfAReplacedModuleWithNoSe
 TEST_F(EtherCATScanModeTest, KeepsTheSwitchTimeOnARescan) {
     this->start(true);
     ASSERT_EQ(this->set_standalone().variant, synnax::status::VARIANT_SUCCESS);
-    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
     const auto first = this->slave_at(1).switched_at.value();
-    ASSERT_NIL_P(this->scanner->scan({.count = 2}));
+    ASSERT_NIL(this->scanner->scan({.count = 2}));
     EXPECT_EQ(this->slave_at(1).switched_at.value(), first);
 }
 
