@@ -59,6 +59,21 @@ func main() {
 			// Column should be at "func" keyword or function name
 		})
 
+		It("should give the range of the function name", func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, uri, `func add() {x i32} i32 {
+    return x
+}
+
+func main() {
+    result := add(1)
+}`)
+			locations := Definition(server, ctx, uri, 5, 15)
+			Expect(locations).To(HaveLen(1))
+			Expect(locations[0].Range.Start.Line).To(Equal(uint32(0)))
+			Expect(locations[0].Range.Start.Character).To(Equal(uint32(5)))
+			Expect(locations[0].Range.End.Character).To(Equal(uint32(8)))
+		})
+
 		It(
 			"should jump to function definition when hovering over declaration",
 			func(ctx SpecContext) {
