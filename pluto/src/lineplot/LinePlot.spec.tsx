@@ -72,6 +72,7 @@ import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
 import type { Viewport } from "@/viewport";
+import type { canvas } from "@/vis/canvas/aether";
 import { grid } from "@/vis/grid";
 import { line } from "@/vis/line/aether";
 import { lineTest } from "@/vis/line/aether/testutil";
@@ -617,6 +618,68 @@ describe("LinePlot", () => {
         expect(onHasAnnotationsChange).toHaveBeenLastCalledWith(false),
       );
     });
+
+    it("should send the pointer over the strip to its provider", async () => {
+      // A relative x axis shows no strip. The strip sends its pointer with no tool on
+      // the viewport.
+      await renderTraces({ enableTooltip: false }, { relative: false });
+      // Each render with the wrapper mounts a root of its own.
+      const plotRoot = roots.find((r) =>
+        all(r).some((c) => c instanceof range.Provider),
+      );
+      assert(plotRoot != null);
+      const [provider] = all(plotRoot).filter(
+        (c): c is range.Provider => c instanceof range.Provider,
+      );
+      const [{ pointer }] = all(plotRoot).filter(
+        (c): c is canvasTest.RenderProvider => c instanceof canvasTest.RenderProvider,
+      );
+      const strip = document.querySelector(".pluto-lineplot-range-provider");
+      assert(strip != null);
+      fireEvent.pointerMove(strip, { clientX: 40, clientY: 10 });
+      await waitFor(() => expect(pointer.value.target?.at(-1)).toBe(provider.key));
+      expect(pointer.value.position).toEqual({ x: 40, y: 10 });
+      fireEvent.pointerLeave(strip);
+      await waitFor(() => expect(pointer.value.target).toBeNull());
+    });
+
+    const plotPointer = (): { pointer: canvas.PointerContext; viewport: Element } => {
+      const plotRoot = roots.find((r) =>
+        all(r).some((c) => c instanceof lineplot.LinePlot),
+      );
+      assert(plotRoot != null);
+      const [{ pointer }] = all(plotRoot).filter(
+        (c): c is canvasTest.RenderProvider => c instanceof canvasTest.RenderProvider,
+      );
+      const viewport = document.querySelector(".pluto-line-plot__viewport");
+      assert(viewport != null);
+      return { pointer, viewport };
+    };
+
+    it("should not send the pointer over the plot while no tool reads it", async () => {
+      const { update } = await renderTraces({ enableTooltip: false });
+      const { pointer, viewport } = plotPointer();
+      const sent: Array<{ x: number; y: number }> = [];
+      pointer.onChange(({ position, target }) => {
+        if (target != null && position != null) sent.push(position);
+      });
+      fireEvent.pointerMove(viewport, { clientX: 40, clientY: 10 });
+      await act(async () => await new Promise(requestAnimationFrame));
+      update({ enableTooltip: true });
+      fireEvent.pointerMove(viewport, { clientX: 60, clientY: 20 });
+      await waitFor(() => expect(pointer.value.target).not.toBeNull());
+      // Moves reach the worker in order, so a sent first move would land first.
+      expect(sent).toEqual([{ x: 60, y: 20 }]);
+    });
+
+    it("should clear the pointer when the last tool that reads it turns off", async () => {
+      const { update } = await renderTraces();
+      const { pointer, viewport } = plotPointer();
+      fireEvent.pointerMove(viewport, { clientX: 40, clientY: 10 });
+      await waitFor(() => expect(pointer.value.target).not.toBeNull());
+      update({ enableTooltip: false });
+      await waitFor(() => expect(pointer.value.target).toBeNull());
+    });
   });
 
   describe("loading message", () => {
@@ -835,13 +898,8 @@ describe("LinePlot", () => {
 
     let roots: aether.Root[] = [];
     let recorder: canvasTest.Recorder;
-    // The frame finds the x of a click from the left of the canvas container.
-    let canvas: HTMLElement;
     beforeEach(async () => {
       roots = [];
-      canvas = document.createElement("div");
-      canvas.className = "pluto-canvas-container";
-      document.body.appendChild(canvas);
       recorder = createGLRecorder();
       wrapper = await createAsyncSynnaxWrapper({
         client: null,
@@ -852,7 +910,6 @@ describe("LinePlot", () => {
       });
     });
     afterEach(() => {
-      canvas.remove();
       vi.restoreAllMocks();
     });
 
