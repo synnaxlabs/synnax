@@ -17,7 +17,7 @@ from typing import Any, override
 import truststore
 from pydantic import BaseModel, SerializeAsAny
 from urllib3 import Retry, Timeout
-from urllib3.exceptions import ConnectTimeoutError, MaxRetryError
+from urllib3.exceptions import ConnectTimeoutError, MaxRetryError, ProxyError
 
 from alamos import Instrumentation
 from freighter import (
@@ -98,7 +98,10 @@ def _connect_retried(e: BaseException) -> bool:
     cause = e.__cause__
     while cause is not None:
         if isinstance(cause, MaxRetryError):
-            return isinstance(cause.reason, ConnectTimeoutError)
+            reason = cause.reason
+            if isinstance(reason, ProxyError):
+                reason = reason.original_error
+            return isinstance(reason, ConnectTimeoutError)
         cause = cause.__cause__
     return False
 

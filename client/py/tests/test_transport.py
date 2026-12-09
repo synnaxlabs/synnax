@@ -23,7 +23,7 @@ from pathlib import Path
 import pytest
 from urllib3 import HTTPConnectionPool
 from urllib3.connection import HTTPConnection
-from urllib3.exceptions import MaxRetryError, NewConnectionError
+from urllib3.exceptions import MaxRetryError, NewConnectionError, ProxyError
 from websockets.asyncio import server as async_server
 from websockets.sync.server import ServerConnection, serve
 
@@ -545,6 +545,23 @@ class TestReplayingUnaryClient:
             HTTPConnectionPool(_HOST),
             "/",
             NewConnectionError(HTTPConnection(_HOST), "refused"),
+        )
+        client, base, waits = self._open([err, None], allowed="/label/retrieve")
+        with pytest.raises(Unreachable):
+            client.send("/label/retrieve", Empty(), Empty)
+        assert len(base.requests) == 1
+        assert waits == []
+
+    def test_no_resend_after_proxy_connect_retries(self) -> None:
+        """Should not send a request again after urllib3 spent its retries on opening
+        the connection through a proxy."""
+        err = Unreachable(message="refused")
+        err.__cause__ = MaxRetryError(
+            HTTPConnectionPool(_HOST),
+            "/",
+            ProxyError(
+                "proxy refused", NewConnectionError(HTTPConnection(_HOST), "refused")
+            ),
         )
         client, base, waits = self._open([err, None], allowed="/label/retrieve")
         with pytest.raises(Unreachable):
