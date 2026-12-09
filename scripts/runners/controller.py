@@ -155,7 +155,13 @@ from pools import (
 )
 from publisher import Publisher, on_change
 from registry import RunnerRegistry
-from scaler import SCALER_CMD, SCALER_ENABLED, SCALER_LOG, Scaler
+from scaler import (
+    SCALER_CMD,
+    SCALER_ENABLED,
+    SCALER_ENABLED_INDEX,
+    SCALER_LOG,
+    Scaler,
+)
 from seats import FULL_AFTER, Seats
 from subscription import Subscription
 from uptime import Uptime
@@ -521,6 +527,7 @@ def main() -> None:
                 channels=channels,
                 name=SCALER_ENABLED,
                 value=lambda: scaler.enabled,
+                index=SCALER_ENABLED_INDEX,
             ),
             "scaler",
         ),
