@@ -276,7 +276,7 @@ class Outbox {
     x::errors::Error open_err;
     /// @brief the time the sync thread last logged a failed open. Used only by the sync
     /// thread.
-    x::telem::TimeStamp open_logged;
+    x::telem::Timestamp open_logged;
     /// @brief the segments that left the tail, which the sync thread closes.
     std::vector<Segment> closing;
     /// @brief the position after the last sent call.
@@ -348,8 +348,8 @@ class Outbox {
     /// compacts, and saves the offset when due. stopping closes the tail and the spare.
     void sync_once(
         bool stopping,
-        x::telem::TimeStamp &last_sync,
-        x::telem::TimeStamp &last_save
+        x::telem::Timestamp &last_sync,
+        x::telem::Timestamp &last_save
     );
     /// @brief closes segments that left the tail. Only the sync thread calls it.
     /// @returns whether there were any.
@@ -418,7 +418,7 @@ public:
     /// @returns FULL when the outbox refuses the end, and counts it in refused(). The
     /// error of a failed segment open, and then the outbox does not hold the end.
     x::errors::Error
-    end_range(const x::uuid::UUID &key, x::telem::TimeStamp end, RangeDone done);
+    end_range(const x::uuid::UUID &key, x::telem::Timestamp end, RangeDone done);
 
     /// @brief runs fn on the send thread before its next send, during a retry wait, or
     /// at once when the outbox holds no calls. fn must not call the outbox.

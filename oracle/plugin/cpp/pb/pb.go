@@ -930,7 +930,7 @@ func (p *Plugin) generatePrimitiveConversion(
 	case "timestamp":
 		return fmt.Sprintf("%s(this->%s.nanoseconds())", pbSetter, cppFieldName),
 			fmt.Sprintf(
-				"cpp.%s = x::telem::TimeStamp(pb.%s());",
+				"cpp.%s = x::telem::Timestamp(pb.%s());",
 				cppFieldName,
 				pbAccessorName,
 			)

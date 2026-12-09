@@ -171,7 +171,7 @@ inline std::pair<std::string, x::errors::Error> queue_set(
     req.set_key_or_name(key_or_name);
     req.set_message(message);
     req.set_variant(variant);
-    req.set_time(x::telem::TimeStamp::now().nanoseconds());
+    req.set_time(x::telem::Timestamp::now().nanoseconds());
     const auto err = outbox.set_status(
         req,
         [weak = std::weak_ptr(sets), key_or_name](

@@ -235,7 +235,7 @@ public:
 
     /// @brief overwrites the output's time series with a single sample of the cycle
     /// stamp, reusing its buffer. Nodes with no input time to copy use it.
-    void stamp_cycle(x::telem::TimeStamp now, size_t output_idx) const;
+    void stamp_cycle(x::telem::Timestamp now, size_t output_idx) const;
 
     /// @brief returns the buffered reads of a channel: its data series, the time series
     /// of each clock they carry, and the ingest number of the first data series.
@@ -416,7 +416,7 @@ public:
     /// intermediate allocations. An index whose channels wrote no timestamps of their
     /// own is stamped from now.
     /// @returns the highest timestamp it synthesized, or zero when it synthesized none.
-    x::telem::TimeStamp flush_into(x::telem::Frame &out, x::telem::TimeStamp now);
+    x::telem::Timestamp flush_into(x::telem::Frame &out, x::telem::Timestamp now);
 
     /// @brief Buffers an authority change request for later flushing.
     /// If channel_key is nullopt, the change applies to all write channels.

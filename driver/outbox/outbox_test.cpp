@@ -127,8 +127,8 @@ synnax::ranger::Range full_range() {
         .key = x::uuid::UUID::parse("2b6f1c43-3e33-4a4f-9a76-0d8c5d1e7a10").first,
         .name = "run",
         .time_range = x::telem::TimeRange(
-            x::telem::TimeStamp(10),
-            x::telem::TimeStamp(20)
+            x::telem::Timestamp(10),
+            x::telem::Timestamp(20)
         ),
         .color =
             synnax::color::FixedRef{
@@ -463,13 +463,13 @@ TEST_F(OutboxTest, TakesOneRangeEndWhenFull) {
     ASSERT_OCCURRED_AS(outbox->create_range(refused, nullptr), FULL);
     const auto refused_before = outbox->refused();
     const auto size = outbox->size();
-    ASSERT_NIL(outbox->end_range(queued.key, x::telem::TimeStamp(1), nullptr));
+    ASSERT_NIL(outbox->end_range(queued.key, x::telem::Timestamp(1), nullptr));
     ASSERT_OCCURRED_AS(
-        outbox->end_range(queued.key, x::telem::TimeStamp(2), nullptr),
+        outbox->end_range(queued.key, x::telem::Timestamp(2), nullptr),
         FULL
     );
     ASSERT_OCCURRED_AS(
-        outbox->end_range(refused.key, x::telem::TimeStamp(1), nullptr),
+        outbox->end_range(refused.key, x::telem::Timestamp(1), nullptr),
         FULL
     );
     ASSERT_EQ(outbox->refused(), refused_before + 2);
@@ -511,9 +511,9 @@ TEST_F(OutboxTest, TakesEndOfSentCreateWhenFull) {
     }
     ASSERT_EQ(outbox->dropped(), 0);
     fill(*outbox);
-    ASSERT_NIL(outbox->end_range(second.key, x::telem::TimeStamp(1), nullptr));
+    ASSERT_NIL(outbox->end_range(second.key, x::telem::Timestamp(1), nullptr));
     ASSERT_OCCURRED_AS(
-        outbox->end_range(first.key, x::telem::TimeStamp(1), nullptr),
+        outbox->end_range(first.key, x::telem::Timestamp(1), nullptr),
         FULL
     );
 }
@@ -533,11 +533,11 @@ TEST_F(OutboxTest, KeepsEndsWhenFullAfterReopen) {
         ASSERT_NIL(outbox->create_range(first, nullptr));
         ASSERT_NIL(outbox->create_range(second, nullptr));
         fill(*outbox);
-        ASSERT_NIL(outbox->end_range(first.key, x::telem::TimeStamp(1), nullptr));
+        ASSERT_NIL(outbox->end_range(first.key, x::telem::Timestamp(1), nullptr));
     }
     const auto outbox = open();
     ASSERT_OCCURRED_AS(
-        outbox->end_range(second.key, x::telem::TimeStamp(1), nullptr),
+        outbox->end_range(second.key, x::telem::Timestamp(1), nullptr),
         FULL
     );
 }
@@ -557,11 +557,11 @@ TEST_F(OutboxTest, KeepsEndsWhenFullOfCallsAfterReopen) {
         ASSERT_NIL(outbox->create_range(first, nullptr));
         ASSERT_NIL(outbox->create_range(second, nullptr));
         fill(*outbox);
-        ASSERT_NIL(outbox->end_range(first.key, x::telem::TimeStamp(1), nullptr));
+        ASSERT_NIL(outbox->end_range(first.key, x::telem::Timestamp(1), nullptr));
     }
     const auto outbox = open();
     ASSERT_OCCURRED_AS(
-        outbox->end_range(second.key, x::telem::TimeStamp(1), nullptr),
+        outbox->end_range(second.key, x::telem::Timestamp(1), nullptr),
         FULL
     );
 }
@@ -657,7 +657,7 @@ TEST_F(OutboxTest, SendsRangeCallsWithDeadline) {
     const auto outbox = ASSERT_NIL_P(Outbox::open(cfg));
     const auto start = std::chrono::system_clock::now();
     ASSERT_NIL(outbox->create_range(full_range(), nullptr));
-    ASSERT_NIL(outbox->end_range(full_range().key, x::telem::TimeStamp(30), nullptr));
+    ASSERT_NIL(outbox->end_range(full_range().key, x::telem::Timestamp(30), nullptr));
     ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
     const auto deadline = start + Config{}.send_timeout.chrono();
     ASSERT_TRUE(creates->deadlines.at(0).has_value());
@@ -721,7 +721,7 @@ TEST_F(OutboxTest, KeepsRangeCallsAfterReopen) {
         synnax::ranger::Range range;
         range.key = x::uuid::create();
         ASSERT_NIL(outbox->create_range(range, nullptr));
-        ASSERT_NIL(outbox->end_range(range.key, x::telem::TimeStamp(1), nullptr));
+        ASSERT_NIL(outbox->end_range(range.key, x::telem::Timestamp(1), nullptr));
     }
     const auto outbox = this->open_unreachable();
     ASSERT_EQ(outbox->size(), 3);
@@ -750,7 +750,7 @@ TEST_F(OutboxTest, SendsRangeCalls) {
         ++done;
     };
     ASSERT_NIL(outbox->create_range(full_range(), count));
-    ASSERT_NIL(outbox->end_range(full_range().key, x::telem::TimeStamp(30), count));
+    ASSERT_NIL(outbox->end_range(full_range().key, x::telem::Timestamp(30), count));
     ASSERT_EVENTUALLY_EQ(done.load(), 2);
     ASSERT_EQ(creates->requests.size(), 1);
     expect_full_range(creates->requests[0].ranges(0));
@@ -1036,7 +1036,7 @@ TEST_F(OutboxTest, WritesV1RangeSegment) {
         const auto outbox = ASSERT_NIL_P(Outbox::open(cfg));
         ASSERT_NIL(outbox->create_range(full_range(), nullptr));
         ASSERT_NIL(
-            outbox->end_range(full_range().key, x::telem::TimeStamp(30), nullptr)
+            outbox->end_range(full_range().key, x::telem::Timestamp(30), nullptr)
         );
     }
     // Each file has its own salt, so only the bytes before it match the fixture.
@@ -2061,13 +2061,13 @@ TEST_F(OutboxTest, TakesOneRangeEndWhenBehind) {
     refused.key = x::uuid::create();
     ASSERT_OCCURRED_AS(outbox->create_range(refused, nullptr), BEHIND);
     const auto refused_before = outbox->refused();
-    ASSERT_NIL(outbox->end_range(queued.key, x::telem::TimeStamp(1), nullptr));
+    ASSERT_NIL(outbox->end_range(queued.key, x::telem::Timestamp(1), nullptr));
     ASSERT_OCCURRED_AS(
-        outbox->end_range(queued.key, x::telem::TimeStamp(2), nullptr),
+        outbox->end_range(queued.key, x::telem::Timestamp(2), nullptr),
         BEHIND
     );
     ASSERT_OCCURRED_AS(
-        outbox->end_range(refused.key, x::telem::TimeStamp(1), nullptr),
+        outbox->end_range(refused.key, x::telem::Timestamp(1), nullptr),
         BEHIND
     );
     ASSERT_EQ(outbox->refused(), refused_before + 2);

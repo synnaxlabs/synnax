@@ -8,7 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import synnax as sy
-from synnax import serial, tcp, udp
+from synnax import can, serial, tcp, udp
 from x import net, payload
 from x.strings import random_name
 
@@ -82,6 +82,10 @@ def new_server(rack: sy.Rack, name: str = "PLC") -> tcp.server.Server:
         name=name,
         address=net.Endpoint(host="10.0.0.2", port=502),
     )
+
+
+def new_bus(rack: sy.Rack, name: str = "Engine bus") -> can.bus.Bus:
+    return can.bus.Bus(rack=rack.key, name=name, interface="can0")
 
 
 def new_port(rack: sy.Rack, name: str = "Scale") -> serial.port.Port:

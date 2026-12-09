@@ -43,10 +43,6 @@ on:
         description: "Build: Console web assets"
         type: boolean
         default: false
-      flags_enabled:
-        description: "Console web assets: turn on every flag in console/src/flags"
-        type: boolean
-        default: false
       console_tauri:
         description: "Build: Console Tauri desktop app"
         type: boolean
@@ -102,9 +98,6 @@ on:
         type: boolean
         default: false
       console:
-        type: boolean
-        default: false
-      flags_enabled:
         type: boolean
         default: false
       console_tauri:
@@ -828,7 +821,6 @@ jobs:
         if: inputs.console && env.CONSOLE_REF_RUN_ID == ''
         env:
           NODE_OPTIONS: --max_old_space_size=8192
-          VITE_FLAGS_ENABLED: ${{ inputs.flags_enabled }}
         run: pnpm build:console-vite
 
       - name: Download cached Console assets
@@ -917,8 +909,8 @@ jobs:
         run: .github/scripts/go_mod_download.sh core
 
       # A cold Core build keeps a copy of each package's output in $WORK until it ends,
-      # as much as it adds to the Go cache. A Windows bot keeps both on C:, so $WORK
-      # moves to RUNNER_TEMP on the NVMe drive.
+      # as much as it adds to the Go cache. On a Windows bot $WORK is in the system temp
+      # folder on C:, so it moves to RUNNER_TEMP on the NVMe drive.
       - name: Move the Go build scratch off the OS disk
         if:
           inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true' &&
