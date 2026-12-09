@@ -76,29 +76,23 @@ jobs:
           go list -deps -export -f '{{.Export}}' . | grep . | tr '\\' / | tr '\n' '\0' |
             xargs -0 du -cb | tail -1 || true
 
-      - name: Time a relink with memory samples
-        if: runner.os == 'Windows'
+      - name: Time relinks by heap and GOGC
         working-directory: core
-        shell: powershell
+        shell: bash
         run: |
-          $sampler = Start-Job {
-            while ($true) {
-              $c = Get-Counter '\Memory\Available MBytes', '\Memory\Pages/sec', `
-                '\Paging File(_Total)\% Usage'
-              ($c.CounterSamples | ForEach-Object { [math]::Round($_.CookedValue) }) `
-                -join ' '
-              Start-Sleep -Seconds 10
-            }
+          relink() {
+            local start end
+            start=$(date +%s%N)
+            go build -p 4 -ldflags="-w -s $1 -X main.diag=$RANDOM$RANDOM" \
+              -o "$RUNNER_TEMP/r$RANDOM.exe" . 2>&1 | grep -E 'Loadlib|TotalTime' || true
+            end=$(date +%s%N)
+            echo "$2: $(( (end - start) / 1000000 )) ms"
           }
-          $t = Measure-Command {
-            go build -p 4 -ldflags="-w -s -benchmark=cpu -X main.diag=m$(Get-Random)" `
-              -o "$env:RUNNER_TEMP\mem.exe" . 2>&1 |
-              Select-String 'Loadlib|TotalTime'
-          }
-          "relink: $($t.TotalSeconds) s"
-          Stop-Job $sampler
-          'available MB | pages/s | pagefile %'
-          Receive-Job $sampler
+          relink -benchmark=mem "live heap per phase"
+          GOGC=25 relink -benchmark=cpu "GOGC=25"
+          GOMEMLIMIT=10GiB relink -benchmark=cpu "GOMEMLIMIT=10GiB"
+          powershell -NoProfile -Command \
+            "Get-CimInstance Win32_PageFileUsage | Format-Table Name, PeakUsage"
 
       - name: Time relinks without DWARF in the objects
         working-directory: core
@@ -120,6 +114,7 @@ jobs:
 
   cleanup:
     name: Cleanup (windows-build-bot)
+    if: false
     runs-on: windows-build-bot
     timeout-minutes: 30
     steps:
