@@ -73,7 +73,7 @@ describe("Synnax.Provider", () => {
     let page: Client | null = null;
     const connParams = testClientParams();
     const Tree = (): ReactElement => (
-      <Aether.Provider worker={mainSide}>
+      <Aether.Provider worker={mainSide} strictWriters>
         <Status.Aggregator log={() => {}}>
           <Synnax.Provider connParams={connParams}>
             <PageClient onClient={(c) => (page = c)} />
@@ -104,7 +104,7 @@ describe("Synnax.Provider", () => {
     const pages: Client[] = [];
     const connParams = testClientParams();
     const Tree = ({ host }: { host: string }): ReactElement => (
-      <Aether.Provider worker={mainSide}>
+      <Aether.Provider worker={mainSide} strictWriters>
         <Status.Aggregator log={() => {}}>
           <Synnax.Provider connParams={{ ...connParams, host }}>
             <PageClient onClient={(c) => c != null && pages.push(c)} />

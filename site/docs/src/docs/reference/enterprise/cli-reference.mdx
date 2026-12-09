@@ -75,11 +75,13 @@ algorithm until an administrator sets them again.
 
 </Field.Item>
 
-<Field.Item name="--hybrid-key-exchange-required" env="SYNNAX_HYBRID_KEY_EXCHANGE_REQUIRED">
+<Field.Item name="--key-exchange" type="string" default='"any"' env="SYNNAX_KEY_EXCHANGE">
 
-Accepts only TLS clients that use the hybrid post-quantum key exchange X25519MLKEM768.
-Other clients fail the TLS handshake. Not valid with `--insecure`. See
-[Require hybrid key exchange](/reference/enterprise/tls#require-hybrid-key-exchange).
+Sets the TLS key exchange groups that the Core accepts. `any` accepts the Go defaults.
+`hybrid` accepts only ML-KEM groups. `cnsa2` accepts only the ML-KEM-1024 groups,
+SecP384r1MLKEM1024 and MLKEM1024. Other clients fail the TLS handshake. `hybrid` and
+`cnsa2` are not valid with `--insecure`, and `cnsa2` needs `--no-driver`. See
+[Choose the key exchange](/reference/enterprise/tls#choose-the-key-exchange).
 
 </Field.Item>
 

@@ -674,7 +674,7 @@ export class TimeStamp
   /**
    * @returns a positive number when a is after b, negative when before, 0 when equal.
    */
-  static sort(a: TimeStamp, b: TimeStamp): number {
+  static sort(this: void, a: TimeStamp, b: TimeStamp): number {
     return Number(a.valueOf() - b.valueOf());
   }
 }
@@ -1323,7 +1323,7 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
    * negative if a is earlier than b, positive if a is later than b, and 0 if they are
    * equal.
    */
-  static sort(a: TimeRange, b: TimeRange): number {
+  static sort(this: void, a: TimeRange, b: TimeRange): number {
     return TimeStamp.sort(a.start, b.start) || TimeStamp.sort(a.end, b.end);
   }
 

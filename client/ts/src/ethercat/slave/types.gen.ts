@@ -159,12 +159,7 @@ export const calibrationZ = z.object({
 export interface Calibration extends z.infer<typeof calibrationZ> {}
 
 /** Order is a sort of slaves. */
-export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort in storage order. */
-  field: orderFieldZ,
-  /** descending sorts from the greatest value to the least. */
-  descending: z.boolean().default(false),
-});
+export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
@@ -365,34 +360,25 @@ export type Where = {
   master?: filter.Set<typeof etherCATMaster.keyZ>;
   rack?: filter.Set<typeof rack.keyZ>;
 };
-export const whereZ: z.ZodType<Where> = z.strictObject({
-  /** and matches when every child matches. */
-  get and() {
-    return zod.nullToUndefined(whereZ.array());
+export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
+  {
+    /** key selects by key. */
+    key: filter.setZ(keyZ).optional(),
+    /** name selects by name. */
+    name: filter.stringZ.optional(),
+    /** serial selects by serial. */
+    serial: filter.orderedZ(z.int().nonnegative()).optional(),
+    /** vendorId selects by vendor_id. */
+    vendorId: filter.orderedZ(z.uint32()).optional(),
+    /** productCode selects by product_code. */
+    productCode: filter.orderedZ(z.uint32()).optional(),
+    /** master selects by master. */
+    master: filter.setZ(etherCATMaster.keyZ).optional(),
+    /** rack selects by rack. */
+    rack: filter.setZ(rack.keyZ).optional(),
   },
-  /** or matches when any child matches. */
-  get or() {
-    return zod.nullToUndefined(whereZ.array());
-  },
-  /** not matches when the child does not match. */
-  get not() {
-    return whereZ.optional();
-  },
-  /** key selects by key. */
-  key: filter.setZ(keyZ).optional(),
-  /** name selects by name. */
-  name: filter.stringZ.optional(),
-  /** serial selects by serial. */
-  serial: filter.orderedZ(z.int().nonnegative()).optional(),
-  /** vendorId selects by vendor_id. */
-  vendorId: filter.orderedZ(z.uint32()).optional(),
-  /** productCode selects by product_code. */
-  productCode: filter.orderedZ(z.uint32()).optional(),
-  /** master selects by master. */
-  master: filter.setZ(etherCATMaster.keyZ).optional(),
-  /** rack selects by rack. */
-  rack: filter.setZ(rack.keyZ).optional(),
-});
+  () => whereZ,
+);
 
 /**
  * Cursor is a position in an order of slaves: the sort value and the key of a slave.
@@ -455,17 +441,13 @@ export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
 
 /** RetrieveRequest is a request to retrieve slaves. */
-export const retrieveRequestZ = z.strictObject({
-  /** where selects the slaves to retrieve. An absent where selects all of them. */
-  where: whereZ.optional(),
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the slaves that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the slaves. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the slaves strictly past this position in their order. */
   after: cursorZ.optional(),
-  /** limit is the most slaves to return. */
-  limit: z.uint32().optional(),
   /** includeStatus includes the status of each record. */
   includeStatus: z.boolean().optional(),
 });
@@ -586,14 +568,9 @@ export interface Identity extends z.infer<typeof identityZ> {}
 export interface New extends z.input<typeof slaveZ> {}
 
 /** RetrieveResponse holds the slaves a RetrieveRequest selects. */
-export const retrieveResponseZ = z.object({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** slaves are the slaves the request selects. */
   slaves: slaveZ.array().default(() => []),
-  /**
-   * seq is the number of the last commit that the retrieve reads. The response holds
-   * each action batch with a seq at or below it.
-   */
-  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

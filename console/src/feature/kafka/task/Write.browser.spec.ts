@@ -49,13 +49,13 @@ import {
   answerNextCommand,
   awaitCommand,
   clickDeploy,
+  clickListButton,
   type CommandAnswer,
   countFailedSaves,
   deployAndAwaitTask,
   expectRedeployTooltip,
   findDetailsButton,
   findDetailsPane,
-  findListButton,
   preloadForms,
   renderTaskFormTab,
   type RenderTaskFormTabOptions,
@@ -178,7 +178,7 @@ const answerScan = async (
  * @returns queries scoped to the dialog.
  */
 const clickAddTargets = async () => {
-  fireEvent.click(await findListButton("Add targets"));
+  await clickListButton("Add targets");
   return within(await screen.findByRole("dialog"));
 };
 

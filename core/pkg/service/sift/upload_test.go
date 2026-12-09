@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	xuuid "github.com/synnaxlabs/x/uuid"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
@@ -56,6 +57,18 @@ var _ = Describe("Upload", func() {
 		GinkgoHelper()
 		dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
 		StartRun(dt.Run)
+	}
+
+	// holdRetries configures the task again under a factory whose retries wait on the
+	// returned clock, so the spec can see or act on an upload while it waits to retry.
+	holdRetries := func(ctx context.Context) *timetestutil.Clock {
+		GinkgoHelper()
+		Expect(dt.Stop()).To(Succeed())
+		clock := timetestutil.NewClock(time.Now())
+		f = MustOpen(sift.OpenFactory(heldRetryConfig(clock)))
+		configure(ctx)
+		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		return clock
 	}
 
 	BeforeEach(func(ctx SpecContext) {
@@ -346,6 +359,7 @@ var _ = Describe("Upload", func() {
 
 	It("Should not write back the status of an upload deleted as it ends",
 		func(ctx SpecContext) {
+			clock := holdRetries(ctx)
 			server.FailRuns(grpcstatus.Error(codes.Unavailable, "runs are down"))
 			key := upload(ctx)
 			statusOf(ctx, key).Should(HaveField("Variant", status.VariantWarning))
@@ -353,7 +367,9 @@ var _ = Describe("Upload", func() {
 			// waits for the delete to commit.
 			tx := DeferClose(db.OpenTx())
 			Expect(statusSvc.NewWriter(tx).Delete(ctx, key)).To(Succeed())
-			Eventually(server.Runs).WithTimeout(10 * time.Second).Should(HaveLen(1))
+			Eventually(advancing(clock, func(g Gomega) {
+				g.Expect(server.Runs()).To(HaveLen(1))
+			})).WithTimeout(10 * time.Second).Should(Succeed())
 			// Lets the upload reach the final status write.
 			Consistently(server.Runs, 100*time.Millisecond).Should(HaveLen(1))
 			Expect(tx.Commit(ctx)).To(Succeed())
@@ -382,6 +398,7 @@ var _ = Describe("Upload", func() {
 		})
 
 	It("Should warn while it retries a temporary Sift failure", func(ctx SpecContext) {
+		clock := holdRetries(ctx)
 		server.Fail(grpcstatus.Error(codes.Unavailable, "Sift is down"))
 		key := upload(ctx)
 		statusOf(ctx, key).Should(SatisfyAll(
@@ -389,7 +406,10 @@ var _ = Describe("Upload", func() {
 			HaveField("Message", "Retrying upload to Sift"),
 			HaveField("Description", ContainSubstring("Sift is down")),
 		))
-		statusOf(ctx, key).Should(HaveField("Variant", status.VariantSuccess))
+		Eventually(advancing(clock, func(g Gomega) {
+			g.Expect(uploadStatus(ctx, key)).
+				To(HaveField("Variant", status.VariantSuccess))
+		})).WithTimeout(10 * time.Second).Should(Succeed())
 		Expect(server.Points("stand", ch.Name)).To(HaveLen(4))
 	})
 
@@ -428,6 +448,7 @@ var _ = Describe("Upload", func() {
 
 	It("Should resume from its saved positions an upload that was retrying",
 		func(ctx SpecContext) {
+			clock := holdRetries(ctx)
 			server.FailRuns(
 				grpcstatus.Error(codes.Unavailable, "runs are down"),
 				grpcstatus.Error(codes.Unavailable, "runs are down"),
@@ -445,10 +466,12 @@ var _ = Describe("Upload", func() {
 			))
 			received := server.Received()
 			configure(ctx)
-			statusOf(ctx, key).Should(SatisfyAll(
-				HaveField("Variant", status.VariantSuccess),
-				HaveField("Description", "Sent 4 samples to asset stand."),
-			))
+			Eventually(advancing(clock, func(g Gomega) {
+				g.Expect(uploadStatus(ctx, key)).To(SatisfyAll(
+					HaveField("Variant", status.VariantSuccess),
+					HaveField("Description", "Sent 4 samples to asset stand."),
+				))
+			})).WithTimeout(10 * time.Second).Should(Succeed())
 			Expect(server.Received()).To(Equal(received))
 			Expect(server.Runs()).To(HaveLen(1))
 		})

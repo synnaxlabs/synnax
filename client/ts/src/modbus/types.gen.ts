@@ -13,7 +13,7 @@ import { id, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { channel } from "@/channel";
-import { device } from "@/device";
+import { modbusServer } from "@/modbus/server";
 import { task } from "@/task";
 
 /** RegisterValue interprets one or more 16-bit registers as a single typed value. */
@@ -269,13 +269,14 @@ export const READ_CHANNEL_SCHEMAS: {
   input_register_bit: inputRegisterBitReadChannelZ,
 };
 
-export const writeConfigZ = task.writeConfigZ.extend({
+export const writeConfigZ = task.persistConfigZ.extend({
+  device: modbusServer.keyZ.optional(),
   channels: writeChannelZ.array().default(() => []),
 });
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
 
 export const readConfigZ = task.readConfigZ.extend({
-  device: device.keyZ.default(""),
+  device: modbusServer.keyZ.optional(),
   channels: readChannelZ.array().default(() => []),
 });
 export interface ReadConfig extends z.infer<typeof readConfigZ> {}

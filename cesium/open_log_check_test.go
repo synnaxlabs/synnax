@@ -52,7 +52,7 @@ func openLog(
 }
 
 // minLog keeps each crash image small: an open writes its whole log file as zeros.
-var minLog = cesium.WithLogFileSize(telem.Size(log.MinFileSize))
+var minLog = cesium.WithLogFileSize(minLogFileSize)
 
 // durableFS calls onEvent after each call that changes what a crash keeps: a create, a
 // truncate, a sync, a remove, a rename, and a directory sync. It calls onWrite, when
@@ -257,7 +257,7 @@ var _ = Describe("Pointer log open check", func() {
 
 	It("Should put the Restart in log 1 when a crash past three quarters of it finds "+
 		"no room for log 2", func(ctx SpecContext) {
-		const size = log.MinFileSize
+		const size = minLogFileSize
 		small := cesium.WithLogFileSize(telem.Size(size))
 		disk := MustSucceed(fault.New(fault.Config{}))
 		end := &atomic.Int64{}
