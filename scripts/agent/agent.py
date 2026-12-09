@@ -324,8 +324,9 @@ def instructions(opts: Options, *, out: Path) -> str:
         ]
     elif opts.recipient is not None:
         lines.append(
-            "Your final message is a private report. Never commit, push, or write to"
-            " GitHub or any other service."
+            "Your final message is a private report. If your instructions ask for"
+            f" `{out}/report.md`, that file replaces it. Never commit, push, or write"
+            " to GitHub or any other service."
         )
     else:
         lines.append(
@@ -1094,7 +1095,11 @@ def deliver(argv: Sequence[str]) -> int:
             stdout = run_session(
                 opts, prompt=prompt, out=out, env=agent_env, quiet=True
             )
-            message = read(out / "last-message.md") or stdout.strip()
+            message = (
+                read(out / "report.md")
+                or read(out / "last-message.md")
+                or stdout.strip()
+            )
             write_output(
                 env, name="report", value=encrypt(message, recipient=opts.recipient)
             )

@@ -940,6 +940,13 @@ mv "$CLAUDE_SECURESTORAGE_CONFIG_DIR/new" \
 """
 
 
+PRIVATE_FILE_AGENT = """#!/bin/sh
+echo "No findings." > "$AGENT_OUT_DIR/report.md"
+printf '{"type": "result", "is_error": false, "result": "%s"}\\n' \\
+    "The report is in my previous message."
+"""
+
+
 @pytest.fixture
 def gpg_key(tmp_path: Path) -> Iterator[tuple[list[str], Path]]:
     """The gpg command of a home with one key pair, and its public key file."""
@@ -1114,6 +1121,34 @@ class TestPrivateReport:
         assert summary.startswith("Claude Code ended with no subtype after 0 turns")
         assert "secret" not in summary
         assert (login / ".credentials.json").read_text() == "refreshed\n"
+
+    def test_should_prefer_the_report_file_to_the_final_message(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        gpg_key: tuple[list[str], Path],
+    ) -> None:
+        gpg, key = gpg_key
+        agent = tmp_path / "private-agent"
+        agent.write_text(PRIVATE_FILE_AGENT)
+        agent.chmod(0o755)
+        output = tmp_path / "github_output"
+        monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+        monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
+        runner_temp = tmp_path / "runner"
+        runner_temp.mkdir()
+        monkeypatch.setenv("RUNNER_TEMP", str(runner_temp))
+        login = tmp_path / "claude"
+        login.mkdir()
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(login))
+        argv = ["--prompt", "Audit", "--agent", "claude", "--bin", str(agent)]
+        assert main([*argv, "--output", "report", "--recipient", str(key)]) == 0
+        armor = output.read_text().split("\n", 1)[1].rsplit("\nEOF_", 1)[0]
+        plain = subprocess.run(
+            [*gpg, "--decrypt"], input=armor, capture_output=True, text=True
+        ).stdout
+        assert plain == "No findings."
 
     def test_should_link_the_codex_login_to_the_seat(self, tmp_path: Path) -> None:
         seat = tmp_path / "seat"
