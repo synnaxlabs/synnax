@@ -145,9 +145,7 @@ first.
 ```typescript
 import { http, icd } from "@synnaxlabs/client";
 
-const [server] = await client.http.servers.retrieve({
-  where: { name: { eq: "Pump controller" } },
-});
+const server = await client.http.servers.retrieve({ name: "Pump controller" });
 const cmdTime = await client.channels.create({
   name: "pump_setpoint_cmd_time",
   isIndex: true,

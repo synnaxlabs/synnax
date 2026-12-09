@@ -86,7 +86,7 @@ cluster status shows the result.
   <Fragment slot="typescript">
 
 ```typescript
-const rack = await client.racks.retrieve({ name: "Node 1 Embedded Driver" });
+const rack = await client.racks.retrieve({ name: "Node 1" });
 const cluster = await client.kafka.clusters.create({
   name: "Plant cluster",
   rack: rack.key,
