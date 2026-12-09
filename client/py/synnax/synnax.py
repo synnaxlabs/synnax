@@ -592,7 +592,9 @@ def _configure_transport(
     max_retries: int,
     registry: Registry,
     instrumentation: Instrumentation = NOOP,
-    replayable: Callable[[str], bool] = lambda _: False,
+    replayable: Callable[[str, dict[str, str] | None], bool] = (
+        lambda _target, _params: False
+    ),
 ) -> Transport:
     return Transport(
         instrumentation=instrumentation,

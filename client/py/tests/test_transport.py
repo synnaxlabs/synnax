@@ -32,7 +32,7 @@ from alamos import NOOP
 from freighter import URL, Empty, Interrupted, Timeout, Unreachable
 from freighter.mock import MockUnaryClient
 from freighter.websocket import Message
-from synnax import transport
+from synnax import connection, transport
 from synnax.exceptions import create_registry
 from synnax.telem import CrudeTimeSpan, TimeSpan
 from synnax.transport import PostQuantumTLSWarning, Transport
@@ -442,7 +442,7 @@ class TestReplayingUnaryClient:
         )
         waits: list[float] = []
         client = transport._ReplayingUnaryClient(
-            base, lambda target: target == allowed, 3, waits.append
+            base, lambda target, _params: target == allowed, 3, waits.append
         )
         return client, base, waits
 
@@ -487,13 +487,37 @@ class TestReplayingUnaryClient:
         assert len(base.requests) == 4
         assert waits == pytest.approx([0.1, 0.2, 0.4])
 
+    def test_resend_keyed_create_with_key(self) -> None:
+        """Should send a keyed create again only when it carries an idempotency
+        key."""
+        replayable = connection.Replayable()
+        replayable.update(
+            "a" * 16, [connection.Route(path="/label/create", keyed=True)]
+        )
+        for params, sent in [(None, 1), ({"Idempotency-Key": '"k"'}, 2)]:
+            base = MockUnaryClient(
+                responses=[Empty(), Empty()],
+                response_errors=[Unreachable(message="reset"), None],
+            )
+            client = transport._ReplayingUnaryClient(
+                base, replayable.allows, 3, lambda _: None
+            )
+            if params is None:
+                with pytest.raises(Unreachable):
+                    client.send("/label/create", Empty(), Empty)
+            else:
+                client.send("/label/create", Empty(), Empty, params=params)
+            assert len(base.requests) == sent
+
     def test_backoff_cap(self) -> None:
         """Should wait at most a second between retries."""
         base = MockUnaryClient(
             responses=[Empty()] * 8, response_errors=[Unreachable(message="reset")] * 8
         )
         waits: list[float] = []
-        client = transport._ReplayingUnaryClient(base, lambda _: True, 7, waits.append)
+        client = transport._ReplayingUnaryClient(
+            base, lambda _t, _p: True, 7, waits.append
+        )
         with pytest.raises(Unreachable):
             client.send("/label/retrieve", Empty(), Empty)
         assert waits == pytest.approx([0.1, 0.2, 0.4, 0.8, 1, 1, 1])
@@ -537,7 +561,7 @@ class TestReplayingUnaryClient:
             responses=[Empty()], response_errors=[Unreachable(message="reset")]
         )
         client = transport._ReplayingUnaryClient(
-            base, lambda _: True, -1, lambda _: None
+            base, lambda _t, _p: True, -1, lambda _: None
         )
         with pytest.raises(Unreachable):
             client.send("/label/retrieve", Empty(), Empty)
