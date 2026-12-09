@@ -588,10 +588,10 @@ Codec::decode(const uint8_t *data, const size_t size) {
             ag.declared = std::move(declared);
         }
         const std::uint32_t shared_len = flags.equal_lens ? r.u32() : 0;
-        x::telem::TimeRange ref_tr{x::telem::TimeStamp(0), x::telem::TimeStamp(0)};
+        x::telem::TimeRange ref_tr{x::telem::Timestamp(0), x::telem::Timestamp(0)};
         if (flags.equal_time_ranges && !flags.time_ranges_zero) {
-            ref_tr.start = x::telem::TimeStamp(static_cast<std::int64_t>(r.u64()));
-            ref_tr.end = x::telem::TimeStamp(static_cast<std::int64_t>(r.u64()));
+            ref_tr.start = x::telem::Timestamp(static_cast<std::int64_t>(r.u64()));
+            ref_tr.end = x::telem::Timestamp(static_cast<std::int64_t>(r.u64()));
         }
         x::telem::Alignment ref_alignment;
         if (flags.equal_alignments && !flags.zero_alignments)
@@ -656,10 +656,10 @@ Codec::decode(const uint8_t *data, const size_t size) {
             s.alignment = ref_alignment;
             s.clock = clock;
             if (!flags.equal_time_ranges) {
-                s.time_range.start = x::telem::TimeStamp(
+                s.time_range.start = x::telem::Timestamp(
                     static_cast<std::int64_t>(r.u64())
                 );
-                s.time_range.end = x::telem::TimeStamp(
+                s.time_range.end = x::telem::Timestamp(
                     static_cast<std::int64_t>(r.u64())
                 );
             }

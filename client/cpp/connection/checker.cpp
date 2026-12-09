@@ -118,7 +118,7 @@ State Checker::check() {
             this->current_state.error = err;
             this->current_state.message = err.message();
         } else {
-            skew_calc.end(x::telem::TimeStamp(res.node_time()));
+            skew_calc.end(x::telem::Timestamp(res.node_time()));
             this->current_state.clock_skew = skew_calc.skew();
             this->current_state.clock_skew_exceeded = skew_calc.exceeds(
                 this->clock_skew_threshold

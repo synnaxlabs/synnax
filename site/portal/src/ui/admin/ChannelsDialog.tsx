@@ -13,7 +13,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Select } from "@synnaxlabs/lyra/select";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { schema } from "@/server/db";
 import type { Account } from "@/server/directory";

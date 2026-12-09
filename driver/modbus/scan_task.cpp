@@ -177,7 +177,7 @@ void Scanner::check_health(const srv::Server &server, srv::Status &status) {
     // A connection test that releases the check must also release the connection.
     d.reset();
     lock.unlock();
-    status.time = x::telem::TimeStamp::now();
+    status.time = x::telem::Timestamp::now();
     status.details.connected = !err;
     if (err) {
         status.variant = synnax::status::VARIANT_WARNING;

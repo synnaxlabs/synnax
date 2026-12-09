@@ -27,8 +27,8 @@ public:
     /// @brief returns the host time of an event at the given DC time.
     /// @param dc the DC time of the event.
     /// @param host the host time of the same event, read with jitter.
-    x::telem::TimeStamp
-    map(const x::telem::TimeStamp dc, const x::telem::TimeStamp host) {
+    x::telem::Timestamp
+    map(const x::telem::Timestamp dc, const x::telem::Timestamp host) {
         const auto residual = host - dc - this->offset;
         if (!this->anchored || residual.abs() > STEP) {
             this->offset += residual;
