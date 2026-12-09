@@ -635,6 +635,10 @@ class Forwarder {
         pthread_setaffinity_np(pthread_self(), sizeof(set), &set);
 #endif
     }
+    static inline const int64_t AHEAD = [] {
+        const char *v = std::getenv("SYNNAX_BYPASS_AHEAD");
+        return v == nullptr ? int64_t{0} : std::atoll(v);
+    }();
     static inline const int64_t LATE_NS = [] {
         const char *v = std::getenv("SYNNAX_BYPASS_LATE_US");
         return v == nullptr ? int64_t{0} : std::atoll(v) * 1000;
@@ -644,7 +648,7 @@ class Forwarder {
             this->queue_ops.load(std::memory_order_relaxed) -
             this->unpaced_ops.load(std::memory_order_relaxed)
         );
-        if (ops <= 0) return false;
+        if (ops <= AHEAD) return false;
         if (LATE_NS == 0) return true;
         const auto cost = this->op_cost.load(std::memory_order_relaxed);
         return cost == 0 || ops * cost > LATE_NS;

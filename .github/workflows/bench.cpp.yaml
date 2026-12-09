@@ -280,14 +280,14 @@ jobs:
           out="$RUNNER_TEMP/e2e.jsonl"
           # name:late_us:stall_us:stall_mult:stall_backlog:late_ops:spin_us:resume_div:end:cap:batch
           lscpu -e >> "$GITHUB_STEP_SUMMARY" || true
-          variants=("bypass:0:0:0:0:0:0:0:0:0:0::" "pin34:0:0:0:0:0:0:0:0:0:0:3:4" "pin37:0:0:0:0:0:0:0:0:0:0:3:7" "pin33:0:0:0:0:0:0:0:0:0:0:3:3")
+          variants=("bypass:0:0:0:0:0:0:0:0:0:0::" "ahead1:0:0:0:0:1:0:0:0:0:0::" "ahead2:0:0:0:0:2:0:0:0:0:0::")
           micro="$RUNNER_TEMP/micro.txt"
           for _ in $(seq "$ROUNDS"); do
             taskset -c 2-7 "$RUNNER_TEMP/e2e_bench" 1 direct | grep '^{' \
               | sed 's/^{/{"variant":"direct",/' >> "$out"
             for v in "${variants[@]}"; do
               IFS=: read -r name late stall mult backlog ops spin div end cap batch pt pf <<< "$v"
-              export SYNNAX_BYPASS_PIN_TASK=$pt SYNNAX_BYPASS_PIN_FWD=$pf
+              export SYNNAX_BYPASS_PIN_TASK=$pt SYNNAX_BYPASS_PIN_FWD=$pf SYNNAX_BYPASS_AHEAD=$ops
               export SYNNAX_BYPASS_STALL_END=$end SYNNAX_BYPASS_WAIT_CAP=$cap \
                 SYNNAX_BYPASS_BATCH=$batch
               export SYNNAX_BYPASS_LATE_US=$late SYNNAX_BYPASS_STALL_US=$stall \
