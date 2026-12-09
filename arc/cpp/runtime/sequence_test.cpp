@@ -2037,7 +2037,7 @@ TEST(VariableReassignmentTest, RePointsAChannelReadVariableFromAnAnonymousSequen
     inline stage {
         x := %cpu% * 2
         x -> %out%
-        %go2% -> inline sequence {
+        %go2% => inline sequence {
             x = %cpu% * 3
         }
     })",
@@ -2570,7 +2570,7 @@ TEST(TriggeredExpressionVariableReadsTest, FiresPerIntervalTickWithTheLiveValue)
         %set_ch% -> x
         time.interval(50ms) -> f"v={x}" -> %out%
     }
-    1 -> main)");
+    1 => main)");
     h.advance(x::telem::TimeSpan(0));
     h.advance(60 * x::telem::MILLISECOND);
     auto out = h.flush();
@@ -2905,7 +2905,7 @@ TEST(TimerBraceInputsTest, AdoptsTheReassignedIntervalPeriodAtTheNextFire) {
         rate := i64 ns(100ms)
         stage s1 {
             interval(rate) -> %tick_ch%
-            wait(1s) -> inline sequence {
+            wait(1s) => inline sequence {
                 rate = i64 ns(2s)
             }
         }
@@ -2949,7 +2949,7 @@ TEST(TimerBraceInputsTest, FiresTheWaitEarlierWhenItsDurationIsShortenedMidWait)
     sequence main {
         hold := i64 ns(5s)
         stage s1 {
-            wait(300ms) -> inline sequence {
+            wait(300ms) => inline sequence {
                 hold = i64 ns(1s)
             }
             wait(duration=hold) -> %done_ch%
@@ -2979,7 +2979,7 @@ TEST(TimerBraceInputsTest, HoldsTheWaitLongerWhenItsDurationIsLengthenedMidWait)
     sequence main {
         hold := i64 ns(500ms)
         stage s1 {
-            wait(200ms) -> inline sequence {
+            wait(200ms) => inline sequence {
                 hold = i64 ns(3s)
             }
             wait(duration=hold) -> %done_ch%
@@ -3014,7 +3014,7 @@ TEST(MidChainVariableReadsTest, EmitsTheLiveStringValueAtEachIntervalFire) {
         text := "hello"
         stage s1 {
             interval(300ms) -> text -> %log_ch%
-            wait(100ms) -> inline sequence {
+            wait(100ms) => inline sequence {
                 text = "goodbye"
             }
         }
@@ -3054,7 +3054,7 @@ TEST(MidChainVariableReadsTest, EmitsTheLiveNumericValueAtEachIntervalFire) {
         k u8 := 5
         stage s1 {
             interval(300ms) -> k -> %out_ch%
-            wait(100ms) -> inline sequence {
+            wait(100ms) => inline sequence {
                 k = 9
             }
         }
@@ -3088,7 +3088,7 @@ TEST(
         stage s1 {
             interval(10s) -> k -> %slow_out%
             k -> %live_out%
-            wait(100ms) -> inline sequence {
+            wait(100ms) => inline sequence {
                 k = 9
             }
         }
@@ -3125,7 +3125,7 @@ TEST(MidChainVariableReadsTest, EmitsTheLiveStatefulVariableValueAtEachIntervalF
         k u8 $= 5
         stage s1 {
             interval(300ms) -> k -> %out_ch%
-            wait(100ms) -> inline sequence {
+            wait(100ms) => inline sequence {
                 k = 9
             }
         }
@@ -4200,7 +4200,7 @@ TEST(ComputedSTLInputsTest, FiresAnIntervalAtAComputedPeriod) {
         x u8 := 3
         time.interval(period=10ms + 10ms) -> f"v={x}" -> %log%
     }
-    1 -> main)",
+    1 => main)",
         {{"log", x::telem::STRING_T}}
     );
     for (auto elapsed = x::telem::TimeSpan(0); elapsed <= 50 * x::telem::MILLISECOND;

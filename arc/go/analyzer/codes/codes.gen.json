@@ -278,7 +278,7 @@
   "E5006": {
     "severity": "error",
     "message": "invalid flow operator",
-    "problem": "A `=>` sends values into `select` or into a routing table.",
+    "problem": "A flow has the wrong arrow for its target.",
     "example": "sensor -> select() => {\n    true: 1 -> valve_cmd,\n    false: 0 -> valve_cmd\n}"
   },
   "E5007": {

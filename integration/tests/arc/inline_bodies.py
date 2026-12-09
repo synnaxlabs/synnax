@@ -22,22 +22,22 @@ from tests.arc.arc import ArcCase
 # re-entry/deactivation) one at a time, separate from the trigger_1 bodies.
 ARC_INLINE_BODY_SOURCE = """
 // Flat stage: a multi-write body; all writes fire in parallel.
-trigger_1 -> inline stage {
+trigger_1 => inline stage {
     1 -> stage_1
     2 -> stage_2
     3 -> stage_3
 }
 
 // Flat sequence: a multi-write body run as ordered steps.
-trigger_1 -> inline sequence {
+trigger_1 => inline sequence {
     1 -> seq_1
     2 -> seq_2
     3 -> seq_3
 }
 
 // Nested stage: an inner stage body fires in the same cycle.
-trigger_1 -> inline stage {
-    1 -> inline stage {
+trigger_1 => inline stage {
+    1 => inline stage {
         1 -> nested_stage_out_1
         2 -> nested_stage_out_2
         3 -> nested_stage_out_3
@@ -45,8 +45,8 @@ trigger_1 -> inline stage {
 }
 
 // Nested sequence: an inner sequence body fires in the same cycle.
-trigger_1 -> inline sequence {
-    1 -> inline sequence {
+trigger_1 => inline sequence {
+    1 => inline sequence {
         1 -> nested_seq_out_1
         2 -> nested_seq_out_2
         3 -> nested_seq_out_3
@@ -54,47 +54,47 @@ trigger_1 -> inline sequence {
 }
 
 // Deep stage: four nested levels; the innermost fires in-cycle.
-trigger_1 -> inline stage {
-    1 -> inline stage {
-        1 -> inline stage {
-            1 -> inline stage { 1 -> deep_stage_out }
+trigger_1 => inline stage {
+    1 => inline stage {
+        1 => inline stage {
+            1 => inline stage { 1 -> deep_stage_out }
         }
     }
 }
 
 // Deep sequence: four nested levels; the innermost fires in-cycle.
-trigger_1 -> inline sequence {
-    1 -> inline sequence {
-        1 -> inline sequence {
-            1 -> inline sequence { 1 -> deep_seq_out }
+trigger_1 => inline sequence {
+    1 => inline sequence {
+        1 => inline sequence {
+            1 => inline sequence { 1 -> deep_seq_out }
         }
     }
 }
 
 // Mixed kind: a stage body routes into an inline sequence.
-trigger_1 -> inline stage {
-    1 -> inline sequence { 1 -> mixed_stage_seq_out }
+trigger_1 => inline stage {
+    1 => inline sequence { 1 -> mixed_stage_seq_out }
 }
 
 // Mixed kind: a sequence body routes into an inline stage.
-trigger_1 -> inline sequence {
-    1 -> inline stage { 1 -> mixed_seq_stage_out }
+trigger_1 => inline sequence {
+    1 => inline stage { 1 -> mixed_seq_stage_out }
 }
 
 // Alternating-kind nesting (stage outermost): the kind switches at each level.
-trigger_1 -> inline stage {
-    1 -> inline sequence {
-        1 -> inline stage {
-            1 -> inline sequence { 1 -> alt_nested_stage_out }
+trigger_1 => inline stage {
+    1 => inline sequence {
+        1 => inline stage {
+            1 => inline sequence { 1 -> alt_nested_stage_out }
         }
     }
 }
 
 // Alternating-kind nesting (sequence outermost): the kind switches at each level.
-trigger_1 -> inline sequence {
-    1 -> inline stage {
-        1 -> inline sequence {
-            1 -> inline stage { 1 -> alt_nested_seq_out }
+trigger_1 => inline sequence {
+    1 => inline stage {
+        1 => inline sequence {
+            1 => inline stage { 1 -> alt_nested_seq_out }
         }
     }
 }
@@ -154,7 +154,7 @@ trigger_1 -> select() -> {
 }
 
 // Cross-nested: a flow stage body wrapping a select.
-trigger_1 -> inline stage {
+trigger_1 => inline stage {
     true -> select() -> {
         true: inline stage { 1 -> cross_flow_select_out }
     }
@@ -163,12 +163,12 @@ trigger_1 -> inline stage {
 // Cross-nested: a select wrapping a flow stage body.
 trigger_1 -> select() -> {
     true: inline stage {
-        1 -> inline stage { 1 -> cross_select_flow_out }
+        1 => inline stage { 1 -> cross_select_flow_out }
     }
 }
 
 // Cross-nested: a flow sequence body wrapping a select.
-trigger_1 -> inline sequence {
+trigger_1 => inline sequence {
     true -> select() -> {
         true: inline stage { 1 -> cross_seq_select_out }
     }
@@ -177,7 +177,7 @@ trigger_1 -> inline sequence {
 // Cross-nested: a select wrapping a flow sequence body.
 trigger_1 -> select() -> {
     true: inline sequence {
-        1 -> inline sequence { 1 -> cross_select_seq_out }
+        1 => inline sequence { 1 -> cross_select_seq_out }
     }
 }
 
@@ -188,7 +188,7 @@ trigger_1 => main
 
 sequence main {
     stage first_stage {
-        1 -> inline stage {
+        1 => inline stage {
             1 -> sibling_first_a
             1 -> sibling_first_b
             1 -> sibling_first_c
@@ -196,7 +196,7 @@ sequence main {
         }
     }
     stage second_stage {
-        1 -> inline sequence {
+        1 => inline sequence {
             1 -> sibling_second_a
             1 -> sibling_second_b
             1 -> sibling_second_c
@@ -341,11 +341,11 @@ sequence mark_sequence(out chan u8) {
 }
 
 stage hold_sequence {
-    1 -> inline mark_sequence(named_in_named_stage_out)
+    1 => inline mark_sequence(named_in_named_stage_out)
 }
 
 sequence hold_stage {
-    1 -> inline mark_stage(named_in_named_seq_out)
+    1 => inline mark_stage(named_in_named_seq_out)
 }
 
 stage wait_for_low {
@@ -353,16 +353,16 @@ stage wait_for_low {
 }
 
 // An anonymous body holds a copy of a named body of the other kind.
-trigger_1 -> inline stage {
-    1 -> inline mark_sequence(named_in_stage_out)
+trigger_1 => inline stage {
+    1 => inline mark_sequence(named_in_stage_out)
 }
-trigger_1 -> inline sequence {
-    1 -> inline mark_stage(named_in_seq_out)
+trigger_1 => inline sequence {
+    1 => inline mark_stage(named_in_seq_out)
 }
 
 // A copy of a named body holds a copy of a second named body.
-trigger_1 -> inline hold_sequence
-trigger_1 -> inline hold_stage
+trigger_1 => inline hold_sequence
+trigger_1 => inline hold_stage
 
 // A select branch is a copy of a named body.
 trigger_1 -> select() -> {

@@ -78,7 +78,6 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 		},
 		Entry("arguments by position", `start => main(50.0, valve_a)`),
 		Entry("arguments by name", `start => main(valve=valve_a, limit=50.0)`),
-		Entry("a continuous arrow", `start -> main(50.0, valve_a)`),
 		Entry("a negative literal", `start => main(-1.0, valve_a)`),
 		Entry("two calls with different arguments", `
 			start => main(50.0, valve_a)

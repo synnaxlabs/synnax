@@ -673,7 +673,7 @@ var _ = Describe("Sequence Analyzer", func() {
 			),
 			Entry("top-level stage with anonymous flow target", `
 				stage main {
-					start_cmd -> inline stage { 1 -> abort_btn }
+					start_cmd => inline stage { 1 -> abort_btn }
 				}
 			`),
 			Entry(
@@ -681,7 +681,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				`
 				stage main {
 					sequence inner {
-						start_cmd -> inline stage { 1 -> abort_btn }
+						start_cmd => inline stage { 1 -> abort_btn }
 					}
 				}
 			`,
@@ -840,14 +840,14 @@ var _ = Describe("Sequence Analyzer", func() {
 			Entry("anonymous stage as flow target (stage context)", `
 				sequence main {
 					stage hold {
-						start_cmd -> inline stage { 1 -> abort_btn }
+						start_cmd => inline stage { 1 -> abort_btn }
 					}
 				}
 			`),
 			Entry("anonymous sequence as flow target (stage context)", `
 				sequence main {
 					stage hold {
-						start_cmd -> inline sequence {
+						start_cmd => inline sequence {
 							1 -> abort_btn
 						}
 					}
@@ -855,25 +855,25 @@ var _ = Describe("Sequence Analyzer", func() {
 			`),
 			Entry("anonymous flow target directly in sequence body", `
 				sequence main {
-					start_cmd -> inline stage { 1 -> abort_btn }
+					start_cmd => inline stage { 1 -> abort_btn }
 				}
 			`),
 			Entry("anonymous stage flow target at module scope", `
-				start_cmd -> inline stage { 1 -> abort_btn }
+				start_cmd => inline stage { 1 -> abort_btn }
 			`),
 			Entry("anonymous sequence flow target at module scope", `
-				start_cmd -> inline sequence {
+				start_cmd => inline sequence {
 					1 -> abort_btn
 				}
 			`),
 			Entry("module-scope anonymous stage with multiple parallel writes", `
-				start_cmd -> inline stage {
+				start_cmd => inline stage {
 					1 -> abort_btn
 					true -> start_cmd
 				}
 			`),
 			Entry("module-scope anonymous sequence with multiple steps", `
-				start_cmd -> inline sequence {
+				start_cmd => inline sequence {
 					1 -> abort_btn
 					true -> start_cmd
 				}
@@ -882,7 +882,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				sequence main {
 					stage hold {
 						sequence inner {
-							start_cmd -> inline stage { 1 -> abort_btn }
+							start_cmd => inline stage { 1 -> abort_btn }
 						}
 					}
 				}
@@ -890,14 +890,14 @@ var _ = Describe("Sequence Analyzer", func() {
 			Entry("empty anonymous stage flow target", `
 				sequence main {
 					stage hold {
-						start_cmd -> inline stage { }
+						start_cmd => inline stage { }
 					}
 				}
 			`),
 			Entry("empty anonymous sequence flow target", `
 				sequence main {
 					stage hold {
-						start_cmd -> inline sequence { }
+						start_cmd => inline sequence { }
 					}
 				}
 			`),
@@ -911,14 +911,14 @@ var _ = Describe("Sequence Analyzer", func() {
 			Entry("named anonymous stage", `
 				sequence main {
 					stage hold {
-						start_cmd -> stage my_stage { 1 -> abort_btn }
+						start_cmd => stage my_stage { 1 -> abort_btn }
 					}
 				}
 			`, `a stage or sequence in a flow cannot have a name`),
 			Entry("named anonymous sequence", `
 				sequence main {
 					stage hold {
-						start_cmd -> sequence my_seq { 1 -> abort_btn }
+						start_cmd => sequence my_seq { 1 -> abort_btn }
 					}
 				}
 			`, `a stage or sequence in a flow cannot have a name`),

@@ -580,12 +580,12 @@ source() -> sink()`,
 			"such as `next` outside a stage or sequence.",
 		Example: `sensor > 10 => next`,
 	}
-	// FlowOperator is a => where the flow needs a ->.
+	// FlowOperator is the wrong arrow for the target of a flow.
 	FlowOperator = diagnostics.Kind{
 		Code:     "E5006",
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "invalid flow operator",
-		Problem:  "A `=>` sends values into `select` or into a routing table.",
+		Problem:  "A flow has the wrong arrow for its target.",
 		Example: `sensor -> select() => {
     true: 1 -> valve_cmd,
     false: 0 -> valve_cmd

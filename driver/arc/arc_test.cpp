@@ -1390,7 +1390,7 @@ TEST(ArcErrorHandling, NodeWarningKeepsProgramRunning) {
                 "        time.wait(2s) => reenter\n"
                 "    }\n"
                 "    stage reenter {\n"
-                "        time.wait(10ms) -> inline sequence { hold = i64 ns(100ms) }\n"
+                "        time.wait(10ms) => inline sequence { hold = i64 ns(100ms) }\n"
                 "        time.wait(50ms) => parked\n"
                 "    }\n"
                 "}\n" +

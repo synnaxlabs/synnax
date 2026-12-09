@@ -89,6 +89,7 @@ func Analyze(ctx context.Context[parser.IFlowStatementContext]) {
 		analyzeRoutingTable(ctx.Child(routingTable))
 	}
 	rejectTransitionIntoBranch(ctx)
+	rejectArrowIntoBody(ctx)
 	warnTruthyTransitions(ctx)
 }
 
@@ -116,6 +117,55 @@ func rejectTransitionIntoBranch[T antlr.ParserRuleContext](ctx context.Context[T
 			).WithEdits("Change to `->`", fix))
 		}
 	}
+}
+
+// rejectArrowIntoBody blocks a `->` in front of a stage, a sequence, or `next`.
+func rejectArrowIntoBody[T antlr.ParserRuleContext](ctx context.Context[T]) {
+	children := ctx.AST.GetChildren()
+	for i, child := range children {
+		op, ok := child.(parser.IFlowOperatorContext)
+		if !ok || op.ARROW() == nil || i+1 >= len(children) {
+			continue
+		}
+		next, ok := children[i+1].(parser.IFlowNodeContext)
+		if !ok {
+			continue
+		}
+		action := "start a stage or sequence"
+		if next.NEXT() != nil {
+			action = "go to next"
+		} else if !isBody(ctx, next) {
+			continue
+		}
+		ctx.Diagnostics.Add(codes.FlowOperator.Atf(
+			op, "'->' cannot %s, use '=>'", action,
+		).WithEdits(
+			"Change to `=>`",
+			formatter.ReplaceToken(op.ARROW().GetSymbol(), "=>"),
+		))
+	}
+}
+
+// isBody reports whether the flow node is a stage or sequence, by name or in place.
+func isBody[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	node parser.IFlowNodeContext,
+) bool {
+	if isBodyInPlace(node) {
+		return true
+	}
+	var name parser.Name
+	switch {
+	case node.Identifier() != nil:
+		name = parser.IdentifierName(node.Identifier())
+	case node.Function() != nil:
+		name.Head, name.Tail = parser.FunctionNameParts(node.Function())
+	default:
+		return false
+	}
+	sym, err := ctx.Scope.ResolveMember(ctx, name.Head, name.Tail)
+	return err == nil &&
+		(sym.Kind == symbol.KindStage || sym.Kind == symbol.KindSequence)
 }
 
 // warnTruthyTransitions flags a non-boolean value feeding a `=>` transition. That is
@@ -702,6 +752,7 @@ func analyzeRoutingTable(ctx context.Context[parser.IRoutingTableContext]) {
 
 	for _, entry := range ctx.AST.AllRoutingEntry() {
 		rejectTransitionIntoBranch(ctx.Child(entry))
+		rejectArrowIntoBody(ctx.Child(entry))
 	}
 
 	switch {

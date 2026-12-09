@@ -818,15 +818,13 @@ completes. The stage leaves only through its own transition.
 
 A flow step completes when it writes any value to a channel or variable, when its final
 node emits a truthy output, or when that node runs without error and has no outputs. A
-stage completes only on `next`. It also leaves through an explicit `=>` or `->`
-transition to a stage. Writes that the stage makes in the cycle it completes reach their
-channels.
+stage completes only on `next`. It also leaves through an explicit `=>` transition to a
+stage. Writes that the stage makes in the cycle it completes reach their channels.
 
 ### Reactive vs one-shot semantics
 
 **Reactive flows (`->`)**: Execute every time the source produces a value while the
-stage is active. A `->` into a stage, a sequence, or `next` enters the target on every
-value, truthy or not.
+stage is active. A `->` in front of a stage, a sequence, or `next` is an error.
 
 **Conditional transitions (`=>`)**: Propagate only when the condition is truthy (a
 `bool` `true`, a non-zero numeric, or a non-empty string). A transition to a running
@@ -879,8 +877,8 @@ start_cmd => main // channel triggers sequence
 emergency_stop => abort // multiple entries allowed, each starts its own copy
 ```
 
-With `=>`, the sequence starts when the source produces a truthy value. With `->`, it
-starts on every value.
+With `=>`, the sequence starts when the source produces a truthy value. A `->` in front
+of a stage or sequence is an error.
 
 ## Naming and scoping
 

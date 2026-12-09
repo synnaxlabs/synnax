@@ -647,7 +647,7 @@ var _ = Describe("Channel loops", func() {
 					`    v f32 $= 0.0`,
 					`    stage s {`,
 					`        b -> v`,
-					`        v -> next`,
+					`        v > 0 => next`,
 					`    }`,
 					`    stage t {`,
 					`        a -> v`,
