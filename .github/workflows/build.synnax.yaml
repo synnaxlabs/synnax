@@ -133,6 +133,13 @@ on:
       use_simple_artifact_names:
         type: boolean
         default: false
+      # Outage tests run a Driver against a Core on another minor.
+      version_skew:
+        description:
+          Stamps the Core 0.2.0 and also builds a Driver stamped 0.1.0 as the
+          synnax-driver-release artifact
+        type: boolean
+        default: false
       version:
         type: string
         required: false
@@ -393,6 +400,9 @@ jobs:
         --remote_cache=${{ vars.BAZEL_REMOTE_CACHE_GRPC_URL }}
         --remote_cache_compression=true
       VERSION: ${{ needs.setup.outputs.VERSION }}
+      # Fixed, so a Driver and a Core that the cache reuses from different runs still
+      # differ by one minor. Dev components are 0.0, which pairs with every version.
+      RELEASE_DRIVER_VERSION: 0.1.0
       OS_NAME: ${{ matrix.os-name }}
       EXE: ${{ matrix.executable }}
       # build-macos shares this environment and does not need driver-image, so the
@@ -683,6 +693,51 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      # Bazel reruns only the actions that read the version, so this build is short.
+      - name: Build release-stamped Driver (Windows)
+        if:
+          inputs.driver && inputs.version_skew && env.DRIVER_REF_RUN_ID == '' &&
+          matrix.os == 'windows-build-bot'
+        shell: bash
+        env:
+          OPT_CONFIG: ${{ inputs.lto_disabled && 'opt-windows-test' || 'opt-windows' }}
+        run: |
+          export MSYS_NO_PATHCONV=1
+          read -ra flags <<< "$BAZEL_BUILD_FLAGS $BAZEL_REMOTE_CACHE_FLAGS"
+          scripts/run_bazel.sh build "${flags[@]}" \
+            ${{ !inputs.debug && '--config=$OPT_CONFIG' || '' }} \
+            --define=SYNNAX_DRIVER_VERSION="$RELEASE_DRIVER_VERSION" //driver
+
+      - name: Build release-stamped Driver (Linux)
+        if:
+          inputs.driver && inputs.version_skew && env.DRIVER_REF_RUN_ID == '' &&
+          matrix.os == 'ubuntu-build-bot'
+        env:
+          OPT_CONFIG: ${{ inputs.lto_disabled && 'opt-unix-test' || 'opt-unix' }}
+        run: |
+          read -ra flags <<< "$BAZEL_BUILD_FLAGS $BAZEL_REMOTE_CACHE_FLAGS"
+          exec .github/scripts/bazel_glibc_floor.sh build "${flags[@]}" \
+            --config="$OPT_CONFIG" \
+            --define=SYNNAX_DRIVER_VERSION="$RELEASE_DRIVER_VERSION" //driver
+
+      - name: Rename release-stamped Driver
+        if: inputs.driver && inputs.version_skew && env.DRIVER_REF_RUN_ID == ''
+        shell: bash
+        run: |
+          mv "bazel-bin/driver/driver$EXE" \
+            "bazel-bin/driver/synnax-driver-release-$OS_NAME$EXE"
+
+      - name: Upload release-stamped Driver as artifact
+        if: inputs.driver && inputs.version_skew && env.DRIVER_REF_RUN_ID == ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: synnax-driver-release-${{ matrix.os-name }}
+          path:
+            bazel-bin/driver/synnax-driver-release-${{ matrix.os-name }}${{
+            matrix.executable }}
+          retention-days: 7
+          if-no-files-found: error
+
       - name: Upload Driver to release
         if: inputs.driver && inputs.release_tag != '' && env.SIGNING_DEFERRED != 'true'
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4
@@ -882,11 +937,12 @@ jobs:
         shell: bash
         env:
           GO_BUILD_TAGS: ${{ needs.setup.outputs.GO_BUILD_TAGS }}
+          CORE_VERSION: ${{ inputs.version_skew && '0.2.0' || env.VERSION }}
         run: |
           read -ra tags <<< "$GO_BUILD_TAGS"
           go build -p 4 "${tags[@]}" \
             -ldflags="-w -s \
-              -X github.com/synnaxlabs/synnax/pkg/version.version=$VERSION \
+              -X github.com/synnaxlabs/synnax/pkg/version.version=$CORE_VERSION \
               -X github.com/synnaxlabs/synnax/pkg/version.gitCommit=$GITHUB_SHA \
               -X github.com/synnaxlabs/synnax/pkg/version.buildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             -o "synnax-v$VERSION$EXE"
@@ -1200,6 +1256,24 @@ jobs:
           path:
             driver-out/synnax-driver-v${{ needs.setup.outputs.VERSION }}-${{
             matrix.os-name }}${{ matrix.executable }}
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Download cached release-stamped Driver
+        if: inputs.driver && inputs.version_skew && env.DRIVER_REF_RUN_ID != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: synnax-driver-release-${{ matrix.os-name }}
+          path: driver-release
+          run-id: ${{ env.DRIVER_REF_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Upload release-stamped Driver as artifact
+        if: inputs.driver && inputs.version_skew && env.DRIVER_REF_RUN_ID != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: synnax-driver-release-${{ matrix.os-name }}
+          path: driver-release/
           retention-days: 7
           if-no-files-found: error
 
