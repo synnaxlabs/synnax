@@ -30,7 +30,7 @@ class Stub implements render.KeyedElement<render.LayoutContext, Layout> {
   readonly passes = PASSES;
   readonly key: string;
   box: box.Box | null;
-  throws: "layout" | "draw" | null = null;
+  throws: "layout" | "draw" | "afterDraw" | null = null;
   private readonly log: string[];
 
   constructor(key: string, b: box.Box | null, log: string[]) {
@@ -51,6 +51,7 @@ class Stub implements render.KeyedElement<render.LayoutContext, Layout> {
   }
 
   afterDraw(): void {
+    if (this.throws === "afterDraw") throw new Error(`${this.key} failed`);
     this.log.push(`after ${this.key}`);
   }
 }
@@ -196,6 +197,21 @@ describe("render.Damage", () => {
       expect(errors).toEqual([new Error("a failed")]);
       expect(log.filter((l) => l.startsWith("draw"))).toEqual(["draw b"]);
     });
+
+    it.each<[string, box.Box]>([
+      ["drawn", REGION],
+      ["not drawn", B],
+    ])(
+      "should return the error of the afterDraw of an element %s, and run the others",
+      (_, d) => {
+        const { a, b, damage, log } = setup();
+        a.throws = "afterDraw";
+        expect(damage.draw(PASSES, [a, b], CTX, [d], RENDER)).toEqual([
+          new Error("a failed"),
+        ]);
+        expect(log.filter((l) => l.startsWith("after"))).toEqual(["after b"]);
+      },
+    );
 
     it("should return the error of a layout in collect once, from the draw", () => {
       const { a, b, damage, log } = setup();

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, color, type record, scale, xy } from "@synnaxlabs/x";
+import { box, color, type record, scale as xScale, xy } from "@synnaxlabs/x";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { aether } from "@/aether/aether";
@@ -18,7 +18,7 @@ import { canvas } from "@/vis/canvas/aether";
 import { diagram } from "@/vis/diagram/aether";
 import { gauge } from "@/vis/gauge/aether";
 import { render } from "@/vis/render";
-import { scale as scaleElement } from "@/vis/scale/aether";
+import { scale } from "@/vis/scale/aether";
 import { stringValue } from "@/vis/stringValue/aether";
 import { value } from "@/vis/value/aether";
 
@@ -31,13 +31,15 @@ const REGISTRY: aether.ComponentRegistry = {
   ...value.REGISTRY,
   ...stringValue.REGISTRY,
   ...gauge.REGISTRY,
-  ...scaleElement.REGISTRY,
+  ...scale.REGISTRY,
 };
 
 // What a diagram gives each element to lay out.
 interface LayoutContext extends render.LayoutContext {
-  viewportScale: scale.XY;
+  viewportScale: xScale.XY;
 }
+
+type Layout = render.BoxedLayout | null;
 
 interface Child {
   key: string;
@@ -211,7 +213,7 @@ const ALONE: Alone[] = [
     name: `a scale on its ${options.side} with its caret on its ${options.caretSide}`,
     child: () => ({
       key: "scale",
-      type: scaleElement.Scale.TYPE,
+      type: scale.Scale.TYPE,
       state: {
         box:
           options.direction === "y"
@@ -236,14 +238,14 @@ describe("Diagram damage", () => {
           const m = mount(dpr, zoom, pan, [child]);
           await frames();
           const el = m.find(child.key);
-          if (!render.isElement<LayoutContext, aether.Component, unknown>(el))
+          if (!render.isElement<LayoutContext, aether.Component, Layout>(el))
             throw new Error(`${child.type} is not an element`);
           const layout = el.layout({
             region: REGION,
             canvases: ["upper2d"],
             pointer: null,
-            viewportScale: scale.XY.magnify(xy.construct(zoom)).translate(pan),
-          }) as render.BoxedLayout | null;
+            viewportScale: xScale.XY.magnify(xy.construct(zoom)).translate(pan),
+          });
           if (layout == null) throw new Error(`${name} laid out nothing`);
           expect(inked(pixels(m.surface))).toBeGreaterThan(20);
           // The box holds every pixel the element draws, rounded out to device pixels.

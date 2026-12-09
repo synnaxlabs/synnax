@@ -167,35 +167,3 @@ export const drawPasses = (
   });
   return errors;
 };
-
-/**
- * Lays out each element with ctx, draws the layouts pass by pass on the canvases of
- * ctx, and then runs the side effects of each element. An element that throws does not
- * stop the others. See {@link drawPasses} for what each draw may leave set.
- * @returns the errors that the elements threw, in order.
- */
-export const drawElements = <C extends LayoutContext, L, H>(
-  passes: readonly Pass[],
-  elements: readonly Element<C, L, H>[],
-  ctx: C,
-  renderCtx: Pick<Context, Canvas2DVariant>,
-): unknown[] => {
-  const errors: unknown[] = [];
-  const entries: Entry[] = [];
-  elements.forEach((el) => {
-    try {
-      entries.push(entry(el, el.layout(ctx)));
-    } catch (e) {
-      errors.push(e);
-    }
-  });
-  errors.push(...drawPasses(passes, entries, ctx.canvases, renderCtx));
-  entries.forEach((en) => {
-    try {
-      en.afterDraw();
-    } catch (e) {
-      errors.push(e);
-    }
-  });
-  return errors;
-};
