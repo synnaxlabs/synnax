@@ -239,6 +239,17 @@ jobs:
           cp -L bazel-bin/driver/bypass/pipeline/e2e_bench "$RUNNER_TEMP/e2e_bench"
           bazel build --jobs=4 "${flags[@]}" //driver/bypass:bypass_bench
           cp -L bazel-bin/driver/bypass/bypass_bench "$RUNNER_TEMP/bypass_bench"
+          head=$(git rev-parse HEAD)
+          for ref in main:3e845b61475 lock:a792d7cfe43 inbox:bbdba4b01f7; do
+            name=${ref%%:*}
+            git fetch -q origin sy-6161-handoff-trial sy-6161-bound-bypass-end-to-end-bench
+            git checkout -q -f "${ref#*:}"
+            git submodule update -q --init --recursive
+            bazel build --jobs=4 "${flags[@]}" //driver/bypass:bypass_bench
+            cp -L bazel-bin/driver/bypass/bypass_bench "$RUNNER_TEMP/hb_$name"
+          done
+          git checkout -q -f "$head"
+          git submodule update -q --init --recursive
           bazel shutdown
 
       - name: Run
@@ -278,6 +289,13 @@ jobs:
             done
           done
           kill "$core"
+          for _ in 1 2 3 4 5; do
+            for name in main lock inbox; do
+              taskset -c 2-7 "$RUNNER_TEMP/hb_$name" \
+                --benchmark_filter='BM_EndToEnd' --benchmark_min_time=0.5s \
+                | grep BM_EndToEnd | sed "s/^/hb-$name /" >> "$micro"
+            done
+          done
           {
             echo '```'
             cat "$out"
