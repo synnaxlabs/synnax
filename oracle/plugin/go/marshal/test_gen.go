@@ -42,6 +42,8 @@ type testFileOutput struct {
 	GenericTests   []genericTestEntry
 	// NeedsTypes is true when a test pins a stored name with types.Name.
 	NeedsTypes bool
+	// TypesAlias names the x/types import when another import takes the name types.
+	TypesAlias string
 }
 
 // sharedFixture is a package-level fixture var shared by every test case that
@@ -154,6 +156,9 @@ func renderTestCodecFile(
 	if len(r.fo.Tests) == 0 && len(r.fo.GenericTests) == 0 {
 		return nil, nil
 	}
+	if r.fo.NeedsTypes && importsName(imports, "types") {
+		r.fo.TypesAlias = "xtypes"
+	}
 	tmpl, err := template.New("codec_test").Funcs(template.FuncMap{
 		"concreteGoType": concreteGoTypeForConstraint,
 		"tpNames":        tpNames,
@@ -167,6 +172,16 @@ func renderTestCodecFile(
 		return nil, errors.Wrap(err, "failed to execute test template")
 	}
 	return buf.Bytes(), nil
+}
+
+// importsName reports whether an import in imports binds name.
+func importsName(imports map[string]string, name string) bool {
+	for path, alias := range imports {
+		if alias == name || (alias == "" && filepath.Base(path) == name) {
+			return true
+		}
+	}
+	return false
 }
 
 // testFileRenderer accumulates the fixtures and test entries of one codec test file.
@@ -1379,7 +1394,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/testutil"
 {{- if .NeedsTypes}}
-	"github.com/synnaxlabs/x/types"
+	{{if .TypesAlias}}{{.TypesAlias}} {{end}}"github.com/synnaxlabs/x/types"
 {{- end}}
 	"{{.PkgImport}}"
 {{- range sortedImports .ExtraImports}}
@@ -1414,7 +1429,7 @@ var _ = Describe("Codec", func() {
 		)
 		{{- if .StoredName}}
 		It("should keep the stored name", func() {
-			Expect(types.Name[{{$.Package}}.{{.GoName}}]()).To(Equal("{{.StoredName}}"))
+			Expect({{or $.TypesAlias "types"}}.Name[{{$.Package}}.{{.GoName}}]()).To(Equal("{{.StoredName}}"))
 		})
 		{{- end}}
 	})
@@ -1437,7 +1452,7 @@ var _ = Describe("Codec", func() {
 		)
 		{{- if .StoredName}}
 		It("should keep the stored name", func() {
-			Expect(types.Name[{{$.Package}}.{{.GoName}}[{{range $i, $tp := .TypeParams}}{{if $i}}, {{end}}{{concreteGoType $tp.Constraint}}{{end}}]]()).To(Equal("{{.StoredName}}"))
+			Expect({{or $.TypesAlias "types"}}.Name[{{$.Package}}.{{.GoName}}[{{range $i, $tp := .TypeParams}}{{if $i}}, {{end}}{{concreteGoType $tp.Constraint}}{{end}}]]()).To(Equal("{{.StoredName}}"))
 		})
 		{{- end}}
 	})

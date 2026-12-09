@@ -1799,6 +1799,36 @@ var _ = Describe("Version-Laid-Out Packages", func() {
 		Expect(gen).ToNot(ContainSubstring("types.Name[v3.Value]"))
 	})
 
+	It("Should alias the types import when another import is named types", func() {
+		loader.Add("schemas/types", `
+			@go output "out/types"
+
+			Kind struct {
+				name string
+				@go marshal
+			}
+		`)
+		source := `
+			import "schemas/types"
+
+			@go output "out/versions/v3"
+			@pb
+
+			Entry struct {
+				key uuid @key
+				kind types.Kind
+				@go entry
+				@go marshal
+			}
+		`
+		resp := MustGenerate(source, "test", loader, marshalPlugin)
+		gen := MustContentOf(resp, "out/versions/v3/codec_gen_test.go")
+		Expect(gen).To(ContainSubstring(`xtypes "github.com/synnaxlabs/x/types"`))
+		Expect(gen).To(ContainSubstring(
+			`Expect(xtypes.Name[v3.Entry]()).To(Equal("Entry"))`,
+		))
+	})
+
 	It("Should not import types when no type is a @go entry", func() {
 		source := `
 			@go output "out/versions/v3"

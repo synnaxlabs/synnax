@@ -27,7 +27,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/types"
+	xtypes "github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -55,7 +55,7 @@ var _ = Describe("Codec", func() {
 			Entry("module variant", v4.Arc{Variant: v4.ModuleArc{Base: fullyPopulatedBase}}),
 		)
 		It("should keep the stored name", func() {
-			Expect(types.Name[v4.Arc]()).To(Equal("Arc"))
+			Expect(xtypes.Name[v4.Arc]()).To(Equal("Arc"))
 		})
 	})
 	Describe("Base", func() {
