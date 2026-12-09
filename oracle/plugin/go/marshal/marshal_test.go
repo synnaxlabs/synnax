@@ -1368,6 +1368,110 @@ var _ = Describe("Receiver Names", func() {
 			).
 			ToNotContain("func (dec *DataEntryCount)")
 	})
+
+	It("Should not name a receiver after the uuid package", func() {
+		source := `
+			@go output "core/pkg/test"
+			@go marshal
+			@pb
+			UserUnitIndexDescriptor struct { ids uuid[] }
+		`
+		resp := MustGenerate(
+			source, "test", NewMockFileLoader(), marshal.New(unversionedOptions()),
+		)
+		ExpectContent(resp, "codec.gen.go").
+			ToContain("func (uuidv UserUnitIndexDescriptor) EncodeOrc").
+			ToContain("make([]uuid.UUID")
+	})
+
+	It("Should not name a union receiver after the errors package", func() {
+		source := `
+			@go output "core/pkg/test"
+			@pb
+			Circle struct {
+				radius float64
+				@go marshal
+			}
+			EventRouteRuleOutputRuleSet union on variant {
+				circle Circle
+				@go marshal
+			}
+		`
+		resp := MustGenerate(
+			source, "test", NewMockFileLoader(), marshal.New(unversionedOptions()),
+		)
+		ExpectContent(resp, "codec.gen.go").
+			ToContain("func (errorsv EventRouteRuleOutputRuleSet) EncodeOrc").
+			ToContain("errors.Newf(")
+	})
+
+	Describe("Imported packages", func() {
+		var loader *MockFileLoader
+		BeforeEach(func() {
+			loader = NewMockFileLoader()
+			loader.Add("schemas/ir", `
+				@go output "arc/go/ir"
+				@go marshal
+				Node struct { name string }
+			`)
+		})
+
+		It("Should not name a struct receiver after an imported package", func() {
+			source := `
+				import "schemas/ir"
+
+				@go output "core/pkg/test"
+				@go marshal
+				@pb
+				InputRef struct { nodes ir.Node[] }
+			`
+			resp := MustGenerate(
+				source, "test", loader, marshal.New(unversionedOptions()),
+			)
+			ExpectContent(resp, "core/pkg/test/codec.gen.go").
+				ToContain("func (irv InputRef) EncodeOrc").
+				ToContain("make([]ir.Node, ")
+		})
+
+		It("Should not name a generic receiver after an imported package", func() {
+			source := `
+				import "schemas/ir"
+
+				@go output "core/pkg/test"
+				@go marshal
+				@pb
+				InputRef struct<T?> {
+					value T?
+					nodes ir.Node[]
+				}
+			`
+			resp := MustGenerate(
+				source, "test", loader, marshal.New(unversionedOptions()),
+			)
+			ExpectContent(resp, "core/pkg/test/codec.gen.go").
+				ToContain("func (irv InputRef[T]) EncodeOrc").
+				ToContain("make([]ir.Node, ")
+		})
+
+		It("Should not name a union receiver after an imported package", func() {
+			source := `
+				import "schemas/ir"
+
+				@go output "core/pkg/test"
+				@go marshal
+				@pb
+				InputRoute union on variant {
+					graph { nodes ir.Node[] }
+				}
+			`
+			resp := MustGenerate(
+				source, "test", loader, marshal.New(unversionedOptions()),
+			)
+			ExpectContent(resp, "core/pkg/test/codec.gen.go").
+				ToContain("func (irv InputRoute) EncodeOrc").
+				ToContain("make([]ir.Node, ")
+		})
+	})
 })
 
 var _ = Describe("Union Codecs", func() {
