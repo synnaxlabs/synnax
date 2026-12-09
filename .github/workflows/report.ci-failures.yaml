@@ -15,6 +15,8 @@
 # of each run, are where an agent takes the work.
 
 name: Report - CI failures
+# The next sweep starts where the last successful Sweep started, not a Dry run.
+run-name: ${{ inputs.dry-run && 'Dry run' || 'Sweep' }}
 
 on:
   schedule:
@@ -24,7 +26,7 @@ on:
       dry-run:
         description: Sort and report without a rerun, an issue, or a Slack post
         type: boolean
-        default: false
+        default: true
 
 permissions: {}
 
@@ -66,6 +68,7 @@ jobs:
             --description "A test that failed in CI for no cause in its own change"
 
       - name: Sort the failed jobs
+        id: sort
         env:
           DRY_RUN: ${{ inputs.dry-run == true }}
         run: |
@@ -75,13 +78,17 @@ jobs:
 
       - name: Write the summary
         if: ${{ !cancelled() }}
+        continue-on-error: true
         run: |
           if [ -f "$RUNNER_TEMP/triage/summary.md" ]; then
             cat "$RUNNER_TEMP/triage/summary.md" >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # The sort is done, so a failure from here on must not fail the run: the next
+      # sweep would then read the same runs again.
       - name: Keep the issues for agents
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: flake-issues
@@ -90,7 +97,8 @@ jobs:
           retention-days: 7
 
       - name: Post the digest to Slack
-        if: ${{ !cancelled() && !inputs.dry-run }}
+        if: steps.sort.outcome == 'success' && !inputs.dry-run
+        continue-on-error: true
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
         run: |

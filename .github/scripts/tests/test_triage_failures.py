@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from failure_log import FailedTest
 from triage_failures import (
     MAX_TESTS,
     Result,
@@ -123,7 +124,7 @@ def api(
 
 
 def run_sweep(fake: Api, dry_run: bool = False) -> tuple[Sweep, Result]:
-    sweeper = Sweep(fake, REPO, FLAKES, dry_run)
+    sweeper = Sweep(api=fake, write=fake, repo=REPO, flakes=FLAKES, dry_run=dry_run)
     return sweeper, sweep(sweeper, SINCE, UNTIL)
 
 
@@ -132,7 +133,7 @@ class TestWindow:
         fake = Api(
             {
                 r"runs/42$": "2026-12-09T15:30:00Z",
-                r"report\.ci-failures\.yaml/runs": "2026-12-09T15:00:00Z\n",
+                r"report\.ci-failures\.yaml/runs\?status": "2026-12-09T15:00:00Z",
             }
         )
         assert window(fake, REPO, 42) == (SINCE, UNTIL)
@@ -209,7 +210,9 @@ class TestSweep:
             **{r"git/ref/heads/": MISSING},
         )
         _, result = run_sweep(fake)
-        assert result.reruns == {1: "not rerun: the merge group is gone"}
+        assert result.reruns == {
+            1: "not rerun: the group left the queue; requeue #10735 if it left"
+        }
         assert fake.posted("rerun") == []
         text = digest(result, SINCE, URL)
         assert text is not None
@@ -236,11 +239,11 @@ class TestSweep:
         assert result.reruns == {1: "not rerun: a newer run exists"}
 
     def test_should_skip_a_job_that_failed_on_its_own_pull_request(self) -> None:
-        name = "Integration / Test (ubuntu) / console-2"
+        name = "console / Test (ubuntu-latest, 2/5)"
         fake = api(
             [run()],
             [job(5, name)],
-            fixture("integration"),
+            fixture("vitest"),
             **{
                 r"pulls/10735$": "abc\n",
                 r"ci\.yaml/runs\?head_sha=abc": "2\n",
@@ -251,6 +254,62 @@ class TestSweep:
         assert [(f.category, f.note) for f in result.failures] == [
             ("own", "also failed on #10735")
         ]
+        assert fake.posted("issues") == []
+        assert digest(result, SINCE, URL) is None
+
+    def test_should_call_a_queue_only_job_of_one_pull_request_its_own(self) -> None:
+        fake = api(
+            [run()],
+            [job(5, "Integration / Test (ubuntu) / console-2")],
+            fixture("integration"),
+            **{
+                r"pulls/10735$": "abc\n",
+                r"ci\.yaml/runs\?head_sha=abc": "2\n",
+                r"runs/2/jobs": lines(job(8, "console / Test", "success")),
+            },
+        )
+        _, result = run_sweep(fake)
+        assert [(f.category, f.note) for f in result.failures] == [
+            (
+                "own",
+                "only the groups of #10735 failed; its own CI does not run this job",
+            )
+        ]
+        assert fake.posted("issues") == []
+
+    def test_should_count_a_merge_group_job_that_timed_out(self) -> None:
+        jobs = [
+            {**job(5, "core / Test", "cancelled"), "completed_at": "15:05"},
+            {**job(6, "console / Test", "cancelled"), "completed_at": "15:01"},
+        ]
+        timeout = "The job has exceeded the maximum execution time of 30m0s"
+        fake = api([run()], jobs, "", **{r"annotations$": timeout, r"git/ref/": "{}"})
+        _, result = run_sweep(fake)
+        assert [(f.job["id"], f.category) for f in result.failures] == [(6, "infra")]
+        assert result.reruns == {1: "rerun"}
+
+    def test_should_drop_a_merge_group_job_that_fail_fast_cancelled(self) -> None:
+        jobs = [{**job(5, "core / Test", "cancelled"), "completed_at": "15:05"}]
+        fake = api([run()], jobs, "##[error]The operation was canceled.")
+        _, result = run_sweep(fake)
+        assert result.failures == []
+
+    def test_should_not_repeat_a_job_that_its_issue_already_links(self) -> None:
+        key = "integration task/ni_counter_read_forms"
+        issue = {"number": 12, "body": f"<!-- flake-key: {key} -->\nOld."}
+        fake = api(
+            [run()],
+            [job(5, "Integration / Test (ubuntu) / driver")],
+            fixture("integration"),
+            **{
+                r"issues\?labels=flake": lines(issue),
+                r"pulls/10735$": "abc\n",
+                r"ci\.yaml/runs\?head_sha=abc": "\n",
+                r"issues/12/comments": f"Failed again. {URL}/actions/runs/1/job/5\n",
+            },
+        )
+        _, result = run_sweep(fake)
+        assert [f.seen for f in result.failures] == [True]
         assert fake.posted("issues") == []
         assert digest(result, SINCE, URL) is None
 
@@ -314,7 +373,7 @@ class TestSweep:
                 r"issues\?labels=flake": lines(issue),
                 r"pulls/10735$": "abc\n",
                 r"ci\.yaml/runs\?head_sha=abc": "\n",
-                r"issues/12/comments$": "{}",
+                r"issues/12/comments": "",
             },
         )
         _, result = run_sweep(fake)
@@ -382,21 +441,27 @@ class TestSweep:
         fake = api([run(1), run(3)], [job(5, "core / Test")], fixture("disk_full"))
         fake.routes = {r"runs/3/jobs": MISSING, r"git/ref": "{}", **fake.routes}
         _, result = run_sweep(fake)
-        assert result.errors == [3]
+        assert [r["id"] for r in result.errors] == [3]
         assert result.reruns == {1: "rerun"}
+        text = digest(result, SINCE, URL)
+        assert text is not None
+        assert (
+            f"*Not read*: GitHub failed requests for runs <{URL}/actions/runs/3|3>."
+            in text
+        )
 
 
 class TestDigest:
     def test_should_put_the_runs_of_one_test_on_one_line(self) -> None:
         fake = api(
-            [run(1), run(3)],
+            [run(1), run(3, head_branch="gh-readonly-queue/main/pr-10736-f00")],
             [job(5, "Integration / Test (ubuntu) / console-2")],
             fixture("integration"),
             **{
                 r"runs/3/jobs": lines(
                     job(6, "Integration / Test (ubuntu) / console-2")
                 ),
-                r"pulls/10735$": "abc\n",
+                r"pulls/1073[56]$": "abc\n",
                 r"ci\.yaml/runs\?head_sha=abc": "\n",
                 r"^repos/synnaxlabs/synnax/issues$": "77\n",
                 r"issues/77/comments$": "{}",
@@ -410,6 +475,45 @@ class TestDigest:
             f"<{URL}/actions/runs/1/job/5|Integration / Test (ubuntu) / console-2>, "
             f"<{URL}/actions/runs/1/job/6|2>, <{URL}/issues/77|#77>"
         )
+
+    def test_should_give_unrelated_job_failures_their_own_lines(self) -> None:
+        nightly = run(event="schedule", conclusion="failure", head_branch="main")
+        jobs = [job(5, "Integration / build (windows)"), job(6, "lint / Go")]
+        fake = api(
+            [],
+            jobs,
+            "main.go:3:1: syntax error",
+            **{r"workflows/nightly\.yaml/runs\?event=schedule": lines(nightly)},
+        )
+        _, result = run_sweep(fake)
+        text = digest(result, SINCE, URL)
+        assert text is not None
+        assert text.count("• `no test failed`") == 2
+
+
+class TestFixPr:
+    def test_should_not_match_a_longer_name(self) -> None:
+        fake = api(
+            [],
+            [],
+            "",
+            **{
+                r"^search/issues": lines({"number": 1, "title": "Fix stream_read_test"})
+            },
+        )
+        sweeper, _ = run_sweep(fake)
+        test = FailedTest(file="core/read_test.go", name="x")
+        assert sweeper.fix_pr(test) is None
+
+    def test_should_not_match_a_generic_name(self) -> None:
+        fake = api(
+            [],
+            [],
+            "",
+            **{r"^search/issues": lines({"number": 1, "title": "Fix flaky index"})},
+        )
+        sweeper, _ = run_sweep(fake)
+        assert sweeper.fix_pr(FailedTest(file="src/index.spec.ts", name="x")) is None
 
 
 class TestSummary:
