@@ -228,10 +228,15 @@ class TestSummarize:
         ]
 
 
+def _rollup(pr: dict[str, Any]) -> dict[str, Any]:
+    conn: dict[str, Any] = pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"][
+        "contexts"
+    ]
+    return conn
+
+
 def _contexts(pr: dict[str, Any]) -> list[dict[str, Any]]:
-    nodes: list[dict[str, Any]] = pr["commits"]["nodes"][0]["commit"][
-        "statusCheckRollup"
-    ]["contexts"]["nodes"]
+    nodes: list[dict[str, Any]] = _rollup(pr)["nodes"]
     return nodes
 
 
@@ -272,12 +277,58 @@ class TestBoard:
         [s] = pr_board.board([10746], query=limited, cache=cache)
         assert s["stale"] is True
 
-    def test_a_transient_failure_with_no_cache_raises(self, tmp_path: Path) -> None:
+    def test_a_transient_failure_with_no_cache_gives_an_error_row(
+        self, tmp_path: Path
+    ) -> None:
         def limited(_: str) -> dict[str, Any]:
             raise Transient("API rate limit exceeded")
 
-        with pytest.raises(Transient):
-            pr_board.board([10746], query=limited, cache=Cache(tmp_path))
+        [s] = pr_board.board([10746], query=limited, cache=Cache(tmp_path))
+        assert s == {
+            "number": 10746,
+            "url": "https://github.com/synnaxlabs/synnax/pull/10746",
+            "error": "could not read: API rate limit exceeded",
+        }
+
+    def test_more_prs_than_one_batch_keep_every_row(self, tmp_path: Path) -> None:
+        template = recorded()[0]["repository"]["p10758"]
+        _rollup(template)["pageInfo"]["hasNextPage"] = False
+        template["mergeable"] = "MERGEABLE"
+        numbers = list(range(1, 2 * pr_board.BATCH + 4))
+        failing = pr_board.BATCH + 1  # in the second batch
+        absent = 2 * pr_board.BATCH + 2
+        clock = Clock()
+        cache = Cache(tmp_path, clock=clock)
+        url = f"https://github.com/synnaxlabs/synnax/pull/{failing + 1}"
+        cache.put({**pr_board.summarize(template), "number": failing + 1, "url": url})
+        clock.now += pr_board.MAX_AGE + 1
+
+        def query(q: str) -> dict[str, Any]:
+            asked = [int(a[1:]) for a in ALIAS.findall(q)]
+            if failing in asked:
+                raise Transient("HTTP 502")
+            repo = {
+                f"p{n}": None
+                if n == absent
+                else {
+                    **copy.deepcopy(template),
+                    "number": n,
+                    "url": f"{pr_board.URL}{n}",
+                }
+                for n in asked
+            }
+            return {"repository": repo}
+
+        rows = pr_board.board(numbers, query=query, cache=cache)
+        assert [s["number"] for s in rows] == numbers
+        assert rows[failing - 1]["error"] == "could not read: HTTP 502"
+        assert rows[failing]["stale"] is True
+        assert rows[absent - 1]["error"] == "no such pull request"
+        assert all("error" not in s for s in rows[: pr_board.BATCH])
+        assert all("error" not in s for s in rows[2 * pr_board.BATCH :][:1])
+        text = pr_board.render_text(rows)
+        assert f"#{failing}: could not read: HTTP 502" in text
+        assert all(f"pull/{n} " in text for n in numbers)
 
     def test_a_cache_entry_of_another_version_is_ignored(self, tmp_path: Path) -> None:
         cache = Cache(tmp_path)
@@ -401,6 +452,32 @@ class TestGhQuery:
         }
         gh.serve("api graphql", body)
         assert pr_board.gh_query("{}") == {"repository": {"p1": None}}
+
+    def test_a_body_that_names_a_rate_limit_is_data(self, gh: FakeGH) -> None:
+        body = {"data": {"repository": {"p1": {"body": "On a rate limit, retry."}}}}
+        gh.serve("api graphql", body)
+        data = pr_board.gh_query("{}")
+        assert data["repository"]["p1"]["body"] == "On a rate limit, retry."
+
+    def test_a_hint_on_stderr_of_a_passed_call_is_ignored(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        bin_dir = tmp_path / "hint"
+        bin_dir.mkdir()
+        gh = bin_dir / "gh"
+        gh.write_text(
+            "#!/bin/sh\n"
+            "echo 'hint: rate limit? use gh event listen; HTTP 502 too' >&2\n"
+            'echo \'{"data": {"ok": true}}\'\n'
+        )
+        gh.chmod(0o755)
+        monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+        assert pr_board.gh_query("{}") == {"ok": True}
+
+    def test_a_graphql_rate_limit_is_transient(self, gh: FakeGH) -> None:
+        gh.serve("api graphql", {"data": None, "errors": [{"type": "RATE_LIMITED"}]})
+        with pytest.raises(Transient):
+            pr_board.gh_query("{}")
 
     def test_any_other_error_raises(self, gh: FakeGH) -> None:
         gh.serve("api graphql", {"data": None, "errors": [{"type": "FORBIDDEN"}]})

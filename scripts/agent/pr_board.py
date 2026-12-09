@@ -83,11 +83,18 @@ def gh_query(query: str) -> dict[str, Any]:
         text=True,
         timeout=120,
     )
-    if TRANSIENT.search(proc.stderr + proc.stdout):
-        raise Transient(proc.stderr.strip() or proc.stdout.strip())
-    body: dict[str, Any] = json.loads(proc.stdout or "{}")
+    # stdout holds PR bodies and stderr can hold hints, so only a failed call's
+    # stderr and GraphQL error types decide.
+    if proc.returncode != 0 and TRANSIENT.search(proc.stderr):
+        raise Transient(proc.stderr.strip())
+    try:
+        body: dict[str, Any] = json.loads(proc.stdout or "{}")
+    except ValueError:
+        body = {}
     # A number that names no pull request is a NOT_FOUND error next to the data.
     errors = [e for e in body.get("errors", []) if e.get("type") != "NOT_FOUND"]
+    if any(e.get("type") == "RATE_LIMITED" for e in errors):
+        raise Transient(f"GraphQL rate limit: {errors}")
     if (proc.returncode != 0 and not body.get("data")) or errors:
         raise RuntimeError(f"gh api graphql failed: {errors or proc.stderr.strip()}")
     data: dict[str, Any] = body["data"]
@@ -521,24 +528,36 @@ def board(
     max_age: float = MAX_AGE,
     sleep: Callable[[float], None] = time.sleep,
 ) -> list[dict[str, Any]]:
-    """Returns the summary of each pull request, from the cache when it is newer than
-    max_age seconds. When GitHub keeps failing, it serves any cached summary and
-    marks it stale."""
+    """Returns one row per pull request, in number order, and never drops one. A
+    row comes from the cache when it is newer than max_age seconds. When a batch
+    fails, each of its pull requests gets its cached summary marked stale, or an
+    error row: {"number", "url", "error"}."""
     wanted = sorted(set(numbers))
     out = {n: s for n in wanted if (s := cache.get(n, max_age)) is not None}
     missing = [n for n in wanted if n not in out]
-    if missing:
+    for i in range(0, len(missing), BATCH):
+        chunk = missing[i : i + BATCH]
         try:
-            for n, pr in fetch(missing, query, sleep=sleep).items():
-                out[n] = summarize(pr)
-                cache.put(out[n])
-        except Transient:
-            for n in missing:
+            raw = fetch(chunk, query, sleep=sleep)
+        except (Transient, RuntimeError, subprocess.SubprocessError) as e:
+            for n in chunk:
                 if (s := cache.get(n, float("inf"))) is not None:
                     out[n] = {**s, "stale": True}
-            if not out:
-                raise
-    return [out[n] for n in wanted if n in out]
+                else:
+                    out[n] = error_row(n, f"could not read: {e}")
+            continue
+        for n in chunk:
+            if n in raw:
+                out[n] = summarize(raw[n])
+                cache.put(out[n])
+            else:
+                out[n] = error_row(n, "no such pull request")
+    return [out[n] for n in wanted]
+
+
+def error_row(n: int, error: str) -> dict[str, Any]:
+    """The row of a pull request the board could not read."""
+    return {"number": n, "url": f"{URL}{n}", "error": " ".join(error.split())[:200]}
 
 
 def _state(s: dict[str, Any]) -> str:
@@ -584,10 +603,7 @@ def _waits(s: dict[str, Any]) -> str:
 
 def render_text(summaries: list[dict[str, Any]], width: int = WIDTH) -> str:
     """A board of one line per pull request that fits width columns."""
-    rows = [
-        (s["url"], _state(s), _ci(s), _review(s), str(s["threads"]), _waits(s))
-        for s in summaries
-    ]
+    rows = [_cells(s, s["url"]) for s in summaries]
     head = ("PR", "State", "CI", "Sedosaur", "Thr", "Waits on")
     widths = [max(len(r[i]) for r in [head, *rows]) for i in range(5)]
     lines = []
@@ -598,6 +614,15 @@ def render_text(summaries: list[dict[str, Any]], width: int = WIDTH) -> str:
     return "\n".join(lines) + "\n" + todo(summaries)
 
 
+def _cells(s: dict[str, Any], link: str) -> tuple[str, ...]:
+    if "error" in s:
+        return (link, "error", "-", "-", "-", s["error"])
+    waits = _waits(s)
+    if s.get("stale"):
+        waits = "stale: " + waits
+    return (link, _state(s), _ci(s), _review(s), str(s["threads"]), waits)
+
+
 def render_markdown(summaries: list[dict[str, Any]]) -> str:
     """A Markdown table with short link text, so it renders within 100 columns."""
     lines = [
@@ -605,28 +630,25 @@ def render_markdown(summaries: list[dict[str, Any]]) -> str:
         "| --- | --- | --- | --- | --- | --- |",
     ]
     for s in summaries:
-        cells = [
-            f"[#{s['number']}]({s['url']})",
-            _state(s),
-            _ci(s),
-            _review(s),
-            str(s["threads"]),
-            _waits(s) or "-",
-        ]
+        cells = list(_cells(s, f"[#{s['number']}]({s['url']})"))
+        cells[5] = cells[5] or "-"
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n\n" + todo(summaries)
 
 
 def todo(summaries: list[dict[str, Any]]) -> str:
     """The actions the board asks for: reviews for the user, fixes for the agent."""
+    errors = [s for s in summaries if "error" in s]
+    read = [s for s in summaries if "error" not in s]
     user = [
         f"- Review #{s['number']}"
-        for s in summaries
+        for s in read
         if s["ready"] and s["tier"] == "review/human" and not s["queued"]
     ]
-    agent = [
+    agent = [f"- #{s['number']}: {s['error']}" for s in errors]
+    agent += [
         f"- #{s['number']}: {', '.join(s['blockers'])}"
-        for s in summaries
+        for s in read
         if s["blockers"] and not set(s["blockers"]) <= _WAITING
     ]
     out = ["For you:", *(user or ["- Nothing"]), "For the agent:"]
