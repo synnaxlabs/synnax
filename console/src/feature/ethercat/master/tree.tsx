@@ -22,6 +22,7 @@ import { Tree } from "@/platform/tree";
 
 const useDeleteMaster = Tree.createUseDelete({
   type: "EtherCAT master",
+  icon: "Logo.EtherCAT",
   description: "Deleting a master also deletes the slaves on its bus.",
   useUpdate: useDelete,
   convertKey: String,
