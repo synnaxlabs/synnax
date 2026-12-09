@@ -13,6 +13,7 @@ from typing import ClassVar
 from playwright.sync_api import Locator
 
 from console.layout import LayoutClient
+from console.task.channels.labels import label as console_label
 
 
 def _is_numeric_string(value: str | bool) -> bool:
@@ -125,6 +126,32 @@ class FormMixin:
                 f"Channel {self.name} Form value '{key}' - Expected: {expected_value} "
                 f"- Actual: {actual_value}"
             )
+
+    def _configure_dropdown(
+        self,
+        label: str,
+        value: str | None,
+        *,
+        track: bool = True,
+    ) -> None:
+        """Configure a dropdown field.
+
+        :param label: The UI label for the dropdown
+        :param value: The value to select, or None to read current value
+        :param track: Whether to track the value in form_values
+        """
+        if value is not None:
+            value = console_label(value)
+            # A single-option dropdown (e.g. sound pressure units) already shows its
+            # only value, and opening it renders no selectable list, so selecting the
+            # value it already holds would hang. Skip when it already matches.
+            if self.layout.get_dropdown_value(label) != value:
+                self.layout.click_btn(label)
+                self.layout.select_from_dropdown(value, exact=True)
+            if track:
+                self.form_values[label] = value
+        elif track:
+            self.form_values[label] = self.layout.get_dropdown_value(label)
 
     def _configure_input(
         self,

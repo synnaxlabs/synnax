@@ -287,6 +287,7 @@ var _ = Describe("Storage stream check", func() {
 	faulty := func(
 		ctx context.Context,
 		n int,
+		opts ...cesium.Option,
 	) (testutil.Node, channel.Keys, func(channel.Key), *observer.ObservedLogs) {
 		GinkgoHelper()
 		core, logs := observer.New(zapcore.ErrorLevel)
@@ -303,8 +304,10 @@ var _ = Describe("Storage stream check", func() {
 			TS: DeferClose(MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(readFaultFS{FS: xfs.NewMem(), failing: failing}),
-				cesium.WithInstrumentation(ins),
+				append([]cesium.Option{
+					cesium.WithFS(readFaultFS{FS: xfs.NewMem(), failing: failing}),
+					cesium.WithInstrumentation(ins),
+				}, opts...)...,
 			))),
 		}
 		StartRun(store.Run)
@@ -349,6 +352,27 @@ var _ = Describe("Storage stream check", func() {
 		)))
 		Expect(fields).To(HaveKey("time_range"))
 	}
+
+	DescribeTable(
+		"Should keep the error of a failed chunk end lookup for Error and Close",
+		func(ctx SpecContext, seek, read iterator.Command) {
+			dist, keys, fail, _ := faulty(ctx, 1, cesium.WithChunkSize(4))
+			stream := flow(ctx, dist, keys)
+			_, ack := stream.exec(iterator.Request{Command: seek})
+			Expect(ack.Ack).To(BeTrue())
+			fail(keys[0])
+			_, ack = stream.exec(
+				iterator.Request{Command: read, Span: 20 * telem.Second},
+			)
+			Expect(ack.Ack).To(BeFalse())
+			Expect(ack.Error).To(MatchError(ErrFault))
+			_, ack = stream.exec(iterator.Request{Command: iterator.CommandError})
+			Expect(ack.Error).To(MatchError(ErrFault))
+			Expect(stream.close()).To(MatchError(ErrFault))
+		},
+		Entry("next", iterator.CommandSeekFirst, iterator.CommandNext),
+		Entry("prev", iterator.CommandSeekLast, iterator.CommandPrev),
+	)
 
 	DescribeTable("Should read the other channels when the read of one channel fails",
 		func(ctx SpecContext, span telem.TimeSpan) {

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -320,20 +321,18 @@ void BM_TickSequentialCascade(benchmark::State &state) {
 BENCHMARK(BM_TickSequentialCascade)->Arg(4)->Arg(16)->Arg(64);
 
 void BM_Construction(benchmark::State &state) {
+    std::optional<Scheduler> sched;
+    Program p;
     for (auto _: state) {
         state.PauseTiming();
-        auto p = build_fanout_chain(state.range(0));
+        sched.reset();
+        p = build_fanout_chain(state.range(0));
         state.ResumeTiming();
-        Scheduler sched(std::move(p.ir), p.nodes);
-        benchmark::DoNotOptimize(sched);
+        sched.emplace(std::move(p.ir), p.nodes);
+        benchmark::DoNotOptimize(*sched);
     }
 }
 BENCHMARK(BM_Construction)->Arg(1000)->Arg(10000);
-
-void BM_MarkChangedTruthy(benchmark::State &state) {
-    run_tick_bench(state, build_fanout_chain(65));
-}
-BENCHMARK(BM_MarkChangedTruthy);
 
 void BM_TickSettlePasses(benchmark::State &state) {
     run_tick_bench(state, build_settle_chain(state.range(0)));

@@ -269,12 +269,15 @@ func (c CoreConfig) resolveSecretsKey() (secret.EncryptionKey, error) {
 		return c.secretsKey, nil
 	}
 	if c.secretsKeyFile != "" {
-		return secret.LoadEncryptionKey(c.secretsKeyFile)
+		return secret.LoadEncryptionKey(c.Instrumentation, c.secretsKeyFile)
 	}
 	if *c.memBacked {
 		return secret.NewEncryptionKey(), nil
 	}
-	return secret.LoadEncryptionKey(filepath.Join(c.dataPath, secretsKeyFilename))
+	return secret.LoadEncryptionKey(
+		c.Instrumentation,
+		filepath.Join(c.dataPath, secretsKeyFilename),
+	)
 }
 
 // stopTimeout bounds the whole stop of the layer lifetimes at shutdown: the wait for

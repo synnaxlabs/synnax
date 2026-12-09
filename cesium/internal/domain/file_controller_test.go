@@ -22,7 +22,6 @@ import (
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium/internal/domain"
-	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -1032,12 +1031,7 @@ var _ = Describe("File Controller", Ordered, func() {
 		}
 		write := func(ctx SpecContext, db *domain.DB, start telem.TimeStamp) {
 			GinkgoHelper()
-			Expect(testutil.WriteDomain(
-				ctx,
-				db,
-				start.SpanRange(telem.Second),
-				[]byte{1, 2, 3, 4},
-			)).To(Succeed())
+			writeDomain(ctx, db, start.SpanRange(telem.Second), []byte{1, 2, 3, 4})
 		}
 		DescribeTable(
 			"Should write to a new file key when a crash tore the first counter write",
