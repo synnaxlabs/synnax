@@ -233,11 +233,12 @@ TEST_F(CANConfigure, OpensReadSocketWithFilterOfEachMessage) {
     );
 }
 
-/// @brief it should open the bus with the interface, bitrate, CAN FD, and listen-only
-/// settings of the legacy device.
+/// @brief it should open the bus with the backend, interface, bitrate, CAN FD, and
+/// listen-only settings of the legacy device.
 TEST_F(CANConfigure, OpensBusWithSettingsOfLegacyDevice) {
     this->set(
         synnax::can::Properties{
+            .backend = "kvaser",
             .port = "can1",
             .bitrate = 250000,
             .fd = synnax::can::FD{.data_bitrate = 4000000},
@@ -258,6 +259,7 @@ TEST_F(CANConfigure, OpensBusWithSettingsOfLegacyDevice) {
     const auto &b = buses.back();
     ASSERT_EQ(b.name, this->dev.name);
     ASSERT_EQ(b.rack, this->dev.rack);
+    ASSERT_EQ(b.backend, "kvaser");
     ASSERT_EQ(b.interface, "can1");
     ASSERT_EQ(b.bitrate, 250000);
     ASSERT_EQ(b.fd.value_or(synnax::can::bus::FD{}).data_bitrate, 4000000);
