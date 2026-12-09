@@ -10,6 +10,7 @@
 package channel_test
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json/v2"
 	"fmt"
@@ -23,6 +24,7 @@ import (
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -94,6 +96,55 @@ var _ = Describe("Service", func() {
 		)
 	}
 	Describe("Create", func() {
+		Describe("With an idempotency key", func() {
+			var (
+				u   user.User
+				key string
+			)
+			BeforeEach(func(ctx SpecContext) {
+				u = MustSucceed(rbactestutil.CreateUser(
+					ctx,
+					db,
+					rbacSvc,
+					userSvc,
+					user.User{Name: "keyed-" + uuid.New().String()},
+				))
+				grantOn(
+					ctx,
+					u.ResourceID(),
+					[]access.Action{access.ActionCreate, access.ActionRetrieve},
+					resource.ID{Type: resource.TypeChannel},
+				)
+				key = uuid.New().String()
+			})
+			send := func(
+				ctx context.Context,
+				name string,
+			) (apichannel.CreateResponse, error) {
+				return createChannels(
+					KeyedCtx(AuthedCtx(ctx, u), key),
+					apichannel.CreateRequest{Channels: []apichannel.Channel{{
+						Name:     name,
+						DataType: telem.Float32T,
+						Virtual:  true,
+					}}},
+				)
+			}
+
+			It("Should return the same channel for a retry", func(ctx SpecContext) {
+				name := UniqueChannelName()
+				first := MustSucceed(send(ctx, name))
+				second := MustSucceed(send(ctx, name))
+				Expect(second.Channels).To(Equal(first.Channels))
+			})
+
+			It("Should return a mismatch for another request", func(ctx SpecContext) {
+				MustSucceed(send(ctx, UniqueChannelName()))
+				Expect(send(ctx, UniqueChannelName())).Error().
+					To(MatchError(idempotency.ErrMismatch))
+			})
+		})
+
 		var (
 			u              user.User
 			public, secret channel.Channel

@@ -949,7 +949,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.UserDispatch.BindHandler(bind.Write(l.binder, l.User.Dispatch))
 
 	// CHANNEL
-	t.ChannelCreate.BindHandler(bind.Write(l.binder, l.Channel.Create))
+	bind.Create(l.binder, t.ChannelCreate, l.Channel.Create, l.Channel.Replay())
 	t.ChannelRetrieve.BindHandler(bind.Read(l.binder, l.Channel.Retrieve))
 	t.ConnectivityCheck.BindHandler(l.Connectivity.Check)
 	t.ChannelDelete.BindHandler(bind.Write(l.binder, l.Channel.Delete))
@@ -1239,7 +1239,7 @@ func (l *Layer) BindTo(t Transport) {
 	)
 
 	// ARC
-	t.ArcCreate.BindHandler(bind.Write(l.binder, l.Arc.Create))
+	bind.Create(l.binder, t.ArcCreate, l.Arc.Create, l.Arc.Replay())
 	t.ArcDelete.BindHandler(
 		bind.WritePrepared(l.binder, l.Arc.PrepareDelete, l.Arc.Delete),
 	)

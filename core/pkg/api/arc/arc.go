@@ -160,6 +160,40 @@ type (
 	}
 )
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Arcs, func(a Arc, _ int) resource.ID { return a.ResourceID() })
+}
+
+// Replay reads back the Arcs of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, arc.Key] {
+	return bind.Replay[CreateResponse, arc.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []arc.Key {
+			return lo.Map(res.Arcs, func(a Arc, _ int) arc.Key { return a.GorpKey() })
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[arc.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(arc.MatchKeys(rec.Keys...)).
+				Entries(&res.Arcs).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			for i := range res.Arcs {
+				res.Arcs[i] = materialize(res.Arcs[i])
+			}
+			return res, nil
+		},
+	}
+}
+
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,

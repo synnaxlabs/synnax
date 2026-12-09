@@ -255,6 +255,9 @@ func (s *Service) openTable(ctx context.Context) (*gorp.Table[Key, Channel], err
 	})
 }
 
+// Idempotency returns the idempotency index of channels.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
 // NewRetrieve opens a retrieve query for channels.
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{

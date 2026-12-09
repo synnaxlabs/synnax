@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	apiarc "github.com/synnaxlabs/synnax/pkg/api/arc"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -944,6 +945,53 @@ var _ = Describe("Service", func() {
 			)
 			grantUpdateOn(ctx, author.ResourceID(), directory.ResourceID(root))
 		}
+
+		Describe("With an idempotency key", func() {
+			var (
+				arcKey uuid.UUID
+				key    string
+			)
+			BeforeEach(func(ctx SpecContext) {
+				grantCreate(ctx)
+				grantOn(
+					ctx,
+					author.ResourceID(),
+					access.ActionRetrieve,
+					resource.ID{Type: resource.TypeArc},
+				)
+				arcKey = uuid.New()
+				key = uuid.New().String()
+			})
+			send := func(ctx context.Context, name string) (apiarc.CreateResponse, error) {
+				a := apiarc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+					Key:  arcKey,
+					Name: name,
+					Source: arc.Source{Variant: arc.TextSource{
+						Text: text.Text{Doc: text.Create("a -> b"), Raw: "a -> c"},
+					}},
+				}}}
+				return create(
+					KeyedCtx(AuthedCtx(ctx, author), key),
+					apiarc.CreateRequest{Arcs: []apiarc.Arc{a}},
+				)
+			}
+
+			It("Should return the same materialized Arc for a retry", func(
+				ctx SpecContext,
+			) {
+				MustSucceed(send(ctx, key))
+				second := MustSucceed(send(ctx, key))
+				Expect(second.Arcs).To(HaveLen(1))
+				Expect(second.Arcs[0].GorpKey()).To(Equal(arcKey))
+				Expect(textOf(second.Arcs[0].Base()).Raw).To(Equal("a -> b"))
+			})
+
+			It("Should return a mismatch for another request", func(ctx SpecContext) {
+				MustSucceed(send(ctx, key))
+				Expect(send(ctx, "other")).Error().
+					To(MatchError(idempotency.ErrMismatch))
+			})
+		})
 
 		It(
 			"Should materialize the stored document, not echo a client-supplied Raw",
