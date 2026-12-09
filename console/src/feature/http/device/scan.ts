@@ -13,8 +13,6 @@ import * as z from "zod";
 
 export const SCAN_TYPE = "http_scan";
 
-export const TEST_CONNECTION_COMMAND_TYPE = "test_connection";
-
 /** Sends the request of a read endpoint once. Its reply holds the response's shape. */
 export const SAMPLE_COMMAND_TYPE = "sample";
 

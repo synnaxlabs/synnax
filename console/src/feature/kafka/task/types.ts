@@ -14,7 +14,17 @@ import { Task } from "@/platform/task";
 
 export const PREFIX = "kafka";
 
-const topicZ = z.string().min(1, "Topic is required");
+// The topic pattern of a read that the Core stores on a cluster.
+const READ_TOPIC =
+  /^([a-zA-Z0-9_-][a-zA-Z0-9._-]{0,248}|[.][a-zA-Z0-9_-][a-zA-Z0-9._-]{0,247}|[.][.][a-zA-Z0-9._-]{1,247})$/;
+
+const readTopicZ = z
+  .string()
+  .min(1, { message: "Topic is required", abort: true })
+  .regex(
+    READ_TOPIC,
+    "Topic must be 1 to 249 letters, digits, '.', '_', or '-', and not '.' or '..'",
+  );
 
 export const READ_TYPE = `${PREFIX}_read`;
 
@@ -79,7 +89,7 @@ export const deployReadConfigZ = kafka.readConfigZ.extend({
   device: Task.deviceKeyZ,
   topics: kafka.readTopicZ
     .extend({
-      name: topicZ,
+      name: readTopicZ,
       records: kafka.readRecordZ.array().check(validateRecords),
     })
     .array()

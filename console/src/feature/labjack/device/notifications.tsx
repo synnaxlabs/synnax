@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { labjack, NotFoundError } from "@synnaxlabs/client";
+import {
+  labjack,
+  NotFoundError,
+  type rack,
+  type Synnax as Client,
+} from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -16,7 +21,8 @@ import { errors } from "@synnaxlabs/x";
 import { useEffect, useRef } from "react";
 import * as z from "zod";
 
-import { TYPED_HARDWARE } from "@/feature/labjack/device/hardware";
+import { HARDWARE } from "@/feature/labjack/device/hardware";
+import { SCAN_TYPE } from "@/feature/labjack/device/types";
 import { Device } from "@/platform/device";
 import type { Notifications } from "@/platform/notifications";
 
@@ -60,12 +66,12 @@ const Notification: Notifications.Notification = ({ status, silence }) => {
     <Status.Notification
       status={status}
       silence={silence}
-      icon={TYPED_HARDWARE.icon}
+      icon={HARDWARE.icon}
       actions={
         <Button.Button
           variant="outlined"
           size="tiny"
-          onClick={() => configure({ deviceKey, hardware: TYPED_HARDWARE })}
+          onClick={() => configure({ deviceKey, hardware: HARDWARE })}
         >
           <Icon.Hardware />
           Configure
@@ -91,4 +97,14 @@ export const NOTIFICATION_RULE: Notifications.Rule = {
     }
   },
   warningsDelayed: true,
+};
+
+/** The LabJack scanner for the task notification rule. It finds configured devices in
+ * the typed device table. */
+export const SCANNER = {
+  scanType: SCAN_TYPE,
+  hasConfiguredDevice: async (client: Client, rack: rack.Key): Promise<boolean> =>
+    (await client.labjack.devices.retrieve({ where: { rack: { eq: rack } } })).some(
+      ({ identifier }) => identifier !== "",
+    ),
 };

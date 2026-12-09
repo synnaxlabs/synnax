@@ -77,3 +77,15 @@ describe("Device.useConnectModal with typed serial ports", () => {
     });
   });
 });
+
+describe("Device.useConnectModal for Kafka", () => {
+  it("should open the typed cluster form from the picker", async () => {
+    const rack = await createRunningRack(client, "kafka");
+    await renderModalOpener(
+      Device.useConnectModal,
+      [{ integration: "kafka", rack: rack.key }],
+      { client },
+    );
+    expect(await screen.findAllByText("Transport")).not.toHaveLength(0);
+  });
+});
