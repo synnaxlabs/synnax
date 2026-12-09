@@ -18,6 +18,7 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -98,35 +99,39 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
             ch->dev_loc = aliases[alias_index++];
         if (channels.empty()) return;
 
-        std::vector<synnax::channel::Key> state_keys;
-        state_keys.reserve(this->channels.size());
+        std::vector<synnax::channel::Key> keys;
+        keys.reserve(2 * this->channels.size());
         std::unordered_map<synnax::channel::Key, synnax::channel::Key> state_to_cmd;
         size_t index = 0;
         for (const auto &[_, ch]: this->channels) {
-            state_keys.push_back(ch->state_ch_key);
+            keys.push_back(ch->state_ch_key);
+            keys.push_back(ch->cmd_ch_key);
             state_to_cmd[ch->state_ch_key] = ch->cmd_ch_key;
             buf_indexes[ch->cmd_ch_key] = index++;
         }
-        auto [state_channels, ch_err] = client->channels.retrieve(state_keys);
+        auto [remote, ch_err] = client->channels.retrieve(keys);
         if (ch_err) {
-            cfg.field_err(
-                "channels",
-                "failed to retrieve state channels: " + ch_err.data()
-            );
+            cfg.field_err("channels", "failed to retrieve channels: " + ch_err.data());
             return;
         }
-        for (const auto &state_ch: state_channels) {
-            auto &ch = this->channels[state_to_cmd[state_ch.key]];
-            ch->bind_remote_info(state_ch, ch->dev_loc);
+        for (const auto &c: remote) {
+            if (const auto it = state_to_cmd.find(c.key); it != state_to_cmd.end()) {
+                auto &ch = this->channels[it->second];
+                ch->bind_remote_info(c, ch->dev_loc);
+            }
+            if (const auto it = this->channels.find(c.key); it != this->channels.end())
+                it->second->cmd_ch_name = c.name;
         }
     }
 
     /// @brief returns the command and state channel of each output.
-    [[nodiscard]] std::vector<common::Sink::Output> output_channels() const {
+    /// @param data_type the data type that the hardware takes for each output.
+    [[nodiscard]] std::vector<common::Sink::Output>
+    output_channels(const x::telem::DataType &data_type) const {
         std::vector<common::Sink::Output> outs;
         outs.reserve(this->channels.size());
         for (const auto &[_, ch]: this->channels)
-            outs.push_back({ch->cmd_ch_key, ch->state_ch});
+            outs.push_back({ch->cmd_ch_key, ch->state_ch, data_type, ch->cmd_ch_name});
         return outs;
     }
 
@@ -246,8 +251,13 @@ public:
         MakeHardware make_hw,
         std::shared_ptr<x::thread::rt::Manager> rt_manager
     ):
-        Sink(cfg.state_rate, cfg.output_channels(), cfg.data_saving_disabled),
+        Sink(
+            cfg.state_rate,
+            cfg.output_channels(command_type()),
+            cfg.data_saving_disabled
+        ),
         cfg(std::move(cfg)),
+        data_type(command_type()),
         make_hw(std::move(make_hw)),
         rt_manager(std::move(rt_manager)),
         buf(this->cfg.channels.size() + this->cfg.generators.size()),
@@ -258,6 +268,15 @@ public:
     ~WriteTaskSink() override { this->stop_loop(); }
 
 private:
+    /// @returns the data type of the command of each output. A digital line takes a
+    /// boolean, so any nonzero command turns it on.
+    static x::telem::DataType command_type() {
+        if constexpr (std::is_same_v<T, uint8_t>) return x::telem::BOOLEAN_T;
+        return x::telem::DataType::infer<T>();
+    }
+
+    /// @brief the data type of the command of each output.
+    x::telem::DataType data_type;
     /// @brief builds the hardware for each run.
     MakeHardware make_hw;
     std::shared_ptr<x::thread::rt::Manager> rt_manager;
@@ -358,40 +377,48 @@ private:
     /// values for the next tick, and returns a held error of its loop thread instead.
     x::errors::Error write(x::telem::Frame &frame) override {
         if (this->cfg.clocked()) return this->stage(frame);
-        this->copy_commands(frame);
+        if (!this->copy_commands(frame)) return x::errors::NIL;
         if (const auto err = this->hw_writer->write(buf)) {
             this->buf = this->written;
             return translate_error(err);
         }
         this->written = this->buf;
-        this->set_state(frame);
+        this->set_state();
         return x::errors::NIL;
     }
 
     /// @brief copies the latest value of each commanded output in frame into buf. A
     /// clocked sink also marks each output it copies as staged.
-    void copy_commands(const x::telem::Frame &frame) {
-        for (const auto &[cmd_key, series]: frame) {
-            const auto it = this->cfg.buf_indexes.find(cmd_key);
-            if (it == this->cfg.buf_indexes.end()) continue;
-            this->buf[it->second] = x::telem::cast<T>(series.at(-1));
-            if (this->cfg.clocked()) this->staged[it->second] = true;
+    /// @returns whether frame commanded any output.
+    bool copy_commands(const x::telem::Frame &frame) {
+        const auto &commands = this->convert(frame);
+        bool commanded = false;
+        for (const auto &[cmd_key, i]: this->cfg.buf_indexes) {
+            const auto *value = commands.find(cmd_key, this->data_type);
+            if (value == nullptr) continue;
+            this->buf[i] = x::telem::cast<T>(*value);
+            if (this->cfg.clocked()) this->staged[i] = true;
+            commanded = true;
         }
+        return commanded;
     }
 
     /// @brief stages the commands in frame for the next tick of a clocked sink.
     /// @returns the held error of the loop thread, if any.
     x::errors::Error stage(const x::telem::Frame &frame) {
         x::errors::Error err;
+        bool commanded = false;
         {
             std::lock_guard lock(this->mu);
-            this->copy_commands(frame);
-            this->pending = true;
-            // Under mu, so that a failed write puts back a state set before it.
-            this->set_state(frame);
+            commanded = this->copy_commands(frame);
+            if (commanded) {
+                this->pending = true;
+                // Under mu, so that a failed write puts back a state set before it.
+                this->set_state();
+            }
             err = std::exchange(this->held_err, x::errors::NIL);
         }
-        this->cv.notify_one();
+        if (commanded) this->cv.notify_one();
         return err;
     }
 
@@ -404,7 +431,8 @@ private:
             this->buf[i] = this->written[i];
             frame.emplace(cmd_key, x::telem::Series(this->written[i]));
         }
-        this->set_state(frame);
+        this->convert(frame);
+        this->set_state();
     }
 
     /// @brief the loop of a clocked sink. It sleeps until values are pending, writes

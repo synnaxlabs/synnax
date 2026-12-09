@@ -17,6 +17,51 @@ import { resource } from "@/resource";
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
 
+/**
+ * LongestExpiry is the latest expiry the Core allows: its maximum key lifetime from
+ * now, or never when it sets no maximum.
+ */
+export const longestExpiryZ = z.object({
+  type: z.literal("longest"),
+});
+export interface LongestExpiry extends z.infer<typeof longestExpiryZ> {}
+
+/** LifetimeExpiry is a lifetime from when the Core creates the key. */
+export const lifetimeExpiryZ = z.object({
+  type: z.literal("lifetime"),
+  /** value is how long the key logs in for, from when the Core creates it. */
+  value: telem.timeSpanZ,
+});
+export interface LifetimeExpiry extends z.infer<typeof lifetimeExpiryZ> {}
+
+/** AtExpiry is a fixed time. */
+export const atExpiryZ = z.object({
+  type: z.literal("at"),
+  /** value is when the key stops logging in. */
+  value: telem.timeStampZ,
+});
+export interface AtExpiry extends z.infer<typeof atExpiryZ> {}
+
+export const EXPIRY_TYPES = ["longest", "lifetime", "at"] as const;
+export const expiryTypeZ = z.enum(EXPIRY_TYPES);
+export type ExpiryType = z.infer<typeof expiryTypeZ>;
+
+/** Expiry is when a new API key stops logging in. */
+export const expiryZ = z.discriminatedUnion("type", [
+  longestExpiryZ,
+  lifetimeExpiryZ,
+  atExpiryZ,
+]);
+export type Expiry = LongestExpiry | LifetimeExpiry | AtExpiry;
+
+export const EXPIRY_SCHEMAS: {
+  [K in ExpiryType]: z.ZodType<Extract<Expiry, { type: K }>>;
+} = {
+  longest: longestExpiryZ,
+  lifetime: lifetimeExpiryZ,
+  at: atExpiryZ,
+};
+
 /** APIKey is an API key as the API returns it: the stored record without its hash. */
 export const apiKeyZ = z.object({
   /** key is the unique identifier for this API key. */

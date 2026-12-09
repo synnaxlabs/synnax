@@ -200,9 +200,9 @@ struct Slaves {
             return nullptr;
         }
         auto props = properties(s, m);
-        // A scan leaves an unplugged module out of the bus order. Its own position
-        // past the bus makes the task report the module at start, where it retries.
-        // Only a serial finds the module again, wherever it comes back.
+        // A scan leaves an unplugged module out of the bus order. Its own position past
+        // the bus makes the task report the module at start, where it retries. Only a
+        // serial finds the module again, wherever it comes back.
         if (!props) {
             if (s.serial == 0) {
                 cfg.field_err(

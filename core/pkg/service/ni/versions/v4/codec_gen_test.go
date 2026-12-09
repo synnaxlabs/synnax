@@ -24,6 +24,7 @@ import (
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -464,6 +465,9 @@ var _ = Describe("Codec", func() {
 				Channels:           []v4.AIChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v4.AnalogReadConfig]()).To(Equal("ni_analog_read_config"))
+		})
 	})
 	Describe("AnalogWriteConfig", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -508,6 +512,9 @@ var _ = Describe("Codec", func() {
 				Channels:           []v4.AOChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v4.AnalogWriteConfig]()).To(Equal("ni_analog_write_config"))
+		})
 	})
 	Describe("BaseAIChannel", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -753,6 +760,9 @@ var _ = Describe("Codec", func() {
 				Channels:           []v4.CIChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v4.CounterReadConfig]()).To(Equal("ni_counter_read_config"))
+		})
 	})
 	Describe("DIChannel", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -866,6 +876,9 @@ var _ = Describe("Codec", func() {
 				Channels:           []v4.DIChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v4.DigitalReadConfig]()).To(Equal("ni_digital_read_config"))
+		})
 	})
 	Describe("DigitalWriteConfig", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -915,6 +928,9 @@ var _ = Describe("Codec", func() {
 				Channels:           []v4.DOChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v4.DigitalWriteConfig]()).To(Equal("ni_digital_write_config"))
+		})
 	})
 	Describe("MinMaxVal", func() {
 		DescribeTable("should round-trip encode and decode",

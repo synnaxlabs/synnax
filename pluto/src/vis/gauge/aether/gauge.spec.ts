@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, TimeSpan } from "@synnaxlabs/x";
+import { box, color, scale, TimeSpan, xy } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { telemTest } from "@/telem/aether/testutil";
@@ -56,6 +56,10 @@ const styles = (recorder: canvasTest.Recorder, prop: string): string[] =>
 const valueEnd = (recorder: canvasTest.Recorder): number =>
   recorder.upper2d.calls.filter((c) => c.op === "arc").at(-1)?.args[4] as number;
 
+const ZOOM = scale.XY.magnify(xy.construct(2, 2));
+// The context transform ZOOM sets at a device pixel ratio of 1.
+const ZOOMED = [2, 0, 0, 2, 0, 0];
+
 describe("gauge/aether/Gauge", () => {
   describe("color", () => {
     it("should stroke the arc with the first series color while its color is absent", () => {
@@ -83,6 +87,33 @@ describe("gauge/aether/Gauge", () => {
         state: { bounds: { lower: 0, upper: 100 } },
       });
       expect(valueEnd(reversed.recorder)).toBeCloseTo(valueEnd(ordered.recorder));
+    });
+  });
+
+  describe("viewport scale", () => {
+    it("should draw its text and arcs through the viewport scale, then restore", () => {
+      const { component, recorder } = setup();
+      recorder.clear();
+      component.render({ viewportScale: ZOOM });
+      const { draws, depth } = canvasTest.replayTransforms(recorder.upper2d.calls);
+      expect(draws.filter(({ op }) => op === "fillText")).toHaveLength(4);
+      expect(draws.filter(({ op }) => op === "arc")).toHaveLength(2);
+      draws.forEach(({ op, transform }) => expect(transform, op).toEqual(ZOOMED));
+      expect(depth).toEqual(0);
+    });
+
+    it("should leave the canvas at identity for the next element", () => {
+      const { component, recorder } = setup();
+      component.render({ viewportScale: ZOOM });
+      recorder.upper2d.line({
+        stroke: THEME.colors.gray.l5,
+        lineWidth: 1,
+        lineDash: 0,
+        start: xy.ZERO,
+        end: xy.construct(10, 10),
+      });
+      const { draws } = canvasTest.replayTransforms(recorder.upper2d.calls);
+      expect(draws.at(-1)?.transform).toEqual(canvasTest.IDENTITY_TRANSFORM);
     });
   });
 

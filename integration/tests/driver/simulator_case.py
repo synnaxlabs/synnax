@@ -27,9 +27,12 @@ Usage:
 import os
 from multiprocessing.process import BaseProcess
 
+from examples.http_sim import HTTPSim
 from examples.modbus import ModbusGatewaySim, ModbusSerialSim, ModbusSim
 from examples.opcua.sim import OPCUASim
+from examples.serial_sim import SerialSim
 from examples.simulators.device_sim import DeviceSim
+from examples.tcp_sim import TCPSim
 
 import synnax as sy
 from framework import resources
@@ -145,6 +148,15 @@ class SimulatorCase(HardwareCase):
         if issubclass(sim_cls, (ModbusSim, ModbusGatewaySim, ModbusSerialSim)):
             self._connect_modbus_server_for(sim_cls, rack)
             return
+        if issubclass(sim_cls, HTTPSim):
+            self._connect_http_server_for(sim_cls, rack)
+            return
+        if issubclass(sim_cls, SerialSim):
+            self._connect_serial_port_for(sim_cls, rack)
+            return
+        if issubclass(sim_cls, TCPSim):
+            self._connect_tcp_server_for(sim_cls, rack)
+            return
         device_instance = sim_cls.create_device(self.client, rack)
         try:
             existing = self.client.devices.retrieve(name=device_instance.name)
@@ -236,6 +248,76 @@ class SimulatorCase(HardwareCase):
         except sy.NotFoundError:
             created = self.client.modbus.servers.create(server)
             self.track_test_modbus_servers([created.key])
+
+    def _connect_http_server_for(
+        self, sim_cls: type[HTTPSim], rack: sy.rack.Key
+    ) -> None:
+        """Get or create the HTTP server for a given simulator class."""
+        server = sim_cls.create_server(rack)
+        try:
+            existing = self.client.http.servers.retrieve(name=server.name)
+            # A sim server only exists for its sim, so one found here is a leftover
+            # from a killed teardown; adopt it so this run's teardown reclaims it.
+            self.client.http.servers.dispatch(
+                existing.key,
+                sy.http.server.set(
+                    sy.http.server.SetPayload(path=["rack"], value=rack)
+                ),
+            )
+            self.track_test_http_servers([existing.key])
+        except sy.NotFoundError:
+            self.track_test_http_servers([self.client.http.servers.create(server).key])
+
+    def _connect_serial_port_for(
+        self, sim_cls: type[SerialSim], rack: sy.rack.Key
+    ) -> None:
+        """Get or create the serial port for a given simulator class."""
+        port = sim_cls.create_port(self.client, rack)
+        try:
+            existing = self.client.serial.ports.retrieve(name=port.name)
+            # A sim port only exists for its sim, so one found here is a leftover from a
+            # killed teardown; adopt it so this run's teardown reclaims it.
+            self.client.serial.ports.dispatch(
+                existing.key,
+                [
+                    sy.serial.port.set(
+                        sy.serial.port.SetPayload(path=["rack"], value=rack)
+                    ),
+                    sy.serial.port.set(
+                        sy.serial.port.SetPayload(path=["path"], value=port.path)
+                    ),
+                ],
+            )
+            self.track_test_serial_ports([existing.key])
+        except sy.NotFoundError:
+            created = self.client.serial.ports.create(port)
+            self.track_test_serial_ports([created.key])
+
+    def _connect_tcp_server_for(self, sim_cls: type[TCPSim], rack: sy.rack.Key) -> None:
+        """Get or create the TCP server for a given simulator class."""
+        server = sim_cls.create_server(self.client, rack)
+        try:
+            existing = self.client.tcp.servers.retrieve(name=server.name)
+            # A sim server only exists for its sim, so one found here is a leftover
+            # from a killed teardown; adopt it so this run's teardown reclaims it.
+            self.client.tcp.servers.dispatch(
+                existing.key,
+                [
+                    sy.tcp.server.set(
+                        sy.tcp.server.SetPayload(path=["rack"], value=rack)
+                    ),
+                    sy.tcp.server.set(
+                        sy.tcp.server.SetPayload(
+                            path=["address"],
+                            value=server.address.model_dump(mode="json"),
+                        )
+                    ),
+                ],
+            )
+            self.track_test_tcp_servers([existing.key])
+        except sy.NotFoundError:
+            created = self.client.tcp.servers.create(server)
+            self.track_test_tcp_servers([created.key])
 
     def _reclaim_channels(self, sim_cls: type[DeviceSim]) -> None:
         """Delete channels an earlier test left behind under the sim's names."""

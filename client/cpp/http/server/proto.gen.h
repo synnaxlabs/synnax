@@ -303,6 +303,7 @@ Write::to_proto() const {
         *pb.mutable_request() = v;
     }
     pb.set_channel(this->channel);
+    if (this->field.has_value()) pb.set_field(this->field->to_string());
     return {pb, x::errors::NIL};
 }
 
@@ -316,6 +317,11 @@ Write::from_proto(const ::service::http_server::pb::Write &pb) {
         cpp.request = v;
     }
     cpp.channel = pb.channel();
+    if (pb.has_field()) {
+        auto [v, err] = x::uuid::UUID::parse(pb.field());
+        if (err) return {{}, err};
+        cpp.field = v;
+    }
     return {cpp, x::errors::NIL};
 }
 

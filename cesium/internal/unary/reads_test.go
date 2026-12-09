@@ -28,8 +28,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// locatedSource opens the ranges of db at one location, as the pointer log layout
-// gives a range that grows, and records the readers that their cursors open.
+// locatedSource opens the ranges of db at one location, as the pointer log layout gives
+// a range that grows, and records the readers that their cursors open.
 type locatedSource struct {
 	db *domain.DB
 	// opens counts the readers opened, and lowest is the lowest offset they read.

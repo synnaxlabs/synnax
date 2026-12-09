@@ -39,6 +39,13 @@ on:
         required: false
         type: string
         default: ""
+      lint_inputs_moved:
+        description:
+          Whether a lint input changed on main after the pull request branched. A merge
+          group lints only then.
+        required: false
+        type: boolean
+        default: false
       macos:
         description: Whether to test on macOS
         required: false
@@ -86,12 +93,11 @@ on:
   workflow_dispatch:
     inputs: *inputs
 
-# A fork's run gets no secrets, so its Core would have no license. It skips the Core and
-# the tests that need one, and the merge queue runs them.
+# The test and lint jobs need the bots, which keep their disks between jobs, so a fork's
+# pull request skips them. The merge queue runs only the Ubuntu tests, and Nightly runs
+# clang-tidy. A release branch has no merge queue, so the fork-release job fails a
+# fork's pull request into one.
 env:
-  FORK:
-    ${{ github.event_name == 'pull_request' &&
-    github.event.pull_request.head.repo.full_name != github.repository }}
   BAZEL_REMOTE_CACHE_FLAGS:
     --remote_cache=${{ vars.BAZEL_REMOTE_CACHE_GRPC_URL }}
     --remote_cache_compression=true
@@ -104,6 +110,9 @@ permissions:
 jobs:
   test:
     name: Test (${{ matrix.os }})
+    if:
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
     strategy:
       fail-fast: false
       matrix:
@@ -127,7 +136,7 @@ jobs:
         run: integration/scripts/clean_build_caches.sh 25
 
       - name: Start Core
-        if: runner.os == 'Linux' && inputs.core_image != '' && env.FORK != 'true'
+        if: runner.os == 'Linux' && inputs.core_image != ''
         uses: ./.github/actions/start-service
         env:
           SYNNAX_LISTEN: localhost:9090
@@ -200,8 +209,7 @@ jobs:
         shell: bash
         env:
           EXTRA: ${{ inputs.test_tags }}
-          CORE:
-            ${{ runner.os == 'Linux' && inputs.core_image != '' && env.FORK != 'true' }}
+          CORE: ${{ runner.os == 'Linux' && inputs.core_image != '' }}
         run: |
           tags=()
           if [ "$RUNNER_OS" = macOS ]; then tags+=(-no-asan); fi
@@ -226,9 +234,9 @@ jobs:
           exec bazel test ${{ inputs.sanitizers && '--config=asan' || '' }} \
             --test_output=errors "${args[@]}"
 
-      # The Ubuntu C++ bots have 4 vCPUs, 32 GB, and swap only in RAM. A sanitized
-      # compile takes up to 3.5 GB and the Bazel server up to 4 GB, so four compiles fit
-      # beside the Core service container.
+      # The Ubuntu C++ bots have 32 GB and the build bots 16 GB, and both swap only in
+      # RAM. A sanitized compile takes up to 3.5 GB and the Bazel server up to 4 GB, so
+      # the job count comes from the memory free at the start, up to four.
       - name: Test (Ubuntu)
         if: runner.os == 'Linux'
         shell: bash
@@ -249,7 +257,11 @@ jobs:
             args+=(--combined_report=lcov --instrument_test_targets \
               "--instrumentation_filter=${filter%,}")
           fi
-          exec bazel "$verb" --jobs=4 \
+          avail=$(awk '/MemAvailable/{print int($2 / 1024)}' /proc/meminfo)
+          jobs=$(((avail - 4096) / 3584))
+          jobs=$((jobs > 4 ? 4 : jobs < 1 ? 1 : jobs))
+          echo "MemAvailable ${avail} MB, running ${jobs} Bazel jobs"
+          exec bazel "$verb" --jobs="$jobs" \
             ${{ inputs.sanitizers && '--config=asan-leak' || '' }} --test_output=errors \
             --test_env=LSAN_OPTIONS=suppressions="$lsan" "${args[@]}"
 
@@ -296,9 +308,14 @@ jobs:
         if: always() && runner.os == 'Linux'
         run: docker rm --force synnax 2> /dev/null || true
 
+  # The merge queue skips clang-tidy, because the pull request ran it, unless a lint
+  # input changed on main after the pull request branched.
   lint:
     name: Lint
-    if: inputs.clang_tidy
+    if:
+      inputs.clang_tidy && (github.event_name != 'merge_group' ||
+      inputs.lint_inputs_moved) && (github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-cpp-bot
     timeout-minutes: 60
     steps:
@@ -345,3 +362,19 @@ jobs:
           if ((jobs < 4)); then ps -eo rss=,args= --sort=-rss | head -10 | cut -c1-200; fi
           exec bazel build --jobs="$jobs" --config=clang-tidy --keep_going \
             "${args[@]}"
+
+  fork-release:
+    name: Fork into a release branch
+    if:
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository &&
+      github.base_ref != 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail on a fork's C++ or Core change into a release branch
+        run: |
+          echo "::error::No run tests a fork's C++ or Core change into a release" \
+            "branch. A maintainer must push the branch to this repository and open" \
+            "the pull request from there."
+          exit 1
