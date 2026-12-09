@@ -16,6 +16,7 @@
 #include "client/cpp/certificate/certificate.h"
 #include "client/cpp/channel/channel.h"
 #include "client/cpp/connection/checker.h"
+#include "client/cpp/connection/versions.h"
 #include "client/cpp/control/control.h"
 #include "client/cpp/device/device.h"
 #include "client/cpp/enumeration/enumeration.h"
@@ -47,7 +48,8 @@ struct Transport {
     Transport(
         uint16_t port,
         const std::string &ip,
-        const std::shared_ptr<freighter::grpc::Pool> &pool
+        const std::shared_ptr<freighter::grpc::Pool> &pool,
+        const std::shared_ptr<connection::Versions> &versions
     );
 
     void use(const std::shared_ptr<freighter::Middleware> &) const;
