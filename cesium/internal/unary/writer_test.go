@@ -1248,6 +1248,49 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					},
 				)
 				Specify(
+					"Held commit of a sample at a stamp that no index domain holds, "+
+						"in a domain that another writer shares",
+					func(ctx SpecContext) {
+						Expect(unary.Write(
+							ctx,
+							indexDB,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+						)).To(Succeed())
+						w1 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 20 * telem.SecondTS},
+						)))
+						w2 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 20 * telem.SecondTS},
+						)))
+						a := telem.NewAlignment(5, 0)
+						MustSucceed2(
+							w1.WriteAtUnless(telem.NewSeries([]int64{0}), a, 0, nil),
+						)
+						MustSucceed2(w2.WriteAtUnless(
+							telem.NewSeries([]int64{}),
+							a.AddSamples(1),
+							0,
+							nil,
+						))
+						left, skipped := MustSucceed2(w1.CommitHeldUnless(
+							ctx,
+							20*telem.SecondTS+1,
+							nil,
+							nil,
+						))
+						Expect(left).To(BeFalse())
+						Expect(skipped).To(BeFalse())
+						Expect(MustSucceed(hasDataFor(
+							ctx,
+							dataDB,
+							(20 * telem.SecondTS).Range(20*telem.SecondTS+1),
+						))).To(BeTrue())
+					},
+				)
+				Specify(
 					"Commit end after a control handoff",
 					func(ctx SpecContext) {
 						Expect(unary.Write(
@@ -1500,6 +1543,20 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								telem.NewSeries([]int64{0}),
 								telem.TimeStamp(0),
 							),
+						)
+						Specify("Past a gap at a start that no index domain holds",
+							func(ctx SpecContext) {
+								Expect(MustSucceed2(w2.RestartAtUnless(
+									ctx,
+									20*telem.SecondTS,
+									telem.NewSeries([]int64{0}),
+									b,
+									0,
+									nil,
+								))).To(Equal(b))
+								Expect(values(ctx, telem.TimeRangeMax)).
+									To(Equal([]int64{3, 4}))
+							},
 						)
 						Specify("At the next position of the domain",
 							func(ctx SpecContext) {

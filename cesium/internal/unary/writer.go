@@ -700,9 +700,9 @@ func (w *Writer) commitWithEnd(
 }
 
 // writeRange returns the stamps of a write of n samples from start: through last when
-// it is not zero, else through the stamp of the last sample. When the index does not
-// stamp that sample yet, the range ends at the start of the next index domain, as the
-// index stamps the whole write before it.
+// it is not zero, else through the stamp of the last sample. When no index domain holds
+// start, or the index does not stamp that sample yet, the range ends at the start of
+// the next index domain, as the index stamps the whole write before it.
 func (w *Writer) writeRange(
 	ctx context.Context,
 	start telem.TimeStamp,
@@ -713,7 +713,8 @@ func (w *Writer) writeRange(
 		return start.Range(max(start, last) + 1), nil
 	}
 	approx, err := w.idx.Stamp(ctx, start, n-1, index.MustBeContinuous)
-	if errors.Is(err, index.ErrDiscontinuous) {
+	if errors.Is(err, index.ErrDiscontinuous) ||
+		errors.Is(err, domain.ErrRangeNotFound) {
 		end, err := w.idx.NextStart(ctx, start)
 		return start.Range(end), err
 	}
@@ -732,7 +733,9 @@ func (w *Writer) lastStamp(
 	n int64,
 ) (telem.TimeStamp, error) {
 	approx, err := w.idx.Stamp(ctx, dw.sessionStart, n-1, index.MustBeContinuous)
-	if errors.Is(err, index.ErrDiscontinuous) || err == nil && !approx.Exact() {
+	if errors.Is(err, index.ErrDiscontinuous) ||
+		errors.Is(err, domain.ErrRangeNotFound) ||
+		err == nil && !approx.Exact() {
 		return 0, nil
 	}
 	return approx.Lower, err
