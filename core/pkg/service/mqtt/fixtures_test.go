@@ -42,6 +42,10 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// testReconnectInterval is the reconnect interval of the factories of specs, so a spec
+// that drops the clients of the broker waits less for them to connect again.
+const testReconnectInterval = 200 * time.Millisecond
+
 func newFactory(queueSize int) driver.Factory {
 	GinkgoHelper()
 	return MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
@@ -49,7 +53,8 @@ func newFactory(queueSize int) driver.Factory {
 		Channel: channelSvc,
 		Framer:  framerSvc,
 		DB:      db, Status: statusSvc, ICD: icdSvc,
-		QueueSize: queueSize,
+		QueueSize:         queueSize,
+		ReconnectInterval: testReconnectInterval,
 	}))
 }
 
@@ -95,9 +100,12 @@ type publishStall struct {
 	stalled atomic.Bool
 	// blocks makes the stalled publish block until release, in place of returning a
 	// token that never completes.
-	blocks  bool
-	release func()
-	waiter  chan struct{}
+	blocks bool
+	// operationTimeout is the operation timeout of the factory. Zero keeps the
+	// default.
+	operationTimeout time.Duration
+	release          func()
+	waiter           chan struct{}
 }
 
 func newPublishStall(blocks bool) *publishStall {
@@ -116,7 +124,9 @@ func (s *publishStall) factory() driver.Factory {
 		Channel: channelSvc,
 		Framer:  framerSvc,
 		DB:      db, Status: statusSvc, ICD: icdSvc,
-		QueueSize: 64,
+		QueueSize:         64,
+		OperationTimeout:  s.operationTimeout,
+		ReconnectInterval: testReconnectInterval,
 		NewClient: func(opts *paho.ClientOptions) paho.Client {
 			return &stallingClient{Client: paho.NewClient(opts), stall: s}
 		},

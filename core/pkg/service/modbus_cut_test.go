@@ -20,7 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
 )
@@ -32,7 +32,7 @@ var _ = Describe("Modbus cut", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		probe := testutil.NewNode(ctx)
-		rackKey = MustOpenContext(svctestutil.OpenLayer(ctx, probe)).Rack.EmbeddedKey
+		rackKey = MustOpenContext(svclayer.Open(ctx, probe)).Rack.EmbeddedKey
 		node = testutil.NewNode(ctx)
 		markApplied(
 			ctx,
@@ -63,7 +63,7 @@ var _ = Describe("Modbus cut", func() {
 	It("Should move a legacy Modbus device into the server table", func(
 		ctx SpecContext,
 	) {
-		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer := MustOpenContext(svclayer.Open(ctx, node))
 
 		var s server.Server
 		Expect(layer.Modbus.Servers.NewRetrieve().
@@ -85,7 +85,7 @@ var _ = Describe("Modbus cut", func() {
 		ctx SpecContext,
 	) {
 		key := storeRetrievePolicy(ctx, node.DB, device.ResourceID("pump-plc"))
-		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer := MustOpenContext(svclayer.Open(ctx, node))
 		Expect(policyObjects(ctx, layer, node.DB, key)).To(Equal([]resource.ID{
 			server.ResourceID(device.TypedKey("pump-plc")),
 		}))

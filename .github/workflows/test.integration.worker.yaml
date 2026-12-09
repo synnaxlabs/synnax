@@ -125,6 +125,10 @@ jobs:
         working-directory: integration
         run: uv run python -c "from examples.kafka_sim import install; install()"
 
+      - name: Make apt wait for the dpkg lock (Ubuntu)
+        if: runner.os == 'Linux'
+        run: .github/scripts/apt_lock_timeout.sh
+
       # The Console cases use only Chromium. On Windows, --with-deps adds the Media
       # Foundation feature that only WebKit needs, which takes 3 minutes.
       - name: Install Playwright
