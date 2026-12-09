@@ -68,7 +68,7 @@ var _ = Describe("Sweeper", func() {
 		go func() { done <- s.Run(runCtx) }()
 		DeferCleanup(func() {
 			cancel()
-			Expect(<-done).To(Succeed())
+			Expect(<-done).ToNot(HaveOccurred())
 		})
 	}
 
