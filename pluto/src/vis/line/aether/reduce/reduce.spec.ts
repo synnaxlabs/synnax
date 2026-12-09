@@ -875,6 +875,18 @@ describe("reduce.Reducer", () => {
       expect(second.y).toBe(first.y);
     });
 
+    it("should draw as a new reducer once a pan cuts off the op it reads into", () => {
+      const a = op(ramp(11), ramp(11));
+      const b = op(ramp(4, 11n), ramp(4, 11n));
+      const reducer = new reduce.Reducer();
+      reducer.reduce([a, b], "min_max", 2);
+      reducer.reduce([cutAt(a, 0, 6)], "min_max", 2);
+      const home = reducer.reduce([a, b], "min_max", 2);
+      const fresh = new reduce.Reducer().reduce([a, b], "min_max", 2);
+      expect(home.map((o) => o.count)).toEqual(fresh.map((o) => o.count));
+      expect(values(home, "y")).toEqual(values(fresh, "y"));
+    });
+
     it("should reduce from the new start of a cut op that moves", () => {
       const o = op(ramp(64), ramp(64));
       const reducer = new reduce.Reducer();

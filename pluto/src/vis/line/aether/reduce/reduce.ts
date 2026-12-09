@@ -332,6 +332,7 @@ class Pair {
     const stale =
       replaced &&
       this.reach > this.count &&
+      available >= this.reach &&
       !sameSamples(this.links, links, this.count, this.reach);
     if (stale) this.inside = true;
     if (origin !== this.origin || available < this.reach || stale) this.reset(origin);
