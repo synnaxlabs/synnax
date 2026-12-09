@@ -3722,6 +3722,52 @@ TEST_F(ForwarderSpoolTest, SendsInterleavedOutagesInTimeOrder) {
     ASSERT_TRUE(this->spool->order().empty());
 }
 
+/// @brief it should open a forwarder whose earliest frame comes before the marks of
+/// another forwarder on a channel that it has not written, so neither waits for good.
+TEST_F(ForwarderSpoolTest, OpensBeforeLaterMarksOnAnUnwrittenChannel) {
+    const auto core = std::make_shared<OrderedCore>();
+    Forwarder a(
+        core,
+        {.channels = {1, 2}, .subject = {.key = "a", .name = "a"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1, 2})}
+    );
+    Forwarder b(
+        core,
+        {.channels = {1, 2}, .subject = {.key = "b", .name = "b"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1, 2})}
+    );
+    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    ASSERT_NIL(a.write(at(1, base + x::telem::MILLISECOND)));
+    ASSERT_NIL(a.write(at(3, base + x::telem::MILLISECOND * 3)));
+    x::telem::Frame other;
+    auto series = x::telem::Series(5.0f);
+    series.time_range = {
+        base + x::telem::MILLISECOND * 5,
+        base + x::telem::MILLISECOND * 6,
+    };
+    other.emplace(2, std::move(series));
+    ASSERT_NIL(a.write(other));
+    // B writes only channel 1. The spool gives the owners in order, so A is the
+    // first, and only B's mark blocks A on channel 1 before A's second frame.
+    ASSERT_NIL(b.write(at(2, base + x::telem::MILLISECOND * 2)));
+    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 2));
+    constexpr spool::Order::Owner first_owner = 1;
+    ASSERT_EVENTUALLY_TRUE(
+        this->spool->order().blocked(first_owner, {1}, base + x::telem::MILLISECOND * 3)
+    );
+    core->down = false;
+    a.retry();
+    b.retry();
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 3);
+    ASSERT_EQ(core->taken(), (std::vector<float>{1, 2, 3}));
+    ASSERT_NIL(a.close());
+    ASSERT_NIL(b.close());
+}
+
 /// @brief it should not hold the frames of an open writer for the drainer, which the
 /// Core refuses while that writer holds the channels.
 TEST_F(ForwarderSpoolTest, SendsPastTheDrainerWhileOpen) {
