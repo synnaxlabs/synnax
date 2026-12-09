@@ -11,7 +11,7 @@ import { type Action, createAction, type Middleware } from "@reduxjs/toolkit";
 import { UnexpectedError } from "@synnaxlabs/client";
 import { Drift } from "@synnaxlabs/drift";
 import { describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Window } from "@/session/window";
 

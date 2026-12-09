@@ -17,7 +17,7 @@ import { capture } from "@synnaxlabs/site-common/analytics";
 import { send } from "@synnaxlabs/site-common/contact";
 import { deep } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 const path = deep.path<z.infer<typeof formSchema>>();
 

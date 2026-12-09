@@ -15,6 +15,8 @@ import (
 	"math"
 	"os"
 	"path"
+	"runtime"
+	"strings"
 	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -1554,6 +1556,22 @@ var _ = Describe("Background removal", func() {
 		})).To(Succeed())
 	})
 
+	// closeWaiting is true once Close waits for a wait group, which it does only after
+	// it marks the DB closed.
+	closeWaiting := func() bool {
+		buf := make([]byte, 1<<20)
+		buf = buf[:runtime.Stack(buf, true)]
+		for g := range strings.SplitSeq(string(buf), "\n\n") {
+			lines := strings.Split(g, "\n")
+			for i := 1; i+2 < len(lines); i++ {
+				if strings.HasPrefix(lines[i], "sync.(*WaitGroup).Wait(") &&
+					strings.Contains(lines[i+2], "cesium.(*DB).Close(") {
+					return true
+				}
+			}
+		}
+		return false
+	}
 	holdRemoval := func() (removing chan struct{}, release func()) {
 		removing, held := make(chan struct{}), make(chan struct{})
 		release = sync.OnceFunc(func() { close(held) })
@@ -1576,6 +1594,24 @@ var _ = Describe("Background removal", func() {
 		release()
 		Eventually(closed).Should(Receive(BeNil()))
 		Expect(fsys.Exists(channelKeyToPath(key))).To(BeFalse())
+	})
+
+	It("Should serve Metrics while Close waits for a removal", func(ctx SpecContext) {
+		removing, release := holdRemoval()
+		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
+		Eventually(removing).Should(BeClosed())
+		closed := make(chan error, 1)
+		go func() { closed <- db.Close() }()
+		Eventually(func() error {
+			_, err := db.RetrieveChannel(ctx, key)
+			return err
+		}).Should(MatchError(cesium.ErrDBClosed))
+		metrics := make(chan cesium.Metrics, 1)
+		go func() { metrics <- db.Metrics() }()
+		Eventually(metrics).Should(Receive())
+		Consistently(closed).ShouldNot(Receive())
+		release()
+		Eventually(closed).Should(Receive(Succeed()))
 	})
 
 	It("Should leave the data after a failed removal and remove it on Open", func(
@@ -1666,16 +1702,15 @@ var _ = Describe("Background removal", func() {
 		})
 
 		It("Should remove an index deleted with its data channel when Close starts "+
-			"before the data channel's removal ends", func(ctx SpecContext) {
+			"before the data channel's removal ends", func() {
 			removing, release := holdRemoval()
 			Expect(db.Delete([]cesium.ChannelKey{key, data})).To(Succeed())
 			Eventually(removing).Should(BeClosed())
 			closed := make(chan error, 1)
 			go func() { closed <- db.Close() }()
-			Eventually(func() error {
-				_, err := db.RetrieveChannel(ctx, data)
-				return err
-			}).Should(MatchError(cesium.ErrDBClosed))
+			// Close is not safe to call with another DB method, so the spec reads the
+			// stacks to see Close wait for the removal.
+			Eventually(closeWaiting).Should(BeTrue())
 			release()
 			Eventually(closed).Should(Receive(Succeed()))
 			for _, k := range []cesium.ChannelKey{key, data} {

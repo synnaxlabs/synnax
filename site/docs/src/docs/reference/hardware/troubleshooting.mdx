@@ -186,10 +186,10 @@ hardware** under it. Click it to connect the device and select it.
 </Problem.Cause>
 <Problem.Fix>
 
-- **NI device** -> the Driver finds only the devices that NI-DAQmx lists, and skips a
-  device that has no name in NI MAX. Add a network device in NI MAX, and give each
-  device a name there. The Driver also skips CompactRIO controllers, but it finds the
-  modules in them.
+- **NI device** -> the Driver finds only the devices that NI-DAQmx or NI PXI Platform
+  Services lists, and skips a device that has no name in NI MAX. Add a network device in
+  NI MAX, and give each device a name there. The Driver also skips CompactRIO
+  controllers, but it finds the modules in them.
 - **Vendor software** -> NI devices need NI-DAQmx, LabJack devices need LJM, and
   EtherCAT on Windows needs Npcap. See the setup page of the integration. NI and LabJack
   devices show after the next scan. After you install Npcap,
