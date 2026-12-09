@@ -251,8 +251,8 @@ public:
     /// acquisition thread lifecycle and retry requests on connection loss or
     /// temporary hardware errors.
     /// @param thread_name optional name for the pipeline thread (visible in debuggers).
-    /// @param err_on_unauthorized whether to reject writes when the writer does
-    /// not have sufficient authority. Defaults to true.
+    /// @param err_on_unauthorized whether the writer fails to open when another writer
+    /// controls one of its channels. Defaults to true.
     /// @param subject_wait how long to reopen a writer that the Core refuses because
     /// another writer holds its control subject, from the first refusal. Past it, the
     /// pipeline stops with the refusal.
@@ -277,8 +277,8 @@ public:
     /// acquisition thread lifecycle and retry requests on connection loss or
     /// temporary hardware errors.
     /// @param thread_name optional name for the pipeline thread (visible in debuggers).
-    /// @param err_on_unauthorized whether to reject writes when the writer does
-    /// not have sufficient authority. Defaults to true.
+    /// @param err_on_unauthorized whether the writer fails to open when another writer
+    /// controls one of its channels. Defaults to true.
     /// @param subject_wait how long to reopen a writer that the Core refuses because
     /// another writer holds its control subject, from the first refusal. Past it, the
     /// pipeline stops with the refusal.
