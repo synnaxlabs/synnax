@@ -17,6 +17,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing/fstest"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -402,6 +404,19 @@ func (f faultFS) ReadFile(name string) ([]byte, error) {
 	return f.MapFS.ReadFile(name)
 }
 
+// slowReadFS counts the files read whole and holds each read until release closes.
+type slowReadFS struct {
+	fstest.MapFS
+	reads   *atomic.Int32
+	release chan struct{}
+}
+
+func (f slowReadFS) ReadFile(name string) ([]byte, error) {
+	f.reads.Add(1)
+	<-f.release
+	return f.MapFS.ReadFile(name)
+}
+
 // plainFile hides the Seek method of the file that it holds.
 type plainFile struct{ fs.File }
 
@@ -443,6 +458,35 @@ var _ = Describe("File faults", func() {
 	It("Should send a file that does not close", func() {
 		res := get(faultFS{MapFS: testFS, closeFails: true}, "/favicon.svg")
 		Expect(res.StatusCode).To(Equal(http.StatusOK))
+	})
+
+	It("Should gzip a file once for requests that arrive together", func() {
+		fsys := slowReadFS{
+			MapFS:   testFS,
+			reads:   &atomic.Int32{},
+			release: make(chan struct{}),
+		}
+		cons := MustSucceed(console.New(console.Config{FS: fsys, Insecure: new(false)}))
+		var wg sync.WaitGroup
+		responses := make([]*http.Response, 8)
+		for i := range responses {
+			wg.Go(func() {
+				req := httptest.NewRequest(
+					http.MethodGet,
+					"/assets/vendor-abc123.js",
+					nil,
+				)
+				req.Header.Set("Accept-Encoding", "gzip")
+				responses[i] = serve(cons, req)
+			})
+		}
+		Eventually(fsys.reads.Load).Should(BeEquivalentTo(1))
+		Consistently(fsys.reads.Load, "100ms").Should(BeEquivalentTo(1))
+		close(fsys.release)
+		wg.Wait()
+		for _, res := range responses {
+			Expect(res.Header.Get("Content-Encoding")).To(Equal("gzip"))
+		}
 	})
 
 	It("Should send a file as is when it does not gzip", func() {
