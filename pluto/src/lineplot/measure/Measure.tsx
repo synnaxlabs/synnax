@@ -59,9 +59,7 @@ export const Measure = ({
       setState((p) => ({ ...p, [measureMode]: cursor }));
       const moveToTwo = isOne && !hasSecondRef.current;
       const moveToOne = isTwo && !hasFirstRef.current;
-      if (moveToTwo || moveToOne)
-        // Wait for the Aether state to propagate, or the change clears the new point.
-        setTimeout(() => onModeChange?.(moveToTwo ? "two" : "one"), 10);
+      if (moveToTwo || moveToOne) onModeChange?.(moveToTwo ? "two" : "one");
     }
   };
 

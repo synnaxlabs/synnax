@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -173,19 +173,13 @@ var _ = Describe("Restrict", func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			dev := device.Device{
-				Key:      channeltestutil.UniqueChannelName(),
-				Rack:     svc.Rack.EmbeddedKey,
-				Name:     "plc",
-				Make:     "modbus",
-				Model:    "modbus",
-				Location: "127.0.0.1:502",
-			}
+			dev := modbustestutil.NewServer(svc.Rack.EmbeddedKey)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := svc.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
 					return err
 				}
-				if err := svc.Device.NewWriter(tx).Create(ctx, &dev); err != nil {
+				if err := svc.Modbus.Servers.NewWriter(tx).
+					Create(ctx, &dev); err != nil {
 					return err
 				}
 				tsk = task.Task{

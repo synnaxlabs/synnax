@@ -24,6 +24,7 @@ on:
       - freighter/go/**
       - gorp/**
       - x/go/**
+      - .github/scripts/go_shard_suites.sh
       - .github/scripts/pin_mtimes.py
       - .github/workflows/build.core.cross.yaml
       - .github/workflows/test.go.yaml
@@ -47,8 +48,6 @@ jobs:
       coverage_flag: core
       directory: core
       os_specific: true
-      # The Core lint runs on the build bots, which restore no lint cache.
-      lint: false
       # Each shard saves the cache of its suites, so this matches the count in ci.yaml.
       shards: 4
     secrets:
@@ -72,7 +71,7 @@ jobs:
     name: Core cross
     uses: ./.github/workflows/build.core.cross.yaml
 
-  # A failed test job does not stop the go fix jobs, which save caches too.
+  # A failed test job does not stop the lint jobs, which save caches too.
   prune:
     name: Prune older caches
     needs: [core, core-cross]

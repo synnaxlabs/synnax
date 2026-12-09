@@ -104,10 +104,11 @@ class RemoteDriver(ABC):
 
     def stop(self) -> None:
         """Stops the Driver and waits for it to exit."""
+        # The Driver can take 5 seconds to stop, and it can exit just before the kill.
         self.ssh(
             f"pid=$(cat {_DIR}/driver.pid) && kill $pid; "
-            "for i in $(seq 50); do kill -0 $pid 2>/dev/null || exit 0; sleep 0.1; "
-            "done; kill -9 $pid"
+            "for i in $(seq 100); do kill -0 $pid 2>/dev/null || exit 0; sleep 0.1; "
+            "done; kill -9 $pid 2>/dev/null || ! kill -0 $pid 2>/dev/null"
         )
 
     def pid(self) -> int:
