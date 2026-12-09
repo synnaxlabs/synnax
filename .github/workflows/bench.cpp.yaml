@@ -12,8 +12,8 @@
 # runner. It fails when a case regresses past the budget, or the P99 or P100 of a
 # latency case past the tail budget, and writes the comparison to the job summary. A
 # binary with the same content in both builds does not run and shows as unchanged. A
-# benchmark tagged requires-core does not run: the base would need a Core built from
-# the base.
+# benchmark tagged requires-core runs against the newest Core that main built, on CPUs
+# that no benchmark runs on, for both builds.
 
 name: Bench - C++
 
@@ -45,8 +45,8 @@ on:
         default: 25
       cpus:
         description:
-          The CPUs the benchmarks run on, as taskset reads them. Empty runs them on any
-          CPU. Pinning to 2-7 gave no less noise on an unchanged commit.
+          The CPUs the benchmarks run on, as taskset reads them. Empty runs them on all
+          CPUs but 0 and 1, which the Core runs on.
         required: false
         type: string
         default: ""
@@ -78,6 +78,9 @@ on:
         required: false
         type: number
         default: 5
+    secrets:
+      SYNNAX_LICENSE_TOKEN:
+        required: false
   workflow_dispatch:
     inputs: *inputs
 
@@ -87,6 +90,7 @@ env:
     --remote_cache_compression=true
 
 permissions:
+  actions: read
   contents: read
   pull-requests: read
 
@@ -134,7 +138,7 @@ jobs:
         run: |
           query="let b = attr(name, '_bench\$', kind(cc_binary,
             //driver/... + //client/cpp/... + //x/cpp/... + //arc/cpp/...))
-            in \$b except attr(tags, 'manual|requires-core', \$b)"
+            in \$b except attr(tags, 'manual', \$b)"
           read -ra flags <<< "$BAZEL_REMOTE_CACHE_FLAGS"
           flags+=(-c opt --copt=-falign-functions=64 --copt=-falign-loops=64)
           for build in base head; do
@@ -155,7 +159,8 @@ jobs:
           done
 
       # The labels come from the API, not the event, so a rerun sees a label added
-      # after the push.
+      # after the push. The Core starts in this step, since the runner stops the
+      # processes of a step when it ends.
       - name: Compare
         env:
           ADVISORY: ${{ inputs.advisory }}
@@ -167,6 +172,7 @@ jobs:
           IDENTICAL: ${{ inputs.identical }}
           REPETITIONS: ${{ inputs.repetitions }}
           ROUNDS: ${{ inputs.rounds }}
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
           TAIL_BUDGET: ${{ inputs.tail_budget }}
         run: |
           flags=(--rounds "$ROUNDS" --budget "$BUDGET" --tail-budget "$TAIL_BUDGET"
@@ -178,8 +184,10 @@ jobs:
             if grep -qx bench/accepted <<< "$labels"; then ADVISORY=true; fi
           fi
           if [ "$ADVISORY" = true ]; then flags+=(--advisory); fi
-          pin=()
-          if [ -n "$CPUS" ]; then pin=(taskset -c "$CPUS"); fi
+          core=$(head/.github/scripts/start_core.sh 0-1 9090 "$RUNNER_TEMP/core.log")
+          trap 'kill "$core"' EXIT
+          export SYNNAX_TEST_HOST=localhost SYNNAX_TEST_PORT=9090
+          pin=(taskset -c "${CPUS:-2-$(($(nproc) - 1))}")
           nproc
           cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2> /dev/null ||
             echo "No cpufreq governor"

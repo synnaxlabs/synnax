@@ -568,6 +568,7 @@ integration:
 cpp_bench:
   - *driver
   - .github/scripts/compare_cpp_bench.py
+  - .github/scripts/start_core.sh
   - .github/workflows/bench.cpp.yaml
 
 core_image:
