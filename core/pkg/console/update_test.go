@@ -16,7 +16,6 @@ import (
 	"net/http/httptest"
 	"testing/fstest"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/console"
@@ -109,38 +108,36 @@ var _ = Describe("Update", func() {
 
 	// open also binds the web assets, so every spec checks that the update routes win
 	// over the app shell.
-	open := func(fsys fstest.MapFS, insecure bool) *fiber.App {
+	open := func(fsys fstest.MapFS, insecure bool) http.Handler {
 		GinkgoHelper()
 		cons := MustSucceed(console.New(console.Config{
 			FS:       testFS,
 			UpdateFS: fsys,
 			Insecure: new(insecure),
 		}))
-		app := fiber.New()
-		cons.BindTo(app)
-		return app
+		return cons
 	}
 
-	get := func(app *fiber.App, host, path string) *http.Response {
+	get := func(app http.Handler, host, path string) *http.Response {
 		GinkgoHelper()
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		req.Host = host
 		return serve(app, req)
 	}
 
-	getManifestJSON := func(app *fiber.App, host, forwardedProto string) []byte {
+	getManifestJSON := func(app http.Handler, host, forwardedProto string) []byte {
 		GinkgoHelper()
 		req := httptest.NewRequest(http.MethodGet, "/console/update/latest.json", nil)
 		req.Host = host
 		if forwardedProto != "" {
-			req.Header.Set(fiber.HeaderXForwardedProto, forwardedProto)
+			req.Header.Set("X-Forwarded-Proto", forwardedProto)
 		}
 		res := serve(app, req)
 		Expect(res.StatusCode).To(Equal(http.StatusOK))
 		return MustSucceed(io.ReadAll(res.Body))
 	}
 
-	getManifest := func(app *fiber.App, host, forwardedProto string) manifest {
+	getManifest := func(app http.Handler, host, forwardedProto string) manifest {
 		GinkgoHelper()
 		var served manifest
 		Expect(json.Unmarshal(
@@ -152,7 +149,7 @@ var _ = Describe("Update", func() {
 
 	// getPlatformFields returns the field names that the served manifest has for each
 	// platform.
-	getPlatformFields := func(app *fiber.App) map[string][]string {
+	getPlatformFields := func(app http.Handler) map[string][]string {
 		GinkgoHelper()
 		var served struct {
 			Platforms map[string]map[string]json.RawMessage `json:"platforms"`
@@ -285,9 +282,9 @@ var _ = Describe("Update", func() {
 				"/console/update/latest.json",
 			)
 			Expect(res.StatusCode).To(Equal(http.StatusOK))
-			Expect(res.Header.Get(fiber.HeaderContentType)).
-				To(ContainSubstring(fiber.MIMEApplicationJSON))
-			Expect(res.Header.Get(fiber.HeaderCacheControl)).To(Equal("no-store"))
+			Expect(res.Header.Get("Content-Type")).
+				To(ContainSubstring("application/json"))
+			Expect(res.Header.Get("Cache-Control")).To(Equal("no-store"))
 		})
 	})
 
@@ -300,7 +297,7 @@ var _ = Describe("Update", func() {
 					"/console/update/"+name,
 				)
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
-				Expect(res.Header.Get(fiber.HeaderCacheControl)).To(Equal("no-store"))
+				Expect(res.Header.Get("Cache-Control")).To(Equal("no-store"))
 				body := MustSucceed(io.ReadAll(res.Body))
 				Expect(body).To(Equal(updateFS[name].Data))
 			},

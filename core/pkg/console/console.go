@@ -12,21 +12,29 @@
 package console
 
 import (
+	"bytes"
+	"compress/gzip"
 	"embed"
+	"io"
 	"io/fs"
+	"mime"
+	"net/http"
 	"path"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/static"
+	"github.com/gofiber/fiber/v3/middleware/adaptor"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
-	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/x/config"
+	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 //go:embed fallback.html
@@ -69,9 +77,13 @@ type Console struct {
 	fs     fs.FS
 	update update
 	scheme string
+	mux    *http.ServeMux
+	// gzipped holds the gzipped body of each compressible file, by name, once a client
+	// that accepts gzip asks for it. The files never change, so neither do the bodies.
+	gzipped sync.Map
 }
 
-var _ fhttp.BindableTransport = (*Console)(nil)
+var _ http.Handler = (*Console)(nil)
 
 // New creates a new Console. A file system that the config leaves nil comes from the
 // build: with -tags=console, the embedded Console assets and update files. Otherwise,
@@ -86,11 +98,13 @@ func New(cfgs ...Config) (*Console, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Console{
+	c := &Console{
 		fs:     cfg.FS,
 		update: upd,
 		scheme: lo.Ternary(*cfg.Insecure, "http", "https"),
-	}, nil
+	}
+	c.mux = c.newMux()
+	return c, nil
 }
 
 // Cache policies for the two kinds of file the Console build emits. A hashed asset name
@@ -105,48 +119,147 @@ const (
 // Directory Vite emits content-hashed files into, at the bundle root and under pluto/.
 const hashedAssetDir = "assets"
 
-// BindTo binds the Console UI service to the provided Fiber app. It serves the desktop
-// Console update manifest at /console/update/latest.json and each file that the
-// manifest names at /console/update/<name>. Both answer 404 when the Core embeds no
-// update.
+// ServeHTTP implements http.Handler. It serves the Console, the desktop Console update
+// manifest at /console/update/latest.json, and each file that the manifest names at
+// /console/update/<name>. The update routes answer 404 when the Core embeds no update.
+func (c *Console) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	c.mux.ServeHTTP(&securityHeaderWriter{ResponseWriter: w}, r)
+}
+
+// BindTo serves the Console from app, for the Core while it still runs Fiber.
 func (c *Console) BindTo(app *fiber.App) {
-	// Routes bound before the Console answer without reaching this middleware.
-	app.Use(setSecurityHeaders)
-	app.Get(updatePath+manifestName, c.sendUpdateManifest)
-	app.Get(updatePath+":name", c.sendUpdateFile)
-	sendFile := fiber.SendFile{FS: c.fs, Compress: true, CacheDuration: -1}
+	h := adaptor.HTTPHandler(c)
+	app.Get("/", h)
+	app.Get("/*", h)
+}
+
+// Use implements freighter.Transport.
+func (*Console) Use(...freighter.Middleware) {}
+
+func (c *Console) newMux() *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+updatePath+manifestName, c.sendUpdateManifest)
+	mux.HandleFunc("GET "+updatePath+"{name}", c.sendUpdateFile)
 	if !c.enabled() {
-		app.Get("/", func(ctx fiber.Ctx) error {
-			if err := ctx.SendFile("fallback.html", sendFile); err != nil {
-				return err
-			}
-			ctx.Set(fiber.HeaderCacheControl, noStoreCacheControl)
-			return nil
+		mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+			c.sendFile(w, r, c.fs, "fallback.html", noStoreCacheControl)
 		})
+		return mux
+	}
+	mux.HandleFunc("GET /", c.sendAsset)
+	return mux
+}
+
+// sendAsset sends the file at the request path, or the app shell for a path that names
+// no file.
+func (c *Console) sendAsset(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+	if name != "" && isFile(c.fs, name) {
+		c.sendFile(w, r, c.fs, name, cacheControl(r.URL.Path))
 		return
 	}
-	app.Use("/", static.New("", static.Config{
-		FS:            c.fs,
-		Compress:      true,
-		CacheDuration: -1,
-		ModifyResponse: func(ctx fiber.Ctx) error {
-			ctx.Set(fiber.HeaderCacheControl, cacheControl(ctx.Path()))
-			return nil
-		},
-	}))
-	app.Get("/*", func(ctx fiber.Ctx) error {
-		// A file the build no longer emits must answer 404. Handing it the app shell
-		// fails the caller in whatever way its content type happens to break: a module
-		// worker given HTML reports an error event with no message at all.
-		if path.Ext(ctx.Path()) != "" {
-			return fiber.ErrNotFound
+	// A file the build no longer emits must answer 404. Handing it the app shell fails
+	// the caller in whatever way its content type happens to break: a module worker
+	// given HTML reports an error event with no message at all.
+	if path.Ext(r.URL.Path) != "" {
+		http.NotFound(w, r)
+		return
+	}
+	c.sendFile(w, r, c.fs, "index.html", noStoreCacheControl)
+}
+
+func isFile(fsys fs.FS, name string) bool {
+	info, err := fs.Stat(fsys, name)
+	return err == nil && !info.IsDir()
+}
+
+// minCompressedSize is the smallest file that the Console gzips. A smaller file gains
+// less from compression than the encoding header costs.
+const minCompressedSize = 1024
+
+// sendFile sends the named file of fsys. It sends a compressible file gzipped to a
+// client that accepts gzip.
+func (c *Console) sendFile(
+	w http.ResponseWriter,
+	r *http.Request,
+	fsys fs.FS,
+	name string,
+	cache string,
+) {
+	f, err := fsys.Open(name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer func() {
+		if err := f.Close(); err != nil {
+			zap.S().Debugw("failed to close console file", "error", err)
 		}
-		if err := ctx.SendFile("index.html", sendFile); err != nil {
-			return err
+	}()
+	info, err := f.Stat()
+	content, seekable := f.(io.ReadSeeker)
+	if err != nil || !seekable {
+		http.Error(w, "unreadable file", http.StatusInternalServerError)
+		return
+	}
+	h := w.Header()
+	h.Set("Cache-Control", cache)
+	contentType := mime.TypeByExtension(path.Ext(name))
+	if contentType != "" {
+		h.Set("Content-Type", contentType)
+	}
+	if compressible(contentType) && info.Size() >= minCompressedSize {
+		h.Add("Vary", "Accept-Encoding")
+		if acceptsGzip(r) {
+			if body, err := c.gzip(fsys, name); err == nil {
+				h.Set("Content-Encoding", "gzip")
+				content = bytes.NewReader(body)
+			}
 		}
-		ctx.Set(fiber.HeaderCacheControl, noStoreCacheControl)
-		return nil
-	})
+	}
+	http.ServeContent(w, r, name, time.Time{}, content)
+}
+
+// gzip returns the gzipped body of the named file of fsys.
+func (c *Console) gzip(fsys fs.FS, name string) ([]byte, error) {
+	if body, ok := c.gzipped.Load(name); ok {
+		return body.([]byte), nil
+	}
+	raw, err := fs.ReadFile(fsys, name)
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	gz, err := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = gz.Write(raw); err != nil {
+		return nil, err
+	}
+	if err = gz.Close(); err != nil {
+		return nil, err
+	}
+	body, _ := c.gzipped.LoadOrStore(name, buf.Bytes())
+	return body.([]byte), nil
+}
+
+// compressible reports whether a body of contentType shrinks when gzipped.
+func compressible(contentType string) bool {
+	mediaType, _, _ := strings.Cut(contentType, ";")
+	return strings.HasPrefix(mediaType, "text/") ||
+		slices.Contains([]string{
+			"application/javascript",
+			"application/json",
+			"application/wasm",
+			"image/svg+xml",
+		}, mediaType)
+}
+
+func acceptsGzip(r *http.Request) bool {
+	header := r.Header.Get("Accept-Encoding")
+	return header != "" &&
+		xhttp.Negotiate(header, []string{"gzip"}, xhttp.AcceptsCoding) == "gzip"
 }
 
 // contentSecurityPolicy allows connections to any host so the Console can reach a Core
@@ -164,16 +277,35 @@ const contentSecurityPolicy = "default-src 'self'; " +
 	"frame-src 'none'; " +
 	"frame-ancestors 'none'"
 
-func setSecurityHeaders(ctx fiber.Ctx) error {
-	if err := ctx.Next(); err != nil {
-		return err
+// securityHeaderWriter sets nosniff on each response, and the Content Security Policy
+// on an HTML one, when the handler writes its status.
+type securityHeaderWriter struct {
+	http.ResponseWriter
+	wroteHeader bool
+}
+
+// WriteHeader implements http.ResponseWriter.
+func (w *securityHeaderWriter) WriteHeader(status int) {
+	if !w.wroteHeader {
+		w.wroteHeader = true
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		if strings.HasPrefix(h.Get("Content-Type"), "text/html") {
+			h.Set("Content-Security-Policy", contentSecurityPolicy)
+		}
 	}
-	ctx.Set(fiber.HeaderXContentTypeOptions, "nosniff")
-	contentType := string(ctx.Response().Header.ContentType())
-	if strings.HasPrefix(contentType, fiber.MIMETextHTML) {
-		ctx.Set(fiber.HeaderContentSecurityPolicy, contentSecurityPolicy)
+	w.ResponseWriter.WriteHeader(status)
+}
+
+// Write implements http.ResponseWriter.
+func (w *securityHeaderWriter) Write(p []byte) (int, error) {
+	if !w.wroteHeader {
+		if w.Header().Get("Content-Type") == "" {
+			w.Header().Set("Content-Type", http.DetectContentType(p))
+		}
+		w.WriteHeader(http.StatusOK)
 	}
-	return nil
+	return w.ResponseWriter.Write(p)
 }
 
 // cacheControl returns the cache policy for the file served at the given request path.
@@ -183,9 +315,6 @@ func cacheControl(reqPath string) string {
 	}
 	return noStoreCacheControl
 }
-
-// Use implements freighter.Transport.
-func (*Console) Use(...freighter.Middleware) {}
 
 // Report implements alamos.ReportProvider.
 func (c *Console) Report() alamos.Report {
