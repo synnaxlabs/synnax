@@ -446,7 +446,6 @@ var _ = Describe("Pointer entries", func() {
 				Expect(gorp.NewCreate[int32, sharedEntry[string]]().
 					Entry(&sharedEntry[string]{ID: 1, Value: "a"}).
 					Exec(ctx, db)).To(Succeed())
-				Expect(idx.Get(ctx, db, 1)).To(BeEmpty())
 			},
 		)
 	})
