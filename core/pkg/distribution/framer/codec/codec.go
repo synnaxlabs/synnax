@@ -279,6 +279,13 @@ func (c *Codec) Update(ctx context.Context, keys []channel.Key) error {
 	return nil
 }
 
+// UpdateDecodeOnly updates the codec to decode frames of the given keys without
+// resolving their data types, since a decoder reads them from the frames. Encode panics
+// while the state is the codec's newest.
+func (c *Codec) UpdateDecodeOnly(keys []channel.Key) {
+	c.update(newDecodeOnlyState(keys))
+}
+
 // Stage resolves the state of keys as Update does, and holds it until Apply takes it,
 // so a stream can swap its state when its relay applies the request. States apply in
 // the order of their stages. Stage takes every request after the open, one with no keys
@@ -638,6 +645,9 @@ func (c *Codec) encodeInternal(ctx context.Context, src framer.Frame) error {
 	c.panicIfNotUpdated("Encode")
 	c.prune(c.mu.seqNum)
 	currState := c.mu.states[c.mu.seqNum]
+	if currState.decodeOnly {
+		panic("framer codec: Encode called on a state from UpdateDecodeOnly")
+	}
 	diff := c.sortSeries(src, currState)
 	mergedSeries := c.mergeContiguousSeries(
 		c.encodeSorter.keys,

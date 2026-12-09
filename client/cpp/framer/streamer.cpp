@@ -35,8 +35,7 @@ std::pair<Streamer, x::errors::Error> Client::open_streamer(
     config.to_proto(req);
     if (!net_stream->send(req).ok()) net_stream->close_send();
     Codec codec(this->channel_client);
-    if (const auto codec_err = codec.update(config.channels, canceler))
-        return {Streamer(), codec_err};
+    codec.update_decode_only(config.channels);
     auto [_, res_err] = net_stream->receive();
     auto streamer = Streamer(std::move(net_stream), config);
     streamer.codec = std::move(codec);

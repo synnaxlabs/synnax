@@ -128,10 +128,14 @@ namespace {
 /// @brief a channel transport that returns one float32 channel with key 1.
 class OneChannelRetrieve final : public channel::RetrieveClient {
 public:
+    /// @brief the number of retrieve requests the transport received.
+    int calls = 0;
+
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
     std::pair<::api::channel::pb::RetrieveResponse, x::errors::Error>
     send(const std::string &, grpc::channel::RetrieveRequest &) override {
+        ++this->calls;
         ::api::channel::pb::RetrieveResponse res;
         auto *ch = res.add_channels();
         ch->set_key(1);
@@ -205,6 +209,21 @@ TEST(StreamerStream, DecodesFirstFrameAfterMissedMarker) {
     ASSERT_EQ(missed, 1);
     const auto frame = ASSERT_NIL_P(streamer.read());
     ASSERT_EQ(frame.size(), 1);
+}
+
+/// @brief it should retrieve no channels at the open, since it only decodes, and
+/// retrieve the channels of each set_channels call.
+TEST(StreamerStream, RetrievesChannelsOnlyOnSetChannels) {
+    const auto retrieve = std::make_shared<OneChannelRetrieve>();
+    const Client client{
+        std::make_unique<FramesThenEndClient>(0, freighter::ERR_EOF),
+        nullptr,
+        channel::Client(retrieve, nullptr)
+    };
+    auto streamer = ASSERT_NIL_P(client.open_streamer(StreamerConfig{.channels = {1}}));
+    ASSERT_EQ(retrieve->calls, 0);
+    ASSERT_NIL(streamer.set_channels({1}));
+    ASSERT_EQ(retrieve->calls, 1);
 }
 
 /// @brief it should return the error the stream ends with when frames are still in

@@ -105,6 +105,35 @@ x::telem::Frame create_large_equal_frame() {
 }
 
 /// @brief it should correctly encode and decode codec flags.
+/// @brief it should decode the frames of channels that it never retrieved after
+/// update_decode_only, and throw on an encode while that state is the newest.
+TEST(CodecTests, UpdateDecodeOnly) {
+    const auto frame = create_float_frame(
+        {{1.0f, 2.0f}, {3.0f, 4.0f}},
+        {x::telem::TimeStamp(1000), x::telem::TimeStamp(2000)},
+        x::telem::Alignment(10)
+    );
+    Codec encoder({65537, 65538}, {x::telem::FLOAT32_T, x::telem::FLOAT32_T});
+    Codec decoder;
+    decoder.update_decode_only({65538, 65537, 65538});
+    for (int i = 0; i < 2; i++) {
+        std::vector<uint8_t> encoded;
+        ASSERT_NIL(encoder.encode(frame, encoded));
+        const auto decoded = ASSERT_NIL_P(decoder.decode(encoded));
+        assert_frames_equal(frame, decoded);
+    }
+    std::vector<uint8_t> encoded;
+    ASSERT_THROW(decoder.encode(frame, encoded), std::runtime_error);
+}
+
+/// @brief it should leave the codec unchanged on update_decode_only with no channels.
+TEST(CodecTests, UpdateDecodeOnlyNoChannels) {
+    Codec codec;
+    codec.update_decode_only({});
+    std::vector<uint8_t> encoded;
+    ASSERT_THROW(codec.encode(x::telem::Frame(), encoded), std::runtime_error);
+}
+
 TEST(CodecTests, FlagsEncodingDecoding) {
     CodecFlags flags;
     flags.equal_lens = true;
