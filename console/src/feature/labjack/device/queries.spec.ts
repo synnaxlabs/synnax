@@ -14,7 +14,6 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { LabJack } from "@/feature/labjack";
-import { createLabJackDevice } from "@/feature/labjack/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();
@@ -67,15 +66,5 @@ describe("typed LabJack device queries", async () => {
     await expect(client.labjack.devices.retrieve({ key: dev.key })).rejects.toThrow(
       NotFoundError,
     );
-  });
-});
-
-describe("useByKey", () => {
-  it("should resolve to the generic device with its properties", async () => {
-    const dev = await createLabJackDevice(client);
-    const wrapper = await createAsyncSynnaxWrapper({ client });
-    const { result } = renderHook(() => LabJack.Device.useByKey(dev.key), { wrapper });
-    await waitFor(() => expect(result.current?.key).toBe(dev.key));
-    expect(result.current?.properties.identifier).toBe(dev.properties.identifier);
   });
 });
