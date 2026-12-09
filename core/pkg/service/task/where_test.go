@@ -18,12 +18,12 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/vectors"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -49,11 +49,6 @@ var _ = Describe("Where", Ordered, func() {
 		lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     db,
 			Status: env.Status,
-			Device: MustOpen(device.OpenService(ctx, device.ServiceConfig{
-				DB:     db,
-				Status: env.Status,
-				Rack:   env.Rack,
-			})),
 		}))
 		svc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
 			DB:      db,
@@ -62,13 +57,21 @@ var _ = Describe("Where", Ordered, func() {
 			ImEx:    imex.NewService(),
 			Configs: MustSucceed(config.NewRegistry(lj.Stores()...)),
 		}))
-		env.CreateRacks(ctx, lo.Uniq(lo.MapToSlice(v.Records, func(
+		rackKeys := lo.Uniq(lo.MapToSlice(v.Records, func(
 			_ string,
 			t task.Task,
 		) rack.Key {
 			return t.Rack
-		}))...)
+		}))
+		env.CreateRacks(ctx, rackKeys...)
+		devices := make(map[rack.Key]string, len(rackKeys))
+		for _, k := range rackKeys {
+			devices[k] = createLabJackDevice(ctx, db, lj, k, uint32(k)).String()
+		}
 		for _, t := range v.Records {
+			if t.Type == "labjack_write" {
+				t.Config = msgpack.EncodedJSON{"device": devices[t.Rack]}
+			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &t)
 			})).To(Succeed())

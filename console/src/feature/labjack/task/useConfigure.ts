@@ -14,5 +14,5 @@ import { Device as PlatformDevice } from "@/platform/device";
 export const useConfigure = () => {
   const configure = PlatformDevice.useConfigureModal();
   return ({ deviceKey }: PlatformDevice.ConfigureParams) =>
-    configure({ deviceKey, hardware: Device.CONFIGURE_HARDWARE });
+    configure({ deviceKey, hardware: Device.HARDWARE });
 };
