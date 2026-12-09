@@ -98,7 +98,7 @@ func (s *scanner) test(ctx context.Context, args testConnectionArgs) error {
 	if props.ClientID == "" {
 		cfg.clientID = deriveClientID(uuid.New().String())
 	}
-	if err = dialBroker(ctx, cfg); err == nil {
+	if err = dialBroker(ctx, cfg, s.operationTimeout); err == nil {
 		if inUse && held.clientID == cfg.clientID {
 			return driver.Failure{
 				Message: "Client ID in use",
@@ -110,7 +110,7 @@ func (s *scanner) test(ctx context.Context, args testConnectionArgs) error {
 				),
 			}
 		}
-		if err = probe(ctx, s.ins, cfg); err != nil {
+		if err = probe(ctx, s.ins, cfg, s.operationTimeout); err != nil {
 			err = connectFailure(err)
 		}
 	}
@@ -122,7 +122,11 @@ func (s *scanner) test(ctx context.Context, args testConnectionArgs) error {
 
 // dialBroker dials the broker of cfg and, when cfg uses TLS, completes a handshake. It
 // returns a driver.Failure when the broker is not reachable.
-func dialBroker(ctx context.Context, cfg clientConfig) error {
+func dialBroker(
+	ctx context.Context,
+	cfg clientConfig,
+	operationTimeout time.Duration,
+) error {
 	u, err := url.Parse(cfg.url)
 	if err != nil {
 		return err
@@ -158,10 +162,13 @@ func connect(
 	ins alamos.Instrumentation,
 	cfg clientConfig,
 	opts *paho.ClientOptions,
+	operationTimeout time.Duration,
 ) (*session, func(), error) {
-	err := dialBroker(ctx, cfg)
+	err := dialBroker(ctx, cfg, operationTimeout)
 	if err == nil {
-		client, disconnect, oErr := open(ctx, ins, paho.NewClient, opts)
+		client, disconnect, oErr := open(
+			ctx, ins, paho.NewClient, opts, operationTimeout,
+		)
 		if oErr == nil {
 			return client, disconnect, nil
 		}
@@ -566,13 +573,13 @@ func (s *scanner) listen(
 		stopped = make(chan struct{})
 		once    sync.Once
 	)
-	opts := newClientOptions(cfg)
+	opts := newClientOptions(cfg, s.operationTimeout)
 	opts.SetDefaultPublishHandler(func(_ paho.Client, m paho.Message) {
 		if handle(m) {
 			once.Do(func() { close(stopped) })
 		}
 	})
-	client, disconnect, err := connect(ctx, s.ins, cfg, opts)
+	client, disconnect, err := connect(ctx, s.ins, cfg, opts, s.operationTimeout)
 	if err != nil {
 		return 0, err
 	}
@@ -582,7 +589,8 @@ func (s *scanner) listen(
 		subs[f] = 0
 	}
 	start := time.Now()
-	if err = waitSubscribe(ctx, client.SubscribeMultiple(subs, nil)); err != nil {
+	token := client.SubscribeMultiple(subs, nil)
+	if err = waitSubscribe(ctx, token, s.operationTimeout); err != nil {
 		return 0, err
 	}
 	subscribed := time.Now()

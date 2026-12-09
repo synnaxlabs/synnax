@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, type runtime, xy } from "@synnaxlabs/x";
+import { box, type runtime, scale, Series, xy } from "@synnaxlabs/x";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { aetherTest } from "@/aether/testutil";
 import { buildStack } from "@/testutil/internal";
 import { canvas } from "@/vis/canvas/aether";
-import type { render } from "@/vis/render";
+import { render } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
 
 const { GL_ENUMS } = canvasTest;
@@ -72,7 +72,8 @@ const mount = (os: runtime.OS = "macOS") => {
   const returns: Record<string, () => unknown> = {};
   const { gl, calls } = canvasTest.createGL(returns);
   const { glCanvas, recorder, stack, path, statuses } = bootstrap(gl, os);
-  const { renderCtx } = stack.driver.find<canvas.Canvas>(path);
+  const component = stack.driver.find<canvas.Canvas>(path);
+  const { renderCtx } = component;
   assert(renderCtx != null);
   const count = (op: string) => calls.filter((c) => c.op === op).length;
   const lose = (): Event => {
@@ -81,7 +82,17 @@ const mount = (os: runtime.OS = "macOS") => {
     return event;
   };
   const restore = () => glCanvas.dispatchEvent(new Event("webglcontextrestored"));
-  return { renderCtx, recorder, calls, returns, statuses, count, lose, restore };
+  return {
+    component,
+    renderCtx,
+    recorder,
+    calls,
+    returns,
+    statuses,
+    count,
+    lose,
+    restore,
+  };
 };
 
 const mountBitmap = () => {
@@ -478,6 +489,134 @@ describe("render.Context", () => {
           message: "Failed to restore WebGL context",
         }),
       );
+    });
+  });
+
+  describe("render stats", () => {
+    const TIMER_EXTENSION = { TIME_ELAPSED_EXT: 101, GPU_DISJOINT_EXT: 102 };
+
+    const mountTimed = () => {
+      const m = mount();
+      m.returns.getExtension = () => TIMER_EXTENSION;
+      m.returns.createQuery = () => ({});
+      return m;
+    };
+
+    it("should count a series upload as one create, one upload, and its bytes", () => {
+      const m = mount();
+      m.renderCtx.enableStats(true);
+      new Series(new Float32Array([1, 2, 3])).updateGLBuffer(m.renderCtx.buffers);
+      expect(m.renderCtx.stats.read().outside).toMatchObject({
+        created: 1,
+        uploads: 1,
+        bytes: 12,
+      });
+    });
+
+    it("should count a create again for a series that uploads after a restore", () => {
+      const m = mount();
+      m.renderCtx.enableStats(true);
+      const s = new Series(new Float32Array([1, 2, 3]));
+      s.updateGLBuffer(m.renderCtx.buffers);
+      m.lose();
+      m.restore();
+      expect(m.renderCtx.buffers.generation).toBe(1);
+      s.updateGLBuffer(m.renderCtx.buffers);
+      expect(m.renderCtx.stats.read().outside).toMatchObject({
+        created: 2,
+        uploads: 2,
+        bytes: 24,
+      });
+    });
+
+    it("should count a buffer that a series deletes", () => {
+      const m = mount();
+      m.renderCtx.enableStats(true);
+      const s = new Series(new Float32Array([1, 2, 3]));
+      s.acquire(m.renderCtx.buffers);
+      s.release();
+      expect(m.renderCtx.stats.read().outside.deleted).toBe(1);
+    });
+
+    it("should count nothing while stats are off", () => {
+      const m = mount();
+      new Series(new Float32Array([1, 2, 3])).updateGLBuffer(m.renderCtx.buffers);
+      m.renderCtx.upper2d.fillText("a", 0, 0);
+      expect(m.renderCtx.stats.read().outside).toMatchObject({
+        created: 0,
+        uploads: 0,
+        text: 0,
+      });
+    });
+
+    it("should count each text draw on a 2D canvas once", () => {
+      const m = mount();
+      m.renderCtx.enableStats(true);
+      m.renderCtx.upper2d.fillText("a", 0, 0);
+      m.renderCtx.lower2d.strokeText("b", 0, 0);
+      m.renderCtx.upper2d.applyScale(scale.XY.translate(1, 1)).fillText("c", 0, 0);
+      expect(m.renderCtx.stats.read().outside.text).toBe(3);
+    });
+
+    it("should time the GPU work of a frame when the context can", () => {
+      const m = mountTimed();
+      m.renderCtx.enableStats(true);
+      m.renderCtx.loop.set(glRequest());
+      vi.advanceTimersToNextFrame();
+      expect(m.count("beginQuery")).toBe(1);
+      expect(m.renderCtx.stats.read().frames.map((f) => f.gpuTimed)).toEqual([true]);
+    });
+
+    it("should time nothing when the context has no timer extension", () => {
+      const m = mount();
+      m.renderCtx.enableStats(true);
+      m.renderCtx.loop.set(glRequest());
+      vi.advanceTimersToNextFrame();
+      expect(m.count("beginQuery")).toBe(0);
+      expect(m.renderCtx.stats.read().frames.map((f) => f.gpuTimed)).toEqual([false]);
+    });
+
+    it("should look for the timer extension only once stats are on", () => {
+      const m = mountTimed();
+      expect(m.count("getExtension")).toBe(0);
+      m.renderCtx.enableStats(true);
+      expect(m.count("getExtension")).toBe(1);
+    });
+
+    it("should delete the queries of the timer when stats turn off", () => {
+      const m = mountTimed();
+      m.renderCtx.enableStats(true);
+      m.renderCtx.loop.set(glRequest());
+      vi.advanceTimersToNextFrame();
+      m.renderCtx.enableStats(false);
+      expect(m.count("deleteQuery")).toBe(1);
+      expect(m.renderCtx.stats.gpu).toBeNull();
+    });
+
+    it("should drop the timer when the context is lost, and build it again on restore", () => {
+      const m = mountTimed();
+      m.renderCtx.enableStats(true);
+      m.renderCtx.loop.set(glRequest());
+      vi.advanceTimersToNextFrame();
+      m.lose();
+      expect(m.count("deleteQuery")).toBe(1);
+      expect(m.renderCtx.stats.gpu).toBeNull();
+      m.restore();
+      m.renderCtx.loop.set(glRequest());
+      vi.advanceTimersToNextFrame();
+      expect(m.count("getExtension")).toBe(2);
+      expect(m.count("beginQuery")).toBe(2);
+    });
+
+    it("should turn stats on and read them through the canvas method", () => {
+      const m = mount();
+      expect(m.component.renderStats({ enabled: true })?.enabled).toBe(true);
+      m.renderCtx.loop.set(glRequest());
+      vi.advanceTimersToNextFrame();
+      const report = m.component.renderStats({ reset: true });
+      expect(render.statsReportZ.parse(report)).toEqual(report);
+      expect(report?.requests.plot.renders).toBe(1);
+      expect(m.component.renderStats({})?.requests).toEqual({});
     });
   });
 });
