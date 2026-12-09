@@ -58,7 +58,8 @@ A rule that uses none of these words is a SHOULD rule.
 
 - You MUST NOT force-push with `git push`: no `-f`, `--force`, `--force-with-lease`, or
   `+` refspec. When a push is rejected, fetch, merge the remote branch in, and push
-  again with a plain `git push`.
+  again with a plain `git push`. A subagent on a stack layer stops and reports instead,
+  because the owner may have restacked the layer.
 
 <!-- R-7f53a8 ruled Q2149 -->
 
@@ -363,9 +364,9 @@ The full text of principles 1 to 7 is in `docs/agents/architecture.md`, 8 and 9 
 
 - A flake is a bug. When CI fails on a flake that its PR did not cause, you SHOULD start
   its fix at once, even after one failure. First check that the failed run held the
-  fixes on `main`: a stacked PR's CI merges into its parent, not `main`. When a queued
-  PR fails on a flake, rerun its failed jobs (`gh run rerun <id> --failed`); a dequeue
-  restarts CI for each entry behind it.
+  fixes on `main`: a stacked PR's CI merges into its parent, not `main`. When the queue
+  removes a PR for a flake, change no code and never rerun the `merge_group` run: queue
+  the PR again.
 
 <!-- R-dda20b inherited patrick -->
 
@@ -494,8 +495,8 @@ replace them in that maintainer's own sessions; they stay as written for everyon
   `gh stack link <parent> <child>`. A base branch alone is not a stack. When the parent
   merges, GitHub rebases the child onto `main`. Auto-merge skips every PR in a stack.
   Once each layer from the bottom up to a PR passes the gate, queue them all with one
-  `gh stack merge <that pr>`, not layer by layer. The author queues a `review/human`
-  layer.
+  `gh stack merge <that pr>`, not layer by layer. Stop below the first `review/human`
+  layer: its author queues it and the layers above it.
 
 <!-- R-7c2e4a inherited patrick -->
 
@@ -504,7 +505,8 @@ replace them in that maintainer's own sessions; they stay as written for everyon
   force-push. A subagent on one layer pushes plain commits and never restacks. Restack
   only for a conflict with the parent or a broken stack, not after each parent push: a
   restack reruns review and CI on each layer above, and GitHub diffs a PR against its
-  merge base, so the child's diff stays right without one.
+  merge base, so the child's diff stays right without one. A child that is only behind
+  its parent is not broken.
 
 <!-- R-6db601 inherited patrick -->
 
