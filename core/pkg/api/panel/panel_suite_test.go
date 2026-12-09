@@ -109,6 +109,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:                db,
 		RBAC:              rbacSvc,
 		Held:              apiauth.HeldTables(),
+		Owned:             apipanel.OwnedTables(),
+		OwnedPlaces:       apipanel.OwnedPlaces(),
 	}))
 	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	del = bind.Write(binder, apiSvc.Delete)

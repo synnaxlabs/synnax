@@ -200,6 +200,7 @@ var _ = Describe("Service", func() {
 			u := newUser(ctx)
 			grantCreate(ctx, u.ResourceID())
 			grant(ctx, u.ResourceID(), access.ActionRetrieve, u.ResourceID())
+			grant(ctx, u.ResourceID(), access.ActionRetrieve, proj.ResourceID())
 			p := panel.Panel{
 				Key:     uuid.New(),
 				Name:    "draft",
