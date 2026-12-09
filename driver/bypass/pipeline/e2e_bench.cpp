@@ -303,6 +303,9 @@ void run(
     if (w_err) throw std::runtime_error(w_err.message());
 
     driver::bypass::pipeline::bench_waits = 0;
+    driver::bypass::pipeline::bench_max_pace = 0;
+    driver::bypass::pipeline::bench_max_budget = 0;
+    driver::bypass::pipeline::bench_max_lock = 0;
     const auto rss_before = resident_bytes();
     size_t rss_peak = rss_before;
     std::vector<int64_t> write_times;
@@ -363,7 +366,14 @@ void run(
               << run_index << ",\"sent\":" << sent << ",\"received\":" << received
               << stats("e2e", latencies) << stats("queue", queued)
               << stats("send", sending) << stats("relay", relayed)
-              << stats("write", write_times) << ",\"waits\":" << driver::bypass::pipeline::bench_waits.load()
+              << stats("write", write_times)
+              << ",\"waits\":" << driver::bypass::pipeline::bench_waits.load()
+              << ",\"max_pace_us\":"
+              << driver::bypass::pipeline::bench_max_pace.load() / 1000
+              << ",\"max_budget_us\":"
+              << driver::bypass::pipeline::bench_max_budget.load() / 1000
+              << ",\"max_lock_us\":"
+              << driver::bypass::pipeline::bench_max_lock.load() / 1000
               << ",\"fps\":" << fps
               << ",\"sps\":" << fps * static_cast<double>(c.channels * c.samples)
               << ",\"rss_growth_mb\":"

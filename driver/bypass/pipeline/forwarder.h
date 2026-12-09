@@ -49,6 +49,14 @@ inline int64_t bench_env(const char *name, const int64_t fallback) {
 }
 /// @brief writes that waited for the queue to drain, for the e2e bench only.
 inline std::atomic<size_t> bench_waits = 0;
+/// @brief the longest time a write spent in each wait, in nanoseconds.
+inline std::atomic<int64_t> bench_max_pace{0}, bench_max_budget{0}, bench_max_lock{0};
+inline void
+bench_max(std::atomic<int64_t> &m, const std::chrono::steady_clock::time_point s) {
+    const auto d = (std::chrono::steady_clock::now() - s).count();
+    auto cur = m.load(std::memory_order_relaxed);
+    while (d > cur && !m.compare_exchange_weak(cur, d)) {}
+}
 /// @brief an estimate of the bookkeeping bytes that one heap allocation costs.
 constexpr size_t ALLOCATION_OVERHEAD = 32;
 /// @brief the bytes a queued frame holds in addition to its series.
@@ -749,7 +757,9 @@ class Forwarder {
     /// @brief queues fr as write(x::telem::Frame &) does, but leaves fr empty once it
     /// takes it.
     x::errors::Error queue_frame(x::telem::Frame &fr) {
+        const auto t_pace = std::chrono::steady_clock::now();
         this->wait_for_pace();
+        bench_max(bench_max_pace, t_pace);
         const auto bytes = frame_bytes(fr);
         const auto fits = [&] {
             if (bytes > this->budget->size() &&
@@ -762,17 +772,21 @@ class Forwarder {
         if (!reserved && this->reachable) {
             const auto need = bytes > this->budget->size() ? 0 : bytes;
             this->waited = true;
+            const auto t_budget = std::chrono::steady_clock::now();
             this->budget->wait(need, [&] {
                 reserved = fits();
                 return reserved || !this->reachable || this->interrupted;
             });
+            bench_max(bench_max_budget, t_budget);
             if (!reserved && this->interrupted && this->reachable)
                 reserved = this->budget->reserve(bytes, true);
         }
         bool wake = false;
         size_t logged_drops = 0;
         {
+            const auto t_lock = std::chrono::steady_clock::now();
             std::lock_guard lock(this->mu);
+            bench_max(bench_max_lock, t_lock);
             if (this->err) {
                 if (reserved) this->budget->release(bytes);
                 return this->err;
