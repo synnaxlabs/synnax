@@ -196,8 +196,13 @@ func (c *Console) sendFile(
 		}
 	}()
 	info, err := f.Stat()
+	if err != nil {
+		zap.S().Warnw("failed to stat console file", "error", err)
+		http.Error(w, "unreadable file", http.StatusInternalServerError)
+		return
+	}
 	content, seekable := f.(io.ReadSeeker)
-	if err != nil || !seekable {
+	if !seekable {
 		http.Error(w, "unreadable file", http.StatusInternalServerError)
 		return
 	}
@@ -212,7 +217,11 @@ func (c *Console) sendFile(
 		if acceptsGzip(r) {
 			body, err := c.gzip(fsys, name)
 			if err != nil {
-				zap.S().Warnw("failed to gzip console file", "name", name, "error", err)
+				zap.S().Warnw(
+					"failed to gzip console file",
+					"name", info.Name(),
+					"error", err,
+				)
 			} else {
 				h.Set("Content-Encoding", "gzip")
 				content = bytes.NewReader(body)
