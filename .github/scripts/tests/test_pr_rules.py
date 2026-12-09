@@ -9,6 +9,7 @@
 
 import json
 import sys
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -18,9 +19,16 @@ from pr_rules import (
     performance_problem,
     performance_text,
     problems,
+    stack_deadline,
     stack_problem,
     tier_problem,
 )
+
+OLD = "2026-01-01T00:00:00Z"
+
+
+def now() -> str:
+    return datetime.now(UTC).isoformat()
 
 
 def pull(
@@ -32,6 +40,7 @@ def pull(
         "stack": stack,
         "labels": [{"name": n} for n in labels],
         "body": "## Performance\n\nNo runtime code path.\n",
+        "created_at": OLD,
     }
 
 
@@ -119,9 +128,19 @@ class TestPerformance:
         body = "## Performance\n\n<!-- The cost.\nOr why none. -->\n\n## Review tier\n"
         assert performance_problem(body) is not None
 
-    def test_stops_at_the_sedosaur_review(self) -> None:
-        body = "## Performance\n\n<!-- sedosaur_comment -->\n\n<h2>Score</h2>\n"
+    def test_skips_the_sedosaur_review(self) -> None:
+        body = (
+            "## Performance\n\n<!-- sedosaur_comment -->\n\n<h2>Score</h2>\n"
+            "<!-- /sedosaur_comment -->\n"
+        )
         assert performance_problem(body) is not None
+
+    def test_reads_a_section_after_the_sedosaur_review(self) -> None:
+        body = (
+            "## Description\n\nx\n\n<!-- sedosaur_comment -->\n<h2>Score</h2>\n"
+            "<!-- /sedosaur_comment -->\n\n## Performance\n\nNo runtime code path.\n"
+        )
+        assert performance_text(body) == "No runtime code path."
 
     def test_needs_the_heading_on_its_own_line(self) -> None:
         assert performance_problem("No ## Performance here.\n") is not None
@@ -137,6 +156,19 @@ class TestProblems:
         bad = pull(base="sy-1-parent", labels=())
         bad["body"] = None
         assert len(problems(bad, files=[], parent=3)) == 3
+
+
+class TestStackDeadline:
+    """Tests the time until which a pull request in no stack is read again."""
+
+    def test_counts_from_the_open(self) -> None:
+        deadline = stack_deadline(pull(), window=180, since="")
+        assert deadline == datetime.fromisoformat(OLD).timestamp() + 180
+
+    def test_counts_from_a_later_base_change(self) -> None:
+        later = "2026-02-01T00:00:00Z"
+        deadline = stack_deadline(pull(), window=180, since=later)
+        assert deadline == datetime.fromisoformat(later).timestamp() + 180
 
 
 class TestMain:
@@ -178,6 +210,23 @@ class TestMain:
     def test_reads_again_until_the_stack_is_linked(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        linked = pull(base="sy-1-parent", stack={"id": 1})
-        self.run(monkeypatch, [pull(base="sy-1-parent"), linked], "60")
+        unlinked = pull(base="sy-1-parent")
+        unlinked["created_at"] = now()
+        linked = {**unlinked, "stack": {"id": 1}}
+        self.run(monkeypatch, [unlinked, linked], "180")
         assert "#12 follows" in capsys.readouterr().out
+
+    def test_waits_after_a_base_change(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        linked = pull(base="sy-1-parent", stack={"id": 1})
+        self.run(monkeypatch, [pull(base="sy-1-parent"), linked], "180", now())
+        assert "#12 follows" in capsys.readouterr().out
+
+    def test_does_not_wait_past_the_window(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        linked = pull(base="sy-1-parent", stack={"id": 1})
+        with pytest.raises(SystemExit):
+            self.run(monkeypatch, [pull(base="sy-1-parent"), linked], "180")
+        assert "gh stack link 3 12" in capsys.readouterr().out

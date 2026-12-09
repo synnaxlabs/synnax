@@ -96,7 +96,7 @@ jobs:
   # Fails when the pull request breaks a rule of its shape: a native stack off main, one
   # tier label, and a Performance section. It reads the pull request through the API
   # with a read-only token, and the script comes from main, so no pull request code runs.
-  # It waits for a stack link only after an open or a base change.
+  # Each run waits for a stack link until 3 minutes after the open or the base change.
   rules:
     name: Check pull request rules
     if: >-
@@ -125,10 +125,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-          WAIT:
-            ${{ (contains(fromJSON('["opened", "reopened"]'), github.event.action) ||
-            github.event.changes.base) && 180 || 0 }}
-        run: python3 .github/scripts/pr_rules.py "$PR" "$WAIT"
+          SINCE:
+            ${{ github.event.changes.base && github.event.pull_request.updated_at || ''
+            }}
+        run: python3 .github/scripts/pr_rules.py "$PR" 180 "$SINCE"
 
   sedosaur:
     name: Relay review request
