@@ -30,11 +30,6 @@ func ResourceID(key Key) resource.ID {
 	return resource.ID{Type: resource.TypeDevice, Key: key}
 }
 
-// ResourceIDsFromDevices returns the resource IDs for the given devices.
-func ResourceIDsFromDevices(devices []Device) []resource.ID {
-	return lo.Map(devices, func(d Device, _ int) resource.ID { return d.ResourceID() })
-}
-
 // ResourceIDs returns the resource IDs for the given keys.
 func ResourceIDs(keys []Key) []resource.ID {
 	return lo.Map(keys, func(k Key, _ int) resource.ID { return ResourceID(k) })
