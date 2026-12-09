@@ -221,7 +221,7 @@ func (s *Service) Replay() bind.Replay[CreateResponse, channel.Key] {
 				return CreateResponse{}, err
 			}
 			// The create needed no data access on the channels that it made.
-			made := set.New(rec.Keys...)
+			made := set.New(rec.Keys...).Remove(rec.Found...)
 			inputs = lo.Reject(inputs, func(k channel.Key, _ int) bool {
 				return made.Contains(k)
 			})
