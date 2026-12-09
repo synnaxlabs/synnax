@@ -26,6 +26,7 @@
 #include "grpcpp/client_context.h"
 #include "grpcpp/security/credentials.h"
 #include "grpcpp/security/tls_certificate_provider.h"
+#include "grpcpp/security/tls_certificate_verifier.h"
 #include "grpcpp/security/tls_credentials_options.h"
 
 #include "freighter/cpp/freighter.h"
@@ -126,6 +127,9 @@ ssl_credentials(const std::string &ca_cert) {
             };
         opts.set_root_certificate_provider(provider);
     }
+    opts.set_certificate_verifier(
+        std::make_shared<::grpc::experimental::HostNameCertificateVerifier>()
+    );
     opts.set_key_exchange_groups(priv::KEY_EXCHANGE_GROUPS);
     return {::grpc::experimental::TlsCredentials(opts), x::errors::NIL};
 }
