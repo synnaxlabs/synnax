@@ -377,7 +377,7 @@ TEST(BuildRequestTest, NoContentTypeForPOSTIfRequestContentTypeIsEmpty) {
 TEST(BuildRequestTest, ContentTypeForPOSTIfRequestContentTypeIsSet) {
     auto conn = ConnectionConfig{.base_url = "http://example.com"};
     RequestConfig req{
-        .method = Method::GET,
+        .method = Method::POST,
         .path = "/",
         .request_content_type = "application/xml"
     };
