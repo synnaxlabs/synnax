@@ -16,6 +16,7 @@
 #include "core/pkg/transport/grpc/arc/arc.pb.h"
 #include "core/pkg/transport/grpc/auth/auth.grpc.pb.h"
 #include "core/pkg/transport/grpc/auth/auth.pb.h"
+#include "core/pkg/transport/grpc/can/bus/bus.grpc.pb.h"
 #include "core/pkg/transport/grpc/certificate/certificate.grpc.pb.h"
 #include "core/pkg/transport/grpc/certificate/certificate.pb.h"
 #include "core/pkg/transport/grpc/channel/channel.grpc.pb.h"
@@ -289,6 +290,14 @@ Transport::Transport(
         ::api::serial_port::pb::RetrieveRequest,
         ::api::serial_port::pb::RetrieveResponse,
         grpc::serial_port::SerialPortRetrieveService>>(pool, base_target);
+    this->can_bus_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::can_bus::CreateRequest,
+        grpc::can_bus::CreateResponse,
+        grpc::can_bus::CANBusCreateService>>(pool, base_target);
+    this->can_bus_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        ::api::can_bus::pb::RetrieveRequest,
+        ::api::can_bus::pb::RetrieveResponse,
+        grpc::can_bus::CANBusRetrieveService>>(pool, base_target);
     this->udp_socket_create = std::make_unique<freighter::grpc::UnaryClient<
         grpc::udp_socket::CreateRequest,
         grpc::udp_socket::CreateResponse,
@@ -434,6 +443,8 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     tcp_server_retrieve->use(mw);
     serial_port_create->use(mw);
     serial_port_retrieve->use(mw);
+    can_bus_create->use(mw);
+    can_bus_retrieve->use(mw);
     udp_socket_create->use(mw);
     udp_socket_retrieve->use(mw);
     control_retrieve->use(mw);

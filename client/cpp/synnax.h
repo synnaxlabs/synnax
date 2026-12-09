@@ -17,6 +17,7 @@
 #include "absl/log/log.h"
 
 #include "client/cpp/arc/arc.h"
+#include "client/cpp/can/client.h"
 #include "client/cpp/certificate/certificate.h"
 #include "client/cpp/channel/channel.h"
 #include "client/cpp/connection/checker.h"
@@ -248,6 +249,8 @@ public:
     ::synnax::tcp::Client tcp;
     /// @brief Clients for managing serial ports.
     ::synnax::serial::Client serial;
+    /// @brief Clients for managing CAN buses.
+    ::synnax::can::Client can;
     /// @brief Clients for managing UDP sockets.
     ::synnax::udp::Client udp;
     /// @brief Client for managing statuses.
@@ -390,6 +393,12 @@ public:
             .ports = ::synnax::serial::port::Client(
                 std::move(this->t.serial_port_create),
                 std::move(this->t.serial_port_retrieve)
+            ),
+        },
+        can{
+            .buses = ::synnax::can::bus::Client(
+                std::move(this->t.can_bus_create),
+                std::move(this->t.can_bus_retrieve)
             ),
         },
         udp{
