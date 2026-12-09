@@ -36,7 +36,8 @@ import (
 type Replay[RS freighter.Payload, K gorp.Key] struct {
 	// Index records the keys of what each keyed create made.
 	Index gorp.IdempotencyIndex[K]
-	// Keys returns the keys of the records that res returns, in response order.
+	// Keys returns the keys of the records that res returns, in the order of
+	// res.Returned.
 	Keys func(res RS) []K
 	// Seal returns the data to store with the record of a create that returned res,
 	// such as a sealed secret that the records do not keep. It is optional.
@@ -58,9 +59,11 @@ type Replay[RS freighter.Payload, K gorp.Key] struct {
 // idempotency key. A request with no key runs create as Write runs it. A request with a
 // key runs create once, and records what it made in replay.Index, in the same
 // transaction. A later request from the same subject with the same key and request
-// replays the create: it returns what replay.Retrieve reads, and needs create and
-// retrieve on each record that the response returns, and create on each owner that
-// replay.Owners returns other than the caller. The response must implement Returns. A
+// replays the create: it returns what replay.Retrieve reads, and needs retrieve on each
+// record that the response returns, create on each of them that the create made, and
+// create on each owner that replay.Owners returns other than the caller. A record of
+// an owned table that the caller owns needs neither. The response must implement
+// Returns. A
 // request with the same key and another request returns idempotency.ErrMismatch, and
 // one whose key is still running returns idempotency.ErrInProgress.
 func Create[RQ freighter.Payload, RS interface {
@@ -171,7 +174,11 @@ func (c keyedCreate[RQ, RS, K]) run(
 		if c.replay.Owners != nil {
 			owners = c.replay.Owners(res)
 		}
-		if err = c.s.checkReplay(ctx, tx, sources, res, owners); err != nil {
+		var found set.Set[resource.ID]
+		if found, err = foundRecords(res, c.replay.Keys(res), rec.Found); err != nil {
+			return zero, err
+		}
+		if err = c.s.checkReplay(ctx, tx, sources, res, found, owners); err != nil {
 			return zero, err
 		}
 		return res, nil
@@ -186,8 +193,14 @@ func (c keyedCreate[RQ, RS, K]) run(
 	if c.replay.Seal != nil {
 		data = c.replay.Seal(res)
 	}
+	keys := c.replay.Keys(res)
+	found, err := foundKeys(tx, res, keys)
+	if err != nil {
+		return zero, err
+	}
 	if err = c.replay.Index.Set(ctx, tx, scope, c.key, gorp.IdempotencyRecord[K]{
-		Keys:      c.replay.Keys(res),
+		Keys:      keys,
+		Found:     found,
 		Hash:      hash,
 		CreatedAt: c.s.cfg.Now(),
 		Data:      data,
@@ -201,25 +214,94 @@ func (c keyedCreate[RQ, RS, K]) run(
 	return res, nil
 }
 
+// errKeysNotReturned is returned when Replay.Keys and Returns.Returned of a response
+// differ in length.
+var errKeysNotReturned = errors.New(
+	"[bind] - Replay.Keys and Returned of a response differ in length",
+)
+
+// foundKeys returns the keys among keys, which follow res.Returned, of the records that
+// res returns and tx did not change: the records that the create found.
+func foundKeys[K gorp.Key](tx gorp.Tx, res Returns, keys []K) ([]K, error) {
+	returned := res.Returned()
+	if len(returned) != len(keys) {
+		return nil, errKeysNotReturned
+	}
+	kept := set.New(unchanged(tx, res)...)
+	var found []K
+	for i, id := range returned {
+		if kept.Contains(id) {
+			found = append(found, keys[i])
+		}
+	}
+	return found, nil
+}
+
+// foundRecords returns the records that res returns whose keys, which follow
+// res.Returned, are among found.
+func foundRecords[K gorp.Key](
+	res Returns,
+	keys []K,
+	found []K,
+) (set.Set[resource.ID], error) {
+	returned := res.Returned()
+	if len(returned) != len(keys) {
+		return nil, errKeysNotReturned
+	}
+	f := set.New(found...)
+	records := make(set.Set[resource.ID], len(found))
+	for i, k := range keys {
+		if f.Contains(k) {
+			records.Add(returned[i])
+		}
+	}
+	return records, nil
+}
+
 // checkReplay returns an error wrapping access.ErrDenied when the subject of ctx cannot
-// retrieve a source of the request, create or retrieve a record that res returns, or
-// create on an owner other than itself, by committed policies.
+// retrieve a source of the request or a record that res returns, create a record that
+// res returns and that is not among found, or create on an owner other than itself, by
+// committed policies. A record of an owned table that the subject owns needs nothing,
+// as on the first create.
 func (s *Service) checkReplay(
 	ctx context.Context,
 	tx gorp.Tx,
 	sources []resource.ID,
 	res Returns,
+	found set.Set[resource.ID],
 	owners []resource.ID,
 ) error {
-	if err := s.check(
-		ctx,
-		tx,
-		append(slices.Clip(sources), unchanged(tx, res)...),
-	); err != nil {
+	subject := auth.GetSubject(ctx)
+	notOwned := func(ids []resource.ID) ([]resource.ID, error) {
+		kept := make([]resource.ID, 0, len(ids))
+		for _, id := range ids {
+			own, err := s.owns(ctx, tx, subject, gorp.Target{
+				Table: string(id.Type),
+				Key:   id.Key,
+			})
+			if err != nil {
+				return nil, err
+			}
+			if !own {
+				kept = append(kept, id)
+			}
+		}
+		return kept, nil
+	}
+	retrieved, err := notOwned(unchanged(tx, res))
+	if err != nil {
 		return err
 	}
-	subject := auth.GetSubject(ctx)
-	objects := slices.Clone(res.Returned())
+	if err = s.check(ctx, tx, append(slices.Clip(sources), retrieved...)); err != nil {
+		return err
+	}
+	objects, err := notOwned(res.Returned())
+	if err != nil {
+		return err
+	}
+	objects = lo.Reject(objects, func(id resource.ID, _ int) bool {
+		return found.Contains(id)
+	})
 	for _, o := range owners {
 		if o != subject {
 			objects = append(objects, o)
@@ -274,7 +356,6 @@ func (s *Service) mark(
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	servers.Add(server)
-	s.replayable = nil
 }
 
 // holdsMiddleware reports whether Use on t keeps its middleware. A server held by

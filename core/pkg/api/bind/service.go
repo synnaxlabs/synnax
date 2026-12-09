@@ -118,8 +118,6 @@ type Service struct {
 	accepting set.Set[freighter.Transport]
 	// reads holds the servers that Retrieve bound.
 	reads set.Set[freighter.Transport]
-	// replayable caches the result of Replayable. mark clears it.
-	replayable []Route
 	// running holds the subject, request type, and key of each keyed create that is
 	// running.
 	running set.Set[string]

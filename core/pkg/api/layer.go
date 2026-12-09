@@ -146,7 +146,7 @@ type Transport struct {
 	// ChannelDispatch applies actions to a channel.
 	ChannelDispatch freighter.UnaryServer[channel.DispatchRequest, channel.DispatchResponse]
 	// CONNECTIVITY
-	ConnectivityCheck freighter.UnaryServer[struct{}, connectivity.CheckResponse]
+	ConnectivityCheck freighter.UnaryServer[connectivity.CheckRequest, connectivity.CheckResponse]
 	// LICENSE
 	LicenseRetrieve   freighter.UnaryServer[license.RetrieveRequest, license.RetrieveResponse]
 	LicenseActivate   freighter.UnaryServer[license.ActivateRequest, license.ActivateResponse]
