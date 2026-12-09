@@ -643,6 +643,11 @@ x::errors::Error Writer::end_segment() {
     // the close record and lose frames before it. The journal refuses the close record
     // after it fails, and then readers keep the crash rules.
     auto err = this->file->sync();
+    if (err) {
+        this->spool.refused_count += this->unflushed;
+        this->lost_frames += this->unflushed;
+        this->unflushed = 0;
+    }
     if (!err) err = this->file->write(close_record(this->file->pos()));
     if (const auto c_err = this->file->close(); !err) err = c_err;
     this->file.reset();
@@ -654,6 +659,10 @@ x::errors::Error Writer::end_segment() {
 
 const std::vector<std::uint64_t> &Writer::segments() const {
     return this->ended;
+}
+
+std::uint64_t Writer::lost() const {
+    return this->lost_frames;
 }
 
 x::errors::Error Writer::write(const x::telem::Frame &frame) {
@@ -764,6 +773,7 @@ void Writer::drop_unflushed() {
     const auto pos = this->file->pos();
     if (pos >= this->size) return;
     this->spool.refused_count += this->unflushed;
+    this->lost_frames += this->unflushed;
     this->unflushed = 0;
     const auto first_frame = journal::HEADER_SIZE + journal::RECORD_PREFIX_SIZE +
                              this->header_payload.size();

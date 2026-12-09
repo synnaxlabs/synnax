@@ -59,13 +59,12 @@ the bus and hands the frame to a `bypass::pipeline::Forwarder` (NEW), which open
 writes, and reopens the task's Core writer on its own thread. `open_writer` waits for
 the first open, and returns once it succeeds, fails for good, or fails with a transient
 error, such as an unreachable Core or a missing license. All forwarders share one queue
-budget, the Driver setting `outage.queue_size`, 256 MB by default. The forwarder wakes
-once per `outage.forward_interval` (2 ms) or `outage.forward_size` (256 KB) of frames,
-not for each frame. A stop sends what the queue holds for at most
-`outage.drain_timeout`, 5 s by default, then cancels the Core stream, and drops and
-counts the rest. A stop during a backoff drops and counts the queue at once, because the
-Core is down and the forwarder does not try it again. A stop cancels a Core open in
-progress at the drain deadline.
+budget, the Driver setting `outage.queue_size`, 256 MB by default. The forwarder sends
+each frame at once. Frames that come during a send go together in the next one. A stop
+sends what the queue holds for at most `outage.drain_timeout`, 5 s by default, then
+cancels the Core stream, and drops and counts the rest. A stop during a backoff drops
+and counts the queue at once, because the Core is down and the forwarder does not try it
+again. A stop cancels a Core open in progress at the drain deadline.
 
 The forwarder retrieves the channels of a writer before its first Core open. A task that
 starts while the Core is already unreachable therefore publishes to the bus with clock 0
@@ -82,10 +81,13 @@ gRPC finds a silent network loss only when a keepalive ping goes unanswered, so 
 Driver pings the Core every 10 s and closes a connection whose ping goes 20 s without an
 answer. That fails every call on the connection, the forwarder's included, in about 30
 s. The Core accepts pings as often as every 5 s. The 256 MB budget covers that time at
-up to about 8 MB/s for all tasks together. A reachable Core too slow for the tasks fills
-it, and `write` then waits for space, as a direct Core writer does, so no frame drops. A
-stop ends the wait. While the Core is unreachable, `write` drops the frame and counts
-it.
+up to about 8 MB/s for all tasks together. A reachable Core too slow for a task makes
+`write` wait, as a direct Core writer does, so no frame drops. It waits while the task's
+queued frames, times the average time the Core takes per frame, pass 5 ms. Frames that
+queued during an outage do not count, so a task does not wait for the backlog to drain.
+It also waits for space when the budget is full. A Core that takes no frame for 50 ms
+counts as stalled, and `write` does not wait on it. A stop ends the wait. While the Core
+is unreachable, `write` drops the frame and counts it.
 
 After a short network loss, the Core can still hold the old writer's control subject and
 refuse the reopened one with `sy.control.subject_taken`. The forwarder keeps its queue

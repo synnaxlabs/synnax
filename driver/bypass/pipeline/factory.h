@@ -50,8 +50,6 @@ inline std::shared_ptr<::driver::pipeline::WriterFactory> create_writer_factory(
             .budget = ctx->queue_budget(),
             .drop_report_interval = outage.drop_report_interval,
             .drain_timeout = outage.drain_timeout,
-            .forward_interval = outage.forward_interval,
-            .forward_size = outage.forward_size,
             .warn = std::move(warn),
             .breaker =
                 {

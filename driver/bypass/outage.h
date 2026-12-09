@@ -29,8 +29,10 @@ struct OutageConfig {
     /// @brief the bytes that frames waiting for the Core may hold, for all tasks of the
     /// Driver together. When it is full, new frames go to the spool. Without a spool, a
     /// write waits while the Core is reachable, and drops its frame while the Core is
-    /// not. A write to a reachable Core does not count the frames that wait out an
-    /// outage, so those can hold this size again.
+    /// not. A write also waits while the Core still takes frames but would take more
+    /// than 5 ms to send the ones queued since it was last reached. A write to a
+    /// reachable Core does not count the frames that wait out an outage, so those can
+    /// hold this size again.
     size_t queue_size = size_t{256} * 1024 * 1024;
     /// @brief the longest time that a stopping task sends the frames that wait for the
     /// Core. It drops the rest.
@@ -42,11 +44,6 @@ struct OutageConfig {
     x::telem::TimeSpan reopen_interval = x::telem::SECOND;
     /// @brief the longest wait between two tries to reach an unreachable Core.
     x::telem::TimeSpan max_reopen_interval = x::telem::MINUTE;
-    /// @brief the longest time that a frame waits for others to go to the Core with it.
-    x::telem::TimeSpan forward_interval = 2 * x::telem::MILLISECOND;
-    /// @brief the bytes of waiting frames that go to the Core before forward_interval
-    /// passes.
-    size_t forward_size = size_t{256} * 1024;
     /// @brief the bytes of frames that each task holds in memory on their way to the
     /// spool while the queue is full. Past it, the task waits for the disk.
     size_t spill_size = size_t{64} * 1024 * 1024;
@@ -66,7 +63,6 @@ struct OutageConfig {
             value = v;
         };
         bytes("queue_size", this->queue_size);
-        bytes("forward_size", this->forward_size);
         bytes("spill_size", this->spill_size);
         const auto span = [&p](
                               const std::string &name,
@@ -87,7 +83,6 @@ struct OutageConfig {
         span("drop_report_interval", this->drop_report_interval, false);
         span("reopen_interval", this->reopen_interval, false);
         span("max_reopen_interval", this->max_reopen_interval, false);
-        span("forward_interval", this->forward_interval, false);
     }
 
     friend std::ostream &operator<<(std::ostream &os, const OutageConfig &cfg) {
@@ -99,8 +94,6 @@ struct OutageConfig {
         field("drop report interval") << cfg.drop_report_interval.seconds() << "s\n";
         field("reopen interval") << cfg.reopen_interval.seconds() << "s\n";
         field("max reopen interval") << cfg.max_reopen_interval.seconds() << "s\n";
-        field("forward interval") << cfg.forward_interval.milliseconds() << "ms\n";
-        field("forward size") << cfg.forward_size / 1024 << " KB\n";
         field("spill size") << cfg.spill_size / (size_t{1024} * 1024) << " MB";
         return os;
     }
