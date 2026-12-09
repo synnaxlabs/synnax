@@ -85,7 +85,6 @@ export const NI_USB_6343: SimulatedDevice = {
       name,
       resourceName: "Dev1",
       model,
-      identifier: String(properties?.identifier ?? "") || undefined,
       hardware: ni.device.hardwareZ.parse(caseconv.snakeToCamel(properties?.hardware)),
     });
     return ni.device.resourceID(d.key);
@@ -101,13 +100,13 @@ export const LABJACK_T7: SimulatedDevice = {
   location: "LJM_ctUSB",
   properties: { identifier: "" },
   treePrefix: "labjack_device:",
-  create: async (client, rack, { name, properties }) => {
+  create: async (client, rack, { name }) => {
     const d = await client.labjack.devices.create({
       rack,
       name,
       serial: 470018422,
       connection: "LJM_ctUSB",
-      identifier: String(properties?.identifier ?? ""),
+      identifier: "",
       model: "t7",
       ports: { model: "t7" },
     });
