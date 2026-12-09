@@ -8,8 +8,8 @@
 # included in the file licenses/APL.txt.
 
 # Core pull requests and merge groups reuse the go test results and builds that main
-# saves, and the Ginkgo runs of the Core on Ubuntu reuse the builds. Only this workflow
-# runs go test on main, so each merge refreshes them.
+# saves, and the Ginkgo runs of the Core on Ubuntu reuse its builds of other modules.
+# Only this workflow runs go test on main, so each merge refreshes them.
 name: Warm - Go
 
 on:
@@ -47,7 +47,6 @@ jobs:
       cached: true
       coverage_flag: core
       directory: core
-      os_specific: true
       # Each shard saves the cache of its suites, so this matches the count in ci.yaml.
       shards: 4
     secrets:

@@ -280,6 +280,10 @@ TEST(VerifyTest, MessageStatesOneLimit) {
 /// @brief it should list the values that DAQmx takes as config values.
 TEST(VerifyTest, MessageListsPossibleValues) {
     EXPECT_EQ(field_message(CJC_ERROR), "Must be one of const_val, chan");
+    EXPECT_EQ(
+        field_message("Bad value.\nPossible Values: DAQmx_Val_BuiltIn\n"),
+        "Must be builtin"
+    );
 }
 
 /// @brief it should use the first sentence of DAQmx text that gives no limit or value.
