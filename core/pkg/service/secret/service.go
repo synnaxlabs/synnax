@@ -177,11 +177,11 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	}
 }
 
-// NewRetrieve opens a query that retrieves secrets. The query never returns a value in
-// plain text.
 // Idempotency returns the idempotency index of secrets.
 func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
+// NewRetrieve opens a query that retrieves secrets. The query never returns a value in
+// plain text.
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{gorp: s.table.NewRetrieve(), indexes: s.indexes}
 }
