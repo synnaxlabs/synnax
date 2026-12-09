@@ -27,12 +27,24 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
+	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var _ = Describe("AddFlags", func() {
+	It("Should add the idempotency TTL flag with its default", func() {
+		cmd := &cobra.Command{}
+		start.AddFlags(cmd)
+		flag := cmd.Flags().Lookup(start.FlagIdempotencyTTL)
+		Expect(flag).ToNot(BeNil())
+		Expect(flag.DefValue).To(Equal(telem.TimeSpan(idempotency.DefaultTTL).String()))
+	})
+})
 
 var _ = Describe("GetCoreConfigFromViper", func() {
 	BeforeEach(func() {
