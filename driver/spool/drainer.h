@@ -66,7 +66,8 @@ struct DrainerConfig {
         .max_interval = x::telem::MINUTE,
     };
     /// @brief called on the drain thread with what the drainer lost since it started
-    /// and the segments the spool set aside, each time either grows.
+    /// and the segments the spool set aside, each time either grows or the spool cuts
+    /// more bytes from a damaged segment.
     std::function<void(const Losses &, const std::vector<BadSegment> &)> on_loss =
         [](const Losses &, const std::vector<BadSegment> &) {};
 };
