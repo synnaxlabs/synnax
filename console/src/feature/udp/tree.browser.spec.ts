@@ -36,6 +36,23 @@ import {
 
 const client = createTestClient();
 
+// Renders a live tree whose host lists the record with the key.
+const renderTree = async (key: udp.socket.Key) =>
+  await renderLiveTree({
+    client,
+    root: HOST_ID,
+    items: {
+      ...createHostItems((c) => [
+        Tree.createSource(
+          c.udp.sockets,
+          { where: { key: { eq: key } } },
+          Tree.toResource("udp_socket"),
+        ),
+      ]),
+      ...UDP.TREE_ITEMS,
+    },
+  });
+
 describe("UDP socket tree context menu", async () => {
   const rack = await createRack(client);
   const { ContextMenu } = UDP.TREE_ITEMS.udp_socket;
@@ -65,20 +82,7 @@ describe("UDP socket tree context menu", async () => {
   });
 
   const renderSocketTree = async (socket: udp.socket.Socket) =>
-    await renderLiveTree({
-      client,
-      root: HOST_ID,
-      items: {
-        ...createHostItems((c) => [
-          Tree.createSource(
-            c.udp.sockets,
-            { where: { key: { eq: socket.key } } },
-            Tree.toResource("udp_socket"),
-          ),
-        ]),
-        ...UDP.TREE_ITEMS,
-      },
-    });
+    await renderTree(socket.key);
 
   it("should rename the socket from the tree", async () => {
     const socket = await createSocket(client, rack.key);
@@ -143,20 +147,7 @@ describe("UDP socket tree context menu", async () => {
 describe("UDP socket tree row", async () => {
   const rack = await createRack(client);
   const renderRow = async (socket: udp.socket.Socket): Promise<Element> => {
-    await renderLiveTree({
-      client,
-      root: HOST_ID,
-      items: {
-        ...createHostItems((c) => [
-          Tree.createSource(
-            c.udp.sockets,
-            { where: { key: { eq: socket.key } } },
-            Tree.toResource("udp_socket"),
-          ),
-        ]),
-        ...UDP.TREE_ITEMS,
-      },
-    });
+    await renderTree(socket.key);
     return await findTreeRow(socket.name);
   };
 

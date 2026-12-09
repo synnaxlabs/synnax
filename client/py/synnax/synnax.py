@@ -70,7 +70,7 @@ from synnax import (
     user,
     view,
 )
-from synnax.config import DESKTOP_NOT_RUNNING_MSG, load_env_options, load_options
+from synnax.config import DESKTOP_NOT_RUNNING_MSG, load_options
 from synnax.exceptions import ValidationError
 from synnax.options import Options
 from synnax.telem import CrudeTimeSpan, TimeSpan
@@ -137,6 +137,10 @@ def _plaintext_reply(e: BaseException | None) -> bool:
     return False
 
 
+def _set(*names: str) -> bool:
+    return any(os.environ.get(n, "").strip() for n in names)
+
+
 def _no_tls_fix(
     host: str,
     insecure: bool | None,
@@ -153,13 +157,21 @@ def _no_tls_fix(
             " in place of secure" if secure is not None else ""
         )
         return fix + (" and remove ca_cert" if ca_cert else "")
-    env = load_env_options(os.environ)
-    if "insecure" in env or "secure" in env or "ca_cert" in env:
+    if _set(
+        "SYNNAX_CLIENT_INSECURE",
+        "SYNNAX_SECURE",
+        "SYNNAX_CLIENT_CA_CERT",
+        "SYNNAX_CA_CERT",
+    ):
         fix = "set SYNNAX_CLIENT_INSECURE=true"
-        if "secure" in env:
+        if _set("SYNNAX_SECURE") and not _set("SYNNAX_CLIENT_INSECURE"):
             fix += " in place of SYNNAX_SECURE"
-        return fix + (" and unset SYNNAX_CA_CERT" if "ca_cert" in env else "")
-    if not host and "host" not in env:
+        # With TLS off, the client ignores SYNNAX_CA_CERT, so only the new name needs
+        # unsetting.
+        if _set("SYNNAX_CLIENT_CA_CERT"):
+            fix += " and unset SYNNAX_CLIENT_CA_CERT"
+        return fix
+    if not host and not _set("SYNNAX_CLIENT_HOST", "SYNNAX_HOST"):
         # Synnax Desktop runs its Core without TLS and saves that choice in its file.
         if embedded:
             return "restart Synnax Desktop, which saves the options of its Core again"

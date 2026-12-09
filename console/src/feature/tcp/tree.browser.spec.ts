@@ -30,25 +30,29 @@ import { createTestStore, resolveFocusedTab } from "@/testutil";
 
 const client = createTestClient();
 
+// Renders a live tree whose host lists the record with the key.
+const renderTree = async (key: tcp.server.Key) =>
+  await renderLiveTree({
+    client,
+    root: HOST_ID,
+    items: {
+      ...createHostItems((c) => [
+        Tree.createSource(
+          c.tcp.servers,
+          { where: { key: { eq: key } } },
+          Tree.toResource("tcp_server"),
+        ),
+      ]),
+      ...TCP.TREE_ITEMS,
+    },
+  });
+
 describe("TCP server tree context menu", async () => {
   const rack = await client.racks.create({ name: uniqueName("tcp_rack") });
 
   it("should open the connect form from Edit connection", async () => {
     const server = await createServer(client, rack.key);
-    await renderLiveTree({
-      client,
-      root: HOST_ID,
-      items: {
-        ...createHostItems((c) => [
-          Tree.createSource(
-            c.tcp.servers,
-            { where: { key: { eq: server.key } } },
-            Tree.toResource("tcp_server"),
-          ),
-        ]),
-        ...TCP.TREE_ITEMS,
-      },
-    });
+    await renderTree(server.key);
     await openTreeRowContextMenu(server.name);
     const edit = await screen.findByText("Edit connection");
     await act(async () => fireEvent.click(edit));
@@ -117,20 +121,7 @@ describe("TCP server tree row", () => {
       name: uniqueName("tcp_server"),
       address: { host: "fe80::1", port: 5030 },
     });
-    await renderLiveTree({
-      client,
-      root: HOST_ID,
-      items: {
-        ...createHostItems((c) => [
-          Tree.createSource(
-            c.tcp.servers,
-            { where: { key: { eq: server.key } } },
-            Tree.toResource("tcp_server"),
-          ),
-        ]),
-        ...TCP.TREE_ITEMS,
-      },
-    });
+    await renderTree(server.key);
     const row = await findTreeRow(server.name);
     await waitFor(() => expect(row.textContent).toContain("[fe80::1]:5030"));
   });

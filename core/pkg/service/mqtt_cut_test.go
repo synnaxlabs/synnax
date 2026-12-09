@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	rackversions "github.com/synnaxlabs/synnax/pkg/service/rack/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
@@ -37,7 +37,7 @@ var _ = Describe("MQTT cut", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		probe := testutil.NewNode(ctx)
-		probeLayer := MustOpenContext(svctestutil.OpenLayer(ctx, probe))
+		probeLayer := MustOpenContext(svclayer.Open(ctx, probe))
 		coreName := fmt.Sprintf("Node %d", probe.Identity.HostKey)
 		Expect(probeLayer.Rack.NewRetrieve().
 			Where(rack.MatchNames(coreName)).
@@ -77,7 +77,7 @@ var _ = Describe("MQTT cut", func() {
 	It("Should move a legacy MQTT device on the Core rack into a broker", func(
 		ctx SpecContext,
 	) {
-		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer := MustOpenContext(svclayer.Open(ctx, node))
 
 		var b broker.Broker
 		Expect(layer.MQTT.Brokers.NewRetrieve().
@@ -99,7 +99,7 @@ var _ = Describe("MQTT cut", func() {
 			node.DB,
 			resource.ID{Type: resource.TypeDevice},
 		)
-		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer := MustOpenContext(svclayer.Open(ctx, node))
 		Expect(policyObjects(ctx, layer, node.DB, one)).To(Equal([]resource.ID{
 			broker.ResourceID(device.TypedKey("plant-mqtt")),
 		}))

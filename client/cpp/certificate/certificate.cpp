@@ -15,6 +15,7 @@
 
 #include "client/cpp/certificate/actions.gen.h"
 #include "client/cpp/certificate/certificate.h"
+#include "client/cpp/certificate/proto.gen.h"
 #include "client/cpp/errors/errors.h"
 #include "x/cpp/errors/errors.h"
 
