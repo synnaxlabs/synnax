@@ -16,8 +16,10 @@ import (
 	"net"
 	"net/http"
 	"net/http/pprof"
+	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/soheilhy/cmux"
@@ -158,13 +160,24 @@ func bindPprof(mux *http.ServeMux) {
 // ReadTimeout cannot do this: its deadline stays on the connection after the body is
 // read, and when it passes, it cancels the context of a handler that is still running.
 // So the deadline here ends once the body reaches EOF. A body that the handler does not
-// read keeps the deadline while net/http discards it.
+// read keeps the deadline while net/http discards it. On HTTP/2, a timer closes the
+// body
+// instead: each stream deadline costs a round trip through the serve loop of its
+// connection.
 func (b *SecureHTTPBranch) boundBodyRead(
 	timeout time.Duration,
 	next http.Handler,
 ) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Body == nil || r.Body == http.NoBody {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if r.ProtoMajor >= 2 {
+			body := &timedBody{ReadCloser: r.Body, ins: b.ins}
+			body.timer = time.AfterFunc(timeout, body.expire)
+			defer body.timer.Stop()
+			r.Body = body
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -197,6 +210,33 @@ func (b *deadlineBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
 	if errors.Is(err, io.EOF) {
 		b.clearOnce.Do(b.clear)
+	}
+	return n, err
+}
+
+// timedBody fails a read with os.ErrDeadlineExceeded once its timer closes it, and
+// stops its timer once the body reaches EOF.
+type timedBody struct {
+	io.ReadCloser
+	ins     alamos.Instrumentation
+	timer   *time.Timer
+	expired atomic.Bool
+}
+
+func (b *timedBody) expire() {
+	b.expired.Store(true)
+	if err := b.ReadCloser.Close(); err != nil {
+		b.ins.L.Warn("failed to close a request body that timed out", zap.Error(err))
+	}
+}
+
+func (b *timedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err != nil && b.expired.Load() {
+		return n, os.ErrDeadlineExceeded
+	}
+	if errors.Is(err, io.EOF) {
+		b.timer.Stop()
 	}
 	return n, err
 }

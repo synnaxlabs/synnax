@@ -15,7 +15,9 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json/v2"
+	"io"
 	"net/http"
+	"os"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -39,11 +41,18 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 )
 
+// bodyRead is how a handler's read of its request body ended.
+type bodyRead struct {
+	Proto int
+	Err   error
+}
+
 var _ = Describe("HTTP/2", func() {
 	var (
 		base    string
 		anchors *x509.CertPool
 		secure  chan bool
+		bodies  chan bodyRead
 	)
 	BeforeEach(func(ctx SpecContext) {
 		fs := xfs.NewMem()
@@ -67,6 +76,7 @@ var _ = Describe("HTTP/2", func() {
 			func(_ context.Context, req int) (int, error) { return req + 1, nil },
 		)
 		secure = make(chan bool, 200)
+		bodies = make(chan bodyRead, 1)
 		router.Use(freighter.MiddlewareFunc(func(
 			ctx freighter.Context,
 			next freighter.Next,
@@ -83,7 +93,16 @@ var _ = Describe("HTTP/2", func() {
 				&server.GRPCBranch{Transports: []fgrpc.BindableTransport{
 					healthTransport{Server: health.NewServer()},
 				}},
-				&server.SecureHTTPBranch{Router: router},
+				&server.SecureHTTPBranch{
+					Router: router,
+					Fallback: http.HandlerFunc(
+						func(_ http.ResponseWriter, r *http.Request) {
+							_, err := io.ReadAll(r.Body)
+							bodies <- bodyRead{Proto: r.ProtoMajor, Err: err}
+						},
+					),
+					BodyReadTimeout: 100 * time.Millisecond,
+				},
 			},
 		}))
 		DeferCleanup(srv.Close)
@@ -122,6 +141,39 @@ var _ = Describe("HTTP/2", func() {
 			DeferCleanup(t.CloseIdleConnections)
 			post(ctx, &http.Client{Transport: t}, 100, 2)
 		},
+	)
+
+	DescribeTable("Should end a request whose body stalls", func(
+		ctx SpecContext,
+		proto int,
+		nextProtos []string,
+	) {
+		t := &http.Transport{
+			TLSClientConfig:   &tls.Config{RootCAs: anchors, NextProtos: nextProtos},
+			ForceAttemptHTTP2: proto == 2,
+		}
+		DeferCleanup(t.CloseIdleConnections)
+		body, stall := io.Pipe()
+		DeferCleanup(stall.Close)
+		req := MustSucceed(http.NewRequestWithContext(
+			ctx,
+			http.MethodPost,
+			base+"/upload",
+			body,
+		))
+		go func() {
+			if res, err := t.RoundTrip(req); err == nil {
+				_ = res.Body.Close()
+			}
+		}()
+		MustSucceed(stall.Write([]byte("partial")))
+		Eventually(bodies).Should(Receive(SatisfyAll(
+			HaveField("Proto", proto),
+			HaveField("Err", MatchError(os.ErrDeadlineExceeded)),
+		)))
+	},
+		Entry("on HTTP/2", 2, nil),
+		Entry("on HTTP/1.1", 1, []string{"http/1.1"}),
 	)
 
 	It("Should serve HTTP/1.1 to a client that offers only http/1.1", func(
