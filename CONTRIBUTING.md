@@ -129,8 +129,9 @@ request into a `release/**` branch must be up to date with that branch before it
 Auto-merge does not update a branch, so a bot updates each behind release pull request
 that has auto-merge on. A person updates the others. The queue also runs the gate again
 on each entry. The `hold` label keeps a pull request out: the gate stays pending, and a
-bot turns its auto-merge off and removes it from the queue. A person who removes an
-entry from the queue by hand adds the label too. Remove the label to let it merge. A
+bot removes it from the queue and turns its auto-merge off. A merge group that passes
+before the bot acts can still merge. When a person removes an entry with a built merge
+group from the queue by hand, a bot adds the label. Remove the label to let it merge. A
 release runs the integration suite itself. Nobody bypasses the rules on `main`: when
 Sedosaur is down, pull requests wait for it. The gate script is
 `.github/scripts/check_review.sh`, the rulesets `.github/rulesets/main.json` and

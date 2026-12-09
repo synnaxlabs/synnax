@@ -52,12 +52,31 @@ read -r state stacked want enabled ours held base < <(
 if [ "$state" != open ]; then
     echo "unchanged: the pull request is $state"
 elif [ "$held" = true ]; then
-    [ "$enabled" = false ] || gh pr merge "$PR" --repo "$REPO" --disable-auto
-    id=$("$API" graphql -f query="$QUEUED" -f owner="${REPO%%/*}" \
-        -f name="${REPO#*/}" -F number="$PR" \
-        --jq '.data.repository.pullRequest | select(.mergeQueueEntry) | .id')
+    # The queue comes first: a merge group can merge while this runs.
+    queued() {
+        "$API" graphql -f query="$QUEUED" -f owner="${REPO%%/*}" \
+            -f name="${REPO#*/}" -F number="$PR" \
+            --jq '.data.repository.pullRequest | select(.mergeQueueEntry) | .id'
+    }
+    id=$(queued)
+    removed=false
+    for _ in 1 2 3; do
+        [ -n "$id" ] || break
+        removed=true
+        if gh api graphql -f query="$DEQUEUE" -f id="$id" > /dev/null; then
+            id=""
+            break
+        fi
+        # A dequeue that fails can still land, so read the queue again.
+        sleep 5
+        id=$(queued)
+    done
     if [ -n "$id" ]; then
-        gh api graphql -f query="$DEQUEUE" -f id="$id" > /dev/null
+        echo "held: could not remove the pull request from the merge queue" >&2
+        exit 1
+    fi
+    [ "$enabled" = false ] || gh pr merge "$PR" --repo "$REPO" --disable-auto
+    if [ "$removed" = true ]; then
         echo "held: removed from the merge queue"
     else
         echo held
