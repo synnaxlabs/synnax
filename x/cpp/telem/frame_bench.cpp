@@ -107,7 +107,7 @@ BENCHMARK(BM_FrameShallowCopy)->DenseRange(0, 3);
 
 /// @brief builds a frame as a read task does: a series of the channel's data type and
 /// capacity for each channel, filled from the driver's buffer with write_casted.
-static void BM_FrameConstruct(benchmark::State &state) {
+static void BM_FrameFromBuffer(benchmark::State &state) {
     const auto &w = WORKLOADS[state.range(0)];
     const std::vector<double> buf(w.channels * w.samples, 1.0);
     for (auto _: state) {
@@ -125,7 +125,7 @@ static void BM_FrameConstruct(benchmark::State &state) {
     state.SetLabel(w.name);
 }
 
-BENCHMARK(BM_FrameConstruct)->DenseRange(0, 3);
+BENCHMARK(BM_FrameFromBuffer)->DenseRange(0, 3);
 
 static void BM_FrameIterate(benchmark::State &state) {
     const auto &w = WORKLOADS[state.range(0)];
