@@ -252,7 +252,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       await openModal({ channelKey: ch.key });
       const editor = document.querySelector<HTMLElement>(".pluto-editor .view-lines");
       if (editor == null) throw new Error("expression editor not found");
-      const text = () => editor.textContent.replaceAll(" ", " ");
+      const text = () => editor.textContent.replaceAll("\u00a0", " ");
       await waitFor(() => expect(text()).toBe("return 2"));
       await createTestClient().calculations.setExpression(key, "return 5");
       await waitFor(() => expect(text()).toBe("return 5"));
