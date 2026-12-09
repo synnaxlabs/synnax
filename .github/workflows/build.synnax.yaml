@@ -44,7 +44,7 @@ on:
         type: boolean
         default: false
       flags_enabled:
-        description: "Console web assets: turn on every flag in console/src/flags"
+        description: "Console web assets: turn on every Console feature flag"
         type: boolean
         default: false
       console_tauri:

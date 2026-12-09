@@ -31,12 +31,7 @@ import { Table } from "@/feature/table";
 import { Task } from "@/feature/task";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
-import { FLAGS } from "@/flags";
 import { Session } from "@/session";
-
-const useNoLinks = () => ({});
-const useTypedUDPLinks = () => ({ udp_socket: UDP.Socket.useLink() });
-const useUDPLinks = FLAGS.typedUDPSockets ? useTypedUDPLinks : useNoLinks;
 
 const DEPS =
   Session.Runtime.ENGINE === "tauri"
@@ -65,7 +60,7 @@ const useLinks = (): void => {
       table: Table.useLink(),
       task: Task.useLink(),
       tcp_server: TCP.Server.useLink(),
-      ...useUDPLinks(),
+      udp_socket: UDP.Socket.useLink(),
       can_bus: CAN.Bus.useLink(),
     },
     DEPS,

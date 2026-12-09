@@ -18,7 +18,6 @@ import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
-import { FLAGS } from "@/flags";
 import type { Command } from "@/platform/command";
 
 export * from "@/feature/device/Connect";
@@ -41,6 +40,6 @@ export const COMMANDS: Command.Command[] = [
   Sift.Environment.CONNECT_COMMAND,
   ...Serial.Port.COMMANDS,
   ...TCP.Server.COMMANDS,
-  ...(FLAGS.typedUDPSockets ? UDP.Socket.COMMANDS : UDP.Device.COMMANDS),
+  ...UDP.Socket.COMMANDS,
   ...CAN.Bus.COMMANDS,
 ];

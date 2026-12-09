@@ -16,15 +16,28 @@ import { waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { UDP } from "@/feature/udp";
-import { createRack, createTypedSocket } from "@/feature/udp/testutil";
+import { createRack, createSocket } from "@/feature/udp/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();
 
+describe("UDP.Socket.formSchema", () => {
+  it("should require a Driver", () => {
+    const result = UDP.Socket.formSchema.safeParse({
+      ...UDP.Socket.INITIAL_VALUES,
+      name: "socket",
+      localPort: 5000,
+    });
+    expect(result.error?.issues).toEqual([
+      expect.objectContaining({ path: ["rack"], message: "Driver is required" }),
+    ]);
+  });
+});
+
 describe("UDP.Socket.useForm", () => {
   it("should show changes that another client makes to the socket", async () => {
     const rack = await createRack(client);
-    const { key } = await createTypedSocket(client, rack.key);
+    const { key } = await createSocket(client, rack.key);
     const socket = await client.udp.sockets.retrieve({ key, includeStatus: true });
     const wrapper = await createAsyncSynnaxWrapper({ client });
     const { result } = await renderHookSuspended(
