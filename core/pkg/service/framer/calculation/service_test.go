@@ -1358,6 +1358,131 @@ var _ = Describe("Calculation", Ordered, func() {
 				).To(MatchSeriesDataV[int64](2, 4))
 			},
 		)
+
+		It(
+			"Should start the waiting request of a calculation that another "+
+				"calculation reads when the calculation is created again",
+			func(ctx SpecContext) {
+				base := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Int64T,
+					Virtual:  true,
+				}
+				Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &base)
+				})).To(Succeed())
+				output := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s * 2", base.Name),
+				}))
+				dependent := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s + 1", output.Name),
+				}))
+				tripled := fmt.Sprintf("return %s * 3", base.Name)
+				var (
+					rejected  = make(chan struct{}, 1)
+					recreated = make(chan struct{}, 1)
+				)
+				// The dependent compiles only while a calculation writes output, so
+				// the graph keeps output as its dependency while output has none.
+				svc := MustSucceed(calculation.OpenService(
+					ctx,
+					calculation.ServiceConfig{
+						DB:           dist.DB,
+						Framer:       dist.Framer,
+						Writer:       writerSvc,
+						Channel:      channelSvc,
+						Calculation:  calcSvc,
+						ChannelGraph: channelGraph,
+						Compile: func(
+							compileCtx context.Context,
+							db *gorp.DB,
+							cfgs ...compiler.Config,
+						) (compiler.Module, error) {
+							switch cfgs[0].Channel.Key() {
+							case dependent.Key():
+								calcs, err := calcSvc.Outputs(
+									compileCtx,
+									db,
+									output.Key(),
+								)
+								if err != nil {
+									return compiler.Module{}, err
+								}
+								if _, ok := calcs[output.Key()]; !ok {
+									select {
+									case rejected <- struct{}{}:
+									default:
+									}
+									return compiler.Module{}, errors.New(
+										"compile failed",
+									)
+								}
+							case output.Key():
+								if cfgs[0].Calculation.Expression == tripled {
+									select {
+									case recreated <- struct{}{}:
+									default:
+									}
+								}
+							}
+							return compiler.Compile(compileCtx, db, cfgs...)
+						},
+					},
+				))
+				defer func() { Expect(svc.Close()).To(Succeed()) }()
+				stop := StartRun(svc.Run)
+				defer stop()
+				w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Start:          telem.Now(),
+					Keys:           channel.Keys{base.Key()},
+					ControlSubject: testSubject,
+				}))
+				defer func() { Expect(w.Close()).To(Succeed()) }()
+				s := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
+					Keys:        channel.Keys{output.Key()},
+					SendOpenAck: new(true),
+				}))
+				sCtx, cancel := signal.Isolated()
+				defer cancel()
+				_, outlet := confluencetestutil.Attach(s, 1)
+				s.Flow(sCtx)
+				Eventually(outlet.Outlet()).Should(Receive())
+				reader := svc.OpenRequestManager()
+				Expect(reader.Set(ctx, channel.Keys{dependent.Key()})).To(Succeed())
+				held := svc.OpenRequestManager()
+				Expect(held.Set(ctx, channel.Keys{output.Key()})).To(Succeed())
+				defer func() { Expect(held.Close()).To(Succeed()) }()
+				record := MustSucceed(
+					calcSvc.Outputs(ctx, dist.DB, output.Key()),
+				)[output.Key()]
+				Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return calcSvc.NewWriter(tx).Delete(ctx, record.Key)
+				})).To(Succeed())
+				Eventually(rejected).Should(Receive())
+				Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return calcSvc.NewWriter(tx).Create(ctx, &calcsvc.Calculation{
+						Output:     output.Key(),
+						Expression: tripled,
+					})
+				})).To(Succeed())
+				Eventually(recreated).Should(Receive())
+				Expect(reader.Close()).To(Succeed())
+				Eventually(func(g Gomega) {
+					g.Expect(w.Write(
+						frame.NewUnary(base.Key(), telem.NewSeriesV[int64](1, 2)),
+					)).To(BeTrue())
+					var res framer.StreamerResponse
+					g.Eventually(outlet.Outlet(), 200*time.Millisecond).
+						Should(Receive(&res))
+					g.Expect(res.Frame.Get(output.Key()).Series[0]).
+						To(MatchSeriesDataV[int64](3, 6))
+				}, 5*time.Second, 10*time.Millisecond).Should(Succeed())
+			},
+		)
 	})
 
 	Describe("Cancelled Requests", func() {

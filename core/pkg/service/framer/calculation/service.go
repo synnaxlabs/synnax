@@ -336,17 +336,20 @@ func (s *Service) applyChanges(ctx context.Context, changed []channel.Channel) e
 	for _, ch := range changed {
 		c, calculated := calcs[ch.Key()]
 		switch {
-		case calculated && s.state.graph.Contains(ch.Key()):
+		case calculated:
+			// The graph can hold ch as a dependency of another calculation while
+			// requests wait on ch, so the change can be for an update and a request.
 			s.update(ctx, ch, c)
-		case calculated && s.state.pending[ch.Key()] > 0:
-			// A calculation now writes a channel that requests wait on.
 			n := s.state.pending[ch.Key()]
+			if n == 0 {
+				continue
+			}
 			delete(s.state.pending, ch.Key())
 			for range n {
 				s.request(ctx, ch, c)
 			}
 			rebuild = true
-		case !calculated && s.state.graph.Contains(ch.Key()):
+		case s.state.graph.Contains(ch.Key()):
 			// The calculation was deleted, so its requests wait for a new one.
 			n := s.state.graph.Requests(ch.Key())
 			for range n {
