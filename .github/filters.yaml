@@ -47,7 +47,6 @@ cpp: &cpp
 go: &go
   - .github/scripts/go_mod_download.sh
   - .github/scripts/go_shard_suites.sh
-  - .github/scripts/pin_mtimes.py
   - .github/workflows/test.go.yaml
   - .golangci.yaml
   - scripts/check_go_generate.sh
@@ -533,6 +532,7 @@ runners:
 # Only the code that serves TLS from the Core or trusts its CA in a client, and the
 # toolchains and pins that code runs on. Nightly runs the tests on every change.
 tls:
+  - .github/actions/setup-pnpm/**
   - .github/actions/setup-uv/**
   - .github/workflows/build.core.cross.yaml
   - .github/workflows/test.tls.yaml
@@ -549,6 +549,8 @@ tls:
   - core/cmd/cert/**
   - core/cmd/listener/**
   - core/cmd/start/**
+  - core/go.mod
+  - core/go.sum
   - core/pkg/security/**
   - core/pkg/server/**
   - freighter/go/http/http.go
@@ -558,6 +560,7 @@ tls:
   - freighter/ts/src/errors.ts
   - freighter/ts/src/http.ts
   - freighter/ts/src/websocket.ts
+  - package.json
   - pnpm-lock.yaml
   - pnpm-workspace.yaml
   - uv.lock

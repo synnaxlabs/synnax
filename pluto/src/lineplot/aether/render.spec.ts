@@ -77,13 +77,14 @@ describe("line plot render counts", () => {
   });
 
   it.each(LINE_COUNTS)(
-    "should draw no frame over 60 idle frames with %i lines",
+    "should draw no frame and ask for none over 60 idle frames with %i lines",
     async (lines) => {
       const m = await mount(lines);
       m.frame(60);
       const { frames, idleFrames } = m.stats();
       expect(frames).toHaveLength(0);
-      expect(idleFrames).toBe(60);
+      expect(idleFrames).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
     },
   );
 
@@ -118,7 +119,7 @@ describe("line plot render counts", () => {
       }
       const { frames, idleFrames, requests } = m.stats();
       expect(frames).toHaveLength(1);
-      expect(idleFrames).toBe(LIVE_FRAMES - 1);
+      expect(idleFrames).toBe(0);
       // The tail of x and of y each go to a new buffer, beside the joining segments.
       expect(requests[KEY]).toMatchObject({
         renders: 1,

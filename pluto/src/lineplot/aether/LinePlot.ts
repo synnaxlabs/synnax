@@ -7,12 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Instrumentation } from "@synnaxlabs/alamos";
 import { type bounds, box, type destructor, xy } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { aether } from "@/aether/aether";
-import { alamos } from "@/alamos/aether";
 import type { Gap, Layout } from "@/lineplot/aether/layout";
 import {
   type BreaksChange,
@@ -86,7 +84,6 @@ export const linePlotMethodsZ = {
 };
 
 interface InternalState {
-  instrumentation: Instrumentation;
   handleError: status.ErrorHandler;
   renderCtx: render.Context;
   stopListeningRestore?: destructor.Destructor;
@@ -123,7 +120,6 @@ export class LinePlot
   override methods = linePlotMethodsZ;
 
   override afterUpdate(ctx: aether.Context): void {
-    this.internal.instrumentation = alamos.useInstrumentation(ctx, "lineplot");
     this.internal.handleError = status.useErrorHandler(ctx);
     this.internal.renderCtx = render.Context.use(ctx);
     render.control(ctx, (r) => {
@@ -288,29 +284,15 @@ export class LinePlot
   }
 
   private render(canvases: render.CanvasVariant[]): render.Cleanup | undefined {
-    const { instrumentation: ins, renderCtx, handleError } = this.internal;
-    if (this.deleted) {
-      ins.L.debug("deleted, skipping render", { key: this.key });
-      return;
-    }
+    const { renderCtx, handleError } = this.internal;
+    if (this.deleted) return;
     if (!this.state.visible) {
-      ins.L.debug("not visible, skipping render", { key: this.key });
       this.syncLoading();
       return ({ canvases }) =>
         renderCtx.erase(this.state.container, this.state.clearOverScan, ...canvases);
     }
 
     const plot = this.calculatePlot();
-
-    ins.L.debug("rendering", {
-      key: this.key,
-      viewport: this.state.viewport,
-      container: this.state.container,
-      grid: this.state.grid,
-      plot,
-      canvases,
-    });
-
     const os = xy.construct(this.state.clearOverScan);
 
     const removeCanvasScissor = renderCtx.scissor(
@@ -335,7 +317,6 @@ export class LinePlot
       removeGLScissor();
     }
     this.syncLoading();
-    ins.L.debug("rendered", { key: this.key });
     const eraseRegion = box.copy(this.state.container);
 
     return ({ canvases }) =>

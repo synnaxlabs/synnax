@@ -12,8 +12,9 @@
 # full, which runs every job whatever changed, on every OS the job supports. A pull
 # request and a merge group skip the macOS C++ tests, because the two macOS bots cannot
 # keep up with them. They also skip the WebKit and Firefox tests, which add six minutes
-# to the Console and client jobs. A merge group also skips the Windows C++ tests, which
-# the pull request already ran, because the Windows bots cannot keep up with the queue.
+# to the Console and client jobs. A merge group also skips the Windows C++ tests,
+# because the Windows bots cannot keep up with the queue. The pull request already ran
+# them, unless it came from a fork, which runs no C++ job.
 # A Core change starts the Arc, client, and Driver C++ tests in a merge group, and in a
 # pull request only when it targets a release branch, which has no merge queue.
 
@@ -521,11 +522,10 @@ jobs:
       contains(fromJSON(needs.changes.outputs.ci), 'core')
     uses: ./.github/workflows/test.go.yaml
     with:
-      cached: ${{ !inputs.full }}
       coverage_flag: core
       directory: core
       macos: *full
-      # warm.go.yaml saves a go test cache for each shard, so it sets the same count.
+      # warm.go.yaml saves a lint cache for each shard, so it sets the same count.
       shards: 4
       warmed: true
       windows: *full
@@ -1536,6 +1536,8 @@ jobs:
       inputs.full || needs.changes.outputs.tls == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'tls')
     uses: ./.github/workflows/test.tls.yaml
+    with:
+      full: *full
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}

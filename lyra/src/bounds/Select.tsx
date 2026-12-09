@@ -19,7 +19,7 @@ export interface SelectProps extends Omit<
 > {
   /** The bounds to pick from. */
   data: closedBounds.ClosedBounds[];
-  /** The picked bounds. A value whose ends match none of `data` picks nothing. */
+  /** The picked bounds. A value whose ends match none of `data` shows "Custom". */
   value: closedBounds.ClosedBounds;
   onChange: (next: closedBounds.ClosedBounds) => void;
   /** Shown after the numbers, such as a unit. */
@@ -56,6 +56,7 @@ export const Select = ({
   onChange,
   units,
   resourceName = "bounds",
+  triggerProps,
   ...rest
 }: SelectProps): ReactElement => {
   const options = [...new Map(data.map((b) => [toKey(b), b])).values()];
@@ -73,6 +74,7 @@ export const Select = ({
       // The label is a few characters, so the select keeps its width beside fields that
       // grow.
       shrink={0}
+      triggerProps={{ placeholder: "Custom", ...triggerProps }}
       {...rest}
     >
       {options.map((b) => (
