@@ -30,6 +30,7 @@ void decode(benchmark::State &state, const x::telem::DataType &dt) {
     const auto words = std::max<std::size_t>(dt.density() / 2, 1);
     std::vector<std::uint16_t> registers(CHANNELS * words, 0x4142);
     std::vector<x::telem::Series> series;
+    series.reserve(CHANNELS);
     for (std::size_t i = 0; i < CHANNELS; i++)
         series.emplace_back(x::telem::FLOAT64_T, 1);
     for (auto _: state) {

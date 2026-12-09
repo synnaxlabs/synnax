@@ -30,6 +30,7 @@ void BM_OPCUAScalarToSample(benchmark::State &state) {
     for (std::size_t i = 0; i < CHANNELS; i++)
         UA_Variant_setScalar(&variants[i], &values[i], &UA_TYPES[UA_TYPES_DOUBLE]);
     std::vector<x::telem::Series> series;
+    series.reserve(CHANNELS);
     for (std::size_t i = 0; i < CHANNELS; i++)
         series.emplace_back(x::telem::FLOAT32_T, 1);
     for (auto _: state) {
