@@ -210,6 +210,12 @@ func (w *logWriter) openState(
 	}
 	stateCfg.Bounded = cfg.Bounded
 	stateCfg.Holder = cfg.Holder
+	// The open may log a Reserve, which must follow the startup switch.
+	select {
+	case <-db.engine.ready:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	st, err := db.engine.state.OpenWriter(ctx, stateCfg)
 	if err != nil {
 		return err
@@ -283,7 +289,7 @@ func (w *logWriter) write(
 		w.track(lk, alignment, uint32(n), first, last)
 		s := fr.RawSeriesAt(i)
 		if !w.unstored {
-			if err = w.append(ctx, lk, s.Data); err != nil {
+			if err = w.append(lk, s.Data); err != nil {
 				w.putBack()
 				return fr, false, err
 			}
@@ -421,13 +427,8 @@ func (w *logWriter) checkOrder(
 }
 
 // append appends p to the open segment of lk, which it creates first when lk has none.
-func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
+func (w *logWriter) append(lk *logKey, p []byte) error {
 	if lk.w == nil {
-		select {
-		case <-w.e.ready:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
 		id, err := w.st.NewSegment(lk.ch.Key)
 		if err != nil {
 			return err

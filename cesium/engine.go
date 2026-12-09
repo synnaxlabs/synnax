@@ -75,8 +75,8 @@ type engine struct {
 	// checkpointer writes once it runs, or zero.
 	switched uint64
 	// ready is closed once the orphan pass is done. A writer waits for it before it
-	// creates a segment file, Delete before it logs its intents, and DeleteTimeRange
-	// before it logs a Tombstone.
+	// opens, Delete before it logs its intents, and DeleteTimeRange before it logs a
+	// Tombstone.
 	ready chan struct{}
 	// unstored gives out the alignment numbers of unstored writers, from
 	// telem.LeadingDomain.

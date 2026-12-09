@@ -163,22 +163,17 @@ type openRequest struct {
 func (r *openRequest) fail(err error) { r.w.done <- err }
 
 func (r *openRequest) run(s *State) {
-	// The first stretch and segment of the writer would otherwise wait for a Reserve
-	// on its first write.
-	if !s.hasRoom() {
-		s.park(r)
-		return
-	}
 	var err error
 	r.released, err = s.openWriter(r.w)
 	r.w.done <- err
 }
 
-// hasRoom returns true when a new stretch and a new segment can each take a value
-// without a Reserve, or when the alignment numbers are exhausted.
-func (s *State) hasRoom() bool {
+// room returns the number of segment identities that the first write of the writer
+// needs, and true when they and a new stretch can each take a value without a Reserve.
+func (r *openRequest) room(s *State) (uint64, bool) {
 	l := s.core.limits
-	return s.nextID < l.Segments &&
+	segments := uint64(len(r.w.types))
+	return segments, s.nextID+segments <= l.Segments &&
 		(s.nextAlign < l.Alignments || l.Alignments >= uint64(telem.LeadingDomain))
 }
 
@@ -394,11 +389,11 @@ func (r *segmentRequest) run(s *State) {
 		return
 	}
 	if s.nextID >= s.core.limits.Segments {
-		s.park(r)
+		s.park(r, 1)
 		return
 	}
 	s.newSegment(r)
-	s.reserveAhead()
+	s.reserveAhead(1)
 	r.w.done <- nil
 }
 
@@ -414,12 +409,12 @@ func (r *alignmentRequest) run(s *State) {
 	case s.nextAlign < s.core.limits.Alignments:
 		r.number = s.nextAlign
 		s.nextAlign++
-		s.reserveAhead()
+		s.reserveAhead(1)
 		r.w.done <- nil
 	case s.core.limits.Alignments >= uint64(telem.LeadingDomain):
 		r.w.done <- ErrExhausted
 	default:
-		s.park(r)
+		s.park(r, 1)
 	}
 }
 
@@ -492,16 +487,18 @@ func room(next, limit uint64) uint64 {
 }
 
 // reserveAhead appends a Reserve when none is in flight and a kind of value has at most
-// half a block left below its durable limit.
-func (s *State) reserveAhead() {
+// half a block left below its durable limit, or fewer segment identities than segments.
+func (s *State) reserveAhead(segments uint64) {
 	l := s.core.limits
 	if s.core.reserved != l {
 		return
 	}
 	next, before := l, s.blocks
-	if room(s.nextID, l.Segments) <= block(s.blocks.segments)/2 {
+	if left := room(s.nextID, l.Segments); left <= block(s.blocks.segments)/2 ||
+		left < segments {
 		s.blocks.segments++
-		next.Segments = max(l.Segments, s.nextID) + block(s.blocks.segments)
+		next.Segments = max(l.Segments, s.nextID) +
+			max(block(s.blocks.segments), segments)
 	}
 	leading := uint64(telem.LeadingDomain)
 	if l.Alignments < leading &&
@@ -521,11 +518,11 @@ func (s *State) reserveAhead() {
 	s.cfg.Append(&s.entry)
 }
 
-// park holds r until a durable Reserve raises the limit that it needs, or the log
-// refuses the Reserve.
-func (s *State) park(r request) {
+// park holds r, which needs segments new segment identities, until a durable Reserve
+// raises the limit that it needs, or the log refuses the Reserve.
+func (s *State) park(r request, segments uint64) {
 	s.parked = append(s.parked, r)
-	s.reserveAhead()
+	s.reserveAhead(segments)
 }
 
 func (s *State) unpark() {
