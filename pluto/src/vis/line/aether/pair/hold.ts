@@ -337,6 +337,8 @@ class Held {
     // Only the y samples before x's first sample hold the look-back.
     for (let i = start; this.back != null && i < n && stamps[i] < this.first; i++) {
       const v = values[i - start];
+      // x's own bounds leave non-finite samples out, as Series.min and max do.
+      if (!Number.isFinite(v)) continue;
       if (v < this.backLower) this.backLower = v;
       if (v > this.backUpper) this.backUpper = v;
     }
