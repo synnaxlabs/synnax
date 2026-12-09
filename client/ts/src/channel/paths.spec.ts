@@ -253,6 +253,9 @@ describe("channel paths", () => {
     it("should not notify a watched answer when a channel folder off its paths changes", async () => {
       const [folder, other] = await Promise.all([createFolder(), createFolder()]);
       const ch = await createChannel(folder);
+      // A stream set that comes after a fetch notifies, so the create must arrive
+      // before the answer is fetched.
+      await expect.poll(() => client.channels.store.has(ch.key)).toBe(true);
       const live = client.channels.watch({
         where: { key: { in: [ch.key] } },
         includePath: true,

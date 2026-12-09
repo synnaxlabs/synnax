@@ -35,12 +35,6 @@ var _ = Describe("Where", Ordered, func() {
 		svc     *cluster.Service
 	)
 	v = MustSucceed(vectors.Read[cluster.Cluster, cluster.Where]("kafka_clusters"))
-	aliases := lo.MapEntries(v.Records, func(
-		alias string,
-		d cluster.Cluster,
-	) (cluster.Key, string) {
-		return d.Key, alias
-	})
 
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -90,13 +84,9 @@ var _ = Describe("Where", Ordered, func() {
 				Where(f).
 				Entries(&res).
 				Exec(ctx, whereDB)).To(Succeed())
-			Expect(lo.Map(res, func(d cluster.Cluster, _ int) string {
-				return aliases[d.Key]
-			})).To(ConsistOf(c.Expected))
+			Expect(vectors.Aliases(v, res)).To(ConsistOf(c.Expected))
 		},
-		lo.Map(v.Cases, func(c vectors.Case[cluster.Where], _ int) TableEntry {
-			return Entry(c.Name, c)
-		}),
+		v.Entries(),
 	)
 
 	It("Should return a path error for an invalid regex", func() {

@@ -119,15 +119,7 @@ func (rc *ReadConfig) Patch(c patch.Cursor) error {
 	case "data_saving_disabled":
 		return patch.Value(&rc.PersistConfig.DataSavingDisabled, c.Next())
 	case "device":
-		return patch.Value(&rc.Device, c.Next())
-	case "rate":
-		return patch.Defaulted(&rc.Rate, c.Next(), func(def *ReadConfig) {
-			rc.Rate = def.Rate
-		})
-	case "endpoints":
-		return patch.List(&rc.Endpoints, c.Next())
-	case "nan_fill_enabled":
-		return patch.Value(&rc.NaNFillEnabled, c.Next())
+		return patch.OptionalValue(&rc.Device, c.Next())
 	case "inline":
 		if c = c.Next(); c.Done() || rc.Inline == nil {
 			return patch.OptionalValue(&rc.Inline, c)
@@ -138,6 +130,14 @@ func (rc *ReadConfig) Patch(c patch.Cursor) error {
 		}
 		rc.Inline = &next
 		return nil
+	case "rate":
+		return patch.Defaulted(&rc.Rate, c.Next(), func(def *ReadConfig) {
+			rc.Rate = def.Rate
+		})
+	case "endpoints":
+		return patch.List(&rc.Endpoints, c.Next())
+	case "nan_fill_enabled":
+		return patch.Value(&rc.NaNFillEnabled, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -147,19 +147,24 @@ func (rc *ReadConfig) Patch(c patch.Cursor) error {
 func (rc *ReadConfig) HashContent(h *content.Hash) {
 	h.Bool(rc.PersistConfig.StartConfig.AutoStart)
 	h.Bool(rc.PersistConfig.DataSavingDisabled)
-	h.String(rc.Device)
-	h.Float(float64(rc.Rate))
-	h.Len(len(rc.Endpoints))
-	for i0 := range rc.Endpoints {
-		rc.Endpoints[i0].HashContent(h)
+	if rc.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*rc.Device)[:])
 	}
-	h.Bool(rc.NaNFillEnabled)
 	if rc.Inline == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
 		rc.Inline.HashContent(h)
 	}
+	h.Float(float64(rc.Rate))
+	h.Len(len(rc.Endpoints))
+	for i0 := range rc.Endpoints {
+		rc.Endpoints[i0].HashContent(h)
+	}
+	h.Bool(rc.NaNFillEnabled)
 }
 
 // Patch applies the path action at c, which is not done, to the value.
@@ -227,9 +232,7 @@ func (wc *WriteConfig) Patch(c patch.Cursor) error {
 	case "auto_start":
 		return patch.Value(&wc.StartConfig.AutoStart, c.Next())
 	case "device":
-		return patch.Value(&wc.Device, c.Next())
-	case "endpoints":
-		return patch.List(&wc.Endpoints, c.Next())
+		return patch.OptionalValue(&wc.Device, c.Next())
 	case "inline":
 		if c = c.Next(); c.Done() || wc.Inline == nil {
 			return patch.OptionalValue(&wc.Inline, c)
@@ -240,6 +243,8 @@ func (wc *WriteConfig) Patch(c patch.Cursor) error {
 		}
 		wc.Inline = &next
 		return nil
+	case "endpoints":
+		return patch.List(&wc.Endpoints, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -248,16 +253,21 @@ func (wc *WriteConfig) Patch(c patch.Cursor) error {
 // HashContent writes the content of the value to h, without its keys.
 func (wc *WriteConfig) HashContent(h *content.Hash) {
 	h.Bool(wc.StartConfig.AutoStart)
-	h.String(wc.Device)
-	h.Len(len(wc.Endpoints))
-	for i0 := range wc.Endpoints {
-		wc.Endpoints[i0].HashContent(h)
+	if wc.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*wc.Device)[:])
 	}
 	if wc.Inline == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
 		wc.Inline.HashContent(h)
+	}
+	h.Len(len(wc.Endpoints))
+	for i0 := range wc.Endpoints {
+		wc.Endpoints[i0].HashContent(h)
 	}
 }
 

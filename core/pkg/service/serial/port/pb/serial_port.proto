@@ -64,6 +64,8 @@ message StatusDetails {
   uint32 rack = 1;
   // port is the key of the port.
   string port = 2;
+  // connected is true when a task on the port holds it open.
+  bool connected = 3;
 }
 
 // Port is a serial port that a rack's Driver opens.
