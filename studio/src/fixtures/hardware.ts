@@ -9,9 +9,11 @@
 
 import {
   device,
+  ethercat,
   labjack,
   modbus,
   ni,
+  NotFoundError,
   rack,
   type resource,
   type Synnax,
@@ -27,6 +29,8 @@ export interface SimulatedDevice extends Omit<device.New, "rack"> {
   message?: string;
   /** The prefix of the id of the device's tree item. Defaults to `device:`. */
   treePrefix?: string;
+  /** The tree item between the rack and the device, such as an EtherCAT master. */
+  treeParent?: TreeParent;
   /**
    * Creates the device in the table of its type, not as a generic device. Returns the
    * resource that owns the status of the device and the details that the status of its
@@ -37,6 +41,12 @@ export interface SimulatedDevice extends Omit<device.New, "rack"> {
     rack: rack.Key,
     dev: SimulatedDevice,
   ) => Promise<TypedStatus>;
+}
+
+/** A tree item that holds devices, found by the prefix of its id and its name. */
+export interface TreeParent {
+  prefix: string;
+  name: string;
 }
 
 /** The owner and extra details of the status of a typed device. */
@@ -180,6 +190,62 @@ const entry = (
   bit_length: number,
 ): Entry => ({ name, pdo_index, index, sub_index, bit_length, data_type });
 
+/** The key of the EtherCAT master on the en5 port that the slave fixtures share. */
+const EN5_MASTER = "0e7c3a51-5e1d-4f2b-9c7a-2a6b8d4e1f05";
+
+/** The network of the EtherCAT slave fixtures, which names their master. */
+const EN5 = "en5";
+
+const en5Master = async (
+  client: Synnax,
+  rack: rack.Key,
+): Promise<ethercat.master.Master> => {
+  try {
+    return await client.ethercat.masters.retrieve({ key: EN5_MASTER });
+  } catch (e) {
+    if (!(e instanceof Error) || !NotFoundError.matches(e)) throw e;
+  }
+  return await client.ethercat.masters.create({
+    key: EN5_MASTER,
+    rack,
+    name: EN5,
+    interface: EN5,
+    networkName: EN5,
+  });
+};
+
+/**
+ * createEtherCATSlave creates the slave on the bus of the en5 master, from the
+ * properties that SOEM discovery writes.
+ */
+const createEtherCATSlave = async (
+  client: Synnax,
+  rack: rack.Key,
+  dev: SimulatedDevice,
+): Promise<TypedStatus> => {
+  const master = await en5Master(client, rack);
+  const props = caseconv.snakeToCamel(dev.properties ?? {});
+  const slave = await client.ethercat.slaves.create({
+    rack,
+    master: master.key,
+    name: dev.name,
+    identifier: identifier(dev),
+    vendorId: Number(props.vendorId),
+    productCode: Number(props.productCode),
+    revision: Number(props.revision),
+    serial: Number(props.serial ?? 0),
+    pdos: ethercat.slave.pdOsZ.parse(props.pdos),
+    opModes: ethercat.slave.opModeZ.array().parse(props.opModes ?? []),
+  });
+  return {
+    owner: ethercat.slave.resourceID(slave.key),
+    details: { slave: slave.key },
+  };
+};
+
+/** The tree item of the master that holds the EtherCAT slave fixtures. */
+const EN5_TREE_PARENT: TreeParent = { prefix: "ethercat_master:", name: EN5 };
+
 /** The input entries of one EL3102 channel in its standard PDOs. */
 const el3102Standard = (status: number, compact: number, index: number): Entry[] => [
   entry(status, index, 0x01, "Status__Underrange", "uint8", 1),
@@ -205,6 +271,9 @@ export const EL3102: SimulatedDevice = {
   model: "slave",
   location: "en5.Slot 2",
   message: "Discovered (28 inputs, 0 outputs)",
+  treePrefix: "ethercat_slave:",
+  treeParent: EN5_TREE_PARENT,
+  create: createEtherCATSlave,
   properties: {
     vendor_id: 2,
     product_code: 0x0c1e3052,
@@ -251,6 +320,9 @@ export const EL2004: SimulatedDevice = {
   model: "slave",
   location: "en5.Slot 3",
   message: "Discovered (0 inputs, 4 outputs)",
+  treePrefix: "ethercat_slave:",
+  treeParent: EN5_TREE_PARENT,
+  create: createEtherCATSlave,
   properties: {
     vendor_id: 2,
     product_code: 0x07d43052,
@@ -379,11 +451,13 @@ export const simulatedDriver = async ({
   const generic = devices.filter((dev) => dev.create == null);
   if (generic.length > 0)
     await client.devices.create(
-      generic.map(({ message, treePrefix: _, create: __, ...dev }) => ({
-        ...dev,
-        rack: embedded.key,
-        status: deviceStatus(embedded.key, dev, message),
-      })),
+      generic.map(
+        ({ message, treePrefix: _, treeParent: __, create: ___, ...dev }) => ({
+          ...dev,
+          rack: embedded.key,
+          status: deviceStatus(embedded.key, dev, message),
+        }),
+      ),
     );
   for (const dev of devices) {
     if (dev.create == null) continue;
