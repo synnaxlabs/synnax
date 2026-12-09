@@ -27,6 +27,9 @@ type IdempotencyRecord[K Key] struct {
 	Hash []byte
 	// CreatedAt is when the create ran.
 	CreatedAt telem.TimeStamp
+	// Data is what the caller stores to replay the create, such as a sealed secret
+	// that the entries do not keep. It is nil when the caller stores nothing.
+	Data []byte
 }
 
 // storedIdempotencyRecord is the stored form of an IdempotencyRecord. Keys hold the
@@ -35,6 +38,7 @@ type storedIdempotencyRecord struct {
 	Keys      []string `msgpack:"keys"`
 	Hash      []byte   `msgpack:"hash"`
 	CreatedAt int64    `msgpack:"created_at"`
+	Data      []byte   `msgpack:"data,omitempty"`
 }
 
 // IdempotencyIndex maps a scope and an idempotency key to the record of the create that
@@ -78,6 +82,7 @@ func (i IdempotencyIndex[K]) Get(
 		Keys:      keys,
 		Hash:      stored.Hash,
 		CreatedAt: telem.TimeStamp(stored.CreatedAt),
+		Data:      stored.Data,
 	}, nil
 }
 
@@ -97,6 +102,7 @@ func (i IdempotencyIndex[K]) Set(
 		Keys:      make([]string, len(rec.Keys)),
 		Hash:      rec.Hash,
 		CreatedAt: int64(rec.CreatedAt),
+		Data:      rec.Data,
 	}
 	for j, ek := range rec.Keys {
 		stored.Keys[j] = key.Format(ek)
@@ -106,6 +112,63 @@ func (i IdempotencyIndex[K]) Set(
 		return err
 	}
 	return tx.Set(ctx, key.Idempotency(i.typeName, scope, k), b)
+}
+
+// ClearData removes, in tx, the data of each record whose create made one of keys. A
+// replay of such a record then finds the entry gone, and its data never leaves the
+// Core again.
+func (i IdempotencyIndex[K]) ClearData(ctx context.Context, tx Tx, keys ...K) error {
+	checkForNilTx("IdempotencyIndex.ClearData", tx)
+	if len(keys) == 0 {
+		return nil
+	}
+	formatted := make(map[string]struct{}, len(keys))
+	for _, k := range keys {
+		formatted[key.Format(k)] = struct{}{}
+	}
+	it, err := tx.OpenIterator(
+		kv.IterPrefix([]byte(key.IdempotencyPrefix + i.typeName + "\x00")),
+	)
+	if err != nil {
+		return err
+	}
+	type cleared struct {
+		key    []byte
+		record storedIdempotencyRecord
+	}
+	var clear []cleared
+	for it.First(); it.Valid(); it.Next() {
+		var stored storedIdempotencyRecord
+		if err = msgpack.Unmarshal(it.Value(), &stored); err != nil {
+			return errors.Combine(err, it.Close())
+		}
+		if len(stored.Data) == 0 {
+			continue
+		}
+		for _, k := range stored.Keys {
+			if _, ok := formatted[k]; ok {
+				stored.Data = nil
+				clear = append(clear, cleared{
+					key:    append([]byte(nil), it.Key()...),
+					record: stored,
+				})
+				break
+			}
+		}
+	}
+	if err = errors.Combine(it.Error(), it.Close()); err != nil {
+		return err
+	}
+	for _, c := range clear {
+		b, err := msgpack.Marshal(c.record)
+		if err != nil {
+			return err
+		}
+		if err = tx.Set(ctx, c.key, b); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // SweepIdempotency deletes, in tx, the idempotency records of every table created

@@ -144,11 +144,11 @@ func (s *Service) Replay() bind.Replay[CreateResponse, rack.Key] {
 		Retrieve: func(
 			ctx context.Context,
 			tx gorp.Tx,
-			keys []rack.Key,
+			rec gorp.IdempotencyRecord[rack.Key],
 		) (CreateResponse, error) {
 			var res CreateResponse
 			if err := s.rack.NewRetrieve().
-				Where(rack.MatchKeys(keys...)).
+				Where(rack.MatchKeys(rec.Keys...)).
 				Entries(&res.Racks).
 				Exec(ctx, tx); err != nil {
 				return CreateResponse{}, err

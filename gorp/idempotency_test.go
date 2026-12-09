@@ -219,6 +219,65 @@ var _ = Describe("Idempotency", func() {
 		})
 	})
 
+	Describe("Data", func() {
+		It("Should store and return the data of a record", func(ctx SpecContext) {
+			rec := record(1, 1)
+			rec.Data = []byte("sealed")
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return entries.Idempotency().Set(ctx, tx, "user", "a", rec)
+			})).To(Succeed())
+			Expect(entries.Idempotency().Get(db, "user", "a")).To(Equal(rec))
+		})
+
+		It("Should clear the data of only the records that made a key", func(
+			ctx SpecContext,
+		) {
+			withData := func(keys ...int32) gorp.IdempotencyRecord[int32] {
+				rec := record(1, keys...)
+				rec.Data = []byte("sealed")
+				return rec
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				idx := entries.Idempotency()
+				if err := idx.Set(ctx, tx, "user", "a", withData(1, 2)); err != nil {
+					return err
+				}
+				if err := idx.Set(ctx, tx, "other", "b", withData(2)); err != nil {
+					return err
+				}
+				return idx.Set(ctx, tx, "user", "c", withData(3))
+			})).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return entries.Idempotency().ClearData(ctx, tx, 2)
+			})).To(Succeed())
+			Expect(entries.Idempotency().Get(db, "user", "a")).
+				To(Equal(record(1, 1, 2)))
+			Expect(entries.Idempotency().Get(db, "other", "b")).To(Equal(record(1, 2)))
+			Expect(entries.Idempotency().Get(db, "user", "c")).To(Equal(withData(3)))
+		})
+
+		It("Should leave the records of other tables alone", func(ctx SpecContext) {
+			k := uuid.New()
+			rec := gorp.IdempotencyRecord[uuid.UUID]{
+				Keys: []uuid.UUID{k},
+				Data: []byte{1},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return uuids.Idempotency().Set(ctx, tx, "user", "a", rec)
+			})).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return entries.Idempotency().ClearData(ctx, tx, 1)
+			})).To(Succeed())
+			Expect(uuids.Idempotency().Get(db, "user", "a")).To(Equal(rec))
+		})
+
+		It("Should do nothing with no keys", func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return entries.Idempotency().ClearData(ctx, tx)
+			})).To(Succeed())
+		})
+	})
+
 	Describe("SweepIdempotency", func() {
 		It(
 			"Should delete the records of every table created before a time",

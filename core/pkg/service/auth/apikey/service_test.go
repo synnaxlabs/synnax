@@ -140,46 +140,22 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Rotate", func() {
-		rotate := func(ctx context.Context, key apikey.Key) (apikey.APIKey, string, error) {
-			var (
-				k     apikey.APIKey
-				token string
-			)
-			err := db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				k, token, err = svc.NewWriter(tx).Rotate(ctx, key)
-				return err
-			})
-			return k, token, err
-		}
-
-		It("Should give the key a new secret", func(ctx SpecContext) {
-			k, old := create(ctx, svc, subject(), "ci")
-			rotated, token := MustSucceed2(rotate(ctx, k.Key))
-			Expect(rotated.Key).To(Equal(k.Key))
-			Expect(token).ToNot(Equal(old))
-			MustSucceed(svc.Authenticate(ctx, proof(token)))
-			Expect(svc.Authenticate(ctx, proof(old))).Error().
-				To(MatchError(auth.ErrInvalidCredentials))
-		})
-
-		It("Should return a not found error for an unknown key", func(ctx SpecContext) {
-			Expect(rotate(ctx, uuid.New())).Error().To(MatchError(query.ErrNotFound))
-		})
-
-		It("Should reject an expired key", func(ctx SpecContext) {
-			sub := subject()
-			var k apikey.APIKey
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				k, _, err = svc.NewWriter(tx).
-					Create(ctx, sub, "expiring", telem.NewTimeStamp(clock.Now().Add(time.Hour)))
-				return err
+	Describe("Delete", func() {
+		It("Should remove the data that a keyed create stored", func(ctx SpecContext) {
+			k, _ := create(ctx, svc, subject(), "ci")
+			rec := gorp.IdempotencyRecord[apikey.Key]{
+				Keys: []apikey.Key{k.Key},
+				Hash: []byte{1},
+				Data: []byte("sealed"),
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Idempotency().Set(ctx, tx, "user", "a", rec)
 			})).To(Succeed())
-			clock.Advance(time.Hour)
-			Expect(rotate(ctx, k.Key)).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("expired")),
-			))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Delete(ctx, k.Key)
+			})).To(Succeed())
+			rec.Data = nil
+			Expect(svc.Idempotency().Get(db, "user", "a")).To(Equal(rec))
 		})
 	})
 

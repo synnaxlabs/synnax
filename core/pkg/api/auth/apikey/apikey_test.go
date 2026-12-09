@@ -11,6 +11,7 @@ package apikey_test
 
 import (
 	"context"
+	"strings"
 	"time"
 	"uuid"
 
@@ -18,15 +19,18 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	apiapikey "github.com/synnaxlabs/synnax/pkg/api/auth/apikey"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -50,7 +54,11 @@ func setBuiltinRole(ctx context.Context, subject user.Key, name string) {
 
 var _ = Describe("ServiceConfig", func() {
 	full := func() apiapikey.ServiceConfig {
-		return apiapikey.ServiceConfig{Auth: &auth.Service{}, APIKey: &apikey.Service{}}
+		return apiapikey.ServiceConfig{
+			Auth:   &auth.Service{},
+			APIKey: &apikey.Service{},
+			Seal:   seal,
+		}
 	}
 
 	Describe("Validate", func() {
@@ -75,6 +83,11 @@ var _ = Describe("ServiceConfig", func() {
 				func(c *apiapikey.ServiceConfig) { c.APIKey = nil },
 				"api_key: must be non-nil",
 			),
+			Entry(
+				"seal",
+				func(c *apiapikey.ServiceConfig) { c.Seal = nil },
+				"seal: must be non-nil",
+			),
 		)
 	})
 
@@ -84,6 +97,7 @@ var _ = Describe("ServiceConfig", func() {
 			merged := apiapikey.ServiceConfig{}.Override(cfg)
 			Expect(merged.Auth).To(BeIdenticalTo(cfg.Auth))
 			Expect(merged.APIKey).To(BeIdenticalTo(cfg.APIKey))
+			Expect(merged.Seal).To(BeIdenticalTo(cfg.Seal))
 		})
 
 		It("Should keep the receiver's services when the other's are nil", func() {
@@ -91,6 +105,7 @@ var _ = Describe("ServiceConfig", func() {
 			merged := cfg.Override(apiapikey.ServiceConfig{})
 			Expect(merged.Auth).To(BeIdenticalTo(cfg.Auth))
 			Expect(merged.APIKey).To(BeIdenticalTo(cfg.APIKey))
+			Expect(merged.Seal).To(BeIdenticalTo(cfg.Seal))
 		})
 	})
 })
@@ -128,8 +143,11 @@ var _ = Describe("Disabled API key method", func() {
 				auth.MethodPassword: passwordSvc,
 			},
 		})))
-		Expect(disabled.Replay().Retrieve(ctx, nil, []apikey.Key{uuid.New()})).
-			Error().To(MatchError(validate.ErrValidation))
+		Expect(disabled.Replay().Retrieve(
+			ctx,
+			nil,
+			gorp.IdempotencyRecord[apikey.Key]{Keys: []apikey.Key{uuid.New()}},
+		)).Error().To(MatchError(validate.ErrValidation))
 	})
 })
 
@@ -175,24 +193,15 @@ var _ = Describe("API keys", func() {
 				return createKey(apitestutil.KeyedCtx(authed(ctx, token), key), req)
 			}
 
-			It("Should give a retry the same key with a new secret", func(
+			It("Should give a retry the same response, token included", func(
 				ctx SpecContext,
 			) {
 				req := apiapikey.CreateRequest{Subject: rackID, Name: "driver"}
 				first := MustSucceed(send(ctx, rootToken, req))
-				oldSession := logIn(ctx, keyProof(first.Token))
-				second := MustSucceed(send(ctx, rootToken, req))
-				Expect(second.Key).To(Equal(first.Key))
-				Expect(authSvc.Authenticate(ctx, oldSession)).Error().
-					To(MatchError(auth.ErrInvalidToken))
-				Expect(second.Token).ToNot(Equal(first.Token))
-				Expect(authSvc.LogIn(ctx, keyProof(first.Token))).
-					Error().To(MatchError(auth.ErrInvalidCredentials))
-				session := MustSucceed(authSvc.Authenticate(
-					ctx,
-					logIn(ctx, keyProof(second.Token)),
-				))
-				Expect(session.Subject).To(Equal(rackID))
+				session := logIn(ctx, keyProof(first.Token))
+				Expect(send(ctx, rootToken, req)).To(Equal(first))
+				Expect(authSvc.Authenticate(ctx, session)).
+					To(HaveField("Subject", rackID))
 				keys := MustSucceed(retrieveKeys(
 					authed(ctx, rootToken),
 					apiapikey.RetrieveRequest{Subjects: []resource.ID{rackID}},
@@ -200,17 +209,81 @@ var _ = Describe("API keys", func() {
 				Expect(keys.Keys).To(HaveLen(1))
 			})
 
-			It("Should let a caller retry the create of its own key", func(
+			It("Should give concurrent retries the same token", func(ctx SpecContext) {
+				req := apiapikey.CreateRequest{Name: "ci"}
+				first := MustSucceed(send(ctx, bobToken, req))
+				results := make(chan error, 2)
+				for range 2 {
+					go func() {
+						defer GinkgoRecover()
+						res, err := send(ctx, bobToken, req)
+						if err == nil && (res.Token != first.Token ||
+							res.Key.Key != first.Key.Key) {
+							err = errors.New("a retry got another API key or token")
+						}
+						results <- err
+					}()
+				}
+				for range 2 {
+					Eventually(results).Should(Receive(Or(
+						BeNil(),
+						MatchError(idempotency.ErrInProgress),
+					)))
+				}
+				MustSucceed(authSvc.LogIn(ctx, keyProof(first.Token)))
+			})
+
+			It("Should not store the token as plain text", func(ctx SpecContext) {
+				first := MustSucceed(
+					send(ctx, bobToken, apiapikey.CreateRequest{Name: "ci"}),
+				)
+				rec := MustSucceed(
+					apiKeySvc.Idempotency().Get(db, bob.ResourceID().String(), key),
+				)
+				Expect(rec.Data).ToNot(BeEmpty())
+				Expect(string(rec.Data)).ToNot(ContainSubstring(first.Token))
+				secret := first.Token[strings.LastIndex(first.Token, "_")+1:]
+				Expect(string(rec.Data)).ToNot(ContainSubstring(secret))
+			})
+
+			It("Should create a new key for a retry after the record expires", func(
 				ctx SpecContext,
 			) {
 				req := apiapikey.CreateRequest{Name: "ci"}
 				first := MustSucceed(send(ctx, bobToken, req))
-				oldSession := logIn(ctx, keyProof(first.Token))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := gorp.SweepIdempotency(ctx, tx, telem.TimeStampMax)
+					return err
+				})).To(Succeed())
 				second := MustSucceed(send(ctx, bobToken, req))
-				Expect(second.Key.Key).To(Equal(first.Key.Key))
-				Expect(authSvc.Authenticate(ctx, oldSession)).Error().
-					To(MatchError(auth.ErrInvalidToken))
+				Expect(second.Key.Key).ToNot(Equal(first.Key.Key))
 			})
+
+			It(
+				"Should refuse a retry from a caller that lost create on the owner",
+				func(
+					ctx SpecContext,
+				) {
+					carol := createUser(ctx, "carol-"+uuid.New().String(), "p")
+					p := MustSucceed(rbactestutil.Grant(
+						ctx,
+						db,
+						rbacSvc,
+						userSvc,
+						carol.Key,
+						[]access.Action{access.ActionCreate, access.ActionRetrieve},
+						rackID,
+					))
+					carolToken := logIn(ctx, passwordProof(carol.Name, "p"))
+					req := apiapikey.CreateRequest{Subject: rackID, Name: "driver"}
+					MustSucceed(send(ctx, carolToken, req))
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return rbacSvc.Policy.NewWriter(tx, false).Delete(ctx, p.Key)
+					})).To(Succeed())
+					Expect(send(ctx, carolToken, req)).
+						Error().To(MatchError(access.ErrDenied))
+				},
+			)
 
 			It("Should return a not found error for a deleted key", func(
 				ctx SpecContext,

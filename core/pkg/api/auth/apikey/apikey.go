@@ -12,6 +12,7 @@ package apikey
 
 import (
 	"context"
+	"crypto/cipher"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -38,6 +39,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	APIKey *apikey.Service
+	// Seal seals the secret of a keyed create, so a replay returns the same token.
+	//
+	// [REQUIRED]
+	Seal cipher.AEAD
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -46,6 +51,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Auth = override.Nil(c.Auth, other.Auth)
 	c.APIKey = override.Nil(c.APIKey, other.APIKey)
+	c.Seal = override.Nil(c.Seal, other.Seal)
 	return c
 }
 
@@ -54,6 +60,7 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New("api.auth.apikey")
 	v.NotNil("auth", c.Auth)
 	v.NotNil("api_key", c.APIKey)
+	v.NotNil("seal", c.Seal)
 	return v.Error()
 }
 
@@ -61,6 +68,7 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	auth   *auth.Service
 	apiKey *apikey.Service
+	seal   cipher.AEAD
 }
 
 // NewService opens a new API key API service.
@@ -69,7 +77,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{auth: cfg.Auth, apiKey: cfg.APIKey}, nil
+	return &Service{auth: cfg.Auth, apiKey: cfg.APIKey, seal: cfg.Seal}, nil
 }
 
 func apiKey(k apikey.APIKey) APIKey {
@@ -123,33 +131,52 @@ func (s *Service) Create(
 var _ bind.Returns = CreateResponse{}
 
 // Returned implements bind.Returns. An API key has no resource type, so it returns
-// nothing. A replay rotates the secret of the key, which bind checks as the create.
+// nothing. A replay needs create on the subject of the key, as the create did.
 func (CreateResponse) Returned() []resource.ID { return nil }
 
-// Replay rotates the secret of the API key of a create that carried an idempotency
-// key, ends the sessions of the old secret, and returns the new token.
+// Replay returns the response of the first create of a keyed API key create again,
+// the same token included. The Core keeps only the hash of a secret, so the create
+// seals the token into its idempotency record, bound to the key, and a replay opens
+// it. Deleting the key removes the sealed token.
 func (s *Service) Replay() bind.Replay[CreateResponse, apikey.Key] {
 	return bind.Replay[CreateResponse, apikey.Key]{
 		Index: s.apiKey.Idempotency(),
 		Keys: func(res CreateResponse) []apikey.Key {
 			return []apikey.Key{res.Key.Key}
 		},
+		Seal: func(_ context.Context, res CreateResponse) ([]byte, error) {
+			return s.seal.Seal(nil, nil, []byte(res.Token), res.Key.Key[:]), nil
+		},
 		Retrieve: func(
 			ctx context.Context,
 			tx gorp.Tx,
-			keys []apikey.Key,
+			rec gorp.IdempotencyRecord[apikey.Key],
 		) (CreateResponse, error) {
 			if err := s.auth.Accepts(auth.MethodAPIKey); err != nil {
 				return CreateResponse{}, err
 			}
-			k, token, err := s.apiKey.NewWriter(tx).Rotate(ctx, keys[0])
+			var k apikey.APIKey
+			if err := s.apiKey.NewRetrieve().
+				Where(apikey.MatchKeys(rec.Keys...)).
+				Entry(&k).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			if len(rec.Data) == 0 {
+				return CreateResponse{}, errors.Wrapf(
+					query.ErrNotFound,
+					"the token of API key %s is gone",
+					k.Key,
+				)
+			}
+			token, err := s.seal.Open(nil, nil, rec.Data, k.Key[:])
 			if err != nil {
 				return CreateResponse{}, err
 			}
-			if err = s.auth.NewWriter(tx).RevokeCredential(ctx, k.Key); err != nil {
-				return CreateResponse{}, err
-			}
-			return CreateResponse{Token: token, Key: apiKey(k)}, nil
+			return CreateResponse{Token: string(token), Key: apiKey(k)}, nil
+		},
+		Owners: func(res CreateResponse) []resource.ID {
+			return []resource.ID{res.Key.Subject}
 		},
 	}
 }

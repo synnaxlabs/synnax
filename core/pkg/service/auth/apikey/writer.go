@@ -59,33 +59,6 @@ func (w Writer) Create(
 	return k, token, nil
 }
 
-// Rotate gives the API key with key a new secret and returns it with the token that
-// holds the secret. The old token stops logging in. It returns query.ErrNotFound when
-// no API key has key, and a validation error when the key has expired.
-func (w Writer) Rotate(ctx context.Context, key Key) (APIKey, string, error) {
-	var k APIKey
-	if err := w.svc.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, APIKey](key)).
-		Entry(&k).
-		Exec(ctx, w.tx); err != nil {
-		return APIKey{}, "", err
-	}
-	v := validate.New("api_key")
-	v.Ternary("expires", w.svc.expired(k), "the API key has expired")
-	if err := v.Error(); err != nil {
-		return APIKey{}, "", err
-	}
-	token, hash, err := auth.NewToken(prefix, k.Key)
-	if err != nil {
-		return APIKey{}, "", err
-	}
-	k.Hash = hash
-	if err = w.write(ctx, &k); err != nil {
-		return APIKey{}, "", err
-	}
-	return k, token, nil
-}
-
 // write stores k. Every write of a key goes through it, so each stored key is valid
 // and expires after it was created.
 func (w Writer) write(ctx context.Context, k *APIKey) error {
@@ -100,9 +73,13 @@ func (w Writer) write(ctx context.Context, k *APIKey) error {
 	return w.svc.table.NewCreate().Entry(k).Exec(ctx, w.tx)
 }
 
-// Delete removes the API keys with the given keys. Unknown keys are ignored.
+// Delete removes the API keys with the given keys, and the sealed tokens that a keyed
+// create of each stored to replay it. Unknown keys are ignored.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
-	return w.svc.table.NewDelete().
+	if err := w.svc.table.NewDelete().
 		Where(gorp.MatchKeys[Key, APIKey](keys...)).
-		Exec(ctx, w.tx)
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	return w.svc.table.Idempotency().ClearData(ctx, w.tx, keys...)
 }

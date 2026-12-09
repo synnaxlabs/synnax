@@ -13,6 +13,8 @@ package service
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/hkdf"
 	"crypto/sha256"
 	"fmt"
@@ -261,6 +263,10 @@ type Layer struct {
 	// IdempotencySecret is the key that the API hashes each keyed create with. It is
 	// derived from LayerConfig.SecretsKey, so it stays the same across restarts.
 	IdempotencySecret []byte
+	// IdempotencySeal seals what a keyed create stores to replay its response, such as
+	// the secret of a new API key. Its key is derived from LayerConfig.SecretsKey apart
+	// from IdempotencySecret, so a sealed value stays readable across restarts.
+	IdempotencySeal cipher.AEAD
 	// Idempotency deletes the records of keyed creates once they expire.
 	Idempotency *idempotency.Sweeper
 	// Group is for grouping related resources.
@@ -473,6 +479,23 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		"synnax idempotency",
 		sha256.Size,
 	); err != nil {
+		return nil, err
+	}
+	sealKey, err := hkdf.Key(
+		sha256.New,
+		cfg.SecretsKey[:],
+		nil,
+		"synnax idempotency seal",
+		32,
+	)
+	if err != nil {
+		return nil, err
+	}
+	sealBlock, err := aes.NewCipher(sealKey)
+	if err != nil {
+		return nil, err
+	}
+	if l.IdempotencySeal, err = cipher.NewGCMWithRandomNonce(sealBlock); err != nil {
 		return nil, err
 	}
 	if l.Idempotency, err = idempotency.NewSweeper(idempotency.SweeperConfig{

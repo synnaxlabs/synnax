@@ -1308,6 +1308,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	if l.APIKey, err = apikey.NewService(apikey.ServiceConfig{
 		Auth:   cfg.Service.Auth,
 		APIKey: cfg.Service.APIKey,
+		Seal:   cfg.Service.IdempotencySeal,
 	}); err != nil {
 		return nil, err
 	}

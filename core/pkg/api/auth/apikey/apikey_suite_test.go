@@ -11,6 +11,8 @@ package apikey_test
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
@@ -129,8 +131,15 @@ func newService(svc *auth.Service) *apiapikey.Service {
 	return MustSucceed(apiapikey.NewService(apiapikey.ServiceConfig{
 		Auth:   svc,
 		APIKey: apiKeySvc,
+		Seal:   seal,
 	}))
 }
+
+// seal seals the tokens of keyed creates in specs.
+var seal = func() cipher.AEAD {
+	block := MustSucceed(aes.NewCipher(make([]byte, 32)))
+	return MustSucceed(cipher.NewGCMWithRandomNonce(block))
+}()
 
 func logIn(ctx context.Context, proof auth.Proof) string {
 	GinkgoHelper()
