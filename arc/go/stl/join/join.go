@@ -107,7 +107,8 @@ type Config struct {
 	// [OPTIONAL] - Only when Live.
 	Load func(ctx context.Context, input int) (data, time telem.Series, err error)
 	// Stale receives the inputs that left a primary stamp with no output, after each
-	// pass of a join that found one once the join settled. It runs on the scheduler's
+	// pass of a join that found one once the join settled. While runs of joined samples
+	// wait for their passes, it receives each input once. It runs on the scheduler's
 	// goroutine, so it must not block, and the slice is valid only during the call.
 	//
 	// [OPTIONAL]
@@ -200,8 +201,8 @@ type joinNode struct {
 	cfg  Config
 	join *join.Join
 	out  join.Output
-	// next is the index of the run of out that the node emits next, and reported
-	// counts the entries of out.Stale that the Stale hook has had.
+	// next is the index of the run of out that the node emits next, and reported counts
+	// the entries of out.Stale that the Stale hook has had.
 	next     int
 	reported int
 	// inputs holds the index in the node's state of each input of the join.
@@ -217,8 +218,9 @@ type joinNode struct {
 }
 
 // Next pushes each input's new samples to the join, passes them, and emits one run of
-// joined samples per pass. It wakes itself while runs remain, or while a history read
-// has not passed the primary's last stamp.
+// joined samples per pass. While runs remain, it wakes itself on a timer that fires at
+// once, so the runtime starts a cycle with no new input. While a history read has not
+// passed the primary's last stamp, it wakes itself on the next cycle.
 func (n *joinNode) Next(ctx node.Context) {
 	if !n.opened {
 		n.opened = true
@@ -252,7 +254,10 @@ func (n *joinNode) Next(ctx node.Context) {
 		n.emit(ctx, &n.out.Runs[n.next])
 		n.next++
 	}
-	if n.next < len(n.out.Runs) || n.newest > until {
+	if n.next < len(n.out.Runs) {
+		ctx.MarkSelfChanged()
+		ctx.SetDeadline(ctx.Elapsed)
+	} else if n.newest > until {
 		ctx.MarkSelfChanged()
 	}
 }
