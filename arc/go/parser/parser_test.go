@@ -2576,6 +2576,15 @@ var _ = Describe("Limits", func() {
 			To(MatchError(ContainSubstring(tooDeep)))
 	})
 
+	It("Should parse brackets nested as deep as the rule depth allows", func() {
+		sequences := func(n int) string {
+			return strings.Repeat("sequence { ", n) + "x -> y" + strings.Repeat(" }", n)
+		}
+		MustSucceed(parser.Parse(sequences(800)))
+		Expect(parser.Parse(sequences(900))).Error().
+			To(MatchError(ContainSubstring(tooDeep)))
+	})
+
 	It("Should parse source of exactly 1 MiB", func() {
 		MustSucceed(parser.Parse(strings.Repeat(" ", 1<<20)))
 	})

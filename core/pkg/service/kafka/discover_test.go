@@ -79,11 +79,14 @@ var _ = Describe("Discover", func() {
 		StartRun(dt.Run)
 	})
 
-	// useShortStages runs the scan task again on a factory from newShortStageFactory.
-	useShortStages := func(ctx SpecContext) {
+	// useShortTimeouts runs the scan task again on a factory from
+	// newShortTimeoutFactory.
+	useShortTimeouts := func(ctx SpecContext) {
 		GinkgoHelper()
 		Expect(dt.Stop()).To(Succeed())
-		dt = MustSucceed(newShortStageFactory().ConfigureTask(ctx, t, driver.NoCommand))
+		dt = MustSucceed(
+			newShortTimeoutFactory().ConfigureTask(ctx, t, driver.NoCommand),
+		)
 		StartRun(dt.Run)
 	}
 
@@ -302,6 +305,7 @@ var _ = Describe("Discover", func() {
 
 		It("Should report a topic whose newest record does not arrive in time",
 			func(ctx SpecContext) {
+				useShortTimeouts(ctx)
 				topic := uniqueTopic()
 				slow := newSlowCluster(ctx, topic)
 				t := named(
@@ -311,7 +315,7 @@ var _ = Describe("Discover", func() {
 				Expect(t.Records).To(Equal(int64(1)))
 				Expect(t.Format).To(BeEmpty())
 				Expect(t.Error).
-					To(Equal("The cluster did not send every record within 3s."))
+					To(Equal("The cluster did not send every record within 1.5s."))
 			},
 		)
 
@@ -420,7 +424,7 @@ var _ = Describe("Discover", func() {
 		})
 
 		It("Should say that the broker did not answer", func(ctx SpecContext) {
-			useShortStages(ctx)
+			useShortTimeouts(ctx)
 			dev := createDevice(
 				ctx,
 				kafka.Properties{Brokers: newMuteCluster().ListenAddrs()},
@@ -958,6 +962,7 @@ var _ = Describe("Discover", func() {
 
 		It("Should report a topic whose records do not arrive in time",
 			func(ctx SpecContext) {
+				useShortTimeouts(ctx)
 				topic := uniqueTopic()
 				slow := newSlowCluster(ctx, topic)
 				var res struct {
@@ -971,7 +976,7 @@ var _ = Describe("Discover", func() {
 				expectAnswered(stat)
 				Expect(res.Topics[0].Records).To(BeEmpty())
 				Expect(res.Topics[0].Error).
-					To(Equal("The cluster did not send every record within 3s."))
+					To(Equal("The cluster did not send every record within 1.5s."))
 			},
 		)
 
@@ -1006,7 +1011,7 @@ var _ = Describe("Discover", func() {
 		})
 
 		It("Should say that the broker did not answer", func(ctx SpecContext) {
-			useShortStages(ctx)
+			useShortTimeouts(ctx)
 			dev := createDevice(
 				ctx,
 				kafka.Properties{Brokers: newMuteCluster().ListenAddrs()},
