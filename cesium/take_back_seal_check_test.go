@@ -179,11 +179,7 @@ var _ = Describe("Check: take-back Seals past the commit limit", func() {
 			stop := StartRun(db.Run)
 			clock, data := GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{clock, data}
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: clock, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: clock, DataType: telem.Int64T},
-			)).To(Succeed())
+			createWithIndex(ctx, db, clock, data, telem.Int64T)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    clock,
