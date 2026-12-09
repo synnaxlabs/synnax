@@ -73,8 +73,14 @@ export type Priority = "high" | "low";
 export const priorityOf = (reason: RenderReason): Priority =>
   reason === "data" ? "low" : "high";
 
-/** The CPU time of a frame, in milliseconds, after which it takes no low request. */
+/** The CPU time of a frame, in milliseconds, that no low request takes it past. */
 const BUDGET = 8;
+
+const CANVAS_BITS: Record<CanvasVariant, number> = { gl: 1, lower2d: 2, upper2d: 4 };
+
+// canvasSet returns one number for each set of canvases.
+const canvasSet = (canvases: CanvasVariant[]): number =>
+  canvases.reduce((set, c) => set | CANVAS_BITS[c], 0);
 
 // add keeps one request per key: the one with more canvases, as it draws more, at the
 // higher of the two priorities. A replaced key keeps its place in the map, so it keeps
@@ -103,8 +109,8 @@ interface LoopParams {
   /** The clock that times each render and the stats, in milliseconds. */
   now?: () => number;
   /**
-   * The CPU time of a frame, in milliseconds, after which it takes no more low
-   * requests. Defaults to 8.
+   * The CPU time of a frame, in milliseconds, that a low request may not take it past.
+   * Defaults to 8.
    */
   budget?: number;
 }
@@ -119,9 +125,9 @@ interface LoopParams {
  * request. It clears every request of a frame before it draws any.
  *
  * A frame draws every high request. It then draws low requests, oldest first, while the
- * time that their last renders took keeps the frame under its budget, and always at
- * least one. The rest wait for a later frame, ahead of newer requests, and keep what
- * they drew until then.
+ * time that their last renders on the same canvases took keeps the frame within its
+ * budget, and always at least one. The rest wait for a later frame, ahead of newer
+ * requests, and keep what they drew until then.
  */
 export class Loop {
   /** Stores the current requests for rendering. */
@@ -132,8 +138,11 @@ export class Loop {
   private readonly drawn = new Map<string, DrawnByCanvas>();
   /** Stores what each removed key last drew, to clear it in the next frame. */
   private removed: DrawnByCanvas[] = [];
-  /** Stores the CPU time of the last render of each key, in milliseconds. */
-  private readonly costs = new Map<string, number>();
+  /**
+   * Stores the CPU time of the last render of each key on each set of canvases, in
+   * milliseconds.
+   */
+  private readonly costs = new Map<string, Map<number, number>>();
   private readonly budget: number;
   private readonly clear: (region: box.Box, canvases: CanvasVariant[]) => void;
   /** A callback to run after each render call. */
@@ -282,9 +291,9 @@ export class Loop {
   }
 
   // take picks the requests that a frame draws: every high request and every forced
-  // key, then low requests in the order they were queued while the time of their last
-  // renders keeps the frame under its budget, and at least one. It picks before the
-  // frame clears anything, so a request that waits keeps what it drew.
+  // key, then low requests in the order they were queued while their costs keep the
+  // frame within its budget, and at least one. It picks before the frame clears
+  // anything, so a request that waits keeps what it drew.
   private take(forced: Set<string>): Map<string, Request> {
     const frame = new Map<string, Request>();
     const low: Request[] = [];
@@ -295,14 +304,28 @@ export class Loop {
         return;
       }
       frame.set(req.key, req);
-      elapsed += this.costs.get(req.key) ?? 0;
+      elapsed += this.cost(req);
     });
     for (let i = 0; i < low.length; i++) {
-      if (i > 0 && elapsed >= this.budget) break;
+      const cost = this.cost(low[i]);
+      if (i > 0 && elapsed + cost > this.budget) break;
       frame.set(low[i].key, low[i]);
-      elapsed += this.costs.get(low[i].key) ?? 0;
+      elapsed += cost;
     }
     return frame;
+  }
+
+  // cost returns the time of the last render of the key of req on the canvases of req.
+  // When the key has not drawn on those canvases, it returns the longest time of the
+  // key, or 0 for a key that has not drawn.
+  private cost(req: Request): number {
+    const bySet = this.costs.get(req.key);
+    if (bySet == null) return 0;
+    const last = bySet.get(canvasSet(req.canvases));
+    if (last != null) return last;
+    let longest = 0;
+    bySet.forEach((c) => (longest = Math.max(longest, c)));
+    return longest;
   }
 
   // moved returns the boxes that the key of req last drew on the canvases of req and
@@ -385,7 +408,12 @@ export class Loop {
         this.handleError(e, "Failed to render");
       }
       const cost = this.now() - start;
-      this.costs.set(req.key, cost);
+      let bySet = this.costs.get(req.key);
+      if (bySet == null) {
+        bySet = new Map();
+        this.costs.set(req.key, bySet);
+      }
+      bySet.set(canvasSet(req.canvases), cost);
       if (timed) stats.endRequest(cost);
     });
   }
