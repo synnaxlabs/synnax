@@ -114,6 +114,10 @@ class TestRead:
         verdict = read(fixture("disk_full"))
         assert (verdict.kind, verdict.reason) == ("infra", "disk full")
 
+    def test_should_call_a_missing_ubuntu_package_infra(self) -> None:
+        verdict = read(fixture("apt_fetch"))
+        assert (verdict.kind, verdict.reason) == ("infra", "package mirror")
+
     def test_should_call_a_timed_out_cache_save_infra(self) -> None:
         verdict = read(fixture("action_timeout"))
         assert (verdict.kind, verdict.reason) == ("infra", "timeout")

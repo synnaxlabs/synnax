@@ -14,9 +14,10 @@
 `read` takes the job's log and the messages of its annotations, since GitHub writes a
 lost runner only to the annotations. It returns one of these kinds:
 
-- infra: the runner, the disk, the memory, the network, a registry, a rate limit, or a
-  timeout stopped the job. A lost runner, a full disk, and a lack of memory win over
-  failed tests, since they make tests fail. The others count only when no test failed.
+- infra: the runner, the disk, the memory, the network, a package mirror, a registry, a
+  rate limit, or a timeout stopped the job. A lost runner, a full disk, and a lack of
+  memory win over failed tests, since they make tests fail. The others count only when
+  no test failed.
 - collateral: the job stopped because its merge group left the queue.
 - tests: tests failed. It names each test and, where the log tells, its file from the
   root of the repository. Ginkgo, `go test`, Vitest, pytest, GoogleTest, Bazel, and the
@@ -67,6 +68,7 @@ _SOFT = (
         r"Could not resolve host|Temporary failure in name resolution"
         r"|getaddrinfo (ENOTFOUND|EAI_AGAIN)|TLS handshake timeout",
     ),
+    ("package mirror", r"^E: (Failed to fetch|Unable to fetch some archives)"),
     (
         "timeout",
         r"exceeded the maximum execution time|The action has timed out"
@@ -212,7 +214,7 @@ def _tail(lines: list[str]) -> str:
 
 
 def _cause(causes: tuple[tuple[str, str], ...], text: str) -> str | None:
-    return next((name for name, p in causes if re.search(p, text)), None)
+    return next((name for name, p in causes if re.search(p, text, re.MULTILINE)), None)
 
 
 def read(log: str, annotations: str = "") -> Verdict:
