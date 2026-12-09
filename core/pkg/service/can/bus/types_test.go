@@ -29,7 +29,7 @@ var _ = Describe("Bus", func() {
 		Backend:    bus.BackendSocketcan,
 		Interface:  "can0",
 		Bitrate:    500000,
-		FD:         &bus.FD{DataBitrate: 2000000},
+		Fd:         &bus.FD{DataBitrate: 2000000},
 		ListenOnly: true,
 		Reads: map[string]bus.ReadChannels{
 			"entry#message": {Index: 1, Channels: map[string]channel.Key{"/rpm": 2}},
@@ -56,7 +56,7 @@ var _ = Describe("Bus", func() {
 		)).To(Succeed())
 		Expect(got.Backend).To(Equal(bus.BackendSocketcan))
 		Expect(got.Bitrate).To(Equal(uint32(500000)))
-		Expect(got.FD).To(BeNil())
+		Expect(got.Fd).To(BeNil())
 		Expect(got.ListenOnly).To(BeFalse())
 		Expect(got.Reads).To(BeEmpty())
 		Expect(got.Writes).To(BeEmpty())
@@ -68,7 +68,7 @@ var _ = Describe("Bus", func() {
 			[]byte(`{"rack":1,"name":"Engine bus","interface":"can0","fd":{}}`),
 			&got,
 		)).To(Succeed())
-		Expect(got.FD).To(Equal(&bus.FD{DataBitrate: 2000000}))
+		Expect(got.Fd).To(Equal(&bus.FD{DataBitrate: 2000000}))
 	})
 
 	It("Should accept a valid bus", func() {
@@ -94,7 +94,7 @@ var _ = Describe("Bus", func() {
 			b.Bitrate = 0
 		}), "bitrate"),
 		Entry("with a CAN FD data bitrate of zero", with(func(b *bus.Bus) {
-			b.FD = &bus.FD{}
+			b.Fd = &bus.FD{}
 		}), "data_bitrate"),
 		Entry("with an unknown backend", with(func(b *bus.Bus) {
 			b.Backend = "pcan"
