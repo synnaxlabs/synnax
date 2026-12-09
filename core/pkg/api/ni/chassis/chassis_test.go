@@ -167,14 +167,17 @@ var _ = Describe("Service", func() {
 				}
 				grantWrites(ctx, svc.Rack.EmbeddedKey)
 				grantRetrieve(ctx)
-				req := apichassis.CreateRequest{Chassis: []chassis.Chassis{{
-					Rack:         svc.Rack.EmbeddedKey,
-					Name:         "Chassis",
-					ResourceName: uuid.New().String(),
-					Model:        "PXIe-1071",
-				}}}
-				res := MustSucceed(create(keyed(ctx), req))
-				again := MustSucceed(create(keyed(ctx), req))
+				resourceName := uuid.New().String()
+				req := func() apichassis.CreateRequest {
+					return apichassis.CreateRequest{Chassis: []chassis.Chassis{{
+						Rack:         svc.Rack.EmbeddedKey,
+						Name:         "Chassis",
+						ResourceName: resourceName,
+						Model:        "PXIe-1071",
+					}}}
+				}
+				res := MustSucceed(create(keyed(ctx), req()))
+				again := MustSucceed(create(keyed(ctx), req()))
 				Expect(again.Chassis[0].Key).To(Equal(res.Chassis[0].Key))
 				Expect(create(keyed(ctx), apichassis.CreateRequest{})).Error().
 					To(MatchError(idempotency.ErrMismatch))

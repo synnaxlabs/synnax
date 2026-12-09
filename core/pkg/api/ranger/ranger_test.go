@@ -482,6 +482,70 @@ var _ = Describe("Create", func() {
 			Expect(second.Ranges[0].Key).To(Equal(first.Ranges[0].Key))
 		})
 
+		It("Should return the children that the create returned", func(
+			ctx SpecContext,
+		) {
+			parent := ranger.Range{
+				Key:       uuid.New(),
+				Name:      "parent",
+				TimeRange: telem.NewRangeSeconds(1, 5),
+			}
+			req := func() apiranger.CreateRequest {
+				return apiranger.CreateRequest{Ranges: []ranger.Range{parent, {
+					Name:      "child",
+					TimeRange: telem.NewRangeSeconds(2, 4),
+					Parent:    &parent.Key,
+				}}}
+			}
+			hasChildren := func(res apiranger.CreateResponse) map[string]bool {
+				GinkgoHelper()
+				Expect(res.Ranges).To(HaveLen(2))
+				return map[string]bool{
+					res.Ranges[0].Name: res.Ranges[0].HasChildren,
+					res.Ranges[1].Name: res.Ranges[1].HasChildren,
+				}
+			}
+			keyed := KeyedCtx(AuthedCtx(ctx, u), key)
+			first := hasChildren(MustSucceed(create(keyed, req())))
+			Expect(first).To(Equal(map[string]bool{"parent": true, "child": false}))
+			Expect(hasChildren(MustSucceed(create(keyed, req())))).To(Equal(first))
+		})
+
+		It("Should send no broadcast for a retry", func(ctx SpecContext) {
+			MustSucceed(send(ctx, key))
+			rec := &Recorder[ranger.Key, ranger.Action]{}
+			DeferCleanup(svc.Ranger.OnAction(rec.Record))
+			MustSucceed(send(ctx, key))
+			Expect(rec.Snapshot()).To(BeEmpty())
+		})
+
+		It("Should return a not found error for a deleted range", func(
+			ctx SpecContext,
+		) {
+			first := MustSucceed(send(ctx, key))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Ranger.NewWriter(tx).Delete(ctx, first.Ranges[0].Key)
+			})).To(Succeed())
+			Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should deny a retry without retrieve on the range", func(
+			ctx SpecContext,
+		) {
+			u = CreateUser(ctx, db, svc)
+			grant(ctx, access.ActionCreate, u.ResourceID(), resource.ID{
+				Type: resource.TypeRange,
+			})
+			first := MustSucceed(send(ctx, key))
+			Expect(send(ctx, key)).Error().To(
+				Denied(
+					u,
+					access.ActionRetrieve,
+					ranger.ResourceID(first.Ranges[0].Key),
+				),
+			)
+		})
+
 		It("Should return a mismatch for another request", func(ctx SpecContext) {
 			MustSucceed(send(ctx, key))
 			Expect(send(ctx, "other")).Error().To(MatchError(idempotency.ErrMismatch))

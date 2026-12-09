@@ -134,9 +134,12 @@ var _ = Describe("Service", func() {
 				}
 				grantWrites(ctx, svc.Rack.EmbeddedKey)
 				grantRetrieve(ctx)
-				req := apiport.CreateRequest{Ports: []port.Port{newPort()}}
-				res := MustSucceed(create(keyed(ctx), req))
-				again := MustSucceed(create(keyed(ctx), req))
+				p := newPort()
+				req := func() apiport.CreateRequest {
+					return apiport.CreateRequest{Ports: []port.Port{p}}
+				}
+				res := MustSucceed(create(keyed(ctx), req()))
+				again := MustSucceed(create(keyed(ctx), req()))
 				Expect(again.Ports[0].Key).To(Equal(res.Ports[0].Key))
 				Expect(create(keyed(ctx), apiport.CreateRequest{})).Error().
 					To(MatchError(idempotency.ErrMismatch))
