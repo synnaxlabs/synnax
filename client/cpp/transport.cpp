@@ -65,7 +65,7 @@ template<typename RQ, typename RS, typename Service>
 std::unique_ptr<freighter::UnaryClient<RQ, RS>> unary(
     const std::shared_ptr<freighter::grpc::Pool> &pool,
     const std::string &target,
-    const std::shared_ptr<const connection::Versions> &versions
+    const std::shared_ptr<connection::Versions> &versions
 ) {
     return std::make_unique<connection::Checked<RQ, RS>>(
         std::make_unique<freighter::grpc::UnaryClient<RQ, RS, Service>>(pool, target),
@@ -78,7 +78,7 @@ Transport::Transport(
     const uint16_t port,
     const std::string &ip,
     const std::shared_ptr<freighter::grpc::Pool> &pool,
-    const std::shared_ptr<const connection::Versions> &versions
+    const std::shared_ptr<connection::Versions> &versions
 ) {
     auto base_target = x::url::URL(ip, port, "").to_string();
     this->auth_session_create = unary<

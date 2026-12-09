@@ -115,6 +115,7 @@ State Checker::check() {
     {
         std::lock_guard lk(this->mu);
         if (err) {
+            this->versions->forget_core();
             this->current_state.status = Status::FAILED;
             this->current_state.error = err;
             this->current_state.message = err.message();

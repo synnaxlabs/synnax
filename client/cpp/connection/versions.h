@@ -24,7 +24,7 @@ class Versions {
     const std::string client;
     mutable std::mutex mu;
     std::string core;
-    std::atomic<bool> differ{false};
+    std::atomic<bool> differ{true};
 
 public:
     /// @param client the version of this client.
@@ -33,18 +33,23 @@ public:
     /// @brief sets the version that the Core reported.
     void set_core(std::string version);
 
+    /// @brief marks the version of the Core as not known, such as when the Core does
+    /// not answer, since it can come back at another version. Until the next set_core,
+    /// skewed returns true.
+    void forget_core();
+
     /// @returns the version of this client.
     [[nodiscard]] const std::string &client_version() const { return this->client; }
 
-    /// @returns true when the Core reported a version other than the version of this
-    /// client.
+    /// @returns true when the version of the Core is not known, or when the Core
+    /// reported a version other than the version of this client.
     [[nodiscard]] bool skewed() const {
         return this->differ.load(std::memory_order_relaxed);
     }
 
-    /// @returns a DECODE error with both versions when the Core is at another version
-    /// and msg holds an enum value that this client does not know, and NIL otherwise.
-    /// With matching versions, it returns NIL without reading msg.
+    /// @returns a DECODE error with both versions when skewed is true and msg holds an
+    /// enum value or a union variant that this client does not know, and NIL
+    /// otherwise. When skewed is false, it returns NIL without reading msg.
     [[nodiscard]] x::errors::Error check(const google::protobuf::Message &msg) const;
 
     /// @returns err, an error from decoding a reply of the Core, with the versions of

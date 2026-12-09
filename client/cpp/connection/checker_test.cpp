@@ -236,8 +236,21 @@ TEST(TestChecker, SetsTheCoreVersion) {
     auto mock = mock_client(res);
     const auto versions = std::make_shared<Versions>("0.63.0");
     auto checker = Checker(std::move(mock), 30 * x::telem::SECOND, versions);
-    const auto err = versions->decode_error(x::errors::VALIDATION);
+    const auto err = versions->decode_error(x::errors::DECODE);
     EXPECT_EQ(err.data(), "the Core is at 0.61.2 and this client is at 0.63.0");
+    checker.stop();
+}
+
+/// @brief it should forget the version of the Core when a check fails, since the Core
+/// can come back at another version.
+TEST(TestChecker, ForgetsTheCoreVersionOnAFailedCheck) {
+    auto res = make_response("test-cluster", "0.63.0");
+    auto mock = mock_client(res, {x::errors::NIL, freighter::UNREACHABLE});
+    const auto versions = std::make_shared<Versions>("0.63.0");
+    auto checker = Checker(std::move(mock), 30 * x::telem::SECOND, versions);
+    ASSERT_FALSE(versions->skewed());
+    checker.check();
+    EXPECT_TRUE(versions->skewed());
     checker.stop();
 }
 }

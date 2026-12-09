@@ -16,6 +16,7 @@
 
 #include "client/cpp/connection/checked.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/testutil/testutil.h"
 
 #include "core/pkg/api/channel/pb/channel.pb.h"
 
@@ -70,14 +71,41 @@ TEST(Checked, FailsAnUnknownReplyFromAnotherVersion) {
 /// @brief it should pass the reply unchanged when the Core is at the same version.
 TEST(Checked, PassesAReplyFromTheSameVersion) {
     const auto [res, err] = send(99, "0.63.0");
-    EXPECT_TRUE(err.ok());
+    EXPECT_NIL(err);
     EXPECT_EQ(res.channels(0).concurrency(), 99);
+}
+
+/// @brief a unary transport that finds the Core unreachable.
+class Unreachable final
+    : public freighter::UnaryClient<google::protobuf::Empty, Response> {
+public:
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<Response, x::errors::Error>
+    send(const std::string &, google::protobuf::Empty &) override {
+        return {Response(), freighter::UNREACHABLE};
+    }
+};
+
+/// @brief it should forget the version of the Core when the Core is unreachable, since
+/// it can come back at another version.
+TEST(Checked, ForgetsTheCoreVersionWhenTheCoreIsUnreachable) {
+    auto versions = std::make_shared<Versions>("0.63.0");
+    versions->set_core("0.63.0");
+    Checked<google::protobuf::Empty, Response> client(
+        std::make_unique<Unreachable>(),
+        versions
+    );
+    google::protobuf::Empty req;
+    const auto [_, err] = client.send("/channel/retrieve", req);
+    EXPECT_TRUE(err.matches(freighter::UNREACHABLE));
+    EXPECT_TRUE(versions->skewed());
 }
 
 /// @brief it should pass a reply with only known values from another version.
 TEST(Checked, PassesAKnownReplyFromAnotherVersion) {
     const auto [res, err] = send(::x::control::pb::CONCURRENCY_SHARED, "0.61.2");
-    EXPECT_TRUE(err.ok());
+    EXPECT_NIL(err);
     EXPECT_EQ(res.channels_size(), 1);
 }
 }

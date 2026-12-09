@@ -56,6 +56,7 @@ cc_test(
         "//freighter/cpp/testutil",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
+        "@protobuf",
     ],
 )
 

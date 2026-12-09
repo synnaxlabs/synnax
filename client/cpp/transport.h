@@ -48,7 +48,7 @@ struct Transport {
         uint16_t port,
         const std::string &ip,
         const std::shared_ptr<freighter::grpc::Pool> &pool,
-        const std::shared_ptr<const connection::Versions> &versions
+        const std::shared_ptr<connection::Versions> &versions
     );
 
     void use(const std::shared_ptr<freighter::Middleware> &) const;

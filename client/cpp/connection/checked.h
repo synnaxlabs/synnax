@@ -25,10 +25,15 @@ namespace synnax::connection {
 template<typename RQ, typename RS>
 class Checked final : public freighter::UnaryClient<RQ, RS> {
     std::unique_ptr<freighter::UnaryClient<RQ, RS>> inner;
-    std::shared_ptr<const connection::Versions> versions;
+    std::shared_ptr<connection::Versions> versions;
 
     std::pair<RS, x::errors::Error> checked(std::pair<RS, x::errors::Error> res) const {
-        if (res.second) return res;
+        if (res.second) {
+            // The Core can come back at another version.
+            if (res.second.matches(freighter::UNREACHABLE))
+                this->versions->forget_core();
+            return res;
+        }
         if (auto err = this->versions->check(res.first)) return {RS(), err};
         return res;
     }
@@ -36,7 +41,7 @@ class Checked final : public freighter::UnaryClient<RQ, RS> {
 public:
     Checked(
         std::unique_ptr<freighter::UnaryClient<RQ, RS>> inner,
-        std::shared_ptr<const connection::Versions> versions
+        std::shared_ptr<connection::Versions> versions
     ):
         inner(std::move(inner)), versions(std::move(versions)) {}
 
