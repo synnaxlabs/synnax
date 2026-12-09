@@ -170,7 +170,14 @@ func (s *Service) DeleteEntries(
 	if err != nil {
 		return nil, err
 	}
-	replaced, err := s.cfg.Channel.Replaced(ctx, snap, keys, effects.Weak)
+	var deleted []channel.Channel
+	if err = s.cfg.Channel.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		Entries(&deleted).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	replaced, err := s.cfg.Channel.Replaced(ctx, snap, deleted, effects.Weak)
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +185,7 @@ func (s *Service) DeleteEntries(
 	if err != nil {
 		return nil, err
 	}
-	rebinds, err := s.rebinds(ctx, snap, keys)
+	rebinds, err := s.rebinds(ctx, snap, deleted)
 	if err != nil {
 		return nil, err
 	}

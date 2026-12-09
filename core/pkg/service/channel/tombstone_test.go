@@ -338,9 +338,15 @@ var _ = Describe("Tombstone", Ordered, func() {
 		// the tombstones that the delete replaces.
 		replaced := func(ctx SpecContext, live channel.Channel) []channel.Tombstone {
 			GinkgoHelper()
-			keys := channel.Keys{live.Key()}
-			_, effects := MustSucceed2(svc.PlanDelete(ctx, db, keys))
-			return MustSucceed(svc.Replaced(ctx, db, keys, effects.Weak))
+			_, effects := MustSucceed2(
+				svc.PlanDelete(ctx, db, channel.Keys{live.Key()}),
+			)
+			return MustSucceed(svc.Replaced(
+				ctx,
+				db,
+				[]channel.Channel{live},
+				effects.Weak,
+			))
 		}
 
 		It("Should return the tombstone at the path of a held channel that it deletes",

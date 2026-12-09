@@ -36,8 +36,12 @@ func (s *Service) TextWritten(
 ) ([]Key, uint64, error) {
 	if since != 0 {
 		keys, now := s.written.Since(since)
+		changes := gorp.ChangesIn(snap)
+		if len(keys) == 0 && len(changes) == 0 {
+			return nil, now, nil
+		}
 		written := set.New(keys...)
-		for c := range s.table.Changes(gorp.Commit{Changes: gorp.ChangesIn(snap)}) {
+		for c := range s.table.Changes(gorp.Commit{Changes: changes}) {
 			written.Add(c.Key)
 		}
 		return written.Slice(), now, nil
