@@ -61,10 +61,13 @@ unary() {
     done
 }
 
-# streams measures one stream that echoes and one that writes.
+# streams measures one stream that echoes and one that writes, under a base URL.
 streams() {
-    measure "$@" -mode echo -clients 1 -calls "$calls" -warmup 1000
-    measure "$@" -mode write -clients 1 -calls "$((calls * 10))" -warmup 1000
+    local base=$1
+    shift
+    measure -url "$base/echo" "$@" -mode echo -clients 1 -calls "$calls" -warmup 1000
+    measure -url "$base/write" "$@" -mode write -clients 1 -calls "$((calls * 10))" \
+        -warmup 1000
 }
 
 for round in $(seq 1 "$rounds"); do
@@ -84,12 +87,12 @@ for round in $(seq 1 "$rounds"); do
                         -clients "$clients" -calls "$rtt_calls" -warmup 100
                 done
                 unary -url "$url/echo" -proto h1tls
-                streams -url "$url/stream" -proto h1tls
+                streams "$url/stream" -proto h1tls
                 stop
                 start "$side" "${args[@]}" -insecure
                 url=http://localhost:9443/api
                 unary -url "$url/echo" -proto h1
-                streams -url "$url/stream" -proto h1
+                streams "$url/stream" -proto h1
                 stop
                 ;;
             *)
