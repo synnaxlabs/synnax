@@ -105,11 +105,13 @@ def _connect_retried(e: BaseException) -> bool:
 # How the unary client backs off between the retries of a replayable request.
 _REPLAY_BASE_INTERVAL = TimeSpan.MILLISECOND * 100
 _REPLAY_SCALE = 2
+_REPLAY_MAX_INTERVAL = TimeSpan.SECOND
 
 
 class _ReplayingUnaryClient(UnaryClient):
     """Sends a request again after a transport error when replayable allows its target,
-    up to max_retries times, on a doubling backoff that sleep waits out."""
+    up to max_retries times, on a doubling backoff of at most a second that sleep waits
+    out."""
 
     def __init__(
         self,
@@ -150,7 +152,7 @@ class _ReplayingUnaryClient(UnaryClient):
                     raise
             retries += 1
             self._sleep(interval.seconds)
-            interval = TimeSpan(interval * _REPLAY_SCALE)
+            interval = min(TimeSpan(interval * _REPLAY_SCALE), _REPLAY_MAX_INTERVAL)
 
 
 class Transport:

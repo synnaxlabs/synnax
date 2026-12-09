@@ -43,6 +43,7 @@ export {
   DisconnectedError,
   ExpiredLicenseError,
   ExpiredTokenError,
+  InProgressError,
   InternalError,
   InvalidCredentialsError,
   InvalidLicenseError,

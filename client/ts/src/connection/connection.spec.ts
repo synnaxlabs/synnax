@@ -9,7 +9,9 @@
 
 import {
   type Context,
+  Interrupted,
   type Middleware,
+  Timeout,
   type UnaryClient,
   Unreachable,
 } from "@synnaxlabs/freighter";
@@ -26,10 +28,12 @@ import {
   AuthError,
   DisconnectedError,
   ExpiredLicenseError,
+  InProgressError,
   InvalidCredentialsError,
   MissingCredentialsError,
   MissingLicenseError,
   SessionEndedError,
+  ValidationError,
 } from "@/index";
 import { license } from "@/license";
 import { query } from "@/query";
@@ -2135,29 +2139,45 @@ describe("replays", () => {
     await client.close();
   });
 
+  const listingUnary = (): UnaryClient => ({
+    send: vi.fn().mockImplementation(async (_t, _r, _rq, resZ: z.ZodType) =>
+      resZ.parse({
+        clusterKey: "test-cluster",
+        nodeVersion: __VERSION__,
+        nodeKey: 1,
+        nodeTime: TimeStamp.now().valueOf(),
+        license: "ok",
+        replayableRoutes: [
+          { path: "/label/create", keyed: true },
+          { path: "/label/retrieve", keyed: false },
+        ],
+        replayableHash: "0123456789abcdef",
+      }),
+    ),
+    use: vi.fn(),
+  });
+
   it("should parse the routes from a check response", async () => {
-    const unary: UnaryClient = {
-      send: vi.fn().mockImplementation(async (_t, _r, _rq, resZ: z.ZodType) =>
-        resZ.parse({
-          clusterKey: "test-cluster",
-          nodeVersion: __VERSION__,
-          nodeKey: 1,
-          nodeTime: TimeStamp.now().valueOf(),
-          license: "ok",
-          replayableRoutes: [
-            { path: "/label/create", keyed: true },
-            { path: "/label/retrieve", keyed: false },
-          ],
-          replayableHash: "0123456789abcdef",
-        }),
-      ),
-      use: vi.fn(),
-    };
-    const client = createClient(unary);
+    const client = createClient(listingUnary());
     await client.connect();
     expect(client.replays("/label/retrieve")).toBe(true);
     expect(client.replays("/label/create")).toBe(false);
     expect(client.replays("/label/create", KEY)).toBe(true);
+    await client.close();
+  });
+
+  it("should retry a listed request only on a lost or in-progress failure", async () => {
+    const client = createClient(listingUnary());
+    await client.connect();
+    const inProgress = new InProgressError("in progress");
+    expect(client.retries("/label/create", inProgress, KEY)).toBe(true);
+    expect(client.retries("/label/create", new Timeout("slow"), KEY)).toBe(true);
+    expect(client.retries("/label/retrieve", new Interrupted("stopped"))).toBe(true);
+    expect(client.retries("/label/create", inProgress)).toBe(false);
+    expect(client.retries("/label/create", new ValidationError("bad"), KEY)).toBe(
+      false,
+    );
+    expect(client.retries("/label/delete", new Timeout("slow"))).toBe(false);
     await client.close();
   });
 
