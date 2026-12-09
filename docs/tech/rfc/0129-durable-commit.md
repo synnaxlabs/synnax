@@ -79,7 +79,7 @@ the entry limit (`cesium/writer_log.go:28-30, 562-565`), at clock write bounds, 
 stalled round grows the list, never an entry past what a log frame holds.
 
 **The round**: One round loop per DB runs on its own goroutine, as `Log.Run` does, and
-sends only its steps to the sync executor (`cesium/options.go:162-166`), so no executor
+sends only its steps to the sync executor (`cesium/options.go:163-168`), so no executor
 job waits on another. A round takes, under each writer's short lock, the pending list of
 every writer, the open segments it names, and the seals that are ready. Only the round
 reads or resets them, so a `Write` that runs during the round adds to a new list. It
@@ -274,14 +274,17 @@ syncs them all at once:
 | 10    | 21-24 / 29-37 ms               | 0.24 / 1.4-6.5 ms       | 5.3-7.3 / 9-24 ms  |
 | 100   | 214-233 / 253-306 ms           | 3.1-6.9 / 9-31 ms       | 34-62 / 41-78 ms   |
 
-A round syncs up to 32 segments at once (`cesium/options.go:162-166`). At 100 writers
+A round syncs up to 32 segments at once (`cesium/engine.go:37-38`). At 100 writers
 `BenchmarkSyncTail` saw 33 syncs in flight, and the log sync queued behind the segment
 flushes: its P50 rose from 4 ms at 1 writer to 41-50 ms, and its P100 to 168-234 ms. A
 segment sync rose from 8 ms to 27-37 ms P50 and 230-301 ms P100. The drive then gives
 about 197 durable commits per second, about 5 ms of drive time each, so each of 100
 writers waits about 0.5 s, and the queue order stretches the P100 to about 1 s. §4.4
-replaces the segment flushes with plain `fsync` and one barrier, which the table puts at
-3-7 ms P50 and 9-31 ms P100 for 100 files. Phase 3 measures the round.
+replaces the segment flushes with plain `fsync`, which the table puts at 3-7 ms P50 and
+9-31 ms P100 for 100 files. That is a lower bound: the round adds the barrier, which
+flushes the data of every segment from the drive cache, and the log frame's full flush.
+No bench here measures that barrier at 100 segments. Phase 3 measures the round, and
+§5.2 holds until it does.
 
 On Linux at 100 writers, the 32-wide pool on the network disk sets the P100 of 103-131
 ms. Each Linux run also had one log sync of 489 ms that no commit waited on.
@@ -292,7 +295,8 @@ A read lags the stream by one round: on the pointer log on Linux, 5.5 to 14 ms P
 up to 131 ms P100. Today it lags the stream by nothing, and durability lags by up to 1
 s. The TypeScript cache's 1 s margin (§4.5) covers Linux. On macOS the P100 at 100
 writers is 0.9 to 1.1 s, past the margin, so macOS needs §4.4 before rounds make data
-readable.
+readable, and Phase 3 must show that a §4.4 round at 100 writers stays well under 1 s at
+P100.
 
 ### 5.3 Relay delay and old layout sync
 
