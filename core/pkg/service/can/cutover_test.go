@@ -180,15 +180,15 @@ var _ = Describe("Cutover", func() {
 		Expect(devices.NewRetrieve().Count(ctx, n.DB)).To(BeZero())
 	},
 		Entry("whose key is not a UUID", "engine", map[string]any{"port": "can0"}),
-		Entry("whose properties do not decode", uuid.NewString(), map[string]any{
+		Entry("whose properties do not decode", uuid.New().String(), map[string]any{
 			"port": 5,
 		}),
-		Entry("with no interface", uuid.NewString(), map[string]any{"port": ""}),
+		Entry("with no interface", uuid.New().String(), map[string]any{"port": ""}),
 	)
 
 	It("Should leave the devices of other makes", func(ctx SpecContext) {
 		dev := device.Device{
-			Key:        uuid.NewString(),
+			Key:        uuid.New().String(),
 			Rack:       racks.EmbeddedKey,
 			Make:       "serial",
 			Model:      "serial",
