@@ -5,5 +5,5 @@
     "types": ["d3-scale", "node", "react", "react-dom"],
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src/**/*", "eslint.config.ts", "stylelint.config.ts"]
+  "include": ["src/**/*", "bench/**/*", "eslint.config.ts", "stylelint.config.ts"]
 }
