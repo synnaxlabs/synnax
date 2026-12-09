@@ -56,7 +56,6 @@ func channel(cfg msgpack.EncodedJSON) map[string]any {
 	return ch
 }
 
-// openRack opens a rack service on db.
 func openRack(ctx SpecContext, db *gorp.DB, statusSvc *status.Service) *rack.Service {
 	GinkgoHelper()
 	roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))

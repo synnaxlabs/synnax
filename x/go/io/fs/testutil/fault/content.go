@@ -14,7 +14,6 @@ import (
 	"slices"
 )
 
-// zeros is a block of zeros.
 var zeros [blockSize]byte
 
 // content is the bytes of a file, in blocks. Contents share blocks: a copy of a content
