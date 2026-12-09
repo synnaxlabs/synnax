@@ -39,6 +39,13 @@ on:
         required: false
         type: string
         default: ""
+      lint_inputs_moved:
+        description:
+          Whether a lint input changed on main after the pull request branched. A merge
+          group lints only then.
+        required: false
+        type: boolean
+        default: false
       macos:
         description: Whether to test on macOS
         required: false
@@ -87,9 +94,9 @@ on:
     inputs: *inputs
 
 # The test and lint jobs need the bots, which keep their disks between jobs, so a fork's
-# pull request skips them. The merge queue runs only the Ubuntu tests and the lint. A
-# release branch has no merge queue, so the fork-release job fails a fork's pull request
-# into one.
+# pull request skips them. The merge queue runs only the Ubuntu tests, and Nightly runs
+# clang-tidy. A release branch has no merge queue, so the fork-release job fails a
+# fork's pull request into one.
 env:
   BAZEL_REMOTE_CACHE_FLAGS:
     --remote_cache=${{ vars.BAZEL_REMOTE_CACHE_GRPC_URL }}
@@ -301,10 +308,13 @@ jobs:
         if: always() && runner.os == 'Linux'
         run: docker rm --force synnax 2> /dev/null || true
 
+  # The merge queue skips clang-tidy, because the pull request ran it, unless a lint
+  # input changed on main after the pull request branched.
   lint:
     name: Lint
     if:
-      inputs.clang_tidy && (github.event_name != 'pull_request' ||
+      inputs.clang_tidy && (github.event_name != 'merge_group' ||
+      inputs.lint_inputs_moved) && (github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-cpp-bot
     timeout-minutes: 60

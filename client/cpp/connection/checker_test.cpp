@@ -154,8 +154,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::connectivity::CheckResponse, x::errors::Error>
-    send(const std::string &, grpc::connectivity::CheckRequest &) override {
+    std::pair<grpc::connectivity::CheckResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::connectivity::CheckRequest &,
+        const freighter::SendOptions &
+    ) override {
         const auto start = x::telem::TimeStamp::now();
         std::unique_lock lock(this->mu);
         const auto call = ++this->calls;

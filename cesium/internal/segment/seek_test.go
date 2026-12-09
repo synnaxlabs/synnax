@@ -51,10 +51,9 @@ var _ = Describe("Seek", func() {
 				}
 			}
 
-			// sampled returns the positions to seek: each position that starts in
-			// block 0, block 1, or the tail block, the first and last start of each
-			// other block, and every 7th position. The full sweep returns every
-			// position.
+			// sampled returns the positions to seek: each position that starts in block
+			// 0, block 1, or the tail block, the first and last start of each other
+			// block, and every 7th position. The full sweep returns every position.
 			sampled := func(stream []byte, starts []int64) []uint32 {
 				stride := Sweep(7, 1)
 				tailBlock := int64(len(stream)-1) / segment.BlockSize
