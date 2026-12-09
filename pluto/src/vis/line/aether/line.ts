@@ -193,6 +193,9 @@ const EDGE_ATTRS = [
   ATTR.yAfter,
 ];
 const EDGE_STRIDE = EDGE_SEGMENT_VALUES * Float32Array.BYTES_PER_ELEMENT;
+// The fewest samples of a run that draws from its series: the middle segments need a
+// segment of the run on each side of them. A shorter run draws only edge segments.
+const SERIES_RUN = 4;
 // The count of samples at each end of a run that the CPU places for the vertex shader:
 // the 3 that an edge segment reads, and one more for when the third equals the fourth.
 const RUN_END_SAMPLES = 4;
@@ -280,7 +283,7 @@ export class GLProgram extends render.GLProgram {
     const { x, y, xOffset, yOffset } = op;
     this.renderCtx.gl.vertexAttrib2f(ATTR.joined, 1, 1);
     for (const [first, count] of finiteRuns(op)) {
-      if (count < 4) continue;
+      if (count < SERIES_RUN) continue;
       const ends = this.runEnds;
       for (let k = 0; k < 2 * RUN_END_SAMPLES; k++) {
         const j = k < RUN_END_SAMPLES ? k : count - 2 * RUN_END_SAMPLES + k;
@@ -708,7 +711,10 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     const ops = reducer.reduce(cut, i.aggregation, size);
     i.drawn = ops;
     if (ops.length === 0) return;
-    ops.forEach(({ x, y }) => {
+    // An op too short to draw from its series, such as the tail of a live line, draws
+    // only edge segments, so its series need no GL buffer.
+    const fromSeries = ops.filter(({ count }) => count >= SERIES_RUN);
+    fromSeries.forEach(({ x, y }) => {
       x.updateGLBuffer(ctx.renderCtx.buffers);
       y.updateGLBuffer(ctx.renderCtx.buffers);
     });
@@ -736,14 +742,13 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
       };
       const region = regionScale.transform;
       // Each op draws with the program of its y GL data type, one pass per type.
-      const first = ops[0].y.glDataType;
-      this.drawPass(ctx, ops, first, dataToDecimalScale, region, place);
-      for (let i = 1; i < ops.length; i++) {
-        const dt = ops[i].y.glDataType;
-        if (dt.equals(first)) continue;
+      for (let i = 0; i < fromSeries.length; i++) {
+        const dt = fromSeries[i].y.glDataType;
         let drawn = false;
-        for (let j = 1; j < i && !drawn; j++) drawn = ops[j].y.glDataType.equals(dt);
-        if (!drawn) this.drawPass(ctx, ops, dt, dataToDecimalScale, region, place);
+        for (let j = 0; j < i && !drawn; j++)
+          drawn = fromSeries[j].y.glDataType.equals(dt);
+        if (!drawn)
+          this.drawPass(ctx, fromSeries, dt, dataToDecimalScale, region, place);
       }
       const edges = edgeSegments(chain(ops), place);
       if (edges.length > 0) {

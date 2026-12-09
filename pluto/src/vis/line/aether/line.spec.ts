@@ -723,7 +723,7 @@ describe("line", () => {
       });
 
       it("should read no attribute location and keep one vertex array per program", () => {
-        const m = mount([X1, X2], [Y1, Y2]);
+        const m = mount([X1_LONG], [Y1_LONG]);
         const from = m.calls.length;
         for (let i = 0; i < 3; i++) m.line.render(PROPS);
         const after = m.calls.slice(from);
@@ -827,7 +827,10 @@ describe("line", () => {
 
       it("should build its vertex arrays and upload its series again after a restore", () => {
         const RANGE = { start: 0, end: 100 };
-        const m = mount([series([0, 1, 2], 0n, RANGE)], [series([1, 2, 3], 0n, RANGE)]);
+        const m = mount(
+          [series([0, 1, 2, 3], 0n, RANGE)],
+          [series([1, 2, 3, 4], 0n, RANGE)],
+        );
         const uploads = (from: number): string[] =>
           m.calls
             .slice(from)
@@ -967,6 +970,7 @@ describe("line", () => {
         expect(m.runs()).toEqual([[0, N / 16]]);
         const before = uploads(m).length;
         const ran = m.runs().length;
+        const called = m.calls.length;
         // A complete group reduced again would upload the change.
         (y.data as Float32Array)[0] = 1000;
         write(x, indexes(N / 2, N / 2 + 10));
@@ -975,13 +979,13 @@ describe("line", () => {
         m.line.render(showing(0, N - 1));
         // The tail is a run of two samples, too short to draw from its series. It draws
         // as one edge segment, after the first and last segment of the groups and the
-        // segment that joins them to the tail.
+        // segment that joins them to the tail, so it needs no buffer.
         expect(m.runs().slice(ran)).toEqual([[0, N / 16]]);
         expect(m.edges().at(-1)).toBe(4);
-        const top = N / 2 + tail.indexOf(Math.max(...tail));
-        const [xs, ys] = uploads(m).slice(before);
-        expect(xs).toEqual([top, N / 2 + 9]);
-        expect(ys).toEqual([Math.fround(Math.max(...tail)), -5]);
+        expect(uploads(m).slice(before)).toEqual([]);
+        expect(m.calls.slice(called).filter((c) => c.op === "createBuffer")).toEqual(
+          [],
+        );
         write(x, indexes(N / 2 + 10, N / 2 + 16));
         write(y, indexes(N / 2 + 10, N / 2 + 16).map(wave));
         const grown = uploads(m).length;

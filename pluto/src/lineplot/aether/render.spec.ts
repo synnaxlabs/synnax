@@ -121,12 +121,12 @@ describe("line plot render counts", () => {
       const { frames, idleFrames, requests } = m.stats();
       expect(frames).toHaveLength(1);
       expect(idleFrames).toBe(0);
-      // The tail of x and of y each go to a new buffer, beside the edge segments.
+      // The new tail of each line draws in its edge segments, so it needs no buffer.
       expect(requests[KEY]).toMatchObject({
         renders: 1,
-        uploads: 3 * lines,
-        created: 2 * lines,
-        deleted: 2 * lines,
+        uploads: lines,
+        created: 0,
+        deleted: 0,
       });
     },
   );
