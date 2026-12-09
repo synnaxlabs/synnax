@@ -129,6 +129,24 @@
       "package": "github.com/synnaxlabs/x/math",
       "name": "ErrOverflow",
       "caller": "sy-5707-g115-codecs"
+    },
+    {
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/http",
+      "name": "Negotiate",
+      "caller": "sy-7438-net-http-router"
+    },
+    {
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/http",
+      "name": "AcceptsMediaType",
+      "caller": "sy-7438-net-http-router"
+    },
+    {
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/http",
+      "name": "AcceptsCoding",
+      "caller": "sy-7438-net-http-router"
     }
   ]
 }
