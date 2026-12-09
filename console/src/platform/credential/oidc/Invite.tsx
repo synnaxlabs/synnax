@@ -90,14 +90,14 @@ const Live = ({
 
 interface CopyLinksProps {
   links: Core.InviteLinks;
-  // A browser logs in through a provider only over HTTPS.
-  secure: boolean;
+  // Over HTTP, a browser redeems an invite only with a password.
+  browserRedeems: boolean;
 }
 
-const CopyLinks = ({ links, secure }: CopyLinksProps): ReactElement => (
+const CopyLinks = ({ links, browserRedeems }: CopyLinksProps): ReactElement => (
   <Flex.Box y gap="tiny">
     <Flex.Box x gap="small">
-      {secure && (
+      {browserRedeems && (
         <Button.Copy text={links.browser} variant="text" size="small">
           Copy browser link
         </Button.Copy>
@@ -108,9 +108,9 @@ const CopyLinks = ({ links, secure }: CopyLinksProps): ReactElement => (
         </Button.Copy>
       )}
     </Flex.Box>
-    {!secure && (
+    {!browserRedeems && (
       <Text.Text level="small" color={9}>
-        A browser link needs a Core with TLS.
+        A browser link needs a Core with TLS or password login.
       </Text.Text>
     )}
   </Flex.Box>
@@ -133,6 +133,7 @@ export const Invite = ({ subject, grants, onMessage }: InviteProps): ReactElemen
   const invalidate = Credential.OIDC.Invite.useInvalidate();
   const refresh = Credential.OIDC.Invite.useRefresh();
   const core = Session.Core.useSelectSelected();
+  const { password: passwordAccepted } = Core.useAcceptedMethods(core);
   const [token, setToken] = useState<string | null>(null);
   // This read has no live updates, so a change made here fetches it again.
   const handleChange = (message: string) => {
@@ -187,7 +188,7 @@ export const Invite = ({ subject, grants, onMessage }: InviteProps): ReactElemen
             ) : (
               <CopyLinks
                 links={Core.createInviteLinks(core, token)}
-                secure={core.secure}
+                browserRedeems={core.secure || passwordAccepted}
               />
             ))}
         </Flex.Box>
