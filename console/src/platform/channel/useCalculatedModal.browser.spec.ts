@@ -240,6 +240,24 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       expect(stored.expression).toBe("return 5");
     });
 
+    it("should show a Core change to an untouched expression in the editor", async () => {
+      const ch = await client.channels.create({
+        name: uniqueName("calc"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        expression: "return 2",
+      });
+      const key = ch.payload.calculation;
+      if (key == null) throw new Error("the test user cannot retrieve the calculation");
+      await openModal({ channelKey: ch.key });
+      const editor = document.querySelector<HTMLElement>(".pluto-editor .view-lines");
+      if (editor == null) throw new Error("expression editor not found");
+      const text = () => editor.textContent.replaceAll(" ", " ");
+      await waitFor(() => expect(text()).toBe("return 2"));
+      await createTestClient().calculations.setExpression(key, "return 5");
+      await waitFor(() => expect(text()).toBe("return 5"));
+    });
+
     it("should not report an edited channel as created", async () => {
       const ch = await client.channels.create({
         name: uniqueName("calc"),

@@ -85,8 +85,7 @@ type (
 
 // Exec runs the requests in order in tx, and stops at the first error, which names the
 // index of the failed request. It returns a validation error before running anything
-// when an
-// endpoint is not one the batch accepts.
+// when an endpoint is not one the batch accepts.
 func (s *Service) Exec(
 	ctx context.Context,
 	tx gorp.Tx,
