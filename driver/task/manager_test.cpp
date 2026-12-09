@@ -6123,8 +6123,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::control::RetrieveResponse, x::errors::Error>
-    send(const std::string &, grpc::control::RetrieveRequest &) override {
+    std::pair<grpc::control::RetrieveResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::control::RetrieveRequest &,
+        const freighter::SendOptions &
+    ) override {
         std::unique_lock lock(this->mu);
         ++this->waiting;
         const int n = ++this->reads;

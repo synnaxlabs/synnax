@@ -890,7 +890,7 @@ public:
                 if (err) return {{}, err};
                 std::vector<::arc::runtime::state::ChannelDigest> digests;
                 for (const auto &ch: channels)
-                    digests.push_back({ch.key, ch.data_type, ch.index});
+                    digests.push_back({ch.key, ch.data_type, ch.index, ch.name});
                 return {digests, x::errors::NIL};
             },
             .loop = cfg.loop,

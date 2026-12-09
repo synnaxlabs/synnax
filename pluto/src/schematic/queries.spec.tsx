@@ -31,7 +31,11 @@ import type { z } from "zod";
 import { Errors } from "@/errors";
 import { Flux } from "@/flux";
 import { Schematic } from "@/schematic";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import {
+  createAsyncSynnaxWrapper,
+  renderHookSuspended,
+  renderSuspendable,
+} from "@/testutil";
 
 const path = deep.path<schematic.TankNodeConfig>();
 const display = deep.path<schematic.StringDisplayNodeConfig>();
@@ -72,16 +76,7 @@ const loadSchematic = async (
     Schematic.useEnsure({ key });
     return <div data-testid="loaded" />;
   };
-  let utils!: ReturnType<typeof render>;
-  await act(async () => {
-    utils = render(
-      <Wrapper>
-        <Errors.SuspenseBoundary loading={null}>
-          <Bootstrap />
-        </Errors.SuspenseBoundary>
-      </Wrapper>,
-    );
-  });
+  const utils = await renderSuspendable(<Bootstrap />, Wrapper);
   await within(utils.container).findByTestId("loaded");
   return utils;
 };
@@ -105,16 +100,7 @@ describe("schematic queries", () => {
         return <div data-testid="name">{s.name}</div>;
       };
 
-      let utils!: ReturnType<typeof render>;
-      await act(async () => {
-        utils = render(
-          <Wrapper>
-            <Errors.SuspenseBoundary loading={null}>
-              <Display />
-            </Errors.SuspenseBoundary>
-          </Wrapper>,
-        );
-      });
+      const utils = await renderSuspendable(<Display />, Wrapper);
 
       await waitFor(() =>
         expect(utils.queryByTestId("name")?.textContent).toBe("test_schematic"),
@@ -130,16 +116,11 @@ describe("schematic queries", () => {
         return <div data-testid="name">{s.name}</div>;
       };
 
-      let utils!: ReturnType<typeof render>;
-      await act(async () => {
-        utils = render(
-          <Wrapper>
-            <Errors.SuspenseBoundary loading={<div data-testid="fallback" />}>
-              <Display />
-            </Errors.SuspenseBoundary>
-          </Wrapper>,
-        );
-      });
+      const utils = await renderSuspendable(
+        <Display />,
+        Wrapper,
+        <div data-testid="fallback" />,
+      );
 
       expect(utils.queryByTestId("fallback")).toBeNull();
       expect(utils.queryByTestId("name")?.textContent).toBe("test_schematic");
