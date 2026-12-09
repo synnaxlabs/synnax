@@ -329,30 +329,9 @@ func (s *unaryServer[RQ, RS]) ServeHTTP(w nethttp.ResponseWriter, r *nethttp.Req
 		w.WriteHeader(nethttp.StatusNotAcceptable)
 		return
 	}
-	var (
-		res     RS
-		handled bool
-	)
-	oCtx, err := s.Exec(
-		parseRequest(r, address.Address(r.URL.Path), false),
-		freighter.FinalizerFunc(func(ctx freighter.Context) (freighter.Context, error) {
-			oCtx := freighter.Context{
-				Protocol: ctx.Protocol,
-				Params:   make(freighter.Params),
-			}
-			body, err := io.ReadAll(nethttp.MaxBytesReader(w, r.Body, s.bodyLimit))
-			if err != nil {
-				return oCtx, err
-			}
-			var req RQ
-			if err = decoder.Decode(body, &req); err != nil {
-				return oCtx, err
-			}
-			res, err = s.handle(ctx, req)
-			handled = err == nil
-			return oCtx, err
-		}),
-	)
+	call := &unaryCall[RQ, RS]{server: s, w: w, r: r, decoder: decoder}
+	oCtx, err := s.Exec(parseRequest(r, address.Address(r.URL.Path), false), call)
+	res, handled := call.res, call.handled
 	if errors.Is(err, context.Canceled) && r.Context().Err() != nil {
 		err = freighter.ErrInterrupted
 	}
@@ -377,6 +356,64 @@ func (s *unaryServer[RQ, RS]) ServeHTTP(w nethttp.ResponseWriter, r *nethttp.Req
 		return
 	}
 	s.write(w, encoder, res)
+}
+
+// unaryCall is the finalizer of one unary request. One value holds what the request
+// needs, so the call allocates it once.
+type unaryCall[RQ, RS freighter.Payload] struct {
+	server  *unaryServer[RQ, RS]
+	w       nethttp.ResponseWriter
+	r       *nethttp.Request
+	decoder http.Decoder
+	res     RS
+	handled bool
+}
+
+// Finalize implements middleware.Finalizer.
+func (c *unaryCall[RQ, RS]) Finalize(ctx freighter.Context) (freighter.Context, error) {
+	oCtx := freighter.Context{Protocol: ctx.Protocol, Params: make(freighter.Params)}
+	body, err := readBody(c.w, c.r, c.server.bodyLimit)
+	if err != nil {
+		return oCtx, err
+	}
+	var req RQ
+	if err = c.decoder.Decode(body, &req); err != nil {
+		return oCtx, err
+	}
+	c.res, err = c.server.handle(ctx, req)
+	c.handled = err == nil
+	return oCtx, err
+}
+
+// readBody reads the body of r up to limit bytes. A body of known length is read into
+// one buffer of that size. Reading goes on to the end of the body, so the body sees
+// io.EOF.
+func readBody(
+	w nethttp.ResponseWriter,
+	r *nethttp.Request,
+	limit int64,
+) ([]byte, error) {
+	if r.ContentLength < 0 {
+		return io.ReadAll(nethttp.MaxBytesReader(w, r.Body, limit))
+	}
+	if r.ContentLength > limit {
+		return nil, &nethttp.MaxBytesError{Limit: limit}
+	}
+	buf := make([]byte, r.ContentLength+1)
+	n := 0
+	for {
+		m, err := r.Body.Read(buf[n:])
+		n += m
+		if errors.Is(err, io.EOF) {
+			return buf[:n], nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if n == len(buf) {
+			return nil, errors.New("request body is longer than its Content-Length")
+		}
+	}
 }
 
 // write buffers the encoded body so that an encoder that fails still gets a 400, and
