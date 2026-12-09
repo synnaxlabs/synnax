@@ -26,18 +26,19 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// BenchmarkOpen measures an open and a close of a writer on 1,000 and 10,000 stored
-// channels. The open reads the channels by key.
-func BenchmarkOpen(b *testing.B) {
+// openBench opens a writer service over 10,001 stored channels and returns it with the
+// keys of the channels, index first.
+func openBench(b *testing.B) (*writer.Service, channel.Keys) {
+	b.Helper()
 	gomega.RegisterTestingT(b)
 	ctx := b.Context()
 	node := testutil.OpenNode(ctx)
 	closer := io.MultiCloser{node}
-	defer func() {
+	b.Cleanup(func() {
 		if err := closer.Close(); err != nil {
 			b.Errorf("failed to close: %v", err)
 		}
-	}()
+	})
 	open := func(c interface{ Close() error }, err error) {
 		if err != nil {
 			b.Fatalf("failed to open a service: %v", err)
@@ -70,9 +71,17 @@ func BenchmarkOpen(b *testing.B) {
 	if err != nil {
 		b.Fatalf("failed to open the writer service: %v", err)
 	}
+	return writerSvc, createBenchChannels(b, node.DB, channelSvc)
+}
+
+// createBenchChannels creates an index channel and 10,000 data channels on it, and
+// returns their keys, index first.
+func createBenchChannels(b *testing.B, db *gorp.DB, svc *channel.Service) channel.Keys {
+	b.Helper()
+	ctx := b.Context()
 	idx := channel.Channel{Name: "open_time", DataType: telem.TimestampT, IsIndex: true}
-	if err = node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return channelSvc.NewWriter(tx).Create(ctx, &idx)
+	if err := db.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.NewWriter(tx).Create(ctx, &idx)
 	}); err != nil {
 		b.Fatalf("failed to create the index channel: %v", err)
 	}
@@ -84,17 +93,23 @@ func BenchmarkOpen(b *testing.B) {
 			LocalIndex: idx.LocalKey,
 		}
 	}
-	if err = node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return channelSvc.NewWriter(tx).CreateMany(ctx, &channels)
+	if err := db.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.NewWriter(tx).CreateMany(ctx, &channels)
 	}); err != nil {
 		b.Fatalf("failed to create the channels: %v", err)
 	}
-	keys := append(channel.Keys{idx.Key()}, channel.KeysFromChannels(channels)...)
+	return append(channel.Keys{idx.Key()}, channel.KeysFromChannels(channels)...)
+}
+
+// BenchmarkOpen measures an open and a close of a writer on 1,000 and 10,000 stored
+// channels. The open reads the channels by key.
+func BenchmarkOpen(b *testing.B) {
+	writerSvc, keys := openBench(b)
 	for _, n := range []int{1_000, 10_000} {
 		b.Run(fmt.Sprintf("keys=%d", n), func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				w, err := writerSvc.Open(ctx, writer.Config{
+				w, err := writerSvc.Open(b.Context(), writer.Config{
 					ControlSubject: testSubject,
 					Keys:           keys[:n],
 					Start:          telem.SecondTS,

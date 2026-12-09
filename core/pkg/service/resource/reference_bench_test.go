@@ -21,9 +21,10 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-// BenchmarkReference measures Dependents and Uses of a target that 50 records use and
-// 50 records sit under.
-func BenchmarkReference(b *testing.B) {
+// openReferenceBench opens a target table that holds "t", which 50 records use and 50
+// records sit under.
+func openReferenceBench(b *testing.B) (*gorp.DB, *gorp.Table[string, target]) {
+	b.Helper()
 	ctx := b.Context()
 	db := gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec))
 	stop := testutil.GoRun(ctx, db.Run)
@@ -57,13 +58,13 @@ func BenchmarkReference(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	defer func() {
+	b.Cleanup(func() {
 		if err := errors.Join(
 			dependents.Close(), targets.Close(), stop(), db.Close(),
 		); err != nil {
 			b.Error(err)
 		}
-	}()
+	})
 	if err = targets.NewCreate().Entry(&target{Key: "t"}).Exec(ctx, db); err != nil {
 		b.Fatal(err)
 	}
@@ -77,6 +78,14 @@ func BenchmarkReference(b *testing.B) {
 	if err = dependents.NewCreate().Entries(&held).Exec(ctx, db); err != nil {
 		b.Fatal(err)
 	}
+	return db, targets
+}
+
+// BenchmarkReference measures Dependents and Uses of a target that 50 records use and
+// 50 records sit under.
+func BenchmarkReference(b *testing.B) {
+	ctx := b.Context()
+	db, targets := openReferenceBench(b)
 	run := func(
 		name string,
 		f func() ([]resource.ID, error),
