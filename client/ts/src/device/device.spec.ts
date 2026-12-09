@@ -17,7 +17,7 @@ import {
   unique,
 } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { device } from "@/device";
 import { NotFoundError, ValidationError } from "@/index";

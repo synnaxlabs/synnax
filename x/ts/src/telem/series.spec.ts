@@ -10,7 +10,7 @@
 import vm from "node:vm";
 
 import { describe, expect, it, type Mock, test, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { caseconv } from "@/caseconv";
 import {

@@ -99,11 +99,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 		GinkgoHelper()
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: dt},
-		)).To(Succeed())
+		createWithIndex(ctx, db, idx, data, dt)
 	}
 	BeforeEach(func() { failing = &atomic.Bool{} })
 

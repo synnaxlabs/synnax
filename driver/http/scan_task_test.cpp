@@ -378,9 +378,9 @@ TEST(HTTPScanTask, CheckExecutesHealthChecksInParallel) {
         mocks.push_back(std::move(mock));
     }
     Processor processor;
-    const auto start = x::telem::TimeStamp::now();
+    const auto start = x::telem::Timestamp::now();
     const auto statuses = check_health(processor, offline_reader(), servers);
-    const auto elapsed = x::telem::TimeStamp::now() - start;
+    const auto elapsed = x::telem::Timestamp::now() - start;
     ASSERT_EQ(statuses.size(), NUM_SERVERS);
     for (const auto &status: statuses)
         EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
