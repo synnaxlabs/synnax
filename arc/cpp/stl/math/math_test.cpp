@@ -361,6 +361,46 @@ TEST(MathAvgTest, ResetsWithCountInput) {
     EXPECT_DOUBLE_EQ(checker2.output(0)->at<double>(0), 50.0);
 }
 
+/// @brief it should restart a count inside a series that crosses it.
+TEST(MathAvgTest, RestartsACountInsideASeriesThatCrossesIt) {
+    types::Param count_param;
+    count_param.name = "count";
+    count_param.type = types::Type{.kind = types::Kind::I64};
+    count_param.value = static_cast<int64_t>(2);
+
+    TestSetup setup(types::Kind::F64, "avg", {count_param});
+    auto node = setup.create_node();
+
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, {10.0, 20.0, 30.0}, {sec, 2 * sec, 3 * sec});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+
+    auto checker = setup.make_target_node();
+    EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(0), 30.0);
+}
+
+/// @brief it should start a window inside a series that crosses its end.
+TEST(MathAvgTest, StartsAWindowInsideASeriesThatCrossesItsEnd) {
+    types::Param duration_param;
+    duration_param.name = "duration";
+    duration_param.type = types::Type{.kind = types::Kind::I64};
+    duration_param.value = 5 * x::telem::SECOND.nanoseconds();
+
+    TestSetup setup(types::Kind::F64, "avg", {duration_param});
+    auto node = setup.create_node();
+
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, {10.0, 20.0, 30.0}, {sec, 2 * sec, 7 * sec});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+
+    auto checker = setup.make_target_node();
+    EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(0), 30.0);
+}
+
 TEST(MathAvgTest, ResetsWithDurationInput) {
     types::Param duration_param;
     duration_param.name = "duration";
@@ -462,6 +502,23 @@ TEST(MathAvgTest, ResetsWithSignal) {
 
     auto checker2 = setup.make_target_node();
     EXPECT_DOUBLE_EQ(checker2.output(0)->at<double>(0), 150.0);
+}
+
+/// @brief it should apply a reset on arrival, before every sample of the series.
+TEST(MathAvgTest, AppliesAResetOnArrival) {
+    TestSetup setup(types::Kind::F64, "avg", {}, true);
+    auto node = setup.create_node();
+
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, {10.0, 30.0}, {sec, 3 * sec});
+    auto reset = setup.make_reset_node();
+    write_reset(reset, {1}, {3 * sec});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+
+    auto checker = setup.make_target_node();
+    EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(0), 20.0);
 }
 
 TEST(MathAvgTest, StampsFromTheDataInputWhenTheResetBatchIsLonger) {

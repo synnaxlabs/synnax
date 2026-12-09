@@ -330,17 +330,19 @@ func NewSymbols() []*symbol.Symbol {
 // Host is the runtime host-side support for math: it registers the WASM
 // host-function bindings (pow_*, neg_*) and acts as the node factory for
 // avg / min / max / derivative.
-type Host struct{ absoluteWindows bool }
+type Host struct{ sampleTime bool }
 
 // Option configures a Host.
 type Option func(*Host)
 
-// WithAbsoluteWindows starts each duration window of avg, min, and max at a multiple of
-// the duration in absolute time, not at the first stamp. A window then holds the same
+// WithSampleTime makes avg, min, and max reduce by sample time, as a calculation does.
+// Each duration window starts at a multiple of the duration, so it holds the same
 // samples however its input splits into series. A series that reaches more than one
 // window gives the value of each, one per pass, with the stamp and bounds of its last
-// sample in that window.
-func WithAbsoluteWindows() Option { return func(h *Host) { h.absoluteWindows = true } }
+// sample in that window. A true reset sample applies at the first input sample at or
+// after its own stamp. Without the option, a reset applies when it arrives, as an Arc
+// flow needs.
+func WithSampleTime() Option { return func(h *Host) { h.sampleTime = true } }
 
 // NewHost registers math's WASM host bindings with rt and returns a Host
 // handle that satisfies node.Factory for math's runtime nodes.
@@ -444,12 +446,12 @@ func (h *Host) Create(nodeCfg node.Config) (node.Node, error) {
 		return nil, err
 	}
 	return &avgNode{
-		State:           nodeCfg.State,
-		inputIdx:        inputIdx,
-		resetIdx:        resetIdx,
-		process:         reductionFn,
-		sampleCount:     0,
-		absoluteWindows: h.absoluteWindows,
+		State:       nodeCfg.State,
+		inputIdx:    inputIdx,
+		resetIdx:    resetIdx,
+		process:     reductionFn,
+		sampleCount: 0,
+		sampleTime:  h.sampleTime,
 	}, nil
 }
 
@@ -471,8 +473,11 @@ type avgNode struct {
 	sampleCount   int64
 	startTime     telem.TimeStamp
 	lastResetTime telem.TimeStamp
-	// absoluteWindows starts each duration window at a multiple of the duration.
-	absoluteWindows bool
+	// resets holds the stamps of the true reset samples that no input sample has
+	// reached yet, oldest first.
+	resets []telem.TimeStamp
+	// sampleTime reduces by sample time: see WithSampleTime.
+	sampleTime bool
 	// acc holds the reduction of the current absolute window.
 	acc telem.Series
 	// windows holds the values of absolute windows that no pass has emitted yet, one
@@ -497,6 +502,7 @@ func (r *avgNode) Reset(ctx node.Context) {
 	r.sampleCount = 0
 	r.startTime = 0
 	r.lastResetTime = 0
+	r.resets = r.resets[:0]
 	r.acc = r.acc.Resized(0)
 	r.windows = r.windows.Resized(0)
 	r.ends, r.emitted = r.ends[:0], 0
@@ -505,9 +511,9 @@ func (r *avgNode) Reset(ctx node.Context) {
 func (r *avgNode) Next(ctx node.Context) {
 	refreshed := r.RefreshInputs()
 	duration := telem.TimeSpan(r.NumericInput[int64](durationInputParam))
-	if r.absoluteWindows && duration > 0 && r.HasTime(r.inputIdx) {
+	if r.sampleTime && duration > 0 && r.HasTime(r.inputIdx) {
 		if refreshed {
-			r.reduceWindows(duration)
+			r.reduceWindows(ctx, duration)
 		}
 		r.emitWindow(ctx)
 		return
@@ -520,32 +526,50 @@ func (r *avgNode) Next(ctx node.Context) {
 	if r.startTime == 0 && inputTime.Len() > 0 {
 		r.startTime = inputTime.ValueAt[telem.TimeStamp](0)
 	}
-
-	shouldReset := r.resetSignaled()
-
-	if duration > 0 && inputTime.Len() > 0 {
-		currentTime := inputTime.ValueAt[telem.TimeStamp](-1)
-		if telem.TimeSpan(currentTime-r.startTime) >= duration {
-			shouldReset = true
-			r.startTime = currentTime
-		}
-	}
-
-	count := r.NumericInput[int64](countInputParam)
-	if count > 0 && r.sampleCount >= count {
-		shouldReset = true
-	}
-
-	if shouldReset {
-		r.sampleCount = 0
-		out := r.Output(0)
-		*out = out.Resized(0)
+	r.takeResets(ctx)
+	out := r.Output(0)
+	timed := r.HasTime(r.inputIdx)
+	// By sample time, a reset waits for a new sample at or after its stamp, so a pass
+	// that brings only a reset folds nothing. Arc flows apply it on arrival instead.
+	byStamp := r.sampleTime && timed
+	if byStamp && r.InputStale(r.inputIdx) {
+		return
 	}
 	inputData := r.Input(r.inputIdx)
 	if inputData.Len() == 0 {
+		if !byStamp && r.resetAt(telem.TimeStampMax) {
+			r.sampleCount, *out = 0, out.Resized(0)
+		}
 		return
 	}
-	r.sampleCount = r.process(inputData, r.sampleCount, r.Output(0))
+	count := r.NumericInput[int64](countInputParam)
+	density := int(inputData.DataType.Density())
+	for first, n := 0, int(inputData.Len()); first < n; {
+		stamp := telem.TimeStampMax
+		if timed {
+			stamp = inputTime.ValueAt[telem.TimeStamp](first)
+		}
+		// A window that starts at the first stamp ends at the first sample a duration
+		// or more after its start, and the next window starts there.
+		if duration > 0 && timed && telem.TimeSpan(stamp-r.startTime) >= duration {
+			r.sampleCount, *out, r.startTime = 0, out.Resized(0), stamp
+		}
+		if !byStamp {
+			stamp = telem.TimeStampMax
+		}
+		r.restart(stamp, count, out)
+		end := r.partEnd(inputTime, first, n, count)
+		if duration > 0 && timed {
+			boundary := r.startTime + telem.TimeStamp(duration)
+			end = first + sort.Search(end-first, func(i int) bool {
+				return inputTime.ValueAt[telem.TimeStamp](first+i) >= boundary
+			})
+		}
+		part := inputData
+		part.Data = inputData.Data[first*density : end*density]
+		r.sampleCount = r.process(part, r.sampleCount, out)
+		first = end
+	}
 	if r.HasTime(r.inputIdx) {
 		*r.OutputTime(0) = telem.NewSeriesV(inputTime.ValueAt[telem.TimeStamp](-1))
 	} else {
@@ -561,19 +585,13 @@ func (r *avgNode) Next(ctx node.Context) {
 
 // reduceWindows reduces the new samples of the input, splitting them where an absolute
 // window of duration ends, and adds the value of each part to the windows to emit.
-func (r *avgNode) reduceWindows(duration telem.TimeSpan) {
-	reset := r.resetSignaled()
-	if count := r.NumericInput[int64](countInputParam); count > 0 &&
-		r.sampleCount >= count {
-		reset = true
-	}
-	if reset {
-		r.sampleCount, r.acc = 0, r.acc.Resized(0)
-	}
+func (r *avgNode) reduceWindows(ctx node.Context, duration telem.TimeSpan) {
+	r.takeResets(ctx)
 	if r.InputStale(r.inputIdx) {
 		return
 	}
 	data, stamps := r.Input(r.inputIdx), r.InputTime(r.inputIdx)
+	count := r.NumericInput[int64](countInputParam)
 	density := int(data.DataType.Density())
 	r.acc.DataType, r.windows.DataType = r.Output(0).DataType, r.Output(0).DataType
 	for first, n := 0, int(data.Len()); first < n; {
@@ -581,14 +599,17 @@ func (r *avgNode) reduceWindows(duration telem.TimeSpan) {
 		if start := stamp - stamp%telem.TimeStamp(duration); r.startTime < start {
 			r.startTime, r.sampleCount, r.acc = start, 0, r.acc.Resized(0)
 		}
-		end := r.startTime + telem.TimeStamp(duration)
-		last := first + sort.Search(n-first, func(i int) bool {
-			return stamps.ValueAt[telem.TimeStamp](first+i) >= end
-		}) - 1
+		r.restart(stamp, count, &r.acc)
+		boundary := r.startTime + telem.TimeStamp(duration)
+		end := first + sort.Search(n-first, func(i int) bool {
+			return stamps.ValueAt[telem.TimeStamp](first+i) >= boundary
+		})
+		end = r.partEnd(stamps, first, end, count)
 		part := data
-		part.Data = data.Data[first*density : (last+1)*density]
+		part.Data = data.Data[first*density : end*density]
 		r.sampleCount = r.process(part, r.sampleCount, &r.acc)
 		r.windows.Data = append(r.windows.Data, r.acc.Data...)
+		last := end - 1
 		stamp = stamps.ValueAt[telem.TimeStamp](last)
 		sample := telem.Series{
 			Alignment: data.Alignment.AddSamples(uint32(last) * data.Multiple()),
@@ -600,7 +621,7 @@ func (r *avgNode) reduceWindows(duration telem.TimeSpan) {
 			alignment: alignment,
 			timeRange: timeRange,
 		})
-		first = last + 1
+		first = end
 	}
 }
 
@@ -630,26 +651,72 @@ func (r *avgNode) emitWindow(ctx node.Context) {
 	r.ends, r.emitted = r.ends[:0], 0
 }
 
-// resetSignaled reports whether the reset input holds a true sample newer than the last
-// reset, and moves the last reset time to its newest sample.
-func (r *avgNode) resetSignaled() bool {
+// mostResets is the most resets that wait for an input sample at or after their stamps.
+const mostResets = 1 << 16
+
+// takeResets adds the stamp of each true sample of the reset input that is newer than
+// its last sample to the pending resets. Past mostResets, it reports an error and drops
+// the oldest.
+func (r *avgNode) takeResets(ctx node.Context) {
 	if r.resetIdx < 0 {
-		return false
+		return
 	}
-	signaled := false
 	resetData := r.Input(r.resetIdx)
 	resetTime := r.InputTime(r.resetIdx)
-	for i := range resetData.Len() {
-		ts := resetTime.ValueAt[telem.TimeStamp](int(i))
-		if ts > r.lastResetTime && resetData.ValueAt[bool](int(i)) {
-			signaled = true
-			break
+	for i := range int(resetData.Len()) {
+		ts := resetTime.ValueAt[telem.TimeStamp](i)
+		if ts > r.lastResetTime && resetData.ValueAt[bool](i) {
+			r.resets = append(r.resets, ts)
 		}
 	}
 	if resetTime.Len() > 0 {
 		r.lastResetTime = resetTime.ValueAt[telem.TimeStamp](-1)
 	}
-	return signaled
+	if over := len(r.resets) - mostResets; over > 0 {
+		ctx.ReportError(errors.Newf(
+			"more than %d resets wait for an input sample at or after their stamps, "+
+				"so the oldest %d were dropped",
+			mostResets,
+			over,
+		))
+		r.resets = r.resets[:copy(r.resets, r.resets[over:])]
+	}
+}
+
+// resetAt reports whether a pending reset applies at a sample stamped stamp: a reset
+// applies at the first sample at or after its own stamp. It drops the resets it
+// applies.
+func (r *avgNode) resetAt(stamp telem.TimeStamp) bool {
+	n := 0
+	for n < len(r.resets) && r.resets[n] <= stamp {
+		n++
+	}
+	r.resets = r.resets[:copy(r.resets, r.resets[n:])]
+	return n > 0
+}
+
+// restart clears the reduction in out before the sample stamped stamp when a pending
+// reset applies there, or when count samples have filled it.
+func (r *avgNode) restart(stamp telem.TimeStamp, count int64, out *telem.Series) {
+	if r.resetAt(stamp) || (count > 0 && r.sampleCount >= count) {
+		r.sampleCount, *out = 0, out.Resized(0)
+	}
+}
+
+// partEnd returns the index after the last sample from first, before end, that folds
+// before the reduction restarts: the sample before a pending reset's stamp, or the one
+// that fills count. restart must run at first, so the part holds at least one sample.
+func (r *avgNode) partEnd(stamps telem.Series, first, end int, count int64) int {
+	if len(r.resets) > 0 {
+		reset := r.resets[0]
+		end = first + sort.Search(end-first, func(i int) bool {
+			return stamps.ValueAt[telem.TimeStamp](first+i) >= reset
+		})
+	}
+	if count > 0 {
+		end = min(end, first+int(count-r.sampleCount))
+	}
+	return end
 }
 
 // outputBounds returns the alignment and time range of the output for inputData,

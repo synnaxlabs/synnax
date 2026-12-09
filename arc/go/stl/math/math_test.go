@@ -604,6 +604,21 @@ var _ = Describe("Avg", func() {
 		expectOutputTime(s.state, 6*telem.SecondTS)
 	})
 
+	It(
+		"Should start a window inside a series that crosses its end",
+		func(ctx SpecContext) {
+			s := openMath(ctx, "avg", types.F64(), types.Params{
+				{Name: "duration", Type: types.TimeSpan(), Value: 5 * telem.Second},
+			})
+			*s.inputNode.Output(0) = telem.NewSeriesV(10.0, 20.0, 30.0)
+			*s.inputNode.OutputTime(0) = telem.NewSeriesSecondsTSV(1, 2, 7)
+			s.inputNode.MarkFresh(0)
+			nextChanged(ctx, s.n)
+			expectOutput(s.state, 30.0)
+			expectOutputTime(s.state, 7*telem.SecondTS)
+		},
+	)
+
 	It("Should reset after duration threshold", func(ctx SpecContext) {
 		s := openMath(ctx, "avg", types.F64(), types.Params{
 			{Name: "duration", Type: types.TimeSpan(), Value: 5 * telem.Second},
@@ -641,7 +656,7 @@ var _ = Describe("Avg", func() {
 					"avg",
 					types.F64(),
 					fiveSeconds,
-					stlmath.WithAbsoluteWindows(),
+					stlmath.WithSampleTime(),
 				)
 				push(s, []float64{10, 20}, 3, 4)
 				nextChanged(ctx, s.n)
@@ -695,7 +710,7 @@ var _ = Describe("Avg", func() {
 					nodeType,
 					types.F64(),
 					fiveSeconds,
-					stlmath.WithAbsoluteWindows(),
+					stlmath.WithSampleTime(),
 				)
 				// NewSeriesSecondsTSV scales its argument in place.
 				push(whole, values, slices.Clone(seconds)...)
@@ -710,7 +725,7 @@ var _ = Describe("Avg", func() {
 					nodeType,
 					types.F64(),
 					fiveSeconds,
-					stlmath.WithAbsoluteWindows(),
+					stlmath.WithSampleTime(),
 				)
 				samples := make([]emitted, 0, len(values))
 				for i := range values {
@@ -734,7 +749,7 @@ var _ = Describe("Avg", func() {
 					"max",
 					types.F64(),
 					fiveSeconds,
-					stlmath.WithAbsoluteWindows(),
+					stlmath.WithSampleTime(),
 				)
 				push(s, []float64{4, 8, 1, 9, 5, 3}, 1, 2, 6, 7, 11, 12)
 				const elapsed = 3 * telem.Second
@@ -760,7 +775,7 @@ var _ = Describe("Avg", func() {
 					"avg",
 					types.F64(),
 					fiveSeconds,
-					stlmath.WithAbsoluteWindows(),
+					stlmath.WithSampleTime(),
 				)
 				push(s, []float64{10}, 1)
 				Expect(drain(ctx, s)).To(Equal([]emitted{
@@ -795,7 +810,7 @@ var _ = Describe("Avg", func() {
 					"avg",
 					types.F64(),
 					fiveSeconds,
-					stlmath.WithAbsoluteWindows(),
+					stlmath.WithSampleTime(),
 				)
 				reset := s.state.Node("reset_signal")
 				signal := func(second telem.TimeStamp) {
@@ -817,6 +832,78 @@ var _ = Describe("Avg", func() {
 				push(s, []float64{40}, 4)
 				Expect(drain(ctx, s)).To(Equal([]emitted{
 					{value: 40, stamp: 4 * telem.SecondTS},
+				}))
+			},
+		)
+
+		It(
+			"Should apply a reset at the first sample at or after its stamp",
+			func(ctx SpecContext) {
+				s := openMathWithReset(
+					ctx,
+					"avg",
+					types.F64(),
+					fiveSeconds,
+					stlmath.WithSampleTime(),
+				)
+				reset := s.state.Node("reset_signal")
+				*reset.Output(0) = telem.NewSeriesV(true)
+				*reset.OutputTime(0) = telem.NewSeriesSecondsTSV(3)
+				reset.MarkFresh(0)
+				push(s, []float64{10, 30}, 1, 3)
+				Expect(drain(ctx, s)).To(Equal([]emitted{
+					{value: 10, stamp: 1 * telem.SecondTS},
+					{value: 30, stamp: 3 * telem.SecondTS},
+				}))
+			},
+		)
+
+		It(
+			"Should hold a reset until a sample at or after its stamp",
+			func(ctx SpecContext) {
+				s := openMathWithReset(
+					ctx,
+					"avg",
+					types.F64(),
+					fiveSeconds,
+					stlmath.WithSampleTime(),
+				)
+				reset := s.state.Node("reset_signal")
+				*reset.Output(0) = telem.NewSeriesV(true)
+				*reset.OutputTime(0) = telem.NewSeriesSecondsTSV(4)
+				reset.MarkFresh(0)
+				push(s, []float64{10, 20}, 1, 2)
+				Expect(drain(ctx, s)).To(Equal([]emitted{
+					{value: 15, stamp: 2 * telem.SecondTS},
+				}))
+				push(s, []float64{30}, 4)
+				Expect(drain(ctx, s)).To(Equal([]emitted{
+					{value: 30, stamp: 4 * telem.SecondTS},
+				}))
+			},
+		)
+
+		It(
+			"Should restart a count inside a series that crosses it",
+			func(ctx SpecContext) {
+				s := openMath(
+					ctx,
+					"avg",
+					types.F64(),
+					types.Params{
+						{
+							Name:  "duration",
+							Type:  types.TimeSpan(),
+							Value: 5 * telem.Second,
+						},
+						{Name: "count", Type: types.I64(), Value: int64(2)},
+					},
+					stlmath.WithSampleTime(),
+				)
+				push(s, []float64{10, 20, 30}, 1, 2, 3)
+				Expect(drain(ctx, s)).To(Equal([]emitted{
+					{value: 15, stamp: 2 * telem.SecondTS},
+					{value: 30, stamp: 3 * telem.SecondTS},
 				}))
 			},
 		)
@@ -887,6 +974,115 @@ var _ = Describe("Avg", func() {
 		nextChanged(ctx, s.n)
 		expectOutput(s.state, 150.0)
 		expectOutputTime(s.state, 5*telem.SecondTS)
+	})
+
+	Describe("A reset of a reduction with no window", func() {
+		signal := func(s mathSetup, second telem.TimeStamp) {
+			resetNode := s.state.Node("reset_signal")
+			*resetNode.Output(0) = telem.NewSeriesV(true)
+			*resetNode.OutputTime(0) = telem.NewSeriesSecondsTSV(second)
+			resetNode.MarkFresh(0)
+		}
+		send := func(s mathSetup, vs []float64, seconds ...telem.TimeStamp) {
+			*s.inputNode.Output(0) = telem.NewSeriesV(vs...)
+			*s.inputNode.OutputTime(0) = telem.NewSeriesSecondsTSV(seconds...)
+			s.inputNode.MarkFresh(0)
+		}
+
+		It("Should apply at the first sample at or after its stamp by sample time",
+			func(ctx SpecContext) {
+				s := openMathWithReset(
+					ctx,
+					"avg",
+					types.F64(),
+					nil,
+					stlmath.WithSampleTime(),
+				)
+				send(s, []float64{10, 30}, 1, 3)
+				signal(s, 3)
+				nextChanged(ctx, s.n)
+				expectOutput(s.state, 30.0)
+				expectOutputTime(s.state, 3*telem.SecondTS)
+			},
+		)
+
+		It("Should apply on arrival in an Arc flow", func(ctx SpecContext) {
+			s := openMathWithReset(ctx, "avg", types.F64(), nil)
+			send(s, []float64{10, 30}, 1, 3)
+			signal(s, 3)
+			nextChanged(ctx, s.n)
+			expectOutput(s.state, 20.0)
+		})
+
+		It("Should fold nothing for a pass that brings only a reset by sample time",
+			func(ctx SpecContext) {
+				s := openMathWithReset(
+					ctx,
+					"avg",
+					types.F64(),
+					nil,
+					stlmath.WithSampleTime(),
+				)
+				send(s, []float64{10, 20}, 1, 2)
+				nextChanged(ctx, s.n)
+				expectOutput(s.state, 15.0)
+				signal(s, 3)
+				Expect(nextChanged(ctx, s.n)).To(BeEmpty())
+				send(s, []float64{40}, 4)
+				nextChanged(ctx, s.n)
+				expectOutput(s.state, 40.0)
+			},
+		)
+
+		It("Should report an error and drop the oldest reset past the most that wait",
+			func(ctx SpecContext) {
+				s := openMathWithReset(
+					ctx,
+					"avg",
+					types.F64(),
+					nil,
+					stlmath.WithSampleTime(),
+				)
+				send(s, []float64{10}, 1)
+				nextChanged(ctx, s.n)
+				const most = 1 << 16
+				values := make([]bool, most+1)
+				stamps := make([]telem.TimeStamp, most+1)
+				for i := range values {
+					values[i] = true
+					stamps[i] = telem.TimeStamp(2+i) * telem.SecondTS
+				}
+				resetNode := s.state.Node("reset_signal")
+				*resetNode.Output(0) = telem.NewSeriesV(values...)
+				*resetNode.OutputTime(0) = telem.NewSeriesV(stamps...)
+				resetNode.MarkFresh(0)
+				var reported []error
+				s.n.Next(node.Context{
+					Context:     ctx,
+					MarkChanged: func(int) {},
+					ReportError: func(err error) { reported = append(reported, err) },
+				})
+				Expect(reported).To(ConsistOf(MatchError(
+					"more than 65536 resets wait for an input sample at or after " +
+						"their stamps, so the oldest 1 were dropped",
+				)))
+				send(s, []float64{20}, 2)
+				nextChanged(ctx, s.n)
+				expectOutput(s.state, 15.0)
+			},
+		)
+	})
+
+	It("Should restart a count inside a series that crosses it", func(ctx SpecContext) {
+		s := openMath(ctx, "avg", types.F64(), types.Params{
+			{Name: "count", Type: types.I64(), Value: int64(2)},
+		})
+		*s.inputNode.Output(0) = telem.NewSeriesV(10.0, 20.0, 30.0)
+		*s.inputNode.OutputTime(0) = telem.NewSeriesSecondsTSV(1, 2, 3)
+		s.inputNode.MarkFresh(0)
+		nextChanged(ctx, s.n)
+		expectOutput(s.state, 30.0)
+		expectOutputTime(s.state, 3*telem.SecondTS)
 	})
 
 	It("Should stamp from the data, not a longer reset batch", func(ctx SpecContext) {

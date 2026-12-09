@@ -43,7 +43,7 @@
     {
       "module": "arc/go",
       "package": "github.com/synnaxlabs/arc/stl/math",
-      "name": "WithAbsoluteWindows",
+      "name": "WithSampleTime",
       "caller": "sy-7432-join-calculations-live-and-in-history-from-a-primary"
     },
     {
