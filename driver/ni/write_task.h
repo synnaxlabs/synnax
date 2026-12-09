@@ -156,16 +156,21 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
         return group_by_key(locations);
     }
 
-    /// @brief applies the outputs at positions to the DAQmx task.
+    /// @brief applies the outputs at positions to the DAQmx task, then verifies it. A
+    /// value that DAQmx rejects comes back as a field error.
     [[nodiscard]] x::errors::Error apply(
         const std::shared_ptr<daqmx::SugaredAPI> &dmx,
         TaskHandle task_handle,
         const std::vector<std::size_t> &positions
     ) const {
         const auto outs = this->outputs();
-        for (const auto i: positions)
+        std::vector<const channel::Output *> applied;
+        applied.reserve(positions.size());
+        for (const auto i: positions) {
             if (const auto err = outs[i]->apply(dmx, task_handle)) return err;
-        return x::errors::NIL;
+            applied.push_back(outs[i]);
+        }
+        return channel::verify(dmx, task_handle, applied);
     }
 };
 
