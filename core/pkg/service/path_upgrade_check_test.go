@@ -15,7 +15,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -36,7 +36,7 @@ var _ = Describe("Check: a bare name that the path upgrade keeps", func() {
 			top, held := stored[0].Key(), stored[1].Key()
 			Expect(held).To(BeNumerically(">", top))
 			arcs := storeArcs(ctx, n, []string{text}, nil)
-			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(layer.Open(ctx, n))
 			Expect(sourceOf(ctx, n, arcs[0])).To(Equal(text))
 			Expect(listsOf(ctx, n, arcs[0])[0]).To(Equal([]channel.Key{held}))
 			Expect(l.Arc.CompileProgram(ctx, arcs[0])).Error().To(MatchError(SatisfyAll(

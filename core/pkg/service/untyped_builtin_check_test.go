@@ -190,7 +190,7 @@ var _ = Describe("Untyped built-in holders at start", func() {
 			home,
 			next,
 		)
-		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		l := MustOpenContext(layer.Open(ctx, n))
 		expectBuiltin(ctx, n, l, taskCmd)
 		Expect(namesOf(ctx, n, stored)).To(HaveKeyWithValue(stored[0].Key(), taskCmd))
 		Expect(renameStatuses(ctx, n)).To(BeEmpty())
