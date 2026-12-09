@@ -76,6 +76,42 @@ TEST(OrderTest, BlocksAnOpenBeforeTheFirstMarkOfTheOwner) {
     ASSERT_TRUE(order.blocked_open(a, {7}, at(100)));
 }
 
+/// @brief it should let the forwarder with the earliest op open when crossed marks on
+/// two shared channels block each waiting forwarder on the other.
+TEST(OrderTest, OpensTheEarliestOfForwardersWithCrossedMarks) {
+    Order order;
+    const auto a = order.owner();
+    const auto b = order.owner();
+    order.mark_segment(1, a, 2, at(10));
+    order.mark_segment(2, b, 1, at(20));
+    order.mark_change(b, {1, 2}, at(30));
+    order.mark_segment(1, a, 1, at(40));
+    ASSERT_TRUE(order.blocked_open(a, {1, 2}, at(100)));
+    ASSERT_TRUE(order.blocked_open(b, {1, 2}, at(100)));
+    order.set_waiting_open(b, at(100));
+    order.set_waiting_open(a, at(100));
+    ASSERT_FALSE(order.blocked_open(a, {1, 2}, at(100)));
+    ASSERT_TRUE(order.blocked_open(b, {1, 2}, at(100)));
+    order.set_done(b);
+    ASSERT_TRUE(order.blocked_open(a, {1, 2}, at(100)));
+}
+
+/// @brief it should let a forwarder open when it has an earlier op than an open
+/// forwarder that waits for it.
+TEST(OrderTest, OpensBeforeAnOpenForwarderThatWaitsForIt) {
+    Order order;
+    const auto a = order.owner();
+    const auto b = order.owner();
+    order.mark_segment(1, a, 2, at(10));
+    order.mark_segment(1, a, 1, at(40));
+    order.mark_segment(2, b, 1, at(20));
+    order.mark_change(b, {1, 2}, at(30));
+    order.set_open(a, {1, 2});
+    order.set_waiting(a, at(40));
+    ASSERT_TRUE(order.blocked(a, {1}, at(40), false));
+    ASSERT_FALSE(order.blocked_open(b, {1, 2}, at(100)));
+}
+
 /// @brief it should compare a channel without a mark of the owner with the earliest
 /// mark of the owner for another forwarder, so an owner that waits for it can open.
 TEST(OrderTest, OpensBeforeLaterMarksOnChannelsItHasNotWritten) {
