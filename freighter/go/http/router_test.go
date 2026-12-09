@@ -18,6 +18,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"time"
 
@@ -305,6 +306,66 @@ var _ = Describe("Router", func() {
 			var res testutil.Response
 			Expect(json.Codec.Decode(rec.Body.Bytes(), &res)).To(Succeed())
 			Expect(res.Message).To(Equal(msg))
+			Expect(rec.Header().Get("Content-Length")).
+				To(Equal(strconv.Itoa(rec.Body.Len())))
+		})
+
+		It("should declare the length of a small response", func() {
+			router := MustSucceed(fhttp.NewRouter(
+				GinkgoT().Context(),
+				fhttp.RouterConfig{Errors: errorCodec()},
+			))
+			router.NewUnaryServer[testutil.Request, testutil.Response]("/echo").
+				BindHandler(func(
+					_ context.Context,
+					req testutil.Request,
+				) (testutil.Response, error) {
+					return testutil.Response(req), nil
+				})
+			srv := httptest.NewServer(router)
+			DeferCleanup(srv.Close)
+			client := srv.Client()
+			DeferCleanup(client.CloseIdleConnections)
+			res := MustSucceed(client.Post(
+				srv.URL+"/echo",
+				"application/json",
+				strings.NewReader(`{"id":1}`),
+			))
+			body := MustSucceed(io.ReadAll(res.Body))
+			Expect(res.Body.Close()).To(Succeed())
+			Expect(res.StatusCode).To(Equal(http.StatusOK))
+			Expect(res.ContentLength).To(Equal(int64(len(body))))
+		})
+
+		It("should answer a call whose error encodes as no error", func() {
+			router := MustSucceed(fhttp.NewRouter(
+				GinkgoT().Context(),
+				fhttp.RouterConfig{Errors: errorCodec()},
+			))
+			router.NewUnaryServer[testutil.Request, testutil.Response]("/echo").
+				BindHandler(func(
+					context.Context,
+					testutil.Request,
+				) (testutil.Response, error) {
+					return testutil.Response{
+						ID: 7,
+					}, errors.Payload{
+						Type: errors.TypeNil,
+					}
+				})
+			req := httptest.NewRequest(
+				http.MethodPost,
+				"/echo",
+				strings.NewReader(`{"id":1}`),
+			)
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			Expect(rec.Code).To(Equal(http.StatusOK), rec.Body.String())
+			Expect(rec.Header().Get("Content-Type")).To(Equal("application/json"))
+			var res testutil.Response
+			Expect(json.Codec.Decode(rec.Body.Bytes(), &res)).To(Succeed())
+			Expect(res.ID).To(Equal(7))
 		})
 
 		DescribeTable(

@@ -221,6 +221,10 @@ func (r *Router) NewUnaryServer[RQ, RS freighter.Payload](
 			options.responseEncoders,
 			func(e xhttp.Encoder, _ int) string { return e.ContentType() },
 		),
+		contentTypeHeaders: lo.Map(
+			options.responseEncoders,
+			func(e xhttp.Encoder, _ int) []string { return []string{e.ContentType()} },
+		),
 	}
 	r.register(http.MethodPost, path, us)
 	return us
