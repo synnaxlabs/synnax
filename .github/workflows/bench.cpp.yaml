@@ -159,8 +159,7 @@ jobs:
           done
 
       # The labels come from the API, not the event, so a rerun sees a label added
-      # after the push. The Core starts in this step, since the runner stops the
-      # processes of a step when it ends.
+      # after the push. The step starts the Core and stops it when the step ends.
       - name: Compare
         env:
           ADVISORY: ${{ inputs.advisory }}
