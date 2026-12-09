@@ -135,7 +135,7 @@ func analyzeWASMCall(
 		panic(err)
 	}
 	blockCtx := ctx.WithScope(blockScope)
-	args := inputArguments(blockCtx, ctx.AST)
+	args := inputArguments(blockCtx, ctx.AST, freshType, "")
 	expression.AnalyzeCallSite(blockCtx, callee, name, freshType, args, ctx.AST)
 }
 

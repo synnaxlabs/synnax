@@ -18,8 +18,8 @@ from typing import Any
 import pytest
 import trustme
 
+import freighter
 import synnax as sy
-from freighter.exceptions import NoTLS
 from synnax import config
 from synnax.config import Cluster, Clusters, File, config_dirs
 from synnax.options import Options
@@ -78,13 +78,17 @@ class TestSubClients:
 
 
 class TestTLS:
+    def test_exports_no_tls(self) -> None:
+        """Should export the NoTLS of freighter."""
+        assert sy.NoTLS is freighter.NoTLS
+
     @pytest.fixture(autouse=True)
     def clear_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
         for name in [n for n in os.environ if n.startswith("SYNNAX_")]:
             monkeypatch.delenv(name)
 
     def _fix(self, core: tuple[str, int], **kwargs: Any) -> str:
-        with pytest.raises(NoTLS) as e:
+        with pytest.raises(sy.NoTLS) as e:
             sy.Synnax(max_retries=0, **kwargs)
         host, port = core
         prefix = (
@@ -143,18 +147,21 @@ class TestTLS:
         assert self._fix((host, port), **creds) == "set SYNNAX_CLIENT_INSECURE=true."
         ca_cert = tmp_path / "ca.crt"
         trustme.CA().cert_pem.write_to_path(str(ca_cert))
-        monkeypatch.setenv("SYNNAX_CA_CERT", str(ca_cert))
+        monkeypatch.setenv("SYNNAX_CLIENT_CA_CERT", str(ca_cert))
         assert self._fix((host, port), **creds) == (
-            "set SYNNAX_CLIENT_INSECURE=true and unset SYNNAX_CA_CERT."
+            "set SYNNAX_CLIENT_INSECURE=true and unset SYNNAX_CLIENT_CA_CERT."
         )
+        monkeypatch.delenv("SYNNAX_CLIENT_CA_CERT")
         monkeypatch.delenv("SYNNAX_CLIENT_INSECURE")
+        monkeypatch.setenv("SYNNAX_CA_CERT", str(ca_cert))
+        with pytest.warns(DeprecationWarning, match="SYNNAX_CA_CERT"):
+            fix = self._fix((host, port), **creds)
+        assert fix == "set SYNNAX_CLIENT_INSECURE=true."
+        monkeypatch.delenv("SYNNAX_CA_CERT")
         monkeypatch.setenv("SYNNAX_SECURE", "true")
         with pytest.warns(DeprecationWarning, match="secure and SYNNAX_SECURE"):
             fix = self._fix((host, port), **creds)
-        assert fix == (
-            "set SYNNAX_CLIENT_INSECURE=true in place of SYNNAX_SECURE and unset "
-            "SYNNAX_CA_CERT."
-        )
+        assert fix == "set SYNNAX_CLIENT_INSECURE=true in place of SYNNAX_SECURE."
 
     def test_saved_login(
         self,
