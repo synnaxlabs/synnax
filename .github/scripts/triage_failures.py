@@ -31,20 +31,25 @@ when a job in it failed or timed out. It sorts each failed job into one category
 It files one issue with the `flake` label for each failed test that is known or new,
 and comments on that issue when the test fails again. The issue body holds the test's
 key, so a test gets one issue. A job that the issue already links gets no second
-comment. It keeps its Slack line, since only a sweep that failed before its Slack
-post reads a run again. A job with more than MAX_TESTS failed tests gets no issues,
-since one cause such as a lost Core failed them all. Reads go through the retrying
-gh_api.sh, and each write is sent one time.
+comment. A job with more than MAX_TESTS failed tests gets no issues, since one cause
+such as a lost Core failed them all. Reads go through the retrying gh_api.sh, and each
+write is sent one time.
+
+Slack posts only when a person should act: a new failure, which has no open issue; a
+known flake with no open issue and no open fix; or a known flake whose issue reaches
+RATE failures in RATE_WINDOW during this sweep. It does not post a known flake with an
+open issue below that rate, a failure of a pull request's own CI, an infra fault, a
+job that an earlier sweep handled, or a run it could not read. When nothing qualifies,
+it does not post.
 
 It writes to <out>:
 
-- slack.json, a Slack payload, only when a job is known, new, or infra that it did not
-  rerun, or when GitHub failed a request for a run.
+- slack.json, a Slack payload, only when a failure qualifies for Slack.
 - issues.json, the issues it filed or commented on. This is the hook for agents: the
   shepherd or the dispatcher can take the open `flake` issues from here.
 - summary.md, every failure for the step summary.
 
-A failed request for one run does not stop the others. The digest names that run, and
+A failed request for one run does not stop the others. The summary names that run, and
 the next sweep does not read it again. --dry-run makes no change on GitHub.
 Environment: GH_TOKEN and GITHUB_REPOSITORY.
 """
@@ -81,12 +86,16 @@ MAX_WINDOW = timedelta(hours=6)
 # A run can wait for runners and the groups ahead of it for hours before it ends.
 CREATED = timedelta(hours=6)
 MAX_TESTS = 5
+# A known flake whose issue reaches RATE failures in RATE_WINDOW goes to Slack.
+RATE = 5
+RATE_WINDOW = timedelta(hours=24)
 TIMED_OUT = "exceeded the maximum execution time"
 LABEL = "flake"
 MARKER = re.compile(r"<!-- flake-key: (.+?) -->")
 # File names too common to tie a pull request title to one test.
 GENERIC = {"test", "tests", "spec", "index", "client", "main", "util", "utils", "types"}
 MAX_TAIL = 6_000
+AGAIN = "Failed again."
 MAX_SLACK = 3_500
 _QUEUE = re.compile(r"^gh-readonly-queue/[^/]+/pr-(\d+)-")
 _QUEUE_PR = re.compile(r"gh-readonly-queue/[^/]+/pr-(\d+)-")
@@ -113,6 +122,8 @@ class Failure:
     queue_only: bool = False
     # An earlier sweep handled the failure.
     seen: bool = False
+    # A person should act, so Slack posts it.
+    alert: bool = False
 
     def what(self) -> str:
         if self.test:
@@ -232,6 +243,8 @@ class Sweep:
         self._issue_text: dict[int, str] = {}
         # The issues whose comments are in _issue_text.
         self._read: set[int] = set()
+        # The times each issue recorded a failure: when it opened, and each comment.
+        self._failed_at: dict[int, list[datetime]] = {}
         self._fix_prs: list[dict[str, Any]] | None = None
         # The keys of the issues this sweep filed, which make no test known.
         self._filed: set[str] = set()
@@ -300,7 +313,7 @@ class Sweep:
             rows = _rows(
                 self.api,
                 f"repos/{self.repo}/issues?labels={LABEL}&state=open&per_page=100",
-                ".[] | select(.pull_request | not) | {number, body}",
+                ".[] | select(.pull_request | not) | {number, body, created_at}",
             )
             self._issues = {}
             for row in rows:
@@ -308,16 +321,24 @@ class Sweep:
                 if match:
                     self._issues[match.group(1)] = row["number"]
                     self._issue_text[row["number"]] = row["body"]
+                    if row.get("created_at"):
+                        self._failed_at[row["number"]] = [_time(row["created_at"])]
         return self._issues
 
     def _names(self, number: int, url: str) -> bool:
         """Returns True if issue number or one of its comments links url."""
         if number not in self._read:
-            comments = self.api(
+            comments = _rows(
+                self.api,
                 f"repos/{self.repo}/issues/{number}/comments?per_page=100",
-                *("--paginate", "--jq", ".[].body"),
+                ".[] | {created_at, body}",
             )
-            self._issue_text[number] = self._issue_text.get(number, "") + comments
+            for c in comments:
+                body = c["body"] or ""
+                self._issue_text[number] = self._issue_text.get(number, "") + body
+                if body.startswith(AGAIN):
+                    times = self._failed_at.setdefault(number, [])
+                    times.append(_time(c["created_at"]))
             self._read.add(number)
         return url in self._issue_text[number]
 
@@ -329,6 +350,18 @@ class Sweep:
         if number:
             self._names(number, "")
         return {int(n) for n in _QUEUE_PR.findall(self._issue_text.get(number, ""))}
+
+    def rate(self, key: str, since: datetime) -> int:
+        """Returns how many failures the open issue of key recorded since since."""
+        number = self.issues().get(key)
+        if not number:
+            return 0
+        self._names(number, "")
+        return sum(1 for t in self._failed_at.get(number, []) if t >= since)
+
+    def filed(self, key: str) -> bool:
+        """Returns True if this sweep filed the issue of key."""
+        return key in self._filed
 
     def fix_pr(self, test: FailedTest) -> int | None:
         """Returns an open pull request whose title names a flake and, as a whole word,
@@ -380,7 +413,7 @@ class Sweep:
             if number and self._names(number, url):
                 failure.seen = True
                 return
-            body = f"Failed again.\n\n{where}\n{log}"
+            body = f"{AGAIN}\n\n{where}\n{log}"
             if not self.dry_run:
                 self.write(
                     f"repos/{self.repo}/issues/{number}/comments",
@@ -533,7 +566,34 @@ def sweep(sweeper: Sweep, since: datetime, until: datetime) -> Result:
             print(f"Run {run['id']}: {e}", file=sys.stderr)
             result.errors.append(run)
     _queue_only(result.failures, sweeper)
+    _alert(result.failures, sweeper, until)
     return result
+
+
+def _alert(failures: list[Failure], sweeper: Sweep, until: datetime) -> None:
+    """Marks the failures that a person should act on, which Slack posts."""
+    fresh: dict[str, int] = {}
+    for f in failures:
+        if f.test and f.category == "known" and not f.seen:
+            fresh[f.group()] = fresh.get(f.group(), 0) + 1
+    for f in failures:
+        if f.seen or f.category not in ("new", "known"):
+            continue
+        if f.category == "new":
+            f.alert = True
+            continue
+        if not f.test:
+            continue
+        key = f.test.key()
+        if sweeper.filed(key):
+            f.alert = sweeper.fix_pr(f.test) is None
+            continue
+        before = sweeper.rate(key, until - RATE_WINDOW)
+        after = before + fresh[key]
+        if before < RATE <= after:
+            f.alert = True
+            hours = int(RATE_WINDOW.total_seconds() // 3600)
+            f.note += f"; failed {after} times in {hours} hours"
 
 
 def _slack(text: str) -> str:
@@ -562,22 +622,14 @@ def _line(group: list[Failure], result: Result, repo_url: str) -> str:
 SECTIONS: tuple[tuple[Category, str], ...] = (
     ("new", "*New*"),
     ("known", "*Known flakes*"),
-    ("infra", "*Infra*"),
 )
 
 
 def digest(result: Result, since: datetime, repo_url: str) -> str | None:
-    """Returns the Slack text of the sweep, or None when it found nothing a person
-    needs to see: no failure, or only failures of their own pull request, infra
-    faults that it reran. It keeps a failure whose issue already links the job,
-    because only a sweep that failed before its Slack post reads a run twice."""
-    shown = [
-        f
-        for f in result.failures
-        if f.category in ("new", "known")
-        or (f.category == "infra" and result.reruns.get(f.run["id"]) != "rerun")
-    ]
-    if not shown and not result.errors:
+    """Returns the Slack text of the failures that a person should act on, or None
+    when there are none."""
+    shown = [f for f in result.failures if f.alert]
+    if not shown:
         return None
     lines = [f"*CI failures since {since:%H:%M} UTC*"]
     for category, title in SECTIONS:
@@ -587,14 +639,6 @@ def digest(result: Result, since: datetime, repo_url: str) -> str | None:
                 groups.setdefault(f.group(), []).append(f)
         if groups:
             lines += [title, *(_line(g, result, repo_url) for g in groups.values())]
-    if result.errors:
-        links = ", ".join(f"<{r['html_url']}|{r['id']}>" for r in result.errors)
-        lines.append(f"*Not read*: GitHub failed requests for runs {links}.")
-    reran = sum(1 for outcome in result.reruns.values() if outcome == "rerun")
-    own = len({f.run["id"] for f in result.failures if f.category == "own"})
-    if reran or own:
-        lines.append(f"Reran {reran} runs for infra faults. Skipped {own} runs that")
-        lines[-1] += " failed on their own pull request."
     text = "\n".join(lines)
     if len(text) > MAX_SLACK:
         text = text[:MAX_SLACK].rsplit("\n", 1)[0] + "\n… more in the run summary."

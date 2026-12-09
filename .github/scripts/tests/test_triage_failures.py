@@ -17,6 +17,7 @@ from typing import Any
 from failure_log import FailedTest
 from triage_failures import (
     MAX_TESTS,
+    RATE,
     Result,
     Sweep,
     digest,
@@ -72,6 +73,10 @@ def job(
         "runner_id": runner,
         "html_url": f"{URL}/actions/runs/1/job/{id}",
     }
+
+
+def comment(body: str, at: datetime = SINCE) -> dict[str, Any]:
+    return {"created_at": at.isoformat(), "body": body}
 
 
 def lines(*rows: dict[str, Any]) -> str:
@@ -214,10 +219,8 @@ class TestSweep:
             1: "not rerun: the group left the queue; requeue #10735 if it left"
         }
         assert fake.posted("rerun") == []
-        text = digest(result, SINCE, URL)
-        assert text is not None
-        assert "*Infra*" in text
-        assert "disk full" in text
+        assert digest(result, SINCE, URL) is None
+        assert "requeue #10735" in summary(result)
 
     def test_should_not_rerun_a_second_attempt(self) -> None:
         fake = api([run(run_attempt=2)], [job(5, "core / Test")], fixture("disk_full"))
@@ -329,13 +332,15 @@ class TestSweep:
                 r"issues\?labels=flake": lines(issue),
                 r"pulls/10735$": "abc\n",
                 r"ci\.yaml/runs\?head_sha=abc": "\n",
-                r"issues/12/comments": f"Failed again. {URL}/actions/runs/1/job/5\n",
+                r"issues/12/comments": lines(
+                    comment(f"Failed again. {URL}/actions/runs/1/job/5")
+                ),
             },
         )
         _, result = run_sweep(fake)
         assert [f.seen for f in result.failures] == [True]
         assert fake.posted("issues") == []
-        assert "ni_counter_read_forms" in (digest(result, SINCE, URL) or "")
+        assert digest(result, SINCE, URL) is None
 
     def test_should_drop_a_job_whose_group_left_the_queue(self) -> None:
         fake = api(
@@ -472,12 +477,8 @@ class TestSweep:
         _, result = run_sweep(fake)
         assert [r["id"] for r in result.errors] == [3]
         assert result.reruns == {1: "rerun"}
-        text = digest(result, SINCE, URL)
-        assert text is not None
-        assert (
-            f"*Not read*: GitHub failed requests for runs <{URL}/actions/runs/3|3>."
-            in text
-        )
+        assert digest(result, SINCE, URL) is None
+        assert f"| error | [CI]({URL}/actions/runs/3) | not read | |" in summary(result)
 
 
 class TestDigest:
@@ -518,6 +519,89 @@ class TestDigest:
         text = digest(result, SINCE, URL)
         assert text is not None
         assert text.count("• `no test failed`") == 2
+
+
+class TestSlack:
+    KEY = "integration task/ni_counter_read_forms"
+
+    def known(self, failures: int) -> Api:
+        """Returns a sweep of one failure of a test whose open issue recorded failures
+        in the last day."""
+        opened = SINCE - timedelta(days=3)
+        issue = {
+            "number": 12,
+            "body": f"<!-- flake-key: {self.KEY} -->\n"
+            "`gh-readonly-queue/main/pr-10600-a`",
+            "created_at": opened.isoformat(),
+        }
+        comments = [
+            comment(f"Failed again. job {i}", SINCE - timedelta(hours=i))
+            for i in range(1, failures + 1)
+        ]
+        return api(
+            [run()],
+            [job(5, "Integration / Test (ubuntu) / console-2")],
+            fixture("integration"),
+            **{
+                r"issues\?labels=flake": lines(issue),
+                r"pulls/10735$": "abc\n",
+                r"ci\.yaml/runs\?head_sha=abc": "\n",
+                r"issues/12/comments\?": lines(
+                    *comments, comment("Failed again. old", opened)
+                ),
+                r"issues/12/comments$": "{}",
+            },
+        )
+
+    def test_should_not_post_a_known_flake_below_the_rate(self) -> None:
+        fake = self.known(RATE - 2)
+        _, result = run_sweep(fake)
+        assert [(f.category, f.alert) for f in result.failures] == [("known", False)]
+        assert len(fake.posted(r"issues/12/comments$")) == 1
+        assert digest(result, SINCE, URL) is None
+
+    def test_should_post_a_known_flake_that_reaches_the_rate(self) -> None:
+        _, result = run_sweep(self.known(RATE - 1))
+        text = digest(result, SINCE, URL)
+        assert text is not None
+        assert "*Known flakes*" in text
+        assert f"issue #12; failed {RATE} times in 24 hours" in text
+
+    def test_should_post_the_rate_only_once(self) -> None:
+        _, result = run_sweep(self.known(RATE))
+        assert digest(result, SINCE, URL) is None
+
+    def test_should_post_a_flake_list_test_with_no_issue_or_fix(self) -> None:
+        nightly = run(event="schedule", conclusion="failure", head_branch="main")
+        fake = api(
+            [],
+            [job(5, "driver / Test")],
+            BAZEL,
+            **{
+                r"workflows/nightly\.yaml/runs\?event=schedule": lines(nightly),
+                r"^repos/synnaxlabs/synnax/issues$": "78\n",
+            },
+        )
+        _, result = run_sweep(fake)
+        text = digest(result, SINCE, URL)
+        assert text is not None
+        assert "*Known flakes*" in text
+        assert "fixed 4 times before" in text
+
+    def test_should_not_post_a_flake_list_test_with_an_open_fix(self) -> None:
+        nightly = run(event="schedule", conclusion="failure", head_branch="main")
+        fake = api(
+            [],
+            [job(5, "driver / Test")],
+            BAZEL,
+            **{
+                r"workflows/nightly\.yaml/runs\?event=schedule": lines(nightly),
+                r"^search/issues": lines({"number": 8964, "title": "Fix device_test"}),
+                r"^repos/synnaxlabs/synnax/issues$": "78\n",
+            },
+        )
+        _, result = run_sweep(fake)
+        assert digest(result, SINCE, URL) is None
 
 
 class TestFixPr:
