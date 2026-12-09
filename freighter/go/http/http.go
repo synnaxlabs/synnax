@@ -171,13 +171,15 @@ func parseRequest(
 	}
 	// A page picks its query string but not every header, such as Origin, so a query
 	// param never replaces a header the request carries.
-	for k, v := range r.URL.Query() {
-		name, ok := strings.CutPrefix(k, freighterCtxPrefix)
-		if !ok || len(v) == 0 {
-			continue
-		}
-		if _, set := ctx.Params[http.CanonicalHeaderKey(name)]; !set {
-			ctx.Params[name] = v[len(v)-1]
+	if r.URL.RawQuery != "" {
+		for k, v := range r.URL.Query() {
+			name, ok := strings.CutPrefix(k, freighterCtxPrefix)
+			if !ok || len(v) == 0 {
+				continue
+			}
+			if _, set := ctx.Params[http.CanonicalHeaderKey(name)]; !set {
+				ctx.Params[name] = v[len(v)-1]
+			}
 		}
 	}
 	if stream {
