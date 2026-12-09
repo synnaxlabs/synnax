@@ -663,6 +663,22 @@ var _ = Describe("Open", func() {
 			})).Error().To(MatchError(ContainSubstring("is a directory")))
 		})
 
+		It(
+			"Should delete the new API key when it cannot save it",
+			func(ctx SpecContext) {
+				if runtime.GOOS == "windows" {
+					Skip("Windows reports another error for a write to a directory")
+				}
+				logger, _ := newTestLogger()
+				keyDir := GinkgoT().TempDir()
+				Expect(os.MkdirAll(keptState(keyDir)+".tmp", 0o700)).To(Succeed())
+				Expect(driver.Open(ctx, mockConfig(logger), driver.Config{
+					KeyDirname: keyDir,
+				})).Error().To(MatchError(ContainSubstring("is a directory")))
+				Expect(embeddedKeys(ctx)).To(BeEmpty())
+			},
+		)
+
 		It("Should make the state readable by its owner alone", func(ctx SpecContext) {
 			if runtime.GOOS == "windows" {
 				Skip("Windows does not use Unix permission bits")
