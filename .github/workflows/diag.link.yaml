@@ -120,7 +120,6 @@ jobs:
 
   cleanup:
     name: Cleanup (windows-build-bot)
-    if: false
     runs-on: windows-build-bot
     timeout-minutes: 30
     steps:
@@ -134,9 +133,13 @@ jobs:
           disk-cache: false
           repository-cache: false
 
-      - name: Start a Bazel server
+      - name: Leave a Bazel command running
         shell: bash
-        run: bazel info output_base
+        run: |
+          bazel info output_base
+          nohup bazel build //x/cpp/... > "$RUNNER_TEMP/busy.log" 2>&1 &
+          sleep 20
+          tail -3 "$RUNNER_TEMP/busy.log"
 
       - name: Run the cleanup
         shell: powershell
