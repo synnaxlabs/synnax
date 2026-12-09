@@ -20,6 +20,7 @@ import (
 )
 
 func writeFile(path, content string) {
+	GinkgoHelper()
 	Expect(os.MkdirAll(filepath.Dir(path), 0o755)).To(Succeed())
 	Expect(os.WriteFile(path, []byte(content), 0o644)).To(Succeed())
 }
