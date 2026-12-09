@@ -7,56 +7,67 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Synnax } from "@synnaxlabs/client";
-import { deep, id } from "@synnaxlabs/x";
+import type { device, modbus, rack, Synnax } from "@synnaxlabs/client";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 
 import { Device } from "@/feature/modbus/device";
 
-type TCPConnection = Extract<Device.Connection, { transport: "tcp" }>;
-type RTUConnection = Extract<Device.Connection, { transport: "rtu" }>;
+type TCPConnection = Omit<modbus.server.TCPConnection, "address">;
+type RTUConnection = modbus.server.RtuConnection;
 
 /** Connection fields to set. A serial connection names its transport. */
 type ConnectionOverrides =
-  Partial<TCPConnection> | (Partial<RTUConnection> & Pick<RTUConnection, "transport">);
+  | (Partial<TCPConnection> & {
+      address?: Partial<modbus.server.TCPConnection["address"]>;
+    })
+  | (Partial<RTUConnection> & Pick<RTUConnection, "transport">);
 
-const connectionOf = (overrides: ConnectionOverrides = {}): Device.Connection =>
+const connectionOf = (
+  overrides: ConnectionOverrides = {},
+): modbus.server.New["connection"] =>
   overrides.transport === "rtu"
-    ? { ...Device.ZERO_CONNECTIONS.rtu, ...overrides }
-    : { ...Device.ZERO_CONNECTIONS.tcp, ...overrides };
+    ? { serialPort: "/dev/ttyUSB0", ...overrides }
+    : {
+        ...overrides,
+        transport: "tcp",
+        address: { host: "localhost", port: 502, ...overrides.address },
+      };
 
-export interface CreateModbusDeviceOptions {
-  configured?: boolean;
+export interface CreateModbusServerOptions {
+  /** The rack of the server. A new rack when absent. */
+  rack?: rack.Key;
   /**
-   * Properties to set. Connection fields left out keep the zero values of the
-   * connection's transport.
+   * Connection fields to set. Fields left out keep the defaults of the connection's
+   * transport.
    */
-  properties?: Partial<Omit<Device.Properties, "connection">> & {
-    connection?: ConnectionOverrides;
-  };
+  connection?: ConnectionOverrides;
 }
 
-/** Creates a rack and a configured Modbus server device on the live Core. */
-export const createModbusDevice = async (
+/** Creates a Modbus server on the live Core, on a new rack unless one is given. */
+export const createModbusServer = async (
   client: Synnax,
-  { configured = true, properties }: CreateModbusDeviceOptions = {},
-): Promise<Device.Device> => {
-  const rack = await client.racks.create({ name: uniqueName("rack") });
-  return await client.devices.create(
-    {
-      key: id.create(),
-      name: uniqueName("modbus_server"),
-      rack: rack.key,
-      location: "localhost:502",
-      make: "Modbus",
-      model: "Modbus",
-      configured,
-      properties: {
-        ...deep.copy(Device.ZERO_PROPERTIES),
-        ...properties,
-        connection: connectionOf(properties?.connection),
-      },
-    },
-    Device.SCHEMAS,
-  );
+  { rack, connection }: CreateModbusServerOptions = {},
+): Promise<modbus.server.Server> =>
+  await client.modbus.servers.create({
+    rack: rack ?? (await client.racks.create({ name: uniqueName("rack") })).key,
+    name: uniqueName("modbus_server"),
+    connection: connectionOf(connection),
+  });
+
+/**
+ * Creates a Modbus server on the live Core, and a legacy device under the same key and
+ * name for the menus of the device tree.
+ */
+export const createModbusDevice = async (client: Synnax): Promise<device.Device> => {
+  const server = await createModbusServer(client);
+  return await client.devices.create({
+    key: server.key,
+    name: server.name,
+    rack: server.rack,
+    location: "localhost:502",
+    make: Device.MAKE,
+    model: "Modbus",
+    configured: true,
+    properties: {},
+  });
 };

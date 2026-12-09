@@ -24,12 +24,7 @@ export const orderFieldZ = z.enum(ORDER_FIELDS);
 export type OrderField = z.infer<typeof orderFieldZ>;
 
 /** Order is a sort of secrets. */
-export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort in storage order. */
-  field: orderFieldZ,
-  /** descending sorts from the greatest value to the least. */
-  descending: z.boolean().default(false),
-});
+export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
@@ -61,28 +56,19 @@ export type Where = {
   source?: filter.Set<typeof sourceZ>;
   racks?: rack.Key[];
 };
-export const whereZ: z.ZodType<Where> = z.strictObject({
-  /** and matches when every child matches. */
-  get and() {
-    return zod.nullToUndefined(whereZ.array());
+export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
+  {
+    /** key selects by key. */
+    key: filter.setZ(keyZ).optional(),
+    /** name selects by name. */
+    name: filter.stringZ.optional(),
+    /** source selects by source. */
+    source: filter.setZ(sourceZ).optional(),
+    /** racks matches the file secrets on any of the given racks. */
+    racks: zod.nullToUndefined(rack.keyZ.array()),
   },
-  /** or matches when any child matches. */
-  get or() {
-    return zod.nullToUndefined(whereZ.array());
-  },
-  /** not matches when the child does not match. */
-  get not() {
-    return whereZ.optional();
-  },
-  /** key selects by key. */
-  key: filter.setZ(keyZ).optional(),
-  /** name selects by name. */
-  name: filter.stringZ.optional(),
-  /** source selects by source. */
-  source: filter.setZ(sourceZ).optional(),
-  /** racks matches the file secrets on any of the given racks. */
-  racks: zod.nullToUndefined(rack.keyZ.array()),
-});
+  () => whereZ,
+);
 
 /**
  * Cursor is a position in an order of secrets: the sort value and the key of a secret.
@@ -129,31 +115,22 @@ export const SECRET_SCHEMAS: {
 };
 
 /** RetrieveRequest is a request to retrieve secrets. */
-export const retrieveRequestZ = z.strictObject({
-  /** where selects the secrets to retrieve. An absent where selects all of them. */
-  where: whereZ.optional(),
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the secrets that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the secrets. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the secrets strictly past this position in their order. */
   after: cursorZ.optional(),
-  /** limit is the most secrets to return. */
-  limit: z.uint32().optional(),
   /** includeUses includes the uses of each record. */
   includeUses: z.boolean().optional(),
 });
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 
 /** RetrieveResponse holds the secrets a RetrieveRequest selects. */
-export const retrieveResponseZ = z.object({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** secrets are the secrets the request selects. */
   secrets: secretZ.array().default(() => []),
-  /**
-   * seq is the number of the last commit that the retrieve reads. The response holds
-   * each action batch with a seq at or below it.
-   */
-  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
