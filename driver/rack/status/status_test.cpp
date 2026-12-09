@@ -617,7 +617,7 @@ TEST(stateTests, WarnsOnClockSkew) {
     client->connectivity = std::make_shared<synnax::connection::Checker>(
         std::move(check_transport),
         x::telem::HOUR,
-        "0.0.0",
+        std::make_shared<synnax::connection::Versions>("0.0.0"),
         "",
         x::telem::SECOND
     );

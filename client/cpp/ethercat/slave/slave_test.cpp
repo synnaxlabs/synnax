@@ -248,7 +248,7 @@ TEST(RetrieveRequest, RoundTripsThroughProto) {
 TEST(Slave, RejectsProtoUnionWithoutVariant) {
     ASSERT_OCCURRED_AS_P(
         startup_parameter_from_proto(::service::ethercat_slave::pb::StartupParameter{}),
-        x::errors::VALIDATION
+        x::errors::DECODE
     );
 }
 

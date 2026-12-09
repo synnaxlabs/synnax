@@ -2349,7 +2349,7 @@ var _ = Describe("C++ PB Plugin unions", func() {
 					"switch (pb.variant_case()) {",
 					"case ::arc::ir::pb::Target::kScope: {",
 					"auto [v, err] = ScopeTarget::from_proto(pb.scope());",
-					`x::errors::Error(x::errors::VALIDATION, "Target: no variant set")`,
+					`x::errors::Error(x::errors::DECODE, "Target: no variant set")`,
 				)
 		},
 	)

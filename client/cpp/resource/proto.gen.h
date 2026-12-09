@@ -166,7 +166,10 @@ type_from_pb(::service::resource::pb::Type pb) {
         case ::service::resource::pb::TYPE_SERIAL_PORT:
             return {TYPE_SERIAL_PORT, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized Type protobuf value")};
+            return {
+                {},
+                x::errors::Error(x::errors::DECODE, "unrecognized Type protobuf value")
+            };
     }
 }
 
