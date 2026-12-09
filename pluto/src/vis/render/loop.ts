@@ -61,6 +61,9 @@ interface Drawn {
 /** What a key last drew, by canvas. */
 type DrawnByCanvas = Map<CanvasVariant, Drawn>;
 
+const drawnBox = (req: Request): box.Box =>
+  draw2d.applyOverScan(req.region, req.overscan ?? xy.ZERO);
+
 export type Priority = "high" | "low";
 
 const PRIORITY_ORDER: Record<Priority, number> = { high: 1, low: 0 };
@@ -196,18 +199,19 @@ export class Loop {
     const { requests, held, stats } = this;
     const removed = this.removed;
     this.removed = [];
+    if (!this.glLost && held.size > 0) {
+      requests.forEach((req) => add(held, req));
+      held.forEach((req, key) => requests.set(key, req));
+      held.clear();
+    }
     removed.forEach((r) => this.redrawUnder(r));
+    this.moved().forEach((m) => this.redrawUnder(m));
     if (this.glLost)
       requests.forEach((req, key) => {
         if (!req.canvases.includes("gl")) return;
         add(held, req);
         requests.delete(key);
       });
-    else if (held.size > 0) {
-      requests.forEach((req) => add(held, req));
-      held.forEach((req, key) => requests.set(key, req));
-      held.clear();
-    }
     const drawn = new Set<CanvasVariant>();
     requests.forEach((req) => req.canvases.forEach((c) => drawn.add(c)));
     removed.forEach((r) => r.forEach((_, c) => drawn.add(c)));
@@ -227,13 +231,33 @@ export class Loop {
     this.present?.(drawn);
   }
 
-  // redrawUnder asks again for each key that drew where a removed key drew, on the same
-  // canvas. A removal clears once, so the redraws cannot cascade. A request of the key
-  // that is already pending or held and draws on that canvas is newer, so it stays.
-  private redrawUnder(removed: DrawnByCanvas): void {
+  // moved returns, for each request that draws in this frame, the boxes that its key
+  // last drew on its canvases and no longer covers, which clearRequests clears.
+  private moved(): DrawnByCanvas[] {
+    const moved: DrawnByCanvas[] = [];
+    this.requests.forEach((req) => {
+      const byCanvas = this.drawn.get(req.key);
+      if (byCanvas == null || (this.glLost && req.canvases.includes("gl"))) return;
+      const next = drawnBox(req);
+      const gone: DrawnByCanvas = new Map();
+      req.canvases.forEach((c) => {
+        const last = byCanvas.get(c);
+        if (last != null && !box.equals(last.box, next)) gone.set(c, last);
+      });
+      if (gone.size > 0) moved.push(gone);
+    });
+    return moved;
+  }
+
+  // redrawUnder asks again for each key that drew in a box that this frame clears and
+  // no key covers any more, on the same canvas: what a removed key drew, or the old box
+  // of a moved request. A key asks again with the request it drew last, whose box does
+  // not move, so the redraws cannot cascade. A request of the key that is already
+  // pending or held and draws on that canvas is newer, so it stays.
+  private redrawUnder(cleared: DrawnByCanvas): void {
     this.drawn.forEach((byCanvas, key) =>
       byCanvas.forEach(({ box: b, request }, c) => {
-        const gone = removed.get(c);
+        const gone = cleared.get(c);
         if (gone == null || box.areaIsZero(box.intersection(gone.box, b))) return;
         if (
           this.requests.get(key)?.canvases.includes(c) ||
@@ -250,7 +274,7 @@ export class Loop {
   // key drew there, as a request from a tool draws only the upper 2D canvas.
   private clearRequests(): void {
     this.requests.forEach((req) => {
-      const next = draw2d.applyOverScan(req.region, req.overscan ?? xy.ZERO);
+      const next = drawnBox(req);
       let byCanvas = this.drawn.get(req.key);
       if (byCanvas == null) {
         byCanvas = new Map();

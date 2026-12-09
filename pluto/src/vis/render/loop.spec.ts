@@ -299,6 +299,67 @@ describe("Loop", () => {
       expect(clear.mock.calls).toEqual([[REGION, ["lower2d"]]]);
     });
 
+    describe("the old box of a moved request", () => {
+      const DRAWER = box.construct(0, 0, 200, 100);
+      const SHRUNK = box.construct(0, 0, 150, 100);
+      const PLOT = box.construct(200, 0, 200, 100);
+      const GROWN = box.construct(150, 0, 250, 100);
+
+      it("should draw again a key that drew there, after the clear", () => {
+        const { loop, clear } = create();
+        loop.set(request("drawer", ["lower2d"], DRAWER));
+        loop.set(request("plot", ["lower2d"], PLOT));
+        const apart = request("apart", ["lower2d"], box.construct(0, 200, 100, 100));
+        loop.set(apart);
+        const otherCanvas = request("other", ["gl"], GROWN);
+        loop.set(otherCanvas);
+        vi.advanceTimersToNextFrame();
+        const grown = request("plot", ["lower2d"], GROWN);
+        loop.set(grown);
+        vi.advanceTimersToNextFrame();
+        clear.mockClear();
+        loop.set(request("drawer", ["lower2d"], SHRUNK));
+        vi.advanceTimersToNextFrame();
+        expect(grown.render).toHaveBeenCalledTimes(2);
+        const lastClear = Math.max(...clearsMeeting(clear, GROWN, "lower2d"));
+        expect(Math.max(...grown.render.mock.invocationCallOrder)).toBeGreaterThan(
+          lastClear,
+        );
+        expect(apart.render).toHaveBeenCalledOnce();
+        expect(otherCanvas.render).toHaveBeenCalledOnce();
+        expect(vi.getTimerCount()).toBe(0);
+      });
+
+      it("should keep the request that a key under it set for the same frame", () => {
+        const { loop } = create();
+        loop.set(request("drawer", ["lower2d"], DRAWER));
+        const plot = request("plot", ["lower2d"], PLOT);
+        loop.set(plot);
+        vi.advanceTimersToNextFrame();
+        const grown = request("plot", ["lower2d"], GROWN);
+        loop.set(request("drawer", ["lower2d"], SHRUNK));
+        loop.set(grown);
+        vi.advanceTimersToNextFrame();
+        expect(plot.render).toHaveBeenCalledOnce();
+        expect(grown.render).toHaveBeenCalledOnce();
+      });
+
+      it("should draw again the keys under a held request only when it draws", () => {
+        const { loop } = create();
+        loop.set(request("plot", ["gl"]));
+        const below = request("below", ["gl"], MOVED);
+        loop.set(below);
+        vi.advanceTimersToNextFrame();
+        loop.glLost = true;
+        loop.set(request("plot", ["gl"], box.construct(200, 0, 100, 100)));
+        vi.advanceTimersToNextFrame();
+        expect(below.render).toHaveBeenCalledOnce();
+        loop.glLost = false;
+        vi.advanceTimersToNextFrame();
+        expect(below.render).toHaveBeenCalledTimes(2);
+      });
+    });
+
     it("should keep the old box on each canvas that a request does not name", () => {
       const { loop, clear } = create();
       loop.set(request("plot", ["upper2d", "lower2d"]));

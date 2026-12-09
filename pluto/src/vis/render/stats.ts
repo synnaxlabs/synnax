@@ -55,7 +55,7 @@ const createRequestStats = (): RequestStats => ({
 export const frameStatsZ = z.object({
   /** The time the frame started, in milliseconds on the loop's clock. */
   start: z.number(),
-  /** The CPU time of the frame's cleanups and renders, in milliseconds. */
+  /** The CPU time of the frame's clears and renders, in milliseconds. */
   cpu: z.number(),
   /** The number of requests that the frame drew. */
   requests: z.number(),
