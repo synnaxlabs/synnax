@@ -12,6 +12,7 @@ package segment_test
 import (
 	"encoding/binary"
 	"io"
+	"runtime"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -365,6 +366,9 @@ var _ = Describe("Reader", func() {
 			})
 
 			It("Should read with no allocation", func() {
+				if fsName == "osFS" && runtime.GOOS == "windows" {
+					Skip("OS file reads allocate in the Go runtime on Windows")
+				}
 				com := write(cfg, pattern(3*segment.BlockSize+5))
 				p := make([]byte, 2*segment.BlockSize)
 				var err error
