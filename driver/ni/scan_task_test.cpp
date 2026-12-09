@@ -618,7 +618,7 @@ struct HardwareScanner {
 
     /// @brief scans once and returns the stored hardware of the device.
     std::optional<::synnax::ni::device::Hardware> scan() {
-        ASSERT_NIL(this->core.scanner.scan(common::ScannerContext{}));
+        EXPECT_NIL(this->core.scanner.scan(common::ScannerContext{}));
         const auto devices = this->core.devices();
         EXPECT_EQ(devices.size(), 1);
         if (devices.empty()) return std::nullopt;

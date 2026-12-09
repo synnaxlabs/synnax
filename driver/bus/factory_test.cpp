@@ -16,13 +16,13 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/bus/types.gen.h"
-#include "client/cpp/can/json.gen.h"
-#include "client/cpp/can/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "client/cpp/udp/json.gen.h"
 #include "client/cpp/udp/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/net/json.gen.h"
+#include "x/cpp/net/types.gen.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/bus/factory.h"
@@ -30,7 +30,7 @@
 
 namespace driver::bus {
 namespace {
-using Props = synnax::can::Properties;
+using Props = x::net::Endpoint;
 using UDPFactory = Factory<synnax::udp::ReadConfig, synnax::udp::WriteConfig, Props>;
 
 const x::errors::Error MISSING(x::errors::VALIDATION, "the make has no such device");

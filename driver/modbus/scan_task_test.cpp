@@ -131,13 +131,12 @@ TEST(ScanTask, testInvalidServerConnection) {
     EXPECT_EQ(ctx->statuses[0].message, "Failed to parse test command");
 }
 
-/// @brief it should keep no legacy devices, since it checks the servers on the rack.
-TEST(ScanTask, testConfigKeepsNoDevices) {
+/// @brief it should name its log prefix.
+TEST(ScanTask, testConfigNamesLogPrefix) {
     auto ctx = scan_context();
     synnax::task::Task t;
     const Scanner scanner(ctx, t, std::make_shared<device::Manager>());
     const auto cfg = scanner.config();
-    EXPECT_FALSE(cfg.make.has_value());
     EXPECT_EQ(cfg.log_prefix, "[modbus.scan_task]");
 }
 

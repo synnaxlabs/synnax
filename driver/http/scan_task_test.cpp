@@ -391,7 +391,7 @@ TEST(HTTPScanTask, CheckExecutesHealthChecksInParallel) {
         m->stop();
 }
 
-/// @brief it should keep no devices in the device table.
+/// @brief it should name its log prefix.
 TEST(HTTPScanTask, ScannerConfig) {
     synnax::task::Task task;
     Scanner scanner(
@@ -401,7 +401,6 @@ TEST(HTTPScanTask, ScannerConfig) {
         std::make_shared<secret::Reader>(offline_reader())
     );
     const auto cfg = scanner.config();
-    EXPECT_FALSE(cfg.make.has_value());
     EXPECT_EQ(cfg.log_prefix, SCAN_LOG_PREFIX);
 }
 

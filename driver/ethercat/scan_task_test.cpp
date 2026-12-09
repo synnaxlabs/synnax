@@ -203,7 +203,7 @@ protected:
 
     /// @brief scans once and returns the status of the only slave.
     [[nodiscard]] SlaveStatus scan_status(const std::size_t count = 1) const {
-        ASSERT_NIL(this->scanner->scan(common::ScannerContext{.count = count}));
+        EXPECT_NIL(this->scanner->scan(common::ScannerContext{.count = count}));
         const auto got = this->slaves();
         EXPECT_EQ(got.size(), 1);
         return got.at(0).status.value();
@@ -1852,7 +1852,7 @@ protected:
 
     /// @brief scans once and returns the status of the slave at position 1.
     [[nodiscard]] SlaveStatus scan_status() const {
-        ASSERT_NIL(this->scanner->scan(common::ScannerContext{.count = 1}));
+        EXPECT_NIL(this->scanner->scan(common::ScannerContext{.count = 1}));
         return this->slave_at(1).status.value();
     }
 

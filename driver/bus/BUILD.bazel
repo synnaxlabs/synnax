@@ -66,12 +66,12 @@ cc_test(
     deps = [
         ":factory",
         "//client/cpp/bus",
-        "//client/cpp/can",
         "//client/cpp/testutil",
         "//client/cpp/udp",
         "//driver/task",
         "//x/cpp/breaker",
         "//x/cpp/errors",
+        "//x/cpp/net",
         "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],
