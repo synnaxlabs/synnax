@@ -187,7 +187,8 @@ export class Feed {
         // Requests of one count and range share one read.
         const groups = Map.groupBy(
           entries,
-          ({ req }) => `${req.count}/${req.tr.toString()}`,
+          ({ req: { count, tr } }) =>
+            `${count}/${tr.start.valueOf()}/${tr.end.valueOf()}`,
         );
         await Promise.all(
           [...groups.values()].map(async (group) => await this.fetchLatest(group)),

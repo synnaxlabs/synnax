@@ -13,17 +13,22 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/testutil"
 )
@@ -42,6 +47,43 @@ type crashEngine struct {
 	stop func() error
 	// ack is the promise that the adapter reads into a commit of Cesium.
 	ack crash.Ack
+	// torn holds the keys of the segments that the error handler got as corrupt
+	// before Open returned.
+	torn set.Set[cesium.ChannelKey]
+}
+
+// errOpenRefused marks the error of an Open that the adapter could not finish.
+var errOpenRefused = errors.New("crash adapter: open refused")
+
+// segmentOfKey matches a segment and its key in the text of an error.
+var segmentOfKey = regexp.MustCompile(`segment \d+ of channel (\d+)`)
+
+// tornKeys records the keys of the segments that each error that wraps place.ErrCorrupt
+// names, from the error handler of Cesium.
+type tornKeys struct {
+	mu   sync.Mutex
+	keys set.Set[cesium.ChannelKey]
+}
+
+func (t *tornKeys) handle(err error) {
+	if !errors.Is(err, place.ErrCorrupt) {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, m := range segmentOfKey.FindAllStringSubmatch(err.Error(), -1) {
+		key, parseErr := strconv.ParseUint(m[1], 10, 32)
+		if parseErr == nil {
+			t.keys.Add(cesium.ChannelKey(key))
+		}
+	}
+}
+
+// snapshot returns the keys that t holds now.
+func (t *tornKeys) snapshot() set.Set[cesium.ChannelKey] {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return set.New(t.keys.Slice()...)
 }
 
 // openCrashEngine returns an Open function that reads each Cesium commit as ack, and
@@ -51,20 +93,29 @@ func openCrashEngine(
 	opts ...func() cesium.Option,
 ) func(context.Context, xfs.FS) (crash.Engine, error) {
 	return func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
-		options := make([]cesium.Option, 0, 2+len(opts))
+		torn := &tornKeys{keys: set.New[cesium.ChannelKey]()}
+		options := make([]cesium.Option, 0, 3+len(opts))
 		options = append(
 			options,
 			cesium.WithFS(fs),
 			cesium.WithInstrumentation(PanicLogger()),
+			cesium.WithErrorHandler(torn.handle),
 		)
 		for _, opt := range opts {
 			options = append(options, opt())
 		}
 		db, err := cesium.Open(ctx, "", options...)
 		if err != nil {
-			return nil, err
+			return nil, errors.Mark(err, errOpenRefused)
 		}
-		e := &crashEngine{db: db, stop: testutil.GoRun(ctx, db.Run), ack: ack}
+		// Open checks the tails of the open segments after an unclean stop, and hands
+		// the error handler the ones that fail before it returns.
+		e := &crashEngine{
+			db:   db,
+			stop: testutil.GoRun(ctx, db.Run),
+			ack:  ack,
+			torn: torn.snapshot(),
+		}
 		for _, ch := range []cesium.Channel{
 			{Key: crashClock, IsIndex: true, DataType: telem.TimestampT},
 			{Key: crashData, Index: crashClock, DataType: telem.Uint8T},
@@ -120,7 +171,8 @@ func (e *crashEngine) Commit(
 }
 
 // Recovered reads all three channels. A commit whose channels do not agree comes back
-// with no payload, so the harness sees a wrong payload.
+// unreadable when Open named a segment of one of its keys as corrupt, and with no
+// payload otherwise, so the harness sees a wrong payload.
 func (e *crashEngine) Recovered(ctx context.Context) ([]crash.Record, error) {
 	frame, err := e.db.Read(ctx, telem.TimeRangeMax, crashClock, crashData, crashMirror)
 	if err != nil {
@@ -143,6 +195,10 @@ func (e *crashEngine) Recovered(ctx context.Context) ([]crash.Record, error) {
 			bytes.Equal(p[crashMirror], reversed(data))
 		if whole {
 			r.Payload = data
+		} else {
+			r.Unreadable = e.torn.Contains(crashClock) ||
+				e.torn.Contains(crashData) ||
+				e.torn.Contains(crashMirror)
 		}
 		records = append(records, r)
 	}
