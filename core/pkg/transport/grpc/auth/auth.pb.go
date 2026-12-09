@@ -522,10 +522,17 @@ func (x *APIKey) GetExpires() int64 {
 }
 
 type APIKeyCreateRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Subject       *Subject               `protobuf:"bytes,1,opt,name=subject,proto3" json:"subject,omitempty"`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Expires       int64                  `protobuf:"varint,3,opt,name=expires,proto3" json:"expires,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Subject *Subject               `protobuf:"bytes,1,opt,name=subject,proto3" json:"subject,omitempty"`
+	Name    string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// expiry is when the key stops logging in. Leaving it out asks for the longest.
+	//
+	// Types that are valid to be assigned to Expiry:
+	//
+	//	*APIKeyCreateRequest_Longest
+	//	*APIKeyCreateRequest_Lifetime
+	//	*APIKeyCreateRequest_At
+	Expiry        isAPIKeyCreateRequest_Expiry `protobuf_oneof:"expiry"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -574,12 +581,61 @@ func (x *APIKeyCreateRequest) GetName() string {
 	return ""
 }
 
-func (x *APIKeyCreateRequest) GetExpires() int64 {
+func (x *APIKeyCreateRequest) GetExpiry() isAPIKeyCreateRequest_Expiry {
 	if x != nil {
-		return x.Expires
+		return x.Expiry
+	}
+	return nil
+}
+
+func (x *APIKeyCreateRequest) GetLongest() *emptypb.Empty {
+	if x != nil {
+		if x, ok := x.Expiry.(*APIKeyCreateRequest_Longest); ok {
+			return x.Longest
+		}
+	}
+	return nil
+}
+
+func (x *APIKeyCreateRequest) GetLifetime() int64 {
+	if x != nil {
+		if x, ok := x.Expiry.(*APIKeyCreateRequest_Lifetime); ok {
+			return x.Lifetime
+		}
 	}
 	return 0
 }
+
+func (x *APIKeyCreateRequest) GetAt() int64 {
+	if x != nil {
+		if x, ok := x.Expiry.(*APIKeyCreateRequest_At); ok {
+			return x.At
+		}
+	}
+	return 0
+}
+
+type isAPIKeyCreateRequest_Expiry interface {
+	isAPIKeyCreateRequest_Expiry()
+}
+
+type APIKeyCreateRequest_Longest struct {
+	Longest *emptypb.Empty `protobuf:"bytes,4,opt,name=longest,proto3,oneof"`
+}
+
+type APIKeyCreateRequest_Lifetime struct {
+	Lifetime int64 `protobuf:"varint,5,opt,name=lifetime,proto3,oneof"`
+}
+
+type APIKeyCreateRequest_At struct {
+	At int64 `protobuf:"varint,6,opt,name=at,proto3,oneof"`
+}
+
+func (*APIKeyCreateRequest_Longest) isAPIKeyCreateRequest_Expiry() {}
+
+func (*APIKeyCreateRequest_Lifetime) isAPIKeyCreateRequest_Expiry() {}
+
+func (*APIKeyCreateRequest_At) isAPIKeyCreateRequest_Expiry() {}
 
 type APIKeyCreateResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -806,11 +862,14 @@ const file_core_pkg_transport_grpc_auth_auth_proto_rawDesc = "" +
 	"\asubject\x18\x02 \x01(\v2\x12.grpc.auth.SubjectR\asubject\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x18\n" +
 	"\acreated\x18\x04 \x01(\x03R\acreated\x12\x18\n" +
-	"\aexpires\x18\x05 \x01(\x03R\aexpires\"q\n" +
+	"\aexpires\x18\x05 \x01(\x03R\aexpires\"\xcb\x01\n" +
 	"\x13APIKeyCreateRequest\x12,\n" +
 	"\asubject\x18\x01 \x01(\v2\x12.grpc.auth.SubjectR\asubject\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n" +
-	"\aexpires\x18\x03 \x01(\x03R\aexpires\"Q\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x122\n" +
+	"\alongest\x18\x04 \x01(\v2\x16.google.protobuf.EmptyH\x00R\alongest\x12\x1c\n" +
+	"\blifetime\x18\x05 \x01(\x03H\x00R\blifetime\x12\x10\n" +
+	"\x02at\x18\x06 \x01(\x03H\x00R\x02atB\b\n" +
+	"\x06expiryJ\x04\b\x03\x10\x04\"Q\n" +
 	"\x14APIKeyCreateResponse\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x12#\n" +
 	"\x03key\x18\x02 \x01(\v2\x11.grpc.auth.APIKeyR\x03key\"G\n" +
@@ -869,24 +928,25 @@ var file_core_pkg_transport_grpc_auth_auth_proto_depIdxs = []int32{
 	0,  // 3: grpc.auth.SessionCreateResponse.user:type_name -> grpc.auth.User
 	2,  // 4: grpc.auth.APIKey.subject:type_name -> grpc.auth.Subject
 	2,  // 5: grpc.auth.APIKeyCreateRequest.subject:type_name -> grpc.auth.Subject
-	7,  // 6: grpc.auth.APIKeyCreateResponse.key:type_name -> grpc.auth.APIKey
-	2,  // 7: grpc.auth.APIKeyRetrieveRequest.subjects:type_name -> grpc.auth.Subject
-	7,  // 8: grpc.auth.APIKeyRetrieveResponse.keys:type_name -> grpc.auth.APIKey
-	4,  // 9: grpc.auth.AuthSessionCreateService.Exec:input_type -> grpc.auth.SessionCreateRequest
-	6,  // 10: grpc.auth.AuthSessionDeleteService.Exec:input_type -> grpc.auth.SessionDeleteRequest
-	8,  // 11: grpc.auth.AuthAPIKeyCreateService.Exec:input_type -> grpc.auth.APIKeyCreateRequest
-	10, // 12: grpc.auth.AuthAPIKeyRetrieveService.Exec:input_type -> grpc.auth.APIKeyRetrieveRequest
-	12, // 13: grpc.auth.AuthAPIKeyDeleteService.Exec:input_type -> grpc.auth.APIKeyDeleteRequest
-	5,  // 14: grpc.auth.AuthSessionCreateService.Exec:output_type -> grpc.auth.SessionCreateResponse
-	13, // 15: grpc.auth.AuthSessionDeleteService.Exec:output_type -> google.protobuf.Empty
-	9,  // 16: grpc.auth.AuthAPIKeyCreateService.Exec:output_type -> grpc.auth.APIKeyCreateResponse
-	11, // 17: grpc.auth.AuthAPIKeyRetrieveService.Exec:output_type -> grpc.auth.APIKeyRetrieveResponse
-	13, // 18: grpc.auth.AuthAPIKeyDeleteService.Exec:output_type -> google.protobuf.Empty
-	14, // [14:19] is the sub-list for method output_type
-	9,  // [9:14] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	13, // 6: grpc.auth.APIKeyCreateRequest.longest:type_name -> google.protobuf.Empty
+	7,  // 7: grpc.auth.APIKeyCreateResponse.key:type_name -> grpc.auth.APIKey
+	2,  // 8: grpc.auth.APIKeyRetrieveRequest.subjects:type_name -> grpc.auth.Subject
+	7,  // 9: grpc.auth.APIKeyRetrieveResponse.keys:type_name -> grpc.auth.APIKey
+	4,  // 10: grpc.auth.AuthSessionCreateService.Exec:input_type -> grpc.auth.SessionCreateRequest
+	6,  // 11: grpc.auth.AuthSessionDeleteService.Exec:input_type -> grpc.auth.SessionDeleteRequest
+	8,  // 12: grpc.auth.AuthAPIKeyCreateService.Exec:input_type -> grpc.auth.APIKeyCreateRequest
+	10, // 13: grpc.auth.AuthAPIKeyRetrieveService.Exec:input_type -> grpc.auth.APIKeyRetrieveRequest
+	12, // 14: grpc.auth.AuthAPIKeyDeleteService.Exec:input_type -> grpc.auth.APIKeyDeleteRequest
+	5,  // 15: grpc.auth.AuthSessionCreateService.Exec:output_type -> grpc.auth.SessionCreateResponse
+	13, // 16: grpc.auth.AuthSessionDeleteService.Exec:output_type -> google.protobuf.Empty
+	9,  // 17: grpc.auth.AuthAPIKeyCreateService.Exec:output_type -> grpc.auth.APIKeyCreateResponse
+	11, // 18: grpc.auth.AuthAPIKeyRetrieveService.Exec:output_type -> grpc.auth.APIKeyRetrieveResponse
+	13, // 19: grpc.auth.AuthAPIKeyDeleteService.Exec:output_type -> google.protobuf.Empty
+	15, // [15:20] is the sub-list for method output_type
+	10, // [10:15] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_transport_grpc_auth_auth_proto_init() }
@@ -895,6 +955,11 @@ func file_core_pkg_transport_grpc_auth_auth_proto_init() {
 		return
 	}
 	file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[5].OneofWrappers = []any{}
+	file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[8].OneofWrappers = []any{
+		(*APIKeyCreateRequest_Longest)(nil),
+		(*APIKeyCreateRequest_Lifetime)(nil),
+		(*APIKeyCreateRequest_At)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

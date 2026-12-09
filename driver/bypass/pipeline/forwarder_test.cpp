@@ -4500,6 +4500,45 @@ TEST_F(ForwarderSpoolTest, DeliversTheFramesOfATakerAfterASecondOutage) {
     ASSERT_TRUE(core->uncontrolled().empty());
 }
 
+/// @brief it should stop when the Core refuses the open of its writer as not valid,
+/// with no reopen.
+TEST_F(ForwarderSpoolTest, StopsWhenTheCoreRefusesTheOpen) {
+    const auto server = factory({x::errors::VALIDATION});
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    ASSERT_EVENTUALLY_TRUE(forwarder.write(frame(1)).matches(x::errors::VALIDATION));
+    ASSERT_OCCURRED_AS(forwarder.close(), x::errors::VALIDATION);
+    ASSERT_EQ(server->writer_opens.load(), 1);
+}
+
+/// @brief it should stop when the Core refuses a live frame again with no frame sent
+/// since the last refusal, as for an error that each frame repeats.
+TEST_F(ForwarderSpoolTest, StopsWhenTheCoreRefusesEachFrame) {
+    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::vector<x::errors::Error>{},
+        std::vector<x::errors::Error>{},
+        std::vector<int>(16, 0)
+    );
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    ASSERT_NIL(forwarder.opened());
+    ASSERT_NIL(forwarder.write(frame(1)));
+    ASSERT_EVENTUALLY_TRUE(forwarder.write(frame(2)).matches(x::errors::VALIDATION));
+    static_cast<void>(forwarder.close());
+    EXPECT_LE(server->writer_opens.load(), 3);
+}
+
 /// @brief it should go on after the Core refuses a frame of a writer that takes a
 /// shared index, when another writer sent a later frame first.
 TEST_F(ForwarderSpoolTest, GoesOnAfterTheCoreRefusesALateFrameOfATaker) {

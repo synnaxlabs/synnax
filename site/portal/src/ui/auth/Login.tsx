@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Button } from "@synnaxlabs/lyra/button";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -17,7 +16,8 @@ import { z } from "zod";
 
 import type { Invited } from "@/server/invitation";
 import { Card } from "@/ui/auth/Card";
-import { Fields } from "@/ui/auth/Fields";
+import { CodeForm, useCodeForm } from "@/ui/auth/Code";
+import { Fields, Submit } from "@/ui/auth/Fields";
 import { OAuth } from "@/ui/auth/OAuth";
 import { withTarget } from "@/ui/auth/redirect";
 import { ReleaseNotes } from "@/ui/auth/ReleaseNotes";
@@ -28,14 +28,10 @@ import { useAction } from "@/ui/useAction";
 
 const path = deep.path<z.infer<typeof schema>>();
 
-const codePath = deep.path<z.infer<typeof codeSchema>>();
-
 const schema = z.object({
   email: z.email("Enter your email address"),
   password: z.string().min(1, "Enter your password"),
 });
-
-const codeSchema = z.object({ code: z.string().trim().min(1, "Enter the code") });
 
 type SignIn = NonNullable<Clerk["client"]>["signIn"];
 
@@ -60,7 +56,7 @@ export const Login = ({ target, invited }: LoginProps): ReactElement => {
     values: { email: invited?.invitation.email ?? "", password: "" },
     schema,
   });
-  const codeMethods = Form.use({ values: { code: "" }, schema: codeSchema });
+  const codeMethods = useCodeForm();
 
   // proceed finishes a sign-in, or moves to the second step Clerk asks for.
   const proceed = async (loaded: Clerk, res: SignIn): Promise<void> => {
@@ -116,27 +112,7 @@ export const Login = ({ target, invited }: LoginProps): ReactElement => {
           )
         }
       >
-        <Form.Form<typeof codeSchema> {...codeMethods}>
-          <Fields onSubmit={verify.run} disabled={verify.loading}>
-            <Form.TextField
-              path={codePath.code}
-              label="Code"
-              required={false}
-              padHelpText={false}
-              inputProps={{ autoFocus: true, autoComplete: "one-time-code" }}
-            />
-            <Button.Button
-              type="submit"
-              variant="filled"
-              size="large"
-              full="x"
-              justify="center"
-              status={verify.loading ? "loading" : undefined}
-            >
-              Verify
-            </Button.Button>
-          </Fields>
-        </Form.Form>
+        <CodeForm methods={codeMethods} verify={verify} />
       </Card>
     );
 
@@ -193,18 +169,10 @@ export const Login = ({ target, invited }: LoginProps): ReactElement => {
               autoFocus: invited != null,
             }}
           />
-          <Button.Button
-            type="submit"
-            variant="filled"
-            size="large"
-            full="x"
-            justify="center"
-            disabled={clerk == null}
-            status={login.loading ? "loading" : undefined}
-          >
+          <Submit loading={login.loading} disabled={clerk == null}>
             Log in
             <Icon.Arrow.Right />
-          </Button.Button>
+          </Submit>
           <Text.Text
             el="a"
             level="small"

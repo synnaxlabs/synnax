@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -90,6 +91,9 @@ var _ = Describe("Codec", func() {
 				Root: v1.Node{Variant: v1.LeafNode{Tabs: []v1.Tab{}}},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v1.Panel]()).To(Equal("Panel"))
+		})
 	})
 	Describe("Tab", func() {
 		DescribeTable("should round-trip encode and decode",

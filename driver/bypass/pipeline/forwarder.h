@@ -265,6 +265,9 @@ class Forwarder {
     /// @brief how many ops in a row must take stall() or longer before the Core
     /// counts as slower, not stalled.
     static constexpr int64_t SLOW_RUN = 3;
+    /// @brief a live refusal within this time of the last one backs off before the
+    /// reopen, so an error that each frame repeats does not reopen at once.
+    static constexpr std::chrono::nanoseconds REFUSAL_WINDOW = std::chrono::minutes(1);
     /// @brief how long a task shows that it lags after a write waits for the queue to
     /// drain.
     static constexpr std::chrono::nanoseconds PACED_LAG = std::chrono::seconds(1);
@@ -340,6 +343,11 @@ class Forwarder {
     /// status shows until drop_report_interval passes.
     x::errors::Error refused_err;
     std::chrono::steady_clock::time_point refused_at;
+    /// @brief true once the forwarder sent a live frame after the last live refusal of
+    /// the Core.
+    bool sent_since_refusal = true;
+    /// @brief when the Core last refused a live frame.
+    std::optional<std::chrono::steady_clock::time_point> refused_live_at;
     /// @brief true while the forwarder waits for an earlier writer of its channels
     /// before it opens, so retry() lets the next gate open first.
     std::atomic<bool> turn_waiting = false;
@@ -1634,20 +1642,30 @@ class Forwarder {
     /// @brief backs off after a transient Core error, or a refusal for the control
     /// subject within subject_wait. Any other Core error stops the forwarder. Returns
     /// false when the forwarder must stop.
-    bool wait(const x::errors::Error &err) {
+    /// @param live is true for an error from the frames or changes that the forwarder
+    /// sent to an open writer, not from an open or a claim.
+    bool wait(const x::errors::Error &err, const bool live = false) {
         if ((err.matches(SPILL_STORED) || err.matches(SPILL_SHARED)) &&
             !this->expired())
             return true;
         // The Core refused a live frame, such as one older than a frame that another
         // writer sent on a shared index. The queue goes to the spool, so the replay
-        // gives the refused frames to the drainer, and the frames after them go on.
-        if (refused(err) && this->spool != nullptr && !this->expired()) {
+        // gives the refused frames to the drainer, and the frames after them go on. A
+        // refusal with no frame sent since the last one stops the forwarder, as the
+        // Core refuses what it sends.
+        if (live && refused(err) && this->spool != nullptr && !this->expired() &&
+            this->sent_since_refusal) {
             LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                          << " spools its queue, since the Core refused a frame: "
                          << err;
+            const auto now = std::chrono::steady_clock::now();
+            const bool repeated = this->refused_live_at.has_value() &&
+                                  now - *this->refused_live_at < REFUSAL_WINDOW;
+            this->refused_live_at = now;
+            this->sent_since_refusal = false;
             this->settle();
             this->spool_queue();
-            return true;
+            return !repeated || this->back_off(err, true);
         }
         const bool transient = err.matches(SPILL_UNREAD) || err.matches(SPILL_SHARED) ||
                                err.matches(SPILL_STORED) ||
@@ -1749,8 +1767,10 @@ class Forwarder {
                 this->paced.notify_all();
             }
             this->budget->release(entry.bytes);
-            if (std::holds_alternative<x::telem::Frame>(entry.op))
+            if (std::holds_alternative<x::telem::Frame>(entry.op)) {
                 this->sent.push_back(std::move(entry));
+                this->sent_since_refusal = true;
+            }
             this->batch.pop_front();
             this->report();
         }
@@ -1973,7 +1993,7 @@ class Forwarder {
                 this->stop_queue(this->spool != nullptr);
                 return;
             }
-            if (!this->wait(err)) return;
+            if (!this->wait(err, true)) return;
         }
     }
 
