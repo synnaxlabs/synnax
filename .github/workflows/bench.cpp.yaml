@@ -185,6 +185,13 @@ jobs:
   # so they do not take time from each other.
   e2e:
     name: End to end
+    env:
+      HB_REFS: >-
+        main:3e845b61475 base:0054cab28e1 nocopy:0054cab28e1:BENCH_NOCOPY
+        touch:0054cab28e1:BENCH_TOUCH busy300:0054cab28e1:BENCH_BUSY=300
+        busy1000:0054cab28e1:BENCH_BUSY=1000 pause:0054cab28e1:BENCH_PAUSE
+        ps50:0054cab28e1:BENCH_PACESPIN=50
+        ps50busy:0054cab28e1:BENCH_PACESPIN=50,BENCH_BUSY=1000
     if: ${{ inputs.e2e }}
     runs-on: ubuntu-build-bot
     timeout-minutes: 90
@@ -240,13 +247,17 @@ jobs:
           bazel build --jobs=4 "${flags[@]}" //driver/bypass:bypass_bench
           cp -L bazel-bin/driver/bypass/bypass_bench "$RUNNER_TEMP/bypass_bench"
           head=$(git rev-parse HEAD)
-          hb_refs=()
+          read -ra hb_refs <<< "$HB_REFS"
+          git fetch -q origin sy-6161-handoff-tail sy-6161-bound-bypass-end-to-end-bench
           for ref in "${hb_refs[@]}"; do
-            name=${ref%%:*}
-            git fetch -q origin sy-6161-handoff-trial sy-6161-bound-bypass-end-to-end-bench
-            git checkout -q -f "${ref#*:}"
+            IFS=: read -r name sha defs <<< "$ref"
+            hb_flags=()
+            for d in ${defs//,/ }; do
+              hb_flags+=("--per_file_copt=driver/bypass/bypass_bench.cpp@-D$d")
+            done
+            git checkout -q -f "$sha"
             git submodule update -q --init --recursive
-            bazel build --jobs=4 "${flags[@]}" //driver/bypass:bypass_bench
+            bazel build --jobs=4 "${flags[@]}" "${hb_flags[@]}" //driver/bypass:bypass_bench
             cp -L bazel-bin/driver/bypass/bypass_bench "$RUNNER_TEMP/hb_$name"
           done
           git checkout -q -f "$head"
@@ -291,6 +302,7 @@ jobs:
             done
           done
           kill "$core"
+          read -ra hb_refs <<< "$HB_REFS"
           for _ in 1 2 3 4 5; do
             for ref in "${hb_refs[@]}"; do
               name=${ref%%:*}
