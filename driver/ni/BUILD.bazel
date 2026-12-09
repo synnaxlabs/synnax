@@ -83,6 +83,7 @@ cc_library(
 cc_test(
     name = "ni_test",
     srcs = [
+        "digital_write_check_test.cpp",
         "factory_test.cpp",
         "read_task_test.cpp",
         "write_task_test.cpp",

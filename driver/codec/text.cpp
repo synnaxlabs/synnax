@@ -270,16 +270,18 @@ x::errors::Error TextEncoder::Field::append(
 
 x::errors::Error
 TextEncoder::Field::append(const x::telem::SampleValue &v, std::string &out) const {
-    if (this->number == Number::SIGNED) {
+    const auto [number, err] = number_of(v, this->scaled);
+    if (err) return err;
+    if (number == Number::SIGNED) {
         append_number(x::telem::cast<std::int64_t>(v), out);
         return x::errors::NIL;
     }
-    if (this->number == Number::UNSIGNED) {
+    if (number == Number::UNSIGNED) {
         append_number(x::telem::cast<std::uint64_t>(v), out);
         return x::errors::NIL;
     }
-    auto d = this->number == Number::FLOAT32 ? widen(x::telem::cast<float>(v))
-                                             : x::telem::cast<double>(v);
+    auto d = number == Number::FLOAT32 ? widen(x::telem::cast<float>(v))
+                                       : x::telem::cast<double>(v);
     if (this->scaled) d = (d - this->base.offset) / this->base.scale;
     if (!std::isfinite(d))
         return x::errors::Error(
@@ -324,9 +326,8 @@ std::pair<TextEncoder::Field, x::errors::Error> TextEncoder::Field::create(
         };
     }
     if (auto err = check_scale(b.scale)) return {Field{}, err};
-    const auto [number, err] = number_of(*dt, x::payload::KIND_FLOAT, field.scaled);
-    if (err) return {Field{}, err};
-    field.number = number;
+    if (auto err = check_number_channel(*dt, x::payload::KIND_FLOAT, field.scaled))
+        return {Field{}, err};
     return {std::move(field), x::errors::NIL};
 }
 
@@ -442,12 +443,12 @@ x::errors::Error TextEncoder::check(
     const std::size_t i
 ) {
     const auto &f = this->fields[this->bound[binding]];
-    const auto v = s.at(static_cast<int>(i));
+    const auto v = command_at(s, i);
     this->line.clear();
     auto err = f.append(v, this->line);
     if (!err)
-        err = f.number == Number::FLOAT32
-                ? check_limits(f.base, x::telem::cast<float>(v))
+        err = std::holds_alternative<float>(v)
+                ? check_limits(f.base, std::get<float>(v))
                 : check_limits(f.base, x::telem::cast<double>(v));
     if (err) return err.wrap("message " + this->name + ": field " + f.base.name);
     return x::errors::NIL;
