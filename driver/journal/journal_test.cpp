@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <random>
 #include <string>
 #include <thread>
@@ -19,12 +20,17 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <csignal>
+
+#include <sys/resource.h>
 #endif
 
 #include "absl/crc/crc32c.h"
 #include "gtest/gtest.h"
 
 #include "x/cpp/fs/file.h"
+#include "x/cpp/fs/fs.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/journal/journal.h"
@@ -181,6 +187,30 @@ std::vector<Record> read_all(Reader &reader) {
 }
 }
 
+#ifndef _WIN32
+/// @brief makes each write of the process past limit bytes of a file fail with EFBIG
+/// until it is destroyed.
+class FileSizeLimit {
+    rlimit prev{};
+    void (*prev_handler)(int);
+
+public:
+    explicit FileSizeLimit(const rlim_t limit): prev_handler(signal(SIGXFSZ, SIG_IGN)) {
+        getrlimit(RLIMIT_FSIZE, &this->prev);
+        const rlimit next{.rlim_cur = limit, .rlim_max = this->prev.rlim_max};
+        setrlimit(RLIMIT_FSIZE, &next);
+    }
+
+    FileSizeLimit(const FileSizeLimit &) = delete;
+    FileSizeLimit &operator=(const FileSizeLimit &) = delete;
+
+    ~FileSizeLimit() {
+        setrlimit(RLIMIT_FSIZE, &this->prev);
+        signal(SIGXFSZ, this->prev_handler);
+    }
+};
+#endif
+
 class JournalTest : public ::testing::Test {
 protected:
     std::filesystem::path dir;
@@ -217,6 +247,95 @@ protected:
         );
     }
 };
+
+#ifndef _WIN32
+/// @brief it should drop its buffer when the write of it fails, move pos back to before
+/// it, and not write it again at close.
+TEST_F(JournalTest, DropsTheBufferOfAFailedWrite) {
+    auto writer = ASSERT_NIL_P(
+        Writer::open({.path = this->path, .magic = SEGMENT, .buffer_bytes = 256})
+    );
+    ASSERT_NIL(writer->write({.type = 1, .payload = std::string(300, 'a')}));
+    const auto flushed = writer->pos();
+    ASSERT_EQ(writer->buffered(), 0);
+    ASSERT_EQ(std::filesystem::file_size(this->path), flushed);
+    ASSERT_NIL(writer->write({.type = 1, .payload = std::string(100, 'b')}));
+    ASSERT_GT(writer->buffered(), 0);
+    x::errors::Error err;
+    {
+        FileSizeLimit limit(flushed);
+        err = writer->write({.type = 1, .payload = std::string(200, 'c')});
+    }
+    ASSERT_OCCURRED_AS(err, x::fs::FS_ERROR);
+    EXPECT_EQ(writer->pos(), flushed);
+    EXPECT_EQ(writer->buffered(), 0);
+    ASSERT_OCCURRED_AS(writer->close(), x::fs::FS_ERROR);
+    EXPECT_EQ(std::filesystem::file_size(this->path), flushed);
+    const auto reader = this->open_reader();
+    const auto first = ASSERT_NIL_P(reader->next());
+    ASSERT_TRUE(first.has_value());
+    EXPECT_EQ(first.value().payload, std::string(300, 'a'));
+    EXPECT_FALSE(ASSERT_NIL_P(reader->next()).has_value());
+}
+#endif
+
+/// @brief it should keep records in memory until its buffer fills or a sync, and then
+/// write them in one call.
+TEST_F(JournalTest, WritesItsBufferAtASync) {
+    auto writer = ASSERT_NIL_P(
+        Writer::open({.path = this->path, .magic = SEGMENT, .buffer_bytes = 256})
+    );
+    const auto start = std::filesystem::file_size(this->path);
+    ASSERT_NIL(writer->write({.type = 1, .payload = std::string(10, 'a')}));
+    ASSERT_NIL(writer->write({.type = 1, .payload = std::string(20, 'b')}));
+    EXPECT_GT(writer->buffered(), 0);
+    EXPECT_GT(writer->pos(), start);
+    EXPECT_EQ(std::filesystem::file_size(this->path), start);
+    ASSERT_NIL(writer->sync());
+    EXPECT_EQ(writer->buffered(), 0);
+    EXPECT_EQ(std::filesystem::file_size(this->path), writer->pos());
+    ASSERT_NIL(writer->close());
+    const auto records = read_all(*this->open_reader());
+    ASSERT_EQ(records.size(), 2);
+    EXPECT_EQ(records[0].payload, std::string(10, 'a'));
+    EXPECT_EQ(records[1].payload, std::string(20, 'b'));
+}
+
+/// @brief it should sync segments and offset files with the disk it gets.
+TEST_F(JournalTest, SyncsWithTheGivenDisk) {
+    auto files = std::make_shared<std::atomic<int>>(0);
+    auto dirs = std::make_shared<std::atomic<int>>(0);
+    const x::fs::Disk disk{
+        .sync =
+            [files](const x::fs::File &) {
+                ++*files;
+                return x::errors::NIL;
+            },
+        .sync_dir =
+            [dirs](const std::filesystem::path &) {
+                ++*dirs;
+                return x::errors::NIL;
+            },
+    };
+    auto writer = ASSERT_NIL_P(
+        Writer::open({.path = this->path, .magic = SEGMENT, .disk = disk})
+    );
+    const auto opened = files->load();
+    ASSERT_NIL(writer->write({.type = 1, .payload = "a"}));
+    ASSERT_NIL(writer->sync());
+    EXPECT_EQ(files->load(), opened + 1);
+    ASSERT_NIL(writer->close());
+    const auto offset_path = this->dir / "0.offset";
+    const auto file = ASSERT_NIL_P(
+        OffsetFile::open(offset_path, OFFSET, x::fs::no_create_hook, disk)
+    );
+    const auto before = files->load();
+    const auto dirs_before = dirs->load();
+    ASSERT_NIL(file->commit({.segment = 1, .pos = 1}));
+    ASSERT_NIL(file->commit({.segment = 1, .pos = 2}));
+    EXPECT_EQ(files->load(), before + 2);
+    EXPECT_EQ(dirs->load(), dirs_before + 1);
+}
 
 /// @brief it should read a v1 segment, which every later Driver must read.
 TEST_F(JournalTest, ReadsV1Segment) {
