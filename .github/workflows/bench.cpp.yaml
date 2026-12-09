@@ -201,6 +201,11 @@ jobs:
           ref: ${{ inputs.core_ref }}
           persist-credentials: false
 
+      # Before the build, so a bot whose last job ended before its clean has room.
+      - name: Clean build caches
+        working-directory: head
+        run: integration/scripts/clean_build_caches.sh 25
+
       - name: Update submodules
         run: cd head && .github/scripts/update_submodules.sh
 
