@@ -78,6 +78,17 @@ var _ = Describe("Writer", func() {
 			Expect(s.Pem).To(Equal(leaf + ca))
 			Expect(s.Details.Subject).To(Equal("CN=leaf"))
 		})
+		It(
+			"Should read the leaf of a PEM after a byte order mark",
+			func(ctx SpecContext) {
+				leaf := newCertificate(newKey(), "leaf", time.Hour)
+				ca := newCertificate(newKey(), "ca", time.Hour)
+				c := e.create(ctx, stored("Plant", "\uFEFF"+leaf+ca), nil)
+				s := storedOf(e.retrieve(ctx, c.Base().Key))
+				Expect(s.Pem).To(Equal(leaf + ca))
+				Expect(s.Details.Subject).To(Equal("CN=leaf"))
+			},
+		)
 		It("Should save a matching private key as a secret", func(ctx SpecContext) {
 			key := newKey()
 			c := e.create(
