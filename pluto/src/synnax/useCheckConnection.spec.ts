@@ -11,14 +11,14 @@ import type { connection } from "@synnaxlabs/client";
 import { testClientParams } from "@synnaxlabs/client/testutil";
 import { TimeSpan } from "@synnaxlabs/x";
 import { renderHook, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Synnax } from "@/synnax";
 
 const LIVE_PARAMS: connection.CheckParams = {
   host: testClientParams().host,
   port: testClientParams().port,
-  secure: false,
+  insecure: true,
 };
 
 describe("useCheckConnection", () => {
@@ -38,7 +38,7 @@ describe("useCheckConnection", () => {
       Synnax.useCheckConnection({
         host: testClientParams().host,
         port: 9999,
-        secure: false,
+        insecure: true,
       }),
     );
     await waitFor(() => expect(result.current?.variant).toEqual("error"));
@@ -55,6 +55,24 @@ describe("useCheckConnection", () => {
       expect(result.current?.variant).toEqual("success");
       expect(result.current).not.toBe(first);
     });
+  });
+
+  it("should not warn about the deprecated secure on each check", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { insecure: _, ...address } = LIVE_PARAMS;
+    const { result } = renderHook(() =>
+      Synnax.useCheckConnection(
+        { ...address, secure: false },
+        TimeSpan.milliseconds(10),
+      ),
+    );
+    const seen = new Set<connection.Status>();
+    await waitFor(() => {
+      if (result.current != null) seen.add(result.current);
+      expect(seen.size).toBeGreaterThanOrEqual(3);
+    });
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it("should not re-run the check for structurally equal params", async () => {
