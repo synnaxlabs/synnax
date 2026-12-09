@@ -1347,14 +1347,15 @@ TEST(ForwarderTest, BoundsTheWaitOfAWriteBehindAStall) {
         ASSERT_NIL(forwarder.write(frame(0)));
     server->delay = std::chrono::microseconds(1500);
     ASSERT_EVENTUALLY_TRUE(server->written > 205);
-    auto longest = std::chrono::steady_clock::duration::zero();
+    size_t most_taken = 0;
     for (int i = 0; i < 20; i++) {
-        const auto start = std::chrono::steady_clock::now();
+        const size_t before = server->written;
         ASSERT_NIL(forwarder.write(frame(0)));
-        longest = std::max(longest, std::chrono::steady_clock::now() - start);
+        most_taken = std::max(most_taken, server->written - before);
     }
-    // Without the bound, each write would wait for the hundreds of frames ahead of it.
-    EXPECT_LT(longest, std::chrono::milliseconds(100));
+    // The stall bound is a few frames of the Core's cost, however long the sleep of a
+    // frame takes. Without it, a write would wait for the hundreds of frames ahead.
+    EXPECT_LT(most_taken, 50);
     server->delay = std::chrono::milliseconds(0);
     ASSERT_NIL(forwarder.close());
 }
@@ -1399,19 +1400,16 @@ TEST(ForwarderTest, DoesNotLearnTheCostOfTheFirstFrame) {
     ASSERT_NIL(forwarder.opened());
     ASSERT_NIL(forwarder.write(frame(0)));
     ASSERT_EVENTUALLY_EQ(server->written.load(), 1);
-    server->delay = std::chrono::milliseconds(1);
+    server->delay = std::chrono::milliseconds(0);
     while (server->written < 100)
         ASSERT_NIL(forwarder.write(frame(0)));
     server->delay = std::chrono::milliseconds(60);
-    auto longest = std::chrono::steady_clock::duration::zero();
-    for (int i = 0; i < 5; i++) {
-        const auto start = std::chrono::steady_clock::now();
+    const size_t before = server->written;
+    for (int i = 0; i < 5; i++)
         ASSERT_NIL(forwarder.write(frame(0)));
-        longest = std::max(longest, std::chrono::steady_clock::now() - start);
-    }
-    // A stall bound learned from the first frame would hold each write for the whole
-    // 60 ms frame.
-    EXPECT_LT(longest, std::chrono::milliseconds(40));
+    // A stall bound learned from the first frame would hold each write until the Core
+    // took the slow frame ahead of it.
+    EXPECT_LE(server->written - before, 1);
     server->delay = std::chrono::milliseconds(0);
     ASSERT_NIL(forwarder.close());
 }
