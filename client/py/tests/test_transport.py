@@ -21,6 +21,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
+from urllib3 import HTTPConnectionPool
+from urllib3.connection import HTTPConnection
+from urllib3.exceptions import MaxRetryError, NewConnectionError
 from websockets.asyncio import server as async_server
 from websockets.sync.server import ServerConnection, serve
 
@@ -505,3 +508,31 @@ class TestReplayingUnaryClient:
             else:
                 client.send("/label/create", Empty(), Empty, params=params)
             assert len(base.requests) == sent
+
+    def test_no_resend_after_connect_retries(self) -> None:
+        """Should not send a request again after urllib3 spent its retries on opening
+        the connection."""
+        err = Unreachable(message="refused")
+        err.__cause__ = Unreachable(message="refused")
+        err.__cause__.__cause__ = MaxRetryError(
+            HTTPConnectionPool(_HOST),
+            "/",
+            NewConnectionError(HTTPConnection(_HOST), "refused"),
+        )
+        client, base, waits = self._open([err, None], allowed="/label/retrieve")
+        with pytest.raises(Unreachable):
+            client.send("/label/retrieve", Empty(), Empty)
+        assert len(base.requests) == 1
+        assert waits == []
+
+    def test_negative_max_retries(self) -> None:
+        """Should send a request once when max_retries is negative."""
+        base = MockUnaryClient(
+            responses=[Empty()], response_errors=[Unreachable(message="reset")]
+        )
+        client = transport._ReplayingUnaryClient(
+            base, lambda _t, _p: True, -1, lambda _: None
+        )
+        with pytest.raises(Unreachable):
+            client.send("/label/retrieve", Empty(), Empty)
+        assert len(base.requests) == 1

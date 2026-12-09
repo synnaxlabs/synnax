@@ -17,6 +17,7 @@ from typing import Any, override
 import truststore
 from pydantic import BaseModel, SerializeAsAny
 from urllib3 import Retry, Timeout
+from urllib3.exceptions import ConnectTimeoutError, MaxRetryError
 
 from alamos import Instrumentation
 from freighter import (
@@ -90,6 +91,17 @@ def _unreachable_middleware(url: URL) -> Middleware:
     return middleware
 
 
+def _connect_retried(e: BaseException) -> bool:
+    """Reports whether e comes from a connection that urllib3 failed to open after it
+    spent its own retries."""
+    cause = e.__cause__
+    while cause is not None:
+        if isinstance(cause, MaxRetryError):
+            return isinstance(cause.reason, ConnectTimeoutError)
+        cause = cause.__cause__
+    return False
+
+
 # How the unary client backs off between the retries of a replayable request.
 _REPLAY_BASE_INTERVAL = TimeSpan.MILLISECOND * 100
 _REPLAY_SCALE = 2
@@ -129,8 +141,12 @@ class _ReplayingUnaryClient(UnaryClient):
         while True:
             try:
                 return self._base.send(target, req, res_t, params=params)
-            except (Unreachable, FreighterTimeout, Interrupted):
-                if retries == self._max_retries or not self._replayable(target, params):
+            except (Unreachable, FreighterTimeout, Interrupted) as e:
+                if (
+                    retries >= self._max_retries
+                    or _connect_retried(e)
+                    or not self._replayable(target, params)
+                ):
                     raise
             retries += 1
             self._sleep(interval.seconds)
