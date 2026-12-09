@@ -1015,6 +1015,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v0.Slave]()).To(Equal("ethercat_slave"))
+			Expect(types.Name[*v0.Slave]()).To(Equal("ethercat_slave"))
 		})
 	})
 	Describe("StartupParameter", func() {

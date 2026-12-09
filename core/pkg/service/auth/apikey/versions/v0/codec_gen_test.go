@@ -54,6 +54,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v0.APIKey]()).To(Equal("APIKey"))
+			Expect(types.Name[*v0.APIKey]()).To(Equal("APIKey"))
 		})
 	})
 })

@@ -31,6 +31,7 @@ import (
 var _ = Describe("Channel", func() {
 	It("Should keep the stored name", func() {
 		Expect(types.Name[v0.Channel]()).To(Equal("Channel"))
+		Expect(types.Name[*v0.Channel]()).To(Equal("Channel"))
 	})
 
 	Describe("IsCalculated", func() {

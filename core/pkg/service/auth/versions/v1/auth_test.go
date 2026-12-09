@@ -19,5 +19,6 @@ import (
 var _ = Describe("SecureCredentials", func() {
 	It("Should keep the stored name", func() {
 		Expect(types.Name[v1.SecureCredentials]()).To(Equal("SecureCredentials"))
+		Expect(types.Name[*v1.SecureCredentials]()).To(Equal("SecureCredentials"))
 	})
 })

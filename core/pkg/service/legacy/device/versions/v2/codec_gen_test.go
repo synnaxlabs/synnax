@@ -65,6 +65,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v2.Device]()).To(Equal("Device"))
+			Expect(types.Name[*v2.Device]()).To(Equal("Device"))
 		})
 	})
 })

@@ -464,6 +464,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v3.AnalogReadConfig]()).To(Equal("ni_analog_read_config"))
+			Expect(types.Name[*v3.AnalogReadConfig]()).To(Equal("ni_analog_read_config"))
 		})
 	})
 	Describe("AnalogWriteConfig", func() {
@@ -511,6 +512,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v3.AnalogWriteConfig]()).To(Equal("ni_analog_write_config"))
+			Expect(types.Name[*v3.AnalogWriteConfig]()).To(Equal("ni_analog_write_config"))
 		})
 	})
 	Describe("BaseAIChannel", func() {
@@ -778,6 +780,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v3.CounterReadConfig]()).To(Equal("ni_counter_read_config"))
+			Expect(types.Name[*v3.CounterReadConfig]()).To(Equal("ni_counter_read_config"))
 		})
 	})
 	Describe("DIChannel", func() {
@@ -892,6 +895,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v3.DigitalReadConfig]()).To(Equal("ni_digital_read_config"))
+			Expect(types.Name[*v3.DigitalReadConfig]()).To(Equal("ni_digital_read_config"))
 		})
 	})
 	Describe("DigitalWriteConfig", func() {
@@ -943,6 +947,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v3.DigitalWriteConfig]()).To(Equal("ni_digital_write_config"))
+			Expect(types.Name[*v3.DigitalWriteConfig]()).To(Equal("ni_digital_write_config"))
 		})
 	})
 	Describe("ScanConfig", func() {
@@ -969,6 +974,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v3.ScanConfig]()).To(Equal("ni_scanner_config"))
+			Expect(types.Name[*v3.ScanConfig]()).To(Equal("ni_scanner_config"))
 		})
 	})
 })

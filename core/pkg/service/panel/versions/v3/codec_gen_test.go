@@ -75,6 +75,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v3.Panel]()).To(Equal("Panel"))
+			Expect(types.Name[*v3.Panel]()).To(Equal("Panel"))
 		})
 	})
 })

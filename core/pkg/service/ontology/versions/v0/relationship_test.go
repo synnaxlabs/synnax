@@ -26,6 +26,7 @@ import (
 var _ = Describe("Relationship", func() {
 	It("Should keep the stored name", func() {
 		Expect(types.Name[v0.Relationship]()).To(Equal("Relationship"))
+		Expect(types.Name[*v0.Relationship]()).To(Equal("Relationship"))
 	})
 
 	Describe("GorpKey", func() {

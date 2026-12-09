@@ -97,6 +97,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v1.TaskConfig]()).To(Equal("pagerduty_alert_config"))
+			Expect(types.Name[*v1.TaskConfig]()).To(Equal("pagerduty_alert_config"))
 		})
 	})
 })
