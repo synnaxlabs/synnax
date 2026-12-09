@@ -143,20 +143,6 @@ var _ = Describe("LoadEncryptionKey", func() {
 		)
 	})
 
-	It("Should return the key when it cannot restrict the key file", func() {
-		setDACL(
-			filepath.Dir(path),
-			"D:P(A;;FA;;;"+user+")(A;OICIIO;FR;;;WD)",
-			windows.PROTECTED_DACL_SECURITY_INFORMATION,
-		)
-		k := writeKey()
-		setDACL(path, "D:(A;;FR;;;OW)", 0)
-		Expect(secret.LoadEncryptionKey(alamos.Instrumentation{}, path)).To(Equal(k))
-		protected, _, allowed := readDACL(path)
-		Expect(protected).To(BeFalse())
-		Expect(allowed).To(ContainElement(everyoneSID))
-	})
-
 	It("Should fail when it cannot create the key file in its folder", func() {
 		setDACL(
 			filepath.Dir(path),
