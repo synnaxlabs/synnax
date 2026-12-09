@@ -373,8 +373,6 @@ var _ = Describe("Writer open", func() {
 		})
 
 		It("Should let an index writer write after it", func(ctx SpecContext) {
-			// Only the hold of the delete may keep the writer waiting, not the gate.
-			gate.armed.Store(false)
 			opened := make(chan *cesium.Writer, 1)
 			go func() {
 				defer GinkgoRecover()
