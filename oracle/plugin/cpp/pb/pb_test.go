@@ -936,7 +936,7 @@ var _ = Describe("C++ PB Plugin", func() {
 						"for (const auto& [k, v] : *this->read) "+
 							"(*pb.mutable_read())[k] = v;",
 						"if (!pb.read().empty()) {",
-						"cpp.read.emplace();",
+						"cpp.read = std::decay_t<decltype(*cpp.read)>{};",
 						"for (const auto& [k, v] : pb.read()) (*cpp.read)[k] = v;",
 						"if (this->pairs.has_value()) {",
 						"for (const auto& [k, v] : *this->pairs) {",
@@ -946,6 +946,26 @@ var _ = Describe("C++ PB Plugin", func() {
 						"(*cpp.aliased)[k] = v;",
 					).
 					ToNotContain("cpp.read[k]", " : this->read)")
+			})
+
+			It("Should assign a recursive optional map field", func() {
+				source := `
+					@cpp output "client/cpp/types"
+					@pb output "core/pkg/service/types/pb"
+
+					Node struct {
+						children map<string, Node>?
+					}
+				`
+				resp := MustGenerate(source, "types", loader, pbPlugin)
+				ExpectContent(resp, "proto.gen.h").
+					ToContain(
+						"if (!pb.children().empty()) {",
+						"cpp.children = std::decay_t<decltype(*cpp.children)>{};",
+						"(*cpp.children)[k] = cpp_v;",
+						"#include <type_traits>",
+					).
+					ToNotContain("emplace()")
 			})
 
 			It("Should iterate and insert for map fields", func() {

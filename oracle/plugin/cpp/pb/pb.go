@@ -1752,6 +1752,7 @@ func (p *Plugin) generateMapConversion(
 	if !field.Optional {
 		return forward, backward
 	}
+	data.AddSystem("type_traits")
 	accessorName := keywords.Escape(fieldName)
 	if !strings.HasSuffix(forward, "}") {
 		forward += ";"
@@ -1760,9 +1761,9 @@ func (p *Plugin) generateMapConversion(
         %s
     }`, fieldName, forward)
 	backward = fmt.Sprintf(`if (!pb.%s().empty()) {
-        cpp.%s.emplace();
+        cpp.%s = std::decay_t<decltype(*cpp.%s)>{};
         %s
-    }`, accessorName, fieldName, backward)
+    }`, accessorName, fieldName, fieldName, backward)
 	return forward, backward
 }
 
