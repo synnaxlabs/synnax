@@ -261,6 +261,7 @@ StatusDetails::to_proto() const {
     ::service::serial_port::pb::StatusDetails pb;
     pb.set_rack(this->rack);
     pb.set_port(this->port.to_string());
+    pb.set_connected(this->connected);
     return {pb, x::errors::NIL};
 }
 
@@ -273,6 +274,7 @@ StatusDetails::from_proto(const ::service::serial_port::pb::StatusDetails &pb) {
         if (err) return {{}, err};
         cpp.port = v;
     }
+    cpp.connected = pb.connected();
     return {cpp, x::errors::NIL};
 }
 
