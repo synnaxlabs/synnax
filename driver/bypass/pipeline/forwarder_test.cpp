@@ -887,57 +887,15 @@ TEST(ForwarderTest, ReportsDropsDuringALongBackoff) {
     );
 }
 
-/// @brief it should hold frames for up to its forward interval, and send them at once
-/// when an authority change comes.
-TEST(ForwarderTest, HoldsFramesForTheForwardInterval) {
+/// @brief it should send a lone frame at once, without waiting for others to go with
+/// it.
+TEST(ForwarderTest, SendsALoneFrameAtOnce) {
     const auto server = factory();
-    Forwarder forwarder(
-        server,
-        {.channels = {1}},
-        {.forward_interval = x::telem::HOUR}
-    );
+    Forwarder forwarder(server, {.channels = {1}});
     ASSERT_NIL(forwarder.opened());
     ASSERT_NIL(forwarder.write(frame(0)));
-    ASSERT_NIL(forwarder.write(frame(1)));
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    ASSERT_EQ(server->writes->size(), 0);
-    ASSERT_NIL(forwarder.set_authority({.keys = {1}, .authorities = {200}}));
-    ASSERT_EVENTUALLY_EQ(server->writes->size(), 2);
-    ASSERT_EQ(server->authority_changes->size(), 1);
+    ASSERT_EVENTUALLY_EQ(server->writes->size(), 1);
     ASSERT_NIL(forwarder.close());
-}
-
-/// @brief it should send its queue before the forward interval passes once the queue
-/// holds forward_size bytes.
-TEST(ForwarderTest, SendsAtTheForwardSize) {
-    const auto server = factory();
-    Forwarder forwarder(
-        server,
-        {.channels = {1}},
-        {.forward_interval = x::telem::HOUR, .forward_size = 3 * FRAME_SIZE}
-    );
-    ASSERT_NIL(forwarder.opened());
-    ASSERT_NIL(forwarder.write(frame(0)));
-    ASSERT_NIL(forwarder.write(frame(1)));
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    ASSERT_EQ(server->writes->size(), 0);
-    ASSERT_NIL(forwarder.write(frame(2)));
-    ASSERT_EVENTUALLY_EQ(server->writes->size(), 3);
-    ASSERT_NIL(forwarder.close());
-}
-
-/// @brief it should send the frames it holds for the forward interval when it closes.
-TEST(ForwarderTest, SendsHeldFramesOnClose) {
-    const auto server = factory();
-    Forwarder forwarder(
-        server,
-        {.channels = {1}},
-        {.forward_interval = x::telem::HOUR}
-    );
-    ASSERT_NIL(forwarder.write(frame(0)));
-    ASSERT_NIL(forwarder.close());
-    ASSERT_EQ(server->writes->size(), 1);
-    ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
 /// @brief it should stop at once when it closes during a backoff, and drop its queue
