@@ -26,7 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -47,7 +47,7 @@ func (r labelsResponse) Returned() []resource.ID {
 var _ = Describe("BindCreate", func() {
 	It("Should replay a create that carries the same key", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
-		svc := svctestutil.StartLayer(ctx, node)
+		svc := svclayer.Start(ctx, node)
 		create := BindCreate(
 			NewBinder(node.DB, svc),
 			func(
