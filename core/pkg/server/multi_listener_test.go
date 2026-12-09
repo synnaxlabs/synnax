@@ -197,8 +197,55 @@ var _ = Describe("MultiListener", func() {
 			Entry("every interface by default", false),
 			Entry("only the loopback interface when Loopback is set", true),
 		)
+		serveLoopback := func(addr address.Address) *server.Server {
+			GinkgoHelper()
+			return MustOpen(server.Serve(server.Config{
+				Debug:    new(false),
+				Security: server.SecurityConfig{Insecure: new(true)},
+				Listeners: []server.Listener{
+					{Address: addr, Loopback: true},
+				},
+				Branches: []server.Branch{&server.SecureHTTPBranch{
+					MaxIdleWorkerDuration: 100 * time.Millisecond,
+				}},
+			}))
+		}
+		It("Should bind the IPv6 loopback interface for the host localhost", func() {
+			skipWithoutIPv6()
+			addr := serveLoopback("localhost:0").Addresses()[0]
+			Expect(reachable("127.0.0.1", addr)).To(BeTrue())
+			Expect(reachable("::1", addr)).To(BeTrue())
+		})
+		It(
+			"Should bind only the IPv4 loopback interface for the host 127.0.0.1",
+			func() {
+				skipWithoutIPv6()
+				addr := serveLoopback("127.0.0.1:0").Addresses()[0]
+				Expect(addr.Host()).To(Equal("127.0.0.1"))
+				Expect(reachable("127.0.0.1", addr)).To(BeTrue())
+				Expect(reachable("::1", addr)).To(BeFalse())
+			},
+		)
+		It("Should serve IPv4 when the IPv6 loopback bind fails", func() {
+			skipWithoutIPv6()
+			occupier := MustSucceed(net.Listen("tcp", "[::1]:0"))
+			DeferCleanup(occupier.Close)
+			port := address.Address(occupier.Addr().String()).Port()
+			s := serveLoopback(address.Newf("localhost:%d", port))
+			Expect(reachable("127.0.0.1", s.Addresses()[0])).To(BeTrue())
+		})
 	})
 })
+
+// skipWithoutIPv6 skips the spec when this machine cannot bind the IPv6 loopback
+// interface.
+func skipWithoutIPv6() {
+	l, err := net.Listen("tcp", "[::1]:0")
+	if err != nil {
+		Skip("no IPv6 loopback interface")
+	}
+	Expect(l.Close()).To(Succeed())
+}
 
 // externalIPv4 returns an IPv4 address of a non-loopback interface on this machine, or
 // an empty string when it has none.
