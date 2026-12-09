@@ -137,7 +137,9 @@ jobs:
           - os: ${{ !inputs.ubuntu_arm && 'ubuntu-24.04-arm' }}
           - os: ${{ !inputs.windows && 'windows-latest' }}
           - os: ${{ !inputs.windows_arm && 'windows-11-arm' }}
-    runs-on: ${{ matrix.os }}
+    runs-on:
+      ${{ github.event_name == 'merge_group' && matrix.os == 'ubuntu-latest' &&
+      'ubuntu-build-bot' || matrix.os }}
     defaults:
       run:
         working-directory: ${{ inputs.directory }}

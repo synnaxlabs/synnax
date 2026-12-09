@@ -629,7 +629,8 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.dead_code_go == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'dead-code-go')
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest' }}
     env:
       # The proxy drops streams at times, so a failed fetch falls back to the source.
       GOPROXY: https://proxy.golang.org|direct
@@ -667,7 +668,8 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.dead_code_py == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'dead-code-py')
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -712,7 +714,9 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
         exclude:
           - os: ${{ !inputs.full && 'windows-latest' }}
-    runs-on: ${{ matrix.os }}
+    runs-on:
+      ${{ github.event_name == 'merge_group' && matrix.os == 'ubuntu-latest' &&
+      'ubuntu-build-bot' || matrix.os }}
     timeout-minutes: 30
     steps:
       - name: Checkout repository
@@ -819,7 +823,8 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.console_deps == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'desktop-shell-audit')
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -960,7 +965,8 @@ jobs:
     if:
       ${{ !inputs.full && (needs.changes.outputs.exports_go == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'exports-go')) }}
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest' }}
     env:
       # The proxy drops streams at times, so a failed fetch falls back to the source.
       GOPROXY: https://proxy.golang.org|direct
@@ -1053,7 +1059,8 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.exports_py == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'exports-py')
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -1075,7 +1082,8 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.suppressions_py == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'suppressions-py')
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -1304,7 +1312,8 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.knip == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'knip')
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -1560,7 +1569,8 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.stylelint == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'stylelint')
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -1752,12 +1762,12 @@ jobs:
   fail-fast:
     name: Fail fast
     if: github.event_name == 'merge_group'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     permissions:
       actions: write
       checks: read
-    # It lasts as long as the run, which can wait for the groups ahead. A GitHub-hosted
-    # job runs at most 360.
+    # It lasts as long as the run, which can wait for the groups ahead. It only polls, so
+    # it runs on a control runner.
     timeout-minutes: 360
     steps:
       # GraphQL filters the jobs by conclusion, and its budget is apart from the REST

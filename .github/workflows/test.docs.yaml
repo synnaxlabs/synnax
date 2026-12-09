@@ -39,7 +39,8 @@ permissions:
 jobs:
   site:
     name: Check site
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest' }}
     env:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
       TURBO_TEAM: ${{ vars.TURBO_TEAM }}

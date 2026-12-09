@@ -25,7 +25,8 @@ permissions:
 jobs:
   test:
     name: Check copyright headers
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

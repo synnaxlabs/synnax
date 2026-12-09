@@ -124,7 +124,8 @@ jobs:
       Lint (${{ matrix.goos }}${{ inputs.shards > 1 && format(', {0}/{1}', matrix.shard,
       inputs.shards) || '' }})
     if: github.event_name != 'merge_group' || inputs.lint_inputs_moved
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -352,7 +353,8 @@ jobs:
   fix:
     name: Go fix (${{ matrix.goos }})
     if: github.event_name != 'merge_group' || inputs.lint_inputs_moved
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -473,7 +475,9 @@ jobs:
           - os: ubuntu-latest
             shard: 1
             codegen: true
-    runs-on: ${{ matrix.os }}
+    runs-on:
+      ${{ github.event_name == 'merge_group' && matrix.os == 'ubuntu-latest' &&
+      'ubuntu-build-bot' || matrix.os }}
     # Tests read no DWARF, and race reports get function names and lines without it.
     # Dropping it cuts compile time and halves link time. The Core's own packages build
     # without inlining, which cuts the compile of its suites by about a fifth. The
@@ -793,7 +797,8 @@ jobs:
     name: Specs
     needs: test
     if: *filtered
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - name: Download the spec counts
