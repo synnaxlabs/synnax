@@ -62,7 +62,9 @@ fi
 (cd "$tmp" && echo "$sum" | sha256sum -c -)
 mkdir -p "$dir"
 if [ "$ext" = zip ]; then
-    unzip -q -o "$tmp/$file" -d "$dir"
+    # Some runner images have no unzip in Git Bash, and its GNU tar cannot read a zip.
+    # The tar.exe of Windows is bsdtar, which can.
+    "$(cygpath -S)/tar.exe" -xf "$(cygpath -w "$tmp/$file")" -C "$(cygpath -w "$dir")"
 else
     tar -xzf "$tmp/$file" -C "$dir" --strip-components 1
 fi
