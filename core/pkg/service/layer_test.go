@@ -2078,7 +2078,7 @@ var _ = Describe("LayerConfig", func() {
 var _ = Describe("Idempotency TTL", func() {
 	It("Should pass the TTL to the sweeper", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
-		Expect(svctestutil.OpenLayer(ctx, node, service.LayerConfig{
+		Expect(svclayer.Open(ctx, node, service.LayerConfig{
 			IdempotencyTTL: -time.Hour,
 		})).Error().To(MatchError(ContainSubstring("ttl")))
 	})
