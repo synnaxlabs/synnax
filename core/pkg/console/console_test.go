@@ -232,6 +232,14 @@ var _ = Describe("Console", func() {
 				return res
 			}
 
+			It("Should send the same gzipped body to a second request", func() {
+				first := get("/assets/vendor-abc123.js", "gzip")
+				second := get("/assets/vendor-abc123.js", "gzip")
+				Expect(second.Header.Get("Content-Encoding")).To(Equal("gzip"))
+				Expect(MustSucceed(io.ReadAll(second.Body))).
+					To(Equal(MustSucceed(io.ReadAll(first.Body))))
+			})
+
 			It("Should gzip a large script for a client that accepts gzip", func() {
 				res := get("/assets/vendor-abc123.js", "gzip, deflate, br")
 				Expect(res.Header.Get("Content-Encoding")).To(Equal("gzip"))
@@ -304,6 +312,12 @@ var _ = Describe("Console", func() {
 			})
 		})
 
+		Describe("Use", func() {
+			It("Should not panic", func() {
+				Expect(func() { cons.Use() }).ToNot(Panic())
+			})
+		})
+
 		Describe("Report", func() {
 			It("Should report as enabled", func() {
 				Expect(cons.Report()["console"]).To(Equal("enabled"))
@@ -345,6 +359,12 @@ var _ = Describe("Console", func() {
 				)
 				res := serve(app, req)
 				Expect(res.StatusCode).To(Equal(http.StatusNotFound))
+			})
+		})
+
+		Describe("Use", func() {
+			It("Should not panic", func() {
+				Expect(func() { cons.Use() }).ToNot(Panic())
 			})
 		})
 

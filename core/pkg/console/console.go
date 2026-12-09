@@ -106,8 +106,7 @@ func New(cfgs ...Config) (*Console, error) {
 
 // Cache policies for the two kinds of file the Console build emits. A hashed asset name
 // changes with its content, so a browser may keep it forever. Every other name survives
-// a release, and embedded files all carry a zero modification time, so a revalidation
-// of a stored copy answers 304 even after an upgrade.
+// a release, so a browser must not store it.
 const (
 	immutableCacheControl = "public, max-age=31536000, immutable"
 	noStoreCacheControl   = "no-store"
