@@ -12,7 +12,6 @@ import type { Draft } from "immer";
 import { z } from "zod";
 
 import { actions } from "@/actions";
-import { rack } from "@/rack";
 import {
   type Action,
   createReduceAll,
@@ -20,6 +19,7 @@ import {
   type Handlers,
 } from "@/can/bus/actions.gen";
 import { type Bus, busZ } from "@/can/bus/types.gen";
+import { rack } from "@/rack";
 
 const documentZ = z.object({
   rack: rack.keyZ,

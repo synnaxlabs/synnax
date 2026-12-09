@@ -48,8 +48,7 @@ TEST(Bus, RejectsUnknownBackendProto) {
 
 /// @brief it should reject a protobuf bus with an unspecified backend.
 TEST(Bus, RejectsUnspecifiedBackendProto) {
-    auto [pb, err] = new_bus().to_proto();
-    ASSERT_NIL(err);
+    auto pb = ASSERT_NIL_P(new_bus().to_proto());
     pb.set_backend(::service::can_bus::pb::BACKEND_UNSPECIFIED);
     ASSERT_EQ(Bus::from_proto(pb).second.type(), "unrecognized Backend protobuf value");
 }

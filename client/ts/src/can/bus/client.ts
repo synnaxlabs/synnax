@@ -15,11 +15,11 @@ import {
   scopedActionZ,
 } from "@/can/bus/actions.gen";
 import {
+  type Bus,
+  busZ,
   type Key,
   keyZ,
   type New,
-  type Bus,
-  busZ,
   resourceID,
   retrieveRequestZ,
   retrieveResponseZ,
