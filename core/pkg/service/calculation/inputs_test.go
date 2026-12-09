@@ -178,15 +178,6 @@ var _ = Describe("Service", func() {
 					To(ConsistOf(kept.Key()))
 			},
 		)
-		It("Should read the reads of a compiled calculation without analysis", func(
-			ctx SpecContext,
-		) {
-			base := create(ctx, "")
-			calc := unsaved("return a_channel_that_does_not_exist")
-			calc.Compiled = true
-			calc.Reads = channel.Keys{base.Key()}
-			Expect(inputs(ctx, nil, calc)).To(ConsistOf(base.Key()))
-		})
 		It("Should return the inputs of a calculation that is not stored", func(
 			ctx SpecContext,
 		) {

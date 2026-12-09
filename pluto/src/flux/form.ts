@@ -57,6 +57,17 @@ export interface FormUpdateParams<Schema extends z.ZodType<query.Data>>
    * then those of each save and each listener reset. Undefined until it reads or saves.
    */
   stored: z.infer<Schema> | undefined;
+  /**
+   * The stored values that the edits started from: the same as stored, except at a
+   * path edited before the Core last changed it, where it holds the stored value from
+   * when that edit started. Undefined until the form reads or saves.
+   */
+  base: z.infer<Schema> | undefined;
+  /**
+   * Drops the edit at the path and shows value, which the Core stores there. The save
+   * then sends nothing for the path, and value is its base.
+   */
+  discard: <V>(path: deep.Target<V>, value: V) => void;
 }
 
 /** Client and query handles for a form operation. */
@@ -244,6 +255,8 @@ interface PersistParams<
     > {
   params: FormBeforeSaveParams<Query, Schema>;
   stored: RefObject<z.infer<Schema> | undefined>;
+  base: RefObject<z.infer<Schema> | undefined>;
+  discard: <V>(path: deep.Target<V>, value: V) => void;
   setResult: Dispatch<SetStateAction<Result<undefined>>>;
   addStatus: Status.Adder;
   signal?: AbortSignal;
@@ -293,6 +306,8 @@ const persist = async <
   schema,
   params,
   stored,
+  base,
+  discard,
   update,
   statusName,
   isNew,
@@ -332,7 +347,7 @@ const persist = async <
       });
     written = params.value();
     const read = stored.current;
-    await update({ ...params, setStatus, stored: read });
+    await update({ ...params, setStatus, stored: read, base: base.current, discard });
     setResult(successResult(`updated ${name}`, undefined));
     if (afterSave != null) afterSave(params);
     return { written, read };
@@ -489,6 +504,7 @@ export const createForm = <
     const sending = useRef(new Set<string>());
     // The client cache can lag a save: it changes only on the Core's signal.
     const stored = useRef(retrieved);
+    const base = useRef(retrieved);
     const values = retrieved ?? initialValues ?? baseInitialValues;
     const form = Form.use<Schema>({
       schema,
@@ -523,7 +539,10 @@ export const createForm = <
       }
     };
     const listenerReset = (next?: z.infer<Schema>) => {
-      if (next != null) stored.current = next;
+      if (next != null) {
+        base.current = keepPending(base.current, "", next, pendingPaths());
+        stored.current = next;
+      }
       resetKeeping(pendingPaths)(next);
     };
 
@@ -540,6 +559,7 @@ export const createForm = <
       unsaved.current = new Set();
       sending.current = new Set();
       stored.current = retrievedRef.current;
+      base.current = retrievedRef.current;
       form.reset(valuesRef.current);
     }, [memoQuery, form]);
 
@@ -556,6 +576,20 @@ export const createForm = <
       const sent = unsaved.current;
       sending.current = sent;
       unsaved.current = new Set();
+      const discard = <V>(path: deep.Target<V>, value: V) => {
+        if (readQuery.current !== issuedFor) return;
+        form.set(path, value, DEFAULT_SET_OPTIONS);
+        const key = String(path);
+        for (const ref of [stored, base]) {
+          if (ref.current == null) continue;
+          const next = deep.copy(ref.current);
+          deep.set(next, key, value);
+          ref.current = next;
+        }
+        // A failed save adds back each path left in sent.
+        for (const paths of [unsaved.current, sent])
+          for (const p of [...paths]) if (deep.pathsMatch(p, key)) paths.delete(p);
+      };
       const persisted = await persist({
         name,
         schema,
@@ -567,6 +601,8 @@ export const createForm = <
           reset: resetKeeping(() => unsaved.current),
         },
         stored,
+        base,
+        discard,
         update,
         statusName,
         isNew,
@@ -583,10 +619,15 @@ export const createForm = <
       // The form re-pointed at another record while this save ran.
       if (readQuery.current !== issuedFor) return saved;
       if (!saved) sent.forEach((path) => unsaved.current.add(path));
-      else if (stored.current === persisted.read) stored.current = persisted.written;
-      // A listener reset landed during the save. It can be older than the write, so
-      // keep the written values at the paths this save sent.
-      else stored.current = keepPending(persisted.written, "", stored.current, sent);
+      else {
+        if (stored.current === persisted.read) stored.current = persisted.written;
+        // A listener reset landed during the save. It can be older than the write, so
+        // keep the written values at the paths this save sent.
+        else stored.current = keepPending(persisted.written, "", stored.current, sent);
+        // An edit of a sent path during the save started from the written value.
+        const later = [...unsaved.current].filter((path) => !covers(sent, path));
+        base.current = keepPending(base.current, "", stored.current, new Set(later));
+      }
       sending.current = new Set();
       return saved;
     };

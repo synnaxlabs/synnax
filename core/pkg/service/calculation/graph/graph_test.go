@@ -143,9 +143,15 @@ func expressionOf(ctx context.Context, key channel.Key) string {
 // setExpression applies a set of the expression of the calculated channel with key.
 func setExpression(ctx context.Context, key channel.Key, expr string) {
 	GinkgoHelper()
-	Expect(creator.Apply(ctx, key, calculation.NewSetAction(
-		calculation.SetPayload{Path: []string{"expression"}, Value: expr},
-	))).To(Succeed())
+	Expect(
+		creator.Apply(
+			ctx,
+			key,
+			calculation.NewSetExpressionAction(
+				calculation.SetExpressionPayload{Expression: expr},
+			),
+		),
+	).To(Succeed())
 }
 
 func retrieveChannelDataType(ctx context.Context, key channel.Key) telem.DataType {

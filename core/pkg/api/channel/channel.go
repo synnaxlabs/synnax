@@ -1052,66 +1052,20 @@ func EnforceData(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[channel.Key, channel.Action]
 
-// DispatchResponse carries the actions that the Core added to a dispatch, such as a set
-// of the data type that an expression edit infers.
+// DispatchResponse carries the actions that the Core added to a dispatch.
 type DispatchResponse = actions.DispatchResponse[channel.Action]
-
-// editedInputs returns the inputs of the calculation that writes the channel with key,
-// which an edit compiled in tx, so its stored reads are current.
-func (s *Service) editedInputs(
-	ctx context.Context,
-	tx gorp.Tx,
-	key channel.Key,
-) (channel.Keys, error) {
-	calcs, err := s.calculations.Outputs(ctx, tx, key)
-	if err != nil {
-		return nil, err
-	}
-	c := calcs[key]
-	return s.calculations.Inputs(ctx, tx, nil, []calculation.Unsaved{{
-		Output:     channel.Channel{Leaseholder: key.Lease(), LocalKey: key.LocalKey()},
-		Expression: c.Expression,
-		Operations: c.Operations,
-		Compiled:   true,
-		Reads:      c.Reads,
-	}})
-}
 
 // Dispatch applies the action sequence to the target channel atomically, and heals the
 // tombstone at each new path that it gives with the defaults. Subscribers to the
-// channel action channel receive the sequence after the transaction commits. An error
-// names a channel that allowed refuses only when the request names that channel.
+// channel action channel receive the sequence after the transaction commits. It edits
+// no calculation: the calculation API edits the expression and the operations.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
-	allowed bind.Retrievable,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
-	computed, err := s.applyChannel(
-		ctx,
-		tx,
-		allowed,
-		req.DispatchKey,
-		req.Key,
-		req.Actions,
-	)
+	computed, err := s.tree.Dispatch(ctx, tx, req.DispatchKey, req.Key, req.Actions...)
 	if err != nil {
-		return DispatchResponse{}, err
-	}
-	if !slices.ContainsFunc(req.Actions, editsCalculation) {
-		return DispatchResponse{Actions: computed}, nil
-	}
-	inputs, err := s.editedInputs(ctx, tx, req.Key)
-	if err != nil {
-		return DispatchResponse{}, err
-	}
-	if err = EnforceData(
-		ctx,
-		tx,
-		s.access,
-		auth.GetSubject(ctx),
-		inputs,
-	); err != nil {
 		return DispatchResponse{}, err
 	}
 	return DispatchResponse{Actions: computed}, nil

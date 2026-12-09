@@ -1834,4 +1834,152 @@ describe("useForm", () => {
       expect(result.current.form.value()).toEqual(remote);
     });
   });
+
+  describe("the base of each edit", () => {
+    type Values = z.infer<typeof formSchema>;
+    const INITIAL: Values = { key: "1", name: "Initial Name", age: 25 };
+
+    interface Save {
+      stored: Values | undefined;
+      base: Values | undefined;
+    }
+
+    // Records what each save reads, runs onSave, then writes back the values it sent.
+    const renderBaseForm = async (
+      onSave: (params: Flux.FormUpdateParams<typeof formSchema>) => Promise<void>,
+    ) => {
+      const saves: Save[] = [];
+      let listenerReset!: (values: Values) => void;
+      const useForm = Flux.createForm<Params, typeof formSchema>({
+        initialValues: { key: "", name: "", age: 0 },
+        schema: formSchema,
+        name: "test",
+        retrieve: async ({ query: { key } }) =>
+          key === "1"
+            ? INITIAL
+            : { key: key as string, name: `Record ${key}`, age: 25 },
+        update: async (params) => {
+          const sent = params.value();
+          saves.push({ stored: params.stored, base: params.base });
+          await onSave(params);
+          params.reset(sent);
+        },
+        mountListeners: ({ reset }) => {
+          listenerReset = reset;
+          return () => {};
+        },
+      });
+      const { result, rerender } = await renderHookSuspended(
+        ({ key }: { key: string }) => useForm({ query: { key } }),
+        { wrapper: Wrapper, initialProps: { key: "1" } },
+      );
+      return {
+        result,
+        rerender,
+        saves,
+        listenerReset: (values: Values) => listenerReset(values),
+      };
+    };
+
+    it("should keep the base of a pending edit when a listener changes the record", async () => {
+      const { result, saves, listenerReset } = await renderBaseForm(async () => {});
+      act(() => result.current.form.set(path.name, "Edited Name"));
+      const remote = { key: "1", name: "Remote Name", age: 30 };
+      act(() => listenerReset(remote));
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      expect(saves[0]).toEqual({
+        stored: remote,
+        base: { ...remote, name: "Initial Name" },
+      });
+    });
+
+    it("should take the saved value as the base of the next edit", async () => {
+      const { result, saves } = await renderBaseForm(async () => {});
+      act(() => result.current.form.set(path.name, "First Edit"));
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      act(() => result.current.form.set(path.name, "Second Edit"));
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      expect(saves[1].base).toEqual({ ...INITIAL, name: "First Edit" });
+    });
+
+    it("should take the written value as the base of a path edited during its save", async () => {
+      const entered = Promise.withResolvers<void>();
+      const held = Promise.withResolvers<void>();
+      let calls = 0;
+      const { result, saves, listenerReset } = await renderBaseForm(async () => {
+        calls++;
+        if (calls > 1) return;
+        entered.resolve();
+        await held.promise;
+      });
+      act(() => result.current.form.set(path.name, "First Edit"));
+      let saving!: Promise<boolean>;
+      act(() => {
+        saving = result.current.saveAsync();
+      });
+      await act(async () => await entered.promise);
+      act(() => {
+        result.current.form.set(path.name, "Second Edit");
+        result.current.form.set(path.age, 40);
+      });
+      act(() => listenerReset({ ...INITIAL, age: 30 }));
+      held.resolve();
+      await act(async () => expect(await saving).toBe(true));
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      // The age edit started before the listener changed it, so it keeps its base.
+      expect(saves[1].base).toEqual({ ...INITIAL, name: "First Edit" });
+    });
+
+    it("should show the value and set it as the base on a discard", async () => {
+      let calls = 0;
+      const { result, saves } = await renderBaseForm(async ({ discard }) => {
+        calls++;
+        if (calls > 1) return;
+        discard(path.name, "Core Name");
+        throw new Error("refused");
+      });
+      act(() => result.current.form.set(path.name, "Edited Name"));
+      await act(async () => expect(await result.current.saveAsync()).toBe(false));
+      expect(result.current.form.value().name).toEqual("Core Name");
+      act(() => result.current.form.set(path.age, 40));
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      const core = { ...INITIAL, name: "Core Name" };
+      expect(saves[1]).toEqual({ stored: core, base: core });
+    });
+
+    it("should not keep a discarded edit when the save fails", async () => {
+      const { result, listenerReset } = await renderBaseForm(async ({ discard }) => {
+        discard(path.name, "Core Name");
+        throw new Error("refused");
+      });
+      act(() => result.current.form.set(path.name, "Edited Name"));
+      await act(async () => expect(await result.current.saveAsync()).toBe(false));
+      const remote = { ...INITIAL, name: "Remote Name" };
+      act(() => listenerReset(remote));
+      expect(result.current.form.value()).toEqual(remote);
+    });
+
+    it("should not discard into a record the form re-pointed to", async () => {
+      const entered = Promise.withResolvers<void>();
+      const held = Promise.withResolvers<void>();
+      const { result, rerender } = await renderBaseForm(async ({ discard }) => {
+        entered.resolve();
+        await held.promise;
+        discard(path.name, "Core Name");
+        throw new Error("refused");
+      });
+      act(() => result.current.form.set(path.name, "Edited Name"));
+      let saving!: Promise<boolean>;
+      act(() => {
+        saving = result.current.saveAsync();
+      });
+      await act(async () => await entered.promise);
+      await act(async () => {
+        rerender({ key: "2" });
+      });
+      held.resolve();
+      await act(async () => expect(await saving).toBe(false));
+      expect(result.current.form.value().name).toEqual("Record 2");
+    });
+  });
 });

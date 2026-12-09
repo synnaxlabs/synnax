@@ -5236,10 +5236,7 @@ var _ = Describe("Task", func() {
 					_, err := calcSvc.NewWriter(tx).Apply(
 						ctx,
 						record.Key,
-						calculation.NewSetAction(calculation.SetPayload{
-							Path:  []string{"expression"},
-							Value: "return " + input.Name,
-						}),
+						calculation.NewSetExpressionAction(calculation.SetExpressionPayload{Expression: "return " + input.Name}),
 					)
 					return err
 				})).To(Succeed())

@@ -189,23 +189,6 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 				Rename(ctx, witness.Key(), UniqueChannelName(), false)
 		})).To(Succeed())
 	}
-	set := func(path string, value any) channel.Action {
-		return channel.NewSetAction(
-			channel.SetPayload{Path: []string{path}, Value: value},
-		)
-	}
-	// dispatchOld applies acts to the channel with key through the old channel API, as
-	// root.
-	dispatchOld := func(ctx SpecContext, key channel.Key, acts ...channel.Action) {
-		GinkgoHelper()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := oldAPI.Dispatch(rootCtx(ctx), tx, nil, apichannel.DispatchRequest{
-				Key:     key,
-				Actions: acts,
-			})
-			return err
-		})).To(Succeed())
-	}
 	// dispatch applies acts through the calculation API, as root, to the calculation
 	// that writes output.
 	dispatch := func(ctx SpecContext, output channel.Key, acts ...calculation.Action) {
@@ -244,7 +227,7 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 	calcType := resource.ID{Type: resource.TypeCalculation}
 
 	It(
-		"Should send the expression with the operations to a subject that an old API "+
+		"Should send the expression with the operations to a subject that an "+
 			"operations edit lets read the calculation",
 		func(ctx SpecContext) {
 			in := virtual(ctx, telem.Float32T)
@@ -270,7 +253,10 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 			Expect(before.Expression).To(BeEmpty())
 			rename(ctx, witness)
 			until(witness.Key())
-			dispatchOld(ctx, output.Key(), set("operations", []channel.Operation{}))
+			dispatch(ctx, output.Key(), calculation.NewSetAction(calculation.SetPayload{
+				Path:  []string{"operations"},
+				Value: []calculation.Operation{},
+			}))
 			Expect(retrieveAs(ctx, reader, output.Key()).Expression).
 				To(Equal(double(in)))
 			rename(ctx, witness)
@@ -282,7 +268,7 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 	)
 
 	It(
-		"Should send the operations with the expression to a subject that an old API "+
+		"Should send the operations with the expression to a subject that an "+
 			"expression edit lets read the calculation",
 		func(ctx SpecContext) {
 			in, secret, witness := virtual(ctx, telem.Float32T),
@@ -306,7 +292,9 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 			Expect(retrieveAs(ctx, reader, output.Key()).Operations).To(BeEmpty())
 			rename(ctx, witness)
 			until(witness.Key())
-			dispatchOld(ctx, output.Key(), set("expression", double(in)))
+			dispatch(ctx, output.Key(), calculation.NewSetExpressionAction(
+				calculation.SetExpressionPayload{Expression: double(in)},
+			))
 			Expect(retrieveAs(ctx, reader, output.Key()).Operations).To(HaveLen(1))
 			rename(ctx, witness)
 			announced := onKey(until(witness.Key()), output.Key())
@@ -338,10 +326,13 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 			}
 			rename(ctx, witness)
 			until(witness.Key())
-			dispatch(ctx, output.Key(), calculation.NewSetAction(calculation.SetPayload{
-				Path:  []string{"expression"},
-				Value: double(next),
-			}))
+			dispatch(
+				ctx,
+				output.Key(),
+				calculation.NewSetExpressionAction(
+					calculation.SetExpressionPayload{Expression: double(next)},
+				),
+			)
 			rename(ctx, witness)
 			announced := onKey(until(witness.Key()), output.Key())
 			Expect(announced).To(ContainElement(Satisfy(func(b batch) bool {

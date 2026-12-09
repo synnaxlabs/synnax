@@ -101,7 +101,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		RBAC:    svc.RBAC,
 		Held:    apiauth.HeldTables(),
 	}))
-	exec = bind.WriteRetrievable(binder, apiLayer.Batch.Exec)
+	exec = bind.Write(binder, apiLayer.Batch.Exec)
 	router := MustSucceed(
 		fhttp.NewRouter(context.Background(), fhttp.RouterConfig{Errors: errs}),
 	)

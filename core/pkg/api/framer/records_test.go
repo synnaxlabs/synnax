@@ -864,10 +864,7 @@ var _ = Describe("Change channels", func() {
 				_, err := svc.Calculation.NewWriter(tx).Apply(
 					ctx,
 					c.Key,
-					calculation.NewSetAction(calculation.SetPayload{
-						Path:  []string{"expression"},
-						Value: expression,
-					}),
+					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{Expression: expression}),
 				)
 				return err
 			})).To(Succeed())

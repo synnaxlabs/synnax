@@ -44,6 +44,20 @@ InsertPayload = patch.Insert
 MovePayload = patch.Move
 
 
+class SetExpressionPayload(BaseModel):
+    """Sets the expression of the calculation. A later action of the same dispatch
+    compares its base with the expression that this action sets.
+
+    Attributes:
+        expression: Is the new expression.
+        base: Is the stored expression that the edit started from. When it is set and
+            the stored expression differs, the Core refuses the dispatch.
+    """
+
+    expression: str = Field(min_length=1)
+    base: str | None = None
+
+
 class CreateAction(BaseModel):
     type: Literal["create"] = "create"
     create: CreatePayload
@@ -69,9 +83,19 @@ class MoveAction(BaseModel):
     move: MovePayload
 
 
+class SetExpressionAction(BaseModel):
+    type: Literal["set_expression"] = "set_expression"
+    set_expression: SetExpressionPayload
+
+
 # Action is a discriminated union for all Calculation mutations.
 Action = Annotated[
-    CreateAction | SetAction | RemoveAction | InsertAction | MoveAction,
+    CreateAction
+    | SetAction
+    | RemoveAction
+    | InsertAction
+    | MoveAction
+    | SetExpressionAction,
     Field(discriminator="type"),
 ]
 
@@ -94,3 +118,7 @@ def insert(payload: InsertPayload) -> InsertAction:
 
 def move(payload: MovePayload) -> MoveAction:
     return MoveAction(move=payload)
+
+
+def set_expression(payload: SetExpressionPayload) -> SetExpressionAction:
+    return SetExpressionAction(set_expression=payload)

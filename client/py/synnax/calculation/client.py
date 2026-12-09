@@ -241,7 +241,9 @@ class Client:
         """Applies actions to a calculation, in order, in one transaction.
 
         :param key: The key of the calculation.
-        :param actions: The actions to apply, such as a ``set`` of ``expression``.
+        :param actions: The actions to apply, such as a ``set_expression``.
+        :raises ExpressionChangedError: If a ``set_expression`` has a base that differs
+            from the stored expression.
         :raises NotFoundError: If no calculation has the given key.
         :raises ValidationError: If an action is invalid or the result is not valid.
         :raises AccessDenied: If the caller cannot read the data of a channel that the
@@ -250,6 +252,24 @@ class Client:
         """
         req = _DispatchRequest(key=key, actions=normalize(actions))
         self._client.send("/calculation/dispatch", req, Empty)
+
+    def set_expression(
+        self, key: Key, expression: str, base: str | None = None
+    ) -> None:
+        """Sets the expression of a calculation. The Core infers the data type of its
+        output from the new expression.
+
+        :param key: The key of the calculation.
+        :param expression: The new expression.
+        :param base: The stored expression that the edit started from. When it is set
+            and the stored expression differs, the Core changes nothing.
+        :raises ExpressionChangedError: If base is set and differs from the stored
+            expression. The error carries the stored expression.
+        :raises NotFoundError: If no calculation has the given key.
+        :raises ValidationError: If the expression is empty or does not compile.
+        """
+        payload = actions_gen.SetExpressionPayload(expression=expression, base=base)
+        self.dispatch(key, actions_gen.set_expression(payload))
 
     def delete(self, keys: Key | list[Key]) -> None:
         """Deletes one or more calculations. Deleting a calculation that does not

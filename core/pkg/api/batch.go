@@ -67,7 +67,7 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathStatusDispatch:          batch.Route(l.Status.Dispatch),
 		PathArcDirectoryCreate:      batch.Route(l.Arc.CreateDirectory),
 		PathUserDispatch:            batch.Route(l.User.Dispatch),
-		PathChannelDispatch:         batch.RouteRetrievable(l.Channel.Dispatch),
+		PathChannelDispatch:         batch.Route(l.Channel.Dispatch),
 		PathGroupDispatch:           batch.Route(l.Group.Dispatch),
 		PathRangeDispatch:           batch.Route(l.Range.Dispatch),
 		PathRangeKVCreate:           batch.Route(l.KV.Create),

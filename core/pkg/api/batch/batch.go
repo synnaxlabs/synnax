@@ -17,7 +17,6 @@ import (
 	"strconv"
 
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
@@ -37,40 +36,13 @@ func (p *Payload) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// Handler runs one request of a batch in tx, given what the subject of the batch can
-// retrieve.
-type Handler func(
-	ctx context.Context,
-	tx gorp.Tx,
-	allowed bind.Retrievable,
-	p Payload,
-) (any, error)
+// Handler runs one request of a batch in tx.
+type Handler func(ctx context.Context, tx gorp.Tx, p Payload) (any, error)
 
 // Route returns a Handler that decodes a payload into the request of handle and runs
 // it.
 func Route[RQ, RS any](handle func(context.Context, gorp.Tx, RQ) (RS, error)) Handler {
-	return RouteRetrievable(func(
-		ctx context.Context,
-		tx gorp.Tx,
-		_ bind.Retrievable,
-		req RQ,
-	) (RS, error) {
-		return handle(ctx, tx, req)
-	})
-}
-
-// RouteRetrievable returns a Handler that decodes a payload into the request of handle
-// and runs it with what the subject of the batch can retrieve, as bind.WriteRetrievable
-// runs handle on its own route.
-func RouteRetrievable[RQ, RS any](
-	handle func(context.Context, gorp.Tx, bind.Retrievable, RQ) (RS, error),
-) Handler {
-	return func(
-		ctx context.Context,
-		tx gorp.Tx,
-		allowed bind.Retrievable,
-		p Payload,
-	) (any, error) {
+	return func(ctx context.Context, tx gorp.Tx, p Payload) (any, error) {
 		var req RQ
 		if p.data == nil {
 			return nil, validate.PathedError(validate.ErrRequired, "payload")
@@ -81,7 +53,7 @@ func RouteRetrievable[RQ, RS any](
 				"payload",
 			)
 		}
-		return handle(ctx, tx, allowed, req)
+		return handle(ctx, tx, req)
 	}
 }
 
@@ -111,14 +83,13 @@ type (
 	}
 )
 
-// Exec runs the requests in order in tx, for a subject that can retrieve each record
-// that allowed admits, and stops at the first error, which names the index of the
-// failed request. It returns a validation error before running anything when an
+// Exec runs the requests in order in tx, and stops at the first error, which names the
+// index of the failed request. It returns a validation error before running anything
+// when an
 // endpoint is not one the batch accepts.
 func (s *Service) Exec(
 	ctx context.Context,
 	tx gorp.Tx,
-	allowed bind.Retrievable,
 	req ExecRequest,
 ) (ExecResponse, error) {
 	handlers := make([]Handler, len(req.Requests))
@@ -136,12 +107,7 @@ func (s *Service) Exec(
 	res := ExecResponse{Responses: make([]any, len(req.Requests))}
 	for i, r := range req.Requests {
 		var err error
-		if res.Responses[i], err = handlers[i](
-			ctx,
-			tx,
-			allowed,
-			r.Payload,
-		); err != nil {
+		if res.Responses[i], err = handlers[i](ctx, tx, r.Payload); err != nil {
 			return ExecResponse{}, requestError(err, i)
 		}
 	}

@@ -358,8 +358,8 @@ var _ = Describe("Calculation announcements", func() {
 	)
 
 	It(
-		"Should send a reader the group set and no expression of an old API edit "+
-			"that makes the calculation read a hidden channel",
+		"Should send a reader the group set and no expression of a commit that also "+
+			"makes the calculation read a hidden channel",
 		func(ctx SpecContext) {
 			visible := createChannel(ctx, telem.Float32T)
 			secret := createChannel(ctx, telem.Float32T)
@@ -379,14 +379,23 @@ var _ = Describe("Calculation announcements", func() {
 				channel.ResourceID(witness.Key()),
 			)
 			open(ctx, s, witness)
-			Expect(dispatch(AuthedCtx(ctx, admin), apichannel.DispatchRequest{
-				Key:         out.Key,
-				DispatchKey: "announce-check",
-				Actions: []channel.Action{
-					setOf("expression", times(secret, 4)),
-					setOf("group", g.Key.String()),
-				},
-			})).Error().To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if _, err := layer.Calculation.NewWriter(tx).Apply(
+					ctx,
+					calcOf(ctx, out.Key).Key,
+					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+						Expression: times(secret, 4),
+					}),
+				); err != nil {
+					return err
+				}
+				_, err := apiSvc.Dispatch(ctx, tx, apichannel.DispatchRequest{
+					Key:         out.Key,
+					DispatchKey: "announce-check",
+					Actions:     []channel.Action{setOf("group", g.Key.String())},
+				})
+				return err
+			})).To(Succeed())
 			rename(ctx, witness)
 			received := until(witness)
 			Expect(expressions(received)).To(BeEmpty())

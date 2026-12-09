@@ -40,6 +40,20 @@ func (p MovePayload) Handle(c Calculation) (Calculation, error) {
 	return apply(c, patch.Move(p))
 }
 
+// Handle sets the expression of the calculation. It returns an ExpressionChangedError
+// when the payload has a base that differs from the expression of c, which an earlier
+// action of the same dispatch may have set.
+func (p SetExpressionPayload) Handle(c Calculation) (Calculation, error) {
+	if p.Base != nil && *p.Base != c.Expression {
+		return Calculation{}, ExpressionChangedError{
+			Key:        c.Key,
+			Expression: c.Expression,
+		}
+	}
+	c.Expression = p.Expression
+	return c, nil
+}
+
 func apply[A patch.Action](c Calculation, a A) (Calculation, error) {
 	ch, err := patch.Begin(a)
 	if err == nil {

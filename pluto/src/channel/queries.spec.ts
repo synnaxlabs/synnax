@@ -908,6 +908,38 @@ describe("queries", () => {
       });
     });
 
+    it("should refuse a save over a changed expression and show the stored one", async () => {
+      const source = await client.channels.create({
+        name: id.create(),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      const existing = await client.channels.create({
+        name: id.create(),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        expression: `return ${source.name}`,
+      });
+      const key = existing.payload.calculation;
+      if (key == null) throw new Error("the test user cannot retrieve the calculation");
+      const { result } = await renderHookSuspended(
+        () => Channel.useCalculatedForm({ query: { key: existing.key } }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      act(() => result.current.form.set(path.expression, `return ${source.name} * 3`));
+      const remote = `return ${source.name} * 5`;
+      await createTestClient().calculations.setExpression(key, remote);
+      await act(async () => expect(await result.current.saveAsync()).toBe(false));
+      expect(result.current.variant).toEqual("error");
+      expect(result.current.form.value().expression).toEqual(remote);
+      const edited = `return ${source.name} * 7`;
+      act(() => result.current.form.set(path.expression, edited));
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      const stored = await createTestClient().channels.retrieve(existing.key);
+      expect(stored.expression).toEqual(edited);
+    });
+
     it("should validate that expression is not empty", async () => {
       const { result } = renderHook(() => Channel.useCalculatedForm({ query: null }), {
         wrapper,

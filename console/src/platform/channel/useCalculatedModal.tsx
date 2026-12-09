@@ -23,7 +23,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Arc, Channel, Code } from "@synnaxlabs/pluto";
 import { primitive } from "@synnaxlabs/x";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Analytics } from "@/platform/analytics";
 import { ContextMenu } from "@/platform/context-menu";
@@ -50,6 +50,29 @@ const NAME_INPUT_PROPS: Partial<Input.TextProps> = {
 
 const EXTRA_MENU_ITEMS = <ContextMenu.ReloadConsoleItem />;
 
+const ExpressionEditor = ({ value, onChange }: Input.Control<string>) => {
+  const editor = useRef<Code.EditorHandle>(null);
+  // The editor reads its value only on mount, so it takes each value the form sets,
+  // such as the stored expression after a refused save.
+  useEffect(() => {
+    editor.current?.setValue(value);
+  }, [value]);
+  return (
+    <Flex.Box grow className={CSS.B("calculated", "editor")}>
+      <Code.Editor
+        ref={editor}
+        initialValue={value}
+        language={Arc.NAME}
+        onValueChange={onChange}
+        extraMenuItems={EXTRA_MENU_ITEMS}
+        isBlock
+        bordered
+        rounded
+      />
+    </Flex.Box>
+  );
+};
+
 const Calculated = ({
   channelKey,
   close,
@@ -71,14 +94,11 @@ const Calculated = ({
         return;
       }
       reset();
-      // The editor reads its value only on mount. Remounting it drops focus.
-      setResets((n) => n + 1);
       nameRef.current?.focus();
     },
   });
   Modals.useBusy(variant === "loading");
   const [createMore, setCreateMore] = useState(false);
-  const [resets, setResets] = useState(0);
   const operationType = Form.useFieldValue(path.operations[0].type, {
     optional: true,
     ctx: form,
@@ -99,18 +119,7 @@ const Calculated = ({
           />
           <Form.Field path={path.expression} grow>
             {({ value, onChange }) => (
-              <Flex.Box grow className={CSS.B("calculated", "editor")}>
-                <Code.Editor
-                  key={resets}
-                  initialValue={value}
-                  language={Arc.NAME}
-                  onValueChange={onChange}
-                  extraMenuItems={EXTRA_MENU_ITEMS}
-                  isBlock
-                  bordered
-                  rounded
-                />
-              </Flex.Box>
+              <ExpressionEditor value={value} onChange={onChange} />
             )}
           </Form.Field>
           <Flex.Box x className={CSS.B("operations")} align="start">

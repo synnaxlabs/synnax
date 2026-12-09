@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -111,10 +112,7 @@ var _ = Describe("Access", func() {
 		_, err := svc.NewWriter(tx).Apply(
 			ctx,
 			c.Key,
-			calculation.NewSetAction(calculation.SetPayload{
-				Path:  []string{"expression"},
-				Value: fmt.Sprintf("return %s * 3", input.Name),
-			}),
+			calculation.NewSetExpressionAction(calculation.SetExpressionPayload{Expression: fmt.Sprintf("return %s * 3", input.Name)}),
 		)
 		return err
 	}
@@ -151,6 +149,83 @@ var _ = Describe("Access", func() {
 			c := calculate(ctx, virtual(ctx, "admitted_input"))
 			_, ok := svc.Denied(c, except())
 			Expect(ok).To(BeFalse())
+		})
+	})
+
+	Describe("WithAllowed", func() {
+		// setFrom sets the expression of c to return 4 from base, as a subject with
+		// allowed.
+		setFrom := func(
+			ctx SpecContext,
+			c calculation.Calculation,
+			base *string,
+			allowed func(resource.ID) bool,
+		) error {
+			return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.NewWriter(tx).WithAllowed(allowed).Apply(
+					ctx,
+					c.Key,
+					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+						Expression: "return 4",
+						Base:       base,
+					}),
+				)
+				return err
+			})
+		}
+		stored := func(ctx SpecContext, c calculation.Calculation) string {
+			GinkgoHelper()
+			var got calculation.Calculation
+			Expect(svc.NewRetrieve().
+				Where(calculation.MatchKeys(c.Key)).
+				Entry(&got).
+				Exec(ctx, node.DB)).To(Succeed())
+			return got.Expression
+		}
+
+		DescribeTable("Should deny a set from a base to a subject that cannot "+
+			"retrieve an input, whether or not the base matches", func(
+			ctx SpecContext,
+			name string,
+			base func(calculation.Calculation) string,
+		) {
+			input := virtual(ctx, name)
+			c := calculate(ctx, input)
+			b := base(c)
+			Expect(setFrom(ctx, c, &b, except(channel.ResourceID(input.Key())))).
+				To(SatisfyAll(
+					MatchError(access.ErrDenied),
+					Not(MatchError(ContainSubstring(name))),
+				))
+			Expect(stored(ctx, c)).To(Equal(c.Expression))
+		},
+			Entry("a base that matches", "matching_base_input",
+				func(c calculation.Calculation) string { return c.Expression },
+			),
+			Entry("a stale base", "stale_base_input",
+				func(calculation.Calculation) string { return "return 1" },
+			),
+		)
+
+		It("Should set the expression with no base for a subject that cannot "+
+			"retrieve an input", func(ctx SpecContext) {
+			input := virtual(ctx, "unbased_input")
+			c := calculate(ctx, input)
+			Expect(setFrom(ctx, c, nil, except(channel.ResourceID(input.Key())))).
+				To(Succeed())
+			Expect(stored(ctx, c)).To(Equal("return 4"))
+		})
+
+		It("Should refuse a stale base with the expression to a subject that can "+
+			"retrieve each resource", func(ctx SpecContext) {
+			c := calculate(ctx, virtual(ctx, "readable_input"))
+			Expect(setFrom(ctx, c, new("return 1"), except())).To(MatchError(
+				calculation.ExpressionChangedError{
+					Key:        c.Key,
+					Expression: c.Expression,
+				},
+			))
+			Expect(stored(ctx, c)).To(Equal(c.Expression))
 		})
 	})
 

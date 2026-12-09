@@ -298,10 +298,7 @@ func benchCalculationChange(
 			_, err := layer.Calculation.NewWriter(tx).Apply(
 				ctx,
 				c.Key,
-				calculation.NewSetAction(calculation.SetPayload{
-					Path:  []string{"expression"},
-					Value: fmt.Sprintf("return %s * %d", input.Name, n),
-				}),
+				calculation.NewSetExpressionAction(calculation.SetExpressionPayload{Expression: fmt.Sprintf("return %s * %d", input.Name, n)}),
 			)
 			return err
 		}); err != nil {

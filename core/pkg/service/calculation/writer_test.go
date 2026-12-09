@@ -256,10 +256,7 @@ var _ = Describe("Writer", func() {
 				_, err := svc.NewWriter(tx).WithDispatchKey("calculation-api").Apply(
 					ctx,
 					c.Key,
-					calculation.NewSetAction(calculation.SetPayload{
-						Path:  []string{"expression"},
-						Value: "return 4",
-					}),
+					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{Expression: "return 4"}),
 					calculation.NewSetAction(calculation.SetPayload{
 						Path: []string{"operations"},
 						Value: []calculation.Operation{
@@ -278,65 +275,10 @@ var _ = Describe("Writer", func() {
 			)))
 		})
 
-		It("Should set the expression of a calculation", func(ctx SpecContext) {
-			out := createVirtual(ctx, "doubled")
-			c := calculation.Calculation{Output: out.Key(), Expression: "return 2"}
-			Expect(create(ctx, &c)).To(Succeed())
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := svc.NewWriter(tx).Apply(ctx, c.Key, calculation.NewSetAction(
-					calculation.SetPayload{
-						Path:  []string{"expression"},
-						Value: "return 4",
-					},
-				))
-				return err
-			})).To(Succeed())
-			Expect(retrieve(ctx, out.Key())[0].Expression).To(Equal("return 4"))
-		})
-
-		It("Should store the reads of a new expression", func(ctx SpecContext) {
-			createVirtual(ctx, "first")
-			second := createVirtual(ctx, "second")
-			out := createVirtual(ctx, "doubled")
-			c := calculation.Calculation{
-				Output:     out.Key(),
-				Expression: "return first * 2",
-			}
-			Expect(create(ctx, &c)).To(Succeed())
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := svc.NewWriter(tx).Apply(ctx, c.Key, calculation.NewSetAction(
-					calculation.SetPayload{
-						Path:  []string{"expression"},
-						Value: "return second * 2",
-					},
-				))
-				return err
-			})).To(Succeed())
-			Expect(retrieve(ctx, out.Key())[0].Reads).
-				To(Equal([]channel.Key{second.Key()}))
-		})
-
-		It("Should keep a calculation whose new expression is empty", func(
-			ctx SpecContext,
-		) {
-			out := createVirtual(ctx, "doubled")
-			c := calculation.Calculation{Output: out.Key(), Expression: "return 2"}
-			Expect(create(ctx, &c)).To(Succeed())
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := svc.NewWriter(tx).Apply(ctx, c.Key, calculation.NewSetAction(
-					calculation.SetPayload{Path: []string{"expression"}, Value: ""},
-				))
-				return err
-			})).To(MatchError(validate.ErrValidation))
-			Expect(retrieve(ctx, out.Key())).To(ConsistOf(c))
-		})
-	})
-
-	Describe("ApplyTo", func() {
 		expression := func(e string) func(calculation.Calculation) calculation.Action {
 			return func(calculation.Calculation) calculation.Action {
-				return calculation.NewSetAction(
-					calculation.SetPayload{Path: []string{"expression"}, Value: e},
+				return calculation.NewSetExpressionAction(
+					calculation.SetExpressionPayload{Expression: e},
 				)
 			}
 		}
@@ -353,9 +295,9 @@ var _ = Describe("Writer", func() {
 				Expect(create(ctx, &c)).To(Succeed())
 				var computed []calculation.Action
 				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					computed = MustSucceed(svc.NewWriter(tx).ApplyTo(
+					computed = MustSucceed(svc.NewWriter(tx).Apply(
 						ctx,
-						c,
+						c.Key,
 						expression("return second * 2")(c),
 					))
 					return nil
@@ -381,7 +323,7 @@ var _ = Describe("Writer", func() {
 			Expect(create(ctx, &c)).To(Succeed())
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				Expect(MustSucceed(
-					svc.NewWriter(tx).ApplyTo(ctx, c, expression("return 4")(c)),
+					svc.NewWriter(tx).Apply(ctx, c.Key, expression("return 4")(c)),
 				)).To(BeEmpty())
 				return nil
 			})).To(Succeed())
@@ -399,7 +341,7 @@ var _ = Describe("Writer", func() {
 				c := calculation.Calculation{Output: out.Key(), Expression: "return 2"}
 				Expect(create(ctx, &c)).To(Succeed())
 				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					Expect(svc.NewWriter(tx).ApplyTo(ctx, c, act(c))).Error().
+					Expect(svc.NewWriter(tx).Apply(ctx, c.Key, act(c))).Error().
 						To(matcher)
 					return nil
 				})).To(Succeed())
@@ -420,6 +362,49 @@ var _ = Describe("Writer", func() {
 				expression("return missing * 2"),
 				MatchError(ContainSubstring("missing")),
 			),
+			Entry(
+				"on a base that differs from the expression",
+				func(c calculation.Calculation) calculation.Action {
+					return calculation.NewSetExpressionAction(
+						calculation.SetExpressionPayload{
+							Expression: "return 4",
+							Base:       new("return 1"),
+						},
+					)
+				},
+				SatisfyAll(
+					BeAssignableToTypeOf(calculation.ExpressionChangedError{}),
+					MatchError("the expression changed after the edit started"),
+					HaveField("Expression", "return 2"),
+				),
+			),
+		)
+
+		It("Should store the expression as sent, so it is the base of the next set",
+			func(ctx SpecContext) {
+				out := createVirtual(ctx, "doubled")
+				c := calculation.Calculation{Output: out.Key(), Expression: "return 2"}
+				Expect(create(ctx, &c)).To(Succeed())
+				setFrom := func(expression, base string) error {
+					return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+						_, err := svc.NewWriter(tx).Apply(
+							ctx,
+							c.Key,
+							calculation.NewSetExpressionAction(
+								calculation.SetExpressionPayload{
+									Expression: expression,
+									Base:       &base,
+								},
+							),
+						)
+						return err
+					})
+				}
+				Expect(setFrom("return   4 // four", "return 2")).To(Succeed())
+				Expect(setFrom("return 5", "return   4 // four")).To(Succeed())
+				Expect(retrieve(ctx, out.Key())).
+					To(ConsistOf(HaveField("Expression", "return 5")))
+			},
 		)
 	})
 
@@ -522,10 +507,9 @@ var _ = Describe("Writer", func() {
 		// setExpression returns a set of the expression to expression.
 		setExpression := func(expression string) func(channel.Key) calculation.Action {
 			return func(channel.Key) calculation.Action {
-				return calculation.NewSetAction(calculation.SetPayload{
-					Path:  []string{"expression"},
-					Value: expression,
-				})
+				return calculation.NewSetExpressionAction(
+					calculation.SetExpressionPayload{Expression: expression},
+				)
 			}
 		}
 		// setOperations returns a set of the operations to those that ops returns.
@@ -800,11 +784,15 @@ var _ = Describe("Writer", func() {
 	})
 
 	Describe("Compile", func() {
-		apply := func(ctx SpecContext, key calculation.Key, path string, value any) error {
+		setExpression := func(ctx SpecContext, key calculation.Key, expression string) error {
 			return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := svc.NewWriter(tx).Apply(ctx, key, calculation.NewSetAction(
-					calculation.SetPayload{Path: []string{path}, Value: value},
-				))
+				_, err := svc.NewWriter(tx).Apply(
+					ctx,
+					key,
+					calculation.NewSetExpressionAction(
+						calculation.SetExpressionPayload{Expression: expression},
+					),
+				)
 				return err
 			})
 		}
@@ -828,7 +816,7 @@ var _ = Describe("Writer", func() {
 				Expression: "return " + read.Name + " * 2",
 			}
 			Expect(create(ctx, &c)).To(Succeed())
-			expectDiagnostics(apply(ctx, c.Key, "expression", "return missing * 2"))
+			expectDiagnostics(setExpression(ctx, c.Key, "return missing * 2"))
 		})
 
 		It("Should fail on an expression that does not compile", func(ctx SpecContext) {
@@ -910,7 +898,7 @@ var _ = Describe("Writer", func() {
 			Expect(gorp.NewCreate[calculation.Key, calculation.Calculation]().
 				Entry(&c).
 				Exec(ctx, node.DB)).To(Succeed())
-			Expect(apply(ctx, c.Key, "expression", "return 1")).To(Succeed())
+			Expect(setExpression(ctx, c.Key, "return 1")).To(Succeed())
 			var stored channel.Channel
 			Expect(channels.NewRetrieve().
 				Where(channel.MatchKeys(untyped.Key())).
@@ -934,7 +922,7 @@ var _ = Describe("Writer", func() {
 			}
 			Expect(create(ctx, &second)).To(Succeed())
 			Expect(
-				apply(ctx, first.Key, "expression", "return second * 2"),
+				setExpression(ctx, first.Key, "return second * 2"),
 			).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("first -> second -> first")),
@@ -963,12 +951,7 @@ var _ = Describe("Writer", func() {
 					return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 						_, err := svc.NewWriter(tx).
 							WithAllowed(allowed).
-							Apply(ctx, first.Key, calculation.NewSetAction(
-								calculation.SetPayload{
-									Path:  []string{"expression"},
-									Value: "return second * 2",
-								},
-							))
+							Apply(ctx, first.Key, calculation.NewSetExpressionAction(calculation.SetExpressionPayload{Expression: "return second * 2"}))
 						return err
 					})
 				}

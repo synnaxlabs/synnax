@@ -1020,7 +1020,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.ImpactApply.BindHandler(l.Impact.ApplyHandler(l.binder))
 	t.ChannelCountLimited.BindHandler(bind.Read(l.binder, l.Channel.CountLimited))
 	t.ChannelDispatch.BindHandler(
-		bind.WriteRetrievable(l.binder, l.Channel.Dispatch),
+		bind.Write(l.binder, l.Channel.Dispatch),
 	)
 
 	// FRAME
@@ -1045,7 +1045,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.GroupRetrieve.BindHandler(bind.Read(l.binder, l.Group.Retrieve))
 
 	// BATCH
-	t.Batch.BindHandler(bind.WriteRetrievable(l.binder, l.Batch.Exec))
+	t.Batch.BindHandler(bind.Write(l.binder, l.Batch.Exec))
 
 	// RANGE
 	t.RangeRetrieve.BindHandler(bind.Read(l.binder, l.Range.Retrieve))
@@ -1688,7 +1688,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Channel:         cfg.Service.Channel,
 		Calculation:     cfg.Service.Calculation,
 		RBAC:            cfg.Service.RBAC,
-		DispatchChannel: bind.WriteRetrievable(l.binder, l.Channel.Dispatch),
+		DispatchChannel: bind.Write(l.binder, l.Channel.Dispatch),
 		Stopper:         cfg.Service.TaskStopper,
 	}); err != nil {
 		return nil, err

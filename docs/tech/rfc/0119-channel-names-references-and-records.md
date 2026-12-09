@@ -516,11 +516,11 @@ The example value is 86 B, or 81 B without `primary`. The Pebble key is
   succeeds. Arc text is a replicated log of edits
   (`core/pkg/service/arc/actions.go:103-113`), so a rename edits it through that log,
   and an open editor merges the edit as it merges another editor's keystrokes. A
-  calculation's text is one string, so its save carries the hash of the stored text that
-  it edits, and the Core refuses a save on a stale hash: a calculation editor opened
-  before a rename never writes the old path back. The save response carries the new
-  hash, and the editor shows the stored text after a refusal. Phase 29 ships both, since
-  its text edits bring the hazard.
+  calculation's text is one string, so its save carries the stored text that it edits,
+  and the Core refuses a save on a stale base: a calculation editor opened before a
+  rename never writes the old path back. The editor shows the stored text after a
+  refusal. Phase 29's text edits can merge first, and the refusal merges before any
+  release that contains them.
 - **Start order**: Migrations, `Declare`, the heals of what `Declare` changed, the first
   compiles, then the API.
 - **The flip**: Phase 31 ships one migration step with a durable done marker. Before the

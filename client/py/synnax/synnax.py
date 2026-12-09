@@ -292,7 +292,9 @@ class Synnax(framer.Client):
             ca_cert=ca_cert,
             api_key=api_key,
         )
-        registry = exceptions.create_registry(impact_.EXCEPTION_PROVIDER)
+        registry = exceptions.create_registry(
+            impact_.EXCEPTION_PROVIDER, calculation.EXCEPTION_PROVIDER
+        )
         self._registry = registry
         self._transport = _configure_transport(
             opts=opts,

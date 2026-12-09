@@ -40,6 +40,7 @@ import (
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Calculation grants upgrade", func() {
@@ -114,7 +115,8 @@ var _ = Describe("Calculation grants upgrade", func() {
 })
 
 var _ = Describe("Calculated channels of a channel-only subject after upgrade", func() {
-	It("Should let the subject create, retrieve, and edit through both APIs", func(
+	It("Should let the subject create and retrieve through both APIs and edit "+
+		"through the calculation API", func(
 		ctx SpecContext,
 	) {
 		n := testutil.NewNode(ctx)
@@ -222,7 +224,7 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 		}
 		Expect(outputs).To(ContainElements(doubled.Key(), created.Key))
 
-		Expect(bind.WriteRetrievable(binder, apiChannels.Dispatch)(
+		Expect(bind.Write(binder, apiChannels.Dispatch)(
 			authed,
 			apichannel.DispatchRequest{
 				Key: doubled.Key(),
@@ -231,12 +233,16 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 					Value: "return 4",
 				})},
 			},
-		)).Error().To(Succeed())
+		)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("expression")),
+		))
 		Expect(calculationOf(ctx, n, l.Calculation, doubled.Key()).Expression).
-			To(Equal("return 4"))
-		set := calculation.NewSetAction(
-			calculation.SetPayload{Path: []string{"expression"}, Value: "return 5"},
-		)
+			To(Equal("return 2"))
+		set := calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+			Expression: "return 5",
+			Base:       new("return 2"),
+		})
 		Expect(bind.WriteRetrievable(binder, apiCalculations.Dispatch)(
 			authed,
 			apicalculation.DispatchRequest{

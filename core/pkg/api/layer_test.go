@@ -101,7 +101,7 @@ func execBatch(
 var _ = Describe("Layer", func() {
 	DescribeTable("Should refuse a batch request that writes channel storage",
 		func(ctx SpecContext, endpoint string) {
-			Expect(apiLayer.Batch.Exec(ctx, db, nil, batch.ExecRequest{
+			Expect(apiLayer.Batch.Exec(ctx, db, batch.ExecRequest{
 				Requests: []batch.Request{{Endpoint: endpoint}},
 			})).Error().To(MatchError(ContainSubstring(fmt.Sprintf(
 				"requests.0.endpoint: %q cannot run in a batch",
