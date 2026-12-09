@@ -1,0 +1,163 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Runs the Go benchmarks that .github/bench-go.json lists on the base and the head in
+# one job, interleaved, and compares them with benchstat. A benchmark that regresses
+# runs again in a new job, and fails the workflow only when it regresses again.
+
+name: Bench - Go
+
+on:
+  workflow_call:
+    inputs: &inputs
+      advisory:
+        description:
+          Whether a regression only warns instead of failing the job. A pull request
+          with the bench/accepted label is always advisory.
+        required: false
+        type: boolean
+        default: false
+      base:
+        description: The Git ref or commit to compare the head against
+        required: false
+        type: string
+        default: main
+      benchtime:
+        description: The -benchtime of each run of a benchmark
+        required: false
+        type: string
+        default: 1s
+      rounds:
+        description: The number of interleaved runs of each benchmark per checkout
+        required: false
+        type: number
+        default: 10
+  workflow_dispatch:
+    inputs: *inputs
+
+permissions:
+  contents: read
+  pull-requests: read
+
+env:
+  BENCHSTAT: golang.org/x/perf/cmd/benchstat@v0.0.0-20260409210113-8e83ce0f7b1c
+  # The proxy drops streams at times, so a failed fetch falls back to the source.
+  GOPROXY: https://proxy.golang.org|direct
+
+jobs:
+  bench:
+    name: Bench
+    runs-on: ubuntu-build-bot
+    timeout-minutes: 240
+    outputs:
+      flagged: ${{ steps.compare.outputs.flagged }}
+    steps: &steps
+      - name: Checkout the head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: head
+          persist-credentials: false
+
+      - name: Checkout the base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: base
+          ref: ${{ inputs.base }}
+          persist-credentials: false
+
+      # Two builds of the Core test binaries fill the disk that other jobs leave.
+      - name: Free disk space
+        run: head/integration/scripts/clean_build_caches.sh 40
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: head/core/go.mod
+          cache: false
+
+      - name: Install benchstat
+        run: go install "$BENCHSTAT"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: latest-known
+
+      - name: Download the flagged benchmarks
+        if: github.job == 'confirm'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: go-bench-flagged
+          path: ${{ runner.temp }}/only
+
+      # The confirm job reruns only the benchmarks that the bench job flagged. The
+      # labels come from the API, not the event, so a rerun sees a label added after
+      # the push.
+      - name: Compare
+        id: compare
+        env:
+          ADVISORY: ${{ inputs.advisory }}
+          BENCHTIME: ${{ inputs.benchtime }}
+          GH_TOKEN: ${{ github.token }}
+          JOB: ${{ github.job }}
+          PR: ${{ github.event.pull_request.number }}
+          ROUNDS: ${{ inputs.rounds }}
+        run: |
+          flags=(--manifest head/.github/bench-go.json --rounds "$ROUNDS"
+            --benchtime "$BENCHTIME")
+          if [ "$JOB" = confirm ]; then
+            flags+=(--only "$RUNNER_TEMP/only/flagged.json")
+            if [ -n "$PR" ]; then
+              labels=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json labels \
+                --jq '.labels[].name')
+              if grep -qx bench/accepted <<< "$labels"; then ADVISORY=true; fi
+            fi
+            if [ "$ADVISORY" = true ]; then flags+=(--advisory); fi
+          else
+            flags+=(--flagged "$RUNNER_TEMP/flagged.json")
+          fi
+          gopath=$(go env GOPATH)
+          export PATH="$gopath/bin:$PATH"
+          uv run --locked --project head/.github/scripts \
+            python head/.github/scripts/compare_go_bench.py \
+            base head "$RUNNER_TEMP/bench" "${flags[@]}"
+          if [ "$JOB" = bench ]; then
+            echo "flagged=$(cat "$RUNNER_TEMP/flagged.json")" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload the flagged benchmarks
+        if: github.job == 'bench'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: go-bench-flagged
+          path: ${{ runner.temp }}/flagged.json
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: go-bench-${{ github.job }}
+          path: |
+            ${{ runner.temp }}/bench/base/*.txt
+            ${{ runner.temp }}/bench/head/*.txt
+          if-no-files-found: ignore
+
+      - name: Clean up
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/bench" "$RUNNER_TEMP/only"
+          head/integration/scripts/clean_build_caches.sh 25
+
+  confirm:
+    name: Confirm
+    needs: bench
+    if: needs.bench.outputs.flagged != '{}'
+    runs-on: ubuntu-build-bot
+    timeout-minutes: 240
+    steps: *steps

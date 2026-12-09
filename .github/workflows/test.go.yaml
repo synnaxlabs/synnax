@@ -81,6 +81,13 @@ on:
         required: false
         type: boolean
         default: false
+      actiongraph:
+        description:
+          Whether each go test shard builds from an empty cache and reports the compile
+          CPU of each package from the Go action graph. Needs cached.
+        required: false
+        type: boolean
+        default: false
     secrets:
       CODECOV_TOKEN:
         required: false
@@ -557,6 +564,7 @@ jobs:
       # cache of the module. The go test keys are empty unless the module is warmed.
       - name: Restore the Go caches
         id: cache
+        if: ${{ !inputs.actiongraph }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
@@ -636,6 +644,8 @@ jobs:
         env:
           FLAGS:
             ${{ runner.os != 'macOS' && '-race -cover -coverprofile=cover.out' || '' }}
+            ${{ inputs.actiongraph && format('-debug-actiongraph={0}/actiongraph.json',
+            runner.temp) || '' }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
         run: |
@@ -645,6 +655,23 @@ jobs:
           read -ra suites <<< "${suites//$'\n'/ }"
           go test "${flags[@]}" -timeout=30m "${suites[@]}"
         working-directory: ${{ inputs.directory }}
+
+      # go_compile_cpu.py also sums the graphs of all shards once downloaded.
+      - name: Report the compile CPU
+        if: ${{ !cancelled() && inputs.actiongraph && inputs.cached }}
+        shell: bash
+        env:
+          GRAPH: ${{ runner.temp }}/actiongraph.json
+        run: |
+          python3 -I .github/scripts/go_compile_cpu.py "$GRAPH" \
+            >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the action graph
+        if: ${{ !cancelled() && inputs.actiongraph && inputs.cached }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: actiongraph-${{ runner.os }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/actiongraph.json
 
       # A run that restores a go test cache takes the suites of that cache's shard.
       # Other runs restore the cache that only shard 1 saves, so each shard takes every
@@ -704,9 +731,9 @@ jobs:
       # nothing, because the warm run keeps that cache at the head of main.
       - name: Trim the Go build cache
         if: >-
-          ${{ success() && github.ref == 'refs/heads/main' && (inputs.cached ||
-          matrix.shard == 1 && !startsWith(steps.cache.outputs.cache-matched-key,
-          'go-test-')) }}
+          ${{ success() && github.ref == 'refs/heads/main' && !inputs.actiongraph &&
+          (inputs.cached || matrix.shard == 1 &&
+          !startsWith(steps.cache.outputs.cache-matched-key, 'go-test-')) }}
         shell: bash
         env:
           BUILD: ${{ steps.key.outputs.build }}
@@ -722,9 +749,9 @@ jobs:
       # holds most of the packages they import.
       - name: Save the Go caches
         if: >-
-          ${{ success() && github.ref == 'refs/heads/main' && (inputs.cached ||
-          matrix.shard == 1 && !startsWith(steps.cache.outputs.cache-matched-key,
-          'go-test-')) }}
+          ${{ success() && github.ref == 'refs/heads/main' && !inputs.actiongraph &&
+          (inputs.cached || matrix.shard == 1 &&
+          !startsWith(steps.cache.outputs.cache-matched-key, 'go-test-')) }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |

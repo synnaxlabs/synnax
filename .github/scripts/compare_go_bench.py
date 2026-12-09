@@ -1,0 +1,306 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+"""Runs the Go benchmarks of two checkouts and fails on a regression.
+
+    python3 compare_go_bench.py <base dir> <head dir> <out dir> --manifest FILE
+        [--rounds N] [--benchtime T] [--only FILE] [--flagged FILE] [--advisory]
+
+The manifest lists the module, package, and -bench pattern of each benchmarked package.
+The script builds a test binary of each package in each checkout. In each round, every
+binary runs once per checkout with -count 1, and the checkout that runs first
+alternates. The output of each package and checkout goes to <out dir>, and benchstat
+compares the two. A benchmark regresses when its median allocations grow, or when its
+time or bytes per operation grow with p < 0.05, by more than 2%, and by more than 20 ns
+or 16 B. --flagged writes the regressed benchmarks to a file, and the script then exits
+0, so that a new job can run them again with --only. Without --flagged, the script exits
+1 on a regression, unless advisory. It exits 1 when a head binary fails to build or
+run. A base that fails is a warning, and its benchmarks show as new.
+"""
+
+import argparse
+import csv
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+ALPHA = 0.05
+"""The p-value under which benchstat calls a change significant."""
+
+FLOORS = {"sec/op": (2.0, 20e-9), "B/op": (2.0, 16.0)}
+"""The percent and the absolute size that a time or bytes change must both pass."""
+
+UNITS = ("sec/op", "B/op", "allocs/op")
+PROCS = re.compile(r"-\d+$")
+
+
+@dataclass
+class Package:
+    """One benchmarked package of the manifest."""
+
+    module: str
+    package: str
+    bench: str
+
+    @property
+    def id(self) -> str:
+        """Returns a file name that names the package."""
+        return re.sub(r"[^\w]+", "_", f"{self.module}/{self.package}").strip("_")
+
+
+@dataclass
+class Measure:
+    """The medians of one unit of one benchmark in each checkout, and the p-value."""
+
+    base: float | None
+    head: float | None
+    p: float
+
+
+def regressed(unit: str, m: Measure) -> bool:
+    """Returns True when the head measure regresses past the gate of its unit."""
+    if m.base is None or m.head is None:
+        return False
+    if unit == "allocs/op":
+        return m.head > m.base
+    percent, size = FLOORS[unit]
+    delta = m.head - m.base
+    return m.p < ALPHA and delta > size and delta > m.base * percent / 100
+
+
+def parse(text: str) -> dict[str, dict[str, Measure]]:
+    """Returns the measures of each benchmark in a benchstat CSV report of a base and a
+    head file, or of a head file alone, keyed by name without the GOMAXPROCS suffix,
+    then by unit. A benchmark that one file lacks has no measure for it."""
+    found: dict[str, dict[str, Measure]] = {}
+    unit, pair = "", False
+    for row in csv.reader(io.StringIO(text)):
+        if len(row) < 2 or row[0] == "geomean":
+            continue
+        if row[0] == "":
+            if row[1] in UNITS:
+                unit = row[1]
+            else:
+                unit, pair = "", len(row) > 3
+            continue
+        if not unit:
+            continue
+        cells = row + [""] * 7
+        base, head = (cells[1], cells[3]) if pair else ("", cells[1])
+        p = re.search(r"p=([\d.]+)", cells[6])
+        found.setdefault(PROCS.sub("", row[0]), {})[unit] = Measure(
+            float(base) if base else None,
+            float(head) if head else None,
+            float(p.group(1)) if p else 1.0,
+        )
+    return found
+
+
+def pattern(name: str) -> str:
+    """Returns a -bench pattern that matches only the benchmark with the given name, as
+    benchstat prints it."""
+    return "/".join(f"^{re.escape(part)}$" for part in f"Benchmark{name}".split("/"))
+
+
+def build(root: Path, pkg: Package, binary: Path) -> str | None:
+    """Builds the test binary of pkg in the checkout at root. Returns the error."""
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    result = subprocess.run(
+        ["go", "test", "-c", "-o", str(binary), pkg.package],
+        cwd=root / pkg.module,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        return result.stderr.strip() or "go test -c failed"
+    if not binary.exists():
+        return "the package has no test files"
+    return None
+
+
+def run(binary: Path, cwd: Path, bench: str, benchtime: str, out: Path) -> str | None:
+    """Runs one benchmark binary once and appends its output to out. Returns the
+    error."""
+    result = subprocess.run(
+        [
+            str(binary),
+            "-test.run=^$",
+            f"-test.bench={bench}",
+            "-test.benchmem",
+            "-test.count=1",
+            f"-test.benchtime={benchtime}",
+        ],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+    )
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with out.open("a") as f:
+        f.write(result.stdout)
+    if result.returncode != 0:
+        return (result.stdout + result.stderr).strip()[-2000:]
+    return None
+
+
+def measure(
+    roots: dict[str, Path],
+    out: Path,
+    packages: list[Package],
+    only: dict[str, list[str]] | None,
+    rounds: int,
+    benchtime: str,
+) -> dict[tuple[str, str], str]:
+    """Builds and runs the packages of both checkouts, interleaved. Returns the error of
+    each failed binary keyed by checkout and package id."""
+    failures: dict[tuple[str, str], str] = {}
+    for build_name, root in roots.items():
+        for pkg in packages:
+            binary = out / "bin" / build_name / f"{pkg.id}.test"
+            if err := build(root, pkg, binary):
+                failures[(build_name, pkg.id)] = err
+    for r in range(rounds):
+        order = list(roots.items())
+        if r % 2:
+            order.reverse()
+        for pkg in packages:
+            benches = only[pkg.id] if only is not None else [pkg.bench]
+            for build_name, root in order:
+                if (build_name, pkg.id) in failures:
+                    continue
+                print(f"Round {r + 1}/{rounds}: {build_name} {pkg.id}", flush=True)
+                for bench in benches:
+                    err = run(
+                        out / "bin" / build_name / f"{pkg.id}.test",
+                        root / pkg.module / pkg.package,
+                        bench,
+                        benchtime,
+                        out / build_name / f"{pkg.id}.txt",
+                    )
+                    if err:
+                        failures[(build_name, pkg.id)] = err
+                        break
+    return failures
+
+
+def compare(out: Path, pkg: Package) -> dict[str, dict[str, Measure]]:
+    """Compares the output of both checkouts for pkg with benchstat."""
+    files = [out / build / f"{pkg.id}.txt" for build in ("base", "head")]
+    files = [f for f in files if f.exists() and f.stat().st_size > 0]
+    if not files or files[-1].parent.name != "head":
+        return {}
+    result = subprocess.run(
+        ["benchstat", "-format", "csv", *map(str, files)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return parse(result.stdout)
+
+
+def value(unit: str, v: float | None) -> str:
+    """Formats one measure in its unit."""
+    if v is None:
+        return "-"
+    if unit == "sec/op":
+        for suffix, scale in (("s", 1e9), ("ms", 1e6), ("µs", 1e3)):
+            if v * 1e9 >= scale:
+                return f"{v * 1e9 / scale:.3g} {suffix}"
+        return f"{v * 1e9:.3g} ns"
+    if unit == "B/op":
+        return f"{v:.0f} B"
+    return f"{v:.0f}"
+
+
+def cell(unit: str, m: Measure | None) -> str:
+    """Formats the base, head, and change of one measure."""
+    if m is None:
+        return "-"
+    text = f"{value(unit, m.base)} → {value(unit, m.head)}"
+    if m.base and m.head is not None:
+        text += f" ({(m.head - m.base) / m.base * 100:+.1f}%)"
+    if regressed(unit, m):
+        text = f"**{text}**"
+    return text
+
+
+def table(results: dict[str, dict[str, dict[str, Measure]]]) -> str:
+    """Returns a Markdown table of every benchmark, regressions first."""
+    rows = []
+    for pkg_id, found in results.items():
+        for name, measures in found.items():
+            bad = any(regressed(u, m) for u, m in measures.items())
+            cells = " | ".join(cell(u, measures.get(u)) for u in UNITS)
+            rows.append((not bad, pkg_id, name, f"| `{pkg_id}` | `{name}` | {cells} |"))
+    return "\n".join(
+        [
+            "Medians of base → head. Bold regresses: more allocations, or time or bytes "
+            "over 2% and 20 ns or 16 B with p < 0.05.",
+            "",
+            "| Package | Benchmark | Time | Bytes | Allocations |",
+            "| --- | --- | --- | --- | --- |",
+            *(row[-1] for row in sorted(rows)),
+        ]
+    )
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("base", type=Path)
+    parser.add_argument("head", type=Path)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--rounds", type=int, default=10)
+    parser.add_argument("--benchtime", default="1s")
+    parser.add_argument("--only", type=Path)
+    parser.add_argument("--flagged", type=Path)
+    parser.add_argument("--advisory", action="store_true")
+    args = parser.parse_args(argv)
+    packages = [Package(**p) for p in json.loads(args.manifest.read_text())]
+    only = None
+    if args.only:
+        only = json.loads(args.only.read_text())
+        packages = [p for p in packages if p.id in only]
+        only = {k: [pattern(n) for n in v] for k, v in only.items()}
+    roots = {"base": args.base.resolve(), "head": args.head.resolve()}
+    failures = measure(roots, args.out, packages, only, args.rounds, args.benchtime)
+    results = {p.id: compare(args.out, p) for p in packages}
+    report = table(results)
+    print(report)
+    title = "Go benchmarks, rerun" if args.only else "Go benchmarks"
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary, "a") as f:
+            f.write(f"## {title}\n\n{report}\n")
+    flagged = {
+        pkg_id: sorted(
+            n for n, ms in found.items() if any(regressed(u, m) for u, m in ms.items())
+        )
+        for pkg_id, found in results.items()
+    }
+    flagged = {k: v for k, v in flagged.items() if v}
+    if args.flagged:
+        args.flagged.write_text(json.dumps(flagged))
+    level = "warning" if args.advisory or args.flagged else "error"
+    for pkg_id, names in flagged.items():
+        for name in names:
+            print(f"::{level}::{pkg_id} {name} regressed")
+    for (build_name, pkg_id), error in sorted(failures.items()):
+        kind = "error" if build_name == "head" else "warning"
+        print(f"::{kind}::{build_name} {pkg_id} failed: {error[-500:]!r}")
+    head_failed = any(b == "head" for b, _ in failures)
+    failed = flagged and not args.advisory and not args.flagged
+    return 1 if head_failed or failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

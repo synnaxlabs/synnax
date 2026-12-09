@@ -46,6 +46,7 @@ cpp: &cpp
 
 go: &go
   - .github/scripts/go_mod_download.sh
+  - .github/scripts/go_compile_cpu.py
   - .github/scripts/go_shard_suites.sh
   - .github/scripts/pin_mtimes.py
   - .github/workflows/test.go.yaml
@@ -600,6 +601,22 @@ cpp_bench:
   - *driver
   - .github/scripts/compare_cpp_bench.py
   - .github/workflows/bench.cpp.yaml
+
+go_bench:
+  - .github/bench-go.json
+  - .github/scripts/compare_go_bench.py
+  - .github/workflows/bench.go.yaml
+  - core/**/retrieve.gen.go
+  - core/pkg/api/channel/*_bench_test.go
+  - core/pkg/service/access/rbac/*_bench_test.go
+  - core/pkg/service/channel/*_bench_test.go
+  - core/pkg/service/framer/iterator/*_bench_test.go
+  - core/pkg/service/framer/writer/*_bench_test.go
+  - core/pkg/service/resource/*_bench_test.go
+  - gorp/**
+  - oracle/plugin/go/query/**
+  - x/go/encoding/orc/**
+  - x/go/types/**
 
 core_image:
   - *arc_cpp
