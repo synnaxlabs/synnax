@@ -373,7 +373,7 @@ interface Contention {
 
 /**
  * Moves the pointer over the first plot of the contend case while every plot draws live
- * data, so the tool waits on their requests in the same frames.
+ * data, so the tool asks for the same frames as their requests.
  */
 const contend = async (
   page: Page,

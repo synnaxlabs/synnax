@@ -85,7 +85,7 @@ export type StatsReport = z.infer<typeof statsReportZ>;
 
 /**
  * Records what each frame of the render loop draws. Every count is a no-op while stats
- * are off, and the loop times nothing.
+ * are off.
  */
 export class Stats {
   /** Times the GPU work of some frames. Null when stats are off or GL cannot time. */

@@ -676,20 +676,43 @@ describe("Loop", () => {
       }
     });
 
-    it("should give a request with more canvases the higher priority of the one it replaces", () => {
-      const { loop, timed, frame, setKeys } = createTimed();
-      const ALL: render.CanvasVariant[] = ["gl", "lower2d", "upper2d"];
-      setKeys();
-      loop.set(timed("plot", { canvases: ALL, region: REGION }));
+    it.each([
+      ["tool", "data"],
+      ["data", "tool"],
+    ] as const)(
+      "should keep the request with more canvases at the higher priority when %s comes before %s",
+      (...order) => {
+        const { loop, timed, frame, setKeys } = createTimed();
+        const ALL: render.CanvasVariant[] = ["gl", "lower2d", "upper2d"];
+        setKeys();
+        loop.set(timed("plot", { canvases: ALL, region: REGION }));
+        frame();
+        setKeys();
+        const requests = {
+          tool: timed("plot", { priority: "high", canvases: ["upper2d"] }),
+          data: timed("plot", { canvases: ALL, region: REGION }),
+        };
+        order.forEach((r) => loop.set(requests[r]));
+        expect(frame()).toEqual(["plot", "a0"]);
+        expect(requests.data.render).toHaveBeenCalledOnce();
+        expect(requests.tool.render).not.toHaveBeenCalled();
+      },
+    );
+
+    it("should draw a request held while the GL context was lost before newer requests", () => {
+      const { loop, timed, frame } = createTimed();
+      const held = () => timed("a0", { canvases: ["gl"] });
+      const setNewer = () => ["a1", "a2"].forEach((k) => loop.set(timed(k)));
+      loop.set(held());
+      setNewer();
       frame();
-      setKeys();
-      const tool = timed("plot", { priority: "high", canvases: ["upper2d"] });
-      const data = timed("plot", { canvases: ALL, region: REGION });
-      loop.set(tool);
-      loop.set(data);
-      expect(frame()).toEqual(["plot", "a0"]);
-      expect(data.render).toHaveBeenCalledTimes(1);
-      expect(tool.render).not.toHaveBeenCalled();
+      loop.glLost = true;
+      loop.set(held());
+      expect(frame()).toEqual([]);
+      setNewer();
+      loop.glLost = false;
+      expect(frame()).toEqual(["a0", "a1"]);
+      expect(frame()).toEqual(["a2"]);
     });
 
     it("should draw again a key under a removal in the frame of the removal", () => {

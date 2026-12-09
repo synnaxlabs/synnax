@@ -120,7 +120,7 @@ const Single = ({
 };
 
 // Live plots that each draw their own lines, with a tooltip on the first, so a hover
-// waits on the data of every plot in the same frames.
+// asks for the same frames as the data of every plot.
 const Contend = ({ keys }: { keys: channel.Key[] }): ReactElement => (
   <Flex.Box x wrap gap={0}>
     {Array.from({ length: CONTEND_PLOTS }, (_, i) => (
