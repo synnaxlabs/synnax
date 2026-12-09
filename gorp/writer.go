@@ -11,6 +11,7 @@ package gorp
 
 import (
 	"context"
+	"reflect"
 
 	"github.com/synnaxlabs/gorp/internal/key"
 	"github.com/synnaxlabs/x/errors"
@@ -45,6 +46,9 @@ type Writer[K Key, E Entry[K]] struct {
 	relationsDeferred bool
 	// exclusive is true when Set refuses an entry whose key exists.
 	exclusive bool
+	// err is returned by every write. It is set when an open table under the prefix of
+	// the Writer holds the other form of E: a pointer for a value E, or the reverse.
+	err error
 }
 
 // WrapWriter wraps the given Tx to provide a strongly typed Writer that checks no
@@ -82,7 +86,7 @@ func wrapWriter[K Key, E Entry[K]](
 		tableName: name,
 	}
 	if indexes == nil {
-		w.indexes, w.references = openTables[K, E](tx, prefix)
+		w.indexes, w.references, w.err = openTables[K, E](tx, prefix)
 	}
 	return w
 }
@@ -102,9 +106,20 @@ func tableName[E any](tx Tx, prefix []byte) string {
 // Set writes the provided entries to the DB. When the Writer wraps a DB, Set writes all
 // of them in one transaction.
 func (w *Writer[K, E]) Set(ctx context.Context, entries ...E) error {
+	if w.err != nil {
+		return w.err
+	}
 	return inTx(ctx, w.tx, func(tx Tx) error {
 		bound := w.bind(tx)
-		for _, entry := range entries {
+		for i, entry := range entries {
+			if isNil(entry) {
+				return errors.Wrapf(
+					validate.ErrValidation,
+					"[gorp] - %s entry %d is nil",
+					w.tableName,
+					i,
+				)
+			}
 			if err := bound.set(ctx, entry); err != nil {
 				return err
 			}
@@ -116,6 +131,9 @@ func (w *Writer[K, E]) Set(ctx context.Context, entries ...E) error {
 // Delete deletes the provided keys from the DB. When the Writer wraps a DB, Delete
 // deletes all of them in one transaction.
 func (w *Writer[K, E]) Delete(ctx context.Context, keys ...K) error {
+	if w.err != nil {
+		return w.err
+	}
 	return inTx(ctx, w.tx, func(tx Tx) error {
 		bound := w.bind(tx)
 		for _, key := range keys {
@@ -130,6 +148,9 @@ func (w *Writer[K, E]) Delete(ctx context.Context, keys ...K) error {
 // deleteEntries deletes entries, the values that a delete read in the transaction that
 // w wraps, without reading them again.
 func (w *Writer[K, E]) deleteEntries(ctx context.Context, entries []E) error {
+	if w.err != nil {
+		return w.err
+	}
 	for i := range entries {
 		if err := w.delete(ctx, entries[i].GorpKey(), &entries[i]); err != nil {
 			return err
@@ -139,14 +160,16 @@ func (w *Writer[K, E]) deleteEntries(ctx context.Context, entries []E) error {
 }
 
 // openTables returns the indexes and the references of the open tables of E on the DB
-// of tx that store under prefix.
+// of tx that store under prefix. It returns an error when an open table under prefix
+// holds a pointer to E, or E is a pointer to the entries of an open table under prefix,
+// since a Writer of one form cannot stage changes to the indexes of the other.
 func openTables[K Key, E Entry[K]](
 	tx Tx,
 	prefix []byte,
-) ([]Index[K, E], []Reference[K, E]) {
+) ([]Index[K, E], []Reference[K, E], error) {
 	db := txDB(tx)
 	if db == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	var (
 		indexes    []Index[K, E]
@@ -156,9 +179,26 @@ func openTables[K Key, E Entry[K]](
 		if t, ok := t.(*Table[K, E]); ok {
 			indexes = append(indexes, t.indexes...)
 			references = append(references, t.references...)
+			continue
+		}
+		if t, ok := t.(entryTyped); ok && otherForm[E](t.entryType()) {
+			return nil, nil, errors.Newf(
+				"[gorp] - cannot write %s entries to the open table of %s entries",
+				reflect.TypeFor[E](),
+				t.entryType(),
+			)
 		}
 	}
-	return indexes, references
+	return indexes, references, nil
+}
+
+// entryTyped is a Table that reports the type of its entries.
+type entryTyped interface{ entryType() reflect.Type }
+
+// otherForm reports whether typ is a pointer to E, or E is a pointer to typ.
+func otherForm[E any](typ reflect.Type) bool {
+	e := reflect.TypeFor[E]()
+	return typ == reflect.PointerTo(e) || e == reflect.PointerTo(typ)
 }
 
 // bind returns a copy of w that writes through tx.
@@ -289,7 +329,7 @@ func (w *Writer[K, E]) storedLinks(k K, e *E, stored []byte) ([]Link, bool, erro
 		indexed = false
 		if e == nil {
 			e = new(E)
-			if err := w.tx.Decode(stored, e); err != nil {
+			if err := decode(w.tx, stored, e); err != nil {
 				return nil, false, errors.Wrapf(
 					err,
 					"[gorp] - read the links of %s %s",

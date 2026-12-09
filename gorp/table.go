@@ -11,6 +11,7 @@ package gorp
 
 import (
 	"context"
+	"reflect"
 	"slices"
 
 	"github.com/synnaxlabs/alamos"
@@ -289,3 +290,5 @@ func (t *Table[K, E]) NewDelete() Delete[K, E] {
 	d.table = t
 	return d
 }
+
+func (t *Table[K, E]) entryType() reflect.Type { return reflect.TypeFor[E]() }

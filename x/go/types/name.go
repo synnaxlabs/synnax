@@ -26,13 +26,34 @@ type CustomTypeName interface {
 }
 
 // Name returns the type name of T. If T implements CustomTypeName interface, it returns
-// the custom name. Otherwise, it returns the Go type name using reflection.
+// the custom name. Otherwise, it returns the Go type name using reflection. For a
+// pointer type *E, it returns the name of E.
 func Name[T any]() string {
+	typ := reflect.TypeFor[T]()
+	if typ.Kind() == reflect.Pointer {
+		return elemName(typ.Elem())
+	}
 	var t T
 	if ct, ok := any(t).(CustomTypeName); ok {
 		return ct.CustomTypeName()
 	}
-	typ := reflect.TypeFor[T]()
+	if n := typ.Name(); n != "" {
+		return n
+	}
+	return typ.String()
+}
+
+var customTypeNameType = reflect.TypeFor[CustomTypeName]()
+
+// elemName is Name for the element type of a pointer. It reads CustomTypeName from a
+// zero value of typ, never from a nil pointer.
+func elemName(typ reflect.Type) string {
+	if typ.Implements(customTypeNameType) {
+		ct, ok := reflect.Zero(typ).Interface().(CustomTypeName)
+		if ok {
+			return ct.CustomTypeName()
+		}
+	}
 	if n := typ.Name(); n != "" {
 		return n
 	}
