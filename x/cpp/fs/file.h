@@ -101,6 +101,17 @@ public:
 /// sync, so there it does nothing.
 x::errors::Error sync_dir(const std::filesystem::path &dir);
 
+/// @brief writes files and the entries of directories to the disk.
+struct Disk {
+    /// @brief returns after the data of a file is on the disk.
+    std::function<x::errors::Error(const File &)> sync = [](const File &file) {
+        return file.sync();
+    };
+    /// @brief returns after the entries of a directory are on the disk.
+    std::function<x::errors::Error(const std::filesystem::path &)> sync_dir =
+        [](const std::filesystem::path &dir) { return fs::sync_dir(dir); };
+};
+
 /// @brief renames from to to, and replaces a file at to, also one that other handles
 /// hold open. On Windows, returns after the rename is on the disk, and on a volume with
 /// no POSIX rename, such as FAT, fails while another handle holds to open. On Windows,

@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -153,6 +154,9 @@ var _ = Describe("Codec", func() {
 				Channels:           []v1.ReadChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v1.ReadConfig]()).To(Equal("modbus_read_config"))
+		})
 	})
 	Describe("RegisterValue", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -195,6 +199,9 @@ var _ = Describe("Codec", func() {
 				Disabled: false,
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v1.ScanConfig]()).To(Equal("modbus_scan_config"))
+		})
 	})
 	Describe("WriteChannel", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -247,6 +254,9 @@ var _ = Describe("Codec", func() {
 				Channels:           []v1.WriteChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v1.WriteConfig]()).To(Equal("modbus_write_config"))
+		})
 	})
 })
 

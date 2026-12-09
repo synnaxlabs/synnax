@@ -34,10 +34,13 @@ export interface DevicesProps {
 const COLUMNS = "minmax(0, 2fr) 14rem 16rem 16rem 18rem";
 
 /** validity says how much longer a machine keeps working. */
-const validity = (lic: schema.License, now: Date, clock: Clock): string =>
-  statusOf(lic, now) === "expired"
-    ? `Expired ${clock.date(lic.expiresAt)}. Open the app on that machine to renew.`
-    : `Valid until ${clock.date(lic.expiresAt)}`;
+const validity = (lic: schema.License, now: Date, clock: Clock): string => {
+  const status = statusOf(lic, now);
+  if (status === "revoked") return `Revoked ${clock.date(lic.revokedAt)}`;
+  if (status === "expired")
+    return `Expired ${clock.date(lic.expiresAt)}. Open the app on that machine to renew.`;
+  return `Valid until ${clock.date(lic.expiresAt)}`;
+};
 
 /** Devices lists the machines a personal user logged in from Synnax Desktop. */
 export const Devices = ({ machines, now }: DevicesProps): ReactElement => {

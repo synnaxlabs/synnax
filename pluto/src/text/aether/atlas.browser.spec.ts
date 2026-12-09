@@ -30,6 +30,12 @@ const newContext = (font: string): OffscreenCanvasRenderingContext2D => {
   return ctx;
 };
 
+// Measures and draws with a context of its own, as the render context does.
+const newService = (): text.Service => new text.Service(() => newContext(TABULAR));
+
+const atlasWidth = (label: string, font: string): number =>
+  newService().dimensions(label, font, { useAtlas: true }).width;
+
 // Left and right edges of the ink on the canvas, in CSS pixels.
 const inkSpan = (ctx: OffscreenCanvasRenderingContext2D): [number, number] => {
   const { data } = ctx.getImageData(0, 0, WIDTH * DPR, HEIGHT * DPR);
@@ -61,18 +67,13 @@ describe("Atlas with Inter", () => {
 
   LABELS.forEach((label) => {
     it(`should measure ${label} as wide as the font does`, () => {
-      const atlas = new text.Atlas({ font: TABULAR, textColor: "#000000" });
       const ctx = newContext(TABULAR);
-      expect(atlas.measureText(label).width).toBeCloseTo(
-        ctx.measureText(label).width,
-        0,
-      );
+      expect(atlasWidth(label, TABULAR)).toBeCloseTo(ctx.measureText(label).width, 0);
     });
 
     it(`should draw ${label} where the font draws it`, () => {
-      const atlas = new text.Atlas({ font: TABULAR, textColor: "#000000" });
       const drawn = newContext(TABULAR);
-      atlas.fillText(drawn, label, 10, 30);
+      newService().atlas(TABULAR, "#000000", DPR).fillText(drawn, label, 10, 30);
       const native = newContext(TABULAR);
       native.fillText(label, 10, 30);
       const [left, right] = inkSpan(drawn);
@@ -83,15 +84,13 @@ describe("Atlas with Inter", () => {
   });
 
   it("should give two numbers with different digits one width", () => {
-    const atlas = new text.Atlas({ font: TABULAR, textColor: "#000000" });
-    expect(atlas.measureText("10.1").width).toEqual(atlas.measureText("88.8").width);
+    expect(atlasWidth("10.1", TABULAR)).toEqual(atlasWidth("88.8", TABULAR));
   });
 
   // Shows the face, not the atlas, keeps digits aligned.
   it("should give the same numbers different widths without tabular digits", () => {
-    const atlas = new text.Atlas({ font: PROPORTIONAL, textColor: "#000000" });
-    expect(atlas.measureText("10.1").width).not.toEqual(
-      atlas.measureText("88.8").width,
+    expect(atlasWidth("10.1", PROPORTIONAL)).not.toEqual(
+      atlasWidth("88.8", PROPORTIONAL),
     );
   });
 });

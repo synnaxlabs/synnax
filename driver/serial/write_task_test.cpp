@@ -20,7 +20,6 @@
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
-#include "client/cpp/serial/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/telem/frame.h"
@@ -40,6 +39,7 @@
 #include "driver/serial/ports.h"
 #include "driver/serial/pty.h"
 #include "driver/serial/serial.h"
+#include "driver/serial/settings.h"
 #include "driver/task/task.h"
 
 namespace driver::serial {
@@ -79,7 +79,7 @@ protected:
     /// @brief creates the task of a target that sends Command on the port of props, and
     /// gets commands from commands.
     void create(
-        const synnax::serial::Properties &props,
+        const Settings &props,
         const Command &cmd,
         std::vector<x::telem::Frame> commands = {}
     ) {
@@ -112,7 +112,7 @@ protected:
     }
 
     /// @returns the bus::Acquire of the device on the port of props.
-    [[nodiscard]] bus::Acquire acquire(const synnax::serial::Properties &props) const {
+    [[nodiscard]] bus::Acquire acquire(const Settings &props) const {
         return [ports = this->ports, props] {
             return ports->acquire(
                 Device{.key = "device", .name = "device", .props = props}
@@ -266,7 +266,7 @@ TEST_F(SerialWriteTask, KeepsPortOpenAfterFramingError) {
 TEST_F(SerialWriteTask, KeepsCommandOfPeriodicTargetWhilePortIsMissing) {
     const Link link("/dev/synnax-missing-port");
     auto props = this->props();
-    props.port = link.path.string();
+    props.path = link.path.string();
     const Command cmd(100 * x::telem::MILLISECOND);
     bus::Sink sink(
         this->acquire(props),
@@ -310,7 +310,7 @@ TEST_F(SerialWriteTask, SendsDefaultAfterRestart) {
 TEST_F(SerialWriteTask, WarnsWhenPortFailsAndSendsWhenItReturns) {
     const Link link(this->path());
     auto props = this->props();
-    props.port = link.path.string();
+    props.path = link.path.string();
     this->create(props, Command(50 * x::telem::MILLISECOND));
     ASSERT_TRUE(this->task->start("start", this->cancel));
     ASSERT_EQ(this->read_until("7\n"), "7\n");
@@ -350,7 +350,7 @@ TEST_F(SerialWriteTask, WarnsWhenPeriodicSendFailsAndKeepsPortOpen) {
 /// tries to open the port.
 TEST_F(SerialWriteTask, WarnsWhilePortIsMissing) {
     auto props = this->props();
-    props.port = "/dev/synnax-missing-port";
+    props.path = "/dev/synnax-missing-port";
     this->create(props, Command(100 * x::telem::MILLISECOND));
     ASSERT_TRUE(this->task->start("start", this->cancel));
     ASSERT_EVENTUALLY_EQ(this->last_status().message, "Failed to send message");
@@ -358,7 +358,7 @@ TEST_F(SerialWriteTask, WarnsWhilePortIsMissing) {
     ASSERT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     ASSERT_TRUE(status.details.running);
     ASSERT_TRUE(
-        status.description.starts_with("failed to open serial port " + props.port)
+        status.description.starts_with("failed to open serial port " + props.path)
     ) << status.description;
 }
 
