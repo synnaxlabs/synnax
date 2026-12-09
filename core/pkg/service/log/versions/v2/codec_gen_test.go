@@ -24,6 +24,7 @@ import (
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -122,6 +123,9 @@ var _ = Describe("Codec", func() {
 				ReceiptTimestampHidden: false,
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v2.Log]()).To(Equal("Log"))
+		})
 	})
 	Describe("TimestampConfig", func() {
 		DescribeTable("should round-trip encode and decode",

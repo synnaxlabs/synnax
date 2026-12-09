@@ -340,8 +340,7 @@ class ChannelClient(ResourceClient):
         else:
             self.show_channels()
         group = self.tree.get_group(name)
-        if not self.tree.is_expanded(group):
-            self.tree.expand(group)
+        self.tree.expand(group)
         self.tree.delete_group(group)
 
     def move_to_group(
@@ -374,8 +373,7 @@ class ChannelClient(ResourceClient):
         """
         self.show_channels()
         group = self.tree.get_group(name)
-        if not self.tree.is_expanded(group):
-            self.tree.expand(group)
+        self.tree.expand(group)
 
     def group_exists(self, name: str, *, parent_group: str | None = None) -> bool:
         """Check if a group exists in the channel tree.

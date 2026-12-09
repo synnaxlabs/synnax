@@ -32,6 +32,60 @@ def http_server(client: sy.Synnax, task_targets: TaskTargets) -> sy.http.server.
     ).key
 
 
+def create_indexed(
+    client: sy.Synnax, count: int
+) -> tuple[sy.Channel, list[sy.Channel]]:
+    """Creates an index channel and count float64 channels on it."""
+    index = client.channels.create(
+        name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
+    )
+    channels = client.channels.create(
+        [
+            sy.Channel(
+                name=random_name(), data_type=sy.DataType.FLOAT64, index=index.key
+            )
+            for _ in range(count)
+        ]
+    )
+    return index, channels
+
+
+def create_read_task(
+    client: sy.Synnax,
+    server: sy.http.server.Key,
+    bindings: list[tuple[sy.icd.JSONField, sy.channel.Key]],
+    *,
+    path: str = "/data",
+    query_params: list[http.QueryParam] | None = None,
+) -> sy.http.ReadTask:
+    """Creates an ICD with one message of the bound fields and a read task of one
+    endpoint that binds each field to its channel."""
+    data = sy.icd.Message(
+        name="Data", payload=sy.icd.JSONPayload(fields=[f for f, _ in bindings])
+    )
+    ic = client.icds.create(name=random_name(), messages=[data])
+    return sy.http.ReadTask(
+        name="test-http-read-task",
+        device=server,
+        endpoints=[
+            sy.http.ReadEndpoint(
+                path=path,
+                query_params=query_params if query_params is not None else [],
+                icd=ic.key,
+                messages=[
+                    sy.icd.ReadMessage(
+                        message=data.key,
+                        bindings=[
+                            sy.icd.ReadBinding(field=f.key, channel=ch)
+                            for f, ch in bindings
+                        ],
+                    )
+                ],
+            )
+        ],
+    )
+
+
 @pytest.mark.http
 class TestHTTPReadTask:
     """Tests for HTTP Read Task configuration and validation."""
@@ -225,44 +279,16 @@ class TestHTTPReadTask:
     ) -> None:
         """Should bind each read channel to its request and pointer on the server, and
         rebind a pointer to the channel of a later configure."""
-        index = client.channels.create(
-            name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        temp, replaced = client.channels.create(
-            [
-                sy.Channel(
-                    name=random_name(), data_type=sy.DataType.FLOAT64, index=index.key
-                )
-                for _ in range(2)
-            ]
-        )
+        index, (temp, replaced) = create_indexed(client, 2)
         temperature = sy.icd.FloatJSONField(name="temperature", pointer="/temp")
-        data = sy.icd.Message(
-            name="Data", payload=sy.icd.JSONPayload(fields=[temperature])
-        )
-        ic = client.icds.create(name=random_name(), messages=[data])
-        task = sy.http.ReadTask(
-            name="test-http-read-task",
-            device=http_server,
-            endpoints=[
-                sy.http.ReadEndpoint(
-                    path="api/v1/data",
-                    query_params=[
-                        http.QueryParam(parameter="z", value="1"),
-                        http.QueryParam(parameter="a", value="2"),
-                    ],
-                    icd=ic.key,
-                    messages=[
-                        sy.icd.ReadMessage(
-                            message=data.key,
-                            bindings=[
-                                sy.icd.ReadBinding(
-                                    field=temperature.key, channel=temp.key
-                                )
-                            ],
-                        )
-                    ],
-                )
+        task = create_read_task(
+            client,
+            http_server,
+            [(temperature, temp.key)],
+            path="api/v1/data",
+            query_params=[
+                http.QueryParam(parameter="z", value="1"),
+                http.QueryParam(parameter="a", value="2"),
             ],
         )
         client.tasks.configure(task)
@@ -291,42 +317,16 @@ class TestHTTPReadTask:
         self, client: sy.Synnax, http_server: sy.http.server.Key
     ) -> None:
         """Should bind no read to a virtual channel, which has no index."""
-        index = client.channels.create(
-            name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        temp = client.channels.create(
-            name=random_name(), data_type=sy.DataType.FLOAT64, index=index.key
-        )
+        _, (temp,) = create_indexed(client, 1)
         label = client.channels.create(
             name=random_name(), data_type=sy.DataType.STRING, virtual=True
         )
-        temp_field = sy.icd.FloatJSONField(name="temp", pointer="/temp")
-        label_field = sy.icd.StringJSONField(name="label", pointer="/label")
-        data = sy.icd.Message(
-            name="Data", payload=sy.icd.JSONPayload(fields=[temp_field, label_field])
-        )
-        ic = client.icds.create(name=random_name(), messages=[data])
-        task = sy.http.ReadTask(
-            name="test-http-read-task",
-            device=http_server,
-            endpoints=[
-                sy.http.ReadEndpoint(
-                    path="/data",
-                    icd=ic.key,
-                    messages=[
-                        sy.icd.ReadMessage(
-                            message=data.key,
-                            bindings=[
-                                sy.icd.ReadBinding(
-                                    field=temp_field.key, channel=temp.key
-                                ),
-                                sy.icd.ReadBinding(
-                                    field=label_field.key, channel=label.key
-                                ),
-                            ],
-                        )
-                    ],
-                )
+        task = create_read_task(
+            client,
+            http_server,
+            [
+                (sy.icd.FloatJSONField(name="temp", pointer="/temp"), temp.key),
+                (sy.icd.StringJSONField(name="label", pointer="/label"), label.key),
             ],
         )
         client.tasks.configure(task)
@@ -338,37 +338,13 @@ class TestHTTPReadTask:
     ) -> None:
         """Should bind no read to a field with no channel, and leave a stored read
         that a later configure binds the same way."""
-        index = client.channels.create(
-            name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        temp = client.channels.create(
-            name=random_name(), data_type=sy.DataType.FLOAT64, index=index.key
-        )
-        temp_field = sy.icd.FloatJSONField(name="temp", pointer="/temp")
-        unbound = sy.icd.FloatJSONField(name="pressure", pointer="/pressure")
-        data = sy.icd.Message(
-            name="Data", payload=sy.icd.JSONPayload(fields=[temp_field, unbound])
-        )
-        ic = client.icds.create(name=random_name(), messages=[data])
-        task = sy.http.ReadTask(
-            name="test-http-read-task",
-            device=http_server,
-            endpoints=[
-                sy.http.ReadEndpoint(
-                    path="/data",
-                    icd=ic.key,
-                    messages=[
-                        sy.icd.ReadMessage(
-                            message=data.key,
-                            bindings=[
-                                sy.icd.ReadBinding(
-                                    field=temp_field.key, channel=temp.key
-                                ),
-                                sy.icd.ReadBinding(field=unbound.key, channel=0),
-                            ],
-                        )
-                    ],
-                )
+        _, (temp,) = create_indexed(client, 1)
+        task = create_read_task(
+            client,
+            http_server,
+            [
+                (sy.icd.FloatJSONField(name="temp", pointer="/temp"), temp.key),
+                (sy.icd.FloatJSONField(name="pressure", pointer="/pressure"), 0),
             ],
         )
         client.tasks.configure(task)
@@ -381,49 +357,18 @@ class TestHTTPReadTask:
         self, client: sy.Synnax, http_server: sy.http.server.Key
     ) -> None:
         """Should keep both read bindings when a configure swaps their pointers."""
-        index = client.channels.create(
-            name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        a, b = client.channels.create(
+        _, (a, b) = create_indexed(client, 2)
+        task = create_read_task(
+            client,
+            http_server,
             [
-                sy.Channel(
-                    name=random_name(), data_type=sy.DataType.FLOAT64, index=index.key
-                )
-                for _ in range(2)
-            ]
-        )
-        temp = sy.icd.FloatJSONField(name="temp", pointer="/temp")
-        hum = sy.icd.FloatJSONField(name="hum", pointer="/hum")
-        data = sy.icd.Message(
-            name="Data", payload=sy.icd.JSONPayload(fields=[temp, hum])
-        )
-        ic = client.icds.create(name=random_name(), messages=[data])
-
-        def bindings(
-            temp_ch: sy.channel.Key, hum_ch: sy.channel.Key
-        ) -> list[sy.icd.ReadBinding]:
-            return [
-                sy.icd.ReadBinding(field=temp.key, channel=temp_ch),
-                sy.icd.ReadBinding(field=hum.key, channel=hum_ch),
-            ]
-
-        task = sy.http.ReadTask(
-            name="test-http-read-task",
-            device=http_server,
-            endpoints=[
-                sy.http.ReadEndpoint(
-                    path="/data",
-                    icd=ic.key,
-                    messages=[
-                        sy.icd.ReadMessage(
-                            message=data.key, bindings=bindings(a.key, b.key)
-                        )
-                    ],
-                )
+                (sy.icd.FloatJSONField(name="temp", pointer="/temp"), a.key),
+                (sy.icd.FloatJSONField(name="hum", pointer="/hum"), b.key),
             ],
         )
         client.tasks.configure(task)
-        task.config.endpoints[0].messages[0].bindings = bindings(b.key, a.key)
+        temp, hum = task.config.endpoints[0].messages[0].bindings
+        temp.channel, hum.channel = b.key, a.key
         client.tasks.configure(task)
         server = client.http.servers.retrieve(key=http_server)
         assert {(r.pointer, r.channel) for r in server.reads} == {

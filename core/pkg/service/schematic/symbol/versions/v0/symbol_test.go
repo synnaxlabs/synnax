@@ -21,9 +21,14 @@ import (
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Symbol", func() {
+	It("Should keep the stored name", func() {
+		Expect(types.Name[v0.Symbol]()).To(Equal("Symbol"))
+	})
+
 	Describe("GorpKey", func() {
 		It("Should return the symbol's key", func() {
 			k := uuid.New()

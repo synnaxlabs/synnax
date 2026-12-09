@@ -62,6 +62,7 @@ ts: &ts
   - .github/actions/setup-browsers/**
   - .github/actions/setup-pnpm/**
   - .github/scripts/apt_lock_timeout.sh
+  - .github/scripts/specs_without_core.sh
   - .github/workflows/test.ts.yaml
   - configs/**
   - knip.json
