@@ -1379,7 +1379,7 @@ public:
         };
         bool wake = false;
         std::shared_ptr<Spill> ended;
-        auto kept = entry.before;
+        Filter kept = entry.before ? *entry.before : nullptr;
         {
             std::lock_guard lock(this->mu);
             if (this->err) return this->err;
