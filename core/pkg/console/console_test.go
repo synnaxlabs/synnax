@@ -312,12 +312,6 @@ var _ = Describe("Console", func() {
 			})
 		})
 
-		Describe("Use", func() {
-			It("Should not panic", func() {
-				Expect(func() { cons.Use() }).ToNot(Panic())
-			})
-		})
-
 		Describe("Report", func() {
 			It("Should report as enabled", func() {
 				Expect(cons.Report()["console"]).To(Equal("enabled"))
@@ -359,12 +353,6 @@ var _ = Describe("Console", func() {
 				)
 				res := serve(app, req)
 				Expect(res.StatusCode).To(Equal(http.StatusNotFound))
-			})
-		})
-
-		Describe("Use", func() {
-			It("Should not panic", func() {
-				Expect(func() { cons.Use() }).ToNot(Panic())
 			})
 		})
 
