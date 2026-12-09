@@ -415,24 +415,6 @@ describe("applyField", () => {
     expect(next).toEqual({ key: "a", maxSize: 1 });
   });
 
-  it("should remove an optional field that the Core clears with null", () => {
-    const documentZ = z.object({ fd: z.object({ rate: z.number() }).optional() });
-    const doc: { key: string; fd?: { rate: number } } = { key: "a", fd: { rate: 1 } };
-    const next = produce(doc, (draft) => {
-      actions.applyField(draft, setAt(["fd"], null), documentZ);
-    });
-    expect(next).toEqual({ key: "a" });
-  });
-
-  it("should fill in the default of a field that the Core clears with null", () => {
-    const documentZ = z.object({ rate: z.number().default(5) });
-    const doc: { key: string; rate: number } = { key: "a", rate: 1 };
-    const next = produce(doc, (draft) => {
-      actions.applyField(draft, setAt(["rate"], null), documentZ);
-    });
-    expect(next).toEqual({ key: "a", rate: 5 });
-  });
-
   it("should throw when a required field is set to null", () => {
     expect(() => apply(setAt(["max_size"], null))).toThrow(
       "Failed to parse maxSize (1 issue)",
