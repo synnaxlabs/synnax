@@ -313,6 +313,8 @@ export class LinePlot
   // @returns the first error that a layout or a draw met, or null.
   private frame(plot: box.Box, canvases: render.CanvasVariant[]): unknown {
     const { pointer } = this.internal;
+    // Elements lay out with the pointer only while it is over the plot itself. A hit
+    // also takes it over a child, such as the range strip.
     const at = pointer.at(this.path);
     const ctx: AxisLayoutContext = {
       ...this.state,
@@ -338,7 +340,7 @@ export class LinePlot
       ...layout.children,
     ]);
     const tools = { region: plot, canvases, pointer: at };
-    const lay = <C extends render.LayoutContext, L>(
+    const addTool = <C extends render.LayoutContext, L>(
       el: render.Element<C, L>,
       toolCtx: C,
     ): void => {
@@ -350,14 +352,14 @@ export class LinePlot
       }
     };
     this.tooltips.forEach((el) =>
-      lay(el, {
+      addTool(el, {
         ...tools,
         findByXDecimal: (x) => findDrawnByXDecimal(axes, x),
         hiddenAt: (x) => (x1 == null ? null : XAxis.hiddenAt(x1.coordinates, x, plot)),
       }),
     );
     this.measures.forEach((el) =>
-      lay(el, {
+      addTool(el, {
         ...tools,
         findByXDecimal: (x) => findByXDecimal(axes, x),
         findByXValue: (x) => findByXValue(axes, x),

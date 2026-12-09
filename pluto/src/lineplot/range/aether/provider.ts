@@ -300,6 +300,8 @@ export class Provider
     const { props, windows, count, height } = layout;
     const { coordinates, timeRange, newest } = props;
     i.windows = windows;
+    const ranges = i.retrieve.value;
+    const colors = i.colors.value;
     if (i.client != null) {
       i.retrieve.update(i.client, {
         where:
@@ -310,7 +312,10 @@ export class Provider
       });
       i.colors.update(i.client, {});
     }
-    this.redrawIn(layout.delay);
+    // The cache can answer an update before it returns. The render loop drops a frame
+    // that a frame asks for, so the strip asks for the next one with its timer.
+    const cached = i.retrieve.value !== ranges || i.colors.value !== colors;
+    this.redrawIn(cached ? 0 : layout.delay);
     const hovered = this.hovered(layout, hit);
     const { menuOpen, hovered: shown } = this.state;
     let hoveredState: SelectedState | null = null;

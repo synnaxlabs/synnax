@@ -488,6 +488,35 @@ describe("Provider", () => {
     }
   });
 
+  it("redraws at once when the cache answers its requery", async () => {
+    const start = createAnchor();
+    const later = start.add(TimeSpan.hours(1));
+    await createRanges(start, [
+      [0, 1],
+      [3600, 3601],
+    ]);
+    const { provider } = mount();
+    const near = renderProps(new TimeRange(start, start.add(TimeSpan.seconds(10))));
+    const far = renderProps(new TimeRange(later, later.add(TimeSpan.seconds(10))));
+    await pollRendered(provider, near).toEqual(1);
+    await pollRendered(provider, far).toEqual(1);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      // The frame lays out the answer of far, then the cache answers near at once.
+      draw(provider, near);
+      expect(provider.state.count).toEqual(0);
+      // The render loop drops the frames that a frame asks for.
+      requested.mockClear();
+      vi.advanceTimersByTime(1);
+      expect(requested).toHaveBeenCalledWith("tool");
+      draw(provider, near);
+      expect(provider.state.count).toEqual(1);
+    } finally {
+      requested.mockReset();
+      vi.useRealTimers();
+    }
+  });
+
   describe("running ranges", () => {
     const createRunning = async (now: TimeStamp): Promise<rangerClient.Range> => {
       const [rng] = await create([

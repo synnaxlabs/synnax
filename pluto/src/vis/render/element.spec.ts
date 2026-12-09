@@ -102,7 +102,7 @@ describe("render.Element", () => {
         new Stub("b", [ABOVE], log),
       );
       const errors = render.drawPasses(PASSES, e, CTX.canvases);
-      expect(errors.map((err) => err.message)).toEqual(["a failed"]);
+      expect(errors).toEqual([new Error("a failed")]);
       expect(log).toEqual(["b above"]);
     });
   });

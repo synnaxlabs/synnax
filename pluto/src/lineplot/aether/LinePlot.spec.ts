@@ -273,6 +273,8 @@ type State = Record<string, unknown>;
 
 interface GLPlot {
   plot: lineplot.LinePlot;
+  /** The Aether path of the plot. */
+  path: string[];
   glCalls: canvasTest.RecordingGL["calls"];
   lower2d: canvasTest.Recorder["lower2d"];
   /** @returns the message of each status that the plot reported. */
@@ -326,6 +328,7 @@ const mountGLPlot = (teardowns: (() => void)[], core = false): GLPlot => {
   set([], lineplot.LinePlot.TYPE, PLOT_STATE);
   return {
     plot: stack.driver.find<lineplot.LinePlot>(base),
+    path: base,
     glCalls: calls,
     lower2d: recorder.lower2d,
     statuses: () =>
@@ -924,6 +927,18 @@ describe("LinePlot frames", () => {
     p.point({ x: 500, y: 250 }, ["other"]);
     p.render();
     expect(p.texts()).toEqual([]);
+  });
+
+  it("should give the range strip the hit while the pointer is over the strip", () => {
+    const p = mount(true);
+    p.set(["x1", "ranges"], range.Provider.TYPE, { hovered: null, count: 0 });
+    const hit = vi.spyOn(range.Provider.prototype, "hit");
+    const laidOut = vi.spyOn(tooltip.Tooltip.prototype, "layout");
+    const position = { x: 500, y: 5 };
+    p.point(position, [...p.path, "x1", "ranges"]);
+    p.render();
+    expect(hit).toHaveBeenCalledWith(expect.anything(), position);
+    expect(laidOut.mock.lastCall?.[0].pointer).toBeNull();
   });
 
   it("should draw the ticks of an axis whose bounds fail, then report the error", () => {

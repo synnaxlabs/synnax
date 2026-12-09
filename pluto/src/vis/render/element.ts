@@ -118,8 +118,8 @@ export const drawPasses = (
   passes: readonly Pass[],
   entries: readonly Entry[],
   canvases: readonly CanvasVariant[],
-): Error[] => {
-  const errors: Error[] = [];
+): unknown[] => {
+  const errors: unknown[] = [];
   passes.forEach((pass) => {
     if (!canvases.includes(pass.canvas)) return;
     entries.forEach((en) => {
@@ -127,7 +127,7 @@ export const drawPasses = (
       try {
         en.draw(pass);
       } catch (e) {
-        errors.push(e as Error);
+        errors.push(e);
       }
     });
   });
