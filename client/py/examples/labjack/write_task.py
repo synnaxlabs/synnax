@@ -35,7 +35,7 @@ client = sy.Synnax()
 
 # Retrieve the LabJack device from Synnax
 # Update this with the name you gave the device in the Synnax Console
-dev = client.devices.retrieve(name="My LabJack T7")
+dev = client.labjack.devices.retrieve(name="My LabJack T7")
 
 # Create an index channel for state feedback timestamps. Each command channel gets
 # its own index below, so a writer can command one channel at a time.

@@ -119,6 +119,9 @@ Type enum {
     serial_port      = "serial_port" {
         @doc value "identifies a serial port."
     }
+    can_bus          = "can_bus" {
+        @doc value "identifies a CAN bus."
+    }
     calculation      = "calculation" {
         @doc value "identifies a calculation."
     }

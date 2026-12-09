@@ -99,6 +99,8 @@ TYPE_UDP_SOCKET: Literal["udp_socket"] = "udp_socket"
 
 TYPE_SERIAL_PORT: Literal["serial_port"] = "serial_port"
 
+TYPE_CAN_BUS: Literal["can_bus"] = "can_bus"
+
 TYPE_CALCULATION: Literal["calculation"] = "calculation"
 
 
@@ -146,5 +148,6 @@ Type = Literal[
     "tcp_server",
     "udp_socket",
     "serial_port",
+    "can_bus",
     "calculation",
 ]

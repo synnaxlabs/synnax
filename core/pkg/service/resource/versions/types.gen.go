@@ -94,6 +94,8 @@ const (
 	TypeUDPSocket Type = v0.TypeUDPSocket
 	// TypeSerialPort identifies a serial port.
 	TypeSerialPort Type = v0.TypeSerialPort
+	// TypeCANBus identifies a CAN bus.
+	TypeCANBus Type = v0.TypeCANBus
 	// TypeCalculation identifies a calculation.
 	TypeCalculation Type = v0.TypeCalculation
 )
