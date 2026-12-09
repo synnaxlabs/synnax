@@ -136,7 +136,7 @@ class Transport:
             nonzero keep_alive.
         """
         if ca_cert is not None and not secure:
-            raise ValueError("ca_cert requires secure=True")
+            raise ValueError("ca_cert requires TLS, so insecure must be False")
         open_timeout = TimeSpan.from_seconds(open_timeout)
         read_timeout = TimeSpan.from_seconds(read_timeout)
         interval = TimeSpan.from_seconds(keep_alive)
