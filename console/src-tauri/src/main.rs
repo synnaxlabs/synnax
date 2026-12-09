@@ -178,7 +178,9 @@ fn open_tls_proxy<R: tauri::Runtime>(
         .flatten()
         .map(|url| url.origin().ascii_serialization());
     let open = || -> Result<_, Box<dyn std::error::Error>> {
-        let proxy = tls_proxy::Proxy::bind(tls_proxy::origins(dev), tls_proxy::config()?)?;
+        let ca = std::env::var_os(tls_proxy::CA_CERT_VAR).map(std::path::PathBuf::from);
+        let config = tls_proxy::config(ca.as_deref())?;
+        let proxy = tls_proxy::Proxy::bind(tls_proxy::origins(dev), config)?;
         let url = proxy.url()?;
         Ok((proxy, url))
     };

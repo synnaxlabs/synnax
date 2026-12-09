@@ -19,6 +19,7 @@
 
 use std::io;
 use std::net::Ipv4Addr;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -36,7 +37,9 @@ use hyper_util::rt::TokioIo;
 use rustls::ClientConfig;
 use rustls::client::danger::ServerCertVerifier;
 use rustls::crypto::{CryptoProvider, aws_lc_rs};
-use rustls::pki_types::ServerName;
+use rustls::pki_types::pem::PemObject;
+use rustls::pki_types::{CertificateDer, ServerName};
+use rustls_platform_verifier::Verifier;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Mutex;
 use tokio_rustls::TlsConnector;
@@ -60,12 +63,24 @@ pub fn provider() -> CryptoProvider {
     }
 }
 
+/// The variable that names a PEM file of CA certificates to trust, as for the client
+/// libraries.
+pub const CA_CERT_VAR: &str = "SYNNAX_CLIENT_CA_CERT";
+
 /// Returns a TLS 1.3 client configuration with the CNSA 2.0 provider. It trusts the
-/// certificates that the operating system trusts, as the webview does.
-pub fn config() -> Result<ClientConfig, rustls::Error> {
+/// certificates that the operating system trusts, as the webview does, and the CA
+/// certificates in the PEM file at ca, if given.
+pub fn config(ca: Option<&Path>) -> io::Result<ClientConfig> {
     let provider = Arc::new(provider());
-    let verifier = rustls_platform_verifier::Verifier::new(provider.clone())?;
-    config_with(provider, Arc::new(verifier))
+    let roots = match ca {
+        Some(path) => CertificateDer::pem_file_iter(path)
+            .and_then(|certs| certs.collect::<Result<Vec<_>, _>>())
+            .map_err(|e| io::Error::other(format!("cannot read {}: {e}", path.display())))?,
+        None => Vec::new(),
+    };
+    let verifier =
+        Verifier::new_with_extra_roots(roots, provider.clone()).map_err(io::Error::other)?;
+    config_with(provider, Arc::new(verifier)).map_err(io::Error::other)
 }
 
 fn config_with(
@@ -359,8 +374,7 @@ mod tests {
 
     use http_body_util::Full;
     use rustls::client::WebPkiServerVerifier;
-    use rustls::pki_types::pem::PemObject;
-    use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+    use rustls::pki_types::PrivateKeyDer;
     use rustls::{RootCertStore, ServerConfig};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio_rustls::TlsAcceptor;
@@ -654,6 +668,17 @@ mod tests {
             let uri: Uri = uri.parse().unwrap();
             assert!(Target::parse(&uri, "s").is_none(), "{uri}");
         }
+    }
+
+    #[test]
+    fn reads_the_extra_ca_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let ca = dir.path().join("ca.pem");
+        std::fs::write(&ca, CA).unwrap();
+        assert!(config(Some(&ca)).is_ok());
+        assert!(config(None).is_ok());
+        let err = config(Some(&dir.path().join("missing.pem"))).unwrap_err();
+        assert!(err.to_string().contains("missing.pem"), "{err}");
     }
 
     #[test]
