@@ -778,7 +778,7 @@ TEST_F(ModbusWriteTest, testSharedCommandChannel) {
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     x::json::json task_cfg{
-        {"device", this->dev.key},
+        {"device", this->dev.key.to_string()},
         {"channels",
          x::json::json::array(
              {{{"type", "coil"}, {"address", 0}, {"channel", reg_ch.key}},
@@ -826,7 +826,7 @@ TEST_F(ModbusWriteTest, testSharedCommandChannelRegisterTypes) {
         true
     ));
     x::json::json task_cfg{
-        {"device", this->dev.key},
+        {"device", this->dev.key.to_string()},
         {"channels",
          x::json::json::array(
              {{{"type", "holding_register"},
