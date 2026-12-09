@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { xy } from "@synnaxlabs/x";
+import { assertDefined } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach } from "vitest";
 
@@ -234,6 +235,46 @@ export const dragOnto = (from: HTMLElement, to: HTMLElement, at?: xy.XY): void =
   fireEvent.dragOver(to, over);
   fireEvent.drop(to, over);
   fireEvent.dragEnd(from, { dataTransfer });
+};
+
+/** A drag on the handle of a number input, which {@link dragHandle} starts. */
+export interface HandleDrag {
+  /** Moves the pointer to dx right of the press. */
+  move: (dx: number) => void;
+  release: () => void;
+}
+
+/**
+ * Presses the drag handle of a number input and moves the pointer dx to the right. Each
+ * pointer event carries altKey.
+ */
+export const dragHandle = (
+  input: HTMLElement,
+  dx: number,
+  { altKey = false } = {},
+): HandleDrag => {
+  const handle = input
+    .closest(".lyra-input__container")
+    ?.querySelector<HTMLElement>(".lyra-input__drag-btn");
+  assertDefined(handle, "no drag handle on the input");
+  const at = (x: number) => ({
+    pointerId: 1,
+    button: 0,
+    isPrimary: true,
+    clientX: x,
+    clientY: 0,
+    altKey,
+  });
+  let x = dx;
+  fireEvent.pointerDown(handle, at(0));
+  fireEvent.pointerMove(handle, at(x));
+  return {
+    move: (next) => {
+      x = next;
+      fireEvent.pointerMove(handle, at(x));
+    },
+    release: () => fireEvent.pointerUp(handle, at(x)),
+  };
 };
 
 /**
