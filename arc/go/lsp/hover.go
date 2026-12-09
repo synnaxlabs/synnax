@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/diagnostics"
 	lsp "github.com/synnaxlabs/x/lsp"
 	"github.com/synnaxlabs/x/lsp/doc"
 	"go.lsp.dev/protocol"
@@ -464,7 +465,7 @@ func (s *Server) extractDocComment(sym *symbol.Symbol) string {
 
 		if tokenType == parser.ArcLexerSINGLE_LINE_COMMENT ||
 			tokenType == parser.ArcLexerMULTI_LINE_COMMENT {
-			if hasCodeBetween(tokens, i, symLine) {
+			if hasCodeBetween(tokens, i, symLine) || trailsCode(tokens, i) {
 				break
 			}
 			commentTokens = append([]string{t.GetText()}, commentTokens...)
@@ -478,6 +479,20 @@ func (s *Server) extractDocComment(sym *symbol.Symbol) string {
 	}
 
 	return cleanDocComment(commentTokens)
+}
+
+// trailsCode reports whether the comment at i ends a line of code.
+func trailsCode(tokens []antlr.Token, i int) bool {
+	for _, t := range slices.Backward(tokens[:i]) {
+		switch t.GetTokenType() {
+		case parser.ArcLexerWS,
+			parser.ArcLexerSINGLE_LINE_COMMENT,
+			parser.ArcLexerMULTI_LINE_COMMENT:
+			continue
+		}
+		return diagnostics.TokenEnd(t).Line == diagnostics.TokenStart(tokens[i]).Line
+	}
+	return false
 }
 
 func hasCodeBetween(tokens []antlr.Token, fromIndex, targetLine int) bool {
@@ -791,16 +806,11 @@ func (s *Server) symbolToLocation(
 	if start == nil {
 		return nil
 	}
-	line := uint32(start.GetLine() - 1)
-	col := uint32(start.GetColumn())
+	pos := diagnostics.TokenStart(start)
+	end := pos
+	end.Character += uint32(len(sym.Name))
 	return &protocol.Location{
-		URI: docURI,
-		Range: protocol.Range{
-			Start: protocol.Position{Line: line, Character: col},
-			End: protocol.Position{
-				Line:      line,
-				Character: col + uint32(len(sym.Name)),
-			},
-		},
+		URI:   docURI,
+		Range: protocol.Range{Start: pos, End: end},
 	}
 }

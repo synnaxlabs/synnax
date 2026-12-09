@@ -61,8 +61,8 @@ data = (
     np.sin(np.linspace(1, 10, SAMPLE_COUNT)) * 20 + np.random.randn(SAMPLE_COUNT)
 ).astype(np.float32)
 
-# Write the data to the Synnax cluster through the channels. Note that we need to write
-# to the index channel first, otherwise our write will fail.
+# Write the data to the Synnax cluster through the channels. Write to the index channel
+# first, or the write fails.
 time_channel.write(start, stamps)
 data_channel.write(start, data)
 

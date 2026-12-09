@@ -72,9 +72,9 @@ export const iteratorConfigZ = z.object({
 export interface IteratorConfig extends z.input<typeof iteratorConfigZ> {}
 
 /**
- * Iterates over a cluster's telemetry in time order. Open one through the segment
- * client, never directly. Suited to large ranges; to read between two timestamps, use
- * the segment client's read method instead.
+ * Iterates over a cluster's telemetry in time order. Open one with
+ * `client.openIterator`, never directly. Suited to large ranges; to read between two
+ * timestamps, use `client.read` instead.
  */
 export class Iterator {
   declare [Symbol.asyncDispose]: () => Promise<void>;

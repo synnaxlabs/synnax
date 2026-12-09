@@ -331,8 +331,8 @@ const Edge: Edge = ({
 
   if (line == null || line.points.length < 2) return null;
   const { points } = line;
-  // A drag on the body slides the part under the pointer. A press that stays still is
-  // a click, and an ⌥-press draws a branch through the pen.
+  // A drag on the body slides the part under the pointer. A press that stays still is a
+  // click, and an ⌥-press draws a branch through the pen.
   const handleBodyPointerDown = (e: PointerEvent<SVGGElement>): void => {
     if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
     dragStart(e);

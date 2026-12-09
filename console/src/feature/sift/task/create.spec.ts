@@ -11,19 +11,53 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { describe, expect, it } from "vitest";
 
 import { Sift } from "@/feature/sift";
-import { createTestDevice } from "@/platform/device/testutil";
+import { createRack, createSiftEnvironment } from "@/feature/sift/testutil";
 import { createWithHook } from "@/platform/task/testutil";
 
 const client = createTestClient();
 
 describe("Sift.Task create", () => {
-  it("should create a stream task on the given device", async () => {
-    const dev = await createTestDevice(client);
+  it("should create a stream task on the given environment", async () => {
+    const env = await createSiftEnvironment(client);
     const tsk = await createWithHook(
       Sift.Task.useCreateStream,
       Sift.Task.STREAM_SCHEMAS,
-      { deviceKey: dev.key },
+      { deviceKey: env.key },
     );
-    expect(tsk.config.device).toBe(dev.key);
+    expect(tsk.config.device).toBe(env.key);
+  });
+
+  it("should leave the environment empty when several environments exist", async () => {
+    await createSiftEnvironment(client);
+    await createSiftEnvironment(client);
+    const tsk = await createWithHook(
+      Sift.Task.useCreateStream,
+      Sift.Task.STREAM_SCHEMAS,
+    );
+    expect(tsk.config.device).toBeUndefined();
+  });
+
+  it("should take the only environment on the rack", async () => {
+    const rack = await createRack(client);
+    const env = await createSiftEnvironment(client, { rack: rack.key });
+    await createSiftEnvironment(client);
+    const tsk = await createWithHook(
+      Sift.Task.useCreateStream,
+      Sift.Task.STREAM_SCHEMAS,
+      { rackKey: rack.key },
+    );
+    expect(tsk.config.device).toBe(env.key);
+  });
+
+  it("should leave the environment empty when the rack has several", async () => {
+    const rack = await createRack(client);
+    await createSiftEnvironment(client, { rack: rack.key });
+    await createSiftEnvironment(client, { rack: rack.key });
+    const tsk = await createWithHook(
+      Sift.Task.useCreateStream,
+      Sift.Task.STREAM_SCHEMAS,
+      { rackKey: rack.key },
+    );
+    expect(tsk.config.device).toBeUndefined();
   });
 });

@@ -134,9 +134,9 @@ public:
     bool push(T value) {
         if (this->is_closed.load(std::memory_order_acquire)) return false;
         if (!this->buffer.try_push(std::move(value))) return false;
-        // The seq_cst store of head in try_push and this seq_cst load pair with the
-        // two seq_cst operations in prepare_wait: either this load sees the flag, or
-        // the consumer sees the item and does not block.
+        // The seq_cst store of head in try_push and this seq_cst load pair with the two
+        // seq_cst operations in prepare_wait: either this load sees the flag, or the
+        // consumer sees the item and does not block.
         if (this->consumer_waiting.load(std::memory_order_seq_cst) &&
             this->consumer_waiting.exchange(false, std::memory_order_relaxed))
             this->notif->signal();

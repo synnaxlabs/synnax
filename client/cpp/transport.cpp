@@ -261,6 +261,10 @@ Transport::Transport(
         grpc::opcua_server::DispatchRequest,
         grpc::opcua_server::DispatchResponse,
         grpc::opcua_server::OPCUAServerDispatchService>>(pool, base_target);
+    this->opcua_server_delete = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::opcua_server::DeleteRequest,
+        google::protobuf::Empty,
+        grpc::opcua_server::OPCUAServerDeleteService>>(pool, base_target);
     this->modbus_server_create = std::make_unique<freighter::grpc::UnaryClient<
         grpc::modbus_server::CreateRequest,
         grpc::modbus_server::CreateResponse,
@@ -423,6 +427,7 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     http_server_retrieve->use(mw);
     opcua_server_retrieve->use(mw);
     opcua_server_dispatch->use(mw);
+    opcua_server_delete->use(mw);
     modbus_server_create->use(mw);
     modbus_server_retrieve->use(mw);
     tcp_server_create->use(mw);

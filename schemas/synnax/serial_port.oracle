@@ -135,11 +135,14 @@ WriteChannel struct {
 }
 
 StatusDetails struct {
-    rack rack.Key {
+    rack      rack.Key {
         @doc value "is the key of the rack the port belongs to."
     }
-    port Key      {
+    port      Key      {
         @doc value "is the key of the port."
+    }
+    connected bool = false {
+        @doc value "is true when a task on the port holds it open."
     }
 
     @doc value "identifies the port and rack that a status pertains to."

@@ -9,6 +9,7 @@
 
 import "schemas/synnax/versions/channel/v1"
 import "schemas/synnax/versions/group/v1"
+import "schemas/synnax/versions/icd/v1"
 import "schemas/synnax/versions/rack/v3"
 import "schemas/synnax/versions/secret/v1"
 import "schemas/synnax/versions/status/v2"
@@ -189,11 +190,16 @@ Write struct {
     key     string = create {
         @doc value "uniquely identifies the binding within the server."
     }
-    request Request     {
+    request Request       {
         @doc value "is the request that commands send."
     }
-    channel channel.Key {
+    channel channel.Key   {
         @doc value "is the channel whose commands send the request."
+    }
+    field   icd.FieldKey? {
+        @doc value """
+            is the ICD field whose values the commands of the channel set, if any.
+        """
     }
 
     @doc value  "binds a request to the channel whose commands send it."

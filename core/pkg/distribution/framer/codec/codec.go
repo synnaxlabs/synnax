@@ -373,7 +373,7 @@ func (c *Codec) processUpdates() {
 }
 
 type flags struct {
-	// equalsLens is true when all series in the frame have the same number of samples.
+	// equalLens is true when all series in the frame have the same number of samples.
 	// This lets us consolidate the length of all series into one number.
 	equalLens bool
 	// equalTimeRanges is true when all series in the frame have the same time range.

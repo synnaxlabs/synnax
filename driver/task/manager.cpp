@@ -186,8 +186,8 @@ x::errors::Error Manager::configure_initial_tasks() {
     );
     {
         std::lock_guard<std::mutex> lock(this->mu);
-        // The read loop applies the set event of a task created here only later, so
-        // the task needs its entry now, even with no instance.
+        // The read loop applies the set event of a task created here only later, so the
+        // task needs its entry now, even with no instance.
         for (auto &[sy_task, driver_task]: initial_tasks) {
             const auto entry = this->entry_for(sy_task.key);
             std::lock_guard entry_lock{entry->mu};
@@ -613,13 +613,13 @@ void Manager::worker_loop() {
     const auto serving = [this] { return this->breaker.running(); };
     while (serving()) {
         std::unique_lock<std::mutex> lock(this->mu);
-        // Wait until there's work we can actually process - not just ops in the queue,
-        // but ops whose entries aren't currently being processed by another worker.
+        // Wait until an op can be claimed, or dropped because its entry is gone. A
+        // dropped op must not wait, since stop_all_tasks waits for an empty queue.
         this->cv.wait(lock, [this, &serving] {
             if (!serving()) return true;
             for (const auto &op: this->op_queue) {
                 const auto it = this->entries.find(op.task_key);
-                if (it != this->entries.end() && !it->second->processing.load())
+                if (it == this->entries.end() || !it->second->processing.load())
                     return true;
             }
             return false;

@@ -21,6 +21,7 @@ import (
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
@@ -784,6 +785,8 @@ type Write struct {
 	Request Request `json:"request" msgpack:"request"`
 	// Channel is the channel whose commands send the request.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
+	// Field is the ICD field whose values the commands of the channel set, if any.
+	Field *icd.FieldKey `json:"field,omitzero" msgpack:"field,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

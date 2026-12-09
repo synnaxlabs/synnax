@@ -1080,10 +1080,8 @@ class TestAlignment:
 
     def test_construction_from_packed_int(self) -> None:
         """Should construct alignment from a packed integer value"""
-        # Create an alignment and get its packed value
         align1 = sy.Alignment(5, 10)
         packed = int(align1)
-        # Reconstruct from the packed value
         align2 = sy.Alignment(packed)
         assert align2.domain_index == 5
         assert align2.sample_index == 10

@@ -376,8 +376,7 @@ type StatusDetails struct {
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Device is the key of the device.
 	Device Key `json:"device" msgpack:"device"`
-	// Connected is true while the Driver confirms that it can reach the device. A
-	// device whose state is unknown is not connected.
+	// Connected is true when the latest Driver scan found the device.
 	Connected bool `json:"connected" msgpack:"connected"`
 }
 

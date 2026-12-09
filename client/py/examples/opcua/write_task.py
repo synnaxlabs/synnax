@@ -51,7 +51,7 @@ else:
 client = sy.Synnax()
 
 # Retrieve the OPC UA server from Synnax
-dev = client.devices.retrieve(name=DEVICE_NAME)
+server = client.opcua.servers.retrieve(name=DEVICE_NAME)
 
 # Create command channels that will be used to send control values to the OPC UA nodes.
 # These are regular Synnax channels - the write task will listen to them and forward
@@ -99,7 +99,7 @@ cmd_channel_2 = client.channels.create(
 # The server prints them on startup like: "command_0: ns=2;i=42"
 tsk = sy.opcua.WriteTask(
     name="OPC UA Write Task Example",
-    device=dev.key,
+    device=server.key,
     auto_start=False,  # We'll start it manually for this example
     channels=[
         # Map Synnax command channels to OPC UA node IDs

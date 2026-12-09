@@ -41,9 +41,9 @@ import (
 	"go.uber.org/zap"
 )
 
-// OnRename is invoked by the LSP when a Rename request resolves to a known symbol. It
-// runs before the server computes source-text edits and lets the caller propagate the
-// rename to the resource the symbol refers to (e.g., the underlying Synnax channel).
+// OnRename is invoked by the LSP after it computes the source-text edits of a rename,
+// when there is at least one. It lets the caller propagate the rename to the resource
+// the symbol refers to (e.g., the underlying Synnax channel).
 // Returning an error aborts the rename and surfaces the error to the client. Callbacks
 // should return nil for symbols they do not handle.
 type OnRename func(_ context.Context, _ *symbol.Symbol, oldName, newName string) error
@@ -63,9 +63,9 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	AllowDashedNames bool
-	// OnRename is invoked when a rename request targets a symbol the LSP itself cannot
-	// fully relocate by text edits alone (e.g., a channel). When nil, rename is
-	// restricted to source-defined symbols.
+	// OnRename is invoked after the text edits of each rename, so the caller can rename
+	// the resource that the symbol refers to (e.g., a channel). When nil, a rename
+	// changes only the source text.
 	//
 	// [OPTIONAL]
 	OnRename OnRename

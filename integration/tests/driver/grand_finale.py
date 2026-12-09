@@ -79,27 +79,27 @@ class GrandFinale(SimulatorCase):
         return [*self.read_tasks, *self.write_tasks]
 
     def _create_tasks(self) -> None:
-        modbus_device = self.client.devices.retrieve(name=ModbusSim.device_name)
-        opcua_device = self.client.devices.retrieve(name=OPCUASim.device_name)
+        modbus_server = self.client.modbus.servers.retrieve(name=ModbusSim.device_name)
+        opcua_server = self.client.opcua.servers.retrieve(name=OPCUASim.device_name)
 
         self.read_tasks = [
             modbus.ReadTask(
                 name="GF Modbus Input Register",
-                device=modbus_device.key,
+                device=modbus_server.key,
                 sample_rate=self.SAMPLE_RATE,
                 stream_rate=self.STREAM_RATE,
                 channels=ModbusReadInputRegister.create_channels(self.client),
             ),
             modbus.ReadTask(
                 name="GF Modbus Coil",
-                device=modbus_device.key,
+                device=modbus_server.key,
                 sample_rate=self.SAMPLE_RATE,
                 stream_rate=self.STREAM_RATE,
                 channels=ModbusReadCoil.create_channels(self.client),
             ),
             opcua.ReadTask(
                 name="GF OPC UA Float",
-                device=opcua_device.key,
+                device=opcua_server.key,
                 sample_rate=self.SAMPLE_RATE,
                 stream_rate=self.STREAM_RATE,
                 channels=OPCUAReadFloat.create_channels(self.client),
@@ -109,12 +109,12 @@ class GrandFinale(SimulatorCase):
         self.write_tasks = [
             modbus.WriteTask(
                 name="GF Modbus Write",
-                device=modbus_device.key,
+                device=modbus_server.key,
                 channels=ModbusWriteCoil.create_channels(self.client),
             ),
             opcua.WriteTask(
                 name="GF OPC UA Write",
-                device=opcua_device.key,
+                device=opcua_server.key,
                 channels=OPCUAWriteFloat.create_channels(self.client),
             ),
         ]

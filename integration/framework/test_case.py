@@ -665,10 +665,8 @@ class TestCase(ABC):
             phase_started = now
 
         try:
-            # Set STATUS at the top level as opposed to within
-            # the override methods. Ensures that the status is set
-            # Even if the child classes don't call super()
-
+            # The status is set here, not in the overrides, so it is set even when a
+            # subclass does not call super().
             self.STATUS = STATUS.INITIALIZING
             self.setup()
             log_phase("setup")
@@ -687,7 +685,6 @@ class TestCase(ABC):
             self.run()
             log_phase("run")
 
-            # Set to PENDING only if not in final state
             if self._status not in [STATUS.FAILED, STATUS.TIMEOUT, STATUS.KILLED]:
                 self.STATUS = STATUS.PENDING
 

@@ -53,23 +53,49 @@ const renderWithStatuses = async (
   return () => statuses;
 };
 
+// Renders the list over the Cores, with selected as the selected Core.
+const renderList = async (
+  cores: Session.Core.Core[],
+  selected?: Session.Core.Core,
+  onChange = vi.fn(),
+) =>
+  await renderCoreUI(
+    <Core.List value={selected?.key} onChange={onChange} />,
+    createCoreState(cores, selected?.key),
+  );
+
+// Renders the list as renderList does, and returns the statuses it reports.
+const renderListWithStatuses = async (
+  cores: Session.Core.Core[],
+  selected?: Session.Core.Core,
+) =>
+  await renderWithStatuses(
+    <Core.List value={selected?.key} onChange={vi.fn()} />,
+    createCoreState(cores, selected?.key),
+  );
+
+// Renames the Core named from to the name to through its context menu.
+const rename = async (from: string, to: string): Promise<HTMLElement> => {
+  fireEvent.contextMenu(await screen.findByText(from));
+  fireEvent.click(await screen.findByText("Rename"));
+  const editable = screen.getByText(from);
+  await waitFor(() => expect(editable.getAttribute("contenteditable")).toBe("true"));
+  editable.innerText = to;
+  fireEvent.keyDown(editable, { key: "Enter" });
+  return editable;
+};
+
 describe("Core List", () => {
   it("should call onChange with the clicked Core's key", async () => {
     const onChange = vi.fn();
-    await renderCoreUI(
-      <Core.List value={ALPHA.key} onChange={onChange} />,
-      createCoreState([ALPHA, BRAVO], ALPHA.key),
-    );
+    await renderList([ALPHA, BRAVO], ALPHA, onChange);
     fireEvent.click(await screen.findByText("Bravo"));
     await waitFor(() => expect(onChange).toHaveBeenCalled());
     expect(onChange.mock.lastCall?.[0]).toBe(BRAVO.key);
   });
 
   it("should open the connect modal from the empty action", async () => {
-    const { container } = await renderCoreUI(
-      <Core.List value={undefined} onChange={vi.fn()} />,
-      createCoreState([]),
-    );
+    const { container } = await renderList([]);
     // The footer create button carries the same label, so scope to the list body.
     const items = getBySelector<HTMLElement>(container, ".console-core-list__items");
     fireEvent.click(await within(items).findByText("Add Core"));
@@ -77,10 +103,7 @@ describe("Core List", () => {
   });
 
   it("should open the connect modal in edit mode from the context menu", async () => {
-    await renderCoreUI(
-      <Core.List value={ALPHA.key} onChange={vi.fn()} />,
-      createCoreState([ALPHA], ALPHA.key),
-    );
+    await renderList([ALPHA], ALPHA);
     fireEvent.contextMenu(await screen.findByText("Alpha"));
     fireEvent.click(await screen.findByText("Edit"));
     await waitFor(() => {
@@ -90,10 +113,7 @@ describe("Core List", () => {
   });
 
   it("should offer Reload Console from a Core's context menu", async () => {
-    await renderCoreUI(
-      <Core.List value={ALPHA.key} onChange={vi.fn()} />,
-      createCoreState([ALPHA], ALPHA.key),
-    );
+    await renderList([ALPHA], ALPHA);
     fireEvent.contextMenu(await screen.findByText("Alpha"));
     expect(await screen.findByText("Reload Console")).toBeTruthy();
   });
@@ -102,10 +122,7 @@ describe("Core List", () => {
   // record for that cluster carries a different key.
   it("should copy a link to the Core's cluster from the context menu", async () => {
     const writeText = stubClipboardWriteText();
-    await renderCoreUI(
-      <Core.List value={ALPHA.key} onChange={vi.fn()} />,
-      createCoreState([ALPHA], ALPHA.key),
-    );
+    await renderList([ALPHA], ALPHA);
     fireEvent.contextMenu(await screen.findByText("Alpha"));
     fireEvent.click(await screen.findByText("Copy link"));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
@@ -114,10 +131,7 @@ describe("Core List", () => {
 
   it("should copy no link and report it for a Core that has never connected", async () => {
     const writeText = stubClipboardWriteText();
-    const statuses = await renderWithStatuses(
-      <Core.List value={BRAVO.key} onChange={vi.fn()} />,
-      createCoreState([BRAVO], BRAVO.key),
-    );
+    const statuses = await renderListWithStatuses([BRAVO], BRAVO);
     fireEvent.contextMenu(await screen.findByText("Bravo"));
     fireEvent.click(await screen.findByText("Copy link"));
     await waitFor(() =>
@@ -134,10 +148,7 @@ describe("Core List", () => {
 
   it("should copy a Core's address from the context menu", async () => {
     const writeText = stubClipboardWriteText();
-    await renderCoreUI(
-      <Core.List value={ALPHA.key} onChange={vi.fn()} />,
-      createCoreState([ALPHA, BRAVO], ALPHA.key),
-    );
+    await renderList([ALPHA, BRAVO], ALPHA);
     fireEvent.contextMenu(await screen.findByText("Bravo"));
     fireEvent.click(await screen.findByText("Copy address"));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("localhost:9099"));
@@ -145,10 +156,7 @@ describe("Core List", () => {
 
   it("should remove a Core and reselect a sibling from the context menu", async () => {
     const onChange = vi.fn();
-    const { store } = await renderCoreUI(
-      <Core.List value={ALPHA.key} onChange={onChange} />,
-      createCoreState([ALPHA, BRAVO], ALPHA.key),
-    );
+    const { store } = await renderList([ALPHA, BRAVO], ALPHA, onChange);
     fireEvent.contextMenu(await screen.findByText("Alpha"));
     fireEvent.click(await screen.findByText("Remove"));
     expect(onChange).toHaveBeenCalledWith(BRAVO.key);
@@ -157,10 +165,7 @@ describe("Core List", () => {
   });
 
   it("should list a Core added through the connect modal", async () => {
-    await renderCoreUI(
-      <Core.List value={ALPHA.key} onChange={vi.fn()} />,
-      createCoreState([ALPHA], ALPHA.key),
-    );
+    await renderList([ALPHA], ALPHA);
     fireEvent.click(await screen.findByText("Add a Core"));
     await screen.findByLabelText(/^Name/);
     fillConnectForm("Charlie", "localhost", "9097");
@@ -170,10 +175,7 @@ describe("Core List", () => {
   });
 
   it("should leave the Core's key alone when refreshing the connection", async () => {
-    const { store } = await renderCoreUI(
-      <Core.List value={ALPHA.key} onChange={vi.fn()} />,
-      createCoreState([ALPHA], ALPHA.key),
-    );
+    const { store } = await renderList([ALPHA], ALPHA);
     fireEvent.contextMenu(await screen.findByText("Alpha"));
     fireEvent.click(await screen.findByText("Refresh connection"));
     await waitFor(() => expect(screen.queryByText("Refresh connection")).toBeNull());
@@ -184,41 +186,22 @@ describe("Core List", () => {
   });
 
   it("should rename a Core to a new name from the context menu", async () => {
-    const { store } = await renderCoreUI(
-      <Core.List value={ALPHA.key} onChange={vi.fn()} />,
-      createCoreState([ALPHA], ALPHA.key),
-    );
-    fireEvent.contextMenu(await screen.findByText("Alpha"));
-    fireEvent.click(await screen.findByText("Rename"));
-    const editable = screen.getByText("Alpha");
-    await waitFor(() => expect(editable.getAttribute("contenteditable")).toBe("true"));
-    editable.innerText = "Beta";
-    fireEvent.keyDown(editable, { key: "Enter" });
+    const { store } = await renderList([ALPHA], ALPHA);
+    await rename("Alpha", "Beta");
     await waitFor(() =>
       expect(Session.Core.selectState(store.getState(), ALPHA.key)?.name).toBe("Beta"),
     );
   });
 
   it("should show Cores in the order the user added them", async () => {
-    const { container } = await renderCoreUI(
-      <Core.List value={undefined} onChange={vi.fn()} />,
-      createCoreState([BRAVO, ALPHA]),
-    );
+    const { container } = await renderList([BRAVO, ALPHA]);
     await screen.findByText("Alpha");
     expect(names(container)).toEqual(["Bravo", "Alpha"]);
   });
 
   it("should keep a renamed Core in its place", async () => {
-    const { container } = await renderCoreUI(
-      <Core.List value={ALPHA.key} onChange={vi.fn()} />,
-      createCoreState([ALPHA, BRAVO], ALPHA.key),
-    );
-    fireEvent.contextMenu(await screen.findByText("Alpha"));
-    fireEvent.click(await screen.findByText("Rename"));
-    const editable = screen.getByText("Alpha");
-    await waitFor(() => expect(editable.getAttribute("contenteditable")).toBe("true"));
-    editable.innerText = "Zulu";
-    fireEvent.keyDown(editable, { key: "Enter" });
+    const { container } = await renderList([ALPHA, BRAVO], ALPHA);
+    await rename("Alpha", "Zulu");
     await waitFor(() => expect(names(container)).toEqual(["Zulu", "Bravo"]));
   });
 
@@ -245,10 +228,7 @@ describe("Core List", () => {
     const pat = createCore("Core", { user: "Pat" });
     const sam = createCore("Core A", { user: "Sam" });
     const fresh = createCore("Core B");
-    await renderCoreUI(
-      <Core.List value={undefined} onChange={vi.fn()} />,
-      createCoreState([pat, sam, fresh]),
-    );
+    await renderList([pat, sam, fresh]);
     const address = `${pat.host}:${pat.port}`;
     expect(await screen.findByText(`${address} · Pat`)).toBeTruthy();
     expect(screen.getByText(`${address} · Sam`)).toBeTruthy();
@@ -257,16 +237,8 @@ describe("Core List", () => {
 
   // A name is a label, not an identity, so two Cores may share one.
   it("should accept renaming a Core to a name another Core already has", async () => {
-    const { store } = await renderCoreUI(
-      <Core.List value={ALPHA.key} onChange={vi.fn()} />,
-      createCoreState([ALPHA, BRAVO], ALPHA.key),
-    );
-    fireEvent.contextMenu(await screen.findByText("Alpha"));
-    fireEvent.click(await screen.findByText("Rename"));
-    const editable = screen.getByText("Alpha");
-    await waitFor(() => expect(editable.getAttribute("contenteditable")).toBe("true"));
-    editable.innerText = "Bravo";
-    fireEvent.keyDown(editable, { key: "Enter" });
+    const { store } = await renderList([ALPHA, BRAVO], ALPHA);
+    await rename("Alpha", "Bravo");
     await waitFor(() =>
       expect(Session.Core.selectState(store.getState(), ALPHA.key)?.name).toBe("Bravo"),
     );
@@ -274,25 +246,14 @@ describe("Core List", () => {
   });
 
   it("should accept renaming a Core to the name it already has", async () => {
-    const { store } = await renderCoreUI(
-      <Core.List value={ALPHA.key} onChange={vi.fn()} />,
-      createCoreState([ALPHA, BRAVO], ALPHA.key),
-    );
-    fireEvent.contextMenu(await screen.findByText("Alpha"));
-    fireEvent.click(await screen.findByText("Rename"));
-    const editable = screen.getByText("Alpha");
-    await waitFor(() => expect(editable.getAttribute("contenteditable")).toBe("true"));
-    editable.innerText = "Alpha ";
-    fireEvent.keyDown(editable, { key: "Enter" });
+    const { store } = await renderList([ALPHA, BRAVO], ALPHA);
+    const editable = await rename("Alpha", "Alpha ");
     await waitFor(() => expect(editable.getAttribute("contenteditable")).toBe("false"));
     expect(Session.Core.selectState(store.getState(), ALPHA.key)?.name).toBe("Alpha");
   });
 
   it("should open the connect modal from the header add button", async () => {
-    await renderCoreUI(
-      <Core.List value={ALPHA.key} onChange={vi.fn()} />,
-      createCoreState([ALPHA], ALPHA.key),
-    );
+    await renderList([ALPHA], ALPHA);
     const addButton = screen
       .getAllByRole("button")
       .find((b) => b.querySelector("svg.lyra-icon--add"));
@@ -305,10 +266,7 @@ describe("Core List", () => {
   });
 
   it("should show why a Core is unreachable in its status tooltip", async () => {
-    await renderCoreUI(
-      <Core.List value={BRAVO.key} onChange={vi.fn()} />,
-      createCoreState([BRAVO], BRAVO.key),
-    );
+    await renderList([BRAVO], BRAVO);
     fireEvent.pointerOver(await screen.findByText("Unreachable"), {
       pointerType: "mouse",
     });
@@ -324,10 +282,7 @@ describe("Core List against a live Core", () => {
   disableActEnvironment();
 
   it("should report a refreshed connection to a reachable Core", async () => {
-    const statuses = await renderWithStatuses(
-      <Core.List value={ALPHA.key} onChange={vi.fn()} />,
-      createCoreState([ALPHA], ALPHA.key),
-    );
+    const statuses = await renderListWithStatuses([ALPHA], ALPHA);
     fireEvent.contextMenu(await screen.findByText("Alpha"));
     fireEvent.click(await screen.findByText("Refresh connection"));
     await waitFor(() =>

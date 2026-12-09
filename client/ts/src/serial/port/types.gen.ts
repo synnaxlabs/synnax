@@ -71,12 +71,7 @@ export const writeChannelZ = z.object({
 export interface WriteChannel extends z.infer<typeof writeChannelZ> {}
 
 /** Order is a sort of ports. */
-export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort in storage order. */
-  field: orderFieldZ,
-  /** descending sorts from the greatest value to the least. */
-  descending: z.boolean().default(false),
-});
+export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
@@ -88,6 +83,8 @@ export const statusDetailsZ = z.object({
   rack: rack.keyZ,
   /** port is the key of the port. */
   port: keyZ,
+  /** connected is true when a task on the port holds it open. */
+  connected: z.boolean().default(false),
 });
 export interface StatusDetails extends z.infer<typeof statusDetailsZ> {}
 
@@ -102,30 +99,21 @@ export type Where = {
   groups?: group.Key[];
   grouped?: boolean;
 };
-export const whereZ: z.ZodType<Where> = z.strictObject({
-  /** and matches when every child matches. */
-  get and() {
-    return zod.nullToUndefined(whereZ.array());
+export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
+  {
+    /** key selects by key. */
+    key: filter.setZ(keyZ).optional(),
+    /** name selects by name. */
+    name: filter.stringZ.optional(),
+    /** rack selects by rack. */
+    rack: filter.setZ(rack.keyZ).optional(),
+    /** groups matches the ports in any of the given groups. */
+    groups: zod.nullToUndefined(group.keyZ.array()),
+    /** grouped matches the ports in a group, or in no group when false. */
+    grouped: z.boolean().optional(),
   },
-  /** or matches when any child matches. */
-  get or() {
-    return zod.nullToUndefined(whereZ.array());
-  },
-  /** not matches when the child does not match. */
-  get not() {
-    return whereZ.optional();
-  },
-  /** key selects by key. */
-  key: filter.setZ(keyZ).optional(),
-  /** name selects by name. */
-  name: filter.stringZ.optional(),
-  /** rack selects by rack. */
-  rack: filter.setZ(rack.keyZ).optional(),
-  /** groups matches the ports in any of the given groups. */
-  groups: zod.nullToUndefined(group.keyZ.array()),
-  /** grouped matches the ports in a group, or in no group when false. */
-  grouped: z.boolean().optional(),
-});
+  () => whereZ,
+);
 
 /** Cursor is a position in an order of ports: the sort value and the key of a port. */
 export const cursorZ = z.object({
@@ -140,17 +128,13 @@ export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
 
 /** RetrieveRequest is a request to retrieve ports. */
-export const retrieveRequestZ = z.strictObject({
-  /** where selects the ports to retrieve. An absent where selects all of them. */
-  where: whereZ.optional(),
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the ports that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the ports. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the ports strictly past this position in their order. */
   after: cursorZ.optional(),
-  /** limit is the most ports to return. */
-  limit: z.uint32().optional(),
   /** includeStatus includes the status of each record. */
   includeStatus: z.boolean().optional(),
 });
@@ -191,14 +175,9 @@ export interface Port extends z.infer<typeof portZ> {}
 export interface New extends z.input<typeof portZ> {}
 
 /** RetrieveResponse holds the ports a RetrieveRequest selects. */
-export const retrieveResponseZ = z.object({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** ports are the ports the request selects. */
   ports: portZ.array().default(() => []),
-  /**
-   * seq is the number of the last commit that the retrieve reads. The response holds
-   * each action batch with a seq at or below it.
-   */
-  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

@@ -565,6 +565,11 @@ All matching is case-insensitive substring.
         help="Standalone Driver binary for tests that restart a Core under a Driver",
     )
     parser.add_argument(
+        "--release-driver-binary",
+        type=Path,
+        help="Driver binary stamped with a release minor",
+    )
+    parser.add_argument(
         "--browsers",
         type=_positive,
         help="Most Console tests that run at once (default: no limit)",
@@ -588,6 +593,7 @@ def run_options(args: argparse.Namespace) -> RunOptions:
         driver_rack=args.driver or DEFAULT_OPTIONS.driver_rack,
         core_binary=args.core_binary,
         driver_binary=args.driver_binary,
+        release_driver_binary=args.release_driver_binary,
     )
 
 
@@ -609,7 +615,6 @@ def main() -> None:
     options = run_options(args)
     server_log_path = Path(os.environ.get("SYNNAX_SERVER_LOG", server_log.DEFAULT_PATH))
 
-    # Create connection object
     connection = SynnaxConnection(
         server_address=args.server,
         port=args.port,
@@ -619,7 +624,6 @@ def main() -> None:
         ca_cert=args.ca_cert,
     )
 
-    # Create and run test conductor
     conductor = _TestConductor(
         options=options,
         server_log_path=server_log_path,

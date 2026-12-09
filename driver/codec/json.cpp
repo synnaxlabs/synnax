@@ -36,6 +36,7 @@
 #include "x/cpp/json/text.h"
 #include "x/cpp/json/timestamp.h"
 #include "x/cpp/payload/types.gen.h"
+#include "x/cpp/telem/convert.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
@@ -668,7 +669,7 @@ std::pair<JSONEncoder::Field, x::errors::Error> JSONEncoder::Field::create(
     field.scale = b.scale;
     field.offset = b.offset;
     field.base = static_cast<const icd::BaseField &>(b);
-    field.density = dt.is_variable() ? 0 : dt.density();
+    field.data_type = dt;
     auto [v, variant_err] = read_variant(f, dt, enumerations);
     if (variant_err) return {Field{}, variant_err};
     field.kind = v.kind;
@@ -707,11 +708,12 @@ std::pair<JSONEncoder::Field, x::errors::Error> JSONEncoder::Field::create(
     return {std::move(field), x::errors::NIL};
 }
 
-std::string_view
-JSONEncoder::Field::bytes(const x::telem::Series &s, std::size_t i) const {
+std::string_view JSONEncoder::Field::bytes(const x::telem::Series &s, std::size_t i) {
     const auto *p = s.data();
-    if (this->density != 0)
-        return {reinterpret_cast<const char *>(p + (i * this->density)), this->density};
+    if (const auto &dt = s.data_type(); !dt.is_variable()) {
+        const auto density = dt.density();
+        return {reinterpret_cast<const char *>(p + (i * density)), density};
+    }
     auto size = VARIABLE_LENGTH_PREFIX_SIZE + read_u32_le(p);
     for (; i > 0; i--) {
         p += size;
@@ -725,22 +727,39 @@ x::errors::Error JSONEncoder::Field::append(
     const std::size_t i,
     std::string &out
 ) const {
+    const bool other = s.data_type() != this->data_type;
+    if (other && !numeric(this->kind)) {
+        const auto [converted, err] = x::telem::convert(
+            s.sample(static_cast<int>(i)),
+            this->data_type
+        );
+        if (err) return invalid(err.data());
+        return this->append(converted, 0, out);
+    }
     if (this->kind == payload::KIND_JSON) {
         const auto text = s.at<std::string>(static_cast<int>(i));
         if (!x::json::valid(text)) return invalid("invalid JSON");
         out += text;
         return x::errors::NIL;
     }
-    if (!this->converted && !this->worded) return this->encoder.append(s, i, out);
-    auto sample = s.at(static_cast<int>(i));
+    if (!other && !this->converted && !this->worded)
+        return this->encoder.append(s, i, out);
+    auto sample = command_at(s, i);
     // A boolean matches and converts as 0 or 1.
     if (s.data_type() == x::telem::BOOLEAN_T) sample = x::telem::BOOLEAN_T.cast(sample);
+    if (const auto *ts = std::get_if<x::telem::TimeStamp>(&sample))
+        sample = ts->nanoseconds();
     // An enum label writes a value that the ICD names, with no conversion or check.
     if (const auto *label = this->encoder.label(sample)) {
         out += *label;
         return x::errors::NIL;
     }
-    const auto n = x::json::to_number(sample).value();
+    const auto number = x::json::to_number(sample);
+    if (!number.has_value())
+        return invalid(
+            x::json::quote(std::get<std::string>(sample)) + " is not a number"
+        );
+    const auto &n = *number;
     const auto v = n.to_float64();
     // A device that sends words misreads a bare number.
     if (this->worded)

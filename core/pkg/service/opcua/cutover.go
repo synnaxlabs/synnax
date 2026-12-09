@@ -141,7 +141,7 @@ type move struct {
 	svc   *Service
 	tx    gorp.Tx
 	ins   alamos.Instrumentation
-	nodes map[device.Key]map[slot][]string
+	nodes map[server.Key]map[slot][]string
 }
 
 func (m move) run(ctx context.Context, d device.Device) error {

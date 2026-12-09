@@ -31,6 +31,7 @@ time_channel = client.channels.create(
     name="read_latest_time",
     is_index=True,
     data_type=sy.DataType.TIMESTAMP,
+    retrieve_if_name_exists=True,
 )
 
 # Create a data channel that will be used to store our data.
@@ -40,19 +41,23 @@ data_channel = client.channels.create(
     # this data channel.
     index=time_channel.key,
     data_type=sy.DataType.FLOAT32,
+    retrieve_if_name_exists=True,
 )
 
+# We'll write 2 seconds of data at 50 Hz.
+RATE = 50 * sy.Rate.HZ
 SAMPLE_COUNT = 100
 
-# We'll start our write at the current time. This timestamp should be the same as or
-# just before the first timestamp we write.
+# We'll start our write at the current time. A second run reuses the same channels, so
+# if an earlier run wrote data that ends after now, start one period after that data
+# instead. Writing over stored data fails.
 start = sy.Timestamp.now()
+latest = client.read_latest(time_channel.key)
+if len(latest) > 0:
+    start = max(start, sy.Timestamp(int(latest.to_numpy()[-1]) + int(RATE.period)))
 
-# We'll end our write 100 seconds later
-end = start + 2 * sy.TimeSpan.SECOND
-
-# Generate linearly spaced int64 timestamps
-stamps = np.linspace(start, end, SAMPLE_COUNT)
+# Space the int64 timestamps one period apart. The first one must equal start.
+stamps = int(start) + np.arange(SAMPLE_COUNT, dtype=np.int64) * int(RATE.period)
 
 # Generate a sine wave with some noise as our data
 data = np.sin(np.linspace(1, 10, SAMPLE_COUNT)) * 20 + np.random.randn(SAMPLE_COUNT)

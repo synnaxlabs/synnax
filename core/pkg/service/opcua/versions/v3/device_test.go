@@ -1,0 +1,105 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package v3_test
+
+import (
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v3"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
+)
+
+const legacyKey = "a3c1f9d0-6b55-4c8e-9e43-0c3f6a1d2b77"
+
+func writeConfig(device string) v2.WriteConfig {
+	var cfg v2.WriteConfig
+	cfg.Key = uuid.New()
+	cfg.Device = device
+	cfg.AutoStart = true
+	cfg.DataSavingDisabled = true
+	cfg.Channels = []v2.WriteChannel{{CmdChannel: 7}}
+	return cfg
+}
+
+var _ = Describe("Server keys", func() {
+	typed := legacy.TypedKey(legacyKey)
+
+	It("Should key a read task by its legacy device", func(ctx SpecContext) {
+		cfg := MustSucceed(v3.MigrateReadConfig(ctx, v2.ReadConfig{
+			Device: legacyKey,
+		}))
+		Expect(cfg.Device).To(HaveValue(Equal(typed)))
+	})
+
+	It("Should key a write task by its legacy device and keep its fields", func(
+		ctx SpecContext,
+	) {
+		old := writeConfig(legacyKey)
+		cfg := MustSucceed(v3.MigrateWriteConfig(ctx, old))
+		Expect(cfg.Device).To(HaveValue(Equal(typed)))
+		Expect(cfg.Key).To(Equal(old.Key))
+		Expect(cfg.AutoStart).To(BeTrue())
+		Expect(cfg.DataSavingDisabled).To(BeTrue())
+		Expect(cfg.Channels).To(Equal(old.Channels))
+	})
+
+	It("Should leave a blank legacy device key absent", func(ctx SpecContext) {
+		read := MustSucceed(v3.MigrateReadConfig(ctx, v2.ReadConfig{}))
+		Expect(read.Device).To(BeNil())
+		write := MustSucceed(v3.MigrateWriteConfig(ctx, writeConfig("")))
+		Expect(write.Device).To(BeNil())
+	})
+
+	It("Should key stored configs by their legacy device", func(ctx SpecContext) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		var read v2.ReadConfig
+		read.Key = uuid.New()
+		read.Device = legacyKey
+		read.Sampling = v2.Sampling{Variant: v2.UnarySampling{}}
+		write := writeConfig(legacyKey)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := gorp.NewCreate[uuid.UUID, v2.ReadConfig]().
+				Entry(&read).
+				Exec(ctx, tx); err != nil {
+				return err
+			}
+			return gorp.NewCreate[uuid.UUID, v2.WriteConfig]().
+				Entry(&write).
+				Exec(ctx, tx)
+		})).To(Succeed())
+		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+			DB:         db,
+			Namespace:  "opc_read_config",
+			Migrations: []gorp.Migration{v3.ReadMigration},
+		})).To(Succeed())
+		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+			DB:         db,
+			Namespace:  "opc_write_config",
+			Migrations: []gorp.Migration{v3.WriteMigration},
+		})).To(Succeed())
+		var gotRead v3.ReadConfig
+		Expect(gorp.NewRetrieve[uuid.UUID, v3.ReadConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, v3.ReadConfig](read.Key)).
+			Entry(&gotRead).Exec(ctx, db)).To(Succeed())
+		Expect(gotRead.Device).To(HaveValue(Equal(typed)))
+		var gotWrite v3.WriteConfig
+		Expect(gorp.NewRetrieve[uuid.UUID, v3.WriteConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, v3.WriteConfig](write.Key)).
+			Entry(&gotWrite).Exec(ctx, db)).To(Succeed())
+		Expect(gotWrite.Device).To(HaveValue(Equal(typed)))
+	})
+})

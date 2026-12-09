@@ -25,6 +25,9 @@ export interface AggregatorState extends z.infer<typeof aggregatorStateZ> {}
 
 const CONTEXT_KEY = "status.aggregator";
 
+/** The number of statuses the aggregator keeps for main to read. */
+export const HISTORY = 50;
+
 interface ContextValue {
   add: Adder;
   create: (spec: status.Crude) => status.Status;
@@ -48,7 +51,7 @@ export class Aggregator extends aether.Composite<typeof aggregatorStateZ> {
     const stat = status.create(spec);
     this.setState((p) => ({
       ...p,
-      statuses: [...p.statuses.filter((s) => s.key !== stat.key), stat],
+      statuses: [...p.statuses.filter((s) => s.key !== stat.key), stat].slice(-HISTORY),
     }));
   }
 }

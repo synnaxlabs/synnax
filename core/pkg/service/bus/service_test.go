@@ -184,7 +184,6 @@ var _ = Describe("ServiceConfig", func() {
 	)
 })
 
-// taskStatus returns the status of the task with the given key, from statuses.
 func taskStatus(
 	ctx context.Context,
 	statuses *status.Service,
@@ -252,7 +251,6 @@ var _ = Describe("Service", func() {
 		valve = chs.add(telem.Uint8T, idx)
 	})
 
-	// apply applies act to the ICD and returns the error of the write.
 	apply := func(ctx context.Context, act icd.Action) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
 			return icdSvc.NewWriter(tx).Apply(ctx, ic.Key, act)
@@ -267,7 +265,6 @@ var _ = Describe("Service", func() {
 		))).To(Succeed())
 	}
 
-	// remove returns the action that removes the entry with key from the list at path.
 	remove := func(key string, path ...string) icd.Action {
 		return icd.NewRemoveAction(icd.RemovePayload{Path: path, Key: key})
 	}

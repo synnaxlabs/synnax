@@ -79,4 +79,39 @@ TEST(FromServer, UnknownParity) {
     rtu.parity = "mark";
     ASSERT_THROW(from_server(rtu), std::out_of_range);
 }
+
+/// @brief it should plan and pace requests by the request policy of a server.
+TEST(FromServer, RequestPolicy) {
+    srv::RequestPolicy policy;
+    policy.max_read_registers = 60;
+    policy.max_gap = 4;
+    policy.write_function = srv::WRITE_FUNCTION_SINGLE;
+    policy.mask_write_supported = true;
+    policy.delay = x::telem::MILLISECOND * 20;
+    const auto cfg = from_server(policy);
+    ASSERT_EQ(cfg.max_registers, 60U);
+    ASSERT_EQ(cfg.max_gap, 4U);
+    ASSERT_EQ(cfg.write_codes, WriteCodes::Single);
+    ASSERT_TRUE(cfg.mask_write_supported);
+    ASSERT_EQ(cfg.delay, x::telem::MILLISECOND * 20);
+}
+
+/// @brief it should write with multiple-register function codes by default.
+TEST(FromServer, DefaultRequestPolicy) {
+    const auto cfg = from_server(srv::RequestPolicy{});
+    ASSERT_EQ(cfg.max_registers, 125U);
+    ASSERT_EQ(cfg.write_codes, WriteCodes::Multiple);
+    ASSERT_FALSE(cfg.mask_write_supported);
+}
+
+/// @brief it should build the connection and requests of a server.
+TEST(FromServer, Server) {
+    srv::TCPConnection tcp;
+    tcp.address = {.host = "plc"};
+    srv::Server server{.name = "PLC", .connection = tcp};
+    server.request_policy.max_gap = 9;
+    const auto props = from_server(server);
+    ASSERT_EQ(props.connection.host, "plc");
+    ASSERT_EQ(props.requests.max_gap, 9U);
+}
 }

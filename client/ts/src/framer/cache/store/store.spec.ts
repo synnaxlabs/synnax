@@ -47,6 +47,9 @@ const createBlock = (overrides: Partial<TestBlock> = {}): TestBlock => ({
 
 const BLOCK = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile: 100 });
 
+// Returns a series of BYTES bytes for blocks to share.
+const createShared = (): Series => new Series({ data: new Uint8Array(BYTES) });
+
 // Returns the stamp count of the clock of series that name none.
 const countsOf = (count: number): Map<number, number> => new Map([[0, count]]);
 
@@ -104,6 +107,41 @@ describe("Store", () => {
       expect(store.get("a")).toBeDefined();
       expect(store.get("b")).toBeUndefined();
       expect(store.get("c")).toBeDefined();
+    });
+
+    it("should count a buffer that blocks share once", () => {
+      const store = new cacheStore.Store({ budget: Size.bytes(2.5 * BYTES) });
+      const shared = createShared();
+      const keys = ["a", "b", "c"];
+      keys.forEach((k, i) =>
+        store.set(k, createBlock({ bytes: 0, shared: [shared.sub(i, BYTES)] })),
+      );
+      store.set("d", createBlock());
+      [...keys, "d"].forEach((k) => expect(store.get(k)).toBeDefined());
+    });
+
+    it("should count a shared buffer until no block holds it", () => {
+      const store = new cacheStore.Store({ budget: Size.bytes(2.5 * BYTES) });
+      const shared = createShared();
+      store.set("a", createBlock({ bytes: 0, shared: [shared] }));
+      store.set("b", createBlock({ bytes: 0, shared: [shared] }));
+      store.delete("a");
+      store.set("c", createBlock());
+      store.set("d", createBlock());
+      expect(store.get("b")).toBeUndefined();
+      expect(store.get("c")).toBeDefined();
+      expect(store.get("d")).toBeDefined();
+    });
+
+    it("should free a shared buffer after its holder is replaced and deleted", () => {
+      const store = new cacheStore.Store({ budget: Size.bytes(2.5 * BYTES) });
+      const shared = createShared();
+      store.set("a", createBlock({ bytes: 0, shared: [shared] }));
+      store.set("a", createBlock({ bytes: 0, shared: [shared] }));
+      store.delete("a");
+      store.set("b", createBlock());
+      store.set("c", createBlock());
+      expect(store.get("b")).toBeDefined();
     });
 
     it("should never evict the block it sets", () => {
@@ -333,6 +371,26 @@ describe("Store", () => {
     });
   });
 
+  describe("clock", () => {
+    const createData = (key: channel.Key, index: channel.Key): channel.Payload =>
+      new channel.Channel({ key, name: `d${key}`, dataType: "float32", index }).payload;
+
+    it("should return the index that the channel names", () => {
+      const store = new cacheStore.Store();
+      store.setChannel(createData(1, 7));
+      expect(store.clock(1)).toBe(7);
+      expect(store.clock(7)).toBe(7);
+      expect(store.clock(2)).toBeUndefined();
+    });
+
+    it("should return the clock of the samples the stream writes", () => {
+      const store = new cacheStore.Store({ dynamicBufferSize: 100 });
+      store.setChannel(createData(1, 7));
+      store.append(store.raw(1, 100), createPiece(0, [1], 9));
+      expect(store.clock(1)).toBe(9);
+    });
+  });
+
   describe("raw", () => {
     it("should cache an empty raw block on first access", () => {
       const store = new cacheStore.Store();
@@ -386,6 +444,34 @@ describe("Store", () => {
   });
 
   describe("append", () => {
+    it("should start a new series at a piece of another stretch", () => {
+      const store = new cacheStore.Store({ dynamicBufferSize: 100 });
+      const block = store.raw(1, 100);
+      const first = createPiece(0, [1, 2]);
+      const second = createPiece(2, [3]);
+      block.mark({ series: first, stretch: 1n });
+      store.append(block, first);
+      block.mark({ series: second, stretch: 2n });
+      store.append(block, second);
+      expect(block.fetched.map((s) => Array.from(s))).toEqual([[1, 2]]);
+      expect(Array.from(block.buffer?.leadingBuffer ?? [])).toEqual([3]);
+      expect(block.stretchOf(block.fetched[0])).toBe(1n);
+      expect(block.stretchOf(block.buffer!.leadingBuffer!)).toBe(2n);
+    });
+
+    it("should keep pieces of one stretch in one series", () => {
+      const store = new cacheStore.Store({ dynamicBufferSize: 100 });
+      const block = store.raw(1, 100);
+      const first = createPiece(0, [1, 2]);
+      const second = createPiece(2, [3]);
+      block.mark({ series: first, stretch: 1n });
+      store.append(block, first);
+      block.mark({ series: second, stretch: 1n });
+      store.append(block, second);
+      expect(block.fetched).toHaveLength(0);
+      expect(Array.from(block.buffer?.leadingBuffer ?? [])).toEqual([1, 2, 3]);
+    });
+
     it("should join the block and cover it to the end of the piece", () => {
       const store = new cacheStore.Store({ dynamicBufferSize: 100 });
       const block = store.raw(1, 100);

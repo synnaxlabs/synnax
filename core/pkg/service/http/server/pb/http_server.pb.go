@@ -393,7 +393,9 @@ type Write struct {
 	// request is the request that commands send.
 	Request *Request `protobuf:"bytes,2,opt,name=request,proto3" json:"request,omitempty"`
 	// channel is the channel whose commands send the request.
-	Channel       uint32 `protobuf:"varint,3,opt,name=channel,proto3" json:"channel,omitempty"`
+	Channel uint32 `protobuf:"varint,3,opt,name=channel,proto3" json:"channel,omitempty"`
+	// field is the ICD field whose values the commands of the channel set, if any.
+	Field         *string `protobuf:"bytes,4,opt,name=field,proto3,oneof" json:"field,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -447,6 +449,13 @@ func (x *Write) GetChannel() uint32 {
 		return x.Channel
 	}
 	return 0
+}
+
+func (x *Write) GetField() string {
+	if x != nil && x.Field != nil {
+		return *x.Field
+	}
+	return ""
 }
 
 // StatusDetails identifies the server and rack that a status pertains to.
@@ -1770,11 +1779,13 @@ const file_core_pkg_service_http_server_pb_http_server_proto_rawDesc = "" +
 	"\arequest\x18\x02 \x01(\v2#.service.http_server.pb.ReadRequestR\arequest\x12\x18\n" +
 	"\apointer\x18\x03 \x01(\tR\apointer\x12\x14\n" +
 	"\x05index\x18\x04 \x01(\rR\x05index\x12\x18\n" +
-	"\achannel\x18\x05 \x01(\rR\achannel\"n\n" +
+	"\achannel\x18\x05 \x01(\rR\achannel\"\x93\x01\n" +
 	"\x05Write\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x129\n" +
 	"\arequest\x18\x02 \x01(\v2\x1f.service.http_server.pb.RequestR\arequest\x12\x18\n" +
-	"\achannel\x18\x03 \x01(\rR\achannel\"Y\n" +
+	"\achannel\x18\x03 \x01(\rR\achannel\x12\x19\n" +
+	"\x05field\x18\x04 \x01(\tH\x00R\x05field\x88\x01\x01B\b\n" +
+	"\x06_field\"Y\n" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
 	"\x06server\x18\x02 \x01(\tR\x06server\x12\x1c\n" +
@@ -1963,6 +1974,7 @@ func file_core_pkg_service_http_server_pb_http_server_proto_init() {
 		return
 	}
 	file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[1].OneofWrappers = []any{}
+	file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[5].OneofWrappers = []any{}
 	file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[7].OneofWrappers = []any{}
 	file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[10].OneofWrappers = []any{}
 	file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[12].OneofWrappers = []any{}

@@ -1184,6 +1184,26 @@ describe("cached reads", () => {
         off();
       }
     });
+
+    it("delivers a remote delete of a key that holds the pair key separator", async () => {
+      const rng = await createRange();
+      await rng.kv.create("a<--->b", "c");
+      const off = client.ranges.kv.watch(rng.key).onChange(() => {});
+      try {
+        const pairs = await client.ranges.kv.retrieve(rng.key);
+        expect(pairs).toEqual([{ range: rng.key, key: "a<--->b", value: "c" }]);
+        const remoteRng = await remote.ranges.retrieve(rng.key);
+        await remoteRng.kv.delete("a<--->b");
+        await expect
+          .poll(() => {
+            const cached = client.ranges.kv.watch(rng.key).getCached();
+            return query.isLive(cached) && cached.length === 0;
+          })
+          .toBe(true);
+      } finally {
+        off();
+      }
+    });
   });
 });
 

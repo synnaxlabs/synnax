@@ -7,11 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, type destructor } from "@synnaxlabs/x";
-import { z } from "zod";
-
-import { actions } from "@/actions";
 import { group } from "@/group";
 import { createOf, reduceAll } from "@/mqtt/broker/actions";
 import {
@@ -27,9 +22,9 @@ import {
   keyZ,
   type New,
   resourceID,
-  type RetrieveRequest,
   retrieveRequestZ,
   retrieveResponseZ,
+  type Status,
   statusZ,
 } from "@/mqtt/broker/types.gen";
 import {
@@ -40,9 +35,8 @@ import {
   retrieveInputZ,
   serverComputed,
 } from "@/mqtt/broker/where.gen";
-import { query } from "@/query";
-import type { status } from "@/status";
-import { util } from "@/util";
+import { statused } from "@/statused";
+import type { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_mqtt_broker_set";
 export const DELETE_CHANNEL_NAME = "sy_mqtt_broker_delete";
@@ -50,233 +44,62 @@ export const ACTION_CHANNEL_NAME = "sy_mqtt_broker_action_set";
 
 type Stored = Omit<Broker, "status">;
 
-const createReqZ = z.object({ brokers: brokerZ.array() });
-const createResZ = z.object({ brokers: brokerZ.array() });
-const deleteReqZ = z.object({ keys: keyZ.array() });
-const emptyResZ = z.object({});
-
-const filterParamsZ = retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape);
-type FilterParams = query.RequestInput<typeof filterParamsZ>;
-const { requestParamsZ, retrieveParamsZ, singleQueryZ } =
-  util.createStatusRetrieveSchemas({
-    key: keyZ,
-    request: retrieveRequestZ,
-    filter: filterParamsZ,
-  });
-
-const retrieveMultiParamsZ = z.union([query.keysRequestZ(keyZ), requestParamsZ]);
-
-type OneParams = query.OneInput<typeof retrieveMultiParamsZ>;
+const schemas = statused.createSchemas(
+  keyZ,
+  retrieveRequestZ,
+  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
+);
 
 export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
-type RetrieveParams = RetrieveSingleParams | RetrieveRequest;
+export interface ClientConfig extends statused.Config {}
 
-const stripStatus = ({ status: _, ...broker }: Broker): Stored => broker;
-
-export interface ClientConfig {
-  unary: UnaryClient;
-  cache: query.Cache;
-  statuses: status.Client;
-}
-
-/** Client creates, retrieves, dispatches actions to, and deletes MQTT brokers. */
-export class Client extends query.Retriever<
-  typeof retrieveMultiParamsZ,
-  Key,
+/**
+ * Client creates, retrieves, dispatches actions to, and deletes MQTT brokers.
+ *
+ * create gives each new broker a pending status. It throws a ValidationError if a
+ * broker is invalid or its key exists, or if its rack, password, or certificates do not
+ * exist.
+ */
+export class Client extends statused.Client<
+  typeof schemas.multiZ,
   Stored,
-  Broker,
-  RetrieveSingleParams,
-  RetrieveSingleParams
+  Status,
+  Action,
+  New,
+  "brokers"
 > {
-  private readonly cfg: ClientConfig;
-  private readonly store: query.Table<Key, Stored>;
-  private readonly dispatcher: actions.Controller<Key, Stored, Action>;
   /**
    * Builds requests that move brokers between groups. The group must sit under
    * the rack of each one.
    */
-  readonly setGroupRequest: group.MoveRequest<Key>;
+  readonly setGroupRequest: group.MoveRequest<Key> = group.createMoveRequest(
+    (key, acts) => this.dispatchRequest(key, acts),
+  );
 
   constructor(cfg: ClientConfig) {
-    const { cache, statuses } = cfg;
-    const statusStore = statuses.store;
-    const affectedKeys = (event: query.TableEvent<status.Key, status.Status>) =>
-      statuses.ownerKeys(event, "mqtt_broker");
-    // The status table is the single home of statuses.
-    const store = cache.createTable<Key, Stored>({
-      name: "MQTT brokers",
-      fetch: async (keys) =>
-        (
-          await this.fetchThrough({ ...query.keysRequest(keys), includeStatus: true })
-        ).map(stripStatus),
-      listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
-    });
-    // Every write to a broker reaches the client as actions.
-    const dispatcher = new actions.Controller<Key, Stored, Action>({
-      store,
-      listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      applied: async () => await cache.applied(),
-      send: actions.sender(
-        cfg.unary,
-        "/mqtt/broker/dispatch",
-        dispatchReqZ,
-        dispatchResZ,
-      ),
-      reduce: reduceAll,
-      createOf: (action) => {
-        const created = createOf(action);
-        return created == null ? undefined : stripStatus(created);
-      },
-    });
-    cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
-    const composed = cache.derive<Key, Stored, Broker>({
-      name: "MQTT brokers",
-      source: store,
-      compose: (record) => this.compose(record, true),
-      triggers: [query.deriveTrigger(statusStore, (event) => affectedKeys(event))],
-    });
-    statuses.holdOwned(store, resourceID);
-    const single = cache.queries<RetrieveSingleParams, Broker, Key, Broker>({
+    super(cfg, schemas, {
+      type: "mqtt_broker",
       name: "mqtt.broker",
-      table: composed,
-      fetch: async (q) => [
-        (await util.retrieveSingleWithStatus(this.store, "MQTT broker", q)).key,
-      ],
-      compose: (records, q) =>
-        q.includeStatus === true ? records[0] : stripStatus(records[0]),
-      keyOf: (q) => q.key,
-      // The stream and status-free fetches cache brokers with no status.
-      covers: (d, q) => q.includeStatus !== true || d.status != null,
-      single: true,
-    });
-    super(cache, {
-      name: "mqtt.broker",
-      table: store,
+      table: "MQTT brokers",
+      prose: "MQTT broker",
+      path: "/mqtt/broker",
+      records: "brokers",
+      channels: { action: ACTION_CHANNEL_NAME, delete: DELETE_CHANNEL_NAME },
+      keyZ,
+      recordZ: brokerZ,
+      statusZ,
+      retrieveResponseZ,
+      resourceID,
+      strip: ({ status: _, ...broker }: Broker): Stored => broker,
       request: {
         list: { cursor, compare: compareCursors },
-        schema: retrieveMultiParamsZ,
-        fetch: async (req) => (await this.fetchThrough(req)).map(stripStatus),
         matches: (d, req) => matches(group.MEMBER_LINES, d, req.where),
         serverComputed: (req) => serverComputed(group.MEMBER_LINES, req.where),
-        serverFields: util.SERVER_FIELDS,
-        triggers: [
-          query.trigger(
-            statusStore,
-            (event, q: RetrieveRequest) =>
-              q.includeStatus === true ? affectedKeys(event) : null,
-            { contentOnly: true },
-          ),
-        ],
       },
-      compose: (record, q) =>
-        this.compose(record, util.includesStatusZ.safeParse(q).success),
-      single: { schema: singleQueryZ, space: single },
+      createUnkeyed: true,
+      listFields: LIST_FIELDS,
+      actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },
     });
-    this.cfg = cfg;
-    this.store = store;
-    this.dispatcher = dispatcher;
-    this.setGroupRequest = group.createMoveRequest((key, acts) =>
-      dispatcher.request("/mqtt/broker/dispatch", key, acts, dispatchResZ),
-    );
-  }
-
-  /**
-   * Creates the brokers. The Core gives each one a pending status.
-   * @throws {ValidationError} if a broker is invalid or its key exists, or if its rack,
-   * password, or certificates do not exist.
-   */
-  async create(broker: New, opts?: query.WriteOptions): Promise<Broker>;
-  async create(brokers: New[], opts?: query.WriteOptions): Promise<Broker[]>;
-  async create(
-    brokers: New | New[],
-    opts: query.WriteOptions = {},
-  ): Promise<Broker | Broker[]> {
-    const isSingle = !Array.isArray(brokers);
-    const normalized = array.toArray(brokers).map((b) => brokerZ.parse(b));
-    const apply = () => [this.store.set(normalized.map(stripStatus))];
-    const res = await query.optimistic({
-      rollbacks: apply(),
-      onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/mqtt/broker/create",
-          { brokers: normalized },
-          createReqZ,
-          createResZ,
-        ),
-    });
-    this.store.set(res.brokers.map(stripStatus));
-    return isSingle ? res.brokers[0] : res.brokers;
-  }
-
-  /**
-   * Applies the actions to the cached broker until the Core echoes them, and sends them
-   * to the Core to apply in one transaction. Each action edits only its path, so
-   * concurrent edits to different fields both survive. Paths and values take the
-   * snake_case form that the Core stores. An empty list does nothing and sends nothing.
-   * @throws {Error} if the cached broker cannot hold an action, before any send.
-   * @throws {NotFoundError} if the broker does not exist.
-   * @throws {ValidationError} if an action fails or the result is invalid.
-   */
-  async dispatch(key: Key, actions: Action | Action[]): Promise<void> {
-    await this.dispatcher.send(key, array.toArray(actions));
-  }
-
-  /** Deletes the brokers with their statuses. */
-  async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    await query.optimisticDelete({
-      table: this.store,
-      keys,
-      onOptimistic: opts.onOptimistic,
-      commit: async (keys) =>
-        await this.cfg.unary.send(
-          "/mqtt/broker/delete",
-          { keys },
-          deleteReqZ,
-          emptyResZ,
-        ),
-    });
-  }
-
-  /**
-   * Subscribes to every broker set delivered to the cache, with where the set came
-   * from and whether the broker is new to the cache. Statuses excluded.
-   */
-  onSet(
-    handler: (broker: Stored, origin: query.SetOrigin, added: boolean) => void,
-  ): destructor.Destructor {
-    return util.onSet(this.store, handler);
-  }
-
-  /** Subscribes to every broker delete delivered to the cache. */
-  onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return util.onDelete(this.store, handler);
-  }
-
-  private compose(cached: Stored, includeStatus: boolean): Broker {
-    if (!includeStatus) return cached;
-    const parsed = statusZ.safeParse(this.cfg.statuses.ownedBy(resourceID(cached.key)));
-    return parsed.success ? { ...cached, status: parsed.data } : cached;
-  }
-
-  private async fetchThrough(
-    req: RetrieveParams | OneParams | FilterParams,
-  ): Promise<Broker[]> {
-    return await util.fetchWithStatuses(
-      { store: this.store, statuses: this.cfg.statuses.store, strip: stripStatus },
-      async () => {
-        const { brokers, seq } = await this.cfg.unary.send(
-          "/mqtt/broker/retrieve",
-          req,
-          retrieveParamsZ,
-          retrieveResponseZ,
-        );
-        return { records: brokers, seq };
-      },
-    );
   }
 }

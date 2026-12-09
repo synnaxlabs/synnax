@@ -25,8 +25,7 @@ export interface GrantedQuery {
 /** The user a question asks about. Its role selects the policies that answer it. */
 export interface Grantee extends Pick<user.User, "key" | "role"> {}
 
-interface Verdict {
-  role: string;
+interface Verdict extends Grantee {
   policies: policy.Policy[];
   verdict: boolean;
 }
@@ -100,12 +99,17 @@ export class Granted {
     q: GrantedQuery,
     policies: policy.Policy[],
   ): boolean {
-    const { role } = grantee;
     const held = this.verdicts.get(q);
-    if (held != null && held.policies === policies && held.role === role)
+    if (
+      held != null &&
+      held.policies === policies &&
+      held.key === grantee.key &&
+      held.role === grantee.role
+    )
       return held.verdict;
     const verdict = this.evaluate(grantee, q, policies);
-    this.verdicts.set(q, { role, policies, verdict });
+    const { key, role } = grantee;
+    this.verdicts.set(q, { key, role, policies, verdict });
     return verdict;
   }
 }

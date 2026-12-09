@@ -35,7 +35,11 @@
 #include "client/cpp/status/status.h"
 #include "client/cpp/tcp/server/server.h"
 #include "client/cpp/udp/socket/socket.h"
-#include "freighter/cpp/grpc/grpc.h"
+#include "freighter/cpp/freighter.h"
+
+namespace freighter::grpc {
+class Pool;
+}
 
 namespace synnax::details {
 struct Transport {
@@ -96,6 +100,7 @@ struct Transport {
     std::unique_ptr<http::server::RetrieveClient> http_server_retrieve;
     std::unique_ptr<opcua::server::RetrieveClient> opcua_server_retrieve;
     std::unique_ptr<opcua::server::DispatchClient> opcua_server_dispatch;
+    std::unique_ptr<opcua::server::DeleteClient> opcua_server_delete;
     std::unique_ptr<modbus::server::CreateClient> modbus_server_create;
     std::unique_ptr<modbus::server::RetrieveClient> modbus_server_retrieve;
     std::unique_ptr<tcp::server::CreateClient> tcp_server_create;
