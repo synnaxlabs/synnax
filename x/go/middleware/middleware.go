@@ -33,17 +33,28 @@ type Chain[I, O any] []Middleware[I, O]
 // will be the first to receive the incoming, and the last to receive the outgoing
 // value.
 func (c Chain[I, O]) Exec(in I, finalizer Finalizer[I, O]) (O, error) {
-	var (
-		i    int
-		next func(I) (O, error)
-	)
-	next = func(_in I) (O, error) {
-		if i == len(c) {
-			return finalizer.Finalize(_in)
-		}
-		_m := c[i]
-		i++
-		return _m.Exec(_in, next)
+	if len(c) == 0 {
+		return finalizer.Finalize(in)
 	}
-	return next(in)
+	r := &run[I, O]{chain: c, finalizer: finalizer}
+	r.nextFn = r.next
+	return r.next(in)
+}
+
+// run holds the position of one execution of a chain, so that the chain allocates
+// once for the run and once for its next function.
+type run[I, O any] struct {
+	chain     Chain[I, O]
+	finalizer Finalizer[I, O]
+	nextFn    func(I) (O, error)
+	i         int
+}
+
+func (r *run[I, O]) next(in I) (O, error) {
+	if r.i == len(r.chain) {
+		return r.finalizer.Finalize(in)
+	}
+	m := r.chain[r.i]
+	r.i++
+	return m.Exec(in, r.nextFn)
 }

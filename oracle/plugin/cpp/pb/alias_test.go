@@ -21,6 +21,7 @@ const aliasTelem = `
 
 TimeStamp int64 {
 	@cpp hand
+	@cpp name "Timestamp"
 }
 `
 
@@ -221,7 +222,7 @@ var _ = Describe("C++ PB aliases", func() {
 			}
 		`,
 			"pb.set_created(this->created.to_proto());",
-			"cpp.created = ::x::telem::TimeStamp::from_proto(pb.created());",
+			"cpp.created = ::x::telem::Timestamp::from_proto(pb.created());",
 		),
 		Entry(
 			"an optional alias of a hand-written type",
@@ -232,7 +233,7 @@ var _ = Describe("C++ PB aliases", func() {
 		`,
 			"if (this->created.has_value()) pb.set_created(this->created->to_proto());",
 			"if (pb.has_created()) "+
-				"cpp.created = ::x::telem::TimeStamp::from_proto(pb.created());",
+				"cpp.created = ::x::telem::Timestamp::from_proto(pb.created());",
 		),
 		Entry("a distinct type over an alias of an enum", `
 			Panel struct {

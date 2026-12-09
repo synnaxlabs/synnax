@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Color as PColor } from "@synnaxlabs/lyra/color";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Color } from "@/session/color";
 import { Core } from "@/session/core";

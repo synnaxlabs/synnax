@@ -634,7 +634,7 @@ std::span<const uint16_t> Master::inputless() const {
     return this->session->inputless;
 }
 
-std::optional<x::telem::TimeStamp> Master::dc_time() const {
+std::optional<x::telem::Timestamp> Master::dc_time() const {
     if (!this->session || !this->session.value().has_dc) return std::nullopt;
     return master::DC_EPOCH + x::telem::TimeSpan(this->api->context.DCtime);
 }

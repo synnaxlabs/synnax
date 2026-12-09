@@ -37,7 +37,7 @@ struct StoreConfig {
     /// @brief the validity period of new certificates.
     x::telem::TimeSpan validity = DEFAULT_VALIDITY;
     /// @brief returns the time that expiry and renewal are checked against.
-    x::telem::NowFunc now = x::telem::TimeStamp::now;
+    x::telem::NowFunc now = x::telem::Timestamp::now;
 };
 
 /// @brief keeps the identities that the Driver presents to OPC UA servers. The

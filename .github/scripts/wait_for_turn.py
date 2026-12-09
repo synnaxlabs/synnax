@@ -14,7 +14,8 @@ A free self-hosted runner takes the oldest queued job, so without this gate a gr
 whose build ends first takes the test bots from the groups ahead of it. A group goes on
 when it is among the first `slots` groups that wait for checks, or when the nearest
 group ahead of it that runs the integration suite queued its test bot jobs or never
-will.
+will. A group that waits longer than MAX_WAIT_SECONDS goes on, so a slow group ahead
+delays it but cannot fail it.
 
 Usage: wait_for_turn.py <head-sha> <slots>. Reads GH_TOKEN and GITHUB_REPOSITORY.
 Exits non-zero when the group leaves the merge queue.
@@ -39,6 +40,7 @@ INTEGRATION = ("Integration", "integration")
 GATE = " / Wait for turn"
 TEST_BOT_JOBS = " / Test (ubuntu) / "
 POLL_SECONDS = 30
+MAX_WAIT_SECONDS = 45 * 60
 MAX_BACKOFF_SECONDS = 300
 REQUEST_TIMEOUT_SECONDS = 30
 API = "https://api.github.com"
@@ -206,10 +208,16 @@ def wait(
     sha: str,
     slots: int,
     sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
 ) -> None:
-    """Blocks until the group at sha may queue its test bot jobs."""
+    """Blocks until the group at sha may queue its test bot jobs, or for at most
+    MAX_WAIT_SECONDS."""
     delay: float = POLL_SECONDS
+    start = clock()
     while True:
+        if clock() - start >= MAX_WAIT_SECONDS:
+            print(f"waited {MAX_WAIT_SECONDS // 60} min, going on", flush=True)
+            return
         try:
             if ready(github, sha=sha, slots=slots):
                 return
