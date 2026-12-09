@@ -32,25 +32,29 @@ import { createTestStore } from "@/testutil";
 
 const client = createTestClient();
 
+// Renders a live tree whose host lists the record with the key.
+const renderTree = async (key: serial.port.Key) =>
+  await renderLiveTree({
+    client,
+    root: HOST_ID,
+    items: {
+      ...createHostItems((c) => [
+        Tree.createSource(
+          c.serial.ports,
+          { where: { key: { eq: key } } },
+          Tree.toResource("serial_port"),
+        ),
+      ]),
+      ...Serial.Port.TREE_ITEMS,
+    },
+  });
+
 describe("Serial port tree context menu", async () => {
   const rack = await createPortRack(client);
 
   it("should open the connect form from Edit connection", async () => {
     const port = await createPort(client, rack.key);
-    await renderLiveTree({
-      client,
-      root: HOST_ID,
-      items: {
-        ...createHostItems((c) => [
-          Tree.createSource(
-            c.serial.ports,
-            { where: { key: { eq: port.key } } },
-            Tree.toResource("serial_port"),
-          ),
-        ]),
-        ...Serial.Port.TREE_ITEMS,
-      },
-    });
+    await renderTree(port.key);
     await openTreeRowContextMenu(port.name);
     const edit = await screen.findByText("Edit connection");
     await act(async () => fireEvent.click(edit));
@@ -79,20 +83,7 @@ describe("Serial port tree row", () => {
   it("should show the path of the port", async () => {
     const rack = await createPortRack(client);
     const port = await createPort(client, rack.key);
-    await renderLiveTree({
-      client,
-      root: HOST_ID,
-      items: {
-        ...createHostItems((c) => [
-          Tree.createSource(
-            c.serial.ports,
-            { where: { key: { eq: port.key } } },
-            Tree.toResource("serial_port"),
-          ),
-        ]),
-        ...Serial.Port.TREE_ITEMS,
-      },
-    });
+    await renderTree(port.key);
     const row = await findTreeRow(port.name);
     await waitFor(() => expect(row.textContent).toContain("/dev/ttyUSB0"));
   });

@@ -94,7 +94,7 @@ var _ = Describe("Reader", func() {
 			)
 			BeforeEach(func() {
 				budget = MustSucceed(segment.NewBudget(4, 4, goExec))
-				rd = segment.NewReader()
+				rd = segment.NewReader(nil)
 			})
 
 			// write writes stream to a new segment of c and returns its committed part.

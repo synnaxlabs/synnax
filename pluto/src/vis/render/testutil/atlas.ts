@@ -71,6 +71,31 @@ class StubOffscreenCanvas {
   }
 }
 
+/** Stands in for Path2D. It draws nothing. */
+class StubPath2D {
+  addPath(): void {}
+  arc(): void {}
+  arcTo(): void {}
+  bezierCurveTo(): void {}
+  closePath(): void {}
+  ellipse(): void {}
+  lineTo(): void {}
+  moveTo(): void {}
+  quadraticCurveTo(): void {}
+  rect(): void {}
+  roundRect(): void {}
+}
+
+/**
+ * Stubs the 2D canvas globals that jsdom lacks: OffscreenCanvas, which a text atlas
+ * draws its glyphs on, and Path2D. The caller must call `vi.unstubAllGlobals` after the
+ * test.
+ */
+export const stubCanvas2D = (): void => {
+  vi.stubGlobal("OffscreenCanvas", StubOffscreenCanvas);
+  vi.stubGlobal("Path2D", StubPath2D);
+};
+
 export interface AtlasSurface {
   /** Canvas that draws text through a real atlas onto the recording surface. */
   canvas: SugaredOffscreenCanvasRenderingContext2D;
@@ -86,11 +111,11 @@ export interface AtlasSurface {
  * Construct a surface that runs the production text path: a real Sugared context over a
  * real atlas, recording where every glyph lands. Use it to assert where text was drawn,
  * which the {@link Recorder} cannot show, since it stands in for the atlas instead of
- * feeding it. Stubs `OffscreenCanvas`, so the caller must call `vi.unstubAllGlobals`
+ * feeding it. Calls {@link stubCanvas2D}, so the caller must call `vi.unstubAllGlobals`
  * after the test.
  */
 export const atlasSurface = (): AtlasSurface => {
-  vi.stubGlobal("OffscreenCanvas", StubOffscreenCanvas);
+  stubCanvas2D();
   const glyphs: xy.XY[] = [];
   const target: Record<string, unknown> = {
     font: "",
