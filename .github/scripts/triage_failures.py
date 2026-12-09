@@ -11,15 +11,15 @@
 
     python3 triage_failures.py --run-id <id> --out <dir> [--dry-run]
 
-It reads the runs that ended between the start of the last successful sweep and the
-start of this one: CI runs in the merge queue, scheduled Nightly runs, and runs of a
-push to main. A merge queue run that ends cancelled counts only when a job in it
+It reads the runs that ended between the start of the last successful scheduled sweep
+and the start of this one: CI runs in the merge queue, scheduled Nightly runs, and runs
+of a push to main. A merge queue run that ends cancelled counts only when a job in it
 failed. It sorts each failed job into one category:
 
 - infra: failure_log.py found a fault of the runner, the disk, the memory, the network,
-  a registry, a rate limit, or a timeout. When every failed job of a run is infra, it
-  reruns the failed jobs one time: only on the first attempt, only while the merge group
-  still exists, and only on the newest run of a push or schedule.
+  a package mirror, a registry, a rate limit, or a timeout. When every failed job of a
+  run is infra, it reruns the failed jobs one time: only on the first attempt, only
+  while the merge group still exists, and only on the newest run of a push or schedule.
 - own: a merge queue job that also failed on the newest CI run of the pull request.
 - known: a test with an open `flake` issue, an open pull request that names it in its
   title, or a file in `.github/flakes.json`.
