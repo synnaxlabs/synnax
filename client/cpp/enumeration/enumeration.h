@@ -13,11 +13,12 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/color/json.gen.h"
 #include "client/cpp/enumeration/json.gen.h"
-#include "client/cpp/enumeration/proto.gen.h"
 #include "client/cpp/enumeration/types.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/filter/json.gen.h"
 
 #include "core/pkg/api/enumeration/pb/enumeration.pb.h"
 

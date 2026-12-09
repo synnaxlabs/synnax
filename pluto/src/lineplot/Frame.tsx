@@ -34,6 +34,7 @@ import {
   type PropsWithChildren,
   type ReactElement,
   type Ref,
+  type RefCallback,
   type RefObject,
   useEffect,
   useImperativeHandle,
@@ -59,6 +60,8 @@ export interface ContextValue {
   removeLine: (key: string) => void;
   lines: LineSpec[];
   setViewport: (viewport: Viewport.UseEvent) => void;
+  /** Sends the pointer over the element to the plot and its tools. */
+  pointerRef: RefCallback<HTMLElement>;
   viewportElement: HTMLElement | null;
   setViewportElement: (element: HTMLElement | null) => void;
   addViewportHandler: (handler: Viewport.UseHandler) => destructor.Destructor;
@@ -165,13 +168,6 @@ interface SavedView {
   hold: boolean;
 }
 
-// canvasX returns the x of a client x, from the left of the canvas the plot draws on.
-const canvasX = (clientX: number): number => {
-  const origin = Canvas.topLeft();
-  if (origin == null) throw new Error("The plot has no canvas");
-  return clientX - origin.x;
-};
-
 const changesView = ({ mode, stage }: Viewport.UseEvent): boolean =>
   (mode === "pan" && stage !== "start") ||
   mode === "zoom" ||
@@ -215,6 +211,13 @@ export interface FrameProps
   initialOpenBreaks?: number[];
   /** Called after each change of the open breaks. */
   onOpenBreaksChange?: (change: OpenBreaksChange) => void;
+  /**
+   * Whether the plot sends the pointer over its viewport to the tools that read it,
+   * such as the tooltip and Measure. Set it to false when no such tool is mounted, so a
+   * move over the viewport posts nothing to the worker and draws nothing. The range
+   * strip sends its own pointer either way. Defaults to true.
+   */
+  tracksPointer?: boolean;
 }
 
 export const Frame = ({
@@ -235,6 +238,7 @@ export const Frame = ({
   onBreakCountsChange,
   initialOpenBreaks = [],
   onOpenBreaksChange,
+  tracksPointer = true,
   ...rest
 }: FrameProps): ReactElement => {
   const [lines, setLines] = useState<LineState>([]);
@@ -268,8 +272,12 @@ export const Frame = ({
   };
 
   const regionRef = Canvas.useRegion(handleResize, { debounce });
+  const pointerRef = Canvas.usePointer(path, tracksPointer);
+  const toCanvas = Canvas.useToCanvas();
+  // canvasX returns the x of a client x, from the left of the canvas.
+  const canvasX = (clientX: number): number => toCanvas({ x: clientX, y: 0 }).x;
 
-  // Worker pushes can carry an older view, so the frame tracks the last one it set.
+  // The newest view the frame set, for code that resumes after an await.
   const appliedRef = useRef<box.Box>(box.DECIMAL);
   const holdRef = useRef(hold);
   const holdPropRef = useRef(hold);
@@ -501,6 +509,7 @@ export const Frame = ({
     setLine,
     removeLine,
     setViewport,
+    pointerRef,
     viewportElement,
     setViewportElement,
     addViewportHandler,

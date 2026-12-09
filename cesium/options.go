@@ -49,9 +49,12 @@ type options struct {
 	errorHandler func(error)
 	// logFileSize is the size of each new log file of the pointer log layout.
 	logFileSize int64
-	clock       xtime.Clock
-	random      rand.Source
-	executor    func(f func())
+	// logDeleteReserve is the delete reserve of each log file of the pointer log
+	// layout.
+	logDeleteReserve int64
+	clock            xtime.Clock
+	random           rand.Source
+	executor         func(f func())
 	// pointerLog opens the database on the pointer log layout.
 	pointerLog bool
 	// readsChecked makes each data read of the pointer log check its blocks.
@@ -104,14 +107,32 @@ func mergeAndValidateOptions(o *options) error {
 		o.executor = func(f func()) { go f() }
 	}
 	o.logFileSize = override.Numeric(int64(log.FileSize), o.logFileSize)
-	if o.logFileSize < log.MinFileSize || o.logFileSize%log.BlockSize != 0 {
+	o.logDeleteReserve = override.Numeric(
+		int64(log.DeleteReserve),
+		o.logDeleteReserve,
+	)
+	if o.logDeleteReserve < log.MinDeleteReserve ||
+		o.logDeleteReserve > log.MaxDeleteReserve ||
+		o.logDeleteReserve%log.BlockSize != 0 {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"log delete reserve %d is not a whole number of %d-byte blocks from %d "+
+				"to %d bytes",
+			o.logDeleteReserve,
+			log.BlockSize,
+			log.MinDeleteReserve,
+			log.MaxDeleteReserve,
+		)
+	}
+	least := log.MinFileSizeAt(o.logDeleteReserve)
+	if o.logFileSize < least || o.logFileSize%log.BlockSize != 0 {
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"log file size %d is not a whole number of %d-byte blocks of at least %d "+
 				"bytes",
 			o.logFileSize,
 			log.BlockSize,
-			log.MinFileSize,
+			least,
 		)
 	}
 	if o.readsChecked && !o.pointerLog {
@@ -173,8 +194,10 @@ func WithPointerLog() Option { return func(o *options) { o.pointerLog = true } }
 
 // WithReadsChecked makes each data read of the pointer log check every block that it
 // reads against the checksum that the write stored, and refuse a block that fails two
-// reads. Without it, a data read reads only the bytes it needs and checks nothing. Open
-// refuses it without WithPointerLog.
+// reads. The readers of the DB share a cache of up to 64 MiB of checked blocks, so a
+// point read in a cached block reads and checks nothing again. Without it, a data read
+// reads only the bytes it needs, checks nothing, and uses no cache. Open refuses it
+// without WithPointerLog.
 func WithReadsChecked() Option { return func(o *options) { o.readsChecked = true } }
 
 // WithGCConfig sets the garbage collection configuration for the DB. See the GCConfig
@@ -204,9 +227,20 @@ func WithErrorHandler(h func(error)) Option {
 }
 
 // WithLogFileSize sets the size of each new log file of the pointer log layout, a whole
-// number of 4 KiB blocks of at least 8 MiB. Defaults to 64 MiB.
+// number of 4 KiB blocks of at least 8 times the log delete reserve. Defaults to 64
+// MiB.
 func WithLogFileSize(size telem.Size) Option {
 	return func(o *options) { o.logFileSize = int64(size) }
+}
+
+// WithLogDeleteReserve sets the space at the end of each log file of the pointer log
+// layout that only deletes, Restarts, and take-back Seals may use, a whole number of 4
+// KiB blocks from 64 KiB to 1 GiB. The smallest log file is 8 times it, and a writer
+// syncs once its records pass 4 times it, up to 4 MiB. A live log smaller than 8 times
+// the reserve does not open. Reserves under 1 MiB are for tests: the take-back of a
+// writer of about 2,000 or more channels may not fit in 64 KiB. Defaults to 1 MiB.
+func WithLogDeleteReserve(size telem.Size) Option {
+	return func(o *options) { o.logDeleteReserve = int64(size) }
 }
 
 // WithChunkSize sets the most samples, summed over an iterator's channels, that one
