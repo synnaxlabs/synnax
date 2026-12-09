@@ -304,7 +304,7 @@ public:
         const auto hold = canceler->hold([&ended] { ended.set_value(); });
         if (hold) ended.get_future().wait();
         this->cancelled++;
-        return {nullptr, freighter::CANCELLED};
+        return {nullptr, x::errors::CANCELLED};
     }
 };
 
