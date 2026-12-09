@@ -61,8 +61,12 @@ static void BM_CodecEncode(benchmark::State &state) {
             benchmark::DoNotOptimize(codec.encode(fr, out));
         return;
     }
-    x::bench::run_with_latency(state, [&] {
+    x::bench::Latency latency;
+    for (auto _: state) {
+        const auto start = std::chrono::steady_clock::now();
         benchmark::DoNotOptimize(codec.encode(fr, out));
-    });
+        latency.record(std::chrono::steady_clock::now() - start);
+    }
+    latency.report(state);
 }
 BENCHMARK(BM_CodecEncode)->Arg(1)->Arg(40)->Arg(400);

@@ -118,6 +118,29 @@ describe("plan", () => {
     ]);
   });
 
+  it("should deploy a pushed train alone from its branch", async () => {
+    const refs = { "release/0.62": ["core/v0.62.1"] };
+    expect(
+      await deploy([], { pushed: "release/0.62" }, lookups(["0.62"], refs)),
+    ).toEqual([{ version: "0.62", ref: "release/0.62", host: "docs.synnaxlabs.com" }]);
+  });
+
+  it("should reject a push to a branch that lacks the train's newest tag", async () => {
+    const refs = { "release/0.62": ["core/v0.62.0"] };
+    await expect(
+      plan([], { pushed: "release/0.62" }, lookups(["0.62"], refs)),
+    ).rejects.toThrow(
+      "release/0.62 lacks core/v0.62.1, so a push to it cannot deploy 0.62. Merge " +
+        "the tag into the branch",
+    );
+  });
+
+  it("should skip a pushed frozen train", async () => {
+    expect(
+      await deploy([], { pushed: "release/0.61" }, lookups(["0.62", "0.61"])),
+    ).toEqual([]);
+  });
+
   it("should give the ref of each train that is not frozen", async () => {
     const refs = { "release/0.62": ["core/v0.62.1"] };
     const planned = await plan(["next"], {}, lookups(["0.63", "0.62", "0.61"], refs));

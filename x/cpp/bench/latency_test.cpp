@@ -96,25 +96,21 @@ public:
 };
 }
 
-/// @brief it should time each iteration and publish P50, P99 and P100 as counters.
-TEST(LatencyTest, RunWithLatencyReportsCounters) {
-    int64_t calls = 0;
-    benchmark::RegisterBenchmark(
-        "LatencyTest/RunWithLatency",
-        [&](benchmark::State &state) { run_with_latency(state, [&] { calls++; }); }
-    )->Iterations(100);
+/// @brief it should publish P50, P99 and P100 as counters of the benchmark.
+TEST(LatencyTest, ReportSetsCounters) {
+    benchmark::RegisterBenchmark("LatencyTest/Report", [](benchmark::State &state) {
+        Latency latency;
+        int64_t i = 0;
+        for (auto _: state)
+            latency.record(nanoseconds(++i));
+        latency.report(state);
+    })->Iterations(100);
     CaptureReporter reporter;
-    ASSERT_EQ(
-        benchmark::RunSpecifiedBenchmarks(&reporter, "LatencyTest/RunWithLatency"),
-        1
-    );
-    ASSERT_EQ(calls, 100);
+    ASSERT_EQ(benchmark::RunSpecifiedBenchmarks(&reporter, "LatencyTest/Report"), 1);
     ASSERT_EQ(reporter.runs.size(), 1);
     const auto &counters = reporter.runs[0].counters;
-    ASSERT_TRUE(counters.contains("p50_ns"));
-    ASSERT_TRUE(counters.contains("p99_ns"));
-    ASSERT_TRUE(counters.contains("p100_ns"));
-    ASSERT_LE(counters.at("p50_ns").value, counters.at("p99_ns").value);
-    ASSERT_LE(counters.at("p99_ns").value, counters.at("p100_ns").value);
+    ASSERT_EQ(counters.at("p50_ns").value, 50);
+    ASSERT_EQ(counters.at("p99_ns").value, 99);
+    ASSERT_EQ(counters.at("p100_ns").value, 100);
 }
 }

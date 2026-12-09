@@ -43,16 +43,23 @@ static void BM_StreamRoundTrip(benchmark::State &state) {
     const auto stream = open(client);
     Message msg;
     const std::string payload(state.range(0), 'x');
-    x::bench::run_with_latency(state, [&] {
+    x::bench::Latency latency;
+    for (auto _: state) {
+        const auto start = std::chrono::steady_clock::now();
         msg.set_payload(payload);
         if (const auto err = stream->send(msg)) {
             state.SkipWithError(err.message());
-            return;
+            break;
         }
         auto [res, err] = stream->receive();
-        if (err) state.SkipWithError(err.message());
+        latency.record(std::chrono::steady_clock::now() - start);
+        if (err) {
+            state.SkipWithError(err.message());
+            break;
+        }
         benchmark::DoNotOptimize(res);
-    });
+    }
+    latency.report(state);
     close(*stream);
 }
 BENCHMARK(BM_StreamRoundTrip)->Arg(64)->Arg(1600)->Arg(400000)->UseRealTime();
@@ -68,10 +75,18 @@ static void BM_StreamSend(benchmark::State &state) {
     });
     Message msg;
     const std::string payload(state.range(0), 'x');
-    x::bench::run_with_latency(state, [&] {
+    x::bench::Latency latency;
+    for (auto _: state) {
+        const auto start = std::chrono::steady_clock::now();
         msg.set_payload(payload);
-        if (const auto err = stream->send(msg)) state.SkipWithError(err.message());
-    });
+        const auto err = stream->send(msg);
+        latency.record(std::chrono::steady_clock::now() - start);
+        if (err) {
+            state.SkipWithError(err.message());
+            break;
+        }
+    }
+    latency.report(state);
     stream->close_send();
     reader.join();
 }

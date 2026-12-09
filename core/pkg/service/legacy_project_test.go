@@ -17,11 +17,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
+	ljdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -33,7 +35,20 @@ var _ = Describe("Legacy project bundles", func() {
 	openLayer := func(ctx SpecContext) (*service.Layer, *gorp.DB) {
 		GinkgoHelper()
 		node := testutil.NewNode(ctx)
-		return MustOpenContext(svctestutil.OpenLayer(ctx, node)), node.DB
+		return MustOpenContext(layer.Open(ctx, node)), node.DB
+	}
+
+	// importInto imports the bundle directory at path into l.
+	importInto := func(
+		ctx SpecContext, l *service.Layer, db *gorp.DB, path, filename string,
+	) project.Project {
+		GinkgoHelper()
+		b := MustSucceed(l.Bundle.Decode(ctx, LoadBundle(path), filename))
+		tx := db.OpenTx()
+		defer func() { Expect(tx.Close()).To(Succeed()) }()
+		p := MustSucceed(l.Bundle.Import(ctx, tx, b))
+		Expect(tx.Commit(ctx)).To(Succeed())
+		return p
 	}
 
 	// importBundle imports the bundle directory at path and returns the layer it landed
@@ -43,12 +58,7 @@ var _ = Describe("Legacy project bundles", func() {
 	) (*service.Layer, *gorp.DB, project.Project) {
 		GinkgoHelper()
 		l, db := openLayer(ctx)
-		b := MustSucceed(l.Bundle.Decode(ctx, LoadBundle(path), filename))
-		tx := db.OpenTx()
-		defer func() { Expect(tx.Close()).To(Succeed()) }()
-		p := MustSucceed(l.Bundle.Import(ctx, tx, b))
-		Expect(tx.Commit(ctx)).To(Succeed())
-		return l, db, p
+		return l, db, importInto(ctx, l, db, path, filename)
 	}
 
 	childrenOf := func(
@@ -115,7 +125,21 @@ var _ = Describe("Legacy project bundles", func() {
 		It("Should recreate the schematic, the line plot, and both tasks", func(
 			ctx SpecContext,
 		) {
-			l, db, p := importBundle(ctx, path, "Hardware.zip")
+			l, db := openLayer(ctx)
+			// The LabJack task keys its device by the typed key of its legacy device.
+			dev := ljdevice.Device{
+				Key:        legacy.TypedKey("labjack-t4"),
+				Rack:       l.Rack.EmbeddedKey,
+				Name:       "T4",
+				Serial:     440010001,
+				Connection: ljdevice.ConnectionUSB,
+				Model:      ljdevice.ModelT4,
+				Ports:      ljdevice.Ports{Variant: ljdevice.T4Ports{}},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return l.LabJack.Devices.NewWriter(tx).Create(ctx, &dev)
+			})).To(Succeed())
+			p := importInto(ctx, l, db, path, "Hardware.zip")
 			children := childrenOf(ctx, db, l, p.Key)
 			Expect(typesOf(children)).To(ContainElements(
 				resource.TypeSchematic,

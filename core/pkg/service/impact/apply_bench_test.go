@@ -24,7 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
@@ -86,7 +86,7 @@ func createApplyHolders(
 func openApplyBench(b *testing.B) (*service.Layer, *gorp.DB) {
 	b.Helper()
 	node := testutil.OpenNode(b.Context())
-	layer, err := svctestutil.OpenLayer(b.Context(), node)
+	layer, err := svclayer.Open(b.Context(), node)
 	if err != nil {
 		b.Fatalf("failed to open the layer: %v", err)
 	}
