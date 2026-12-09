@@ -387,7 +387,14 @@ static void BM_EndToEnd(benchmark::State &state) {
         const auto start = std::chrono::steady_clock::now();
         frame.clear();
         for (size_t i = 0; i < source.size(); i++)
-            frame.emplace(source.channels->at(i), source.series->at(i).shallow_copy());
+            frame.emplace(
+                source.channels->at(i),
+#ifdef BENCH_FRESH
+                source.series->at(i).deep_copy()
+#else
+                source.series->at(i).shallow_copy()
+#endif
+            );
         static_cast<void>(e2e.writer->write(frame));
         e2e.pop();
         latency.record(std::chrono::steady_clock::now() - start);
