@@ -12,6 +12,7 @@ package mqtt
 import (
 	"context"
 	"sync"
+	"time"
 
 	paho "github.com/eclipse/paho.mqtt.golang"
 	"github.com/synnaxlabs/alamos"
@@ -19,7 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/control"
@@ -146,11 +147,14 @@ type edgeHealth struct {
 // commands it receives to the command channels of its tags.
 type edgeNode struct {
 	ins alamos.Instrumentation
-	// broker is the key of the broker device, whose edits the edge node follows.
-	broker    device.Key
-	db        *gorp.DB
-	devices   *device.Service
+	// broker is the key of the broker, whose edits the edge node follows.
+	broker    broker.Key
+	brokers   brokers
 	newClient clientFactory
+	// operationTimeout bounds one connect, subscribe, or publish.
+	operationTimeout time.Duration
+	// reconnectInterval is the first wait between two connection attempts.
+	reconnectInterval time.Duration
 	// command is the topic of the NCMD messages to the edge node.
 	command   string
 	tags      map[channel.Key][]publishedTag
@@ -199,7 +203,7 @@ type edgeSession struct {
 	commands chan sparkplug.Command
 	// rebirths wakes the serve loop to publish the birth again.
 	rebirths chan struct{}
-	// edited wakes followBroker after an edit of the broker device.
+	// edited wakes followBroker after an edit of the broker.
 	edited     chan struct{}
 	disconnect observe.Disconnect
 	// changed fires when the state that Health reports may have changed.
@@ -210,9 +214,9 @@ type edgeSession struct {
 
 var _ driver.Writer = (*edgeSession)(nil)
 
-// Open implements driver.Sink. It connects with the current properties of the broker
-// device, and returns after the first connection attempt. It returns an error when the
-// edge node cannot take those properties.
+// Open implements driver.Sink. It connects with the current settings of the broker, and
+// returns after the first connection attempt. It returns an error when the edge node
+// cannot take those settings.
 func (n *edgeNode) Open(ctx context.Context, _ *driver.Skips) (driver.Writer, error) {
 	e := &edgeSession{
 		edgeNode: n,
@@ -222,7 +226,12 @@ func (n *edgeNode) Open(ctx context.Context, _ *driver.Skips) (driver.Writer, er
 		changed:  make(chan struct{}, 1),
 	}
 	// An edit after the read below wakes followBroker.
-	e.disconnect = n.devices.Observe().OnChange(e.onDeviceChange)
+	stopBroker := n.brokers.brokers.Observe().OnChange(e.onBrokerChange)
+	stopCredentials := n.brokers.observeCredentials(e.onCredentialChange)
+	e.disconnect = func() {
+		stopBroker()
+		stopCredentials()
+	}
 	cfg, _, err := n.brokerConfig(ctx, clientConfig{})
 	if err != nil {
 		e.disconnect()
@@ -281,46 +290,30 @@ func (e *edgeSession) Close() error {
 	return nil
 }
 
-// brokerConfig reads the broker device and returns the client config of the edge node.
-// It returns false, and reads no TLS files, when the config matches current.
+// brokerConfig reads the broker and returns the client config of the edge node. It
+// returns false when the config matches current.
 func (n *edgeNode) brokerConfig(
 	ctx context.Context,
 	current clientConfig,
 ) (clientConfig, bool, error) {
-	var dev device.Device
-	if err := n.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return n.devices.NewRetrieve().
-			Where(device.MatchKeys(n.broker)).
-			Entry(&dev).
-			Exec(ctx, snap)
-	}); err != nil {
-		return clientConfig{}, false, err
-	}
-	props, err := parseProperties(dev)
-	if err != nil {
-		return clientConfig{}, false, err
-	}
-	cfg, err := newClientSettings(dev, props)
+	cfg, err := n.brokers.config(ctx, n.broker)
 	if err != nil {
 		return clientConfig{}, false, err
 	}
 	// The edge node is its own client, so it needs an ID of its own. Sparkplug B ties
 	// the death message to the last will of one connection.
-	cfg.clientID = deriveClientID(dev.Key + "/" + n.task.Key.String())
+	cfg.clientID = deriveClientID(n.broker.String() + "/" + n.task.Key.String())
 	if cfg.equal(current) {
 		return current, false, nil
-	}
-	if cfg.tls, err = loadTLS(props); err != nil {
-		return clientConfig{}, false, err
 	}
 	return cfg, true, nil
 }
 
-// onDeviceChange runs in the commit of a device change, so it wakes followBroker and
+// onBrokerChange runs in the commit of a broker change, so it wakes followBroker and
 // never waits.
-func (e *edgeSession) onDeviceChange(
+func (e *edgeSession) onBrokerChange(
 	_ context.Context,
-	r gorp.TxReader[device.Key, device.Device],
+	r gorp.TxReader[broker.Key, broker.Broker],
 ) {
 	for ch := range r {
 		if ch.Kind == gorp.ChangeDelete || ch.Key != e.broker {
@@ -333,9 +326,17 @@ func (e *edgeSession) onDeviceChange(
 	}
 }
 
-// followBroker moves the edge node to the new properties of each edit of the broker
-// device until ctx is cancelled. The edge node keeps its config through an edit that it
-// cannot take.
+// onCredentialChange runs in the commit of a certificate or secret change, which the
+// broker may use, so it wakes followBroker to read the settings again.
+func (e *edgeSession) onCredentialChange() {
+	select {
+	case e.edited <- struct{}{}:
+	default:
+	}
+}
+
+// followBroker moves the edge node to the new settings of each edit of the broker until
+// ctx is cancelled. The edge node keeps its config through an edit that it cannot take.
 func (e *edgeSession) followBroker(ctx context.Context) {
 	for {
 		select {
@@ -350,7 +351,7 @@ func (e *edgeSession) followBroker(ctx context.Context) {
 		if err != nil {
 			if ctx.Err() == nil {
 				e.ins.L.Warn(
-					"the edge node cannot take the properties of the broker device",
+					"the edge node cannot take the settings of the broker",
 					zap.Error(err),
 				)
 			}
@@ -384,7 +385,9 @@ func (e *edgeSession) run(ctx context.Context, settle func()) {
 
 func (e *edgeSession) connect(ctx context.Context, settle func()) {
 	reconnect(ctx, e.ins, reconnectHooks{
-		newClient: e.newClient,
+		newClient:         e.newClient,
+		operationTimeout:  e.operationTimeout,
+		reconnectInterval: e.reconnectInterval,
 		options: func() *paho.ClientOptions {
 			will, err := e.death()
 			if err != nil {
@@ -393,14 +396,15 @@ func (e *edgeSession) connect(ctx context.Context, settle func()) {
 			e.mu.Lock()
 			cfg := e.mu.cfg
 			e.mu.Unlock()
-			return newClientOptions(cfg).
+			return newClientOptions(cfg, e.operationTimeout).
 				SetBinaryWill(will.Topic, will.Payload, will.QoS, will.Retained).
 				SetOrderMatters(true).
 				SetDefaultPublishHandler(e.onMessage)
 		},
 		serve: func(ctx context.Context, client paho.Client, lost <-chan error) {
 			defer e.endSession()
-			err := waitSubscribe(ctx, client.Subscribe(e.command, 0, nil))
+			token := client.Subscribe(e.command, 0, nil)
+			err := waitSubscribe(ctx, token, e.operationTimeout)
 			if err == nil {
 				err = e.publishBirth(ctx, client)
 			}
@@ -541,7 +545,7 @@ func (e *edgeSession) publishBirth(ctx context.Context, client paho.Client) erro
 	if err != nil {
 		return err
 	}
-	return wait(ctx, token)
+	return wait(ctx, token, e.operationTimeout)
 }
 
 func (e *edgeSession) queueBirth(client paho.Client) (paho.Token, error) {
@@ -570,7 +574,11 @@ func (n *edgeNode) endSession() {
 func (e *edgeSession) publishDeath(ctx context.Context, client paho.Client) {
 	pub, err := e.death()
 	if err == nil {
-		err = wait(ctx, client.Publish(pub.Topic, pub.QoS, pub.Retained, pub.Payload))
+		err = wait(
+			ctx,
+			client.Publish(pub.Topic, pub.QoS, pub.Retained, pub.Payload),
+			e.operationTimeout,
+		)
 	}
 	if err != nil && ctx.Err() == nil {
 		e.ins.L.Warn("failed to publish the NDEATH message", zap.Error(err))
@@ -700,7 +708,7 @@ func (e *edgeSession) Write(ctx context.Context, fr framer.Frame) error {
 	if token == nil {
 		return err
 	}
-	if wErr := wait(ctx, token); wErr != nil {
+	if wErr := wait(ctx, token, e.operationTimeout); wErr != nil {
 		return errors.Mark(wErr, driver.ErrTemporary)
 	}
 	return err

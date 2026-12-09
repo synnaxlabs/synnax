@@ -135,7 +135,7 @@ export const authorizeDesktop = async (
  * returns another error, or the Core rejects the code.
  */
 export const logInDesktop = async (
-  core: Pick<Session.Core.Core, "key" | "host" | "port" | "secure">,
+  core: Pick<Session.Core.Core, "key" | "host" | "port" | "insecure">,
   login: auth.OIDCLogin,
 ): Promise<void> => {
   const credentials = await authorizeDesktop(login);

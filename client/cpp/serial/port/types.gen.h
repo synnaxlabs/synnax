@@ -65,6 +65,8 @@ struct StatusDetails {
     ::synnax::rack::Key rack = 0;
     /// @brief port is the key of the port.
     Key port;
+    /// @brief connected is true when a task on the port holds it open.
+    bool connected = false;
 
     static StatusDetails parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

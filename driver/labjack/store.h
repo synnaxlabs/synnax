@@ -58,6 +58,11 @@ identity_actions(const Device &stored, const Device &next) {
     return acts;
 }
 
+/// @brief returns the time of the last status of the device, or zero when it has none.
+inline x::telem::Timestamp reported_at(const Device &dev) {
+    return dev.status.has_value() ? dev.status->time : x::telem::Timestamp(0);
+}
+
 /// @brief stores LabJack devices in a Core. It matches found hardware to a stored
 /// device by serial number.
 class Store final : public common::Store<Device> {
@@ -97,15 +102,12 @@ public:
         if (matches.empty()) return {std::nullopt, x::errors::NIL};
         // Two Drivers that first find the same hardware in one scan window can each
         // create it. Prefer the row on this rack, then the most recently reported one.
-        const auto reported = [](const Device &d) {
-            return d.status.has_value() ? d.status->time : x::telem::Timestamp(0);
-        };
         const auto it = std::ranges::max_element(
             matches,
             [&](const Device &a, const Device &b) {
                 if ((a.rack == found.rack) != (b.rack == found.rack))
                     return b.rack == found.rack;
-                return reported(a) < reported(b);
+                return reported_at(a) < reported_at(b);
             }
         );
         return {std::move(*it), x::errors::NIL};
