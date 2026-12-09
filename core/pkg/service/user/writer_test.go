@@ -187,9 +187,9 @@ var _ = Describe("Writer", func() {
 			Expect(
 				gorp.WrapWriter[user.Key, user.User](tx).Set(ctx, rootUser),
 			).To(Succeed())
-			Expect(
-				w.Delete(ctx, rootUser.Key),
-			).To(MatchError(ContainSubstring("cannot delete root user")))
+			err := w.Delete(ctx, rootUser.Key)
+			Expect(err).To(MatchError(validate.ErrValidation))
+			Expect(err).To(MatchError(ContainSubstring("cannot delete root user")))
 		})
 		It("Should be a no-op when the user does not exist", func(ctx SpecContext) {
 			Expect(w.Delete(ctx, uuid.New())).To(Succeed())
