@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -590,6 +591,124 @@ var _ = Describe("Meta backup", func() {
 			}
 			expectOld(ctx, fs)
 		})
+
+		It(
+			"Should keep the files of an earlier undo at a channel delete on the pointer "+
+				"log, and create the channel again",
+			func(ctx SpecContext) {
+				writeOld(ctx, fs)
+				first := undone(
+					convert(ctx, fs, rand.NewPCG(1, 2), 10),
+					rand.NewPCG(1, 2),
+				)
+				Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+				kept := lo.Map(first, func(file string, _ int) []byte {
+					return MustSucceed(xfs.ReadFile(fs, file))
+				})
+				convert(ctx, fs, rand.NewPCG(3, 4), 20)
+				var (
+					mu       sync.Mutex
+					reported []error
+				)
+				// open opens fs on the pointer log, and adds each error it reports to
+				// reported.
+				open := func() *cesium.DB {
+					GinkgoHelper()
+					return openDBOnFS(
+						ctx,
+						fs,
+						cesium.WithPointerLog(),
+						cesium.WithErrorHandler(func(err error) {
+							mu.Lock()
+							defer mu.Unlock()
+							reported = append(reported, err)
+						}),
+					)
+				}
+				// channelFiles returns the files of the pointer log layout in the
+				// channel directories of fs.
+				channelFiles := func() []string {
+					return lo.Filter(logFiles(fs), func(file string, _ int) bool {
+						return !rootFile.MatchString(file)
+					})
+				}
+				keys := []cesium.ChannelKey{metaIndexCh.Key, metaDataCh.Key}
+				db := open()
+				stop := StartRun(db.Run)
+				Expect(db.Delete(keys)).To(Succeed())
+				Eventually(channelFiles).Should(BeEmpty())
+				stop()
+				Expect(db.Close()).To(Succeed())
+				for i, file := range first {
+					Expect(xfs.ReadFile(fs, file)).To(Equal(kept[i]), file)
+				}
+
+				db = open()
+				Expect(db.Keys()).To(BeEmpty())
+				stop = StartRun(db.Run)
+				Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
+				writeSamples(ctx, db, 30, keys...)
+				frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))
+				Expect(frame.Len()).To(BeEquivalentTo(3))
+				stop()
+				Expect(db.Close()).To(Succeed())
+				mu.Lock()
+				defer mu.Unlock()
+				Expect(reported).To(BeEmpty())
+			},
+		)
+
+		It(
+			"Should leave the key out of torn and keep the files of an earlier undo when "+
+				"the sync of their directory fails at a channel delete on the pointer log",
+			func(ctx SpecContext) {
+				writeOld(ctx, fs)
+				first := undone(
+					convert(ctx, fs, rand.NewPCG(1, 2), 10),
+					rand.NewPCG(1, 2),
+				)
+				Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+				convert(ctx, fs, rand.NewPCG(3, 4), 20)
+				dir := strconv.Itoa(int(metaDataCh.Key))
+				inDir := func(file string) bool { return path.Dir(file) == dir }
+				seg := MustBeOk(lo.Find(logFiles(fs), func(file string) bool {
+					return inDir(file) && strings.HasSuffix(file, ".seg")
+				}))
+				kept := lo.Filter(first, func(file string, _ int) bool {
+					return inDir(file)
+				})
+				Expect(kept).ToNot(BeEmpty())
+				errs := make(chan error, 10)
+				db := openDBOnFS(
+					ctx,
+					syncRefuseFS{
+						FS:      fs,
+						target:  seg,
+						synced:  dir,
+						removed: &atomic.Bool{},
+					},
+					cesium.WithPointerLog(),
+					cesium.WithErrorHandler(func(err error) { errs <- err }),
+				)
+				stop := StartRun(db.Run)
+				Expect(db.Delete([]cesium.ChannelKey{metaDataCh.Key})).To(Succeed())
+				Eventually(errs).Should(Receive(SatisfyAll(
+					MatchError(errSyncRefused),
+					beMarked(cesium.ErrRemoveFailed),
+				)))
+				// Run marks a key torn on its next pass after a failed removal.
+				left := ConsistOf(HaveField("Key", metaIndexCh.Key))
+				Eventually(db.Keys).Should(left)
+				Consistently(db.Keys).Should(left)
+				Expect(entryNames(fs, dir)).To(ConsistOf(lo.Map(
+					kept,
+					func(file string, _ int) string { return path.Base(file) },
+				)))
+				Expect(db.CreateChannel(ctx, metaDataCh)).To(Succeed())
+				stop()
+				Expect(db.Close()).To(Succeed())
+			},
+		)
 
 		DescribeTable("Should rename again with the same identity at the next restore "+
 			"after a crash in the middle of the renames", func(

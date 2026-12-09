@@ -16,7 +16,6 @@ import (
 	"path"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/samber/lo"
@@ -213,7 +212,7 @@ func removeChannelDir(fs xfs.FS, name string) error {
 	}
 	undone := false
 	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), undoneSuffix) {
+		if undoneFile(e.Name()) {
 			undone = true
 			continue
 		}
@@ -241,7 +240,7 @@ func undoneOnly(fs xfs.FS, name string) (bool, error) {
 		return false, err
 	}
 	for _, e := range entries {
-		if !strings.HasSuffix(e.Name(), undoneSuffix) {
+		if !undoneFile(e.Name()) {
 			return false, nil
 		}
 	}
@@ -266,7 +265,7 @@ func removeUncreated(fs xfs.FS, name string) error {
 		return err
 	}
 	if slices.ContainsFunc(entries, func(e xfs.FileInfo) bool {
-		return strings.HasSuffix(e.Name(), undoneSuffix)
+		return undoneFile(e.Name())
 	}) {
 		return removeChannelDir(fs, name)
 	}
