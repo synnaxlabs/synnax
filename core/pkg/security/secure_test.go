@@ -49,6 +49,9 @@ var _ = Describe("Key exchange", func() {
 	// result of each accepted connection on handshakes.
 	serve := func(mode security.KeyExchange) (net.Listener, chan error) {
 		GinkgoHelper()
+		if mode == security.KeyExchangeCNSA2 {
+			DeferCleanup(security.ResetTLS13Suites)
+		}
 		var core zapcore.Core
 		core, logs = observer.New(zapcore.WarnLevel)
 		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
@@ -194,6 +197,22 @@ var _ = Describe("Key exchange", func() {
 		It("Should refuse a client that offers only X25519MLKEM768", func() {
 			lis, handshakes := serve(security.KeyExchangeCNSA2)
 			expectRefused(lis, handshakes, tls.X25519MLKEM768)
+		})
+
+		It("Should limit the TLS 1.3 suites of the process to AES-256", func() {
+			serve(security.KeyExchangeCNSA2)
+			suites, suitesNoAES := security.TLS13Suites()
+			Expect(suites).To(Equal([]uint16{tls.TLS_AES_256_GCM_SHA384}))
+			Expect(suitesNoAES).To(Equal([]uint16{tls.TLS_AES_256_GCM_SHA384}))
+		})
+
+		It("Should start a second cnsa2 provider in the same process", func() {
+			lis, handshakes := serve(security.KeyExchangeCNSA2)
+			second, secondHandshakes := serve(security.KeyExchangeCNSA2)
+			Expect(dial(lis, tls.MLKEM1024)).To(Succeed())
+			Eventually(handshakes).Should(Receive(BeNil()))
+			Expect(dial(second, tls.MLKEM1024)).To(Succeed())
+			Eventually(secondHandshakes).Should(Receive(BeNil()))
 		})
 
 		It("Should name the mode and the groups it needs in the warning", func() {

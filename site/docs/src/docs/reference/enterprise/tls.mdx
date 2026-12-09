@@ -245,7 +245,12 @@ To refuse clients without post-quantum key exchange, set `--key-exchange=hybrid`
 synnax start --listen=synnax.example.com:9090 --auto-cert --key-exchange=hybrid
 ```
 
-Use `cnsa2` when your organization must meet CNSA 2.0, which calls for ML-KEM-1024.
+Use `cnsa2` when your organization must meet CNSA 2.0, which calls for ML-KEM-1024,
+AES-256, and SHA-384. With `cnsa2`, each TLS connection of the Core uses only the
+TLS_AES_256_GCM_SHA384 cipher suite. A client that offers no AES-256 suite fails the TLS
+handshake. This also applies to TLS 1.3 connections from the Core to Kafka, MQTT
+brokers, and Sift. The Core does not start with `cnsa2` when the Go `GODEBUG` setting
+`fips140` is on, because in FIPS 140-3 mode Go picks AES-128 first.
 
 With `hybrid` or `cnsa2`, a client that offers none of the groups fails the TLS
 handshake before it logs in. The Core logs one warning for each remote host that it

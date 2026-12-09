@@ -58,6 +58,11 @@ func (r *refusedHosts) add(host string) bool {
 }
 
 func newSecureProvider(cfg ProviderConfig) (Provider, error) {
+	if cfg.KeyExchange == KeyExchangeCNSA2 {
+		if err := restrictCipherSuites(); err != nil {
+			return nil, err
+		}
+	}
 	l, err := cert.NewLoader(cfg.LoaderConfig)
 	if err != nil {
 		return nil, err

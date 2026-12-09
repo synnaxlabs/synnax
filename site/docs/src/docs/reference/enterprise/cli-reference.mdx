@@ -79,8 +79,9 @@ algorithm until an administrator sets them again.
 
 Sets the TLS key exchange groups that the Core accepts. `any` accepts the Go defaults.
 `hybrid` accepts only ML-KEM groups. `cnsa2` accepts only the ML-KEM-1024 groups,
-SecP384r1MLKEM1024 and MLKEM1024. Other clients fail the TLS handshake. `hybrid` and
-`cnsa2` are not valid with `--insecure`, and `cnsa2` needs `--no-driver`. See
+SecP384r1MLKEM1024 and MLKEM1024, and only the TLS_AES_256_GCM_SHA384 cipher suite.
+Other clients fail the TLS handshake. `hybrid` and `cnsa2` are not valid with
+`--insecure`, and `cnsa2` needs `--no-driver`. See
 [Choose the key exchange](/reference/enterprise/tls#choose-the-key-exchange).
 
 </Field.Item>
