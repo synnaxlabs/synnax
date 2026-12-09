@@ -72,8 +72,11 @@ The Core uses two keys:
   then from the file in `--secrets-key-file`. If neither is set, the Core reads
   `secrets.key` in its data folder. If that file does not exist, the Core writes a new
   random key to it. On macOS and Linux, only the owner of the file can read it. On
-  Windows, the file gets the permissions of the data folder, so limit access to that
-  folder. A Core in memory with no key set uses a new random key at each start.
+  Windows, a new file gives access only to the user that runs the Core, `SYSTEM`, and
+  `BUILTIN\Administrators`. At start, the Core also removes the access that other
+  accounts get to an existing file from its folder, and logs a warning when the file's
+  own entries give access to other accounts. A Core in memory with no key set uses a new
+  random key at each start.
 
 Keep a safe copy of the secrets key. Without it, the Core cannot read its secrets. The
 status of this use is post-quantum.
