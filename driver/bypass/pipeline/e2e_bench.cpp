@@ -382,8 +382,7 @@ int main(int argc, char **argv) {
         };
         for (int r = 0; r < runs; r++)
             for (const auto &c: cases)
-                if (only.empty() || c.name.find(only) != std::string::npos)
-                    run(client, c, r, direct);
+                if (only.empty() || c.name.contains(only)) run(client, c, r, direct);
     } catch (const std::exception &e) {
         std::cerr << e.what() << std::endl;
         return 1;
