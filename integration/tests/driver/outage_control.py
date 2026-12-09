@@ -134,8 +134,8 @@ class _OutageControl(OutageCase):
         return task
 
     def run(self) -> None:
-        device = self.core.devices.create(
-            ModbusSim.create_device(self.core, self.rack.key)
+        device = self.core.modbus.servers.create(
+            ModbusSim.create_server(self.core, self.rack.key)
         )
         command = self.core.channels.retrieve(COMMAND).key
         write = self.core.tasks.configure(
