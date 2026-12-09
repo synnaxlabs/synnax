@@ -109,7 +109,8 @@ permissions:
 jobs:
   setup:
     runs-on:
-      ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest' }}
+      ${{ github.event_name == 'merge_group' && fromJSON('["self-hosted", "control"]')
+      || 'ubuntu-latest' }}
     permissions:
       actions: read
       contents: read

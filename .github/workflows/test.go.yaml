@@ -175,8 +175,12 @@ jobs:
       # compile overflows the disk they leave free.
       - name: Free disk space
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+            integration/scripts/clean_build_caches.sh 40
+          else
+            sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+              /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          fi
           df -h /
 
       - name: Set up Go
@@ -208,6 +212,9 @@ jobs:
       # cache of the module.
       - name: Restore the Go caches
         id: cache
+        # The cache holds paths relative to a hosted runner's workspace, so a build
+        # runner would unpack it in the wrong place. A build runner keeps its own cache.
+        if: runner.environment == 'github-hosted'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: &lint-cache |
@@ -370,8 +377,12 @@ jobs:
 
       - name: Free disk space
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+            integration/scripts/clean_build_caches.sh 40
+          else
+            sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+              /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          fi
           df -h /
 
       - name: Set up Go
@@ -400,6 +411,9 @@ jobs:
 
       - name: Restore the Go caches
         id: cache
+        # The cache holds paths relative to a hosted runner's workspace, so a build
+        # runner would unpack it in the wrong place. A build runner keeps its own cache.
+        if: runner.environment == 'github-hosted'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: *lint-cache
@@ -532,8 +546,12 @@ jobs:
       - name: Free disk space
         if: runner.os == 'Linux'
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+            integration/scripts/clean_build_caches.sh 40
+          else
+            sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+              /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          fi
           df -h /
 
       - name: Set up Go
@@ -798,7 +816,8 @@ jobs:
     needs: test
     if: *filtered
     runs-on:
-      ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest' }}
+      ${{ github.event_name == 'merge_group' && fromJSON('["self-hosted", "control"]')
+      || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - name: Download the spec counts

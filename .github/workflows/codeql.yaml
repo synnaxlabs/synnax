@@ -40,8 +40,7 @@ jobs:
   changes:
     name: Changes
     if: github.event_name == 'pull_request'
-    runs-on:
-      ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: read
@@ -78,8 +77,7 @@ jobs:
     if:
       ${{ !cancelled() && needs.changes.result != 'failure' && github.event_name !=
       'merge_group' }}
-    runs-on:
-      ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       actions: read
       contents: read
@@ -144,8 +142,7 @@ jobs:
       ${{ !cancelled() && github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository && github.actor
       != 'dependabot[bot]' }}
-    runs-on:
-      ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       actions: write
       checks: read
@@ -206,7 +203,8 @@ jobs:
       ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name ==
       'merge_group') }}
     runs-on:
-      ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest' }}
+      ${{ github.event_name == 'merge_group' && fromJSON('["self-hosted", "control"]')
+      || 'ubuntu-latest' }}
     permissions:
       contents: read
       security-events: read
