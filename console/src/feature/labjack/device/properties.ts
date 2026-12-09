@@ -134,8 +134,8 @@ const pinOf = (model: labjack.device.Model, port: string): string => {
  * Removes from after the ports of other kinds whose pins a port that after newly maps
  * also uses, since the typed table refuses a pin with two roles. The latest configure
  * takes the pin. On a T7, a newly mapped Mux80 port takes the Mux80 address lines that
- * after does not newly map, and a newly mapped address line takes the pins of the
- * Mux80 ports, so the Core refuses only a write that newly maps both.
+ * after does not newly map, and a newly mapped address line takes the pins of the Mux80
+ * ports, so the Core refuses only a write that newly maps both.
  */
 const releasePins = (
   model: labjack.device.Model,

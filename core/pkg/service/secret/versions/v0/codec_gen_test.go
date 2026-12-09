@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -70,6 +71,9 @@ var _ = Describe("Codec", func() {
 			Entry("stored variant", v0.Secret{Variant: v0.StoredSecret{Base: fullyPopulatedBase, Value: []byte{1, 2, 3}}}),
 			Entry("file variant", v0.Secret{Variant: v0.FileSecret{Base: fullyPopulatedBase, FileName: "test_1"}}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.Secret]()).To(Equal("Secret"))
+		})
 	})
 })
 

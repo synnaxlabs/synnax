@@ -35,10 +35,6 @@ import { FLAGS } from "@/flags";
 import { Session } from "@/session";
 
 const useNoLinks = () => ({});
-const useTypedSerialLinks = () => ({ serial_port: Serial.Port.useLink() });
-const useSerialLinks = FLAGS.typedSerialPorts ? useTypedSerialLinks : useNoLinks;
-const useTypedTCPLinks = () => ({ tcp_server: TCP.Server.useLink() });
-const useTCPLinks = FLAGS.typedTCPServers ? useTypedTCPLinks : useNoLinks;
 const useTypedUDPLinks = () => ({ udp_socket: UDP.Socket.useLink() });
 const useUDPLinks = FLAGS.typedUDPSockets ? useTypedUDPLinks : useNoLinks;
 const useTypedCANLinks = () => ({ can_bus: CAN.Bus.useLink() });
@@ -67,10 +63,10 @@ const useLinks = (): void => {
       project: Project.useLink(),
       range: Range.useLink(),
       schematic: Schematic.useLink(),
-      ...useSerialLinks(),
+      serial_port: Serial.Port.useLink(),
       table: Table.useLink(),
       task: Task.useLink(),
-      ...useTCPLinks(),
+      tcp_server: TCP.Server.useLink(),
       ...useUDPLinks(),
       ...useCANLinks(),
     },

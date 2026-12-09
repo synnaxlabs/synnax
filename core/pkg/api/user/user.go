@@ -178,7 +178,7 @@ type DeleteRequest struct {
 
 // Delete deletes the users with the provided keys, with their passwords, API keys, and
 // sessions. It returns access.ErrDenied when the subject cannot delete the users, and
-// an error when a user is a root user.
+// a validation error when a user is a root user.
 func (s *Service) Delete(
 	ctx context.Context,
 	tx gorp.Tx,

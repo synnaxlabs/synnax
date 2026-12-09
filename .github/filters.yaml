@@ -62,6 +62,7 @@ ts: &ts
   - .github/actions/setup-browsers/**
   - .github/actions/setup-pnpm/**
   - .github/scripts/apt_lock_timeout.sh
+  - .github/scripts/specs_without_core.sh
   - .github/workflows/test.ts.yaml
   - configs/**
   - knip.json
@@ -527,6 +528,7 @@ suppressions_py:
 
 runners:
   - *py
+  - integration/scripts/clean_build_caches.sh
   - scripts/runners/**
 
 # Only the code that serves TLS from the Core or trusts its CA in a client, and the
@@ -609,7 +611,9 @@ core_image:
   - *core
   - *driver
   - *pluto
+  - .github/scripts/compare_cpp_bench.py
   - .github/scripts/docker_source_tag.sh
+  - .github/workflows/bench.cpp.yaml
   - .github/workflows/build.docker.yaml
 
 freighter_image:
