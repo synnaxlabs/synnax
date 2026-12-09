@@ -104,6 +104,13 @@ var _ = Describe(
 				10,
 				[]int64{100, 101},
 			),
+			Entry(
+				"from a stamp before the samples of the other writer past the last "+
+					"stamp of the index",
+				11,
+				10,
+				[]int64{100, 101, 102, 103, 104},
+			),
 		)
 	},
 )
