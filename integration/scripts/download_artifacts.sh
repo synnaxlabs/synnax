@@ -10,8 +10,7 @@
 # included in the file licenses/APL.txt.
 
 # Downloads the Core and Driver of run REF_RUN_ID into $HOME/synnax-binaries. With
-# VERSION_SKEW=true, also downloads the release-stamped Driver and the next-minor Core
-# as synnax-driver-release and synnax-next.
+# VERSION_SKEW=true, also downloads the release-stamped Driver as synnax-driver-release.
 
 set -euo pipefail
 
@@ -47,7 +46,7 @@ download_artifacts() {
 
     # Download core artifact matching this OS
     echo "Downloading synnax-core *-${os_suffix} artifact..."
-    .github/scripts/download_run_artifacts.sh "$run_id" "synnax-core-${os_suffix}" \
+    .github/scripts/download_run_artifacts.sh "$run_id" "synnax-core*${os_suffix}" \
         ./binaries
 
     # gh run download creates a subdirectory named after the artifact — flatten it
@@ -75,8 +74,6 @@ download_artifacts() {
     fi
 
     if [ "${VERSION_SKEW:-}" = "true" ]; then
-        .github/scripts/download_run_artifacts.sh "$run_id" \
-            "synnax-core-next-${os_suffix}" ./next-binaries
         .github/scripts/download_run_artifacts.sh "$run_id" \
             "synnax-driver-release-${os_suffix}" ./release-binaries
     fi
@@ -111,8 +108,6 @@ setup_binaries() {
     if [ "${VERSION_SKEW:-}" = "true" ]; then
         local os
         os=$(get_os_suffix)
-        cp "./next-binaries/synnax-core-next-$os/synnax-next-$os" \
-            "$HOME/synnax-binaries/synnax-next"
         cp "./release-binaries/synnax-driver-release-$os/synnax-driver-release-$os" \
             "$HOME/synnax-binaries/synnax-driver-release"
     fi
@@ -140,8 +135,7 @@ main() {
         && [ -f "$HOME/synnax-binaries/synnax" ] \
         && [ -f "$HOME/synnax-binaries/synnax-driver" ] \
         && { [ "${VERSION_SKEW:-}" != "true" ] \
-            || { [ -f "$HOME/synnax-binaries/synnax-next" ] \
-                && [ -f "$HOME/synnax-binaries/synnax-driver-release" ]; }; }; then
+            || [ -f "$HOME/synnax-binaries/synnax-driver-release" ]; }; then
         echo "Binaries for run $REF_RUN_ID already present, skipping download"
         exit 0
     fi

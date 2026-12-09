@@ -9,7 +9,7 @@
 
 # Downloads the Core and Driver of run REF_RUN_ID into %USERPROFILE%\synnax-binaries.
 # With VERSION_SKEW=true, also downloads the release-stamped Driver as
-# synnax-driver-release.exe. Only Linux gets a next-minor Core.
+# synnax-driver-release.exe.
 
 $ErrorActionPreference = "Stop"
 
@@ -79,7 +79,7 @@ function Get-Artifact([string]$Pattern, [string]$Directory) {
     }
 }
 
-Get-Artifact "synnax-core-windows" binaries
+Get-Artifact "synnax-core*windows" binaries
 # gh run download creates a subdirectory named after the artifact.
 $core = @(Get-Item .\binaries\synnax-core*\synnax-v*.exe -ErrorAction SilentlyContinue)
 if ($core.Count -eq 0) {

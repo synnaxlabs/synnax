@@ -30,12 +30,10 @@ fi
 
 CORE_ARTIFACTS=()
 DRIVER_ARTIFACTS=()
-# The release-stamped Driver and next-minor Core build with their dev siblings, so a run
-# serves a component only with both. Only Linux builds a next-minor Core.
-core_next() { if [ "$1" = linux ]; then echo "synnax-core-next-$1"; fi; }
+# The release-stamped Driver builds with its dev sibling, so a run serves the Driver
+# only with both.
 for os in "${OS_NAMES[@]}"; do
     CORE_ARTIFACTS+=("synnax-core-${os}")
-    if [ "${os}" = linux ]; then CORE_ARTIFACTS+=("synnax-core-next-${os}"); fi
     DRIVER_ARTIFACTS+=("synnax-driver-${os}" "synnax-driver-release-${os}")
 done
 # Binary checks download the Driver from the reused run, so a full skip needs both.
@@ -500,8 +498,8 @@ main() {
     local os name rows
     RECENT_RUNS=""
     for os in "${OS_NAMES[@]}"; do
-        for name in "synnax-core-${os}" $(core_next "${os}") \
-            "synnax-driver-${os}" "synnax-driver-release-${os}" \
+        for name in "synnax-core-${os}" "synnax-driver-${os}" \
+            "synnax-driver-release-${os}" \
             "synnax-console-assets-${os}"; do
             rows=$(artifact_rows "${name}")
             ARTIFACT_RUNS[${name}]=$(cut -d: -f1 <<< "${rows}" | tr '\n' ' ')
@@ -532,7 +530,7 @@ main() {
 
     # Each platform resolves on its own, so a windows-only run can serve the windows
     # half of a build that also does Ubuntu.
-    local driver_ids="{}" console_ids="{}" core_ids="{}" run core_names
+    local driver_ids="{}" console_ids="{}" core_ids="{}" run
     for os in "${OS_NAMES[@]}"; do
         run=$(find_reusable_run "driver ${os}" \
             "synnax-driver-${os} synnax-driver-release-${os}" driver "${os}" DRIVER)
@@ -542,9 +540,9 @@ main() {
             "${os}" CONSOLE)
         console_ids=$(jq -c --arg os "${os}" --arg run "${run}" '.[$os] = $run' \
             <<< "${console_ids}")
-        core_names="synnax-core-${os} $(core_next "${os}") synnax-driver-${os}"
-        core_names+=" synnax-console-assets-${os}"
-        run=$(find_reusable_run "core ${os}" "${core_names}" all "${os}" UNION)
+        run=$(find_reusable_run "core ${os}" \
+            "synnax-core-${os} synnax-driver-${os} synnax-console-assets-${os}" \
+            all "${os}" UNION)
         core_ids=$(jq -c --arg os "${os}" --arg run "${run}" '.[$os] = $run' \
             <<< "${core_ids}")
     done

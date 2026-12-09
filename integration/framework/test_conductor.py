@@ -570,11 +570,6 @@ All matching is case-insensitive substring.
         help="Driver binary stamped with a release minor",
     )
     parser.add_argument(
-        "--next-core-binary",
-        type=Path,
-        help="Core binary stamped one minor above --release-driver-binary",
-    )
-    parser.add_argument(
         "--browsers",
         type=_positive,
         help="Most Console tests that run at once (default: no limit)",
@@ -599,7 +594,6 @@ def run_options(args: argparse.Namespace) -> RunOptions:
         core_binary=args.core_binary,
         driver_binary=args.driver_binary,
         release_driver_binary=args.release_driver_binary,
-        next_core_binary=args.next_core_binary,
     )
 
 

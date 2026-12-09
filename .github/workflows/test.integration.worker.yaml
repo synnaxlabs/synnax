@@ -213,7 +213,7 @@ jobs:
             --core-binary "$HOME/synnax-binaries/synnax" \
             --driver-binary "$HOME/synnax-binaries/synnax-driver" \
             --release-driver-binary "$HOME/synnax-binaries/synnax-driver-release" \
-            --next-core-binary "$HOME/synnax-binaries/synnax-next" "${args[@]}"
+            "${args[@]}"
 
       # A conductor that fails before its bundle holds server.log leaves no Core log.
       # The upload below takes this copy instead. !success() also covers a job timeout.

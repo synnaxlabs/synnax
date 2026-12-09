@@ -136,8 +136,8 @@ on:
       # Outage tests run a Driver against a Core on another minor.
       version_skew:
         description:
-          Also builds a Driver stamped 0.1.0 and, on Linux, a Core stamped 0.2.0, as the
-          synnax-driver-release and synnax-core-next artifacts
+          Stamps the Core 0.2.0 and also builds a Driver stamped 0.1.0 as the
+          synnax-driver-release artifact
         type: boolean
         default: false
       version:
@@ -401,9 +401,8 @@ jobs:
         --remote_cache_compression=true
       VERSION: ${{ needs.setup.outputs.VERSION }}
       # Fixed, so a Driver and a Core that the cache reuses from different runs still
-      # differ by one minor.
+      # differ by one minor. Dev components are 0.0, which pairs with every version.
       RELEASE_DRIVER_VERSION: 0.1.0
-      NEXT_CORE_VERSION: 0.2.0
       OS_NAME: ${{ matrix.os-name }}
       EXE: ${{ matrix.executable }}
       # build-macos shares this environment and does not need driver-image, so the
@@ -938,43 +937,15 @@ jobs:
         shell: bash
         env:
           GO_BUILD_TAGS: ${{ needs.setup.outputs.GO_BUILD_TAGS }}
+          CORE_VERSION: ${{ inputs.version_skew && '0.2.0' || env.VERSION }}
         run: |
           read -ra tags <<< "$GO_BUILD_TAGS"
           go build -p 4 "${tags[@]}" \
             -ldflags="-w -s \
-              -X github.com/synnaxlabs/synnax/pkg/version.version=$VERSION \
+              -X github.com/synnaxlabs/synnax/pkg/version.version=$CORE_VERSION \
               -X github.com/synnaxlabs/synnax/pkg/version.gitCommit=$GITHUB_SHA \
               -X github.com/synnaxlabs/synnax/pkg/version.buildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             -o "synnax-v$VERSION$EXE"
-
-      # The Go cache holds every package of the build above, so this only links. Not on
-      # Windows, where a Core link takes 3 to 5 minutes.
-      - name: Build next-minor Core
-        if:
-          inputs.core && inputs.version_skew && env.CORE_REF_RUN_ID == '' &&
-          env.CORE_DEFERRED != 'true' && matrix.os-name == 'linux'
-        working-directory: core
-        shell: bash
-        env:
-          GO_BUILD_TAGS: ${{ needs.setup.outputs.GO_BUILD_TAGS }}
-        run: |
-          read -ra tags <<< "$GO_BUILD_TAGS"
-          go build -p 4 "${tags[@]}" \
-            -ldflags="-w -s \
-              -X github.com/synnaxlabs/synnax/pkg/version.version=$NEXT_CORE_VERSION \
-              -X github.com/synnaxlabs/synnax/pkg/version.gitCommit=$GITHUB_SHA" \
-            -o "synnax-next-$OS_NAME$EXE"
-
-      - name: Upload next-minor Core as artifact
-        if:
-          inputs.core && inputs.version_skew && env.CORE_REF_RUN_ID == '' &&
-          env.CORE_DEFERRED != 'true' && matrix.os-name == 'linux'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: synnax-core-next-${{ matrix.os-name }}
-          path: core/synnax-next-${{ matrix.os-name }}${{ matrix.executable }}
-          retention-days: 7
-          if-no-files-found: error
 
       - name: Sign Windows Core binary
         if: inputs.sign_binaries && inputs.core && matrix.os == 'windows-build-bot'
@@ -1352,28 +1323,6 @@ jobs:
             needs.setup.outputs.VERSION, matrix.os-name) }}
           path:
             core-out/synnax-v${{ needs.setup.outputs.VERSION }}${{ matrix.executable }}
-          retention-days: 7
-          if-no-files-found: error
-
-      - name: Download cached next-minor Core
-        if:
-          inputs.core && inputs.version_skew && env.CORE_REF_RUN_ID != '' &&
-          matrix.os-name == 'linux'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: synnax-core-next-${{ matrix.os-name }}
-          path: core-next
-          run-id: ${{ env.CORE_REF_RUN_ID }}
-          github-token: ${{ github.token }}
-
-      - name: Upload next-minor Core as artifact
-        if:
-          inputs.core && inputs.version_skew && env.CORE_REF_RUN_ID != '' &&
-          matrix.os-name == 'linux'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: synnax-core-next-${{ matrix.os-name }}
-          path: core-next/
           retention-days: 7
           if-no-files-found: error
 
