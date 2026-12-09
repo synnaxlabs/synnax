@@ -20,8 +20,8 @@ import (
 )
 
 // Parse reads text that telem.ParseTimeSpan reads, or an integer count of nanoseconds,
-// which is how a config file or environment variable gave a duration before. It
-// returns zero for empty text, which means the setting is unset.
+// which is how a config file or environment variable gave a duration before. It returns
+// zero for empty text, which means the setting is unset.
 func Parse(text string) (time.Duration, error) {
 	if text == "" {
 		return 0, nil
@@ -50,8 +50,7 @@ func (v *value) Set(text string) error {
 
 func (*value) Type() string { return "duration" }
 
-// AddFlag adds a duration flag to flags. Read it with Parse on the flag's string
-// value.
+// AddFlag adds a duration flag to flags. Read it with Parse on the flag's string value.
 func AddFlag(flags *pflag.FlagSet, name string, def time.Duration, usage string) {
 	v := value(def)
 	flags.Var(&v, name, usage)

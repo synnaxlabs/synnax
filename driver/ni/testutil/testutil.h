@@ -12,7 +12,7 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -26,10 +26,39 @@
 #include "driver/ni/daqmx/sugared.h"
 
 namespace driver::ni::testutil {
+/// @brief a mock NI-DAQmx API whose extended error info is error_text.
+class ErrorTextAPI : public daqmx::MockAPI {
+public:
+    /// @brief the text that GetExtendedErrorInfo returns.
+    std::string error_text;
+
+    ErrorTextAPI() = default;
+
+    explicit ErrorTextAPI(std::string error_text): error_text(std::move(error_text)) {}
+
+    int32 GetExtendedErrorInfo(char buf[], const uInt32 size) override {
+        if (buf == nullptr || size == 0)
+            return static_cast<int32>(this->error_text.size() + 1);
+        buf[this->error_text.copy(buf, size - 1)] = '\0';
+        return 0;
+    }
+
+protected:
+    /// @brief sets the error text to text and returns a DAQmx error, or returns 0 when
+    /// text is empty.
+    int32 fail(const std::string &text) {
+        if (text.empty()) return 0;
+        this->error_text = text;
+        return DAQmxErrorInvalidAttributeValue;
+    }
+};
+
 /// @brief a mock NI-DAQmx API whose sample clock runs at the rate that the task sets,
 /// as most devices do.
-class ClockAPI : public daqmx::MockAPI {
+class ClockAPI : public ErrorTextAPI {
 public:
+    ClockAPI(): ErrorTextAPI("Specified property is not supported.") {}
+
     /// @brief the rate that the sample clock runs at in place of the rate that the task
     /// sets, as a device runs a rate that its timebase cannot divide down to.
     std::optional<float64> rate;
@@ -55,13 +84,6 @@ public:
         const auto set = this->calls_to("CfgSampClkTiming");
         if (attribute == DAQmx_SampClk_Rate && !set.empty())
             *value = this->rate.value_or(set.back()["args"]["rate"].get<float64>());
-        return 0;
-    }
-
-    int32 GetExtendedErrorInfo(char buf[], const uInt32 size) override {
-        static constexpr std::string_view TEXT = "Specified property is not supported.";
-        if (buf == nullptr) return static_cast<int32>(TEXT.size() + 1);
-        buf[TEXT.copy(buf, size - 1)] = '\0';
         return 0;
     }
 };

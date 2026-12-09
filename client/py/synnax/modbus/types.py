@@ -38,13 +38,13 @@ _BAUD_RATES: tuple[int, ...] = get_args(_BaudRate)
 class ReadTask(
     task.StarterStopperMixin, task.JSONConfigMixin[ReadConfig], task.Protocol
 ):
-    """A read task for sampling data from Modbus TCP devices and writing the data to a
+    """A read task for sampling data from a Modbus server and writing the data to a
     Synnax cluster. For detailed information on configuring and operating a Modbus read
     task, see https://docs.synnaxlabs.com/reference/hardware/modbus/read-task
 
     :param device: The key of the Modbus server to read from.
     :param name: A human-readable name for the task.
-    :param sample_rate: The rate at which to sample data from the Modbus device.
+    :param sample_rate: The rate at which to sample data from the Modbus server.
     :param stream_rate: The rate at which acquired data will be streamed to the Synnax
         cluster.
     :param data_saving_disabled: Whether to only stream data for real-time consumption
@@ -101,7 +101,7 @@ class ReadTask(
 class WriteTask(
     task.StarterStopperMixin, task.JSONConfigMixin[WriteConfig], task.Protocol
 ):
-    """A write task for sending commands to Modbus TCP devices. For detailed
+    """A write task for sending commands to a Modbus server. For detailed
     information on configuring and operating a Modbus write task, see
     https://docs.synnaxlabs.com/reference/hardware/modbus/write-task
 
