@@ -44,7 +44,8 @@ import {
 import { WebSocketServer } from "ws";
 import * as z from "zod";
 
-import type { connection } from "@/connection";
+import { auth } from "@/auth";
+import { connection } from "@/connection";
 import {
   APIKeyUnavailableError,
   DisconnectedError,
@@ -549,6 +550,81 @@ describe("caCert", () => {
     });
     const stream = await transport.stream.stream("/stream", z.unknown(), z.unknown());
     stream.closeSend();
+  });
+});
+
+describe("tlsProxy", () => {
+  let proxy: ReturnType<typeof createHTTPServer>;
+  let base: string;
+  const requests: string[] = [];
+
+  beforeAll(async () => {
+    proxy = createHTTPServer((req, res) => {
+      requests.push(req.url ?? "");
+      res.statusCode = 500;
+      res.end();
+    });
+    await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+    base = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}/secret`;
+  });
+
+  beforeEach(() => {
+    requests.length = 0;
+  });
+
+  afterAll(async () => {
+    proxy.closeAllConnections();
+    await new Promise((resolve) => proxy.close(resolve));
+  });
+
+  it("should send the requests of a client through the proxy", async () => {
+    const client = new Synnax({
+      host: "core.lan",
+      port: 9090,
+      tlsProxy: base,
+      ...TEST_CREDENTIALS,
+      retry: FAST_RETRY,
+      onRetry: () => {},
+      onInternalError: () => {},
+    });
+    await expect(client.connect()).rejects.toThrow("HTTP 500");
+    expect(requests).toContain("/secret/core.lan/9090/api/v1/auth/session/create");
+    await client.close();
+  });
+
+  it("should check a connection through the proxy", async () => {
+    await connection.check({ host: "core.lan", port: 9090, tlsProxy: base });
+    expect(requests).toEqual(["/secret/core.lan/9090/api/v1/connectivity/check"]);
+  });
+
+  it("should send a tokenless request through the proxy", async () => {
+    const client = auth.createTokenlessClient({
+      host: "core.lan",
+      port: 9090,
+      tlsProxy: base,
+    });
+    await expect(auth.retrieveMethods(client)).rejects.toThrow();
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatch(/^\/secret\/core\.lan\/9090\/api\/v1\//);
+  });
+
+  it("should reject a proxy with insecure true", () => {
+    expect(
+      () =>
+        new Synnax({ host: "core.lan", port: 9090, insecure: true, tlsProxy: base }),
+    ).toThrow("tlsProxy requires TLS; leave insecure out or set it to false");
+  });
+
+  it("should reject a proxy with a CA certificate", () => {
+    expect(
+      () => new Synnax({ host: "core.lan", port: 9090, caCert: PEM, tlsProxy: base }),
+    ).toThrow("leave caCert out with tlsProxy");
+  });
+
+  it("should reject a proxy that is not an http or https URL", () => {
+    expect(
+      () => new Synnax({ host: "core.lan", port: 9090, tlsProxy: "127.0.0.1:5000" }),
+    ).toThrow(/tlsProxy/);
   });
 });
 

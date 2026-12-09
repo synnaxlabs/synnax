@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Context, Middleware, Next, UnaryClient } from "@synnaxlabs/freighter";
+import {
+  type Context,
+  type Middleware,
+  type Next,
+  type UnaryClient,
+  viaTLSProxy,
+} from "@synnaxlabs/freighter";
 import { errors, TimeSpan, url } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -110,6 +116,8 @@ export interface TokenlessParams {
   insecure?: boolean;
   /** @deprecated Use insecure. Removed in 0.64. */
   secure?: boolean;
+  /** The base URL of a TLS proxy to the Core. See the tlsProxy of the Synnax client. */
+  tlsProxy?: string;
 }
 
 /**
@@ -123,6 +131,7 @@ export const createTokenlessClient = (params: TokenlessParams): UnaryClient => {
   const transport = new Transport({
     url: address,
     insecure: env.resolveInsecure(params) ?? false,
+    connector: params.tlsProxy == null ? undefined : viaTLSProxy(params.tlsProxy),
   });
   transport.use(
     createErrorsMiddleware(address, env.nodeSystem()?.caCertUnsupported === true),

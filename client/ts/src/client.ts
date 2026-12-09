@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { defaultConnector, type Middleware, trustCA } from "@synnaxlabs/freighter";
+import {
+  defaultConnector,
+  type Middleware,
+  trustCA,
+  viaTLSProxy,
+} from "@synnaxlabs/freighter";
 import {
   breaker,
   type CrudeTimeSpan,
@@ -114,6 +119,13 @@ export const synnaxParamsZ = z.object({
       message: "The CA certificate must be PEM text, not a file path",
     })
     .optional(),
+  /**
+   * The base URL of a TLS proxy that opens the TLS connection to the Core and checks its
+   * certificate, such as the CNSA 2.0 proxy of the Console. The client sends each
+   * request to <tlsProxy>/<host>/<port>/<path>. It requires TLS, and caCert does not
+   * apply.
+   */
+  tlsProxy: z.url({ protocol: /^https?$/ }).optional(),
   name: z.string().optional(),
   retry: breaker.configZ.optional(),
   /**
@@ -188,6 +200,14 @@ const constructorParamsZ = synnaxParamsZ
   .refine((p) => p.caCert == null || !p.insecure, {
     message: "caCert requires TLS; leave insecure out or set it to false",
     path: ["insecure"],
+  })
+  .refine((p) => p.tlsProxy == null || !p.insecure, {
+    message: "tlsProxy requires TLS; leave insecure out or set it to false",
+    path: ["insecure"],
+  })
+  .refine((p) => p.tlsProxy == null || p.caCert == null, {
+    message: "The TLS proxy checks the certificate; leave caCert out with tlsProxy",
+    path: ["caCert"],
   });
 
 export interface SynnaxParams extends z.input<typeof synnaxParamsZ> {}
@@ -459,7 +479,9 @@ export default class Synnax extends framer.Client {
       throw new Error(
         "Deno cannot use caCert. Leave it out and start Deno with --cert <file>.",
       );
-    const connector = caCert == null ? defaultConnector() : trustCA(caCert);
+    const { tlsProxy } = parsedParams;
+    let connector = caCert == null ? defaultConnector() : trustCA(caCert);
+    if (tlsProxy != null) connector = viaTLSProxy(tlsProxy, connector);
     const transport = new Transport({
       url: address,
       retry,

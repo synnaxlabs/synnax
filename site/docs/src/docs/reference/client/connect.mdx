@@ -994,6 +994,14 @@ A Node.js script does not exit until you close the client.
   `--cert` or `DENO_CERT`.
 </Field.Item>
 
+<Field.Item name="tlsProxy" id="typescript-tls-proxy" type="string">
+  The base URL of a TLS proxy that opens the TLS connection to the Core and checks its
+  certificate. The client sends each request and stream to
+  `<tlsProxy>/<host>/<port>/<path>`. The Console uses it to reach a CNSA 2.0 Core. With
+  `tlsProxy` and `insecure` set to true, or with `tlsProxy` and `caCert`, the client
+  throws an error.
+</Field.Item>
+
 <Field.Item
   name="connectivityPollFrequency"
   id="typescript-connectivity-poll-frequency"
