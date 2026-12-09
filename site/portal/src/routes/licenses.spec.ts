@@ -94,6 +94,23 @@ describe("license routes", () => {
 
   const events = async () => await store.query.select().from(schema.event);
 
+  /** Registers the checks a staff route makes before it reads the license. */
+  const itGuardsStaffRoute = (post: (key?: string) => Promise<Response>): void => {
+    it("should reject a visitor who is not logged in", async () => {
+      await expectError(await post(), 401, "Log in first");
+    });
+
+    it("should reject a member who is not staff", async () => {
+      h.signIn(MEMBER);
+      await expectError(await post(), 403, "Staff only");
+    });
+
+    it("should answer 404 for an unknown license", async () => {
+      h.signIn(STAFF);
+      await expectError(await post(uuid.create()), 404, "License not found");
+    });
+  };
+
   describe("POST /api/licenses", () => {
     const post = async (form: Record<string, string>): Promise<Response> =>
       await call(issueRoute, { body: form });
@@ -391,19 +408,7 @@ describe("license routes", () => {
       key: string = lic.key,
     ): Promise<Response> => await call(amendRoute, { params: { key }, body: form });
 
-    it("should reject a visitor who is not logged in", async () => {
-      await expectError(await post(TERMS), 401, "Log in first");
-    });
-
-    it("should reject a member who is not staff", async () => {
-      h.signIn(MEMBER);
-      await expectError(await post(TERMS), 403, "Staff only");
-    });
-
-    it("should answer 404 for an unknown license", async () => {
-      h.signIn(STAFF);
-      await expectError(await post(TERMS, uuid.create()), 404, "License not found");
-    });
+    itGuardsStaffRoute(async (key) => await post(TERMS, key));
 
     it("should reject a seat count below 1", async () => {
       h.signIn(STAFF);
@@ -966,19 +971,7 @@ describe("license routes", () => {
     const post = async (key: string = lic.key): Promise<Response> =>
       await call(floatingRoute, { params: { key } });
 
-    it("should reject a visitor who is not logged in", async () => {
-      await expectError(await post(), 401, "Log in first");
-    });
-
-    it("should reject a member who is not staff", async () => {
-      h.signIn(MEMBER);
-      await expectError(await post(), 403, "Staff only");
-    });
-
-    it("should answer 404 for an unknown license", async () => {
-      h.signIn(STAFF);
-      await expectError(await post(uuid.create()), 404, "License not found");
-    });
+    itGuardsStaffRoute(post);
 
     it("should refuse a revoked license", async () => {
       h.signIn(STAFF);
@@ -1027,19 +1020,7 @@ describe("license routes", () => {
     const post = async (key: string = lic.key): Promise<Response> =>
       await call(revokeRoute, { params: { key } });
 
-    it("should reject a visitor who is not logged in", async () => {
-      await expectError(await post(), 401, "Log in first");
-    });
-
-    it("should reject a member who is not staff", async () => {
-      h.signIn(MEMBER);
-      await expectError(await post(), 403, "Staff only");
-    });
-
-    it("should answer 404 for an unknown license", async () => {
-      h.signIn(STAFF);
-      await expectError(await post(uuid.create()), 404, "License not found");
-    });
+    itGuardsStaffRoute(post);
 
     it("should revoke the license and record it", async () => {
       h.signIn(STAFF);
@@ -1199,19 +1180,7 @@ describe("license routes", () => {
     const post = async (key: string = lic.key): Promise<Response> =>
       await call(restoreRoute, { params: { key } });
 
-    it("should reject a visitor who is not logged in", async () => {
-      await expectError(await post(), 401, "Log in first");
-    });
-
-    it("should reject a member who is not staff", async () => {
-      h.signIn(MEMBER);
-      await expectError(await post(), 403, "Staff only");
-    });
-
-    it("should answer 404 for an unknown license", async () => {
-      h.signIn(STAFF);
-      await expectError(await post(uuid.create()), 404, "License not found");
-    });
+    itGuardsStaffRoute(post);
 
     it("should restore the license and record it", async () => {
       h.signIn(STAFF);

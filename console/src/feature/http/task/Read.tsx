@@ -588,8 +588,8 @@ const Endpoints: FC<EndpointsProps> = ({
   /**
    * Appends the picked fields of each endpoint to the message of its read, and reads
    * each picked pointer. One request first creates the enumerations that the appended
-   * fields link. A pointer that the message holds by then is not appended, and the
-   * read reads the held field.
+   * fields link. A pointer that the message holds by then is not appended, and the read
+   * reads the held field.
    */
   const addPicks = async (additions: Additions) => {
     if (client == null) throw new DisconnectedError();
