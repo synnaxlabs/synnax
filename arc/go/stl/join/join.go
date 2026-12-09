@@ -200,8 +200,10 @@ type joinNode struct {
 	cfg  Config
 	join *join.Join
 	out  join.Output
-	// next is the index of the run of out that the node emits next.
-	next int
+	// next is the index of the run of out that the node emits next, and reported
+	// counts the entries of out.Stale that the Stale hook has had.
+	next     int
+	reported int
 	// inputs holds the index in the node's state of each input of the join.
 	inputs  []int
 	primary int
@@ -209,16 +211,14 @@ type joinNode struct {
 	// after that pass.
 	loads  []int
 	opened bool
-	// pushed is true when the join holds pushes from after its last call to Next.
-	pushed bool
 	// clock and newest are the clock and the last stamp of the primary's last push.
 	clock  uint32
 	newest telem.TimeStamp
 }
 
-// Next pushes each input's new samples to the join and emits one run of joined samples
-// per pass. It wakes itself while runs remain, while the join holds pushes that it has
-// not joined, or while a history read has not passed the primary's last stamp.
+// Next pushes each input's new samples to the join, passes them, and emits one run of
+// joined samples per pass. It wakes itself while runs remain, or while a history read
+// has not passed the primary's last stamp.
 func (n *joinNode) Next(ctx node.Context) {
 	if !n.opened {
 		n.opened = true
@@ -233,7 +233,6 @@ func (n *joinNode) Next(ctx node.Context) {
 			ctx.ReportError(err)
 			continue
 		}
-		n.pushed = true
 		if i == n.primary && time.Len() > 0 {
 			n.clock = data.Clock
 			n.newest = time.ValueAt[telem.TimeStamp](-1)
@@ -245,17 +244,15 @@ func (n *joinNode) Next(ctx node.Context) {
 	}
 	if n.next == len(n.out.Runs) {
 		n.out.Reset()
-		n.next, n.pushed = 0, false
-		n.join.Next(until, &n.out)
-		if n.cfg.Stale != nil && n.out.Settled && len(n.out.Stale) > 0 {
-			n.cfg.Stale(n.out.Stale)
-		}
+		n.next, n.reported = 0, 0
 	}
+	n.join.Next(until, &n.out)
+	n.report()
 	if n.next < len(n.out.Runs) {
 		n.emit(ctx, &n.out.Runs[n.next])
 		n.next++
 	}
-	if n.next < len(n.out.Runs) || n.pushed || n.newest > until {
+	if n.next < len(n.out.Runs) || n.newest > until {
 		ctx.MarkSelfChanged()
 	}
 }
@@ -271,6 +268,19 @@ func (n *joinNode) load(ctx node.Context) {
 			ctx.ReportError(err)
 		}
 	}
+}
+
+// report gives the Stale hook each input that the last Next found stale and the hook
+// has not had. It drops the ones that a join found before it settled.
+func (n *joinNode) report() {
+	if !n.out.Settled {
+		n.out.Stale = n.out.Stale[:n.reported]
+		return
+	}
+	if n.cfg.Stale != nil && len(n.out.Stale) > n.reported {
+		n.cfg.Stale(n.out.Stale[n.reported:])
+	}
+	n.reported = len(n.out.Stale)
 }
 
 // emit sets each output to the samples of its input in run, with the primary's stamps,
