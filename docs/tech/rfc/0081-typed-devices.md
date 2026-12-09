@@ -548,8 +548,8 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
    device was dropped or deleted, is dropped as a missing reference, with a warning.
 5. Delete the legacy table. A row that no move took, such as one of a make a user made
    up, is dropped with a warning that names its key, name, and make, and so is the
-   status it owns and each policy object that names it. CAN rows stay until the CAN
-   cut moves them.
+   status it owns and each policy object that names it. CAN rows stay until the CAN cut
+   moves them.
 
 Steps 1 to 3 are one migration, step 4 is one per integration, and step 5 runs last.
 They are ordered by version, so a 0.59 Core runs all of them on its first start.
