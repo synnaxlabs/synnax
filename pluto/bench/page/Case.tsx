@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { channel } from "@synnaxlabs/client";
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { box, dynamicWindow, staticWindow, xy } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useState } from "react";
 
@@ -18,9 +19,12 @@ import { telem } from "@/telem/aether";
 import { diagram } from "@/vis/diagram/aether";
 import { Value } from "@/vis/value";
 
-import type { Case as CaseSpec } from "./cases";
+import type { Case as CaseSpec, CaseName } from "./cases";
 import {
   CANVAS,
+  CONTEND_COLUMNS,
+  CONTEND_LINES,
+  CONTEND_PLOTS,
   LIVE_SPAN,
   TABLE_COLUMNS,
   TABLE_ROWS,
@@ -56,18 +60,25 @@ const useWidth = (resizing: boolean): number => {
 };
 
 interface PlotProps {
+  aetherKey: string;
   live: boolean;
   hover: boolean;
-  /** True when the plot's width changes on each animation frame. */
-  resizing: boolean;
+  width: number;
+  height: number;
   keys: channel.Key[];
 }
 
-const Plot = ({ live, hover, resizing, keys }: PlotProps): ReactElement => {
+const Plot = ({
+  aetherKey,
+  live,
+  hover,
+  width,
+  height,
+  keys,
+}: PlotProps): ReactElement => {
   const window = live ? dynamicWindow(LIVE_SPAN) : staticWindow(WEEK);
-  const width = useWidth(resizing);
   return (
-    <LinePlot.Frame aetherKey="plot" style={{ width, height: PLOT_HEIGHT }}>
+    <LinePlot.Frame aetherKey={aetherKey} style={{ width, height }}>
       <LinePlot.XAxis axisKey="x1" location="bottom" type="time">
         <LinePlot.YAxis axisKey="y1" location="left">
           {keys.map((key, i) => (
@@ -86,6 +97,45 @@ const Plot = ({ live, hover, resizing, keys }: PlotProps): ReactElement => {
     </LinePlot.Frame>
   );
 };
+
+// One plot that fills the canvas.
+const Single = ({
+  name,
+  keys,
+}: {
+  name: CaseName;
+  keys: channel.Key[];
+}): ReactElement => {
+  const width = useWidth(name === "resize");
+  return (
+    <Plot
+      aetherKey="plot"
+      live={name === "live"}
+      hover={name === "hover"}
+      width={width}
+      height={PLOT_HEIGHT}
+      keys={keys}
+    />
+  );
+};
+
+// Live plots that each draw their own lines, with a tooltip on the first, so a hover
+// waits on the data of every plot in the same frames.
+const Contend = ({ keys }: { keys: channel.Key[] }): ReactElement => (
+  <Flex.Box x wrap gap={0}>
+    {Array.from({ length: CONTEND_PLOTS }, (_, i) => (
+      <Plot
+        key={i}
+        aetherKey={`plot-${i}`}
+        live
+        hover={i === 0}
+        width={PLOT_WIDTH / CONTEND_COLUMNS}
+        height={PLOT_HEIGHT / Math.ceil(CONTEND_PLOTS / CONTEND_COLUMNS)}
+        keys={keys.slice(i * CONTEND_LINES, (i + 1) * CONTEND_LINES)}
+      />
+    ))}
+  </Flex.Box>
+);
 
 interface ValueNodeProps {
   aetherKey: string;
@@ -182,12 +232,6 @@ export interface CaseProps {
 export const Case = ({ spec: { name }, keys }: CaseProps): ReactElement => {
   if (name === "values") return <Values keys={keys} />;
   if (name === "table") return <Table keys={keys} />;
-  return (
-    <Plot
-      live={name === "live"}
-      hover={name === "hover"}
-      resizing={name === "resize"}
-      keys={keys}
-    />
-  );
+  if (name === "contend") return <Contend keys={keys} />;
+  return <Single name={name} keys={keys} />;
 };

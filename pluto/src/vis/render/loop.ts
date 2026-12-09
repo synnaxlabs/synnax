@@ -31,9 +31,9 @@ export interface Request {
    */
   key: string;
   /**
-   * A priority ("high" or "low") for the render. High priority renders that have
-   * an equal or greater number of canvases will replace low priority renders already
-   * requested.
+   * How soon the request must draw. A high request draws in the next frame. A low
+   * request draws once the frame has time for it, oldest first. {@link priorityOf}
+   * gives the priority of a reason.
    */
   priority: Priority;
   /**
@@ -63,17 +63,29 @@ type DrawnByCanvas = Map<CanvasVariant, Drawn>;
 
 export type Priority = "high" | "low";
 
-const PRIORITY_ORDER: Record<Priority, number> = { high: 1, low: 0 };
+/**
+ * @returns the priority of a request that draws for reason. New data can wait for a
+ * later frame. A change to the layout or a tool, such as a hover, cannot.
+ */
+export const priorityOf = (reason: RenderReason): Priority =>
+  reason === "data" ? "low" : "high";
 
+/** The CPU time of a frame, in milliseconds, after which it takes no low request. */
+const BUDGET = 8;
+
+// add keeps one request per key: the one with more canvases, as it draws more, at the
+// higher of the two priorities. A replaced key keeps its place in the map, so it keeps
+// its age.
 const add = (requests: Map<string, Request>, req: Request): void => {
   const existing = requests.get(req.key);
-  if (existing == null) requests.set(req.key, req);
-  else {
-    const priorityOK =
-      PRIORITY_ORDER[req.priority] >= PRIORITY_ORDER[existing.priority];
-    const canvasesOK = req.canvases.length >= existing.canvases.length;
-    if (priorityOK && canvasesOK) requests.set(req.key, req);
+  if (existing == null) {
+    requests.set(req.key, req);
+    return;
   }
+  const kept = req.canvases.length >= existing.canvases.length ? req : existing;
+  const priority =
+    req.priority === "high" || existing.priority === "high" ? "high" : "low";
+  requests.set(req.key, kept.priority === priority ? kept : { ...kept, priority });
 };
 
 interface LoopParams {
@@ -85,8 +97,13 @@ interface LoopParams {
   present?: (drawn: Set<CanvasVariant>) => void;
   /** Records each frame while its stats are on. */
   stats?: Stats;
-  /** The clock of the stats, in milliseconds. */
+  /** The clock that times each render and the stats, in milliseconds. */
   now?: () => number;
+  /**
+   * The CPU time of a frame, in milliseconds, after which it takes no more low
+   * requests. Defaults to 8.
+   */
+  budget?: number;
 }
 
 /**
@@ -97,6 +114,11 @@ interface LoopParams {
  * The loop clears, and components only draw. In the frame that draws a request, it
  * clears what the key last drew on the canvases of the request, and the region of the
  * request. It clears every request of a frame before it draws any.
+ *
+ * A frame draws every high request. It then draws low requests, oldest first, while the
+ * time that their last renders took keeps the frame under its budget, and always at
+ * least one. The rest wait for a later frame, ahead of newer requests, and keep what
+ * they drew until then.
  */
 export class Loop {
   /** Stores the current requests for rendering. */
@@ -107,6 +129,9 @@ export class Loop {
   private readonly drawn = new Map<string, DrawnByCanvas>();
   /** Stores what each removed key last drew, to clear it in the next frame. */
   private removed: DrawnByCanvas[] = [];
+  /** Stores the CPU time of the last render of each key, in milliseconds. */
+  private readonly costs = new Map<string, number>();
+  private readonly budget: number;
   private readonly clear: (region: box.Box, canvases: CanvasVariant[]) => void;
   /** A callback to run after each render call. */
   private readonly afterRender?: () => void;
@@ -129,8 +154,10 @@ export class Loop {
     now = () => performance.now(),
     handleError,
     clear,
+    budget = BUDGET,
   }: LoopParams) {
     this.clear = clear;
+    this.budget = budget;
     this.afterRender = afterRender;
     this.present = present;
     this.stats = stats;
@@ -166,9 +193,8 @@ export class Loop {
    * Sets a new request in the queue according to a set of rules:
    *
    * 1. If no request with the same key exists, add the request to the queue.
-   * 2. If a request with the same key exists, replace it if the new request has a
-   * greater or equal priority and a greater or equal number of canvases that are
-   * being rendered to.
+   * 2. If a request with the same key exists, keep the one that draws on more canvases,
+   * or the new one when they draw on as many, at the higher of their two priorities.
    */
   set(req: Request): void {
     if (req.reason != null && this.stats.enabled)
@@ -185,6 +211,7 @@ export class Loop {
   remove(key: string): void {
     this.requests.delete(key);
     this.held.delete(key);
+    this.costs.delete(key);
     const drawn = this.drawn.get(key);
     if (drawn == null) return;
     this.drawn.delete(key);
@@ -196,7 +223,8 @@ export class Loop {
     const { requests, held, stats } = this;
     const removed = this.removed;
     this.removed = [];
-    removed.forEach((r) => this.redrawUnder(r));
+    const forced = new Set<string>();
+    removed.forEach((r) => this.redrawUnder(r, forced));
     if (this.glLost)
       requests.forEach((req, key) => {
         if (!req.canvases.includes("gl")) return;
@@ -204,37 +232,67 @@ export class Loop {
         requests.delete(key);
       });
     else if (held.size > 0) {
-      requests.forEach((req) => add(held, req));
-      held.forEach((req, key) => requests.set(key, req));
+      // The held requests waited longest, so they go first.
+      const merged = new Map(held);
+      requests.forEach((req) => add(merged, req));
+      requests.clear();
+      merged.forEach((req, key) => requests.set(key, req));
       held.clear();
     }
+    const frame = this.take(forced);
     const drawn = new Set<CanvasVariant>();
-    requests.forEach((req) => req.canvases.forEach((c) => drawn.add(c)));
+    frame.forEach((req) => req.canvases.forEach((c) => drawn.add(c)));
     removed.forEach((r) => r.forEach((_, c) => drawn.add(c)));
-    if (requests.size > 0 || removed.length > 0) {
+    if (frame.length > 0 || removed.length > 0) {
       const timed = stats.enabled;
       if (timed) stats.beginFrame(this.now());
       try {
         removed.forEach((r) => r.forEach(({ box: b }, c) => this.clearRegion(b, [c])));
-        this.clearRequests();
-        this.renderSync(timed);
+        this.clearRequests(frame);
+        this.renderSync(frame, timed);
       } finally {
-        if (timed) stats.endFrame(this.now(), requests.size);
+        frame.forEach((req) => requests.delete(req.key));
+        if (timed) stats.endFrame(this.now(), frame.length, requests.size);
       }
-      requests.clear();
       if (!this.glLost) this.afterRender?.();
     } else if (stats.enabled) stats.idleFrame();
     this.present?.(drawn);
   }
 
+  // take picks the requests that a frame draws: every high request and every forced
+  // key, then low requests in the order they were queued while the time of their last
+  // renders keeps the frame under its budget, and at least one. It picks before the
+  // frame clears anything, so a request that waits keeps what it drew.
+  private take(forced: Set<string>): Request[] {
+    const frame: Request[] = [];
+    const low: Request[] = [];
+    let elapsed = 0;
+    this.requests.forEach((req) => {
+      if (req.priority === "low" && !forced.has(req.key)) {
+        low.push(req);
+        return;
+      }
+      frame.push(req);
+      elapsed += this.costs.get(req.key) ?? 0;
+    });
+    for (let i = 0; i < low.length; i++) {
+      if (i > 0 && elapsed >= this.budget) break;
+      frame.push(low[i]);
+      elapsed += this.costs.get(low[i].key) ?? 0;
+    }
+    return frame;
+  }
+
   // redrawUnder asks again for each key that drew where a removed key drew, on the same
-  // canvas. A removal clears once, so the redraws cannot cascade. A request of the key
-  // that is already pending or held and draws on that canvas is newer, so it stays.
-  private redrawUnder(removed: DrawnByCanvas): void {
+  // canvas, and adds it to forced, as the removal clears in this frame. A removal
+  // clears once, so the redraws cannot cascade. A request of the key that is already
+  // pending or held and draws on that canvas is newer, so it stays.
+  private redrawUnder(removed: DrawnByCanvas, forced: Set<string>): void {
     this.drawn.forEach((byCanvas, key) =>
       byCanvas.forEach(({ box: b, request }, c) => {
         const gone = removed.get(c);
         if (gone == null || box.areaIsZero(box.intersection(gone.box, b))) return;
+        forced.add(key);
         if (
           this.requests.get(key)?.canvases.includes(c) ||
           this.held.get(key)?.canvases.includes(c)
@@ -248,8 +306,8 @@ export class Loop {
   // clearRequests clears, on each canvas of each request, what its key last drew there
   // and the region of the request. A canvas the request does not name keeps what the
   // key drew there, as a request from a tool draws only the upper 2D canvas.
-  private clearRequests(): void {
-    this.requests.forEach((req) => {
+  private clearRequests(frame: Request[]): void {
+    frame.forEach((req) => {
       const next = draw2d.applyOverScan(req.region, req.overscan ?? xy.ZERO);
       let byCanvas = this.drawn.get(req.key);
       if (byCanvas == null) {
@@ -276,17 +334,21 @@ export class Loop {
     }
   }
 
-  private renderSync(timed: boolean) {
-    const { requests, stats } = this;
-    requests.forEach((req) => {
-      const start = timed ? this.now() : 0;
+  // renderSync draws each request of the frame and keeps the time its render took, so
+  // a later frame can tell how much of its budget the key needs.
+  private renderSync(frame: Request[], timed: boolean): void {
+    const { stats } = this;
+    frame.forEach((req) => {
+      const start = this.now();
       if (timed) stats.beginRequest(req.key);
       try {
         req.render();
       } catch (e) {
         this.handleError(e, "Failed to render");
       }
-      if (timed) stats.endRequest(this.now() - start);
+      const cost = this.now() - start;
+      this.costs.set(req.key, cost);
+      if (timed) stats.endRequest(cost);
     });
   }
 

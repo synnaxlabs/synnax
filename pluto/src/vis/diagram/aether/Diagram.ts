@@ -50,11 +50,11 @@ export class Diagram extends aether.Composite<typeof diagramStateZ, InternalStat
     i.handleError = status.useErrorHandler(ctx);
     i.stopListeningRestore?.();
     i.stopListeningRestore = i.renderCtx.on2DRestore(() => {
-      if (this.state.visible) this.requestRender("high");
+      if (this.state.visible) this.requestRender("layout");
     });
-    render.control(ctx, () => {
+    render.control(ctx, (reason) => {
       if (!this.state.visible) return;
-      this.requestRender("low");
+      this.requestRender(reason);
     });
     if (!this.state.visible) {
       i.renderCtx.loop.remove(this.renderKey);
@@ -63,7 +63,7 @@ export class Diagram extends aether.Composite<typeof diagramStateZ, InternalStat
     i.viewportScale = scale.XY.magnify(xy.construct(this.state.zoom))
       .translate(box.topLeft(this.state.region))
       .translate(this.state.position);
-    this.requestRender("high");
+    this.requestRender("layout");
   }
 
   override afterDelete(): void {
@@ -97,15 +97,16 @@ export class Diagram extends aether.Composite<typeof diagramStateZ, InternalStat
     }
   }
 
-  private requestRender(priority: render.Priority): void {
+  private requestRender(reason: render.RenderReason): void {
     const { renderCtx } = this.internal;
     renderCtx.loop.set({
       key: this.renderKey,
       render: this.render.bind(this),
-      priority,
+      priority: render.priorityOf(reason),
       canvases: CANVASES,
       region: box.construct(this.state.region),
       overscan: xy.construct(this.state.clearOverScan),
+      reason,
     });
   }
 }

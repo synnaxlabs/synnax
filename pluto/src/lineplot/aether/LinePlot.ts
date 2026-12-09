@@ -173,11 +173,11 @@ export class LinePlot
     this.internal.renderCtx = render.Context.use(ctx);
     render.control(ctx, (r) => {
       if (!this.state.visible) return;
-      this.requestRender("low", r);
+      this.requestRender(r);
     });
     this.internal.stopListeningRestore?.();
     this.internal.stopListeningRestore = this.internal.renderCtx.onRestore(() => {
-      if (this.state.visible) this.requestRender("high", "layout");
+      if (this.state.visible) this.requestRender("layout");
     });
     const pointer = canvas.PointerContext.use(ctx);
     this.internal.pointer = pointer;
@@ -187,14 +187,14 @@ export class LinePlot
       // The tools draw again when the pointer leaves, to clear what they drew.
       if (!pointed && this.internal.pointed !== true) return;
       this.internal.pointed = pointed;
-      if (this.state.visible) this.requestRender("low", "tool");
+      if (this.state.visible) this.requestRender("tool");
     });
     if (!this.state.visible) {
       this.internal.renderCtx.loop.remove(this.renderKey);
       this.syncLoading();
       return;
     }
-    this.requestRender("high", "layout");
+    this.requestRender("layout");
   }
 
   override afterDelete(ctx: aether.Context): void {
@@ -384,7 +384,7 @@ export class LinePlot
     return errors[0] ?? null;
   }
 
-  requestRender(priority: render.Priority, reason: render.RenderReason): void {
+  requestRender(reason: render.RenderReason): void {
     const { renderCtx: ctx } = this.internal;
     let canvases = RENDER_CANVASES;
     // Tooltips, measures, and other tools render only the upper2d canvas.
@@ -392,7 +392,7 @@ export class LinePlot
     ctx.loop.set({
       key: this.renderKey,
       render: () => this.render(canvases),
-      priority,
+      priority: render.priorityOf(reason),
       canvases,
       region: this.state.container,
       overscan: xy.construct(this.state.clearOverScan),

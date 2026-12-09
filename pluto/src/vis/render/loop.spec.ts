@@ -529,6 +529,195 @@ describe("Loop", () => {
     });
   });
 
+  describe("priorityOf", () => {
+    it("should let only new data wait for a later frame", () => {
+      expect(render.priorityOf("data")).toBe("low");
+      expect(render.priorityOf("layout")).toBe("high");
+      expect(render.priorityOf("tool")).toBe("high");
+    });
+  });
+
+  describe("budget", () => {
+    const COST = 4;
+    const KEYS = Array.from({ length: 8 }, (_, i) => `a${i}`);
+    /** A region of its own for each of KEYS, away from REGION. */
+    const slot = (i: number): box.Box => box.construct(200 + i * 10, 200, 10, 10);
+
+    interface TimedOptions {
+      priority?: render.Priority;
+      cost?: number;
+      canvases?: render.CanvasVariant[];
+      region?: box.Box;
+    }
+
+    /** A loop with a budget of 8 ms on a clock that only its renders move. */
+    const createTimed = () => {
+      let t = 0;
+      const draws: string[] = [];
+      const clear =
+        vi.fn<(region: box.Box, canvases: render.CanvasVariant[]) => void>();
+      const present = vi.fn<(drawn: Set<render.CanvasVariant>) => void>();
+      const loop = new render.Loop({
+        handleError: vi.fn(),
+        clear,
+        present,
+        now: () => t,
+        budget: 8,
+      });
+      /** A request whose render takes cost ms. */
+      const timed = (
+        key: string,
+        {
+          priority = "low",
+          cost = COST,
+          canvases = ["lower2d"],
+          region = slot(KEYS.indexOf(key)),
+        }: TimedOptions = {},
+      ) => ({
+        key,
+        priority,
+        canvases,
+        region,
+        render: vi.fn(() => {
+          draws.push(key);
+          t += cost;
+        }),
+      });
+      /** Draws the next frame. @returns the keys it drew, in order. */
+      const frame = (): string[] => {
+        draws.length = 0;
+        vi.advanceTimersToNextFrame();
+        return [...draws];
+      };
+      /** Draws a low request of each of KEYS once, so the loop knows their costs. */
+      const setKeys = (): void => KEYS.forEach((k) => loop.set(timed(k)));
+      return { loop, clear, present, timed, frame, setKeys };
+    };
+
+    it("should draw low requests oldest first until the budget, and the rest in later frames", () => {
+      const { loop, timed, frame, setKeys } = createTimed();
+      setKeys();
+      expect(frame()).toEqual(KEYS);
+      setKeys();
+      expect(frame()).toEqual(["a0", "a1"]);
+      loop.set(timed("a0"));
+      expect(frame()).toEqual(["a2", "a3"]);
+      expect(frame()).toEqual(["a4", "a5"]);
+      expect(frame()).toEqual(["a6", "a7"]);
+      expect(frame()).toEqual(["a0"]);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("should draw every high request past the budget", () => {
+      const { loop, timed, frame } = createTimed();
+      const setHigh = () =>
+        KEYS.forEach((k) => loop.set(timed(k, { priority: "high" })));
+      setHigh();
+      frame();
+      setHigh();
+      expect(frame()).toEqual(KEYS);
+    });
+
+    it("should draw a high request set after waiting low requests in the next frame", () => {
+      const { loop, timed, frame, setKeys } = createTimed();
+      const hover = () => timed("hover", { priority: "high", region: REGION });
+      setKeys();
+      loop.set(hover());
+      frame();
+      setKeys();
+      loop.set(hover());
+      expect(frame()).toEqual(["hover", "a0"]);
+    });
+
+    it("should draw one low request in a frame that its high requests fill", () => {
+      const { loop, timed, frame } = createTimed();
+      const set = () => {
+        loop.set(timed("plot", { priority: "high", cost: 10, region: REGION }));
+        loop.set(timed("a0"));
+        loop.set(timed("a1"));
+      };
+      set();
+      frame();
+      set();
+      expect(frame()).toEqual(["plot", "a0"]);
+      expect(frame()).toEqual(["a1"]);
+    });
+
+    it("should keep the place of a request replaced while it waits", () => {
+      const { loop, timed, frame, setKeys } = createTimed();
+      setKeys();
+      frame();
+      setKeys();
+      expect(frame()).toEqual(["a0", "a1"]);
+      const replaced = timed("a3");
+      loop.set(replaced);
+      expect(frame()).toEqual(["a2", "a3"]);
+      expect(replaced.render).toHaveBeenCalledTimes(1);
+    });
+
+    it("should keep what a waiting request drew until the frame that draws it", () => {
+      const { loop, clear, timed, frame, setKeys } = createTimed();
+      setKeys();
+      frame();
+      setKeys();
+      clear.mockClear();
+      expect(frame()).toEqual(["a0", "a1"]);
+      expect(clearsMeeting(clear, slot(0), "lower2d")).toHaveLength(1);
+      expect(clearsMeeting(clear, slot(2), "lower2d")).toEqual([]);
+      const moved = timed("a2", { region: slot(9) });
+      loop.set(moved);
+      clear.mockClear();
+      expect(frame()).toEqual(["a2", "a3"]);
+      const drawn = moved.render.mock.invocationCallOrder[0];
+      for (const b of [slot(2), slot(9)]) {
+        const clears = clearsMeeting(clear, b, "lower2d");
+        expect(clears).toHaveLength(1);
+        expect(clears[0]).toBeLessThan(drawn);
+      }
+    });
+
+    it("should give a request with more canvases the higher priority of the one it replaces", () => {
+      const { loop, timed, frame, setKeys } = createTimed();
+      const ALL: render.CanvasVariant[] = ["gl", "lower2d", "upper2d"];
+      setKeys();
+      loop.set(timed("plot", { canvases: ALL, region: REGION }));
+      frame();
+      setKeys();
+      const tool = timed("plot", { priority: "high", canvases: ["upper2d"] });
+      const data = timed("plot", { canvases: ALL, region: REGION });
+      loop.set(tool);
+      loop.set(data);
+      expect(frame()).toEqual(["plot", "a0"]);
+      expect(data.render).toHaveBeenCalledTimes(1);
+      expect(tool.render).not.toHaveBeenCalled();
+    });
+
+    it("should draw again a key under a removal in the frame of the removal", () => {
+      const { loop, timed, frame, setKeys } = createTimed();
+      setKeys();
+      loop.set(timed("under", { region: REGION }));
+      loop.set(timed("gone", { priority: "high", region: REGION }));
+      frame();
+      setKeys();
+      loop.remove("gone");
+      expect(frame()).toEqual(["under", "a0"]);
+    });
+
+    it("should present only the canvases of the requests that it drew", () => {
+      const { loop, present, timed, frame } = createTimed();
+      const set = () => {
+        loop.set(timed("plot", { cost: 10, canvases: ["gl"], region: REGION }));
+        loop.set(timed("log", { cost: 10, canvases: ["upper2d"], region: REGION }));
+      };
+      set();
+      frame();
+      set();
+      present.mockClear();
+      expect(frame()).toEqual(["plot"]);
+      expect(present).toHaveBeenCalledExactlyOnceWith(new Set(["gl"]));
+    });
+  });
+
   describe("render stats", () => {
     const createWithStats = (times: number[] = [], clear = vi.fn()) => {
       const stats = new render.Stats();
@@ -538,12 +727,11 @@ describe("Loop", () => {
       return { loop, stats, now };
     };
 
-    it("should record nothing and read no clock while stats are off", () => {
-      const { loop, stats, now } = createWithStats();
+    it("should record nothing while stats are off", () => {
+      const { loop, stats } = createWithStats();
       loop.set({ ...request("plot", ["gl"]), reason: "data" });
       vi.advanceTimersToNextFrame();
       vi.advanceTimersToNextFrame();
-      expect(now).not.toHaveBeenCalled();
       const report = stats.read();
       expect(report.frames).toEqual([]);
       expect(report.requests).toEqual({});
@@ -558,7 +746,15 @@ describe("Loop", () => {
       vi.advanceTimersToNextFrame();
       const report = stats.read();
       expect(report.frames).toEqual([
-        { start: 10, cpu: 10, requests: 2, reasons: [], gpuTimed: false, gpu: null },
+        {
+          start: 10,
+          cpu: 10,
+          requests: 2,
+          deferred: 0,
+          reasons: [],
+          gpuTimed: false,
+          gpu: null,
+        },
       ]);
       expect(report.requests.plot).toMatchObject({ renders: 1, cpu: 2 });
       expect(report.requests.diagram).toMatchObject({ renders: 1, cpu: 3 });
@@ -699,6 +895,33 @@ describe("Loop", () => {
       expect(report.frames).toEqual([]);
       expect(report.requests).toEqual({});
       expect(report.idleFrames).toBe(0);
+    });
+
+    it("should record the requests that a frame left for a later frame", () => {
+      const stats = new render.Stats();
+      let t = 0;
+      const loop = new render.Loop({
+        handleError: vi.fn(),
+        clear: vi.fn(),
+        stats,
+        now: () => t++,
+        budget: 1,
+      });
+      stats.enabled = true;
+      const set = () =>
+        ["a", "b"].forEach((k) =>
+          loop.set({ ...request(k, ["gl"]), priority: "low" as const }),
+        );
+      set();
+      vi.advanceTimersToNextFrame();
+      set();
+      vi.advanceTimersToNextFrame();
+      vi.advanceTimersToNextFrame();
+      expect(stats.read().frames.map((f) => [f.requests, f.deferred])).toEqual([
+        [2, 0],
+        [1, 1],
+        [1, 0],
+      ]);
     });
 
     it("should keep only the last 600 frames", () => {

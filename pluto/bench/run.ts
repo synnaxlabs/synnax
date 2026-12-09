@@ -84,6 +84,10 @@ const START_VALUE = 7401;
 const VIEWPORT = { width: 1100, height: 600 };
 // The plot's drawing area inside its axes, in page pixels.
 const AREA = { left: 120, right: 950, top: 40, bottom: 420 };
+// The drawing area of the first plot of the contend case, which has the tooltip.
+const CONTEND_AREA = { left: 135, right: 190, top: 50, bottom: 150 };
+// How long the contend case waits after each move. Live frames draw all the while.
+const CONTEND_WAIT_MS = 100;
 
 const sh = (cmd: string, args: string[], cwd: string): string =>
   execFileSync(cmd, args, {
@@ -330,9 +334,9 @@ const quiet = async (page: Page): Promise<void> => {
   }
 };
 
-const pointIn = (random: Random): { x: number; y: number } => ({
-  x: AREA.left + random() * (AREA.right - AREA.left),
-  y: AREA.top + random() * (AREA.bottom - AREA.top),
+const pointIn = (random: Random, area = AREA): { x: number; y: number } => ({
+  x: area.left + random() * (area.right - area.left),
+  y: area.top + random() * (area.bottom - area.top),
 });
 
 /**
@@ -358,6 +362,45 @@ const eventToDraw = async (
     const frame = frames.find((f) => f.start >= t);
     return frame == null ? [] : [frame.end - t];
   });
+};
+
+interface Contention {
+  /** For each move, the count of frames from the move to the first that drew a tool. */
+  frames: number[];
+  /** For each move, the time from the move to the end of that frame. */
+  delays: number[];
+}
+
+/**
+ * Moves the pointer over the first plot of the contend case while every plot draws live
+ * data, so the tool waits on their requests in the same frames.
+ */
+const contend = async (
+  page: Page,
+  info: RendererInfo,
+  random: Random,
+): Promise<Contention> => {
+  const first = await page.evaluate<number>("window.bench.moves.length");
+  for (let i = 0; i < MOVES; i++) {
+    const { x, y } = pointIn(random, CONTEND_AREA);
+    await page.mouse.move(x, y);
+    await sleep(CONTEND_WAIT_MS);
+  }
+  const moves = (await page.evaluate<number[]>("window.bench.moves")).slice(first);
+  const frames = (await statsOf(page, false)).frames.map((f) => ({
+    start: info.origin + f.start,
+    end: info.origin + f.start + f.cpu,
+    tool: f.reasons.includes("tool"),
+  }));
+  const result: Contention = { frames: [], delays: [] };
+  moves.forEach((t) => {
+    const after = frames.filter((f) => f.start >= t);
+    const i = after.findIndex((f) => f.tool);
+    if (i === -1) return;
+    result.frames.push(i + 1);
+    result.delays.push(after[i].end - t);
+  });
+  return result;
 };
 
 const pan = async (page: Page, random: Random): Promise<void> => {
@@ -475,7 +518,10 @@ const measure = async (
     const [m0, t0] = [await messagesOf(page), await metricsOf(cdp)];
     const start = performance.now();
     let delays: number[] = [];
+    let toolFrames: number[] = [];
     if (c.name === "hover") delays = await eventToDraw(page, info, random);
+    else if (c.name === "contend")
+      ({ frames: toolFrames, delays } = await contend(page, info, random));
     else if (c.name === "pan") await pan(page, random);
     else await sleep(MEASURE_MS);
     const seconds = (performance.now() - start) / 1000;
@@ -490,6 +536,7 @@ const measure = async (
       measures["heap MB"] = t1.JSHeapUsedSize / 2 ** 20;
     }
     if (delays.length > 0) measures["event to draw ms"] = median(delays);
+    if (toolFrames.length > 0) measures["frames to tool draw"] = median(toolFrames);
     if (c.name === "hover") Object.assign(measures, await storm(page, cdp, random));
     return {
       browser: `${browser.browserType().name()} ${browser.version()}`,

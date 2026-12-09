@@ -59,6 +59,8 @@ export const frameStatsZ = z.object({
   cpu: z.number(),
   /** The number of requests that the frame drew. */
   requests: z.number(),
+  /** The number of requests that the frame left for a later frame. */
+  deferred: z.number(),
   /** The reasons of the requests that the frame drew. */
   reasons: z.array(renderReasonZ),
   /** True when the GPU timer timed the frame. */
@@ -100,6 +102,7 @@ export class Stats {
   private readonly starts = new Float64Array(FRAMES);
   private readonly cpus = new Float64Array(FRAMES);
   private readonly requestCounts = new Uint32Array(FRAMES);
+  private readonly deferredCounts = new Uint32Array(FRAMES);
   private readonly frameReasons = new Uint8Array(FRAMES);
   private readonly timed = new Uint8Array(FRAMES);
   private readonly gpuTimes = new Float64Array(FRAMES);
@@ -157,13 +160,17 @@ export class Stats {
     this.current = this.outside;
   }
 
-  /** Ends the frame that {@link beginFrame} started, which drew the given requests. */
-  endFrame(end: number, requests: number): void {
+  /**
+   * Ends the frame that {@link beginFrame} started, which drew the given number of
+   * requests and left the deferred number for a later frame.
+   */
+  endFrame(end: number, requests: number, deferred: number): void {
     if (this.frameTimed) this.gpu?.end();
     const i = this.drawn % FRAMES;
     this.starts[i] = this.frameStart;
     this.cpus[i] = end - this.frameStart;
     this.requestCounts[i] = requests;
+    this.deferredCounts[i] = deferred;
     this.frameReasons[i] = this.reasons;
     this.timed[i] = this.frameTimed ? 1 : 0;
     this.gpuTimes[i] = NaN;
@@ -215,6 +222,7 @@ export class Stats {
         start: this.starts[i],
         cpu: this.cpus[i],
         requests: this.requestCounts[i],
+        deferred: this.deferredCounts[i],
         reasons: renderReasonZ.options.filter(
           (r) => (this.frameReasons[i] & REASON_BITS[r]) !== 0,
         ),

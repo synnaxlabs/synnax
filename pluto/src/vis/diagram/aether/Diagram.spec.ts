@@ -117,6 +117,25 @@ describe("Diagram", () => {
     expect(h.child<aetherTest.Composite>("e1").updateCalls).toHaveLength(1);
   });
 
+  it.each([
+    ["data", "low"],
+    ["layout", "high"],
+  ] as const)(
+    "asks for a %s render from a child at %s priority",
+    (reason, priority) => {
+      const recorder = canvasTest.record();
+      const h = renderAether(diagram.Diagram, {
+        state: { position: xy.ZERO, zoom: 1, region: REGION, visible: true },
+        render: recorder,
+        registry: { [canvasTest.Requester.TYPE]: canvasTest.Requester },
+        children: { r: { type: canvasTest.Requester.TYPE, state: {} } },
+      });
+      recorder.clear();
+      h.setChildState("r", canvasTest.Requester.TYPE, { reason });
+      expect(recorder.loopCalls.at(-1)?.args[0]).toMatchObject({ priority, reason });
+    },
+  );
+
   describe("elements", () => {
     const valueAt = (y: number) => ({
       type: value.Value.TYPE,

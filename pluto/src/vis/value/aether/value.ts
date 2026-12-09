@@ -133,12 +133,12 @@ export class Value
 
     i.telem = telem.useSource(ctx, this.state.telem, i.telem);
     i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.telem, () =>
-      i.requestRender("layout"),
+      i.requestRender("data"),
     );
     i.stopListening?.();
     i.stopListening = i.telem.onChange(() => {
       i.staleness.received();
-      i.requestRender("layout");
+      i.requestRender("data");
     });
     i.fontString = theme.fontString(i.theme, {
       level: this.state.level,
@@ -151,7 +151,7 @@ export class Value
     );
     i.stopListeningBackground?.();
     i.stopListeningBackground = i.backgroundTelem.onChange(() =>
-      i.requestRender("layout"),
+      i.requestRender("data"),
     );
     i.requestRender("layout");
   }

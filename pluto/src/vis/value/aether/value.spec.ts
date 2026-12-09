@@ -153,6 +153,15 @@ describe("value/aether/Value", () => {
       expect(fillTexts(recorder)).toContain("2");
     });
 
+    it("should ask for a low frame when the source emits", () => {
+      const { source, recorder } = setup({ value: "1" });
+      recorder.clear();
+      source.setValue("2");
+      expect(recorder.loopCalls.map((c) => c.args[0])).toEqual([
+        expect.objectContaining({ priority: "low", reason: "data" }),
+      ]);
+    });
+
     it("should reflect a new value on the next explicit render", () => {
       const { source, recorder, draw } = setup({ value: "1" });
       source.setValue("999");

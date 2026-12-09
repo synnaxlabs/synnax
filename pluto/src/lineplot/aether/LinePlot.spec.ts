@@ -36,12 +36,14 @@ import { telemTest } from "@/telem/aether/testutil";
 import { buildStack } from "@/testutil/internal";
 import { line } from "@/vis/line/aether";
 import { lineTest } from "@/vis/line/aether/testutil";
-import type { render } from "@/vis/render";
+import { render } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
 
 const stubLineStateZ = z.object({
   loading: z.boolean(),
   fetching: z.boolean().default(false),
+  /** The reason the line asks the plot to draw again on each update, if any. */
+  request: render.renderReasonZ.optional(),
 });
 
 // Line needs a live GL context, so a stub with its TYPE stands in for the walk.
@@ -56,6 +58,10 @@ class StubLine extends aether.Leaf<typeof stubLineStateZ> {
   get fetching(): boolean {
     return this.state.fetching;
   }
+
+  override afterUpdate(ctx: aether.Context): void {
+    if (this.state.request != null) render.request(ctx, this.state.request);
+  }
 }
 
 interface Mount {
@@ -65,6 +71,8 @@ interface Mount {
   recorder: canvasTest.Recorder;
   setLineLoading: (loading: boolean) => void;
   setLineFetching: (fetching: boolean) => void;
+  /** Makes the line ask the plot to draw again for reason. */
+  requestFromLine: (reason: render.RenderReason) => void;
   pump: () => void;
   hide: () => void;
   remove: () => void;
@@ -116,6 +124,11 @@ describe("LinePlot", () => {
         stack.driver.update([...base, "x1", "y1", "l1"], StubLine.TYPE, {
           loading: false,
           fetching,
+        }),
+      requestFromLine: (reason) =>
+        stack.driver.update([...base, "x1", "y1", "l1"], StubLine.TYPE, {
+          loading: false,
+          request: reason,
         }),
       pump: () => recorder.renderLast(lineplot.LinePlot.TYPE),
       hide: () =>
@@ -181,7 +194,7 @@ describe("LinePlot", () => {
   describe("pointer", () => {
     const TOOL_RENDER = expect.objectContaining({
       key: `${lineplot.LinePlot.TYPE}-plot`,
-      priority: "low",
+      priority: "high",
       canvases: ["upper2d"],
     });
 
@@ -276,6 +289,26 @@ describe("LinePlot", () => {
         canvases: ["upper2d", "lower2d", "gl"],
       });
     });
+  });
+
+  describe("priority", () => {
+    it.each([
+      ["data", "low"],
+      ["layout", "high"],
+      ["tool", "high"],
+    ] as const)(
+      "should ask for a %s render from a child at %s priority",
+      (reason, priority) => {
+        const m = mount(false);
+        m.recorder.clear();
+        m.requestFromLine(reason);
+        expect(m.recorder.loopCalls.at(-1)?.args[0]).toMatchObject({
+          key: `${lineplot.LinePlot.TYPE}-plot`,
+          priority,
+          reason,
+        });
+      },
+    );
   });
 
   describe("after the WebGL context is restored", () => {
