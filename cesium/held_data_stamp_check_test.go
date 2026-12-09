@@ -25,8 +25,9 @@ var _ = Describe(
 		var db *cesium.DB
 		create := func(ctx SpecContext, opts ...cesium.Option) {
 			GinkgoHelper()
-			db = openDBOnFS(ctx, xfs.NewMem(), opts...)
-			DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+			opened := openDBOnFS(ctx, xfs.NewMem(), opts...)
+			DeferCleanup(func() { Expect(opened.Close()).To(Succeed()) })
+			db = opened
 			Expect(db.CreateChannel(
 				ctx,
 				cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
