@@ -133,9 +133,9 @@ An agent in an isolated worktree runs these by path with literal arguments, so t
 worktree guard accepts them:
 
 - `agent/git-sync-pr <pr>` — from the PR's head branch: fetches, merges the remote head
-  and then the base (the parent, for a stacked child), and pushes with no force. It
-  refuses to push when someone pushed after the fetch; run it again. Its last line gives
-  the pushed head SHA.
+  and a `main` or `release/` base, and pushes with no force. It never merges a stacked
+  child's parent; the stack's owner restacks with `gh stack`. It refuses to push when
+  someone pushed after the fetch; run it again. Its last line gives the pushed SHA.
 - `agent/gh-thread-reply <pr> <thread id> <body file>` — replies to a review thread of
   that PR with the file's text. `agent/gh-thread-resolve <thread id>` resolves one.
 

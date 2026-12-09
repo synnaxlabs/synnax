@@ -120,17 +120,30 @@ class TestGitSyncPR:
         assert (repo.work / "m.txt").exists()
         assert (repo.work / "o.txt").exists()
 
-    def test_should_merge_the_parent_into_a_stacked_child(self, repo: Repo) -> None:
+    def test_should_never_merge_the_parent_into_a_stacked_child(
+        self, repo: Repo
+    ) -> None:
         repo.git(repo.work, "switch", "-q", "-c", "child")
         repo.commit(repo.work, "child.txt", "child\n")
         repo.git(repo.work, "push", "-q", "origin", "child")
+        repo.owner_push("child", "c.txt", "c\n")
         repo.owner_push("feature", "p.txt", "p\n")
         repo.owner_push("main", "m.txt", "m\n")
         repo.pr(head="child", base="feature")
         result = repo.sync("7")
         assert result.returncode == 0, result.stderr
-        assert (repo.work / "p.txt").exists()
+        assert "Only the stack's owner restacks" in result.stderr
+        assert (repo.work / "c.txt").exists()
+        assert not (repo.work / "p.txt").exists()
         assert not (repo.work / "m.txt").exists()
+
+    def test_should_merge_a_release_base(self, repo: Repo) -> None:
+        repo.git(repo.work, "push", "-q", "origin", "main:release/1.0")
+        repo.owner_push("release/1.0", "r.txt", "r\n")
+        repo.pr(head="feature", base="release/1.0")
+        result = repo.sync("7")
+        assert result.returncode == 0, result.stderr
+        assert (repo.work / "r.txt").exists()
 
     def test_should_refuse_the_wrong_branch(self, repo: Repo) -> None:
         repo.git(repo.work, "switch", "-q", "main")

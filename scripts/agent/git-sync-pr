@@ -10,10 +10,11 @@
 # included in the file licenses/APL.txt.
 
 # Brings a PR branch up to date without a force-push. Run it from the checkout of the
-# PR's head branch. It fetches the head and the base, merges the remote head (pushes by
-# other agents or the owner) and then the base into the local branch, and pushes with a
-# plain push. It refuses to push when the remote head moved after the fetch. On success,
-# the last line gives the pushed head SHA.
+# PR's head branch. It fetches, merges the remote head (pushes by other agents or the
+# owner) into the local branch, and pushes with a plain push. When the base is `main` or
+# a `release/` branch, it merges the base in too. It never merges a stacked child's
+# parent: only the stack's owner restacks, with `gh stack`. It refuses to push when the
+# remote head moved after the fetch. On success, the last line gives the pushed SHA.
 #
 # Usage: git-sync-pr <pr number>
 
@@ -50,7 +51,13 @@ git fetch --quiet origin "+refs/heads/$head:refs/remotes/origin/$head" \
     "+refs/heads/$base:refs/remotes/origin/$base"
 fetched=$(git rev-parse "origin/$head")
 
-for ref in "origin/$head" "origin/$base"; do
+refs=("origin/$head")
+if [[ $base == main || $base == release/* ]]; then
+    refs+=("origin/$base")
+else
+    echo "The base '$base' is a stack parent. Only the stack's owner restacks." >&2
+fi
+for ref in "${refs[@]}"; do
     if ! git merge --quiet --no-edit "$ref"; then
         echo "Merging $ref has conflicts. Resolve them, run 'git add' on the files," >&2
         echo "run 'git commit --no-edit', then run git-sync-pr $pr again." >&2
