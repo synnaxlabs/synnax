@@ -150,8 +150,8 @@ var _ = Describe("Service", func() {
 				Keys: []server.Key{uuid.New()},
 				Hash: []byte{1},
 			}
-			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
-			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+			Expect(e.svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(e.svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
 		})
 	})
 

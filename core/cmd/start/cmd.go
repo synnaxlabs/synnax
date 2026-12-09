@@ -227,13 +227,6 @@ func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
 		}
 		durations[flag] = d
 	}
-	if durations[FlagIdempotencyTTL] < 0 {
-		return CoreConfig{}, errors.Wrapf(
-			validate.ErrValidation,
-			"--%s must not be negative",
-			FlagIdempotencyTTL,
-		)
-	}
 	taskWorkerCount := viper.GetInt(FlagTaskWorkerCount)
 	if taskWorkerCount < 0 || taskWorkerCount > math.MaxUint8 {
 		return CoreConfig{}, errors.Wrapf(

@@ -438,9 +438,11 @@ var _ = Describe("Service", func() {
 				grantRetrieve(ctx)
 				s := newServer()
 				s.Key = uuid.Nil()
-				req := apiserver.CreateRequest{Servers: []server.Server{s}}
-				res := MustSucceed(create(keyed(ctx), req))
-				again := MustSucceed(create(keyed(ctx), req))
+				req := func() apiserver.CreateRequest {
+					return apiserver.CreateRequest{Servers: []server.Server{s}}
+				}
+				res := MustSucceed(create(keyed(ctx), req()))
+				again := MustSucceed(create(keyed(ctx), req()))
 				Expect(again.Servers[0].Key).To(Equal(res.Servers[0].Key))
 				Expect(create(keyed(ctx), apiserver.CreateRequest{})).Error().
 					To(MatchError(idempotency.ErrMismatch))

@@ -63,7 +63,9 @@ var _ = Describe("Replayable", func() {
 	) (labelsResponse, error) {
 		return labelsResponse{}, nil
 	}
-	replay := bind.Replay[labelsResponse, label.Key]{Index: svc.Label.Idempotency()}
+	replay := func() bind.Replay[labelsResponse, label.Key] {
+		return bind.Replay[labelsResponse, label.Key]{Index: svc.Label.Idempotency()}
+	}
 
 	It("Should list no route before a bind", func() {
 		Expect(binder.Replayable()).To(BeEmpty())
@@ -89,7 +91,7 @@ var _ = Describe("Replayable", func() {
 	})
 
 	It("Should list a create as keyed", func() {
-		bind.Create(binder, routed("/label/create"), create, replay)
+		bind.Create(binder, routed("/label/create"), create, replay())
 		Expect(binder.Replayable()).To(Equal([]bind.Route{
 			{Path: "/label/create", Keyed: true},
 		}))
@@ -97,7 +99,7 @@ var _ = Describe("Replayable", func() {
 
 	It("Should sort the routes by path", func() {
 		bind.Retrieve(binder, routed("/range/retrieve"), retrieve)
-		bind.Create(binder, routed("/label/create"), create, replay)
+		bind.Create(binder, routed("/label/create"), create, replay())
 		bind.Retrieve(binder, routed("/label/retrieve"), retrieve)
 		Expect(binder.Replayable()).To(Equal([]bind.Route{
 			{Path: "/label/create", Keyed: true},
@@ -114,7 +116,7 @@ var _ = Describe("Replayable", func() {
 
 	It("Should leave out a server that has no route", func() {
 		bind.Retrieve(binder, network.UnaryServer(""), retrieve)
-		bind.Create(binder, network.UnaryServer(""), create, replay)
+		bind.Create(binder, network.UnaryServer(""), create, replay())
 		Expect(binder.Replayable()).To(BeEmpty())
 	})
 
