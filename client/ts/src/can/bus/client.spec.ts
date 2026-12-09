@@ -10,10 +10,10 @@
 import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
+import { can } from "@/can";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
-import { can } from "@/can";
 import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
 
 const client = createTestClient();
