@@ -137,7 +137,11 @@ describe("Transport against the Core", () => {
     await transport.unary
       .send(
         "/label/create",
-        { labels: [label.labelZ.parse({ name, color: "#000000" })] },
+        {
+          labels: [
+            label.labelZ.parse({ name, color: { type: "fixed", value: "#000000" } }),
+          ],
+        },
         z.object({ labels: label.labelZ.array() }),
         labelResZ,
         reqParams,

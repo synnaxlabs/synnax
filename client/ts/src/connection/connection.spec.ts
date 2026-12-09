@@ -2148,6 +2148,7 @@ describe("replays", () => {
             { path: "/label/create", keyed: true },
             { path: "/label/retrieve", keyed: false },
           ],
+          replayableHash: "0123456789abcdef",
         }),
       ),
       use: vi.fn(),
@@ -2158,5 +2159,107 @@ describe("replays", () => {
     expect(client.replays("/label/create")).toBe(false);
     expect(client.replays("/label/create", KEY)).toBe(true);
     await client.close();
+  });
+
+  interface Route {
+    path: string;
+    keyed: boolean;
+  }
+
+  interface FakeCore {
+    unary: UnaryClient;
+    /** The hash that each check sent, in order. */
+    hashes: string[];
+    /** Changes the routes and hash that later checks answer with. */
+    set: (hash: string | null, routes: Route[]) => void;
+  }
+
+  // Answers each check like a Core: it sends its routes only when the request holds
+  // another hash, and a null hash answers like a Core before replayable routes.
+  const fakeCore = (hash: string | null, routes: Route[]): FakeCore => {
+    const hashes: string[] = [];
+    let current = { hash, routes };
+    const unary: UnaryClient = {
+      send: vi
+        .fn()
+        .mockImplementation(
+          async (_t, req: { replayableHash: string }, _rq, resZ: z.ZodType) => {
+            hashes.push(req.replayableHash);
+            const hit = current.hash != null && req.replayableHash === current.hash;
+            return resZ.parse({
+              clusterKey: "test-cluster",
+              nodeVersion: __VERSION__,
+              nodeKey: 1,
+              nodeTime: TimeStamp.now().valueOf(),
+              license: "ok",
+              replayableHash: current.hash,
+              replayableRoutes: current.hash == null || hit ? null : current.routes,
+            });
+          },
+        ),
+      use: vi.fn(),
+    };
+    return {
+      unary,
+      hashes,
+      set: (hash, routes) => {
+        current = { hash, routes };
+      },
+    };
+  };
+
+  const RETRIEVE = { path: "/label/retrieve", keyed: false };
+  const DELETE = { path: "/label/delete", keyed: false };
+
+  it("should send the hash it holds and keep the routes on a hit", async () => {
+    const core = fakeCore("aaaaaaaaaaaaaaaa", [RETRIEVE]);
+    const client = createClient(core.unary);
+    await client.connect();
+    await vi.waitFor(() => expect(core.hashes.length).toBeGreaterThan(2));
+    expect(core.hashes[0]).toBe("");
+    expect(core.hashes.slice(1).every((h) => h === "aaaaaaaaaaaaaaaa")).toBe(true);
+    expect(client.replays("/label/retrieve")).toBe(true);
+    await client.close();
+  });
+
+  it("should take the routes of a Core whose hash differs", async () => {
+    const core = fakeCore("aaaaaaaaaaaaaaaa", [RETRIEVE]);
+    const client = createClient(core.unary);
+    await client.connect();
+    core.set("bbbbbbbbbbbbbbbb", [DELETE]);
+    await vi.waitFor(() => expect(client.replays("/label/delete")).toBe(true));
+    expect(client.replays("/label/retrieve")).toBe(false);
+    await client.close();
+  });
+
+  it("should drop the routes for a Core that sends no hash", async () => {
+    const core = fakeCore("aaaaaaaaaaaaaaaa", [RETRIEVE]);
+    const client = createClient(core.unary);
+    await client.connect();
+    expect(client.replays("/label/retrieve")).toBe(true);
+    core.set(null, [RETRIEVE]);
+    await vi.waitFor(() => expect(client.replays("/label/retrieve")).toBe(false));
+    await client.close();
+  });
+
+  it("should parse a new check response with the schema from before the routes", () => {
+    // The check response schema on main, from before replayable routes.
+    const oldCheckResZ = z.object({
+      clusterKey: z.string(),
+      nodeVersion: z.string(),
+      nodeKey: z.number(),
+      nodeTime: TimeStamp.z,
+      license: license.stateZ.default("ok"),
+    });
+    const res = oldCheckResZ.parse({
+      clusterKey: "test-cluster",
+      nodeVersion: __VERSION__,
+      nodeKey: 1,
+      nodeTime: TimeStamp.now().valueOf(),
+      license: "ok",
+      replayableRoutes: [{ path: "/label/create", keyed: true }],
+      replayableHash: "0123456789abcdef",
+    });
+    expect(res.clusterKey).toBe("test-cluster");
   });
 });
