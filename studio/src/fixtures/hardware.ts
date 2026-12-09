@@ -13,7 +13,6 @@ import {
   labjack,
   modbus,
   ni,
-  NotFoundError,
   rack,
   type resource,
   type Synnax,
@@ -200,11 +199,10 @@ const en5Master = async (
   client: Synnax,
   rack: rack.Key,
 ): Promise<ethercat.master.Master> => {
-  try {
-    return await client.ethercat.masters.retrieve({ key: EN5_MASTER });
-  } catch (e) {
-    if (!(e instanceof Error) || !NotFoundError.matches(e)) throw e;
-  }
+  const [found] = await client.ethercat.masters.retrieve({
+    where: { key: { eq: EN5_MASTER } },
+  });
+  if (found != null) return found;
   const master = await client.ethercat.masters.create({
     key: EN5_MASTER,
     rack,
