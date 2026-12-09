@@ -13046,5 +13046,43 @@ var _ = Describe("Sequence", func() {
 			Entry("an expression, for an inline copy",
 				timed("inline report(t * 2)"), "d 4000"),
 		)
+
+		DescribeTable("Should go to the step that an inline call passes",
+			func(ctx SpecContext, bodies, call string) {
+				h := open(ctx, `
+				stage watch(target stage) {
+				    tank > 50 => target
+				}`+bodies+`
+				sequence main {
+				    stage s1 {
+				        1 -> valve_a
+				        inline `+call+`
+				    }
+				    stage s2 {
+				        0 -> valve_a
+				        tank -> out_a
+				    }
+				}
+				start_a == 1 => main`)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+				Expect(written(out, outA)).To(BeFalse())
+
+				level(h, ctx, 60)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+
+				level(h, ctx, 70)
+				out, _ = h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(70)))
+				Expect(written(out, valveA)).To(BeFalse())
+			},
+			Entry("from the stage that takes the step", ``, `watch(s2)`),
+			Entry("from a stage that a parameter passes the step on to", `
+				stage outer(t stage) {
+				    inline watch(t)
+				}`, `outer(s2)`),
+		)
 	})
 })

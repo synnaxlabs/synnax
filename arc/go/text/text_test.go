@@ -11242,6 +11242,24 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			Type: types.Chan(types.String()),
 			ID:   105,
 		},
+		{
+			Name: "tank_pt",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.F64()),
+			ID:   106,
+		},
+		{
+			Name: "abort_cmd",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.U8()),
+			ID:   107,
+		},
+		{
+			Name: "vent_vlv_cmd",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.U8()),
+			ID:   108,
+		},
 	}
 	const declaration = `
 		sequence main(limit f64, out chan f64) {
@@ -11352,6 +11370,32 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			"'main' needs a trigger or inline",
 			declaration+"sequence outer {\n    inline main(50.0, valve)\n}\n"+
 				"start => outer"),
+		Entry("a call that takes a step of the sequence that holds it",
+			"stage watch(target stage) {\n    tank_pt > 500 => target\n}\n\n"+
+				"sequence main {\n    stage press {\n"+
+				"        abort_cmd => watch(vent)\n    }\n"+
+				"    stage vent {\n        1 -> vent_vlv_cmd\n    }\n}\n"+
+				"start => main",
+			"'watch' needs inline to take the step 'vent'",
+			"stage watch(target stage) {\n    tank_pt > 500 => target\n}\n\n"+
+				"sequence main {\n    stage press {\n"+
+				"        abort_cmd => inline watch(vent)\n    }\n"+
+				"    stage vent {\n        1 -> vent_vlv_cmd\n    }\n}\n"+
+				"start => main"),
+		Entry("a call that takes a step through a parameter",
+			"stage watch(target stage) {\n    tank_pt > 500 => target\n}\n"+
+				"stage outer(t stage) {\n    abort_cmd => watch(t)\n}\n"+
+				"sequence main {\n    stage press {\n"+
+				"        inline outer(vent)\n    }\n"+
+				"    stage vent {\n        1 -> vent_vlv_cmd\n    }\n}\n"+
+				"start => main",
+			"'watch' needs inline to take the step 'vent'",
+			"stage watch(target stage) {\n    tank_pt > 500 => target\n}\n"+
+				"stage outer(t stage) {\n    abort_cmd => inline watch(t)\n}\n"+
+				"sequence main {\n    stage press {\n"+
+				"        inline outer(vent)\n    }\n"+
+				"    stage vent {\n        1 -> vent_vlv_cmd\n    }\n}\n"+
+				"start => main"),
 	)
 
 	DescribeTable("Should not ask for inline",
@@ -12775,5 +12819,170 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		).To(HavePrefix("$watch_1." + ir.AnonymousPrefix))
 		Expect(anonymous("$watch_0").Activations).To(HaveLen(1))
 		Expect(anonymous("$watch_1").Activations).To(HaveLen(1))
+	})
+
+	Describe("A stage or sequence as a parameter", func() {
+		const watch = `
+			stage watch(target stage) {
+				tank_pt > 500 => target
+			}
+			stage monitor(run sequence) {
+				tank_pt > 500 => run
+			}
+		`
+		// copiesOf returns each scope in inter whose key has the prefix, at any depth.
+		copiesOf := func(inter ir.IR, prefix string) []ir.Scope {
+			var (
+				found []ir.Scope
+				walk  func(s ir.Scope)
+			)
+			walk = func(s ir.Scope) {
+				for _, m := range slices.Concat(slices.Concat(s.Strata...), s.Steps) {
+					if m.Scope == nil {
+						continue
+					}
+					if strings.HasPrefix(m.Scope.Key, prefix) {
+						found = append(found, *m.Scope)
+					}
+					walk(*m.Scope)
+				}
+			}
+			walk(inter.Root)
+			return found
+		}
+
+		DescribeTable("Should go to the step that an inline call passes",
+			func(ctx SpecContext, callee, source string) {
+				inter := analyze(ctx, watch+source)
+				holder := findTopLevelScope(inter, "main")
+				Expect(holder.Transitions).To(HaveLen(1))
+				Expect(holder.Transitions[0].Target.Variant).To(
+					Equal(ir.StepTarget{Key: "vent"}),
+				)
+				copies := copiesOf(inter, "$"+callee+"_")
+				Expect(copies).To(HaveLen(1))
+				Expect(copies[0].Transitions).To(BeEmpty())
+				Expect(keysOf(inter, copies[0])).To(
+					ContainElement(holder.Transitions[0].On.Node),
+				)
+			},
+			Entry("a step of the sequence that holds the call", "watch", `
+				sequence main {
+					stage press {
+						inline watch(vent)
+					}
+					stage vent {
+						0.0 -> valve
+					}
+				}
+				start => main
+			`),
+			Entry("a step that is a sequence, for a sequence parameter", "monitor", `
+				sequence main {
+					stage press {
+						inline monitor(vent)
+					}
+					sequence vent {
+						stage open {
+							0.0 -> valve
+						}
+					}
+				}
+				start => main
+			`),
+			Entry("a step that a parameter passes on", "watch", `
+				stage outer(t stage) {
+					inline watch(t)
+				}
+				sequence main {
+					stage press {
+						inline outer(vent)
+					}
+					stage vent {
+						0.0 -> valve
+					}
+				}
+				start => main
+			`),
+			Entry("a step of a sequence two levels up", "watch", `
+				sequence main {
+					sequence press {
+						stage hold {
+							inline watch(vent)
+						}
+					}
+					stage vent {
+						0.0 -> valve
+					}
+				}
+				start => main
+			`),
+		)
+
+		It("Should go to the step of each inline call", func(ctx SpecContext) {
+			inter := analyze(ctx, watch+`
+				sequence main {
+					stage press {
+						inline watch(vent)
+					}
+					stage vent {
+						inline watch(press)
+					}
+				}
+				start => main
+			`)
+			targets := lo.Map(
+				findTopLevelScope(inter, "main").Transitions,
+				func(t ir.Transition, _ int) any { return t.Target.Variant },
+			)
+			Expect(targets).To(ConsistOf(
+				ir.StepTarget{Key: "vent"}, ir.StepTarget{Key: "press"},
+			))
+		})
+
+		DescribeTable("Should report a step that a call cannot take",
+			func(ctx SpecContext, source, at string) {
+				source = watch + source
+				parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
+				_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+				errs := diagnostics.Errors()
+				Expect(errs).To(HaveLen(1), diagnostics.String())
+				Expect(errs[0].Code).To(Equal(codes.TransitionTarget.Code))
+				Expect(errs[0].Message).To(Equal(
+					"invalid transition target: a step can be passed only to an " +
+						"inline call",
+				))
+				start := errs[0].Range.Start
+				line := strings.Split(source, "\n")[start.Line]
+				Expect(line[start.Character:]).To(HavePrefix(at))
+			},
+			Entry("the call that a variable names", `
+				sequence main {
+					stage press {
+						a := watch(vent)
+						abort_cmd => a
+					}
+					stage vent {
+						0.0 -> valve
+					}
+				}
+				start => main
+			`, "vent)"),
+			Entry("the call that a variable names, through a parameter", `
+				stage outer(t stage) {
+					a := watch(t)
+					abort_cmd => a
+				}
+				sequence main {
+					stage press {
+						inline outer(vent)
+					}
+					stage vent {
+						0.0 -> valve
+					}
+				}
+				start => main
+			`, "t)"),
+		)
 	})
 })

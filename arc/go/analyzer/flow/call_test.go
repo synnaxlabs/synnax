@@ -619,6 +619,162 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 	})
 })
 
+var _ = Describe("A stage or sequence as a parameter", func() {
+	const declarations = `
+		stage watch(target stage) {
+			pressure > 500.0 => target
+		}
+		stage monitor(run sequence) {
+			skip => run
+		}
+		sequence hotfire {
+			stage s1 {
+				inline watch(s2)
+			}
+			stage s2 {
+				0.0 -> valve
+			}
+		}
+	`
+	channels := []symbol.Symbol{
+		{
+			Name: "start",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.Bool()),
+			ID:   1,
+		},
+		{Name: "skip", Kind: symbol.KindChannel, Type: types.Chan(types.Bool()), ID: 2},
+		{
+			Name: "pressure",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.F64()),
+			ID:   3,
+		},
+		{Name: "valve", Kind: symbol.KindChannel, Type: types.Chan(types.F64()), ID: 4},
+	}
+	analyze := func(
+		bCtx SpecContext,
+		source string,
+	) context.Context[parser.IProgramContext] {
+		GinkgoHelper()
+		ast := MustSucceed(parser.Parse(declarations + source))
+		ctx := context.NewRoot(bCtx, ast, NewRoot(nil, channels...))
+		analyzer.AnalyzeProgram(ctx)
+		return ctx
+	}
+
+	DescribeTable("Valid",
+		func(bCtx SpecContext, source string) {
+			ctx := analyze(bCtx, source)
+			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		},
+		Entry("a step of the sequence that holds an inline call", ``),
+		Entry("an inline call after an arrow", `
+			sequence main {
+				stage press {
+					start => inline watch(vent)
+				}
+				stage vent {
+					0.0 -> valve
+				}
+			}
+		`),
+		Entry("a named argument", `
+			sequence main {
+				stage press {
+					inline watch(target=vent)
+				}
+				stage vent {
+					0.0 -> valve
+				}
+			}
+		`),
+		Entry("a step that is a sequence, for a sequence parameter", `
+			sequence main {
+				stage press {
+					inline monitor(vent)
+				}
+				sequence vent {
+					stage open {
+						0.0 -> valve
+					}
+				}
+			}
+		`),
+		Entry("a parameter of the stage that holds the call", `
+			stage outer(t stage) {
+				inline watch(t)
+			}
+			sequence main {
+				stage press {
+					inline outer(vent)
+				}
+				stage vent {
+					0.0 -> valve
+				}
+			}
+		`),
+	)
+
+	DescribeTable("Invalid",
+		func(bCtx SpecContext, source, message string) {
+			ctx := analyze(bCtx, source)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			Expect((*ctx.Diagnostics)[0].Message).To(Equal(message))
+		},
+		Entry(
+			"a sequence for a stage parameter",
+			`start => watch(hotfire)`,
+			"invalid argument value: argument for parameter 'target' of stage 'watch' "+
+				"must be a stage",
+		),
+		Entry("a stage for a sequence parameter", `
+			sequence main {
+				stage press {
+					inline monitor(vent)
+				}
+				stage vent {
+					0.0 -> valve
+				}
+			}
+		`, "invalid argument value: argument for parameter 'run' of stage 'monitor' "+
+			"must be a sequence"),
+		Entry("a sequence parameter for a stage parameter", `
+			stage outer(r sequence) {
+				inline watch(r)
+			}
+		`, "invalid argument value: argument for parameter 'target' of stage 'watch' "+
+			"must be a stage"),
+		Entry(
+			"a value for a stage parameter",
+			`start => watch(1.0)`,
+			"invalid argument value: argument for parameter 'target' of stage 'watch' "+
+				"must be a stage",
+		),
+		Entry(
+			"a channel for a sequence parameter",
+			`start => monitor(valve)`,
+			"invalid argument value: argument for parameter 'run' of stage 'monitor' "+
+				"must be a sequence",
+		),
+		Entry(
+			"a name that does not exist",
+			`start => watch(nope)`,
+			"undefined symbol: nope",
+		),
+		Entry(
+			"no argument",
+			`start => watch()`,
+			"missing required argument: parameter 'target' of stage 'watch'",
+		),
+		Entry("the parameter as the source of a flow", `
+			stage bad(t stage) {
+				t => next
+			}
+		`, "channel expected: t is not a channel"),
+	)
+})
+
 var _ = Describe("BodyNoun", func() {
 	It("Should name a sequence and a top-level stage", func(bCtx SpecContext) {
 		ast := MustSucceed(parser.Parse(`

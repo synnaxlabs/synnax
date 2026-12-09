@@ -194,6 +194,12 @@ func (s *Symbol) IsSequenceInput() bool {
 	return s.Kind == KindInput && s.Parent != nil && s.Parent.isBody()
 }
 
+// IsBodyInput reports whether s is a parameter that takes a stage or a sequence.
+func (s *Symbol) IsBodyInput() bool {
+	return s.IsSequenceInput() &&
+		(s.Type.Kind == types.KindStage || s.Type.Kind == types.KindSequence)
+}
+
 func (s *Symbol) isBody() bool { return s.Kind == KindSequence || s.Kind == KindStage }
 
 // Symbol is a named entity in an Arc program and, when it has Children, a
@@ -907,6 +913,11 @@ func (s *Symbol) findDeclared(name string, accepts func(*Symbol) bool) *Symbol {
 // bodyCopy returns the variable named name that names a copy of a body, or nil.
 func (s *Symbol) bodyCopy(name string) *Symbol {
 	return s.findDeclared(name, (*Symbol).NamesBodyCopy)
+}
+
+// BodyInput returns the parameter named name that takes a stage or a sequence, or nil.
+func (s *Symbol) BodyInput(name string) *Symbol {
+	return s.findDeclared(name, (*Symbol).IsBodyInput)
 }
 
 // CopyVariable returns the variable of a copy of a body that starts n, and the rest.

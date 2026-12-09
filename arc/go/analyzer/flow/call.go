@@ -63,8 +63,9 @@ func checkBodyCall[T antlr.ParserRuleContext](
 			continue
 		}
 		valid = checkBodyArgument(ctx, noun, name, param, arg) && valid
-		// A negative literal is a constant, so it gets no node.
-		if param.Type.Kind != types.KindChan && !parser.IsNegatedLiteral(arg.Expr) {
+		// Neither a negative literal nor a stage or sequence argument gets a node.
+		if param.Type.Kind != types.KindChan && !isBodyType(param.Type) &&
+			!parser.IsNegatedLiteral(arg.Expr) {
 			values = append(values, arg)
 		}
 	}
@@ -108,6 +109,9 @@ func AnalyzeBodyCopy(ctx context.Context[parser.IExpressionContext]) *symbol.Sym
 	}
 	args := symbol.CallArguments(call)
 	for _, arg := range args {
+		if param, ok := bodyParam(body, arg); ok && isBodyType(param.Type) {
+			continue
+		}
 		expression.Analyze(ctx.Child(arg.Expr))
 	}
 	checkBodyCall(ctx, body, name.String(), args)
@@ -354,6 +358,37 @@ func bodyParam(body *symbol.Symbol, arg symbol.Argument) (types.Param, bool) {
 	return body.Type.Inputs[arg.Index], true
 }
 
+// isBodyType reports whether t is the type of a stage or sequence parameter.
+func isBodyType(t types.Type) bool {
+	return t.Kind == types.KindStage || t.Kind == types.KindSequence
+}
+
+// checkPassedBody reports an argument that is not the stage or sequence param takes.
+func checkPassedBody[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	noun, name string,
+	param types.Param,
+	arg symbol.Argument,
+) bool {
+	var passed types.Type
+	if n := parser.ExpressionName(arg.Expr); n.Head != "" {
+		sym, err := ctx.Scope.ResolveName(ctx, n)
+		if err != nil {
+			ctx.Diagnostics.Add(diagnostics.Error(err, arg.AST))
+			return false
+		}
+		passed = sym.Type
+	}
+	if passed.Kind != param.Type.Kind {
+		ctx.Diagnostics.Add(codes.FuncArgValue.Atf(arg.AST,
+			"argument for parameter '%s' of %s '%s' must be a %s",
+			param.Name, noun, name, param.Type,
+		))
+		return false
+	}
+	return true
+}
+
 // checkBodyArgument reports a channel that is not fixed or a wrong kind of argument.
 func checkBodyArgument[T antlr.ParserRuleContext](
 	ctx context.Context[T],
@@ -361,6 +396,9 @@ func checkBodyArgument[T antlr.ParserRuleContext](
 	param types.Param,
 	arg symbol.Argument,
 ) bool {
+	if isBodyType(param.Type) {
+		return checkPassedBody(ctx, noun, name, param, arg)
+	}
 	channel, fixed := channelArgument(ctx, arg.Expr)
 	isChan := param.Type.Kind == types.KindChan
 	if channel && isChan && !fixed {

@@ -200,6 +200,16 @@ type argument struct {
 	channel uint32
 	// name is the name of the channel bound to a channel parameter.
 	name string
+	// body is what a stage or sequence parameter names.
+	body *bodyRef
+}
+
+// bodyRef is the step of the caller that a stage or sequence parameter names.
+type bodyRef struct {
+	// frame is the frame of the sequence that holds step, nil when it is out of reach.
+	frame *seqFrame
+	// step is the key of the step, empty for a declaration with no call.
+	step string
 }
 
 // dispatcher pairs a variable's mux node with its ordered branch function keys.
@@ -1148,6 +1158,10 @@ func bindArg[T antlr.ParserRuleContext](
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (argument, bool) {
+	if body.FindChild(param.Name).IsBodyInput() {
+		ref, ok := bindBody(ctx, expr, name, inPlace, shell)
+		return argument{body: ref}, ok
+	}
 	if param.Type.Kind != types.KindChan && readsChannel(ctx, expr) {
 		ctx.Diagnostics.Add(codes.FuncArgValue.Atf(expr,
 			"argument for parameter '%s' of %s '%s' cannot read a channel",
@@ -1182,6 +1196,57 @@ func bindArg[T antlr.ParserRuleContext](
 		return argument{}, false
 	}
 	return argument{value: parsed.Value}, true
+}
+
+// boundBody returns the step that the call of this copy of the body passed to param.
+func boundBody[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	param *symbol.Symbol,
+	shell *shellBuilder,
+) (*bodyRef, bool) {
+	ref := shell.args[param].body
+	if ref == nil {
+		ctx.Diagnostics.Add(diagnostics.Errorf(ctx.AST,
+			"internal: parameter '%s' has no stage or sequence", param.Name))
+	}
+	return ref, ref != nil
+}
+
+// bindBody returns the step that the argument expr of a call written as name passes.
+func bindBody[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	expr parser.IExpressionContext,
+	name string,
+	inPlace bool,
+	shell *shellBuilder,
+) (*bodyRef, bool) {
+	step := parser.ExpressionName(expr).Head
+	ref := &bodyRef{frame: shell.resolveTargetFrame(step), step: step}
+	if param := ctx.Scope.BodyInput(step); param != nil {
+		// A parameter of the caller passes on what it names.
+		var ok bool
+		if ref, ok = boundBody(ctx, param, shell); !ok {
+			return nil, false
+		}
+	}
+	if ref.step == "" {
+		return ref, true
+	}
+	// A transition on the frame needs the callee to stay inside the step that holds it.
+	call, isCall := any(ctx.AST).(parser.IFunctionContext)
+	switch {
+	case inPlace && slices.Contains(shell.stack, ref.frame):
+		return ref, true
+	case isCall && !inPlace:
+		ctx.Diagnostics.Add(flow.MissingInline(
+			call, "'%s' needs inline to take the step '%s'", name, ref.step,
+		))
+	default:
+		ctx.Diagnostics.Add(codes.TransitionTarget.Atf(
+			expr, "a step can be passed only to an inline call",
+		))
+	}
+	return nil, false
 }
 
 // readsChannel reports whether expr reads a channel, by name or through a function.
@@ -1384,6 +1449,7 @@ func checkDeclaration[T identifierAST](
 			value:   types.Zero(param.Type),
 			channel: uint32(sym.ID),
 			name:    sym.Name,
+			body:    &bodyRef{},
 		}
 	}
 	// A builder and a key generator of its own keep the output out of the program.
@@ -1584,6 +1650,15 @@ func analyzeIdentifierByRole(
 		symbol.KindModuleAlias, symbol.KindAmbient:
 		if sym.NamesBodyCopy() {
 			intent := shell.startVariable(sym)
+			return flowNodeResult{transition: &intent}, true
+		}
+		if sym.IsBodyInput() {
+			ref, ok := boundBody(ctx, sym, shell)
+			if !ok {
+				return flowNodeResult{}, false
+			}
+			// A declaration with no call has no step to go to.
+			intent := transitionIntent{memberKey: ref.step, targetFrame: ref.frame}
 			return flowNodeResult{transition: &intent}, true
 		}
 		if isSink && sym.Root().UserDefined && sym.Root() != ctx.Scope.Root() {

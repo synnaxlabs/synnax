@@ -495,6 +495,15 @@ func analyzeIdentifier(
 	if sym.NamesBodyCopy() && prevNode != nil {
 		return
 	}
+	if sym.IsBodyInput() {
+		// After an arrow, the flow goes to what the call passes to the parameter.
+		if prevNode == nil {
+			ctx.Diagnostics.Add(
+				codes.ChannelExpected.Atf(ctx.AST, "%s is not a channel", name),
+			)
+		}
+		return
+	}
 	// Any other symbol would lower to a read or write of a channel that does not exist.
 	isFlowNode := sym.Kind == symbol.KindChannel || sym.Kind == symbol.KindStage ||
 		sym.Kind == symbol.KindSequence || sym.Kind == symbol.KindVariable ||
@@ -701,6 +710,10 @@ func inputArguments[T antlr.ParserRuleContext](
 		name := arg.Name
 		if name == "" && arg.Index < len(positional) {
 			name = positional[arg.Index].Name
+		}
+		// An argument that names a stage or a sequence is no value expression.
+		if param, ok := fnType.Inputs.Get(name); ok && isBodyType(param.Type) {
+			continue
 		}
 		argCtx := ctx.Child(arg.Expr)
 		argCtx.KeyOnly = parser.ExpressionName(arg.Expr).Head != "" &&
