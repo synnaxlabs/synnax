@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/file/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -37,6 +38,9 @@ var _ = Describe("Codec", func() {
 			Entry("fully populated", v0.BrowserConfig{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801")}),
 			Entry("zero values", v0.BrowserConfig{Key: uuid.Nil()}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.BrowserConfig]()).To(Equal("file_browser_config"))
+		})
 	})
 })
 
