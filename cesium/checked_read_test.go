@@ -19,7 +19,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -71,7 +70,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 				cesium.WithPointerLog(),
 				cesium.WithReadsChecked(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
-				cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+				cesium.WithLogFileSize(minLogFileSize),
 			))
 			StartRun(db.Run)
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
@@ -127,7 +126,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 				cesium.WithPointerLog(),
 				cesium.WithReadsChecked(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
-				cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+				cesium.WithLogFileSize(minLogFileSize),
 			))
 			StartRun(db.Run)
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
@@ -196,7 +195,7 @@ var _ = Describe("Reads on the pointer log of a segment whose file is missing", 
 				cesium.WithFS(fs),
 				cesium.WithPointerLog(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
-				cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+				cesium.WithLogFileSize(minLogFileSize),
 			))
 			StartRun(db.Run)
 			idx, data := GenerateChannelKey(), GenerateChannelKey()

@@ -51,7 +51,7 @@ class ConnectOPCUA(OPCUACase):
         modal.wait_for(state="hidden", timeout=TIMEOUT)
 
         server = self.client.opcua.servers.retrieve(name=name)
-        self.track_test_servers([server.key])
+        self.track_test_opcua_servers([server.key])
         expected = ssl.PEM_cert_to_DER_cert(read_server_certificate())
         assert pinned_certificate(self.client, server) == expected, (
             f"'{name}' should trust the simulator's certificate"
