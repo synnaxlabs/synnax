@@ -523,6 +523,23 @@ var _ = Describe("Write task", func() {
 	})
 
 	Describe("Errors while running", func() {
+		It("Should connect again at the reconnect interval of the factory",
+			func(ctx SpecContext) {
+				ch := createVirtual(ctx, telem.Float64T)
+				field := jsonField("v", "/v", icd.FloatJSONField{})
+				target := fieldTarget(ctx, "plant/reconnect", ch, field)
+				start(ctx, writeConfig(dev, target))
+				Eventually(broker.clientCount).Should(Equal(1))
+				// Each attempt waits twice as long as the one before it. The attempts
+				// of the test interval come 0.2, 0.6, and 1.4 s after the drop. With
+				// the default of 1 s, only one attempt comes in the first 2 s.
+				broker.refusing.Store(true)
+				broker.dropClients()
+				Eventually(broker.refused.Load, 2*time.Second).
+					Should(BeNumerically(">=", 3))
+			},
+		)
+
 		It("Should warn with a count of the commands it drops and keep running",
 			func(ctx SpecContext) {
 				factory = newShortHoldFactory()
