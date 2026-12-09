@@ -77,6 +77,7 @@ cc_test(
     name = "streamer_stream_test",
     srcs = ["streamer_stream_test.cpp"],
     deps = [
+        "//client/cpp/connection:versions",
         "//client/cpp/framer",
         "//client/cpp/testutil",
         "//freighter/cpp:freighter",

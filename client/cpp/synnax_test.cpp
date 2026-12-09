@@ -228,7 +228,8 @@ TEST(TransportMiddleware, ConnectivityCheckSkipsMiddleware) {
     synnax::details::Transport t(
         1,
         "localhost",
-        std::make_shared<freighter::grpc::Pool>()
+        std::make_shared<freighter::grpc::Pool>(),
+        std::make_shared<synnax::connection::Versions>(SYNNAX_CLIENT_VERSION)
     );
     auto mw = std::make_shared<CountingMiddleware>();
     t.use(mw);
@@ -243,7 +244,8 @@ TEST(TransportMiddleware, OtherClientsRunMiddleware) {
     synnax::details::Transport t(
         1,
         "localhost",
-        std::make_shared<freighter::grpc::Pool>()
+        std::make_shared<freighter::grpc::Pool>(),
+        std::make_shared<synnax::connection::Versions>(SYNNAX_CLIENT_VERSION)
     );
     auto mw = std::make_shared<CountingMiddleware>();
     t.use(mw);
@@ -259,7 +261,8 @@ TEST(TransportMiddleware, MiddlewareRunsPerCall) {
     synnax::details::Transport t(
         1,
         "localhost",
-        std::make_shared<freighter::grpc::Pool>()
+        std::make_shared<freighter::grpc::Pool>(),
+        std::make_shared<synnax::connection::Versions>(SYNNAX_CLIENT_VERSION)
     );
     auto mw = std::make_shared<CountingMiddleware>();
     t.use(mw);
