@@ -559,6 +559,7 @@ void Outbox::run_writes() {
                 {
                     std::lock_guard fail_lock(this->mu);
                     this->short_segments.insert(call.segment.key);
+                    this->cfg.on_write_fault(err);
                     if (this->tail.writer == failed) {
                         this->closing.push_back(this->tail);
                         this->tail.writer = nullptr;
@@ -613,6 +614,11 @@ void Outbox::fail_open(const std::uint64_t key, const x::errors::Error &err) {
     this->segments.try_emplace(key, 0);
     this->failed_key = key;
     this->open_err = err;
+}
+
+void Outbox::erase_short(const std::uint64_t key) {
+    if (this->short_segments.erase(key) == 1 && this->short_segments.empty())
+        this->cfg.on_write_fault(x::errors::NIL);
 }
 
 void Outbox::run() {
@@ -1059,7 +1065,7 @@ void Outbox::compact() {
             old_keys.push_back(it->first);
             this->bytes -= it->second;
             this->writers.erase(it->first);
-            this->short_segments.erase(it->first);
+            this->erase_short(it->first);
             it = this->segments.erase(it);
         }
         std::swap(old, this->closing);
@@ -1106,7 +1112,7 @@ void Outbox::remove_sent() {
         this->bytes -= this->segments[key];
         this->segments.erase(key);
         this->writers.erase(key);
-        this->short_segments.erase(key);
+        this->erase_short(key);
     }
 }
 

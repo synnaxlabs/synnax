@@ -120,6 +120,12 @@ struct Config {
     /// segment file, after the outbox handles it.
     std::function<void(const x::errors::Error &)> on_write =
         [](const x::errors::Error &) {};
+    /// @brief called with the error of each segment file that fails to take a write,
+    /// and with nil once the outbox holds no call that a failed write left only in
+    /// memory. A restart loses such a call. The outbox holds its lock during the call,
+    /// so it must return at once and not call the outbox.
+    std::function<void(const x::errors::Error &)> on_write_fault =
+        [](const x::errors::Error &) {};
     /// @brief called on the send thread with the key_or_name and the key of each status
     /// set that the Core took, also a set loaded from the disk, before the done
     /// callback of the set.
@@ -311,6 +317,9 @@ class Outbox {
     x::errors::Error next_tail();
     /// @brief records a segment that failed to open with err. Requires mu.
     void fail_open(std::uint64_t key, const x::errors::Error &err);
+    /// @brief forgets that key is a short segment, and clears the write fault once no
+    /// short segment is left. Requires mu.
+    void erase_short(std::uint64_t key);
     /// @returns whether a compaction frees enough of the files to run. Requires mu.
     [[nodiscard]] bool reclaimable() const;
     /// @returns whether the outbox holds 3/4 of max_bytes or max_calls. Requires mu.

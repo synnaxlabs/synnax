@@ -434,6 +434,40 @@ TEST(OpenOutboxTest, WarnsOfADamagedKeysFile) {
     EXPECT_TRUE(std::filesystem::exists(arc::status::damaged_path(path)));
 }
 
+/// @brief it should warn once the outbox fails to write a call to its disk.
+TEST(OpenOutboxTest, WarnsOfAFailedWrite) {
+    auto cfg = open_outbox_config();
+    x::defer::defer cleanup([&] { std::filesystem::remove_all(cfg.state_dir); });
+    std::atomic<bool> failing = false;
+    std::atomic<int> failed_syncs = 0;
+    cfg.outbox.sync_interval = 10 * x::telem::MILLISECOND;
+    cfg.outbox.on_sync = [&](const x::errors::Error &err) {
+        if (!failing) return err;
+        ++failed_syncs;
+        return x::errors::Error(journal::BASE_ERROR, "disk failed");
+    };
+    const auto outbox = open_outbox(cfg, cfg.new_client());
+    ASSERT_NE(outbox, nullptr);
+    const auto set_of = [](const std::string &message) {
+        ::grpc::status::SetByKeyOrNameRequest req;
+        req.set_key_or_name("open_outbox_" + x::uuid::create().to_string());
+        req.set_message(message);
+        req.set_variant("info");
+        req.set_time(x::telem::TimeStamp::now().nanoseconds());
+        return req;
+    };
+    failing = true;
+    ASSERT_NIL(outbox->set_status(set_of("first"), nullptr));
+    ASSERT_EVENTUALLY_GE(failed_syncs.load(), 1);
+    ASSERT_NIL(outbox->set_status(set_of("second"), nullptr));
+    ASSERT_EVENTUALLY_TRUE(cfg.outbox_write_alert->get().has_value());
+    const auto health = cfg.outbox_write_alert->get().value_or(status::Health{});
+    EXPECT_EQ(health.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(health.message, OUTBOX_WRITE_MSG);
+    EXPECT_TRUE(health.description.contains("disk failed")) << health.description;
+    failing = false;
+}
+
 /// @brief it should run without an outbox when the data directory cannot exist.
 TEST(OpenOutboxTest, ReportsAnUncreatableDataDirectory) {
     auto cfg = open_outbox_config();

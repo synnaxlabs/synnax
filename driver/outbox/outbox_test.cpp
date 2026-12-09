@@ -1176,6 +1176,58 @@ TEST_F(OutboxTest, SendsCallWhoseWriteFailed) {
     ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
 }
 
+/// @brief it should report a failed write as a write fault, and clear it once it sent
+/// the calls that the failed write left only in memory.
+TEST_F(OutboxTest, ReportsWriteFaultUntilSent) {
+    std::atomic<bool> failing = false;
+    std::atomic<int> failed_syncs = 0;
+    std::mutex faults_mu;
+    std::vector<x::errors::Error> faults;
+    const auto faults_of = [&] {
+        std::lock_guard lock(faults_mu);
+        return faults;
+    };
+    const auto transport = transport_of(
+        std::vector<x::errors::Error>(3, x::errors::NIL)
+    );
+    Config cfg{
+        .dir = this->dir,
+        .statuses = synnax::status::Client(nullptr, nullptr, nullptr, transport),
+        .on_sync =
+            [&](const x::errors::Error &err) {
+                if (!failing) return err;
+                ++failed_syncs;
+                return x::errors::Error(journal::BASE_ERROR, "disk failed");
+            },
+        .on_write_fault =
+            [&](const x::errors::Error &err) {
+                std::lock_guard lock(faults_mu);
+                faults.push_back(err);
+            },
+    };
+    const auto outbox = ASSERT_NIL_P(Outbox::open(cfg));
+    failing = true;
+    ASSERT_NIL(outbox->set_status(set_of("first"), nullptr));
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
+        failed_syncs.load(),
+        1,
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    ASSERT_NIL(outbox->set_status(set_of("second"), nullptr));
+    ASSERT_EVENTUALLY_GE(faults_of().size(), 1);
+    ASSERT_TRUE(faults_of()[0]);
+    failing = false;
+    ASSERT_NIL(outbox->set_status(set_of("third"), nullptr));
+    ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
+    ASSERT_EVENTUALLY_EQ(faults_of().size(), 2);
+    ASSERT_NIL(faults_of()[1]);
+    ASSERT_EQ(
+        messages_of(*transport),
+        (std::vector<std::string>{"first", "second", "third"})
+    );
+}
+
 /// @brief it should keep sending when it fails to save its offset, and send the calls
 /// again after a reopen.
 TEST_F(OutboxTest, KeepsSendingAfterFailedOffsetSave) {
@@ -1955,6 +2007,67 @@ TEST_F(OutboxTest, RefusesWhenWritesFallBehind) {
     }
     stall_cv.notify_all();
     ASSERT_EVENTUALLY_NIL(outbox->set_status(set_of("after"), nullptr));
+}
+
+/// @brief it should take only the first end of a range it took a create of while the
+/// write thread holds max_unwritten_bytes.
+TEST_F(OutboxTest, TakesOneRangeEndWhenBehind) {
+    std::mutex stall_mu;
+    std::condition_variable stall_cv;
+    bool stalled = false;
+    bool released = false;
+    Config cfg{
+        .dir = this->dir,
+        .statuses = synnax::status::Client(
+            nullptr,
+            nullptr,
+            nullptr,
+            transport_of({freighter::UNREACHABLE})
+        ),
+        .ranges = unreachable_ranges(),
+        .max_unwritten_bytes = 256,
+        .on_write = [&](const x::errors::Error &) {
+            std::unique_lock lock(stall_mu);
+            stalled = true;
+            stall_cv.notify_all();
+            stall_cv.wait(lock, [&] { return released; });
+        },
+    };
+    cfg.retry.base_interval = x::telem::HOUR;
+    cfg.retry.max_interval = x::telem::HOUR;
+    const auto outbox = ASSERT_NIL_P(Outbox::open(cfg));
+    synnax::ranger::Range queued;
+    queued.key = x::uuid::create();
+    ASSERT_NIL(outbox->create_range(queued, nullptr));
+    {
+        std::unique_lock lock(stall_mu);
+        ASSERT_TRUE(stall_cv.wait_for(lock, std::chrono::seconds(5), [&] {
+            return stalled;
+        }));
+    }
+    x::errors::Error err;
+    for (int i = 0; i < 100 && !err; i++)
+        err = outbox->set_status(set_of(std::to_string(i)), nullptr);
+    ASSERT_OCCURRED_AS(err, BEHIND);
+    synnax::ranger::Range refused;
+    refused.key = x::uuid::create();
+    ASSERT_OCCURRED_AS(outbox->create_range(refused, nullptr), BEHIND);
+    const auto refused_before = outbox->refused();
+    ASSERT_NIL(outbox->end_range(queued.key, x::telem::TimeStamp(1), nullptr));
+    ASSERT_OCCURRED_AS(
+        outbox->end_range(queued.key, x::telem::TimeStamp(2), nullptr),
+        BEHIND
+    );
+    ASSERT_OCCURRED_AS(
+        outbox->end_range(refused.key, x::telem::TimeStamp(1), nullptr),
+        BEHIND
+    );
+    ASSERT_EQ(outbox->refused(), refused_before + 2);
+    {
+        std::lock_guard lock(stall_mu);
+        released = true;
+    }
+    stall_cv.notify_all();
 }
 
 /// @brief it should take a call larger than max_unwritten_bytes when nothing waits to
