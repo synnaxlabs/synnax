@@ -221,18 +221,21 @@ inline std::string format_path(const std::string &prefix) {
     return prefix.substr(0, prefix.size() - 1);
 }
 
-inline std::string format_daqmx_name(const std::string &path) {
-    auto formatted = path;
+/// @brief returns the DAQmx channel name that a parser prefix names: "channels.0."
+/// becomes "channels_0".
+inline std::string format_daqmx_name(const std::string &prefix) {
+    auto formatted = prefix;
     std::ranges::replace(formatted, '.', '_');
     if (formatted.empty()) return formatted;
     formatted.pop_back();
     return formatted;
 }
 
-inline std::string format_cjc_port(const std::string &path, const std::uint16_t port) {
-    const auto last_underscore = path.find_last_of('_');
-    if (last_underscore == std::string::npos) return path;
-    return path.substr(0, last_underscore) + "_" + std::to_string(port);
+inline std::string
+format_cjc_port(const std::string &daqmx_name, const std::uint16_t port) {
+    const auto last_underscore = daqmx_name.find_last_of('_');
+    if (last_underscore == std::string::npos) return daqmx_name;
+    return daqmx_name.substr(0, last_underscore) + "_" + std::to_string(port);
 }
 
 inline int32_t parse_wave_type(const std::string &type) {
