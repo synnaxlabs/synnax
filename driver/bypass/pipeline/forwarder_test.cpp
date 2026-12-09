@@ -3788,6 +3788,10 @@ class OrderedCore final : public ::driver::pipeline::WriterFactory {
 
         x::errors::Error write(const x::telem::Frame &fr) override {
             if (this->core.down) return freighter::UNREACHABLE;
+            if (this->core.writes_left.fetch_sub(1) == 0) {
+                this->core.down = true;
+                return freighter::UNREACHABLE;
+            }
             std::lock_guard lock(this->core.mu);
             for (size_t i = 0; i < fr.size(); i++) {
                 const auto &series = fr.series->at(i);
@@ -3829,6 +3833,8 @@ public:
     std::atomic<bool> down = true;
     /// @brief makes the next commit after a write fail as not valid.
     std::atomic<bool> refuse_commit = false;
+    /// @brief the writes the Core takes before it goes down. Negative means no limit.
+    std::atomic<int> writes_left = -1;
 
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
     open_writer(
@@ -4105,6 +4111,40 @@ TEST_F(ForwarderSpoolTest, GivesARefusedReplayToTheDrainer) {
     ASSERT_EVENTUALLY_EQ(core->taken().size(), 1);
     ASSERT_EQ(core->taken(), std::vector<float>{6});
     ASSERT_EVENTUALLY_TRUE(warned(*warnings, "The Core refused frames"));
+    ASSERT_NIL(forwarder.close());
+}
+
+/// @brief it should keep the marks of a replayed segment at its first frame that the
+/// Core has not confirmed, when the Core goes away before a commit.
+TEST_F(ForwarderSpoolTest, KeepsTheMarksOfUnconfirmedReplayedFrames) {
+    const auto core = std::make_shared<OrderedCore>();
+    Forwarder forwarder(
+        core,
+        {.channels = {1}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .commit_interval = x::telem::HOUR,
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    for (int i = 0; i < 3; i++)
+        ASSERT_NIL(forwarder.write(
+            at(static_cast<float>(i), base + x::telem::MILLISECOND * (10 * i))
+        ));
+    auto &order = this->spool->order();
+    const auto probe = order.owner();
+    const auto between = base + x::telem::MILLISECOND * 5;
+    ASSERT_EVENTUALLY_TRUE(order.blocked(probe, {1}, between));
+    core->writes_left = 1;
+    core->down = false;
+    forwarder.retry();
+    ASSERT_EVENTUALLY_EQ(core->writes_left.load(), -1);
+    ASSERT_EVENTUALLY_TRUE(core->down.load());
+    EXPECT_TRUE(order.blocked(probe, {1}, between));
+    core->writes_left = -1;
+    core->down = false;
+    forwarder.retry();
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 4);
     ASSERT_NIL(forwarder.close());
 }
 
