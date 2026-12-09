@@ -19,7 +19,7 @@ import (
 	deviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
 	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
@@ -29,7 +29,7 @@ var _ = Describe("NI cut", func() {
 	var node testutil.Node
 	BeforeEach(func(ctx SpecContext) {
 		probe := testutil.NewNode(ctx)
-		rackKey := MustOpenContext(svctestutil.OpenLayer(ctx, probe)).Rack.EmbeddedKey
+		rackKey := MustOpenContext(svclayer.Open(ctx, probe)).Rack.EmbeddedKey
 		node = testutil.NewNode(ctx)
 		markApplied(
 			ctx,
@@ -57,7 +57,7 @@ var _ = Describe("NI cut", func() {
 	It("Should move a legacy NI device into the typed device table", func(
 		ctx SpecContext,
 	) {
-		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer := MustOpenContext(svclayer.Open(ctx, node))
 
 		var d nidevice.Device
 		Expect(layer.NI.Devices.NewRetrieve().
@@ -80,7 +80,7 @@ var _ = Describe("NI cut", func() {
 			node.DB,
 			resource.ID{Type: resource.TypeDevice},
 		)
-		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer := MustOpenContext(svclayer.Open(ctx, node))
 		Expect(policyObjects(ctx, layer, node.DB, one)).To(Equal([]resource.ID{
 			nidevice.ResourceID(device.TypedKey("01BB4F2A")),
 		}))

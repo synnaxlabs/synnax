@@ -48,6 +48,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
 var (
@@ -182,12 +183,21 @@ func factoryConfig() sift.FactoryConfig {
 	}
 }
 
-// defaultRetryConfig is factoryConfig with the default retry, for specs that must see
+// heldRetryConfig is factoryConfig with a retry that waits on clock, so a spec can see
 // or act on a task while it waits to retry.
-func defaultRetryConfig() sift.FactoryConfig {
+func heldRetryConfig(clock *timetestutil.Clock) sift.FactoryConfig {
 	cfg := factoryConfig()
-	cfg.Retry = breaker.Config{}
+	cfg.Retry = breaker.Config{BaseInterval: time.Second, Clock: clock}
 	return cfg
+}
+
+// advancing returns check after a move of clock by an hour, so each retry that waits
+// on clock runs before check.
+func advancing(clock *timetestutil.Clock, check func(g Gomega)) func(g Gomega) {
+	return func(g Gomega) {
+		clock.Advance(time.Hour)
+		check(g)
+	}
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

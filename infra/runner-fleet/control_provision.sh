@@ -199,11 +199,14 @@ jq -r .runner.id <<< "$resp" > "$state/$slot.id"
 
 id -u "$user" > /dev/null 2>&1 \
     || useradd --no-create-home --home-dir "/home/$user" --shell /bin/bash "$user"
-rm -rf "$dir" "/home/${user:?}"
+# systemd mounts both folders into the namespace of the service, so a folder can be
+# emptied but not removed.
+mkdir -p "$dir" "/home/$user"
+find "$dir" "/home/${user:?}" -mindepth 1 -delete
 install -d -o "$user" -g "$user" -m 700 "/home/$user"
 (
     flock 9
-    cp -a /opt/actions-runner "$dir"
+    cp -a /opt/actions-runner/. "$dir/"
 ) 9> "$state/install.lock"
 echo PATH=/usr/local/bin:/usr/bin:/bin > "$dir/.env"
 chown -R "$user:$user" "$dir"

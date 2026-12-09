@@ -22,7 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -55,7 +55,7 @@ var _ = Describe("Module clash upgrade", func() {
 			[]string{"import math\nx := math.inf"},
 			[]string{"{ return math.inf }"},
 		)
-		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(folderName(ctx, n, math.Key)).To(Equal("math_2"))
 		Expect(renameStatuses(ctx, n)["math_2"].Description).To(Equal(
 			`The upgrade renamed folder "math" to "math_2", because an Arc reads a ` +
@@ -91,7 +91,7 @@ var _ = Describe("Module clash upgrade", func() {
 			f := folder(name)
 			storeIn(ctx, n, f, member)
 			storeArcs(ctx, n, []string{text}, []string{body})
-			MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			MustOpenContext(layer.Open(ctx, n))
 			Expect(folderName(ctx, n, f.Key)).To(Equal(name))
 			Expect(renameStatuses(ctx, n)).To(BeEmpty())
 		},
@@ -110,7 +110,7 @@ var _ = Describe("Module clash upgrade", func() {
 		storeIn(ctx, n, first, "inf")
 		storeIn(ctx, n, second, "nan")
 		storeArcs(ctx, n, nil, []string{"{ return math.inf + math.nan }"})
-		MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(layer.Open(ctx, n))
 		names := []string{folderName(ctx, n, first.Key), folderName(ctx, n, second.Key)}
 		Expect(names).To(ConsistOf("math_2", "math_3"))
 		statuses := renameStatuses(ctx, n)

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { UnexpectedError } from "@synnaxlabs/client";
-import { type record, state } from "@synnaxlabs/x";
+import { type record, state, type xy } from "@synnaxlabs/x";
 import { afterEach } from "vitest";
 import type { z } from "zod";
 
@@ -68,6 +68,12 @@ export interface Handle<C extends ComponentClass> {
   child<T extends aether.Component = aether.Component>(key: string): T;
   /** Provider instances in the stack, exposed for direct manipulation. */
   readonly providers: MountedProviders;
+  /**
+   * Moves the canvas pointer over the component under test, in canvas pixels, or off
+   * the canvas with null.
+   * @throws {Error} if the render provider is off.
+   */
+  point: (position: xy.XY | null) => void;
   /** Tear down the tree early. Mounts are torn down automatically after each test, so
    * this is only needed to assert teardown behavior or to release before the test ends.
    * Idempotent. */
@@ -172,6 +178,15 @@ export const renderAether = <C extends ComponentClass>(
       return found as T;
     },
     providers: stack.providers,
+    point: (position) => {
+      const { render } = stack.providers;
+      if (render == null) throw new Error("[renderAether] point needs render on");
+      render.pointer.set(
+        position == null
+          ? { position, target: null }
+          : { position, target: componentPath },
+      );
+    },
     unmount,
   };
 };

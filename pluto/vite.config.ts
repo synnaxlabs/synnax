@@ -85,7 +85,7 @@ export default defineConfig({
           name: "jsdom",
           environment: "jsdom",
           setupFiles: ["src/testutil/setup.ts"],
-          include: ["src/**/*.spec.{ts,tsx}"],
+          include: ["src/**/*.spec.{ts,tsx}", "bench/*.spec.ts"],
           exclude: [
             "**/node_modules/**",
             "**/dist/**",
