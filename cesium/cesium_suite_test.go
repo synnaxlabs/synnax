@@ -27,6 +27,9 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// minLogFileSize is log.MinFileSizeAt of the default delete reserve, as a constant.
+const minLogFileSize = 8 * log.DeleteReserve
+
 func openDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesium.DB {
 	GinkgoHelper()
 	return MustSucceed(cesium.Open(ctx,
@@ -34,7 +37,7 @@ func openDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesium.DB
 		append([]cesium.Option{
 			cesium.WithFS(fs),
 			cesium.WithInstrumentation(PanicLogger()),
-			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+			cesium.WithLogFileSize(minLogFileSize),
 		}, opts...)...,
 	))
 }

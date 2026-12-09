@@ -105,54 +105,40 @@ export type Where = {
   groups?: group.Key[];
   grouped?: boolean;
 };
-export const whereZ: z.ZodType<Where> = z.strictObject({
-  /** and matches when every child matches. */
-  get and() {
-    return zod.nullToUndefined(whereZ.array());
+export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
+  {
+    /** key selects by key. */
+    key: filter.setZ(keyZ).optional(),
+    /** name selects by name. */
+    name: filter.stringZ.optional(),
+    /** leaseholder selects by leaseholder. */
+    leaseholder: filter.setZ(node.keyZ).optional(),
+    /** dataType selects by data_type. */
+    dataType: filter.setZ(telem.dataTypeZ).optional(),
+    /** isIndex selects by is_index. */
+    isIndex: filter.boolZ.optional(),
+    /** builtin matches the built-in channels, or every other channel when false. */
+    builtin: filter.boolZ.optional(),
+    /**
+     * virtual matches virtual channels, or every other channel when false. The channel
+     * API counts the output of a calculation as not virtual.
+     */
+    virtual: z.boolean().optional(),
+    /**
+     * path matches the channels at full paths: the names of the folders from the top,
+     * then the channel's name, joined by '.'.
+     */
+    path: filter.setZ(z.string()).optional(),
+    /** groups matches the channels in any of the given groups. */
+    groups: zod.nullToUndefined(group.keyZ.array()),
+    /** grouped matches the channels in a group, or in no group when false. */
+    grouped: z.boolean().optional(),
   },
-  /** or matches when any child matches. */
-  get or() {
-    return zod.nullToUndefined(whereZ.array());
-  },
-  /** not matches when the child does not match. */
-  get not() {
-    return whereZ.optional();
-  },
-  /** key selects by key. */
-  key: filter.setZ(keyZ).optional(),
-  /** name selects by name. */
-  name: filter.stringZ.optional(),
-  /** leaseholder selects by leaseholder. */
-  leaseholder: filter.setZ(node.keyZ).optional(),
-  /** dataType selects by data_type. */
-  dataType: filter.setZ(telem.dataTypeZ).optional(),
-  /** isIndex selects by is_index. */
-  isIndex: filter.boolZ.optional(),
-  /** builtin matches the built-in channels, or every other channel when false. */
-  builtin: filter.boolZ.optional(),
-  /**
-   * virtual matches virtual channels, or every other channel when false. The channel
-   * API counts the output of a calculation as not virtual.
-   */
-  virtual: z.boolean().optional(),
-  /**
-   * path matches the channels at full paths: the names of the folders from the top,
-   * then the channel's name, joined by '.'.
-   */
-  path: filter.setZ(z.string()).optional(),
-  /** groups matches the channels in any of the given groups. */
-  groups: zod.nullToUndefined(group.keyZ.array()),
-  /** grouped matches the channels in a group, or in no group when false. */
-  grouped: z.boolean().optional(),
-});
+  () => whereZ,
+);
 
 /** Order is a sort of channels. */
-export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort in storage order. */
-  field: orderFieldZ,
-  /** descending sorts from the greatest value to the least. */
-  descending: z.boolean().default(false),
-});
+export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const nameZ = z.string().min(1, "Name is required");
@@ -260,17 +246,13 @@ export const payloadZ = z.object({
 export interface Payload extends z.infer<typeof payloadZ> {}
 
 /** RetrieveRequest is a request to retrieve channels. */
-export const retrieveRequestZ = z.strictObject({
-  /** where selects the channels to retrieve. An absent where selects all of them. */
-  where: whereZ.optional(),
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the channels that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the channels. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the channels strictly past this position in their order. */
   after: cursorZ.optional(),
-  /** limit is the most channels to return. */
-  limit: z.uint32().optional(),
   /** includeStatus includes the status of each record. */
   includeStatus: z.boolean().optional(),
   /** includeUses includes the uses of each record. */
@@ -289,14 +271,9 @@ export const retrieveRequestZ = z.strictObject({
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 
 /** RetrieveResponse holds the channels a RetrieveRequest selects. */
-export const retrieveResponseZ = z.object({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** channels are the channels the request selects. */
   channels: payloadZ.array().default(() => []),
-  /**
-   * seq is the number of the last commit that the retrieve reads. The response holds
-   * each action batch with a seq at or below it.
-   */
-  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

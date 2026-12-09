@@ -40,8 +40,6 @@ const useLabJackDeviceLinks = FLAGS.typedLabJackDevices
   : useNoLinks;
 const useTypedHTTPLinks = () => ({ http_server: HTTP.Server.useLink() });
 const useHTTPLinks = FLAGS.typedHTTPServers ? useTypedHTTPLinks : useNoLinks;
-const useTypedModbusLinks = () => ({ modbus_server: Modbus.Server.useLink() });
-const useModbusLinks = FLAGS.typedModbusServers ? useTypedModbusLinks : useNoLinks;
 const useTypedSerialLinks = () => ({ serial_port: Serial.Port.useLink() });
 const useSerialLinks = FLAGS.typedSerialPorts ? useTypedSerialLinks : useNoLinks;
 const useTypedTCPLinks = () => ({ tcp_server: TCP.Server.useLink() });
@@ -67,7 +65,7 @@ const useLinks = (): void => {
       ...useLabJackDeviceLinks(),
       lineplot: LinePlot.useLink(),
       log: Log.useLink(),
-      ...useModbusLinks(),
+      modbus_server: Modbus.Server.useLink(),
       ni_device: NI.Device.useLink(),
       project: Project.useLink(),
       range: Range.useLink(),

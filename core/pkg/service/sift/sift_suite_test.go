@@ -43,6 +43,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -177,7 +178,16 @@ func factoryConfig() sift.FactoryConfig {
 		Task:               taskSvc,
 		Timeout:            2 * telem.Second,
 		CheckpointInterval: 20 * telem.Millisecond,
+		Retry:              breaker.Config{BaseInterval: 5 * time.Millisecond},
 	}
+}
+
+// defaultRetryConfig is factoryConfig with the default retry, for specs that must see
+// or act on a task while it waits to retry.
+func defaultRetryConfig() sift.FactoryConfig {
+	cfg := factoryConfig()
+	cfg.Retry = breaker.Config{}
+	return cfg
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

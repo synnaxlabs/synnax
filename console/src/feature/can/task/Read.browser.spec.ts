@@ -15,8 +15,8 @@ import { CAN } from "@/feature/can";
 import { createCANDevice } from "@/feature/can/testutil";
 import {
   awaitEditableForm,
+  clickListButton,
   findDetailsButton,
-  findListButton,
   preloadForms,
   renderTaskFormTab,
   selectFromDropdown,
@@ -44,7 +44,7 @@ const addEntry = async (): Promise<HTMLElement> => {
     taskKey: draft.key,
   });
   await awaitEditableForm();
-  fireEvent.click(await findListButton("Add entry"));
+  await clickListButton("Add entry");
   return await screen.findByRole("treeitem", { name: new RegExp(dev.name) });
 };
 
