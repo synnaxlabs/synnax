@@ -27,6 +27,7 @@ import { access } from "@/access";
 import { arc } from "@/arc";
 import { auth } from "@/auth";
 import { batch } from "@/batch";
+import { can } from "@/can";
 import { certificate } from "@/certificate";
 import { channel } from "@/channel";
 import { color } from "@/color";
@@ -234,6 +235,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   ),
   builtin: null,
   calculation: null,
+  can_bus: changes(can.bus.SET_CHANNEL_NAME, can.bus.DELETE_CHANNEL_NAME),
   certificate: changes(
     certificate.ACTION_CHANNEL_NAME,
     certificate.DELETE_CHANNEL_NAME,

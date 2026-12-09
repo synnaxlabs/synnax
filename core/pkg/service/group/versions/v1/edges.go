@@ -286,6 +286,7 @@ func (g *groupGraph) placeGroup(grp *Group, ins alamos.Instrumentation) {
 		resource.TypeTCPServer,
 		resource.TypeUDPSocket,
 		resource.TypeSerialPort,
+		resource.TypeCANBus,
 		resource.TypeCalculation:
 	}
 }

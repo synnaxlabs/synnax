@@ -7,11 +7,5 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * from "@/feature/http/device/commands";
-export * from "@/feature/http/device/network";
-export * from "@/feature/http/device/queries";
-export * from "@/feature/http/device/sample";
 export * from "@/feature/http/device/scan";
-export * from "@/feature/http/device/Select";
 export * from "@/feature/http/device/types";
-export * from "@/feature/http/device/useConnectModal";

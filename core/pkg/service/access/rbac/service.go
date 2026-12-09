@@ -262,6 +262,7 @@ func (s *Service) roleOf(
 		resource.TypeTCPServer,
 		resource.TypeUDPSocket,
 		resource.TypeSerialPort,
+		resource.TypeCANBus,
 		resource.TypeCalculation:
 	}
 	return uuid.Nil(), errors.Wrapf(

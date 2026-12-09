@@ -112,13 +112,6 @@
       "caller": "sy-6571-18e2-compactor"
     },
     {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/http",
-      "receiver": "Service",
-      "name": "DeviceMigration",
-      "caller": "sy-5127-device-migration-cut"
-    },
-    {
       "module": "x/go",
       "package": "github.com/synnaxlabs/x/analyzers/wrapverb",
       "name": "Analyzer",
@@ -136,6 +129,24 @@
       "receiver": "Service",
       "name": "Denied",
       "caller": "sy-6389-calculation-api-and-python-client"
+    },
+    {
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/http",
+      "name": "Negotiate",
+      "caller": "sy-7438-net-http-router"
+    },
+    {
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/http",
+      "name": "AcceptsMediaType",
+      "caller": "sy-7438-net-http-router"
+    },
+    {
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/http",
+      "name": "AcceptsCoding",
+      "caller": "sy-7438-net-http-router"
     }
   ]
 }

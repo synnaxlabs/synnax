@@ -172,7 +172,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 						OnDelete: gorp.Restrict,
 						Kind:     gorp.Use,
 						Targets: func(c *kafka.WriteConfig) []string {
-							return []string{c.Device}
+							return []string{c.Device.String()}
 						},
 					},
 				),
@@ -186,7 +186,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			) error {
 				var st status.Status[any]
 				if err := statusSvc.NewRetrieve[any]().
-					Where(status.MatchKeys[any](c.Device)).
+					Where(status.MatchKeys[any](c.Device.String())).
 					Entry(&st).
 					Exec(ctx, snap); err != nil {
 					return err
