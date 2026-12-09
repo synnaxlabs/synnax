@@ -2362,11 +2362,11 @@ func memberStart(
 	if frame := shell.ownFrame(variable, member); frame != nil {
 		return transitionIntent{memberKey: member.Name, targetFrame: frame}, true
 	}
-	// A line in a stage or sequence also leaves the body that holds it.
+	// A line outside the run of variable also leaves the body that holds it.
 	return transitionIntent{
 		variable: variable,
 		path:     strings.Split(tail, "."),
-		leaves:   shell.run != nil,
+		leaves:   shell.run != nil && shell.run.started != variable,
 	}, true
 }
 

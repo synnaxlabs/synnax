@@ -11247,6 +11247,51 @@ var _ = Describe("Sequence", func() {
 				Expect(written(out, valveA)).To(BeFalse())
 				Expect(written(out, outA)).To(BeFalse())
 			})
+
+			DescribeTable(
+				"Should start a member of a stage again from a line in the stage",
+				func(ctx SpecContext, source string) {
+					h := open(ctx, source)
+					trigger(h, ctx, startA)
+					level(h, ctx, 5)
+					out, _ := h.Flush()
+					Expect(lastF32(out, outA)).To(Equal(float32(5)))
+					Expect(lastU8(out, valveB)).To(Equal(uint8(1)))
+
+					h.Ingest(gate, telem.NewSeriesV[uint8](1))
+					advance(h, ctx, telem.Millisecond)
+					out, _ = h.Flush()
+					Expect(lastU8(out, valveB)).To(Equal(uint8(1)))
+
+					level(h, ctx, 6)
+					out, _ = h.Flush()
+					Expect(lastF32(out, outA)).To(Equal(float32(6)))
+				},
+				Entry("of the copy of a stage", `
+				a := monitor
+				stage monitor {
+				    tank -> out_a
+				    stage watch {
+				        1 -> valve_b
+				    }
+				    gate == 1 => a.watch
+				}
+				start_a == 1 => a`),
+				Entry("of a stage of the copy of a sequence", `
+				a := outer
+				sequence outer {
+				    stage hold {
+				        tank -> out_a
+				        sequence inner {
+				            stage low {
+				                1 -> valve_b
+				            }
+				        }
+				        gate == 1 => a.hold.inner
+				    }
+				}
+				start_a == 1 => a`),
+			)
 		})
 
 		Describe("An inline copy of the body that a variable names", func() {

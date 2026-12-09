@@ -688,6 +688,23 @@ sequence redo(level chan f32, at chan f32) {
     }
 }
 pb_start => redo_dose
+
+// ──── a line in self_mon that starts a member of self_mon again ────
+self_mon := self_watch
+stage self_watch {
+    pb_self_level -> pb_self_alive
+    sequence count {
+        stage low {
+            1 -> pb_self_at
+            pb_self_level > 10 => next
+        }
+        stage high {
+            2 -> pb_self_at
+        }
+    }
+    pb_self_go => self_mon.count
+}
+pb_start => self_mon
 """)
 
 BOOL = sy.DataType.BOOLEAN
@@ -745,6 +762,8 @@ INPUTS: dict[str, sy.DataType] = {
     "pb_chain_level": F32,
     "pb_redo_go": BOOL,
     "pb_redo_level": F32,
+    "pb_self_go": BOOL,
+    "pb_self_level": F32,
 }
 
 # The automation writes these channels, and the case reads them.
@@ -847,6 +866,8 @@ OUTPUTS: dict[str, sy.DataType] = {
     "pb_chain_opened": BOOL,
     "pb_chain_at": F32,
     "pb_redo_at": F32,
+    "pb_self_alive": F32,
+    "pb_self_at": F32,
 }
 OUTPUTS |= {line.channel: BOOL for line in EXITS}
 OUTPUTS |= {line.alive: F32 for line in EXITS}
@@ -952,6 +973,9 @@ class ParameterizedBodies(ArcCase):
         second variable starts.
     32. A line in the copy of a sequence of a variable starts that same variable.
         The copy of the sequence starts again.
+    33. A line in the copy of a stage of a variable starts a member of that stage
+        through the variable. The member starts again, and the copy of the stage
+        runs on.
     """
 
     arc_source = AUTOMATION_SOURCE.template
@@ -1016,6 +1040,7 @@ class ParameterizedBodies(ArcCase):
         self._verify_line_before_the_declaration()
         self._verify_start_of_a_later_variable()
         self._verify_restart_from_its_own_line()
+        self._verify_member_start_from_its_own_stage()
 
     def _wait_for_ready(self, *channels: str) -> None:
         for channel in channels:
@@ -1469,3 +1494,17 @@ class ParameterizedBodies(ArcCase):
         self.log("Writing pb_redo_level=15 for the copy of redo_dose to go to close")
         self.writer.write("pb_redo_level", 15.0)
         self.wait_for_eq("pb_redo_at", 2)
+
+    def _verify_member_start_from_its_own_stage(self) -> None:
+        self.wait_for_eq("pb_self_at", 1)
+        self.log("Writing pb_self_level=15 for count to go to high")
+        self.writer.write("pb_self_level", 15.0)
+        self.wait_for_eq("pb_self_at", 2)
+        self.log("Writing pb_self_level=5, then pb_self_go=1 to start count again")
+        self.writer.write("pb_self_level", 5.0)
+        self.wait_for_eq("pb_self_alive", 5)
+        self.writer.write("pb_self_go", 1)
+        self.wait_for_eq("pb_self_at", 1)
+        self.log("Writing pb_self_level=6 for the copy of self_watch to run on")
+        self.writer.write("pb_self_level", 6.0)
+        self.wait_for_eq("pb_self_alive", 6)

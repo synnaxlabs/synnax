@@ -11705,6 +11705,39 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		Entry("at a stage", "a.idle", "a", "idle"),
 	)
 
+	DescribeTable(
+		"Should start a member of a stage from a line in the stage with no exit",
+		func(ctx SpecContext, source string, path ...string) {
+			scope := findTopLevelScope(analyze(ctx, source), "a")
+			Expect(scope.Activations).To(ContainElement(HaveField("Path", path)))
+			Expect(scope.Transitions).To(BeEmpty())
+		},
+		Entry("of the copy of a stage", `
+			a := monitor
+			stage monitor {
+				stage watch {
+					1.0 -> valve
+				}
+				pressure > 80.0 => a.watch
+			}
+			start => a
+		`, "watch"),
+		Entry("of a stage of the copy of a sequence", `
+			a := outer
+			sequence outer {
+				stage hold {
+					sequence inner {
+						stage low {
+							0.0 -> valve
+						}
+					}
+					pressure > 80.0 => a.hold.inner
+				}
+			}
+			start => a
+		`, "hold", "inner"),
+	)
+
 	DescribeTable("Should start a new copy of a sequence at the stage after inline",
 		func(ctx SpecContext, lines, holder string, start []string) {
 			top := findTopLevelScope(analyze(ctx, declaration+`
