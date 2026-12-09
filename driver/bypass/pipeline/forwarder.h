@@ -19,7 +19,6 @@
 #include <limits>
 #include <memory>
 #include <mutex>
-#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
@@ -124,13 +123,14 @@ struct ForwarderConfig {
 };
 
 /// @brief delivers a task's frames and authority changes to the Core in order, on its
-/// own thread. A task waits on the Core only while the queue is full and the Core
-/// writer is open, as it would on a direct Core writer. It opens and reopens the Core
-/// writer after a transient Core error, also when the stream of an idle writer fails,
-/// and for up to ForwarderConfig::subject_wait while the Core refuses it for its
-/// control subject. Any other Core error stops it, drops and counts what it holds, and
-/// its next write returns that error. All methods are safe to call from one task
-/// thread.
+/// own thread. While the Core writer is open, a task waits on the Core as it would on
+/// a direct Core writer: when the queue is full, and when the Core would take longer
+/// than LATE to send what the queue holds. A task does not wait on a Core that takes
+/// no op for STALL. It opens and reopens the Core writer after a transient Core error,
+/// also when the stream of an idle writer fails, and for up to
+/// ForwarderConfig::subject_wait while the Core refuses it for its control subject. Any
+/// other Core error stops it, drops and counts what it holds, and its next write
+/// returns that error. All methods are safe to call from one task thread.
 class Forwarder {
     using Op = std::variant<x::telem::Frame, ::driver::pipeline::Authorities>;
 
@@ -139,18 +139,23 @@ class Forwarder {
     /// @brief how long the forwarder thread polls for an op before it sleeps. It polls
     /// only while ops come closer together than this.
     static constexpr std::chrono::nanoseconds SPIN = std::chrono::microseconds(50);
-    /// @brief the wait in the queue above which an op counts as late.
+    /// @brief the longest time the Core may take to send what the queue holds before a
+    /// write waits.
     static constexpr std::chrono::nanoseconds LATE = std::chrono::milliseconds(5);
-    /// @brief how long ops must stay late, while the Core takes them, before writes
-    /// wait for the queue as they would on a direct Core writer. With no send done for
-    /// this long, the Core counts as stalled, and writes do not wait.
-    static constexpr std::chrono::nanoseconds OVERLOAD = std::chrono::milliseconds(100);
+    /// @brief how long the Core takes no op before it counts as stalled, so writes
+    /// stop waiting for it.
+    static constexpr std::chrono::nanoseconds STALL = std::chrono::milliseconds(50);
+    /// @brief how long a task shows that it lags after a write waits for the queue to
+    /// drain.
+    static constexpr std::chrono::nanoseconds PACED_LAG = std::chrono::seconds(1);
+    /// @brief the description of a lag from a write that waits for the queue to drain.
+    static constexpr auto PACED_DESCRIPTION =
+        "The Core takes frames more slowly than this task writes them, so the task "
+        "waits for the Core.";
 
     struct Entry {
         Op op;
         size_t bytes;
-        /// @brief the steady clock time at which the op entered the queue.
-        std::chrono::steady_clock::time_point queued_at;
     };
 
     std::shared_ptr<::driver::pipeline::WriterFactory> server;
@@ -194,6 +199,17 @@ class Forwarder {
     /// @brief the bytes that queue and batch hold, which budget also counts. Changed
     /// only under mu, except that the forwarder thread subtracts each op it sends.
     std::atomic<size_t> queue_bytes = 0;
+    /// @brief the ops that queue and batch hold, which change with queue_bytes.
+    std::atomic<size_t> queue_ops = 0;
+    /// @brief the ops at the front of the queue that came while the Core was
+    /// unreachable. Their bytes stay stranded in the budget until they are sent, and
+    /// writes do not wait for them to drain.
+    std::atomic<size_t> backlog_ops = 0;
+    /// @brief the bytes of the backlog ops.
+    std::atomic<size_t> backlog_bytes = 0;
+    /// @brief the ops at the front of the queue that writes do not wait for: the
+    /// backlog, and the ops that queue behind it until it drains.
+    std::atomic<size_t> unpaced_ops = 0;
     /// @brief true once a write waits for space in the budget, until report() reads it.
     std::atomic<bool> waited = false;
     /// @brief true while the forwarder thread waits for an op.
@@ -212,22 +228,27 @@ class Forwarder {
     std::atomic<bool> reachable = false;
     /// @brief true once interrupt() ends the writes that wait for space.
     std::atomic<bool> interrupted = false;
-    /// @brief true while the Core takes ops more slowly than the task writes them, so
-    /// writes wait for the queue to catch up.
-    std::atomic<bool> overloaded = false;
-    /// @brief signals writes that wait on overloaded. Used with mu.
+    /// @brief true while a write waits for the queue to drain below LATE.
+    std::atomic<bool> pacing = false;
+    /// @brief the steady clock time at which a write last waited for the queue to
+    /// drain, in nanoseconds.
+    std::atomic<int64_t> paced_at{std::numeric_limits<int64_t>::min() / 2};
+    /// @brief signals a write that waits for the queue to drain. Used with mu.
     std::condition_variable paced;
     /// @brief the steady clock time of the last op the Core took, in nanoseconds.
     std::atomic<int64_t> progressed{0};
+    /// @brief the steady clock time at which the op in flight started, in nanoseconds,
+    /// or 0 when none is in flight.
+    std::atomic<int64_t> sending_since{0};
+    /// @brief the average time the Core takes to send one op, in nanoseconds.
+    std::atomic<int64_t> op_cost{0};
+    /// @brief how many ops op_cost averages over, about, so one slow op moves it
+    /// little.
+    static constexpr int64_t COST_WEIGHT = 64;
     /// @brief the time between the last two ops that entered the queue, in nanoseconds.
     std::atomic<int64_t> gap{std::numeric_limits<int64_t>::max()};
     /// @brief when the last op entered the queue. Changed only under mu.
     std::chrono::steady_clock::time_point last_queued;
-    /// @brief when the ops that the forwarder thread sends, late since, become an
-    /// overload. Only the forwarder thread touches it.
-    std::optional<std::chrono::steady_clock::time_point> overload_at;
-    /// @brief when the last overload ended. Only the forwarder thread touches it.
-    std::chrono::steady_clock::time_point unpaced_at;
     Drops drops;
     /// @brief drops.total(), which report() reads without mu.
     std::atomic<size_t> dropped_total = 0;
@@ -272,14 +293,18 @@ class Forwarder {
     /// @brief queues entry, whose bytes the budget holds. Requires mu. Returns true
     /// when the forwarder thread waits for an op and must wake for it.
     bool push_locked(Entry entry) {
-        entry.queued_at = std::chrono::steady_clock::now();
-        this->gap.store(
-            (entry.queued_at - this->last_queued).count(),
-            std::memory_order_relaxed
-        );
-        this->last_queued = entry.queued_at;
-        if (!this->reachable) this->budget->strand(entry.bytes);
+        const auto now = std::chrono::steady_clock::now();
+        this->gap.store((now - this->last_queued).count(), std::memory_order_relaxed);
+        this->last_queued = now;
+        if (!this->reachable) {
+            this->budget->strand(entry.bytes);
+            this->backlog_ops.fetch_add(1, std::memory_order_relaxed);
+            this->backlog_bytes.fetch_add(entry.bytes, std::memory_order_relaxed);
+        }
+        if (!this->reachable || this->unpaced_ops.load(std::memory_order_relaxed) > 0)
+            this->unpaced_ops.fetch_add(1, std::memory_order_relaxed);
         this->queue_bytes.fetch_add(entry.bytes, std::memory_order_relaxed);
+        this->queue_ops.fetch_add(1, std::memory_order_relaxed);
         this->queue.push_back(std::move(entry));
         return this->idle;
     }
@@ -331,11 +356,17 @@ class Forwarder {
         if (!this->warn) return;
         const auto bytes = this->budget->used();
         const auto queued = this->queue_bytes.load(std::memory_order_relaxed);
-        if (queued == 0 || bytes * 4 < this->budget->size())
+        // A pace lags only while the queue holds ops, so it clears once the queue
+        // empties.
+        const auto paced = queued > 0 &&
+                           std::chrono::steady_clock::now().time_since_epoch().count() -
+                                   this->paced_at.load(std::memory_order_relaxed) <
+                               PACED_LAG.count();
+        if (!paced && (queued == 0 || bytes * 4 < this->budget->size()))
             this->lagging = false;
         else if (
-            bytes * 2 >= this->budget->size() &&
-            (queued * 4 >= bytes || this->waited.exchange(false))
+            paced || (bytes * 2 >= this->budget->size() &&
+                      (queued * 4 >= bytes || this->waited.exchange(false)))
         )
             this->lagging = true;
         if (this->dropped_total.load(std::memory_order_relaxed) > 0) {
@@ -349,7 +380,10 @@ class Forwarder {
             this->show("", "");
             return;
         }
-        this->show("Falling behind the Core", this->lag_description);
+        this->show(
+            "Falling behind the Core",
+            paced ? PACED_DESCRIPTION : this->lag_description
+        );
     }
 
     /// @brief leaves the final drop count on the task status, which shows it in the
@@ -376,6 +410,7 @@ class Forwarder {
         }
         std::unique_lock lock(this->mu);
         if (this->queue.empty() && !this->closing && !this->lost) {
+            if (this->pacing) this->paced.notify_all();
             this->idle = true;
             this->cv.wait(lock, [this] {
                 return this->closing || this->lost || !this->queue.empty();
@@ -411,21 +446,18 @@ class Forwarder {
         this->batch.clear();
     }
 
-    /// @brief moves the bytes of the queue in or out of the stranded bytes of the
-    /// budget, which wakes a write that waits for space. Requires mu.
+    /// @brief marks the queue as backlog once the Core is lost, which strands its
+    /// bytes in the budget and wakes a write that waits. Requires mu.
     void set_reachable(const bool value) {
         this->reachable = value;
-        if (!value) {
-            this->overloaded = false;
-            this->paced.notify_all();
-        }
+        if (value) return;
         const auto bytes = this->queue_bytes.load();
-        if (value)
-            this->budget->unstrand(bytes);
-        else {
-            this->budget->strand(bytes);
-            this->budget->wake();
-        }
+        this->budget->strand(bytes - this->backlog_bytes.load());
+        this->backlog_bytes = bytes;
+        this->backlog_ops = this->queue_ops.load();
+        this->unpaced_ops = this->queue_ops.load();
+        this->paced.notify_all();
+        this->budget->wake();
     }
 
     /// @brief drops every waiting frame and counts it under cause.
@@ -437,7 +469,10 @@ class Forwarder {
         this->dropped_total = this->drops.total();
         this->queue.clear();
         const auto bytes = this->queue_bytes.exchange(0);
-        if (!this->reachable) this->budget->unstrand(bytes);
+        this->queue_ops = 0;
+        this->backlog_ops = 0;
+        this->unpaced_ops = 0;
+        this->budget->unstrand(this->backlog_bytes.exchange(0));
         this->budget->release(bytes);
     }
 
@@ -517,10 +552,23 @@ class Forwarder {
     x::errors::Error send(::driver::pipeline::Writer &writer, size_t &stale) {
         while (!this->batch.empty() && !this->expired()) {
             const auto &op = this->batch.front().op;
-            this->pace(this->batch.front().queued_at);
-            if (auto err = this->apply(writer, op)) return err;
+            const auto start = std::chrono::steady_clock::now();
+            this->sending_since.store(
+                start.time_since_epoch().count(),
+                std::memory_order_relaxed
+            );
+            const auto err = this->apply(writer, op);
+            this->sending_since.store(0, std::memory_order_relaxed);
+            if (err) return err;
+            const auto end = std::chrono::steady_clock::now();
             this->progressed.store(
-                std::chrono::steady_clock::now().time_since_epoch().count(),
+                end.time_since_epoch().count(),
+                std::memory_order_relaxed
+            );
+            const auto cost = this->op_cost.load(std::memory_order_relaxed);
+            const auto took = (end - start).count();
+            this->op_cost.store(
+                cost == 0 ? took : cost + (took - cost) / COST_WEIGHT,
                 std::memory_order_relaxed
             );
             if (stale > 0 &&
@@ -530,6 +578,18 @@ class Forwarder {
             }
             auto &entry = this->batch.front();
             this->queue_bytes.fetch_sub(entry.bytes, std::memory_order_relaxed);
+            this->queue_ops.fetch_sub(1, std::memory_order_relaxed);
+            if (this->unpaced_ops.load(std::memory_order_relaxed) > 0)
+                this->unpaced_ops.fetch_sub(1, std::memory_order_relaxed);
+            if (this->backlog_ops.load(std::memory_order_relaxed) > 0) {
+                this->backlog_ops.fetch_sub(1, std::memory_order_relaxed);
+                this->backlog_bytes.fetch_sub(entry.bytes, std::memory_order_relaxed);
+                this->budget->unstrand(entry.bytes);
+            }
+            if (this->pacing.load(std::memory_order_relaxed) && !this->late()) {
+                { std::lock_guard lock(this->mu); }
+                this->paced.notify_all();
+            }
             this->budget->release(entry.bytes);
             if (std::holds_alternative<x::telem::Frame>(entry.op))
                 this->sent.push_back(std::move(entry));
@@ -539,52 +599,42 @@ class Forwarder {
         return x::errors::NIL;
     }
 
-    /// @brief marks the queue overloaded once the ops it sends stay late for
-    /// OVERLOAD, and clears the mark, which ends the waits of writes, once one is not
-    /// late. An op that is late within OVERLOAD of the last overload marks it again at
-    /// once, so the wait in the queue stays near LATE while the Core is slower than
-    /// the task.
-    void pace(const std::chrono::steady_clock::time_point queued_at) {
-        const auto now = std::chrono::steady_clock::now();
-        if (now - queued_at < LATE) {
-            this->overload_at.reset();
-            if (this->overloaded.load(std::memory_order_relaxed)) {
-                this->unpaced_at = now;
-                this->unpace();
-            }
-            return;
-        }
-        if (!this->overload_at)
-            this->overload_at = now - this->unpaced_at < OVERLOAD ? now
-                                                                  : now + OVERLOAD;
-        if (now >= *this->overload_at)
-            this->overloaded.store(true, std::memory_order_relaxed);
+    /// @brief returns true when the Core would take longer than LATE to send the ops
+    /// that the queue holds past its unpaced ops. Before the Core sends its first op,
+    /// the time the op in flight has taken stands in for the average.
+    [[nodiscard]] bool late() const {
+        auto cost = this->op_cost.load(std::memory_order_relaxed);
+        if (const auto since = this->sending_since.load(std::memory_order_relaxed);
+            cost == 0 && since != 0)
+            cost = std::chrono::steady_clock::now().time_since_epoch().count() - since;
+        const auto ops = static_cast<int64_t>(
+            this->queue_ops.load(std::memory_order_relaxed) -
+            this->unpaced_ops.load(std::memory_order_relaxed)
+        );
+        return ops * cost > LATE.count();
     }
 
-    /// @brief clears the overload, and ends the waits of writes on it.
-    void unpace() {
-        {
-            std::lock_guard lock(this->mu);
-            this->overloaded = false;
-        }
-        this->paced.notify_all();
-    }
-
-    /// @brief waits while the queue is overloaded, as a write to a direct Core writer
-    /// waits for the Core. It does not wait once the Core stalls, loses the writer, or
-    /// interrupt() runs.
+    /// @brief waits while the queue is late, as a write to a direct Core writer waits
+    /// for the Core. It does not wait once the Core takes no op for STALL, loses the
+    /// writer, or interrupt() runs.
     void wait_for_pace() {
-        if (!this->overloaded.load(std::memory_order_relaxed)) return;
+        if (!this->late()) return;
         std::unique_lock lock(this->mu);
-        while (this->overloaded && this->reachable && !this->interrupted &&
+        this->pacing = true;
+        x::defer::defer done([this] { this->pacing = false; });
+        while (this->late() && this->reachable && !this->interrupted &&
                !this->closing && !this->err) {
             const auto last = std::chrono::steady_clock::time_point(
                 std::chrono::steady_clock::duration(
                     this->progressed.load(std::memory_order_relaxed)
                 )
             );
-            if (std::chrono::steady_clock::now() - last >= OVERLOAD) return;
-            this->paced.wait_for(lock, OVERLOAD);
+            if (std::chrono::steady_clock::now() - last >= STALL) return;
+            this->paced_at.store(
+                std::chrono::steady_clock::now().time_since_epoch().count(),
+                std::memory_order_relaxed
+            );
+            this->paced.wait_until(lock, last + STALL);
         }
     }
 

@@ -961,7 +961,14 @@ class SlowFactory final : public ::driver::pipeline::WriterFactory {
         explicit Writer(SlowFactory &factory): factory(factory) {}
 
         x::errors::Error write(const x::telem::Frame &) override {
+            const auto now = std::chrono::steady_clock::now();
+            if (this->factory.written > 0)
+                this->factory.max_gap = std::max(
+                    this->factory.max_gap.load(),
+                    now - this->factory.last
+                );
             std::this_thread::sleep_for(this->factory.delay);
+            this->factory.last = std::chrono::steady_clock::now();
             this->factory.written++;
             return x::errors::NIL;
         }
@@ -972,6 +979,12 @@ class SlowFactory final : public ::driver::pipeline::WriterFactory {
 public:
     const std::chrono::milliseconds delay;
     std::atomic<size_t> written = 0;
+    /// @brief the longest time the Core sat idle between two writes.
+    std::atomic<std::chrono::steady_clock::duration> max_gap;
+    std::chrono::steady_clock::time_point last;
+
+    /// @brief false while opens fail as if the Core is unreachable.
+    std::atomic<bool> reachable = true;
 
     explicit SlowFactory(const std::chrono::milliseconds delay): delay(delay) {}
 
@@ -980,6 +993,7 @@ public:
         const synnax::framer::WriterConfig &,
         const std::shared_ptr<freighter::Canceler> &
     ) override {
+        if (!this->reachable) return {nullptr, freighter::UNREACHABLE};
         return {std::make_unique<Writer>(*this), x::errors::NIL};
     }
 };
@@ -1062,14 +1076,54 @@ TEST(ForwarderTest, SendsALoneFrameAtOnce) {
 /// task writes them, so the queue holds only a few milliseconds of frames.
 TEST(ForwarderTest, PacesWritesToACoreSlowerThanTheTask) {
     const auto server = std::make_shared<SlowFactory>(std::chrono::milliseconds(1));
-    Forwarder forwarder(server, {.channels = {1}}, {.drain_timeout = SHORT_DRAIN});
+    const auto warnings = std::make_shared<Warnings>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.drain_timeout = SHORT_DRAIN, .warn = record(warnings)}
+    );
     ASSERT_NIL(forwarder.opened());
     size_t frames = 0;
+    size_t most_queued = 0;
     while (server->written < 300) {
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(frames))));
         frames++;
+        // The writes before the Core takes its first frames hold no measure of its
+        // speed, so they do not wait.
+        if (server->written >= 100)
+            most_queued = std::max(most_queued, frames - server->written.load());
     }
-    EXPECT_LT(frames - server->written.load(), 100);
+    EXPECT_LT(most_queued, 20);
+    // A Core that sits idle while writes wait would fall behind a direct Core writer.
+    EXPECT_LT(server->max_gap.load(), std::chrono::milliseconds(30));
+    bool lagged = false;
+    for (size_t i = 0; i < warnings->size(); i++)
+        lagged = lagged || warnings->at(i).first == "Falling behind the Core";
+    EXPECT_TRUE(lagged);
+    // The warning clears once the queue empties.
+    ASSERT_EVENTUALLY_EQ(warnings->at(warnings->size() - 1).first, "");
+    ASSERT_NIL(forwarder.close());
+}
+
+/// @brief it should not make a write wait for the frames that queued during an outage
+/// to reach the Core once it returns.
+TEST(ForwarderTest, DoesNotPaceWritesOnTheBacklogOfAnOutage) {
+    const auto server = std::make_shared<SlowFactory>(std::chrono::milliseconds(1));
+    server->reachable = false;
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.drain_timeout = SHORT_DRAIN,
+         .breaker = {.base_interval = x::telem::MILLISECOND}}
+    );
+    constexpr size_t backlog = 2000;
+    for (size_t i = 0; i < backlog; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    server->reachable = true;
+    ASSERT_EVENTUALLY_TRUE(server->written > 10);
+    for (int i = 0; i < 10; i++)
+        ASSERT_NIL(forwarder.write(frame(0)));
+    EXPECT_LT(server->written.load(), backlog / 2);
     ASSERT_NIL(forwarder.close());
 }
 
