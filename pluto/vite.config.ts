@@ -69,6 +69,15 @@ export default defineConfig({
       ),
     },
     testTimeout: 15_000,
+    // Monaco rejects a pending debounce with its CancellationError when an editor
+    // closes, and leaves the rejection unhandled. VS Code drops that error as expected,
+    // so the specs do too.
+    onUnhandledError: (error) =>
+      !(
+        error.name === "Canceled" &&
+        error.message === "Canceled" &&
+        error.stack?.includes("monaco-vscode-api") === true
+      ),
     coverage: {
       include: ["src/**/*.ts", "src/**/*.tsx"],
       exclude: [
