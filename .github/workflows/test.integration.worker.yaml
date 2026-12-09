@@ -81,6 +81,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REF_RUN_ID: ${{ inputs.ref_run_id }}
+          VERSION_SKEW: true
         run: integration/scripts/DownloadArtifacts.ps1
 
       - name: Download and setup artifacts (Ubuntu)
@@ -88,6 +89,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REF_RUN_ID: ${{ inputs.ref_run_id }}
+          VERSION_SKEW: true
         run: integration/scripts/download_artifacts.sh
 
       - name: Install uv
@@ -192,7 +194,10 @@ jobs:
           $tcArgs = @("$env:TC_ARGS" -split '\s+' | Where-Object { $_ })
           uv run test-conductor --name tc_win `
             --core-binary "$env:USERPROFILE\synnax-binaries\synnax.exe" `
-            --driver-binary "$env:USERPROFILE\synnax-binaries\synnax-driver.exe" @tcArgs
+            --driver-binary "$env:USERPROFILE\synnax-binaries\synnax-driver.exe" `
+            --release-driver-binary `
+            "$env:USERPROFILE\synnax-binaries\synnax-driver-release.exe" `
+            @tcArgs
 
       - name: Test conductor (Ubuntu)
         if: runner.os == 'Linux'
@@ -210,7 +215,9 @@ jobs:
           read -ra args <<< "$TC_ARGS"
           uv run test-conductor --name tc_unix \
             --core-binary "$HOME/synnax-binaries/synnax" \
-            --driver-binary "$HOME/synnax-binaries/synnax-driver" "${args[@]}"
+            --driver-binary "$HOME/synnax-binaries/synnax-driver" \
+            --release-driver-binary "$HOME/synnax-binaries/synnax-driver-release" \
+            "${args[@]}"
 
       # A conductor that fails before its bundle holds server.log leaves no Core log.
       # The upload below takes this copy instead. !success() also covers a job timeout.
