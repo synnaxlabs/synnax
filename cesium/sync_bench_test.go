@@ -228,5 +228,6 @@ func benchmarkConcurrentSync(b *testing.B, writers int, opts ...cesium.Option) {
 	slices.Sort(latencies)
 	b.ReportMetric(float64(latencies[len(latencies)/2].Microseconds()), "p50-µs")
 	b.ReportMetric(float64(latencies[len(latencies)*99/100].Microseconds()), "p99-µs")
+	b.ReportMetric(float64(latencies[len(latencies)-1].Microseconds()), "p100-µs")
 	b.ReportMetric(float64(len(latencies))/elapsed.Seconds(), "commits/s")
 }
