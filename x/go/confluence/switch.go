@@ -31,7 +31,7 @@ type Switch[V Value] struct {
 
 // Flow implements the Flow interface, reading values from the Outlet, resolving their
 // address, and sending them to the correct Inlet. If an address cannot be found, the
-// switch will exit with an address.ErrTargetNotFound error.
+// switch will exit with an address.ErrNotFound error.
 func (sw *Switch[V]) Flow(ctx signal.Context, opts ...Option) {
 	fo := NewOptions(opts)
 	fo.AttachClosables(InletMapToClosables(sw.Out)...)
@@ -64,7 +64,7 @@ type BatchSwitch[I, O Value] struct {
 
 // Flow implements the Flow interface, reading batches from the Outlet, resolving their
 // address, and sending them to the correct Inlet. If an address cannot be found, the
-// BatchSwitch will exit with an address.NotFound error.
+// BatchSwitch will exit with an address.ErrNotFound error.
 func (bsw *BatchSwitch[I, O]) Flow(ctx signal.Context, opts ...Option) {
 	fo := NewOptions(opts)
 	fo.AttachClosables(InletMapToClosables(bsw.Out)...)

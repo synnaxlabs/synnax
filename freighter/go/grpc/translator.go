@@ -61,3 +61,25 @@ type DropTranslator[T freighter.Payload] struct{}
 func (DropTranslator[T]) Forward(context.Context, T) (*emptypb.Empty, error) {
 	return &emptypb.Empty{}, nil
 }
+
+// ForwardFunc is a ForwardTranslator that calls a function that needs no context.
+type ForwardFunc[I, O freighter.Payload] func(in I) (O, error)
+
+var _ ForwardTranslator[struct{}, *emptypb.Empty] = ForwardFunc[struct{}, *emptypb.Empty](
+	nil,
+)
+
+// Forward implements ForwardTranslator.
+func (f ForwardFunc[I, O]) Forward(_ context.Context, in I) (O, error) { return f(in) }
+
+// BackwardFunc is a BackwardTranslator that calls a function that needs no context.
+type BackwardFunc[I, O freighter.Payload] func(out O) (I, error)
+
+var _ BackwardTranslator[struct{}, *emptypb.Empty] = BackwardFunc[struct{}, *emptypb.Empty](
+	nil,
+)
+
+// Backward implements BackwardTranslator.
+func (f BackwardFunc[I, O]) Backward(_ context.Context, out O) (I, error) {
+	return f(out)
+}

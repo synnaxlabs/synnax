@@ -42,6 +42,11 @@ For each flake, find the race or timing fault and fix it. Usual causes in this r
   `Eventually`;
 - fixtures that share state or fixed ports across tests.
 
+Read the test and the code it runs for these faults before you try to reproduce. To
+reproduce, run the test in a loop under load, as in `ginkgo --repeat=50 --race`.
+
 Never fix a flake with a retry, a longer timeout, a sleep, a skip, or a weaker
-assertion. When you cannot prove the cause, do not open a PR; put the test, the runs,
-and the log lines in the report. One PR per flake.
+assertion. When the code shows the fault, fix it even when the loop does not fail. When
+you cannot find the fault, put the test, the runs, and the log lines in the report.
+Batch the flake fixes of one package in one PR ("Batches" above), and name each flake
+and its cause in the body.

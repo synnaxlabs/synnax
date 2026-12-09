@@ -10,18 +10,16 @@
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { LinePlot, Viewport } from "@synnaxlabs/pluto";
 import { location } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { FLAGS } from "@/flags";
+import { Hold } from "@/feature/lineplot/hold";
 import { CSS } from "@/platform/css";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
-
-export const HOLD_TRIGGER: Triggers.Trigger = ["H"];
 
 const BreaksToggle = (): ReactElement => {
   const key = LinePlot.useKey();
@@ -91,7 +89,7 @@ export const Controls = ({
     dispatch(Session.LinePlot.setMeasureMode({ key, mode: "two" }));
   };
 
-  const triggers = Viewport.DEFAULT_TRIGGERS[mode];
+  const gestures = Viewport.DEFAULT_GESTURES[mode];
 
   return (
     <Vis.Controls>
@@ -99,7 +97,7 @@ export const Controls = ({
         <Viewport.SelectMode
           value={mode}
           onChange={handleModeChange}
-          triggers={triggers}
+          gestures={gestures}
           tooltipLocation={location.BOTTOM_LEFT}
         />
         <Button.Button
@@ -108,7 +106,10 @@ export const Controls = ({
           tooltip={
             <Text.Text level="small" color={11}>
               Reset zoom
-              <Triggers.Text trigger={triggers.modes.zoomReset[0]} el="span" />
+              <Shortcut.Text
+                binding={Viewport.bindingOf(gestures.zoomReset[0])}
+                el="span"
+              />
             </Text.Text>
           }
           size="small"
@@ -135,7 +136,7 @@ export const Controls = ({
             <Icon.Range />
           </Button.Toggle>
         )}
-        {FLAGS.breaks && hasBreaks && <BreaksToggle />}
+        {hasBreaks && <BreaksToggle />}
         <Button.Toggle
           value={clickMode != null}
           tooltip={`${clickMode != null ? "Close" : "Open"} measure tool`}
@@ -154,7 +155,7 @@ export const Controls = ({
           tooltip={
             <Text.Text level="small" color={11}>
               {`${hold ? "Resume" : "Pause"} live plotting`}
-              <Triggers.Text trigger={HOLD_TRIGGER} level="small"></Triggers.Text>
+              <Shortcut.Text command={Hold.COMMAND} level="small" />
             </Text.Text>
           }
         >
@@ -166,7 +167,15 @@ export const Controls = ({
           <Button.Toggle
             size="small"
             value={measureMode === "one"}
-            tooltip="Select first point"
+            tooltip={
+              <Shortcut.Text
+                command={LinePlot.Measure.FIRST_POINT_COMMAND}
+                level="small"
+                color={11}
+              >
+                Select first point
+              </Shortcut.Text>
+            }
             tooltipLocation={location.BOTTOM_LEFT}
             onChange={handleSelectFirstPoint}
           >
@@ -176,7 +185,15 @@ export const Controls = ({
             size="small"
             tooltipLocation={location.BOTTOM_LEFT}
             value={measureMode === "two"}
-            tooltip="Select second point"
+            tooltip={
+              <Shortcut.Text
+                command={LinePlot.Measure.SECOND_POINT_COMMAND}
+                level="small"
+                color={11}
+              >
+                Select second point
+              </Shortcut.Text>
+            }
             onChange={handleSelectSecondPoint}
           >
             2

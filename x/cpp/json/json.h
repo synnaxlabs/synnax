@@ -380,8 +380,8 @@ public:
 
     /// @brief attempts to pull the value at the provided path. If that path is not
     /// found, returns the default. Works for scalars, vectors, and maps.
-    /// Note that this function will still accumulate an error if the path is found
-    /// but the value is not of the expected type.
+    /// It still accumulates an error if the path is found but the value is not of the
+    /// expected type.
     /// @param path The JSON path to the value.
     /// @param default_value The default value to return if the path is not found or
     /// null.
@@ -563,7 +563,8 @@ public:
         });
     }
 
-    /// @returns true if the parser has accumulated no errors, false otherwise.
+    /// @returns true if the parser has accumulated no errors. A noop parser is never
+    /// ok.
     [[nodiscard]] bool ok() const {
         if (this->noop) return false;
         return this->errors == nullptr || this->errors->empty();

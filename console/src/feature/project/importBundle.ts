@@ -23,6 +23,6 @@ export const importBundle: Import.BundleImporter = async (
   { client, store },
 ) => {
   if (client == null) throw new DisconnectedError();
-  const imported = await client.projects.import(bundle, { fileName: name });
+  const imported = await client.projects.import(bundle, { filename: name });
   store.dispatch(Session.Project.select(imported.key));
 };

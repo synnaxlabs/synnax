@@ -28,7 +28,7 @@ func NewStream[V Value](buffer ...int) *Stream[V] {
 // Stream represents a stream of values. Each stream has an addressable Outlet and an
 // addressable Inlet. These addresses are best represented as unique locations where
 // values are received from (Inlet) and sent to (Outlet). It is also generally OK to
-// share a Stream across multiple Frame, as long as those segments perform are
+// share a Stream across multiple Segments, as long as those segments are
 // replicates of one another.
 type Stream[V Value] struct {
 	values     chan V

@@ -13,7 +13,9 @@
 #include <vector>
 
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/secret/proto.gen.h"
 #include "client/cpp/secret/secret.h"
+#include "client/cpp/task/proto.gen.h"
 #include "x/cpp/errors/errors.h"
 
 namespace synnax::secret {

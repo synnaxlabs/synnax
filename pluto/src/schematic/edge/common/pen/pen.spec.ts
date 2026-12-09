@@ -153,6 +153,16 @@ describe("Pen", () => {
       ]);
     });
 
+    it("should never stretch a part that runs almost along the slid one", () => {
+      // The last part leans 0.3 over 16, so it never meets the slid part nearby.
+      const points = [at(84, 255), at(98, 255), at(98, 154), at(98.3, 138)];
+      const slid = Pen.slide(points, 1, 5, 14);
+      for (const p of slid) {
+        expect(p.y).toBeGreaterThanOrEqual(138);
+        expect(p.y).toBeLessThanOrEqual(255);
+      }
+    });
+
     it("should keep an end on its handle through a new part", () => {
       expect(Pen.slide([at(0, 0), at(100, 0)], 0, 30, 14)).toEqual([
         at(0, 0),

@@ -1182,18 +1182,22 @@ var _ = Describe("Series", func() {
 			Expect(h1).ToNot(Equal(h2))
 		})
 
-		It("Should return 0 when slicing the empty series", func(ctx SpecContext) {
-			h := callU32(ctx, "create_empty_str", testutil.U32(0))
-			Expect(
-				callU32(
+		It(
+			"Should return an empty series when slicing the empty series",
+			func(ctx SpecContext) {
+				h := callU32(ctx, "create_empty_str", testutil.U32(0))
+				rh := callU32(
 					ctx,
 					"slice",
 					testutil.U32(h),
 					testutil.U32(0),
 					testutil.U32(1),
-				),
-			).To(BeZero())
-		})
+				)
+				ser := MustBeOk(ss.Get(rh))
+				Expect(ser.Len()).To(BeZero())
+				Expect(ser.DataType).To(Equal(telem.StringT))
+			},
+		)
 	})
 
 	Describe("len", func() {
@@ -1384,17 +1388,18 @@ var _ = Describe("Series", func() {
 			).To(Equal(uint32(0)))
 		})
 
-		It("Should return 0 for empty range", func(ctx SpecContext) {
+		It("Should return an empty series for an empty range", func(ctx SpecContext) {
 			h := callU32(ctx, "create_empty_i32", testutil.U32(4))
-			Expect(
-				callU32(
-					ctx,
-					"slice",
-					testutil.U32(h),
-					testutil.U32(2),
-					testutil.U32(2),
-				),
-			).To(Equal(uint32(0)))
+			rh := callU32(
+				ctx,
+				"slice",
+				testutil.U32(h),
+				testutil.U32(2),
+				testutil.U32(2),
+			)
+			ser := MustBeOk(ss.Get(rh))
+			Expect(ser.Len()).To(BeZero())
+			Expect(ser.DataType).To(Equal(telem.Int32T))
 		})
 
 		DescribeTable("Should count a negative bound from the end and stop at the ends",
@@ -1416,10 +1421,6 @@ var _ = Describe("Series", func() {
 					testutil.U32(uint32(int32(start))),
 					testutil.U32(uint32(int32(end))),
 				)
-				if len(expected) == 0 {
-					Expect(rh).To(BeZero())
-					return
-				}
 				ser := MustBeOk(ss.Get(rh))
 				Expect(ser.Len()).To(Equal(int64(len(expected))))
 				for i, v := range expected {

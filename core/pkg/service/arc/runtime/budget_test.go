@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/compiler/wasm"
+	symboltestutil "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
@@ -38,14 +39,22 @@ func count() i64 {
 }
 
 func recurse() i64 {
-	return recurse()
+	n := 0
+	if n == 0 {
+		return recurse()
+	}
+	return n
 }
 `
 
 // instantiate compiles source and instantiates it in a new wazero runtime that closes
 // with the calling spec or benchmark.
 func instantiate(ctx context.Context, source string) (api.Module, func()) {
-	program, err := arc.CompileText(ctx, arc.Text{Raw: source}, arc.NewRoot(nil))
+	program, err := arc.CompileText(
+		ctx,
+		arc.Text{Raw: source},
+		symboltestutil.NewRoot(nil),
+	)
 	if err != nil {
 		panic(err)
 	}

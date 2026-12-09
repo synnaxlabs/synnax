@@ -54,7 +54,7 @@ func (p MovePayload) Handle(s Secret) (Secret, error) {
 }
 
 // document is the part of a secret that path actions edit. The value changes through a
-// value replace, and the file name only through a create.
+// value replace, and the filename only through a create.
 type document struct {
 	Name string `json:"name"`
 }

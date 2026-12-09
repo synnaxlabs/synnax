@@ -54,6 +54,8 @@ const isMonacoCancellation = (exceptions: unknown): boolean =>
 export interface Params {
   /** Identifies the install across launches and across a webview data wipe. */
   installID: string;
+  /** The version of the Console. */
+  version: string;
 }
 
 /**
@@ -86,24 +88,63 @@ const importPostHog = async () => {
 
 type PostHog = Awaited<ReturnType<typeof importPostHog>>;
 
-/** Tags every later event with the environment and the install. A reset clears both. */
-const attach = (posthog: PostHog, installID: string): void => {
+/**
+ * Tags every later event with the environment, the install, and the version. A reset
+ * clears all three.
+ */
+const attach = (posthog: PostHog, { installID, version }: Params): void => {
   // Local and test builds otherwise report as ordinary installs, so every count needs
   // this to leave them out.
   posthog.register({
     environment: RELEASE ? "production" : "development",
     install_id: installID,
+    version,
   });
 };
 
 /** Captures again after a stop. PostHog stores the opt-out, so it outlives a launch. */
-const resume = (posthog: PostHog, installID: string): void => {
+const resume = (posthog: PostHog, params: Params): void => {
   if (posthog.has_opted_out_capturing())
     posthog.opt_in_capturing({ captureEventName: false });
-  attach(posthog, installID);
+  attach(posthog, params);
 };
 
-const init = (posthog: PostHog, installID: string, sessionID: string): void => {
+/**
+ * Returns the properties that report an exception. A Go stack goes in PostHog's form,
+ * outermost call first, as PostHog's Go SDK sends it.
+ */
+const exceptionProperties = ({
+  error,
+  heading,
+  fingerprint,
+  goStack,
+}: Analytics.Exception): Record<string, unknown> => {
+  const properties: Record<string, unknown> = {};
+  if (heading != null) properties.heading = heading;
+  if (fingerprint != null) properties.$exception_fingerprint = fingerprint;
+  if (goStack != null)
+    properties.$exception_list = [
+      {
+        type: error.name,
+        value: error.message,
+        mechanism: { handled: false, synthetic: false },
+        stacktrace: {
+          type: "raw",
+          frames: goStack.toReversed().map((frame) => ({
+            function: frame.function,
+            filename: frame.file,
+            lineno: frame.line,
+            in_app: frame.inApp,
+            synthetic: false,
+            platform: "go",
+          })),
+        },
+      },
+    ];
+  return properties;
+};
+
+const init = (posthog: PostHog, params: Params, sessionID: string): void => {
   posthog.init(KEY, {
     api_host: API_HOST,
     ui_host: "https://us.posthog.com",
@@ -118,7 +159,7 @@ const init = (posthog: PostHog, installID: string, sessionID: string): void => {
     persistence: "localStorage",
     // The install starts anonymous. Signing in identifies the account, which merges the
     // events before it into the account's person.
-    bootstrap: { distinctID: installID, sessionID },
+    bootstrap: { distinctID: params.installID, sessionID },
     // Element text is channel, device, and schematic names, so autocapture keeps the
     // shape of an interaction and drops every string in it.
     autocapture: true,
@@ -143,12 +184,11 @@ const init = (posthog: PostHog, installID: string, sessionID: string): void => {
         ? null
         : event,
   });
-  resume(posthog, installID);
+  resume(posthog, params);
 };
 
-interface Loaded {
+interface Loaded extends Params {
   posthog: PostHog;
-  installID: string;
 }
 
 /**
@@ -181,11 +221,11 @@ export const create = (params: Promise<Params>, session: SharedSession): Transpo
   const load = async (): Promise<void> => {
     loading = true;
     try {
-      const [{ installID }, posthog] = await Promise.all([params, importPostHog()]);
+      const [resolved, posthog] = await Promise.all([params, importPostHog()]);
       const sessionID = await session.join();
       // PostHog sends from init on, and the user can refuse while the bundles load.
       if (started) {
-        init(posthog, installID, sessionID);
+        init(posthog, resolved, sessionID);
         posthog.onSessionId(session.share);
         // Setting the session calls no onSessionId listener, so a move made in another
         // window is not shared back.
@@ -193,7 +233,7 @@ export const create = (params: Promise<Params>, session: SharedSession): Transpo
           if (id !== posthog.get_session_id())
             posthog.sessionManager?.setBootstrapSessionId(id);
         });
-        const next = { posthog, installID };
+        const next = { ...resolved, posthog };
         loaded = next;
         waiting.forEach((run) => run(next));
       }
@@ -219,7 +259,7 @@ export const create = (params: Promise<Params>, session: SharedSession): Transpo
         return;
       }
       loaded.posthog.set_config({ advanced_disable_flags: false });
-      resume(loaded.posthog, loaded.installID);
+      resume(loaded.posthog, loaded);
     },
     stop: () => {
       if (!started) return;
@@ -235,11 +275,15 @@ export const create = (params: Promise<Params>, session: SharedSession): Transpo
     },
     capture: (event, properties) =>
       run(({ posthog }) => posthog.capture(event, properties)),
+    exception: (exception) =>
+      run(({ posthog }) =>
+        posthog.captureException(exception.error, exceptionProperties(exception)),
+      ),
     identify: ({ id, email }) => run(({ posthog }) => posthog.identify(id, { email })),
     reset: () =>
       run((loaded) => {
         forget(loaded, session);
-        attach(loaded.posthog, loaded.installID);
+        attach(loaded.posthog, loaded);
       }),
   };
 };

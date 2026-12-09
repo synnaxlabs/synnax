@@ -13,21 +13,27 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include "absl/log/log.h"
 #include "absl/log/vlog_is_on.h"
 
 #include "x/cpp/telem/telem.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/ethercat/errors/errors.h"
 #include "driver/ethercat/master/master.h"
 #include "driver/ethercat/scan_task.h"
+#include "driver/ethercat/slaves.h"
 
 namespace driver::ethercat {
 namespace {
+using SlaveStatus = synnax::ethercat::slave::Status;
+
 /// An interface that had no slaves is probed again this many scans later.
 constexpr size_t EMPTY_INTERFACE_PROBE_INTERVAL = 6;
 /// An interface with a slave whose PDO discovery failed is discovered again this many
@@ -43,8 +49,7 @@ std::string get_pdo_error_guidance(const std::string &error) {
 
 /// @brief sets the variant, message, description, and connection of status from the
 /// condition of an enabled slave on a running bus.
-void set_live_status(const slave::Health &health, synnax::device::Status &status) {
-    status.details.connected = !health.lost;
+void set_live_status(const slave::Health &health, SlaveStatus &status) {
     if (health.operational()) {
         status.variant = synnax::status::VARIANT_SUCCESS;
         status.message = "Operational";
@@ -97,34 +102,9 @@ void set_live_status(const slave::Health &health, synnax::device::Status &status
     status.description = in_state + " The Driver is returning it to OP.";
 }
 
-/// @brief sets status to the error of saved slave properties that do not parse.
-void set_invalid_properties_status(
-    const x::errors::Error &err,
-    synnax::device::Status &status
-) {
-    status.variant = synnax::status::VARIANT_ERROR;
-    status.message = "Invalid device properties";
-    status.description = common::config_err_description(err);
-    status.details.connected = false;
-}
-
 /// @brief describes a PDO discovery error and what the user can do about it.
 std::string pdo_error_description(const std::string &error) {
     return errors::sentence(error) + " " + get_pdo_error_guidance(error);
-}
-
-/// @brief the device property that holds the time of the last switch to Synnax only.
-const std::string SWITCHED_AT = "switched_at";
-/// @brief the device property that holds the name of the network that the user knows,
-/// such as "Ethernet 2".
-const std::string NETWORK_NAME = "network_name";
-
-/// @brief returns the time of the last switch to Synnax only in props, or 0 when they
-/// hold none. The Core gives the time back as a double.
-x::telem::TimeStamp switched_at(const nlohmann::json &props) {
-    const auto at = props.find(SWITCHED_AT);
-    if (at == props.end() || !at->is_number()) return x::telem::TimeStamp(0);
-    return x::telem::TimeStamp(at->get<int64_t>());
 }
 
 /// @brief returns time to the minute in UTC, such as "2026-11-13 21:40 UTC".
@@ -133,19 +113,14 @@ std::string utc_minute(const x::telem::TimeStamp time) {
     return iso.substr(0, 10) + " " + iso.substr(11, 5) + " UTC";
 }
 
-/// @brief the value of the mode in the settings of props, or null when they hold none.
-nlohmann::json mode_value(const nlohmann::json &props) {
-    const auto settings = props.find("settings");
-    if (settings == props.end() || !settings->contains("mode")) return nullptr;
-    return settings->at("mode").value("value", nlohmann::json());
-}
-
-/// @brief whether props hold an input or an output PDO.
-bool holds_pdos(const nlohmann::json &props) {
-    const auto pdos = props.find("pdos");
-    return pdos != props.end() &&
-           (!pdos->value("inputs", nlohmann::json::array()).empty() ||
-            !pdos->value("outputs", nlohmann::json::array()).empty());
+/// @brief whether the stored settings and the found settings hold one mode, or either
+/// holds none.
+bool same_mode(
+    const std::optional<synnax::ethercat::slave::Settings> &found,
+    const std::optional<synnax::ethercat::slave::Settings> &stored
+) {
+    if (!found || !stored || !found->mode || !stored->mode) return true;
+    return found->mode->value == stored->mode->value;
 }
 
 /// @brief whether the catalog of the slave marks an entry that only other software
@@ -167,7 +142,7 @@ bool set_setup_status(
     const slave::Properties &props,
     const std::optional<x::telem::TimeStamp> &restarted_at,
     const x::telem::TimeStamp switch_time,
-    synnax::device::Status &status
+    SlaveStatus &status
 ) {
     const auto none = x::json::json::object();
     const auto &mode = props.settings && props.settings->contains("mode")
@@ -229,7 +204,7 @@ bool set_setup_status(
 }
 
 /// @brief adds a failed settings read to the description of status as a warning.
-void add_settings_error(const std::string &error, synnax::device::Status &status) {
+void add_settings_error(const std::string &error, SlaveStatus &status) {
     if (error.empty()) return;
     if (!status.description.empty()) status.description += ' ';
     status.description += "Failed to read the settings: " + error +
@@ -238,10 +213,11 @@ void add_settings_error(const std::string &error, synnax::device::Status &status
 }
 
 /// @brief warns on status when the card holds a mode whose sync mode its SII does not
-/// list, and the user chose no sync mode.
+/// list, and the user chose no sync mode. lists_modes tells whether the SII lists any.
 void add_unlisted_op_mode(
     const slave::Properties &saved,
-    synnax::device::Status &status
+    const bool lists_modes,
+    SlaveStatus &status
 ) {
     if (saved.config.op_mode || !saved.settings) return;
     const auto mode = saved.settings->find("mode");
@@ -254,7 +230,7 @@ void add_unlisted_op_mode(
         "{:#06x}, ",
         aa
     );
-    status.description += saved.op_modes.empty()
+    status.description += !lists_modes
                             ? "but the module lists no sync modes. The Driver uses SM "
                               "sync, and the module can refuse to start."
                             : "but the module does not list it. The Driver uses "
@@ -263,43 +239,118 @@ void add_unlisted_op_mode(
     status.variant = synnax::status::VARIANT_WARNING;
 }
 
-/// @brief whether the Core holds a device that a scan found on the network.
-bool holds_devices_on(const common::ScannerContext &ctx, const std::string &network) {
-    if (ctx.devices == nullptr) return false;
-    return std::ranges::any_of(*ctx.devices, [&network](const auto &entry) {
-        const auto &props = entry.second.properties;
-        const auto it = props.find("network");
-        return it != props.end() && it->second == network;
-    });
-}
-
-/// @brief whether the Core holds a device on network that the user configured, not
-/// only one that a scan found.
-bool holds_configured_devices_on(
-    const common::ScannerContext &ctx,
-    const std::string &network
-) {
-    if (ctx.devices == nullptr) return false;
-    return std::ranges::any_of(*ctx.devices, [&network](const auto &entry) {
-        const auto &dev = entry.second;
-        const auto it = dev.properties.find("network");
-        return dev.configured && it != dev.properties.end() && it->second == network;
-    });
-}
-
 /// @brief whether the master read the identity of the slave. A slave whose EEPROM read
 /// failed, as while it restarts, has none.
 bool has_identity(const slave::DiscoveryResult &slave) {
     return slave.properties.vendor_id != 0 || slave.properties.product_code != 0;
 }
 
-/// @brief parses slave properties, returning x::errors::VALIDATION with each invalid
-/// field when they do not parse.
-std::pair<slave::Properties, x::errors::Error>
-parse_properties(const x::json::json &json) {
-    auto parser = x::json::Parser(json);
-    auto props = slave::Properties::parse(parser);
-    return {props, parser.error()};
+/// @brief returns the slave that a scan found on the master with key master, with the
+/// fields of a new slave, and the error of its settings read, or an empty string.
+std::pair<SlaveResource, std::string> to_slave(
+    const slave::DiscoveryResult &found,
+    const synnax::rack::Key rack,
+    const synnax::ethercat::master::Key &master
+) {
+    const auto &p = found.properties;
+    auto [s, err] = from_properties(p);
+    s.rack = rack;
+    s.master = master;
+    if (s.name.empty()) s.name = "EtherCAT module " + std::to_string(p.position);
+    auto settings_error = found.status.settings_error;
+    if (err && settings_error.empty())
+        settings_error = common::config_err_description(err);
+    return {std::move(s), settings_error};
+}
+
+/// @brief returns the stored slave that s matches: the one with its key, or with no
+/// key, the one of its model with its serial number.
+const SlaveResource *
+find_stored(const SlaveResource &s, const std::vector<SlaveResource> &stored) {
+    const auto it = std::ranges::find_if(stored, [&](const SlaveResource &st) {
+        if (!s.key.is_nil()) return st.key == s.key;
+        return s.serial != 0 && st.serial == s.serial && st.vendor_id == s.vendor_id &&
+               st.product_code == s.product_code;
+    });
+    return it == stored.end() ? nullptr : &*it;
+}
+
+/// @brief returns the status of a slave with the fields of merged that a scan found
+/// as found. health holds the live condition of each enabled slave on a running bus,
+/// pdos_kept tells whether the slave keeps the PDOs of an earlier scan, and
+/// settings_error is the error of the settings read, or empty.
+SlaveStatus slave_status(
+    const SlaveResource &merged,
+    const slave::DiscoveryResult &found,
+    const std::vector<slave::Health> &health,
+    const bool pdos_kept,
+    const std::string &settings_error
+) {
+    const auto &p = found.properties;
+    const auto &sts = found.status;
+    auto saved = properties(merged, p.network, p.position);
+    saved.config = config(merged);
+    SlaveStatus status;
+    const auto live = std::ranges::find(health, p.position, &slave::Health::position);
+    const auto switch_time = merged.switched_at.value_or(x::telem::TimeStamp(0));
+    if (merged.disabled) {
+        status.message = "Device disabled";
+        status.variant = synnax::status::VARIANT_DISABLED;
+    } else if (live != health.end())
+        set_live_status(*live, status);
+    else if (sts.starting) {
+        status.message = "Starting up";
+        status.description = "The module was not ready when the Driver scanned the "
+                             "network. The Driver reads it again on a later scan. If "
+                             "the module stays in this status, restart its power.";
+        status.variant = synnax::status::VARIANT_WARNING;
+    } else if (set_setup_status(saved, found.restarted_at, switch_time, status)) {
+        add_settings_error(settings_error, status);
+        add_unlisted_op_mode(saved, !merged.op_modes.empty(), status);
+    } else if (
+        !sts.pdo_discovery_error.empty() && saved.input_pdos.empty() &&
+        saved.output_pdos.empty()
+    ) {
+        status.message = "Failed to discover PDOs";
+        status.description = pdo_error_description(sts.pdo_discovery_error);
+        status.variant = synnax::status::VARIANT_WARNING;
+    } else {
+        const auto objects = [](const std::vector<pdo::Properties> &pdos) {
+            return std::to_string(std::ranges::count_if(pdos, [](const auto &e) {
+                return !e.is_padding();
+            }));
+        };
+        status.message = "Discovered (" + objects(saved.input_pdos) + " inputs, " +
+                         objects(saved.output_pdos) + " outputs)";
+        status.variant = synnax::status::VARIANT_SUCCESS;
+        if (!sts.pdo_discovery_error.empty()) {
+            // A fallback, such as the SII after a failed CoE read, gives PDOs and an
+            // error.
+            status.description = pdo_error_description(sts.pdo_discovery_error);
+            if (pdos_kept)
+                status
+                    .description += " The device keeps the PDOs of an earlier scan in "
+                                    "place of the PDOs of this scan.";
+            status.variant = synnax::status::VARIANT_WARNING;
+        }
+        add_settings_error(settings_error, status);
+        add_unlisted_op_mode(saved, !merged.op_modes.empty(), status);
+    }
+    return status;
+}
+/// @brief calls set with each resource that a set signal in series carries.
+template<typename D, typename F>
+void each_set(const x::telem::Series &series, const F &set) {
+    for (const auto &sample: series.strings()) {
+        x::json::Parser parser(sample);
+        const auto res = D::parse(parser);
+        if (!parser.ok()) {
+            LOG(WARNING) << SCAN_LOG_PREFIX
+                         << "failed to parse a set signal: " << parser.error();
+            continue;
+        }
+        set(res);
+    }
 }
 }
 
@@ -314,31 +365,36 @@ Scanner::Scanner(
     task(std::move(task)),
     cfg(cfg),
     pool(std::move(pool)),
-    disable_filter(std::move(disable_filter)) {}
+    disable_filter(std::move(disable_filter)),
+    masters(
+        std::make_unique<MasterStore>(this->ctx->client),
+        this->task.rack,
+        SCAN_LOG_PREFIX
+    ),
+    slaves(
+        std::make_unique<SlaveStore>(this->ctx->client),
+        this->task.rack,
+        SCAN_LOG_PREFIX
+    ),
+    master_store(this->ctx->client),
+    slave_store(this->ctx->client) {}
 
 common::ScannerConfig Scanner::config() const {
     return common::ScannerConfig{
-        .make = INTEGRATION_NAME,
         .log_prefix = SCAN_LOG_PREFIX,
+        .signals = {
+            synnax::ethercat::master::SET_CHANNEL,
+            synnax::ethercat::master::DELETE_CHANNEL,
+            synnax::ethercat::slave::SET_CHANNEL,
+            synnax::ethercat::slave::DELETE_CHANNEL,
+        },
     };
 }
 
 std::pair<std::vector<synnax::device::Device>, x::errors::Error>
 Scanner::scan(const common::ScannerContext &scan_ctx) {
-    std::vector<synnax::device::Device> devices;
-
     std::set<std::string> failures;
     std::vector<std::pair<std::string, std::string>> blocked;
-    std::set<std::string> kept;
-    std::map<std::string, slave::Properties> stored;
-    if (scan_ctx.devices != nullptr)
-        for (const auto &[key, dev]: *scan_ctx.devices) {
-            if (dev.model != SLAVE_DEVICE_MODEL) continue;
-            // A device with invalid properties keeps the fields that parse.
-            stored.emplace(key, parse_properties(dev.properties).first);
-        }
-    const auto masters = this->pool->enumerate();
-    VLOG(1) << SCAN_LOG_PREFIX << "scanning " << masters.size() << " masters";
     // A scan that ends early finds no filter to report.
     const auto fail = [this](const x::errors::Error &err)
         -> std::pair<std::vector<synnax::device::Device>, x::errors::Error> {
@@ -346,6 +402,33 @@ Scanner::scan(const common::ScannerContext &scan_ctx) {
         this->filtered.clear();
         return {{}, err};
     };
+    const auto rack = this->task.rack;
+    const auto &client = this->ctx->client->ethercat;
+    const auto [stored_masters, masters_err] = client.masters.retrieve(
+        synnax::ethercat::master::Where{.rack = rack}
+    );
+    if (masters_err) return fail(masters_err);
+    const auto since = this->slaves.signals();
+    const auto [stored_slaves, slaves_err] = client.slaves.retrieve(
+        synnax::ethercat::slave::Where{.rack = rack}
+    );
+    if (slaves_err) return fail(slaves_err);
+    // Whether the Core holds a slave on the interface, or with configured, a slave that
+    // the user configured.
+    const auto holds_slaves_on = [&](const std::string &interface,
+                                     const bool configured) {
+        const auto m = std::ranges::find(
+            stored_masters,
+            interface,
+            &MasterResource::interface
+        );
+        if (m == stored_masters.end()) return false;
+        return std::ranges::any_of(stored_slaves, [&](const SlaveResource &s) {
+            return s.master == m->key && (!configured || !s.identifier.empty());
+        });
+    };
+    const auto masters = this->pool->enumerate();
+    VLOG(1) << SCAN_LOG_PREFIX << "scanning " << masters.size() << " masters";
     std::vector<std::string> turned_off;
     {
         std::lock_guard lock(this->mu);
@@ -357,6 +440,7 @@ Scanner::scan(const common::ScannerContext &scan_ctx) {
             .due = scan_ctx.count + EMPTY_INTERFACE_PROBE_INTERVAL
         };
 
+    std::vector<Bus> buses;
     for (const auto &master_info: masters) {
         const auto &key = master_info.key;
         if (const auto it = this->next_probes.find(key);
@@ -375,8 +459,7 @@ Scanner::scan(const common::ScannerContext &scan_ctx) {
         if (err.matches(errors::PERMISSION_DENIED)) return fail(err);
         // The modules of a configured network can come back at any scan, as after a
         // power restart.
-        if (err.matches(errors::NO_SLAVES_FOUND) &&
-            holds_configured_devices_on(scan_ctx, key)) {
+        if (err.matches(errors::NO_SLAVES_FOUND) && holds_slaves_on(key, true)) {
             this->next_probes.erase(key);
             if (err.matches(errors::REPLIES_BLOCKED)) {
                 blocked.emplace_back(key, err.data());
@@ -409,65 +492,65 @@ Scanner::scan(const common::ScannerContext &scan_ctx) {
         }
         const auto [engine, acquire_err] = this->pool->acquire(key);
         if (acquire_err) return fail(acquire_err);
-        const auto health = this->pool->health(key);
-        const auto keys = slave_keys(slaves, key, stored, kept);
-        bool rediscovery_needed = false;
-        std::map<uint16_t, std::string> unidentified;
-        for (size_t i = 0; i < slaves.size(); ++i) {
-            const auto &slave = slaves[i];
-            if (!has_identity(slave)) {
-                LOG(WARNING) << SCAN_LOG_PREFIX << "slave " << slave.properties.position
-                             << " on " << key << " has no identity, rediscovering";
-                rediscovery_needed = true;
-                unidentified.emplace(
-                    slave.properties.position,
-                    "Module " + std::to_string(slave.properties.position) + " on " +
-                        engine->name() + " gives no identity. Restart its power."
-                );
-                continue;
-            }
-            if (slave.status.starting || slave.serial_unread()) {
-                if (slave.status.starting)
-                    LOG(INFO) << SCAN_LOG_PREFIX << "slave "
-                              << slave.properties.position << " on " << key
-                              << " is below PRE-OP, rediscovering";
-                else
-                    LOG(WARNING)
-                        << SCAN_LOG_PREFIX << "slave " << slave.properties.position
-                        << " on " << key << " gave no serial number ("
-                        << slave.status.serial_error << "), rediscovering";
-                rediscovery_needed = true;
-                if (keys[i].empty()) {
-                    if (!slave.status.starting)
-                        unidentified.emplace(
-                            slave.properties.position,
-                            "Module " + std::to_string(slave.properties.position) +
-                                " on " + engine->name() + " gave no serial number (" +
-                                slave.status.serial_error + "). Restart its power."
-                        );
-                    continue;
-                }
-            }
-            auto [dev, enabled] = this->create_slave_device(
-                slave,
-                keys[i],
-                health,
-                key,
-                engine->name(),
-                scan_ctx
-            );
-            rediscovery_needed |= enabled &&
-                                  (!slave.status.pdo_discovery_error.empty() ||
-                                   !slave.status.settings_error.empty());
-            devices.push_back(std::move(dev));
+        buses.push_back({
+            .interface = key,
+            .name = engine->name(),
+            .slaves = std::move(slaves),
+            .health = this->pool->health(key),
+            .rediscover = rediscover,
+            .scheduled = scheduled,
+        });
+    }
+
+    std::vector<MasterResource> found_masters;
+    found_masters.reserve(buses.size());
+    for (const auto &bus: buses)
+        found_masters.push_back({
+            .rack = rack,
+            .name = bus.name.empty() ? bus.interface : bus.name,
+            .interface = bus.interface,
+            .network_name = bus.name,
+        });
+    if (const auto err = this->masters.sync(found_masters)) return fail(err);
+
+    std::vector<std::optional<MasterResource>> bus_masters;
+    std::vector<std::vector<SlaveResource>> found(buses.size());
+    std::vector<std::vector<std::string>> settings_errors(buses.size());
+    std::vector<SlaveResource> rack_found;
+    for (std::size_t i = 0; i < buses.size(); i++) {
+        auto &m = bus_masters.emplace_back(
+            this->masters.get(this->master_store.match_key(found_masters[i]))
+        );
+        if (!m.has_value()) continue;
+        for (const auto &slave: buses[i].slaves) {
+            auto [s, settings_error] = to_slave(slave, rack, m->key);
+            rack_found.push_back(s);
+            found[i].push_back(std::move(s));
+            settings_errors[i].push_back(std::move(settings_error));
         }
-        if (unidentified.empty())
+    }
+    std::vector<SlaveResource> all;
+    std::vector<std::optional<Found>> orders(buses.size());
+    for (std::size_t i = 0; i < buses.size(); i++) {
+        const auto &bus = buses[i];
+        const auto &m = bus_masters[i];
+        if (!m.has_value()) continue;
+        auto res = this->found_slaves(
+            bus,
+            std::move(found[i]),
+            settings_errors[i],
+            *m,
+            stored_slaves,
+            rack_found
+        );
+        const auto &key = bus.interface;
+        if (res.unidentified.empty())
             this->unidentified.erase(key);
-        else if (rediscover) {
+        else if (bus.rediscover) {
             auto &[seen, reported] = this->unidentified[key];
             reported.clear();
             std::set<uint16_t> positions;
-            for (const auto &[position, failure]: unidentified) {
+            for (const auto &[position, failure]: res.unidentified) {
                 if (seen.contains(position)) reported.emplace(position, failure);
                 positions.insert(position);
             }
@@ -477,14 +560,55 @@ Scanner::scan(const common::ScannerContext &scan_ctx) {
             it != this->unidentified.end())
             for (const auto &[position, failure]: it->second.reported)
                 failures.insert(failure);
-        if (!rediscovery_needed)
+        if (!res.rediscovery_needed)
             this->next_rediscoveries.erase(key);
-        else if (!scheduled || rediscover)
+        else if (!bus.scheduled || bus.rediscover)
             this->next_rediscoveries[key] = scan_ctx.count + PDO_REDISCOVERY_INTERVAL;
+        orders[i] = res;
+        all.insert(all.end(), res.slaves.begin(), res.slaves.end());
+    }
+    const bool found_none = all.empty();
+    std::vector<std::pair<std::string, bool>> scanned_disabled;
+    scanned_disabled.reserve(all.size());
+    for (const auto &s: all)
+        scanned_disabled.emplace_back(this->slave_store.match_key(s), s.disabled);
+    if (const auto err = this->slaves.sync(std::move(all), since)) return fail(err);
+    // A user can enable or disable a slave after the scan read it.
+    for (const auto &[match, disabled]: scanned_disabled)
+        if (const auto got = this->slaves.get(match);
+            got.has_value() && got->disabled != disabled)
+            this->set_enabled_status(*got);
+    for (std::size_t i = 0; i < buses.size(); i++) {
+        if (!orders[i].has_value()) continue;
+        const auto &bus_slaves = orders[i]->slaves;
+        const auto &positions = orders[i]->positions;
+        const auto &m = *bus_masters[i];
+        std::vector<synnax::ethercat::slave::Key> order;
+        for (std::size_t pos = 0; pos < positions.size(); pos++) {
+            if (const auto &index = positions[pos]; index.has_value()) {
+                const auto got = this->slaves.get(
+                    this->slave_store.match_key(bus_slaves[*index])
+                );
+                if (!got.has_value()) break;
+                order.push_back(got->key);
+                continue;
+            }
+            // A left out slave keeps its stored key, so a module that is slow to
+            // identify keeps its place.
+            const bool kept = pos < m.slaves.size() &&
+                              std::ranges::none_of(
+                                  bus_slaves,
+                                  [&](const auto &s) { return s.key == m.slaves[pos]; }
+                              );
+            order.push_back(kept ? m.slaves[pos] : x::uuid::create());
+        }
+        if (order.size() != positions.size() || order == m.slaves) continue;
+        if (const auto err = this->master_store.write_bus_order(m.key, order))
+            return fail(err);
     }
 
-    // A filter on an adapter with no devices can hide a bus only when no adapter shows
-    // a device, or when the Core holds devices from the adapter.
+    // A filter on an adapter with no slaves can hide a bus only when no adapter shows a
+    // slave, or when the Core holds slaves from the adapter.
     std::vector<std::string> filtered;
     {
         std::lock_guard lock(this->mu);
@@ -492,18 +616,178 @@ Scanner::scan(const common::ScannerContext &scan_ctx) {
             // A command during this scan started to turn the filter off.
             if (std::ranges::find(this->turned_off, key) != this->turned_off.end())
                 continue;
-            if (devices.empty() || holds_devices_on(scan_ctx, key)) {
+            if (found_none || holds_slaves_on(key, false)) {
                 failures.insert(failure);
                 filtered.push_back(key);
             }
         }
         this->filtered = std::move(filtered);
     }
-    if (failures.empty()) return {devices, x::errors::NIL};
+    if (failures.empty()) return {{}, x::errors::NIL};
     std::string desc;
     for (const auto &failure: failures)
         desc += (desc.empty() ? "" : " ") + errors::sentence(failure);
-    return {devices, x::errors::Error(common::PARTIAL_SCAN_ERROR, desc)};
+    return {{}, x::errors::Error(common::PARTIAL_SCAN_ERROR, desc)};
+}
+
+Scanner::Found Scanner::found_slaves(
+    const Bus &bus,
+    std::vector<SlaveResource> found,
+    const std::vector<std::string> &settings_errors,
+    const MasterResource &stored,
+    const std::vector<SlaveResource> &stored_slaves,
+    const std::vector<SlaveResource> &rack
+) const {
+    std::vector<SlaveResource> on_master;
+    std::ranges::copy_if(
+        stored_slaves,
+        std::back_inserter(on_master),
+        [&](const auto &s) { return s.master == stored.key; }
+    );
+    // A slave whose serial number the master could not read takes the serial number of
+    // the stored slave of its model at its position.
+    for (std::size_t pos = 0; pos < found.size() && pos < stored.slaves.size(); pos++) {
+        if (!bus.slaves[pos].serial_unread()) continue;
+        auto &s = found[pos];
+        const auto st = std::ranges::find(
+            on_master,
+            stored.slaves[pos],
+            &SlaveResource::key
+        );
+        if (st != on_master.end() && st->vendor_id == s.vendor_id &&
+            st->product_code == s.product_code)
+            s.serial = st->serial;
+    }
+    assign_bus_keys(found, stored, on_master, rack);
+    Found out;
+    for (std::size_t i = 0; i < found.size(); i++) {
+        const auto &d = bus.slaves[i];
+        const auto &sts = d.status;
+        const auto position = d.properties.position;
+        auto s = std::move(found[i]);
+        if (!has_identity(d)) {
+            LOG(WARNING) << SCAN_LOG_PREFIX << "slave " << position << " on "
+                         << bus.interface << " has no identity, rediscovering";
+            out.rediscovery_needed = true;
+            out.positions.emplace_back();
+            out.unidentified.emplace(
+                position,
+                "Module " + std::to_string(position) + " on " + bus.name +
+                    " gives no identity. Restart its power."
+            );
+            continue;
+        }
+        const auto *st = find_stored(s, stored_slaves);
+        if (sts.starting || d.serial_unread()) {
+            if (sts.starting)
+                LOG(INFO) << SCAN_LOG_PREFIX << "slave " << position << " on "
+                          << bus.interface << " is below PRE-OP, rediscovering";
+            else
+                LOG(WARNING) << SCAN_LOG_PREFIX << "slave " << position << " on "
+                             << bus.interface << " gave no serial number ("
+                             << sts.serial_error << "), rediscovering";
+            out.rediscovery_needed = true;
+            if (st == nullptr) {
+                out.positions.emplace_back();
+                if (!sts.starting)
+                    out.unidentified.emplace(
+                        position,
+                        "Module " + std::to_string(position) + " on " + bus.name +
+                            " gave no serial number (" + sts.serial_error +
+                            "). Restart its power."
+                    );
+                continue;
+            }
+        }
+        const auto &settings_error = settings_errors[i];
+        bool pdos_kept = false;
+        if (st != nullptr) {
+            // The master reads nothing through the mailbox of a starting slave, so its
+            // stored fields stay.
+            if (sts.starting) {
+                s.revision = st->revision;
+                s.pdos = st->pdos;
+                s.op_modes = st->op_modes;
+                s.settings = st->settings;
+            }
+            if (!sts.serial_error.empty()) s.serial = st->serial;
+            // An incomplete PDO read keeps the stored PDOs, unless the slave now holds
+            // another mode.
+            const bool holds_pdos = !st->pdos.inputs.empty() ||
+                                    !st->pdos.outputs.empty();
+            pdos_kept = !sts.starting && !sts.pdo_discovery_error.empty() &&
+                        holds_pdos && same_mode(s.settings, st->settings);
+            if (pdos_kept) {
+                LOG(WARNING) << SCAN_LOG_PREFIX << "slave " << position << " on "
+                             << bus.interface << " keeps its stored PDOs: "
+                             << sts.pdo_discovery_error;
+                s.pdos = st->pdos;
+            }
+        }
+        {
+            std::lock_guard lock(this->switch_mu);
+            if (const auto it = this->switches.find(s.key);
+                it != this->switches.end() && it->second.of(d.properties))
+                s.switched_at = it->second.at;
+        }
+        const auto merged = st != nullptr ? merge_identity(*st, s) : s;
+        s.status = slave_status(merged, d, bus.health, pdos_kept, settings_error);
+        s.disabled = merged.disabled;
+        out.rediscovery_needed |= !merged.disabled &&
+                                  (!sts.pdo_discovery_error.empty() ||
+                                   !settings_error.empty());
+        out.positions.emplace_back(out.slaves.size());
+        out.slaves.push_back(std::move(s));
+    }
+    keep_bound_pdos(out.slaves, on_master);
+    return out;
+}
+
+void Scanner::on_signal(
+    const synnax::channel::Channel &ch,
+    const x::telem::Series &series
+) {
+    if (ch.name == synnax::ethercat::master::SET_CHANNEL)
+        each_set<MasterResource>(series, [this](const auto &m) {
+            this->masters.on_set(m);
+        });
+    else if (ch.name == synnax::ethercat::slave::SET_CHANNEL)
+        each_set<SlaveResource>(series, [this](const SlaveResource &s) {
+            const auto before = this->slaves.get(this->slave_store.match_key(s));
+            this->slaves.on_set(s);
+            if (s.rack != this->task.rack) return;
+            // A slave that a scan just created is not tracked by its key yet.
+            const bool was_disabled = before.has_value() && before->disabled;
+            if (s.disabled != was_disabled) this->set_enabled_status(s);
+        });
+    else if (ch.name == synnax::ethercat::master::DELETE_CHANNEL)
+        for (const auto &key: series.uuids())
+            this->masters.on_delete(key);
+    else if (ch.name == synnax::ethercat::slave::DELETE_CHANNEL)
+        for (const auto &key: series.uuids())
+            this->slaves.on_delete(key);
+    else
+        throw std::invalid_argument("unknown EtherCAT signal channel " + ch.name);
+}
+
+void Scanner::set_enabled_status(const SlaveResource &s) const {
+    // The write replaces the whole status, so it keeps the connected flag of the last
+    // scan.
+    const auto [stored, stored_err] = this->ctx->client->statuses.retrieve_by_owner<
+        synnax::ethercat::slave::StatusDetails>(
+        synnax::ethercat::slave::resource_id(s.key)
+    );
+    const bool connected = !stored_err && stored.details.connected;
+    SlaveStatus status{
+        .name = s.name,
+        .variant = s.disabled ? synnax::status::VARIANT_DISABLED
+                              : synnax::status::VARIANT_SUCCESS,
+        .message = s.disabled ? "Device disabled" : "Device enabled",
+        .details = {.rack = s.rack, .slave = s.key, .connected = connected},
+        .owner = synnax::ethercat::slave::resource_id(s.key),
+    };
+    if (const auto err = this->ctx->client->statuses.set(status))
+        LOG(WARNING) << SCAN_LOG_PREFIX << "failed to update slave status: " << err;
 }
 
 bool Scanner::exec(
@@ -575,228 +859,6 @@ void Scanner::disable_dewesoft_filter(const synnax::task::Command &cmd) {
     this->ctx->set_status(task_status);
 }
 
-std::pair<synnax::device::Device, bool> Scanner::create_slave_device(
-    const slave::DiscoveryResult &slave,
-    const std::string &key,
-    const std::vector<slave::Health> &health,
-    const std::string &master_key,
-    const std::string &network_name,
-    const common::ScannerContext &scan_ctx
-) const {
-    const auto &props = slave.properties;
-    const auto &sts = slave.status;
-    const auto rack_key = this->task.rack;
-
-    nlohmann::json json_props = get_existing_properties(key, scan_ctx);
-    // The master reads nothing through the mailbox of a starting slave, so its stored
-    // properties stay.
-    bool pdos_kept = false;
-    if (!sts.starting) {
-        auto slave_props = props.to_json();
-        slave_props[NETWORK_NAME] = network_name;
-        // An incomplete PDO read keeps the stored PDOs, unless the slave now holds
-        // another mode. A failed settings read gives no settings, so the stored ones
-        // stay.
-        const auto mode = mode_value(slave_props);
-        const auto stored_mode = mode_value(json_props);
-        const bool same_mode = mode.is_null() || stored_mode.is_null() ||
-                               mode == stored_mode;
-        pdos_kept = same_mode && !sts.pdo_discovery_error.empty() &&
-                    holds_pdos(json_props);
-        if (pdos_kept) {
-            LOG(WARNING) << SCAN_LOG_PREFIX << "slave " << props.position << " on "
-                         << master_key
-                         << " keeps its stored PDOs: " << sts.pdo_discovery_error;
-            slave_props.erase("pdos");
-        }
-        if (!sts.serial_error.empty()) slave_props.erase("serial");
-        for (const auto &[k, v]: slave_props.items())
-            if (k != "enabled" || !json_props.contains("enabled")) json_props[k] = v;
-    }
-    {
-        std::lock_guard lock(this->switch_mu);
-        if (const auto it = this->switches.find(key);
-            it != this->switches.end() && it->second.of(props))
-            json_props[SWITCHED_AT] = it->second.at.nanoseconds();
-    }
-
-    const auto [saved, saved_err] = parse_properties(json_props);
-    const bool is_enabled = saved.config.enabled;
-
-    synnax::device::Device dev;
-    dev.key = key;
-    dev.name = props.name.empty() ? "EtherCAT module " + std::to_string(props.position)
-                                  : props.name;
-    dev.make = DEVICE_MAKE;
-    dev.model = SLAVE_DEVICE_MODEL;
-    dev.location = master_key + ".Slot " + std::to_string(props.position);
-    dev.rack = rack_key;
-    dev.properties = json_props;
-    synnax::device::Status status{
-        .name = dev.name,
-        .time = x::telem::TimeStamp::now(),
-        .details = {.rack = rack_key, .connected = is_enabled},
-        .owner = synnax::device::resource_id(dev.key),
-    };
-    const auto live = std::ranges::find(
-        health,
-        props.position,
-        &slave::Health::position
-    );
-    if (saved_err)
-        set_invalid_properties_status(saved_err, status);
-    else if (!is_enabled) {
-        status.message = "Device disabled";
-        status.variant = synnax::status::VARIANT_DISABLED;
-    } else if (live != health.end())
-        set_live_status(*live, status);
-    else if (sts.starting) {
-        status.message = "Starting up";
-        status.description = "The module was not ready when the Driver scanned the "
-                             "network. The Driver reads it again on a later scan. If "
-                             "the module stays in this status, restart its power.";
-        status.variant = synnax::status::VARIANT_WARNING;
-    } else if (
-        set_setup_status(saved, slave.restarted_at, switched_at(json_props), status)
-    ) {
-        add_settings_error(sts.settings_error, status);
-        add_unlisted_op_mode(saved, status);
-    } else if (
-        !sts.pdo_discovery_error.empty() && saved.input_pdos.empty() &&
-        saved.output_pdos.empty()
-    ) {
-        status.message = "Failed to discover PDOs";
-        status.description = pdo_error_description(sts.pdo_discovery_error);
-        status.variant = synnax::status::VARIANT_WARNING;
-    } else {
-        const auto objects = [](const std::vector<pdo::Properties> &pdos) {
-            return std::to_string(std::ranges::count_if(pdos, [](const auto &p) {
-                return !p.is_padding();
-            }));
-        };
-        status.message = "Discovered (" + objects(saved.input_pdos) + " inputs, " +
-                         objects(saved.output_pdos) + " outputs)";
-        status.variant = synnax::status::VARIANT_SUCCESS;
-        if (!sts.pdo_discovery_error.empty()) {
-            // A fallback, such as the SII after a failed CoE read, gives PDOs and an
-            // error.
-            status.description = pdo_error_description(sts.pdo_discovery_error);
-            if (pdos_kept)
-                status
-                    .description += " The device keeps the PDOs of an earlier scan in "
-                                    "place of the PDOs of this scan.";
-            status.variant = synnax::status::VARIANT_WARNING;
-        }
-        add_settings_error(sts.settings_error, status);
-        add_unlisted_op_mode(saved, status);
-    }
-    dev.status = std::move(status);
-    return {std::move(dev), is_enabled};
-}
-
-nlohmann::json Scanner::get_existing_properties(
-    const std::string &key,
-    const common::ScannerContext &scan_ctx
-) {
-    if (scan_ctx.devices == nullptr) return nlohmann::json::object();
-    const auto it = scan_ctx.devices->find(key);
-    if (it == scan_ctx.devices->end()) return nlohmann::json::object();
-    if (it->second.properties.empty()) return nlohmann::json::object();
-    return it->second.properties;
-}
-
-std::string Scanner::generate_slave_key(
-    const slave::Properties &slave,
-    const std::string &master_key
-) {
-    if (slave.serial != 0)
-        return "ethercat_" + std::to_string(slave.vendor_id) + "_" +
-               std::to_string(slave.product_code) + "_" + std::to_string(slave.serial);
-    std::string safe_key = master_key;
-    std::ranges::replace(safe_key, ':', '_');
-    return "ethercat_" + safe_key + "_" + std::to_string(slave.vendor_id) + "_" +
-           std::to_string(slave.product_code) + "_" + std::to_string(slave.position);
-}
-
-std::vector<std::string> Scanner::slave_keys(
-    const std::vector<slave::DiscoveryResult> &slaves,
-    const std::string &master_key,
-    const std::map<std::string, slave::Properties> &stored,
-    std::set<std::string> &kept
-) {
-    const auto find = [&](const slave::DiscoveryResult &slave, const bool by_serial) {
-        const auto &live = slave.properties;
-        const auto it = std::ranges::find_if(stored, [&](const auto &s) {
-            const auto &p = s.second;
-            if (kept.contains(s.first) || p.vendor_id != live.vendor_id ||
-                p.product_code != live.product_code)
-                return false;
-            const bool same_slot = p.network == master_key &&
-                                   p.position == live.position;
-            if (slave.serial_unread()) return !by_serial && same_slot;
-            if (by_serial && live.serial != 0) return p.serial == live.serial;
-            return p.serial == 0 && same_slot;
-        });
-        return it == stored.end() ? std::string() : it->first;
-    };
-    // A stored device with an identity that no slave took is the device of another
-    // unit. A device with no identity is the device of the slave that its key names.
-    const auto taken = [&](const std::string &key) {
-        if (kept.contains(key)) return true;
-        const auto it = stored.find(key);
-        return it != stored.end() &&
-               (it->second.vendor_id != 0 || it->second.product_code != 0);
-    };
-    std::vector<std::string> keys(slaves.size());
-    // A device goes to a slave by its position only after each slave has taken its
-    // own device.
-    for (const bool by_serial: {true, false})
-        for (size_t i = 0; i < slaves.size(); ++i) {
-            if (!keys[i].empty() || !has_identity(slaves[i])) continue;
-            keys[i] = find(slaves[i], by_serial);
-            if (!keys[i].empty()) kept.insert(keys[i]);
-        }
-    for (size_t i = 0; i < slaves.size(); ++i) {
-        // A starting slave has no live properties for a new device.
-        if (!keys[i].empty() || !has_identity(slaves[i]) || slaves[i].status.starting ||
-            slaves[i].serial_unread())
-            continue;
-        const auto base = generate_slave_key(slaves[i].properties, master_key);
-        auto key = base;
-        for (int n = 2; taken(key); ++n)
-            key = base + "_" + std::to_string(n);
-        keys[i] = key;
-        kept.insert(key);
-    }
-    return keys;
-}
-
-void Scanner::on_device_set(const synnax::device::Device &dev) {
-    if (dev.model != SLAVE_DEVICE_MODEL) return;
-    const auto [props, err] = parse_properties(dev.properties);
-    const auto health = this->pool->health(props.network);
-    const auto live = std::ranges::find(
-        health,
-        props.position,
-        &slave::Health::position
-    );
-    const bool connected = props.config.enabled &&
-                           (live == health.end() || !live->lost);
-    synnax::device::Status status{
-        .name = dev.name,
-        .variant = props.config.enabled ? synnax::status::VARIANT_SUCCESS
-                                        : synnax::status::VARIANT_DISABLED,
-        .message = props.config.enabled ? "Device enabled" : "Device disabled",
-        .time = x::telem::TimeStamp::now(),
-        .details = {.rack = dev.rack, .connected = connected},
-        .owner = synnax::device::resource_id(dev.key),
-    };
-    if (err) set_invalid_properties_status(err, status);
-    if (auto status_err = this->ctx->client->statuses.set(status); status_err)
-        LOG(WARNING) << SCAN_LOG_PREFIX
-                     << "failed to update device status: " << status_err;
-}
-
 void Scanner::test_interface(const synnax::task::Command &cmd) const {
     x::json::Parser parser(cmd.args);
     TestInterfaceArgs args(parser);
@@ -847,22 +909,29 @@ void Scanner::set_standalone(const synnax::task::Command &cmd) {
         fail(common::config_err_description(parser.error()));
         return;
     }
-    const auto [dev, dev_err] = this->ctx->client->devices.retrieve(args.device);
+    const auto &client = this->ctx->client->ethercat;
+    const auto [dev, dev_err] = client.slaves.retrieve(args.device);
     if (dev_err) {
         fail(dev_err.message());
         return;
     }
-    auto [saved, saved_err] = parse_properties(dev.properties);
-    if (saved_err) {
-        fail(common::config_err_description(saved_err));
+    const auto [m, m_err] = client.masters.retrieve(dev.master);
+    if (m_err) {
+        fail(m_err.message());
         return;
     }
+    auto found = properties(dev, m);
+    if (!found) {
+        fail("module " + dev.name + " is not on the bus of " + m.name);
+        return;
+    }
+    auto &saved = *found;
+    saved.config = ethercat::config(dev);
     const auto [engine, engine_err] = this->pool->acquire(saved.network);
     if (engine_err) {
         fail(engine_err.data());
         return;
     }
-    saved.name = dev.name;
     std::vector<slave::StartupParameter> written;
     uint16_t position = 0;
     uint64_t serial = 0;

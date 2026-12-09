@@ -24,9 +24,19 @@ type Gate struct {
 	position uint
 	// authority is the authority that the subject has over the channel.
 	authority control.Authority
+	// flight is the flight that the gate's writes mark, or nil.
+	flight *Flight
+	// mark is the epoch of the last write of flight that marked the gate. The writer
+	// sets it under the region's read lock, and a transfer reads it under the write
+	// lock.
+	mark uint64
+	// staleAt is the epoch of the write that lost control of the gate while marked, and
+	// ended closes when that write ends or drops the gate. flight.mu guards both.
+	staleAt uint64
+	ended   chan struct{}
 }
 
-// State returns the current control State of the gate.
+// state returns the current control State of the gate.
 func (g *Gate) state() *State {
 	return &State{
 		Subject:   g.subject,
@@ -43,13 +53,30 @@ func (g *Gate) Authorized() bool {
 	return g.unsafeAuthorized()
 }
 
+// Enter reports whether the gate has control of its channel, as Authorized does. When
+// it does, Enter marks the gate with the running write of its flight. A transfer that
+// then takes control from the gate makes the later writes of its channel wait until
+// that write ends or drops the gate.
+func (g *Gate) Enter() bool {
+	g.region.RLock()
+	defer g.region.RUnlock()
+	if !g.unsafeAuthorized() {
+		return false
+	}
+	if f := g.flight; f != nil && g.mark != f.epoch {
+		g.mark = f.epoch
+		if b := g.region.unsafeBarrier(); b != nil {
+			f.add(b)
+		}
+	}
+	return true
+}
+
 func (g *Gate) unsafeAuthorized() bool {
 	curr := g.region.curr
 	if curr == nil {
 		return false
 	}
-	// In the case of exclusive concurrency, we only need to check if the gate is the
-	// current gate.
 	if g.region.controller.Concurrency == control.ConcurrencyExclusive {
 		return curr == g
 	}

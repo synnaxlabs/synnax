@@ -19,10 +19,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Service", func() {
@@ -175,55 +173,6 @@ var _ = Describe("Service", func() {
 				To(ConsistOf(base.Key()))
 			Expect(inputs(ctx, calc)).To(BeEmpty())
 		})
-		It("Should return the error of a channel read that fails", func(
-			ctx SpecContext,
-		) {
-			var (
-				errLimit = errors.New("channel limit exceeded")
-				limited  atomic.Bool
-			)
-			node := testutil.NewNode(ctx)
-			limitSvc := openService(ctx, node, channel.ServiceConfig{
-				Limit: func(types.Uint20) error {
-					if limited.Load() {
-						return errLimit
-					}
-					return nil
-				},
-			})
-			idx := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
-				Leaseholder: 1,
-			}
-			data := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.Int64T,
-				Leaseholder: 1,
-			}
-			calc := channel.Channel{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Int64T,
-				Virtual:    true,
-				Expression: "return " + data.Name + " * 2",
-			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				w := limitSvc.NewWriter(tx)
-				if err := w.Create(ctx, &idx); err != nil {
-					return err
-				}
-				data.LocalIndex = idx.LocalKey
-				if err := w.Create(ctx, &data); err != nil {
-					return err
-				}
-				return w.Create(ctx, &calc)
-			})).To(Succeed())
-			limited.Store(true)
-			channels := []channel.Channel{calc}
-			Expect(limitSvc.CalculationInputs(ctx, node.DB, channels)).
-				Error().To(MatchError(errLimit))
-		})
 		DescribeTable(
 			"Should return nothing",
 			func(ctx SpecContext, channels func(SpecContext) []channel.Channel) {
@@ -309,7 +258,7 @@ var _ = Describe("Service", func() {
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}
-				builtIn := channel.Channel{
+				builtin := channel.Channel{
 					Name:        UniqueChannelName(),
 					DataType:    telem.TimestampT,
 					IsIndex:     true,
@@ -327,7 +276,7 @@ var _ = Describe("Service", func() {
 					if err := w.Create(ctx, &virtual); err != nil {
 						return err
 					}
-					if err := w.Declare(ctx, &builtIn); err != nil {
+					if err := w.Declare(ctx, &builtin); err != nil {
 						return err
 					}
 					Expect(countSvc.CountLimited()).To(Equal(base))

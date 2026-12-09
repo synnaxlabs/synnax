@@ -215,7 +215,7 @@ describe("Runtime.useDownload", () => {
       );
     });
 
-    it("should title the dialog with the raw name and sanitize the file name", async () => {
+    it("should title the dialog with the raw name and sanitize the filename", async () => {
       const { result } = await renderDownload();
       mocks.engine = "tauri";
       saveMock.mockResolvedValue("/home/user/new_ group_.zip");

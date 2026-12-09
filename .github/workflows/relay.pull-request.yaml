@@ -28,6 +28,8 @@ on:
       - converted_to_draft
       - labeled
       - unlabeled
+      - review_requested
+      - auto_merge_enabled
 
 permissions: {}
 
@@ -36,13 +38,15 @@ jobs:
     name: Relay pull request
     # The gate and auto-merge read only the review/ labels, the draft state, the base,
     # and the head. Sedosaur edits the body after each review, so an edit that keeps the
-    # base starts nothing.
+    # base starts nothing. Auto-merge turning on starts only Merge - Auto, which updates
+    # a behind release pull request.
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository && github.actor
-      != 'dependabot[bot]' && (!contains(fromJSON('["labeled", "unlabeled", "edited"]'),
-      github.event.action) || startsWith(github.event.label.name, 'review/') ||
-      github.event.label.name == 'agent/needs-human' || github.event.changes.base)
-    runs-on: ubuntu-latest
+      != 'dependabot[bot]' && (!contains(fromJSON('["labeled", "unlabeled", "edited",
+      "review_requested"]'), github.event.action) || startsWith(github.event.label.name,
+      'review/') || github.event.label.name == 'agent/needs-human' ||
+      github.event.changes.base)
+    runs-on: [self-hosted, control]
     permissions:
       actions: write
       contents: read
@@ -64,6 +68,7 @@ jobs:
           sparse-checkout: .github/scripts
 
       - name: Start Check - Review
+        if: github.event.action != 'auto_merge_enabled'
         run: |
           .github/scripts/gh_api.sh \
             "repos/$GH_REPO/actions/workflows/check.review.yaml/dispatches" \
@@ -100,7 +105,7 @@ jobs:
     concurrency:
       group: relay-sedosaur-${{ github.event.pull_request.number }}
       cancel-in-progress: true
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     timeout-minutes: 10
     permissions:
       actions: write
@@ -110,19 +115,81 @@ jobs:
       PR: ${{ github.event.pull_request.number }}
       REF: ${{ github.event.repository.default_branch }}
     steps:
+      - name: Checkout the default branch scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
       # A newer run replaces a queued one, so a request made while a repeat waits is a
-      # repeat too. No retry: a dispatch that fails with a 5xx can still start a run.
-      # When the dispatch is lost, a member can dispatch the review.
+      # repeat too. A dispatch that fails with a 5xx can still start a run, so a failed
+      # dispatch is sent again only when no run for this request started since.
       - name: Start Review - Sedosaur
         run: |
           sleep 120
-          waiting=$(gh run list --workflow review.sedosaur.yaml --limit 100 \
-            --json displayTitle,status --jq '[.[] | select(.displayTitle ==
-              "\(env.PR) repeat" and .status != "in_progress" and
-              .status != "completed")] | length')
+          runs=repos/$GH_REPO/actions/workflows/review.sedosaur.yaml/runs
+          waiting=$(.github/scripts/gh_api.sh "$runs?per_page=100" --jq '
+            [.workflow_runs[] | select(.display_title == "\(env.PR) repeat" and
+              .status != "in_progress" and .status != "completed")] | length')
           repeat=false
+          export TITLE=$PR
           if [ "$waiting" -gt 0 ]; then
             repeat=true
+            TITLE="$PR repeat"
           fi
-          gh workflow run review.sedosaur.yaml --ref "$REF" -f pr="$PR" \
-            -f repeat="$repeat"
+          export SINCE
+          # A minute early, in case the clock of the runner is ahead of GitHub.
+          SINCE=$(date -u -d '-1 minute' +%Y-%m-%dT%H:%M:%SZ)
+          for attempt in 1 2 3 4; do
+            if gh workflow run review.sedosaur.yaml --ref "$REF" -f pr="$PR" \
+              -f repeat="$repeat"; then
+              exit 0
+            fi
+            sleep $((attempt * 15))
+            # The created filter of the API lags, so the runs are filtered here.
+            started=$(.github/scripts/gh_api.sh "$runs?per_page=100" --jq '
+              [.workflow_runs[] | select(.display_title == env.TITLE and
+                .created_at >= env.SINCE)] | length')
+            if [ "$started" -gt 0 ]; then
+              echo "The failed dispatch started a review"
+              exit 0
+            fi
+          done
+          echo "Could not dispatch the review after 4 attempts" >&2
+          exit 1
+
+  dismiss:
+    name: Relay new review request
+    # Only a request from the person who wrote the pull request dismisses the change
+    # requests of a reviewer. An agent cannot lift the block of a person, and a team
+    # request or another writer's request starts nothing.
+    if: >-
+      github.event.action == 'review_requested' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.requested_reviewer.login != '' && github.event.sender.login ==
+      github.event.pull_request.user.login && !contains(fromJSON(vars.AGENT_LOGINS ||
+      '["synnax-claude-code[bot]", "synnax-codex[bot]"]'), github.event.sender.login)
+    runs-on: [self-hosted, control]
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      REF: ${{ github.event.repository.default_branch }}
+      REVIEWER: ${{ github.event.requested_reviewer.login }}
+    steps:
+      - name: Checkout the default branch scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Start Dismiss - Review
+        run: |
+          .github/scripts/gh_api.sh \
+            "repos/$GH_REPO/actions/workflows/dismiss.review.yaml/dispatches" \
+            -X POST -f ref="$REF" -f "inputs[pr]=$PR" -f "inputs[reviewer]=$REVIEWER"

@@ -44,7 +44,7 @@ type Binary struct {
 // header matches payloads by the raw bits of an identifier field. Messages whose
 // identifier fields read the same bits share a header.
 type header struct {
-	bits     bitRange
+	bits     icd.BitRange
 	messages map[uint64]int
 }
 
@@ -58,7 +58,7 @@ type binaryMessage struct {
 
 type binaryField struct {
 	name     string
-	bits     bitRange
+	bits     icd.BitRange
 	encoding encoding
 	// scaled is true when the field's scale or offset changes its value.
 	scaled        bool
@@ -113,7 +113,7 @@ func newBinaryMessage(m BinaryMessage) (binaryMessage, error) {
 			field.condition, err = msg.muxes.resolve(f.Base(), byKey)
 		}
 		if err == nil {
-			err = checkLength(field.bits, m.Payload)
+			err = field.bits.CheckLength(m.Payload)
 		}
 		if err != nil {
 			return binaryMessage{}, errors.Wrapf(err, "field %s", f.Base().Name)
@@ -129,7 +129,7 @@ func newBinaryField(f icd.BinaryField, dt telem.DataType) (binaryField, error) {
 	if err := icd.CheckScale(b.Scale); err != nil {
 		return binaryField{}, errors.Wrap(validate.ErrValidation, err.Error())
 	}
-	bits, err := newBitRange(b)
+	bits, err := icd.NewBitRange(b)
 	if err != nil {
 		return binaryField{}, err
 	}
@@ -227,7 +227,7 @@ func (b *Binary) route(m BinaryMessage, i int) error {
 	default:
 		panic(errors.Newf("codec: unknown identifier %T", v))
 	}
-	bits, raw, err := identifierBits(id, m.Payload)
+	bits, raw, err := icd.IdentifierBits(id, m.Payload)
 	if err != nil {
 		return errors.Wrapf(err, "message %s: identifier", m.Name)
 	}
@@ -247,49 +247,6 @@ func (b *Binary) route(m BinaryMessage, i int) error {
 	}
 	b.headers[h].messages[raw] = i
 	return nil
-}
-
-// identifierBits returns the layout of the field of id in p and the bits it reads for
-// the identifier value. It returns an error wrapping validate.ErrValidation when the
-// field does not exist, is a float field, has an invalid layout, ends past the payload
-// length, or cannot hold the identifier value.
-func identifierBits(
-	id icd.FieldIdentifier,
-	p icd.BinaryPayload,
-) (bitRange, uint64, error) {
-	i := slices.IndexFunc(p.Fields, func(f icd.BinaryField) bool {
-		return binaryKey(f) == id.Field
-	})
-	if i < 0 {
-		return bitRange{}, 0, errors.Wrapf(
-			validate.ErrValidation, "field %s does not exist", id.Field,
-		)
-	}
-	f := p.Fields[i]
-	b := f.Base()
-	if _, float := f.Variant.(icd.FloatBinaryField); float {
-		return bitRange{}, 0, errors.Wrapf(
-			validate.ErrValidation, "field %s is a float field", b.Name,
-		)
-	}
-	bits, err := newBitRange(b)
-	if err == nil {
-		err = checkLength(bits, p)
-	}
-	if err != nil {
-		return bitRange{}, 0, errors.Wrapf(err, "field %s", b.Name)
-	}
-	raw, fits := icd.RawBits(f, id.Value)
-	if !fits {
-		return bitRange{}, 0, errors.Wrapf(
-			validate.ErrValidation,
-			"%s is out of range for field %s",
-			id.Value,
-			b.Name,
-		)
-	}
-	shift := 64 - bits.width
-	return bits, raw << shift >> shift, nil
 }
 
 // Decode finds the message that data, one payload, belongs to by its identifier fields
@@ -314,10 +271,10 @@ func (b *Binary) Decode(
 	message = b.fallback
 	matched := false
 	for _, h := range b.headers {
-		if len(data) < h.bits.end {
+		if len(data) < h.bits.End() {
 			continue
 		}
-		i, found := h.messages[h.bits.read(data)]
+		i, found := h.messages[h.bits.Read(data)]
 		if !found {
 			continue
 		}
@@ -361,19 +318,19 @@ func (m *binaryMessage) decode(
 ) ([]Failure, error) {
 	if len(data) < m.muxes.end {
 		i := slices.IndexFunc(m.muxes.all, func(mux multiplexor) bool {
-			return mux.bits.end > len(data)
+			return mux.bits.End() > len(data)
 		})
 		mux := &m.muxes.all[i]
 		return failures, errors.Wrapf(
-			tooShort(len(data), mux.bits.end), "field %s", mux.name,
+			tooShort(len(data), mux.bits.End()), "field %s", mux.name,
 		)
 	}
 	for i := range m.muxes.all {
 		mux := &m.muxes.all[i]
 		if mux.signed {
-			m.raw[i] = mux.bits.readSigned(data)
+			m.raw[i] = mux.bits.ReadSigned(data)
 		} else {
-			m.raw[i] = int64(mux.bits.read(data))
+			m.raw[i] = int64(mux.bits.Read(data))
 		}
 	}
 	for i := range m.fields {
@@ -382,7 +339,7 @@ func (m *binaryMessage) decode(
 			samples[i] = append(samples[i], f.fallback...)
 			continue
 		}
-		missing := len(data) < f.bits.end
+		missing := len(data) < f.bits.End()
 		var err error
 		switch {
 		case !missing:
@@ -393,7 +350,7 @@ func (m *binaryMessage) decode(
 		case f.fallback != nil:
 			samples[i] = append(samples[i], f.fallback...)
 		default:
-			err = tooShort(len(data), f.bits.end)
+			err = tooShort(len(data), f.bits.End())
 		}
 		if err != nil {
 			failures = append(failures, Failure{
@@ -409,9 +366,9 @@ func (m *binaryMessage) decode(
 // decode appends the sample of the field in data, which holds the field, to dst.
 func (f *binaryField) decode(dst, data []byte) ([]byte, error) {
 	if f.encoding == encodingSigned {
-		return f.append(dst, uint64(f.bits.readSigned(data)))
+		return f.append(dst, uint64(f.bits.ReadSigned(data)))
 	}
-	return f.append(dst, f.bits.read(data))
+	return f.append(dst, f.bits.Read(data))
 }
 
 // append appends the sample of raw, the raw bits of the field, to dst.
@@ -427,17 +384,6 @@ func (f *binaryField) append(dst []byte, raw uint64) ([]byte, error) {
 		v = v*f.scale + f.offset
 	}
 	return f.sample.AppendFloat(dst, v)
-}
-
-// checkLength returns an error wrapping validate.ErrValidation when bits end past the
-// length of p.
-func checkLength(bits bitRange, p icd.BinaryPayload) error {
-	if p.Length == nil || bits.end <= int(*p.Length) {
-		return nil
-	}
-	return errors.Wrapf(
-		validate.ErrValidation, "the field ends past the %d-byte payload", *p.Length,
-	)
 }
 
 // tooShort returns the error for a payload of size bytes that is shorter than the end

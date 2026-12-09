@@ -7,10 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import signal
 import socket
 import sys
 from pathlib import Path
 
+import psutil
 import pytest
 
 from framework import cores
@@ -21,18 +23,27 @@ pytestmark = pytest.mark.skipif(
 )
 
 # Prints its arguments, then the license and ready lines unless told otherwise, and
-# runs until interrupted. A launch on a data directory that it used before holds back
-# its ready line for a second.
+# runs until interrupted. With FAKE_CORE_CHILD, it starts a child as its Driver. A
+# launch on a data directory that it used before holds back its ready line for a second.
 FAKE_CORE = """#!/usr/bin/env python3
 import os
 import signal
+import subprocess
 import sys
 import time
 
 print(" ".join(sys.argv[1:]), flush=True)
 if os.environ.get("FAKE_CORE_EXIT"):
     sys.exit(3)
-launched = os.path.join(sys.argv[sys.argv.index("-d") + 1], "launched")
+data = sys.argv[sys.argv.index("-d") + 1]
+if os.environ.get("FAKE_CORE_CHILD"):
+    # A child in its own process group, as the embedded Driver is.
+    child = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True
+    )
+    with open(os.path.join(data, "child"), "w") as f:
+        f.write(str(child.pid))
+launched = os.path.join(data, "launched")
 if os.path.exists(launched):
     time.sleep(1)
 open(launched, "w").close()
@@ -186,3 +197,85 @@ class TestProcess:
             assert " -m" not in args[0]
         finally:
             cores.stop([process])
+
+    def test_stop_and_start(
+        self, binary: Path, first_port: int, tmp_path: Path
+    ) -> None:
+        """Should keep the data directory and the log from stop to start."""
+        process = self._process(binary, first_port, tmp_path)
+        try:
+            process.stop()
+            assert process._popen.returncode == 0
+            assert (process._data / "launched").exists()
+            process.start()
+            assert process._popen.poll() is None
+            log = process.core.log_path.read_text()
+            assert log.count("Synnax is running and available at here") == 2
+        finally:
+            cores.stop([process])
+
+    def test_kill(self, binary: Path, first_port: int, tmp_path: Path) -> None:
+        """Should kill the Core with no clean close and keep its data directory."""
+        process = self._process(binary, first_port, tmp_path)
+        try:
+            process.kill()
+            assert process._popen.returncode == -signal.SIGKILL
+            assert (process._data / "launched").exists()
+            process.start()
+            assert process._popen.poll() is None
+        finally:
+            cores.stop([process])
+
+    def test_kill_driver(
+        self,
+        binary: Path,
+        first_port: int,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Should kill the embedded Driver with the Core."""
+        monkeypatch.setenv("FAKE_CORE_CHILD", "1")
+        process = self._process(binary, first_port, tmp_path)
+        try:
+            child = int((process._data / "child").read_text())
+            assert psutil.pid_exists(child)
+            process.kill()
+            assert not psutil.pid_exists(child)
+        finally:
+            cores.stop([process])
+
+    def test_start_binary(self, binary: Path, first_port: int, tmp_path: Path) -> None:
+        """Should start another binary on the same data directory."""
+        process = self._process(binary, first_port, tmp_path)
+        other = tmp_path / "synnax-next"
+        other.write_text(FAKE_CORE.replace("import os", "import os\nprint('next')"))
+        other.chmod(0o755)
+        try:
+            process.stop()
+            process.start(binary=other)
+            log = process.core.log_path.read_text().splitlines()
+            assert "next" in log
+            args = [line for line in log if line.startswith("start")]
+            assert args[0] == args[1]
+            process.restart()
+            assert process.core.log_path.read_text().splitlines().count("next") == 2
+        finally:
+            cores.stop([process])
+
+    def test_start_running(self, binary: Path, first_port: int, tmp_path: Path) -> None:
+        """Should refuse to start a Core that still runs."""
+        process = self._process(binary, first_port, tmp_path)
+        try:
+            with pytest.raises(RuntimeError, match="is still running"):
+                process.start()
+        finally:
+            cores.stop([process])
+
+    @staticmethod
+    def _process(binary: Path, port: int, tmp_path: Path) -> cores.Process:
+        core = cores.Core(
+            connection=SynnaxConnection(port=port), log_path=tmp_path / "core.log"
+        )
+        process = cores.Process(binary=binary, core=core, persisted=True)
+        process.wait_ready()
+        return process

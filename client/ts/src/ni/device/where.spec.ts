@@ -7,11 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { compare, id, TimeStamp, uuid } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { TimeStamp, uuid } from "@synnaxlabs/x";
+import { describe } from "vitest";
 
 import { ni } from "@/ni";
-import { createTestClient, waitForStreamLive } from "@/testutil";
+import { describeListOrder } from "@/ni/testutil";
+import { createTestClient } from "@/testutil";
 import { vectors } from "@/testutil/vectors";
 
 describe("Where", () => {
@@ -60,69 +61,4 @@ describe("Where", () => {
   );
 });
 
-describe("live list order", () => {
-  const orderOf = async (
-    order: ni.device.Order | undefined,
-    records: Array<{ key: string; name: string }>,
-  ): Promise<string[]> => {
-    const client = createTestClient();
-    await client.connect();
-    await waitForStreamLive(client.connection);
-    const rack = await client.racks.create({ name: `where-order-${id.create()}` });
-    const list = client.ni.devices.watch({
-      where: { key: { in: records.map(({ key }) => key) } },
-      order,
-    });
-    const close = list.onChange(() => {});
-    try {
-      await list.retrieve();
-      await client.ni.devices.create(
-        records.map(({ key, name }) => ({
-          key,
-          name,
-          rack: rack.key,
-          resourceName: "r",
-          model: "m",
-        })),
-      );
-      const held = () => list.getCached()?.records.map(({ key }) => key) ?? [];
-      await expect.poll(() => held().length).toBe(records.length);
-      return held();
-    } finally {
-      close();
-    }
-  };
-  const keys = () => [uuid.create(), uuid.create(), uuid.create()].sort(compare.uuids);
-
-  it("should order names by lower case, then by key", async () => {
-    const [a, b, c] = keys();
-    expect(
-      await orderOf({ field: "name", descending: false }, [
-        { key: c, name: "alpha" },
-        { key: b, name: "Beta" },
-        { key: a, name: "ALPHA" },
-      ]),
-    ).toEqual([a, c, b]);
-  });
-
-  it("should reverse the order and the key tie when descending", async () => {
-    const [a, b, c] = keys();
-    expect(
-      await orderOf({ field: "name", descending: true }, [
-        { key: a, name: "a" },
-        { key: b, name: "a" },
-        { key: c, name: "b" },
-      ]),
-    ).toEqual([c, b, a]);
-  });
-
-  it("should order by key alone with no order", async () => {
-    const [a, b] = keys();
-    expect(
-      await orderOf(undefined, [
-        { key: b, name: "a" },
-        { key: a, name: "b" },
-      ]),
-    ).toEqual([a, b]);
-  });
-});
+describeListOrder((client) => client.ni.devices);

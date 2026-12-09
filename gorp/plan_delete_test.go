@@ -71,10 +71,27 @@ func pdChannelRef[E gorp.Entry[string]](
 			return slices.DeleteFunc(targets(e), func(k uint32) bool { return k == 0 })
 		},
 	}
-	if onDelete == gorp.Detach {
-		cfg.Detach = func(*E, uint32) {}
-	}
 	return gorp.NewKeyReference(cfg)
+}
+
+// pdDetachRef returns a Detach reference to the channels in the list at field.
+func pdDetachRef[E gorp.Entry[string]](
+	name string,
+	field func(e *E) *[]uint32,
+) gorp.Reference[string, E] {
+	return gorp.NewKeyReference(gorp.KeyReferenceConfig[string, E, uint32]{
+		Name:     name,
+		Table:    "channel",
+		OnDelete: gorp.Detach,
+		Kind:     gorp.Use,
+		Targets:  func(e *E) []uint32 { return slices.Clone(*field(e)) },
+		Detach: func(e *E, t uint32) {
+			*field(e) = slices.DeleteFunc(
+				*field(e),
+				func(k uint32) bool { return k == t },
+			)
+		},
+	})
 }
 
 var _ = Describe("PlanDelete", func() {
@@ -127,9 +144,10 @@ var _ = Describe("PlanDelete", func() {
 				DB:   db,
 				Name: "holder",
 				References: []gorp.Reference[string, pdHolder]{
-					pdChannelRef("plotted", gorp.Detach, func(h *pdHolder) []uint32 {
-						return slices.Clone(h.Plotted)
-					}, 0),
+					pdDetachRef(
+						"plotted",
+						func(h *pdHolder) *[]uint32 { return &h.Plotted },
+					),
 					pdChannelRef("tasks", gorp.Restrict, func(h *pdHolder) []uint32 {
 						return slices.Clone(h.Tasks)
 					}, pdTaskTag),

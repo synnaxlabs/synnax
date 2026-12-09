@@ -18,6 +18,7 @@ import (
 	"unsafe"
 
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -173,9 +174,9 @@ func parseUnix(text []byte, format timeFormat) (telem.TimeStamp, error) {
 			limit++
 		}
 		fits = !d.overflow && d.magnitude <= limit
-		nanos = int64(d.magnitude)
+		nanos = xmath.Reinterpret[int64](d.magnitude)
 		if d.negative {
-			nanos = int64(-d.magnitude)
+			nanos = xmath.Reinterpret[int64](-d.magnitude)
 		}
 	} else {
 		n, err := parseQuoted(text)

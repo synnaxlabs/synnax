@@ -33,12 +33,6 @@ var _ = Describe("Handler", func() {
 		) (chassis.CreateResponse, error) {
 			return chassis.CreateResponse{}, nil
 		})
-		transport.NIChassisUpdate.BindHandler(func(
-			context.Context,
-			chassis.UpdateRequest,
-		) (chassis.UpdateResponse, error) {
-			return chassis.UpdateResponse{}, nil
-		})
 		transport.NIChassisDelete.BindHandler(func(
 			context.Context,
 			chassis.DeleteRequest,
@@ -89,38 +83,6 @@ var _ = Describe("Handler", func() {
 			&pb.RetrieveRequest{Where: where},
 		))
 		Expect(*received.Where.Serial.Eq).To(Equal("01A"))
-	})
-
-	It("Should update the configuration group of a chassis", func(ctx SpecContext) {
-		key := uuid.New()
-		var received chassis.UpdateRequest
-		transport.NIChassisUpdate.BindHandler(func(
-			_ context.Context,
-			req chassis.UpdateRequest,
-		) (chassis.UpdateResponse, error) {
-			received = req
-			return chassis.UpdateResponse{Chassis: svcchassis.Chassis{
-				Key:          req.Key,
-				Rack:         rack.NewKey(1, 2),
-				Name:         "Stored",
-				ResourceName: "{GUID}",
-				Model:        "NI 9205",
-			}}, nil
-		})
-		update := svcchassis.Update{Variant: svcchassis.ConfigurationUpdate{
-			Configuration: svcchassis.Configuration{Name: "Bench chassis"},
-		}}
-		res := MustSucceed(grpcchassis.NewNIChassisUpdateServiceClient(conn).Exec(
-			ctx,
-			&grpcchassis.UpdateRequest{
-				Key:    key.String(),
-				Update: MustSucceed(chassispb.UpdateToPB(update)),
-			},
-		))
-		Expect(received.Key).To(Equal(key))
-		Expect(received.Update).To(Equal(update))
-		Expect(res.Chassis.Key).To(Equal(key.String()))
-		Expect(res.Chassis.Name).To(Equal("Stored"))
 	})
 
 	It("Should dispatch actions to a chassis", func(ctx SpecContext) {
@@ -233,11 +195,4 @@ var _ = Describe("Handler", func() {
 			)).Error().To(MatchError(ContainSubstring("unrecognized status.Variant")))
 		},
 	)
-
-	It("Should reject an update with an invalid chassis key", func(ctx SpecContext) {
-		Expect(grpcchassis.NewNIChassisUpdateServiceClient(conn).Exec(
-			ctx,
-			&grpcchassis.UpdateRequest{Key: "not-a-uuid"},
-		)).Error().To(MatchError(ContainSubstring("invalid uuid")))
-	})
 })

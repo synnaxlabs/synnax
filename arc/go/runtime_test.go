@@ -173,6 +173,7 @@ func newModuleRuntimeHarness(
 			Strings:       stringsState,
 			Channels:      channelState,
 			NodeKeySetter: statefulMod,
+			BatchCapacity: wasm.DefaultBatchCapacity,
 		})
 	}
 
@@ -223,6 +224,14 @@ func (h *runtimeHarness) Ingest(channelKey uint32, data telem.Series) {
 	h.channelState.Ingest(fr)
 }
 
+// Step ingests data on the channel with key, runs one tick of a millisecond, and clears
+// the channel reads.
+func (h *runtimeHarness) Step(ctx context.Context, key uint32, data telem.Series) {
+	h.Ingest(key, data)
+	h.Tick(ctx, telem.Millisecond)
+	h.channelState.ClearReads()
+}
+
 func (h *runtimeHarness) IngestIndexed(
 	indexKey uint32,
 	timestamps telem.Series,
@@ -262,6 +271,17 @@ func (h *runtimeHarness) FlushAuthority() []control.AuthorityChange {
 type channelDef struct {
 	dt types.Type
 	id int
+}
+
+// lastI64 returns the last int64 that fr holds for the channel with key.
+func lastI64(fr telem.Frame[uint32], key uint32) int64 {
+	GinkgoHelper()
+	ch := fr.Get(key)
+	Expect(ch.Series).ToNot(BeEmpty(), "channel %d not written", key)
+	s := ch.Series[len(ch.Series)-1]
+	vals := s.Unmarshal[int64]()
+	Expect(vals).ToNot(BeEmpty())
+	return vals[len(vals)-1]
 }
 
 // channelSymbols builds a flat list of channel symbols from a map of

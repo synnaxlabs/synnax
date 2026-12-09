@@ -64,7 +64,7 @@ every frame.
    that is not configured yet. To remove a channel, right-click it and select
    **Remove**.
 2. Set **Execution rate** and **State update rate**.
-3. Click <Icon.Play /> (**Start**).
+3. Click <Icon.Play /> (**Deploy and start**).
 
 To add a channel, click **Add channel**, select the module in **Device**, and select an
 entry in **Entry**. A new channel starts with the module of the last channel, and **Data
@@ -117,7 +117,7 @@ Python does not create channels. Create them first.
 import synnax as sy
 from synnax import ethercat
 
-module = client.devices.retrieve(key="<module key>")
+module = client.ethercat.slaves.retrieve("<module key>")
 cmd_time = client.channels.create(
     name="valve_1_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -162,7 +162,7 @@ TypeScript does not create channels. Create them first.
 ```typescript
 import { ethercat } from "@synnaxlabs/client";
 
-const module = await client.devices.retrieve({ key: "<module key>" });
+const module = await client.ethercat.slaves.retrieve({ key: "<module key>" });
 const cmdTime = await client.channels.create({
   name: "valve_1_cmd_time",
   isIndex: true,
@@ -198,10 +198,9 @@ In code, the state channel is optional. With no state channel, the task does not
 the output value.
 
 To find an entry by its name, use `ethercat.findEntry(outputs, "<name>")`, where
-`outputs` is `pdos.outputs` of the device properties. It throws `NotFoundError` if no
-entry has the name, and `MultipleFoundError` if entries at more than one address have
-it. To select one of them, pass the name of the PDO that holds the entry as the third
-argument.
+`outputs` is `module.pdos.outputs`. It throws `NotFoundError` if no entry has the name,
+and `MultipleFoundError` if entries at more than one address have it. To select one of
+them, pass the name of the PDO that holds the entry as the third argument.
 
   </Fragment>
 </Client.Tabs>

@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { icd, serial, type Synnax, type task } from "@synnaxlabs/client";
+import { bus, icd, serial, type Synnax, type task } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
 } from "@synnaxlabs/client/testutil";
 import { DataType, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -28,8 +28,8 @@ import {
 import { Task } from "@/platform/task";
 import {
   awaitEditableForm,
+  clickListButton,
   findDetailsPane,
-  findListButton,
   renderTaskFormTab,
 } from "@/platform/task/testutil";
 import { findDialogTriggerByText } from "@/testutil";
@@ -52,7 +52,7 @@ interface Rendered {
 interface RenderEntriesOptions {
   /** The client of the user that renders the form, when not the one that saves it. */
   as?: Synnax;
-  entries?: icd.ReadEntry[];
+  entries?: bus.ReadEntry[];
   device?: string;
   /** The channels that the device stores for each message. */
   stored?: Task.StoredChannels["read"];
@@ -65,9 +65,7 @@ const renderEntries = async ({
   device = uniqueName("port"),
   stored = {},
 }: RenderEntriesOptions = {}): Promise<Rendered> => {
-  const Form = () => (
-    <ICD.Entries device={{ name: device, properties: { read: stored } }} />
-  );
+  const Form = () => <ICD.Entries device={{ name: device, read: stored }} />;
   const Renderer = Task.wrapForm<typeof schemas>({
     Form,
     schemas,
@@ -89,11 +87,11 @@ const renderEntries = async ({
   return { key: draft.key, device };
 };
 
-const retrieveEntries = async (key: task.Key): Promise<icd.ReadEntry[]> =>
+const retrieveEntries = async (key: task.Key): Promise<bus.ReadEntry[]> =>
   (await client.tasks.retrieve({ key, schemas })).config.entries;
 
 /** @returns the entries of the task, once it holds count of them. */
-const awaitEntries = async (key: task.Key, count: number): Promise<icd.ReadEntry[]> =>
+const awaitEntries = async (key: task.Key, count: number): Promise<bus.ReadEntry[]> =>
   await waitFor(async () => {
     const entries = await retrieveEntries(key);
     expect(entries).toHaveLength(count);
@@ -103,11 +101,34 @@ const awaitEntries = async (key: task.Key, count: number): Promise<icd.ReadEntry
 /** Adds an entry, and waits for the tree to show it under the name of its ICD. */
 const addEntry = async (icdName: string): Promise<HTMLElement> => {
   const count = screen.queryAllByRole("treeitem", { name: new RegExp(icdName) }).length;
-  fireEvent.click(await findListButton("Add entry"));
+  await clickListButton("Add entry");
   return await waitFor(() => {
     const items = screen.getAllByRole("treeitem", { name: new RegExp(icdName) });
     expect(items).toHaveLength(count + 1);
     return items[count];
+  });
+};
+
+/**
+ * Adds a message from the context menu of an entry that reads no message of the ICD
+ * it shares with an entry that reads payload, and checks the added payload.
+ */
+const addMessageToUnreadEntry = async (
+  payload: icd.Payload,
+  expectAdded: (added: icd.Payload | undefined) => void,
+): Promise<void> => {
+  const reading = await createEntry(client, payload);
+  const gone = bus.readEntryZ.parse({ icd: reading.icd, messages: [] });
+  const { key } = await renderEntries({ entries: [reading, gone] });
+  const { name } = await client.icds.retrieve(reading.icd);
+  const items = await screen.findAllByRole("treeitem", { name: new RegExp(name) });
+  fireEvent.contextMenu(items[items.length - 1]);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Add message" }));
+  await waitFor(async () => {
+    const [, entry] = await retrieveEntries(key);
+    expect(entry.messages).toHaveLength(1);
+    const { messages } = await client.icds.retrieve(entry.icd);
+    expectAdded(messages.find(({ key }) => key === entry.messages[0].message)?.payload);
   });
 };
 
@@ -119,7 +140,7 @@ const newMark = (name: string): HTMLElement | null =>
   );
 
 /** @returns entry with no channel bound, as after its fields are turned off and on. */
-const clearBindings = (entry: icd.ReadEntry): icd.ReadEntry => ({
+const clearBindings = (entry: bus.ReadEntry): bus.ReadEntry => ({
   ...entry,
   messages: entry.messages.map((read) => ({
     ...read,
@@ -151,6 +172,33 @@ describe("ICD.Entries", () => {
     expect(entry.messages).toEqual([{ message: messages[0].key, bindings: [] }]);
   });
 
+  it("should keep the panes and focus the tree on the new entry after an add that makes an ICD", async () => {
+    const { device } = await renderEntries();
+    const pane = await findDetailsPane();
+    const item = await addEntry(device);
+    expect(await findDetailsPane()).toBe(pane);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("tree")));
+    expect(item.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("should keep the panes after a remove that closes an ICD", async () => {
+    const binary = icd.binaryPayloadZ.parse({ format: "binary" });
+    const first = await createEntry(client, binary);
+    const second = await createEntry(client, binary);
+    await renderEntries({ entries: [first, second] });
+    const pane = await findDetailsPane();
+    const { name } = await client.icds.retrieve(second.icd);
+    const [item] = await screen.findAllByRole("treeitem", { name: new RegExp(name) });
+    fireEvent.contextMenu(item);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Remove" }));
+    await waitFor(() =>
+      expect(
+        screen.queryAllByRole("treeitem", { name: new RegExp(name) }),
+      ).toHaveLength(0),
+    );
+    expect(await findDetailsPane()).toBe(pane);
+  });
+
   it("should add the message of a later entry to the ICD of the first", async () => {
     const { key, device } = await renderEntries();
     await addEntry(device);
@@ -164,10 +212,13 @@ describe("ICD.Entries", () => {
     );
   });
 
-  it("should add a message to an entry from its details", async () => {
+  it("should add a message to an entry from its details, and focus the tree on it", async () => {
     const { key, device } = await renderEntries();
     await addEntry(device);
-    fireEvent.click(await screen.findByRole("button", { name: "Add message" }));
+    // A click focuses the button, so the tree must take focus back.
+    const add = await screen.findByRole("button", { name: "Add message" });
+    act(() => add.focus());
+    fireEvent.click(add);
     await waitFor(async () => {
       const [entry] = await retrieveEntries(key);
       const { messages } = await client.icds.retrieve(entry.icd);
@@ -179,9 +230,29 @@ describe("ICD.Entries", () => {
         messages.map(({ key }) => key),
       );
     });
+    const item = screen.getByRole("treeitem", { name: /Message 2/ });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("tree")));
+    expect(item.getAttribute("aria-selected")).toBe("true");
   });
 
-  it("should add a field to the message of an entry from its details", async () => {
+  it("should add a message with the default delimiter beside a text message whose delimiter is cleared", async () => {
+    const entry = await createEntry(client, { ...TEMPERATURE, delimiter: ";" });
+    await renderEntries({ entries: [entry] });
+    const { name } = await client.icds.retrieve(entry.icd);
+    fireEvent.click(await screen.findByRole("treeitem", { name: new RegExp(name) }));
+    const details = await findDetailsPane();
+    fireEvent.change(await within(details).findByLabelText(/^Delimiter/), {
+      target: { value: "" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Add message" }));
+    await waitFor(async () =>
+      expect(
+        (await client.icds.retrieve(entry.icd)).messages.map(({ payload }) => payload),
+      ).toMatchObject([{ format: "text" }, { format: "text", delimiter: "," }]),
+    );
+  });
+
+  it("should add a field to the message of an entry from its details, and focus the tree on it", async () => {
     const json = icd.jsonPayloadZ.parse({ format: "json" });
     const entry = await createEntry(client, json);
     const { key } = await renderEntries({ entries: [entry] });
@@ -197,6 +268,9 @@ describe("ICD.Entries", () => {
         messages[0].payload.fields[0].key,
       ]);
     });
+    const item = screen.getByRole("treeitem", { selected: true });
+    expect(item).toBe(screen.getByRole("treeitem", { name: /^Field 1/ }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("tree")));
   });
 
   it("should show and edit a message of an entry that reads several", async () => {
@@ -215,7 +289,7 @@ describe("ICD.Entries", () => {
     });
     const { key } = await renderEntries({
       entries: [
-        icd.readEntryZ.parse({
+        bus.readEntryZ.parse({
           icd: format.key,
           messages: reads.map((m) => icd.readMessageZ.parse({ message: m.key })),
         }),
@@ -254,7 +328,7 @@ describe("ICD.Entries", () => {
   it("should add an entry that reads a message of the format the other entries read", async () => {
     const text = icd.textPayloadZ.parse({ format: "text" });
     const { key } = await renderEntries({ entries: [await createEntry(client, text)] });
-    fireEvent.click(await findListButton("Add entry"));
+    await clickListButton("Add entry");
     const [, entry] = await awaitEntries(key, 2);
     const { messages } = await client.icds.retrieve(entry.icd);
     expect(
@@ -271,7 +345,7 @@ describe("ICD.Entries", () => {
         await createEntry(client, binary),
       ],
     });
-    fireEvent.click(await findListButton("Add entry"));
+    await clickListButton("Add entry");
     const [, , entry] = await awaitEntries(key, 3);
     const { messages } = await client.icds.retrieve(entry.icd);
     expect(
@@ -285,7 +359,7 @@ describe("ICD.Entries", () => {
       match: { type: "integer", pointer: "/id", value: "3" },
     });
     const { key } = await renderEntries({ entries: [await createEntry(client, json)] });
-    fireEvent.click(await findListButton("Add entry"));
+    await clickListButton("Add entry");
     const [, entry] = await awaitEntries(key, 2);
     await waitFor(async () => {
       const { messages } = await client.icds.retrieve(entry.icd);
@@ -299,23 +373,10 @@ describe("ICD.Entries", () => {
   });
 
   it("should add a message in the format of the other entries to an entry that reads no message its ICD holds", async () => {
-    const reading = await createEntry(
-      client,
+    await addMessageToUnreadEntry(
       icd.binaryPayloadZ.parse({ format: "binary" }),
+      (added) => expect(added?.format).toBe("binary"),
     );
-    const gone = icd.readEntryZ.parse({ icd: reading.icd, messages: [] });
-    const { key } = await renderEntries({ entries: [reading, gone] });
-    const { name } = await client.icds.retrieve(reading.icd);
-    const items = await screen.findAllByRole("treeitem", { name: new RegExp(name) });
-    fireEvent.contextMenu(items[items.length - 1]);
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Add message" }));
-    await waitFor(async () => {
-      const [, entry] = await retrieveEntries(key);
-      expect(entry.messages).toHaveLength(1);
-      const { messages } = await client.icds.retrieve(entry.icd);
-      const added = messages.find(({ key }) => key === entry.messages[0].message);
-      expect(added?.payload.format).toBe("binary");
-    });
   });
 
   it("should offer an entry only the format of the other enabled entries", async () => {
@@ -349,30 +410,18 @@ describe("ICD.Entries", () => {
   });
 
   it("should add a message with the match rule of the other entries to an entry that reads no message its ICD holds", async () => {
-    const reading = await createEntry(
-      client,
+    await addMessageToUnreadEntry(
       icd.jsonPayloadZ.parse({
         format: "json",
         match: { type: "integer", pointer: "/id", value: "3" },
       }),
+      (added) =>
+        expect(added).toEqual({
+          format: "json",
+          match: { type: "integer", pointer: "/id", value: "0" },
+          fields: [],
+        }),
     );
-    const gone = icd.readEntryZ.parse({ icd: reading.icd, messages: [] });
-    const { key } = await renderEntries({ entries: [reading, gone] });
-    const { name } = await client.icds.retrieve(reading.icd);
-    const items = await screen.findAllByRole("treeitem", { name: new RegExp(name) });
-    fireEvent.contextMenu(items[items.length - 1]);
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Add message" }));
-    await waitFor(async () => {
-      const [, entry] = await retrieveEntries(key);
-      expect(entry.messages).toHaveLength(1);
-      const { messages } = await client.icds.retrieve(entry.icd);
-      const added = messages.find(({ key }) => key === entry.messages[0].message);
-      expect(added?.payload).toEqual({
-        format: "json",
-        match: { type: "integer", pointer: "/id", value: "0" },
-        fields: [],
-      });
-    });
   });
 
   it("should list the fields of an entry", async () => {
@@ -516,7 +565,7 @@ describe("ICD.Entries", () => {
       return key;
     };
 
-    const retrievePoll = async (key: task.Key): Promise<icd.Poll | undefined> =>
+    const retrievePoll = async (key: task.Key): Promise<bus.Poll | undefined> =>
       (await retrieveEntries(key))[0].poll;
 
     it("should poll with a query written in hexadecimal, at the default rate", async () => {

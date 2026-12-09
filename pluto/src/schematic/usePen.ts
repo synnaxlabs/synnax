@@ -19,9 +19,12 @@ import { type RefObject, useEffect } from "react";
 
 import { CSS } from "@/css";
 import { Edge } from "@/schematic/edge";
+import type { ElementConfig } from "@/schematic/element";
+import { Node } from "@/schematic/node";
 import { port } from "@/schematic/port";
 import { useSingleDispatch } from "@/schematic/queries";
 import { tee } from "@/schematic/tee";
+import { useHits } from "@/schematic/useHits";
 import { Diagram as Base } from "@/vis/diagram";
 
 /** PULL is how far, in screen pixels, the cursor snaps onto a target or a direction. */
@@ -146,25 +149,29 @@ interface Preview {
  * usePen lets a person draw the exact path of a pipe into lines. Dragging from a free
  * handle to a handle connects them through the router. Letting go anywhere else places
  * a bend there, and each click after places more, at 0°, 45°, and 90° only. A click on
- * a handle finishes the pipe, and a click on another pipe joins it in a tee. Dragging
- * out of a pipe draws a branch. Dragging the end grip of a selected pipe, or a handle
- * that holds one pipe, redraws that end. Backspace takes back the last click, Space
- * flips which part of a bend comes first, and Escape or a right click cancels.
+ * a handle finishes the pipe, and a click on another pipe joins it in a tee. A click on
+ * a handle in use joins the pipe that holds it, through a tee one major grid step out.
+ * An ⌥-drag out of a pipe draws a branch. Dragging the end grip of a selected pipe, or
+ * a handle that holds one pipe, redraws that end, and letting go of it on empty canvas
+ * puts it back. Backspace takes back the last click, Space flips which part of a bend
+ * comes first, and Escape or a right click cancels.
  */
 export const usePen = (
   lines: Edge.Lines.Store,
   edges: RefObject<schematic.Edge[]>,
+  configs: RefObject<Map<string, ElementConfig>>,
 ): void => {
   const flow = useReactFlow();
   const store = useReactFlowStoreApi();
   const dispatch = useSingleDispatch();
+  const hits = useHits();
 
   useEffect(() => {
     const width = Edge.Lines.tubeWidth(Edge.REGISTRY.pipe.defaultConfig().strokeWidth);
     const { stub, gap } = Edge.Route.DEFAULT_OPTIONS;
     let drag: Session | null = null;
     let session: Session | null = null;
-    // A press on a pipe body branches from it. A press on a pipe end moves that end.
+    // An ⌥-press on a pipe body branches from it. A press on a pipe end moves that end.
     let press: { client: xy.XY; pipe: string; end: End | null } | null = null;
     const nodes = () => store.nodesStore.getState().nodeLookup;
     const dom = () => store.optionsStore.getState().domNode;
@@ -174,18 +181,39 @@ export const usePen = (
     const toFlow = (e: PointerEvent): xy.XY =>
       flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
 
+    const routingOf = (node: string): Node.Routing | null => {
+      const config = configs.current.get(node) as Node.Config | undefined;
+      return config == null ? null : Node.routingOf(config);
+    };
+
+    // healsOf returns the junction that goes away when the person lets go of a pulled
+    // end, if one does.
+    const healsOf = (s: Session, tap: tee.Tap | null): string | undefined => {
+      if (s.edit == null || (s.target == null && tap == null)) return undefined;
+      const { pipe, reversed } = s.edit;
+      const left = (reversed ? pipe.source : pipe.target).node;
+      if (routingOf(left) !== "center" || s.target?.node === left) return undefined;
+      return tee.vanishes(edges.current, left, pipe.key) ? left : undefined;
+    };
+
     const preview = (s: Session): Preview => {
       const placed = s.placed[s.placed.length - 1];
-      const draft = (bends: xy.XY[], invalid: boolean): Edge.Lines.Draft => ({
+      const draft = (
+        bends: xy.XY[],
+        invalid: boolean,
+        tap: tee.Tap | null,
+      ): Edge.Lines.Draft => ({
         source: s.source,
         bends,
         target: s.target,
         invalid,
         replaces: s.edit?.pipe.key,
         branches: s.origin?.pipe.key,
+        tees: [s.origin, tap].flatMap((t) => (t == null ? [] : [t.at])),
+        heals: healsOf(s, tap),
       });
       if (s.target != null)
-        return { draft: draft(placed, false), guides: [], tap: null };
+        return { draft: draft(placed, false, null), guides: [], tap: null };
       const pull = scale(PULL);
       const from = placed.at(-1) ?? s.source.handle.position;
       const leaving = placed.length === 0;
@@ -230,12 +258,12 @@ export const usePen = (
       const parts = [from, ...tail];
       let invalid = false;
       for (const node of nodes().values()) {
-        if (node.id === s.source.node) continue;
+        if (node.id === s.source.node || routingOf(node.id) !== "around") continue;
         const b = Base.internalNodeBox(node);
         for (let i = 1; i < parts.length; i++)
           if (Edge.Pen.through(parts[i - 1], parts[i], b)) invalid = true;
       }
-      return { draft: draft([...placed, ...tail], invalid), guides, tap };
+      return { draft: draft([...placed, ...tail], invalid, tap), guides, tap };
     };
 
     const show = (s: Session): void => {
@@ -257,55 +285,73 @@ export const usePen = (
       s.settled = true;
     };
 
-    const handleNear = (s: Session): Target | null => {
+    // handleNear returns the handle nearest the cursor within reach, among the free
+    // ones or the ones in use.
+    const handleNear = (s: Session, free: boolean): Target | null => {
       let best: Target | null = null;
       let reach = scale(REACH);
-      for (const node of nodes().values()) {
-        const { handleBounds } = node.internals;
-        for (const h of [
-          ...(handleBounds?.source ?? []),
-          ...(handleBounds?.target ?? []),
-        ]) {
-          const param = h.id ?? "";
-          const handle = Base.resolveEndpoint(node.internals, param);
-          if (handle == null) continue;
+      for (const node of nodes().values())
+        for (const { param, ...handle } of Base.portsOf(node.internals)) {
           const d = xy.distance(handle.position, s.cursor);
           if (d >= reach) continue;
           const at = { node: node.id, param };
-          if (!port.free(edges.current, s.source.node, at, s.edit?.pipe.key)) continue;
+          if (port.free(edges.current, s.source.node, at, s.edit?.pipe.key) !== free)
+            continue;
           reach = d;
           best = { node: node.id, handle, param };
         }
-      }
       return best;
     };
 
+    // joinable returns the pipes a line may join in a tee. A pipe whose end moves hides
+    // while it is redrawn, and a branch never joins the pipe it leaves.
+    const joinable = (s: Session): schematic.Edge[] =>
+      edges.current.filter(
+        (e) => e.key !== s.edit?.pipe.key && e.key !== s.origin?.pipe.key,
+      );
+
     const tapNear = (s: Session): tee.Tap | null =>
       tee.nearest({
-        lines: lines
-          .get()
-          .filter(
-            (l) =>
-              l.key !== Edge.Lines.DRAFT &&
-              l.key !== s.edit?.pipe.key &&
-              l.key !== s.origin?.pipe.key,
-          ),
-        pipes: edges.current,
+        lines: lines.get(),
+        pipes: joinable(s),
         cursor: s.cursor,
         reach: scale(TOUCH),
         margin: stub,
       });
 
+    // joinAt returns where a line dropped on a handle in use joins: a tap on the pipe
+    // that holds the handle, one major grid step out from it.
+    const joinAt = (s: Session, at: Target): tee.Tap | null => {
+      if (at.node === s.source.node) return null;
+      const holds = (h: schematic.Handle): boolean =>
+        h.node === at.node && h.param === at.param;
+      const pipe = joinable(s).find((e) => holds(e.source) || holds(e.target));
+      const line = pipe == null ? undefined : lines.line(pipe.key);
+      if (pipe == null || line == null) return null;
+      return tee.away({
+        pipe,
+        points: line.points,
+        from: at,
+        position: at.handle.position,
+        margin: stub,
+      });
+    };
+
+    const takenNear = (s: Session): tee.Tap | null => {
+      const taken = handleNear(s, false);
+      return taken == null ? null : joinAt(s, taken);
+    };
+
     const aim = (s: Session): void => {
-      s.target = handleNear(s);
-      s.tap = s.target == null ? tapNear(s) : null;
+      s.target = handleNear(s, true);
+      s.tap = s.target == null ? (takenNear(s) ?? tapNear(s)) : null;
       if (s.origin == null || s.placed[s.placed.length - 1].length > 0) return;
       const facing = tee.side(s.origin, s.cursor);
       if (facing != null) s.source.handle.orientation = facing;
     };
 
     const inside = (e: Event): boolean =>
-      e.target instanceof Node && dom()?.contains(e.target) === true;
+      e.target instanceof globalThis.Node && dom()?.contains(e.target) === true;
 
     const stop = (e: Event): void => {
       e.preventDefault();
@@ -438,6 +484,8 @@ export const usePen = (
       if (!s.holding) return;
       s.holding = false;
       if (s.target != null || preview(s).tap != null) return finish(s);
+      // An end never stays loose, so a pulled end let go on empty canvas goes back.
+      if (s.edit != null) return end();
       if (xy.distance(s.cursor, s.anchor) > scale(SETTLE)) commit(s);
     };
 
@@ -495,7 +543,7 @@ export const usePen = (
       for (const type of BLOCKED) window.removeEventListener(type, onBlocked, true);
     };
 
-    // A press on a pipe becomes a branch once it moves. A press that stays still
+    // An ⌥-press on a pipe becomes a branch once it moves. A press that stays still
     // reaches the diagram as a click and selects the pipe. A press on an end grip, or
     // on a port that holds one pipe, moves the end of that pipe once it moves.
     const onPress = (e: PointerEvent): void => {
@@ -530,7 +578,17 @@ export const usePen = (
         press = { client, pipe, end };
         return;
       }
-      if (e.target.closest(HANDLES) != null) return;
+      if (e.target.closest(HANDLES) != null || !e.altKey) return;
+      // The box around a selection covers its pipes, so a press in it finds the pipe by
+      // position. Holding back the mouse events keeps the box from dragging the
+      // selection, and a press that stays still still clicks the pipe.
+      if (e.target.closest(Base.BOX_SELECTOR) != null) {
+        const pipe = hits.itemAt(client);
+        if (pipe == null || pipeOf(pipe) == null) return;
+        e.preventDefault();
+        press = { client, pipe, end: null };
+        return;
+      }
       const pipe = e.target.closest(".react-flow__edge")?.getAttribute("data-id");
       if (pipe != null) press = { client, pipe, end: null };
     };
@@ -581,9 +639,13 @@ export const usePen = (
       show(session);
     };
 
-    // The pen draws from the end that stays, through the corners the pipe keeps.
+    // The pen draws from the end that stays, through the corners the pipe shows. They
+    // differ from the stored ones once a moved symbol carried them.
     const start = (c: Connection, edit: Edit | null): Session => {
-      const bends = edit?.pipe.config.bends ?? [];
+      const bends =
+        edit == null || edit.pipe.config.bends.length === 0
+          ? []
+          : (lines.line(edit.pipe.key)?.points.slice(1, -1) ?? []);
       const kept = edit?.reversed === true ? bends.toReversed() : bends;
       return {
         source: c.source,
@@ -629,11 +691,11 @@ export const usePen = (
         if (drag == null) drag = start(c, null);
         drag.source = c.source;
         drag.cursor = c.cursor;
-        drag.target =
-          c.target != null && port.free(edges.current, c.source.node, c.target)
-            ? c.target
-            : null;
-        drag.tap = c.target == null ? tapNear(drag) : null;
+        const free =
+          c.target != null && port.free(edges.current, c.source.node, c.target);
+        drag.target = free ? c.target : null;
+        drag.tap =
+          c.target == null ? tapNear(drag) : free ? null : joinAt(drag, c.target);
         settle(drag);
         show(drag);
         return;
@@ -679,5 +741,5 @@ export const usePen = (
       detach();
       clear();
     };
-  }, [lines, edges, flow, store, dispatch]);
+  }, [lines, edges, configs, flow, store, dispatch, hits]);
 };

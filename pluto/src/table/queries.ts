@@ -22,6 +22,7 @@ const BASE_ROW_SIZE = table.rowZ.parse({}).size;
 const BASE_COL_SIZE = table.columnZ.parse({}).size;
 
 const RESOURCE_NAME = "table";
+const PLURAL_RESOURCE_NAME = "tables";
 
 export type RetrieveQuery = table.RetrieveSingleParams;
 
@@ -35,6 +36,21 @@ export const { use, useEnsure, useTombstone, createSelector } = Flux.createRetri
     client.tables.watch(query.key).onChange(handler),
   getCached: ({ client, query }) => client.tables.watch(query.key).getCached(),
   awaitCreation: true,
+});
+
+export type RetrieveMultipleQuery = {
+  keys: table.Key[];
+};
+
+export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRetrieve<
+  RetrieveMultipleQuery,
+  table.Table[]
+>({
+  name: PLURAL_RESOURCE_NAME,
+  retrieve: async ({ client, query: { keys } }) => await client.tables.retrieve(keys),
+  onChange: ({ client, query: { keys } }, handler) =>
+    client.tables.watch(keys).onChange(handler),
+  getCached: ({ client, query: { keys } }) => client.tables.watch(keys).getCached(),
 });
 
 export interface KeyParams {

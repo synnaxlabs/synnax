@@ -107,6 +107,14 @@ func newIndexes() indexes {
 					return false
 				})
 			},
+			Drop: func(e *Cluster, t channel.Key) {
+				e.Reads = slices.DeleteFunc(e.Reads, func(v6 Read) bool {
+					if v6.Index == t {
+						return true
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -148,6 +156,14 @@ func newIndexes() indexes {
 			Detach: func(e *Cluster, t channel.Key) {
 				e.Reads = slices.DeleteFunc(e.Reads, func(v2 Read) bool {
 					if v2.Channel == t {
+						return true
+					}
+					return false
+				})
+			},
+			Drop: func(e *Cluster, t channel.Key) {
+				e.Reads = slices.DeleteFunc(e.Reads, func(v6 Read) bool {
+					if v6.Channel == t {
 						return true
 					}
 					return false
@@ -212,7 +228,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 	return r
 }
 
-// OrderByName returns an Order by name in lower case, then by key.
+// OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, Cluster] {
 		return r.indexes.name.Ordered(dir)
@@ -341,8 +357,8 @@ func (r Retrieve) Entries(es *[]Cluster) Retrieve {
 // Limit sets the maximum number of clusters to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

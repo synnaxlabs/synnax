@@ -55,6 +55,10 @@ func (m *mockFactory) Create(cfg node.Config) (node.Node, error) {
 
 func (m *mockFactory) ModuleName() string { return m.moduleName }
 
+type deprecatedFactory struct{ mockFactory }
+
+func (d *deprecatedFactory) BareNames() []string { return []string{"interval"} }
+
 func newTestConfig(ctx context.Context, nodeType string) node.Config {
 	g := graph.Graph{
 		Nodes:     []graph.Node{{Key: "n1"}},
@@ -155,13 +159,17 @@ var _ = Describe("Node", func() {
 		It(
 			"Should strip module prefix from qualified node type",
 			func(ctx SpecContext) {
-				factory := &mockFactory{nodeType: "interval", returnNode: &mockNode{}}
+				factory := &mockFactory{
+					nodeType:   "interval",
+					moduleName: "time",
+					returnNode: &mockNode{},
+				}
 				compound := node.CompoundFactory{factory}
 				n := MustSucceed(
 					compound.Create(newTestConfig(ctx, "time.interval")),
 				)
 				Expect(n).ToNot(BeNil())
-				Expect(factory.createCalled).To(Equal(2))
+				Expect(factory.createCalled).To(Equal(1))
 			},
 		)
 
@@ -222,22 +230,113 @@ var _ = Describe("Node", func() {
 					compound.Create(newTestConfig(ctx, "control.set")),
 				)
 				Expect(n).To(Equal(controlNode))
-				Expect(controlFactory.createCalled).To(Equal(2))
-				Expect(statusFactory.createCalled).To(Equal(1))
+				Expect(controlFactory.createCalled).To(Equal(1))
+				Expect(statusFactory.createCalled).To(Equal(0))
 			},
 		)
 
-		It(
-			"Should skip mismatched modules but still try factories without a module name",
-			func(ctx SpecContext) {
-				wrongModule := &mockFactory{nodeType: "set", moduleName: "control"}
-				noModule := &mockFactory{nodeType: "set", returnNode: &mockNode{}}
-				compound := node.CompoundFactory{wrongModule, noModule}
-
+		DescribeTable(
+			"Should give a qualified member only to its module",
+			func(ctx SpecContext, moduleFirst bool) {
+				moduleNode := &mockNode{}
+				program := &mockFactory{nodeType: "set", returnNode: &mockNode{}}
+				status := &mockFactory{
+					nodeType:   "set",
+					moduleName: "status",
+					returnNode: moduleNode,
+				}
+				compound := node.CompoundFactory{program, status}
+				if moduleFirst {
+					compound = node.CompoundFactory{status, program}
+				}
 				n := MustSucceed(compound.Create(newTestConfig(ctx, "status.set")))
-				Expect(n).ToNot(BeNil())
-				Expect(wrongModule.createCalled).To(Equal(1))
-				Expect(noModule.createCalled).To(Equal(2))
+				Expect(n).To(BeIdenticalTo(moduleNode))
+			},
+			Entry("with the module last", false),
+			Entry("with the module first", true),
+		)
+
+		DescribeTable(
+			"Should give a bare type only to factories without a module",
+			func(ctx SpecContext, moduleFirst bool) {
+				programNode := &mockNode{}
+				program := &mockFactory{nodeType: "set", returnNode: programNode}
+				status := &mockFactory{
+					nodeType:   "set",
+					moduleName: "status",
+					returnNode: &mockNode{},
+				}
+				compound := node.CompoundFactory{program, status}
+				if moduleFirst {
+					compound = node.CompoundFactory{status, program}
+				}
+				n := MustSucceed(compound.Create(newTestConfig(ctx, "set")))
+				Expect(n).To(BeIdenticalTo(programNode))
+				Expect(status.createCalled).To(Equal(0))
+			},
+			Entry("with the module last", false),
+			Entry("with the module first", true),
+		)
+
+		It(
+			"Should not find a qualified member of a module with no factory",
+			func(ctx SpecContext) {
+				program := &mockFactory{nodeType: "set", returnNode: &mockNode{}}
+				compound := node.CompoundFactory{program}
+				Expect(
+					compound.Create(newTestConfig(ctx, "status.set")),
+				).Error().
+					To(MatchError(query.ErrNotFound))
+			},
+		)
+
+		It("Should give a listed bare name to its module", func(ctx SpecContext) {
+			moduleNode := &mockNode{}
+			time := &deprecatedFactory{mockFactory{
+				nodeType:   "interval",
+				moduleName: "time",
+				returnNode: moduleNode,
+			}}
+			compound := node.CompoundFactory{time}
+			n := MustSucceed(compound.Create(newTestConfig(ctx, "interval")))
+			Expect(n).To(BeIdenticalTo(moduleNode))
+		})
+
+		DescribeTable(
+			"Should prefer a factory without a module over a listed bare name",
+			func(ctx SpecContext, moduleFirst bool) {
+				programNode := &mockNode{}
+				program := &mockFactory{nodeType: "interval", returnNode: programNode}
+				time := &deprecatedFactory{mockFactory{
+					nodeType:   "interval",
+					moduleName: "time",
+					returnNode: &mockNode{},
+				}}
+				compound := node.CompoundFactory{program, time}
+				if moduleFirst {
+					compound = node.CompoundFactory{time, program}
+				}
+				n := MustSucceed(compound.Create(newTestConfig(ctx, "interval")))
+				Expect(n).To(BeIdenticalTo(programNode))
+			},
+			Entry("with the module last", false),
+			Entry("with the module first", true),
+		)
+
+		It(
+			"Should not give a module a bare name it does not list",
+			func(ctx SpecContext) {
+				time := &deprecatedFactory{mockFactory{
+					nodeType:   "format",
+					moduleName: "time",
+					returnNode: &mockNode{},
+				}}
+				compound := node.CompoundFactory{time}
+				Expect(
+					compound.Create(newTestConfig(ctx, "format")),
+				).Error().
+					To(MatchError(query.ErrNotFound))
+				Expect(time.createCalled).To(Equal(0))
 			},
 		)
 	})

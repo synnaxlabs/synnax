@@ -9,6 +9,7 @@
 
 export {
   type Connector,
+  defaultConnector,
   type Dial,
   type Fetch,
   type FetchInit,
@@ -20,6 +21,7 @@ export {
 export {
   EOF,
   FreighterError,
+  Interrupted,
   NoTLS,
   ReceiveOverflow,
   StreamClosed,

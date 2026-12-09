@@ -80,6 +80,36 @@ describe("Legend.Container", () => {
     });
   });
 
+  it("should start a drag from a position the parent set after a drag", () => {
+    const onChange = vi.fn<(v: sticky.XY) => void>();
+    const at = (v: number): sticky.XY => ({
+      x: v,
+      y: v,
+      root: location.TOP_LEFT,
+      units: { x: "decimal", y: "decimal" },
+    });
+    const { container, rerender } = render(
+      <div>
+        <Legend.Container value={at(0.1)} onChange={onChange} />
+      </div>,
+    );
+    const legend = container.querySelector(`.${CSS.B("legend")}`);
+    if (!(legend instanceof HTMLElement) || legend.parentElement == null)
+      throw new Error("legend not found");
+    setRect(legend.parentElement, 0, 0, 400, 400);
+    setRect(legend, 40, 40, 100, 50);
+    drag(legend, { x: 50, y: 50 }, { x: 150, y: 150 });
+    expect(onChange).toHaveBeenLastCalledWith(at(0.35));
+    // The parent moves the legend back, as an undo does.
+    rerender(
+      <div>
+        <Legend.Container value={at(0.1)} onChange={onChange} />
+      </div>,
+    );
+    drag(legend, { x: 50, y: 50 }, { x: 90, y: 90 });
+    expect(onChange).toHaveBeenLastCalledWith(at(0.2));
+  });
+
   it("should not move the legend when it is not draggable", () => {
     const onChange = vi.fn<(v: sticky.XY) => void>();
     const legend = renderContainer({ onChange, draggable: false });

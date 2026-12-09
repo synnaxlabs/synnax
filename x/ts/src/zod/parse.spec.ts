@@ -47,7 +47,7 @@ describe("zod.parse", () => {
     });
 
     it("should not throw on the success path", () => {
-      expect(() => zod.parse(z.string(), "hello")).not.toThrow();
+      expect(zod.parse(z.string(), "hello")).toBe("hello");
     });
   });
 
@@ -134,6 +134,20 @@ describe("zod.parse", () => {
   {
   ✗ "name": 42,     × expected string
   ✗ "port": "8080"  × expected number
+  }`,
+      );
+    });
+
+    it("should render every issue on a field that fails more than one check", () => {
+      expect(
+        parseExpectingError(z.object({ name: z.string().min(3).regex(/x/) }), {
+          name: "ab",
+        }).message,
+      ).toBe(
+        `Failed to parse value (2 issues)
+
+  {
+  ✗ "name": "ab"  × string too small: expected >=3; expected regex format
   }`,
       );
     });

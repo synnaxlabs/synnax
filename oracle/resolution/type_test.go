@@ -16,6 +16,20 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// tableAdder returns a function that adds a type with name and form to table, in the
+// namespace t.
+func tableAdder(table *resolution.Table) func(name string, form resolution.TypeForm) {
+	return func(name string, form resolution.TypeForm) {
+		GinkgoHelper()
+		Expect(table.Add(resolution.Type{
+			Name:          name,
+			QualifiedName: "t." + name,
+			Namespace:     "t",
+			Form:          form,
+		})).To(Succeed())
+	}
+}
+
 var _ = Describe("MustForm", func() {
 	typ := resolution.Type{
 		QualifiedName: "rack.Rack",
@@ -63,6 +77,38 @@ var _ = Describe("RetrieveKey", func() {
 	It("Should keep a qualified name as written", func() {
 		Expect(MustBeOk(resolution.RetrieveKey(withKey("channel.Key")))).
 			To(Equal(resolution.TypeRef{Name: "channel.Key"}))
+	})
+})
+
+var _ = Describe("RemovedMembers", func() {
+	str := func(v string) resolution.ExpressionValue {
+		return resolution.ExpressionValue{
+			Kind:        resolution.ValueKindString,
+			StringValue: v,
+		}
+	}
+	expr := func(name string, keys ...string) resolution.Expression {
+		values := make([]resolution.ExpressionValue, len(keys))
+		for i, k := range keys {
+			values[i] = str(k)
+		}
+		return resolution.Expression{Name: name, Values: values}
+	}
+
+	It("Should map each removed member to its migration keys", func() {
+		Expect(resolution.RemovedMembers(resolution.Type{
+			Domains: map[string]resolution.Domain{"removed": {
+				Name: "removed",
+				Expressions: resolution.Expressions{
+					expr("write", "a", "b"),
+					expr("exec", "c"),
+				},
+			}},
+		})).To(Equal(map[string][]string{"write": {"a", "b"}, "exec": {"c"}}))
+	})
+
+	It("Should return nil for a type that removes no member", func() {
+		Expect(resolution.RemovedMembers(resolution.Type{})).To(BeNil())
 	})
 })
 
@@ -170,15 +216,7 @@ var _ = Describe("CollectionKind", func() {
 
 	BeforeEach(func() {
 		table = resolution.NewTable()
-		add := func(name string, form resolution.TypeForm) {
-			GinkgoHelper()
-			Expect(table.Add(resolution.Type{
-				Name:          name,
-				QualifiedName: "t." + name,
-				Namespace:     "t",
-				Form:          form,
-			})).To(Succeed())
-		}
+		add := tableAdder(table)
 		add("DistinctArray", resolution.DistinctForm{Base: ref("Array")})
 		add("AliasMap", resolution.AliasForm{Target: ref("Map")})
 		add("AliasArray", resolution.AliasForm{Target: ref("Array")})
@@ -309,15 +347,7 @@ var _ = Describe("ArraySize", func() {
 
 	BeforeEach(func() {
 		table = resolution.NewTable()
-		add := func(name string, form resolution.TypeForm) {
-			GinkgoHelper()
-			Expect(table.Add(resolution.Type{
-				Name:          name,
-				QualifiedName: "t." + name,
-				Namespace:     "t",
-				Form:          form,
-			})).To(Succeed())
-		}
+		add := tableAdder(table)
 		add("Pair", resolution.AliasForm{Target: sized(2)})
 		add("Quad", resolution.DistinctForm{Base: sized(4)})
 		add("QuadAlias", resolution.AliasForm{Target: ref("t.Quad")})
@@ -437,15 +467,7 @@ var _ = Describe("Collection", func() {
 
 	BeforeEach(func() {
 		table = resolution.NewTable()
-		add := func(name string, form resolution.TypeForm) {
-			GinkgoHelper()
-			Expect(table.Add(resolution.Type{
-				Name:          name,
-				QualifiedName: "t." + name,
-				Namespace:     "t",
-				Form:          form,
-			})).To(Succeed())
-		}
+		add := tableAdder(table)
 		params := []resolution.TypeParam{tp}
 		add("Pair", resolution.StructForm{})
 		add("Wrap", resolution.AliasForm{Target: tpRef, TypeParams: params})
@@ -498,15 +520,7 @@ var _ = Describe("Dealias", func() {
 
 	BeforeEach(func() {
 		table = resolution.NewTable()
-		add := func(name string, form resolution.TypeForm) {
-			GinkgoHelper()
-			Expect(table.Add(resolution.Type{
-				Name:          name,
-				QualifiedName: "t." + name,
-				Namespace:     "t",
-				Form:          form,
-			})).To(Succeed())
-		}
+		add := tableAdder(table)
 		add("User", resolution.StructForm{})
 		add("Box", resolution.StructForm{TypeParams: []resolution.TypeParam{tp}})
 		add("AliasUser", resolution.AliasForm{Target: ref("t.User")})
@@ -597,15 +611,7 @@ var _ = Describe("Unified fields through aliases", func() {
 
 	BeforeEach(func() {
 		table = resolution.NewTable()
-		add := func(name string, form resolution.TypeForm) {
-			GinkgoHelper()
-			Expect(table.Add(resolution.Type{
-				Name:          name,
-				QualifiedName: "t." + name,
-				Namespace:     "t",
-				Form:          form,
-			})).To(Succeed())
-		}
+		add := tableAdder(table)
 		add("Base", resolution.StructForm{
 			Fields: []resolution.Field{field("label"), field("hidden")},
 		})
@@ -692,15 +698,7 @@ var _ = Describe("InheritedFields", func() {
 
 	BeforeEach(func() {
 		table = resolution.NewTable()
-		add := func(name string, form resolution.TypeForm) {
-			GinkgoHelper()
-			Expect(table.Add(resolution.Type{
-				Name:          name,
-				QualifiedName: "t." + name,
-				Namespace:     "t",
-				Form:          form,
-			})).To(Succeed())
-		}
+		add := tableAdder(table)
 		add("Root", resolution.StructForm{Fields: []resolution.Field{field("key")}})
 		add("Middle", resolution.StructForm{
 			Extends: []resolution.TypeRef{ref("t.Root")},

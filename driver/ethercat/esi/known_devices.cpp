@@ -10,7 +10,7 @@
 #include <algorithm>
 #include <cstring>
 
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
 
 #include "driver/ethercat/esi/known_devices.h"
 

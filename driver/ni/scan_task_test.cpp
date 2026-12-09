@@ -28,16 +28,20 @@
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/ni/daqmx/mock.h"
 #include "driver/ni/ni.h"
+#include "driver/ni/resources.h"
 #include "driver/ni/scan_task.h"
+#include "driver/ni/store.h"
 #include "driver/ni/syscfg/api.h"
+#include "driver/ni/testutil/testutil.h"
+#include "driver/outbox/testutil/testutil.h"
 
 namespace driver::ni {
 /// @brief it should parse scan task configuration with defaults and custom values.
 TEST(ScanTaskTest, testConfigParse) {
-    // Test default configuration
     x::json::json j = {{"disabled", false}};
     auto p = x::json::Parser(j);
     ScanTaskConfig cfg(p);
@@ -45,70 +49,12 @@ TEST(ScanTaskTest, testConfigParse) {
     EXPECT_FALSE(cfg.disabled);
     EXPECT_EQ(cfg.rate.hz(), common::DEFAULT_SCAN_RATE.hz());
 
-    // Test custom configuration
     x::json::json j2 = {{"disabled", true}, {"rate", 10.0}};
     auto p2 = x::json::Parser(j2);
     ScanTaskConfig cfg2(p2);
 
     EXPECT_TRUE(cfg2.disabled);
     EXPECT_EQ(cfg2.rate.hz(), 10.0);
-}
-
-/// @brief to_synnax should include is_chassis in properties JSON.
-TEST(NiDeviceTests, testToSynnaxIncludesIsChassisInProperties) {
-    ni::Device chassis;
-    chassis.key = "chassis-1";
-    chassis.name = "NI cDAQ-9178";
-    chassis.rack = 1;
-    chassis.location = "cDAQ1";
-    chassis.make = "NI";
-    chassis.model = "cDAQ-9178";
-    chassis.is_chassis = true;
-    chassis.is_simulated = false;
-    chassis.resource_name = "cDAQ1";
-
-    auto synnax_dev = chassis.to_synnax();
-    x::json::json props(synnax_dev.properties);
-    EXPECT_TRUE(props.contains("is_chassis"));
-    EXPECT_TRUE(props["is_chassis"].get<bool>());
-    EXPECT_TRUE(props.contains("is_simulated"));
-    EXPECT_FALSE(props["is_simulated"].get<bool>());
-    EXPECT_EQ(props["resource_name"].get<std::string>(), "cDAQ1");
-}
-
-/// @brief to_synnax should set is_chassis to false for modules.
-TEST(NiDeviceTests, testToSynnaxModuleIsChassisIsFalse) {
-    ni::Device module;
-    module.key = "module-2";
-    module.name = "NI 9205";
-    module.rack = 1;
-    module.location = "Slot2";
-    module.make = "NI";
-    module.model = "9205";
-    module.is_chassis = false;
-
-    auto synnax_dev = module.to_synnax();
-    x::json::json props(synnax_dev.properties);
-    EXPECT_FALSE(props["is_chassis"].get<bool>());
-}
-
-/// @brief to_synnax should preserve status through conversion.
-TEST(NiDeviceTests, testToSynnaxPreservesStatus) {
-    ni::Device dev;
-    dev.key = "status-dev";
-    dev.name = "NI 9205";
-    dev.rack = 1;
-    dev.location = "Slot1";
-    dev.make = "NI";
-    dev.model = "9205";
-    dev.status = synnax::device::Status{};
-    dev.status->variant = synnax::status::VARIANT_SUCCESS;
-    dev.status->message = "Device present";
-
-    auto synnax_dev = dev.to_synnax();
-    ASSERT_TRUE(synnax_dev.status.has_value());
-    EXPECT_EQ(synnax_dev.status.value().variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(synnax_dev.status.value().message, "Device present");
 }
 
 /// @brief an in-memory NI System Configuration API that enumerates physical devices.
@@ -120,7 +66,6 @@ public:
     };
 
 private:
-    std::vector<Resource> resources;
     std::size_t next = 0;
 
     [[nodiscard]] const Resource &at(NISysCfgResourceHandle handle) const {
@@ -128,6 +73,8 @@ private:
     }
 
 public:
+    /// @brief the hardware that the API finds.
+    std::vector<Resource> resources;
     /// @brief the timeout of the last session opened, in milliseconds.
     unsigned int session_timeout_ms = 0;
     /// @brief when set, NextResource fails once it has returned this many resources.
@@ -171,6 +118,8 @@ public:
         NISysCfgEnumResourceHandle *
     ) override {
         this->next = 0;
+        // As NI System Configuration does, a search that finds nothing ends at once.
+        if (this->resources.empty()) return NISysCfg_EndOfEnum;
         return NISysCfg_OK;
     }
 
@@ -300,47 +249,95 @@ public:
     }
 };
 
+/// @brief returns a serial number that no other test uses, as a scan matches stored
+/// NI devices by serial number on any rack.
+std::string unique_serial() {
+    return x::uuid::create().to_string().substr(0, 8);
+}
+
+synnax::rack::Rack create_rack(synnax::Synnax &client) {
+    synnax::rack::Rack rack{.name = "ni_scan_rack"};
+    EXPECT_NIL(client.racks.create(rack));
+    return rack;
+}
+
+ScanTaskConfig scan_config(x::json::json j = {{"disabled", false}}) {
+    auto p = x::json::Parser(std::move(j));
+    return ScanTaskConfig(p);
+}
+
+/// @brief a scanner that saves the hardware it finds to a new rack of a Core.
+struct CoreScanner {
+    std::shared_ptr<synnax::Synnax> client = std::make_shared<synnax::Synnax>(
+        new_test_client()
+    );
+    synnax::rack::Rack rack = create_rack(*this->client);
+    Scanner scanner;
+
+    explicit CoreScanner(
+        const std::shared_ptr<syscfg::API> &api,
+        const std::shared_ptr<daqmx::API> &dmx = std::make_shared<daqmx::MockAPI>(),
+        x::json::json cfg = {{"disabled", false}}
+    ):
+        scanner(
+            loaded(api),
+            loaded(dmx),
+            scan_config(std::move(cfg)),
+            synnax::task::Task{.rack = this->rack.key},
+            std::make_unique<Resources>(
+                std::make_unique<ChassisStore>(this->client),
+                std::make_unique<DeviceStore>(this->client),
+                this->rack.key
+            )
+        ) {}
+
+    /// @brief returns the devices stored on the rack, with their statuses.
+    [[nodiscard]] std::vector<synnax::ni::device::Device> devices() const {
+        return ASSERT_NIL_P(this->client->ni.devices.retrieve(
+            synnax::ni::device::Where{.rack = this->rack.key},
+            {.include_status = true}
+        ));
+    }
+
+    /// @brief returns the models of the devices stored on the rack, sorted.
+    [[nodiscard]] std::vector<std::string> models() const {
+        std::vector<std::string> models;
+        for (const auto &dev: this->devices())
+            models.push_back(dev.model);
+        std::ranges::sort(models);
+        return models;
+    }
+};
+
 /// @brief the scanner should log each device skipped by the model filter once, at
 /// VLOG(1).
 TEST(ScannerTest, testLogsIgnoredDeviceOnce) {
-    auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
-        {"022B5288", "NI cRIO-9040"},
-        {"022B5299", "NI cRIO-9045"},
-        {"01A2B3C4", "NI 9485"},
-    });
-    x::json::json j = {{"disabled", false}};
-    auto p = x::json::Parser(j);
-    Scanner scanner(
-        loaded(api),
-        loaded(std::make_shared<daqmx::MockAPI>()),
-        ScanTaskConfig(p),
-        synnax::task::Task{}
+    const auto crio_a = unique_serial();
+    const auto crio_b = unique_serial();
+    const auto serial = unique_serial();
+    CoreScanner s(
+        std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+            {crio_a, "NI cRIO-9040"},
+            {crio_b, "NI cRIO-9045"},
+            {serial, "NI 9485"},
+        })
     );
     CaptureSink sink;
-    for (std::size_t i = 0; i < 3; i++) {
-        const auto devices = ASSERT_NIL_P(
-            scanner.scan(common::ScannerContext{.count = i})
-        );
-        ASSERT_EQ(devices.size(), 1);
-        EXPECT_EQ(devices[0].key, "01A2B3C4");
-    }
-    EXPECT_EQ(sink.count("skipping cRIO-9040 (022B5288)"), 1);
-    EXPECT_EQ(sink.count("skipping cRIO-9045 (022B5299)"), 1);
+    for (std::size_t i = 0; i < 3; i++)
+        ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{.count = i}));
+    const auto devices = s.devices();
+    ASSERT_EQ(devices.size(), 1);
+    EXPECT_EQ(devices[0].serial, serial);
+    EXPECT_EQ(sink.count("skipping cRIO-9040 (" + crio_a + ")"), 1);
+    EXPECT_EQ(sink.count("skipping cRIO-9045 (" + crio_b + ")"), 1);
 }
 
 /// @brief it should open the session with a timeout of 1 second at a scan rate of
 /// 10 Hz.
 TEST(ScannerTest, testSessionTimeoutAtFastRate) {
     auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{});
-    x::json::json j = {{"disabled", false}, {"rate", 10.0}};
-    auto p = x::json::Parser(j);
-    Scanner scanner(
-        loaded(api),
-        loaded(std::make_shared<daqmx::MockAPI>()),
-        ScanTaskConfig(p),
-        synnax::task::Task{}
-    );
-    ASSERT_NIL_P(scanner.scan(common::ScannerContext{}));
+    CoreScanner s(api, std::make_shared<daqmx::MockAPI>(), {{"rate", 10.0}});
+    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
     EXPECT_EQ(api->session_timeout_ms, 1000);
 }
 
@@ -348,94 +345,67 @@ TEST(ScannerTest, testSessionTimeoutAtFastRate) {
 /// 1 Hz.
 TEST(ScannerTest, testSessionTimeoutAtOneHz) {
     auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{});
-    x::json::json j = {{"disabled", false}, {"rate", 1.0}};
-    auto p = x::json::Parser(j);
-    Scanner scanner(
-        loaded(api),
-        loaded(std::make_shared<daqmx::MockAPI>()),
-        ScanTaskConfig(p),
-        synnax::task::Task{}
-    );
-    ASSERT_NIL_P(scanner.scan(common::ScannerContext{}));
+    CoreScanner s(api, std::make_shared<daqmx::MockAPI>(), {{"rate", 1.0}});
+    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
     EXPECT_EQ(api->session_timeout_ms, 1000);
 }
 
-/// @brief returns the devices found by one scan of the given resources.
-std::vector<synnax::device::Device> scan_once(
-    std::vector<FakeAPI::Resource> resources,
-    x::json::json j = {{"disabled", false}}
-) {
-    auto api = std::make_shared<FakeAPI>(std::move(resources));
-    auto p = x::json::Parser(std::move(j));
-    Scanner scanner(
-        loaded(api),
-        loaded(std::make_shared<daqmx::MockAPI>()),
-        ScanTaskConfig(p),
-        synnax::task::Task{}
-    );
-    return ASSERT_NIL_P(scanner.scan(common::ScannerContext{}));
-}
-
-/// @brief it should return an error and no devices when listing the hardware fails.
+/// @brief it should return an error and store no devices when listing the hardware
+/// fails.
 TEST(ScannerTest, testReturnsErrorWhenEnumerationFails) {
     for (const std::size_t fail_after: {0, 1}) {
         auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
-            {"01A2B3C4", "NI 9485"},
-            {"01A2B3C5", "NI 9485"},
+            {unique_serial(), "NI 9485"},
+            {unique_serial(), "NI 9485"},
         });
         api->fail_after = fail_after;
-        x::json::json j = {{"disabled", false}};
-        auto p = x::json::Parser(j);
-        Scanner scanner(
-            loaded(api),
-            loaded(std::make_shared<daqmx::MockAPI>()),
-            ScanTaskConfig(p),
-            synnax::task::Task{}
-        );
-        const auto devices = ASSERT_OCCURRED_AS_P(
-            scanner.scan(common::ScannerContext{}),
+        CoreScanner s(api);
+        ASSERT_OCCURRED_AS_P(
+            s.scanner.scan(common::ScannerContext{}),
             x::errors::Error(
                 "failed to retrieve error message for status code -2147467263"
             )
         );
-        EXPECT_TRUE(devices.empty());
+        EXPECT_TRUE(s.devices().empty());
     }
 }
 
 /// @brief it should skip a device whose simulated property cannot be read and still
-/// return the other devices.
+/// store the other devices.
 TEST(ScannerTest, testSkipsDeviceWithUnreadableSimulatedProperty) {
+    const auto unreadable = unique_serial();
+    const auto serial = unique_serial();
     auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
-        {"01A2B3C4", "NI 9485"},
-        {"01A2B3C5", "NI 9485"},
+        {unreadable, "NI 9485"},
+        {serial, "NI 9485"},
     });
-    api->unreadable_serial = "01A2B3C4";
-    x::json::json j = {{"disabled", false}};
-    auto p = x::json::Parser(j);
-    Scanner scanner(
-        loaded(api),
-        loaded(std::make_shared<daqmx::MockAPI>()),
-        ScanTaskConfig(p),
-        synnax::task::Task{}
-    );
-    const auto devices = ASSERT_NIL_P(scanner.scan(common::ScannerContext{}));
+    api->unreadable_serial = unreadable;
+    CoreScanner s(api);
+    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    const auto devices = s.devices();
     ASSERT_EQ(devices.size(), 1);
-    EXPECT_EQ(devices[0].key, "01A2B3C5");
+    EXPECT_EQ(devices[0].serial, serial);
 }
 
 /// @brief the scanner should skip cRIO and unknown devices whether or not their product
 /// name starts with the make.
 TEST(ScannerTest, testSkipsIgnoredModels) {
-    const auto devices = scan_once({
-        {"022B5288", "NI cRIO-9040"},
-        {"022B5288", "cRIO-9040"},
-        {"022B5299", "NI cRIO-9068"},
-        {"01ABCDEF", "Unknown"},
-        {"01ABCDF0", "UnknownDevice"},
-        {"01A2B3C4", "NI 9485"},
-    });
+    const auto crio = unique_serial();
+    const auto serial = unique_serial();
+    CoreScanner s(
+        std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+            {crio, "NI cRIO-9040"},
+            {crio, "cRIO-9040"},
+            {unique_serial(), "NI cRIO-9068"},
+            {unique_serial(), "Unknown"},
+            {unique_serial(), "UnknownDevice"},
+            {serial, "NI 9485"},
+        })
+    );
+    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    const auto devices = s.devices();
     ASSERT_EQ(devices.size(), 1);
-    EXPECT_EQ(devices[0].key, "01A2B3C4");
+    EXPECT_EQ(devices[0].serial, serial);
     EXPECT_EQ(devices[0].model, "9485");
     EXPECT_EQ(devices[0].name, "NI 9485");
 }
@@ -443,46 +413,92 @@ TEST(ScannerTest, testSkipsIgnoredModels) {
 /// @brief the scanner should keep devices whose model does not match an ignored
 /// pattern.
 TEST(ScannerTest, testKeepsOtherModels) {
-    const auto devices = scan_once({
-        {"01000001", "NI PXI-6255"},
-        {"01000002", "NI cDAQ-9178"},
-        {"01000003", "NI NI-DAQ"},
-        {"01000004", "Regular-Device"},
-    });
-    std::vector<std::string> models;
-    models.reserve(devices.size());
-    for (const auto &dev: devices)
-        models.push_back(dev.model);
+    CoreScanner s(
+        std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+            {unique_serial(), "NI PXI-6255"},
+            {unique_serial(), "NI cDAQ-9178"},
+            {unique_serial(), "NI NI-DAQ"},
+            {unique_serial(), "Regular-Device"},
+        })
+    );
+    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
     EXPECT_EQ(
-        models,
-        std::vector<std::string>({"PXI-6255", "cDAQ-9178", "NI-DAQ", "Regular-Device"})
+        s.models(),
+        std::vector<std::string>({"NI-DAQ", "PXI-6255", "Regular-Device", "cDAQ-9178"})
     );
 }
 
 /// @brief the scanner should ignore the ignored_models patterns of a saved config.
 TEST(ScannerTest, testIgnoresSavedPatterns) {
-    const auto devices = scan_once(
-        {
-            {"01000005", "NI TestDevice"},
-            {"01000006", "NI MockDevice123"},
-            {"01000001", "NI PXI-6255"},
-            {"01ABCDEF", "Unknown"},
-        },
+    CoreScanner s(
+        std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+            {unique_serial(), "NI TestDevice"},
+            {unique_serial(), "NI MockDevice123"},
+            {unique_serial(), "NI PXI-6255"},
+            {unique_serial(), "Unknown"},
+        }),
+        std::make_shared<daqmx::MockAPI>(),
         {{"ignored_models", x::json::json::array({"^Test.*", "^Mock.*", "PXI-.*"})}}
     );
-    std::vector<std::string> models;
-    models.reserve(devices.size());
-    for (const auto &dev: devices)
-        models.push_back(dev.model);
+    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
     EXPECT_EQ(
-        models,
-        std::vector<std::string>({"TestDevice", "MockDevice123", "PXI-6255"})
+        s.models(),
+        std::vector<std::string>({"MockDevice123", "PXI-6255", "TestDevice"})
     );
 }
 
+/// @brief it should store the NI MAX alias of each device, which NI-DAQmx calls take.
+TEST(ScannerTest, testStoresAlias) {
+    CoreScanner s(
+        std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+            {unique_serial(), "NI 9485"},
+        })
+    );
+    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    const auto devices = s.devices();
+    ASSERT_EQ(devices.size(), 1);
+    EXPECT_EQ(devices[0].alias, "Dev1");
+    EXPECT_EQ(devices[0].resource_name, "3BA1A71A-1D33-4C5E-9F6A-0B7C8D9E0F12");
+    EXPECT_FALSE(devices[0].identifier.has_value());
+}
+
+/// @brief it should write no legacy devices.
+TEST(ScannerTest, testWritesNoLegacyDevices) {
+    CoreScanner s(
+        std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+            {unique_serial(), "NI 9485"},
+        })
+    );
+    const auto legacy = ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    EXPECT_TRUE(legacy.empty());
+    const auto stored = ASSERT_NIL_P(s.client->devices.retrieve(
+        synnax::device::Where{.rack = s.rack.key},
+        synnax::device::RetrieveOptions{}
+    ));
+    EXPECT_TRUE(stored.empty());
+}
+
+/// @brief it should mark a stored device as disconnected when a scan finds no hardware.
+TEST(ScannerTest, testMarksMissingDeviceDisconnected) {
+    auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+        {unique_serial(), "NI 9485"},
+    });
+    CoreScanner s(api);
+    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_TRUE(s.devices().at(0).status.value().details.connected);
+    api->resources.clear();
+    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    const auto devices = s.devices();
+    ASSERT_EQ(devices.size(), 1);
+    EXPECT_EQ(devices[0].status.value().message, "Device disconnected");
+    EXPECT_FALSE(devices[0].status.value().details.connected);
+}
+
 /// @brief an NI-DAQmx API whose device reads fail while failing is true.
-class FlakyAPI final : public daqmx::MockAPI {
+class FlakyAPI final : public testutil::ErrorTextAPI {
 public:
+    FlakyAPI(): ErrorTextAPI("Device not found.") {}
+
     bool failing = false;
     /// @brief whether the device has the voltage port Dev1/ai0, which accepts RSE and
     /// Diff.
@@ -574,13 +590,6 @@ public:
         return 0;
     }
 
-    int32 GetExtendedErrorInfo(char errorString[], const uInt32 bufferSize) override {
-        const std::string message = "Device not found.";
-        if (errorString == nullptr) return static_cast<int32>(message.size() + 1);
-        std::strncpy(errorString, message.c_str(), bufferSize);
-        return 0;
-    }
-
     /// @brief returns how many times the scanner read the product category, which it
     /// reads once per hardware read.
     [[nodiscard]] std::size_t reads() const {
@@ -596,97 +605,86 @@ public:
 /// @brief a scanner over one physical device and an NI-DAQmx API.
 struct HardwareScanner {
     std::shared_ptr<FlakyAPI> dmx = std::make_shared<FlakyAPI>();
-    Scanner scanner;
-    /// @brief the stored records of the devices, as the scan task keeps them.
-    std::unordered_map<std::string, synnax::device::Device> stored;
+    std::string serial = unique_serial();
+    CoreScanner core;
 
     HardwareScanner():
-        scanner(
-            loaded(
-                std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
-                    {"01A2B3C4", "NI PCIe-6363"},
-                })
-            ),
-            loaded(dmx),
-            config(),
-            synnax::task::Task{}
+        core(
+            std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+                {this->serial, "NI PCIe-6363"},
+            }),
+            this->dmx
         ) {}
 
-    /// @brief scans once and stores the devices found, as the scan task does.
-    synnax::device::Device scan() {
-        auto devices = ASSERT_NIL_P(
-            this->scanner.scan(common::ScannerContext{.devices = &this->stored})
-        );
+    /// @brief stores the device with the given hardware before the scanner starts, as
+    /// the Core holds it when the Driver restarts.
+    void store(const std::optional<::synnax::ni::device::Hardware> &hardware) {
+        std::vector<synnax::ni::device::Device> devices{{
+            .rack = this->core.rack.key,
+            .name = "NI PCIe-6363",
+            .serial = this->serial,
+            .resource_name = x::uuid::create().to_string(),
+            .alias = "Dev1",
+            .model = "PCIe-6363",
+            .hardware = hardware,
+        }};
+        ASSERT_NIL(this->core.client->ni.devices.create(devices));
+        ASSERT_NIL(this->core.scanner.start());
+    }
+
+    /// @brief scans once and returns the stored hardware of the device.
+    std::optional<::synnax::ni::device::Hardware> scan() {
+        ASSERT_NIL_P(this->core.scanner.scan(common::ScannerContext{}));
+        const auto devices = this->core.devices();
         EXPECT_EQ(devices.size(), 1);
-        auto &dev = devices.at(0);
-        auto &stored = this->stored[dev.key];
-        auto properties = common::merge_device_properties(
-            stored.properties,
-            dev.properties
-        );
-        stored = dev;
-        stored.properties = properties.get<x::json::json::object_t>();
-        return dev;
-    }
-
-    /// @brief returns the hardware in the stored record of the device.
-    [[nodiscard]] ::synnax::ni::device::Hardware hardware() const {
-        return ::synnax::ni::device::Hardware::parse(
-            x::json::Parser(
-                x::json::json(this->stored.at("01A2B3C4").properties.at(HARDWARE_KEY))
-            )
-        );
-    }
-
-private:
-    static ScanTaskConfig config() {
-        auto p = x::json::Parser(x::json::json{{"disabled", false}});
-        return ScanTaskConfig(p);
+        if (devices.empty()) return std::nullopt;
+        return devices[0].hardware;
     }
 };
+
+/// @brief returns hardware with one voltage port that accepts RSE and Diff.
+::synnax::ni::device::Hardware
+analog_input_hardware(const std::optional<std::string> &default_terminal_config) {
+    return {
+        .analog_inputs = {{
+            .port = 0,
+            .terminal_configs = {"RSE", "Diff"},
+            .default_terminal_config = default_terminal_config,
+            .types = {"ai_voltage"},
+        }},
+    };
+}
 
 /// @brief it should read the hardware of a new device once, then keep the stored value.
 TEST(ScannerTest, testReadsHardwareOnce) {
     HardwareScanner s;
-    const auto first = s.scan();
-    EXPECT_TRUE(first.properties.contains(HARDWARE_KEY));
-    const auto second = s.scan();
-    EXPECT_FALSE(second.properties.contains(HARDWARE_KEY));
+    EXPECT_TRUE(s.scan().has_value());
+    EXPECT_TRUE(s.scan().has_value());
     EXPECT_EQ(s.dmx->reads(), 1);
-    EXPECT_TRUE(s.stored.at("01A2B3C4").properties.contains(HARDWARE_KEY));
 }
 
 /// @brief it should not read the hardware of a device whose stored record has it.
 TEST(ScannerTest, testSkipsReadWhenStoredRecordHasHardware) {
     HardwareScanner s;
-    s.stored["01A2B3C4"].properties[HARDWARE_KEY] = ::synnax::ni::device::Hardware{}
-                                                        .to_json();
-    EXPECT_FALSE(s.scan().properties.contains(HARDWARE_KEY));
+    s.store(::synnax::ni::device::Hardware{});
+    EXPECT_TRUE(s.scan().has_value());
     EXPECT_EQ(s.dmx->reads(), 0);
 }
 
 /// @brief it should read the hardware of a device whose stored record lacks it.
 TEST(ScannerTest, testReadsWhenStoredRecordLacksHardware) {
     HardwareScanner s;
-    s.stored["01A2B3C4"].properties["resource_name"] = "Dev1";
-    EXPECT_TRUE(s.scan().properties.contains(HARDWARE_KEY));
+    s.store(std::nullopt);
+    EXPECT_TRUE(s.scan().has_value());
     EXPECT_EQ(s.dmx->reads(), 1);
 }
 
-/// @brief it should keep stored hardware that has removed keys and lacks the keys with
-/// defaults, when no port needs a default terminal configuration read back.
+/// @brief it should keep stored hardware when no port needs a default terminal
+/// configuration read back.
 TEST(ScannerTest, testKeepsCompleteEarlierHardware) {
     HardwareScanner s;
-    s.stored["01A2B3C4"].properties[HARDWARE_KEY] = x::json::json{
-        {"product_category", "x_series_daq"},
-        {"product_type", "PCIe-6363"},
-        {"analog_inputs",
-         {{{"port", 0},
-           {"terminal_configs", {"RSE", "Diff"}},
-           {"default_terminal_config", "Diff"},
-           {"types", {"ai_voltage"}}}}},
-    };
-    EXPECT_FALSE(s.scan().properties.contains(HARDWARE_KEY));
+    s.store(analog_input_hardware("Diff"));
+    EXPECT_EQ(s.scan().value().analog_inputs.at(0).default_terminal_config, "Diff");
     EXPECT_EQ(s.dmx->reads(), 0);
 }
 
@@ -694,13 +692,8 @@ TEST(ScannerTest, testKeepsCompleteEarlierHardware) {
 /// configuration that the port needs.
 TEST(ScannerTest, testRereadsIncompleteEarlierHardware) {
     HardwareScanner s;
-    s.stored["01A2B3C4"].properties[HARDWARE_KEY] = x::json::json{
-        {"analog_inputs",
-         {{{"port", 0},
-           {"terminal_configs", {"RSE", "Diff"}},
-           {"types", {"ai_voltage"}}}}},
-    };
-    EXPECT_TRUE(s.scan().properties.contains(HARDWARE_KEY));
+    s.store(analog_input_hardware(std::nullopt));
+    s.scan();
     EXPECT_EQ(s.dmx->reads(), 1);
 }
 
@@ -709,11 +702,9 @@ TEST(ScannerTest, testRereadsIncompleteEarlierHardware) {
 TEST(ScannerTest, testRetriesFailedHardwareRead) {
     HardwareScanner s;
     s.dmx->failing = true;
-    const auto failed = s.scan();
-    EXPECT_EQ(failed.key, "01A2B3C4");
-    EXPECT_FALSE(failed.properties.contains(HARDWARE_KEY));
+    EXPECT_FALSE(s.scan().has_value());
     s.dmx->failing = false;
-    EXPECT_TRUE(s.scan().properties.contains(HARDWARE_KEY));
+    EXPECT_TRUE(s.scan().has_value());
     EXPECT_EQ(s.dmx->reads(), 2);
 }
 
@@ -727,8 +718,7 @@ TEST(ScannerTest, testStoresIncompleteHardware) {
     s.dmx->has_analog_input = true;
     s.dmx->readback_failing = true;
     CaptureSink sink;
-    EXPECT_TRUE(s.scan().properties.contains(HARDWARE_KEY));
-    const auto hw = s.hardware();
+    const auto hw = s.scan().value();
     ASSERT_EQ(hw.analog_inputs.size(), 1);
     EXPECT_EQ(
         hw.analog_inputs[0].terminal_configs,
@@ -759,9 +749,8 @@ TEST(ScannerTest, testCompletesHardwareOnLaterRead) {
     s.dmx->readback_failing = true;
     s.scan();
     s.dmx->readback_failing = false;
-    EXPECT_TRUE(s.scan().properties.contains(HARDWARE_KEY));
-    EXPECT_EQ(s.hardware().analog_inputs.at(0).default_terminal_config, "Diff");
-    EXPECT_FALSE(s.scan().properties.contains(HARDWARE_KEY));
+    EXPECT_EQ(s.scan().value().analog_inputs.at(0).default_terminal_config, "Diff");
+    s.scan();
     EXPECT_EQ(s.dmx->reads(), 2);
 }
 
@@ -786,13 +775,17 @@ TEST(ScannerTest, testWarnsUntilLibraryLoads) {
             };
         }
     );
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = create_rack(*client);
     const auto ctx = std::make_shared<task::MockContext>(
-        std::make_shared<synnax::Synnax>(new_test_client())
+        client,
+        ::driver::outbox::testutil::open({})
     );
     cancel.start();
     auto [scan_task, handled] = factory.configure_task(
         ctx,
         synnax::task::Task{
+            .rack = rack.key,
             .name = "NI Scanner",
             .type = SCAN_TASK_TYPE,
             .config = {{"rate", 1}},

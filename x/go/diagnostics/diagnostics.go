@@ -19,6 +19,7 @@ import (
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"go.lsp.dev/protocol"
 )
 
@@ -88,32 +89,46 @@ func rangeOf(ctx antlr.ParserRuleContext) protocol.Range {
 	}
 	start := ctx.GetStart()
 	stop := ctx.GetStop()
-	// ANTLR lines are 1-indexed; store 0-indexed to match protocol.Position.
-	r := protocol.Range{Start: protocol.Position{
-		Line:      uint32(start.GetLine() - 1),
-		Character: uint32(start.GetColumn()),
-	}}
-	if stop == nil {
-		stop = start
+	r := protocol.Range{Start: TokenStart(start)}
+	switch {
+	case stop == nil:
+		r.End = TokenEnd(start)
+	case unplaced(stop):
+		r.End = r.Start
+	default:
+		r.End = TokenEnd(stop)
 	}
-	r.End = tokenEnd(stop)
 	return r
 }
 
-// tokenEnd returns the position just past t. Characters count code points to match
-// the ANTLR column of the start.
-func tokenEnd(t antlr.Token) protocol.Position {
-	text := t.GetText()
-	end := protocol.Position{
-		Line:      uint32(t.GetLine() - 1),
-		Character: uint32(t.GetColumn()),
+// unplaced reports whether t has no place in the source, such as a token that error
+// recovery makes at line 0 or column -1.
+func unplaced(t antlr.Token) bool { return t.GetLine() < 1 || t.GetColumn() < 0 }
+
+// TokenStart returns the 0-indexed position of the start of t. An unplaced token starts
+// at 0.
+func TokenStart(t antlr.Token) protocol.Position {
+	return protocol.Position{
+		Line:      xmath.MustNarrow[uint32](max(t.GetLine()-1, 0)),
+		Character: xmath.MustNarrow[uint32](max(t.GetColumn(), 0)),
 	}
+}
+
+// TokenEnd returns the position just past t. Characters count code points to match the
+// ANTLR column of the start. The text of an unplaced token is a placeholder such as
+// "<EOF>", so its end is its start.
+func TokenEnd(t antlr.Token) protocol.Position {
+	end := TokenStart(t)
+	if unplaced(t) {
+		return end
+	}
+	text := t.GetText()
 	if i := strings.LastIndexByte(text, '\n'); i >= 0 {
-		end.Line += uint32(strings.Count(text, "\n"))
+		end.Line += xmath.MustNarrow[uint32](strings.Count(text, "\n"))
 		end.Character = 0
 		text = text[i+1:]
 	}
-	end.Character += uint32(utf8.RuneCountInString(text))
+	end.Character += xmath.MustNarrow[uint32](utf8.RuneCountInString(text))
 	return end
 }
 

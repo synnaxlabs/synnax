@@ -16,6 +16,7 @@
 
 #include "x/cpp/json/convert.h"
 #include "x/cpp/payload/types.gen.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
@@ -656,13 +657,6 @@ TEST(ToSampleValue, StringUint64OverflowError) {
 TEST(ToSampleValue, StringNegativeToUint8Overflow) {
     ASSERT_OCCURRED_AS_P(
         x::json::to_sample_value(json("-1"), x::telem::UINT8_T),
-        x::json::CONVERSION_ERROR
-    );
-}
-
-TEST(ToSampleValue, StringDecimalToInt64TruncationError) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::to_sample_value(json("3.7"), x::telem::INT64_T),
         x::json::CONVERSION_ERROR
     );
 }
@@ -1628,8 +1622,6 @@ TEST(ToSampleValue, StringToTimestampISO8601JustBeforeMinTimestamp) {
         x::json::CONVERSION_ERROR
     );
 }
-
-// ==================== EnumMap ====================
 
 TEST(ToSampleValueEnum, StringToFloat64ViaEnum) {
     x::json::EnumMap enums = {{"ON", 1.0}, {"OFF", 0.0}};

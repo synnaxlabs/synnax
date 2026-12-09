@@ -31,6 +31,7 @@
 
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/loop/loop.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/ethercat/dc/dc.h"
@@ -376,7 +377,7 @@ private:
 
     /// @brief clears hasdc on each slave that refuses a read of its DC activation
     /// (0x0980), so that configdc leaves it out of the clock chain.
-    /// @returns errors::ACTIVATION_ERROR when a slave does not reply to the read.
+    /// @returns errors::ACTIVATION_ERROR when the frame of a read does not come back.
     x::errors::Error check_sync_units();
 
     /// @brief writes zero to the DC activation registers (0x0980 and 0x0981) of every

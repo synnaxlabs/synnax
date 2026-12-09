@@ -8,5 +8,6 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/feature/udp/device";
+export * from "@/feature/udp/socket";
 export * from "@/feature/udp/task";
 export { ContextMenuItems } from "@/feature/udp/task/integration";

@@ -346,14 +346,11 @@ describe("Aether Worker", () => {
         });
       });
 
-      it("should send no fields when the state did not change", () => {
+      it("should send nothing when the state did not change", () => {
         update(leaf, ["test"], 2);
+        MockSender.send.mockClear();
         leaf.setState((p) => ({ ...p }));
-        expect(MockSender.send).toHaveBeenCalledWith({
-          variant: "update",
-          path: ["test"],
-          state: {},
-        });
+        expect(MockSender.send).not.toHaveBeenCalled();
       });
     });
   });
@@ -1169,8 +1166,7 @@ describe("aether context propagation (property/oracle)", () => {
       const states = new Map<string, number>();
       const randX = () => Math.floor(rand() * 6);
 
-      // Build and drive the tree by routing through the root, exactly as production
-      // does.
+      // Updates route through the root, as in production.
       const root = mk(nodes[0], null);
       const apply = (
         node: TreeNode,

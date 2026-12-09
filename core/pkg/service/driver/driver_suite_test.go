@@ -23,8 +23,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	kafkaversions "github.com/synnaxlabs/synnax/pkg/service/kafka/versions"
@@ -107,17 +109,24 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Status: statusSvc,
 		Rack:   rackService,
 	}))
+	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        node.DB,
+		NameRules: channeltestutil.NameRules(),
+	}))
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groups,
 	}))
 	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:      node.DB,
 		Channel: channelSvc,
 		Status:  statusSvc,
+		Group:   groups,
 	}))
 	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 		DB:           node.DB,
@@ -156,7 +165,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 						OnDelete: gorp.Restrict,
 						Kind:     gorp.Use,
 						Targets: func(c *kafka.WriteConfig) []string {
-							return []string{c.Device}
+							return []string{c.Device.String()}
 						},
 					},
 				),
@@ -170,7 +179,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			) error {
 				var st status.Status[any]
 				if err := statusSvc.NewRetrieve[any]().
-					Where(status.MatchKeys[any](c.Device)).
+					Where(status.MatchKeys[any](c.Device.String())).
 					Entry(&st).
 					Exec(ctx, snap); err != nil {
 					return err

@@ -24,14 +24,9 @@ class Bridge(Analog):
         resistance (float): Nominal bridge resistance
         excitation_source (str): "Internal", "External", or "None"
         excitation_value (float): Voltage excitation value
-
-    Base kwargs from Analog:
-        port (int): Physical port number
-        terminal_config (str): "Cfg_Default", "Diff", etc.
-        min_val (float): Minimum value
-        max_val (float): Maximum value
-        custom_scale (str): "none", "linear", "map", "table"
     """
+
+    chan_type = "Bridge"
 
     def __init__(
         self,
@@ -46,13 +41,7 @@ class Bridge(Analog):
         excitation_value: float | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Bridge",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Electrical units", units)
         self._configure_dropdown("Bridge configuration", configuration)

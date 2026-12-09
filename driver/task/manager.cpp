@@ -186,8 +186,8 @@ x::errors::Error Manager::configure_initial_tasks() {
     );
     {
         std::lock_guard<std::mutex> lock(this->mu);
-        // The streamer opens after this, so a task created here gets no set event and
-        // needs its entry now, even with no instance.
+        // The read loop applies the set event of a task created here only later, so the
+        // task needs its entry now, even with no instance.
         for (auto &[sy_task, driver_task]: initial_tasks) {
             const auto entry = this->entry_for(sy_task.key);
             std::lock_guard entry_lock{entry->mu};
@@ -229,15 +229,31 @@ void Manager::close() {
     this->stop_workers();
 }
 
-x::errors::Error Manager::serve(const std::function<void()> &on_started) {
-    if (const auto err = this->configure_initial_tasks()) return err;
-    if (this->exit_early) {
-        VLOG(1) << "exiting early";
-        return x::errors::NIL;
+x::errors::Error Manager::close_streamer() {
+    std::unique_ptr<synnax::framer::Streamer> s;
+    {
+        std::lock_guard<std::mutex> lock{this->mu};
+        s = std::move(this->streamer);
     }
+    // The close waits for the Core to end the stream, so it runs unlocked.
+    return s->close();
+}
+
+x::errors::Error Manager::serve(const std::function<void()> &on_started) {
+    // The streamer opens before the task read, so the stream holds a task change or a
+    // command sent during the read or the boot of the factories instead of losing it.
     if (const auto err = this->open_streamer()) return err;
     // A nil error with no streamer means stop() won a race with the open.
     if (this->streamer == nullptr) return x::errors::NIL;
+    if (const auto err = this->configure_initial_tasks()) {
+        if (const auto close_err = this->close_streamer())
+            LOG(WARNING) << "failed to close the task streamer: " << close_err;
+        return err;
+    }
+    if (this->exit_early) {
+        VLOG(1) << "exiting early";
+        return this->close_streamer();
+    }
     if (this->boot_run == 0) this->boot_run = this->runs.load();
     // An earlier run may have failed to write statuses, and the Core marks the tasks
     // of a silent rack as stopped, which is false for the tasks that ran on.
@@ -273,9 +289,9 @@ x::errors::Error Manager::serve(const std::function<void()> &on_started) {
         // The stream stays open, so the frames after the drop still apply.
         if (this->missed) {
             this->missed = false;
-            LOG(WARNING) << "the Core dropped task changes because the Driver fell "
-                            "behind. Reading the tasks, control state, and rack name "
-                            "again.";
+            LOG(WARNING) << "the Driver missed task changes because it fell behind "
+                            "or because its access changed. Reading the tasks, "
+                            "control state, and rack name again.";
             // The bus filters local writes with the control mirror, so it holds them
             // while the mirror is read first. A failed read keeps the last mirror
             // and leaves the read to the monitor loop. A failed sync ends the run with
@@ -291,12 +307,7 @@ x::errors::Error Manager::serve(const std::function<void()> &on_started) {
             }
         }
     } while (true);
-    x::errors::Error c_err;
-    {
-        std::lock_guard<std::mutex> lock{this->mu};
-        c_err = this->streamer->close();
-        this->streamer = nullptr;
-    }
+    const auto c_err = this->close_streamer();
     // The rack starts the next run at once, so a sync that keeps failing would spin.
     if (sync_failed) {
         std::unique_lock lock{this->mu};
@@ -414,13 +425,14 @@ void Manager::process_task_cmd(const x::telem::Series &series) {
 
 void Manager::process_stop(const synnax::task::Command &cmd) {
     std::vector<synnax::task::Status> answers;
+    std::shared_ptr<Operation> cancelled;
+    bool answered = false;
     {
         std::lock_guard<std::mutex> lock(this->mu);
         const auto it = this->entries.find(cmd.task);
         if (it == this->entries.end()) return;
         const auto &entry = it->second;
         const auto &running = entry->op;
-        std::shared_ptr<Operation> cancelled;
         if (running != nullptr &&
             (running->cmd.type == synnax::task::START_CMD_TYPE || entry->booting) &&
             running->cancel(cmd))
@@ -455,17 +467,18 @@ void Manager::process_stop(const synnax::task::Command &cmd) {
             auto status = cancelled_start_status(cmd.task, name, hash);
             status.details.cmd = cmd.key;
             answers.push_back(std::move(status));
-        } else {
-            VLOG(1) << "queuing stop command for task " << cmd.task;
-            this->op_queue.push_back(
-                Op{Op::Type::COMMAND, cmd.task, {}, cmd, cancelled}
-            );
-            this->cv.notify_one();
+            answered = true;
         }
     }
-    // Written here and not by a worker, because every worker may be busy.
+    // Written here and not by a worker, because every worker may be busy. The stop
+    // queues after these writes, so it never answers before the starts that it removed.
     for (auto &status: answers)
         this->ctx->set_status(status);
+    if (answered) return;
+    VLOG(1) << "queuing stop command for task " << cmd.task;
+    std::lock_guard<std::mutex> lock(this->mu);
+    this->op_queue.push_back(Op{Op::Type::COMMAND, cmd.task, {}, cmd, cancelled});
+    this->cv.notify_one();
 }
 
 void Manager::process_start(const synnax::task::Command &cmd) {
@@ -600,13 +613,13 @@ void Manager::worker_loop() {
     const auto serving = [this] { return this->breaker.running(); };
     while (serving()) {
         std::unique_lock<std::mutex> lock(this->mu);
-        // Wait until there's work we can actually process - not just ops in the queue,
-        // but ops whose entries aren't currently being processed by another worker.
+        // Wait until an op can be claimed, or dropped because its entry is gone. A
+        // dropped op must not wait, since stop_all_tasks waits for an empty queue.
         this->cv.wait(lock, [this, &serving] {
             if (!serving()) return true;
             for (const auto &op: this->op_queue) {
                 const auto it = this->entries.find(op.task_key);
-                if (it != this->entries.end() && !it->second->processing.load())
+                if (it == this->entries.end() || !it->second->processing.load())
                     return true;
             }
             return false;
@@ -665,8 +678,14 @@ void Manager::worker_loop() {
         entry->op = nullptr;
         entry->booting = false;
         entry->processing = false;
+        // A move or delete handled while the worker held the entry kept it.
+        const bool queued = std::ranges::any_of(this->op_queue, [&](const Op &o) {
+            return o.task_key == op.task_key;
+        });
+        const bool removed = !queued && this->remove(op.task_key);
         lock.unlock();
         this->cv.notify_all();
+        if (removed) this->statuses->drop(op.task_key);
     }
 }
 

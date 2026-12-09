@@ -10,6 +10,7 @@
 #pragma once
 
 #include <algorithm>
+#include <functional>
 #include <memory>
 #include <set>
 #include <utility>
@@ -64,7 +65,8 @@ struct Config {
     size_t output_queue_capacity = 1024;
     /// @brief Loop configuration. Fields with default values are auto-selected.
     loop::Config loop;
-    /// @brief Additional node factories provided by the caller (e.g. set_status).
+    /// @brief Additional node factories provided by the caller (e.g. the Driver's
+    /// status module).
     /// This allows external code to register custom node types without the
     /// runtime needing a dedicated config field for each one.
     std::vector<std::shared_ptr<node::Factory>> factories;
@@ -83,6 +85,13 @@ struct Config {
     /// and at the end of each cycle that changes them. Runs on the runtime thread.
     /// Optional.
     scheduler::ScopeHandler on_scopes;
+    /// @brief bytes of guest memory that each node's batch call can take. A longer
+    /// series runs in slices that fit.
+    std::uint32_t batch_capacity = wasm::DEFAULT_BATCH_CAPACITY;
+    /// @brief returns true when the cycle that just ran asked to stop the task. The
+    /// runtime calls it on its thread after it pushes the outputs of each cycle, and
+    /// on true closes its queues and ends without a wait for stop. Optional.
+    std::function<bool()> exited;
 };
 
 /// @brief callback invoked when a fatal error occurs in the runtime.
@@ -106,6 +115,7 @@ class Runtime {
     /// @brief measures the elapsed time since run() started.
     x::telem::Stopwatch stopwatch;
     errors::Handler error_handler;
+    std::function<bool()> exited;
 
 public:
     std::vector<types::ChannelKey> read_channels;
@@ -131,6 +141,7 @@ public:
         inputs(x::queue::SPSC<x::telem::Frame>(cfg.input_queue_capacity)),
         outputs(x::queue::SPSC<Output>(cfg.output_queue_capacity)),
         error_handler(std::move(error_handler)),
+        exited(cfg.exited),
         read_channels(read_channels),
         write_channels(std::move(write_channels)) {}
 
@@ -159,7 +170,10 @@ public:
         bool started = false;
         while (this->breaker.running()) {
             auto wake_reason = loop::WakeReason::Timer;
-            if (started)
+            // Input that arrived after the last pop sent no signal, so it runs now.
+            if (started && !this->inputs.prepare_wait())
+                wake_reason = loop::WakeReason::Input;
+            else if (started)
                 wake_reason = this->loop->wait(this->breaker, timeout, deadline.span);
             started = true;
             const bool is_timer =
@@ -201,6 +215,12 @@ public:
                             "output data."
                         )
                     );
+                }
+                // A consumer drains the closed outputs before it sees the close.
+                if (this->exited && this->exited()) {
+                    this->inputs.close();
+                    this->outputs.close();
+                    return;
                 }
             }
             // The timeout counts from now, so that the work of the cycle does not delay
@@ -259,6 +279,36 @@ public:
     }
 
     bool read(Output &out) { return this->outputs.pop(out); }
+
+    /// @brief runs the program on frame on the caller's thread, one cycle after
+    /// another until a cycle writes nothing. Call it only on a runtime that is not
+    /// started. A node error goes to the node error handler. A loop budget overrun
+    /// ends the computation and discards what it wrote, and the next call runs again.
+    /// @param frame the input. Its series move into the runtime.
+    /// @returns the frame that the program wrote.
+    x::telem::Frame compute(const x::telem::Frame &frame) {
+        this->state->ingest(frame);
+        this->mod->resume();
+        x::telem::Frame out;
+        while (true) {
+            const node::Cycle cycle{
+                .now = this->clock.now(),
+                .elapsed = this->stopwatch.elapsed(),
+                .reason = node::RunReason::ChannelInput,
+            };
+            this->time_module->set_now(cycle.now);
+            this->mod->reset_loop_budget();
+            this->clock.advance(this->scheduler->next(cycle));
+            if (this->mod->loop_budget_used()) {
+                x::telem::Frame discarded;
+                this->state->flush_into(discarded, cycle.now);
+                return {};
+            }
+            const auto size = out.size();
+            this->clock.advance(this->state->flush_into(out, cycle.now));
+            if (out.size() == size) return out;
+        }
+    }
 };
 
 /// @brief Builds a per-channel authority vector from the static Authorities
@@ -369,6 +419,7 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
         .modules = stl_modules,
         .strings = str_st,
         .loop_budget = cfg.loop_budget,
+        .batch_capacity = cfg.batch_capacity,
     };
     auto [mod, mod_err] = wasm::Module::open(module_cfg);
     if (mod_err) return {nullptr, mod_err};

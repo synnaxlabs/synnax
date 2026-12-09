@@ -28,6 +28,19 @@ inline void stamp_now(const runtime::state::Series &ts, const x::telem::TimeStam
     ts->set(0, now);
 }
 
+/// @brief overwrites ts with a distinct stamp for each of n samples, reserved from the
+/// cycle, reusing its buffer.
+inline void stamp_each(
+    const runtime::state::Series &ts,
+    const size_t n,
+    runtime::node::Context &ctx
+) {
+    const auto first = ctx.reserve_stamps(n);
+    ts->resize(n);
+    for (size_t i = 0; i < n; i++)
+        ts->set(static_cast<int>(i), first + static_cast<int64_t>(i));
+}
+
 /// @brief Register holds what its variable is mapped to: a value, a channel key, or a
 /// derivation index. Writes are last-wins. f0 holds the initial value, edge-fed for a
 /// computed `$=`.
@@ -55,7 +68,7 @@ public:
         // Feeders reuse their output buffers in place; the register value must not
         // alias them.
         this->state.output(0)->copy_from(*data);
-        stamp_now(this->state.output_time(0), ctx.cycle.now);
+        stamp_each(this->state.output_time(0), data->size(), ctx);
         this->state.emit(ctx.mark_changed, 0);
         return x::errors::NIL;
     }
@@ -91,7 +104,7 @@ public:
         auto [data, ok] = this->state.consume_input(0);
         if (!ok || repointed) return x::errors::NIL;
         this->state.output(0)->copy_from(*data);
-        stamp_now(this->state.output_time(0), ctx.cycle.now);
+        stamp_each(this->state.output_time(0), data->size(), ctx);
         this->state.emit(ctx.mark_changed, 0);
         return x::errors::NIL;
     }

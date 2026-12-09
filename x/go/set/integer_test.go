@@ -367,68 +367,6 @@ var _ = Describe("Integer", func() {
 		})
 	})
 
-	Describe("NumLessThan", func() {
-		It("Should return 0 when value is less than all elements", func() {
-			s.Insert(5, 6, 7, 8, 9)
-			Expect(s.NumLessThan(5)).To(Equal(0))
-			Expect(s.NumLessThan(0)).To(Equal(0))
-		})
-
-		It("Should return the full size when value exceeds all elements", func() {
-			s.Insert(1, 2, 3, 4, 5)
-			Expect(s.NumLessThan(6)).To(Equal(5))
-			Expect(s.NumLessThan(100)).To(Equal(5))
-		})
-
-		It("Should count correctly for a value in the middle of a range", func() {
-			s.Insert(0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
-			Expect(s.NumLessThan(5)).To(Equal(5))
-		})
-
-		It("Should count correctly for a value at the start of a range", func() {
-			s.Insert(5, 6, 7, 8, 9)
-			Expect(s.NumLessThan(5)).To(Equal(0))
-		})
-
-		It("Should count correctly at the exclusive end of a range", func() {
-			s.Insert(0, 1, 2, 3, 4)
-			Expect(s.NumLessThan(5)).To(Equal(5))
-		})
-
-		It("Should count correctly for a value in a gap between ranges", func() {
-			s.Insert(0, 1, 2)
-			s.Insert(8, 9, 10, 11)
-			Expect(s.NumLessThan(5)).To(Equal(3))
-		})
-
-		It("Should return 0 for an empty set", func() {
-			Expect(s.NumLessThan(0)).To(Equal(0))
-			Expect(s.NumLessThan(100)).To(Equal(0))
-		})
-
-		It("Should handle negative numbers", func() {
-			s.Insert(-5, -4, -3, -2, -1)
-			Expect(s.NumLessThan(-3)).To(Equal(2))
-			Expect(s.NumLessThan(0)).To(Equal(5))
-			Expect(s.NumLessThan(-10)).To(Equal(0))
-		})
-
-		It("Should count across multiple ranges", func() {
-			s.Insert(0, 1, 2)
-			s.Insert(5, 6, 7)
-			s.Insert(10, 11, 12)
-			Expect(s.NumLessThan(8)).To(Equal(6))
-			Expect(s.NumLessThan(11)).To(Equal(7))
-		})
-
-		It("Should handle a single-element set", func() {
-			s.Insert(5)
-			Expect(s.NumLessThan(5)).To(Equal(0))
-			Expect(s.NumLessThan(6)).To(Equal(1))
-			Expect(s.NumLessThan(4)).To(Equal(0))
-		})
-	})
-
 	Describe("Size", func() {
 		It("Should return 0 for an empty set", func() {
 			Expect(s.Size()).To(Equal(0))

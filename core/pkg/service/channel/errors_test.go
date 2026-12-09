@@ -72,6 +72,15 @@ var _ = Describe("NameErrors", func() {
 		))
 	})
 
+	It("Should name the channel of a distribution channel error", func(
+		ctx SpecContext,
+	) {
+		err := distchannel.Error{Key: idx.Key(), Err: errors.New("bad write")}
+		Expect(svc.NameErrors(ctx, err, nil)).To(MatchError(
+			fmt.Sprintf("channel %q: bad write", idx.Name),
+		))
+	})
+
 	It("Should leave only the name of a channel whose error is the reference", func(
 		ctx SpecContext,
 	) {
@@ -150,6 +159,16 @@ var _ = Describe("NameErrors", func() {
 		)))
 	})
 
+	It("Should name each channel of a Cesium channel error inside a distribution one",
+		func(ctx SpecContext) {
+			err := distchannel.Error{Key: data.Key(), Err: channelErr(idx.Key())}
+			Expect(svc.NameErrors(ctx, err, nil)).To(MatchError(fmt.Sprintf(
+				"channel %q: channel %q: bad write: validation error",
+				data.Name,
+				idx.Name,
+			)))
+		})
+
 	It("Should name the error inside a path error", func(ctx SpecContext) {
 		err := validate.PathedError(channelErr(data.Key()), "index")
 		pathErr := MustBeOk(errors.AsType[validate.PathError](
@@ -181,4 +200,38 @@ var _ = Describe("NameErrors", func() {
 	It("Should return nil for a nil error", func(ctx SpecContext) {
 		Expect(svc.NameErrors(ctx, nil, nil)).To(Succeed())
 	})
+})
+
+var _ = Describe("HasError", func() {
+	DescribeTable(
+		"Should report whether an error holds a channel error",
+		func(err error, expected bool) {
+			Expect(channel.HasError(err)).To(Equal(expected))
+		},
+		Entry(
+			"a Cesium channel error",
+			cesium.ChannelError{Key: 1, Err: errors.New("bad")},
+			true,
+		),
+		Entry(
+			"a distribution channel error",
+			distchannel.Error{Key: 1, Err: errors.New("bad")},
+			true,
+		),
+		Entry(
+			"a wrapped channel error",
+			errors.Wrap(distchannel.Error{Key: 1, Err: errors.New("bad")}, "write"),
+			true,
+		),
+		Entry(
+			"a join that holds a channel error",
+			errors.Join(
+				errors.New("other"),
+				cesium.ChannelError{Key: 1, Err: errors.New("bad")},
+			),
+			true,
+		),
+		Entry("an error with no channel error", errors.New("no channel here"), false),
+		Entry("nil", nil, false),
+	)
 })

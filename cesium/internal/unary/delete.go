@@ -20,8 +20,8 @@ import (
 
 // OpenDelete holds tr so that del deletes it, and returns an error that wraps
 // claim.ErrHeld if a writer claims part of tr. Writers that open on tr wait until the
-// caller calls release, and MarkClosed refuses until then. del returns the time ranges
-// whose history it changed, as domain.DB.Delete does.
+// caller calls release, and Close refuses until then. del returns the time ranges whose
+// history it changed, as domain.DB.Delete does.
 func (db *DB) OpenDelete(
 	tr telem.TimeRange,
 ) (del func(context.Context) ([]telem.TimeRange, error), release func(), err error) {
@@ -74,33 +74,32 @@ func (db *DB) resolveByteOffset(
 	domainStart telem.TimeStamp,
 	sampleOffset int64,
 ) (off telem.Size, err error) {
-	iter := db.domain.OpenIterator(
+	iter := db.domain.OpenCursor(
 		domain.IterRange(domainStart.SpanRange(telem.TimeSpanMax)),
 	)
 	defer func() { err = errors.Combine(err, iter.Close()) }()
 	if !iter.SeekGE(ctx, domainStart) {
 		return 0, errors.Newf("cannot find domain starting at %s", domainStart)
 	}
-	return db.resolver.byteOffset(ctx, iter, sampleOffset)
+	return db.resolver.byteOffset(ctx, &iter, sampleOffset)
 }
 
 // openNonWriteOp holds tr for an operation that does not write. It returns
 // ErrDBClosed if db is closed.
 func (db *DB) openNonWriteOp(tr telem.TimeRange) (release func(), err error) {
-	// MarkClosed sets closed before it reads pending, so one of the two sees the other.
-	db.pending.Add(1)
+	unpin := db.domain.Pin()
 	if db.closed.Load() {
-		db.pending.Add(-1)
+		unpin()
 		return nil, ErrDBClosed
 	}
 	unhold, err := db.claims.Hold(tr)
 	if err != nil {
-		db.pending.Add(-1)
+		unpin()
 		return nil, db.wrapError(err)
 	}
 	return func() {
 		unhold()
-		db.pending.Add(-1)
+		unpin()
 	}, nil
 }
 
@@ -144,10 +143,9 @@ func (db *DB) openNonWriteOp(tr telem.TimeRange) (release func(), err error) {
 //     we must compute (Lower + Upper) / 2. As for the timestamp, we still use the
 //     upper approximation for timestamp, i.e. 15 * Second + 1.
 //
-//     Note the edge case here: if the target timestamp is before the first sample, then
-//     the offset approximation is (-1, 1), which results in an error when we stamp with
-//     offset-1. Therefore, in this case, we mark the offset to 0 and do not try
-//     to snap to a timestamp.
+//     If the target timestamp is before the first sample, the offset approximation
+//     is (-1, 1), and a stamp with offset-1 fails. In this case, the offset is 0 and
+//     the timestamp does not snap.
 func (db *DB) calculateStartOffset(
 	ctx context.Context,
 	domainStart telem.TimeStamp,
@@ -190,8 +188,8 @@ func (db *DB) snapStart(
 ) (int64, telem.TimeStamp, error) {
 	switch {
 	case !approxDist.StartExact && !approxDist.EndExact:
-		// If both start and end are inexact, sampleOffset is in between the two.
-		// (Note that the start is only inexact because of domain cutoff).
+		// If both start and end are inexact, sampleOffset is in between the two. The
+		// start is only inexact because of domain cutoff.
 		sampleOffset := (approxDist.Lower + approxDist.Upper) / 2
 		// We stamp to sampleOffset - 1 here since if we are approximating the start
 		// sampleOffset, we want to stamp the last written sample.
@@ -209,8 +207,8 @@ func (db *DB) snapStart(
 		}
 		return sampleOffset, approxStamp.Upper + 1, nil
 	case !approxDist.StartExact:
-		// If start is inexact, we must use the lower approximation. (Note that the
-		// start is only inexact because of domain cutoff).
+		// If start is inexact, we must use the lower approximation. The start is only
+		// inexact because of domain cutoff.
 		sampleOffset := approxDist.Lower
 		approxStamp, err := db.index().Stamp(
 			ctx,
@@ -284,8 +282,8 @@ func (db *DB) snapEnd(
 ) (int64, telem.TimeStamp, error) {
 	switch {
 	case !approxDist.StartExact && !approxDist.EndExact:
-		// If both start and end are inexact, sampleOffset is in between the two.
-		// (Note that the start is only inexact because of domain cutoff).
+		// If both start and end are inexact, sampleOffset is in between the two. The
+		// start is only inexact because of domain cutoff.
 		sampleOffset := (approxDist.Lower + approxDist.Upper) / 2
 		approxStamp, err := db.index().Stamp(
 			ctx,
@@ -298,8 +296,8 @@ func (db *DB) snapEnd(
 		}
 		return sampleOffset, approxStamp.Lower, nil
 	case !approxDist.StartExact:
-		// If start is inexact, we must use the lower approximation. (Note that the
-		// start is only inexact because of domain cutoff).
+		// If start is inexact, we must use the lower approximation. The start is only
+		// inexact because of domain cutoff.
 		sampleOffset := approxDist.Lower
 		approxStamp, err := db.index().Stamp(
 			ctx,

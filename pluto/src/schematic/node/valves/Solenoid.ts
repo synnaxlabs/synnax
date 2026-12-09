@@ -20,14 +20,14 @@ const HANDLES: schematic.symbol.Handle[] = [
   { key: "5", position: { x: 0.666667, y: 0.177778 }, orientation: "right" },
 ];
 
-export const SYMBOL: schematic.symbol.Spec = Custom.createBuiltIn({
+export const SYMBOL: schematic.symbol.Spec = Custom.createBuiltin({
   family: "valve",
   svg,
   handles: HANDLES,
 });
 
 /** NORMALLY_OPEN_SYMBOL is the solenoid valve that is open at rest. */
-export const NORMALLY_OPEN_SYMBOL: schematic.symbol.Spec = Custom.createBuiltIn({
+export const NORMALLY_OPEN_SYMBOL: schematic.symbol.Spec = Custom.createBuiltin({
   family: "normallyOpenValve",
   svg,
   handles: HANDLES,

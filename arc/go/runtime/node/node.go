@@ -32,7 +32,7 @@ type Node interface {
 	// internal state (e.g., timers) and one-shot edge tracking. Activation happens
 	// inside a cycle, so ctx carries that cycle's timing; a node that stamps an
 	// output on reset uses ctx.Now like it would in Next.
-	// Nodes that embed *state.Node get a default implementation that clears
+	// Nodes that embed *State get a default implementation that clears
 	// one-shot state. Nodes with custom state should override and call the
 	// embedded Reset() first.
 	Reset(ctx Context)
@@ -40,7 +40,7 @@ type Node interface {
 	// ordinal is truthy. Used by the scheduler to evaluate one-shot edges
 	// and sequential-scope transitions — edges only fire when the source
 	// output is truthy (non-zero for numeric types). Nodes that embed
-	// *state.Node automatically inherit this implementation, which indexes
+	// *State automatically inherit this implementation, which indexes
 	// into the output cache without any string lookup.
 	IsOutputTruthy(outputIdx int) bool
 }

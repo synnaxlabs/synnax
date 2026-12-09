@@ -7,7 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from synnax import device, icd, task
+from synnax import bus, task
+from synnax.serial import port
 from synnax.serial.types_gen import ReadConfig, WriteConfig
 
 
@@ -17,7 +18,7 @@ class ReadTask(
     """A read task that reads the frames of a serial port as ICD messages and writes
     their fields to Synnax channels.
 
-    :param device: The key of the serial device to read from.
+    :param device: The key of the serial port to read from.
     :param name: A human-readable name for the task.
     :param data_saving_disabled: Whether to only stream data for real-time consumption
         instead of saving it permanently within Synnax.
@@ -32,11 +33,11 @@ class ReadTask(
         self,
         internal: task.Task | None = None,
         *,
-        device: device.Key = "",
+        device: port.Key | None = None,
         name: str = "",
         data_saving_disabled: bool = False,
         auto_start: bool = False,
-        entries: list[icd.ReadEntry] | None = None,
+        entries: list[bus.ReadEntry] | None = None,
     ) -> None:
         if internal is not None:
             self._internal = internal
@@ -57,7 +58,7 @@ class WriteTask(
     """A write task that sends ICD messages on a serial port from the values written to
     the command channels of its targets.
 
-    :param device: The key of the serial device to write to.
+    :param device: The key of the serial port to write to.
     :param name: A human-readable name for the task.
     :param auto_start: Whether to start the task automatically.
     :param targets: The messages to send on the port.
@@ -70,10 +71,10 @@ class WriteTask(
         self,
         internal: task.Task | None = None,
         *,
-        device: device.Key = "",
+        device: port.Key | None = None,
         name: str = "",
         auto_start: bool = False,
-        targets: list[icd.WriteTarget] | None = None,
+        targets: list[bus.WriteTarget] | None = None,
     ) -> None:
         if internal is not None:
             self._internal = internal

@@ -23,7 +23,7 @@
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/net/json.gen.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/time_span.h"
 
 namespace synnax::modbus::server {
 
@@ -345,12 +345,14 @@ inline x::json::json RetrieveRequest::to_json() const {
 inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
     return RetrieveResponse{
         .servers = parser.field<std::vector<Server>>("servers", std::vector<Server>{}),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
 inline x::json::json RetrieveResponse::to_json() const {
     x::json::json j = x::json::json::object();
     j["servers"] = x::json::to_array(this->servers);
+    j["seq"] = this->seq;
     return j;
 }
 
@@ -377,7 +379,7 @@ inline RtuConnection RtuConnection::parse(x::json::Parser parser) {
     RtuConnection result;
     static_cast<BaseConnection &>(result) = BaseConnection::parse(parser);
     result.serial_port = parser.required_field<std::string>("serial_port");
-    result.baud_rate = parser.field<BaudRate>("baud_rate", BaudRate::B19200);
+    result.baud_rate = parser.field<BaudRate>("baud_rate", BaudRate::B19200_);
     result.parity = parser.field<std::string>("parity", "even");
     result.stop_bits = parser.field<StopBits>("stop_bits", StopBits::One);
     result.unit_id = parser.field<std::uint8_t>("unit_id", 1);

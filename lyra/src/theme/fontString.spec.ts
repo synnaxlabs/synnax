@@ -25,4 +25,28 @@ describe("fontString", () => {
       THEME.typography.codeFamily,
     );
   });
+
+  it("should draw a weight below the lightest face in the theme family", () => {
+    expect(theme.fontString(THEME, { level: "p", weight: 100 })).toMatch(
+      /^ 100 [\d.]+px "Inter Variable", sans-serif$/,
+    );
+  });
+
+  it("should draw a keyword weight with no face in the theme family", () => {
+    expect(theme.fontString(THEME, { level: "p", weight: "normal" })).toMatch(
+      /^ normal [\d.]+px "Inter Variable", sans-serif$/,
+    );
+  });
+
+  it("should draw the bold keyword in the heaviest face", () => {
+    expect(theme.fontString(THEME, { level: "p", weight: "bold" })).toContain(
+      "Inter Nine,",
+    );
+  });
+
+  it("should draw a weight past the heaviest face in the heaviest face", () => {
+    expect(theme.fontString(THEME, { level: "p", weight: 950 })).toContain(
+      "Inter Nine,",
+    );
+  });
 });

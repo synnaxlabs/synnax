@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan } from "@synnaxlabs/x";
+import { breaker, TimeSpan } from "@synnaxlabs/x";
 import { z } from "zod";
 
 export type Product = "console" | "core" | "driver" | "desktop";
@@ -140,9 +140,20 @@ export interface Options {
   ttl?: TimeSpan;
   /** The train the docs describe, such as `0.61`. `documented` keeps to it. */
   train?: string;
+  /**
+   * Paces the retries of a page that fails with a 5xx status. Defaults to three retries
+   * over seven seconds.
+   */
+  retry?: breaker.Config;
   fetch?: typeof fetch;
   now?: () => number;
 }
+
+const DEFAULT_RETRY: breaker.Config = {
+  baseInterval: TimeSpan.seconds(1),
+  maxRetries: 3,
+  scale: 2,
+};
 
 interface Listing {
   releases: Promise<Release[]>;
@@ -154,6 +165,7 @@ export class Releases {
   private readonly token?: () => Promise<string>;
   private readonly ttl: number;
   private readonly train?: string;
+  private readonly retry: breaker.Config;
   private readonly fetcher: typeof fetch;
   private readonly now: () => number;
   private listing: Listing | null = null;
@@ -162,12 +174,14 @@ export class Releases {
     token,
     ttl = TimeSpan.minutes(5),
     train,
+    retry = DEFAULT_RETRY,
     fetch: fetcher = globalThis.fetch,
     now = Date.now,
   }: Options = {}) {
     this.token = token;
     this.ttl = ttl.milliseconds;
     this.train = train;
+    this.retry = retry;
     this.fetcher = fetcher;
     this.now = now;
   }
@@ -210,13 +224,20 @@ export class Releases {
   }
 
   /**
-   * Returns the newest stable release of a product on a train, such as `0.60`.
+   * Returns the newest release of a product on a train, such as `0.60`.
+   * @param channel - `stable` (default) or `next`, which includes candidates.
    * @throws {Error} if the API is unreachable or lists no such release.
    */
-  async onTrain(product: Product, train: string): Promise<string> {
-    const version = highest(await this.list(), product, "stable", train);
+  async onTrain(
+    product: Product,
+    train: string,
+    channel: Channel = "stable",
+  ): Promise<string> {
+    const version = highest(await this.list(), product, channel, train);
     if (version == null)
-      throw new Error(`GitHub lists no stable ${product} release on train ${train}`);
+      throw new Error(
+        `GitHub lists no ${channel} ${product} release on train ${train}`,
+      );
     return version;
   }
 
@@ -265,7 +286,10 @@ export class Releases {
     const releases: Release[] = [];
     let url: string | null = API_URL;
     for (let page = 0; url != null && page < MAX_PAGES; page++) {
-      const response: Response = await this.fetcher(url, { headers });
+      const retries = new breaker.Breaker(this.retry);
+      let response: Response = await this.fetcher(url, { headers });
+      while (response.status >= 500 && (await retries.wait()))
+        response = await this.fetcher(url, { headers });
       if (!response.ok)
         throw new Error(`GitHub releases API returned ${response.status}`);
       const listed = listingZ.safeParse(await response.json());

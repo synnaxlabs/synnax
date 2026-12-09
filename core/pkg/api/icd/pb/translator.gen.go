@@ -18,7 +18,170 @@ import (
 	icdpb "github.com/synnaxlabs/synnax/pkg/service/icd/pb"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
+	jsonpb "github.com/synnaxlabs/x/json/pb"
+	payloadpb "github.com/synnaxlabs/x/payload/pb"
 )
+
+// SampleToPB converts Sample to Sample.
+func SampleToPB(r icd.Sample) (*Sample, error) {
+	formatVal, err := payloadpb.FormatToPB(r.Format)
+	if err != nil {
+		return nil, err
+	}
+	pb := &Sample{
+		Payload:   r.Payload,
+		Truncated: r.Truncated,
+		Format:    formatVal,
+	}
+	return pb, nil
+}
+
+// SampleFromPB converts Sample to Sample.
+func SampleFromPB(pb *Sample) (icd.Sample, error) {
+	var r icd.Sample
+	if pb == nil {
+		return r, nil
+	}
+	var err error
+	r.Format, err = payloadpb.FormatFromPB(pb.Format)
+	if err != nil {
+		return icd.Sample{}, err
+	}
+	r.Payload = pb.Payload
+	r.Truncated = pb.Truncated
+	return r, nil
+}
+
+// SamplesToPB converts a slice of Sample to Sample.
+func SamplesToPB(rs []icd.Sample) ([]*Sample, error) {
+	result := make([]*Sample, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = SampleToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// SamplesFromPB converts a slice of Sample to Sample.
+func SamplesFromPB(pbs []*Sample) ([]icd.Sample, error) {
+	result := make([]icd.Sample, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = SampleFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// ShapesRequestToPB converts ShapesRequest to ShapesRequest.
+func ShapesRequestToPB(r icd.ShapesRequest) (*ShapesRequest, error) {
+	pb := &ShapesRequest{
+		Documents: r.Documents,
+	}
+	return pb, nil
+}
+
+// ShapesRequestFromPB converts ShapesRequest to ShapesRequest.
+func ShapesRequestFromPB(pb *ShapesRequest) (icd.ShapesRequest, error) {
+	var r icd.ShapesRequest
+	if pb == nil {
+		return r, nil
+	}
+	r.Documents = pb.Documents
+	return r, nil
+}
+
+// ShapesRequestsToPB converts a slice of ShapesRequest to ShapesRequest.
+func ShapesRequestsToPB(rs []icd.ShapesRequest) ([]*ShapesRequest, error) {
+	result := make([]*ShapesRequest, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = ShapesRequestToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// ShapesRequestsFromPB converts a slice of ShapesRequest to ShapesRequest.
+func ShapesRequestsFromPB(pbs []*ShapesRequest) ([]icd.ShapesRequest, error) {
+	result := make([]icd.ShapesRequest, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = ShapesRequestFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// ShapesResponseToPB converts ShapesResponse to ShapesResponse.
+func ShapesResponseToPB(r icd.ShapesResponse) (*ShapesResponse, error) {
+	samplesVal, err := SamplesToPB(r.Samples)
+	if err != nil {
+		return nil, err
+	}
+	shapesVal, err := jsonpb.ShapesToPB(r.Shapes)
+	if err != nil {
+		return nil, err
+	}
+	pb := &ShapesResponse{
+		Samples: samplesVal,
+		Shapes:  shapesVal,
+	}
+	return pb, nil
+}
+
+// ShapesResponseFromPB converts ShapesResponse to ShapesResponse.
+func ShapesResponseFromPB(pb *ShapesResponse) (icd.ShapesResponse, error) {
+	var r icd.ShapesResponse
+	if pb == nil {
+		return r, nil
+	}
+	var err error
+	r.Samples, err = SamplesFromPB(pb.Samples)
+	if err != nil {
+		return icd.ShapesResponse{}, err
+	}
+	r.Shapes, err = jsonpb.ShapesFromPB(pb.Shapes)
+	if err != nil {
+		return icd.ShapesResponse{}, err
+	}
+	return r, nil
+}
+
+// ShapesResponsesToPB converts a slice of ShapesResponse to ShapesResponse.
+func ShapesResponsesToPB(rs []icd.ShapesResponse) ([]*ShapesResponse, error) {
+	result := make([]*ShapesResponse, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = ShapesResponseToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// ShapesResponsesFromPB converts a slice of ShapesResponse to ShapesResponse.
+func ShapesResponsesFromPB(pbs []*ShapesResponse) ([]icd.ShapesResponse, error) {
+	result := make([]icd.ShapesResponse, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = ShapesResponseFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
 
 // CursorToPB converts Cursor to Cursor.
 func CursorToPB(r icd.Cursor) (*Cursor, error) {
@@ -136,7 +299,8 @@ func OrdersFromPB(pbs []*Order) ([]icd.Order, error) {
 // RetrieveRequestToPB converts RetrieveRequest to RetrieveRequest.
 func RetrieveRequestToPB(r icd.RetrieveRequest) (*RetrieveRequest, error) {
 	pb := &RetrieveRequest{
-		SearchTerm: r.SearchTerm,
+		SearchTerm:  r.SearchTerm,
+		IncludeUses: r.IncludeUses,
 	}
 	if r.Where != nil {
 		var err error
@@ -176,6 +340,7 @@ func RetrieveRequestFromPB(pb *RetrieveRequest) (icd.RetrieveRequest, error) {
 	}
 	defaults.Prefill(&r)
 	r.SearchTerm = pb.SearchTerm
+	r.IncludeUses = pb.IncludeUses
 	if pb.Where != nil {
 		val, err := icdpb.WhereFromPB(pb.Where)
 		if err != nil {
@@ -237,22 +402,29 @@ func RetrieveResponseToPB(r icd.RetrieveResponse) (*RetrieveResponse, error) {
 		return nil, err
 	}
 	pb := &RetrieveResponse{
+		Seq:  r.Seq,
 		Icds: iCDsVal,
 	}
 	return pb, nil
 }
 
 // RetrieveResponseFromPB converts RetrieveResponse to RetrieveResponse.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
 func RetrieveResponseFromPB(pb *RetrieveResponse) (icd.RetrieveResponse, error) {
 	var r icd.RetrieveResponse
 	if pb == nil {
 		return r, nil
 	}
+	defaults.Prefill(&r)
 	var err error
 	r.ICDs, err = icdpb.ICDSFromPB(pb.Icds)
 	if err != nil {
 		return icd.RetrieveResponse{}, err
 	}
+	r.Seq = pb.Seq
+	defaults.FillGroups(&r)
 	return r, nil
 }
 

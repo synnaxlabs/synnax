@@ -40,7 +40,7 @@ type BinaryEncoder struct {
 
 type binaryEncodeField struct {
 	base     icd.BaseField
-	bits     bitRange
+	bits     icd.BitRange
 	encoding encoding
 	// scaled is true when the field's scale or offset changes its value.
 	scaled bool
@@ -67,15 +67,25 @@ type binaryEncodeField struct {
 // hold floats, a field that the multiplexors can select has no binding and no default,
 // or a fixed multiplexor value never selects a bound field.
 func NewBinaryEncoder(m BinaryMessage) (*BinaryEncoder, error) {
-	e, err := newBinaryEncoder(m)
+	e, err := newBinaryEncoder(m, stop)
 	if err != nil {
 		return nil, errors.Wrapf(err, "message %s", m.Name)
 	}
 	return e, nil
 }
 
-func newBinaryEncoder(m BinaryMessage) (*BinaryEncoder, error) {
-	bound, err := bindingIndexes(m.Payload.Fields, binaryBase, m.Bindings)
+// CheckBinary checks m as NewBinaryEncoder does, and passes each error that it finds to
+// report, in the order that NewBinaryEncoder finds them. It returns the first error
+// that report returns.
+func CheckBinary(m BinaryMessage, report Report) error {
+	_, err := newBinaryEncoder(m, named(m.Name, report))
+	return err
+}
+
+// newBinaryEncoder returns the encoder of m. It passes each error to report, and goes
+// on with a placeholder for the part that failed when report returns nil.
+func newBinaryEncoder(m BinaryMessage, report Report) (*BinaryEncoder, error) {
+	bound, err := bindingIndexes(m.Payload.Fields, binaryBase, m.Bindings, report)
 	if err != nil {
 		return nil, err
 	}
@@ -95,15 +105,23 @@ func newBinaryEncoder(m BinaryMessage) (*BinaryEncoder, error) {
 		}
 	}
 	if id != nil {
-		if _, _, err = identifierBits(*id, m.Payload); err != nil {
-			return nil, errors.Wrap(err, "identifier")
-		}
-		if _, ok := bound[id.Field]; ok {
-			return nil, errors.Wrapf(
+		if _, _, err = icd.IdentifierBits(*id, m.Payload); err != nil {
+			if err = report(
+				icd.FieldKey{},
+				errors.Wrap(err, "identifier"),
+			); err != nil {
+				return nil, err
+			}
+			id = nil
+		} else if _, ok := bound[id.Field]; ok {
+			if err = report(id.Field, errors.Wrapf(
 				validate.ErrValidation,
 				"field %s holds the identifier, so it cannot take a channel",
 				byKey[id.Field].Base().Name,
-			)
+			)); err != nil {
+				return nil, err
+			}
+			delete(bound, id.Field)
 		}
 	}
 	e := &BinaryEncoder{
@@ -112,19 +130,18 @@ func newBinaryEncoder(m BinaryMessage) (*BinaryEncoder, error) {
 		bound:  make([]int, len(m.Bindings)),
 	}
 	for i, f := range m.Payload.Fields {
-		b := f.Base()
-		binding, ok := bound[b.Key]
+		binding, ok := bound[f.Base().Key]
 		if !ok {
 			binding = -1
 		}
-		if err = e.addField(i, f, binding, m, byKey, id); err != nil {
-			return nil, errors.Wrapf(err, "field %s", b.Name)
+		if err = e.addField(i, f, binding, m, byKey, id, report); err != nil {
+			return nil, err
 		}
 	}
 	if m.Payload.Length != nil {
 		e.length = int(*m.Payload.Length)
 	}
-	if err = e.checkSelection(); err != nil {
+	if err = e.checkSelection(report); err != nil {
 		return nil, err
 	}
 	return e, nil
@@ -133,7 +150,8 @@ func newBinaryEncoder(m BinaryMessage) (*BinaryEncoder, error) {
 func binaryBase(f icd.BinaryField) icd.BaseField { return f.Base().BaseField }
 
 // addField sets field i of e to f, the field of binding, or -1 for none. id is the
-// identifier of m, or nil.
+// identifier of m, or nil. A field whose layout, default, or multiplexor fails takes a
+// placeholder that every payload holds, with no default.
 func (e *BinaryEncoder) addField(
 	i int,
 	f icd.BinaryField,
@@ -141,33 +159,54 @@ func (e *BinaryEncoder) addField(
 	m BinaryMessage,
 	byKey map[icd.FieldKey]icd.BinaryField,
 	id *icd.FieldIdentifier,
+	report Report,
 ) error {
-	var dt telem.DataType
-	if binding >= 0 {
-		dt = m.Bindings[binding].DataType
-		e.bound[binding] = i
+	b := f.Base()
+	at := func(key icd.FieldKey, err error) error {
+		return report(key, errors.Wrapf(err, "field %s", b.Name))
 	}
-	field, err := newBinaryEncodeField(f, binding, dt)
-	if err == nil {
-		err = checkLength(field.bits, m.Payload)
-	}
+	field, err := newBinaryEncodeField(f)
 	if err != nil {
-		return err
+		if err = at(icd.FieldKey{}, err); err != nil {
+			return err
+		}
+		field = binaryEncodeField{base: b.BaseField, condition: condition{mux: -1}}
+	} else {
+		if binding >= 0 {
+			if err = field.bind(m.Bindings[binding].DataType); err != nil {
+				if err = at(b.Key, err); err != nil {
+					return err
+				}
+			}
+		}
+		if err = field.bits.CheckLength(m.Payload); err != nil {
+			if err = at(icd.FieldKey{}, err); err != nil {
+				return err
+			}
+		}
+	}
+	field.binding = binding
+	if binding >= 0 {
+		e.bound[binding] = i
 	}
 	if id != nil && id.Field == binaryKey(f) {
 		field.fallback, field.defaulted = icd.RawBits(f, id.Value)
 	} else if field.condition, err = e.muxes.resolve(f.Base(), byKey); err != nil {
-		return err
+		if err = at(icd.FieldKey{}, err); err != nil {
+			return err
+		}
+		field.condition = condition{mux: -1}
 	}
-	e.length = max(e.length, field.bits.end)
+	e.length = max(e.length, field.bits.End())
 	e.fields[i] = field
 	return nil
 }
 
 // checkSelection refuses a bound field that a fixed multiplexor value never selects,
 // and a field that the multiplexors can select with no binding and no default. A
-// multiplexor is fixed when it has no binding and a default.
-func (e *BinaryEncoder) checkSelection() error {
+// multiplexor is fixed when it has no binding and a default. It passes the error of
+// each field to report.
+func (e *BinaryEncoder) checkSelection(report Report) error {
 	fixed := make([]*int64, len(e.muxes.all))
 	e.muxFields = make([]int, len(e.muxes.all))
 	for i, mux := range e.muxes.all {
@@ -181,20 +220,26 @@ func (e *BinaryEncoder) checkSelection() error {
 	e.raw = make([]int64, len(e.muxes.all))
 	for _, f := range e.fields {
 		never := e.neverSelects(f.condition, fixed)
+		var err error
 		switch {
 		case never != nil && f.binding >= 0:
-			return errors.Wrapf(
+			err = errors.Wrapf(
 				validate.ErrValidation,
 				"field %s takes a channel, but multiplexor %s never selects it",
 				f.base.Name,
 				never.name,
 			)
 		case never == nil && f.binding < 0 && !f.defaulted:
-			return errors.Wrapf(
+			err = errors.Wrapf(
 				validate.ErrValidation,
 				"field %s: needs a channel or a default",
 				f.base.Name,
 			)
+		default:
+			continue
+		}
+		if err = report(f.base.Key, err); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -211,15 +256,11 @@ func (e *BinaryEncoder) neverSelects(c condition, fixed []*int64) *multiplexor {
 	return nil
 }
 
-// newBinaryEncodeField returns the encode field of f, the field of binding, whose
-// channel holds dt. binding is -1, and dt is unused, for a field with no binding.
-func newBinaryEncodeField(
-	f icd.BinaryField,
-	binding int,
-	dt telem.DataType,
-) (binaryEncodeField, error) {
+// newBinaryEncodeField returns the encode field of f, with no binding. It returns an
+// error when the layout, the encoding, or the default of f is invalid.
+func newBinaryEncodeField(f icd.BinaryField) (binaryEncodeField, error) {
 	b := f.Base()
-	bits, err := newBitRange(b)
+	bits, err := icd.NewBitRange(b)
 	if err != nil {
 		return binaryEncodeField{}, err
 	}
@@ -231,28 +272,30 @@ func newBinaryEncodeField(
 	if err != nil {
 		return binaryEncodeField{}, errors.Wrap(err, "default")
 	}
-	field := binaryEncodeField{
+	return binaryEncodeField{
 		base:      b.BaseField,
 		bits:      bits,
 		encoding:  e,
 		scaled:    b.Scale != 1 || b.Offset != 0,
-		binding:   binding,
+		binding:   -1,
 		fallback:  fallback,
 		defaulted: defaulted,
 		condition: condition{mux: -1},
+	}, nil
+}
+
+// bind makes f take the samples of a channel that holds dt. It returns an error when
+// the scale of f is zero, or when dt cannot write to f.
+func (f *binaryEncodeField) bind(dt telem.DataType) error {
+	if err := icd.CheckScale(f.base.Scale); err != nil {
+		return errors.Wrap(validate.ErrValidation, err.Error())
 	}
-	if binding < 0 {
-		return field, nil
+	if err := checkWrite(f.encoding.kind(), f.scaled, dt); err != nil {
+		return err
 	}
-	if err = icd.CheckScale(b.Scale); err != nil {
-		return binaryEncodeField{}, errors.Wrap(validate.ErrValidation, err.Error())
-	}
-	if err = checkWrite(e.kind(), field.scaled, dt); err != nil {
-		return binaryEncodeField{}, err
-	}
-	field.kind, _ = payload.KindOf(dt)
-	field.narrow = dt == telem.Float32T
-	return field, nil
+	f.kind, _ = payload.KindOf(dt)
+	f.narrow = dt == telem.Float32T
+	return nil
 }
 
 // Encode appends the payload of samples to dst. samples holds one sample for each
@@ -287,7 +330,7 @@ func (e *BinaryEncoder) Encode(dst []byte, samples [][]byte) ([]byte, error) {
 		if err != nil {
 			return nil, e.wrap(err, f)
 		}
-		f.bits.write(p, raw)
+		f.bits.Write(p, raw)
 	}
 	return dst, nil
 }
@@ -391,7 +434,7 @@ func integerRaw[T int64 | uint64](f *binaryEncodeField, v T) (uint64, error) {
 	default:
 		panic(errors.Newf("codec: unknown encoding %d", f.encoding))
 	}
-	n := f.bits.width
+	n := f.bits.Width()
 	negative, magnitude := v < 0, uint64(v)
 	if negative {
 		magnitude = -magnitude
@@ -432,7 +475,7 @@ func (f *binaryEncodeField) floatRaw(v float64) (uint64, error) {
 	default:
 		panic(errors.Newf("codec: unknown encoding %d", f.encoding))
 	}
-	n := f.bits.width
+	n := f.bits.Width()
 	r := math.Round(unscaled)
 	lo, hi := 0.0, math.Ldexp(1, n)
 	if f.encoding == encodingSigned {

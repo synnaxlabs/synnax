@@ -8,10 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
-import "schemas/synnax/device"
 import "schemas/synnax/label"
 import "schemas/synnax/ranger"
 import "schemas/synnax/secret"
+import "schemas/synnax/sift_environment"
 import "schemas/synnax/task"
 import "schemas/x/telem"
 
@@ -43,21 +43,21 @@ ScanConfig struct extends task.ScanConfig {
 }
 
 StreamConfig struct extends task.StartConfig {
-    device   device.Key = "" {
-        @doc value     "is the key of the Sift device the task sends to."
+    device   sift_environment.Key? {
+        @doc value     "is the key of the Sift environment the task sends to, if any."
         @ref kind      use
         @ref on_delete restrict
     }
     asset    string = "" {
         @doc value "is the name of the Sift asset that receives the data."
     }
-    channels channel.Key[] {
+    channels channel.Key[]         {
         @doc value     "are the channels the task sends."
         @ref direction read
         @ref kind      use
         @ref on_delete restrict
     }
-    labels   label.Key[]   {
+    labels   label.Key[]           {
         @doc value     """
             are the labels that make a range a Sift run. A range with any of them
             becomes a run once Sift has its data. Empty makes no runs.
@@ -101,25 +101,25 @@ ChannelPosition struct {
 }
 
 UploadDetails struct {
-    device     device.Key      {
-        @doc value "is the key of the Sift device the upload sends to."
+    device     sift_environment.Key {
+        @doc value "is the key of the Sift environment the upload sends to."
     }
-    range      ranger.Key?     {
+    range      ranger.Key?          {
         @doc value """
             is the key of the range whose data the upload sends. An upload of a plain
             time span has none.
         """
     }
-    time_range telem.TimeRange {
+    time_range telem.TimeRange      {
         @doc value "is the span of data the upload sends."
     }
-    channels   channel.Key[]   {
+    channels   channel.Key[]        {
         @doc value "are the channels the upload sends."
     }
-    asset      string          {
+    asset      string               {
         @doc value "is the name of the Sift asset that receives the data."
     }
-    positions  Position[]      {
+    positions  Position[]           {
         @doc value "holds, for each index, how far Sift has confirmed the upload."
     }
     samples    uint64 = 0 {

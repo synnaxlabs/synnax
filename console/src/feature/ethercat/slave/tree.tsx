@@ -16,7 +16,9 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { Access, Status } from "@synnaxlabs/pluto";
 
-import { ADAPTER, HARDWARE } from "@/feature/ethercat/slave/hardware";
+import { ContextMenuItems } from "@/feature/ethercat/ContextMenuItems";
+import { HARDWARE } from "@/feature/ethercat/device/hardware";
+import { ADAPTER } from "@/feature/ethercat/slave/hardware";
 import { useDelete, useRename, useRetrieve } from "@/feature/ethercat/slave/queries";
 import { ContextMenu } from "@/platform/context-menu";
 import { Device as PlatformDevice } from "@/platform/device";
@@ -34,8 +36,6 @@ const useRenameSlave = Tree.createUseRename({
   convertKey: String,
 });
 
-const ConfigureMenuItem = PlatformDevice.createConfigureMenuItem(ADAPTER);
-
 const ChangeIdentifierMenuItem = PlatformDevice.createChangeIdentifierMenuItem({
   adapter: ADAPTER,
   icon: "Logo.EtherCAT",
@@ -49,26 +49,30 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
   const handleDelete = useDeleteSlave(props);
-  const rename = useRenameSlave(props);
+  const resources = Tree.useResources(props.state, ids);
+  const rename = useRenameSlave();
   const configure = PlatformDevice.useConfigureModal();
   if (ids.length === 0) return null;
   return (
     <ContextMenu.Menu>
+      <ContextMenuItems
+        {...props}
+        onConfigure={(deviceKey) => configure({ deviceKey, hardware: HARDWARE })}
+      />
       {ids.length === 1 && (
         <>
-          <ConfigureMenuItem
-            {...props}
-            onConfigure={(deviceKey) => configure({ deviceKey, hardware: HARDWARE })}
-          />
           <ChangeIdentifierMenuItem {...props} />
           <Menu.Divider />
         </>
       )}
       {hasUpdatePermission && ids.length === 1 && (
-        <ContextMenu.RenameItem onClick={rename} />
+        <ContextMenu.RenameItem
+          onClick={() => rename(resources[0])}
+          shortcut={ContextMenu.RENAME_COMMAND}
+        />
       )}
       <Menu.Divider />
-      <Tree.CopyContextMenuItem {...props} />
+      <Tree.CopyContextMenuItem resources={resources} />
       <Menu.Divider />
       {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}
       <Menu.Divider />
@@ -102,6 +106,7 @@ const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
 };
 
 const TreeItem = Tree.createItem({
+  useRename: useRenameSlave,
   icon: <Icon.Logo.EtherCAT />,
   typeName: "EtherCAT slave",
   linkable: true,

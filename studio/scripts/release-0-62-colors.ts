@@ -51,7 +51,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     );
     await createPhases(client, await client.ranges.retrieve(TEST));
 
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     await session.click(page.getByText("Review", { exact: true }).first());
     const plot = page
       .locator(".pluto-mosaic__leaf:visible")

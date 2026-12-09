@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <random>
 #include <thread>
-#include <vector>
 
 #include "benchmark/benchmark.h"
+
+#include "x/cpp/bench/latency.h"
 
 #include "driver/common/write_task.h"
 
@@ -26,7 +26,8 @@ public:
     using driver::common::Sink::Sink;
 
     x::errors::Error write(x::telem::Frame &frame) override {
-        this->set_state(frame);
+        this->convert(frame);
+        this->set_state();
         return x::errors::NIL;
     }
 };
@@ -47,7 +48,7 @@ static void BM_CommandToState(benchmark::State &state) {
     synnax::channel::Channel state_ch;
     state_ch.key = 2;
     state_ch.data_type = x::telem::INT64_T;
-    Sink sink(rate, {{1, state_ch}}, false);
+    Sink sink(rate, {{1, state_ch, x::telem::INT64_T, "cmd"}}, false);
     std::atomic<bool> done{false};
     std::atomic<int64_t> seen{0};
     std::atomic<int64_t> seen_at_ns{0};
@@ -68,7 +69,8 @@ static void BM_CommandToState(benchmark::State &state) {
     // NOLINTNEXTLINE(bugprone-random-generator-seed): repeatable command offsets.
     std::mt19937 rng(42);
     std::uniform_int_distribution<int64_t> offset_ns(0, period.count());
-    std::vector<double> latencies_ms;
+    x::bench::Latency latency;
+    int64_t slow = 0;
     int64_t i = 0;
     for (auto _: state) {
         i++;
@@ -81,22 +83,28 @@ static void BM_CommandToState(benchmark::State &state) {
         const steady_clock::time_point seen_at(
             steady_clock::duration(seen_at_ns.load())
         );
-        const std::chrono::duration<double> latency = seen_at - sent_at;
-        state.SetIterationTime(latency.count());
-        latencies_ms.push_back(latency.count() * 1e3);
+        const auto took = seen_at - sent_at;
+        state.SetIterationTime(std::chrono::duration<double>(took).count());
+        latency.record(took);
+        if (took > period / 2) slow++;
     }
     done.store(true);
     state_loop.join();
-    std::ranges::sort(latencies_ms);
-    const auto period_ms = std::chrono::duration<double, std::milli>(period).count();
-    state.counters["p99_ms"] = latencies_ms[latencies_ms.size() * 99 / 100];
-    state.counters["max_ms"] = latencies_ms.back();
-    state.counters["period_ms"] = period_ms;
-    state.counters["slow_over_half_period"] = static_cast<double>(
-        latencies_ms.end() - std::ranges::upper_bound(latencies_ms, period_ms / 2)
-    );
+    latency.report(state);
+    state.counters["period_ms"] = std::chrono::duration<double, std::milli>(period)
+                                      .count();
+    state.counters["slow_over_half_period"] = static_cast<double>(slow);
 }
 
-BENCHMARK(BM_CommandToState)->UseManualTime()->Args({2000, 50})->Iterations(5000);
-BENCHMARK(BM_CommandToState)->UseManualTime()->Args({100, 50})->Iterations(500);
-BENCHMARK(BM_CommandToState)->UseManualTime()->Args({10, 50})->Iterations(100);
+// Each case repeats 5 times so that P100, the median of 5 maxima, is stable from run
+// to run.
+BENCHMARK(BM_CommandToState)
+    ->UseManualTime()
+    ->Args({2000, 50})
+    ->Iterations(2000)
+    ->Repetitions(5);
+BENCHMARK(BM_CommandToState)
+    ->UseManualTime()
+    ->Args({100, 50})
+    ->Iterations(200)
+    ->Repetitions(5);

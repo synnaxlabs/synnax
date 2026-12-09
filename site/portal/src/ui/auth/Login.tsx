@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Button } from "@synnaxlabs/lyra/button";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -17,6 +16,8 @@ import { z } from "zod";
 
 import type { Invited } from "@/server/invitation";
 import { Card } from "@/ui/auth/Card";
+import { CodeForm, useCodeForm } from "@/ui/auth/Code";
+import { Fields, Submit } from "@/ui/auth/Fields";
 import { OAuth } from "@/ui/auth/OAuth";
 import { withTarget } from "@/ui/auth/redirect";
 import { ReleaseNotes } from "@/ui/auth/ReleaseNotes";
@@ -27,14 +28,10 @@ import { useAction } from "@/ui/useAction";
 
 const path = deep.path<z.infer<typeof schema>>();
 
-const codePath = deep.path<z.infer<typeof codeSchema>>();
-
 const schema = z.object({
   email: z.email("Enter your email address"),
   password: z.string().min(1, "Enter your password"),
 });
-
-const codeSchema = z.object({ code: z.string().trim().min(1, "Enter the code") });
 
 type SignIn = NonNullable<Clerk["client"]>["signIn"];
 
@@ -59,7 +56,7 @@ export const Login = ({ target, invited }: LoginProps): ReactElement => {
     values: { email: invited?.invitation.email ?? "", password: "" },
     schema,
   });
-  const codeMethods = Form.use({ values: { code: "" }, schema: codeSchema });
+  const codeMethods = useCodeForm();
 
   // proceed finishes a sign-in, or moves to the second step Clerk asks for.
   const proceed = async (loaded: Clerk, res: SignIn): Promise<void> => {
@@ -115,26 +112,7 @@ export const Login = ({ target, invited }: LoginProps): ReactElement => {
           )
         }
       >
-        <Form.Form<typeof codeSchema> {...codeMethods}>
-          <Form.TextField
-            path={codePath.code}
-            label="Code"
-            required={false}
-            padHelpText={false}
-            inputProps={{ autoFocus: true, autoComplete: "one-time-code" }}
-          />
-          <Button.Button
-            variant="filled"
-            size="large"
-            full="x"
-            justify="center"
-            onClick={verify.run}
-            status={verify.loading ? "loading" : undefined}
-            trigger={["Enter"]}
-          >
-            Verify
-          </Button.Button>
-        </Form.Form>
+        <CodeForm methods={codeMethods} verify={verify} />
       </Card>
     );
 
@@ -166,52 +144,45 @@ export const Login = ({ target, invited }: LoginProps): ReactElement => {
     >
       <OAuth mode="login" target={target} onError={setOAuthError} />
       <Form.Form<typeof schema> {...methods}>
-        <Form.TextField
-          path={path.email}
-          label="Email"
-          required={false}
-          padHelpText={false}
-          inputProps={{
-            type: "email",
-            autoComplete: "username",
-            autoFocus: invited == null,
-            // Password managers skip a disabled field.
-            readOnly: invited != null,
-          }}
-        />
-        <Form.TextField
-          path={path.password}
-          label="Password"
-          required={false}
-          padHelpText={false}
-          inputProps={{
-            type: "password",
-            autoComplete: "current-password",
-            autoFocus: invited != null,
-          }}
-        />
-        <Button.Button
-          variant="filled"
-          size="large"
-          full="x"
-          justify="center"
-          onClick={login.run}
-          disabled={clerk == null}
-          status={login.loading ? "loading" : undefined}
-          trigger={["Enter"]}
-        >
-          Log in
-          <Icon.Arrow.Right />
-        </Button.Button>
-        <Text.Text
-          el="a"
-          level="small"
-          variant="link"
-          href={withTarget("/login/reset", target)}
-          className="portal-auth__reset"
-        >
-          Forgot your password?
-        </Text.Text>
+        <Fields onSubmit={login.run} disabled={clerk == null || login.loading}>
+          <Form.TextField
+            path={path.email}
+            label="Email"
+            required={false}
+            padHelpText={false}
+            inputProps={{
+              type: "email",
+              autoComplete: "username",
+              autoFocus: invited == null,
+              // Password managers skip a disabled field.
+              readOnly: invited != null,
+            }}
+          />
+          <Form.TextField
+            path={path.password}
+            label="Password"
+            required={false}
+            padHelpText={false}
+            inputProps={{
+              type: "password",
+              autoComplete: "current-password",
+              autoFocus: invited != null,
+            }}
+          />
+          <Submit loading={login.loading} disabled={clerk == null}>
+            Log in
+            <Icon.Arrow.Right />
+          </Submit>
+          <Text.Text
+            el="a"
+            level="small"
+            variant="link"
+            href={withTarget("/login/reset", target)}
+            className="portal-auth__reset"
+          >
+            Forgot your password?
+          </Text.Text>
+        </Fields>
       </Form.Form>
     </Card>
   );

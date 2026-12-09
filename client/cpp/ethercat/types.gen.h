@@ -18,10 +18,11 @@
 #include <vector>
 
 #include "client/cpp/channel/types.gen.h"
-#include "client/cpp/device/key.h"
+#include "client/cpp/ethercat/slave/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
+#include "x/cpp/telem/rate.h"
 
 namespace synnax::ethercat {
 
@@ -43,8 +44,8 @@ struct BaseReadChannel {
     bool disabled = false;
     /// @brief channel is the Synnax channel that raw samples are written to.
     ::synnax::channel::Key channel = ::synnax::channel::Key(0);
-    /// @brief device is the key of the slave device the channel reads from.
-    ::synnax::device::Key device = "";
+    /// @brief device is the key of the slave the channel reads from, if any.
+    std::optional<::synnax::ethercat::slave::Key> device;
 
     static BaseReadChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -66,8 +67,8 @@ struct BaseWriteChannel {
     std::string cmd_channel_name = "";
     /// @brief state_channel_name is the human-readable name of the state channel.
     std::string state_channel_name = "";
-    /// @brief device is the key of the slave device the channel writes to.
-    ::synnax::device::Key device = "";
+    /// @brief device is the key of the slave the channel writes to, if any.
+    std::optional<::synnax::ethercat::slave::Key> device;
 
     static BaseWriteChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -114,7 +115,9 @@ struct EntryReadChannel : public BaseReadChannel {
     bool calibrated = false;
     /// @brief scale is the scale applied to raw samples after acquisition. A scaled
     /// channel writes to a float Synnax channel.
-    ::synnax::task::Scale scale = ::synnax::task::NoneScale{};
+    ::synnax::task::Scale scale = ::synnax::task::Scale{
+        std::in_place_type<::synnax::task::NoneScale>
+    };
 
     static EntryReadChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -193,8 +196,8 @@ WriteChannel parse_write_channel(x::json::Parser parser);
 /// @brief SlaveStartupParameters holds the startup parameters that a read task writes
 /// to one slave.
 struct SlaveStartupParameters {
-    /// @brief device is the key of the slave device the parameters are written to.
-    ::synnax::device::Key device = "";
+    /// @brief device is the key of the slave the parameters are written to, if any.
+    std::optional<::synnax::ethercat::slave::Key> device;
     /// @brief parameters are the parameters written to the slave, in order.
     std::vector<StartupParameter> parameters = {};
 

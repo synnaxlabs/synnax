@@ -11,6 +11,7 @@ package metrics
 
 import (
 	"context"
+	"math"
 	"time"
 
 	"github.com/synnaxlabs/alamos"
@@ -55,7 +56,8 @@ func (c *collector) Flow(sCtx signal.Context, opts ...confluence.Option) {
 							zap.Error(err),
 							zap.String("name", metric.ch.Name),
 						)
-						continue
+						// The writer refuses a frame that skips one of its channels.
+						value = float32(math.NaN())
 					}
 					fr = fr.Append(metric.ch.Key(), telem.NewSeriesV(value))
 				}

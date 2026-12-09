@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { Context, Middleware, Next, UnaryClient } from "@synnaxlabs/freighter";
-import { errors, url } from "@synnaxlabs/x";
+import { errors, TimeSpan, url } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { apiKey } from "@/auth/apikey";
@@ -20,16 +20,18 @@ import {
   type Method,
   methodZ,
   type OIDCCredentials,
+  oidcCredentialsZ,
   type Proof,
   proofZ,
   type Session,
   type SessionKey,
   sessionZ,
 } from "@/auth/types.gen";
+import { env } from "@/env";
 import {
   APIKeyUnavailableError,
   AuthError,
-  errorsMiddleware,
+  createErrorsMiddleware,
   ExpiredTokenError,
   InvalidTokenError,
   MissingCredentialsError,
@@ -44,6 +46,11 @@ const createResZ = z.object({
   token: z.string(),
   session: sessionZ,
   user: user.userZ.optional(),
+});
+const redeemInviteReqZ = z.object({
+  token: z.string(),
+  credentials: oidcCredentialsZ,
+  cookie: z.boolean().optional(),
 });
 const renewResZ = z.object({ session: sessionZ, user: user.userZ.optional() });
 
@@ -73,7 +80,11 @@ export const SESSION_ENDPOINTS = [
 ] as const;
 
 // routes the Core serves without a token, so a request to one never logs in
-const TOKENLESS_ENDPOINTS = [METHODS_ENDPOINT, SESSION_CREATE_ENDPOINT];
+const TOKENLESS_ENDPOINTS = [
+  METHODS_ENDPOINT,
+  SESSION_CREATE_ENDPOINT,
+  oidc.invite.REDEEM_ENDPOINT,
+];
 
 // a newer Core may accept methods this client does not know, so they are dropped, and
 // a Core older than OpenID Connect sends no providers
@@ -88,29 +99,34 @@ const methodsResZ = z.object({
       }),
     ),
   providers: oidcLoginZ.array().default([]),
+  apiKeyMaxLifetime: TimeSpan.z.optional(),
 });
 
 /** The address of a Core, for a request that needs no session. */
 export interface TokenlessParams {
   host: string;
   port: number | string;
+  /** Whether to connect without TLS, to a Core that runs with --insecure. */
+  insecure?: boolean;
+  /** @deprecated Use insecure. Removed in 0.64. */
   secure?: boolean;
 }
 
 /**
  * Creates a client for the routes a Core serves without a session. Create one per Core
  * address and reuse it across requests.
+ * @throws {ValidationError} if insecure and the deprecated secure disagree.
  */
-export const createTokenlessClient = ({
-  host,
-  port,
-  secure = true,
-}: TokenlessParams): UnaryClient => {
+export const createTokenlessClient = (params: TokenlessParams): UnaryClient => {
+  const { host, port } = params;
+  const address = new url.URL({ host, port: Number(port) });
   const transport = new Transport({
-    url: new url.URL({ host, port: Number(port) }),
-    secure,
+    url: address,
+    insecure: env.resolveInsecure(params) ?? false,
   });
-  transport.use(errorsMiddleware);
+  transport.use(
+    createErrorsMiddleware(address, env.nodeSystem()?.caCertUnsupported === true),
+  );
   return transport.unaryNoRetry;
 };
 
@@ -159,6 +175,38 @@ export const createSession = async (
     createResZ,
   );
   return { token, session };
+};
+
+export interface RedeemInviteParams {
+  /** The token of the invite. */
+  token: string;
+  /** The proof of the provider account to link to the invited user. */
+  credentials: OIDCCredentials;
+  /** Whether the Core keeps the session's token in a cookie the client never sees. */
+  cookie?: boolean;
+}
+
+/**
+ * Links a provider account to the invited user and opens a session, without a logged-in
+ * client. An invite works once. With cookie set, the returned token is empty.
+ * @param client - A client from {@link createTokenlessClient}.
+ * @throws {InvalidCredentialsError} when the token is unknown, used, or expired, or
+ * the provider rejects the credentials.
+ * @throws {ValidationError} when the Core does not accept the oidc method, the account
+ * is already linked, or the user already has a link for the provider.
+ * @throws {Unreachable} if the Core cannot be reached.
+ */
+export const redeemInvite = async (
+  client: UnaryClient,
+  { token, credentials, cookie }: RedeemInviteParams,
+): Promise<CreateSessionResult> => {
+  const res = await client.send(
+    oidc.invite.REDEEM_ENDPOINT,
+    { token, credentials, cookie },
+    redeemInviteReqZ,
+    createResZ,
+  );
+  return { token: res.token, session: res.session };
 };
 
 const MAX_RETRIES = 3;
@@ -275,8 +323,9 @@ export class Client {
   }
 
   private replaceSession(token: string, replacement: Session): void {
-    if (this.ownedSession != null && this.session?.key === this.ownedSession)
-      this.ownedSession = replacement.key;
+    // with no session held, the request's session ended and this one succeeds it
+    const succeeds = this.session == null || this.session.key === this.ownedSession;
+    if (this.ownedSession != null && succeeds) this.ownedSession = replacement.key;
     this.authState = { authenticated: true, token, session: replacement };
     if (this.resumeToken != null) this.resumeToken = token;
     this.observer.onSuccess?.(replacement.key);
@@ -312,6 +361,17 @@ export class Client {
 
   get authenticated(): boolean {
     return this.authState.authenticated;
+  }
+
+  /**
+   * Retrieves the Core's limit on the lifetime of a new API key.
+   * @returns The limit, or null when the Core sets none.
+   * @throws {Unreachable} if the Core cannot be reached.
+   */
+  async retrieveAPIKeyMaxLifetime(): Promise<TimeSpan | null> {
+    const { apiKeyMaxLifetime } = await sendMethods(this.client);
+    if (apiKeyMaxLifetime == null || apiKeyMaxLifetime.isZero) return null;
+    return apiKeyMaxLifetime;
   }
 
   /** Whether the next login can load an API key, so a failed login may work later. */
@@ -364,7 +424,7 @@ export class Client {
    * @throws {Error} when the Core cannot be reached or rejects the delete for another
    * reason.
    */
-  async logout(): Promise<void> {
+  async logOut(): Promise<void> {
     // a login still in flight would open a session this logout never ends
     if (!this.authState.authenticated) await this.authenticating;
     const { authState } = this;
@@ -395,6 +455,11 @@ export class Client {
     }
   }
 
+  /** @deprecated Use `logOut`. The next minor release removes it. */
+  async logout(): Promise<void> {
+    await this.logOut();
+  }
+
   private forget(): void {
     this.credentials = undefined;
     this.apiKey = undefined;
@@ -414,7 +479,7 @@ export class Client {
     if (!this.authState.authenticated) await this.authenticating;
     const owned =
       this.authState.authenticated && this.authState.session.key === this.ownedSession;
-    if (owned && !this.persistent) return await this.logout();
+    if (owned && !this.persistent) return await this.logOut();
     this.authState = { authenticated: false };
     this.authenticating = undefined;
   }
@@ -438,9 +503,10 @@ export class Client {
    * attempt needs a proof; a Core that cannot be reached has not rejected it.
    */
   private async login(): Promise<Error | null> {
-    // a login issued before a setCredentials is stale: its result must not touch the
-    // state or reach the observer
+    // a login is stale once a setCredentials or the new session of a password change
+    // overtakes it: its result must not touch the state or reach the observer
     const generation = this.generation;
+    const stale = (): boolean => generation !== this.generation || this.authenticated;
     try {
       let state: AuthState;
       let owned: string | undefined;
@@ -454,7 +520,7 @@ export class Client {
           const err = errors.fromUnknown(e);
           throw new APIKeyUnavailableError(err.message, { cause: err });
         }
-        if (generation !== this.generation) return null;
+        if (stale()) return null;
         this.apiKey = key;
       }
       const proof = this.proof();
@@ -487,7 +553,7 @@ export class Client {
         throw new MissingCredentialsError(
           "no credentials, API key, token, or cookie to log in with",
         );
-      if (generation !== this.generation) return null;
+      if (stale()) return null;
       // a code works once, so a later login resumes the session it opened
       if (spentCode) {
         this.oidcCredentials = undefined;
@@ -500,7 +566,7 @@ export class Client {
       return null;
     } catch (err) {
       const parsed = errors.fromUnknown(err);
-      if (generation !== this.generation) return null;
+      if (stale()) return null;
       this.authState = { authenticated: false };
       if (AuthError.matches(parsed)) {
         // the Core spent or refused the code; a Core that was not reached did neither

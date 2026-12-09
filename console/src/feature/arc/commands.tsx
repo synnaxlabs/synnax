@@ -15,7 +15,7 @@ import { Arc } from "@/platform/arc";
 import { Command } from "@/platform/command";
 
 const CreateCommand = Command.create({
-  key: "create_arc",
+  key: "arc_create",
   name: "Create Arc automation",
   icon: <Icon.Arc />,
   useVisible: () => Access.useCreateGranted(arc.TYPE_RESOURCE_ID),

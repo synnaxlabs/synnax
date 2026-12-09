@@ -7,11 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError, schematic } from "@synnaxlabs/client";
-import { deep, record } from "@synnaxlabs/x";
+import { type channel, NotFoundError, schematic } from "@synnaxlabs/client";
+import { deep, record, unique } from "@synnaxlabs/x";
 import type { z } from "zod";
 
-import { NAMES } from "@/schematic/node/builtIns";
+import { NAMES } from "@/schematic/node/builtins";
+import { withCommand } from "@/schematic/node/command";
 import { General } from "@/schematic/node/general";
 import { GroupBox } from "@/schematic/node/groupBox";
 import type { Routing, Spec } from "@/schematic/node/spec";
@@ -79,34 +80,177 @@ export const symbolKey = (config: Config): string => {
 };
 
 /**
+ * @returns the channels that the symbol the config draws reads its values from, with no
+ * duplicates. The channels it only writes commands to are left out.
+ */
+export const channelsOf = (config: Config): channel.Key[] => {
+  const keys: channel.Key[] = [];
+  if ("channel" in config) keys.push(config.channel);
+  if ("stateChannel" in config) keys.push(config.stateChannel);
+  if (config.variant === SYMBOL_VARIANT)
+    for (const { source } of config.states)
+      if (source?.type === "channel" && source.key != null) keys.push(source.key);
+  return unique.unique(keys.filter((key) => key !== 0));
+};
+
+// The channels that the symbol the config draws writes commands to.
+const commandChannelsOf = (config: Config): channel.Key[] => {
+  if (config.variant !== SYMBOL_VARIANT)
+    return "commandChannel" in config ? [config.commandChannel] : [];
+  return [
+    ...config.states.flatMap(({ source }) =>
+      source?.type === "channel" && source.command != null ? [source.command] : [],
+    ),
+    ...config.commands.map((c) => c.channel),
+  ];
+};
+
+/**
  * @returns the label that a node of the built-in symbol takes on creation, or undefined
  * if no built-in has the name.
  */
-export const builtInLabel = (name: string): string | undefined =>
+export const builtinLabel = (name: string): string | undefined =>
   NAMES.get(name)?.label;
 
 /**
  * @returns the name that the symbols toolbar gives the built-in symbol, or undefined if
  * no built-in has the name.
  */
-export const builtInName = (name: string): string | undefined => NAMES.get(name)?.name;
+export const builtinName = (name: string): string | undefined => NAMES.get(name)?.name;
+
+/** Slot names the channel a node reads its state from, or writes its commands to. */
+export type Slot = "state" | "command";
+
+/** Slots holds the channel in each slot of a node. */
+export type Slots = Partial<Record<Slot, channel.Key>>;
+
+/** The states and commands of a symbol, which say where its slots bind. */
+export type Bindable = Pick<schematic.symbol.Spec, "states" | "commands">;
+
+const nonZero = (key: channel.Key | undefined): channel.Key | undefined =>
+  key === 0 ? undefined : key;
+
+/**
+ * @returns the channels in the slots of the config. A symbol node keeps them in the
+ * source of the binding of the first state of spec, its symbol, or with no spec, of its
+ * first binding that reads a channel. The command slot of every other node is its
+ * command channel, and the state slot is its channel or its state channel.
+ */
+export const slotChannelsOf = (config: Config, spec?: Bindable): Slots => {
+  if (config.variant === SYMBOL_VARIANT) {
+    const first = spec?.states[0]?.key;
+    const binding =
+      spec == null
+        ? config.states.find((b) => b.source?.type === "channel")
+        : config.states.find((b) => b.key === first);
+    const source = binding?.source;
+    return source?.type === "channel"
+      ? { state: source.key, command: source.command }
+      : {};
+  }
+  return {
+    state: nonZero(
+      "channel" in config
+        ? config.channel
+        : "stateChannel" in config
+          ? config.stateChannel
+          : undefined,
+    ),
+    command: nonZero("commandChannel" in config ? config.commandChannel : undefined),
+  };
+};
+
+/**
+ * @returns the slots that the config has. A symbol node has slots only for the first
+ * state of spec, its symbol, and has a command slot only when a command of spec writes
+ * to that state.
+ */
+export const slotsIn = (config: Config, spec?: Bindable): Slot[] => {
+  if (config.variant === SYMBOL_VARIANT) {
+    const state = spec?.states[0]?.key;
+    if (state == null) return [];
+    return spec?.commands.some((c) => c.state === state) === true
+      ? ["state", "command"]
+      : ["state"];
+  }
+  const slots: Slot[] = [];
+  if ("channel" in config || "stateChannel" in config) slots.push("state");
+  if ("commandChannel" in config) slots.push("command");
+  return slots;
+};
+
+/**
+ * @returns the config with each slot that slots names bound to its channel. A slot
+ * that the config lacks stays out, and the other slots keep their channels. A bound
+ * command enables a setpoint, an input, or a select.
+ * @param spec - The symbol of a symbol node, whose first state the slots bind.
+ */
+export const bind = <C extends Config>(config: C, slots: Slots, spec?: Bindable): C => {
+  const room = new Set(slotsIn(config, spec));
+  const state = room.has("state") ? slots.state : undefined;
+  const command = room.has("command") ? slots.command : undefined;
+  if (state == null && command == null) return config;
+  if (config.variant === SYMBOL_VARIANT) {
+    const key = spec?.states[0]?.key ?? "";
+    const binding =
+      config.states.find((b) => b.key === key) ??
+      schematic.stateBindingZ.parse({ key });
+    const prev = binding.source?.type === "channel" ? binding.source : undefined;
+    const source: schematic.ChannelSource = {
+      type: "channel",
+      key: state ?? prev?.key,
+      command: command ?? prev?.command,
+    };
+    const next = { ...binding, source };
+    const states = config.states.some((b) => b.key === key)
+      ? config.states.map((b) => (b.key === key ? next : b))
+      : [...config.states, next];
+    return { ...config, states };
+  }
+  const next: Record<string, unknown> = { ...config };
+  if (state != null) next["channel" in config ? "channel" : "stateChannel"] = state;
+  if (command == null) return next as C;
+  return withCommand(next as { commandChannel: channel.Key }, command) as C;
+};
 
 /**
  * Changes the config to the variant the input names. Each field the new variant
- * accepts keeps its value, except the symbol that the config draws.
+ * accepts keeps its value, except the symbol that the config draws. Each channel in a
+ * slot of the config moves to the same slot of the new config when that slot is empty.
  * @param config - The config to change.
  * @param input - The variant to change to, plus any fields to set on top.
+ * @param spec - The symbol of a new symbol node. The node drops the bindings that it
+ * orphans, and its first state takes the slots.
  * @throws {NotFoundError} if no spec is registered for the variant.
  */
 export const changeConfig = <V extends Variant>(
   config: Config,
   input: Input<V>,
-): ConfigOf<V> =>
-  deep.overrideValidItems(
+  spec?: Bindable,
+): ConfigOf<V> => {
+  const fields: Config = deep.overrideValidItems(
     createConfig(input),
     record.omit(config as record.Unknown, "spec"),
     schematic.NODE_CONFIG_SCHEMAS[input.variant],
   );
+  const next =
+    fields.variant === SYMBOL_VARIANT && spec != null
+      ? schematic.dropOrphans(fields, spec.states, spec.commands)
+      : fields;
+  const held = new Set([...channelsOf(next), ...commandChannelsOf(next)]);
+  const kept = slotChannelsOf(next, spec);
+  const moved = slotChannelsOf(config);
+  const carry = (slot: Slot): channel.Key | undefined => {
+    const key = moved[slot];
+    return kept[slot] ?? (key == null || held.has(key) ? undefined : key);
+  };
+  // Each step keeps the variant of the input.
+  return bind(
+    next,
+    { state: carry("state"), command: carry("command") },
+    spec,
+  ) as ConfigOf<V>;
+};
 
 /** @returns whether the config draws a junction, where lines meet at the center. */
 export const isJunction = (config: Config): config is schematic.SymbolNodeConfig =>

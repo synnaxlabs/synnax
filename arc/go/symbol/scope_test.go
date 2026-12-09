@@ -32,6 +32,10 @@ func (failingResolver) Resolve(context.Context, string) (*symbol.Symbol, error) 
 	return nil, context.Canceled
 }
 
+func (failingResolver) ResolveKey(context.Context, uint32) (*symbol.Symbol, error) {
+	return nil, context.Canceled
+}
+
 func (failingResolver) Search(context.Context, string) ([]*symbol.Symbol, error) {
 	return nil, context.Canceled
 }
@@ -72,6 +76,13 @@ var _ = Describe("Scope", func() {
 	})
 
 	Describe("Add", func() {
+		It("Should panic for a kind outside the enum", func(ctx SpecContext) {
+			root := symbol.NewRoot(nil, nil)
+			Expect(func() {
+				MustSucceed(root.Add(ctx, symbol.Symbol{Kind: symbol.Kind(99)}))
+			}).To(PanicWith("unknown symbol kind Kind(99)"))
+		})
+
 		It("Should return an error of the global resolver", func(ctx SpecContext) {
 			root := symbol.NewRoot(failingResolver{}, nil)
 			Expect(root.Add(ctx, symbol.Symbol{
@@ -83,22 +94,41 @@ var _ = Describe("Scope", func() {
 		It(
 			"Should stop a program at the limit of local channels",
 			func(bCtx SpecContext) {
-				rootScope := symbol.NewRoot(nil, nil)
-				var err error
-				for range 1<<20 + 1 {
-					_, err = rootScope.Add(
+				rootScope := symbol.NewRoot(nil, nil, symbol.WithLocalChannelLimit(4))
+				for range 4 {
+					MustSucceed(rootScope.Add(
 						bCtx,
 						symbol.Symbol{Kind: symbol.KindVariable},
-					)
-					if err != nil {
-						break
-					}
+					))
 				}
-				Expect(err).To(MatchError(ContainSubstring("program-local channels")))
-				Expect(
-					diagnostics.Error(err, nil).Code,
-				).To(Equal(codes.ChannelLimit.Code))
+				Expect(rootScope.Add(
+					bCtx,
+					symbol.Symbol{Kind: symbol.KindVariable},
+				)).Error().To(SatisfyAll(
+					MatchError(ContainSubstring(
+						"program exceeds the maximum of 4 program-local channels",
+					)),
+					WithTransform(func(err error) diagnostics.ErrorCode {
+						return diagnostics.Error(err, nil).Code
+					}, Equal(codes.ChannelLimit.Code)),
+				))
 			},
+		)
+
+		It("Should limit a program to 2^20 local channels by default", func() {
+			Expect(symbol.DefaultLocalChannelLimit).To(Equal(1 << 20))
+		})
+
+		DescribeTable(
+			"Should panic on a local channel limit out of bounds",
+			func(limit int) {
+				Expect(func() { symbol.WithLocalChannelLimit(limit) }).To(PanicWith(
+					ContainSubstring("is not in (0, 1048576]"),
+				))
+			},
+			Entry("zero", 0),
+			Entry("negative", -1),
+			Entry("above the default", symbol.DefaultLocalChannelLimit+1),
 		)
 
 		It("Should add a new variable scope", func(bCtx SpecContext) {
@@ -624,8 +654,94 @@ var _ = Describe("Scope", func() {
 				Expect(resolved.Internal).To(BeTrue())
 			},
 		)
+		Describe("ResolveCallee", func() {
+			// buildShadowedRoot returns a root whose global resolver holds a channel
+			// that has the name of an ambient function.
+			buildShadowedRoot := func() *symbol.Symbol {
+				ambient := &symbol.Symbol{Kind: symbol.KindAmbient}
+				ambient.AddChild(&symbol.Symbol{
+					Name: "on",
+					Kind: symbol.KindFunction,
+					Type: types.Function(types.FunctionProperties{}),
+				})
+				root := symbol.NewRoot(StaticResolver{
+					{
+						Name: "on",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.F32()),
+					},
+					{
+						Name: "ch",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.F32()),
+					},
+				}, nil)
+				ambient.AddChild(root)
+				return root
+			}
+
+			It(
+				"Should skip a channel of the global resolver and find the ambient function",
+				func(bCtx SpecContext) {
+					root := buildShadowedRoot()
+					Expect(MustSucceed(root.Resolve(bCtx, "on")).Kind).
+						To(Equal(symbol.KindChannel))
+					Expect(MustSucceed(root.ResolveCallee(bCtx, "on", "")).Kind).
+						To(Equal(symbol.KindFunction))
+				},
+			)
+
+			It(
+				"Should not find a callee that only the global resolver holds",
+				func(bCtx SpecContext) {
+					root := buildShadowedRoot()
+					_, err := root.ResolveCallee(bCtx, "ch", "")
+					Expect(
+						MustBeOk(errors.AsType[*symbol.UndefinedSymbolError](err)).Name,
+					).
+						To(Equal("ch"))
+				},
+			)
+
+			It(
+				"Should walk a scope that SetLexicalResolver links and skip its channels",
+				func(bCtx SpecContext) {
+					enc := buildShadowedRoot()
+					MustSucceed(enc.Add(bCtx, symbol.Symbol{
+						Name: "shared", Kind: symbol.KindVariable, Type: types.I32(),
+					}))
+					fn := symbol.NewRoot(nil, nil)
+					fn.SetLexicalResolver(enc)
+					Expect(MustSucceed(fn.ResolveCallee(bCtx, "shared", "")).Kind).
+						To(Equal(symbol.KindVariable))
+					_, err := fn.ResolveCallee(bCtx, "ch", "")
+					Expect(
+						MustBeOk(errors.AsType[*symbol.UndefinedSymbolError](err)).Name,
+					).To(Equal("ch"))
+				},
+			)
+
+			It(
+				"Should resolve a callee to the function a channel shares a name with",
+				func(bCtx SpecContext) {
+					root := buildShadowedRoot()
+					Expect(MustSucceed(root.ResolveCallee(bCtx, "on", "")).Kind).
+						To(Equal(symbol.KindFunction))
+					Expect(MustSucceed(root.ResolveName(
+						bCtx, parser.Name{Head: "on", Callee: true},
+					)).Kind).To(Equal(symbol.KindFunction))
+					Expect(
+						MustSucceed(
+							root.ResolveName(bCtx, parser.Name{Head: "on"}),
+						).Kind,
+					).
+						To(Equal(symbol.KindChannel))
+				},
+			)
+		})
+
 		It(
-			"Should match a numeric name by ID rather than by Name",
+			"Should read a numeric name as a name, never as an ID",
 			func(bCtx SpecContext) {
 				rootScope := symbol.NewRoot(nil, nil)
 				first := MustSucceed(rootScope.Add(
@@ -646,8 +762,8 @@ var _ = Describe("Scope", func() {
 				))
 				Expect(first.ID).To(Equal(0))
 				Expect(second.ID).To(Equal(1))
-				byID := MustSucceed(rootScope.Resolve(bCtx, "1"))
-				Expect(byID).To(Equal(second))
+				Expect(rootScope.Resolve(bCtx, "1")).Error().
+					To(MatchError("undefined symbol: 1"))
 			},
 		)
 		It(

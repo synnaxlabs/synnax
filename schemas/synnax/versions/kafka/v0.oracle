@@ -64,7 +64,7 @@ ReadField struct {
     channel     channel.Key = 0 {
         @doc value "is the Synnax channel the extracted value is written to."
     }
-    pointer     string = "" {
+    pointer     payload.Pointer = "" {
         @doc value "is the JSON Pointer to the value within the record value."
     }
     data_type   telem.DataType = "float64" {
@@ -173,15 +173,15 @@ WriteChannel struct {
 }
 
 Record struct {
-    value_pointer     string = "/value" {
+    value_pointer     payload.Pointer = "/value" {
         @doc value "is the JSON Pointer where the sample value is placed."
     }
-    channel_pointer   string?            {
+    channel_pointer   payload.Pointer?   {
         @doc value """
             is the JSON Pointer where the channel name is placed. Absent omits the name.
         """
     }
-    timestamp_pointer string?            {
+    timestamp_pointer payload.Pointer?   {
         @doc value """
             is the JSON Pointer where the sample timestamp is placed. Absent omits the
             timestamp.

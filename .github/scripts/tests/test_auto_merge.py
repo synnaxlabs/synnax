@@ -43,6 +43,14 @@ def pull(
     }
 
 
+def listed(*, enabled_by: str) -> dict[str, Any]:
+    return {
+        "number": 7,
+        "head": {"sha": "head7"},
+        "auto_merge": {"enabled_by": {"login": enabled_by}},
+    }
+
+
 @pytest.fixture
 def gh(tmp_path: Path) -> FakeGH:
     return FakeGH(tmp_path)
@@ -79,11 +87,65 @@ class TestAutoMerge:
         assert decision == "enabled"
         assert calls == ["pr merge 7 --repo synnaxlabs/synnax --auto --squash"]
 
-    def test_turns_on_for_a_release_branch(self, run: Run) -> None:
+    def test_turns_on_for_a_release_branch(self, gh: FakeGH, run: Run) -> None:
         """Should turn auto-merge on for a review/bot pull request into a release
-        branch."""
+        branch, then check it is up to date."""
+        gh.serve("api */pulls", [listed(enabled_by=BOT)])
+        gh.serve("api */compare/*", {"behind_by": 0})
         decision, _ = run(pull(["review/bot"], base="release/0.60"))
-        assert decision == "enabled"
+        assert decision == "enabled\n#7 unchanged: the pull request is up to date"
+
+    @pytest.mark.parametrize("enabled_by", [None, BOT, "emilbon99"])
+    def test_updates_a_behind_release_pull_request(
+        self, gh: FakeGH, run: Run, enabled_by: str | None
+    ) -> None:
+        """Should update a qualifying release pull request that is behind, whether
+        auto-merge was on before or not."""
+        gh.serve("api */pulls", [listed(enabled_by=enabled_by or BOT)])
+        gh.serve("api */compare/*", {"behind_by": 3})
+        gh.serve("api */update-branch")
+        decision, _ = run(
+            pull(["review/bot"], base="release/0.60", enabled_by=enabled_by)
+        )
+        assert decision.endswith("#7 updated")
+        compare = [c[1] for c in gh.calls() if "/compare/" in c[1]]
+        assert compare == ["repos/synnaxlabs/synnax/compare/release/0.60...head7"]
+
+    def test_updates_a_person_auto_merge_release_pull_request(
+        self, gh: FakeGH, run: Run
+    ) -> None:
+        """Should update a behind review/human release pull request whose auto-merge a
+        person turned on, and leave its auto-merge on."""
+        gh.serve("api */pulls", [listed(enabled_by="emilbon99")])
+        gh.serve("api */compare/*", {"behind_by": 1})
+        gh.serve("api */update-branch")
+        pr = pull(["review/human"], base="release/0.60", enabled_by="emilbon99")
+        decision, calls = run(pr)
+        assert decision == "unchanged\n#7 updated"
+        assert calls == []
+
+    def test_leaves_a_release_pull_request_without_auto_merge(
+        self, gh: FakeGH, run: Run
+    ) -> None:
+        """Should not update a behind release pull request without auto-merge."""
+        gh.serve("api */pulls", [])
+        decision, _ = run(pull(["review/human"], base="release/0.60"))
+        assert decision == "unchanged"
+        assert not any(c[1].endswith("/update-branch") for c in gh.calls())
+
+    @pytest.mark.parametrize(
+        "pr",
+        [
+            pull(["review/bot"], base="release/0.60", stacked=True),
+            pull(["review/bot"], base="release/0.60", state="closed"),
+        ],
+    )
+    def test_never_updates_other_release_pull_requests(
+        self, gh: FakeGH, run: Run, pr: dict[str, Any]
+    ) -> None:
+        """Should not read or update a stacked or closed release pull request."""
+        run(pr)
+        assert not any(c[1].endswith("/pulls") for c in gh.calls())
 
     def test_leaves_a_bot_tier_pull_request_already_on(self, run: Run) -> None:
         """Should not call gh when auto-merge is already on."""
