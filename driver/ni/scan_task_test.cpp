@@ -40,6 +40,7 @@
 #include "driver/ni/scan_task.h"
 #include "driver/ni/store.h"
 #include "driver/ni/syscfg/api.h"
+#include "driver/ni/testutil/testutil.h"
 #include "driver/outbox/testutil/testutil.h"
 
 namespace driver::ni {
@@ -631,8 +632,10 @@ TEST(ScannerTest, testMarksMissingDeviceDisconnected) {
 }
 
 /// @brief an NI-DAQmx API whose device reads fail while failing is true.
-class FlakyAPI final : public daqmx::MockAPI {
+class FlakyAPI final : public testutil::ErrorTextAPI {
 public:
+    FlakyAPI(): ErrorTextAPI("Device not found.") {}
+
     bool failing = false;
     /// @brief whether the device has the voltage port Dev1/ai0, which accepts RSE and
     /// Diff.
@@ -721,13 +724,6 @@ public:
     ) override {
         MockAPI::GetChanAttributeInt32(task, channel, attr, value);
         *value = DAQmx_Val_Diff;
-        return 0;
-    }
-
-    int32 GetExtendedErrorInfo(char errorString[], const uInt32 bufferSize) override {
-        const std::string message = "Device not found.";
-        if (errorString == nullptr) return static_cast<int32>(message.size() + 1);
-        std::strncpy(errorString, message.c_str(), bufferSize);
         return 0;
     }
 

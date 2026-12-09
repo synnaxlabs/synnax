@@ -85,7 +85,9 @@ if ((Test-Path $outputBase) -and (Test-Path $repoRoot)) {
     }
     # A server the runner kills at job end can leave its server files held, and the
     # next job's server then fails to start with exit 37. A cancelled command can still
-    # hold the server, so shutdown does not wait for it and the kill follows.
+    # hold the server, so shutdown does not wait for it and the kill follows. PowerShell
+    # finds another bash than the job's bash steps, so Bazel replaces an idle server
+    # with one that has the new startup options before it shuts down.
     $server = Get-BazelServer
     if ($server) {
         $bazel = (Get-Command bazel).Source
