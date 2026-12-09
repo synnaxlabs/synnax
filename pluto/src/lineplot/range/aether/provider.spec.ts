@@ -486,7 +486,7 @@ describe("Provider", () => {
     }
   });
 
-  it("redraws at once when the cache answers its requery", async () => {
+  it("asks for one more frame when the cache answers its requery", async () => {
     const start = createAnchor();
     const later = start.add(TimeSpan.hours(1));
     await createRanges(start, [
@@ -501,12 +501,12 @@ describe("Provider", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       // The frame lays out the answer of far, then the cache answers near at once.
+      requested.mockClear();
       draw(provider, near);
       expect(provider.state.count).toEqual(0);
-      // The render loop drops the frames that a frame asks for.
-      requested.mockClear();
+      expect(requested.mock.calls).toEqual([["tool"]]);
       vi.advanceTimersByTime(1);
-      expect(requested).toHaveBeenCalledWith("tool");
+      expect(requested).toHaveBeenCalledOnce();
       draw(provider, near);
       expect(provider.state.count).toEqual(1);
     } finally {

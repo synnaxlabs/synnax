@@ -130,9 +130,16 @@ interface InternalState {
   // A hold keeps a snapshot of the segments, so the plot draws in the same place while
   // the data changes.
   segmentSnapshot?: { segments: bounds.Bounds[]; collapsed: boolean };
-  // The size of the label across the axis, kept with the label, font, and direction
-  // that it was measured for.
-  label?: { label: string; font: string; direction: direction.Direction; size: number };
+  // The size of the label across the axis, kept with the label, theme, font, and
+  // direction that it was measured for. A font load sets a new theme with the same font
+  // string, so the theme keys the size too.
+  label?: {
+    label: string;
+    theme: baseTheme.Theme;
+    font: string;
+    direction: direction.Direction;
+    size: number;
+  };
 }
 
 const DEFAULT_X_BOUND_PADDING = 0.01;
@@ -215,13 +222,14 @@ export abstract class BaseAxis<
     const prev = i.label;
     if (
       prev?.label === label &&
+      prev.theme === i.theme &&
       prev.font === font &&
       prev.direction === labelDirection
     )
       return prev.size;
     const dims = i.render.text.dimensions(label, font);
     const size = labelSize(dir, dims, labelDirection);
-    i.label = { label, font, direction: labelDirection, size };
+    i.label = { label, theme: i.theme, font, direction: labelDirection, size };
     return size;
   }
 
