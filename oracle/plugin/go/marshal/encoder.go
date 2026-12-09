@@ -264,13 +264,14 @@ func (fo *encoderFileOutput) addStructCodec(
 	return nil
 }
 
-// reservedNames contains single-letter variable names used in generated method bodies
-// (parameters, loop vars, temporaries) that would conflict with a receiver.
+// reservedNames contains the names that generated method bodies declare or qualify
+// with, which a receiver would shadow.
 var reservedNames = set.New(
-	"w", "r", // method parameters
-	"n", "b", "v", "m", // temporaries
+	"w", "r", "dec", // method parameters
+	"n", "b", "v", "m", "hv", "key", "val", "present", "tag", // temporaries
 	"i", "j", "k", "l", // loop indices
 	"err", "ok", // error/bool variables in method bodies
+	"orc", "json", "errors", "uuid", // packages
 )
 
 // receiverName derives a Go-idiomatic short receiver name from a type name. It takes
@@ -633,9 +634,6 @@ func buildUnionCodec(
 	table := b.table
 	goName := naming.GetGoName(entry)
 	recv := receiverName(goName)
-	if recv == "tag" {
-		recv += "v"
-	}
 	b.imports["github.com/synnaxlabs/x/errors"] = ""
 
 	var baseEmbeds []string

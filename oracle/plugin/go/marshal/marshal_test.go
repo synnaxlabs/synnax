@@ -10,6 +10,11 @@
 package marshal_test
 
 import (
+	"go/ast"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	"go/types"
 	"strings"
 	"testing"
 
@@ -33,6 +38,18 @@ func unversionedOptions() marshal.Options {
 	opts := marshal.DefaultOptions()
 	opts.RequireVersioned = false
 	return opts
+}
+
+// typeCheck type-checks the generated codec together with the declarations it attaches
+// methods to.
+func typeCheck(generated, declarations string) error {
+	GinkgoHelper()
+	fset := token.NewFileSet()
+	gen := MustSucceed(parser.ParseFile(fset, "codec.gen.go", generated, 0))
+	decl := MustSucceed(parser.ParseFile(fset, "types.gen.go", declarations, 0))
+	cfg := types.Config{Importer: importer.ForCompiler(fset, "source", nil)}
+	_, err := cfg.Check("test", fset, []*ast.File{gen, decl}, nil)
+	return err
 }
 
 var _ = Describe("Go Marshal Plugin", func() {
@@ -1288,6 +1305,68 @@ var _ = Describe("Go Marshal Plugin", func() {
 				Expect(gen).To(ContainSubstring(`Other: test.Other{Meta: "test_2"}`))
 			})
 		})
+	})
+})
+
+var _ = Describe("Receiver Names", func() {
+	DescribeTable(
+		"should generate a codec that compiles when the receiver matches a name the body uses",
+		func(schema, declarations string) {
+			source := "@go output \"core/pkg/test\"\n@go marshal\n@pb\n" + schema
+			resp := MustGenerate(
+				source, "test", NewMockFileLoader(), marshal.New(unversionedOptions()),
+			)
+			Expect(typeCheck(
+				MustContentOf(resp, "codec.gen.go"),
+				"package test\n\n"+declarations,
+			)).To(Succeed())
+		},
+		Entry(
+			"an optional value temporary",
+			"HighVoltage struct { level float64? }",
+			"type HighVoltage struct{ Level *float64 }",
+		),
+		Entry(
+			"a map key",
+			"KeyEntryYear struct { labels map<string, string> }",
+			"type KeyEntryYear struct{ Labels map[string]string }",
+		),
+		Entry(
+			"a map value",
+			"ValueAccumulatorList struct { labels map<string, string> }",
+			"type ValueAccumulatorList struct{ Labels map[string]string }",
+		),
+		Entry(
+			"the presence bit",
+			"PeakRateEstimateSampleEntryNumberTotal struct { level float64? }",
+			"type PeakRateEstimateSampleEntryNumberTotal struct{ Level *float64 }",
+		),
+		Entry(
+			"the orc package",
+			"OrderedReadChain struct { children OrderedReadChain[] }",
+			"type OrderedReadChain struct{ Children []OrderedReadChain }",
+		),
+		Entry(
+			"the json package",
+			"JustSomeOtherNode struct { data any }",
+			"type JustSomeOtherNode struct{ Data any }",
+		),
+	)
+
+	It("Should not name a flex receiver after the decoder parameter", func() {
+		source := `
+			@go output "core/pkg/test"
+
+			DataEntryCount uint64 { @go marshal flex }
+		`
+		resp := MustGenerate(
+			source, "test", NewMockFileLoader(), marshal.New(unversionedOptions()),
+		)
+		ExpectContent(resp, "codec.gen.go").
+			ToContain(
+				"func (decv *DataEntryCount) DecodeMsgpack(dec *msgpack.Decoder) error",
+			).
+			ToNotContain("func (dec *DataEntryCount)")
 	})
 })
 
