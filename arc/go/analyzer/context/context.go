@@ -91,8 +91,8 @@ type VarRead struct {
 //
 // Context uses a hybrid approach to state management. The AST field is copied when
 // creating child contexts (each context points to a different node). Shared state
-// (Diagnostics, Constraints, TypeMap, Scope) is referenced via pointers. TypeHint
-// and InTypeInferenceMode are copied by value.
+// (Diagnostics, Constraints, TypeMap, Scope) is referenced via pointers. TypeHint,
+// InTypeInferenceMode, and KeyOnly are copied by value.
 //
 // This design allows child contexts to accumulate diagnostics and constraints that
 // are visible to parent contexts, while maintaining immutability for local state.
@@ -122,6 +122,9 @@ type Context[AST antlr.ParserRuleContext] struct {
 	TypeHint types.Type
 	// InTypeInferenceMode indicates whether type inference is active.
 	InTypeInferenceMode bool
+	// KeyOnly marks a channel argument that the callee uses only by its key, so the
+	// data type of the channel need not have an Arc type.
+	KeyOnly bool
 	// Config carries per-parse language settings (e.g. dashed channel names).
 	Config parser.Config
 	// Module analyzes the program as a module, under the module rules.
@@ -370,7 +373,7 @@ func NewRoot[ASTNode antlr.ParserRuleContext](
 //
 // The child context references the same shared state (Diagnostics, Constraints,
 // TypeMap, Scope) as the parent, points to a different AST node, and preserves the
-// parent's TypeHint and InTypeInferenceMode.
+// parent's TypeHint, InTypeInferenceMode, and KeyOnly.
 //
 // The type parameter N is the child AST node type and can be different from the
 // parent's.
@@ -387,6 +390,7 @@ func (ctx Context[P]) Child[N antlr.ParserRuleContext](next N) Context[N] {
 		AST:                 next,
 		TypeHint:            ctx.TypeHint,
 		InTypeInferenceMode: ctx.InTypeInferenceMode,
+		KeyOnly:             ctx.KeyOnly,
 		Config:              ctx.Config,
 		Module:              ctx.Module,
 	}
