@@ -26,7 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -59,7 +59,7 @@ func openTextBench(b *testing.B, arcs, holders int) *textBench {
 	gomega.RegisterTestingT(b)
 	ctx := b.Context()
 	node := testutil.OpenNode(ctx)
-	layer, err := svctestutil.OpenLayer(ctx, node)
+	layer, err := svclayer.Open(ctx, node)
 	if err != nil {
 		b.Fatalf("failed to open the layer: %v", err)
 	}
