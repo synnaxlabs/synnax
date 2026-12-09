@@ -162,6 +162,11 @@ func (s *Service) Replay() bind.Replay[CreateResponse, apikey.Key] {
 				Exec(ctx, tx); err != nil {
 				return CreateResponse{}, err
 			}
+			if s.apiKey.Expired(k) {
+				v := validate.New("api_key")
+				v.Ternary("expires", true, "the API key has expired")
+				return CreateResponse{}, v.Error()
+			}
 			if len(rec.Data) == 0 {
 				return CreateResponse{}, errors.Wrapf(
 					query.ErrNotFound,

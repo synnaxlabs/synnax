@@ -35,6 +35,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -148,6 +149,44 @@ var _ = Describe("Disabled API key method", func() {
 			nil,
 			gorp.IdempotencyRecord[apikey.Key]{Keys: []apikey.Key{uuid.New()}},
 		)).Error().To(MatchError(validate.ErrValidation))
+	})
+})
+
+var _ = Describe("Expired API key replay", func() {
+	It("Should refuse to replay the create of an expired key", func(ctx SpecContext) {
+		other := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(other.Run)
+		clock := timetestutil.NewClock(time.Now())
+		keys := MustOpen(apikey.OpenService(ctx, apikey.ServiceConfig{
+			DB:    other,
+			Clock: clock,
+		}))
+		svc := MustSucceed(apiapikey.NewService(apiapikey.ServiceConfig{
+			Auth:   authSvc,
+			APIKey: keys,
+			Seal:   seal,
+		}))
+		var k apikey.APIKey
+		Expect(other.WithTx(ctx, func(tx gorp.Tx) (err error) {
+			k, _, err = keys.NewWriter(tx).Create(
+				ctx,
+				createUser(ctx, "dave-"+uuid.New().String(), "p").ResourceID(),
+				"driver",
+				telem.NewTimeStamp(clock.Now().Add(time.Hour)),
+			)
+			return err
+		})).To(Succeed())
+		clock.Advance(time.Hour)
+		Expect(other.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := svc.Replay().Retrieve(ctx, tx, gorp.IdempotencyRecord[apikey.Key]{
+				Keys: []apikey.Key{k.Key},
+				Data: []byte("sealed"),
+			})
+			return err
+		})).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("expired")),
+		))
 	})
 })
 

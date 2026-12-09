@@ -112,7 +112,8 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 
 func (s *Service) now() telem.TimeStamp { return telem.NewTimeStamp(s.cfg.Clock.Now()) }
 
-func (s *Service) expired(k APIKey) bool {
+// Expired reports whether k has expired by the clock of the service.
+func (s *Service) Expired(k APIKey) bool {
 	return s.now() >= k.Expires
 }
 
@@ -149,7 +150,7 @@ func (s *Service) Authenticate(
 	if subtle.ConstantTimeCompare(k.Hash, hash) != 1 {
 		return auth.Identity{}, auth.ErrInvalidCredentials
 	}
-	if s.expired(k) {
+	if s.Expired(k) {
 		return auth.Identity{}, errors.Wrap(
 			auth.ErrInvalidCredentials,
 			"API key expired",
@@ -176,7 +177,7 @@ func (s *Service) Version(
 		Exec(ctx, snap); err != nil {
 		return 0, err
 	}
-	if s.expired(k) {
+	if s.Expired(k) {
 		return 0, errors.Wrapf(auth.ErrInvalidCredentials, "API key %s expired", k.Key)
 	}
 	return k.Created, nil

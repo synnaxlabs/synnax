@@ -11,6 +11,7 @@ package gorp
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/gorp/internal/key"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -146,15 +147,12 @@ func (i IdempotencyIndex[K]) ClearData(ctx context.Context, tx Tx, keys ...K) er
 		if len(stored.Data) == 0 {
 			continue
 		}
-		for _, k := range stored.Keys {
-			if formatted.Contains(k) {
-				stored.Data = nil
-				toClear = append(toClear, cleared{
-					key:    append([]byte(nil), it.Key()...),
-					record: stored,
-				})
-				break
-			}
+		if slices.ContainsFunc(stored.Keys, formatted.Contains) {
+			stored.Data = nil
+			toClear = append(toClear, cleared{
+				key:    append([]byte(nil), it.Key()...),
+				record: stored,
+			})
 		}
 	}
 	if err = errors.Combine(it.Error(), it.Close()); err != nil {

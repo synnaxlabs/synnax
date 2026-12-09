@@ -49,6 +49,8 @@ func TestAPIKey(t *testing.T) {
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
+	// seal seals the tokens of keyed creates in specs.
+	seal        cipher.AEAD
 	db          *gorp.DB
 	node        disttestutil.Node
 	authSvc     *auth.Service
@@ -107,6 +109,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			auth.MethodAPIKey:   apiKeySvc,
 		},
 	}))
+	seal = MustSucceed(cipher.NewGCMWithRandomNonce(
+		MustSucceed(aes.NewCipher(make([]byte, 32))),
+	))
 	apiSvc = newService(authSvc)
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
 		IdempotencySecret: []byte("secret"),
@@ -134,12 +139,6 @@ func newService(svc *auth.Service) *apiapikey.Service {
 		Seal:   seal,
 	}))
 }
-
-// seal seals the tokens of keyed creates in specs.
-var seal = func() cipher.AEAD {
-	block := MustSucceed(aes.NewCipher(make([]byte, 32)))
-	return MustSucceed(cipher.NewGCMWithRandomNonce(block))
-}()
 
 func logIn(ctx context.Context, proof auth.Proof) string {
 	GinkgoHelper()
