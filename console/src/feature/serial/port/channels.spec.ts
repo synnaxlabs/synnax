@@ -85,23 +85,17 @@ describe("Serial.Port.CHANNELS", async () => {
     });
   });
 
-  it("should keep the channels of a read and a write deploy saved together", async () => {
-    const [index, field, command] = await createChannels(3);
+  it("should keep the channels of two deploys saved together", async () => {
+    const [a, b] = await createChannels(2);
     const port = await createPort(client, rack.key);
     const holder = await Serial.Port.CHANNELS.retrieve(client, port.key);
     const before = { read: holder.read, write: holder.write };
-    const read = { "e#m": { index, channels: { "/a": field } } };
     await Promise.all([
-      Serial.Port.CHANNELS.store(client, { ...holder, read }, before),
-      Serial.Port.CHANNELS.store(
-        client,
-        { ...holder, write: { "t#f": command } },
-        before,
-      ),
+      Serial.Port.CHANNELS.store(client, { ...holder, write: { a } }, before),
+      Serial.Port.CHANNELS.store(client, { ...holder, write: { b } }, before),
     ]);
     const stored = await client.serial.ports.retrieve({ key: port.key });
-    expect(stored.reads).toEqual(read);
-    expect(stored.writes).toEqual({ "t#f": { channel: command } });
+    expect(stored.writes).toEqual({ a: { channel: a }, b: { channel: b } });
   });
 
   it("should remove a channel that a deploy dropped", async () => {
