@@ -51,8 +51,8 @@ type document struct {
 	Project *project.Key `json:"project,omitzero"`
 }
 
-// edit applies a path action to a copy of the panel's document. A document that gains a
-// member it does not declare is rejected.
+// edit applies a path action to a copy of the panel's document. An action outside the
+// document is rejected.
 func edit(state Panel, a patch.Action) (Panel, error) {
 	d, err := patch.Edit(
 		document{Name: state.Name, Group: state.Group, Project: state.Project},

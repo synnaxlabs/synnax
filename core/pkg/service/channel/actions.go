@@ -59,8 +59,8 @@ type document struct {
 	Description string      `json:"description"`
 }
 
-// edit applies a path action to a copy of the channel's document. A document that gains
-// a member it does not declare, such as a path to the channel's data type, is rejected.
+// edit applies a path action to a copy of the channel's document. An action outside the
+// document, such as a path to the channel's data type, is rejected.
 func edit(c Channel, a patch.Action) (Channel, error) {
 	d, err := patch.Edit(
 		document{

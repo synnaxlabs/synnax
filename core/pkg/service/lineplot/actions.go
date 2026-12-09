@@ -61,8 +61,8 @@ type document struct {
 	Project *project.Key `json:"project,omitzero"`
 }
 
-// edit applies a path action to a copy of the line plot's document. A document that
-// gains a member it does not declare is rejected.
+// edit applies a path action to a copy of the line plot's document. An action outside
+// the document is rejected.
 func edit(state LinePlot, a patch.Action) (LinePlot, error) {
 	d, err := patch.Edit(
 		document{Name: state.Name, Group: state.Group, Project: state.Project},

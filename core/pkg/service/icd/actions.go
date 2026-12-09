@@ -50,8 +50,8 @@ type document struct {
 	Framing  *Framing  `json:"framing,omitzero"`
 }
 
-// edit applies a path action to a copy of the ICD's document. A document that gains a
-// member it does not declare, such as a path to the ICD's key, is rejected.
+// edit applies a path action to a copy of the ICD's document. An action outside the
+// document, such as a path to the ICD's key, is rejected.
 func edit(ic ICD, a patch.Action) (ICD, error) {
 	d, err := patch.Edit(
 		document{Name: ic.Name, Messages: ic.Messages, Framing: ic.Framing},

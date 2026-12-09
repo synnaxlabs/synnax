@@ -50,8 +50,8 @@ type document struct {
 	Group        *group.Key `json:"group,omitzero"`
 }
 
-// edit applies a path action to a copy of the rack's document. A document that gains a
-// member it does not declare, such as a path to the rack's role, is rejected.
+// edit applies a path action to a copy of the rack's document. An action outside the
+// document, such as a path to the rack's role, is rejected.
 func edit(r Rack, a patch.Action) (Rack, error) {
 	d, err := patch.Edit(
 		document{

@@ -162,9 +162,10 @@ func editAt[V any](
 }
 
 // Edit applies the action to the JSON form of doc and decodes the result into a new D.
-// It refuses an action whose top-level field is not a member of D, and the decode
-// rejects other members that D does not have, so an action outside D fails. A remove
-// or a move under a member that finds nothing still does nothing. Edit also rejects a
+// It refuses an action whose top-level field is not a member of D: D may hold only part
+// of a record, and a client that holds the rest would apply what Edit skips. Below that
+// field, D and the clients share types, so the decode rejects a member that D does not
+// have, and a remove or a move that finds nothing does nothing. Edit also rejects a
 // result that drops a member D holds, since D would fill it with a zero value that a
 // client replaying the action does not hold. Edit returns the error of the action, or
 // an error wrapping validate.ErrValidation when the action's field is not a member of
@@ -209,10 +210,8 @@ func Edit[D any](doc D, a Action) (D, error) {
 	return next, nil
 }
 
-// checkMember returns the error of Cursor.UnknownField when the field that the action
-// writes is not a member of D. A remove or a move of such a field finds nothing, so
-// without the check it would pass and do nothing. An empty path passes, for the action
-// to refuse.
+// checkMember returns the error of Cursor.UnknownField when the top-level field of the
+// action is not a member of D. An empty path passes, for the action to refuse.
 func checkMember[D any](a Action) error {
 	c := a.cursor()
 	if c.Done() {

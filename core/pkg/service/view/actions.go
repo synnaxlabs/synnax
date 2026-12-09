@@ -67,8 +67,8 @@ type rangeDocument struct {
 	Layout RangeLayout `json:"layout"`
 }
 
-// edit applies a path action to a copy of the view's document. A document that gains a
-// member it does not declare, such as a path to the view's type, is rejected.
+// edit applies a path action to a copy of the view's document. An action outside the
+// document, such as a path to the view's type, is rejected.
 func edit(v View, a patch.Action) (View, error) {
 	switch variant := v.Variant.(type) {
 	case RangeView:

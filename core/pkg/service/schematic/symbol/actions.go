@@ -48,8 +48,8 @@ type document struct {
 	Group *group.Key `json:"group,omitzero"`
 }
 
-// edit applies a path action to a copy of the symbol's document. A document that gains
-// a member it does not declare, such as a path to the symbol's key, is rejected.
+// edit applies a path action to a copy of the symbol's document. An action outside the
+// document, such as a path to the symbol's key, is rejected.
 func edit(s Symbol, a patch.Action) (Symbol, error) {
 	d, err := patch.Edit(document{Name: s.Name, Data: s.Data, Group: s.Group}, a)
 	if err != nil {

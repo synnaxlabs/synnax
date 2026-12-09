@@ -52,8 +52,8 @@ type document struct {
 	Name string `json:"name"`
 }
 
-// edit applies a path action to a copy of the group's document. A document that gains a
-// member it does not declare, such as a path to the group's parent, is rejected.
+// edit applies a path action to a copy of the group's document. An action outside the
+// document, such as a path to the group's parent, is rejected.
 func edit(g Group, a patch.Action) (Group, error) {
 	d, err := patch.Edit(document{Name: g.Name}, a)
 	if err != nil {

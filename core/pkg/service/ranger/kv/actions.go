@@ -47,8 +47,8 @@ type document struct {
 	Value string `json:"value"`
 }
 
-// edit applies a path action to a copy of the pair's document. A document that gains a
-// member it does not declare, such as a path to the pair's key, is rejected.
+// edit applies a path action to a copy of the pair's document. An action outside the
+// document, such as a path to the pair's key, is rejected.
 func edit(p Pair, a patch.Action) (Pair, error) {
 	d, err := patch.Edit(document{Value: p.Value}, a)
 	if err != nil {

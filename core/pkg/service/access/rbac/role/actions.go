@@ -46,8 +46,8 @@ type document struct {
 	Description string `json:"description"`
 }
 
-// edit applies a path action to a copy of the role's document. A document that gains a
-// member it does not declare, such as a path to internal, is rejected.
+// edit applies a path action to a copy of the role's document. An action outside the
+// document, such as a path to internal, is rejected.
 func edit(r Role, a patch.Action) (Role, error) {
 	d, err := patch.Edit(document{Name: r.Name, Description: r.Description}, a)
 	if err != nil {

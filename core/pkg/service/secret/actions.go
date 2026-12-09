@@ -59,8 +59,8 @@ type document struct {
 	Name string `json:"name"`
 }
 
-// edit applies a path action to a copy of the secret's document. A document that gains
-// a member it does not declare, such as a path to the secret's value, is rejected.
+// edit applies a path action to a copy of the secret's document. An action outside the
+// document, such as a path to the secret's value, is rejected.
 func edit(s Secret, a patch.Action) (Secret, error) {
 	base := s.Base()
 	d, err := patch.Edit(document{Name: base.Name}, a)

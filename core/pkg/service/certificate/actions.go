@@ -84,8 +84,8 @@ type document struct {
 	Name string `json:"name"`
 }
 
-// edit applies a path action to a copy of the certificate's document. A document that
-// gains a member it does not declare is rejected.
+// edit applies a path action to a copy of the certificate's document. An action outside
+// the document is rejected.
 func edit(c Certificate, a patch.Action) (Certificate, error) {
 	base := c.Base()
 	d, err := patch.Edit(document{Name: base.Name}, a)

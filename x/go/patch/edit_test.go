@@ -137,6 +137,13 @@ var _ = Describe("Edit", func() {
 			MatchError(ContainSubstring("encoding document")),
 		))
 	})
+
+	It("Should reject a field that JSON cannot encode", func() {
+		Expect(patch.Edit(doc, patch.Remove{Key: "\xff"})).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("encoding field")),
+		))
+	})
 })
 
 var _ = Describe("EditMap", func() {

@@ -46,9 +46,8 @@ type document struct {
 	Parent *Key   `json:"parent,omitzero"`
 }
 
-// edit applies a path action to a copy of the directory's document. A document that
-// gains a member it does not declare, such as a path to the directory's key, is
-// rejected.
+// edit applies a path action to a copy of the directory's document. An action outside
+// the document, such as a path to the directory's key, is rejected.
 func edit(d Directory, a patch.Action) (Directory, error) {
 	doc, err := patch.Edit(document{Name: d.Name, Parent: d.Parent}, a)
 	if err != nil {
