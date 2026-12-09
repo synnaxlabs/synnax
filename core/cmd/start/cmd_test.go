@@ -231,12 +231,12 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 
 		It("Should reject a negative TTL", func() {
 			viper.Set(start.FlagInsecure, true)
-			viper.Set(start.FlagIdempotencyTTL, -time.Second)
-			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{})).Error().
-				To(And(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(start.FlagIdempotencyTTL)),
-				))
+			viper.Set(start.FlagIdempotencyTTL, "-1000000000")
+			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			Expect(cfg.Validate()).To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("idempotency_ttl")),
+			))
 		})
 	})
 
