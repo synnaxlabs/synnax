@@ -98,11 +98,12 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	binder := MustSucceed(
 		bind.NewService(bind.ServiceConfig{
-			Holders: layer.TaskHolders,
-			DB:      db,
-			RBAC:    rbacSvc,
-			Held:    apiauth.HeldTables(),
-			Mirrors: channel.MirrorTables(),
+			IdempotencySecret: []byte("secret"),
+			Holders:           layer.TaskHolders,
+			DB:                db,
+			RBAC:              rbacSvc,
+			Held:              apiauth.HeldTables(),
+			Mirrors:           channel.MirrorTables(),
 		}),
 	)
 	createChannels = bind.WriteRetrievable(binder, apiSvc.Create)

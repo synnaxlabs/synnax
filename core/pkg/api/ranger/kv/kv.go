@@ -137,8 +137,8 @@ func (s *Service) Create(
 // Key.
 type DispatchRequest = actions.DispatchRequest[string, kv.Action]
 
-// DispatchResponse is the response to a dispatch. Its actions are always empty, as
-// the Core adds none.
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as the
+// Core adds none.
 type DispatchResponse = actions.DispatchResponse[kv.Action]
 
 // Dispatch applies the action sequence to the pair in tx.

@@ -318,8 +318,8 @@ export interface HandleDrag {
 }
 
 /**
- * Presses the drag handle of a number input and moves the pointer dx to the right.
- * Each pointer event carries altKey.
+ * Presses the drag handle of a number input and moves the pointer dx to the right. Each
+ * pointer event carries altKey.
  */
 export const dragHandle = (
   input: HTMLElement,

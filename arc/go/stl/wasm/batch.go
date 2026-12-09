@@ -36,8 +36,8 @@ type arena struct {
 }
 
 // reserve grows the region to hold at least size bytes, reporting false when guest
-// memory cannot grow. The region doubles up to the limit. It extends in place while
-// it ends guest memory; otherwise it moves past the end.
+// memory cannot grow. The region doubles up to the limit. It extends in place while it
+// ends guest memory; otherwise it moves past the end.
 func (a *arena) reserve(size uint64) bool {
 	if size <= a.capacity {
 		return true
@@ -73,8 +73,8 @@ type batchCall struct {
 
 // newBatchCall returns nil when the guest exports no wrapper for the node's function,
 // or when the node's shape does not match one: a single returned value, fixed-width
-// samples throughout, and one host param per guest param. It returns an error when
-// one sample of the node does not fit the module's batch capacity.
+// samples throughout, and one host param per guest param. It returns an error when one
+// sample of the node does not fit the module's batch capacity.
 func (w *Module) newBatchCall(
 	cfg node.Config,
 	irFn ir.Function,
@@ -121,8 +121,8 @@ func (w *Module) newBatchCall(
 
 func align8(v uint64) uint64 { return (v + 7) &^ 7 }
 
-// regionSize returns the bytes of a scratch region that holds count samples. One
-// sample takes the same size whatever varies holds.
+// regionSize returns the bytes of a scratch region that holds count samples. One sample
+// takes the same size whatever varies holds.
 func (b *batchCall) regionSize(count uint64) uint64 {
 	size := align8(count * uint64(b.outDensity))
 	for i, density := range b.densities {
@@ -213,9 +213,9 @@ func (n *nodeImpl) markVarying() bool {
 	return true
 }
 
-// region returns the arena's scratch region sized for count samples. The guest can
-// grow its memory, which can move it, so callers must not keep the slice across a
-// guest call.
+// region returns the arena's scratch region sized for count samples. The guest can grow
+// its memory, which can move it, so callers must not keep the slice across a guest
+// call.
 func (n *nodeImpl) region(count uint64) []byte {
 	buf, ok := n.mem.Read(n.batch.arena.base, uint32(n.batch.regionSize(count)))
 	if !ok {

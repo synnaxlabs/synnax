@@ -41,7 +41,11 @@ const teardowns: (() => void)[] = [];
 const mountBitmap = () => {
   const { gl, calls } = canvasTest.createGL();
   const recorder = canvasTest.record();
-  const ports = canvasTest.stubHandoff([gl, recorder.lower2d, recorder.upper2d]);
+  const ports = canvasTest.stubHandoff([
+    gl,
+    recorder.lower2d.raw,
+    recorder.upper2d.raw,
+  ]);
   const { port1, port2 } = new MessageChannel();
   const frames: render.Frame[] = [];
   let acking = true;
@@ -397,12 +401,10 @@ describe("render.Context", () => {
     it("should build new text atlases", () => {
       const { renderCtx, lose, restore } = mount();
       canvasTest.atlasSurface();
-      const props = { font: "12px mono", textColor: "#ffffff" };
-      const atlas = renderCtx.lower2d.atlasRegistry.get(props);
+      const atlas = renderCtx.text.atlas("12px mono", "#ffffff", 1);
       lose();
       restore();
-      expect(renderCtx.lower2d.atlasRegistry.get(props)).not.toBe(atlas);
-      expect(renderCtx.upper2d.atlasRegistry.get(props)).not.toBe(atlas);
+      expect(renderCtx.text.atlas("12px mono", "#ffffff", 1)).not.toBe(atlas);
     });
 
     it("should replace the error status with a success status", () => {
@@ -498,8 +500,9 @@ describe("render.Context", () => {
       const m = mount();
       m.renderCtx.enableStats(true);
       m.renderCtx.upper2d.fillText("a", 0, 0);
-      m.renderCtx.lower2d.strokeText("b", 0, 0);
-      m.renderCtx.upper2d.applyScale(scale.XY.translate(1, 1)).fillText("c", 0, 0);
+      m.renderCtx.lower2d.fillText("b", 0, 0);
+      m.renderCtx.upper2d.setTransform(scale.XY.translate(1, 1));
+      m.renderCtx.upper2d.fillText("c", 0, 0);
       expect(m.renderCtx.stats.read().outside.text).toBe(3);
     });
 

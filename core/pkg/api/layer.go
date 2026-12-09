@@ -1314,20 +1314,22 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	l := &Layer{config: cfg}
 	if l.binder, err = bind.NewService(bind.ServiceConfig{
-		DB:          cfg.Distribution.DB,
-		RBAC:        cfg.Service.RBAC,
-		Held:        auth.HeldTables(),
-		Owned:       append(panel.OwnedTables(), certificate.OwnedTables()...),
-		OwnedPlaces: panel.OwnedPlaces(),
-		Mirrors:     svcchannel.MirrorTables(),
-		Vouched:     secret.Vouched(cfg.Service.Certificate),
-		Holders:     cfg.Service.TaskHolders,
+		IdempotencySecret: cfg.Service.IdempotencySecret,
+		DB:                cfg.Distribution.DB,
+		RBAC:              cfg.Service.RBAC,
+		Held:              auth.HeldTables(),
+		Owned:             append(panel.OwnedTables(), certificate.OwnedTables()...),
+		OwnedPlaces:       panel.OwnedPlaces(),
+		Mirrors:           svcchannel.MirrorTables(),
+		Vouched:           secret.Vouched(cfg.Service.Certificate),
+		Holders:           cfg.Service.TaskHolders,
 	}); err != nil {
 		return nil, err
 	}
 	if l.Auth, err = auth.NewService(auth.ServiceConfig{
-		Auth: cfg.Service.Auth,
-		OIDC: cfg.Service.OIDC,
+		Auth:   cfg.Service.Auth,
+		OIDC:   cfg.Service.OIDC,
+		APIKey: cfg.Service.APIKey,
 	}); err != nil {
 		return nil, err
 	}

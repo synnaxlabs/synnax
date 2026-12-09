@@ -12,6 +12,8 @@ package sift_test
 import (
 	"context"
 	"encoding/json/v2"
+	"net"
+	"strconv"
 	"testing"
 	"time"
 	"uuid"
@@ -37,9 +39,9 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
-	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -65,6 +67,7 @@ var (
 	siftSvc    *sift.Service
 	siftConfig sift.ServiceConfig
 	certSvc    *certificate.Service
+	groupSvc   *group.Service
 )
 
 func TestSift(t *testing.T) {
@@ -77,7 +80,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	groupSvc := MustOpen(
+	groupSvc = MustOpen(
 		group.OpenService(
 			ctx,
 			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
@@ -94,6 +97,16 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		// No Driver reports for the rack, so a check would overwrite task statuses.
 		HealthCheckInterval: telem.Hour,
 	}))
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return rackSvc.NewWriter(tx).Apply(
+			ctx,
+			rackSvc.EmbeddedKey,
+			rack.NewSetAction(rack.SetPayload{
+				Path:  []string{"integrations"},
+				Value: []string{environment.Integration},
+			}),
+		)
+	})).To(Succeed())
 	secretSvc = secrettestutil.OpenService(
 		ctx,
 		db,
@@ -167,7 +180,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 func factoryConfig() sift.FactoryConfig {
 	return sift.FactoryConfig{
 		DB:                 db,
-		Device:             deviceSvc,
 		Status:             statusSvc,
 		Secret:             secretSvc,
 		Environments:       siftSvc.Environments,
@@ -223,61 +235,44 @@ func createAPIKey(ctx context.Context, value string) secret.Key {
 	return s.Base().Key
 }
 
-// grantConnectionTest lets the embedded rack test conn once on the task with taskKey,
-// reading the secrets with keys.
-func grantConnectionTest(
+// createEnvironment creates a Sift environment at the address of props on the embedded
+// rack, and deletes it after the spec. A loopback host connects without TLS. A scan
+// task checks every environment of the rack before it writes a status, so an
+// environment that outlives its spec delays the statuses of later specs.
+func createEnvironment(
 	ctx context.Context,
-	taskKey task.Key,
-	conn sift.Properties,
-	keys ...secret.Key,
-) grant.Key {
+	props sift.Properties,
+) environment.Environment {
 	GinkgoHelper()
-	cmd := task.Command{
-		Task: taskKey,
-		Type: "test_connection",
-		Key:  uuid.New().String(),
-		Args: toJSON(map[string]any{"connection": conn}),
+	var e environment.Environment
+	e.SetDefaults()
+	e.Rack = rackSvc.EmbeddedKey
+	e.Name = "sift-" + uuid.New().String()[:8]
+	e.APIKey = props.APIKey
+	host, port, err := net.SplitHostPort(props.URI)
+	if err != nil {
+		host = props.URI
+	} else {
+		p := uint16(MustSucceed(strconv.ParseUint(port, 10, 16)))
+		e.Address.Port = &p
 	}
-	var g grant.Key
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-		g, err = secretSvc.Grant(ctx, tx, grant.Grant{
-			Subject: rackSvc.EmbeddedKey.ResourceID(),
-			Secrets: keys,
-			Command: cmd,
-		})
-		return err
-	})).To(Succeed())
-	return g
-}
-
-// createDevice creates a Sift device with props on the embedded rack, and deletes it
-// after the spec. A scan task checks every Sift device of the rack before it writes a
-// status, so a device that outlives its spec delays the statuses of later specs.
-func createDevice(ctx context.Context, props sift.Properties) device.Device {
-	GinkgoHelper()
-	dev := device.Device{
-		Key:        uuid.New().String(),
-		Rack:       rackSvc.EmbeddedKey,
-		Location:   "sift",
-		Make:       sift.Make,
-		Model:      "sift",
-		Name:       "sift-" + uuid.New().String()[:8],
-		Configured: true,
-		Properties: toJSON(props),
+	e.Address.Host = host
+	if host == "localhost" || net.ParseIP(host).IsLoopback() {
+		e.Transport = environment.Transport{Variant: environment.PlaintextTransport{}}
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return deviceSvc.NewWriter(tx).Create(ctx, &dev)
+		return siftSvc.Environments.NewWriter(tx).Create(ctx, &e)
 	})).To(Succeed())
-	deleteAfterSpec(dev)
-	return dev
+	deleteAfterSpec(e)
+	return e
 }
 
-// deleteAfterSpec deletes dev when the spec ends.
-func deleteAfterSpec(dev device.Device) {
+// deleteAfterSpec deletes e when the spec ends.
+func deleteAfterSpec(e environment.Environment) {
 	GinkgoHelper()
 	DeferCleanup(func(ctx SpecContext) {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return deviceSvc.NewWriter(tx).Delete(ctx, dev.Key)
+			return siftSvc.Environments.NewWriter(tx).Delete(ctx, e.Key)
 		})).To(Succeed())
 	})
 }
@@ -314,12 +309,15 @@ func taskStatus(ctx context.Context, t task.Task) (task.Status, error) {
 	return stat, err
 }
 
-// deviceStatus retrieves the status of dev.
-func deviceStatus(ctx context.Context, dev device.Device) device.Status {
+// environmentStatus retrieves the status of e.
+func environmentStatus(
+	ctx context.Context,
+	e environment.Environment,
+) environment.Status {
 	GinkgoHelper()
-	var stat device.Status
-	Expect(statusSvc.NewRetrieve[device.StatusDetails]().
-		Where(status.MatchOwners[device.StatusDetails](dev.ResourceID())).
+	var stat environment.Status
+	Expect(statusSvc.NewRetrieve[environment.StatusDetails]().
+		Where(status.MatchOwners[environment.StatusDetails](e.ResourceID())).
 		Entry(&stat).
 		Exec(ctx, db)).To(Succeed())
 	return stat
