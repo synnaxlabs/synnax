@@ -419,7 +419,9 @@ class Forwarder {
         {
             std::unique_lock lock(this->mu);
             for (auto &entry: this->sent) {
+#ifndef BENCH_NOCAP
                 if (this->spent_bytes + entry.bytes > MAX_SPENT_BYTES) break;
+#endif
                 this->spent_bytes += entry.bytes;
                 this->spent.push_back(std::move(entry));
             }
