@@ -1869,7 +1869,8 @@ TEST_F(ForwarderSpoolTest, ShowsASyncThatFailsInAWrite) {
         {.channels = {1}},
         {.warn = record(warnings),
          .breaker = {.base_interval = x::telem::HOUR},
-         .open_segment = this->open_segment()}
+         .spool = this->spool,
+         .segment_header = segment_header()}
     );
     ASSERT_NIL(forwarder.opened());
     // The spool cannot start a segment, so the first frame drops.
