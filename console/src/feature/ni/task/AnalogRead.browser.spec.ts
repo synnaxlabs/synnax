@@ -870,7 +870,7 @@ describe("AnalogRead ports", () => {
     fireEvent.click(await findChannelListItem("chan_ranged"));
     commitFieldInput(screen.getByLabelText("Minimum value"), "20");
     await waitFor(() => expect(fieldInvalid("Minimum value")).toBe(true));
-    await selectFromDropdown("Select range", "±1 V");
+    await selectFromDropdown("Custom", "±1 V");
     await waitFor(async () => expect(await savedRange()).toEqual([-1, 1]));
     expect(fieldInvalid("Minimum value")).toBe(false);
   });
@@ -893,7 +893,7 @@ describe("AnalogRead ports", () => {
     ]);
     fireEvent.click(await findChannelListItem("chan_scaled"));
     await screen.findByLabelText("Minimum value");
-    expect(screen.queryByText("Select range")).toBeNull();
+    expect(screen.queryByText("Custom")).toBeNull();
     expect(screen.queryByText("±10 psi")).toBeNull();
   });
 
@@ -909,7 +909,7 @@ describe("AnalogRead ports", () => {
     ]);
     fireEvent.click(await findChannelListItem("chan_shunt"));
     await screen.findByLabelText("Minimum value");
-    expect(screen.queryByText("Select range")).toBeNull();
+    expect(screen.queryByText("Custom")).toBeNull();
   });
 
   it("should name the values that fit in no range", async () => {

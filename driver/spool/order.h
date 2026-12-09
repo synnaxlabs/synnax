@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <functional>
 #include <mutex>
+#include <unordered_map>
 #include <vector>
 
 #include "x/cpp/telem/telem.h"
@@ -23,10 +24,11 @@
 namespace driver::spool {
 /// @brief orders the frames and authority changes that the Core did not take, across
 /// the writers of one Driver that share channels. Each one is a mark: a channel, the
-/// time of its first frame on that channel, and the owner that sends it. A writer
-/// sends a frame or a change for a channel only once no other owner has a mark on the
-/// channel with an earlier time, so the Core gets each channel in time order. Safe for
-/// concurrent use.
+/// time of the next frame that its owner has not sent, and the owner. A writer sends a
+/// frame or a change for a channel only once no other owner has a mark on the channel
+/// with an earlier time, so the Core gets each channel in time order. Since each owner
+/// sends in time order and advances its marks as it sends, the owner with the earliest
+/// mark can always send. Safe for concurrent use.
 class Order {
 public:
     /// @brief an owner of marks. The drainer owns the marks of shared segments.
@@ -49,6 +51,8 @@ private:
     mutable std::mutex mu;
     std::condition_variable cv;
     std::vector<Mark> marks;
+    /// @brief the channels of each owner with a writer open on the Core.
+    std::unordered_map<Owner, std::vector<std::uint32_t>> open;
     /// @brief marks.size(), which empty() reads without mu.
     std::atomic<std::size_t> count = 0;
     Owner next_owner = 1;
@@ -73,15 +77,29 @@ private:
         }
     }
 
-    /// @brief true when an owner other than owner has a mark on channel before time.
+    /// @brief true when another owner than owner has a writer open on channel.
     /// Requires mu.
+    [[nodiscard]] bool held(const Owner owner, const std::uint32_t channel) const {
+        return std::ranges::any_of(this->open, [&](const auto &entry) {
+            return entry.first != owner &&
+                   std::ranges::find(entry.second, channel) != entry.second.end();
+        });
+    }
+
+    /// @brief true when an owner other than owner has a mark on channel before time.
+    /// A mark of the drainer counts only with drainer, and only while no other owner
+    /// has a writer open on channel, since the Core refuses the drainer then. Requires
+    /// mu.
     [[nodiscard]] bool earlier(
         const Owner owner,
         const std::uint32_t channel,
-        const x::telem::TimeStamp time
+        const x::telem::TimeStamp time,
+        const bool drainer
     ) const {
+        const bool drains = drainer && !this->held(owner, channel);
         return std::ranges::any_of(this->marks, [&](const Mark &m) {
-            return m.owner != owner && m.channel == channel && m.time < time;
+            return m.owner != owner && (drains || m.owner != DRAINER) &&
+                   m.channel == channel && m.time < time;
         });
     }
 
@@ -90,6 +108,19 @@ public:
     Owner owner() {
         std::lock_guard lock(this->mu);
         return this->next_owner++;
+    }
+
+    /// @brief records that owner has a writer open on the Core for channels.
+    void set_open(const Owner owner, const std::vector<std::uint32_t> &channels) {
+        std::lock_guard lock(this->mu);
+        this->open[owner] = channels;
+        this->changed();
+    }
+
+    /// @brief records that owner has no writer open on the Core.
+    void set_closed(const Owner owner) {
+        std::lock_guard lock(this->mu);
+        if (this->open.erase(owner) > 0) this->changed();
     }
 
     /// @returns true when no mark is left, so no frame waits. Cheap enough to call
@@ -113,6 +144,19 @@ public:
         if (known) return;
         this->marks.push_back({Kind::SEGMENT, key, owner, channel, time});
         this->changed();
+    }
+
+    /// @brief moves the marks of the segment key to time, the time of its next frame
+    /// to send, unless they are later.
+    void advance(const std::uint64_t key, const x::telem::TimeStamp time) {
+        std::lock_guard lock(this->mu);
+        bool moved = false;
+        for (auto &m: this->marks)
+            if (m.kind == Kind::SEGMENT && m.id == key && m.time < time) {
+                m.time = time;
+                moved = true;
+            }
+        if (moved) this->changed();
     }
 
     /// @brief gives the marks of the segment key to owner.
@@ -168,15 +212,17 @@ public:
     }
 
     /// @returns true when another owner has a mark on one of channels before time.
+    /// @param drainer counts the marks of the drainer too.
     [[nodiscard]] bool blocked(
         const Owner owner,
         const std::vector<std::uint32_t> &channels,
-        const x::telem::TimeStamp time
+        const x::telem::TimeStamp time,
+        const bool drainer = true
     ) const {
         if (this->empty()) return false;
         std::lock_guard lock(this->mu);
         return std::ranges::any_of(channels, [&](const std::uint32_t ch) {
-            return this->earlier(owner, ch, time);
+            return this->earlier(owner, ch, time, drainer);
         });
     }
 
@@ -195,7 +241,7 @@ public:
             for (const auto &m: this->marks)
                 if (m.owner == owner && m.channel == ch && m.time < first)
                     first = m.time;
-            return this->earlier(owner, ch, first);
+            return this->earlier(owner, ch, first, true);
         });
     }
 

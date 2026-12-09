@@ -92,6 +92,43 @@ TEST(OrderTest, RemovesChangeMarks) {
     ASSERT_TRUE(order.empty());
 }
 
+/// @brief it should move the marks of a segment forward as its frames go out, so two
+/// owners with overlapping marks take turns.
+TEST(OrderTest, AdvancesTheMarksOfASegment) {
+    Order order;
+    const auto a = order.owner();
+    const auto b = order.owner();
+    order.mark_segment(1, a, 7, at(10));
+    order.mark_segment(2, b, 7, at(20));
+    ASSERT_TRUE(order.blocked(b, {7}, at(20)));
+    order.advance(1, at(30));
+    ASSERT_FALSE(order.blocked(b, {7}, at(20)));
+    ASSERT_TRUE(order.blocked(a, {7}, at(30)));
+    order.advance(1, at(5));
+    ASSERT_FALSE(order.blocked(b, {7}, at(29)));
+}
+
+/// @brief it should count the marks of the drainer only when asked, and only while no
+/// other owner has a writer open on the channel.
+TEST(OrderTest, CountsTheDrainerOnlyWhileNoWriterHoldsTheChannel) {
+    Order order;
+    const auto a = order.owner();
+    const auto b = order.owner();
+    order.mark_segment(1, Order::DRAINER, 7, at(10));
+    ASSERT_TRUE(order.blocked(a, {7}, at(11)));
+    ASSERT_FALSE(order.blocked(a, {7}, at(11), false));
+    ASSERT_TRUE(order.blocked_open(a, {7}, at(100)));
+    order.set_open(b, {7});
+    ASSERT_FALSE(order.blocked(a, {7}, at(11)));
+    ASSERT_FALSE(order.blocked_open(a, {7}, at(100)));
+    order.set_open(a, {7});
+    ASSERT_FALSE(order.blocked(b, {7}, at(11)));
+    order.set_closed(b);
+    ASSERT_FALSE(order.blocked(b, {7}, at(11)));
+    order.set_closed(a);
+    ASSERT_TRUE(order.blocked(b, {7}, at(11)));
+}
+
 /// @brief it should wait until the mark that blocks it goes, or until stop.
 TEST(OrderTest, WaitsForTheBlockingMark) {
     Order order;
