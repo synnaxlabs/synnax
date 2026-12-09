@@ -324,6 +324,9 @@ constexpr size_t FRAME_SIZE = FRAME_OVERHEAD + SERIES_OVERHEAD + sizeof(float);
 /// @brief a drain timeout short enough that a stop against an unreachable Core ends
 /// soon, since the forwarder tries the Core until the timeout passes.
 const x::telem::TimeSpan SHORT_DRAIN = 10 * x::telem::MILLISECOND;
+/// @brief a stall floor that a fake Core on a loaded machine never reaches, for specs
+/// of pacing that a false stall would break.
+const x::telem::TimeSpan NO_STALL = x::telem::SECOND;
 
 std::shared_ptr<::driver::pipeline::testutil::WriterFactory>
 factory(std::vector<x::errors::Error> open_errors = {}) {
@@ -1103,7 +1106,7 @@ class SlowFactory final : public ::driver::pipeline::WriterFactory {
                     this->factory.max_gap.load(),
                     now - this->factory.last
                 );
-            std::this_thread::sleep_for(this->factory.delay);
+            std::this_thread::sleep_for(this->factory.delay.load());
             this->factory.last = std::chrono::steady_clock::now();
             this->factory.written++;
             return x::errors::NIL;
@@ -1113,7 +1116,8 @@ class SlowFactory final : public ::driver::pipeline::WriterFactory {
     };
 
 public:
-    const std::chrono::milliseconds delay;
+    /// @brief how long the Core takes each frame.
+    std::atomic<std::chrono::nanoseconds> delay;
     std::atomic<size_t> written = 0;
     /// @brief the longest time the Core sat idle between two writes.
     std::atomic<std::chrono::steady_clock::duration> max_gap;
@@ -1216,7 +1220,9 @@ TEST(ForwarderTest, PacesWritesToACoreSlowerThanTheTask) {
     Forwarder forwarder(
         server,
         {.channels = {1}},
-        {.drain_timeout = SHORT_DRAIN, .warn = record(warnings)}
+        {.drain_timeout = SHORT_DRAIN,
+         .warn = record(warnings),
+         .stall_floor = NO_STALL}
     );
     ASSERT_NIL(forwarder.opened());
     size_t frames = 0;
@@ -1224,8 +1230,7 @@ TEST(ForwarderTest, PacesWritesToACoreSlowerThanTheTask) {
     while (server->written < 300) {
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(frames))));
         frames++;
-        // The writes before the Core takes its first frames hold no measure of its
-        // speed, so they do not wait.
+        // The first frames can take the Core longer than the frames after them.
         if (server->written >= 100)
             most_queued = std::max(most_queued, frames - server->written.load());
     }
@@ -1273,7 +1278,8 @@ TEST(ForwarderTest, PacesWritesAgainOnceTheBacklogOfAnOutageDrains) {
         {.channels = {1}},
         {.budget = std::make_shared<Budget>(200 * FRAME_SIZE),
          .drain_timeout = SHORT_DRAIN,
-         .breaker = {.base_interval = x::telem::MILLISECOND}}
+         .breaker = {.base_interval = x::telem::MILLISECOND},
+         .stall_floor = NO_STALL}
     );
     for (int i = 0; i < 50; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
@@ -1290,6 +1296,88 @@ TEST(ForwarderTest, PacesWritesAgainOnceTheBacklogOfAnOutageDrains) {
             most_queued = std::max(most_queued, frames - server->written.load());
     }
     EXPECT_LT(most_queued, 20);
+    ASSERT_NIL(forwarder.close());
+}
+
+/// @brief it should stop a write that waits behind frames that queued while the Core
+/// stalled after about the stall bound, even while the Core takes frames again.
+TEST(ForwarderTest, BoundsTheWaitOfAWriteBehindAStall) {
+    const auto server = std::make_shared<SlowFactory>(std::chrono::milliseconds(0));
+    Forwarder forwarder(server, {.channels = {1}}, {.drain_timeout = SHORT_DRAIN});
+    ASSERT_NIL(forwarder.opened());
+    while (server->written < 200)
+        ASSERT_NIL(forwarder.write(frame(0)));
+    server->delay = std::chrono::milliseconds(30);
+    for (int i = 0; i < 500; i++)
+        ASSERT_NIL(forwarder.write(frame(0)));
+    server->delay = std::chrono::microseconds(1500);
+    ASSERT_EVENTUALLY_TRUE(server->written > 205);
+    auto longest = std::chrono::steady_clock::duration::zero();
+    for (int i = 0; i < 20; i++) {
+        const auto start = std::chrono::steady_clock::now();
+        ASSERT_NIL(forwarder.write(frame(0)));
+        longest = std::max(longest, std::chrono::steady_clock::now() - start);
+    }
+    // Without the bound, each write would wait for the hundreds of frames ahead of it.
+    EXPECT_LT(longest, std::chrono::milliseconds(100));
+    server->delay = std::chrono::milliseconds(0);
+    ASSERT_NIL(forwarder.close());
+}
+
+/// @brief it should learn the cost of a Core that becomes slower than the stall bound
+/// and stays slow, so writes keep waiting for it.
+TEST(ForwarderTest, PacesWritesToACoreThatStaysSlowerThanTheStallBound) {
+    const auto server = std::make_shared<SlowFactory>(std::chrono::milliseconds(0));
+    // The budget bounds the frames that queue while the Core looks stalled.
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(40 * FRAME_SIZE),
+         .drain_timeout = SHORT_DRAIN}
+    );
+    ASSERT_NIL(forwarder.opened());
+    size_t frames = 0;
+    while (server->written < 200) {
+        ASSERT_NIL(forwarder.write(frame(0)));
+        frames++;
+    }
+    server->delay = std::chrono::milliseconds(3);
+    const size_t slow_from = server->written;
+    size_t most_queued = 0;
+    while (server->written < slow_from + 200) {
+        ASSERT_NIL(forwarder.write(frame(0)));
+        frames++;
+        if (server->written >= slow_from + 100)
+            most_queued = std::max(most_queued, frames - server->written.load());
+    }
+    // A Core that still looked stalled would keep the budget full.
+    EXPECT_LT(most_queued, 10);
+    server->delay = std::chrono::milliseconds(0);
+    ASSERT_NIL(forwarder.close());
+}
+
+/// @brief it should not learn the cost of the first frame a Core writer takes, which
+/// can be much slower than the frames after it, so a later stall still ends a wait.
+TEST(ForwarderTest, DoesNotLearnTheCostOfTheFirstFrame) {
+    const auto server = std::make_shared<SlowFactory>(std::chrono::milliseconds(100));
+    Forwarder forwarder(server, {.channels = {1}}, {.drain_timeout = SHORT_DRAIN});
+    ASSERT_NIL(forwarder.opened());
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->written.load(), 1);
+    server->delay = std::chrono::milliseconds(1);
+    while (server->written < 100)
+        ASSERT_NIL(forwarder.write(frame(0)));
+    server->delay = std::chrono::milliseconds(60);
+    auto longest = std::chrono::steady_clock::duration::zero();
+    for (int i = 0; i < 5; i++) {
+        const auto start = std::chrono::steady_clock::now();
+        ASSERT_NIL(forwarder.write(frame(0)));
+        longest = std::max(longest, std::chrono::steady_clock::now() - start);
+    }
+    // A stall bound learned from the first frame would hold each write for the whole
+    // 60 ms frame.
+    EXPECT_LT(longest, std::chrono::milliseconds(40));
+    server->delay = std::chrono::milliseconds(0);
     ASSERT_NIL(forwarder.close());
 }
 
@@ -1347,6 +1435,23 @@ public:
         return {std::make_unique<Writer>(*this), x::errors::NIL};
     }
 };
+
+/// @brief it should cost a write no wait while the Core takes no frames.
+TEST(ForwarderTest, DoesNotWaitOnAStalledCore) {
+    const auto server = std::make_shared<SlowThenStuckFactory>(100);
+    Forwarder forwarder(server, {.channels = {1}}, {.drain_timeout = SHORT_DRAIN});
+    x::defer::defer release([&server] { server->lose(); });
+    ASSERT_NIL(forwarder.opened());
+    while (!server->stuck)
+        ASSERT_NIL(forwarder.write(frame(0)));
+    // Lets the stall bound pass once, so the writes below see a stalled Core.
+    ASSERT_NIL(forwarder.write(frame(0)));
+    const auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < 2000; i++)
+        ASSERT_NIL(forwarder.write(frame(0)));
+    // A write that polls for the Core first would take 50 us each.
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(40));
+}
 
 /// @brief it should stop making writes wait once a slow Core stops taking frames, so
 /// the queue absorbs the writes of the task.
@@ -2257,6 +2362,9 @@ TEST_F(ForwarderSpoolTest, SpoolsATakenBatchWithTheFilterBeforeALaterChange) {
     auto release = std::make_shared<std::promise<void>>();
     auto released = release->get_future().share();
     auto calls = std::make_shared<std::atomic<int>>(0);
+    // A write filters on this thread while the Core is unreachable, so the filter
+    // waits only when the forwarder calls it.
+    const auto spec = std::this_thread::get_id();
     Forwarder forwarder(
         server,
         {.channels = {1}},
@@ -2264,7 +2372,7 @@ TEST_F(ForwarderSpoolTest, SpoolsATakenBatchWithTheFilterBeforeALaterChange) {
          .spool = this->spool,
          .segment_header = segment_header(),
          .filter = [=](const x::telem::Frame &fr) {
-             if ((*calls)++ == 0) {
+             if (std::this_thread::get_id() != spec && (*calls)++ == 0) {
                  entered->set_value();
                  released.wait();
              }
@@ -3374,6 +3482,9 @@ TEST_F(ForwarderSpoolTest, SpillsFramesBeforeAChangeWithTheFilterBeforeIt) {
     auto release = std::make_shared<std::promise<void>>();
     auto released = release->get_future().share();
     auto calls = std::make_shared<std::atomic<int>>(0);
+    // A write filters on this thread while the Core is unreachable, so the filter
+    // waits only when the forwarder calls it.
+    const auto spec = std::this_thread::get_id();
     Forwarder forwarder(
         server,
         {.channels = {1}},
@@ -3382,7 +3493,7 @@ TEST_F(ForwarderSpoolTest, SpillsFramesBeforeAChangeWithTheFilterBeforeIt) {
          .spool = this->spool,
          .segment_header = segment_header(),
          .filter = [=](const x::telem::Frame &fr) {
-             if ((*calls)++ == 0) {
+             if (std::this_thread::get_id() != spec && (*calls)++ == 0) {
                  entered->set_value();
                  released.wait();
              }
@@ -3415,6 +3526,7 @@ class OrderedCore final : public ::driver::pipeline::WriterFactory {
     std::mutex mu;
     x::telem::TimeStamp last{0};
     std::vector<float> values;
+    std::vector<float> others;
 
     class Writer final : public ::driver::pipeline::Writer {
         OrderedCore &core;
@@ -3426,8 +3538,11 @@ class OrderedCore final : public ::driver::pipeline::WriterFactory {
             if (this->core.down) return freighter::UNREACHABLE;
             std::lock_guard lock(this->core.mu);
             for (size_t i = 0; i < fr.size(); i++) {
-                if (fr.channels->at(i) != 1) continue;
                 const auto &series = fr.series->at(i);
+                if (fr.channels->at(i) != 1) {
+                    this->core.others.push_back(series.at<float>(0));
+                    continue;
+                }
                 if (series.time_range.start < this->core.last)
                     return x::errors::Error(
                         x::errors::VALIDATION,
@@ -3480,6 +3595,12 @@ public:
     std::vector<float> taken() {
         std::lock_guard lock(this->mu);
         return this->values;
+    }
+
+    /// @returns the values that the Core took on the other channels, in order.
+    std::vector<float> taken_others() {
+        std::lock_guard lock(this->mu);
+        return this->others;
     }
 };
 
@@ -3578,6 +3699,60 @@ TEST_F(ForwarderSpoolTest, SendsAHandOffOfAnOutageInTimeOrder) {
     ASSERT_EQ(high.dropped().total(), 0);
     ASSERT_EQ(low.dropped().total(), 0);
     ASSERT_TRUE(this->spool->order().empty());
+}
+
+/// @brief it should not replay the channels that a forwarder wrote during an outage
+/// while another forwarder held them locally, as the Core ignores the channels that a
+/// writer does not control. It keeps the other channels of the frame.
+TEST_F(ForwarderSpoolTest, DropsTheChannelsAWriterDidNotHoldDuringAnOutage) {
+    const auto core = std::make_shared<OrderedCore>();
+    const auto high_holds = std::make_shared<std::atomic<bool>>(true);
+    Forwarder high(
+        core,
+        {.channels = {1}, .subject = {.key = "high", .name = "high"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    Forwarder low(
+        core,
+        {.channels = {1, 2}, .subject = {.key = "low", .name = "low"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1, 2}),
+         .filter = [high_holds](const x::telem::Frame &fr) {
+             x::telem::Frame out;
+             for (auto [key, series]: fr)
+                 if (key != 1 || !high_holds->load())
+                     out.emplace(key, series.shallow_copy());
+             return out;
+         }}
+    );
+    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    // Before the hand-off, low holds only channel 2.
+    ASSERT_NIL(low.write(at(100, base, 2)));
+    ASSERT_NIL(low.write(at(101, base + x::telem::MILLISECOND)));
+    for (int i = 1; i <= 3; i++)
+        ASSERT_NIL(high.write(
+            at(static_cast<float>(i), base + x::telem::MILLISECOND * (10 + i))
+        ));
+    ASSERT_NIL(high.set_authority({.keys = {}, .authorities = {0}}));
+    *high_holds = false;
+    const auto later = x::telem::TimeStamp::now();
+    for (int i = 6; i <= 8; i++)
+        ASSERT_NIL(
+            low.write(at(static_cast<float>(i), later + x::telem::MILLISECOND * i))
+        );
+    core->down = false;
+    high.retry();
+    low.retry();
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 6);
+    ASSERT_NIL(low.close());
+    ASSERT_NIL(high.close());
+    ASSERT_EQ(core->taken(), (std::vector<float>{1, 2, 3, 6, 7, 8}));
+    ASSERT_EQ(core->taken_others(), (std::vector<float>{100}));
+    ASSERT_EQ(high.dropped().total(), 0);
+    ASSERT_EQ(low.dropped().total(), 0);
 }
 
 /// @brief it should send the frames of a forwarder that took a channel during an
