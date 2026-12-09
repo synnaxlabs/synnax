@@ -968,8 +968,7 @@ var _ = Describe("Writer", func() {
 				}))).To(BeTrue())
 			}
 			// samples returns the number of stored samples of the index, and checks
-			// that
-			// the data channel stores as many.
+			// that the data channel stores as many.
 			samples := func(ctx SpecContext) int64 {
 				GinkgoHelper()
 				iter := MustSucceed(host.Framer.OpenIterator(ctx, iterator.Config{
@@ -1302,10 +1301,11 @@ var _ = Describe("Writer", func() {
 					Expect(taker.Close()).To(Succeed())
 				},
 			)
-			It(
+			DescribeTable(
 				"Should warn once when the next holder of a clock drops the "+
-					"uncommitted samples of a session that left it",
-				func(ctx SpecContext) {
+					"uncommitted samples of a session that left it while it held the "+
+					"clock",
+				func(ctx SpecContext, returned bool) {
 					core, logs := observer.New(zapcore.WarnLevel)
 					logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 						ZapLogger: zap.New(core),
@@ -1318,11 +1318,14 @@ var _ = Describe("Writer", func() {
 					)
 					holder := open(ctx, "holder", 100)
 					write(holder, 10, 11, 12, 13)
-					taker := open(ctx, "taker", 200)
+					next := open(ctx, "next", 50)
+					if returned {
+						Expect(open(ctx, "taker", 200).Close()).To(Succeed())
+					}
 					Expect(holder.Close()).To(Succeed())
-					write(taker, 14)
-					Expect(MustCommit(taker)).To(Equal(14*telem.SecondTS + 1))
-					Expect(taker.Close()).To(Succeed())
+					write(next, 14)
+					Expect(MustCommit(next)).To(Equal(14*telem.SecondTS + 1))
+					Expect(next.Close()).To(Succeed())
 					Expect(logs.All()).To(HaveLen(1))
 					entry := logs.All()[0]
 					Expect(
@@ -1346,6 +1349,8 @@ var _ = Describe("Writer", func() {
 					Expect(iter.Value().Get(data.Key()).Len()).To(Equal(int64(1)))
 					Expect(iter.Close()).To(Succeed())
 				},
+				Entry("at its close", false),
+				Entry("after control comes back to it before its close", true),
 			)
 			It(
 				"Should store each write of the last holder of a clock before the "+
@@ -1414,6 +1419,64 @@ var _ = Describe("Writer", func() {
 					}
 					Expect(stamps).To(Equal(want))
 					Expect(fr.Get(data.Key()).Len()).To(Equal(int64(len(want))))
+				},
+			)
+			DescribeTable(
+				"Should commit the samples of the last holder of a clock that closes "+
+					"before the next holder writes",
+				func(ctx SpecContext, refused bool) {
+					core, logs := observer.New(zapcore.WarnLevel)
+					logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+						ZapLogger: zap.New(core),
+					}))
+					openNode(
+						ctx,
+						true,
+						alamos.New("test", alamos.WithLogger(logger)),
+						nil,
+					)
+					holder := open(ctx, "holder", 100)
+					write(holder, 10, 11, 12, 13)
+					taker := open(ctx, "taker", 200)
+					if refused {
+						_, authorized := MustSucceed2(holder.Commit())
+						Expect(authorized).To(BeFalse(), "the holder lost the clock")
+					}
+					Expect(holder.Close()).To(Succeed())
+					write(taker, 14)
+					Expect(MustCommit(taker)).To(Equal(14*telem.SecondTS + 1))
+					Expect(taker.Close()).To(Succeed())
+					Expect(logs.All()).To(BeEmpty())
+					Expect(samples(ctx)).To(Equal(int64(5)))
+				},
+				Entry("after a commit that control refused", true),
+				Entry("with no commit", false),
+			)
+			It(
+				"Should open the next writer of a clock after the samples that the "+
+					"last holder committed at its close, when the writer closed while "+
+					"a session that does not share it led",
+				func(ctx SpecContext) {
+					openNode(ctx, true, alamos.Instrumentation{}, nil)
+					holder := open(ctx, "holder", 100)
+					write(holder, 10, 11, 12, 13)
+					taker := open(ctx, "taker", 200)
+					Expect(holder.Close()).To(Succeed())
+					streamer := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+						ControlSubject: control.Subject{
+							Key:  "streamer",
+							Name: "streamer",
+						},
+						Keys:        keys,
+						Start:       20 * telem.SecondTS,
+						Authorities: []control.Authority{255},
+						Mode:        writer.ModeStreamOnly,
+					}))
+					Expect(streamer.Close()).To(Succeed())
+					write(taker, 14)
+					Expect(MustCommit(taker)).To(Equal(14*telem.SecondTS + 1))
+					Expect(taker.Close()).To(Succeed())
+					Expect(samples(ctx)).To(Equal(int64(5)))
 				},
 			)
 			It(

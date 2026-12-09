@@ -228,18 +228,36 @@ func (e *clockEntry) warn(err error, msg string) {
 	}
 }
 
-// leave removes m from e. When m owns the writer of e, or holds samples that a transfer
-// committed and no sync made durable, leave syncs the writer and keeps it for the first
-// write of the next holder. The caller holds e.mu.
-func (e *clockEntry) leave(m *clockMember) error {
+// leave removes m from e. When m owns the writer of e after it lost the clock, its
+// uncommitted samples commit first, as at the handoff that its leave comes before. A
+// holder that leaves with uncommitted samples has them dropped at the handoff. When m
+// owns the writer, or holds samples that a transfer committed and no sync made durable,
+// leave syncs the writer and keeps it for the first write of the next holder. The
+// caller holds e.mu.
+func (e *clockEntry) leave(ctx context.Context, m *clockMember) error {
 	delete(e.members, m.subject.Key)
-	if e.holder == m {
+	held := e.holder == m
+	if held {
 		e.end = max(e.end, m.last)
 		e.holder = nil
 	}
 	lost := m.takeLost()
 	if e.w == nil || (e.owner != m && !e.unsynced(m)) {
 		return lost
+	}
+	if e.owner == m && !held && m.pending {
+		m.pending = false
+		end, _, err := e.w.Commit(ctx, nil)
+		if err != nil {
+			lost = errors.Join(lost, errors.Wrapf(
+				err,
+				"failed to commit the samples of clock %d at its transfer",
+				e.clock,
+			))
+		} else {
+			m.end, m.last = end, end
+			e.end = max(e.end, end)
+		}
 	}
 	return errors.Join(lost, e.sync(m))
 }
