@@ -421,6 +421,7 @@ const SizeFields = (): ReactElement => (
           value={Math.round(value * 100)}
           onChange={(v) => onChange(v / 100)}
           bounds={SCALE_BOUNDS}
+          integer
           dragScale={0.5}
           endContent="%"
           tooltip="The scale of a new node"
