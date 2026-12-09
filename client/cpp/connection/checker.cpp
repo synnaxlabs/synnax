@@ -119,11 +119,16 @@ State Checker::check() {
             this->current_state.message = err.message();
         } else {
             skew_calc.end(x::telem::TimeStamp(res.node_time()));
-            this->current_state.clock_skew = skew_calc.skew();
-            this->current_state.clock_skew_exceeded = skew_calc.exceeds(
-                this->clock_skew_threshold
-            );
-            if (this->current_state.clock_skew_exceeded) {
+            // A check that took more than twice the threshold, such as one through a
+            // stalled network, cannot tell skew from delay, so it keeps the last skew.
+            const bool measured = skew_calc.rtt() / 2 <= this->clock_skew_threshold;
+            if (measured) {
+                this->current_state.clock_skew = skew_calc.skew();
+                this->current_state.clock_skew_exceeded = skew_calc.exceeds(
+                    this->clock_skew_threshold
+                );
+            }
+            if (measured && this->current_state.clock_skew_exceeded) {
                 const auto *direction = skew_calc.skew() > x::telem::TimeSpan::ZERO()
                                           ? "ahead of"
                                           : "behind";

@@ -141,6 +141,45 @@ TEST(TestChecker, ClearsErrorOnReconnect) {
     checker.stop();
 }
 
+/// @brief answers each check after delay with the time at its start, as a Core in sync
+/// with the host does when the network stalls the response.
+class StalledClient final : public CheckClient {
+public:
+    std::chrono::milliseconds delay{0};
+
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<grpc::connectivity::CheckResponse, x::errors::Error>
+    send(const std::string &, google::protobuf::Empty &) override {
+        const auto start = x::telem::TimeStamp::now();
+        std::this_thread::sleep_for(this->delay);
+        return {
+            make_response("test-cluster", "0.54.0", start.nanoseconds()),
+            x::errors::NIL
+        };
+    }
+};
+
+/// @brief it should not report clock skew from a check that took more than twice the
+/// threshold, since its delay hides the skew.
+TEST(TestChecker, IgnoresTheSkewOfAStalledCheck) {
+    auto client = std::make_unique<StalledClient>();
+    auto *raw = client.get();
+    auto checker = Checker(
+        std::move(client),
+        30 * x::telem::SECOND,
+        "0.54.0",
+        "",
+        100 * x::telem::MILLISECOND
+    );
+    raw->delay = std::chrono::milliseconds(400);
+    const auto s = checker.check();
+    EXPECT_EQ(s.status, Status::CONNECTED);
+    EXPECT_FALSE(s.clock_skew_exceeded);
+    EXPECT_LT(s.clock_skew.abs(), 50 * x::telem::MILLISECOND);
+    checker.stop();
+}
+
 /// @brief answers each check with the midpoint of its own call, as a Core with a clock
 /// in sync with the host would. The second call blocks until the third call ends.
 class InSyncClient final : public CheckClient {
