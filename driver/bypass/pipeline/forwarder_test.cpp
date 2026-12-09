@@ -801,7 +801,14 @@ class SlowFactory final : public ::driver::pipeline::WriterFactory {
         explicit Writer(SlowFactory &factory): factory(factory) {}
 
         x::errors::Error write(const x::telem::Frame &) override {
+            const auto now = std::chrono::steady_clock::now();
+            if (this->factory.written > 0)
+                this->factory.max_gap = std::max(
+                    this->factory.max_gap.load(),
+                    now - this->factory.last
+                );
             std::this_thread::sleep_for(this->factory.delay);
+            this->factory.last = std::chrono::steady_clock::now();
             this->factory.written++;
             return x::errors::NIL;
         }
@@ -812,6 +819,9 @@ class SlowFactory final : public ::driver::pipeline::WriterFactory {
 public:
     const std::chrono::milliseconds delay;
     std::atomic<size_t> written = 0;
+    /// @brief the longest time the Core sat idle between two writes.
+    std::atomic<std::chrono::steady_clock::duration> max_gap;
+    std::chrono::steady_clock::time_point last;
 
     explicit SlowFactory(const std::chrono::milliseconds delay): delay(delay) {}
 
@@ -905,11 +915,18 @@ TEST(ForwarderTest, PacesWritesToACoreSlowerThanTheTask) {
     Forwarder forwarder(server, {.channels = {1}}, {.drain_timeout = SHORT_DRAIN});
     ASSERT_NIL(forwarder.opened());
     size_t frames = 0;
+    size_t most_queued = 0;
     while (server->written < 300) {
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(frames))));
         frames++;
+        // The writes before the Core takes its first frames hold no measure of its
+        // speed, so they do not wait.
+        if (server->written >= 100)
+            most_queued = std::max(most_queued, frames - server->written.load());
     }
-    EXPECT_LT(frames - server->written.load(), 100);
+    EXPECT_LT(most_queued, 20);
+    // A Core that sits idle while writes wait would fall behind a direct Core writer.
+    EXPECT_LT(server->max_gap.load(), std::chrono::milliseconds(30));
     ASSERT_NIL(forwarder.close());
 }
 

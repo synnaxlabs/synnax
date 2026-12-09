@@ -28,8 +28,10 @@ namespace driver::bypass {
 struct OutageConfig {
     /// @brief the bytes that frames waiting for the Core may hold, for all tasks of the
     /// Driver together. When it is full, a write waits while the Core is reachable, and
-    /// drops its frame while the Core is not. A write to a reachable Core does not
-    /// count the frames that wait out an outage, so those can hold this size again.
+    /// drops its frame while the Core is not. A write also waits while frames stay in
+    /// the queue for more than 5 ms and the Core still takes them. A write to a
+    /// reachable Core does not count the frames that wait out an outage, so those can
+    /// hold this size again.
     size_t queue_size = size_t{256} * 1024 * 1024;
     /// @brief the longest time that a stopping task sends the frames that wait for the
     /// Core. It drops the rest.
