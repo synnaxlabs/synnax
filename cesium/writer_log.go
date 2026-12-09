@@ -47,9 +47,10 @@ type logWriter struct {
 	// number is the alignment number of the stretch, or zero before its first write,
 	// and next the index of the next sample in it.
 	number, next uint32
-	// last is the last stamp of the clock that w wrote or that the clock kept, and
-	// known is true once last is set. step is the time from the stamp before last, or
-	// zero while the clock has one known stamp.
+	// last is the last stamp of the clock that w wrote or that the clock kept. step is
+	// the time to last from the stamp before it, or zero when that time is unknown or
+	// was a break. known is true when the time from last to the next stamp may become
+	// the step.
 	last  telem.TimeStamp
 	step  telem.TimeSpan
 	known bool

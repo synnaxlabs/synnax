@@ -1105,9 +1105,9 @@ func (w *Writer) Continue(first telem.TimeStamp) (Stretch, bool, error) {
 func (w *Writer) Close() error { return w.call(&closeRequest{w: w}) }
 
 // CloseKeeping closes w as Close does, and keeps s as the stretch of its clock for a
-// later session to go on with, unless the clock keeps a stretch whose last stamp is not
-// before that of s. Call it only when every alignment of s that w gave out is
-// committed.
+// later session to go on with, unless s has no number or the clock keeps a stretch
+// whose last stamp is not before that of s. Call it only when every alignment of s that
+// w gave out is committed.
 func (w *Writer) CloseKeeping(s Stretch) error {
 	return w.call(&closeRequest{w: w, kept: s})
 }
