@@ -79,3 +79,41 @@ describe("MQTT.Task stored bindings", () => {
     ).toEqual({ reads: [], writes: [], edgeCommands: [] });
   });
 });
+
+describe("MQTT.Task.nextBindings", () => {
+  const twoIndexes = {
+    ...BINDINGS,
+    reads: [
+      ...BINDINGS.reads,
+      { ...BINDINGS.reads[0], pointer: "/hum", index: 50, channel: 51 },
+    ],
+  };
+
+  it("should keep the reads of a message on another index when a deploy leaves it alone", () => {
+    const before = propertiesOf(twoIndexes);
+    const after = { ...before, write: { ...before.write, "plant/set#f2": 33 } };
+    expect(MQTT.Task.nextBindings(twoIndexes, before, after)).toEqual({
+      ...twoIndexes,
+      writes: [
+        ...twoIndexes.writes,
+        { type: "plain", topic: "plant/set", field: "f2", channel: 33 },
+      ],
+    });
+  });
+
+  it("should replace every read of a message that a deploy changes", () => {
+    const before = propertiesOf(twoIndexes);
+    const after = {
+      ...before,
+      read: {
+        ...before.read,
+        "plant/a#b#m1": { index: 60, channels: { "/temp": 61, "/hum": 62 } },
+      },
+    };
+    expect(MQTT.Task.nextBindings(twoIndexes, before, after).reads).toEqual([
+      BINDINGS.reads[1],
+      { ...BINDINGS.reads[0], index: 60, channel: 61 },
+      { ...BINDINGS.reads[0], pointer: "/hum", index: 60, channel: 62 },
+    ]);
+  });
+});
