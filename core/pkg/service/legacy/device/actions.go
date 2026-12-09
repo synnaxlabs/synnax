@@ -74,7 +74,7 @@ func edit(d Device, path []string, a patch.Action) (Device, error) {
 	if len(path) > 1 && path[0] == propertiesField {
 		return editProperties(d, path, a)
 	}
-	doc, err := patch.Edit(documentOf(d), a.Apply)
+	doc, err := patch.Edit(documentOf(d), a)
 	if err != nil {
 		return Device{}, err
 	}

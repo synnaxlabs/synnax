@@ -113,7 +113,7 @@ var _ = Describe("Dispatch", func() {
 		Expect(err).To(MatchError(validate.ErrValidation))
 		Expect(
 			err,
-		).To(MatchError(ContainSubstring(`unknown object member name "parent"`)))
+		).To(MatchError(ContainSubstring(`[parent]: the path names no editable field`)))
 		Expect(retrieve(ctx)).To(Equal(child))
 	})
 

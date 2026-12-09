@@ -23,22 +23,22 @@ func (CreatePayload) Handle(Symbol) (Symbol, error) {
 
 // Handle applies the set to the symbol's name, data, or group.
 func (p SetPayload) Handle(s Symbol) (Symbol, error) {
-	return edit(s, patch.Set(p).Apply)
+	return edit(s, patch.Set(p))
 }
 
 // Handle applies the remove to the symbol's name, data, or group.
 func (p RemovePayload) Handle(s Symbol) (Symbol, error) {
-	return edit(s, patch.Remove(p).Apply)
+	return edit(s, patch.Remove(p))
 }
 
 // Handle applies the insert to the symbol's name, data, or group.
 func (p InsertPayload) Handle(s Symbol) (Symbol, error) {
-	return edit(s, patch.Insert(p).Apply)
+	return edit(s, patch.Insert(p))
 }
 
 // Handle applies the move to the symbol's name, data, or group.
 func (p MovePayload) Handle(s Symbol) (Symbol, error) {
-	return edit(s, patch.Move(p).Apply)
+	return edit(s, patch.Move(p))
 }
 
 // document is the part of a symbol that path actions edit.
@@ -50,8 +50,8 @@ type document struct {
 
 // edit applies a path action to a copy of the symbol's document. A document that gains
 // a member it does not declare, such as a path to the symbol's key, is rejected.
-func edit(s Symbol, apply func(map[string]any) error) (Symbol, error) {
-	d, err := patch.Edit(document{Name: s.Name, Data: s.Data, Group: s.Group}, apply)
+func edit(s Symbol, a patch.Action) (Symbol, error) {
+	d, err := patch.Edit(document{Name: s.Name, Data: s.Data, Group: s.Group}, a)
 	if err != nil {
 		return Symbol{}, err
 	}

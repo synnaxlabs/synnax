@@ -749,7 +749,7 @@ describe("icd", () => {
       const ic = await client.icds.create(createNew());
       await expect(
         client.icds.dispatch(ic.key, icd.set({ path: ["key"], value: uuid.create() })),
-      ).rejects.toThrow('unknown object member name "key"');
+      ).rejects.toThrow("[key]: the path names no editable field");
       expect((await client.icds.retrieve(ic.key)).key).toEqual(ic.key);
     });
 

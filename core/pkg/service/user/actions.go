@@ -23,22 +23,22 @@ func (CreatePayload) Handle(User) (User, error) {
 
 // Handle applies the set to the user's name or role.
 func (p SetPayload) Handle(u User) (User, error) {
-	return edit(u, patch.Set(p).Apply)
+	return edit(u, patch.Set(p))
 }
 
 // Handle applies the remove to the user's name or role.
 func (p RemovePayload) Handle(u User) (User, error) {
-	return edit(u, patch.Remove(p).Apply)
+	return edit(u, patch.Remove(p))
 }
 
 // Handle applies the insert to the user's name or role.
 func (p InsertPayload) Handle(u User) (User, error) {
-	return edit(u, patch.Insert(p).Apply)
+	return edit(u, patch.Insert(p))
 }
 
 // Handle applies the move to the user's name or role.
 func (p MovePayload) Handle(u User) (User, error) {
-	return edit(u, patch.Move(p).Apply)
+	return edit(u, patch.Move(p))
 }
 
 // document is the part of a user that path actions edit.
@@ -49,8 +49,8 @@ type document struct {
 
 // edit applies a path action to a copy of the user's document. A document that gains a
 // member it does not declare, such as a path to root_user, is rejected.
-func edit(u User, apply func(map[string]any) error) (User, error) {
-	d, err := patch.Edit(document{Name: u.Name, Role: u.Role}, apply)
+func edit(u User, a patch.Action) (User, error) {
+	d, err := patch.Edit(document{Name: u.Name, Role: u.Role}, a)
 	if err != nil {
 		return User{}, err
 	}

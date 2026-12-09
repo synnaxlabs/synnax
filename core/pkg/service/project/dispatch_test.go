@@ -80,7 +80,9 @@ var _ = Describe("Dispatch", func() {
 	It("Should refuse a path outside the editable fields", func(ctx SpecContext) {
 		err := apply(ctx, set("key", uuid.New()))
 		Expect(err).To(MatchError(validate.ErrValidation))
-		Expect(err).To(MatchError(ContainSubstring(`unknown object member name "key"`)))
+		Expect(
+			err,
+		).To(MatchError(ContainSubstring(`[key]: the path names no editable field`)))
 		Expect(retrieve(ctx)).To(Equal(p))
 	})
 

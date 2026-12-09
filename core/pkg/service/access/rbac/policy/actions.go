@@ -72,7 +72,7 @@ func edit(p Policy, a patch.Action) (Policy, error) {
 	}
 	d, err := patch.Edit(
 		document{Name: p.Name, Objects: p.Objects, Actions: p.Actions, Role: p.Role},
-		a.Apply,
+		a,
 	)
 	if err != nil {
 		return Policy{}, err

@@ -179,7 +179,7 @@ func apply[D any, P patcher[D]](doc P, a patch.Action) error {
 // the JSON form of doc, and to fail where patch.Edit fails.
 func expectLikeEdit[D any, P patcher[D]](doc D, a patch.Action) {
 	GinkgoHelper()
-	want, wantErr := patch.Edit(doc, a.Apply)
+	want, wantErr := patch.Edit(doc, a)
 	got := doc
 	err := apply(P(&got), a)
 	if wantErr != nil {

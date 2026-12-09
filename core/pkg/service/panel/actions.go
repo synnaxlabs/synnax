@@ -26,22 +26,22 @@ func (CreatePayload) Handle(Panel) (Panel, error) {
 
 // Handle applies the set to the panel's name, group, or project.
 func (p SetPayload) Handle(state Panel) (Panel, error) {
-	return edit(state, patch.Set(p).Apply)
+	return edit(state, patch.Set(p))
 }
 
 // Handle applies the remove to the panel's name, group, or project.
 func (p RemovePayload) Handle(state Panel) (Panel, error) {
-	return edit(state, patch.Remove(p).Apply)
+	return edit(state, patch.Remove(p))
 }
 
 // Handle applies the insert to the panel's name, group, or project.
 func (p InsertPayload) Handle(state Panel) (Panel, error) {
-	return edit(state, patch.Insert(p).Apply)
+	return edit(state, patch.Insert(p))
 }
 
 // Handle applies the move to the panel's name, group, or project.
 func (p MovePayload) Handle(state Panel) (Panel, error) {
-	return edit(state, patch.Move(p).Apply)
+	return edit(state, patch.Move(p))
 }
 
 // document is the part of a panel that path actions edit.
@@ -53,10 +53,10 @@ type document struct {
 
 // edit applies a path action to a copy of the panel's document. A document that gains a
 // member it does not declare is rejected.
-func edit(state Panel, apply func(map[string]any) error) (Panel, error) {
+func edit(state Panel, a patch.Action) (Panel, error) {
 	d, err := patch.Edit(
 		document{Name: state.Name, Group: state.Group, Project: state.Project},
-		apply,
+		a,
 	)
 	if err != nil {
 		return Panel{}, err

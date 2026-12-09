@@ -137,7 +137,7 @@ var _ = Describe("Dispatch", func() {
 	},
 		Entry("of the key", func(context.Context) symbol.Action {
 			return set("key", sym.Key)
-		}, `unknown object member name "key"`),
+		}, `[key]: the path names no editable field`),
 		Entry("to a group that cannot hold a symbol", func(
 			ctx context.Context,
 		) symbol.Action {

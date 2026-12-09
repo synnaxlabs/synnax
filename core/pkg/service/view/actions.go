@@ -25,22 +25,22 @@ func (CreatePayload) Handle(View) (View, error) {
 
 // Handle applies the set to the view's document.
 func (p SetPayload) Handle(v View) (View, error) {
-	return edit(v, patch.Set(p).Apply)
+	return edit(v, patch.Set(p))
 }
 
 // Handle applies the remove to the view's document.
 func (p RemovePayload) Handle(v View) (View, error) {
-	return edit(v, patch.Remove(p).Apply)
+	return edit(v, patch.Remove(p))
 }
 
 // Handle applies the insert to the view's document.
 func (p InsertPayload) Handle(v View) (View, error) {
-	return edit(v, patch.Insert(p).Apply)
+	return edit(v, patch.Insert(p))
 }
 
 // Handle applies the move to the view's document.
 func (p MovePayload) Handle(v View) (View, error) {
-	return edit(v, patch.Move(p).Apply)
+	return edit(v, patch.Move(p))
 }
 
 // document is the part of a view that path actions edit. W is the where of the view's
@@ -69,7 +69,7 @@ type rangeDocument struct {
 
 // edit applies a path action to a copy of the view's document. A document that gains a
 // member it does not declare, such as a path to the view's type, is rejected.
-func edit(v View, apply func(map[string]any) error) (View, error) {
+func edit(v View, a patch.Action) (View, error) {
 	switch variant := v.Variant.(type) {
 	case RangeView:
 		d, err := patch.Edit(
@@ -78,7 +78,7 @@ func edit(v View, apply func(map[string]any) error) (View, error) {
 				Sort:     variant.Sort,
 				Layout:   variant.Layout,
 			},
-			apply,
+			a,
 		)
 		if err != nil {
 			return View{}, err
@@ -87,7 +87,7 @@ func edit(v View, apply func(map[string]any) error) (View, error) {
 		variant.Sort, variant.Layout = d.Sort, d.Layout
 		return View{Variant: variant}, nil
 	case StatusView:
-		d, err := patch.Edit(newDocument(variant.Base, variant.Where), apply)
+		d, err := patch.Edit(newDocument(variant.Base, variant.Where), a)
 		if err != nil {
 			return View{}, err
 		}

@@ -23,6 +23,11 @@ type device struct {
 	Ports []port `json:"ports"`
 }
 
+type labeled struct {
+	Name string `json:"name"`
+	Tag  string `json:"tag,omitzero"`
+}
+
 var _ = Describe("Edit", func() {
 	var doc device
 	BeforeEach(func() {
@@ -33,21 +38,36 @@ var _ = Describe("Edit", func() {
 		next := MustSucceed(patch.Edit(doc, patch.Set{
 			Path:  []string{"ports", "a"},
 			Value: port{Key: "a", Port: 2},
-		}.Apply))
+		}))
 		Expect(next).To(Equal(device{Name: "dev", Ports: []port{{Key: "a", Port: 2}}}))
 		Expect(doc.Ports[0].Port).To(Equal(uint8(1)))
 	})
 
-	It("Should reject a member that the document does not have", func() {
-		Expect(patch.Edit(doc, patch.Set{Path: []string{"rack"}, Value: 1}.Apply)).
-			Error().To(SatisfyAll(
+	DescribeTable("Should refuse an action on a field that the document does not have",
+		func(a patch.Action) {
+			Expect(patch.Edit(doc, a)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(
+					ContainSubstring("[rack]: the path names no editable field"),
+				),
+			))
+		},
+		Entry("a set", patch.Set{Path: []string{"rack"}, Value: 1}),
+		Entry("a remove", patch.Remove{Key: "rack"}),
+		Entry("a remove under it", patch.Remove{Path: []string{"rack"}, Key: "a"}),
+		Entry("an insert", patch.Insert{Path: []string{"rack"}, Value: "a"}),
+		Entry("a move", patch.Move{Path: []string{"rack"}, Key: "a"}),
+	)
+
+	It("Should leave an empty path to the action", func() {
+		Expect(patch.Edit(doc, patch.Set{Value: 1})).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(`unknown object member name "rack"`)),
+			MatchError(ContainSubstring("the path is empty")),
 		))
 	})
 
 	It("Should reject a value that the document cannot hold", func() {
-		Expect(patch.Edit(doc, patch.Set{Path: []string{"name"}, Value: 1}.Apply)).
+		Expect(patch.Edit(doc, patch.Set{Path: []string{"name"}, Value: 1})).
 			Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("decoding document")),
@@ -55,7 +75,7 @@ var _ = Describe("Edit", func() {
 	})
 
 	It("Should reject the removal of a member that the document holds", func() {
-		Expect(patch.Edit(doc, patch.Remove{Key: "name"}.Apply)).
+		Expect(patch.Edit(doc, patch.Remove{Key: "name"})).
 			Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("[name]: the document requires a value")),
@@ -72,7 +92,7 @@ var _ = Describe("Edit", func() {
 		}
 		Expect(patch.Edit(
 			limits{Bounds: bounds{High: 1}},
-			patch.Remove{Path: []string{"bounds"}, Key: "high"}.Apply,
+			patch.Remove{Path: []string{"bounds"}, Key: "high"},
 		)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(
@@ -82,31 +102,36 @@ var _ = Describe("Edit", func() {
 	})
 
 	It("Should reject a null for a member that the document holds", func() {
-		Expect(patch.Edit(doc, patch.Set{Path: []string{"name"}}.Apply)).
+		Expect(patch.Edit(doc, patch.Set{Path: []string{"name"}})).
 			Error().To(MatchError(
 			ContainSubstring("[name]: the document requires a value"),
 		))
 	})
 
 	It("Should accept the removal of an optional member", func() {
-		type tagged struct {
-			Name string `json:"name"`
-			Tag  string `json:"tag,omitzero"`
-		}
 		Expect(patch.Edit(
-			tagged{Name: "a", Tag: "b"},
-			patch.Remove{Key: "tag"}.Apply,
-		)).To(Equal(tagged{Name: "a"}))
+			labeled{Name: "a", Tag: "b"},
+			patch.Remove{Key: "tag"},
+		)).To(Equal(labeled{Name: "a"}))
 	})
 
-	It("Should return the error of the function", func() {
-		err := errors.New("failed")
-		Expect(patch.Edit(doc, func(map[string]any) error { return err })).
-			Error().To(MatchError(err))
+	It("Should do nothing for the removal of an absent optional member", func() {
+		Expect(patch.Edit(labeled{Name: "a"}, patch.Remove{Key: "tag"})).
+			To(Equal(labeled{Name: "a"}))
+	})
+
+	It("Should return the error of the action", func() {
+		Expect(patch.Edit(doc, patch.Remove{Path: []string{"name"}, Key: "a"})).
+			Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(
+				ContainSubstring("[name]: the value is not an object or a list"),
+			),
+		))
 	})
 
 	It("Should reject a document that JSON cannot encode", func() {
-		Expect(patch.Edit(make(chan int), func(map[string]any) error { return nil })).
+		Expect(patch.Edit(make(chan int), patch.Set{Path: []string{"a"}, Value: 1})).
 			Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("encoding document")),

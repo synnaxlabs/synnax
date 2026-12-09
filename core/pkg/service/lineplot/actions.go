@@ -36,22 +36,22 @@ func (CreatePayload) Handle(LinePlot) (LinePlot, error) {
 
 // Handle applies the set to the line plot's name, group, or project.
 func (p SetPayload) Handle(state LinePlot) (LinePlot, error) {
-	return edit(state, patch.Set(p).Apply)
+	return edit(state, patch.Set(p))
 }
 
 // Handle applies the remove to the line plot's name, group, or project.
 func (p RemovePayload) Handle(state LinePlot) (LinePlot, error) {
-	return edit(state, patch.Remove(p).Apply)
+	return edit(state, patch.Remove(p))
 }
 
 // Handle applies the insert to the line plot's name, group, or project.
 func (p InsertPayload) Handle(state LinePlot) (LinePlot, error) {
-	return edit(state, patch.Insert(p).Apply)
+	return edit(state, patch.Insert(p))
 }
 
 // Handle applies the move to the line plot's name, group, or project.
 func (p MovePayload) Handle(state LinePlot) (LinePlot, error) {
-	return edit(state, patch.Move(p).Apply)
+	return edit(state, patch.Move(p))
 }
 
 // document is the part of a line plot that path actions edit.
@@ -63,10 +63,10 @@ type document struct {
 
 // edit applies a path action to a copy of the line plot's document. A document that
 // gains a member it does not declare is rejected.
-func edit(state LinePlot, apply func(map[string]any) error) (LinePlot, error) {
+func edit(state LinePlot, a patch.Action) (LinePlot, error) {
 	d, err := patch.Edit(
 		document{Name: state.Name, Group: state.Group, Project: state.Project},
-		apply,
+		a,
 	)
 	if err != nil {
 		return LinePlot{}, err

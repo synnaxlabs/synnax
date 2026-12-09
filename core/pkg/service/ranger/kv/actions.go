@@ -24,22 +24,22 @@ func (CreatePayload) Handle(Pair) (Pair, error) {
 func (p SetPayload) Handle(
 	pair Pair,
 ) (Pair, error) {
-	return edit(pair, patch.Set(p).Apply)
+	return edit(pair, patch.Set(p))
 }
 
 // Handle applies the remove to the pair's value.
 func (p RemovePayload) Handle(pair Pair) (Pair, error) {
-	return edit(pair, patch.Remove(p).Apply)
+	return edit(pair, patch.Remove(p))
 }
 
 // Handle applies the insert to the pair's value.
 func (p InsertPayload) Handle(pair Pair) (Pair, error) {
-	return edit(pair, patch.Insert(p).Apply)
+	return edit(pair, patch.Insert(p))
 }
 
 // Handle applies the move to the pair's value.
 func (p MovePayload) Handle(pair Pair) (Pair, error) {
-	return edit(pair, patch.Move(p).Apply)
+	return edit(pair, patch.Move(p))
 }
 
 // document is the part of a pair that path actions edit.
@@ -49,8 +49,8 @@ type document struct {
 
 // edit applies a path action to a copy of the pair's document. A document that gains a
 // member it does not declare, such as a path to the pair's key, is rejected.
-func edit(p Pair, apply func(map[string]any) error) (Pair, error) {
-	d, err := patch.Edit(document{Value: p.Value}, apply)
+func edit(p Pair, a patch.Action) (Pair, error) {
+	d, err := patch.Edit(document{Value: p.Value}, a)
 	if err != nil {
 		return Pair{}, err
 	}
