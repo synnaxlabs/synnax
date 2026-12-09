@@ -435,6 +435,26 @@ class TestSupervisor:
         assert lines(root, "s2") == []
         assert lines(root, "s1")[-1]["detail"].startswith("events on")
 
+    def test_each_fleet_is_told_when_its_own_prs_have_events_again(
+        self, gh: FakeGitHub, setup: tuple[Supervisor, Reader, Clock, Path]
+    ) -> None:
+        sup, _, clock, root = setup
+        gh.state({"subs": [], "refuse_urls": [f"{URL}1", f"{URL}2"]})
+        Fleet("s1", root=root).add_prs([1])
+        Fleet("s2", root=root).add_prs([2])
+        sup.reconcile()
+        gh.state({"subs": [], "refuse_urls": [f"{URL}2"]})
+        clock.now += pr_watch.RECONCILE
+        sup.reconcile()
+        assert lines(root, "s1")[-1]["detail"].startswith("events on")
+        assert len(lines(root, "s2")) == 1
+        gh.state({"subs": gh.subs()})
+        clock.now += 2 * pr_watch.RECONCILE
+        sup.reconcile()
+        assert lines(root, "s2")[-1]["detail"].startswith("events on")
+        assert len(lines(root, "s1")) == 2
+        assert sup.told == set()
+
     def test_a_failed_full_poll_runs_again_soon(
         self, gh: FakeGitHub, setup: tuple[Supervisor, Reader, Clock, Path]
     ) -> None:

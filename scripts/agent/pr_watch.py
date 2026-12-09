@@ -241,19 +241,35 @@ class Watcher:
             count += len(lines)
         return count
 
-    def notice(self, prs: set[int], detail: Callable[[list[int]], str]) -> None:
+    def notice(
+        self,
+        prs: set[int],
+        detail: Callable[[list[int]], str],
+        *,
+        names: set[str] | None = None,
+        unless: set[int] | None = None,
+    ) -> set[str]:
         """Appends a `watch_mode` line, about how the watcher follows some PRs, to
-        the events file of each fleet that holds one of prs. detail gets that
-        fleet's PRs of prs, so no session wakes for a PR it does not own."""
+        the events file of each fleet that holds one of prs, so no session wakes for
+        a PR it does not own. detail gets that fleet's PRs of prs. names limits the
+        fleets, and a fleet that holds one of unless is skipped. Returns the names
+        of the fleets written to."""
+        written: set[str] = set()
         for fleet in fleets(self.root):
+            if names is not None and fleet["name"] not in names:
+                continue
+            if unless and unless & set(fleet["prs"]):
+                continue
             mine = sorted(prs & set(fleet["prs"]))
             if mine:
+                written.add(fleet["name"])
                 line = {
                     "time": self._now(),
                     "type": "watch_mode",
                     "detail": detail(mine),
                 }
                 self._append(fleet["name"], [json.dumps(line)])
+        return written
 
     def _now(self) -> str:
         return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.clock()))
@@ -361,6 +377,9 @@ class Supervisor:
         self.failed: dict[int, Failure] = {}
         # The live PRs with no listener, as the last `watch_mode` line named them.
         self.missing: set[int] = set()
+        # The fleets told that a PR of theirs lost its listener, and not yet told
+        # that every one has one again.
+        self.told: set[str] = set()
         # When each PR was last read past the cache.
         self.read_at: dict[int, float] = {}
         self.next_poll = 0.0
@@ -472,8 +491,9 @@ class Supervisor:
         self.failed[n] = Failure(" ".join(reason.split()), delay, now + delay, tries)
 
     def _mode(self, live: set[int]) -> None:
-        """Says in the events files when a live PR loses its listener, so it is read
-        every FALLBACK_POLL seconds, and when every PR has one again."""
+        """Says in the events files of its fleets when a live PR loses its listener,
+        so it is read every FALLBACK_POLL seconds, and tells each such fleet once
+        every PR of it has a listener again."""
         missing = live - set(self.listeners)
         new = missing - self.missing
         if new:
@@ -487,11 +507,13 @@ class Supervisor:
                     "polling them every 3 minutes"
                 )
 
-            self.watcher.notice(new, lost)
-        elif self.missing and not missing:
-            self.watcher.notice(
-                self.missing,
+            self.told |= self.watcher.notice(new, lost)
+        if self.told:
+            self.told -= self.watcher.notice(
+                live,
                 lambda _: "events on for every PR; full poll every 15 minutes",
+                names=self.told,
+                unless=missing,
             )
         self.missing = missing
 
