@@ -63,14 +63,17 @@ on:
       warm:
         description:
           Whether to build the packages that the suites import instead of testing, in
-          one job for each OS, and save that build for warmed runs to restore
+          one job for each OS, and save that build for warmed runs to restore. A warm
+          run deletes the older cache of each kind before it saves, which needs actions
+          write.
         required: false
         type: boolean
         default: false
       warmed:
         description:
           Whether warm.go.yaml saves a build cache of this module on Ubuntu, which a
-          Ginkgo run on Ubuntu then restores
+          Ginkgo run on Ubuntu then restores. Its lint and fix caches then save only in
+          the warm run.
         required: false
         type: boolean
         default: false
@@ -87,8 +90,8 @@ on:
   workflow_dispatch:
     inputs: *inputs
 
-permissions:
-  contents: read
+# No permissions key, so the jobs take what the caller grants, and a warm run can delete
+# caches.
 
 # The proxy drops streams at times, so a failed fetch falls back to the source.
 env:
@@ -305,9 +308,12 @@ jobs:
 
       # Each save holds every entry it restored, so stale builds pile up until their
       # extraction fills the disk. An entry with an mtime from before the build did not
-      # serve this lint.
+      # serve this lint. Only Linux saves: the store has no room for the caches of the
+      # other GOOS, which only full runs use.
       - name: Trim the Go caches
-        if: success() && github.ref == 'refs/heads/main'
+        if: &save-lint >-
+          ${{ success() && github.ref == 'refs/heads/main' && matrix.goos == 'linux' &&
+          (inputs.warm || !inputs.warmed) }}
         env:
           START: ${{ steps.start.outputs.seconds }}
         run: |
@@ -316,10 +322,16 @@ jobs:
             -mmin "+$(( ($(date +%s) - START) / 60 + 1 ))" -delete
           du -sh ~/.cache/go-build ~/.cache/golangci-lint
 
+      - name: Delete the older Go caches
+        if: success() && github.ref == 'refs/heads/main' && inputs.warm
+        uses: ./.github/actions/delete-older-caches
+        with:
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
       # A failed lint leaves a cache that pull requests would restore, so only a
       # passing lint on main saves.
       - name: Save the Go caches
-        if: success() && github.ref == 'refs/heads/main'
+        if: *save-lint
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: *lint-cache
@@ -414,7 +426,9 @@ jobs:
       # with an mtime from before the build did not serve this run, and go fix uses no
       # golangci-lint entry.
       - name: Trim the Go caches
-        if: success() && github.ref == 'refs/heads/main'
+        if: &save-fix >-
+          ${{ success() && github.ref == 'refs/heads/main' && matrix.goos == 'linux' &&
+          (inputs.warm || !inputs.warmed) }}
         env:
           START: ${{ steps.start.outputs.seconds }}
         run: |
@@ -424,8 +438,14 @@ jobs:
             -mmin "+$(( ($(date +%s) - START) / 60 + 1 ))" -delete
           du -sh ~/.cache/go-build
 
+      - name: Delete the older Go caches
+        if: success() && github.ref == 'refs/heads/main' && inputs.warm
+        uses: ./.github/actions/delete-older-caches
+        with:
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
       - name: Save the Go caches
-        if: success() && github.ref == 'refs/heads/main'
+        if: *save-fix
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: *lint-cache
@@ -671,12 +691,13 @@ jobs:
       # serve this run. A size budget below the size of one build deletes entries that
       # the run used. A failed run used only a part of the cache, so only a run that
       # passes trims and saves. A Ginkgo run that restored the warm cache saves
-      # nothing, because the warm run keeps that cache at the head of main.
+      # nothing, because the warm run keeps that cache at the head of main. The store
+      # has no room for the Windows cache of a warmed module.
       - name: Trim the Go build cache
-        if: >-
+        if: &save-test >-
           ${{ success() && github.ref == 'refs/heads/main' && (inputs.warm ||
           matrix.shard == 1 && !startsWith(steps.cache.outputs.cache-matched-key,
-          'go-warm-')) }}
+          'go-warm-') && !(inputs.warmed && runner.os == 'Windows')) }}
         shell: bash
         env:
           BUILD: ${{ steps.key.outputs.build }}
@@ -687,14 +708,17 @@ jobs:
           find . -type f -mmin "+$(( ($(date +%s) - START) / 60 + 1 ))" -delete
           du -sh .
 
+      - name: Delete the older Go caches
+        if: success() && github.ref == 'refs/heads/main' && inputs.warm
+        uses: ./.github/actions/delete-older-caches
+        with:
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
       # The shards of a Ginkgo run restore the same cache and save under one key, so
       # only the first saves. Its cache holds no test build of the other shards: it
       # holds most of the packages they import.
       - name: Save the Go caches
-        if: >-
-          ${{ success() && github.ref == 'refs/heads/main' && (inputs.warm ||
-          matrix.shard == 1 && !startsWith(steps.cache.outputs.cache-matched-key,
-          'go-warm-')) }}
+        if: *save-test
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |

@@ -43,6 +43,13 @@ on:
         required: false
         type: boolean
         default: false
+      warm:
+        description:
+          Whether this is the warm run of main, the only run that saves the Go cache of
+          a prebuilt binary
+        required: false
+        type: boolean
+        default: false
       runner:
         description: Runner label for the job
         required: false
@@ -202,7 +209,7 @@ jobs:
       # Go refreshes the mtime of an entry it uses, unless that mtime is less than an
       # hour old, so an entry older than an hour before the build did not serve it.
       - name: Trim the Go build cache
-        if: &save inputs.prebuilt && github.ref == 'refs/heads/main'
+        if: &save inputs.prebuilt && inputs.warm && github.ref == 'refs/heads/main'
         env:
           BUILD: ${{ steps.go-key.outputs.build }}
           START: ${{ steps.go-key.outputs.seconds }}

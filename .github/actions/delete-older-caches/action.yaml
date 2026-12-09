@@ -1,0 +1,46 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# A save leaves the older cache of its kind in the store until the prune, and the two
+# copies push the store over its limit, so GitHub evicts the caches used least often.
+name: Delete older caches
+description:
+  Deletes the main caches of the same kind as a key, before a save under that key. The
+  job needs actions write.
+
+inputs:
+  key:
+    description:
+      The key the job saves under. A Go key ends in the hash of its inputs and the ID of
+      the run, and the rest names the kind.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # GitHub evicts older caches too, so one can be gone before its delete.
+    - name: Delete the older caches of the kind
+      shell: bash
+      env:
+        GH_REPO: ${{ github.repository }}
+        GH_TOKEN: ${{ github.token }}
+        KEY: ${{ inputs.key }}
+      run: |
+        suffix='-[0-9a-f]{40,64}-[0-9]+(-[0-9]+)?$'
+        kind=$(sed -E "s/$suffix//" <<< "$KEY")
+        gh cache list --ref refs/heads/main --key "$kind-" --limit 100 \
+          --json id,key |
+          jq -r --arg kind "$kind" --arg suffix "$suffix" \
+            '.[] | select((.key | sub($suffix; "")) == $kind) | .id' |
+          while read -r id; do
+            if ! error=$(gh api -X DELETE "repos/$GH_REPO/actions/caches/$id" 2>&1)
+            then
+              grep -q "HTTP 404" <<< "$error" || { echo "$error"; exit 1; }
+            fi
+          done
