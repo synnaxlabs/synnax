@@ -103,10 +103,12 @@ class Reader:
     def __init__(self, *polls: list[dict[str, Any]]) -> None:
         self.polls = list(polls)
         self.asked: list[list[int]] = []
+        self.ages: list[float] = []
 
-    def __call__(self, numbers: list[int]) -> list[dict[str, Any]]:
+    def __call__(self, numbers: list[int], max_age: float) -> list[dict[str, Any]]:
         self.asked.append(numbers)
-        return self.polls.pop(0)
+        self.ages.append(max_age)
+        return self.polls.pop(0) if self.polls else []
 
 
 def lines(root: Path, name: str) -> list[dict[str, Any]]:
@@ -189,7 +191,7 @@ class TestWatcher:
     ) -> None:
         Fleet("s1", root=tmp_path).add_prs([1])
 
-        def down(_: list[int]) -> list[dict[str, Any]]:
+        def down(_: list[int], __: float) -> list[dict[str, Any]]:
             raise Transient("HTTP 502")
 
         assert Watcher(root=tmp_path, read=down).poll_logged() is False
@@ -205,25 +207,11 @@ class TestWatcher:
             assert Watcher(root=tmp_path, read=reader).poll_logged() is False
             assert reader.asked == []
 
-    def test_run_polls_then_sleeps(self, tmp_path: Path) -> None:
-        Fleet("s1", root=tmp_path).add_prs([10758])
-        waits: list[float] = []
-
-        def sleep(t: float) -> None:
-            waits.append(t)
-            if len(waits) == 2:
-                raise KeyboardInterrupt
-
-        w = Watcher(root=tmp_path, read=Reader([open_pr()], [open_pr()]), sleep=sleep)
-        with pytest.raises(KeyboardInterrupt):
-            w.run(5.0)
-        assert waits == [5.0, 5.0]
-
 
 class TestPlist:
     """Tests for the launchd agent."""
 
-    def test_it_runs_one_poll_every_3_minutes(self, tmp_path: Path) -> None:
+    def test_launchd_keeps_the_supervisor_running(self, tmp_path: Path) -> None:
         text = pr_watch.plist(
             python="/usr/bin/python3",
             script=Path("/repo/scripts/agent/pr_watch.py"),
@@ -235,9 +223,8 @@ class TestPlist:
         assert agent["ProgramArguments"] == [
             "/usr/bin/python3",
             "/repo/scripts/agent/pr_watch.py",
-            "--once",
         ]
-        assert agent["StartInterval"] == 180
+        assert agent["KeepAlive"] is True
         assert agent["EnvironmentVariables"]["SYNNAX_AGENT_CACHE"] == str(tmp_path)
         assert agent["StandardErrorPath"] == str(tmp_path / "watch.log")
 
@@ -250,7 +237,7 @@ class TestPlist:
         monkeypatch.setenv("SYNNAX_AGENT_CACHE", str(tmp_path))
         assert pr_watch.main(["install", "--dry-run"]) == 0
         agent = plistlib.loads(capsys.readouterr().out.encode())
-        assert agent["ProgramArguments"][-1] == "--once"
+        assert agent["ProgramArguments"][-1].endswith("pr_watch.py")
 
     def test_once_polls_one_time(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -271,7 +258,7 @@ class TestPlist:
         monkeypatch.setattr(subprocess, "run", run)
         assert pr_watch.main(["install"]) == 0
         target = tmp_path / "Library" / "LaunchAgents" / "com.synnaxlabs.pr-watch.plist"
-        assert plistlib.loads(target.read_bytes())["StartInterval"] == 180
+        assert plistlib.loads(target.read_bytes())["KeepAlive"] is True
         assert calls[0][:2] == ["launchctl", "bootout"]
         assert calls[1][:2] == ["launchctl", "bootstrap"]
         assert calls[1][-1] == str(target)
@@ -282,5 +269,5 @@ class TestRead:
 
     def test_it_reads_the_shared_cache(self, tmp_path: Path) -> None:
         pr_board.Cache(tmp_path).put(open_pr())
-        [s] = Watcher(root=tmp_path).read([10758])
+        [s] = Watcher(root=tmp_path).read([10758], pr_board.MAX_AGE)
         assert s["number"] == 10758

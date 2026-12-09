@@ -10,10 +10,11 @@
   <array>
     <string>@PYTHON@</string>
     <string>@SCRIPT@</string>
-    <string>--once</string>
   </array>
-  <key>StartInterval</key>
-  <integer>@INTERVAL@</integer>
+  <key>KeepAlive</key>
+  <true />
+  <key>ThrottleInterval</key>
+  <integer>60</integer>
   <key>RunAtLoad</key>
   <true />
   <key>ProcessType</key>
