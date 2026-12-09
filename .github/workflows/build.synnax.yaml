@@ -875,7 +875,8 @@ jobs:
           Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free
 
       # Some Core packages take 2 GB each to compile. Eight at once ran a 16 GB build bot
-      # out of memory.
+      # out of memory. The Windows linker reads every object into memory, and their DWARF
+      # made the Core link page for about 5 minutes. -w drops it from the binary anyway.
       - name: Build Core
         if: inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true'
         working-directory: core
@@ -884,7 +885,7 @@ jobs:
           GO_BUILD_TAGS: ${{ needs.setup.outputs.GO_BUILD_TAGS }}
         run: |
           read -ra tags <<< "$GO_BUILD_TAGS"
-          go build -p 4 "${tags[@]}" \
+          go build -p 4 "${tags[@]}" -gcflags=all=-dwarf=false \
             -ldflags="-w -s \
               -X github.com/synnaxlabs/synnax/pkg/version.version=$VERSION \
               -X github.com/synnaxlabs/synnax/pkg/version.gitCommit=$GITHUB_SHA \
