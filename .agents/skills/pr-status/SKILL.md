@@ -26,18 +26,18 @@ never repeat a status from earlier in the session.
 The session keeps its PRs, agents, and open decisions in a fleet file, outside `/tmp`:
 
 ```bash
-python3 scripts/agent/fleet.py < name > show
+python3 scripts/agent/fleet.py "$FLEET" show
 ```
 
-Pick the name when the session starts its first PR, such as the Linear issue or the
-topic (`sy-5127`, `ci-queue`), and say it in that message, so a resumed session can find
-it. `python3 scripts/agent/fleet.py list` lists every fleet.
+Pick the name (`$FLEET` below) when the session starts its first PR, such as the Linear
+issue or the topic (`sy-5127`, `ci-queue`), and say it in that message, so a resumed
+session can find it. `python3 scripts/agent/fleet.py list` lists every fleet.
 
 The PRs are every PR this session opened, pushed to, or was told to own. Add each one
 when it opens, and each PR number from the arguments:
 
 ```bash
-python3 scripts/agent/fleet.py < name > add-pr < n > ...
+python3 scripts/agent/fleet.py "$FLEET" add-pr "$PR"
 ```
 
 Never fall back to all of the user's open PRs (`--mine`) unless the user asks for them.
@@ -52,7 +52,7 @@ Done when the fleet lists every PR of the session.
 ## Step 2: Read the board
 
 ```bash
-python3 scripts/agent/pr_board.py --fleet markdown < name > --format
+python3 scripts/agent/pr_board.py --fleet "$FLEET" --format markdown
 ```
 
 Add `--max-age 0` right after a push or a queue change, so the cache does not hide it.
@@ -106,11 +106,12 @@ No summary and no next steps.
 
 ## Step 5: Watch the PRs
 
-One launchd watcher polls the PRs of every fleet every 3 minutes and appends each change
-to the fleet's events file. Watch that file with one Monitor running:
+One launchd watcher follows the PRs of every fleet through GitHub events, with a full
+poll every 15 minutes, and appends each change to the fleet's events file. Watch that
+file with one Monitor running:
 
 ```bash
-tail -n 0 -F ~/.cache/synnax-agent/events/ < name > .jsonl
+tail -n 0 -F ~/.cache/synnax-agent/events/"$FLEET".jsonl
 ```
 
 Never write a watcher of your own, and never poll GitHub in a loop. If
@@ -120,7 +121,9 @@ main checkout. Its failed polls go to `~/.cache/synnax-agent/watch.log`.
 
 Each event is one JSON line with `pr`, `type` (`merged`, `closed`, `dequeued`,
 `conflict`, `ci_failed`, `score`, `review`, `threads`, `ready`), `detail`, `ready`, and
-`blockers`. On an event:
+`blockers`. A `watch_mode` line has no `pr`: it says the watcher fell back to a poll
+every 3 minutes, because GitHub refused event subscriptions, or went back to events. On
+an event:
 
 - Act on it if it is your work (a CI failure, a conflict, a new thread, a score below
   5).
@@ -128,14 +131,26 @@ Each event is one JSON line with `pr`, `type` (`merged`, `closed`, `dequeued`,
   for a human review, a PR merged, or a human reviewed.
 - Post nothing for any other event. Never post "No change".
 
+For a one-off wait on a single PR inside the session, such as for its next review or its
+merge, run one `gh event listen` in a Monitor, never a sleep loop, then read the PR with
+Step 2 (`--max-age 0`):
+
+```bash
+gh event listen --resource "https://github.com/synnaxlabs/synnax/pull/$PR" \
+  --event com.github.pull_request.review.submitted.v1 --timeout 30m
+```
+
+Events carry no details and are not replayed, so read the PR once the listener says it
+is listening. Exit status 8 means the timeout came first.
+
 ## Step 6: Resume a session
 
 After a restart, an account switch, `/resume`, or a compacted context:
 
 1. Find the fleet: `python3 scripts/agent/fleet.py list`, then
-   `python3 scripts/agent/fleet.py <name> show`.
+   `python3 scripts/agent/fleet.py "$FLEET" show`.
 2. Read the board (Step 2) and the events since the last message:
-   `tail -n 50 ~/.cache/synnax-agent/events/<name>.jsonl`.
+   `tail -n 50 ~/.cache/synnax-agent/events/"$FLEET".jsonl`.
 3. Start the watch again (Step 5).
 4. For each agent in the fleet, check whether it still runs. Restart a stopped agent
    from its task and branch, without force-pushing its branch.
