@@ -4119,8 +4119,8 @@ TEST_F(ForwarderSpoolTest, KeepsTheMarksOfUnconfirmedReplayedFrames) {
     Forwarder forwarder(
         core,
         {.channels = {1}},
-        {.breaker = {.base_interval = x::telem::HOUR},
-         .commit_interval = x::telem::HOUR,
+        {.commit_interval = x::telem::HOUR,
+         .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1})}
     );
