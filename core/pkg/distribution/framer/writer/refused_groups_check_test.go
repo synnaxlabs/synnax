@@ -374,19 +374,23 @@ var _ = Describe("Refused writes across index groups", func() {
 			Expect(stored(ctx, data1)).To(BeEquivalentTo(3))
 		})
 
-		// The end of the domain drops the held sample, as in v0.62.0.
-		It("Should keep a writer usable after another holder ends the domain that "+
-			"holds its held data, with no data of its own", func(ctx SpecContext) {
-			a, b := hold(ctx, group1, group1)
-			Expect(b.EndDomain(channel.Keys{idx1})).To(BeTrue())
-			regain(a)
-			Expect(stored(ctx, data1)).To(BeZero())
-			Expect(a.Write(write(13, group1))).To(BeTrue())
-			end, authorized := commit(a)
-			Expect(end).To(Equal(at(13) + 1))
-			Expect(authorized).To(BeTrue())
-			Expect(stored(ctx, idx1)).To(BeEquivalentTo(1))
-			Expect(stored(ctx, data1)).To(BeEquivalentTo(1))
-		})
+		// The end of the domain commits the held sample, which the writer's own index
+		// write stamps, before it ends the domain.
+		It("Should keep the held data that its index stamps, and the writer usable, "+
+			"after another holder with no data of its own ends the domain",
+			func(ctx SpecContext) {
+				a, b := hold(ctx, group1, group1)
+				Expect(b.EndDomain(channel.Keys{idx1})).To(BeTrue())
+				Expect(stored(ctx, idx1)).To(BeEquivalentTo(1))
+				Expect(stored(ctx, data1)).To(BeEquivalentTo(1))
+				regain(a)
+				Expect(stored(ctx, data1)).To(BeEquivalentTo(1))
+				Expect(a.Write(write(13, group1))).To(BeTrue())
+				end, authorized := commit(a)
+				Expect(end).To(Equal(at(13) + 1))
+				Expect(authorized).To(BeTrue())
+				Expect(stored(ctx, idx1)).To(BeEquivalentTo(2))
+				Expect(stored(ctx, data1)).To(BeEquivalentTo(2))
+			})
 	})
 })
