@@ -644,9 +644,18 @@ x::errors::Error Writer::end_segment() {
     // after it fails, and then readers keep the crash rules.
     auto err = this->file->sync();
     if (err) {
-        this->spool.refused_count += this->unflushed;
-        this->lost_frames += this->unflushed;
-        this->unflushed = 0;
+        // Only a failed write of the buffer loses frames. After a failed disk sync,
+        // the frames are in the file, and readers keep the crash rules.
+        this->drop_unflushed();
+        if (this->size == 0) {
+            this->file.reset();
+            if (const auto rm_err = x::fs::remove(this->spool.segment_path(this->key)))
+                err = x::errors::Error(
+                    err,
+                    err.data() + ", then failed to remove the segment: " + rm_err.data()
+                );
+            return err;
+        }
     }
     if (!err) err = this->file->write(close_record(this->file->pos()));
     if (const auto c_err = this->file->close(); !err) err = c_err;

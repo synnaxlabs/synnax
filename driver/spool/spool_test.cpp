@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <initializer_list>
 #include <iterator>
 #include <limits>
 #include <memory>
@@ -1132,9 +1133,9 @@ TEST_F(SpoolTest, SyncsSegmentsAtOpen) {
     EXPECT_EQ(spool->segments().size(), 2);
 }
 
-/// @brief it should count the frames of a buffered segment as lost when the sync at
-/// its close fails.
-TEST_F(SpoolTest, LosesTheBufferedFramesOfAFailedClose) {
+/// @brief it should keep the frames of a held segment when only the disk sync at its
+/// close fails, as they are in the file.
+TEST_F(SpoolTest, KeepsTheFramesOfAFailedCloseSync) {
     const auto spool = ASSERT_NIL_P(
         Spool::open(
             Config{
@@ -1146,14 +1147,38 @@ TEST_F(SpoolTest, LosesTheBufferedFramesOfAFailedClose) {
         )
     );
     const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true, true));
-    const x::telem::Frame frame{1, x::telem::Series(1.5f)};
-    ASSERT_NIL(writer->write(frame));
-    ASSERT_NIL(writer->write(frame));
-    ASSERT_EQ(writer->lost(), 0);
+    ASSERT_NIL(writer->write(frame_of(1)));
+    ASSERT_NIL(writer->write(frame_of(2)));
     ASSERT_OCCURRED_AS(writer->close(), x::errors::Error("test.disk", ""));
+    EXPECT_EQ(writer->lost(), 0);
+    EXPECT_EQ(spool->refused(), 0);
+    ASSERT_EQ(writer->segments(), std::vector<std::uint64_t>{0});
+    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+    EXPECT_EQ(value_of(ASSERT_NIL_P(reader->read()).value()), 1);
+    EXPECT_EQ(value_of(ASSERT_NIL_P(reader->read()).value()), 2);
+}
+
+#ifndef _WIN32
+/// @brief it should count the buffered frames of a held segment as lost, and remove
+/// the segment, when the write of the buffer at its close fails.
+TEST_F(SpoolTest, LosesTheBufferedFramesOfAFailedClose) {
+    const auto spool = this->open_spool();
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true, true));
+    ASSERT_NIL(writer->write(frame_of(1)));
+    ASSERT_NIL(writer->write(frame_of(2)));
+    x::errors::Error err;
+    {
+        FileSizeLimit limit(journal::HEADER_SIZE);
+        err = writer->close();
+    }
+    ASSERT_OCCURRED_AS(err, x::fs::FS_ERROR);
     EXPECT_EQ(writer->lost(), 2);
     EXPECT_EQ(spool->refused(), 2);
+    EXPECT_TRUE(writer->segments().empty());
+    EXPECT_TRUE(spool->segments().empty());
+    EXPECT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
 }
+#endif
 
 /// @brief it should not rewrite a closed segment when it opens.
 TEST_F(SpoolTest, KeepsClosedSegmentsAtOpen) {
@@ -1562,11 +1587,20 @@ TEST_F(SpoolTest, FailsOnFrameWithMissingSeries) {
     ASSERT_OCCURRED_AS_P(reader->read(), CORRUPT);
 }
 
+/// @returns a string of the bytes in values.
+std::string bytes_of(const std::initializer_list<int> values) {
+    std::string out;
+    for (const auto v: values)
+        out.push_back(static_cast<char>(v));
+    return out;
+}
+
 /// @brief fields of each wire type that the frame codec does not know: field 9 as a
 /// varint, 10 as 8 fixed bytes, 11 as 4 fixed bytes, and 12 as 2 bytes with a length.
-const std::string UNKNOWN_FIELDS = std::string("\x48\x07", 2) + "\x51" +
-                                   std::string(8, '\x01') + "\x5d" +
-                                   std::string(4, '\x02') + "\x62\x02" + "ab";
+const std::string UNKNOWN_FIELDS = bytes_of({0x48, 0x07, 0x51}) +
+                                   std::string(8, '\x01') + bytes_of({0x5d}) +
+                                   std::string(4, '\x02') + bytes_of({0x62, 0x02}) +
+                                   "ab";
 
 /// @brief returns a frame payload for channel 1 with value, with its channel key
 /// unpacked and with series_extra after the fields of the series.
@@ -1575,8 +1609,7 @@ frame_payload(const float value, const std::string &series_extra = UNKNOWN_FIELD
     pb::Series series;
     series.set_data(std::string(reinterpret_cast<const char *>(&value), sizeof(value)));
     const auto bytes = series.SerializeAsString() + series_extra;
-    return std::string("\x08\x01", 2) + "\x12" + static_cast<char>(bytes.size()) +
-           bytes;
+    return bytes_of({0x08, 0x01, 0x12}) + static_cast<char>(bytes.size()) + bytes;
 }
 
 /// @brief it should read a frame with an unpacked channel key, and skip the fields it
@@ -1589,14 +1622,14 @@ TEST_F(SpoolTest, SkipsFieldsItDoesNotKnow) {
     ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
     const auto frame = ASSERT_NIL_P(reader->read());
     ASSERT_TRUE(frame.has_value());
-    EXPECT_EQ(frame->channels->at(0), 1);
-    EXPECT_EQ(value_of(*frame), 7);
+    EXPECT_EQ(frame.value().channels->at(0), 1);
+    EXPECT_EQ(value_of(frame.value()), 7);
 }
 
 /// @brief it should fail on a frame field with a wire type that it cannot skip.
 TEST_F(SpoolTest, FailsOnFrameFieldOfUnknownWireType) {
     const auto path = this->write_segment();
-    append_record(path, {.type = 2, .payload = frame_payload(7) + "\x4b"});
+    append_record(path, {.type = 2, .payload = frame_payload(7) + bytes_of({0x4b})});
     const auto spool = this->open_spool();
     const auto reader = ASSERT_NIL_P(spool->open_reader(0));
     ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
@@ -1608,7 +1641,7 @@ TEST_F(SpoolTest, FailsOnSeriesWithShortFixedField) {
     const auto path = this->write_segment();
     append_record(
         path,
-        {.type = 2, .payload = frame_payload(7, std::string("\x51\x01\x02", 3))}
+        {.type = 2, .payload = frame_payload(7, bytes_of({0x51, 0x01, 0x02}))}
     );
     const auto spool = this->open_spool();
     const auto reader = ASSERT_NIL_P(spool->open_reader(0));
