@@ -17,14 +17,14 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	"github.com/synnaxlabs/x/errors"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Key", func() {
 	DescribeTable("Should parse a quoted key",
 		func(name, raw, expected string) {
-			k, ok, err := idempotency.Key(freighter.Params{name: raw})
-			Expect(err).ToNot(HaveOccurred())
+			k, ok := MustSucceed2(idempotency.Key(freighter.Params{name: raw}))
 			Expect(ok).To(BeTrue())
 			Expect(k).To(Equal(expected))
 		},
@@ -51,8 +51,7 @@ var _ = Describe("Key", func() {
 	)
 
 	It("Should report no key when params carry none", func() {
-		k, ok, err := idempotency.Key(freighter.Params{})
-		Expect(err).ToNot(HaveOccurred())
+		k, ok := MustSucceed2(idempotency.Key(freighter.Params{}))
 		Expect(ok).To(BeFalse())
 		Expect(k).To(BeEmpty())
 		Expect(idempotency.Has(freighter.Params{})).To(BeFalse())
