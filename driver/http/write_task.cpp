@@ -66,7 +66,7 @@ WriteTaskConfig::parse(const synnax::task::Task &task) {
     static_cast<::synnax::http::WriteConfig &>(
         cfg
     ) = ::synnax::http::WriteConfig::parse(parser);
-    if (cfg.device.empty()) parser.field_err("device", "this field is required");
+    if (!cfg.device) parser.field_err("device", "this field is required");
     for (const auto &ep: cfg.endpoints)
         validate_request(ep, parser);
     if (std::ranges::all_of(cfg.endpoints, &::synnax::http::WriteEndpoint::disabled))
@@ -159,7 +159,7 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
             queue.clear();
         }
     }
-    if (sent) this->set_state(frame);
+    if (sent) this->set_state();
     if (first_error_type.empty() && temporary)
         first_error_type = errors::TEMPORARY_ERROR.type();
 
@@ -176,7 +176,8 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
 std::pair<common::ConfigureResult, x::errors::Error> configure_write(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task,
-    const std::shared_ptr<Processor> &processor
+    const std::shared_ptr<Processor> &processor,
+    const secret::Reader &reader
 ) {
     auto [cfg, parse_err] = WriteTaskConfig::parse(task);
     if (parse_err) return {common::ConfigureResult{}, parse_err};
@@ -185,8 +186,9 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
     if (writers_err) return {common::ConfigureResult{}, writers_err};
 
     auto [conn, conn_err] = device::retrieve_connection(
-        ctx->client->devices,
-        cfg.device
+        *ctx->client,
+        reader,
+        cfg.device.value()
     );
     if (conn_err) return {common::ConfigureResult{}, conn_err};
 

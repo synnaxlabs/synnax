@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, TimeSpan } from "@synnaxlabs/x";
+import { TimeSpan, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -36,10 +36,21 @@ const retrieveScanTask = async () => {
 describe("kafka scan task", () => {
   it("should answer a failed connection test with an error", async () => {
     const scanTask = await retrieveScanTask();
+    const [rack] = await client.racks.retrieve({
+      embedded: true,
+      integrations: "kafka",
+    });
     const state = await scanTask.executeCommandSync({
       type: "test_connection",
       timeout: TIMEOUT,
-      args: { connection: { brokers: ["127.0.0.1:1"] } },
+      args: {
+        cluster: {
+          key: uuid.create(),
+          name: "Unreachable",
+          rack: rack.key,
+          brokers: [{ host: "127.0.0.1", port: 1 }],
+        },
+      },
     });
     expect(state.variant).toBe("error");
     expect(state.message).toBe("Failed to reach broker");
@@ -47,17 +58,17 @@ describe("kafka scan task", () => {
   });
 
   it.each(["browse", "sample"])(
-    "should answer a %s of a device that does not exist with an error",
+    "should answer a %s of a cluster that does not exist with an error",
     async (type) => {
       const scanTask = await retrieveScanTask();
       const state = await scanTask.executeCommandSync({
         type,
         timeout: TIMEOUT,
-        args: { device: id.create(), topics: ["plant/a"] },
+        args: { cluster: uuid.create(), topics: ["plant/a"] },
       });
       expect(state.variant).toBe("error");
       expect(state.message).toBe("Failed to execute command");
-      expect(state.description).toMatch(/^retrieving device .*not found/);
+      expect(state.description).toMatch(/not found/);
     },
   );
 });

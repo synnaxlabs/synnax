@@ -247,13 +247,11 @@ var _ = Describe("Service", func() {
 		It("Should store a read topic and record with their schema defaults", func(
 			ctx SpecContext,
 		) {
-			Expect(tasks.CreateDevice(ctx, "dev-1")).To(Succeed())
 			ic := icd.ICD{Name: "Plant"}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return icds.NewWriter(tx).Create(ctx, &ic)
 			})).To(Succeed())
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
-				"device": "dev-1",
 				"topics": []any{map[string]any{
 					"key":     "t-1",
 					"name":    "telemetry",
@@ -262,7 +260,7 @@ var _ = Describe("Service", func() {
 			}))
 			data := MustSucceed(svc.Read.Read(ctx, db, key))
 			Expect(data["key"]).To(Equal(key.String()))
-			Expect(data["device"]).To(Equal("dev-1"))
+			Expect(data).ToNot(HaveKey("device"))
 			Expect(data["start_offset"]).To(Equal("latest"))
 			Expect(data).ToNot(HaveKey("inline"))
 			Expect(data["topics"]).To(HaveExactElements(SatisfyAll(

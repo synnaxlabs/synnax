@@ -25,8 +25,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
+	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -83,7 +83,7 @@ func valueBinding(m icd.Message, i int, v map[string]any) map[string]any {
 	return map[string]any{"type": "value", "field": fieldKey(m, i), "value": v}
 }
 
-func writeConfig(dev device.Device, targets ...map[string]any) msgpack.EncodedJSON {
+func writeConfig(dev mqttbroker.Broker, targets ...map[string]any) msgpack.EncodedJSON {
 	return msgpack.EncodedJSON{"device": dev.Key, "targets": lo.ToAnySlice(targets)}
 }
 
@@ -91,7 +91,7 @@ var _ = Describe("Write task", func() {
 	var (
 		broker  *testBroker
 		rackKey rack.Key
-		dev     device.Device
+		dev     mqttbroker.Broker
 		factory driver.Factory
 	)
 
@@ -99,7 +99,7 @@ var _ = Describe("Write task", func() {
 		broker = startBroker(0)
 		broker.collect("#")
 		rackKey = createRack(ctx)
-		dev = createBrokerDevice(ctx, rackKey, broker.port, nil)
+		dev = createBroker(ctx, rackKey, broker.port)
 		factory = newFactory(64)
 	})
 
@@ -523,6 +523,23 @@ var _ = Describe("Write task", func() {
 	})
 
 	Describe("Errors while running", func() {
+		It("Should connect again at the reconnect interval of the factory",
+			func(ctx SpecContext) {
+				ch := createVirtual(ctx, telem.Float64T)
+				field := jsonField("v", "/v", icd.FloatJSONField{})
+				target := fieldTarget(ctx, "plant/reconnect", ch, field)
+				start(ctx, writeConfig(dev, target))
+				Eventually(broker.clientCount).Should(Equal(1))
+				// Each attempt waits twice as long as the one before it. The attempts
+				// of the test interval come 0.2, 0.6, and 1.4 s after the drop. With
+				// the default of 1 s, only one attempt comes in the first 2 s.
+				broker.refusing.Store(true)
+				broker.dropClients()
+				Eventually(broker.refused.Load, 2*time.Second).
+					Should(BeNumerically(">=", 3))
+			},
+		)
+
 		It("Should warn with a count of the commands it drops and keep running",
 			func(ctx SpecContext) {
 				factory = newShortHoldFactory()
@@ -682,6 +699,8 @@ var _ = Describe("Write task", func() {
 			command(ctx, ch, telem.NewSeriesV(1.0), func(g Gomega) {
 				g.Expect(stall.stalled.Load()).To(BeTrue())
 			})
+			// The broker refuses the reconnect, so the warning holds until the check.
+			broker.refusing.Store(true)
 			broker.dropClients()
 			Eventually(func(g Gomega) {
 				stat := taskStatus(ctx, t)
@@ -689,6 +708,7 @@ var _ = Describe("Write task", func() {
 				g.Expect(stat.Description).To(ContainSubstring("not connected"))
 				g.Expect(stat.Details.Running).To(BeTrue())
 			}, 3*time.Second).Should(Succeed())
+			broker.refusing.Store(false)
 			stall.release()
 			Eventually(
 				func() status.Variant { return taskStatus(ctx, t).Variant },
