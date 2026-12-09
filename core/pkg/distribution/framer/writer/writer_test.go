@@ -1148,6 +1148,28 @@ var _ = Describe("Writer", func() {
 				},
 			)
 			It(
+				"Should sync the auto commits of the last holder of a clock at its "+
+					"close, after a handoff that moved the writer in place",
+				func(ctx SpecContext) {
+					tsFS := xfs.NewMem()
+					openNode(ctx, true, alamos.Instrumentation{}, tsFS)
+					holder := openLazy(ctx, "holder", 100)
+					write(holder, 10, 11, 12, 13)
+					taker := open(ctx, "taker", 200)
+					write(taker, 14)
+					Expect(stored(ctx, tsFS)).To(
+						Equal([]int64{0, 0}),
+						"the holder committed and did not sync",
+					)
+					Expect(holder.Close()).To(Succeed())
+					Expect(stored(ctx, tsFS)).To(
+						Equal([]int64{4, 4}),
+						"the close of the last holder syncs its commits",
+					)
+					Expect(taker.Close()).To(Succeed())
+				},
+			)
+			It(
 				"Should make the samples of the last holder of a clock durable at its "+
 					"own sync, before the next holder syncs",
 				func(ctx SpecContext) {
@@ -1360,10 +1382,11 @@ var _ = Describe("Writer", func() {
 					Expect(fr.Get(data.Key()).Len()).To(Equal(int64(len(want))))
 				},
 			)
-			It(
+			DescribeTable(
 				"Should take back the samples of both holders of a clock when the "+
-					"first sync after a handoff fails, and report their range",
-				func(ctx SpecContext) {
+					"first sync after a handoff fails, report their range, and report "+
+					"their loss to the last holder",
+				func(ctx SpecContext, lazy bool) {
 					tsFS := WrapFaultyFS(xfs.NewMem())
 					openNode(ctx, true, alamos.Instrumentation{}, tsFS)
 					var (
@@ -1377,7 +1400,11 @@ var _ = Describe("Writer", func() {
 							changes = append(changes, c)
 						},
 					))
-					holder := open(ctx, "holder", 100)
+					openHolder := open
+					if lazy {
+						openHolder = openLazy
+					}
+					holder := openHolder(ctx, "holder", 100)
 					write(holder, 10, 11, 12, 13)
 					taker := open(ctx, "taker", 200)
 					write(taker, 14)
@@ -1407,7 +1434,16 @@ var _ = Describe("Writer", func() {
 						framer.HistoryChange{Key: data.Key(), TimeRange: tr},
 					))
 					Expect(taker.Close()).To(MatchError(ErrFault))
-					Expect(holder.Close()).To(Succeed())
+					lost := SatisfyAll(
+						MatchError(ErrFault),
+						MatchError(
+							ContainSubstring("failed to make the samples of clock"),
+						),
+					)
+					if lazy {
+						Expect(holder.Commit()).Error().To(lost)
+					}
+					Expect(holder.Close()).To(lost)
 					iter := MustSucceed(host.Framer.OpenIterator(ctx, iterator.Config{
 						Keys:   keys,
 						Bounds: telem.TimeRangeMax,
@@ -1415,6 +1451,8 @@ var _ = Describe("Writer", func() {
 					Expect(iter.SeekFirst()).To(BeFalse())
 					Expect(iter.Close()).To(Succeed())
 				},
+				Entry("at its close", false),
+				Entry("at its next commit, before its next sync", true),
 			)
 			DescribeTable(
 				"Should refuse the end of domain of a session that does not control "+

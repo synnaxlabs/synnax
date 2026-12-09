@@ -34,24 +34,26 @@ var _ = Describe("Where", Ordered, func() {
 		svc     *server.Service
 	)
 	v = MustSucceed(vectors.Read[server.Server, server.Where]("http_servers"))
-	aliases := lo.MapEntries(v.Records, func(
-		alias string,
-		d server.Server,
-	) (server.Key, string) {
-		return d.Key, alias
-	})
 
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		env := racktestutil.OpenServices(ctx)
 		whereDB = env.DB
+		secrets := secrettestutil.OpenService(
+			ctx,
+			whereDB,
+			secret.ServiceConfig{EncryptionKey: secretsKey},
+		)
 		svc = MustOpen(server.OpenService(ctx, server.ServiceConfig{
 			DB:     whereDB,
 			Status: env.Status,
-			Secret: secrettestutil.OpenService(
+			Secret: secrets,
+			Certificate: openCertificates(
 				ctx,
 				whereDB,
-				secret.ServiceConfig{EncryptionKey: secretsKey},
+				secrets,
+				env.Status,
+				env.Rack.EmbeddedKey,
 			),
 		}))
 		env.CreateRacks(ctx, lo.Uniq(lo.MapToSlice(v.Records, func(
@@ -78,13 +80,9 @@ var _ = Describe("Where", Ordered, func() {
 				Where(f).
 				Entries(&res).
 				Exec(ctx, whereDB)).To(Succeed())
-			Expect(lo.Map(res, func(d server.Server, _ int) string {
-				return aliases[d.Key]
-			})).To(ConsistOf(c.Expected))
+			Expect(vectors.Aliases(v, res)).To(ConsistOf(c.Expected))
 		},
-		lo.Map(v.Cases, func(c vectors.Case[server.Where], _ int) TableEntry {
-			return Entry(c.Name, c)
-		}),
+		v.Entries(),
 	)
 
 	It("Should return a path error for an invalid regex", func() {

@@ -13,16 +13,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { TimeSpan } from "@synnaxlabs/x";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { env } from "@/env";
 import { ValidationError } from "@/index";
 
 const ENV = {
-  SYNNAX_HOST: "core.env",
-  SYNNAX_PORT: "9091",
-  SYNNAX_API_KEY: "syk_env",
-  SYNNAX_SECURE: "true",
+  SYNNAX_CLIENT_HOST: "core.env",
+  SYNNAX_CLIENT_PORT: "9091",
+  SYNNAX_CLIENT_API_KEY: "syk_env",
+  SYNNAX_CLIENT_INSECURE: "false",
 };
 
 const CODE = {
@@ -54,45 +54,45 @@ describe("resolveParams", () => {
       "the variables fill every missing field",
       {},
       ENV,
-      { host: "core.env", port: 9091, apiKey: "syk_env", secure: true },
+      { host: "core.env", port: 9091, apiKey: "syk_env", insecure: false },
     ],
     [
       "the params win over the variables",
-      { host: "core.given", port: 80, apiKey: "syk_given", secure: false },
+      { host: "core.given", port: 80, apiKey: "syk_given", insecure: true },
       ENV,
-      { host: "core.given", port: 80, apiKey: "syk_given", secure: false },
+      { host: "core.given", port: 80, apiKey: "syk_given", insecure: true },
     ],
     [
       "a variable fills a field the params leave out",
       { host: "rig", port: 9090 },
       ENV,
-      { host: "rig", port: 9090, apiKey: "syk_env", secure: true },
+      { host: "rig", port: 9090, apiKey: "syk_env", insecure: false },
     ],
     [
       "the defaults fill last",
       {},
-      { SYNNAX_HOST: "core.env" },
-      { host: "core.env", port: 9090, apiKey: undefined, secure: true },
+      { SYNNAX_CLIENT_HOST: "core.env" },
+      { host: "core.env", port: 9090, apiKey: undefined, insecure: false },
     ],
     [
       "an empty host is unset",
       { host: "" },
-      { SYNNAX_HOST: "core.env" },
-      { host: "core.env", port: 9090, apiKey: undefined, secure: true },
+      { SYNNAX_CLIENT_HOST: "core.env" },
+      { host: "core.env", port: 9090, apiKey: undefined, insecure: false },
     ],
     [
       "values are trimmed, and an empty value is unset",
       {},
       {
-        SYNNAX_HOST: " core.env\n",
-        SYNNAX_PORT: "",
-        SYNNAX_API_KEY: "syk_env\n",
-        SYNNAX_SECURE: " ",
+        SYNNAX_CLIENT_HOST: " core.env\n",
+        SYNNAX_CLIENT_PORT: "",
+        SYNNAX_CLIENT_API_KEY: "syk_env\n",
+        SYNNAX_CLIENT_INSECURE: " ",
       },
-      { host: "core.env", port: 9090, apiKey: "syk_env", secure: true },
+      { host: "core.env", port: 9090, apiKey: "syk_env", insecure: false },
     ],
     [
-      "credentials in the params keep SYNNAX_API_KEY out",
+      "credentials in the params keep SYNNAX_CLIENT_API_KEY out",
       { username: "u", password: "p" },
       ENV,
       {
@@ -101,26 +101,26 @@ describe("resolveParams", () => {
         username: "u",
         password: "p",
         apiKey: undefined,
-        secure: true,
+        insecure: false,
       },
     ],
     [
-      "a token in the params keeps SYNNAX_API_KEY out",
+      "a token in the params keeps SYNNAX_CLIENT_API_KEY out",
       { host: "rig", token: "t" },
       ENV,
-      { host: "rig", port: 9091, token: "t", apiKey: undefined, secure: true },
+      { host: "rig", port: 9091, token: "t", apiKey: undefined, insecure: false },
     ],
     [
-      "an OpenID Connect code in the params keeps SYNNAX_API_KEY out",
+      "an OpenID Connect code in the params keeps SYNNAX_CLIENT_API_KEY out",
       { host: "rig", oidc: CODE },
       ENV,
-      { host: "rig", port: 9091, oidc: CODE, apiKey: undefined, secure: true },
+      { host: "rig", port: 9091, oidc: CODE, apiKey: undefined, insecure: false },
     ],
     [
       "a variable that Deno cannot read is unset",
       { host: "rig" },
       throwing(notCapable()),
-      { host: "rig", port: 9090, apiKey: undefined, secure: true },
+      { host: "rig", port: 9090, apiKey: undefined, insecure: false },
     ],
   ])("should resolve when %s", (_, params, vars, expected) => {
     expect(env.resolveParams(params, vars)).toEqual(expected);
@@ -133,33 +133,152 @@ describe("resolveParams", () => {
     ["0", false],
     ["no", false],
     ["false", false],
-  ])("should read SYNNAX_SECURE=%j as %s", (value, secure) => {
-    expect(env.resolveParams({ host: "rig" }, { SYNNAX_SECURE: value }).secure).toEqual(
-      secure,
-    );
+  ])("should read SYNNAX_CLIENT_INSECURE=%j as %s", (value, insecure) => {
+    const vars = { SYNNAX_CLIENT_INSECURE: value };
+    expect(env.resolveParams({ host: "rig" }, vars).insecure).toEqual(insecure);
   });
 
   it.each<[env.Given, env.Env, boolean]>([
-    [{ caCert: "pem" }, {}, true],
-    [{ caCert: "pem" }, { SYNNAX_SECURE: "false" }, true],
-    [{ caCert: "pem", secure: false }, { SYNNAX_SECURE: "true" }, false],
-    [{ secure: false }, { SYNNAX_SECURE: "true" }, false],
-  ])("should take secure and the CA from %j over %j", (params, vars, secure) => {
-    expect(env.resolveParams({ host: "rig", ...params }, vars).secure).toEqual(secure);
+    [{ caCert: "pem" }, {}, false],
+    [{ caCert: "pem" }, { SYNNAX_CLIENT_INSECURE: "true" }, false],
+    [{ caCert: "pem", insecure: true }, { SYNNAX_CLIENT_INSECURE: "false" }, true],
+    [{ insecure: true }, { SYNNAX_CLIENT_INSECURE: "false" }, true],
+  ])("should take insecure and the CA from %j over %j", (params, vars, insecure) => {
+    expect(env.resolveParams({ host: "rig", ...params }, vars).insecure).toEqual(
+      insecure,
+    );
+  });
+
+  it.each<[string, env.Given, env.Env, boolean]>([
+    ["secure false", { secure: false }, {}, true],
+    ["secure true", { secure: true }, {}, false],
+    ["SYNNAX_SECURE false", {}, { SYNNAX_SECURE: "false" }, true],
+    ["SYNNAX_SECURE true", {}, { SYNNAX_SECURE: "true" }, false],
+  ])("should read the deprecated %s with a warning", (_, params, vars, insecure) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const resolved = env.resolveParams({ host: "rig", ...params }, vars);
+    expect(resolved.insecure).toBe(insecure);
+    expect(resolved).not.toHaveProperty("secure");
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn.mock.calls[0][0]).toContain("deprecated and goes in 0.64");
+    warn.mockRestore();
+  });
+
+  describe("deprecated variable names", () => {
+    const resolve = (vars: env.Env) =>
+      env.resolveParams({ username: "u", password: "p" }, vars);
+
+    it.each<[string, env.Env, Partial<ReturnType<typeof resolve>>]>([
+      ["SYNNAX_HOST", { SYNNAX_HOST: "old" }, { host: "old" }],
+      ["SYNNAX_PORT", { SYNNAX_CLIENT_HOST: "h", SYNNAX_PORT: "9092" }, { port: 9092 }],
+    ])("should read %s alone with a warning", (name, vars, expected) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      expect(resolve(vars)).toMatchObject(expected);
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        `${name} is deprecated and goes in 0.64. Use SYNNAX_CLIENT_${name.slice(7)}.`,
+      );
+      warn.mockRestore();
+    });
+
+    it("should read SYNNAX_API_KEY alone with a warning", () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const vars = { SYNNAX_CLIENT_HOST: "h", SYNNAX_API_KEY: "syk_old" };
+      expect(env.resolveParams({}, vars).apiKey).toBe("syk_old");
+      expect(warn).toHaveBeenCalledOnce();
+      warn.mockRestore();
+    });
+
+    it.each<[string, env.Env, Partial<ReturnType<typeof resolve>>]>([
+      [
+        "SYNNAX_HOST",
+        { SYNNAX_CLIENT_HOST: "new", SYNNAX_HOST: "old" },
+        { host: "new" },
+      ],
+      [
+        "SYNNAX_PORT",
+        { SYNNAX_CLIENT_HOST: "h", SYNNAX_CLIENT_PORT: "9093", SYNNAX_PORT: "9092" },
+        { port: 9093 },
+      ],
+      [
+        "SYNNAX_PORT that is not valid",
+        { SYNNAX_CLIENT_HOST: "h", SYNNAX_CLIENT_PORT: "9093", SYNNAX_PORT: "abc" },
+        { port: 9093 },
+      ],
+    ])("should ignore %s when its new name is set", (_, vars, expected) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      expect(resolve(vars)).toMatchObject(expected);
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+  });
+
+  it.each<[string, env.Given, env.Env, boolean]>([
+    [
+      "secure next to an agreeing insecure",
+      { insecure: true, secure: false },
+      {},
+      true,
+    ],
+    [
+      "SYNNAX_CLIENT_INSECURE next to an agreeing SYNNAX_SECURE",
+      {},
+      { SYNNAX_CLIENT_INSECURE: "false", SYNNAX_SECURE: "true" },
+      false,
+    ],
+    [
+      "SYNNAX_CLIENT_INSECURE over a disagreeing SYNNAX_SECURE",
+      {},
+      { SYNNAX_CLIENT_INSECURE: "true", SYNNAX_SECURE: "true" },
+      true,
+    ],
+    [
+      "SYNNAX_CLIENT_INSECURE over a SYNNAX_SECURE that is not valid",
+      {},
+      { SYNNAX_CLIENT_INSECURE: "false", SYNNAX_SECURE: "maybe" },
+      false,
+    ],
+  ])("should read %s with no warning", (_, params, vars, insecure) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const resolved = env.resolveParams({ host: "rig", ...params }, vars);
+    expect(resolved.insecure).toBe(insecure);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("should reject insecure and secure options that disagree", () => {
+    const params = { host: "rig", insecure: true, secure: true };
+    expect(() => env.resolveParams(params)).toThrow(ValidationError);
+    expect(() => env.resolveParams(params)).toThrow("insecure and secure disagree");
   });
 
   it("should read no variable for a field the params give", () => {
-    const params = { host: "rig", port: 80, apiKey: "k", secure: false };
+    const params = { host: "rig", port: 80, apiKey: "k", insecure: true };
     expect(env.resolveParams(params, throwing(new Error("read")))).toEqual(params);
   });
 
   it.each<[env.Given, env.Env, string]>([
-    [{}, {}, "give a host, or set SYNNAX_HOST"],
-    [{ apiKey: "k" }, { SYNNAX_HOST: " " }, "give a host, or set SYNNAX_HOST"],
-    [{ host: "rig" }, { SYNNAX_PORT: "abc" }, "SYNNAX_PORT must be a port"],
-    [{ host: "rig" }, { SYNNAX_PORT: "0" }, "SYNNAX_PORT must be a port"],
-    [{ host: "rig" }, { SYNNAX_PORT: "65536" }, "SYNNAX_PORT must be a port"],
-    [{ host: "rig" }, { SYNNAX_SECURE: "maybe" }, "SYNNAX_SECURE must be true or"],
+    [{}, {}, "give a host, or set SYNNAX_CLIENT_HOST"],
+    [
+      { apiKey: "k" },
+      { SYNNAX_CLIENT_HOST: " " },
+      "give a host, or set SYNNAX_CLIENT_HOST",
+    ],
+    [
+      { host: "rig" },
+      { SYNNAX_CLIENT_PORT: "abc" },
+      "SYNNAX_CLIENT_PORT must be a port",
+    ],
+    [{ host: "rig" }, { SYNNAX_CLIENT_PORT: "0" }, "SYNNAX_CLIENT_PORT must be a port"],
+    [
+      { host: "rig" },
+      { SYNNAX_CLIENT_PORT: "65536" },
+      "SYNNAX_CLIENT_PORT must be a port",
+    ],
+    [
+      { host: "rig" },
+      { SYNNAX_CLIENT_INSECURE: "maybe" },
+      "SYNNAX_CLIENT_INSECURE must be true or",
+    ],
   ])("should reject %j with %j", (params, vars, message) => {
     expect(() => env.resolveParams(params, vars)).toThrow(ValidationError);
     expect(() => env.resolveParams(params, vars)).toThrow(message);
@@ -177,7 +296,7 @@ describe("resolveParams", () => {
 const DESKTOP_FILE = {
   host: "localhost",
   port: 9095,
-  secure: true,
+  insecure: false,
   api_key_helper: "/app/synnax-desktop-key",
 };
 
@@ -191,6 +310,31 @@ const desktop = (
   run: vi.fn(async () => run),
 });
 
+describe("resolveInsecure", () => {
+  it.each([
+    [{ secure: false }, true],
+    [{ secure: true }, false],
+  ])("should give the inverse of %j with no warning when warn is false", (p, want) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(env.resolveInsecure(p, { warn: false })).toBe(want);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("should warn for the deprecated secure by default", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(env.resolveInsecure({ secure: false })).toBe(true);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
+  it("should reject values that disagree when warn is false", () => {
+    expect(() =>
+      env.resolveInsecure({ insecure: true, secure: true }, { warn: false }),
+    ).toThrow("insecure and secure disagree");
+  });
+});
+
 describe("resolveParams with Synnax Desktop", () => {
   it("should fill every missing field from Synnax Desktop", async () => {
     const system = desktop();
@@ -199,10 +343,26 @@ describe("resolveParams with Synnax Desktop", () => {
       host: "localhost",
       port: 9095,
       loadAPIKey: expect.any(Function),
-      secure: true,
+      insecure: false,
     });
     expect(await resolved.loadAPIKey?.()).toEqual("syk_desktop");
     expect(system.run).toHaveBeenCalledWith("/app/synnax-desktop-key", undefined);
+  });
+
+  it.each([
+    [false, true],
+    [true, false],
+  ])("should read secure %s from an older Synnax Desktop file", (secure, insecure) => {
+    const { insecure: _, ...file } = DESKTOP_FILE;
+    const system = desktop({ ...file, secure });
+    expect(env.resolveParams({}, {}, system).insecure).toBe(insecure);
+  });
+
+  it("should reject a Synnax Desktop file with neither insecure nor secure", () => {
+    const { insecure: _, ...file } = DESKTOP_FILE;
+    expect(() => env.resolveParams({}, {}, desktop(file))).toThrow(
+      "Cannot read ~/.config/synnax/desktop.json",
+    );
   });
 
   it("should not run the key helper until the key is loaded", () => {
@@ -213,23 +373,23 @@ describe("resolveParams with Synnax Desktop", () => {
 
   it("should let the params and variables win over Synnax Desktop", () => {
     const system = desktop();
-    const vars = { SYNNAX_SECURE: "false", SYNNAX_API_KEY: "syk_env" };
+    const vars = { SYNNAX_CLIENT_INSECURE: "true", SYNNAX_CLIENT_API_KEY: "syk_env" };
     expect(env.resolveParams({ port: 80 }, vars, system)).toEqual({
       host: "localhost",
       port: 80,
       apiKey: "syk_env",
-      secure: false,
+      insecure: true,
     });
     expect(system.run).not.toHaveBeenCalled();
   });
 
-  it("should take secure from caCert over Synnax Desktop", () => {
-    const system = desktop({ ...DESKTOP_FILE, secure: false });
+  it("should take insecure from caCert over Synnax Desktop", () => {
+    const system = desktop({ ...DESKTOP_FILE, insecure: true });
     expect(env.resolveParams({ caCert: "pem" }, {}, system)).toMatchObject({
       host: "localhost",
       port: 9095,
       caCert: "pem",
-      secure: true,
+      insecure: false,
     });
   });
 
@@ -285,14 +445,14 @@ describe("resolveParams with Synnax Desktop", () => {
   it("should not name Synnax Desktop when there is no file", () => {
     const error = thrown(desktop(null));
     expect(error).toBeInstanceOf(ValidationError);
-    expect(error).toHaveProperty("message", "give a host, or set SYNNAX_HOST");
+    expect(error).toHaveProperty("message", "give a host, or set SYNNAX_CLIENT_HOST");
   });
 
   it("should not name Synnax Desktop when Deno cannot read the file", () => {
     const cause = notCapable();
     const error = thrown(reading(cause));
     expect(error).toBeInstanceOf(ValidationError);
-    expect(error).toHaveProperty("message", "give a host, or set SYNNAX_HOST");
+    expect(error).toHaveProperty("message", "give a host, or set SYNNAX_CLIENT_HOST");
     expect(error).toHaveProperty("cause", cause);
   });
 
@@ -345,7 +505,7 @@ describe("resolveParams with Synnax Desktop", () => {
     ],
     [
       "the file has no key helper",
-      desktop({ host: "localhost", port: 9095, secure: false }),
+      desktop({ host: "localhost", port: 9095, insecure: true }),
       "Cannot read ~/.config/synnax/desktop.json. Update Synnax Desktop and open it.",
     ],
     [
@@ -621,7 +781,7 @@ const files = (map: Record<string, string>): env.System => ({
   run: async () => null,
 });
 
-describe("resolveParams with SYNNAX_CA_CERT", () => {
+describe("resolveParams with SYNNAX_CLIENT_CA_CERT", () => {
   const system = files({
     "~/ca.pem": PEM,
     "/empty.pem": " \n",
@@ -629,35 +789,63 @@ describe("resolveParams with SYNNAX_CA_CERT", () => {
   });
 
   it("should turn on TLS with the PEM text of the file", () => {
-    const vars = { SYNNAX_CA_CERT: " ~/ca.pem\n" };
+    const vars = { SYNNAX_CLIENT_CA_CERT: " ~/ca.pem\n" };
     expect(env.resolveParams({ host: "rig" }, vars, system)).toMatchObject({
-      secure: true,
+      insecure: false,
       caCert: PEM,
     });
   });
 
-  it("should take SYNNAX_SECURE=true with the file", () => {
-    const vars = { SYNNAX_SECURE: "true", SYNNAX_CA_CERT: "~/ca.pem" };
+  it("should take SYNNAX_CLIENT_INSECURE=false with the file", () => {
+    const vars = { SYNNAX_CLIENT_INSECURE: "false", SYNNAX_CLIENT_CA_CERT: "~/ca.pem" };
     expect(env.resolveParams({ host: "rig" }, vars, system)).toMatchObject({
-      secure: true,
+      insecure: false,
       caCert: PEM,
     });
+  });
+
+  it("should read SYNNAX_CA_CERT alone with a warning", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const vars = { SYNNAX_CA_CERT: "~/ca.pem" };
+    expect(env.resolveParams({ host: "rig" }, vars, system).caCert).toBe(PEM);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      "SYNNAX_CA_CERT is deprecated and goes in 0.64. Use SYNNAX_CLIENT_CA_CERT.",
+    );
+    warn.mockRestore();
+  });
+
+  it("should ignore SYNNAX_CA_CERT when SYNNAX_CLIENT_CA_CERT is set", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // The Core reads SYNNAX_CA_CERT as its own --ca-cert, relative to its certs folder.
+    const vars = { SYNNAX_CLIENT_CA_CERT: "~/ca.pem", SYNNAX_CA_CERT: "ca.crt" };
+    expect(env.resolveParams({ host: "rig" }, vars, system).caCert).toBe(PEM);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("should name SYNNAX_CA_CERT in the error for its file", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const vars = { SYNNAX_CA_CERT: "/empty.pem" };
+    expect(() => env.resolveParams({ host: "rig" }, vars, system)).toThrow(
+      'SYNNAX_CA_CERT names "/empty.pem", which is empty',
+    );
+    vi.restoreAllMocks();
   });
 
   it("should take caCert in the params over the variable", () => {
-    const vars = { SYNNAX_CA_CERT: "/missing.pem" };
+    const vars = { SYNNAX_CLIENT_CA_CERT: "/missing.pem" };
     expect(
       env.resolveParams({ host: "rig", caCert: "pem" }, vars, system),
     ).toMatchObject({
-      secure: true,
+      insecure: false,
       caCert: "pem",
     });
   });
 
-  it("should ignore the variable when the params give secure false", () => {
-    const vars = { SYNNAX_CA_CERT: "/missing.pem" };
-    const resolved = env.resolveParams({ host: "rig", secure: false }, vars, system);
-    expect(resolved.secure).toBe(false);
+  it("should ignore the variable when the params give insecure true", () => {
+    const vars = { SYNNAX_CLIENT_CA_CERT: "/missing.pem" };
+    const resolved = env.resolveParams({ host: "rig", insecure: true }, vars, system);
+    expect(resolved.insecure).toBe(true);
     expect(resolved.caCert).toBeUndefined();
   });
 
@@ -666,48 +854,118 @@ describe("resolveParams with SYNNAX_CA_CERT", () => {
       platform: "linux",
       modified: () => 0,
       readFile: (path) =>
-        path === "~/ca.pem" ? PEM : JSON.stringify({ ...DESKTOP_FILE, secure: false }),
+        path === "~/ca.pem" ? PEM : JSON.stringify({ ...DESKTOP_FILE, insecure: true }),
       run: async () => ({ status: 0, stdout: "syk_desktop\n", stderr: "" }),
     };
-    expect(env.resolveParams({}, { SYNNAX_CA_CERT: "~/ca.pem" }, system)).toEqual({
+    expect(
+      env.resolveParams({}, { SYNNAX_CLIENT_CA_CERT: "~/ca.pem" }, system),
+    ).toEqual({
       host: "localhost",
       port: 9095,
       loadAPIKey: expect.any(Function),
-      secure: true,
+      insecure: false,
       caCert: PEM,
     });
   });
 
-  it.each<[string, env.Env, env.System | undefined, string]>([
-    [
-      "SYNNAX_SECURE is false",
-      { SYNNAX_SECURE: "false", SYNNAX_CA_CERT: "~/ca.pem" },
+  it.each<[string, string, env.Env]>([
+    ["SYNNAX_CLIENT_INSECURE", "~/ca.pem", { SYNNAX_CLIENT_INSECURE: "true" }],
+    ["SYNNAX_SECURE", "~/ca.pem", { SYNNAX_SECURE: "false" }],
+    ["SYNNAX_CLIENT_INSECURE", "/missing.pem", { SYNNAX_CLIENT_INSECURE: "true" }],
+  ])("should ignore SYNNAX_CA_CERT when %s is insecure, for %s", (_, path, vars) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => {
+      warn.mockRestore();
+    });
+    const resolved = env.resolveParams(
+      { host: "rig" },
+      { ...vars, SYNNAX_CA_CERT: path },
       system,
-      "SYNNAX_CA_CERT requires SYNNAX_SECURE; leave SYNNAX_SECURE out",
+    );
+    expect(resolved.insecure).toBe(true);
+    expect(resolved.caCert).toBeUndefined();
+    expect(warn).not.toHaveBeenCalledWith(
+      expect.stringContaining("SYNNAX_CA_CERT is deprecated"),
+    );
+  });
+
+  it("should ignore SYNNAX_CA_CERT when Synnax Desktop is insecure", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => {
+      warn.mockRestore();
+    });
+    const desktop: env.System = {
+      platform: "linux",
+      modified: () => 0,
+      readFile: () => JSON.stringify({ ...DESKTOP_FILE, insecure: true }),
+      run: async () => ({ status: 0, stdout: "syk_desktop\n", stderr: "" }),
+    };
+    const resolved = env.resolveParams({}, { SYNNAX_CA_CERT: "ca.crt" }, desktop);
+    expect(resolved.insecure).toBe(true);
+    expect(resolved.caCert).toBeUndefined();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("should keep caCert in the params with insecure true", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    const vars = { SYNNAX_CA_CERT: "~/ca.pem" };
+    const params = { host: "rig", insecure: true, caCert: "pem" };
+    expect(env.resolveParams(params, vars, system)).toMatchObject({
+      insecure: true,
+      caCert: "pem",
+    });
+  });
+
+  it.each<[string, env.Env, string]>([
+    [
+      "the new names",
+      { SYNNAX_CLIENT_INSECURE: "true", SYNNAX_CLIENT_CA_CERT: "~/ca.pem" },
+      "SYNNAX_CLIENT_CA_CERT requires TLS; leave SYNNAX_CLIENT_INSECURE out or set it " +
+        "to false",
     ],
     [
+      "an old insecure name and a new CA name",
+      { SYNNAX_SECURE: "false", SYNNAX_CLIENT_CA_CERT: "~/ca.pem" },
+      "SYNNAX_CLIENT_CA_CERT requires TLS; leave SYNNAX_SECURE out or set it to true",
+    ],
+  ])("should name the variables it read when TLS is off with %s", (_, vars, msg) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    expect(() => env.resolveParams({ host: "rig" }, vars, system)).toThrow(
+      ValidationError,
+    );
+    expect(() => env.resolveParams({ host: "rig" }, vars, system)).toThrow(msg);
+  });
+
+  it.each<[string, env.Env, env.System | undefined, string]>([
+    [
       "the file does not exist",
-      { SYNNAX_CA_CERT: "/missing.pem" },
+      { SYNNAX_CLIENT_CA_CERT: "/missing.pem" },
       system,
-      'SYNNAX_CA_CERT names "/missing.pem", which does not exist',
+      'SYNNAX_CLIENT_CA_CERT names "/missing.pem", which does not exist',
     ],
     [
       "the file is empty",
-      { SYNNAX_CA_CERT: "/empty.pem" },
+      { SYNNAX_CLIENT_CA_CERT: "/empty.pem" },
       system,
-      'SYNNAX_CA_CERT names "/empty.pem", which is empty',
+      'SYNNAX_CLIENT_CA_CERT names "/empty.pem", which is empty',
     ],
     [
       "the file is not PEM text",
-      { SYNNAX_CA_CERT: "/ca.der" },
+      { SYNNAX_CLIENT_CA_CERT: "/ca.der" },
       system,
-      'SYNNAX_CA_CERT names "/ca.der", which is not PEM text',
+      'SYNNAX_CLIENT_CA_CERT names "/ca.der", which is not PEM text',
     ],
     [
       "the runtime has no file access",
-      { SYNNAX_CA_CERT: "~/ca.pem" },
+      { SYNNAX_CLIENT_CA_CERT: "~/ca.pem" },
       undefined,
-      'Cannot read SYNNAX_CA_CERT file "~/ca.pem": this runtime has no file access',
+      'Cannot read SYNNAX_CLIENT_CA_CERT file "~/ca.pem": this runtime has no file access',
     ],
   ])("should reject when %s", (_, vars, system, message) => {
     expect(() => env.resolveParams({ host: "rig" }, vars, system)).toThrow(
@@ -726,19 +984,19 @@ describe("resolveParams with SYNNAX_CA_CERT", () => {
     };
     const resolved = env.resolveParams(
       { host: "rig" },
-      { SYNNAX_CA_CERT: "~/ca.pem" },
+      { SYNNAX_CLIENT_CA_CERT: "~/ca.pem" },
       deno,
     );
-    expect(resolved.secure).toBe(true);
+    expect(resolved.insecure).toBe(false);
     expect(resolved.caCert).toBeUndefined();
     expect(deno.readFile).not.toHaveBeenCalled();
   });
 
-  it("should reject SYNNAX_SECURE false when the CA is unsupported", () => {
+  it("should reject SYNNAX_CLIENT_INSECURE true when the CA is unsupported", () => {
     const deno: env.System = { ...system, caCertUnsupported: true };
-    const vars = { SYNNAX_SECURE: "false", SYNNAX_CA_CERT: "~/ca.pem" };
+    const vars = { SYNNAX_CLIENT_INSECURE: "true", SYNNAX_CLIENT_CA_CERT: "~/ca.pem" };
     expect(() => env.resolveParams({ host: "rig" }, vars, deno)).toThrow(
-      "SYNNAX_CA_CERT requires SYNNAX_SECURE",
+      "SYNNAX_CLIENT_CA_CERT requires TLS",
     );
   });
 
@@ -754,14 +1012,14 @@ describe("resolveParams with SYNNAX_CA_CERT", () => {
     };
     let error: unknown;
     try {
-      env.resolveParams({ host: "rig" }, { SYNNAX_CA_CERT: "/ca.pem" }, system);
+      env.resolveParams({ host: "rig" }, { SYNNAX_CLIENT_CA_CERT: "/ca.pem" }, system);
     } catch (e) {
       error = e;
     }
     expect(error).toBeInstanceOf(ValidationError);
     expect(error).toHaveProperty(
       "message",
-      'Cannot read SYNNAX_CA_CERT file "/ca.pem": Requires env access',
+      'Cannot read SYNNAX_CLIENT_CA_CERT file "/ca.pem": Requires env access',
     );
     expect(error).toHaveProperty("cause", cause);
   });
@@ -772,7 +1030,7 @@ describe("resolveParams with SYNNAX_CA_CERT", () => {
       vi.stubEnv("HOME", home);
       try {
         writeFileSync(join(home, "ca.pem"), PEM);
-        const vars = { SYNNAX_CA_CERT: "~/ca.pem" };
+        const vars = { SYNNAX_CLIENT_CA_CERT: "~/ca.pem" };
         expect(
           env.resolveParams({ host: "rig" }, vars, env.nodeSystem()).caCert,
         ).toEqual(PEM);

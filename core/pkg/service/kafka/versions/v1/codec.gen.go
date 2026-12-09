@@ -13,6 +13,7 @@ package v1
 
 import (
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
+	cluster "github.com/synnaxlabs/synnax/pkg/service/kafka/cluster/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 )
 
@@ -21,7 +22,12 @@ func (rc ReadConfig) EncodeOrc(w *orc.Writer) error {
 	w.Write(rc.Key[:])
 	w.Bool(rc.AutoStart)
 	w.Bool(rc.DataSavingDisabled)
-	w.String(rc.Device)
+	if rc.Device != nil {
+		w.Bool(true)
+		w.Write((*rc.Device)[:])
+	} else {
+		w.Bool(false)
+	}
 	w.String(rc.Group)
 	w.String(string(rc.StartOffset))
 	w.Bool(rc.Topics != nil)
@@ -48,8 +54,18 @@ func (rc *ReadConfig) DecodeOrc(r *orc.Reader) error {
 	if rc.DataSavingDisabled, err = r.Bool(); err != nil {
 		return err
 	}
-	if rc.Device, err = r.String(); err != nil {
-		return err
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv cluster.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			rc.Device = &hv
+		}
 	}
 	if rc.Group, err = r.String(); err != nil {
 		return err
@@ -186,7 +202,12 @@ func (rt *ReadTopic) DecodeOrc(r *orc.Reader) error {
 func (wc WriteConfig) EncodeOrc(w *orc.Writer) error {
 	w.Write(wc.Key[:])
 	w.Bool(wc.AutoStart)
-	w.String(wc.Device)
+	if wc.Device != nil {
+		w.Bool(true)
+		w.Write((*wc.Device)[:])
+	} else {
+		w.Bool(false)
+	}
 	w.Bool(wc.Targets != nil)
 	if wc.Targets != nil {
 		w.Uint32(uint32(len(wc.Targets)))
@@ -208,8 +229,18 @@ func (wc *WriteConfig) DecodeOrc(r *orc.Reader) error {
 	if wc.AutoStart, err = r.Bool(); err != nil {
 		return err
 	}
-	if wc.Device, err = r.String(); err != nil {
-		return err
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv cluster.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			wc.Device = &hv
+		}
 	}
 	{
 		present, err := r.Bool()

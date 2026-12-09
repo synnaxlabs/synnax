@@ -924,10 +924,11 @@ func (w *logWriter) endStretch(
 	return false, w.breakStretch()
 }
 
-// breakStretch makes the next write start a new stretch. A writer that has not written
-// drops the stretch that the clock kept.
+// breakStretch makes the next write start a new stretch, and keeps the gap across the
+// break from becoming a step. A writer that has not written drops the stretch that the
+// clock kept.
 func (w *logWriter) breakStretch() error {
-	w.number = 0
+	w.number, w.step, w.known = 0, 0, false
 	return w.dropKept()
 }
 

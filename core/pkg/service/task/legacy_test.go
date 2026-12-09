@@ -38,12 +38,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
+	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
+	ljdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
@@ -136,6 +139,8 @@ var legacySecrets = map[string]struct{ key, plain string }{
 var legacyRekeyed = set.New(
 	"ethercat_read",
 	"ethercat_write",
+	"labjack_read",
+	"labjack_write",
 	"ni_analog_read",
 	"ni_analog_write",
 	"ni_counter_read",
@@ -767,32 +772,97 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			}
 			return nil
 		})).To(Succeed())
+		ljSvc := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
+			DB:     db,
+			Status: statusSvc,
+		}))
+		// LabJack configs key each device by its typed key, so the LabJack fixtures
+		// need the LabJack devices that the device cutover makes.
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := ljSvc.Devices.NewWriter(tx)
+			serial := uint32(470010000)
+			for d := range devices {
+				serial++
+				dev := ljdevice.Device{
+					Key:        device.TypedKey(d),
+					Rack:       rackSvc.EmbeddedKey,
+					Name:       d,
+					Serial:     serial,
+					Connection: ljdevice.ConnectionUSB,
+					Model:      ljdevice.ModelT7,
+					Ports:      ljdevice.Ports{Variant: ljdevice.T7Ports{}},
+				}
+				if err := w.Create(ctx, &dev); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
+		kafkaSvc := MustOpen(kafka.OpenService(ctx, kafka.ServiceConfig{
+			DB:          db,
+			Channel:     channelSvc,
+			ICD:         icdSvc,
+			Enumeration: enumerationSvc,
+			Status:      statusSvc,
+			Secret:      secretSvc,
+			Certificate: certSvc,
+			Rack:        rackSvc,
+		}))
+		// Kafka configs key each cluster by its typed key, so the Kafka fixtures need
+		// the clusters that the device cutover makes.
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			r := rack.Rack{Name: "Kafka", Integrations: []string{cluster.Integration}}
+			if err := rackSvc.NewWriter(tx).Create(ctx, &r); err != nil {
+				return err
+			}
+			w := kafkaSvc.Clusters.NewWriter(tx)
+			for d := range devices {
+				c := cluster.Cluster{
+					Key:     device.TypedKey(d),
+					Rack:    r.Key,
+					Name:    d,
+					Brokers: []net.Address{{Host: "localhost"}},
+				}
+				c.SetDefaults()
+				if err := w.Create(ctx, &c); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
+		httpSvc := MustOpen(http.OpenService(ctx, http.ServiceConfig{
+			DB:          db,
+			Channel:     channelSvc,
+			ICD:         icdSvc,
+			Enumeration: enumerationSvc,
+			Status:      statusSvc,
+			Secret:      secretSvc,
+			Certificate: certSvc,
+		}))
+		// HTTP configs key each server by its typed key, so the HTTP fixtures need the
+		// servers that the device cutover makes.
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := httpSvc.Servers.NewWriter(tx)
+			for d := range devices {
+				srv := httpserver.Server{
+					Key:     device.TypedKey(d),
+					Rack:    rackSvc.EmbeddedKey,
+					Name:    d,
+					Address: net.Address{Host: "localhost"},
+				}
+				srv.SetDefaults()
+				if err := w.Create(ctx, &srv); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
 		stores := slices.Concat(
 			MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{DB: db})).Stores(),
 			ethercatSvc.Stores(),
-			MustOpen(http.OpenService(ctx, http.ServiceConfig{
-				DB:          db,
-				Channel:     channelSvc,
-				ICD:         icdSvc,
-				Enumeration: enumerationSvc,
-				Status:      statusSvc,
-				Secret:      secretSvc,
-			})).Stores(),
-			MustOpen(kafka.OpenService(ctx, kafka.ServiceConfig{
-				DB:          db,
-				Channel:     channelSvc,
-				ICD:         icdSvc,
-				Enumeration: enumerationSvc,
-				Status:      statusSvc,
-				Secret:      secretSvc,
-				Certificate: certSvc,
-				Rack:        rackSvc,
-			})).Stores(),
-			MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
-				DB:     db,
-				Status: statusSvc,
-				Device: deviceSvc,
-			})).Stores(),
+			httpSvc.Stores(),
+			kafkaSvc.Stores(),
+			ljSvc.Stores(),
 			modbusSvc.Stores(),
 			niSvc.Stores(),
 			opcuaSvc.Stores(),

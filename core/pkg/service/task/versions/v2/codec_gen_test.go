@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -80,6 +81,9 @@ var _ = Describe("Codec", func() {
 				Snapshot:   false,
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v2.Task]()).To(Equal("Task"))
+		})
 	})
 })
 

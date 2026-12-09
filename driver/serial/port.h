@@ -19,11 +19,11 @@
 #include "asio/io_context.hpp"
 #include "asio/serial_port.hpp"
 
-#include "client/cpp/serial/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/serial/native.h"
+#include "driver/serial/settings.h"
 #include "driver/transport/transport.h"
 
 namespace driver::serial {
@@ -54,12 +54,12 @@ class Port final : public transport::Transport {
     x::errors::Error fail(const x::errors::Error &err);
 
 public:
-    /// @brief opens the port at props.port, locks it against other programs, and
-    /// applies the settings in props.
+    /// @brief opens the port at settings.path, locks it against other programs, and
+    /// applies settings.line.
     /// @returns UNREACHABLE_ERROR when the port is missing or in use, and CONFIG_ERROR
     /// when a setting is invalid or the port or platform cannot apply it.
     static std::pair<std::unique_ptr<Port>, x::errors::Error>
-    open(const synnax::serial::Properties &props);
+    open(const Settings &settings);
 
     /// @brief waits up to one second for written bytes to leave a port that has not
     /// failed, discards the bytes that did not leave, then closes it.

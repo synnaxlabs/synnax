@@ -120,10 +120,12 @@ class StatusDetails(BaseModel):
     Attributes:
         rack: Is the key of the rack the port belongs to.
         port: Is the key of the port.
+        connected: Is true when a task on the port holds it open.
     """
 
     rack: rack_.Key = Field(ge=0, le=4294967295)
     port: Key
+    connected: bool = False
 
 
 class Where(BaseModel):
