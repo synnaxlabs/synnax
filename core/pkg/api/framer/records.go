@@ -13,7 +13,6 @@ import (
 	"context"
 	"slices"
 
-	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -22,15 +21,16 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
+	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 )
 
-// recordSender sends a stream's responses without the samples of record channels that
+// recordFilter passes a stream's responses without the samples of record channels that
 // its subject cannot read.
-type recordSender struct {
-	freighter.StreamSender[StreamerResponse]
-	ctx     context.Context
+type recordFilter struct {
+	confluence.AbstractLinear[StreamerResponse, StreamerResponse]
 	subject resource.ID
 	service *Service
 	// held holds each policy that the subject's roles held at a check since the stream
@@ -42,38 +42,43 @@ type recordSender struct {
 	missedRequested bool
 }
 
-func (s *Service) newRecordSender(
+func (s *Service) newRecordFilter(
 	ctx context.Context,
 	subject resource.ID,
 	missedRequested bool,
-	sender freighter.StreamSender[StreamerResponse],
-) (*recordSender, error) {
-	r := &recordSender{
-		StreamSender:    sender,
-		ctx:             ctx,
+) (*recordFilter, error) {
+	r := &recordFilter{
 		subject:         subject,
 		service:         s,
 		held:            make(set.Set[resource.ID]),
 		missedRequested: missedRequested,
 	}
-	if _, _, err := r.allowed(); err != nil {
+	if _, _, err := r.allowed(ctx); err != nil {
 		return nil, err
 	}
 	return r, nil
 }
 
-// Send implements freighter.StreamSender. It reads the policies of the subject again
+// Flow implements confluence.Flow.
+func (s *recordFilter) Flow(ctx signal.Context, opts ...confluence.Option) {
+	o := confluence.NewOptions(opts)
+	o.AttachClosables(s.Out)
+	s.GoRange(ctx, s.filter, o.Signal...)
+}
+
+// filter passes res on. It reads the policies of the subject again
 // for each frame that holds record samples, so a policy change applies from the next
 // such frame. The delete of a policy that the subject's roles held at any such check is
 // also sent, because the delete removes what let the subject read it. A frame left with
 // no samples is not sent. When the policies grant other access than at the last check,
-// Send then sends a missed marker to a stream that asked for one, since the stream did
+// filter then passes a missed marker to a stream that asked for one, since the stream
+// did
 // not carry the changes to records that the subject could not read.
-func (s *recordSender) Send(res StreamerResponse) error {
+func (s *recordFilter) filter(ctx context.Context, res StreamerResponse) error {
 	if !s.carriesRecords(res.Frame) {
-		return s.StreamSender.Send(res)
+		return signal.SendUnderContext(ctx, s.Out.Inlet(), res)
 	}
-	allowed, changed, err := s.allowed()
+	allowed, changed, err := s.allowed(ctx)
 	if err != nil {
 		return err
 	}
@@ -100,21 +105,23 @@ func (s *recordSender) Send(res StreamerResponse) error {
 	}
 	res.Frame = frame.NewMulti(keys, series)
 	if !res.Frame.Empty() {
-		if err = s.StreamSender.Send(res); err != nil {
+		if err = signal.SendUnderContext(ctx, s.Out.Inlet(), res); err != nil {
 			return err
 		}
 	}
 	if !changed || !s.missedRequested {
 		return nil
 	}
-	return s.StreamSender.Send(
+	return signal.SendUnderContext(
+		ctx,
+		s.Out.Inlet(),
 		StreamerResponse{Missed: true, MissedRanges: s.missedRanges()},
 	)
 }
 
 // missedRanges maps each record channel to the zero range, because a change of access
 // can hide a change on any of them, and record channels store no samples.
-func (s *recordSender) missedRanges() map[channel.Key]telem.TimeRange {
+func (s *recordFilter) missedRanges() map[channel.Key]telem.TimeRange {
 	ranges := make(map[channel.Key]telem.TimeRange, len(s.service.records))
 	for key := range s.service.records {
 		ranges[key] = telem.TimeRange{}
@@ -124,10 +131,12 @@ func (s *recordSender) missedRanges() map[channel.Key]telem.TimeRange {
 
 // allowed returns the check of the subject's current policies, adds them to held, and
 // returns whether they grant other access than the policies of the last check.
-func (s *recordSender) allowed() (func(resource.ID) bool, bool, error) {
+func (s *recordFilter) allowed(
+	ctx context.Context,
+) (func(resource.ID) bool, bool, error) {
 	var policies []policy.Policy
-	if err := s.service.db.WithSnapshot(s.ctx, func(snap gorp.Snapshot) (err error) {
-		policies, err = s.service.access.NewEnforcer(snap).Policies(s.ctx, s.subject)
+	if err := s.service.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+		policies, err = s.service.access.NewEnforcer(snap).Policies(ctx, s.subject)
 		return err
 	}); err != nil {
 		return nil, false, err
@@ -144,7 +153,7 @@ func (s *recordSender) allowed() (func(resource.ID) bool, bool, error) {
 	return rbac.Allows(s.subject, policies, access.ActionRetrieve), changed, nil
 }
 
-func (s *recordSender) carriesRecords(fr Frame) bool {
+func (s *recordFilter) carriesRecords(fr Frame) bool {
 	for key := range fr.Keys() {
 		if _, ok := s.service.records[key]; ok {
 			return true

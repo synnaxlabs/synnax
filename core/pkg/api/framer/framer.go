@@ -58,6 +58,7 @@ const (
 	frameIteratorAddr  address.Address = "iterator"
 	framerStreamerAddr address.Address = "streamer"
 	frameWriterAddr    address.Address = "writer"
+	recordFilterAddr   address.Address = "record_filter"
 )
 
 // ServiceConfig is the configuration for the framer API service.
@@ -741,7 +742,7 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 	if err != nil {
 		return err
 	}
-	records, err := s.newRecordSender(sCtx, subject, req.MissedRequested, stream)
+	records, err := s.newRecordFilter(sCtx, subject, req.MissedRequested)
 	if err != nil {
 		return err
 	}
@@ -761,7 +762,7 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 		}
 		sender = &freightfluence.Sender[StreamerResponse]{
 			Sender: freighter.SenderNopCloser[StreamerResponse]{
-				StreamSender: records,
+				StreamSender: stream,
 			},
 			KeepAliveInterval: req.KeepAlive.Duration(),
 			NewKeepAlive: func() StreamerResponse {
@@ -772,6 +773,7 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 	)
 
 	pipe.SetSegment(framerStreamerAddr, streamer)
+	pipe.SetSegment(recordFilterAddr, records)
 	pipe.SetSink(frameSenderAddr, sender)
 	pipe.SetSource(frameReceiverAddr, receiver)
 	pipe.MustConnect[StreamerRequest](
@@ -781,9 +783,11 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 	)
 	pipe.MustConnect[StreamerResponse](
 		framerStreamerAddr,
-		frameSenderAddr,
+		recordFilterAddr,
 		streamingResponseBufferSize,
 	)
+	// The streamer link holds the buffer, so the filter adds no capacity.
+	pipe.MustConnect[StreamerResponse](recordFilterAddr, frameSenderAddr, 1)
 	pipe.Flow(sCtx, confluence.CloseOutputInletsOnExit(), confluence.CancelOnFail())
 	return sCtx.Wait()
 }
