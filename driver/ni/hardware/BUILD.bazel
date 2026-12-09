@@ -30,6 +30,7 @@ cc_test(
     srcs = ["hardware_test.cpp"],
     deps = [
         ":hardware",
+        "//driver/ni/daqmx:mock",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],

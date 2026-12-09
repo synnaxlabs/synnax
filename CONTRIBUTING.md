@@ -58,6 +58,16 @@ review, and Sedosaur reviews only a head that a maintainer approved, so each pus
 a new approval and a new dispatch. The gate passes a fork once the author signs the CLA,
 a maintainer approves the head, and Sedosaur scores the head 5/5.
 
+A self-hosted runner keeps its disk between jobs, so a fork's pull request runs no job
+on one. It skips the C++ tests, the C++ lint, and the C++ benchmarks. The merge queue
+runs only the Ubuntu C++ tests and lint, so a fork's C++ change gets no benchmark and no
+Windows or macOS run before it merges. A release branch has no merge queue, so CI fails
+a fork's C++ or Core change into one: push the branch to this repository and open the
+pull request from there. The `fork_runners.py` spec in `.github/scripts` fails when a
+fork can start a job on a self-hosted runner. A fork's pull request runs its own
+workflow files, so a fork that edits `.github` can undo this: read those edits before
+you approve a run.
+
 ## Review tiers
 
 The author picks the tier. `Label - Classify` raises a PR to `review/human` when a
