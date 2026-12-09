@@ -178,6 +178,43 @@ TEST(ReplayMiddlewareTest, BoundedBackoff) {
     );
 }
 
+/// @brief it should not wait out a backoff that ends after the call's deadline.
+TEST(ReplayMiddlewareTest, StopsAtTheDeadline) {
+    const auto r = open(std::vector(2, freighter::UNREACHABLE));
+    int req = 1;
+    const auto err = r->client
+                         ->send_with(
+                             "localhost:9090/label/retrieve",
+                             req,
+                             freighter::SendOptions{
+                                 .deadline = std::chrono::system_clock::now() +
+                                             std::chrono::milliseconds(50),
+                             }
+                         )
+                         .second;
+    EXPECT_TRUE(err.matches(freighter::UNREACHABLE));
+    EXPECT_EQ(r->client->params.size(), 1);
+    EXPECT_TRUE(r->waits.empty());
+}
+
+/// @brief it should not send a cancelled call again.
+TEST(ReplayMiddlewareTest, StopsWhenCancelled) {
+    const auto r = open(std::vector(2, freighter::UNREACHABLE));
+    const auto canceler = std::make_shared<freighter::Canceler>();
+    canceler->cancel();
+    int req = 1;
+    const auto err = r->client
+                         ->send_with(
+                             "localhost:9090/label/retrieve",
+                             req,
+                             freighter::SendOptions{.canceler = canceler}
+                         )
+                         .second;
+    EXPECT_FALSE(err.ok());
+    EXPECT_LE(r->client->params.size(), 1);
+    EXPECT_TRUE(r->waits.empty());
+}
+
 using MockCheckClient = freighter::testutil::
     UnaryClient<grpc::connectivity::CheckRequest, grpc::connectivity::CheckResponse>;
 

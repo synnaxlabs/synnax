@@ -212,7 +212,6 @@ namespace details {
 std::shared_ptr<freighter::grpc::Pool> new_pool(Config cfg);
 }
 
-/// @brief Client to perform operations against a Synnax Core.
 /// @brief the backoff of a request that the Core may have received and can safely
 /// replay.
 inline const x::breaker::Config REPLAY_BREAKER{
@@ -223,6 +222,7 @@ inline const x::breaker::Config REPLAY_BREAKER{
     .max_interval = x::telem::SECOND,
 };
 
+/// @brief Client to perform operations against a Synnax Core.
 class Synnax {
     details::Transport t;
     /// @brief the routes that the Core can safely replay, by its last answered check.

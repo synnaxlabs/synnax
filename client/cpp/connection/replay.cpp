@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <ranges>
 #include <utility>
 
@@ -85,7 +86,16 @@ ReplayMiddleware::operator()(freighter::Context context, freighter::Next &next) 
             std::cmp_greater(failures, this->breaker.max_retries) ||
             !this->replayable->allows(route, context.params))
             return {std::move(res), err};
-        this->sleep(this->breaker.interval(failures));
+        const auto wait = this->breaker.interval(failures);
+        // A retry that the deadline or the canceler would end gains nothing.
+        if (context.canceler != nullptr && context.canceler->is_cancelled())
+            return {std::move(res), err};
+        if (context.deadline.has_value() &&
+            std::chrono::system_clock::now() +
+                    std::chrono::nanoseconds(wait.nanoseconds()) >=
+                *context.deadline)
+            return {std::move(res), err};
+        this->sleep(wait);
     }
 }
 }
