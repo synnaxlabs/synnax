@@ -116,11 +116,8 @@ func (i IdempotencyIndex[K]) Set(
 	return tx.Set(ctx, key.Idempotency(i.typeName, scope, k), b)
 }
 
-// ClearData removes, in tx, the data of each record whose create made one of keys. A
-// replay of such a record then finds the entry gone, and its data never leaves the
-// Core again.
-func (i IdempotencyIndex[K]) ClearData(ctx context.Context, tx Tx, keys ...K) error {
-	checkForNilTx("IdempotencyIndex.ClearData", tx)
+// clearData removes, in tx, the data of each record whose create made one of keys.
+func (i IdempotencyIndex[K]) clearData(ctx context.Context, tx Tx, keys []K) error {
 	if len(keys) == 0 {
 		return nil
 	}

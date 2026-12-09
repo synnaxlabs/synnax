@@ -87,6 +87,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		Indexes:         s.indexes.all(),
 		References:      s.indexes.references(),
 		Migrations:      versions.Migrations,
+		IdempotencyData: true,
 		Instrumentation: cfg.Instrumentation,
 	}); err != nil {
 		return nil, err

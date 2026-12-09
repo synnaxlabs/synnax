@@ -76,10 +76,7 @@ func (w Writer) write(ctx context.Context, k *APIKey) error {
 // Delete removes the API keys with the given keys, and the sealed tokens that a keyed
 // create of each stored to replay it. Unknown keys are ignored.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
-	if err := w.svc.table.NewDelete().
+	return w.svc.table.NewDelete().
 		Where(gorp.MatchKeys[Key, APIKey](keys...)).
-		Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	return w.svc.table.Idempotency().ClearData(ctx, w.tx, keys...)
+		Exec(ctx, w.tx)
 }

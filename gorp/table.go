@@ -56,6 +56,10 @@ type TableConfig[K Key, E Entry[K]] struct {
 	// a key the table has not issued yet does not. A Weak reference may point at the
 	// table only when Issued is set.
 	Issued func(k K) bool
+	// IdempotencyData is true when the table's idempotency records hold data. Each
+	// delete of an entry, a cascade included, then clears the data of every record
+	// whose create made the entry.
+	IdempotencyData bool
 	// Instrumentation is used for migration and populate logging.
 	alamos.Instrumentation
 }
@@ -90,6 +94,8 @@ type Table[K Key, E Entry[K]] struct {
 	onTargetSet map[string]func(ctx context.Context, tx Tx, e E) error
 	// issuedKey is TableConfig.Issued.
 	issuedKey func(k K) bool
+	// idempotencyData is TableConfig.IdempotencyData.
+	idempotencyData bool
 }
 
 // Close stops the populate of the indexes of the table, waits for it to return, and
@@ -132,15 +138,16 @@ func OpenTable[K Key, E Entry[K]](
 		)
 	}
 	t := &Table[K, E]{
-		db:          cfg.DB,
-		keyPrefix:   key.NamedPrefix(typeName),
-		typeName:    typeName,
-		indexes:     slices.Clone(cfg.Indexes),
-		name:        cfg.Name,
-		references:  cfg.References,
-		onRewrite:   cfg.OnRewrite,
-		onTargetSet: cfg.OnTargetSet,
-		issuedKey:   cfg.Issued,
+		db:              cfg.DB,
+		keyPrefix:       key.NamedPrefix(typeName),
+		typeName:        typeName,
+		indexes:         slices.Clone(cfg.Indexes),
+		name:            cfg.Name,
+		references:      cfg.References,
+		onRewrite:       cfg.OnRewrite,
+		onTargetSet:     cfg.OnTargetSet,
+		issuedKey:       cfg.Issued,
+		idempotencyData: cfg.IdempotencyData,
 	}
 	if t.name == "" {
 		t.name = typeName
