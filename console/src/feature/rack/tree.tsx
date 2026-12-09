@@ -263,15 +263,11 @@ const TreeItem = Tree.createItem({
       { where: { rack: { eq: Number(id.key) } } },
       Tree.toResource("ethercat_master"),
     ),
-    ...(FLAGS.typedLabJackDevices
-      ? [
-          Tree.createSource(
-            client.labjack.devices,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("labjack_device"),
-          ),
-        ]
-      : []),
+    Tree.createSource(
+      client.labjack.devices,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("labjack_device"),
+    ),
     Tree.createSource(
       client.modbus.servers,
       { where: { rack: { eq: Number(id.key) } } },
