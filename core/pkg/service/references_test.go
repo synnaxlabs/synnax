@@ -41,7 +41,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	xhttp "github.com/synnaxlabs/x/http"
@@ -62,7 +62,7 @@ var _ = Describe("References", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer = MustOpenContext(svclayer.Open(ctx, node))
 	})
 
 	createTask := func(ctx SpecContext, typ string, cfg msgpack.EncodedJSON) task.Task {

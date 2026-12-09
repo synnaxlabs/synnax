@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "client/cpp/arc/arc.h"
+#include "client/cpp/arc/proto.gen.h"
 #include "client/cpp/errors/errors.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
