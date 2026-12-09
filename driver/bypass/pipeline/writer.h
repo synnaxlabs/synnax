@@ -37,13 +37,6 @@ class Writer final : public ::driver::pipeline::Writer {
     /// write returns.
     control::Publish publish;
 
-    /// @brief queues kept, the channels of a frame that the bus took, for the Core, so
-    /// the Core records what the bus sent.
-    x::errors::Error forward(x::telem::Frame &&kept) {
-        if (kept.empty()) return x::errors::NIL;
-        return this->forwarder->write(std::move(kept));
-    }
-
 public:
     Writer(
         std::unique_ptr<Forwarder> forwarder,
@@ -62,19 +55,14 @@ public:
     /// @brief publishes fr to the bus and queues a copy of it for the Core.
     /// @returns the Core error that stopped delivery, if any.
     [[nodiscard]] x::errors::Error write(const x::telem::Frame &fr) override {
-        auto kept = this->states->route(fr, this->cfg.subject, this->publish);
-        if (!kept) return this->forwarder->write(fr);
-        return this->forward(std::move(*kept));
+        this->states->route(fr, this->cfg.subject, this->publish);
+        return this->forwarder->write(fr);
     }
 
     /// @brief publishes fr to the bus and moves it into the queue for the Core.
     /// @returns the Core error that stopped delivery, if any.
     [[nodiscard]] x::errors::Error write_and_clear(x::telem::Frame &fr) override {
-        auto kept = this->states->route(fr, this->cfg.subject, this->publish);
-        if (kept) {
-            fr.clear();
-            return this->forward(std::move(*kept));
-        }
+        this->states->route(fr, this->cfg.subject, this->publish);
         if (auto err = this->forwarder->write(fr)) return err;
         fr.clear();
         return x::errors::NIL;
