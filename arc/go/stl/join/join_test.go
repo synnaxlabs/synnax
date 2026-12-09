@@ -317,10 +317,8 @@ var _ = Describe("Join", func() {
 			p.push(0, values(1, 2, 3), stamps(0, 1, 2, 3))
 			p.push(1, values(4, 5, 6), stamps(0, 1, 2, 3))
 			Expect(next(ctx, n).changed).To(Equal([]int{0, 1}))
-			a, _ := p.output(0)
-			b, _ := p.output(1)
-			Expect(a).To(MatchSeriesDataV(1.0, 2, 3))
-			Expect(b).To(MatchSeriesDataV(4.0, 5, 6))
+			Expect(p.data(0)).To(MatchSeriesDataV(1.0, 2, 3))
+			Expect(p.data(1)).To(MatchSeriesDataV(4.0, 5, 6))
 		})
 
 		It("Should pair an arrival-timed input by arrival", func(ctx SpecContext) {
@@ -328,8 +326,7 @@ var _ = Describe("Join", func() {
 			p.push(1, values(5), stamps(0, 100))
 			p.push(0, values(1, 2), stamps(0, 1, 2))
 			Expect(next(ctx, n).changed).To(Equal([]int{0, 1}))
-			b, _ := p.output(1)
-			Expect(b).To(MatchSeriesDataV(5.0, 5))
+			Expect(p.data(1)).To(MatchSeriesDataV(5.0, 5))
 		})
 
 		It("Should emit one run per pass, and start a new output series after a gap "+
@@ -370,8 +367,7 @@ var _ = Describe("Join", func() {
 			Expect(
 				stale,
 			).To(Equal([][]arcjoin.Stale{{{Input: 1, Limit: 3 * telem.Second}}}))
-			a, _ := p.output(0)
-			Expect(a).To(MatchSeriesDataV(1.0, 2))
+			Expect(p.data(0)).To(MatchSeriesDataV(1.0, 2))
 		})
 
 		It("Should give the stale hook nothing before a live join settles",
