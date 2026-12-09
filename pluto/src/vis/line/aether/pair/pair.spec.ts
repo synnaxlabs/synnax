@@ -355,6 +355,11 @@ describe("pair.forEach", () => {
     ]);
   });
 
+  it("should not pair a time range that starts at the end of the other", () => {
+    const xs = [xOf(shape(9n, 1, { shift: 1n * MS }))];
+    expect(pairsOf(xs, [yOf(shape(0n, 10))])).toEqual([]);
+  });
+
   it("should not pair time ranges that overlap by less than the threshold", () => {
     const xs = [xOf(shape(0n, 10))];
     const ys = [yOf(shape(0n, 10, { shift: 9n * MS }))];
