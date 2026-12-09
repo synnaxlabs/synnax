@@ -11,6 +11,7 @@ package testutil
 
 import (
 	"context"
+	"maps"
 
 	"github.com/onsi/ginkgo/v2"
 	"github.com/synnaxlabs/freighter"
@@ -64,9 +65,7 @@ func BindCreate[RQ freighter.Payload, RS interface {
 // clients send it.
 func KeyedCtx(ctx freighter.Context, key string) freighter.Context {
 	params := make(freighter.Params, len(ctx.Params)+1)
-	for k, v := range ctx.Params {
-		params[k] = v
-	}
+	maps.Copy(params, ctx.Params)
 	params[idempotency.Header] = `"` + key + `"`
 	ctx.Params = params
 	return ctx
