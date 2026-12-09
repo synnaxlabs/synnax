@@ -370,6 +370,7 @@ jobs:
     with:
       coverage_flag: cesium
       directory: cesium
+      full_sweep: *full
       macos: *full
       windows: *full
     secrets:
@@ -523,7 +524,6 @@ jobs:
       cached: ${{ !inputs.full }}
       coverage_flag: core
       directory: core
-      os_specific: true
       macos: *full
       # warm.go.yaml saves a go test cache for each shard, so it sets the same count.
       shards: 4
@@ -1533,9 +1533,11 @@ jobs:
     name: TLS
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.tls == 'true' || needs.changes.outputs.core
-      == 'true' || contains(fromJSON(needs.changes.outputs.ci), 'tls')
+      inputs.full || needs.changes.outputs.tls == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'tls')
     uses: ./.github/workflows/test.tls.yaml
+    with:
+      full: *full
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
@@ -1618,7 +1620,6 @@ jobs:
     with:
       coverage_flag: x-go
       directory: x/go
-      os_specific: true
       macos: *full
       shards: 2
       windows: *full

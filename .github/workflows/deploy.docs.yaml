@@ -112,7 +112,7 @@ jobs:
             if [ "$BRANCH" = main ]; then
               export VERSIONS=next
             else
-              export CHANGED="${BRANCH#release/}"
+              export PUSHED="$BRANCH"
             fi
           fi
           planned=$(pnpm --silent plan-deploy)

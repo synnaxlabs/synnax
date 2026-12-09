@@ -12,7 +12,7 @@ import { fireEvent, render } from "@testing-library/react";
 import { assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { Bounds } from "@/bounds";
-import { renderThemed } from "@/styletest";
+import { renderThemed, resolve } from "@/styletest";
 import { mockBoundingClientRect } from "@/testutil";
 
 const DATA: closedBounds.ClosedBounds[] = [
@@ -61,7 +61,7 @@ describe("Bounds", () => {
       expect(c.getByText("±5 V")).toBeTruthy();
     });
 
-    it("should show the placeholder when the value equals no bounds", () => {
+    it("should show Custom when the value equals no bounds", () => {
       const c = render(
         <Bounds.Select
           data={DATA}
@@ -70,7 +70,7 @@ describe("Bounds", () => {
           resourceName="input bounds"
         />,
       );
-      expect(c.getByText("Input bounds")).toBeTruthy();
+      expect(c.getByText("Custom")).toBeTruthy();
       expect(c.queryByText("±10")).toBeNull();
     });
 
@@ -83,7 +83,7 @@ describe("Bounds", () => {
           resourceName="input bounds"
         />,
       );
-      expect(c.getByText("Input bounds")).toBeTruthy();
+      expect(c.getByText("Custom")).toBeTruthy();
       expect(c.queryByText("±5")).toBeNull();
     });
 
@@ -97,7 +97,7 @@ describe("Bounds", () => {
           resourceName="input bounds"
         />,
       );
-      fireEvent.click(c.getByText("Input bounds"));
+      fireEvent.click(c.getByText("Custom"));
       fireEvent.click(c.getByText("0 to 5"));
       expect(onChange).toHaveBeenCalledWith({ lower: 0, upper: 5 });
     });
@@ -111,8 +111,20 @@ describe("Bounds", () => {
           resourceName="input bounds"
         />,
       );
-      fireEvent.click(c.getByText("Input bounds"));
+      fireEvent.click(c.getByText("Custom"));
       expect(c.getAllByText("0 to 5")).toHaveLength(1);
+    });
+
+    it("should dim Custom as the placeholder of an empty select", async () => {
+      const c = await renderThemed(
+        <Bounds.Select data={DATA} value={{ lower: 0, upper: 3 }} onChange={vi.fn()} />,
+      );
+      const label = c.container.querySelector(".lyra-select__label");
+      assert(label != null);
+      await vi.waitFor(() => expect(label.textContent).toBe("Custom"));
+      expect(getComputedStyle(label).color).toBe(
+        resolve("var(--pluto-text-placeholder)"),
+      );
     });
 
     it("should show its whole label beside a field that grows", async () => {
