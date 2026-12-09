@@ -348,7 +348,8 @@ func (m *monitor) handleChange(
 			resource.TypeKafkaCluster,
 			resource.TypeTCPServer,
 			resource.TypeUDPSocket,
-			resource.TypeSerialPort:
+			resource.TypeSerialPort,
+			resource.TypeCANBus:
 			m.mu.statusTimes[ch.Key] = ch.Value.Time
 		}
 	}

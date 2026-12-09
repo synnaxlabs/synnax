@@ -46,7 +46,7 @@ const liveUnary = (): UnaryClient => {
       host: testClientParams().host,
       port: Number(testClientParams().port),
     }),
-    secure: false,
+    insecure: true,
   });
   const client = new auth.Client(transport.unary, { credentials: TEST_CREDENTIALS });
   transport.use(client.middleware());
@@ -291,7 +291,7 @@ describe("connection", () => {
       const status = await connection.check({
         host: testClientParams().host,
         port: testClientParams().port,
-        secure: false,
+        insecure: true,
         name: "test-cluster",
       });
       expect(status.variant).toEqual("success");
@@ -303,7 +303,7 @@ describe("connection", () => {
       const status = await connection.check({
         host: testClientParams().host,
         port: testClientParams().port,
-        secure: false,
+        insecure: true,
       });
       expect(status.details.clientVersion).toBe(__VERSION__);
       expect(status.details.clientServerCompatible).toBe(true);
@@ -322,15 +322,45 @@ describe("connection", () => {
       const status = await connection.check({
         host: testClientParams().host,
         port: 9999,
-        secure: false,
+        insecure: true,
       });
       expect(status.variant).toEqual("error");
     });
 
-    it("should use TLS when secure is left out", async () => {
+    it("should use TLS when insecure is left out", async () => {
       const { host, port } = testClientParams();
       const status = await connection.check({ host, port });
       expect(status.variant).toEqual("error");
+    });
+
+    it.each([
+      ["alone", { secure: false }],
+      ["next to an agreeing insecure", { insecure: true, secure: false }],
+    ])("should read the deprecated secure %s as its inverse", async (_, tls) => {
+      const { host, port } = testClientParams();
+      const status = await connection.check({ host, port, ...tls });
+      expect(status.variant).toEqual("success");
+    });
+
+    it("should not warn about the deprecated secure on repeated checks", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { host, port } = testClientParams();
+      const tls = { secure: false };
+      for (let i = 0; i < 3; i++)
+        expect((await connection.check({ host, port, ...tls })).variant).toEqual(
+          "success",
+        );
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it("should return an error status when insecure and the deprecated secure disagree", async () => {
+      const { host, port } = testClientParams();
+      const tls = { insecure: true, secure: true };
+      const status = await connection.check({ host, port, ...tls });
+      expect(status.variant).toEqual("error");
+      expect(status.description).toContain("insecure and secure disagree");
+      expect(ValidationError.matches(status.details.error)).toBe(true);
     });
   });
 

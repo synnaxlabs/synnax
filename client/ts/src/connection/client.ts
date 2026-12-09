@@ -39,10 +39,11 @@ import {
   type Info,
   type Status,
 } from "@/connection/status";
+import { env } from "@/env";
 import {
   AuthError,
+  createErrorsMiddleware,
   DisconnectedError,
-  errorsMiddleware,
   InProgressError,
   InternalError,
 } from "@/errors";
@@ -133,6 +134,9 @@ const hasIdempotencyKey = (params?: Record<string, string>): boolean =>
 export interface CheckParams {
   host: string;
   port: number | string;
+  /** Whether to connect without TLS, to a Core that runs with --insecure. */
+  insecure?: boolean;
+  /** @deprecated Use insecure. Removed in 0.64. */
   secure?: boolean;
   /** Human-readable cluster name for status messages. */
   name?: string;
@@ -140,13 +144,13 @@ export interface CheckParams {
 
 /**
  * Runs a one-shot connectivity check against the given cluster address and folds the
- * result into a status. Never throws: failures land in the returned status.
+ * result into a status. Never rejects: failures of the check, and an insecure that
+ * disagrees with the deprecated secure, land in the returned status. The deprecated
+ * secure logs no warning here, as callers check in a loop; the client built from the
+ * same params warns once.
  */
 export const check = async (params: CheckParams): Promise<Status> => {
-  const { host, port, secure = true, name } = params;
-  const endpoint = new url.URL({ host, port: Number(port) });
-  const transport = new Transport({ url: endpoint, secure });
-  transport.use(errorsMiddleware);
+  const { host, port, name } = params;
   const cfg: Config = {
     clientVersion: __VERSION__,
     escalateAfter: 1,
@@ -156,6 +160,12 @@ export const check = async (params: CheckParams): Promise<Status> => {
   };
   const initial = lifecycle.createInitialStatus(cfg);
   try {
+    const insecure = env.resolveInsecure(params, { warn: false }) ?? false;
+    const endpoint = new url.URL({ host, port: Number(port) });
+    const transport = new Transport({ url: endpoint, insecure });
+    transport.use(
+      createErrorsMiddleware(endpoint, env.nodeSystem()?.caCertUnsupported === true),
+    );
     const { info } = await sendCheck(transport.unaryNoRetry);
     return lifecycle.reduce(initial, { type: "check.success", info }, cfg);
   } catch (err) {

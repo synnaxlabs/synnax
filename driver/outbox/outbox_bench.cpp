@@ -7,19 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-#include <cstdint>
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
-#include <vector>
 
 #include "benchmark/benchmark.h"
 
 #include "client/cpp/ranger/ranger.h"
 #include "client/cpp/status/status.h"
 #include "freighter/cpp/freighter.h"
+#include "x/cpp/bench/latency.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -29,20 +30,24 @@ namespace driver::outbox { namespace {
 using SetRequest = ::grpc::status::SetByKeyOrNameRequest;
 using SetResponse = ::grpc::status::SetByKeyOrNameResponse;
 
-/// @brief a transport to a Core that never answers.
+/// @brief a transport to a Core that takes every call at once.
 template<typename RQ, typename RS>
-class Unreachable final : public freighter::UnaryClient<RQ, RS> {
+class Core final : public freighter::UnaryClient<RQ, RS> {
 public:
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
     std::pair<RS, x::errors::Error>
-    send_with(const std::string &, RQ &, const freighter::SendOptions &) override {
-        return {RS(), freighter::UNREACHABLE};
+    send_with(const std::string &, RQ &req, const freighter::SendOptions &) override {
+        RS res;
+        if constexpr (std::is_same_v<RS, ::grpc::ranger::CreateResponse>)
+            *res.mutable_ranges() = req.ranges();
+        return {res, x::errors::NIL};
     }
 };
 
-/// @brief an outbox in a new directory, with room for every call of a benchmark, whose
-/// Core never answers. A benchmark then measures only the queue and its disk writes.
+/// @brief an outbox in a new directory with the production limits, whose Core takes
+/// every call. The outbox sends calls from its own thread while the benchmark queues
+/// them, so the queue stays bounded as it does in production.
 class Bench {
 public:
     std::filesystem::path dir;
@@ -57,19 +62,16 @@ public:
                 nullptr,
                 nullptr,
                 nullptr,
-                std::make_shared<Unreachable<SetRequest, SetResponse>>()
+                std::make_shared<Core<SetRequest, SetResponse>>()
             ),
             .ranges = synnax::ranger::Client(
                 nullptr,
-                std::make_shared<Unreachable<
+                std::make_shared<Core<
                     ::grpc::ranger::CreateRequest,
                     ::grpc::ranger::CreateResponse>>(),
-                std::make_shared<Unreachable<
-                    ::grpc::ranger::DispatchRequest,
-                    google::protobuf::Empty>>()
+                std::make_shared<
+                    Core<::grpc::ranger::DispatchRequest, google::protobuf::Empty>>()
             ),
-            .max_bytes = std::uint64_t{16} * 1024 * 1024 * 1024,
-            .max_calls = std::size_t{1} << 30,
         });
         if (err) throw std::runtime_error(err.data());
         this->outbox = std::move(outbox);
@@ -81,15 +83,6 @@ public:
     }
 };
 
-/// @brief the open of an empty outbox, as the rack does once at start.
-void BM_Open(benchmark::State &state) {
-    for (auto _: state) {
-        const Bench b;
-        benchmark::DoNotOptimize(b.outbox.get());
-    }
-}
-BENCHMARK(BM_Open);
-
 SetRequest set_of(const std::string &key_or_name) {
     SetRequest req;
     req.set_key_or_name(key_or_name);
@@ -99,41 +92,61 @@ SetRequest set_of(const std::string &key_or_name) {
     return req;
 }
 
-/// @brief one status set, as an Arc status.set node queues it each time it runs.
+// Each case queues a fixed number of calls. The outbox's thread sends them slower than
+// a tight loop queues them, so a timed run would fill the outbox, which production
+// never does at this rate.
+
+/// @brief the latency of one status set, which the Arc runtime thread waits on each
+/// time a status.set node runs.
 void BM_SetStatus(benchmark::State &state) {
     Bench b;
     const auto req = set_of("pump status");
-    for (auto _: state)
-        if (const auto err = b.outbox->set_status(req, nullptr)) {
+    x::bench::Latency latency;
+    for (auto _: state) {
+        const auto start = std::chrono::steady_clock::now();
+        const auto err = b.outbox->set_status(req, nullptr);
+        latency.record(std::chrono::steady_clock::now() - start);
+        if (err) {
             state.SkipWithError(err.data());
             break;
         }
-    state.SetItemsProcessed(state.iterations());
+    }
+    latency.report(state);
 }
-BENCHMARK(BM_SetStatus);
+BENCHMARK(BM_SetStatus)->Iterations(20000);
 
-/// @brief a burst of sets of distinct statuses, back to back.
-void BM_SetStatusBurst(benchmark::State &state) {
-    Bench b;
-    const auto count = static_cast<std::size_t>(state.range(0));
-    std::vector<SetRequest> reqs;
-    reqs.reserve(count);
-    for (std::size_t i = 0; i < count; i++)
-        reqs.push_back(set_of("status " + std::to_string(i)));
-    for (auto _: state)
-        for (const auto &req: reqs)
-            if (const auto err = b.outbox->set_status(req, nullptr)) {
-                state.SkipWithError(err.data());
-                return;
-            }
-    state.SetItemsProcessed(state.iterations() * state.range(0));
-}
-BENCHMARK(BM_SetStatusBurst)->Arg(100)->Arg(1000);
-
-/// @brief one range create, as an Arc ranges.create node queues it.
+/// @brief the latency of one range create, which the Arc runtime thread waits on each
+/// time a ranges.create node runs.
 void BM_CreateRange(benchmark::State &state) {
     Bench b;
     const auto now = x::telem::TimeStamp::now();
+    x::bench::Latency latency;
+    for (auto _: state) {
+        const synnax::ranger::Range range{
+            .key = x::uuid::create(),
+            .name = "run",
+            .time_range = {now, now + x::telem::SECOND},
+        };
+        const auto start = std::chrono::steady_clock::now();
+        const auto err = b.outbox->create_range(range, nullptr);
+        latency.record(std::chrono::steady_clock::now() - start);
+        if (err) {
+            state.SkipWithError(err.data());
+            break;
+        }
+    }
+    latency.report(state);
+}
+BENCHMARK(BM_CreateRange)->Iterations(20000);
+
+/// @brief the latency of one range end, which the Arc runtime thread waits on each time
+/// a ranges.end node runs. Each iteration first creates the range it ends, as
+/// production does: the time per iteration counts both calls, and P50, P99 and P100
+/// count only the end.
+void BM_EndRange(benchmark::State &state) {
+    Bench b;
+    const auto now = x::telem::TimeStamp::now();
+    x::bench::Latency latency;
     for (auto _: state) {
         const synnax::ranger::Range range{
             .key = x::uuid::create(),
@@ -144,22 +157,17 @@ void BM_CreateRange(benchmark::State &state) {
             state.SkipWithError(err.data());
             break;
         }
-    }
-}
-BENCHMARK(BM_CreateRange);
-
-/// @brief one range end, as an Arc ranges.end node queues it.
-void BM_EndRange(benchmark::State &state) {
-    Bench b;
-    const auto key = x::uuid::create();
-    const auto end = x::telem::TimeStamp::now();
-    for (auto _: state)
-        if (const auto err = b.outbox->end_range(key, end, nullptr)) {
+        const auto start = std::chrono::steady_clock::now();
+        const auto err = b.outbox->end_range(range.key, now, nullptr);
+        latency.record(std::chrono::steady_clock::now() - start);
+        if (err) {
             state.SkipWithError(err.data());
             break;
         }
+    }
+    latency.report(state);
 }
-BENCHMARK(BM_EndRange);
+BENCHMARK(BM_EndRange)->Iterations(20000);
 }}
 
 BENCHMARK_MAIN();

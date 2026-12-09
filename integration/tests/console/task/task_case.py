@@ -248,14 +248,7 @@ class ConsoleTaskCase(SimulatorCase, ConsoleCase):
             for task in tasks:
                 keys.update(self.channel_keys(task))
                 self.client.tasks.delete(task.key)
-        # Deploy records every channel it creates on the device, including ones a
-        # later config edit no longer references.
-        try:
-            device = self.client.devices.retrieve(name=self.sim_classes[0].device_name)
-            for group in ("read", "write"):
-                keys.update(_keys_in(device.properties.get(group, {})))
-        except sy.NotFoundError:
-            pass
+        keys.update(self.recorded_channel_keys())
         name = self.sim_classes[0].device_name
         for server in self.client.opcua.servers.retrieve(name=[name]):
             bindings = [*server.reads, *server.writes, *server.unresolved]
@@ -268,4 +261,22 @@ class ConsoleTaskCase(SimulatorCase, ConsoleCase):
             keys.update(r.index for r in modbus_server.reads)
             keys.update(w.channel for w in modbus_server.writes)
         self.delete_test_servers()
+        for tcp_server in self.client.tcp.servers.retrieve(name=[name]):
+            for read in tcp_server.reads.values():
+                keys.add(read.index)
+                keys.update(read.channels.values())
+            keys.update(w.channel for w in tcp_server.writes.values())
+        keys.discard(0)
         delete_channels(self.client, list(keys))
+
+    def recorded_channel_keys(self) -> set[int]:
+        """Return every channel that deploy recorded on the device, including ones a
+        later config edit no longer references."""
+        try:
+            device = self.client.devices.retrieve(name=self.sim_classes[0].device_name)
+        except sy.NotFoundError:
+            return set()
+        keys: set[int] = set()
+        for group in ("read", "write"):
+            keys.update(_keys_in(device.properties.get(group, {})))
+        return keys
