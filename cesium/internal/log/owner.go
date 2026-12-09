@@ -219,6 +219,8 @@ type Log struct {
 		asked bool
 		// switchAsked is true from a Switch until the next switch.
 		switchAsked bool
+		// sealRefused is true once the log refused an entry that holds a Seal.
+		sealRefused bool
 	}
 	// The fields below belong to the steps of the owner.
 	step    func()
@@ -373,7 +375,7 @@ func (l *Log) Append(e *Entry) Ack {
 	l.mu.Lock()
 	if err := l.refusal(); err != nil {
 		l.mu.Unlock()
-		l.cfg.OnRefused(e.records, err)
+		l.refused(e.records, err)
 		a.done <- result{err: err}
 		return a
 	}
@@ -390,8 +392,22 @@ func (l *Log) Append(e *Entry) Ack {
 
 // refuse reports the refusal of p with err to OnRefused, then to the ack of p.
 func (l *Log) refuse(p pending, err error) {
-	l.cfg.OnRefused(p.records, err)
+	l.refused(p.records, err)
 	p.done <- result{err: err}
+}
+
+// refused reports records, which the log refuses with err, to OnRefused, and notes a
+// refused Seal for Close.
+func (l *Log) refused(records []Record, err error) {
+	for _, r := range records {
+		if _, ok := r.(*Seal); ok {
+			l.mu.Lock()
+			l.mu.sealRefused = true
+			l.mu.Unlock()
+			break
+		}
+	}
+	l.cfg.OnRefused(records, err)
 }
 
 // refuseFit refuses p, which did not fit, with err, or with failed when the flush of
@@ -426,10 +442,10 @@ func (l *Log) signal() {
 
 // Run asks for the file of the next log, then runs one step of the owner on the
 // executor of the log each time entries are queued, until Close or until ctx is done.
-// At Close, it writes the queued entries and a clean mark, and returns nil. When ctx is
-// done first, it fails the log and the queued entries, and returns the error of ctx. A
-// failed sync fails the log, whose queued and later entries fail with it, and Run goes
-// on.
+// At Close, it writes the queued entries and the mark of Close, and returns nil. When
+// ctx is done first, it fails the log and the queued entries, and returns the error of
+// ctx. A failed sync fails the log, whose queued and later entries fail with it, and
+// Run goes on.
 func (l *Log) Run(ctx context.Context) error {
 	defer close(l.exit)
 	l.cfg.Prepare(l.gen + 1)
@@ -448,12 +464,12 @@ func (l *Log) Run(ctx context.Context) error {
 }
 
 // run is one step of the owner: it writes the queued entries, then a switch that a
-// Switch asked for and a mark when the log is idle, or a clean mark at Close.
+// Switch asked for and a mark when the log is idle, or the mark of Close.
 func (l *Log) run() {
 	queue, closing := l.take()
 	l.write(queue)
 	if closing {
-		l.mark(true)
+		l.mark(l.clean())
 	} else {
 		l.switchIfAsked()
 		if l.markDue && l.idle() {
@@ -469,6 +485,13 @@ func (l *Log) take() ([]pending, bool) {
 	queue := l.mu.queue
 	l.mu.queue = nil
 	return queue, l.mu.closing
+}
+
+// clean reports whether the mark of Close is clean: the log refused no Seal.
+func (l *Log) clean() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return !l.mu.sealRefused
 }
 
 func (l *Log) idle() bool {
@@ -643,9 +666,11 @@ func (l *Log) fail(err error) {
 	}
 }
 
-// Close refuses new entries, waits for Run to write the queued ones and a clean mark,
-// and closes the file. It returns the error of the log when the log failed, also when
-// the context of Run ended first. Call it while Run runs, or after Run returns.
+// Close refuses new entries, waits for Run to write the queued ones and a mark, and
+// closes the file. The mark is clean unless the log refused an entry that holds a Seal:
+// the caller then holds that Seal in memory, so the next start's Restart must seal the
+// segment. It returns the error of the log when the log failed, also when the context
+// of Run ended first. Call it while Run runs, or after Run returns.
 func (l *Log) Close() error {
 	l.mu.Lock()
 	l.mu.closing = true

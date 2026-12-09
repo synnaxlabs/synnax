@@ -42,6 +42,8 @@ const (
 	// logSwitchInterval is how old the last switch gets before a log that holds an
 	// entry switches, so that the seals of a switch run on a log that fills slowly.
 	logSwitchInterval = 24 * time.Hour
+	// blockCacheSize is the budget of the cache of checked blocks that readers share.
+	blockCacheSize = 64 << 20
 )
 
 // engine is the pointer log layout of a DB: the state owner, the log owner, the
@@ -71,9 +73,12 @@ type engine struct {
 	// value first, so a pooled value holds nothing of its key or its read, and no value
 	// that a cursor, a reader, or an iterator returned holds pooled memory.
 	cursors, readers, clocks sync.Pool
-	// segmentReaders pools the checked segment readers, each of which holds a block.
+	// segmentReaders pools the checked segment readers.
 	segmentReaders sync.Pool
-	readsChecked   bool
+	// blocks is the cache of checked blocks that the segment readers share, or nil when
+	// reads are not checked.
+	blocks       *segment.Cache
+	readsChecked bool
 	// handles holds the read handles of each segment file that reads opened, by key and
 	// segment ID, until the file is removed or the engine closes. A key with no handle
 	// has no entry.
@@ -137,11 +142,12 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		readsChecked: o.readsChecked,
 		reserve:      o.logDeleteReserve,
 		entryLimit:   log.EntryLimitAt(o.logDeleteReserve),
-		segmentReaders: sync.Pool{
-			New: func() any { return segment.NewReader() },
-		},
-		cover: newCover(),
+		cover:        newCover(),
 	}
+	if o.readsChecked {
+		e.blocks = segment.NewCache(blockCacheSize)
+	}
+	e.segmentReaders.New = func() any { return segment.NewReader(e.blocks) }
 	e.handles.m = make(map[ChannelKey]map[uint64]*segmentHandles)
 	if snapshot == nil {
 		if snapshot, err = e.create(o, r); err != nil {
@@ -656,8 +662,8 @@ func (e *engine) cut(name string, size int64) error {
 	return errors.Join(f.Truncate(size), f.Close())
 }
 
-// segmentReader returns a segment reader from the pool, with no block held from an
-// earlier read, or nil when reads are not checked.
+// segmentReader returns a segment reader from the pool, with no block held, or nil when
+// reads are not checked.
 func (e *engine) segmentReader() *segment.Reader {
 	if !e.readsChecked {
 		return nil
@@ -666,13 +672,14 @@ func (e *engine) segmentReader() *segment.Reader {
 	if !ok {
 		panic("cesium: the segment reader pool holds another type")
 	}
-	rd.Reset()
 	return rd
 }
 
-// giveSegmentReader gives rd, a reader that segmentReader returned, back to the pool.
+// giveSegmentReader resets rd, a reader that segmentReader returned, and gives it back
+// to the pool, so the cache can drop the block that rd held.
 func (e *engine) giveSegmentReader(rd *segment.Reader) {
 	if rd != nil {
+		rd.Reset()
 		e.segmentReaders.Put(rd)
 	}
 }
