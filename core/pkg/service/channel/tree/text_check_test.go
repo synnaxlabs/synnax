@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -41,7 +41,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer = MustOpenContext(svclayer.Open(ctx, node))
 		svc = layer.Tree
 		proj = project.Project{Name: "Check text pass"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -694,7 +694,7 @@ var _ = Describe("Check: text index after a restart", func() {
 			})).To(Succeed())
 			return a
 		}
-		first := MustSucceed(svctestutil.OpenLayer(ctx, node))
+		first := MustSucceed(svclayer.Open(ctx, node))
 		f := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
 		ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -716,7 +716,7 @@ var _ = Describe("Check: text index after a restart", func() {
 		})).To(Succeed())
 		before := createArc(first, fn(f.Name+"."+ch.Name))
 		Expect(first.Close(ctx)).To(Succeed())
-		second := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		second := MustOpenContext(svclayer.Open(ctx, node))
 		after := createArc(second, fn(f.Name+"."+ch.Name))
 		name := UniqueChannelName()
 		pass := MustSucceed(second.Tree.PrepareRenameGroup(ctx, f.Key, name))
