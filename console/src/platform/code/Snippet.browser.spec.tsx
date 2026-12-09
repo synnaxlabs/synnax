@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Text } from "@synnaxlabs/lyra/text";
 import { describe, expect, it } from "vitest";
 
 import { Code } from "@/platform/code";
@@ -14,18 +15,24 @@ import { renderWithConsole } from "@/testutil";
 
 const fontOf = (el: HTMLElement): string => getComputedStyle(el).fontFamily;
 
+const renderBesideText = async (plain: boolean) => {
+  const { getByLabelText, getByText } = await renderWithConsole(
+    <>
+      <Text.Text>Prose</Text.Text>
+      <Code.Snippet label="Value" code={[["syi_code"]]} plain={plain} />
+    </>,
+  );
+  return { value: fontOf(getByLabelText("Value")), text: fontOf(getByText("Prose")) };
+};
+
 describe("Code.Snippet", () => {
   it("should show code in the code font", async () => {
-    const { getByLabelText } = await renderWithConsole(
-      <Code.Snippet label="Command" code={[["pnpm install"]]} />,
-    );
-    expect(fontOf(getByLabelText("Command"))).not.toBe(fontOf(document.body));
+    const { value, text } = await renderBesideText(false);
+    expect(value).not.toBe(text);
   });
 
   it("should show a plain value in the text font", async () => {
-    const { getByLabelText } = await renderWithConsole(
-      <Code.Snippet label="Invite code" code={[["syi_code"]]} plain />,
-    );
-    expect(fontOf(getByLabelText("Invite code"))).toBe(fontOf(document.body));
+    const { value, text } = await renderBesideText(true);
+    expect(value).toBe(text);
   });
 });
