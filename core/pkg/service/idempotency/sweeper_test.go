@@ -140,4 +140,30 @@ var _ = Describe("Sweeper", func() {
 			Expect(exists("new")).To(BeFalse())
 		},
 	)
+	It("Should keep running after a sweep fails", func(ctx SpecContext) {
+		corrupt := []byte("gorp.idempotency.entry\x00\x04userbad")
+		Expect(db.Set(ctx, corrupt, []byte{0xc1})).To(Succeed())
+		set(ctx, "old", now.Add(-telem.TimeSpan(ttl)-1))
+		run(ctx, open(ttl))
+		tick()
+		Expect(exists("old")).To(BeTrue())
+		Expect(db.Delete(ctx, corrupt)).To(Succeed())
+		tick()
+		Expect(exists("old")).To(BeFalse())
+	})
+
+	It("Should sweep on a real ticker by default", func(ctx SpecContext) {
+		set(ctx, "old", now.Add(-telem.TimeSpan(ttl)-1))
+		s := MustSucceed(idempotency.NewSweeper(idempotency.SweeperConfig{
+			DB:  db,
+			TTL: ttl,
+			Now: func() telem.TimeStamp { return now },
+		}))
+		runCtx, cancel := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() { done <- s.Run(runCtx) }()
+		Eventually(func() bool { return exists("old") }).Should(BeFalse())
+		cancel()
+		Expect(<-done).ToNot(HaveOccurred())
+	})
 })
