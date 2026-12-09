@@ -862,8 +862,8 @@ jobs:
         run: .github/scripts/go_mod_download.sh core
 
       # A cold Core build keeps a copy of each package's output in $WORK until it ends,
-      # as much as it adds to the Go cache. A Windows bot keeps both on C:, so $WORK
-      # moves to RUNNER_TEMP on the NVMe drive.
+      # as much as it adds to the Go cache. On a Windows bot $WORK is in the system temp
+      # folder on C:, so it moves to RUNNER_TEMP on the NVMe drive.
       - name: Move the Go build scratch off the OS disk
         if:
           inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true' &&
