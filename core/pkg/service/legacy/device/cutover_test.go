@@ -145,6 +145,15 @@ var _ = Describe("Cutover", func() {
 			Expect(
 				gorp.NewCreate[device.Key, device.Device]().Entry(&owner).Exec(ctx, tx),
 			).To(Succeed())
+			for _, d := range []device.Device{dev, owner} {
+				Expect(stat.NewWriter(tx).Set(ctx, &device.Status{
+					Owner:   new(d.ResourceID()),
+					Name:    d.Name,
+					Time:    telem.Now(),
+					Variant: status.VariantDisabled,
+					Message: "Device status unknown",
+				})).To(Succeed())
+			}
 		})
 
 		It("Should copy the status of a device onto the owner's status", func(

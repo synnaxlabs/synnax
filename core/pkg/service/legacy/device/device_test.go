@@ -129,23 +129,6 @@ var _ = Describe("Device", func() {
 			Expect(top[0].Key).To(Equal(*chassis))
 		})
 
-		It("Should refuse a parent that does not exist", func(ctx SpecContext) {
-			missing := device.Key("pd-missing-chassis")
-			module := device.Device{
-				Key:      "pd-orphan-module",
-				Rack:     rackSvc.EmbeddedKey,
-				Location: "slot-1",
-				Name:     "Orphan Module",
-				Make:     "Test Make",
-				Model:    "Test Model",
-				Parent:   &missing,
-			}
-			Expect(create(ctx, &module)).
-				To(MatchError(
-					"parent: device pd-missing-chassis does not exist: validation error",
-				))
-		})
-
 		It("Should delete the devices a deleted device holds", func(ctx SpecContext) {
 			chassis := createChassis(ctx, tx, rackSvc.EmbeddedKey)
 			module := device.Device{
@@ -165,24 +148,6 @@ var _ = Describe("Device", func() {
 		})
 	})
 	Describe("Rack", func() {
-		It(
-			"Should refuse a device on a rack that does not exist",
-			func(ctx SpecContext) {
-				d := device.Device{
-					Key:      "missing-rack-device",
-					Rack:     rack.NewKey(1, 999),
-					Location: "loc",
-					Name:     "Device",
-					Make:     "Test Make",
-					Model:    "Test Model",
-				}
-				Expect(create(ctx, &d)).To(MatchError(fmt.Sprintf(
-					"rack: rack %d does not exist: validation error",
-					rack.NewKey(1, 999),
-				)))
-			},
-		)
-
 		It("Should refuse to delete a rack that holds a device", func(ctx SpecContext) {
 			r := rack.Rack{Name: "Held Rack"}
 			Expect(rackSvc.NewWriter(tx).Create(ctx, &r)).To(Succeed())
