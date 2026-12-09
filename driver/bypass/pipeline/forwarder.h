@@ -1107,19 +1107,13 @@ class Forwarder {
     }
 
     /// @brief waits until the frames of other forwarders that come before fr on its
-    /// channels reach the Core. header gives the index of each channel. With key, fr
-    /// is the next frame of that segment, so its marks move to the time of fr. An open
-    /// writer does not wait for the drainer, which the Core refuses while the writer
-    /// holds the channels.
-    bool wait_frame(
-        const x::telem::Frame &fr,
-        const spool::Header &header,
-        const std::optional<std::uint64_t> key = std::nullopt
-    ) {
+    /// channels reach the Core. header gives the index of each channel. An open writer
+    /// does not wait for the drainer, which the Core refuses while the writer holds the
+    /// channels.
+    bool wait_frame(const x::telem::Frame &fr, const spool::Header &header) {
         if (this->order == nullptr || this->order->empty()) return true;
         const auto time = spool::first_timestamp(header, fr);
         if (!time) return true;
-        if (key) this->order->advance(*key, *time);
         return this->wait_turn(
             [&] {
                 return this->order->blocked(this->owner, *fr.channels, *time, false);
@@ -1515,7 +1509,41 @@ class Forwarder {
             size_t unconfirmed = 0;
             size_t frames = 0;
             auto committed_at = std::chrono::steady_clock::now();
+            // Commits the frames before offset at, so the marks of the segment can
+            // move past them. Returns the error that ends the replay, if any.
+            const auto confirm = [&](const std::uint64_t at) -> x::errors::Error {
+                if (const auto c_err = writer.commit()) {
+                    if (c_err.matches(x::errors::OVERLAP)) {
+                        this->start_held = true;
+                        reader->mark_sent();
+                        return x::errors::Error(
+                            SPILL_STORED,
+                            "segment " + std::to_string(key) + ": " + c_err.message()
+                        );
+                    }
+                    if (!c_err.matches(x::errors::UNAUTHORIZED)) {
+                        reader->mark_sent();
+                        reader.reset();
+                        if (refused(c_err)) return this->refuse(run, key, c_err);
+                        return c_err;
+                    }
+                    std::lock_guard lock(this->mu);
+                    this->drops.uncontrolled += frames;
+                    this->dropped_total = this->drops.total();
+                }
+                unconfirmed = 0;
+                frames = 0;
+                committed_at = std::chrono::steady_clock::now();
+                if (const auto o_err = reader->commit(at)) {
+                    LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
+                                 << " failed to store the read offset of spill segment "
+                                 << key << ": " << o_err;
+                    reader->mark_sent();
+                }
+                return x::errors::NIL;
+            };
             while (true) {
+                const auto before = reader->offset();
                 auto [fr, read_err] = reader->read();
                 if (read_err) {
                     if (unconfirmed > 0) reader->mark_sent();
@@ -1528,7 +1556,18 @@ class Forwarder {
                 // An earlier writer sent a marked frame, so the replay commits each one
                 // alone to learn whether the Core holds it.
                 const bool marked = fr && reader->sent(reader->offset());
-                if (fr && !this->wait_frame(*fr, reader->header, key)) {
+                // The marks of the segment stay at its first frame that the Core has
+                // not confirmed, so a later replay of that frame keeps its place.
+                // Before a wait, the replay confirms its frames, or the owner it waits
+                // for would wait for this mark.
+                const auto time = fr && this->order != nullptr
+                                    ? spool::first_timestamp(reader->header, *fr)
+                                    : std::nullopt;
+                if (time && unconfirmed > 0 &&
+                    this->order->blocked(this->owner, *fr->channels, *time, false))
+                    if (const auto c_err = confirm(before)) return c_err;
+                if (time && unconfirmed == 0) this->order->advance(key, *time);
+                if (fr && !this->wait_frame(*fr, reader->header)) {
                     // The rest of the segment keeps its place for the next writer or
                     // the drainer.
                     if (unconfirmed > 0) reader->mark_sent();
