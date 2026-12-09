@@ -13,10 +13,12 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdlib>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <utility>
+#include <vector>
 
 #include "grpc/grpc.h"
 #include "grpcpp/channel.h"
@@ -274,9 +276,12 @@ public:
     }
 };
 
-/// @brief Freighter stream object. It runs on the gRPC callback API, so a send starts
-/// the write on the calling thread and never waits for the transport, only for the
-/// send before it.
+/// @brief the most sends that a stream holds before a send waits.
+constexpr size_t MAX_QUEUED_SENDS = 16;
+
+/// @brief Freighter stream object. It runs on the gRPC callback API. A send with none
+/// in flight starts the write on the calling thread. Later sends wait in a queue that
+/// gRPC drains, so a send never waits for the transport unless the queue is full.
 template<typename RQ, typename RS, typename RPC>
 class Stream final
     : public freighter::Stream<RQ, RS>,
@@ -288,6 +293,10 @@ class Stream final
         std::condition_variable cv;
         /// @brief the request that gRPC writes, which must live until OnWriteDone.
         RQ sending;
+        /// @brief the requests that wait for sending, oldest first.
+        std::deque<RQ> queued;
+        /// @brief sent requests, which give their memory back to callers.
+        std::vector<RQ> spare;
         /// @brief the response of the read in flight.
         RS read;
         bool writing = false;
@@ -307,10 +316,28 @@ class Stream final
         }
 
         void OnWriteDone(const bool ok) override {
-            std::lock_guard lock(this->mu);
-            this->writing = false;
-            if (!ok) this->broken = true;
-            this->cv.notify_all();
+            std::unique_lock lock(this->mu);
+            if (!ok) {
+                this->broken = true;
+                this->writing = false;
+                this->cv.notify_all();
+                return;
+            }
+            if (this->spare.size() < MAX_QUEUED_SENDS) {
+                this->spare.emplace_back();
+                this->spare.back().Swap(&this->sending);
+            }
+            if (this->queued.empty()) {
+                this->writing = false;
+                this->cv.notify_all();
+                return;
+            }
+            this->sending.Swap(&this->queued.front());
+            this->queued.pop_front();
+            // Wakes a waiting send once half the queue is free, not after each write.
+            if (this->queued.size() == MAX_QUEUED_SENDS / 2) this->cv.notify_all();
+            lock.unlock();
+            this->StartWrite(&this->sending);
         }
 
         void OnReadDone(const bool ok) override {
@@ -369,15 +396,25 @@ class Stream final
         this->reactor.cv.wait(lock, [this] { return this->reactor.done; });
     }
 
-    /// @brief starts writing request once no write is in flight. Requires lock on
-    /// reactor.mu, and gives it up.
-    x::errors::Error
-    start_write(std::unique_lock<std::mutex> &lock, RQ &request) const {
-        if (this->reactor.broken || this->released) return STREAM_CLOSED;
-        this->reactor.sending.Swap(&request);
-        this->reactor.writing = true;
+    /// @brief starts writing request, or queues it behind the write in flight. Takes
+    /// the content of request and gives it the memory of a sent request. Requires lock
+    /// on reactor.mu, and may give it up.
+    x::errors::Error enqueue(std::unique_lock<std::mutex> &lock, RQ &request) const {
+        auto &r = this->reactor;
+        if (r.broken || this->released) return STREAM_CLOSED;
+        if (r.writing) {
+            r.queued.emplace_back();
+            r.queued.back().Swap(&request);
+            if (!r.spare.empty()) {
+                request.Swap(&r.spare.back());
+                r.spare.pop_back();
+            }
+            return x::errors::NIL;
+        }
+        r.sending.Swap(&request);
+        r.writing = true;
         lock.unlock();
-        this->reactor.StartWrite(&this->reactor.sending);
+        r.StartWrite(&r.sending);
         return x::errors::NIL;
     }
 
@@ -431,15 +468,18 @@ public:
     /// @brief implements Stream::send.
     x::errors::Error send(RQ &request) const override {
         std::unique_lock lock(this->reactor.mu);
-        this->reactor.cv.wait(lock, [this] { return !this->reactor.writing; });
-        return this->start_write(lock, request);
+        this->reactor.cv.wait(lock, [this] {
+            return this->reactor.broken ||
+                   this->reactor.queued.size() < MAX_QUEUED_SENDS;
+        });
+        return this->enqueue(lock, request);
     }
 
     /// @brief implements Stream::try_send.
     x::errors::Error try_send(RQ &request) const override {
         std::unique_lock lock(this->reactor.mu);
-        if (this->reactor.writing) return SEND_IN_FLIGHT;
-        return this->start_write(lock, request);
+        if (this->reactor.queued.size() >= MAX_QUEUED_SENDS) return STREAM_FULL;
+        return this->enqueue(lock, request);
     }
 
     /// @brief implements Stream::receive.
@@ -462,7 +502,7 @@ public:
         return {RS(), err};
     }
 
-    /// @brief implements Stream::close_send. It waits for the write in flight.
+    /// @brief implements Stream::close_send. It waits for the queued sends.
     void close_send() override {
         if (this->writes_done_called) return;
         this->writes_done_called = true;

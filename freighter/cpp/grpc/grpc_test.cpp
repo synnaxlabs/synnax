@@ -253,8 +253,27 @@ TEST(testGRPC, testTrySend) {
     ASSERT_OCCURRED_AS_P(stream->receive(), ERR_EOF);
 }
 
-/// @brief it should return SEND_IN_FLIGHT at once, and keep the request, while a send
-/// waits on a server that reads nothing.
+/// @brief it should send queued requests in order.
+TEST(testGRPC, testSendsQueuedRequestsInOrder) {
+    const testutil::Server server;
+    auto pool = std::make_shared<Pool>();
+    auto client = StreamClient<RQ, RS, STREAM_RPC>(pool, server.target);
+    auto stream = ASSERT_NIL_P(client.stream(""));
+    for (int i = 0; i < 100; i++) {
+        auto mes = test::Message();
+        mes.set_payload(std::to_string(i));
+        ASSERT_NIL(stream->send(mes));
+    }
+    for (int i = 0; i < 100; i++) {
+        auto res = ASSERT_NIL_P(stream->receive());
+        ASSERT_EQ(res.payload(), "Read request: " + std::to_string(i));
+    }
+    stream->close_send();
+    ASSERT_OCCURRED_AS_P(stream->receive(), ERR_EOF);
+}
+
+/// @brief it should return STREAM_FULL at once, and keep the request, once its sends
+/// wait on a server that reads nothing.
 TEST(testGRPC, testTrySendDoesNotBlockOnAStalledServer) {
     const testutil::Server server;
     auto pool = std::make_shared<Pool>();
@@ -271,7 +290,7 @@ TEST(testGRPC, testTrySendDoesNotBlockOnAStalledServer) {
         ASSERT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(1));
         if (err) ASSERT_EQ(mes.payload().size(), payload.size());
     }
-    ASSERT_OCCURRED_AS(err, SEND_IN_FLIGHT);
+    ASSERT_OCCURRED_AS(err, STREAM_FULL);
 }
 
 /// @brief it should end the call when a stream with a stalled send is destroyed.
