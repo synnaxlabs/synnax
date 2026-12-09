@@ -107,9 +107,8 @@ var _ = Describe("Idempotency", func() {
 		) {
 			Expect(db.Set(ctx, recordKey("entry", "user", "a"), []byte{0xc1})).
 				To(Succeed())
-			rec, err := entries.Idempotency().Get(db, "user", "a")
-			Expect(err).To(HaveOccurred())
-			Expect(rec).To(BeZero())
+			Expect(entries.Idempotency().Get(db, "user", "a")).
+				Error().To(MatchError(ContainSubstring("msgpack")))
 		})
 
 		It("Should return a zero record for a stored key that does not parse", func(
@@ -121,9 +120,8 @@ var _ = Describe("Idempotency", func() {
 				"created_at": int64(1),
 			}))
 			Expect(db.Set(ctx, recordKey("uuidEntry", "user", "a"), b)).To(Succeed())
-			rec, err := uuids.Idempotency().Get(db, "user", "a")
-			Expect(err).To(HaveOccurred())
-			Expect(rec).To(BeZero())
+			Expect(uuids.Idempotency().Get(db, "user", "a")).
+				Error().To(MatchError(ContainSubstring("invalid key")))
 		})
 
 		It("Should fail a sweep over a record that does not decode", func(
@@ -133,7 +131,7 @@ var _ = Describe("Idempotency", func() {
 				To(Succeed())
 			tx := DeferClose(db.OpenTx())
 			Expect(gorp.SweepIdempotency(ctx, tx, telem.Now())).Error().
-				To(HaveOccurred())
+				To(MatchError(ContainSubstring("msgpack")))
 		})
 	})
 
