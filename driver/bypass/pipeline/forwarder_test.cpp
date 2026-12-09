@@ -111,6 +111,9 @@ constexpr size_t FRAME_SIZE = FRAME_OVERHEAD + SERIES_OVERHEAD + sizeof(float);
 /// @brief a drain timeout short enough that a stop against an unreachable Core ends
 /// soon, since the forwarder tries the Core until the timeout passes.
 const x::telem::TimeSpan SHORT_DRAIN = 10 * x::telem::MILLISECOND;
+/// @brief a stall floor that a fake Core on a loaded machine never reaches, for specs
+/// of pacing that a false stall would break.
+const x::telem::TimeSpan NO_STALL = x::telem::SECOND;
 
 std::shared_ptr<::driver::pipeline::testutil::WriterFactory>
 factory(std::vector<x::errors::Error> open_errors = {}) {
@@ -921,7 +924,9 @@ TEST(ForwarderTest, PacesWritesToACoreSlowerThanTheTask) {
     Forwarder forwarder(
         server,
         {.channels = {1}},
-        {.drain_timeout = SHORT_DRAIN, .warn = record(warnings)}
+        {.drain_timeout = SHORT_DRAIN,
+         .warn = record(warnings),
+         .stall_floor = NO_STALL}
     );
     ASSERT_NIL(forwarder.opened());
     size_t frames = 0;
@@ -977,7 +982,8 @@ TEST(ForwarderTest, PacesWritesAgainOnceTheBacklogOfAnOutageDrains) {
         {.channels = {1}},
         {.budget = std::make_shared<Budget>(200 * FRAME_SIZE),
          .drain_timeout = SHORT_DRAIN,
-         .breaker = {.base_interval = x::telem::MILLISECOND}}
+         .breaker = {.base_interval = x::telem::MILLISECOND},
+         .stall_floor = NO_STALL}
     );
     for (int i = 0; i < 50; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));

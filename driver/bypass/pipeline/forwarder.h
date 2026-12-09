@@ -113,6 +113,10 @@ struct ForwarderConfig {
     /// because another writer holds its control subject, from the first refusal. Past
     /// it, the refusal stops the forwarder.
     x::telem::TimeSpan subject_wait = ::driver::pipeline::SUBJECT_WAIT;
+    /// @brief the least time the Core takes no op before writes stop waiting for it,
+    /// once it has sent an op. The bound is longer for a Core slower than an eighth of
+    /// it per op.
+    x::telem::TimeSpan stall_floor = 2 * x::telem::MILLISECOND;
 };
 
 /// @brief delivers a task's frames and authority changes to the Core in order, on its
@@ -132,17 +136,13 @@ class Forwarder {
     /// @brief how long the forwarder thread polls for an op before it sleeps. It polls
     /// only while ops come closer together than this.
     static constexpr std::chrono::nanoseconds SPIN = std::chrono::microseconds(50);
-    /// @brief the least time that stall() returns once the Core has sent an op.
-    static constexpr std::chrono::nanoseconds STALL_FLOOR = std::chrono::milliseconds(
-        2
-    );
     /// @brief what stall() returns before the Core sends its first op, which can take
     /// much longer than the ops after it.
     static constexpr std::chrono::nanoseconds FIRST_STALL = std::chrono::milliseconds(
         50
     );
     /// @brief how many times the average op cost stall() returns, when that is more
-    /// than STALL_FLOOR.
+    /// than stall_floor.
     static constexpr int64_t STALL_COSTS = 8;
     /// @brief how many ops in a row must take stall() or longer before the Core
     /// counts as slower, not stalled.
@@ -170,6 +170,7 @@ class Forwarder {
     const std::string lag_description;
     const x::breaker::Config backoff;
     const x::telem::TimeSpan subject_wait;
+    const std::chrono::nanoseconds stall_floor;
 
     // Only the forwarder thread touches these.
     size_t failures = 0;
@@ -603,8 +604,11 @@ class Forwarder {
     /// Core counts as stalled.
     [[nodiscard]] std::chrono::nanoseconds stall() const {
         const auto cost = this->op_cost.load(std::memory_order_relaxed);
-        if (cost == 0) return FIRST_STALL;
-        return std::max(STALL_FLOOR, std::chrono::nanoseconds(STALL_COSTS * cost));
+        if (cost == 0) return std::max(FIRST_STALL, this->stall_floor);
+        return std::max(
+            this->stall_floor,
+            std::chrono::nanoseconds(STALL_COSTS * cost)
+        );
     }
 
     /// @brief returns true when the Core has taken no op for stall().
@@ -808,6 +812,7 @@ public:
         ),
         backoff(cfg.breaker),
         subject_wait(cfg.subject_wait),
+        stall_floor(cfg.stall_floor.chrono()),
         open_canceler(std::move(open_canceler)) {
         this->thread = std::thread([this] { this->run(); });
     }
