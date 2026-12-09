@@ -58,7 +58,8 @@ for round in $(seq 1 "$rounds"); do
             if [ "$proto" = alpn ]; then
                 url=https://localhost:9443/api/echo
                 conns=6
-                cases+=("16 50ms $((calls / 20)) 100" "64 50ms $((calls / 20)) 100")
+                rtt_calls=$((calls / 20 > 0 ? calls / 20 : 1))
+                cases+=("16 50ms $rtt_calls 100" "64 50ms $rtt_calls 100")
             fi
             for c in "${cases[@]}"; do
                 read -r clients rtt n warmup <<< "$c"
