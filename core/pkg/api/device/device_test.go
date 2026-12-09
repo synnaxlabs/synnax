@@ -167,6 +167,24 @@ var _ = Describe("Create", func() {
 			Expect(send(ctx, "Before")).Error().To(MatchError(query.ErrNotFound))
 		})
 
+		It("Should fail a retry whose stored status does not decode", func(
+			ctx SpecContext,
+		) {
+			MustSucceed(send(ctx, "Before"))
+			d := newDevice(devKey)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Status.NewWriter(tx).Set(ctx, &status.Status[string]{
+					Owner:   new(d.ResourceID()),
+					Name:    "Before",
+					Variant: status.VariantError,
+					Time:    telem.Now(),
+					Details: "not device details",
+				})
+			})).To(Succeed())
+			Expect(send(ctx, "Before")).Error().
+				To(MatchError(ContainSubstring("msgpack")))
+		})
+
 		It("Should deny a retry without retrieve on the device", func(
 			ctx SpecContext,
 		) {

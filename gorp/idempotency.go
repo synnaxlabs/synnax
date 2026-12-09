@@ -25,6 +25,9 @@ import (
 type IdempotencyRecord[K Key] struct {
 	// Keys are the keys of the entries the create returned, in response order.
 	Keys []K
+	// Found are the keys among Keys of the entries that the create found and did not
+	// make. It is nil when the create made every entry.
+	Found []K
 	// Hash is the hash of the create request.
 	Hash []byte
 	// CreatedAt is when the create ran.
@@ -38,6 +41,7 @@ type IdempotencyRecord[K Key] struct {
 // canonical text of each key, so SweepIdempotency decodes a record of any table.
 type storedIdempotencyRecord struct {
 	Keys      []string `msgpack:"keys"`
+	Found     []string `msgpack:"found,omitempty"`
 	Hash      []byte   `msgpack:"hash"`
 	CreatedAt int64    `msgpack:"created_at"`
 	Data      []byte   `msgpack:"data,omitempty"`
@@ -74,14 +78,19 @@ func (i IdempotencyIndex[K]) Get(
 	if err = errors.Combine(err, closer.Close()); err != nil {
 		return rec, err
 	}
-	keys := make([]K, len(stored.Keys))
-	for j, s := range stored.Keys {
-		if keys[j], err = key.Parse[K](s); err != nil {
+	keys, err := parseKeys[K](stored.Keys)
+	if err != nil {
+		return rec, err
+	}
+	var found []K
+	if len(stored.Found) > 0 {
+		if found, err = parseKeys[K](stored.Found); err != nil {
 			return rec, err
 		}
 	}
 	return IdempotencyRecord[K]{
 		Keys:      keys,
+		Found:     found,
 		Hash:      stored.Hash,
 		CreatedAt: telem.TimeStamp(stored.CreatedAt),
 		Data:      stored.Data,
@@ -101,15 +110,23 @@ func (i IdempotencyIndex[K]) Set(
 	}
 	checkForNilTx("IdempotencyIndex.Set", tx)
 	stored := storedIdempotencyRecord{
-		Keys:      make([]string, len(rec.Keys)),
+		Keys:      formatKeys(rec.Keys),
 		Hash:      rec.Hash,
 		CreatedAt: int64(rec.CreatedAt),
 		Data:      rec.Data,
 	}
-	for j, ek := range rec.Keys {
-		stored.Keys[j] = key.Format(ek)
+	if len(rec.Found) > 0 {
+		stored.Found = formatKeys(rec.Found)
 	}
 	return put(ctx, tx, key.Idempotency(i.typeName, scope, k), stored)
+}
+
+func formatKeys[K Key](keys []K) []string {
+	texts := make([]string, len(keys))
+	for j, k := range keys {
+		texts[j] = key.Format(k)
+	}
+	return texts
 }
 
 func put(ctx context.Context, tx Tx, k []byte, stored storedIdempotencyRecord) error {
