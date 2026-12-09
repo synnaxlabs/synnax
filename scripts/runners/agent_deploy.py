@@ -52,9 +52,13 @@ BEAT_WINDOW = 30 * sy.TimeSpan.SECOND
 SWITCH_TIMEOUT = 1 * sy.TimeSpan.MINUTE
 
 # The runner name prefix and the labels each pool's runners register with, by the Name
-# tag of their instances.
+# tag of their instances. The build bots also take C++ jobs, which wait on a full C++
+# pool.
 STARTS = {
-    "ubuntu-build-new": ("ubuntu-build-bot", "self-hosted,linux,x64,ubuntu-build-bot"),
+    "ubuntu-build-new": (
+        "ubuntu-build-bot",
+        "self-hosted,linux,x64,ubuntu-build-bot,ubuntu-cpp-bot",
+    ),
     "ubuntu-cpp-new": ("ubuntu-cpp-bot", "self-hosted,linux,x64,ubuntu-cpp-bot"),
     "ubuntu": (
         "ubuntu-tester",

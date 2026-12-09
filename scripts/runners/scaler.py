@@ -8,10 +8,12 @@
 #  included in the file licenses/APL.txt.
 
 """Pure-demand pool scaling, driven by controller.py's poll cycle. Queued self-hosted
-jobs beyond a pool's idle runners start its offline instances; once a pool's queue is
-empty, runners idle past the cooldown are unregistered from GitHub, drained, then
-stopped. A drain writes false to <runner>_gh_cmd for agent.py to act on, and a start or
-a stop writes <runner>_ec2_cmd for dispatch.py to act on."""
+jobs beyond a pool's idle runners start its offline instances, and once all its
+instances are up, the offline instances of other pools whose runners carry its label.
+Once no pool whose label a runner carries has queued jobs, a runner idle past the
+cooldown is unregistered from GitHub, drained, then stopped. A drain writes false to
+<runner>_gh_cmd for agent.py to act on, and a start or a stop writes <runner>_ec2_cmd
+for dispatch.py to act on."""
 
 import synnax as sy
 
@@ -36,17 +38,22 @@ class Scaler:
     still booting, and runners just commanded to start, count toward a pool's demand. An
     instance stops only after its runner is drained and offline: the agent holds a drain
     while a job runs, so a runner that takes a job after the decision keeps its
-    instance. The runner's GitHub registration is deleted before each drain and before
-    the stop, so GitHub cannot assign a job to a runner that is going down: a drain that
-    stops the runner between two jobs drops the second one. A runner GitHub still has a
-    job for is not drained, keeps its instance, and is enabled again to take the job.
-    The caller reports a runner GitHub does not list as offline, and its start registers
-    it again. A drain is sent again each RECOMMAND_DELAY while the runner stays online.
-    Once the instance is stopped, the runner is enabled again for its next start, unless
-    the gate is closed. While disabled, the writer is closed and no drain, start, stop,
-    or delete is sent, but idle time keeps accruing and each decision is logged once,
-    marked [DISABLED], so enabling clears whatever backlog built up. A runner this
-    scaler drained is enabled again while disabled, so no drain outlives the switch.
+    instance. A pool whose instances are all up, none of them on its way down, starts
+    the stopped instances of other pools whose runners carry its label, and an idle
+    runner stays up while a pool whose label it carries has jobs. The idle and booting
+    runners of other pools that carry a pool's label count toward its demand once they
+    cover the jobs of their own pool. The runner's GitHub registration is deleted before
+    each drain and before the stop, so GitHub cannot assign a job to a runner that is
+    going down: a drain that stops the runner between two jobs drops the second one. A
+    runner GitHub still has a job for is not drained, keeps its instance, and is enabled
+    again to take the job. The caller reports a runner GitHub does not list as offline,
+    and its start registers it again. A drain is sent again each RECOMMAND_DELAY while
+    the runner stays online. Once the instance is stopped, the runner is enabled again
+    for its next start, unless the gate is closed. While disabled, the writer is closed
+    and no drain, start, stop, or delete is sent, but idle time keeps accruing and each
+    decision is logged once, marked [DISABLED], so enabling clears whatever backlog
+    built up. A runner this scaler drained is enabled again while disabled, so no drain
+    outlives the switch.
 
     :param gate: Sends the runner commands, and holds the last one of each runner.
     :param github: Deletes runner registrations.
@@ -134,6 +141,8 @@ class Scaler:
         booting: dict[Pool, list[str]] = {}
         # Offline-past-grace runners are stoppable but cannot take a job.
         stoppable: dict[Pool, list[str]] = {}
+        # Drained runners and stopping instances, which go offline soon.
+        leaving: dict[Pool, list[str]] = {}
         # Recently commanded runners still count, they just cannot be commanded again.
         ready = self.commander.ready(known, now=now)
         for r in sorted(known):
@@ -148,24 +157,60 @@ class Scaler:
             elif r in self.idle_since:
                 stoppable.setdefault(pool, []).append(r)
                 # A drained runner is on its way down, so it covers no queued job.
-                if status.get(r) == IDLE and not self.drained(r):
+                if self.drained(r):
+                    leaving.setdefault(pool, []).append(r)
+                elif status.get(r) == IDLE:
                     idle.setdefault(pool, []).append(r)
             elif state in ("stopped", "pending") or (
                 state == "running" and status.get(r) == OFFLINE and r not in running
             ):
                 booting.setdefault(pool, []).append(r)
+            elif state == "stopping":
+                leaving.setdefault(pool, []).append(r)
+
+        def surplus(pool: Pool) -> int:
+            """The idle and booting runners of other pools that carry the label of
+            pool, beyond the jobs of their own pool."""
+            n = 0
+            for other in POOLS.keys() - {pool}:
+                up = idle.get(other, []) + booting.get(other, [])
+                carriers = sum(pool in labels.get(r, set()) for r in up)
+                n += min(carriers, max(len(up) - queued.get(other, 0), 0))
+            return n
+
         commands: dict[str, bool] = {}
+        demand: list[tuple[Pool, int, int, list[str], list[str]]] = []
         for pool, n in queued.items():
             if not POOLS[pool].scaled:
                 continue
             spare = offline.get(pool, [])
             startable = [r for r in spare if r in ready]
-            covered = len(idle.get(pool, [])) + len(booting.get(pool, []))
-            starting = startable[: max(n - covered, 0)]
-            self.announce(
-                pool, queued=n, covered=covered, spare=len(spare), starting=starting
+            covered = (
+                len(idle.get(pool, [])) + len(booting.get(pool, [])) + surplus(pool)
             )
+            starting = startable[: max(n - covered, 0)]
             commands.update(dict.fromkeys(starting, True))
+            demand.append((pool, n, covered, spare, starting))
+        # After every pool starts its own instances, so none is borrowed twice.
+        for pool, n, covered, spare, starting in demand:
+            borrowed: list[str] = []
+            if not spare and not leaving.get(pool) and n > covered:
+                borrowed = [
+                    r
+                    for other in POOLS
+                    if other != pool
+                    for r in offline.get(other, [])
+                    if r in ready and r not in commands and pool in labels.get(r, set())
+                ][: n - covered]
+                commands.update(dict.fromkeys(borrowed, True))
+            self.announce(
+                pool,
+                queued=n,
+                covered=covered,
+                spare=len(spare),
+                starting=starting,
+                borrowed=borrowed,
+            )
         # A closed gate hides the queue, which still waits.
         ended = [p for p in self.announced if p not in queued and self.gate.enabled]
         for pool in ended:
@@ -183,10 +228,11 @@ class Scaler:
                 if down and self.drained(r):
                     if r in ready:
                         commands[r] = False
-                # An online runner stays up to take a job of its pool's queue.
-                elif (down or not queued.get(pool, 0)) and (
-                    not self.drained(r) or r in runners_ready
-                ):
+                # An online runner stays up to take a queued job of a pool whose
+                # label it carries.
+                elif (
+                    down or not any(queued.get(p) for p in labels.get(r, set()))
+                ) and (not self.drained(r) or r in runners_ready):
                     drains[r] = False
         # Runners GitHub refused to delete because it bound a job to them.
         bound: set[str] = set()
@@ -238,12 +284,21 @@ class Scaler:
                 self.log(f"{r} online {span} after its start")
 
     def announce(
-        self, pool: Pool, *, queued: int, covered: int, spare: int, starting: list[str]
+        self,
+        pool: Pool,
+        *,
+        queued: int,
+        covered: int,
+        spare: int,
+        starting: list[str],
+        borrowed: list[str],
     ) -> None:
         """Logs a pool's demand once per distinct message, so a queue that sits for
         several polls does not repeat itself."""
         if starting:
             action = f"starting {', '.join(starting)}"
+        elif borrowed:
+            action = f"borrowing {', '.join(borrowed)}"
         elif queued <= covered:
             action = "none needed"
         else:

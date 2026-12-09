@@ -68,9 +68,10 @@ checked against GH_WEBHOOK_SECRET; steps are polled from five running runs per
 cycle, and the queue is rebuilt from the API every 5 minutes. Runner names and labels
 persist in registry.json so a removed runner keeps reporting.
 
-Scaler (scaler.py): starts stopped runners when jobs queue in their pool, deletes the
-GitHub registration of runners idle past --idle-cooldown (1 min) and drains them, and
-once a drained runner is offline, deletes its registration again and stops its instance.
+Scaler (scaler.py): starts stopped runners when jobs queue in their pool, or in a pool
+whose label they carry once that pool's instances are all up, deletes the GitHub
+registration of runners idle past --idle-cooldown (1 min) and drains them, and once a
+drained runner is offline, deletes its registration again and stops its instance.
 An offline runner counts as idle when it is drained or its instance is up longer than
 --boot-grace (4 min). --scale sets the start state (enabled); runner_scaler_cmd switches
 it at runtime, runner_scaler_enabled beats the state, runner_scaler_history stores its
