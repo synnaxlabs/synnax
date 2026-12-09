@@ -121,7 +121,7 @@ var _ = Describe("Router", func() {
 					ctx context.Context,
 					_ testutil.Request,
 				) (testutil.Response, error) {
-					cookie, _ := freighter.MDFromContext(ctx).Params.Get("Cookie")
+					cookie, _ := freighter.MDFromContext(ctx).Get("Cookie")
 					return testutil.Response{Message: fmt.Sprint(cookie)}, nil
 				})
 			addr := serveFiber(router)
@@ -229,7 +229,7 @@ var _ = Describe("Router", func() {
 						ctx context.Context,
 						_ freighter.ServerStream[testutil.Request, testutil.Response],
 					) error {
-						v, _ := freighter.MDFromContext(ctx).Params.Get("Authorization")
+						v, _ := freighter.MDFromContext(ctx).Get("Authorization")
 						auth <- v
 						<-ctx.Done()
 						close(ended)
