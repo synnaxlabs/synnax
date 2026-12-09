@@ -87,6 +87,10 @@
     "./testutil": {
       "types": "./dist/testutil/index.d.ts",
       "default": "./dist/testutil/index.js"
+    },
+    "./testutil/core": {
+      "types": "./dist/testutil/core.d.ts",
+      "default": "./dist/testutil/core.js"
     }
   },
   "publishConfig": {

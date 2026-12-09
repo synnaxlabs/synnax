@@ -72,8 +72,9 @@ var _ = Describe("Sparkplug B read entries", func() {
 			Channel: channelSvc,
 			Framer:  framerSvc,
 			DB:      db, Status: statusSvc, ICD: icdSvc,
-			RebirthInterval: testRebirthInterval,
-			BirthGrace:      testBirthGrace,
+			RebirthInterval:   testRebirthInterval,
+			BirthGrace:        testBirthGrace,
+			ReconnectInterval: testReconnectInterval,
 		}))
 		node = startEdgeNode(broker, "plant", "line1")
 	})

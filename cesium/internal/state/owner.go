@@ -373,11 +373,10 @@ func (r *durableRequest) run(s *State) {
 	s.storeKeysIfChanged()
 }
 
-// sealDeleted logs the Seal of each open segment that no writer holds and that a
-// Tombstone of records left with no live pointer, so its file goes once the Seal is
-// durable. The entry may use the delete reserve, since on a full disk no switch comes
-// to seal the segment. A segment that is sealed in the visible view has its Seal logged
-// or in flight.
+// sealDeleted logs the Seal of each segment that a Tombstone of records left with no
+// live pointer, so its file goes once the Seal is durable: each open segment that no
+// writer holds, and each segment whose Seal the log refused. The entry may use the
+// delete reserve, since on a full disk no switch comes to seal the segment.
 func (s *State) sealDeleted(records []log.Record) {
 	var e log.Entry
 	for _, rec := range records {
@@ -391,12 +390,14 @@ func (s *State) sealDeleted(records []log.Record) {
 		}
 		sealed := false
 		for _, seg := range ch.segs {
-			if seg.holder != nil || seg.vis.Sealed || !seg.dur.created ||
-				len(seg.dur.pointers) > 0 || len(seg.vis.Pointers) > 0 {
+			if !seg.unused() || (seg.vis.Sealed && !seg.sealDue) {
 				continue
 			}
-			ch.seal(seg)
-			sealed = true
+			if !seg.vis.Sealed {
+				ch.seal(seg)
+				sealed = true
+			}
+			seg.sealDue = false
 			e.AddDeleteSeal(&log.Seal{
 				Segment: seg.vis.ID,
 				Length:  seg.dur.length,
