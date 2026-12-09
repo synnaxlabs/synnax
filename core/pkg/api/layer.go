@@ -1106,69 +1106,112 @@ func (l *Layer) BindTo(t Transport) {
 	t.DeviceDispatch.BindHandler(bind.Write(l.binder, l.Device.Dispatch))
 
 	// NI DEVICE
-	t.NIDeviceCreate.BindHandler(bind.Write(l.binder, l.NIDevice.Create))
+	bind.Create(l.binder, t.NIDeviceCreate, l.NIDevice.Create, l.NIDevice.Replay())
 	t.NIDeviceRetrieve.BindHandler(bind.Read(l.binder, l.NIDevice.Retrieve))
 	t.NIDeviceDispatch.BindHandler(bind.Write(l.binder, l.NIDevice.Dispatch))
 	t.NIDeviceDelete.BindHandler(bind.Write(l.binder, l.NIDevice.Delete))
 
 	// NI CHASSIS
-	t.NIChassisCreate.BindHandler(bind.Write(l.binder, l.NIChassis.Create))
+	bind.Create(l.binder, t.NIChassisCreate, l.NIChassis.Create, l.NIChassis.Replay())
 	t.NIChassisRetrieve.BindHandler(bind.Read(l.binder, l.NIChassis.Retrieve))
 	t.NIChassisDispatch.BindHandler(bind.Write(l.binder, l.NIChassis.Dispatch))
 	t.NIChassisDelete.BindHandler(bind.Write(l.binder, l.NIChassis.Delete))
 
 	// OPC UA SERVER
-	t.OPCUAServerCreate.BindHandler(bind.Write(l.binder, l.OPCUAServer.Create))
+	bind.Create(
+		l.binder,
+		t.OPCUAServerCreate,
+		l.OPCUAServer.Create,
+		l.OPCUAServer.Replay(),
+	)
 	t.OPCUAServerRetrieve.BindHandler(bind.Read(l.binder, l.OPCUAServer.Retrieve))
 	t.OPCUAServerDispatch.BindHandler(bind.Write(l.binder, l.OPCUAServer.Dispatch))
 	t.OPCUAServerDelete.BindHandler(bind.Write(l.binder, l.OPCUAServer.Delete))
 	// KAFKA CLUSTER
-	t.KafkaClusterCreate.BindHandler(bind.Write(l.binder, l.KafkaCluster.Create))
+	bind.Create(
+		l.binder,
+		t.KafkaClusterCreate,
+		l.KafkaCluster.Create,
+		l.KafkaCluster.Replay(),
+	)
 	t.KafkaClusterRetrieve.BindHandler(bind.Read(l.binder, l.KafkaCluster.Retrieve))
 	t.KafkaClusterDispatch.BindHandler(bind.Write(l.binder, l.KafkaCluster.Dispatch))
 	t.KafkaClusterDelete.BindHandler(bind.Write(l.binder, l.KafkaCluster.Delete))
 
 	// MODBUS SERVER
-	t.ModbusServerCreate.BindHandler(bind.Write(l.binder, l.ModbusServer.Create))
+	bind.Create(
+		l.binder,
+		t.ModbusServerCreate,
+		l.ModbusServer.Create,
+		l.ModbusServer.Replay(),
+	)
 	t.ModbusServerRetrieve.BindHandler(bind.Read(l.binder, l.ModbusServer.Retrieve))
 	t.ModbusServerDispatch.BindHandler(bind.Write(l.binder, l.ModbusServer.Dispatch))
 	t.ModbusServerDelete.BindHandler(bind.Write(l.binder, l.ModbusServer.Delete))
 
 	// HTTP SERVER
-	t.HTTPServerCreate.BindHandler(bind.Write(l.binder, l.HTTPServer.Create))
+	bind.Create(
+		l.binder,
+		t.HTTPServerCreate,
+		l.HTTPServer.Create,
+		l.HTTPServer.Replay(),
+	)
 	t.HTTPServerRetrieve.BindHandler(bind.Read(l.binder, l.HTTPServer.Retrieve))
 	t.HTTPServerDispatch.BindHandler(bind.Write(l.binder, l.HTTPServer.Dispatch))
 	t.HTTPServerDelete.BindHandler(bind.Write(l.binder, l.HTTPServer.Delete))
 
 	// LABJACK DEVICE
-	t.LabJackDeviceCreate.BindHandler(bind.Write(l.binder, l.LabJackDevice.Create))
+	bind.Create(
+		l.binder,
+		t.LabJackDeviceCreate,
+		l.LabJackDevice.Create,
+		l.LabJackDevice.Replay(),
+	)
 	t.LabJackDeviceRetrieve.BindHandler(bind.Read(l.binder, l.LabJackDevice.Retrieve))
 	t.LabJackDeviceDispatch.BindHandler(
 		bind.Write(l.binder, l.LabJackDevice.Dispatch),
 	)
 	t.LabJackDeviceDelete.BindHandler(bind.Write(l.binder, l.LabJackDevice.Delete))
 	// MQTT BROKER
-	t.MQTTBrokerCreate.BindHandler(bind.Write(l.binder, l.MQTTBroker.Create))
+	bind.Create(
+		l.binder,
+		t.MQTTBrokerCreate,
+		l.MQTTBroker.Create,
+		l.MQTTBroker.Replay(),
+	)
 	t.MQTTBrokerRetrieve.BindHandler(bind.Read(l.binder, l.MQTTBroker.Retrieve))
 	t.MQTTBrokerDispatch.BindHandler(bind.Write(l.binder, l.MQTTBroker.Dispatch))
 	t.MQTTBrokerDelete.BindHandler(bind.Write(l.binder, l.MQTTBroker.Delete))
 
 	// ETHERCAT MASTER
-	t.EtherCATMasterCreate.BindHandler(bind.Write(l.binder, l.EtherCATMaster.Create))
+	bind.Create(
+		l.binder,
+		t.EtherCATMasterCreate,
+		l.EtherCATMaster.Create,
+		l.EtherCATMaster.Replay(),
+	)
 	t.EtherCATMasterRetrieve.BindHandler(bind.Read(l.binder, l.EtherCATMaster.Retrieve))
 	t.EtherCATMasterDispatch.BindHandler(
 		bind.Write(l.binder, l.EtherCATMaster.Dispatch),
 	)
 	t.EtherCATMasterDelete.BindHandler(bind.Write(l.binder, l.EtherCATMaster.Delete))
 	// ETHERCAT SLAVE
-	t.EtherCATSlaveCreate.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Create))
+	bind.Create(
+		l.binder,
+		t.EtherCATSlaveCreate,
+		l.EtherCATSlave.Create,
+		l.EtherCATSlave.Replay(),
+	)
 	t.EtherCATSlaveRetrieve.BindHandler(bind.Read(l.binder, l.EtherCATSlave.Retrieve))
 	t.EtherCATSlaveDispatch.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Dispatch))
 	t.EtherCATSlaveDelete.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Delete))
 
 	// SIFT ENVIRONMENT
-	t.SiftEnvironmentCreate.BindHandler(
-		bind.Write(l.binder, l.SiftEnvironment.Create),
+	bind.Create(
+		l.binder,
+		t.SiftEnvironmentCreate,
+		l.SiftEnvironment.Create,
+		l.SiftEnvironment.Replay(),
 	)
 	t.SiftEnvironmentRetrieve.BindHandler(
 		bind.Read(l.binder, l.SiftEnvironment.Retrieve),
@@ -1181,19 +1224,24 @@ func (l *Layer) BindTo(t Transport) {
 	)
 
 	// TCP SERVER
-	t.TCPServerCreate.BindHandler(bind.Write(l.binder, l.TCPServer.Create))
+	bind.Create(l.binder, t.TCPServerCreate, l.TCPServer.Create, l.TCPServer.Replay())
 	t.TCPServerRetrieve.BindHandler(bind.Read(l.binder, l.TCPServer.Retrieve))
 	t.TCPServerDispatch.BindHandler(bind.Write(l.binder, l.TCPServer.Dispatch))
 	t.TCPServerDelete.BindHandler(bind.Write(l.binder, l.TCPServer.Delete))
 
 	// UDP SOCKET
-	t.UDPSocketCreate.BindHandler(bind.Write(l.binder, l.UDPSocket.Create))
+	bind.Create(l.binder, t.UDPSocketCreate, l.UDPSocket.Create, l.UDPSocket.Replay())
 	t.UDPSocketRetrieve.BindHandler(bind.Read(l.binder, l.UDPSocket.Retrieve))
 	t.UDPSocketDispatch.BindHandler(bind.Write(l.binder, l.UDPSocket.Dispatch))
 	t.UDPSocketDelete.BindHandler(bind.Write(l.binder, l.UDPSocket.Delete))
 
 	// SERIAL PORT
-	t.SerialPortCreate.BindHandler(bind.Write(l.binder, l.SerialPort.Create))
+	bind.Create(
+		l.binder,
+		t.SerialPortCreate,
+		l.SerialPort.Create,
+		l.SerialPort.Replay(),
+	)
 	t.SerialPortRetrieve.BindHandler(bind.Read(l.binder, l.SerialPort.Retrieve))
 	t.SerialPortDispatch.BindHandler(bind.Write(l.binder, l.SerialPort.Dispatch))
 	t.SerialPortDelete.BindHandler(bind.Write(l.binder, l.SerialPort.Delete))

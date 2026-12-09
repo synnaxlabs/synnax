@@ -15,7 +15,9 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apidevice "github.com/synnaxlabs/synnax/pkg/api/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -146,6 +148,26 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		It(
+			"Should replay a create that carries an idempotency key",
+			func(ctx SpecContext) {
+				idemKey := uuid.New().String()
+				keyed := func(ctx SpecContext) freighter.Context {
+					return testutil.KeyedCtx(testutil.AuthedCtx(ctx, u), idemKey)
+				}
+				grantWrites(ctx, svc.Rack.EmbeddedKey)
+				grantRetrieve(ctx)
+				req := apidevice.CreateRequest{Devices: []device.Device{newDevice()}}
+				res := MustSucceed(create(keyed(ctx), req))
+				again := MustSucceed(create(keyed(ctx), req))
+				Expect(again.Devices[0].Key).To(Equal(res.Devices[0].Key))
+				Expect(create(keyed(ctx), apidevice.CreateRequest{})).Error().
+					To(MatchError(idempotency.ErrMismatch))
+				Expect(res.Devices[0].Key).ToNot(Equal(uuid.Nil()))
+				deleteDevice(ctx, res.Devices[0].Key)
+			},
+		)
+
 		It("Should mint a key when writes are granted", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
 			res := MustSucceed(create(

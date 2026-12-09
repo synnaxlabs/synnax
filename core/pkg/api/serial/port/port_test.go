@@ -16,7 +16,9 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apiport "github.com/synnaxlabs/synnax/pkg/api/serial/port"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -123,6 +125,26 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		It(
+			"Should replay a create that carries an idempotency key",
+			func(ctx SpecContext) {
+				idemKey := uuid.New().String()
+				keyed := func(ctx SpecContext) freighter.Context {
+					return testutil.KeyedCtx(testutil.AuthedCtx(ctx, u), idemKey)
+				}
+				grantWrites(ctx, svc.Rack.EmbeddedKey)
+				grantRetrieve(ctx)
+				req := apiport.CreateRequest{Ports: []port.Port{newPort()}}
+				res := MustSucceed(create(keyed(ctx), req))
+				again := MustSucceed(create(keyed(ctx), req))
+				Expect(again.Ports[0].Key).To(Equal(res.Ports[0].Key))
+				Expect(create(keyed(ctx), apiport.CreateRequest{})).Error().
+					To(MatchError(idempotency.ErrMismatch))
+				Expect(res.Ports[0].Key).ToNot(Equal(uuid.Nil()))
+				deletePort(ctx, res.Ports[0].Key)
+			},
+		)
+
 		It("Should stamp the dispatch key onto the create broadcast", func(
 			ctx SpecContext,
 		) {

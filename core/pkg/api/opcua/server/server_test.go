@@ -16,7 +16,9 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apiserver "github.com/synnaxlabs/synnax/pkg/api/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -380,6 +382,32 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		It(
+			"Should replay a create that carries an idempotency key",
+			func(ctx SpecContext) {
+				idemKey := uuid.New().String()
+				keyed := func(ctx SpecContext) freighter.Context {
+					return testutil.KeyedCtx(testutil.AuthedCtx(ctx, u), idemKey)
+				}
+				grantWrites(ctx, svc.Rack.EmbeddedKey)
+				grantRetrieve(ctx)
+				s := newServer()
+				s.Key = uuid.Nil()
+				req := apiserver.CreateRequest{Servers: []server.Server{s}}
+				res := MustSucceed(create(keyed(ctx), req))
+				again := MustSucceed(create(keyed(ctx), req))
+				Expect(again.Servers[0].Key).To(Equal(res.Servers[0].Key))
+				Expect(create(keyed(ctx), apiserver.CreateRequest{})).Error().
+					To(MatchError(idempotency.ErrMismatch))
+				key := res.Servers[0].Key
+				Expect(key).ToNot(Equal(uuid.Nil()))
+				Expect(retrieveServer(ctx, key).Name).To(Equal(s.Name))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.OPCUA.Servers.NewWriter(tx).Delete(ctx, key)
+				})).To(Succeed())
+			},
+		)
+
 		It("Should mint a key when writes are granted", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
 			s := newServer()

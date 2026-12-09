@@ -139,6 +139,9 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	}
 }
 
+// Idempotency returns the idempotency index of HTTP servers.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
 // NewRetrieve opens a query over the stored servers.
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{
