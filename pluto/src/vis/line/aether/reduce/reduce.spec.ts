@@ -673,6 +673,108 @@ describe("reduce.Reducer", () => {
     });
   });
 
+  describe("replaced ops", () => {
+    it("should reduce a group again when the op it reads into is replaced", () => {
+      const XS = Array.from({ length: 20 }, (_, i) => i);
+      const YS = XS.map((i) => (i * 7) % 11);
+      const series = (values: number[], start: number): Series =>
+        new Series({ data: new Float32Array(values), alignment: BigInt(start) });
+      const a = op(series(XS.slice(0, 6), 0), series(YS.slice(0, 6), 0));
+      const b = op(series(XS.slice(6), 6), series(YS.slice(6), 6));
+      const changed = YS.slice(6).map((v, i) => (i < 2 ? v + 100 : v));
+      const replaced = op(series(XS.slice(6), 6), series(changed, 6));
+      const reducer = new reduce.Reducer();
+      reducer.reduce([a, b], "min_max", 8);
+      const r = reducer.reduce([a, replaced], "min_max", 8);
+      const fresh = new reduce.Reducer().reduce([a, replaced], "min_max", 8);
+      expect(values(r, "y")).toEqual(values(fresh, "y"));
+      expect(values(r, "y")[1]).toEqual(109);
+    });
+
+    it("should keep its groups when the op it reads into is replaced with equal samples", () => {
+      const XS = Array.from({ length: 20 }, (_, i) => i);
+      const YS = XS.map((i) => (i * 7) % 11);
+      const series = (values: number[], start: number): Series =>
+        new Series({ data: new Float32Array(values), alignment: BigInt(start) });
+      const a = op(series(XS.slice(0, 6), 0), series(YS.slice(0, 6), 0));
+      const b = op(series(XS.slice(6), 6), series(YS.slice(6), 6));
+      const compacted = op(series(XS.slice(6), 6), series(YS.slice(6), 6));
+      const reducer = new reduce.Reducer();
+      const first = reducer.reduce([a, b], "min_max", 8);
+      const second = reducer.reduce([a, compacted], "min_max", 8);
+      expect(second[0].y).toBe(first[0].y);
+      expect(second).toHaveLength(first.length);
+    });
+
+    // A seeded mulberry32 generator, so each random case reproduces from its seed.
+    const random = (seed: number) => (): number => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+
+    const AGGREGATIONS: Aggregation[] = ["min_max", "average", "decimate"];
+
+    it.each(Array.from({ length: 150 }, (_, i) => i + 1))(
+      "should match a new reducer as the op past an op grows and is replaced, seed %i",
+      (seed) => {
+        const rand = random(seed);
+        const aggregation = AGGREGATIONS[seed % AGGREGATIONS.length];
+        const groupSize = 2 ** (1 + Math.floor(rand() * 3));
+        const alloc = (alignment: number): Series =>
+          Series.alloc({
+            capacity: 512,
+            dataType: DataType.FLOAT32,
+            alignment: BigInt(alignment),
+          });
+        const point = (): number => Math.round(rand() * 100);
+        // The op that only grows, and the op past it whose samples may change, as a
+        // final and a pending held series are.
+        const a = { x: alloc(0), y: alloc(0) };
+        let b = { x: alloc(0), y: alloc(0), xs: [] as number[], ys: [] as number[] };
+        const write = (s: Series, v: number[]): void => {
+          s.write(new Series(new Float32Array(v)));
+        };
+        const replace = (xs: number[], ys: number[]): void => {
+          const at = a.x.length;
+          b = { x: alloc(at), y: alloc(at), xs, ys };
+          write(b.x, xs);
+          write(b.y, ys);
+        };
+        const reducer = new reduce.Reducer();
+        for (let step = 0; step < 30; step++) {
+          const roll = rand();
+          const n = 1 + Math.floor(rand() * 5);
+          const xs = Array.from({ length: n }, point);
+          const ys = Array.from({ length: n }, point);
+          if (roll < 0.4) {
+            write(b.x, xs);
+            write(b.y, ys);
+            b.xs.push(...xs);
+            b.ys.push(...ys);
+          } else {
+            // Moves some pending samples to the final op with new values, and builds
+            // the rest again with new values.
+            const moved = Math.min(b.xs.length, Math.floor(rand() * (b.xs.length + 1)));
+            write(a.x, [...xs, ...b.xs.slice(0, moved).map((v) => v + 1)]);
+            write(a.y, [...ys, ...b.ys.slice(0, moved).map((v) => v + 1)]);
+            replace(
+              b.xs.slice(moved).map((v) => v + 2),
+              b.ys.slice(moved).map((v) => v + 2),
+            );
+          }
+          // A draw op always holds a sample.
+          const ops = [a, b].filter((o) => o.x.length > 0).map((o) => op(o.x, o.y));
+          const kept = reducer.reduce(ops, aggregation, groupSize);
+          const fresh = new reduce.Reducer().reduce(ops, aggregation, groupSize);
+          expect(values(kept, "x")).toEqual(values(fresh, "x"));
+          expect(values(kept, "y")).toEqual(values(fresh, "y"));
+        }
+      },
+    );
+  });
+
   describe("growth", () => {
     const createGrowing = (): Series =>
       Series.alloc({ capacity: 64, dataType: DataType.FLOAT32 });

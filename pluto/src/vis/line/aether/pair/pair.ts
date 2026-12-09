@@ -12,9 +12,18 @@ import { bounds, type MultiSeries, type Series, type TimeSpan } from "@synnaxlab
 // Dynamic buffering can lead to very slight, unintended overlaps, so time ranges only
 // pair when they overlap by a threshold. Equal time ranges always pair, as series from
 // one write can span less than the threshold.
+// A range inside the other shares all its time, as a held series does with its y series,
+// however short it is.
 const timesOverlap = (x: Series, y: Series, overlapThreshold: TimeSpan): boolean =>
   x.timeRange.equals(y.timeRange) ||
+  y.timeRange.contains(x.timeRange) ||
+  x.timeRange.contains(y.timeRange) ||
   x.timeRange.overlapsWith(y.timeRange, overlapThreshold);
+
+// Alignments of two clocks have no shared meaning. Clock 0 is no clock, as from a Core
+// with no clock keys, so its alignments pair as they did before clocks.
+const clocksPair = (x: Series, y: Series): boolean =>
+  x.clock === y.clock || x.clock === 0 || y.clock === 0;
 
 // Returns the series in alignment order, copying them only when they are out of order.
 const byAlignment = (series: Series[]): Series[] => {
@@ -28,8 +37,9 @@ const byAlignment = (series: Series[]): Series[] => {
 
 /**
  * Calls f with each x and y series that pair, along with the alignments [start, end)
- * they share. Series pair when they share alignments, step through them equally, and
- * their time ranges overlap by overlapThreshold.
+ * they share. Series pair when they are on one clock or either has no clock, share
+ * alignments, step through them equally, and their time ranges overlap by
+ * overlapThreshold, or one lies within the other.
  *
  * Pairs come in alignment order: x by x, then y by y, when no list holds two series
  * that overlap in alignment. The cost is linear in the series and the pairs.
@@ -47,6 +57,7 @@ export const forEach = (
     const end = xUpper < yUpper ? xUpper : yUpper;
     if (
       end > start &&
+      clocksPair(x, y) &&
       x.alignmentMultiple === y.alignmentMultiple &&
       timesOverlap(x, y, overlapThreshold)
     )

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  type bounds,
   box,
   color,
   DataType,
@@ -306,4 +307,192 @@ test("render 1M samples", async ({ bench }) => {
   // 5000 NaN bursts of 50 samples each.
   const bursts = mountLine((i) => (i % 200 >= 150 ? NaN : Math.sin(i / 100)));
   await bench.compare(bench("all finite", finite), bench("NaN bursts", bursts));
+});
+
+// About the most raw samples the cache keeps of a live channel (client framer/cache
+// store), so the size of the series that grows as samples arrive.
+const LIVE_SAMPLES = 2 ** 17;
+// The y samples that arrive between two frames, as at 1 kHz and 60 frames a second.
+const LIVE_STEP = 16;
+const LIVE_OPTS: BenchRunOptions = {
+  time: 0,
+  iterations: 200,
+  warmupTime: 0,
+  warmupIterations: 20,
+};
+// Leaves room for the samples that the bench's frames add.
+const LIVE_PREFILL = LIVE_SAMPLES - 4096;
+const LIVE_RANGE = new TimeRange(TimeStamp.seconds(0), TimeStamp.seconds(1e6));
+
+// A live channel: its series and the time of each. The last series grows in place.
+interface LiveChannel {
+  series: Series[];
+  times: Series[];
+  // period is the time between two samples in milliseconds.
+  period: number;
+  written: number;
+  source: telemTest.TestSource<[bounds.Bounds, MultiSeries]>;
+}
+
+const allocLive = (dataType: DataType, clock: number, alignment: bigint): Series =>
+  Series.alloc({
+    capacity: LIVE_SAMPLES,
+    dataType,
+    timeRange: LIVE_RANGE,
+    alignment,
+    clock,
+  });
+
+const publish = (ch: LiveChannel): void => {
+  const data = new MultiSeries(ch.series);
+  ch.source.time = new MultiSeries(ch.times);
+  ch.source.setValue([data.bounds, data]);
+};
+
+const createLive = (clock: number, period: number, count: number): LiveChannel => {
+  const data = new MultiSeries([]);
+  const ch: LiveChannel = {
+    series: [allocLive(DataType.FLOAT32, clock, 0n)],
+    times: [allocLive(DataType.TIMESTAMP, clock, 0n)],
+    period,
+    written: 0,
+    source: telemTest.source<[bounds.Bounds, MultiSeries]>([data.bounds, data]),
+  };
+  append(ch, count);
+  return ch;
+};
+
+const append = (ch: LiveChannel, count: number): void => {
+  const start = ch.written;
+  ch.series
+    .at(-1)
+    ?.write(
+      new Series(
+        Float32Array.from({ length: count }, (_, i) => Math.sin((start + i) / 100)),
+      ),
+    );
+  ch.times.at(-1)?.write(
+    new Series({
+      data: BigInt64Array.from({ length: count }, (_, i) =>
+        TimeStamp.milliseconds((start + i) * ch.period).valueOf(),
+      ),
+      dataType: DataType.TIMESTAMP,
+    }),
+  );
+  ch.written += count;
+  publish(ch);
+};
+
+// Replaces the live series with a full copy, as the cache compacts a buffer it flushes,
+// and starts a new live series after it.
+const flush = (ch: LiveChannel): void => {
+  const compact = (s: Series): Series =>
+    new Series({
+      data: s.data.slice(),
+      dataType: s.dataType,
+      timeRange: s.timeRange,
+      alignment: s.alignment,
+      clock: s.clock,
+    });
+  const last = ch.series.length - 1;
+  const { clock } = ch.series[last];
+  const next = ch.series[last].alignment + BigInt(ch.series[last].length);
+  ch.series[last] = compact(ch.series[last]);
+  ch.times[last] = compact(ch.times[last]);
+  ch.series.push(allocLive(DataType.FLOAT32, clock, next));
+  ch.times.push(allocLive(DataType.TIMESTAMP, clock, next));
+  publish(ch);
+};
+
+const liveSpec = (ch: LiveChannel): telem.SeriesSourceSpec => ({
+  type: telemTest.TestSource.TYPE,
+  props: { testId: ch.source.id },
+  variant: "source",
+  valueType: "series",
+});
+
+// Returns the bytes that the calls send to the GPU.
+const uploaded = (calls: canvasTest.Call[]): number =>
+  calls.reduce((sum, { op, args }) => {
+    const data =
+      op === "bufferData" ? args[1] : op === "bufferSubData" ? args[2] : undefined;
+    return ArrayBuffer.isView(data) ? sum + data.byteLength : sum;
+  }, 0);
+
+interface LiveCase {
+  frame: () => void;
+  // Returns the mean bytes uploaded and draw calls of the frames since the mount.
+  perFrame: () => { bytes: number; draws: number };
+}
+
+/**
+ * @param clocks - the clocks of x and y. On two clocks, x samples at half the rate of y.
+ * @param flushEvery - the frames between two flushes of the live series, or 0 for none.
+ * @returns a function that adds LIVE_STEP samples to y, and as many as x takes in that
+ * time, then renders one frame of the line.
+ */
+const mountLive = (clocks: 1 | 2, flushEvery = 0): LiveCase => {
+  const y = createLive(1, 1, LIVE_PREFILL);
+  const xPeriod = clocks === 1 ? 1 : 2;
+  const x = createLive(clocks, xPeriod, LIVE_PREFILL / xPeriod);
+  const { gl, calls } = canvasTest.createGL();
+  const recorder = canvasTest.record();
+  (recorder as { gl: unknown }).gl = gl;
+  recorder.resize(RENDER_PROPS.region, 1);
+  const h = renderAether(lineTest.Host, {
+    state: {},
+    render: recorder,
+    registry: { [line.Line.TYPE]: line.Line },
+    children: {
+      line: {
+        type: line.Line.TYPE,
+        state: { x: liveSpec(x), y: liveSpec(y), color: color.construct("#ff0000") },
+      },
+    },
+  });
+  const component = h.child<line.Line>("line");
+  let bytes = 0;
+  let draws = 0;
+  let frames = 0;
+  const frame = (): void => {
+    calls.length = 0;
+    if (flushEvery > 0 && frames > 0 && frames % flushEvery === 0) {
+      flush(y);
+      flush(x);
+    }
+    append(y, LIVE_STEP);
+    append(x, LIVE_STEP / xPeriod);
+    component.render(RENDER_PROPS);
+    bytes += uploaded(calls);
+    draws += calls.filter((c) => c.op === "drawArraysInstanced").length;
+    frames++;
+  };
+  frame();
+  [bytes, draws, frames] = [0, 0, 0];
+  const perFrame = () => ({
+    bytes: Math.round(bytes / Math.max(frames, 1)),
+    draws: draws / Math.max(frames, 1),
+  });
+  return { frame, perFrame };
+};
+
+test("render a live XY line", async ({ bench }) => {
+  const cases = {
+    "one clock": mountLive(1),
+    "one clock, flush every 50 frames": mountLive(1, 50),
+    "two clocks": mountLive(2),
+  };
+  await bench.compare(
+    bench("one clock", cases["one clock"].frame),
+    bench(
+      "one clock, flush every 50 frames",
+      cases["one clock, flush every 50 frames"].frame,
+    ),
+    bench("two clocks", cases["two clocks"].frame),
+    LIVE_OPTS,
+  );
+  Object.entries(cases).forEach(([name, c]) => {
+    const { bytes, draws } = c.perFrame();
+    console.log(`${name}: ${bytes} bytes uploaded and ${draws} draw calls per frame`);
+  });
 });

@@ -78,6 +78,7 @@ interface Shape {
   multiple: bigint;
   // Moves the time range, so it can overlap its pair by less than the threshold.
   shift: bigint;
+  clock?: number;
 }
 
 const shape = (
@@ -94,7 +95,7 @@ const shape = (
 
 // Each alignment step is a millisecond, and each domain starts an hour after the last.
 const createSeries = (
-  { alignment, length, multiple, shift }: Shape,
+  { alignment, length, multiple, shift, clock = 0 }: Shape,
   dataType: DataType,
   rand: () => number = () => 0,
 ): Series => {
@@ -110,6 +111,7 @@ const createSeries = (
     timeRange: new TimeRange(start, start + BigInt(length) * step),
     alignment,
     alignmentMultiple: multiple,
+    clock,
   });
 };
 
@@ -193,6 +195,8 @@ const referencePairs = (xs: Series[], ys: Series[]): Pair[] => {
       if (x.alignmentMultiple !== y.alignmentMultiple) return;
       const timesOverlap =
         x.timeRange.equals(y.timeRange) ||
+        y.timeRange.contains(x.timeRange) ||
+        x.timeRange.contains(y.timeRange) ||
         x.timeRange.overlapsWith(y.timeRange, THRESHOLD);
       if (!timesOverlap || !bounds.overlapsWith(x.alignmentBounds, y.alignmentBounds))
         return;
@@ -324,6 +328,17 @@ describe("pair.forEach", () => {
     expect(pairsOf(xs, ys)).toEqual([]);
   });
 
+  it.each([
+    ["one clock", 1, 1, 1],
+    ["no clock on x", 0, 2, 1],
+    ["no clock on y", 1, 0, 1],
+    ["two clocks", 1, 2, 0],
+  ])("should pair by alignment on %s", (_, xClock, yClock, pairs) => {
+    const xs = [xOf(shape(0n, 10, { clock: xClock }))];
+    const ys = [yOf(shape(0n, 10, { clock: yClock }))];
+    expect(pairsOf(xs, ys)).toHaveLength(pairs);
+  });
+
   it("should not pair series of different domains", () => {
     expect(pairsOf([xOf(shape(0n, 10))], [yOf(shape(DOMAIN, 10))])).toEqual([]);
   });
@@ -331,6 +346,12 @@ describe("pair.forEach", () => {
   it("should pair equal time ranges shorter than the threshold", () => {
     expect(pairsOf([xOf(shape(0n, 1))], [yOf(shape(0n, 1))])).toEqual([
       { x: 0, y: 0, start: 0n, end: 1n },
+    ]);
+  });
+
+  it("should pair a time range inside the other however short it is", () => {
+    expect(pairsOf([xOf(shape(9n, 1))], [yOf(shape(0n, 10))])).toEqual([
+      { x: 0, y: 0, start: 9n, end: 10n },
     ]);
   });
 

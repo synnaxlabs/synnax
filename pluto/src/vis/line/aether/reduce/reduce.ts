@@ -218,6 +218,27 @@ const mean = (
   return float && n !== size ? q * (size / n) : q;
 };
 
+// Returns the GL value of chain sample i on one axis, or undefined past the chain.
+const sampleOf = (chain: Link[], key: "x" | "y", i: number): number | undefined => {
+  let base = 0;
+  for (const { [key]: a, count } of chain) {
+    if (i < base + count) return a.data[a.offset + i - base] + a.shift;
+    base += count;
+  }
+  return undefined;
+};
+
+// Returns true when chain samples [lo, hi) hold the same x and y values in a and b.
+const sameSamples = (a: Link[], b: Link[], lo: number, hi: number): boolean => {
+  for (let i = lo; i < hi; i++)
+    if (
+      !Object.is(sampleOf(a, "x", i), sampleOf(b, "x", i)) ||
+      !Object.is(sampleOf(a, "y", i), sampleOf(b, "y", i))
+    )
+      return false;
+  return true;
+};
+
 // The points that a complete series of a pair holds room for at least.
 const MIN_CAPACITY = 64;
 
@@ -237,6 +258,9 @@ const releaseReduced = (r: Reduced | null): void => {
 // draws the group it starts inside. Complete groups reduce once and append to series
 // that grow, so only new groups upload. A trailing partial group reduces again into a
 // separate tail, which starts at the last complete point so the two draw as one line.
+// When an op past the op is replaced with other samples where a complete group read
+// them, as a held series that changes samples is, the pair reduces again, and from then
+// on completes only the groups inside its op.
 class Pair {
   private readonly x: Series;
   private readonly y: Series;
@@ -257,6 +281,11 @@ class Pair {
   private count = 0;
   private available = 0;
   private drawn: Drawn[] | null = null;
+  // The ops of the chain past the op at the last update, and the links of the chain.
+  private past: DrawOperation[] = [];
+  private links: Link[] = [];
+  // Whether a group that reads past the op stays in the tail.
+  private inside = false;
 
   constructor(
     op: DrawOperation,
@@ -288,17 +317,29 @@ class Pair {
     let available = 0;
     for (const op of chain) available += op.count;
     available = Math.min(available, end);
+    const replaced = this.past.some(
+      (op, i) => op.x !== chain[i + 1]?.x || op.y !== chain[i + 1]?.y,
+    );
     if (
       this.drawn != null &&
+      !replaced &&
       origin === this.origin &&
       count === this.count &&
       available === this.available
     )
       return this.drawn;
-    if (origin !== this.origin || available < this.reach) this.reset(origin);
     const links = chain.map((op) => link(op, chain[0]));
+    const stale =
+      replaced &&
+      this.reach > this.count &&
+      !sameSamples(this.links, links, this.count, this.reach);
+    if (stale) this.inside = true;
+    if (origin !== this.origin || available < this.reach || stale) this.reset(origin);
+    this.past = chain.slice(1);
+    this.links = links;
     const complete: Points = { xs: [], ys: [] };
-    while (this.next < count && this.next + groupSize <= available) {
+    const bound = this.inside ? Math.min(available, count) : available;
+    while (this.next < count && this.next + groupSize <= bound) {
       this.reduceGroup(links, Math.max(this.next, 0), this.next + groupSize, complete);
       this.next += groupSize;
       this.reach = this.next;

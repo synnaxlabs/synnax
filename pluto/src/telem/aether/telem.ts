@@ -111,6 +111,12 @@ export interface Result<V> {
    */
   stretches?: bigint[];
   /**
+   * The time of each series in data, in its order: one series of the same length per
+   * series. Undefined when the time of one sample is unknown, or the channel has no
+   * clock.
+   */
+  time?: MultiSeries;
+  /**
    * The count of samples that arrived at the source. A history change leaves it
    * unchanged, so a count that grows marks an arrival.
    */

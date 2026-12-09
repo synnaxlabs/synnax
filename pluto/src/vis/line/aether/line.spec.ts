@@ -34,6 +34,7 @@ import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { renderAether } from "@/testutil/internal";
 import { line } from "@/vis/line/aether";
+import { pair } from "@/vis/line/aether/pair";
 import { lineTest } from "@/vis/line/aether/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 
@@ -529,6 +530,79 @@ describe("line", () => {
           .filter((c) => c.op === "drawArraysInstanced")
           .map((c) => c.args[3]);
         expect(instances).toEqual([10]);
+      });
+
+      describe("two clocks", () => {
+        const RANGE = new TimeRange(TimeStamp.seconds(0), TimeStamp.seconds(100));
+        const onClock = (data: number[], clock: number): Series =>
+          new Series({
+            data: new Float32Array(data),
+            dataType: DataType.FLOAT32,
+            timeRange: RANGE,
+            clock,
+          });
+        const stamps = (seconds: number[], clock: number): MultiSeries =>
+          new MultiSeries([
+            new Series({
+              data: new BigInt64Array(
+                seconds.map((s) => TimeStamp.seconds(s).valueOf()),
+              ),
+              dataType: DataType.TIMESTAMP,
+              timeRange: RANGE,
+              clock,
+            }),
+          ]);
+        // Draws x on clock 1 against y on clock 2, and returns the strips drawn.
+        const strips = (
+          x: number[],
+          xSeconds: number[],
+          y: number[],
+          ySeconds: number[],
+        ) => {
+          const m = mount([onClock(x, 1)], [onClock(y, 2)]);
+          m.xSource.time = stamps(xSeconds, 1);
+          m.ySource.time = stamps(ySeconds, 2);
+          m.line.render(PROPS);
+          return m.strips();
+        };
+
+        it("should draw one point per y sample with the x held at its stamp", () => {
+          expect(
+            strips([10, 20, 30], [1, 2, 3], [1, 2, 3, 4], [1, 1.5, 2, 2.5]),
+          ).toEqual([[0, 4]]);
+        });
+
+        it("should join the y samples after the last x stamp to the line", () => {
+          const m = mount([onClock([10, 20], 1)], [onClock([1, 2, 3, 4], 2)]);
+          m.xSource.time = stamps([1, 2], 1);
+          m.ySource.time = stamps([1, 1.5, 2, 2.5], 2);
+          m.line.render(PROPS);
+          expect(m.draws()).toEqual([
+            [canvasTest.GL_ENUMS.LINE_STRIP, 3],
+            [canvasTest.GL_ENUMS.LINES, 2],
+          ]);
+        });
+
+        it("should leave a gap at a y sample past the hold limit of x", () => {
+          expect(
+            strips(
+              [1, 2, 3, 80, 90],
+              [1, 2, 3, 8, 9],
+              [0, 0, 0, 0, 0],
+              [3, 5, 6.5, 8, 9],
+            ),
+          ).toEqual([
+            [0, 2],
+            [3, 2],
+          ]);
+        });
+
+        it("should draw nothing while the time of x is unknown", () => {
+          const m = mount([onClock([10, 20], 1)], [onClock([1, 2], 2)]);
+          m.ySource.time = stamps([1, 2], 2);
+          m.line.render(PROPS);
+          expect(m.strips()).toEqual([]);
+        });
       });
 
       describe("non-finite samples", () => {
@@ -1198,6 +1272,50 @@ describe("line", () => {
       });
       return { time: time.key, data: data.key };
     };
+
+    it("should draw one point per y sample of an XY line on two clocks", async () => {
+      const xKeys = await createChannels();
+      const yKeys = await createChannels();
+      const start = TimeStamp.seconds(2_000_000);
+      const at = (n: number, step: TimeSpan) =>
+        Array.from({ length: n }, (_, i) => start.add(step.mult(i)));
+      await synnax.write(start, {
+        [xKeys.time]: at(10, TimeSpan.seconds(1)),
+        [xKeys.data]: Array.from({ length: 10 }, (_, i) => i),
+      });
+      await synnax.write(start, {
+        [yKeys.time]: at(20, TimeSpan.milliseconds(500)),
+        [yKeys.data]: Array.from({ length: 20 }, (_, i) => i),
+      });
+      const window = staticWindow(
+        new TimeRange(start, start.add(TimeSpan.seconds(10))),
+      );
+      const x = create({ channel: xKeys.data, xChannel: xKeys.data, window });
+      const y = create({ channel: yKeys.data, xChannel: xKeys.data, window });
+      await until(
+        [x, y],
+        () =>
+          x.value().time?.length === 10 &&
+          y.value().time?.length === 20 &&
+          x.value().status.variant !== "loading" &&
+          y.value().status.variant !== "loading",
+      );
+      const xr = x.value();
+      const yr = y.value();
+      const held = new pair.Hold().x(xr.data[1], xr.time, yr.data[1], yr.time);
+      const points = drawn(held, yr.data[1]).flatMap((op) =>
+        Array.from({ length: op.count }, (_, i) => [
+          Number(op.x.at(op.xOffset + i, true)),
+          Number(op.y.at(op.yOffset + i, true)),
+        ]),
+      );
+      // y samples every 0.5 s hold the x sample of each whole second.
+      expect(points).toEqual(
+        Array.from({ length: 20 }, (_, k) => [Math.floor(k / 2), k]),
+      );
+      x.cleanup();
+      y.cleanup();
+    });
 
     it("should pair every reduced x sample with a y sample", async () => {
       const { data, home } = await writeChannels();

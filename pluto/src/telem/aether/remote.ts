@@ -441,6 +441,7 @@ export class ChannelData
       sorted: time || ch.isIndex,
       edge: timestamps ? this.edge() : undefined,
       stretches,
+      time: snapshot.time,
     };
   }
 
