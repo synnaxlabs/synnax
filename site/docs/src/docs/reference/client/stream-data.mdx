@@ -320,6 +320,17 @@ declared with `await using` closes when its block ends.
   receives it.
 </Field.Item>
 
+<Field.Item
+  name="onMissed"
+  id="typescript-on-missed"
+  type="(ranges?: Map<channel.Key, TimeRange>) => void"
+>
+  Called once each time the streamer misses changes, because the Core dropped frames
+  when the streamer fell behind or because the caller's access changed. `ranges` maps
+  each channel that lost samples to the time range of those samples. The stream
+  continues.
+</Field.Item>
+
 </Field.List>
 
   </Fragment>
