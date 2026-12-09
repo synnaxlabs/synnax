@@ -75,15 +75,7 @@ var _ = Describe("Delete on the pointer log, broken by a head", func() {
 		"segment of the head", func(ctx SpecContext) {
 		fs := xfs.NewMem()
 		db, closeDB := breakOpen(ctx, fs, cesium.WithLogFileSize(log.FileSize))
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: breakIdx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key: breakData, Index: breakIdx, DataType: telem.Int64T,
-			},
-		)).To(Succeed())
+		createWithIndex(ctx, db, breakIdx, breakData, telem.Int64T)
 		breakWrite(ctx, db, 10, 11)
 		breakWrite(ctx, db, 20, 21, 22)
 		switchLog(ctx, db, fs, 1_000, log.FileSize)
@@ -115,17 +107,7 @@ var _ = Describe("Delete on the pointer log, broken by a head", func() {
 		func(ctx SpecContext) {
 			fs := xfs.NewMem()
 			db, closeDB := breakOpen(ctx, fs, cesium.WithLogFileSize(log.FileSize))
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key: breakIdx, IsIndex: true,
-					DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key: breakData, Index: breakIdx,
-					DataType: telem.Int64T,
-				},
-			)).To(Succeed())
+			createWithIndex(ctx, db, breakIdx, breakData, telem.Int64T)
 			breakWrite(ctx, db, 10, 11, 12, 13, 14, 15, 16)
 			breakWrite(ctx, db, 20, 21, 22)
 			keys := []cesium.ChannelKey{breakIdx, breakData}

@@ -72,11 +72,7 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			cesium.WithExecutor(func(f func()) { work.Go(f) }),
 		))
 		stop := StartRun(db.Run)
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: breakIdx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: breakData, Index: breakIdx, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, breakIdx, breakData, telem.Int64T)
 		breakWrite(ctx, db, 10, 11, 12)
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,

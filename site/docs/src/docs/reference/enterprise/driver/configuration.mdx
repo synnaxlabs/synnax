@@ -218,6 +218,7 @@ The file cannot hold comments.
   },
   "integrations": [
     "arc",
+    "can",
     "ethercat",
     "file",
     "http",
@@ -432,10 +433,10 @@ names.
 </Field.Item>
 
 <Field.Item name="integrations" default="all">
-  The device integrations to run: `arc`, `ethercat`, `file`, `http`, `labjack`,
+  The device integrations to run: `arc`, `can`, `ethercat`, `file`, `http`, `labjack`,
   `modbus`, `ni`, `opc`, `serial`, `tcp`, and `udp`. The default is every integration
-  that the Driver for your platform has. macOS has no `ni`, and NI Linux Real-Time has
-  no `labjack` or `modbus`.
+  that the Driver for your platform has. Only Linux and NI Linux Real-Time have `can`.
+  macOS has no `ni`, and NI Linux Real-Time has no `labjack` or `modbus`.
 </Field.Item>
 
 <Field.Item name="secrets_dir">

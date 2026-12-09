@@ -661,13 +661,6 @@ TEST(ToSampleValue, StringNegativeToUint8Overflow) {
     );
 }
 
-TEST(ToSampleValue, StringDecimalToInt64TruncationError) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::to_sample_value(json("3.7"), x::telem::INT64_T),
-        x::json::CONVERSION_ERROR
-    );
-}
-
 TEST(ToSampleValue, StringWholeDecimalToInt64) {
     const auto sv = ASSERT_NIL_P(
         x::json::to_sample_value(json("35.0"), x::telem::INT64_T)

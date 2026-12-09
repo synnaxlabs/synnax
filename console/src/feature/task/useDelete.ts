@@ -62,8 +62,8 @@ const CHANNELS_DESCRIPTION =
   "automations are not checked.";
 
 /**
- * Returns a function that deletes tasks after a confirmation, which can also delete
- * the channels they created. The task of an Arc deletes the Arc.
+ * Returns a function that deletes tasks after a confirmation, which can also delete the
+ * channels they created. The task of an Arc deletes the Arc.
  */
 export const useDelete = (): ((tasks: task.Task[]) => void) => {
   const client = Synnax.use();
