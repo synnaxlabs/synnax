@@ -44,7 +44,7 @@ describe("CAN bus tree item", async () => {
             Tree.toResource("can_bus"),
           ),
         ]),
-        ...CAN.Bus.TREE_ITEMS,
+        ...CAN.TREE_ITEMS,
       },
     });
     return bus;
@@ -68,7 +68,7 @@ describe("CAN bus tree item", async () => {
 
   it("should preview a dragged bus with its type name", () => {
     render(
-      CAN.Bus.TREE_ITEMS.can_bus.haulPreview({
+      CAN.TREE_ITEMS.can_bus.haulPreview({
         resource: createResource(can.bus.resourceID(uuid.create()), "Bus A"),
         client,
         count: 1,
@@ -85,7 +85,7 @@ describe("CAN bus tree context menu", () => {
     const writeText = stubClipboardWriteText();
     const rack = await createBusRack(client);
     const record = await createBus(client, rack.key);
-    const { ContextMenu } = CAN.Bus.TREE_ITEMS.can_bus;
+    const { ContextMenu } = CAN.TREE_ITEMS.can_bus;
     assertDefined(ContextMenu);
     await renderTreeContextMenu(ContextMenu, {
       client,

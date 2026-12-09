@@ -10,3 +10,4 @@
 export * from "@/feature/can/bus";
 export * from "@/feature/can/task";
 export { ContextMenuItems } from "@/feature/can/task/integration";
+export * from "@/feature/can/tree";

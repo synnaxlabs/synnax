@@ -11,18 +11,19 @@ import { Bus as CANBus } from "@/feature/can/bus";
 import { PREFIX, READ_SCHEMAS, WRITE_SCHEMAS } from "@/feature/can/task/types";
 import { Bus } from "@/platform/bus";
 
-export const { INTEGRATION, COMMANDS, ContextMenuItems } = Bus.createIntegration({
-  prefix: PREFIX,
-  name: "CAN",
-  network: CANBus.NETWORK,
-  // A bus holds its interface, so it is always configured.
-  retrieveDevices: async (client, { rack, limit }) =>
-    (
-      await client.can.buses.retrieve({
-        ...(rack != null && { where: { rack: { eq: rack } } }),
-        limit,
-      })
-    ).map(({ key }) => ({ key, configured: true })),
-  read: READ_SCHEMAS,
-  write: WRITE_SCHEMAS,
-});
+export const { INTEGRATION, COMMANDS, ContextMenuItems, TASK_ITEMS } =
+  Bus.createIntegration({
+    prefix: PREFIX,
+    name: "CAN",
+    network: CANBus.NETWORK,
+    // A bus holds its interface, so it is always configured.
+    retrieveDevices: async (client, { rack, limit }) =>
+      (
+        await client.can.buses.retrieve({
+          ...(rack != null && { where: { rack: { eq: rack } } }),
+          limit,
+        })
+      ).map(({ key }) => ({ key, configured: true })),
+    read: READ_SCHEMAS,
+    write: WRITE_SCHEMAS,
+  });

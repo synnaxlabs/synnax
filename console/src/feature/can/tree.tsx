@@ -10,8 +10,8 @@
 import { can } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-import { NETWORK, useConnectModal } from "@/feature/can/bus/Connect";
-import { useDelete, useRetrieve } from "@/feature/can/bus/queries";
+import { Bus } from "@/feature/can/bus";
+import { TASK_ITEMS } from "@/feature/can/task/integration";
 import { Device } from "@/platform/device";
 import type { Tree } from "@/platform/tree";
 
@@ -20,13 +20,14 @@ const TreeItem = Device.createStatusTreeItem({
   icon: <Icon.CAN />,
   resourceID: can.bus.resourceID,
   retrieve: async (client, key) => await client.can.buses.retrieve({ key }),
-  useRetrieve,
-  useDelete,
-  useConnectModal,
+  useRetrieve: Bus.useRetrieve,
+  useDelete: Bus.useDelete,
+  useConnectModal: Bus.useConnectModal,
+  taskItems: TASK_ITEMS,
   linkable: true,
   location: {
     value: ({ interface: iface }) => iface,
-    format: NETWORK.location,
+    format: Bus.NETWORK.location,
   },
 });
 

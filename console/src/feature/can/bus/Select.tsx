@@ -14,7 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select as LSelect } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Device as PDevice, Flux, Location, Status } from "@synnaxlabs/pluto";
+import { Flux, Location } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { NETWORK, useConnectModal } from "@/feature/can/bus/Connect";
@@ -24,11 +24,13 @@ import { Device } from "@/platform/device";
 
 const EMPTY_CONTENT = "No CAN buses connected";
 
+// CAN is connectionless: nothing checks that the Driver reaches a bus, so the select
+// shows no status.
 const ListItem = (props: List.ItemRenderProps<can.bus.Key>) => {
   const { itemKey } = props;
   const item = List.useItem<can.bus.Key, can.bus.Bus>(itemKey);
   if (item == null) return null;
-  const { name, interface: iface, status } = item;
+  const { name, interface: iface } = item;
   return (
     <LSelect.Item
       {...props}
@@ -49,7 +51,6 @@ const ListItem = (props: List.ItemRenderProps<can.bus.Key>) => {
           className={CSS.BE("can-bus-select", "item-location")}
         />
       </Flex.Box>
-      <Status.Indicator status={status} tooltipLocation="left" />
     </LSelect.Item>
   );
 };
@@ -57,15 +58,6 @@ const ListItem = (props: List.ItemRenderProps<can.bus.Key>) => {
 const ITEM_HEIGHT = 48;
 
 const DIALOG_PROPS = { className: CSS.BE("can-bus-select", "dialog") };
-
-const renderStatus = (entry: unknown): ReactElement | undefined => {
-  const parsed = can.bus.busZ.safeParse(entry);
-  return parsed.success ? (
-    <PDevice.StatusBadge status={parsed.data.status} />
-  ) : undefined;
-};
-
-const BASE_QUERY = { includeStatus: true } as const;
 
 const SelectList = ({
   value,
@@ -80,8 +72,7 @@ const SelectList = ({
     can.bus.RetrieveSingleParams
   >((client) => client.can.buses, {
     name: "CAN buses",
-    query: BASE_QUERY,
-    itemQuery: (key: can.bus.Key) => ({ ...BASE_QUERY, key }),
+    itemQuery: (key: can.bus.Key) => ({ key }),
   });
   return (
     <LSelect.Single<can.bus.Key, can.bus.Bus | undefined>
@@ -97,7 +88,7 @@ const SelectList = ({
       status={status}
       itemHeight={ITEM_HEIGHT}
       dialogProps={DIALOG_PROPS}
-      triggerProps={{ renderEndContent: renderStatus, ...triggerProps }}
+      triggerProps={triggerProps}
     >
       {({ key, ...p }) => <ListItem key={key} {...p} />}
     </LSelect.Single>

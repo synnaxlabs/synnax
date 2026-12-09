@@ -40,7 +40,7 @@ describe("rack children", () => {
       root: HOST_ID,
       items: {
         ...Rack.TREE_ITEMS,
-        ...CAN.Bus.TREE_ITEMS,
+        ...CAN.TREE_ITEMS,
         ...createHostItems((c) => [
           Tree.createSource(c.racks, { key: [r.key] }, (rk) =>
             Tree.toResource("rack")(rk.payload),

@@ -37,11 +37,14 @@ const toWriteChannels = (
 ): Record<string, can.bus.WriteChannel> =>
   Object.fromEntries(Object.entries(write).map(([k, channel]) => [k, { channel }]));
 
+// The number of sets that a store sends before it stops racing other deploys.
+const MAX_SETS = 5;
+
 /**
  * Keeps the channels of CAN task deploys in the reads and writes of the bus. A store
- * reads the bus again and sets only the entries that the deploy changed onto the stored
- * ones, so the channels that another deploy stored first stay. Two stores that overlap
- * between that read and their set can still lose one set.
+ * reads the bus and sets only the entries that the deploy changed onto the stored
+ * ones. A set holds the whole reads or writes, so a concurrent deploy can erase it: the
+ * store reads the bus again after each set, and sets again until its entries hold.
  */
 export const CHANNELS: Bus.ChannelStore<can.bus.Bus> = {
   of: ({ reads, writes }) => ({ read: reads, write: toKeys(writes) }),
@@ -50,18 +53,25 @@ export const CHANNELS: Bus.ChannelStore<can.bus.Bus> = {
     return { key, name, rack, read: reads, write: toKeys(writes) };
   },
   store: async (client, { key, read, write }, before) => {
-    const { reads, writes } = await client.can.buses.retrieve({ key });
-    const nextReads = applyChanges(reads, before.read, read);
-    const nextWrites = applyChanges(
-      writes,
-      toWriteChannels(before.write),
-      toWriteChannels(write),
-    );
-    const actions: can.bus.Action[] = [];
-    if (!deep.equal(reads, nextReads))
-      actions.push(can.bus.set({ path: ["reads"], value: nextReads }));
-    if (!deep.equal(writes, nextWrites))
-      actions.push(can.bus.set({ path: ["writes"], value: nextWrites }));
-    if (actions.length > 0) await client.can.buses.dispatch(key, actions);
+    for (let sets = 0; ; sets++) {
+      const { reads, writes } = await client.can.buses.retrieve({ key });
+      const nextReads = applyChanges(reads, before.read, read);
+      const nextWrites = applyChanges(
+        writes,
+        toWriteChannels(before.write),
+        toWriteChannels(write),
+      );
+      const actions: can.bus.Action[] = [];
+      if (!deep.equal(reads, nextReads))
+        actions.push(can.bus.set({ path: ["reads"], value: nextReads }));
+      if (!deep.equal(writes, nextWrites))
+        actions.push(can.bus.set({ path: ["writes"], value: nextWrites }));
+      if (actions.length === 0) return;
+      if (sets === MAX_SETS)
+        throw new Error(
+          `Other deploys kept changing the channels of CAN bus ${key}. Deploy again.`,
+        );
+      await client.can.buses.dispatch(key, actions);
+    }
   },
 };

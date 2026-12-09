@@ -85,6 +85,27 @@ describe("CAN.Bus.CHANNELS", async () => {
     });
   });
 
+  it("should keep the channels of deploys that store at once", async () => {
+    const keys = await createChannels(4);
+    const bus = await createBus(client, rack.key);
+    const holder = await CAN.Bus.CHANNELS.retrieve(client, bus.key);
+    const before = { read: holder.read, write: holder.write };
+    await Promise.all(
+      keys.map(
+        async (k) =>
+          await CAN.Bus.CHANNELS.store(
+            client,
+            { ...holder, write: { [k]: k } },
+            before,
+          ),
+      ),
+    );
+    const stored = await client.can.buses.retrieve({ key: bus.key });
+    expect(stored.writes).toEqual(
+      Object.fromEntries(keys.map((k) => [k, { channel: k }])),
+    );
+  });
+
   it("should remove a channel that a deploy dropped", async () => {
     const [a, b] = await createChannels(2);
     const bus = await createBus(client, rack.key);

@@ -70,7 +70,7 @@ const TREE_ITEMS: Tree.Items = {
   ...(FLAGS.typedTCPServers ? TCP.Server.TREE_ITEMS : {}),
   ...(FLAGS.typedSerialPorts ? Serial.Port.TREE_ITEMS : {}),
   ...(FLAGS.typedUDPSockets ? UDP.Socket.TREE_ITEMS : {}),
-  ...CAN.Bus.TREE_ITEMS,
+  ...CAN.TREE_ITEMS,
   ...Group.createTreeItems(GROUP_MEMBERS),
   ...LinePlot.TREE_ITEMS,
   ...Log.TREE_ITEMS,
