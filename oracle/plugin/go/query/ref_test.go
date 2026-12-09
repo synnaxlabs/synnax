@@ -176,6 +176,58 @@ var _ = Describe("@ref", func() {
 		},
 	)
 
+	It("Should alias two referenced packages that share one name", func() {
+		loader.Add("schemas/bus", `
+			@go output "core/pkg/service/bus"
+
+			Key = uuid
+
+			Bus struct {
+				key Key {
+					@key
+				}
+				@resource type "bus"
+			}
+		`)
+		loader.Add("schemas/can_bus", `
+			@go output "core/pkg/service/can/bus"
+
+			Key = uuid
+
+			Bus struct {
+				key Key {
+					@key
+				}
+				@resource type "can_bus"
+			}
+		`)
+		resp := MustGenerate(`
+			import "schemas/bus"
+			import "schemas/can_bus"
+
+			@go output "core/pkg/service/can"
+
+			Key = uuid
+
+			Config struct {
+				key    Key {
+					@key
+				}
+				shared bus.Key @ref on_delete restrict @ref kind use
+				can    can_bus.Key @ref on_delete restrict @ref kind use
+				@resource type "can_config"
+				@retrieve
+			}
+		`, "can", loader, p)
+		ExpectContent(resp, "retrieve.gen.go").
+			ToContain(
+				`servicebus "github.com/synnaxlabs/synnax/core/pkg/service/bus"`,
+				`canbus "github.com/synnaxlabs/synnax/core/pkg/service/can/bus"`,
+				"gorp.KeyReferenceConfig[Key, Config, servicebus.Key]",
+				"gorp.KeyReferenceConfig[Key, Config, canbus.Key]",
+			)
+	})
+
 	DescribeTable(
 		"Should declare the kind of a reference",
 		func(field, kind string) {
