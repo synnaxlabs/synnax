@@ -10,6 +10,7 @@
 package channel_test
 
 import (
+	"strconv"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -26,10 +27,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Check: a channel edit by a subject that cannot read it", func() {
-	It("Should replace an expression with one that reads no hidden channel", func(
+	It("Should refuse a set of the expression, name no hidden read, and keep it", func(
 		ctx SpecContext,
 	) {
 		in, out := createChannel(
@@ -61,18 +63,18 @@ var _ = Describe("Check: a channel edit by a subject that cannot read it", func(
 				channel.ResourceID(out.Key()),
 			)...,
 		)
-		MustSucceed(dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
+		Expect(dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
 			Key: out.Key(),
 			Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
 				Path:  []string{"expression"},
 				Value: "return 4",
 			})},
-		}))
-		var stored calculation.Calculation
-		Expect(layer.Calculation.NewRetrieve().
-			Where(calculation.MatchOutputs(out.Key())).
-			Entry(&stored).
-			Exec(ctx, db)).To(Succeed())
-		Expect(stored.Expression).To(Equal("return 4"))
+		})).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("expression")),
+			Not(MatchError(ContainSubstring(in.Name))),
+			Not(MatchError(ContainSubstring(strconv.Itoa(int(in.Key()))))),
+		))
+		Expect(expressionOf(ctx, out.Key())).To(Equal(c.Expression))
 	})
 })

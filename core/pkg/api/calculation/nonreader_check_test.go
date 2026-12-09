@@ -83,11 +83,8 @@ var _ = Describe("Check: writes by a subject that cannot read a calculation", fu
 			MustSucceed(dispatch(AuthedCtx(ctx, u), apicalculation.DispatchRequest{
 				Key: c.Key,
 				Actions: []calculation.Action{
-					calculation.NewSetAction(
-						calculation.SetPayload{
-							Path:  []string{"expression"},
-							Value: "return 4",
-						},
+					calculation.NewSetExpressionAction(
+						calculation.SetExpressionPayload{Expression: "return 4"},
 					),
 				},
 			}))

@@ -204,10 +204,9 @@ var _ = Describe("Calculation change stream breaker", func() {
 		return MustSucceed(creator.CalculationOf(ctx, output.Key()))
 	}
 	setExpression := func(expression string) calculation.Action {
-		return calculation.NewSetAction(calculation.SetPayload{
-			Path:  []string{"expression"},
-			Value: expression,
-		})
+		return calculation.NewSetExpressionAction(
+			calculation.SetExpressionPayload{Expression: expression},
+		)
 	}
 	edit := func(ctx SpecContext, c calculation.Calculation, expression string) {
 		GinkgoHelper()
