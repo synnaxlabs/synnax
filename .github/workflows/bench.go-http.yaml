@@ -129,7 +129,7 @@ jobs:
               "$side/$module/benchserver/main.go"
             go -C "$side/$module" build -o "$out/$side-server" ./benchserver
           done
-          go -C bench/.github/bench/http/loadgen build -o "$out/loadgen" *.go
+          go -C bench/.github/bench/http/loadgen build -o "$out/loadgen" main.go stream.go
 
       - name: Run
         env:
