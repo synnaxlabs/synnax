@@ -23,7 +23,7 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel, Synnax } from "@synnaxlabs/pluto";
-import { deep, numericTimeRangeZ, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { deep, numericTimeRangeZ, TimeRange, Timestamp } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 import { z } from "zod";
 
@@ -115,7 +115,7 @@ const FormStep = ({ onNext }: FormStepProps): ReactElement => {
                   onChange={(v) =>
                     set(
                       path.timeRange.start,
-                      v ? TimeRange.MAX.numeric.start : TimeStamp.now().nanoseconds,
+                      v ? TimeRange.MAX.numeric.start : Timestamp.now().nanoseconds,
                     )
                   }
                 />
@@ -147,7 +147,7 @@ const FormStep = ({ onNext }: FormStepProps): ReactElement => {
                   onChange={(v) =>
                     set(
                       path.timeRange.end,
-                      v ? TimeRange.MAX.numeric.end : TimeStamp.now().nanoseconds,
+                      v ? TimeRange.MAX.numeric.end : Timestamp.now().nanoseconds,
                     )
                   }
                 />
@@ -185,11 +185,11 @@ const formatTimeRange = (start: number, end: number): string => {
   const startStr =
     start === TimeRange.MAX.start.nanoseconds
       ? "beginning of time"
-      : new TimeStamp(start).toString("dateTime", "local");
+      : new Timestamp(start).toString("dateTime", "local");
   const endStr =
     end === TimeRange.MAX.end.nanoseconds
       ? "end of time"
-      : new TimeStamp(end).toString("dateTime", "local");
+      : new Timestamp(end).toString("dateTime", "local");
   return `${startStr} to ${endStr}`;
 };
 

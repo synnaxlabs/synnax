@@ -16,7 +16,7 @@ import {
   Series,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -364,7 +364,7 @@ describe("YAxis", () => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date("2030-01-02T03:04:05Z"));
       const m = mount({ axis: { type: "time" }, hidden: ["nominal", "railed"] });
-      const now = TimeStamp.now();
+      const now = Timestamp.now();
       expect(m.axis.bounds(false, across(bounds.INFINITE))).toEqual({
         lower: Number(now.valueOf()),
         upper: Number(now.add(TimeSpan.HOUR).valueOf()),
@@ -379,7 +379,7 @@ describe("YAxis", () => {
       vi.setSystemTime(new Date("2030-01-02T04:04:05Z"));
       const second = m.axis.bounds(false, across(bounds.INFINITE));
       expect(second.lower).toBeGreaterThan(first.lower);
-      expect(second.lower).toBe(Number(TimeStamp.now().valueOf()));
+      expect(second.lower).toBe(Number(Timestamp.now().valueOf()));
     });
 
     it("should exclude a line that is hidden when it mounts", () => {

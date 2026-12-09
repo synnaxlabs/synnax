@@ -27,9 +27,9 @@ export const detailsZ = z.object({
   /** issuer is the distinguished name of the certificate's issuer. */
   issuer: z.string(),
   /** notBefore is when the certificate becomes valid. */
-  notBefore: telem.timeStampZ,
+  notBefore: telem.timestampZ,
   /** notAfter is when the certificate expires. */
-  notAfter: telem.timeStampZ,
+  notAfter: telem.timestampZ,
   /** sha1 is the SHA-1 hash of the DER bytes as hex, the OPC UA thumbprint. */
   sha1: z.string(),
   /** sha256 is the SHA-256 hash of the DER bytes as hex. */

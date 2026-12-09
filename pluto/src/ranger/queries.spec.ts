@@ -13,7 +13,7 @@ import {
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
-import { color, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { color, TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import {
   createElement,
@@ -36,7 +36,7 @@ const client = createTestClient();
 const createRange = async (name: string): Promise<ranger.Range> =>
   await client.ranges.create({
     name,
-    timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+    timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
   });
 
 /** Records the order in which a KV mutation's callbacks run. */
@@ -80,7 +80,7 @@ describe("queries", () => {
     controller.abort();
   });
   describe("stageWhere", () => {
-    const createIn = async (lbl: label.Label, start: TimeStamp, end: TimeStamp) =>
+    const createIn = async (lbl: label.Label, start: Timestamp, end: Timestamp) =>
       await client.ranges.create({
         name: "stage",
         timeRange: { start, end },
@@ -92,7 +92,7 @@ describe("queries", () => {
         name: "stage",
         color: { type: "fixed", value: color.construct("#000000") },
       });
-      const now = TimeStamp.now();
+      const now = Timestamp.now();
       const toDo = await createIn(lbl, now.add(TimeSpan.HOUR), now.add(TimeSpan.DAY));
       const inProgress = await createIn(
         lbl,
@@ -137,7 +137,7 @@ describe("queries", () => {
 
   describe("useResultAncestors", () => {
     it("should map each range to its parent up to the top", async () => {
-      const timeRange = TimeStamp.now().spanRange(TimeSpan.seconds(1));
+      const timeRange = Timestamp.now().spanRange(TimeSpan.seconds(1));
       const { top, middle, bottom } = await createChain(timeRange);
       const { result } = renderHook(
         () => Ranger.useResultAncestors({ keys: [bottom.key] }),
@@ -153,7 +153,7 @@ describe("queries", () => {
     });
 
     it("should follow a move of a range above to a parent it lacks", async () => {
-      const timeRange = TimeStamp.now().spanRange(TimeSpan.seconds(1));
+      const timeRange = Timestamp.now().spanRange(TimeSpan.seconds(1));
       const { top: first, middle, bottom } = await createChain(timeRange, "first");
       const second = await client.ranges.create({ name: "second", timeRange });
       const reader = createTestClient();
@@ -178,7 +178,7 @@ describe("queries", () => {
 
   describe("useResultList", () => {
     it("should follow a move into the ranges nested in a range", async () => {
-      const timeRange = TimeStamp.now().spanRange(TimeSpan.seconds(1));
+      const timeRange = Timestamp.now().spanRange(TimeSpan.seconds(1));
       const { top, middle, bottom } = await createChain(timeRange);
       const moved = await client.ranges.create({ name: "moved", timeRange });
       const reader = createTestClient();
@@ -231,7 +231,7 @@ describe("queries", () => {
   });
 
   describe("useSetTimeRange", () => {
-    const start = TimeStamp.seconds(1_700_000_000);
+    const start = Timestamp.seconds(1_700_000_000);
     const createRange = async (name: string) =>
       await client.ranges.create({
         name,
@@ -306,7 +306,7 @@ describe("queries", () => {
     it("should clear the color of a range", async () => {
       const rng = await client.ranges.create({
         name: "clear_color_hook",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
         color: { type: "fixed", value: "#00ff00" },
       });
       const { result } = renderHook(() => Ranger.useSetColor(), { wrapper });
@@ -322,11 +322,11 @@ describe("queries", () => {
       const [top, rng] = await client.ranges.create([
         {
           name: "set_parent_top",
-          timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+          timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
         },
         {
           name: "set_parent_hook",
-          timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+          timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
         },
       ]);
       const { result } = renderHook(() => Ranger.useSetParent(), { wrapper });
@@ -403,7 +403,7 @@ describe("queries", () => {
 
   describe("useCreateForm", () => {
     it("should create a new range", async () => {
-      const timeRange = TimeStamp.now().spanRange(TimeSpan.minutes(5));
+      const timeRange = Timestamp.now().spanRange(TimeSpan.minutes(5));
 
       const { result } = renderHook(() => Ranger.useCreateForm({ query: null }), {
         wrapper,
@@ -432,7 +432,7 @@ describe("queries", () => {
     });
 
     it("should create a new range with labels", async () => {
-      const timeRange = TimeStamp.now().spanRange(TimeSpan.minutes(3));
+      const timeRange = Timestamp.now().spanRange(TimeSpan.minutes(3));
       const label1 = await client.labels.create({
         name: "testLabel1",
         color: { type: "fixed", value: "#00FF00" },
@@ -463,9 +463,9 @@ describe("queries", () => {
     it("should create a new range with a parent", async () => {
       const parentRange = await client.ranges.create({
         name: "parentRange",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.hours(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.hours(1)),
       });
-      const childTimeRange = TimeStamp.now().spanRange(TimeSpan.minutes(30));
+      const childTimeRange = Timestamp.now().spanRange(TimeSpan.minutes(30));
 
       const { result } = renderHook(() => Ranger.useCreateForm({ query: null }), {
         wrapper,
@@ -500,7 +500,7 @@ describe("queries", () => {
     it("should handle complex range operations", async () => {
       const parentRange = await client.ranges.create({
         name: "complexParent",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.hours(3)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.hours(3)),
       });
 
       const label = await client.labels.create({
@@ -512,7 +512,7 @@ describe("queries", () => {
         wrapper,
       });
 
-      const complexTimeRange = TimeStamp.now().spanRange(TimeSpan.minutes(45));
+      const complexTimeRange = Timestamp.now().spanRange(TimeSpan.minutes(45));
 
       act(() => {
         result.current.form.set(created.name, "complexRange");
@@ -540,7 +540,7 @@ describe("queries", () => {
     });
 
     it("should handle time range modifications", async () => {
-      const initialTimeRange = TimeStamp.now().spanRange(TimeSpan.minutes(10));
+      const initialTimeRange = Timestamp.now().spanRange(TimeSpan.minutes(10));
       const { result } = renderHook(() => Ranger.useCreateForm({ query: null }), {
         wrapper,
       });
@@ -555,7 +555,7 @@ describe("queries", () => {
         expect(result.current.form.value().timeRange).toEqual(initialTimeRange.numeric);
       });
 
-      const modifiedTimeRange = TimeStamp.now().spanRange(TimeSpan.minutes(20));
+      const modifiedTimeRange = Timestamp.now().spanRange(TimeSpan.minutes(20));
       act(() => {
         result.current.form.set(created.timeRange, modifiedTimeRange.numeric);
         result.current.save({ signal: controller.signal });
@@ -571,18 +571,18 @@ describe("queries", () => {
     it("should handle parent relationship changes", async () => {
       const parent1 = await client.ranges.create({
         name: "parent1",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.hours(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.hours(1)),
       });
       const parent2 = await client.ranges.create({
         name: "parent2",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.hours(2)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.hours(2)),
       });
 
       const { result } = renderHook(() => Ranger.useCreateForm({ query: null }), {
         wrapper,
       });
 
-      const timeRange = TimeStamp.now().spanRange(TimeSpan.minutes(30));
+      const timeRange = Timestamp.now().spanRange(TimeSpan.minutes(30));
 
       act(() => {
         result.current.form.set(created.name, "parentChangeTest");
@@ -709,7 +709,7 @@ describe("useLabels", () => {
     ]);
     const rng = await client.ranges.create({
       name: "labeled",
-      timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+      timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       labels: [first.key],
     });
     const { result } = renderHook(() => Ranger.useLabels(rng.key), { wrapper });
@@ -727,7 +727,7 @@ describe("useLabels", () => {
     });
     const rng = await client.ranges.create({
       name: "labeled",
-      timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+      timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       labels: [lbl.key],
     });
     const { result } = renderHook(() => Ranger.useLabels(rng.key), { wrapper });
@@ -760,7 +760,7 @@ describe("useForm", () => {
   const createRange = async (): Promise<ranger.Range> =>
     await client.ranges.create({
       name: "Hot fire",
-      timeRange: TimeStamp.now().spanRange(TimeSpan.minutes(5)),
+      timeRange: Timestamp.now().spanRange(TimeSpan.minutes(5)),
     });
 
   const renderForm = async (key: ranger.Key) =>

@@ -9,7 +9,7 @@
 
 import type { ranger } from "@synnaxlabs/client";
 import { Ranger } from "@synnaxlabs/pluto";
-import { TimeRange, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+import { TimeRange, TimeSpan, type Timestamp } from "@synnaxlabs/x";
 
 const hasFields = (where: ranger.Where): boolean =>
   Object.values(where).some((value) => value !== undefined);
@@ -18,7 +18,7 @@ const hasFields = (where: ranger.Where): boolean =>
  * @returns the filter with its stages and recent spans read at the instant, so the
  * Core answers it as of that instant. A filter without them comes back as it is.
  */
-export const pin = (where: ranger.Where, at: TimeStamp): ranger.Where => {
+export const pin = (where: ranger.Where, at: Timestamp): ranger.Where => {
   const { stages, recent, and, or, not, ...rest } = where;
   const base: ranger.Where = { ...rest };
   if (and != null) base.and = and.map((node) => pin(node, at));

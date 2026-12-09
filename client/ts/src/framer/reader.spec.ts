@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id, math, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { DataType, id, math, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
@@ -60,20 +60,20 @@ describe("Reader", () => {
         dataType: DataType.FLOAT64,
         index: index.key,
       });
-      const start = TimeStamp.seconds(1);
+      const start = Timestamp.seconds(1);
       const writer = await client.openWriter({
         start,
         channels: [index.key, data1.key, data2.key],
       });
       await writer.write({
-        [index.key]: [TimeStamp.seconds(1), TimeStamp.seconds(2), TimeStamp.seconds(3)],
+        [index.key]: [Timestamp.seconds(1), Timestamp.seconds(2), Timestamp.seconds(3)],
         [data1.key]: [10, 20, 30],
         [data2.key]: [100, 200, 300],
       });
       await writer.commit();
       await writer.close();
       const stream = await client.readCSV(
-        { start: TimeStamp.seconds(0), end: TimeStamp.seconds(10) },
+        { start: Timestamp.seconds(0), end: Timestamp.seconds(10) },
         [index.key, data1.key, data2.key],
       );
       const records = await streamToRecords(stream);
@@ -87,16 +87,16 @@ describe("Reader", () => {
     it("should export only the newest and oldest rows", async () => {
       const [index, data] = await newIndexedPair(client);
       const writer = await client.openWriter({
-        start: TimeStamp.seconds(1),
+        start: Timestamp.seconds(1),
         channels: [index.key, data.key],
       });
       await writer.write({
-        [index.key]: [TimeStamp.seconds(1), TimeStamp.seconds(2), TimeStamp.seconds(3)],
+        [index.key]: [Timestamp.seconds(1), Timestamp.seconds(2), Timestamp.seconds(3)],
         [data.key]: [10, 20, 30],
       });
       await writer.commit();
       await writer.close();
-      const tr = { start: TimeStamp.seconds(0), end: TimeStamp.seconds(10) };
+      const tr = { start: Timestamp.seconds(0), end: Timestamp.seconds(10) };
       const keys = [index.key, data.key];
       expect(
         await streamToRecords(await client.readCSV(tr, keys, { latest: 2 })),
@@ -114,14 +114,14 @@ describe("Reader", () => {
     });
     it("should export one header and the rows of several time ranges", async () => {
       const [index, data] = await newIndexedPair(client);
-      await client.write(TimeStamp.seconds(1), {
+      await client.write(Timestamp.seconds(1), {
         [index.key]: secondsLinspace(1, 8),
         [data.key]: [1, 2, 3, 4, 5, 6, 7, 8],
       });
       const stream = await client.readCSV(
         [
-          { start: TimeStamp.seconds(6), end: TimeStamp.seconds(8) },
-          { start: TimeStamp.seconds(1), end: TimeStamp.seconds(3) },
+          { start: Timestamp.seconds(6), end: Timestamp.seconds(8) },
+          { start: Timestamp.seconds(1), end: Timestamp.seconds(3) },
         ],
         [data.key],
       );
@@ -146,14 +146,14 @@ describe("Reader", () => {
       });
       const [index2, data2] = await newIndexedPair(client);
       const writer1 = await client.openWriter({
-        start: TimeStamp.seconds(1),
+        start: Timestamp.seconds(1),
         channels: [index1.key, data1.key],
       });
       await writer1.write({
         [index1.key]: [
-          TimeStamp.seconds(1),
-          TimeStamp.seconds(3),
-          TimeStamp.seconds(5),
+          Timestamp.seconds(1),
+          Timestamp.seconds(3),
+          Timestamp.seconds(5),
         ],
         [data1.key]: [100, 300, 500],
       });
@@ -161,21 +161,21 @@ describe("Reader", () => {
       await writer1.close();
 
       const writer2 = await client.openWriter({
-        start: TimeStamp.seconds(2),
+        start: Timestamp.seconds(2),
         channels: [index2.key, data2.key],
       });
       await writer2.write({
         [index2.key]: [
-          TimeStamp.seconds(2),
-          TimeStamp.seconds(4),
-          TimeStamp.seconds(6),
+          Timestamp.seconds(2),
+          Timestamp.seconds(4),
+          Timestamp.seconds(6),
         ],
         [data2.key]: [200, 400, 600],
       });
       await writer2.commit();
       await writer2.close();
       const stream = await client.readCSV(
-        { start: TimeStamp.seconds(0), end: TimeStamp.seconds(10) },
+        { start: Timestamp.seconds(0), end: Timestamp.seconds(10) },
         // Just data channels - the Core pulls in their indexes.
         [data1.key, data2.key],
       );
@@ -193,23 +193,23 @@ describe("Reader", () => {
     it("should allow downsampling", async () => {
       const [index, data] = await newIndexedPair(client);
       const writer = await client.openWriter({
-        start: TimeStamp.seconds(1),
+        start: Timestamp.seconds(1),
         channels: [index.key, data.key],
       });
       await writer.write({
         [index.key]: [
-          TimeStamp.seconds(1),
-          TimeStamp.seconds(2),
-          TimeStamp.seconds(3),
-          TimeStamp.seconds(4),
-          TimeStamp.seconds(5),
+          Timestamp.seconds(1),
+          Timestamp.seconds(2),
+          Timestamp.seconds(3),
+          Timestamp.seconds(4),
+          Timestamp.seconds(5),
         ],
         [data.key]: [10, 20, 30, 40, 50],
       });
       await writer.commit();
       await writer.close();
       const stream = await client.readCSV(
-        { start: TimeStamp.seconds(0), end: TimeStamp.seconds(10) },
+        { start: Timestamp.seconds(0), end: Timestamp.seconds(10) },
         [data.key],
         { reduction: { variant: "stride", factor: 2 } },
       );
@@ -233,19 +233,19 @@ describe("Reader", () => {
         index: indexFast.key,
       });
       const [indexSlow, dataSlow] = await newIndexedPair(client);
-      const baseTime = TimeStamp.nanoseconds(0);
+      const baseTime = Timestamp.nanoseconds(0);
       const writerFast = await client.openWriter({
         start: baseTime,
         channels: [indexFast.key, dataFast.key],
       });
       await writerFast.write({
         [indexFast.key]: [
-          TimeStamp.nanoseconds(0),
-          TimeStamp.nanoseconds(1),
-          TimeStamp.nanoseconds(2),
-          TimeStamp.nanoseconds(3),
-          TimeStamp.nanoseconds(4),
-          TimeStamp.nanoseconds(5),
+          Timestamp.nanoseconds(0),
+          Timestamp.nanoseconds(1),
+          Timestamp.nanoseconds(2),
+          Timestamp.nanoseconds(3),
+          Timestamp.nanoseconds(4),
+          Timestamp.nanoseconds(5),
         ],
         [dataFast.key]: [1.0, 1.1, 1.2, 1.3, 1.4, 1.5],
       });
@@ -257,7 +257,7 @@ describe("Reader", () => {
         channels: [indexSlow.key, dataSlow.key],
       });
       await writerSlow.write({
-        [indexSlow.key]: [TimeStamp.nanoseconds(0), TimeStamp.nanoseconds(5)],
+        [indexSlow.key]: [Timestamp.nanoseconds(0), Timestamp.nanoseconds(5)],
         [dataSlow.key]: [2.0, 2.5],
       });
       await writerSlow.commit();
@@ -266,7 +266,7 @@ describe("Reader", () => {
       const stream = await client.readCSV(
         {
           start: baseTime,
-          end: TimeStamp.nanoseconds(6),
+          end: Timestamp.nanoseconds(6),
         },
         [dataFast.key, dataSlow.key],
       );
@@ -312,11 +312,11 @@ describe("Reader", () => {
           groupChannels.push(data.key);
         }
         const writer = await client.openWriter({
-          start: TimeStamp.seconds(g + 1),
+          start: Timestamp.seconds(g + 1),
           channels: groupChannels,
         });
-        const ts1 = TimeStamp.seconds(g + 1);
-        const ts2 = TimeStamp.seconds(g + 2);
+        const ts1 = Timestamp.seconds(g + 1);
+        const ts2 = Timestamp.seconds(g + 2);
         const writeData: Record<number, unknown[]> = {
           [index.key]: [ts1, ts2],
         };
@@ -360,7 +360,7 @@ describe("Reader", () => {
       for (const timeStr of sortedTimes) expectedRows.push(rowsByTime.get(timeStr)!);
 
       const stream = await client.readCSV(
-        { start: TimeStamp.seconds(0), end: TimeStamp.seconds(20) },
+        { start: Timestamp.seconds(0), end: Timestamp.seconds(20) },
         dataKeys,
       );
       const rows = await streamToRecords(stream);
@@ -374,7 +374,7 @@ describe("Reader", () => {
     it("should handle empty data gracefully", async () => {
       const [, data] = await newIndexedPair(client);
       const stream = await client.readCSV(
-        { start: TimeStamp.seconds(0), end: TimeStamp.seconds(10) },
+        { start: Timestamp.seconds(0), end: Timestamp.seconds(10) },
         [data.key],
       );
       const rows = await streamToRecords(stream);
@@ -396,17 +396,17 @@ describe("Reader", () => {
         index: index.key,
       });
       const writer = await client.openWriter({
-        start: TimeStamp.nanoseconds(1),
+        start: Timestamp.nanoseconds(1),
         channels: [index.key, data.key],
       });
       await writer.write({
-        [index.key]: [TimeStamp.nanoseconds(1)],
+        [index.key]: [Timestamp.nanoseconds(1)],
         [data.key]: [42],
       });
       await writer.commit();
       await writer.close();
       const stream = await client.readCSV(
-        { start: TimeStamp.seconds(0), end: TimeStamp.seconds(100000) },
+        { start: Timestamp.seconds(0), end: Timestamp.seconds(100000) },
         [data.key],
       );
       const records = await streamToRecords(stream);
@@ -418,35 +418,35 @@ describe("Reader", () => {
     it("should handle channels across domains with gaps in them", async () => {
       const [index, data] = await newIndexedPair(client);
       let writer = await client.openWriter({
-        start: TimeStamp.nanoseconds(101),
+        start: Timestamp.nanoseconds(101),
         channels: [index.key, data.key],
       });
       await writer.write({
         [index.key]: [
-          TimeStamp.nanoseconds(101),
-          TimeStamp.nanoseconds(102),
-          TimeStamp.nanoseconds(103),
+          Timestamp.nanoseconds(101),
+          Timestamp.nanoseconds(102),
+          Timestamp.nanoseconds(103),
         ],
         [data.key]: [10, 11, 12],
       });
       await writer.commit();
       await writer.close();
       writer = await client.openWriter({
-        start: TimeStamp.nanoseconds(1),
+        start: Timestamp.nanoseconds(1),
         channels: [index.key, data.key],
       });
       await writer.write({
         [index.key]: [
-          TimeStamp.nanoseconds(1),
-          TimeStamp.nanoseconds(2),
-          TimeStamp.nanoseconds(3),
+          Timestamp.nanoseconds(1),
+          Timestamp.nanoseconds(2),
+          Timestamp.nanoseconds(3),
         ],
         [data.key]: [1, 2, 3],
       });
       await writer.commit();
       await writer.close();
       const stream = await client.readCSV(
-        { start: TimeStamp.nanoseconds(3), end: TimeStamp.nanoseconds(103) },
+        { start: Timestamp.nanoseconds(3), end: Timestamp.nanoseconds(103) },
         [data.key],
       );
       const rows = await streamToRecords(stream);
@@ -480,41 +480,41 @@ describe("Reader", () => {
         index: index2.key,
       });
       const writer1 = await client.openWriter({
-        start: TimeStamp.nanoseconds(10),
+        start: Timestamp.nanoseconds(10),
         channels: [index1.key, data1.key],
       });
       await writer1.write({
         [index1.key]: [
-          TimeStamp.nanoseconds(10),
-          TimeStamp.nanoseconds(11),
-          TimeStamp.nanoseconds(12),
-          TimeStamp.nanoseconds(13),
-          TimeStamp.nanoseconds(14),
-          TimeStamp.nanoseconds(15),
+          Timestamp.nanoseconds(10),
+          Timestamp.nanoseconds(11),
+          Timestamp.nanoseconds(12),
+          Timestamp.nanoseconds(13),
+          Timestamp.nanoseconds(14),
+          Timestamp.nanoseconds(15),
         ],
         [data1.key]: [1, 2, 3, 4, 5, 6],
       });
       await writer1.commit();
       await writer1.close();
       const writer2 = await client.openWriter({
-        start: TimeStamp.nanoseconds(15),
+        start: Timestamp.nanoseconds(15),
         channels: [index2.key, data2.key],
       });
       await writer2.write({
         [index2.key]: [
-          TimeStamp.nanoseconds(13),
-          TimeStamp.nanoseconds(14),
-          TimeStamp.nanoseconds(15),
-          TimeStamp.nanoseconds(16),
-          TimeStamp.nanoseconds(17),
-          TimeStamp.nanoseconds(18),
+          Timestamp.nanoseconds(13),
+          Timestamp.nanoseconds(14),
+          Timestamp.nanoseconds(15),
+          Timestamp.nanoseconds(16),
+          Timestamp.nanoseconds(17),
+          Timestamp.nanoseconds(18),
         ],
         [data2.key]: [11, 12, 13, 14, 15, 16],
       });
       await writer2.commit();
       await writer2.close();
       const stream = await client.readCSV(
-        { start: TimeStamp.nanoseconds(0), end: TimeStamp.nanoseconds(19) },
+        { start: Timestamp.nanoseconds(0), end: Timestamp.nanoseconds(19) },
         [data1.key, data2.key],
       );
       const rows = await streamToRecords(stream);
@@ -539,7 +539,7 @@ describe("Reader", () => {
       interface GroupInfo {
         indexKey: number;
         dataKeys: number[];
-        baseTime: TimeStamp;
+        baseTime: Timestamp;
         sampleCount: number;
         intervalMs: number;
       }
@@ -566,7 +566,7 @@ describe("Reader", () => {
         }
 
         // Different base times and intervals to create interleaving
-        const baseTime = TimeStamp.seconds(1000).add(TimeSpan.milliseconds(g * 7));
+        const baseTime = Timestamp.seconds(1000).add(TimeSpan.milliseconds(g * 7));
         const intervalMs = 10 + g * 3; // 10ms, 13ms, 16ms, 19ms intervals
 
         groups.push({
@@ -592,7 +592,7 @@ describe("Reader", () => {
             batchStart += batchSize
           ) {
             const batchEnd = Math.min(batchStart + batchSize, group.sampleCount);
-            const timestamps: TimeStamp[] = [];
+            const timestamps: Timestamp[] = [];
             const dataArrays: number[][] = group.dataKeys.map(() => []);
 
             for (let i = batchStart; i < batchEnd; i++) {
@@ -621,8 +621,8 @@ describe("Reader", () => {
 
       const stream = await client.readCSV(
         {
-          start: TimeStamp.seconds(999),
-          end: TimeStamp.seconds(1100),
+          start: Timestamp.seconds(999),
+          end: Timestamp.seconds(1100),
         },
         allDataKeys,
       );
@@ -692,7 +692,7 @@ describe("Reader", () => {
         dataType: DataType.FLOAT64,
         index: indexSlow.key,
       });
-      const start = TimeStamp.seconds(0);
+      const start = Timestamp.seconds(0);
       const denseWriter = await client.openWriter({
         start,
         channels: [indexFast.key, dataFast.key],
@@ -719,7 +719,7 @@ describe("Reader", () => {
           batchStart + (maxBatchSize - 1) * sparseStep,
           batchStart + sparseSamples * sparseStep,
         );
-        const times: TimeStamp[] = [];
+        const times: Timestamp[] = [];
         const data: number[] = [];
 
         for (let j = batchStart; j < batchEnd; j += sparseStep) {
@@ -733,7 +733,7 @@ describe("Reader", () => {
 
       const stream = await client.readCSV(
         {
-          start: TimeStamp.seconds(0),
+          start: Timestamp.seconds(0),
           end: start.add(TimeSpan.seconds(denseSamples + 1)),
         },
         [dataFast.key, dataSlow.key],
@@ -788,17 +788,17 @@ describe("Reader", () => {
     it("should export the channels in the time group of a TDMS file", async () => {
       const [index, data] = await newIndexedPair(client);
       const writer = await client.openWriter({
-        start: TimeStamp.seconds(1),
+        start: Timestamp.seconds(1),
         channels: [index.key, data.key],
       });
       await writer.write({
-        [index.key]: [TimeStamp.seconds(1), TimeStamp.seconds(2)],
+        [index.key]: [Timestamp.seconds(1), Timestamp.seconds(2)],
         [data.key]: [10, 20],
       });
       await writer.commit();
       await writer.close();
       const stream = await client.readTDMS(
-        { start: TimeStamp.seconds(0), end: TimeStamp.seconds(10) },
+        { start: Timestamp.seconds(0), end: Timestamp.seconds(10) },
         [data.key],
       );
       const file = await streamToString(stream);

@@ -12,7 +12,7 @@ import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { Text } from "@synnaxlabs/lyra/text";
-import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { TimeSpan, Timestamp, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -98,7 +98,7 @@ describe("status toolbar", () => {
         name: uniqueName("status"),
         variant: "error",
         message: "",
-        time: TimeStamp.now().sub(TimeSpan.days(2)),
+        time: Timestamp.now().sub(TimeSpan.days(2)),
       }),
     );
     await renderToolbar([s.key]);

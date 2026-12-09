@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Unreachable } from "@synnaxlabs/freighter";
-import { sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { sleep, TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -95,7 +95,7 @@ describe("stream keep-alive", () => {
       const { client: proxied, stall } = await createStalledClient();
       const ch = await newVirtualChannel(client);
       const writer = await proxied.openWriter({
-        start: TimeStamp.now(),
+        start: Timestamp.now(),
         channels: ch.key,
       });
       await writer.write(ch.key, [1]);
@@ -157,7 +157,7 @@ describe("stream keep-alive", () => {
       const read = streamer.read();
       await sleep.sleep(TIMEOUT.mult(1.5));
       await using writer = await client.openWriter({
-        start: TimeStamp.now(),
+        start: Timestamp.now(),
         channels: ch.key,
       });
       await writer.write(ch.key, new Float64Array([1]));
@@ -180,7 +180,7 @@ describe("stream keep-alive", () => {
     proxy.limitBandwidth(16 * 1024 * 1024);
     const data = new Float64Array(8 * 1024 * 1024).fill(1);
     await using writer = await client.openWriter({
-      start: TimeStamp.now(),
+      start: Timestamp.now(),
       channels: ch.key,
     });
     await writer.write(ch.key, data);

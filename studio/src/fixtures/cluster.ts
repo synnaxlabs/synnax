@@ -12,7 +12,7 @@ import {
   type status,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   user,
 } from "@synnaxlabs/client";
 import { errors } from "@synnaxlabs/x";
@@ -46,7 +46,7 @@ export const createRanges = async (
 ): Promise<void> => {
   const client = connect(opts);
   try {
-    const now = TimeStamp.now();
+    const now = Timestamp.now();
     await client.ranges.create(
       specs.map((raw, i) => {
         const spec = typeof raw === "string" ? { name: raw } : raw;
@@ -296,7 +296,7 @@ export const createStaticTelemetry = async ({
     );
 
     const span = TimeSpan.milliseconds(periodMs * samples);
-    const start = TimeStamp.now().sub(span).sub(TimeSpan.seconds(5));
+    const start = Timestamp.now().sub(span).sub(TimeSpan.seconds(5));
     const times = new BigInt64Array(samples);
     const step = BigInt(TimeSpan.milliseconds(periodMs).valueOf());
     for (let i = 0; i < samples; i++)

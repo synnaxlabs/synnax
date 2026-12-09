@@ -16,7 +16,7 @@ import {
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
-import { id, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -442,7 +442,7 @@ describe("queries", () => {
         name: calc.name,
         variant: "error",
         message: "invalid expression",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         details: { channel: calc.key },
       });
       const { result } = await renderHookSuspended(
@@ -510,7 +510,7 @@ describe("queries", () => {
           name: calc.name,
           variant: "error",
           message: "broken expression",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
           details: { channel: calc.key },
         });
       });
@@ -545,7 +545,7 @@ describe("queries", () => {
           name: calc.name,
           variant: "error",
           message: "invalid expression",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         });
         return calc;
       };

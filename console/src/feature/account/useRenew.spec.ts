@@ -10,7 +10,7 @@
 import type { license } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { waitFor } from "@testing-library/react";
 import { describe, expect, it, type Mock, vi } from "vitest";
 
@@ -45,7 +45,7 @@ const DESKTOP_LICENSE: license.License = {
 
 const expiringIn = (span: TimeSpan): license.License => ({
   ...DESKTOP_LICENSE,
-  exp: Math.floor(TimeStamp.now().add(span).seconds),
+  exp: Math.floor(Timestamp.now().add(span).seconds),
 });
 
 const infoOf = (lic: license.License | undefined): license.Info => ({

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { alamos } from "@synnaxlabs/alamos";
-import { deep, type destructor, type TimeStamp } from "@synnaxlabs/x";
+import { deep, type destructor, type Timestamp } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
 import { UnexpectedError, ValidationError } from "@/errors";
@@ -53,7 +53,7 @@ export class Handle implements Subscription {
     return this.consumer(key).value();
   }
 
-  timeAt(key: channel.Key, alignment: bigint): TimeStamp | null {
+  timeAt(key: channel.Key, alignment: bigint): Timestamp | null {
     const consumer = this.consumer(key);
     return consumer instanceof latest.Latest ? consumer.timeAt(alignment) : null;
   }

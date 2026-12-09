@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type NumericTimeRange, TimeStamp } from "@synnaxlabs/x";
+import { type NumericTimeRange, Timestamp } from "@synnaxlabs/x";
 
 /** An open start or end. */
-export const UNSET = TimeStamp.MAX.nanoseconds;
+export const UNSET = Timestamp.MAX.nanoseconds;
 
 /**
  * Commits a start edit. A start moved past the end drags the end with it, keeping

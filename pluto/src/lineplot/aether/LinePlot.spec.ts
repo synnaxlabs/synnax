@@ -18,7 +18,7 @@ import {
   staticWindow,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   type xy,
 } from "@synnaxlabs/x";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -610,7 +610,7 @@ describe("LinePlot against a Core", () => {
       dataType: DataType.FLOAT32,
       index: time.key,
     });
-    const start = TimeStamp.seconds(2_000_000);
+    const start = Timestamp.seconds(2_000_000);
     const count = Number(DURATION.seconds) * RATE;
     const step = TimeSpan.milliseconds(1).valueOf();
     const times = new BigInt64Array(count);
@@ -729,14 +729,14 @@ describe("LinePlot against a Core", () => {
       )
       .toBe(false);
     const writer = await synnax.openWriter({
-      start: TimeStamp.now(),
+      start: Timestamp.now(),
       channels: [time.key, data.key],
     });
     const step = TimeSpan.milliseconds(1).valueOf();
-    let last = TimeStamp.now();
+    let last = Timestamp.now();
     try {
       for (let chunk = 0; chunk < 10; chunk++) {
-        const start = TimeStamp.now();
+        const start = Timestamp.now();
         const times = new BigInt64Array(100);
         const values = new Float32Array(100);
         for (let i = 0; i < 100; i++) {
@@ -744,7 +744,7 @@ describe("LinePlot against a Core", () => {
           values[i] = Math.sin(i / 10);
         }
         await writer.write({ [time.key]: times, [data.key]: values });
-        last = new TimeStamp(times[99]);
+        last = new Timestamp(times[99]);
         await sleep.sleep(TimeSpan.milliseconds(100));
       }
       // The plot reduces samples to its point budget, so its line can end a sample or

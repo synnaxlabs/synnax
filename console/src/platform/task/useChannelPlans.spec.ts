@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
-import { TimeStamp } from "@synnaxlabs/x";
+import { Timestamp } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -43,16 +43,16 @@ describe("useChannelPlans", () => {
     const store = await createTestStore();
     const { wrapper } = await createConsoleWrapper({ client, store });
     const { result, rerender } = renderHook(
-      ({ at }: { at: TimeStamp }) =>
+      ({ at }: { at: Timestamp }) =>
         Task.useChannelPlans([{ default: at }], () => [at.toString()]),
-      { wrapper, initialProps: { at: TimeStamp.seconds(1) } },
+      { wrapper, initialProps: { at: Timestamp.seconds(1) } },
     );
     await waitFor(() =>
-      expect(result.current).toEqual([TimeStamp.seconds(1).toString()]),
+      expect(result.current).toEqual([Timestamp.seconds(1).toString()]),
     );
-    rerender({ at: TimeStamp.seconds(2) });
+    rerender({ at: Timestamp.seconds(2) });
     await waitFor(() =>
-      expect(result.current).toEqual([TimeStamp.seconds(2).toString()]),
+      expect(result.current).toEqual([Timestamp.seconds(2).toString()]),
     );
   });
 

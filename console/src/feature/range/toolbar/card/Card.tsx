@@ -17,7 +17,7 @@ import { Tag } from "@synnaxlabs/lyra/tag";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Color, Flux, Ranger } from "@synnaxlabs/pluto";
-import { color, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { color, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { type CSSProperties, Fragment, type ReactElement } from "react";
 
 import { Time } from "@/feature/range/toolbar/time";
@@ -27,7 +27,7 @@ const B = "range-card";
 const CHILD_LIMIT = 6;
 const OLDEST: ranger.Order = { field: "time_range_start", descending: false };
 
-const at = (t: TimeStamp, now: TimeStamp, day: boolean): string => {
+const at = (t: Timestamp, now: Timestamp, day: boolean): string => {
   const time = Telem.Text.formatTime(t, TimeSpan.SECOND);
   return day ? `${Telem.Text.describeDay(t, now)} ${time}` : time;
 };
@@ -81,7 +81,7 @@ export const Card = ({ range }: { range: ranger.Range }): ReactElement => {
   const stage = Ranger.getStage(range.timeRange, now);
   const StageIcon = Ranger.STAGE_ICONS[stage];
   const live = stage === "in_progress";
-  const openEnd = !live && tr.end.equals(TimeStamp.MAX);
+  const openEnd = !live && tr.end.equals(Timestamp.MAX);
   const end = live ? now : tr.end;
   const total = Math.max(1, end.nanoseconds - tr.start.nanoseconds);
   const sameDay =

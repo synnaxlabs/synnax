@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type certificate, TimeSpan, TimeStamp } from "@synnaxlabs/client";
+import { type certificate, TimeSpan, Timestamp } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -40,8 +40,8 @@ afterEach(() => cleanup());
 const DETAILS: certificate.Details = {
   subject: "O=Plant,CN=Plant client",
   issuer: "CN=Plant CA",
-  notBefore: TimeStamp.now().sub(TimeSpan.days(1)),
-  notAfter: TimeStamp.now().add(TimeSpan.days(365)),
+  notBefore: Timestamp.now().sub(TimeSpan.days(1)),
+  notAfter: Timestamp.now().add(TimeSpan.days(365)),
   sha1: "AB",
   sha256: "CD",
 };
@@ -1063,7 +1063,7 @@ describe("FileBrowser.useModal", () => {
     it.each(["Size", "Modified", "Expires"])(
       "should sort by %s, with ties in the order of their names",
       async (heading) => {
-        const start = TimeStamp.now();
+        const start = Timestamp.now();
         const file = (name: string, value: number): FileBrowser.Entry => ({
           name,
           path: `/${name}`,
@@ -1120,7 +1120,7 @@ describe("FileBrowser.useModal", () => {
       ["Expired", TimeSpan.days(-30), TimeSpan.days(-1)],
       ["Not yet valid", TimeSpan.days(1), TimeSpan.days(365)],
     ])("should mark a certificate as %s", async (label, notBefore, notAfter) => {
-      const now = TimeStamp.now();
+      const now = Timestamp.now();
       const certificate = {
         ...DETAILS,
         notBefore: now.add(notBefore),

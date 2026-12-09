@@ -16,7 +16,7 @@ import {
   Series,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
@@ -400,8 +400,8 @@ describe("bridgeVertices", () => {
     yOffset: offset,
     count,
     span: new TimeRange(
-      TimeStamp.max(x.timeRange.start, y.timeRange.start),
-      TimeStamp.min(x.timeRange.end, y.timeRange.end),
+      Timestamp.max(x.timeRange.start, y.timeRange.start),
+      Timestamp.min(x.timeRange.end, y.timeRange.end),
     ),
     clock: y.clock,
   });
@@ -466,7 +466,7 @@ describe("bridgeVertices", () => {
     const timed = (start: number, end: number, ...data: number[]): Series =>
       new Series({
         data: new Float32Array(data),
-        timeRange: new TimeRange(TimeStamp.seconds(start), TimeStamp.seconds(end)),
+        timeRange: new TimeRange(Timestamp.seconds(start), Timestamp.seconds(end)),
       });
 
     it("should join ops in time order whatever their array order", () => {

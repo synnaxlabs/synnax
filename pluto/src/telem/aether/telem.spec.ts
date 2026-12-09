@@ -8,13 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { status } from "@synnaxlabs/client";
-import { TimeStamp, zod } from "@synnaxlabs/x";
+import { Timestamp, zod } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { telem } from "@/telem/aether";
 
-const SAMPLE_TIME = TimeStamp.seconds(5);
+const SAMPLE_TIME = Timestamp.seconds(5);
 
 const resultSource = <V>(result: telem.Result<V>): telem.Source<V> => ({
   value: () => result,
@@ -83,7 +83,7 @@ describe("telem", () => {
     it("should report the worst status and the newest end of many sources", () => {
       const m = new telem.Mean({});
       m.setSources({
-        a: resultSource({ data: 2, status: ERROR_STATUS, end: TimeStamp.seconds(3) }),
+        a: resultSource({ data: 2, status: ERROR_STATUS, end: Timestamp.seconds(3) }),
         b: resultSource({ data: 4, status: telem.LOADING_STATUS, end: SAMPLE_TIME }),
         c: resultSource(telem.success(6)),
       });

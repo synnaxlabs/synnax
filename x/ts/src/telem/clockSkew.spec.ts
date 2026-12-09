@@ -9,16 +9,16 @@
 
 import { describe, expect, it } from "vitest";
 
-import { ClockSkewCalculator, TimeSpan, TimeStamp } from "@/telem";
+import { ClockSkewCalculator, TimeSpan, Timestamp } from "@/telem";
 
 describe("ClockSkewCalculator", () => {
   it("should correctly calculate clock skew from a single measurement", () => {
-    let mockTime = TimeStamp.seconds(0);
+    let mockTime = Timestamp.seconds(0);
     const calc = new ClockSkewCalculator(() => mockTime);
     calc.start();
-    mockTime = TimeStamp.seconds(10);
+    mockTime = Timestamp.seconds(10);
     // Remote midpoint is 3s, local midpoint is 5s, so skew is 2s
-    calc.end(TimeStamp.seconds(3));
+    calc.end(Timestamp.seconds(3));
     expect(calc.skew).toEqual(TimeSpan.seconds(2));
     expect(calc.roundTrip).toEqual(TimeSpan.seconds(10));
     expect(calc.exceeds(TimeSpan.seconds(1))).toBe(true);
@@ -26,28 +26,28 @@ describe("ClockSkewCalculator", () => {
   });
 
   it("should report zero skew when times match perfectly", () => {
-    let mockTime = TimeStamp.seconds(0);
+    let mockTime = Timestamp.seconds(0);
     const calc = new ClockSkewCalculator(() => mockTime);
     calc.start();
-    mockTime = TimeStamp.seconds(10);
+    mockTime = Timestamp.seconds(10);
     // Remote midpoint matches local midpoint at 5s
-    calc.end(TimeStamp.seconds(5));
+    calc.end(Timestamp.seconds(5));
     expect(calc.skew).toEqual(TimeSpan.ZERO);
     expect(calc.exceeds(TimeSpan.seconds(1))).toBe(false);
   });
 
   it("should return the most recent measurement", () => {
-    let mockTime = TimeStamp.seconds(0);
+    let mockTime = Timestamp.seconds(0);
     const calc = new ClockSkewCalculator(() => mockTime);
     calc.start();
-    mockTime = TimeStamp.seconds(10);
-    calc.end(TimeStamp.seconds(3));
+    mockTime = Timestamp.seconds(10);
+    calc.end(Timestamp.seconds(3));
     expect(calc.skew).toEqual(TimeSpan.seconds(2));
-    mockTime = TimeStamp.seconds(0);
+    mockTime = Timestamp.seconds(0);
     calc.start();
-    mockTime = TimeStamp.seconds(10);
+    mockTime = Timestamp.seconds(10);
     // Remote midpoint is 7s, local midpoint is 5s, so skew is -2s
-    calc.end(TimeStamp.seconds(7));
+    calc.end(Timestamp.seconds(7));
     expect(calc.skew).toEqual(TimeSpan.seconds(-2));
   });
 

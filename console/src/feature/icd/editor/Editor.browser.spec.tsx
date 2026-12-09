@@ -18,7 +18,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Portal } from "@synnaxlabs/lyra/portal";
 import { Panel as PlutoPanel } from "@synnaxlabs/pluto";
-import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { TimeSpan, Timestamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -2068,7 +2068,7 @@ describe("ICD editor", () => {
   });
 
   it("should show and remove the default of a timestamp JSON field", async () => {
-    const at = TimeStamp.milliseconds(1_700_000_000_000);
+    const at = Timestamp.milliseconds(1_700_000_000_000);
     const ic = await createICD([
       createJSONMessage([
         {
@@ -2141,7 +2141,7 @@ describe("ICD editor", () => {
     // A read and a write can use the message, and only a constant fills a read.
     await waitFor(async () =>
       expect(await retrieveJSONField(ic.key)).toMatchObject({
-        default: { type: "constant", value: TimeStamp.ZERO },
+        default: { type: "constant", value: Timestamp.ZERO },
       }),
     );
     fireEvent.click(await screen.findByText("Now"));
@@ -2162,7 +2162,7 @@ describe("ICD editor", () => {
           timeFormat: "unix_ms",
           default: {
             type: "constant",
-            value: TimeStamp.milliseconds(1_700_000_000_000),
+            value: Timestamp.milliseconds(1_700_000_000_000),
           },
         },
       ]),
@@ -2176,7 +2176,7 @@ describe("ICD editor", () => {
     fireEvent.change(input, { target: { value: "2026-01-02 03:04:05" } });
     expect(await screen.findByText(/local time/)).toBeTruthy();
     fireEvent.keyDown(input, { key: "Enter" });
-    const at = new TimeStamp(new Date(2026, 0, 2, 3, 4, 5));
+    const at = new Timestamp(new Date(2026, 0, 2, 3, 4, 5));
     await waitFor(async () =>
       expect(await retrieveJSONField(ic.key)).toMatchObject({
         default: { type: "constant", value: at },
@@ -2232,7 +2232,7 @@ describe("ICD editor", () => {
   });
 
   it("should keep the default of a timestamp JSON field on a time format change", async () => {
-    const at = TimeStamp.milliseconds(1_700_000_000_000);
+    const at = Timestamp.milliseconds(1_700_000_000_000);
     const ic = await createICD([
       createJSONMessage([
         {

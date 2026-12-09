@@ -11,7 +11,7 @@ import { arc } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import { id, TimeSpan, TimeStamp, xy } from "@synnaxlabs/x";
+import { id, TimeSpan, Timestamp, xy } from "@synnaxlabs/x";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { type CSSProperties, type ReactElement, useState } from "react";
 import { afterAll, beforeAll, describe, expect, it, type Mock, vi } from "vitest";
@@ -228,16 +228,16 @@ const settledZoom = async (
   after: number,
 ): Promise<number | undefined> => {
   let count = after;
-  let last = TimeStamp.now();
+  let last = Timestamp.now();
   await waitFor(
     () => {
       const { length } = onViewportChange.mock.calls;
       if (length !== count) {
         count = length;
-        last = TimeStamp.now();
+        last = Timestamp.now();
       }
       expect(count).toBeGreaterThan(after);
-      expect(TimeStamp.since(last).greaterThan(SETTLE)).toBe(true);
+      expect(Timestamp.since(last).greaterThan(SETTLE)).toBe(true);
     },
     { timeout: 5000 },
   );

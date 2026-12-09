@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -17,7 +17,7 @@ import { renderThemed, treatment } from "@/styletest";
 import { preloadTimeLanguage } from "@/testutil";
 
 const local = (...args: [number, number, number, number, number]): number =>
-  new TimeStamp(new Date(...args)).nanoseconds;
+  new Timestamp(new Date(...args)).nanoseconds;
 
 const VALUE = local(2026, 7, 23, 14, 5);
 const HOUR = Number(TimeSpan.HOUR.valueOf());
@@ -302,10 +302,10 @@ describe("Input.DateTime", () => {
   });
 
   describe("readings", () => {
-    const NOW = new TimeStamp(new Date(2026, 7, 23, 14, 5));
+    const NOW = new Timestamp(new Date(2026, 7, 23, 14, 5));
     const START = NOW.sub(TimeSpan.hours(1));
     const PARENT = NOW.sub(TimeSpan.days(1));
-    const at = (ts: TimeStamp): number => Number(ts.valueOf());
+    const at = (ts: Timestamp): number => Number(ts.valueOf());
     const anchors = {
       start: at(START),
       parent: { start: at(PARENT), end: at(NOW.add(TimeSpan.days(1))) },
@@ -391,7 +391,7 @@ describe("Input.DateTime", () => {
     });
 
     it("should parse a local date-time with sub-millisecond digits", () => {
-      const expected = new TimeStamp(new Date(2026, 7, 23, 14, 5, 0, 250)).add(
+      const expected = new Timestamp(new Date(2026, 7, 23, 14, 5, 0, 250)).add(
         TimeSpan.microseconds(137),
       );
       expect(edit("2026-08-23 14:05:00.250137").committed).toBe(at(expected));
@@ -404,12 +404,12 @@ describe("Input.DateTime", () => {
     it("should parse a time of day as today", () => {
       expect(edit("2:05 pm").committed).toBe(at(NOW));
       expect(edit("23:59:59").committed).toBe(
-        at(new TimeStamp(new Date(2026, 7, 23, 23, 59, 59))),
+        at(new Timestamp(new Date(2026, 7, 23, 23, 59, 59))),
       );
     });
 
     it("should parse an ISO string with a zone", () => {
-      const expected = new TimeStamp(new Date(Date.UTC(2026, 7, 23, 14, 5, 0, 250)));
+      const expected = new Timestamp(new Date(Date.UTC(2026, 7, 23, 14, 5, 0, 250)));
       expect(edit("2026-08-23T14:05:00.250Z").committed).toBe(at(expected));
     });
 
@@ -435,7 +435,7 @@ describe("Input.DateTime", () => {
     it("should read an epoch that no unit places near the present as nanoseconds", () => {
       const { readings, committed } = edit("86400000000000");
       expect(readings[0]).toBe("Unix nanoseconds");
-      expect(committed).toBe(at(new TimeStamp(TimeSpan.DAY)));
+      expect(committed).toBe(at(new Timestamp(TimeSpan.DAY)));
     });
 
     it("should round a commit to the nearest microsecond", () => {
@@ -553,7 +553,7 @@ describe("Input.DateTime", () => {
 
   it("should commit the empty value when the field is cleared", () => {
     const onChange = vi.fn();
-    const empty = TimeStamp.MAX.nanoseconds;
+    const empty = Timestamp.MAX.nanoseconds;
     const { container } = render(
       <Input.DateTime value={VALUE} onChange={onChange} emptyValue={empty} />,
     );

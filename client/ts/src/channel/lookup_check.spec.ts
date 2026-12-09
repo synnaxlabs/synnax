@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { TimeRange, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { createTestClient, newIndexedPair, newVirtualChannel } from "@/testutil";
@@ -26,7 +26,7 @@ describe.each(KEY_TEXTS)("Check: a lookup by $name", ({ text, byKey }) => {
   const keyedBy = byKey ? "the key" : "the text";
   it(`should key the frame of a read by ${keyedBy}`, async () => {
     const [index, data] = await newIndexedPair(client);
-    const start = TimeStamp.seconds(1);
+    const start = Timestamp.seconds(1);
     await client.write(start, { [index.key]: [start], [data.key]: [1] });
     const ref = text(data.key);
     const label = byKey ? data.key : ref;
@@ -41,7 +41,7 @@ describe.each(KEY_TEXTS)("Check: a lookup by $name", ({ text, byKey }) => {
     const streamer = await client.openStreamer([ref]);
     try {
       const writer = await client.openWriter({
-        start: TimeStamp.now(),
+        start: Timestamp.now(),
         channels: [ch.key],
       });
       await writer.write(ch.key, [1]);

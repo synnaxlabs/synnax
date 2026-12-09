@@ -17,7 +17,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Enumeration } from "@synnaxlabs/pluto";
-import { deep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { deep, TimeSpan, Timestamp, uuid } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
 import { CSS } from "@/platform/css";
@@ -50,7 +50,7 @@ const TIMESTAMP_DEFAULTS: Record<icd.TimestampDefaultType, () => icd.TimestampDe
     now: () => ({ type: "now" }),
     constant: () => ({
       type: "constant",
-      value: TimeStamp.now().truncate(TimeSpan.SECOND),
+      value: Timestamp.now().truncate(TimeSpan.SECOND),
     }),
   };
 

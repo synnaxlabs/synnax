@@ -10,7 +10,7 @@
 import type { resource, status, Synnax } from "@synnaxlabs/client";
 import { waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
-import { TimeStamp } from "@synnaxlabs/x";
+import { Timestamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -76,7 +76,7 @@ export const writeStatus = async (
     name: "",
     variant,
     message: uniqueName("message"),
-    time: TimeStamp.now(),
+    time: Timestamp.now(),
   });
   return message;
 };
@@ -102,7 +102,7 @@ export const settleWrites = async (client: Synnax): Promise<void> => {
     name: "",
     variant: "info",
     message,
-    time: TimeStamp.now(),
+    time: Timestamp.now(),
   });
   await screen.findByText(message);
 };

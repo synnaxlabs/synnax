@@ -10,7 +10,7 @@
 import { describe, expect, it } from "vitest";
 
 import { deep } from "@/deep";
-import { TimeStamp } from "@/telem";
+import { Timestamp } from "@/telem";
 
 describe("reuse", () => {
   it("should return prev when next equals it", () => {
@@ -62,9 +62,9 @@ describe("reuse", () => {
   });
 
   it("should compare a class instance by value", () => {
-    const prev = { at: new TimeStamp(5) };
-    expect(deep.reuse(prev, { at: new TimeStamp(5) })).toBe(prev);
-    expect(deep.reuse(prev, { at: new TimeStamp(6) }).at).toEqual(new TimeStamp(6));
+    const prev = { at: new Timestamp(5) };
+    expect(deep.reuse(prev, { at: new Timestamp(5) })).toBe(prev);
+    expect(deep.reuse(prev, { at: new Timestamp(6) }).at).toEqual(new Timestamp(6));
   });
 
   it("should return next when it differs in kind", () => {

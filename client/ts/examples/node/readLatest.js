@@ -18,7 +18,7 @@
  * the most recent data points.
  */
 
-import { DataType, Synnax, TimeSpan, TimeStamp } from "@synnaxlabs/client";
+import { DataType, Synnax, TimeSpan, Timestamp } from "@synnaxlabs/client";
 
 // Connect to a locally running, insecure Synnax cluster. If your connection parameters
 // are different, enter them here. See https://docs.synnaxlabs.com/reference/client/quick-start.
@@ -56,7 +56,7 @@ const SAMPLE_COUNT = 100;
 
 // We'll start our write at the current time. This timestamp should be the same as or
 // just before the first timestamp we write.
-const start = TimeStamp.now();
+const start = Timestamp.now();
 
 // Generate int64 timestamps spaced linearly over 2 seconds
 const stamps = BigInt64Array.from({ length: SAMPLE_COUNT }, (_, i) =>

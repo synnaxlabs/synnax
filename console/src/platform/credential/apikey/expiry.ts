@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan, TimeStamp } from "@synnaxlabs/client";
+import { TimeSpan, Timestamp } from "@synnaxlabs/client";
 
 const LIFETIMES = {
   "30d": TimeSpan.days(30),
@@ -23,14 +23,14 @@ export const DEFAULT_EXPIRY: Expiry = "90d";
 
 /**
  * @returns when a key created at now expires: the custom time for "custom", and
- * TimeStamp.MAX for "never".
+ * Timestamp.MAX for "never".
  */
 export const resolve = (
   expiry: Expiry,
-  custom: TimeStamp,
-  now: TimeStamp,
-): TimeStamp => {
-  if (expiry === "never") return TimeStamp.MAX;
+  custom: Timestamp,
+  now: Timestamp,
+): Timestamp => {
+  if (expiry === "never") return Timestamp.MAX;
   if (expiry === "custom") return custom;
   return now.add(LIFETIMES[expiry]);
 };
@@ -50,7 +50,7 @@ const count = (left: TimeSpan): { unit: (typeof UNITS)[number]; n: number } => {
 };
 
 /** @returns how long until expires, such as "in 12 days". */
-export const relative = (expires: TimeStamp, now: TimeStamp): string => {
+export const relative = (expires: Timestamp, now: Timestamp): string => {
   const { unit, n } = count(now.span(expires));
   return RELATIVE.format(n, unit.name);
 };
@@ -59,8 +59,8 @@ export const relative = (expires: TimeStamp, now: TimeStamp): string => {
  * @returns when the label of a key that expires at expires next changes, or null when
  * the key never expires or has expired.
  */
-export const nextChange = (expires: TimeStamp, now: TimeStamp): TimeStamp | null => {
-  if (expires.equals(TimeStamp.MAX) || !expires.after(now)) return null;
+export const nextChange = (expires: Timestamp, now: Timestamp): Timestamp | null => {
+  if (expires.equals(Timestamp.MAX) || !expires.after(now)) return null;
   const { unit, n } = count(now.span(expires));
   return expires.sub(unit.span.mult(n - 1));
 };

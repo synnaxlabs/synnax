@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -17,7 +17,7 @@ describe("useTimeSpanSince", () => {
   it("should advance the elapsed span every second", () => {
     vi.useFakeTimers();
     try {
-      const stamp = TimeStamp.now().sub(TimeSpan.seconds(5));
+      const stamp = Timestamp.now().sub(TimeSpan.seconds(5));
       const { result } = renderHook(() => Telem.Text.useTimeSpanSince(stamp));
       expect(result.current.equals(TimeSpan.seconds(5))).toBe(true);
       act(() => {

@@ -75,7 +75,7 @@ const applyPath = (state: Draft<LinePlot>, action: patch.Action): HandlerResult 
 type AnyRef = ranger.Ref | Draft<ranger.Ref>;
 
 // plainRef returns a snapshot of a drafted reference. Immer does not draft the T0
-// TimeStamp, but its types say it does, so the snapshot needs the cast.
+// Timestamp, but its types say it does, so the snapshot needs the cast.
 const plainRef = (r: Draft<ranger.Ref>): ranger.Ref =>
   actions.snapshotDraft(r) as ranger.Ref;
 

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, Rate, Series, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { DataType, Rate, Series, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
@@ -18,7 +18,7 @@ import { store as cacheStore } from "@/framer/cache/store";
 import { streamer as cacheStreamer } from "@/framer/cache/streamer";
 import { SyntheticCore } from "@/testutil";
 
-const START = TimeStamp.seconds(1_000_000);
+const START = Timestamp.seconds(1_000_000);
 
 // A loaded runner can take seconds to deliver a frame, so each wait allows five.
 const POLL = { timeout: 5000, interval: 5 };

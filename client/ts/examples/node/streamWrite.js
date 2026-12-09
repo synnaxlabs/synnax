@@ -12,7 +12,7 @@
 // applications (such as data acquisition from a sensor) or for very large datasets that
 // cannot be written all at once.
 
-import { Rate, Synnax, TimeStamp } from "@synnaxlabs/client";
+import { Rate, Synnax, Timestamp } from "@synnaxlabs/client";
 
 // Connect to a locally running, insecure Synnax cluster. If your connection parameters
 // are different, enter them here.
@@ -55,7 +55,7 @@ const dataChannel2 = await client.channels.create(
 
 // We'll start our write at the current time. This timestamps should be the same as or
 // just before the first timestamp we write.
-const start = TimeStamp.now();
+const start = Timestamp.now();
 
 // Set a rough rate of 25 Hz. This won't be exact because we're sleeping for a fixed
 // amount of time, but it's close enough for demonstration purposes.
@@ -71,7 +71,7 @@ try {
   while (true) {
     await new Promise((resolve) => setTimeout(resolve, roughRate.period.milliseconds));
     i++;
-    const timestamp = TimeStamp.now();
+    const timestamp = Timestamp.now();
     const data1 = Math.sin(i / 10);
     const data2 = i % 2;
     await writer.write({

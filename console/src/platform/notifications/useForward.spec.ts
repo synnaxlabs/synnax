@@ -9,7 +9,7 @@
 
 import { channel, DataType, type resource, status } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
@@ -44,7 +44,7 @@ const write = async (
     const { key, message } = await client.statuses.set({
       name: "",
       message: uniqueName("message"),
-      time: TimeStamp.now(),
+      time: Timestamp.now(),
       ...s,
       owner,
     });
@@ -104,7 +104,7 @@ describe("Notifications.useForward", () => {
     await renderForward(client, {});
     const [alarm] = await write({
       ...createAlarm(),
-      time: TimeStamp.now().sub(TimeSpan.minutes(1)),
+      time: Timestamp.now().sub(TimeSpan.minutes(1)),
     });
     expect(await screen.findByText(alarm.message)).toBeTruthy();
   });
@@ -522,7 +522,7 @@ describe("Notifications.useForward", () => {
         name: "",
         variant: "error",
         message: uniqueName("reply"),
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         details: { cmd: "start" },
       });
       await screen.findByText(reply);

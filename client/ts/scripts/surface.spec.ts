@@ -30,12 +30,12 @@ const TSCONFIG = {
 };
 
 const TIME = `
-export class TimeStamp { readonly ns = 0; }
+export class Timestamp { readonly ns = 0; }
 export class TimeSpan { readonly span = 0; }
 `;
 
 const INDEX = `
-import { TimeStamp as T } from "./time";
+import { Timestamp as T } from "./time";
 
 /** Opens a valve. */
 export const open = (at: T): boolean => at !== undefined;
@@ -80,7 +80,7 @@ describe.skipIf(process.platform === "win32")("surface.sh", () => {
 
   it("should change when an import alias changes", () => {
     const before = report();
-    const after = report(INDEX.replace("TimeStamp as T", "TimeSpan as T"));
+    const after = report(INDEX.replace("Timestamp as T", "TimeSpan as T"));
     expect(after).not.toEqual(before);
   });
 });

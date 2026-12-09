@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { icd } from "@synnaxlabs/client";
-import { TimeStamp } from "@synnaxlabs/x";
+import { Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { ICD } from "@/platform/icd";
@@ -47,7 +47,7 @@ describe("ICD.parseDefault", () => {
     const field = ICD.parseDefault(fieldOf("timestamp"), "2026-01-02T03:04:05Z");
     expect(field.default).toEqual({
       type: "constant",
-      value: new TimeStamp("2026-01-02T03:04:05Z"),
+      value: new Timestamp("2026-01-02T03:04:05Z"),
     });
   });
 

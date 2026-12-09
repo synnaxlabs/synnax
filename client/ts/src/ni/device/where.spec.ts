@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp, uuid } from "@synnaxlabs/x";
+import { Timestamp, uuid } from "@synnaxlabs/x";
 import { describe } from "vitest";
 
 import { ni } from "@/ni";
@@ -34,7 +34,7 @@ describe("Where", () => {
           records.forEach(([, d]) => keys.set(d.key, uuid.create()));
           // Serials are unique on a Core, so each run appends digits, which keep the
           // vector prefixes and add no letters for a contains case to match.
-          const run = TimeStamp.now().valueOf().toString();
+          const run = Timestamp.now().valueOf().toString();
           records.forEach(([, { serial }]) => {
             if (serial != null) serials.set(serial, `${serial}_${run}`);
           });

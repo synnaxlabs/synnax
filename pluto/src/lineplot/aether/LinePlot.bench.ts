@@ -15,7 +15,7 @@ import {
   staticWindow,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { type Bench, test } from "vitest";
 
@@ -32,7 +32,7 @@ import { canvasTest } from "@/vis/render/testutil";
 // draws cached. The frame runs through a recording GL context, so the timings cover the
 // CPU side of a frame and leave out the GPU.
 
-const START = TimeStamp.seconds(1_750_000_000);
+const START = Timestamp.seconds(1_750_000_000);
 const WEEK = new TimeRange(START, START.add(TimeSpan.days(7)));
 const HOUR = new TimeRange(
   START.add(TimeSpan.days(3)),
@@ -138,8 +138,8 @@ const mount = async (
 
 // settle draws frames until every line holds everything its view draws.
 const settle = async (plot: Plot, lines: line.Line[]): Promise<void> => {
-  const deadline = TimeStamp.now().add(TimeSpan.seconds(60));
-  while (TimeStamp.now().before(deadline)) {
+  const deadline = Timestamp.now().add(TimeSpan.seconds(60));
+  while (Timestamp.now().before(deadline)) {
     plot.frame();
     if (lines.every((l) => !l.loading && !l.fetching)) return;
     await sleep.sleep(TimeSpan.milliseconds(1));

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type color, ranger, type Synnax } from "@synnaxlabs/client";
-import { bounds, box, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { bounds, box, TimeRange, Timestamp } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { aether } from "@/aether/aether";
@@ -71,11 +71,11 @@ export interface ProviderProps {
   region: box.Box;
   timeRange: TimeRange;
   /** The newest sample, when the x axis ends at it. */
-  newest?: TimeStamp;
+  newest?: Timestamp;
   /** Draws that the plot runs after every axis draws. The strip adds its tooltip. */
   raised: Array<() => void>;
   /** The current time. Defaults to the system clock. */
-  now?: TimeStamp;
+  now?: Timestamp;
 }
 
 /**
@@ -168,7 +168,7 @@ export class Provider extends aether.Leaf<typeof providerStateZ, InternalState> 
       timeRange,
       newest,
       raised,
-      now = TimeStamp.now(),
+      now = Timestamp.now(),
     } = props;
     const { internal: i } = this;
     // Each segment fetches its own time, so the strip never asks for a collapsed gap.
@@ -261,7 +261,7 @@ export class Provider extends aether.Leaf<typeof providerStateZ, InternalState> 
       const r = hovered.range;
       // A running range zooms to its newest sample, or to the axis end when not live.
       const end = hovered.running
-        ? TimeStamp.min(r.timeRange.end, newest ?? timeRange.end)
+        ? Timestamp.min(r.timeRange.end, newest ?? timeRange.end)
         : r.timeRange.end;
       hoveredState = {
         key: r.key,

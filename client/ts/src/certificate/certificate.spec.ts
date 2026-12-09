@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan, Timestamp, uuid } from "@synnaxlabs/x";
 import { assert, describe, expect, it, vi } from "vitest";
 
 import { certificate } from "@/certificate";
@@ -65,7 +65,7 @@ describe("Certificate", () => {
       expect(c.details).toMatchObject({ sha1: SHA1, sha256: SHA256 });
       expect(c.details.subject).toBe("CN=Synnax Test Client,O=Synnax Labs");
       expect(c.details.issuer).toBe(c.details.subject);
-      expect(c.details.notAfter.after(TimeStamp.now())).toBe(true);
+      expect(c.details.notAfter.after(Timestamp.now())).toBe(true);
       expect(c.details.notBefore.before(c.details.notAfter)).toBe(true);
     });
 

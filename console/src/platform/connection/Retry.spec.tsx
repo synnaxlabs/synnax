@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { connection } from "@synnaxlabs/client";
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -37,7 +37,7 @@ const line = (): HTMLElement | null =>
 
 describe("RetrySchedule", () => {
   it("counts down to the next attempt", async () => {
-    const retry = { attempt: 3, nextAt: TimeStamp.now().add(TimeSpan.seconds(5)) };
+    const retry = { attempt: 3, nextAt: Timestamp.now().add(TimeSpan.seconds(5)) };
     await renderWithConsole(
       <Connection.RetrySchedule details={createDetails({ retry })} />,
     );
@@ -45,7 +45,7 @@ describe("RetrySchedule", () => {
   });
 
   it("reports the check instead of the countdown while one runs", async () => {
-    const retry = { attempt: 3, nextAt: TimeStamp.now().add(TimeSpan.seconds(5)) };
+    const retry = { attempt: 3, nextAt: Timestamp.now().add(TimeSpan.seconds(5)) };
     await renderWithConsole(
       <Connection.RetrySchedule details={createDetails({ retry, checking: true })} />,
     );

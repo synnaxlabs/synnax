@@ -10,7 +10,7 @@
 import { describe, expect, it, test } from "vitest";
 
 import { primitive } from "@/primitive";
-import { TimeStamp } from "@/telem";
+import { Timestamp } from "@/telem";
 import { toString } from "@/testutil";
 
 class ExampleStringer implements primitive.Stringer {
@@ -75,8 +75,8 @@ describe("primitive", () => {
       expect(primitive.isStringer(new Map())).toBe(false);
       expect(primitive.isStringer(new Set())).toBe(false);
     });
-    it("should return true for a TimeStamp", () => {
-      expect(primitive.isStringer(TimeStamp.now())).toBe(true);
+    it("should return true for a Timestamp", () => {
+      expect(primitive.isStringer(Timestamp.now())).toBe(true);
     });
   });
 

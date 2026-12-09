@@ -16,7 +16,7 @@ import {
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
-import { color, id, map, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { color, id, map, sleep, TimeSpan, Timestamp, uuid } from "@synnaxlabs/x";
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { type PropsWithChildren, type ReactElement, useEffect, useState } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -44,7 +44,7 @@ describe("useList", () => {
   const create = async (name: string): Promise<ranger.Range> =>
     await client.ranges.create({
       name,
-      timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+      timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       labels: [lbl.key],
     });
 
@@ -299,7 +299,7 @@ describe("useList", () => {
     const before = commits;
     const b = await remote.ranges.create({
       name: "b",
-      timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+      timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       labels: [lbl.key],
     });
     await remote.ranges.rename(a.key, "c");
@@ -546,7 +546,7 @@ describe("useList", () => {
   it("should fetch a subscribed record outside the list", async () => {
     const outside = await client.ranges.create({
       name: "outside",
-      timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+      timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
     });
     // A client that has read nothing holds no record of the range.
     const reader = createTestClient();
@@ -570,7 +570,7 @@ describe("useList", () => {
   it("should not call a subscriber that released before its read lands", async () => {
     const outside = await client.ranges.create({
       name: "outside",
-      timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+      timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
     });
     const reader = createTestClient();
     const { result } = renderHook(
@@ -591,7 +591,7 @@ describe("useList", () => {
   it("should not log the failed read of a subscriber that released", async () => {
     const outside = await client.ranges.create({
       name: "outside",
-      timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+      timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
     });
     // With no change stream, a change from another spec starts no fetch that the
     // rejection below would fail.
@@ -666,7 +666,7 @@ describe("useList", () => {
     const outside = await remote.ranges.create(
       ["x", "y", "z"].map((name) => ({
         name,
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       })),
     );
     holdFrames();

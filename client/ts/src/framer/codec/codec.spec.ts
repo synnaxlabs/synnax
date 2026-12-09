@@ -10,7 +10,7 @@
 import { readFileSync } from "node:fs";
 
 import type { WebsocketMessage } from "@synnaxlabs/freighter";
-import { DataType, Series, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { DataType, Series, TimeRange, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -105,12 +105,12 @@ describe("encoder", () => {
             new Series({
               dataType: DataType.UINT8,
               data: new Uint8Array([1]),
-              timeRange: new TimeStamp(0).spanRange(5),
+              timeRange: new Timestamp(0).spanRange(5),
             }),
             new Series({
               dataType: DataType.FLOAT32,
               data: new Float32Array([1, 2, 3, 4]),
-              timeRange: new TimeStamp(0).spanRange(5),
+              timeRange: new Timestamp(0).spanRange(5),
             }),
           ],
         ),
@@ -125,12 +125,12 @@ describe("encoder", () => {
             new Series({
               dataType: DataType.UINT8,
               data: new Uint8Array([1]),
-              timeRange: new TimeStamp(1000000000).spanRange(5000000000),
+              timeRange: new Timestamp(1000000000).spanRange(5000000000),
             }),
             new Series({
               dataType: DataType.FLOAT32,
               data: new Float32Array([1, 2, 3, 4]),
-              timeRange: new TimeStamp(1000000000).spanRange(5000000000),
+              timeRange: new Timestamp(1000000000).spanRange(5000000000),
             }),
           ],
         ),
@@ -145,12 +145,12 @@ describe("encoder", () => {
             new Series({
               dataType: DataType.UINT8,
               data: new Uint8Array([1]),
-              timeRange: new TimeStamp(1000000000).spanRange(5000000000),
+              timeRange: new Timestamp(1000000000).spanRange(5000000000),
             }),
             new Series({
               dataType: DataType.FLOAT32,
               data: new Float32Array([1, 2, 3, 4]),
-              timeRange: new TimeStamp(2000000000).spanRange(3000000000),
+              timeRange: new Timestamp(2000000000).spanRange(3000000000),
             }),
           ],
         ),

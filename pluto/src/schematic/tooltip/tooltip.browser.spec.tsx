@@ -12,7 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip as Base } from "@synnaxlabs/lyra/tooltip";
-import { id, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { render, waitFor, within } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -84,10 +84,10 @@ const STREAM_VALUE_TYPE = telem.streamChannelValue({ channel: 0 }).type;
 // reports the sample times a spec sets per channel.
 class StampFactory implements telem.Factory {
   type = "remote";
-  private readonly stamps = new Map<channel.Key, TimeStamp>();
+  private readonly stamps = new Map<channel.Key, Timestamp>();
   private readonly sources = new Map<channel.Key, telemTest.TestSource<number>[]>();
 
-  stamp(key: channel.Key, at: TimeStamp): void {
+  stamp(key: channel.Key, at: Timestamp): void {
     this.stamps.set(key, at);
     this.sources.get(key)?.forEach((s) => {
       s.end = at;
@@ -346,7 +346,7 @@ describe("Tooltip.Panel", () => {
 
     it("should show the time since the newest sample", async () => {
       const ch = await createChannel();
-      stamps.stamp(ch.key, TimeStamp.now().sub(TimeSpan.hours(2)));
+      stamps.stamp(ch.key, Timestamp.now().sub(TimeSpan.hours(2)));
       renderTooltip(Node.createConfig({ variant: "value", channel: ch.key }));
       const tooltip = await findTooltip();
       expect(await findRowValue(tooltip)).toEqual("2h");
@@ -354,7 +354,7 @@ describe("Tooltip.Panel", () => {
 
     it("should draw the age with tabular digits", async () => {
       const ch = await createChannel();
-      stamps.stamp(ch.key, TimeStamp.now().sub(TimeSpan.hours(2)));
+      stamps.stamp(ch.key, Timestamp.now().sub(TimeSpan.hours(2)));
       renderTooltip(Node.createConfig({ variant: "value", channel: ch.key }));
       const tooltip = await findTooltip();
       await findRowValue(tooltip);
@@ -376,7 +376,7 @@ describe("Tooltip.Panel", () => {
         connectionStatus,
       });
       const ch = await createChannel();
-      stamps.stamp(ch.key, TimeStamp.now().sub(clockSkew).sub(TimeSpan.hours(2)));
+      stamps.stamp(ch.key, Timestamp.now().sub(clockSkew).sub(TimeSpan.hours(2)));
       render(
         <Tooltip.Panel
           anchor={createAnchor()}
@@ -399,7 +399,7 @@ describe("Tooltip.Panel", () => {
       renderTooltip(Node.createConfig({ variant: "value", channel: ch.key }));
       const tooltip = await findTooltip();
       // The row's clock ticks once a second, so the stamp sits past the hour mark.
-      stamps.stamp(ch.key, TimeStamp.now().sub(TimeSpan.hours(1).add(TimeSpan.SECOND)));
+      stamps.stamp(ch.key, Timestamp.now().sub(TimeSpan.hours(1).add(TimeSpan.SECOND)));
       expect(await findRowValue(tooltip)).toEqual("1h");
     });
 
@@ -418,8 +418,8 @@ describe("Tooltip.Panel", () => {
 
     it("should follow the state channel before the command channel", async () => {
       const [command, state] = await Promise.all([createChannel(), createChannel()]);
-      stamps.stamp(command.key, TimeStamp.now().sub(TimeSpan.hours(1)));
-      stamps.stamp(state.key, TimeStamp.now().sub(TimeSpan.hours(2)));
+      stamps.stamp(command.key, Timestamp.now().sub(TimeSpan.hours(1)));
+      stamps.stamp(state.key, Timestamp.now().sub(TimeSpan.hours(2)));
       renderTooltip(
         schematic.nodeConfigZ.parse({
           variant: "setpoint",
@@ -463,7 +463,7 @@ describe("Tooltip.Panel", () => {
     describe("config changes while open", () => {
       const createSampled = async (): Promise<channel.Channel> => {
         const ch = await createChannel();
-        stamps.stamp(ch.key, TimeStamp.now());
+        stamps.stamp(ch.key, Timestamp.now());
         return ch;
       };
 

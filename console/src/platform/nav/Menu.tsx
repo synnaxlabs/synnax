@@ -15,7 +15,7 @@ import {
   direction,
   type location,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   xy,
 } from "@synnaxlabs/x";
 import { type MouseEvent as ReactMouseEvent, type ReactElement, useRef } from "react";
@@ -60,12 +60,12 @@ export const useItem = ({
 }: UseItemProps): UseItemReturn => {
   const positionRef = useRef<xy.XY>({ ...xy.ZERO });
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const lastPress = useRef<TimeStamp | null>(null);
+  const lastPress = useRef<Timestamp | null>(null);
 
   Shortcut.useCommand(command, () => {
     const prev = lastPress.current;
-    lastPress.current = TimeStamp.now();
-    if (prev != null && TimeStamp.since(prev).lessThan(DOUBLE_PRESS)) onPin();
+    lastPress.current = Timestamp.now();
+    if (prev != null && Timestamp.since(prev).lessThan(DOUBLE_PRESS)) onPin();
     else onToggle();
   });
 

@@ -52,12 +52,12 @@ with client.open_writer(
     })
     w.commit()`;
 
-const tsWrite = `import Synnax, { TimeStamp } from "@synnaxlabs/client";
+const tsWrite = `import Synnax, { Timestamp } from "@synnaxlabs/client";
 
 const client = new Synnax();
 
 const writer = await client.openWriter({
-    start: TimeStamp.now(),
+    start: Timestamp.now(),
     channels: ["time", "sensor"],
 });
 await writer.write({

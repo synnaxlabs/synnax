@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { precise } from "@/vis/axis/precise";
@@ -82,7 +82,7 @@ describe("precise.TimeScale", () => {
         .domain([0n, TimeSpan.microseconds(40).valueOf()])
         .range([0, 100]);
 
-      const tick = new TimeStamp(TimeSpan.microseconds(25).valueOf());
+      const tick = new Timestamp(TimeSpan.microseconds(25).valueOf());
       expect(scale.formatTick(tick)).toBe("25μs");
     });
 
@@ -92,7 +92,7 @@ describe("precise.TimeScale", () => {
         .domain([0n, TimeSpan.milliseconds(100).valueOf()])
         .range([0, 100]);
 
-      const tick = new TimeStamp(TimeSpan.milliseconds(75).valueOf());
+      const tick = new Timestamp(TimeSpan.milliseconds(75).valueOf());
       expect(scale.formatTick(tick)).toBe("75ms");
     });
   });

@@ -13,7 +13,7 @@ import {
   type status,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { treatment } from "@synnaxlabs/lyra/styletest";
@@ -29,7 +29,7 @@ import { createConsoleWrapper } from "@/testutil";
 
 const client = createTestClient();
 
-const START = TimeStamp.seconds(10);
+const START = Timestamp.seconds(10);
 
 // The device sits on a new rack with no uploader, so a pending upload stays pending.
 const createUpload = async (
@@ -45,7 +45,7 @@ const createUpload = async (
     variant,
     message: "Uploading to Sift",
     description,
-    time: TimeStamp.now(),
+    time: Timestamp.now(),
     details: {
       device: dev.key,
       range: rng.key,

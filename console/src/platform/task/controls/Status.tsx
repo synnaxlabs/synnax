@@ -114,7 +114,7 @@ export const Status = ({
         </Flex.Box>
         {expanded && (
           <Flex.Box x>
-            <Telem.Text.TimeStamp
+            <Telem.Text.Timestamp
               className={CSS.BE("task-status", "time-stamp")}
               level="tiny"
               color={9}
@@ -123,7 +123,7 @@ export const Status = ({
               variant="numeric"
             >
               {stat.time}
-            </Telem.Text.TimeStamp>
+            </Telem.Text.Timestamp>
             <Button.Copy
               className={CSS.BE("task-status", "copy-button")}
               text={getCopyText}

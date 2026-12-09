@@ -10,7 +10,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { TimeStamp } from "@synnaxlabs/client";
+import { Timestamp } from "@synnaxlabs/client";
 import { array, box, errors, sleep, TimeSpan } from "@synnaxlabs/x";
 import {
   type Browser,
@@ -495,8 +495,8 @@ export class CaptureSession {
   }
 
   /** now returns the virtual clock's time, which the page and its workers read. */
-  now(): TimeStamp {
-    return TimeStamp.milliseconds(this.origin0 + this.appMs);
+  now(): Timestamp {
+    return Timestamp.milliseconds(this.origin0 + this.appMs);
   }
 
   /** advance runs the virtual clock forward ms in the page and every worker. */

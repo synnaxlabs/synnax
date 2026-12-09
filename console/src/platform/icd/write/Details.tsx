@@ -23,7 +23,7 @@ import {
   type payload,
   primitive,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   uuid,
 } from "@synnaxlabs/x";
 import { type FC, type ReactElement, type ReactNode, useState } from "react";
@@ -88,7 +88,7 @@ const INITIAL_VALUES: {
   boolean: (_, start) => ({ type: "boolean", value: start != null && start !== 0 }),
   timestamp: () => ({
     type: "timestamp",
-    value: TimeStamp.now().truncate(TimeSpan.SECOND),
+    value: Timestamp.now().truncate(TimeSpan.SECOND),
   }),
   json: () => ({ type: "json", value: "null" }),
   uuid: () => ({ type: "uuid", value: uuid.create() }),

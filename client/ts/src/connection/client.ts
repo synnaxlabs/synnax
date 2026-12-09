@@ -18,7 +18,7 @@ import {
   semver,
   sync,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   url,
 } from "@synnaxlabs/x";
 import { z } from "zod";
@@ -48,7 +48,7 @@ const checkResZ = z.object({
   clusterKey: z.string(),
   nodeVersion: z.string(),
   nodeKey: z.number(),
-  nodeTime: TimeStamp.z,
+  nodeTime: Timestamp.z,
   license: license.stateZ.default("ok"),
 });
 
@@ -513,7 +513,7 @@ export class Client implements Handle {
         this.dispatch({
           type: "retry.scheduled",
           attempt: this.attempts,
-          nextAt: TimeStamp.now().add(duration),
+          nextAt: Timestamp.now().add(duration),
         });
         await this.notifier.wait(duration);
       },

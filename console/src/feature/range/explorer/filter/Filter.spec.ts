@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { ranger } from "@synnaxlabs/client";
-import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Filter } from "@/feature/range/explorer/filter";
@@ -19,7 +19,7 @@ describe("Filter.PROPERTIES", () => {
   it.each<[string, unknown]>([
     ["stage", ["in_progress", "completed"]],
     ["time", TimeSpan.days(7)],
-    ["time", new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(2))],
+    ["time", new TimeRange(Timestamp.seconds(1), Timestamp.seconds(2))],
     ["parent", [A]],
   ])("should read back a %s condition", (property, value) => {
     const { encode, decode } = Filter.PROPERTIES[property];

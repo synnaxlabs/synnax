@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type auth, type resource, TimeStamp } from "@synnaxlabs/client";
+import { type auth, type resource, Timestamp } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { useNow } from "@synnaxlabs/lyra/hooks";
 import { List } from "@synnaxlabs/lyra/list";
@@ -35,7 +35,7 @@ const keyName = (k: auth.apiKey.APIKey): string =>
 
 const Expires = ({ expires }: Pick<auth.apiKey.APIKey, "expires">): ReactElement => {
   const now = useNow((now) => nextChange(expires, now));
-  if (expires.equals(TimeStamp.MAX)) return <Text.Text>Never</Text.Text>;
+  if (expires.equals(Timestamp.MAX)) return <Text.Text>Never</Text.Text>;
   if (!expires.after(now)) return <Text.Text status="error">Expired</Text.Text>;
   return (
     <Text.Text
@@ -71,7 +71,7 @@ const KeyItem = ({ sessions, ...rest }: KeyItemProps): ReactElement | null => {
         </List.Cell>
         <List.Cell>
           <Text.Text color={9} overflow="fade">
-            {new TimeStamp(k.created).toString("dateTime", "local")}
+            {new Timestamp(k.created).toString("dateTime", "local")}
           </Text.Text>
         </List.Cell>
         <List.Cell>

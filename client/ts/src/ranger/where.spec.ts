@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { compare, TimeRange, TimeStamp, uuid } from "@synnaxlabs/x";
+import { compare, TimeRange, Timestamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { NotFoundError } from "@/index";
@@ -160,8 +160,8 @@ describe("live list order", () => {
           key,
           name,
           timeRange: new TimeRange(
-            TimeStamp.seconds(start),
-            TimeStamp.seconds(end ?? start + 1),
+            Timestamp.seconds(start),
+            Timestamp.seconds(end ?? start + 1),
           ),
         })),
       );

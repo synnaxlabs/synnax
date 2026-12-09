@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { array, type bounds, DataType, Series, TimeStamp } from "@synnaxlabs/x";
+import { array, type bounds, DataType, Series, Timestamp } from "@synnaxlabs/x";
 
 const INITIAL_SIZE = 16;
 
@@ -56,11 +56,11 @@ export class Stamps {
   }
 
   /** @returns the stamp of the sample at alignment, else null. */
-  at(alignment: bigint): TimeStamp | null {
+  at(alignment: bigint): Timestamp | null {
     const i = this.recordOf(alignment);
     return i == null
       ? null
-      : new TimeStamp(this.stamps[i] + alignment - this.starts[i]);
+      : new Timestamp(this.stamps[i] + alignment - this.starts[i]);
   }
 
   /** @returns the stamps of the samples at the alignments, else undefined. */
@@ -173,10 +173,10 @@ export class Index {
   }
 
   /** @returns the stamp of the index sample at alignment, else null. */
-  at(alignment: bigint): TimeStamp | null {
+  at(alignment: bigint): Timestamp | null {
     const s = this.series[firstEndingAfter(this.series, spanOf, alignment)];
     const value = s?.atAlignment(alignment);
-    return value == null ? null : new TimeStamp(value as bigint);
+    return value == null ? null : new Timestamp(value as bigint);
   }
 
   /** @returns the stamps of the index samples at the alignments, else undefined. */

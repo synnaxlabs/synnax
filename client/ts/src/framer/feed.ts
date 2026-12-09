@@ -12,7 +12,7 @@ import {
   scheduler,
   type Size,
   type TimeRange,
-  TimeStamp,
+  Timestamp,
   unique,
 } from "@synnaxlabs/x";
 
@@ -215,8 +215,8 @@ export class Feed {
     }
   }
 
-  private get now(): () => TimeStamp {
-    return this.props.now ?? (() => TimeStamp.now());
+  private get now(): () => Timestamp {
+    return this.props.now ?? (() => Timestamp.now());
   }
 
   /**
@@ -225,13 +225,13 @@ export class Feed {
    * @throws {NotFoundError} if a channel does not exist.
    * @throws {AccessDeniedError} if the caller may not retrieve a channel.
    */
-  async firstTime(keys: channel.Key[]): Promise<TimeStamp | null> {
+  async firstTime(keys: channel.Key[]): Promise<Timestamp | null> {
     const frame = await this.props.readFirst(keys);
     const firsts = keys.flatMap((key) => {
       const series = frame.get(key);
       return series.series.length === 0 ? [] : [series.timeRange.start];
     });
-    return firsts.length === 0 ? null : firsts.reduce((a, b) => TimeStamp.min(a, b));
+    return firsts.length === 0 ? null : firsts.reduce((a, b) => Timestamp.min(a, b));
   }
 
   /**

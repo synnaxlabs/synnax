@@ -17,7 +17,7 @@ import {
   sleep,
   type TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
@@ -259,7 +259,7 @@ describe("tile", () => {
     });
 
     it("should keep the time that the read reduced with each series", async () => {
-      const start = TimeStamp.seconds(1_000_000);
+      const start = Timestamp.seconds(1_000_000);
       const core = new SyntheticCore({
         rate: Rate.hz(100),
         start,
@@ -284,7 +284,7 @@ describe("tile", () => {
     });
 
     it("should count each buffer that the tiles of a read share once", async () => {
-      const start = TimeStamp.seconds(1_000_000);
+      const start = Timestamp.seconds(1_000_000);
       const core = new SyntheticCore({
         rate: Rate.hz(100),
         start,

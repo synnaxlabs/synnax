@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -29,7 +29,7 @@ const shareLine = (a: Element, b: Element): boolean => {
 
 describe("Ranger.Timeline", () => {
   it("should keep each word on the line of the time it names", async () => {
-    const now = TimeStamp.now().nanoseconds;
+    const now = Timestamp.now().nanoseconds;
     const { container } = await renderThemed(
       <div>
         <Ranger.Timeline
@@ -57,11 +57,11 @@ describe("Ranger.Timeline", () => {
 
   it("should offer a planned end once a range is scheduled", async () => {
     // A whole second is exact as a number of nanoseconds, so no rounding moves the end.
-    const start = TimeStamp.now().truncate(TimeSpan.SECOND).nanoseconds + HOUR;
+    const start = Timestamp.now().truncate(TimeSpan.SECOND).nanoseconds + HOUR;
     const onChange = vi.fn();
     await renderThemed(
       <Ranger.Timeline
-        value={{ start, end: TimeStamp.MAX.nanoseconds }}
+        value={{ start, end: Timestamp.MAX.nanoseconds }}
         onChange={onChange}
       />,
     );
@@ -72,12 +72,12 @@ describe("Ranger.Timeline", () => {
   });
 
   it("should end a running range at its start on a zero elapsed time", async () => {
-    const now = TimeStamp.now().nanoseconds;
+    const now = Timestamp.now().nanoseconds;
     const start = now - HOUR;
     const onChange = vi.fn();
     const { container } = await renderThemed(
       <Ranger.Timeline
-        value={{ start, end: TimeStamp.MAX.nanoseconds }}
+        value={{ start, end: Timestamp.MAX.nanoseconds }}
         onChange={onChange}
       />,
     );

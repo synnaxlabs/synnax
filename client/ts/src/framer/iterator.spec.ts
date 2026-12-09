@@ -14,7 +14,7 @@ import {
   type Series,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { describe, expect, test, vi } from "vitest";
 
@@ -59,7 +59,7 @@ describe("Iterator", () => {
   test("happy path", async () => {
     const channels = await newIndexedPair(client);
     const writer = await client.openWriter({
-      start: TimeStamp.seconds(1),
+      start: Timestamp.seconds(1),
       channels,
     });
     const [idx_ch, data_ch] = channels;
@@ -82,7 +82,7 @@ describe("Iterator", () => {
     }
 
     await using iter = await client.openIterator(
-      new TimeRange(TimeStamp.seconds(1), TimeSpan.seconds(30)),
+      new TimeRange(Timestamp.seconds(1), TimeSpan.seconds(30)),
       channels,
     );
     expect(await iter.seekFirst()).toBe(true);
@@ -98,7 +98,7 @@ describe("Iterator", () => {
     const channels = await newIndexedPair(client);
     const [idx_ch, data_ch] = channels;
     const writer = await client.openWriter({
-      start: TimeStamp.seconds(1),
+      start: Timestamp.seconds(1),
       channels,
     });
     await writer.write({
@@ -130,7 +130,7 @@ describe("Iterator", () => {
   });
   test("should give the time of a channel that it reads", async () => {
     const [index, data] = await newIndexedPair(client);
-    const start = TimeStamp.seconds(1);
+    const start = Timestamp.seconds(1);
     await using writer = await client.openWriter({ start, channels: [index, data] });
     await writer.write({
       [index.key]: secondsLinspace(1, 3),
@@ -186,7 +186,7 @@ describe("Iterator", () => {
     test("should keep every second sample under a factor of 2", async () => {
       const channels = await newIndexedPair(client);
       const [idx_ch, data_ch] = channels;
-      const writer = await client.openWriter({ start: TimeStamp.seconds(1), channels });
+      const writer = await client.openWriter({ start: Timestamp.seconds(1), channels });
       await writer.write({
         [idx_ch.key]: secondsLinspace(1, 8),
         [data_ch.key]: new Float64Array([1, 2, 3, 4, 5, 6, 7, 8]),
@@ -205,7 +205,7 @@ describe("Iterator", () => {
     test("should keep every third sample under a factor of 3", async () => {
       const channels = await newIndexedPair(client);
       const [idx_ch, data_ch] = channels;
-      const writer = await client.openWriter({ start: TimeStamp.seconds(1), channels });
+      const writer = await client.openWriter({ start: Timestamp.seconds(1), channels });
       await writer.write({
         [idx_ch.key]: secondsLinspace(1, 9),
         [data_ch.key]: new Float64Array([1, 2, 3, 4, 5, 6, 7, 8, 9]),
@@ -222,7 +222,7 @@ describe("Iterator", () => {
     test("should keep every sample under a factor of 1", async () => {
       const channels = await newIndexedPair(client);
       const [idx_ch, data_ch] = channels;
-      const writer = await client.openWriter({ start: TimeStamp.seconds(1), channels });
+      const writer = await client.openWriter({ start: Timestamp.seconds(1), channels });
       await writer.write({
         [idx_ch.key]: secondsLinspace(1, 4),
         [data_ch.key]: new Float64Array([1, 2, 3, 4]),
@@ -263,7 +263,7 @@ describe("Iterator", () => {
     ): Promise<Series> => {
       const channels = await newIndexedPair(client);
       const [idx_ch, data_ch] = channels;
-      const writer = await client.openWriter({ start: TimeStamp.seconds(1), channels });
+      const writer = await client.openWriter({ start: Timestamp.seconds(1), channels });
       await writer.write({
         [idx_ch.key]: secondsLinspace(1, 8),
         [data_ch.key]: new Float64Array([4, 1, 3, 8, 5, 2, 6, 7]),

@@ -21,7 +21,7 @@ import {
   sleep,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   url,
 } from "@synnaxlabs/x";
 import {
@@ -64,7 +64,7 @@ const client = createTestClient();
 
 const write = async (ch: channel.Channel, values: number[]): Promise<void> => {
   await using writer = await client.openWriter({
-    start: TimeStamp.now(),
+    start: Timestamp.now(),
     channels: ch.key,
   });
   await writer.write(ch.key, new Float64Array(values));
@@ -76,7 +76,7 @@ describe("Streamer", () => {
       const ch = await newVirtualChannel(client);
       const streamer = await client.openStreamer(ch.key);
       const writer = await client.openWriter({
-        start: TimeStamp.now(),
+        start: Timestamp.now(),
         channels: ch.key,
       });
       try {
@@ -99,7 +99,7 @@ describe("Streamer", () => {
     ): Promise<framer.Frame> => {
       await using streamer = await client.openStreamer(lookups);
       await using writer = await client.openWriter({
-        start: TimeStamp.now(),
+        start: Timestamp.now(),
         channels: [a.key, b.key],
       });
       await writer.write({ [a.key]: [1], [b.key]: [2] });
@@ -187,7 +187,7 @@ describe("Streamer", () => {
       const ch = await newVirtualBoolChannel(client);
       const streamer = await client.openStreamer(ch.key);
       const writer = await client.openWriter({
-        start: TimeStamp.now(),
+        start: Timestamp.now(),
         channels: ch.key,
       });
       const samples = [true, false, true, true, false, false, false, true, true];
@@ -206,12 +206,12 @@ describe("Streamer", () => {
       const ch = await newVirtualChannel(client);
       const streamer = await client.openStreamer(ch.key);
       const writer = await client.openWriter({
-        start: TimeStamp.now(),
+        start: Timestamp.now(),
         channels: ch.key,
       });
       // The Core stamps with its own clock, which can drift from the client's.
       const skew = TimeSpan.seconds(1);
-      const before = TimeStamp.now().sub(skew);
+      const before = Timestamp.now().sub(skew);
       try {
         const fr = new framer.Frame(
           [ch.key],
@@ -219,7 +219,7 @@ describe("Streamer", () => {
             new Series({
               data: new Float64Array([1, 2, 3]),
               dataType: DataType.FLOAT64,
-              timeRange: new TimeStamp(1000000000n).spanRange(TimeSpan.seconds(5)),
+              timeRange: new Timestamp(1000000000n).spanRange(TimeSpan.seconds(5)),
             }),
           ],
         );
@@ -231,14 +231,14 @@ describe("Streamer", () => {
       const series = d.series[0];
       expect(series.timeRange.span.valueOf()).toEqual(3n);
       expect(series.timeRange.start.afterEq(before)).toBe(true);
-      const after = TimeStamp.now().add(skew);
+      const after = Timestamp.now().add(skew);
       expect(series.timeRange.start.beforeEq(after)).toBe(true);
     });
     test("should deliver series stamped with the index's time range", async () => {
       const channels = await newIndexedPair(client);
       const [index, data] = channels;
       const streamer = await client.openStreamer(channels.map((c) => c.key));
-      const writer = await client.openWriter({ start: TimeStamp.seconds(1), channels });
+      const writer = await client.openWriter({ start: Timestamp.seconds(1), channels });
       try {
         await writer.write({
           [index.key]: secondsLinspace(1, 3),
@@ -248,8 +248,8 @@ describe("Streamer", () => {
         await writer.close();
       }
       const fr = await streamer.read();
-      const expected = TimeStamp.seconds(1).range(
-        TimeStamp.seconds(3).add(TimeSpan.nanoseconds(1)),
+      const expected = Timestamp.seconds(1).range(
+        Timestamp.seconds(3).add(TimeSpan.nanoseconds(1)),
       );
       expect(fr.get(index.key).series[0].timeRange?.equals(expected)).toBe(true);
       expect(fr.get(data.key).series[0].timeRange?.equals(expected)).toBe(true);
@@ -278,7 +278,7 @@ describe("Streamer", () => {
         const frame = streamer.read();
         await streamer.update(ch.key, { waitForAck: true });
         const writer = await client.openWriter({
-          start: TimeStamp.now(),
+          start: Timestamp.now(),
           channels: ch.key,
         });
         try {
@@ -369,7 +369,7 @@ describe("Streamer", () => {
           excludeGroups: [42],
         });
         const writer = await client.openWriter({
-          start: TimeStamp.now(),
+          start: Timestamp.now(),
           channels: ch.key,
           controlSubject: { name: "grouped", key: id.create(), group: 42 },
         });
@@ -393,7 +393,7 @@ describe("Streamer", () => {
           excludeGroups: [99],
         });
         const writer = await client.openWriter({
-          start: TimeStamp.now(),
+          start: Timestamp.now(),
           channels: ch.key,
           controlSubject: { name: "grouped", key: id.create(), group: 42 },
         });
@@ -414,7 +414,7 @@ describe("Streamer", () => {
           excludeGroups: [0],
         });
         const writer = await client.openWriter({
-          start: TimeStamp.now(),
+          start: Timestamp.now(),
           channels: ch.key,
         });
         try {
@@ -443,7 +443,7 @@ describe("Streamer", () => {
           downsampleFactor: 1,
         });
         const writer = await client.openWriter({
-          start: TimeStamp.now(),
+          start: Timestamp.now(),
           channels: ch.key,
         });
         try {
@@ -461,7 +461,7 @@ describe("Streamer", () => {
           downsampleFactor: 2,
         });
         const writer = await client.openWriter({
-          start: TimeStamp.now(),
+          start: Timestamp.now(),
           channels: ch.key,
         });
         try {
@@ -479,7 +479,7 @@ describe("Streamer", () => {
           downsampleFactor: 10,
         });
         const writer = await client.openWriter({
-          start: TimeStamp.now(),
+          start: Timestamp.now(),
           channels: ch.key,
         });
         try {
@@ -500,19 +500,19 @@ describe("Streamer", () => {
           throttleRate: 60,
         });
         const writer = await client.openWriter({
-          start: TimeStamp.now(),
+          start: Timestamp.now(),
           channels: ch.key,
         });
         try {
-          const start = TimeStamp.now();
+          const start = Timestamp.now();
           for (let i = 0; i < 10; i++) {
             await writer.write(ch.key, new Float64Array([i]));
             await sleep.sleep(TimeSpan.milliseconds(5));
           }
 
           const receivedFrames: framer.Frame[] = [];
-          const deadline = TimeStamp.now().add(TimeSpan.milliseconds(500));
-          while (TimeStamp.now().before(deadline))
+          const deadline = Timestamp.now().add(TimeSpan.milliseconds(500));
+          while (Timestamp.now().before(deadline))
             try {
               const frame = await Promise.race([
                 streamer.read(),
@@ -526,7 +526,7 @@ describe("Streamer", () => {
 
           expect(receivedFrames.length).toBeGreaterThan(0);
           // Should take at least the throttle period
-          expect(TimeStamp.since(start).milliseconds).toBeGreaterThanOrEqual(16); // ~1/60Hz
+          expect(Timestamp.since(start).milliseconds).toBeGreaterThanOrEqual(16); // ~1/60Hz
         } finally {
           await writer.close();
           streamer.close();
@@ -540,7 +540,7 @@ describe("Streamer", () => {
           throttleRate: 0,
         });
         const writer = await client.openWriter({
-          start: TimeStamp.now(),
+          start: Timestamp.now(),
           channels: ch.key,
         });
         try {
@@ -561,7 +561,7 @@ describe("Streamer", () => {
           throttleRate: 10,
         });
         const writer = await client.openWriter({
-          start: TimeStamp.now(),
+          start: Timestamp.now(),
           channels: ch.key,
         });
         try {
@@ -606,7 +606,7 @@ describe("Streamer", () => {
         const streamer = await client.openStreamer(calcChannel.key);
         await sleep.sleep(TimeSpan.milliseconds(10));
 
-        const startTime = TimeStamp.now();
+        const startTime = Timestamp.now();
         const writer = await client.openWriter({
           start: startTime,
           channels: [timeChannel.key, channelA.key, channelB.key],
@@ -653,7 +653,7 @@ describe("Streamer", () => {
         const streamer = await client.openStreamer(calcChannel.key);
         await sleep.sleep(TimeSpan.milliseconds(20));
 
-        const startTime = TimeStamp.now();
+        const startTime = Timestamp.now();
         const writer = await client.openWriter({
           start: startTime,
           channels: [timeChannel.key, baseChannel.key],
@@ -662,8 +662,8 @@ describe("Streamer", () => {
         try {
           const timestamps = [
             startTime,
-            new TimeStamp(startTime.valueOf() + BigInt(1000000000)),
-            new TimeStamp(startTime.valueOf() + BigInt(2000000000)),
+            new Timestamp(startTime.valueOf() + BigInt(1000000000)),
+            new Timestamp(startTime.valueOf() + BigInt(2000000000)),
           ];
 
           await writer.write({
@@ -703,7 +703,7 @@ describe("Streamer", () => {
         const streamer = await client.openStreamer(calcChannel.key);
         await sleep.sleep(TimeSpan.milliseconds(5));
 
-        const startTime = TimeStamp.now();
+        const startTime = Timestamp.now();
         const writer = await client.openWriter({
           start: startTime,
           channels: [timeChannel.key, channelA.key, channelB.key],

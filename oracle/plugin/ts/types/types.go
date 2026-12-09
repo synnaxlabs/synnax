@@ -2561,7 +2561,7 @@ func (p *Plugin) typeRefToTSInternal(
 func importTelemType(primitive string, data *templateData) {
 	switch primitive {
 	case "timestamp":
-		addXImport(data, xImport{name: "TimeStamp", submodule: "telem"})
+		addXImport(data, xImport{name: "Timestamp", submodule: "telem"})
 	case "timespan":
 		addXImport(data, xImport{name: "TimeSpan", submodule: "telem"})
 	}
@@ -2660,7 +2660,7 @@ var primitiveTSTypes = map[string]string{
 	"number":    "number",
 	safeInt:     "number",
 	safeUint:    "number",
-	"timestamp": "TimeStamp",
+	"timestamp": "Timestamp",
 	"timespan":  "TimeSpan",
 	"data_type": "DataType",
 	"record":    "unknown",
@@ -2722,8 +2722,8 @@ var primitiveZodTypes = map[string]primitiveMapping{
 	safeInt:   {schema: "z.int()"},
 	safeUint:  {schema: "z.int().nonnegative()"},
 	"timestamp": {
-		schema:   "TimeStamp.z",
-		xImports: []xImport{{name: "TimeStamp", submodule: "telem"}},
+		schema:   "Timestamp.z",
+		xImports: []xImport{{name: "Timestamp", submodule: "telem"}},
 	},
 	"timespan": {
 		schema:   "TimeSpan.z",
@@ -2775,7 +2775,7 @@ var primitiveZodSchemaTypes = map[string]string{
 	"number":             "z.ZodNumber",
 	safeInt:              "z.ZodNumber",
 	safeUint:             "z.ZodNumber",
-	"timestamp":          "typeof TimeStamp.z",
+	"timestamp":          "typeof Timestamp.z",
 	"timespan":           "typeof TimeSpan.z",
 	"time_range":         "typeof TimeRange.z",
 	"time_range_bounded": "typeof TimeRange.boundedZ",
@@ -3474,8 +3474,8 @@ func (p *Plugin) identDefault(
 ) (string, bool) {
 	isPrefault := false
 	if ident == "now" && telem.IsTimeStamp(typeRef, table, "ts") {
-		addXImport(data, xImport{name: "TimeStamp", submodule: "telem"})
-		zodType += ".default(() => TimeStamp.now())"
+		addXImport(data, xImport{name: "Timestamp", submodule: "telem"})
+		zodType += ".default(() => Timestamp.now())"
 	}
 	// Handle "create" for auto-generating keys. uuid keys generate a UUID via
 	// uuid.create(); string keys generate a short id via id.create(). uuid is a string
@@ -3524,7 +3524,7 @@ func tsTelemNumericDefault(
 	var name string
 	switch {
 	case telem.IsTimeStamp(typeRef, table, "ts"):
-		name = "TimeStamp"
+		name = "Timestamp"
 	case telem.IsTimeSpan(typeRef, table, "ts"):
 		name = "TimeSpan"
 	case telem.IsRate(typeRef, table, "ts"):

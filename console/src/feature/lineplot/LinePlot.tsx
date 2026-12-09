@@ -29,7 +29,7 @@ import {
   location,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   type xy,
 } from "@synnaxlabs/x";
 import { type ReactElement, type RefObject, useRef, useState } from "react";
@@ -177,7 +177,7 @@ const CompareMenuItems = ({
       </>
     );
   const { zero } = range;
-  const applyT0 = (t0: TimeStamp | undefined) =>
+  const applyT0 = (t0: Timestamp | undefined) =>
     dispatch({ key, actions: [lineplot.setRangeT0({ range: range.key, t0 })] });
   const isKey =
     refs.find((r) => Session.Range.keyOf(r) === range.key)?.variant === "key";
@@ -185,8 +185,8 @@ const CompareMenuItems = ({
     range.window.variant === "static"
       ? TimeRange.z.parse(range.window.timeRange)
       : TimeRange.ZERO;
-  // A running range ends at TimeStamp.MAX, so the zoom stops at now.
-  const shown = timeRange.boundBy(new TimeRange(TimeStamp.ZERO, TimeStamp.now()));
+  // A running range ends at Timestamp.MAX, so the zoom stops at now.
+  const shown = timeRange.boundBy(new TimeRange(Timestamp.ZERO, Timestamp.now()));
   const zoomable = !shown.span.isZero;
   const t0Editable = editable && isKey;
   const lineHidden =
@@ -198,7 +198,7 @@ const CompareMenuItems = ({
         timeRange,
         value: Number(zero.valueOf()),
       });
-      if (t0 != null) applyT0(new TimeStamp(t0));
+      if (t0 != null) applyT0(new Timestamp(t0));
     }, "Failed to set T0");
   const handleZoom = () =>
     handleError(async () => {

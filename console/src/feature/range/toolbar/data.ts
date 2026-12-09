@@ -11,7 +11,7 @@ import type { ranger } from "@synnaxlabs/client";
 import { useNow } from "@synnaxlabs/lyra/hooks";
 import { Store } from "@synnaxlabs/lyra/store";
 import { Flux, Ranger } from "@synnaxlabs/pluto";
-import { array, map, TimeStamp, unique } from "@synnaxlabs/x";
+import { array, map, Timestamp, unique } from "@synnaxlabs/x";
 import { useState } from "react";
 
 import { Session } from "@/session";
@@ -23,7 +23,7 @@ const RUNNING_PAGE = 100;
 const STAGES: ranger.Where = { stages: ["in_progress", "completed"] };
 
 const latestEndFirst = (a: ranger.Range, b: ranger.Range): number =>
-  TimeStamp.sort(b.timeRange.end, a.timeRange.end);
+  Timestamp.sort(b.timeRange.end, a.timeRange.end);
 
 export interface Forest {
   roots: ranger.Range[];
@@ -57,7 +57,7 @@ export interface Groups {
 
 export const useGroups = (): Groups => {
   // The Core answers the stage filters as of `at`, so `at` moves to each start or end.
-  const [at, setAt] = useState(() => TimeStamp.now());
+  const [at, setAt] = useState(() => Timestamp.now());
   // Show more grows the size, so a read for a new `at` keeps the pages already shown.
   const [runningSize, setRunningSize] = useState(RUNNING_PAGE);
   const runningList = Flux.useList((c) => c.ranges, {

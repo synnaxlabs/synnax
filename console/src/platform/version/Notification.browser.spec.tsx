@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { Status } from "@synnaxlabs/lyra/status";
-import { TimeStamp } from "@synnaxlabs/x";
+import { Timestamp } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -21,7 +21,7 @@ const spec = (key: string): Status.NotificationSpec => ({
   variant: "info",
   message: "Update available",
   description: "",
-  time: TimeStamp.now(),
+  time: Timestamp.now(),
   count: 1,
 });
 

@@ -10,7 +10,7 @@
 import { DataType, task } from "@synnaxlabs/client";
 import { createTestClient, newIndexedPair } from "@synnaxlabs/client/testutil";
 import { treatment } from "@synnaxlabs/lyra/styletest";
-import { sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { sleep, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -290,7 +290,7 @@ describe("Sift stream form", () => {
       variant: "info",
       message: "Sent to Sift",
       description,
-      time: TimeStamp.now().sub(TimeSpan.days(2)),
+      time: Timestamp.now().sub(TimeSpan.days(2)),
     });
     expect(await screen.findByText(description)).toBeTruthy();
     expect(screen.getByText("Sent to Sift")).toBeTruthy();

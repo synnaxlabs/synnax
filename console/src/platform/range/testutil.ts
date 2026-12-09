@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { ranger, Synnax } from "@synnaxlabs/client";
-import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { onTestFinished } from "vitest";
 
@@ -26,7 +26,7 @@ export const createTestRange = async (
 ): Promise<ranger.Range> => {
   // Each start or end after now makes the stage readers of parallel specs, such as the
   // range toolbar, read again, so the range ends in the past.
-  const end = TimeStamp.now().sub(TimeSpan.MINUTE);
+  const end = Timestamp.now().sub(TimeSpan.MINUTE);
   const rng = await client.ranges.create({
     name: uniqueName("range"),
     timeRange: new TimeRange(end.sub(TimeSpan.seconds(10)), end),
@@ -56,7 +56,7 @@ export const createPlannedTestRange = async (
 ): Promise<ranger.Range> =>
   await createTestRange(client, {
     name,
-    timeRange: new TimeRange(TimeStamp.MAX, TimeStamp.MAX),
+    timeRange: new TimeRange(Timestamp.MAX, Timestamp.MAX),
   });
 
 /** Matches the default page size of Flux.useList, which the range select uses. */
@@ -71,7 +71,7 @@ const PAGE_SIZE = 50;
  * ranges are deleted once the test finishes.
  */
 export const createOffPageTestRange = async (client: Synnax): Promise<ranger.Range> => {
-  const end = TimeStamp.now().sub(TimeSpan.MINUTE);
+  const end = Timestamp.now().sub(TimeSpan.MINUTE);
   const timeRange = new TimeRange(end.sub(TimeSpan.seconds(10)), end);
   const ahead = await client.ranges.create(
     Array.from({ length: PAGE_SIZE }, () => ({

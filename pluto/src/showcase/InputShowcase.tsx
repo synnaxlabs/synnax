@@ -12,7 +12,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type optional, TimeStamp } from "@synnaxlabs/x";
+import { type optional, Timestamp } from "@synnaxlabs/x";
 import { useState } from "react";
 
 import { SubcategorySection } from "@/showcase/SubcategorySection";
@@ -63,7 +63,7 @@ export interface InputShowcaseDateTimeProps extends optional.Optional<
 > {}
 
 const InputShowcaseDateTime = (props: InputShowcaseDateTimeProps) => {
-  const [value, setValue] = useState(Number(TimeStamp.now().valueOf()));
+  const [value, setValue] = useState(Number(Timestamp.now().valueOf()));
   return <Input.DateTime {...props} value={value} onChange={setValue} />;
 };
 

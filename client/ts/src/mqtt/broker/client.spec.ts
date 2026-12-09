@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp, uuid } from "@synnaxlabs/x";
+import { Timestamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -119,7 +119,7 @@ describe("MQTT broker", async () => {
         name: b.name,
         variant: "success",
         message: "Connected",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         details: { rack: rack.key, broker: b.key, connected: true },
       });
       await expect

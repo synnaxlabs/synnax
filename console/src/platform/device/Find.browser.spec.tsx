@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, type task, TimeStamp } from "@synnaxlabs/client";
+import { device, type task, Timestamp } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { treatment } from "@synnaxlabs/lyra/styletest";
@@ -149,7 +149,7 @@ describe("Device.useFindModal", () => {
             name: dev.name,
             variant: "success",
             message: "Device connected",
-            time: TimeStamp.now(),
+            time: Timestamp.now(),
             details: { rack: rack.key, connected: true },
           });
         return dev;

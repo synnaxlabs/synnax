@@ -18,7 +18,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Store } from "@synnaxlabs/lyra/store";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Flux, Ranger } from "@synnaxlabs/pluto";
-import { binary, location, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { binary, location, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { TAB_TYPE } from "@/feature/range/explorer/external";
@@ -125,7 +125,7 @@ const Internal = (): ReactElement => {
   const [where, setWhere] = useState(initial.where);
   // The Core reads stages and recent spans at the time of a read, so the list reads at
   // a held instant and reads again when a range it holds could cross the filter.
-  const [at, setAt] = useState(() => TimeStamp.now());
+  const [at, setAt] = useState(() => Timestamp.now());
   const pinned = where == null ? undefined : Time.pin(where, at);
   // The term that the list reads. The query follows it, so the list never reads a
   // search page without the term, or the term without a search page.
@@ -222,7 +222,7 @@ const Internal = (): ReactElement => {
       search={handleSearch}
       onWhereChange={(next: ranger.Where | undefined) => {
         setWhere(next);
-        setAt(TimeStamp.now());
+        setAt(Timestamp.now());
       }}
       itemHeight={Tree.itemHeight(layout)}
     >

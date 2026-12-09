@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { sleep, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { apiKey } from "@/auth/apikey";
@@ -68,13 +68,13 @@ describe("apiKey", () => {
     it("should create a key that never expires by default", async () => {
       const owner = createTestClient().auth;
       const { key } = await owner.apiKeys.create({ name: "never" });
-      expect(key.expires.equals(TimeStamp.MAX)).toBe(true);
+      expect(key.expires.equals(Timestamp.MAX)).toBe(true);
       await owner.apiKeys.delete(key.key);
     });
 
     it("should create a key with an expiry", async () => {
       const owner = createTestClient().auth;
-      const expires = TimeStamp.now().add(TimeSpan.days(90));
+      const expires = Timestamp.now().add(TimeSpan.days(90));
       const { key } = await owner.apiKeys.create({ name: "expiring", expires });
       expect(key.expires.equals(expires)).toBe(true);
       const [retrieved] = (await owner.apiKeys.retrieve()).filter(
@@ -89,7 +89,7 @@ describe("apiKey", () => {
       await expect(
         owner.apiKeys.create({
           name: "past",
-          expires: TimeStamp.now().sub(TimeSpan.SECOND),
+          expires: Timestamp.now().sub(TimeSpan.SECOND),
         }),
       ).rejects.toThrow("expires: must be in the future");
     });
@@ -98,7 +98,7 @@ describe("apiKey", () => {
       const owner = createTestClient().auth;
       const { token, key } = await owner.apiKeys.create({
         name: "short",
-        expires: TimeStamp.now().add(TimeSpan.seconds(1)),
+        expires: Timestamp.now().add(TimeSpan.seconds(1)),
       });
       const keyed = createTestAuthClient({ apiKey: token });
       await keyed.sessions.retrieve();

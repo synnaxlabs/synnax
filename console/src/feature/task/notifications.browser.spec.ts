@@ -10,7 +10,7 @@
 import { type bus, type icd, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { TimeStamp } from "@synnaxlabs/x";
+import { Timestamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -89,7 +89,7 @@ const settleProblems = async (notified: Status.NotificationSpec[]): Promise<void
     name: other.name,
     variant: "error",
     message: uniqueName("message"),
-    time: TimeStamp.now(),
+    time: Timestamp.now(),
   });
   await waitFor(() =>
     expect(notified).toContainEqual(expect.objectContaining({ name })),

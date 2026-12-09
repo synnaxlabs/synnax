@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -34,7 +34,7 @@ describe("label resolution", () => {
   const fraction = 123 * MILLISECOND + 456_000;
 
   it("should read to the minute across days", () => {
-    const now = TimeStamp.now().nanoseconds;
+    const now = Timestamp.now().nanoseconds;
     render(
       <Ranger.Timeline
         value={{ start: now - 2 * DAY + fraction, end: now }}
@@ -46,7 +46,7 @@ describe("label resolution", () => {
 
   it("should read to the millisecond across seconds", () => {
     // A label drops a fraction of zero, so a whole-second now keeps `fraction` in it.
-    const now = TimeStamp.now().truncate(TimeSpan.SECOND).nanoseconds;
+    const now = Timestamp.now().truncate(TimeSpan.SECOND).nanoseconds;
     render(
       <Ranger.Timeline
         value={{ start: now - 15 * SECOND + fraction, end: now }}
@@ -58,7 +58,7 @@ describe("label resolution", () => {
 
   it("should read to the microsecond across milliseconds", () => {
     // A whole-millisecond now keeps the microseconds of the start nonzero.
-    const now = TimeStamp.now().truncate(TimeSpan.MILLISECOND).nanoseconds;
+    const now = Timestamp.now().truncate(TimeSpan.MILLISECOND).nanoseconds;
     render(
       <Ranger.Timeline
         value={{ start: now - 3 * MILLISECOND + 456_000, end: now }}
@@ -76,7 +76,7 @@ describe("Ranger.Timeline", () => {
 
   describe("preview", () => {
     it("should not open a timestamp editor", () => {
-      const now = TimeStamp.now().nanoseconds;
+      const now = Timestamp.now().nanoseconds;
       const { container } = render(
         <Ranger.Timeline
           value={{ start: now - 2 * HOUR, end: now - HOUR }}
@@ -89,7 +89,7 @@ describe("Ranger.Timeline", () => {
     });
 
     it("should not open the stage menu", () => {
-      const now = TimeStamp.now().nanoseconds;
+      const now = Timestamp.now().nanoseconds;
       render(
         <Ranger.Timeline
           value={{ start: now - 2 * HOUR, end: now - HOUR }}
@@ -105,7 +105,7 @@ describe("Ranger.Timeline", () => {
   it("should move to in progress when the planned start passes", () => {
     vi.useFakeTimers({ now: EXACT });
     try {
-      const now = TimeStamp.now().nanoseconds;
+      const now = Timestamp.now().nanoseconds;
       render(
         <Ranger.Timeline
           value={{ start: now + 50 * MILLISECOND, end: now + HOUR }}
@@ -125,7 +125,7 @@ describe("Ranger.Timeline", () => {
   it("should move to completed when the planned end passes", () => {
     vi.useFakeTimers({ now: EXACT });
     try {
-      const now = TimeStamp.now().nanoseconds;
+      const now = Timestamp.now().nanoseconds;
       render(
         <Ranger.Timeline
           value={{ start: now - HOUR, end: now + 50 * MILLISECOND }}
@@ -145,7 +145,7 @@ describe("Ranger.Timeline", () => {
   it("should read in progress at the planned start", () => {
     vi.useFakeTimers({ now: EXACT });
     try {
-      const now = TimeStamp.now().nanoseconds;
+      const now = Timestamp.now().nanoseconds;
       render(
         <Ranger.Timeline value={{ start: now, end: now + HOUR }} onChange={() => {}} />,
       );
@@ -158,7 +158,7 @@ describe("Ranger.Timeline", () => {
   it("should read completed at the planned end", () => {
     vi.useFakeTimers({ now: EXACT });
     try {
-      const now = TimeStamp.now().nanoseconds;
+      const now = Timestamp.now().nanoseconds;
       render(
         <Ranger.Timeline value={{ start: now - HOUR, end: now }} onChange={() => {}} />,
       );
@@ -171,7 +171,7 @@ describe("Ranger.Timeline", () => {
   it("should move to in progress at a planned start between clock readings", () => {
     vi.useFakeTimers({ now: ROUNDS_UP });
     try {
-      const start = new TimeStamp(ROUNDS_UP).nanoseconds;
+      const start = new Timestamp(ROUNDS_UP).nanoseconds;
       render(
         <Ranger.Timeline value={{ start, end: start + HOUR }} onChange={() => {}} />,
       );
@@ -188,7 +188,7 @@ describe("Ranger.Timeline", () => {
   it("should move to completed at a planned end between clock readings", () => {
     vi.useFakeTimers({ now: ROUNDS_UP });
     try {
-      const end = new TimeStamp(ROUNDS_UP).nanoseconds;
+      const end = new Timestamp(ROUNDS_UP).nanoseconds;
       render(
         <Ranger.Timeline value={{ start: end - HOUR, end }} onChange={() => {}} />,
       );
@@ -203,10 +203,10 @@ describe("Ranger.Timeline", () => {
   });
 
   it("should never read an open range finer than the second", () => {
-    const start = TimeStamp.now().nanoseconds - 5 * SECOND + 123 * MILLISECOND;
+    const start = Timestamp.now().nanoseconds - 5 * SECOND + 123 * MILLISECOND;
     const { container } = render(
       <Ranger.Timeline
-        value={{ start, end: TimeStamp.MAX.nanoseconds }}
+        value={{ start, end: Timestamp.MAX.nanoseconds }}
         onChange={() => {}}
       />,
     );
@@ -214,7 +214,7 @@ describe("Ranger.Timeline", () => {
   });
 
   it("should tick the elapsed clock by the second under a far end", () => {
-    const now = TimeStamp.now().nanoseconds;
+    const now = Timestamp.now().nanoseconds;
     const { container } = render(
       <Ranger.Timeline
         value={{ start: now - 48 * SECOND, end: now + 2 * DAY }}
@@ -225,10 +225,10 @@ describe("Ranger.Timeline", () => {
   });
 
   it("should name each time cell by the end it holds", () => {
-    const now = TimeStamp.now().nanoseconds;
+    const now = Timestamp.now().nanoseconds;
     render(
       <Ranger.Timeline
-        value={{ start: now - HOUR, end: TimeStamp.MAX.nanoseconds }}
+        value={{ start: now - HOUR, end: Timestamp.MAX.nanoseconds }}
         onChange={() => {}}
       />,
     );
@@ -242,7 +242,7 @@ describe("Ranger.Timeline", () => {
   it("should name a cell by the new day once local midnight passes", () => {
     vi.useFakeTimers({ now: new Date(2026, 0, 1, 23, 59, 30) });
     try {
-      const now = TimeStamp.now().nanoseconds;
+      const now = Timestamp.now().nanoseconds;
       render(
         <Ranger.Timeline
           value={{ start: now - HOUR, end: now + 2 * DAY }}
@@ -262,10 +262,10 @@ describe("Ranger.Timeline", () => {
   it("should read an open range to the minute once it runs for a day", () => {
     vi.useFakeTimers({ now: new Date(2026, 0, 1, 12, 0, 0) });
     try {
-      const start = TimeStamp.now().nanoseconds - DAY + 30 * SECOND;
+      const start = Timestamp.now().nanoseconds - DAY + 30 * SECOND;
       render(
         <Ranger.Timeline
-          value={{ start, end: TimeStamp.MAX.nanoseconds }}
+          value={{ start, end: Timestamp.MAX.nanoseconds }}
           onChange={() => {}}
         />,
       );
@@ -280,7 +280,7 @@ describe("Ranger.Timeline", () => {
   });
 
   it("should not offer an end before a range is scheduled", () => {
-    const unset = TimeStamp.MAX.nanoseconds;
+    const unset = Timestamp.MAX.nanoseconds;
     render(
       <Ranger.Timeline value={{ start: unset, end: unset }} onChange={() => {}} />,
     );
@@ -296,10 +296,10 @@ describe("Ranger.Timeline", () => {
       container.querySelector(".pluto-range-timeline__dot") as Element;
 
     it("should put the elapsed time before the end placeholder", () => {
-      const now = TimeStamp.now().nanoseconds;
+      const now = Timestamp.now().nanoseconds;
       const { container } = render(
         <Ranger.Timeline
-          value={{ start: now - HOUR, end: TimeStamp.MAX.nanoseconds }}
+          value={{ start: now - HOUR, end: Timestamp.MAX.nanoseconds }}
           onChange={() => {}}
         />,
       );
@@ -308,7 +308,7 @@ describe("Ranger.Timeline", () => {
     });
 
     it("should put the elapsed time after a set end", () => {
-      const now = TimeStamp.now().nanoseconds;
+      const now = Timestamp.now().nanoseconds;
       const { container } = render(
         <Ranger.Timeline
           value={{ start: now - HOUR, end: now + HOUR }}
@@ -321,7 +321,7 @@ describe("Ranger.Timeline", () => {
     });
 
     it("should read started, ended, then the duration once completed", () => {
-      const now = TimeStamp.now().nanoseconds;
+      const now = Timestamp.now().nanoseconds;
       const { container } = render(
         <Ranger.Timeline
           value={{ start: now - 2 * HOUR, end: now - HOUR }}

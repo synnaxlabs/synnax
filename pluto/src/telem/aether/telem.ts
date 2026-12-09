@@ -15,7 +15,7 @@ import {
   destructor,
   type MultiSeries,
   observe,
-  TimeStamp,
+  Timestamp,
   zod,
 } from "@synnaxlabs/x";
 import { z } from "zod";
@@ -104,7 +104,7 @@ export interface Result<V> {
   /** Set when the bounds in data end at the newest sample. */
   edge?: Edge;
   /** The end of the newest sample's span. */
-  end?: TimeStamp;
+  end?: Timestamp;
   /**
    * The stretch of each series in data, in its order: the alignment number of its
    * samples on its clock. Undefined when one is unknown.
@@ -123,7 +123,7 @@ const statusOf = (variant: status.Variant): status.Status => ({
   variant,
   message: "",
   description: "",
-  time: TimeStamp.ZERO,
+  time: Timestamp.ZERO,
   labels: [],
 });
 
@@ -141,7 +141,7 @@ export const DELETED_STATUS: status.Status = {
 };
 
 /** @returns a result that holds data with a success status. */
-export const success = <V>(data: V, end?: TimeStamp): Result<V> => ({
+export const success = <V>(data: V, end?: Timestamp): Result<V> => ({
   data,
   status: SUCCESS_STATUS,
   end,
@@ -300,7 +300,7 @@ export abstract class MultiSourceTransformer<I, O, P extends z.ZodType>
   value(): Result<O> {
     const data: Record<string, I> = {};
     let worst = SUCCESS_STATUS;
-    let end: TimeStamp | undefined;
+    let end: Timestamp | undefined;
     let appended: number | undefined = 0;
     for (const [id, source] of Object.entries(this.sources)) {
       const result = source.value();

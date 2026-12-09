@@ -26,8 +26,8 @@ export const apiKeyZ = z.object({
   /** name is a label that tells the subject's keys apart. */
   name: z.string().min(1, "Name is required"),
   /** created is when the key was created. */
-  created: telem.timeStampZ,
+  created: telem.timestampZ,
   /** expires is when the key stops logging in. TimeStamp max means never. */
-  expires: telem.timeStampZ,
+  expires: telem.timestampZ,
 });
 export interface APIKey extends z.infer<typeof apiKeyZ> {}

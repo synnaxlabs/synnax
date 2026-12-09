@@ -8,13 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { SyntheticCore } from "@synnaxlabs/client/testutil";
-import { Rate, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { Rate, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 
-const START = TimeStamp.seconds(1_000_000);
+const START = Timestamp.seconds(1_000_000);
 
 describe("boolean symbol source on a channel with no data", () => {
   const closers: (() => Promise<void>)[] = [];

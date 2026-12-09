@@ -118,7 +118,7 @@ The client connects with TLS. For a Core that runs with `--insecure`, add
 With Synnax Desktop open, the TypeScript client finds its Core by itself:
 
 ```typescript
-import { DataType, Synnax, TimeSpan, TimeStamp } from "@synnaxlabs/client";
+import { DataType, Synnax, TimeSpan, Timestamp } from "@synnaxlabs/client";
 
 const client = new Synnax();
 ```
@@ -217,7 +217,7 @@ client.write(
   <Fragment slot="typescript">
 
 ```typescript
-const start = TimeStamp.now();
+const start = Timestamp.now();
 const step = TimeSpan.milliseconds(100);
 await client.write(start, {
   tank_time: [0, 1, 2, 3, 4].map((i) => start.add(step.mult(i))),

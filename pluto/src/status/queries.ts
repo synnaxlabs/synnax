@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { query, status, TimeStamp } from "@synnaxlabs/client";
+import { query, status, Timestamp } from "@synnaxlabs/client";
 import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
 import { useEffect } from "react";
 import type z from "zod";
@@ -85,7 +85,7 @@ const INITIAL_VALUES: z.infer<typeof formSchema> = {
   key: "",
   variant: "success",
   message: "",
-  time: TimeStamp.now(),
+  time: Timestamp.now(),
   name: "",
   description: "",
   labels: [],
@@ -97,7 +97,7 @@ export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
   initialValues: INITIAL_VALUES,
   retrieve: async ({ client, query }) => await client.statuses.retrieve(query),
   update: async ({ client, value, set }) => {
-    set(formPath.time, TimeStamp.now());
+    set(formPath.time, Timestamp.now());
     const v = value();
     if (primitive.isZero(v.key)) v.key = uuid.create();
     // An update keeps the stored labels, so the same transaction replaces them.

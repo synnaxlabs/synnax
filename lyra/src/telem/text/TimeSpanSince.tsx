@@ -8,10 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import {
-  type CrudeTimeStamp,
+  type CrudeTimestamp,
   TimeSpan as XTimeSpan,
   type TimeSpanStringFormat,
-  type TimeStamp as XTimeStamp,
+  type Timestamp as XTimestamp,
 } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -23,14 +23,14 @@ export type TimeSpanSinceProps<E extends Generic.ElementType = "p"> = Omit<
   TimeSpanProps<E>,
   "children"
 > & {
-  children: CrudeTimeStamp;
+  children: CrudeTimestamp;
   format?: TimeSpanStringFormat;
 };
 
-const nextSecond = (now: XTimeStamp): XTimeStamp => now.add(XTimeSpan.SECOND);
+const nextSecond = (now: XTimestamp): XTimestamp => now.add(XTimeSpan.SECOND);
 
 /** @returns the time elapsed since the stamp, refreshed every second. */
-export const useTimeSpanSince = (stamp: CrudeTimeStamp): XTimeSpan =>
+export const useTimeSpanSince = (stamp: CrudeTimestamp): XTimeSpan =>
   useNow(nextSecond).span(stamp);
 
 /** Draws the time elapsed since the stamp, with tabular digits by default. */

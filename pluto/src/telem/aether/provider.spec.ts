@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { Instrumentation } from "@synnaxlabs/alamos";
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import type { aether } from "@/aether/aether";
@@ -108,7 +108,7 @@ describe("telem.Provider", () => {
     const spy = vi.fn((client: telem.Client | null) => telem.createFactory(client));
     mountProvider(spy);
     const client = spy.mock.calls[0][0] as telem.Client;
-    const behind = TimeStamp.now().sub(TimeSpan.seconds(10));
+    const behind = Timestamp.now().sub(TimeSpan.seconds(10));
     expect(client.now().span(behind).lessThan(TimeSpan.seconds(1))).toBe(true);
     expect(core.openFeed).toHaveBeenCalledWith(
       expect.objectContaining({ now: client.now }),

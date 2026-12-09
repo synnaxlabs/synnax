@@ -9,7 +9,7 @@
 
 import { NotFoundError, query, Synnax } from "@synnaxlabs/client";
 import { testClientParams } from "@synnaxlabs/client/testutil";
-import { type destructor, scheduler, TimeStamp } from "@synnaxlabs/x";
+import { type destructor, scheduler, Timestamp } from "@synnaxlabs/x";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { flux } from "@/flux/aether";
@@ -157,7 +157,7 @@ describe("flux.Retrieve", () => {
     observer.update(CLIENT, { key: "a" });
     await scheduler.nextTask();
     const corpse = { key: "a", name: "name-a" };
-    const deleted = new query.Deleted(corpse, TimeStamp.now());
+    const deleted = new query.Deleted(corpse, Timestamp.now());
     harness.handlers[0](deleted);
     expect(observer.value).toBeUndefined();
     expect(query.Deleted.matches(observer.cached)).toBe(true);

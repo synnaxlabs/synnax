@@ -21,7 +21,7 @@ import {
   holdResponses,
 } from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
-import { color as xcolor, sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { color as xcolor, sleep, TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -90,11 +90,11 @@ const createRunning = async (
 ): Promise<ranger.Range> =>
   await createRange(
     name,
-    new TimeRange(TimeStamp.now().sub(since), TimeStamp.MAX),
+    new TimeRange(Timestamp.now().sub(since), Timestamp.MAX),
     parent,
   );
 
-const endRange = async (r: ranger.Range, end: TimeStamp): Promise<void> => {
+const endRange = async (r: ranger.Range, end: Timestamp): Promise<void> => {
   const value = { start: r.timeRange.start.valueOf(), end: end.valueOf() };
   expect(
     await client.ranges.dispatch(r.key, ranger.set({ path: ["timeRange"], value })),
@@ -161,7 +161,7 @@ const typeDraft = async (name: string): Promise<void> => {
   fireEvent.keyDown(input, { key: "Enter" });
 };
 
-const isRunning = (r: ranger.Range): boolean => r.timeRange.end.equals(TimeStamp.MAX);
+const isRunning = (r: ranger.Range): boolean => r.timeRange.end.equals(Timestamp.MAX);
 
 const expectBefore = (first: HTMLElement, second: HTMLElement): void =>
   expect(
@@ -175,7 +175,7 @@ const expectBefore = (first: HTMLElement, second: HTMLElement): void =>
  * adds no instant. The reads of the next range to start or end ask for one range, so
  * they go through.
  */
-const holdListReads = (from: TimeStamp) => {
+const holdListReads = (from: Timestamp) => {
   const instants = new Set<bigint>();
   const { release } = holdResponses(client, (target, req) => {
     if (target !== "/range/retrieve") return false;
@@ -212,7 +212,7 @@ describe("range/Toolbar", () => {
       const newer = await client.ranges.create(
         Array.from({ length: 120 }, () => ({
           name: uniqueName("newer"),
-          timeRange: new TimeRange(TimeStamp.now().sub(TimeSpan.SECOND), TimeStamp.MAX),
+          timeRange: new TimeRange(Timestamp.now().sub(TimeSpan.SECOND), Timestamp.MAX),
         })),
       );
       onTestFinished(async () => await client.ranges.delete(newer.map((r) => r.key)));
@@ -226,7 +226,7 @@ describe("range/Toolbar", () => {
       // A range that starts later joins Running only through the read for its start.
       const starting = await createRange(
         uniqueName("starting"),
-        new TimeRange(TimeStamp.now().add(TimeSpan.SECOND), TimeStamp.MAX),
+        new TimeRange(Timestamp.now().add(TimeSpan.SECOND), Timestamp.MAX),
       );
       await waitForLine("Running", starting.name);
       // Both lists read for the new start at once, and a busy list shows held keys.
@@ -250,7 +250,7 @@ describe("range/Toolbar", () => {
       await waitFor(() => expect(list?.getAttribute("aria-busy")).toBe("false"), {
         timeout: 10_000,
       });
-      const firstEnd = TimeStamp.now().add(TimeSpan.milliseconds(300));
+      const firstEnd = Timestamp.now().add(TimeSpan.milliseconds(300));
       const secondEnd = firstEnd.add(TimeSpan.milliseconds(300));
       const reads = holdListReads(firstEnd);
       await endRange(first, firstEnd);
@@ -258,7 +258,7 @@ describe("range/Toolbar", () => {
       // The first end reads the lists, and the second end comes while they read.
       await waitFor(() => expect(reads.instants()).toBe(1), { timeout: 10_000 });
       await sleep.sleep(
-        new TimeRange(TimeStamp.now(), secondEnd).span.add(TimeSpan.SECOND),
+        new TimeRange(Timestamp.now(), secondEnd).span.add(TimeSpan.SECOND),
       );
       expect(reads.instants()).toBe(1);
       reads.release();
@@ -273,8 +273,8 @@ describe("range/Toolbar", () => {
       await findLine("Running", first.name);
       await findLine("Running", second.name);
       // An end set at creation can pass before the toolbar's first fetch lands.
-      await endRange(first, TimeStamp.now().add(TimeSpan.milliseconds(500)));
-      await endRange(second, TimeStamp.now().add(TimeSpan.SECOND));
+      await endRange(first, Timestamp.now().add(TimeSpan.milliseconds(500)));
+      await endRange(second, Timestamp.now().add(TimeSpan.SECOND));
       const firstLine = await waitForLine("Recent", first.name);
       const secondLine = await waitForLine("Recent", second.name);
       expectBefore(secondLine, firstLine);
@@ -285,11 +285,11 @@ describe("range/Toolbar", () => {
     it("should list favorites in star order and show a hint with none", async () => {
       const a = await createRange(
         uniqueName("a"),
-        TimeStamp.now().spanRange(TimeSpan.seconds(10)),
+        Timestamp.now().spanRange(TimeSpan.seconds(10)),
       );
       const b = await createRange(
         uniqueName("b"),
-        TimeStamp.now().spanRange(TimeSpan.seconds(10)),
+        Timestamp.now().spanRange(TimeSpan.seconds(10)),
       );
       const { store } = await renderToolbar();
       expect(await screen.findByText("Star a range to add it here")).toBeTruthy();
@@ -309,8 +309,8 @@ describe("range/Toolbar", () => {
       const phase = await createRange(
         uniqueName("phase"),
         new TimeRange(
-          TimeStamp.now().sub(TimeSpan.seconds(5)),
-          TimeStamp.now().add(TimeSpan.SECOND),
+          Timestamp.now().sub(TimeSpan.seconds(5)),
+          Timestamp.now().add(TimeSpan.SECOND),
         ),
         run.key,
       );
@@ -323,7 +323,7 @@ describe("range/Toolbar", () => {
           run.key,
           ranger.set({
             path: ["timeRange"],
-            value: new TimeRange(run.timeRange.start, TimeStamp.now()).numeric,
+            value: new TimeRange(run.timeRange.start, Timestamp.now()).numeric,
           }),
         ),
       ).toBe(true);
@@ -350,9 +350,9 @@ describe("range/Toolbar", () => {
     it("should start a range at the click time on Enter", async () => {
       const name = createTestRangeName(client, "started");
       await renderToolbar();
-      const before = TimeStamp.now();
+      const before = Timestamp.now();
       fireEvent.click(await screen.findByRole("button", { name: "Start range" }));
-      const after = TimeStamp.now();
+      const after = Timestamp.now();
       await typeDraft(name);
       const rng = await waitFor(async () => await readRange(name));
       expect(isRunning(rng)).toBe(true);
@@ -415,7 +415,7 @@ describe("range/Toolbar", () => {
     it("should open the create form for a child of a range that is not running", async () => {
       const rng = await createRange(
         uniqueName("ended"),
-        new TimeRange(TimeStamp.now().sub(TimeSpan.minutes(2)), TimeStamp.now()),
+        new TimeRange(Timestamp.now().sub(TimeSpan.minutes(2)), Timestamp.now()),
       );
       await renderToolbar({ favorites: [rng] });
       const line = await findLine("Favorites", rng.name);
@@ -630,7 +630,7 @@ describe("range/Toolbar", () => {
     it("should remove a favorite with its star", async () => {
       const rng = await createRange(
         uniqueName("star"),
-        TimeStamp.now().spanRange(TimeSpan.seconds(10)),
+        Timestamp.now().spanRange(TimeSpan.seconds(10)),
       );
       const { store } = await renderToolbar({ favorites: [rng] });
       const line = await findLine("Favorites", rng.name);
@@ -658,7 +658,7 @@ describe("range/Toolbar", () => {
     it("should open the overview of the range on a click", async () => {
       const rng = await createRange(
         uniqueName("open"),
-        TimeStamp.now().spanRange(TimeSpan.seconds(10)),
+        Timestamp.now().spanRange(TimeSpan.seconds(10)),
       );
       const { store } = await renderToolbar({ favorites: [rng] });
       fireEvent.click(await findLine("Favorites", rng.name));
@@ -686,7 +686,7 @@ describe("range/Toolbar", () => {
 
   describe("unfavorite all", () => {
     it("should unfavorite every range on click and keep them on the Core", async () => {
-      const span = TimeStamp.now().spanRange(TimeSpan.seconds(10));
+      const span = Timestamp.now().spanRange(TimeSpan.seconds(10));
       const first = await createRange(uniqueName("unfavorite"), span);
       const second = await createRange(uniqueName("unfavorite"), span);
       const { store } = await renderToolbar({ favorites: [first, second] });
@@ -698,7 +698,7 @@ describe("range/Toolbar", () => {
     });
 
     it("should clear the favorites of deleted ranges too", async () => {
-      const span = TimeStamp.now().spanRange(TimeSpan.seconds(10));
+      const span = Timestamp.now().spanRange(TimeSpan.seconds(10));
       const kept = await createRange(uniqueName("unfavorite"), span);
       const deleted = await createRange(uniqueName("unfavorite"), span);
       await client.ranges.delete(deleted.key);
@@ -721,7 +721,7 @@ describe("range/Toolbar", () => {
     it("should picture a dragged line as its range", async () => {
       const rng = await createRange(
         uniqueName("picture"),
-        TimeStamp.now().spanRange(TimeSpan.seconds(10)),
+        Timestamp.now().spanRange(TimeSpan.seconds(10)),
       );
       await renderToolbar({ favorites: [rng] });
       fireEvent.dragStart(await findLine("Favorites", rng.name), {
@@ -762,7 +762,7 @@ describe("range/Toolbar", () => {
     it("should add a range dropped on the range picker of a line plot", async () => {
       const rng = await createRange(
         uniqueName("drag"),
-        TimeStamp.now().spanRange(TimeSpan.seconds(10)),
+        Timestamp.now().spanRange(TimeSpan.seconds(10)),
       );
       const { key } = await renderLinePlot(
         () => (

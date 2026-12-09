@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type record, TimeStamp } from "@synnaxlabs/x";
+import { type record, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 
 import { NotFoundError } from "@/index";
@@ -102,7 +102,7 @@ describe("isLive", () => {
   });
 
   it("rejects a deletion", () => {
-    expect(query.isLive(new query.Deleted(rec("a", 7), TimeStamp.now()))).toBe(false);
+    expect(query.isLive(new query.Deleted(rec("a", 7), Timestamp.now()))).toBe(false);
   });
 
   it("accepts falsy answers", () => {
@@ -116,7 +116,7 @@ describe("isLive", () => {
 describe("requireCorpse", () => {
   it("returns the corpse of a deletion", () => {
     const corpse = rec("a", 7);
-    expect(query.requireCorpse(new query.Deleted(corpse, TimeStamp.now()))).toEqual(
+    expect(query.requireCorpse(new query.Deleted(corpse, Timestamp.now()))).toEqual(
       corpse,
     );
   });

@@ -15,7 +15,7 @@ import {
   status,
   type Synnax as Client,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Description } from "@synnaxlabs/lyra/description";
@@ -58,7 +58,7 @@ const formatThumbprint = (thumbprint: string): string =>
   thumbprint.match(/.{1,2}/g)?.join(":") ?? thumbprint;
 
 const formatExpiry = (notAfter: string): string =>
-  new TimeStamp(notAfter).toString("ISODate");
+  new Timestamp(notAfter).toString("ISODate");
 
 const executeCertificateCommand = async (
   client: Client,

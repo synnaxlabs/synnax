@@ -35,7 +35,7 @@ import {
   staticWindow,
   type TimeRange,
   TimeSpan,
-  type TimeStamp,
+  type Timestamp,
   type Window,
 } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useState } from "react";
@@ -149,7 +149,7 @@ const RESOLUTIONS = [
 const resolutionOf = (span: TimeSpan): TimeSpan | undefined =>
   RESOLUTIONS.find((r) => r.valueOf() * 10n <= span.valueOf());
 
-const formatWindow = (timeRange: TimeRange, now: TimeStamp): string => {
+const formatWindow = (timeRange: TimeRange, now: Timestamp): string => {
   const { start, end } = timeRange;
   const resolution = resolutionOf(timeRange.span);
   const startDay = start.isSameDay(now, "local")
@@ -243,7 +243,7 @@ const parseSpan = (term: string): TimeSpan | null => {
 const readWindow = (
   term: string,
   language: Input.Language | null,
-  now: TimeStamp,
+  now: Timestamp,
 ): Window | undefined => {
   const span = parseSpan(term);
   if (span != null) return span.isZero ? undefined : dynamicWindow(span);

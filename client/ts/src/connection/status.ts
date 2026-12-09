@@ -12,7 +12,7 @@ import {
   type destructor,
   observe,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { z } from "zod";
 
@@ -45,7 +45,7 @@ export const statusDetailsZ = z.object({
   clientServerCompatible: z.boolean(),
   clockSkew: TimeSpan.z,
   clockSkewExceeded: z.boolean(),
-  retry: z.object({ attempt: z.number(), nextAt: TimeStamp.z }).nullable(),
+  retry: z.object({ attempt: z.number(), nextAt: Timestamp.z }).nullable(),
   // Absent until the first check.
   license: license.stateZ.optional(),
   // A check is in flight right now. A process fact, not a judgment: the
@@ -112,7 +112,7 @@ export const DEFAULT_STATUS: Status = {
   variant: "disabled",
   message: "Disconnected",
   description: "",
-  time: TimeStamp.ZERO,
+  time: Timestamp.ZERO,
   labels: [],
   details: DEFAULT_STATUS_DETAILS,
 };

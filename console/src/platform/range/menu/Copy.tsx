@@ -10,7 +10,7 @@
 import { ranger } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { TimeStamp } from "@synnaxlabs/x";
+import { Timestamp } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Core } from "@/platform/core";
@@ -19,7 +19,7 @@ import { scheduled } from "@/platform/range/stage";
 import { Session } from "@/session";
 
 const iso = ({ timeRange: { start, end } }: ranger.Range): string =>
-  end.equals(TimeStamp.MAX)
+  end.equals(Timestamp.MAX)
     ? start.toString("ISO")
     : `${start.toString("ISO")} - ${end.toString("ISO")}`;
 

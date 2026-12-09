@@ -19,7 +19,7 @@ import {
   testClientParams,
 } from "@synnaxlabs/client/testutil";
 import { StreamClosed } from "@synnaxlabs/freighter";
-import { color, DataType, id, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { color, DataType, id, TimeRange, Timestamp } from "@synnaxlabs/x";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
@@ -75,7 +75,7 @@ interface Holder {
  * end of the test is closed. */
 const hold = async (key: channel.Key, subject: string): Promise<Holder> => {
   const w = await client.openWriter({
-    start: TimeStamp.now(),
+    start: Timestamp.now(),
     channels: [key],
     controlSubject: { key: subject, name: subject },
     authorities: AUTHORITY,

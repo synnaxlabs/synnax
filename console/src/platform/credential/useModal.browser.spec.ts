@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type auth, rack, TimeSpan, TimeStamp, user } from "@synnaxlabs/client";
+import { type auth, rack, TimeSpan, Timestamp, user } from "@synnaxlabs/client";
 import {
   createEmptyRole,
   createTestClient,
@@ -72,7 +72,7 @@ const setExpiryDate = async (value: string): Promise<void> => {
 
 interface TestClock {
   /** The clock that the modals read. */
-  now: () => TimeStamp;
+  now: () => Timestamp;
   /** Moves the clock forward and runs the timers that the move makes due. */
   advance: (span: TimeSpan) => Promise<void>;
 }
@@ -80,7 +80,7 @@ interface TestClock {
 // A clock that starts at the real time and moves only when a spec advances it. Timers
 // stay fake for the rest of the spec, so a label changes the moment its time comes.
 const createTestClock = (): TestClock => {
-  const start = TimeStamp.now();
+  const start = Timestamp.now();
   let offset = TimeSpan.ZERO;
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
   onTestFinished(() => {
@@ -140,7 +140,7 @@ describe("useModal", () => {
     const id = user.resourceID(subject.key);
     await openModal(Credential.useModal, { client, params: { subject: id } });
     await screen.findByText("No API keys");
-    const before = TimeStamp.now();
+    const before = Timestamp.now();
     await createKey(uniqueName("key"));
     await screen.findByText(/^syk_/);
     const [created] = await client.auth.apiKeys.retrieve([id]);
@@ -156,7 +156,7 @@ describe("useModal", () => {
     const { key: role } = await createEmptyRole(client);
     const subject = await client.users.create({ name: uniqueName("user"), role });
     const id = user.resourceID(subject.key);
-    const now = TimeStamp.now().add(TimeSpan.days(10));
+    const now = Timestamp.now().add(TimeSpan.days(10));
     await openModal(Credential.useModal, {
       client,
       params: { subject: id },
@@ -182,7 +182,7 @@ describe("useModal", () => {
     fireEvent.click(findButton("Create"));
     await screen.findByText(/^syk_/);
     const [created] = await client.auth.apiKeys.retrieve([id]);
-    expect(created.expires.equals(TimeStamp.MAX)).toBe(true);
+    expect(created.expires.equals(Timestamp.MAX)).toBe(true);
     fireEvent.click(findButton("Done"));
     await screen.findByText("Never");
   });
@@ -224,7 +224,7 @@ describe("useModal", () => {
     fireEvent.click(findButton("Create"));
     await screen.findByText(/^syk_/);
     const [created] = await client.auth.apiKeys.retrieve([id]);
-    expect(created.expires.equals(new TimeStamp(new Date(2099, 0, 1)))).toBe(true);
+    expect(created.expires.equals(new Timestamp(new Date(2099, 0, 1)))).toBe(true);
   });
 
   it("should show the hours or minutes left on a key that expires soon", async () => {
@@ -236,7 +236,7 @@ describe("useModal", () => {
       await client.auth.apiKeys.create({
         subject: id,
         name: uniqueName("key"),
-        expires: TimeStamp.now().add(left),
+        expires: Timestamp.now().add(left),
       });
     };
     await soon(TimeSpan.hours(5));

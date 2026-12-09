@@ -13,7 +13,7 @@ import {
   sleep,
   type timer,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   uuid,
 } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -482,7 +482,7 @@ describe("Task", async () => {
           },
           message: "test",
           description: "",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         };
         await client.statuses.set(communicatedStatus);
         await expect
@@ -1242,7 +1242,7 @@ describe("Task", async () => {
             ...running,
             owner: rack.resourceID(r.key),
             name: "Rack Status",
-            time: TimeStamp.now(),
+            time: Timestamp.now(),
           })
           .catch((e: unknown) => {
             failure ??= errors.fromUnknown(e);
@@ -1273,7 +1273,7 @@ describe("Task", async () => {
       name: "Rack Status",
       variant,
       message,
-      time: TimeStamp.now(),
+      time: Timestamp.now(),
       details: { running },
     });
   };
@@ -1295,7 +1295,7 @@ describe("Task", async () => {
         name: "Rack Status",
         variant: "success",
         message,
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         details: { running: true },
       });
       await landed;
@@ -1336,7 +1336,7 @@ describe("Task", async () => {
         variant: "warning",
         message: "Driver not running",
         description: "The Core has not heard from the Driver.",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         details: { running: false },
       });
     };
@@ -1431,7 +1431,7 @@ describe("Task", async () => {
           name: "Rack Status",
           variant,
           message: "Driver is running",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
           details: { running: true },
         });
         const reply = {
@@ -1440,7 +1440,7 @@ describe("Task", async () => {
           variant: "success" as const,
           message: "Scan complete",
           description: "",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
           details: {
             running: true,
             cmd: cmd.key,
@@ -1466,7 +1466,7 @@ describe("Task", async () => {
         variant,
         message,
         description: "",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         details: {
           running: variant === "success",
           cmd: cmd.key,
@@ -1726,7 +1726,7 @@ describe("Task", async () => {
           name: "Task Status",
           variant: "error",
           message: "task failed",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
           details: { running: false, cmd: "", data: {} },
         });
         await expect
@@ -1756,7 +1756,7 @@ describe("Task", async () => {
           name: "Task Status",
           variant: "warning",
           message: "task degraded",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
           details: { running: true, cmd: "", data: {} },
         });
         await expect
@@ -1792,7 +1792,7 @@ describe("Task", async () => {
           name: "Task Status",
           variant: "success",
           message: "task started",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
           details: {
             running: true,
             cmd: "",
@@ -2023,7 +2023,7 @@ describe("Task", async () => {
           variant: "warning",
           message: "no Driver here",
           description: "",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
           labels: [],
           details: { running: false },
         };
@@ -2035,7 +2035,7 @@ describe("Task", async () => {
           variant: "success",
           message: "Started task",
           description: "",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
           details: {
             running: true,
             cmd: cmdKey,
@@ -2222,7 +2222,7 @@ describe("Task", async () => {
           variant: "success",
           message: "Started task",
           description: "",
-          time: TimeStamp.now().sub(TimeSpan.minutes(1)),
+          time: Timestamp.now().sub(TimeSpan.minutes(1)),
           details: {
             running: true,
             cmd: cmdKey,
@@ -2283,7 +2283,7 @@ describe("Task", async () => {
           variant: "success",
           message: "Started task",
           description: "",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
           details,
         };
         await writeAndSee(reply);
@@ -2293,7 +2293,7 @@ describe("Task", async () => {
           ...reply,
           variant: "warning",
           message: "Sensor out of range",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
           details: { ...details, cmd: "" },
         };
         await writeAndSee(warning);
@@ -2341,7 +2341,7 @@ describe("Task", async () => {
           variant: "loading",
           message: "Starting task",
           description: "",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
           details: {
             running: false,
             cmd: cmdKey,
@@ -2396,7 +2396,7 @@ describe("Task", async () => {
           variant: "loading",
           message: "Starting task",
           description: "",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
           details: {
             running: false,
             cmd: cmdKey,
@@ -2440,7 +2440,7 @@ describe("Task", async () => {
         variant: "success",
         message: "Started task",
         description: "",
-        time: TimeStamp.now().sub(TimeSpan.minutes(1)),
+        time: Timestamp.now().sub(TimeSpan.minutes(1)),
         details: {
           running: true,
           cmd: "",
@@ -2697,7 +2697,7 @@ describe("status composition", () => {
       },
       message: "test",
       description: "",
-      time: TimeStamp.now(),
+      time: Timestamp.now(),
     };
     const spy = vi.spyOn(client.statuses.store, "get");
     onTestFinished(() => spy.mockRestore());

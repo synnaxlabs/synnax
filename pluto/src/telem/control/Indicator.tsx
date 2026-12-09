@@ -12,7 +12,7 @@ import "@/telem/control/Indicator.css";
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { color, TimeStamp } from "@synnaxlabs/x";
+import { color, Timestamp } from "@synnaxlabs/x";
 import { type PropsWithChildren, type ReactElement, useEffect } from "react";
 import type { z } from "zod";
 
@@ -45,7 +45,7 @@ export const Indicator = ({
         key: "no_chip",
         variant: "warning",
         message: "No chip connected",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         details: { color: undefined },
       },
     },

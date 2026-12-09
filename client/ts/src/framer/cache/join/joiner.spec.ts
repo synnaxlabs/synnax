@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Unreachable } from "@synnaxlabs/freighter";
-import { type breaker, Rate, Size, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { type breaker, Rate, Size, sleep, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
@@ -20,7 +20,7 @@ import { streamer as cacheStreamer } from "@/framer/cache/streamer";
 import { UnsupportedError } from "@/index";
 import { SyntheticCore, type SyntheticCoreProps } from "@/testutil";
 
-const START = TimeStamp.seconds(1_000_000);
+const START = Timestamp.seconds(1_000_000);
 const POLL = { timeout: 5000, interval: 5 };
 const BREAKER: breaker.Config = {
   baseInterval: TimeSpan.milliseconds(10),

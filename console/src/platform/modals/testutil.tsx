@@ -11,7 +11,7 @@ import type { connection, Synnax as Client } from "@synnaxlabs/client";
 import { type Clock, ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import type { aether } from "@synnaxlabs/pluto/ether";
-import { deep, TimeStamp } from "@synnaxlabs/x";
+import { deep, Timestamp } from "@synnaxlabs/x";
 import {
   act,
   fireEvent,
@@ -200,7 +200,7 @@ export const renderModalOpener = async <Args extends unknown[], R>(
     provider: HookProvider,
     createWrapper = createConsoleWrapper,
     bindings,
-    clock = () => TimeStamp.now(),
+    clock = () => Timestamp.now(),
   } = options;
   const { wrapper: Console, store: resolvedStore } = await createWrapper({
     client,

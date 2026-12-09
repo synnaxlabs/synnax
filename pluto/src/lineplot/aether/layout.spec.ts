@@ -14,7 +14,7 @@ import {
   staticWindow,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
@@ -475,7 +475,7 @@ describe("lineplot.shownSpans", () => {
   const window = (start: number, hours: number) =>
     staticWindow(new TimeRange(start * HOUR, (start + hours) * HOUR));
   const ns = (t: { valueOf: () => bigint }) => Number(t.valueOf());
-  const NOW = new TimeStamp(1000 * HOUR);
+  const NOW = new Timestamp(1000 * HOUR);
 
   it("should leave out the gaps between windows far apart", () => {
     const shown = lineplot.shownSpans([window(0, 1), window(100, 1)], {
@@ -499,7 +499,7 @@ describe("lineplot.shownSpans", () => {
   });
 
   it("should keep the outer edges to the nanosecond", () => {
-    const start = TimeStamp.now().add(1n);
+    const start = Timestamp.now().add(1n);
     const first = new TimeRange(start, start.add(TimeSpan.HOUR));
     const later = new TimeRange(
       start.add(TimeSpan.days(2)),
@@ -514,8 +514,8 @@ describe("lineplot.shownSpans", () => {
   });
 
   it("should leave the span of a running window open", () => {
-    const running = new TimeRange(100 * HOUR, TimeStamp.MAX);
-    const at101 = new TimeStamp(101 * HOUR);
+    const running = new TimeRange(100 * HOUR, Timestamp.MAX);
+    const at101 = new Timestamp(101 * HOUR);
     const shown = lineplot.shownSpans([window(0, 1), staticWindow(running)], {
       now: at101,
       newest: at101,
@@ -523,7 +523,7 @@ describe("lineplot.shownSpans", () => {
     expect(shown).toHaveLength(2);
     expect(ns(shown[0].end)).toBeLessThan(2 * HOUR);
     expect(ns(shown[1].start)).toBeGreaterThan(99 * HOUR);
-    expect(shown[1].end).toEqual(TimeStamp.MAX);
+    expect(shown[1].end).toEqual(Timestamp.MAX);
   });
 
   it("should hold the time of an open break in one span", () => {
@@ -542,7 +542,7 @@ describe("lineplot.shownSpans", () => {
   it("should lay out a window that ends after now as running", () => {
     // A fixed margin of 5% of eight hours would join the two windows.
     const planned = new TimeRange(1.25 * HOUR, 9.25 * HOUR);
-    const at2 = new TimeStamp(2 * HOUR);
+    const at2 = new Timestamp(2 * HOUR);
     const shown = lineplot.shownSpans([window(0, 1), staticWindow(planned)], {
       now: at2,
       newest: at2,
@@ -558,8 +558,8 @@ describe("lineplot.shownSpans", () => {
     // would stop at the newest sample, and its smaller margin would leave the gap
     // between the windows out.
     const shown = lineplot.shownSpans([window(0, 1), window(1.08, 1)], {
-      now: new TimeStamp(3 * HOUR),
-      newest: new TimeStamp(1.5 * HOUR),
+      now: new Timestamp(3 * HOUR),
+      newest: new Timestamp(1.5 * HOUR),
     });
     expect(shown).toHaveLength(1);
     expect(ns(shown[0].end)).toEqual(2.08 * HOUR);
@@ -567,11 +567,11 @@ describe("lineplot.shownSpans", () => {
 
   it("should give a dynamic window no margin after its newest sample", () => {
     // A margin of 5% of 40 minutes after the dynamic window would join the windows.
-    const at2 = new TimeStamp(2 * HOUR);
+    const at2 = new Timestamp(2 * HOUR);
     const planned = staticWindow(new TimeRange(2 * HOUR + MINUTE, 3 * HOUR));
     const live = dynamicWindow(TimeSpan.minutes(40));
     const shown = lineplot.shownSpans([live, planned], {
-      now: new TimeStamp(1.9 * HOUR),
+      now: new Timestamp(1.9 * HOUR),
       newest: at2,
     });
     expect(shown).toHaveLength(2);

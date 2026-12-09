@@ -12,7 +12,7 @@ import {
   type destructor,
   map,
   sync,
-  type TimeStamp,
+  type Timestamp,
 } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
@@ -28,7 +28,7 @@ export interface JoinerProps {
   joins: Joins;
   reader: cacheReader.Reader;
   streamer: cacheStreamer.Multiplexed;
-  now: () => TimeStamp;
+  now: () => Timestamp;
   /** Retry behavior for failed catch-up reads. */
   breaker?: breaker.Config;
 }

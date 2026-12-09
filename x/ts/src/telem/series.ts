@@ -25,7 +25,7 @@ import {
   glBufferUsageZ,
 } from "@/telem/gl";
 import { Size } from "@/telem/size";
-import { type CrudeTimeStamp, TimeRange, TimeSpan, TimeStamp } from "@/telem/time";
+import { type CrudeTimestamp, TimeRange, TimeSpan, Timestamp } from "@/telem/time";
 import type { NumberArray, TypedArray } from "@/telem/typedArray";
 import type { TelemValue } from "@/telem/value";
 import { uuid } from "@/uuid";
@@ -79,7 +79,7 @@ export type CrudeSeries =
   | number[]
   | boolean[]
   | unknown[]
-  | TimeStamp[]
+  | Timestamp[]
   | Date[]
   | TelemValue;
 
@@ -293,7 +293,7 @@ export class Series<T extends TelemValue = TelemValue> {
       else if (typeof first === "bigint") this.dataType = DataType.INT64;
       else if (typeof first === "boolean") this.dataType = DataType.BOOLEAN;
       else if (
-        first instanceof TimeStamp ||
+        first instanceof Timestamp ||
         first instanceof Date ||
         first instanceof TimeSpan
       )
@@ -323,11 +323,11 @@ export class Series<T extends TelemValue = TelemValue> {
           : Array.from<number | bigint>(data);
       let first = data_[0];
       if (
-        first instanceof TimeStamp ||
+        first instanceof Timestamp ||
         first instanceof Date ||
         first instanceof TimeSpan
       ) {
-        data_ = data_.map((v) => new TimeStamp(v as CrudeTimeStamp).valueOf());
+        data_ = data_.map((v) => new Timestamp(v as CrudeTimestamp).valueOf());
         first = data_[0];
       }
       if (this.dataType.equals(DataType.STRING)) {
@@ -1319,7 +1319,7 @@ const isTelemValue = (value: unknown): value is TelemValue => {
     ot === "number" ||
     ot === "boolean" ||
     ot === "bigint" ||
-    value instanceof TimeStamp ||
+    value instanceof Timestamp ||
     value instanceof TimeSpan ||
     value instanceof Date
   );

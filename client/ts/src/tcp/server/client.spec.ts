@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan, Timestamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -94,7 +94,7 @@ describe("TCP server", async () => {
         name: s.name,
         variant: "success",
         message: "Connected",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         details: { rack: rack.key, server: s.key },
       });
       await expect
@@ -115,7 +115,7 @@ describe("TCP server", async () => {
         name: s.name,
         variant: "warning",
         message: "Degraded",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         details: { rack: rack.key, server: s.key },
       });
       await expect

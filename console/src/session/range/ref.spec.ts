@@ -15,7 +15,7 @@ import {
   staticWindow,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   uuid,
 } from "@synnaxlabs/x";
 import { renderHook, waitFor } from "@testing-library/react";
@@ -177,7 +177,7 @@ describe("range ref", () => {
         expect.objectContaining({
           key: "window:1000:2000",
           color: RED,
-          zero: new TimeStamp(1000),
+          zero: new Timestamp(1000),
         }),
         {
           key: `window:${span}`,

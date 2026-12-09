@@ -37,7 +37,7 @@ export const baseZ = z.object({
   /** name is a human-readable name for the secret. */
   name: z.string().min(1, "Name is required"),
   /** updated is when the value or file name of the secret last changed. */
-  updated: telem.timeStampZ,
+  updated: telem.timestampZ,
   /**
    * uses are the resources that use the secret and that the caller can read, filled
    * only when a retrieve request asks for them.

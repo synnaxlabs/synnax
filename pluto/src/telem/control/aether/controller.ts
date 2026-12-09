@@ -17,7 +17,7 @@ import {
   SessionEndedError,
   status as cstatus,
   type Synnax,
-  TimeStamp,
+  Timestamp,
   ValidationError,
 } from "@synnaxlabs/client";
 import { StreamClosed, Unreachable } from "@synnaxlabs/freighter";
@@ -537,7 +537,7 @@ export class AuthoritySource
   }
 
   value(): telem.Result<cstatus.Status<typeof authoritySourceDetailsZ>> {
-    const time = TimeStamp.now();
+    const time = Timestamp.now();
     const { channels } = this.props;
     if (channels.length === 0)
       return telem.success(

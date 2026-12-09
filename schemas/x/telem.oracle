@@ -24,6 +24,7 @@ TimeStamp int64 {
     @py hand
     @py name     "Timestamp"
     @ts hand
+    @ts name     "Timestamp"
 }
 
 TimeSpan int64 {
@@ -91,6 +92,7 @@ StringTimeStamp = TimeStamp {
     @go omit
     @py omit
     @ts hand
+    @ts name   "StringTimestamp"
 }
 
 Window union on variant {

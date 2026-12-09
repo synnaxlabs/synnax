@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { DebouncedFn } from "@/scheduler/debounce";
-import { type CrudeTimeSpan, TimeSpan, TimeStamp } from "@/telem";
+import { type CrudeTimeSpan, TimeSpan, Timestamp } from "@/telem";
 
 /** The function returned by throttle. It carries the same handles as a debounce. */
 export type ThrottledFn<Args extends unknown[]> = DebouncedFn<Args>;
@@ -31,12 +31,12 @@ export const throttle = <Args extends unknown[]>(
       flush: noop,
     });
   let timeout: ReturnType<typeof setTimeout> | undefined;
-  let lastInvokeTime: TimeStamp = TimeStamp.MIN;
+  let lastInvokeTime: Timestamp = Timestamp.MIN;
   let latestArgs: Args | null = null;
   const invoke = (): void => {
     timeout = undefined;
     if (latestArgs === null) return;
-    lastInvokeTime = TimeStamp.now();
+    lastInvokeTime = Timestamp.now();
     const args = latestArgs;
     latestArgs = null;
     func(...args);
@@ -44,7 +44,7 @@ export const throttle = <Args extends unknown[]>(
   const throttled = (...args: Args): void => {
     latestArgs = args;
     if (timeout !== undefined) return;
-    const remaining = throttlePeriod.sub(TimeStamp.since(lastInvokeTime));
+    const remaining = throttlePeriod.sub(Timestamp.since(lastInvokeTime));
     // A clock that moved backwards leaves more than a full period remaining.
     const wait =
       remaining.valueOf() <= 0 || remaining.greaterThan(throttlePeriod)

@@ -15,7 +15,7 @@ import type {
 import {
   type CrudeSeries,
   type CrudeTimeRange,
-  type CrudeTimeStamp,
+  type CrudeTimestamp,
   errors,
   MultiSeries,
   TimeRange,
@@ -125,19 +125,19 @@ export class Client {
   }
 
   async write(
-    start: CrudeTimeStamp,
+    start: CrudeTimestamp,
     channel: channel.Key | channel.Name,
     data: CrudeSeries,
   ): Promise<void>;
 
   async write(
-    start: CrudeTimeStamp,
+    start: CrudeTimestamp,
     channels: channel.Key[] | channel.Name[],
     data: CrudeSeries[],
   ): Promise<void>;
 
   async write(
-    start: CrudeTimeStamp,
+    start: CrudeTimestamp,
     data: Record<channel.Key | channel.Name, CrudeSeries>,
   ): Promise<void>;
 
@@ -151,7 +151,7 @@ export class Client {
    * @throws {ValidationError} if the data type does not match the channel's.
    */
   async write(
-    start: CrudeTimeStamp,
+    start: CrudeTimestamp,
     channels: channel.Params | Record<channel.Key | channel.Name, CrudeSeries>,
     data?: CrudeSeries | CrudeSeries[],
   ): Promise<void> {

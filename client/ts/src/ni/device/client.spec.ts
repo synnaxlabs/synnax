@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan, Timestamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -191,7 +191,7 @@ describe("NI device", async () => {
         name: "",
         variant: "warning",
         message: "Device degraded",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         details: { rack: rack.key, device: d.key },
       });
       await expect
@@ -228,7 +228,7 @@ describe("NI device", async () => {
         name: "",
         variant: "warning",
         message: "Listed device degraded",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         details: { rack: rack.key, device: d.key },
       });
       await expect

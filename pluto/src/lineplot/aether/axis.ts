@@ -14,7 +14,7 @@ import {
   direction,
   type scale,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { z } from "zod";
 
@@ -63,7 +63,7 @@ const emptyBounds = (type: axis.TickType): bounds.Bounds => {
   if (type === "linear") return EMPTY_LINEAR_BOUNDS;
   if (type === "relative")
     return { lower: 0, upper: Number(TimeSpan.MINUTE.valueOf()) };
-  const now = TimeStamp.now();
+  const now = Timestamp.now();
   return {
     lower: Number(now.valueOf()),
     upper: Number(now.add(TimeSpan.HOUR).valueOf()),

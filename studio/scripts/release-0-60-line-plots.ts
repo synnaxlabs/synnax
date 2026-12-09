@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Synnax, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/client";
+import { type Synnax, TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/client";
 
 import { capture, fixtures } from "@/index";
 
@@ -23,7 +23,7 @@ const HOURS = 24;
 const SAMPLES = HOURS * 3600 * RATE;
 const CHUNK = 15 * 60 * RATE;
 // A fixed start, so both themes show the same axis.
-const START = TimeStamp.milliseconds(new Date(2026, 9, 24, 8, 0, 0).getTime());
+const START = Timestamp.milliseconds(new Date(2026, 9, 24, 8, 0, 0).getTime());
 const END = START.add(PERIOD.mult(SAMPLES));
 
 /** One-sample spikes as [hours into the test, psi above the trend]. */
@@ -115,7 +115,7 @@ interface View {
 // The time axis pads the range by 1% on each side.
 const X_PADDING = 0.01;
 
-const decimal = (t: TimeStamp): number => {
+const decimal = (t: Timestamp): number => {
   const span = Number(END.valueOf() - START.valueOf());
   const offset = Number(t.valueOf() - START.valueOf());
   return (offset + X_PADDING * span) / (span * (1 + 2 * X_PADDING));

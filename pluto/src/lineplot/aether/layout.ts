@@ -14,7 +14,7 @@ import {
   scale,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   type Window,
 } from "@synnaxlabs/x";
 
@@ -304,12 +304,12 @@ export interface ShownSpansProps {
    * A static window that ends after now runs. The plot instead counts a window as
    * running while its channels stream, so this rule is an estimate of the plot.
    */
-  now: TimeStamp;
+  now: Timestamp;
   /**
    * The newest sample, where each dynamic window ends and a running window stops for
    * laying out the gaps.
    */
-  newest: TimeStamp;
+  newest: Timestamp;
   /** The open breaks, as the lower bounds of their gaps. */
   open?: readonly number[];
 }
@@ -330,7 +330,7 @@ export const shownSpans = (
     if (w.variant === "dynamic")
       return { bounds: r.numericBounds, loading: false, edge: "rolling" };
     if (!r.end.after(now)) return { bounds: r.numericBounds, loading: false };
-    const upper = TimeStamp.max(r.start, TimeStamp.min(r.end, newest));
+    const upper = Timestamp.max(r.start, Timestamp.min(r.end, newest));
     return {
       bounds: new TimeRange(r.start, upper).numericBounds,
       loading: false,

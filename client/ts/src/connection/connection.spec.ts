@@ -13,7 +13,7 @@ import {
   type UnaryClient,
   Unreachable,
 } from "@synnaxlabs/freighter";
-import { type breaker, observe, sleep, TimeSpan, TimeStamp, url } from "@synnaxlabs/x";
+import { type breaker, observe, sleep, TimeSpan, Timestamp, url } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 
@@ -49,7 +49,7 @@ const liveUnary = (): UnaryClient => {
   return transport.unary;
 };
 
-const mockUnary = (nodeTime: () => TimeStamp): UnaryClient => ({
+const mockUnary = (nodeTime: () => Timestamp): UnaryClient => ({
   send: vi.fn().mockImplementation(async () => ({
     clusterKey: "test-cluster",
     nodeVersion: __VERSION__,
@@ -95,7 +95,7 @@ const createScriptedUnary = ({
       return {
         clusterKey: key,
         nodeVersion: __VERSION__,
-        nodeTime: TimeStamp.now().sub(skew),
+        nodeTime: Timestamp.now().sub(skew),
         license: state,
       };
     }),
@@ -130,7 +130,7 @@ const createCore060Unary = (core: Core060 = { upgraded: false }): UnaryClient =>
         key: "6f9619ff-8b86-4011-b42d-00cf4fc964ff",
         subject: { type: "user", key: "7f9619ff-8b86-4011-b42d-00cf4fc964ff" },
         credential: "8f9619ff-8b86-4011-b42d-00cf4fc964ff",
-        lastActive: TimeStamp.now().valueOf(),
+        lastActive: Timestamp.now().valueOf(),
       },
       user: {
         key: "7f9619ff-8b86-4011-b42d-00cf4fc964ff",
@@ -144,7 +144,7 @@ const createCore060Unary = (core: Core060 = { upgraded: false }): UnaryClient =>
       clusterKey: "core-060",
       nodeVersion: "0.60.1",
       nodeKey: 1,
-      nodeTime: TimeStamp.now().valueOf(),
+      nodeTime: Timestamp.now().valueOf(),
       license: "ok",
     },
   };
@@ -161,7 +161,7 @@ const createCore060Unary = (core: Core060 = { upgraded: false }): UnaryClient =>
         return resZ.parse({
           ...(responses["/connectivity/check"] as object),
           nodeVersion: CLIENT_061,
-          nodeTime: TimeStamp.now().valueOf(),
+          nodeTime: Timestamp.now().valueOf(),
         });
       await run({ target, role: "client", protocol: "http", params }, 0);
       return resZ.parse(responses[target]);
@@ -248,7 +248,7 @@ describe("connection", () => {
         send: vi.fn().mockImplementation(async () => ({
           clusterKey: "test-cluster",
           nodeVersion: "1.0.0",
-          nodeTime: TimeStamp.now(),
+          nodeTime: Timestamp.now(),
           license: "ok",
         })),
         use: vi.fn(),
@@ -333,7 +333,7 @@ describe("connection", () => {
   describe("clock skew", () => {
     it("should detect and warn about clock skew exceeding threshold", async () => {
       const onWarning = vi.fn();
-      const unary = mockUnary(() => TimeStamp.now().add(TimeSpan.hours(1)));
+      const unary = mockUnary(() => Timestamp.now().add(TimeSpan.hours(1)));
       const client = createClient(unary, {
         clockSkewThreshold: TimeSpan.seconds(1),
         onWarning,
@@ -350,7 +350,7 @@ describe("connection", () => {
     it("should send warnings to console.warn by default", async () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       onTestFinished(() => warn.mockRestore());
-      const unary = mockUnary(() => TimeStamp.now().add(TimeSpan.hours(1)));
+      const unary = mockUnary(() => Timestamp.now().add(TimeSpan.hours(1)));
       const client = createClient(unary, { clockSkewThreshold: TimeSpan.seconds(1) });
       await client.connect(TimeSpan.seconds(5));
       await client.close();
@@ -366,7 +366,7 @@ describe("connection", () => {
         warn.mockRestore();
         info.mockRestore();
       });
-      const unary = mockUnary(() => TimeStamp.now().add(TimeSpan.hours(1)));
+      const unary = mockUnary(() => Timestamp.now().add(TimeSpan.hours(1)));
       const client = createClient(unary, {
         clockSkewThreshold: TimeSpan.seconds(1),
         onWarning: () => {},
@@ -379,7 +379,7 @@ describe("connection", () => {
 
     it("should send an error that onWarning throws to onInternalError", async () => {
       const onInternalError = vi.fn();
-      const unary = mockUnary(() => TimeStamp.now().add(TimeSpan.hours(1)));
+      const unary = mockUnary(() => Timestamp.now().add(TimeSpan.hours(1)));
       const client = createClient(unary, {
         clockSkewThreshold: TimeSpan.seconds(1),
         onWarning: () => {
@@ -471,7 +471,7 @@ describe("connection", () => {
     });
 
     it("should not flag skew within threshold", async () => {
-      const unary = mockUnary(() => TimeStamp.now());
+      const unary = mockUnary(() => Timestamp.now());
       const client = createClient(unary, { clockSkewThreshold: TimeSpan.seconds(1) });
       const status = await client.connect(TimeSpan.seconds(5));
       expect(status.details.clockSkewExceeded).toBe(false);
@@ -922,7 +922,7 @@ describe("connection", () => {
     });
 
     it("should publish retry progress", () => {
-      const nextAt = TimeStamp.now().add(TimeSpan.seconds(5));
+      const nextAt = Timestamp.now().add(TimeSpan.seconds(5));
       const status = apply(createConfig(), {
         type: "retry.scheduled",
         attempt: 3,
@@ -1002,7 +1002,7 @@ describe("connection", () => {
     const config = createConfig();
     const stale = (status: connection.Status): connection.Status => ({
       ...status,
-      time: TimeStamp.ZERO,
+      time: Timestamp.ZERO,
     });
     const base = stale(apply(config, { type: "check.success", info: createInfo() }));
     const authenticated = stale(
@@ -1012,7 +1012,7 @@ describe("connection", () => {
         { type: "auth.success", session: "a" },
       ),
     );
-    const nextAt = TimeStamp.now();
+    const nextAt = Timestamp.now();
     const scheduled = stale(
       apply(config, { type: "retry.scheduled", attempt: 1, nextAt }),
     );
@@ -1054,7 +1054,7 @@ describe("connection", () => {
       expectQuiet(scheduled, {
         type: "retry.scheduled",
         attempt: 1,
-        nextAt: new TimeStamp(nextAt),
+        nextAt: new Timestamp(nextAt),
       });
     });
 
@@ -1227,7 +1227,7 @@ describe("connection", () => {
     });
 
     it("should check immediately on retryNow while in heartbeat mode", async () => {
-      const unary = mockUnary(() => TimeStamp.now());
+      const unary = mockUnary(() => Timestamp.now());
       const client = createClient(unary, {}, FAST_RETRY, TimeSpan.seconds(60));
       await observe.until(
         client,
@@ -1385,7 +1385,7 @@ describe("connection", () => {
     });
 
     it("should not check without auth when the Core is unreachable", async () => {
-      const tokenless = mockUnary(() => TimeStamp.now());
+      const tokenless = mockUnary(() => Timestamp.now());
       const client = createClient(failingUnary(), { escalateAfter: 2, tokenless });
       const status = await observe.until(
         client,
@@ -1402,7 +1402,7 @@ describe("connection", () => {
         send: vi.fn().mockRejectedValue(new AuthError("bad password")),
         use: vi.fn(),
       };
-      const tokenless = mockUnary(() => TimeStamp.now());
+      const tokenless = mockUnary(() => Timestamp.now());
       const client = createClient(unary, { tokenless });
       const status = await observe.until(
         client,
@@ -1419,7 +1419,7 @@ describe("connection", () => {
         send: vi.fn().mockRejectedValue(new Error("bad response")),
         use: vi.fn(),
       };
-      const tokenless = mockUnary(() => TimeStamp.now());
+      const tokenless = mockUnary(() => Timestamp.now());
       const client = createClient(unary, { escalateAfter: 2, tokenless });
       const status = await observe.until(
         client,
@@ -1451,7 +1451,7 @@ describe("connection", () => {
     });
 
     it("should idle rather than check while parked on an auth error", async () => {
-      const unary = mockUnary(() => TimeStamp.now());
+      const unary = mockUnary(() => Timestamp.now());
       const client = createClient(unary);
       await observe.until(
         client,
@@ -1467,7 +1467,7 @@ describe("connection", () => {
     });
 
     it("should resume checking when credentials are replaced", async () => {
-      const unary = mockUnary(() => TimeStamp.now());
+      const unary = mockUnary(() => Timestamp.now());
       const client = createClient(unary);
       await observe.until(
         client,
@@ -1490,7 +1490,7 @@ describe("connection", () => {
     });
 
     it("should check again when a login succeeds after an auth failure", async () => {
-      const unary = mockUnary(() => TimeStamp.now());
+      const unary = mockUnary(() => Timestamp.now());
       const client = createClient(unary);
       await observe.until(
         client,
@@ -1579,7 +1579,7 @@ describe("connection", () => {
 
     it("should re-demand a dark stream on each check", async () => {
       const ensured = vi.fn(async () => {});
-      const unary = mockUnary(() => TimeStamp.now());
+      const unary = mockUnary(() => Timestamp.now());
       const client = createClient(unary, {
         requiresStream: true,
         stream: { reset: async () => {}, ensure: ensured },
@@ -1597,7 +1597,7 @@ describe("connection", () => {
     });
 
     it("should not spend a finite budget on checks that succeed", async () => {
-      const unary = mockUnary(() => TimeStamp.now());
+      const unary = mockUnary(() => Timestamp.now());
       const client = createClient(
         unary,
         {
@@ -1615,7 +1615,7 @@ describe("connection", () => {
     });
 
     it("should not exhaust a zero budget on checks that succeed", async () => {
-      const unary = mockUnary(() => TimeStamp.now());
+      const unary = mockUnary(() => Timestamp.now());
       const client = createClient(
         unary,
         {
@@ -1631,7 +1631,7 @@ describe("connection", () => {
     });
 
     it("should back off to maxInterval while the stream stays dark", async () => {
-      const unary = mockUnary(() => TimeStamp.now());
+      const unary = mockUnary(() => Timestamp.now());
       const client = createClient(
         unary,
         {
@@ -1688,7 +1688,7 @@ describe("connection", () => {
       let probes = 0;
       const unary = mockUnary(() => {
         checks += 1;
-        return TimeStamp.now();
+        return Timestamp.now();
       });
       const client: connection.Client = createClient(unary, {
         requiresStream: true,
@@ -1723,7 +1723,7 @@ describe("connection", () => {
       const ensured = vi.fn(async () => {
         throw new AuthError("no credentials");
       });
-      const unary = mockUnary(() => TimeStamp.now());
+      const unary = mockUnary(() => Timestamp.now());
       const client = createClient(unary, {
         requiresStream: true,
         stream: { reset: async () => {}, ensure: ensured },
@@ -2063,7 +2063,7 @@ describe("connection", () => {
 
   describe("handle", () => {
     it("should notify on transitions and support unsubscribe", async () => {
-      const client = createClient(mockUnary(() => TimeStamp.now()));
+      const client = createClient(mockUnary(() => Timestamp.now()));
       const observed: connection.Status[] = [];
       const detach = client.onChange((status) => observed.push(status));
       await observe.until(

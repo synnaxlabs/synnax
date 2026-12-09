@@ -15,7 +15,7 @@ import {
   math,
   scale,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   xy,
 } from "@synnaxlabs/x";
 import { z } from "zod";
@@ -382,7 +382,7 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
     const { pointNumber, position, value, units, bounds, toTop, viewRegion, xDist } =
       params;
     const { draw, theme } = this.internal;
-    const ts = new TimeStamp(value.x);
+    const ts = new Timestamp(value.x);
     const xValue = this.state.relative
       ? axis.formatRelativeTime(value.x, Number(TimeSpan.MILLISECOND.valueOf()))
       : ts.toString(ts.formatBySpan(xDist), "local");

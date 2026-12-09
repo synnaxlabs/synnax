@@ -14,7 +14,7 @@ import {
   device,
   type task,
   TimeRange,
-  TimeStamp,
+  Timestamp,
   user,
 } from "@synnaxlabs/client";
 import {
@@ -41,7 +41,7 @@ const client = createTestClient();
 const createRange = async () =>
   await createTestRange(client, {
     name: uniqueName("hotfire"),
-    timeRange: new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(2)),
+    timeRange: new TimeRange(Timestamp.seconds(1), Timestamp.seconds(2)),
   });
 
 // The device list pages, so a search finds the device however many the Core holds.
@@ -247,7 +247,7 @@ describe("Sift.Range.useUploadModal", () => {
     const { rack, scan } = await createScanTask();
     const dev = await createSiftDevice(client, { rack: rack.key });
     const [, data] = await newIndexedPair(client);
-    const tr = new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(2));
+    const tr = new TimeRange(Timestamp.seconds(1), Timestamp.seconds(2));
     await renderModalOpener(
       Sift.Range.useUploadModal,
       [{ name: "Hotfire plot", source: tr.numeric }],

@@ -40,7 +40,7 @@ export type ReplaceValuePayload = z.infer<typeof replaceValuePayloadZ>;
  * of replace_value; clients never dispatch it.
  */
 export const valueChangedPayloadZ = z.object({
-  updated: telem.timeStampZ,
+  updated: telem.timestampZ,
 });
 
 export type ValueChangedPayload = z.infer<typeof valueChangedPayloadZ>;

@@ -16,7 +16,7 @@
  * range.
  */
 
-import { DataType, Synnax, TimeSpan, TimeStamp } from "@synnaxlabs/client";
+import { DataType, Synnax, TimeSpan, Timestamp } from "@synnaxlabs/client";
 
 // Connect to a locally running, insecure Synnax cluster. If your connection parameters
 // are different, enter them here. See
@@ -30,7 +30,7 @@ const client = new Synnax({
 });
 
 // Define the data.
-const start = TimeStamp.now();
+const start = Timestamp.now();
 const end = start.add(TimeSpan.seconds(10));
 
 const timeData = BigInt64Array.from({ length: 1000 }, (_, i) =>

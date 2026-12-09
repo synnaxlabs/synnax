@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp } from "@synnaxlabs/x";
+import { Timestamp } from "@synnaxlabs/x";
 import z from "zod";
 
 const entryZ = z.looseObject({
@@ -35,7 +35,7 @@ const JSON_LITERAL = /^(-?\d+(\.\d+)?([eE][+-]?\d+)?|true|false|null)$/;
 export interface Entry {
   /** The level as the Core wrote it, such as "info" or "error". */
   level: string | null;
-  time: TimeStamp | null;
+  time: Timestamp | null;
   logger: string;
   /** The message, then the other fields of the entry as key=value pairs. */
   text: string;
@@ -63,7 +63,7 @@ const parseLine = (line: string): Entry => {
     .filter(([key]) => !isHidden(key))
     .map(([key, value]) => `${key}=${formatValue(value)}`);
   const text = [msg.replace(ANSI_PATTERN, "").trim(), ...fields].join(" ");
-  return { level, time: TimeStamp.milliseconds(ts * 1000), logger, text };
+  return { level, time: Timestamp.milliseconds(ts * 1000), logger, text };
 };
 
 /** Splits the structured log of the embedded Core into entries a person can read. */

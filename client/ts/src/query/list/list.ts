@@ -14,7 +14,7 @@ import {
   map,
   type record,
   type TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 
 import { InternalError, ValidationError } from "@/errors";
@@ -171,7 +171,7 @@ interface Entry<Q, K extends record.Key, D extends Data, V, C> {
   lists: Map<number | undefined, List<D, C>>;
   /** Present exactly while the window is maintained. */
   teardown?: destructor.Destructor;
-  idleSince?: TimeStamp;
+  idleSince?: Timestamp;
   /** The last fetch queued. Fetches of one window run one at a time. */
   queue: Promise<unknown>;
   /** Counts resets. A fetch applies only in the generation it started in. */
@@ -222,7 +222,7 @@ export class Lists<
   private readonly detachMissed?: destructor.Destructor;
   private readonly release: destructor.Destructor;
   private readonly grace: TimeSpan;
-  private readonly clock: () => TimeStamp;
+  private readonly clock: () => Timestamp;
   private sweepTimer?: ReturnType<typeof setTimeout>;
   private closed = false;
 
@@ -230,7 +230,7 @@ export class Lists<
     this.config = config;
     this.hooks = { ...hooks, onError: hooks.onError ?? console.error };
     this.grace = hooks.teardownGrace ?? space.DEFAULT_TEARDOWN_GRACE;
-    this.clock = hooks.clock ?? (() => TimeStamp.now());
+    this.clock = hooks.clock ?? (() => Timestamp.now());
     this.release = config.table.hold({
       held: () => this.held(),
       drop: (keys) => this.drop(keys),

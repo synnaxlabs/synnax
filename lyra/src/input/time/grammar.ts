@@ -7,18 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, Timestamp } from "@synnaxlabs/x";
 
 import { Text as TelemText } from "@/telem/text";
 
 /** The instants a typed expression may be anchored on. */
 export interface Anchors {
-  now: TimeStamp;
+  now: Timestamp;
   /** The other end of the range the cell belongs to. */
-  start?: TimeStamp;
-  end?: TimeStamp;
+  start?: Timestamp;
+  end?: Timestamp;
   /** The parent range's start, the `T` in `T+3.2s`. */
-  parent?: TimeStamp;
+  parent?: Timestamp;
 }
 
 const BARE_NUMBER_RE = /^\d+(?:\.\d+)?$/;
@@ -61,22 +61,22 @@ const EPOCH_UNITS: [EpochUnit, TimeSpan][] = [
   ["nanoseconds", TimeSpan.NANOSECOND],
 ];
 
-const EPOCH_MIN = new TimeStamp(new Date(1980, 0, 1));
-const EPOCH_MAX = new TimeStamp(new Date(2100, 0, 1));
+const EPOCH_MIN = new Timestamp(new Date(1980, 0, 1));
+const EPOCH_MAX = new Timestamp(new Date(2100, 0, 1));
 
 /**
  * Reads a run of digits as an epoch. The units sit a factor of 1000 apart and the
  * plausible window spans far less, so at most one unit lands inside it. Digits no unit
  * places there are nanoseconds.
  */
-const parseEpoch = (digits: string): ParsedTimeStamp => {
+const parseEpoch = (digits: string): ParsedTimestamp => {
   const n = BigInt(digits);
   for (const [unit, span] of EPOCH_UNITS) {
-    const value = new TimeStamp(n * span.valueOf());
+    const value = new Timestamp(n * span.valueOf());
     if (value.before(EPOCH_MIN) || value.after(EPOCH_MAX)) continue;
     return { value, kind: "epoch", unit };
   }
-  return { value: new TimeStamp(n), kind: "epoch", unit: "nanoseconds" };
+  return { value: new Timestamp(n), kind: "epoch", unit: "nanoseconds" };
 };
 
 /**
@@ -91,16 +91,16 @@ export type Reading =
   | { kind: "clock" }
   | { kind: "local" };
 
-type ParsedTimeStamp = { value: TimeStamp } & Reading;
+type ParsedTimestamp = { value: Timestamp } & Reading;
 
-const parseAbsolute = (text: string, now: TimeStamp): ParsedTimeStamp | null => {
+const parseAbsolute = (text: string, now: Timestamp): ParsedTimestamp | null => {
   if (EPOCH_RE.test(text)) return parseEpoch(text);
   if (TIME_OF_DAY_RE.test(text)) {
     const today = now.toPreciseString("local").slice(0, 10);
-    const value = TimeStamp.parse(`${today} ${text}`, "local");
+    const value = Timestamp.parse(`${today} ${text}`, "local");
     return value == null ? null : { value, kind: "clock" };
   }
-  const value = TimeStamp.parse(text, "local");
+  const value = Timestamp.parse(text, "local");
   if (value == null) return null;
   return { value, kind: ZONE_RE.test(text) ? "iso" : "local" };
 };
@@ -109,7 +109,7 @@ const parseAbsolute = (text: string, now: TimeStamp): ParsedTimeStamp | null => 
 export type ParseFailure = "invalid" | "no-parent" | "no-anchor";
 
 export type ParseResult =
-  ({ ok: true } & ParsedTimeStamp) | { ok: false; reason: ParseFailure };
+  ({ ok: true } & ParsedTimestamp) | { ok: false; reason: ParseFailure };
 
 /**
  * Parses an instant: an anchor word (`now`, `start`, `end`, `T`) with an optional
@@ -117,7 +117,7 @@ export type ParseResult =
  * day meaning today (`14:05`, `2:05 pm`), an ISO string with a zone, or an epoch in
  * seconds, milliseconds, or nanoseconds.
  */
-export const parseTimeStamp = (text: string, anchors: Anchors): ParseResult => {
+export const parseTimestamp = (text: string, anchors: Anchors): ParseResult => {
   const trimmed = text.trim();
   if (trimmed.length === 0) return { ok: false, reason: "invalid" };
   const anchored = ANCHOR_RE.exec(trimmed);
@@ -158,8 +158,8 @@ export const roundNumeric = (
 };
 
 /** Converts a form value to an instant, rounded by {@link roundNumeric}. */
-export const fromNumeric = (value: number): TimeStamp =>
-  new TimeStamp(roundNumeric(value));
+export const fromNumeric = (value: number): Timestamp =>
+  new Timestamp(roundNumeric(value));
 
 /**
  * An instant the way a reading names it: `Today 14:05`. Digits below `resolution` are
@@ -167,7 +167,7 @@ export const fromNumeric = (value: number): TimeStamp =>
  */
 export const formatInstant = (
   value: number,
-  now: TimeStamp,
+  now: Timestamp,
   resolution?: TimeSpan,
 ): string => {
   const ts = fromNumeric(value);
@@ -198,7 +198,7 @@ const UNIT_BOUNDARIES: [number, Unit][] = [
   [31, "nanosecond"],
 ];
 
-/** Names the unit the caret sits in for a string from `TimeStamp.toPreciseString`. */
+/** Names the unit the caret sits in for a string from `Timestamp.toPreciseString`. */
 export const unitAt = (caret: number): Unit => {
   for (const [end, unit] of UNIT_BOUNDARIES) if (caret <= end) return unit;
   return "nanosecond";
@@ -218,7 +218,7 @@ const UNIT_SPANS: Partial<Record<Unit, TimeSpan>> = {
  * Moves an instant by `steps` of `unit`. Months and years move on the local calendar;
  * every other unit is a fixed span.
  */
-export const nudge = (ts: TimeStamp, unit: Unit, steps: number): TimeStamp => {
+export const nudge = (ts: Timestamp, unit: Unit, steps: number): Timestamp => {
   const span = UNIT_SPANS[unit];
   if (span != null) return ts.add(span.mult(steps));
   if (unit === "year") return ts.setLocalYear(ts.localYear + steps);
@@ -226,7 +226,7 @@ export const nudge = (ts: TimeStamp, unit: Unit, steps: number): TimeStamp => {
 };
 
 /** The local zone's short name for an instant, e.g. "PDT". */
-export const zoneName = (ts: TimeStamp): string => {
+export const zoneName = (ts: Timestamp): string => {
   const part = new Intl.DateTimeFormat(undefined, { timeZoneName: "short" })
     .formatToParts(ts.date())
     .find((p) => p.type === "timeZoneName");

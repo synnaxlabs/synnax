@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -23,7 +23,7 @@ describe("useCountdown", () => {
   });
 
   it("should drop a second as soon as one fewer remains", () => {
-    const at = TimeStamp.now().add(TimeSpan.milliseconds(5300));
+    const at = Timestamp.now().add(TimeSpan.milliseconds(5300));
     const { result } = renderHook(() => Connection.useCountdown(at));
     expect(result.current).toBe(6);
     act(() => {
@@ -37,7 +37,7 @@ describe("useCountdown", () => {
   });
 
   it("should stop at zero", () => {
-    const at = TimeStamp.now().add(TimeSpan.seconds(2));
+    const at = Timestamp.now().add(TimeSpan.seconds(2));
     const { result } = renderHook(() => Connection.useCountdown(at));
     act(() => {
       vi.advanceTimersByTime(TimeSpan.seconds(3).milliseconds);

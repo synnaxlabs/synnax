@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type CrudeTimeStamp, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { type CrudeTimestamp, TimeSpan, Timestamp } from "@synnaxlabs/x";
 
 /** Tick step sizes, from 1 nanosecond to 1 second in 1-2-5 increments. */
 const TIME_SCALE_STEPS: TimeSpan[] = [
@@ -50,22 +50,22 @@ const MICROSECOND_FORMAT_THRESHOLD = TimeSpan.microseconds(50);
  * @example timeScale().domain([start, end]).range([0, 1000]).scale(t)
  */
 export class TimeScale {
-  private _domain: [TimeStamp, TimeStamp];
+  private _domain: [Timestamp, Timestamp];
   private _range: [number, number];
   private _span: TimeSpan;
 
   constructor() {
-    this._domain = [new TimeStamp(0n), new TimeStamp(1n)];
+    this._domain = [new Timestamp(0n), new Timestamp(1n)];
     this._range = [0, 1];
     this._span = this._domain[1].span(this._domain[0]);
   }
 
   /** Reads the time domain, or sets it and returns this for chaining. */
-  domain(): [TimeStamp, TimeStamp];
-  domain(domain: [CrudeTimeStamp, CrudeTimeStamp]): this;
-  domain(domain?: [CrudeTimeStamp, CrudeTimeStamp]): [TimeStamp, TimeStamp] | this {
+  domain(): [Timestamp, Timestamp];
+  domain(domain: [CrudeTimestamp, CrudeTimestamp]): this;
+  domain(domain?: [CrudeTimestamp, CrudeTimestamp]): [Timestamp, Timestamp] | this {
     if (domain === undefined) return this._domain;
-    this._domain = [new TimeStamp(domain[0]), new TimeStamp(domain[1])];
+    this._domain = [new Timestamp(domain[0]), new Timestamp(domain[1])];
     this._span = this._domain[1].span(this._domain[0]);
     return this;
   }
@@ -80,8 +80,8 @@ export class TimeScale {
   }
 
   /** @returns the position of the timestamp within the range. */
-  scale(value: CrudeTimeStamp): number {
-    const ts = new TimeStamp(value);
+  scale(value: CrudeTimestamp): number {
+    const ts = new Timestamp(value);
     const v = ts.valueOf();
     const start = this._domain[0].valueOf();
     const span = this._domain[1].valueOf() - start;
@@ -93,7 +93,7 @@ export class TimeScale {
    * @returns evenly spaced tick positions across the domain. The count is a target: the
    * step is rounded to a {@link TIME_SCALE_STEPS} interval, so the result may differ.
    */
-  ticks(count: number): TimeStamp[] {
+  ticks(count: number): Timestamp[] {
     const step = this.calculateOptimalStep(count).valueOf();
     const start = this._domain[0].valueOf();
     const end = this._domain[1].valueOf();
@@ -101,7 +101,7 @@ export class TimeScale {
     const stops = Number((end - alignedStart) / step);
     return Array.from({ length: stops + 1 }, (_, i) => {
       const nanoValue = alignedStart + BigInt(i) * step;
-      return new TimeStamp(nanoValue);
+      return new Timestamp(nanoValue);
     }).filter((ts) => ts.afterEq(this._domain[0]) && ts.beforeEq(this._domain[1]));
   }
 
@@ -119,7 +119,7 @@ export class TimeScale {
   }
 
   /** Formats a tick label, in microseconds below a 50μs span and milliseconds above. */
-  formatTick(value: TimeStamp): string {
+  formatTick(value: Timestamp): string {
     if (this._span.lessThan(MICROSECOND_FORMAT_THRESHOLD)) {
       const remainder = value.remainder(TimeSpan.MILLISECOND);
       return `${remainder.microseconds.toString()}μs`;

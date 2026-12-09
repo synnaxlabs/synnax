@@ -74,7 +74,7 @@ const decode = (schema: z.ZodType, value: unknown): unknown => {
 };
 
 // Decodes the value that a set or insert placed in the document through the schema at
-// its path, so a value such as a TimeStamp holds its class. The decode runs after the
+// its path, so a value such as a Timestamp holds its class. The decode runs after the
 // apply, which copies the value and drops its classes.
 const decodePlaced = (doc: record.Unknown, action: patch.Action, schema: z.ZodType) => {
   if (action.type !== "set" && action.type !== "insert") return;
@@ -239,7 +239,7 @@ export const createPathHandlers = <D, A>(
 });
 
 // Returns a copy of the plain objects and arrays in value. Other objects, such as a
-// TimeStamp, are shared.
+// Timestamp, are shared.
 const copyPlain = <T>(value: T): T => {
   if (typeof value !== "object" || value === null) return value;
   if (!Array.isArray(value) && !narrow.isPlainObject(value)) return value;

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp } from "@synnaxlabs/client";
+import { Timestamp } from "@synnaxlabs/client";
 import { sleep, TimeSpan } from "@synnaxlabs/x";
 
 import { connect, type ConnectionOptions } from "@/fixtures/client";
@@ -64,7 +64,7 @@ export const arduino = async ({
   })();
 
   const writer = await client.openWriter({
-    start: TimeStamp.now(),
+    start: Timestamp.now(),
     channels: [time.key, state.key, value.key],
   });
   let running = true;
@@ -75,7 +75,7 @@ export const arduino = async ({
       i++;
       const reading = 512 + 260 * Math.sin(i / 30) + 18 * Math.sin(i / 2.3);
       await writer.write({
-        [time.key]: TimeStamp.now(),
+        [time.key]: Timestamp.now(),
         [state.key]: current,
         [value.key]: Math.round(reading),
       });

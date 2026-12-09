@@ -8,15 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import type { certificate, secret } from "@synnaxlabs/client";
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Validity } from "@/platform/secret/validity";
 
 // Noon UTC keeps the date the same in every time zone within eleven hours of UTC.
 const NOON = TimeSpan.hours(12);
-const NOT_BEFORE = new TimeStamp([2026, 1, 15]).add(NOON);
-const NOT_AFTER = new TimeStamp([2026, 6, 15]).add(NOON);
+const NOT_BEFORE = new Timestamp([2026, 1, 15]).add(NOON);
+const NOT_AFTER = new Timestamp([2026, 6, 15]).add(NOON);
 
 const STORED: certificate.Certificate = {
   key: "8b0e6a6c-5c3e-4c58-9f3f-0d6f5a2a1b7e",
@@ -33,7 +33,7 @@ const STORED: certificate.Certificate = {
   },
 };
 
-const describeAt = (now: TimeStamp): Validity.Validity =>
+const describeAt = (now: Timestamp): Validity.Validity =>
   Validity.describeCertificate(STORED, now);
 
 describe("secret/validity", () => {
@@ -152,7 +152,7 @@ describe("secret/validity", () => {
         key: "3c2b1a0f-9e8d-4c7b-8a69-5f4e3d2c1b0a",
         name: "Password",
         source: "stored",
-        updated: new TimeStamp([2026, 5, 4]).add(NOON),
+        updated: new Timestamp([2026, 5, 4]).add(NOON),
       };
       expect(Validity.describeSecret(s)).toBe("Set on May 4, 2026");
     });

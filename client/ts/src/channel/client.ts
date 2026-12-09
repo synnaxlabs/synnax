@@ -12,7 +12,7 @@ import {
   array,
   control,
   type CrudeTimeRange,
-  type CrudeTimeStamp,
+  type CrudeTimestamp,
   DataType,
   deep,
   filter,
@@ -258,7 +258,7 @@ export class Channel {
    * Writes telemetry to the channel starting at the given timestamp.
    * @param start - The starting timestamp of the first sample in data.
    */
-  async write(start: CrudeTimeStamp, data: TypedArray): Promise<void> {
+  async write(start: CrudeTimestamp, data: TypedArray): Promise<void> {
     return await this.framer.write(start, this.key, data);
   }
 }

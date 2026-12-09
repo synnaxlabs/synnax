@@ -11,7 +11,7 @@ import { device as deviceClient, NotFoundError, query, task } from "@synnaxlabs/
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Device as PDevice } from "@synnaxlabs/pluto";
-import { id, TimeStamp } from "@synnaxlabs/x";
+import { id, Timestamp } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
@@ -117,7 +117,7 @@ describe("device/tree", () => {
       name: "",
       variant: "error",
       message: uniqueName("message"),
-      time: TimeStamp.now(),
+      time: Timestamp.now(),
       details: { rack: chassis.rack, connected: false },
     });
     await waitFor(async () => expect(await indicator()).not.toBe(before));

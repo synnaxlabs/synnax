@@ -13,7 +13,7 @@ import {
   createTestClientWithPolicy,
   SyntheticCore,
 } from "@synnaxlabs/client/testutil";
-import { id, Rate, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { id, Rate, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { act, fireEvent, render } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
 import type { FC, PropsWithChildren } from "react";
@@ -674,7 +674,7 @@ describe("Symbol node", () => {
   });
 
   it("should fill a built-in symbol while its channel reads active", async () => {
-    const now = TimeStamp.now();
+    const now = Timestamp.now();
     const core = new SyntheticCore({ rate: Rate.hz(10), start: now, now });
     const [reading] = core.data;
     const { container } = renderNode(
@@ -703,7 +703,7 @@ describe("Symbol node", () => {
     // Fakes only the sweep's clock, so React and the worker still run on real timers.
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "performance"] });
     // Stamps every sample a minute ago, so the reading is stale once one arrives.
-    const now = TimeStamp.now().sub(TimeSpan.minutes(1));
+    const now = Timestamp.now().sub(TimeSpan.minutes(1));
     const core = new SyntheticCore({ rate: Rate.hz(10), start: now, now });
     const [reading] = core.data;
     const { findByRole } = renderNode(
@@ -736,7 +736,7 @@ describe("Symbol node", () => {
   });
 
   it("should show the unknown indicator while a channel has no data", async () => {
-    const now = TimeStamp.now();
+    const now = Timestamp.now();
     const core = new SyntheticCore({ rate: Rate.hz(10), start: now, now });
     const [reading] = core.data;
     const { findByRole } = renderNode(
@@ -766,7 +766,7 @@ describe("Symbol node", () => {
 
   it("should show the stale and unknown indicators side by side", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "performance"] });
-    const now = TimeStamp.now().sub(TimeSpan.minutes(1));
+    const now = Timestamp.now().sub(TimeSpan.minutes(1));
     const core = new SyntheticCore({ rate: Rate.hz(10), start: now, now });
     const [reading] = core.data;
     const { findByRole } = renderNode(
@@ -858,7 +858,7 @@ describe("Symbol node", () => {
   });
 
   it("should parse the markup of a custom symbol once while its channel reads", async () => {
-    const now = TimeStamp.now();
+    const now = Timestamp.now();
     const core = new SyntheticCore({ rate: Rate.hz(10), start: now, now });
     const [reading] = core.data;
     const { key, Wrapper } = await createCustomSymbol(

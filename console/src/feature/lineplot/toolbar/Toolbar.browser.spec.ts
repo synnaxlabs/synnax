@@ -20,7 +20,7 @@ import {
   staticWindow,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   uuid,
   type Window,
 } from "@synnaxlabs/x";
@@ -63,7 +63,7 @@ const FIXED: lineplot.New["ranges"] = [
   {
     variant: "window",
     window: staticWindow(
-      new TimeRange(TimeStamp.now().sub(TimeSpan.minutes(5)), TimeStamp.now()),
+      new TimeRange(Timestamp.now().sub(TimeSpan.minutes(5)), Timestamp.now()),
     ),
   },
 ];
@@ -116,7 +116,7 @@ describe("lineplot/toolbar/Toolbar", () => {
     const createStopped = async (
       suffix: string,
       offset = 1n,
-    ): Promise<{ data: channel.Channel; start: TimeStamp }> => {
+    ): Promise<{ data: channel.Channel; start: Timestamp }> => {
       const index = await client.channels.create({
         name: `toolbar_csv_time_${suffix}`,
         dataType: DataType.TIMESTAMP,
@@ -127,8 +127,8 @@ describe("lineplot/toolbar/Toolbar", () => {
         dataType: DataType.FLOAT64,
         index: index.key,
       });
-      const hourAgo = TimeStamp.now().sub(TimeSpan.hours(1)).valueOf();
-      const start = new TimeStamp(hourAgo - (hourAgo % 256n) + offset);
+      const hourAgo = Timestamp.now().sub(TimeSpan.hours(1)).valueOf();
+      const start = new Timestamp(hourAgo - (hourAgo % 256n) + offset);
       await client.write(start, {
         [index.key]: Array.from({ length: 5 }, (_, i) =>
           start.add(TimeSpan.seconds(i)),
@@ -197,8 +197,8 @@ describe("lineplot/toolbar/Toolbar", () => {
     // The hour from 12:00 on the fifth of month in 2020.
     const hourOf = (month: number) =>
       new TimeRange(
-        new TimeStamp(new Date(2020, month, 5, 12)),
-        new TimeStamp(new Date(2020, month, 5, 13)),
+        new Timestamp(new Date(2020, month, 5, 12)),
+        new Timestamp(new Date(2020, month, 5, 13)),
       );
     const at = (month: number) => staticWindow(hourOf(month));
 
@@ -253,7 +253,7 @@ describe("lineplot/toolbar/Toolbar", () => {
       // The live window ends at the newest sample, 2 minutes from now. A planned range
       // starts a minute after it. The plot shows the two apart, so the download does
       // too.
-      const now = TimeStamp.now();
+      const now = Timestamp.now();
       const at = (minutes: number) => now.add(TimeSpan.minutes(minutes));
       await client.write(at(-30), {
         [index.key]: [at(-30), at(2)],

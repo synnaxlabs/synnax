@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { certificate, TimeStamp } from "@synnaxlabs/client";
+import { certificate, Timestamp } from "@synnaxlabs/client";
 import { z } from "zod";
 
 /** The type of the task that lists the files of a rack. */
@@ -20,7 +20,7 @@ const entryZ = z.object({
   kind: z.enum(["directory", "file"]),
   /** Unset for an entry at the top or in the secrets folder. */
   size: z.number().optional(),
-  modified: TimeStamp.z.optional(),
+  modified: Timestamp.z.optional(),
   /** Set only for a certificate file. */
   certificate: certificate.detailsZ.optional(),
 });

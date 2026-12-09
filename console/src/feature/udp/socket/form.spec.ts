@@ -10,7 +10,7 @@
 import { udp } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { renderHookSuspended } from "@synnaxlabs/pluto/testutil";
-import { TimeStamp } from "@synnaxlabs/x";
+import { Timestamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -49,7 +49,7 @@ describe("UDP.Socket.useForm", () => {
       name: socket.name,
       variant: "warning",
       message,
-      time: TimeStamp.now(),
+      time: Timestamp.now(),
       details: { rack: rack.key, socket: socket.key },
     });
     await waitFor(() => expect(statusMessage()).toBe(message));

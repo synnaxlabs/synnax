@@ -12,7 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Haul } from "@synnaxlabs/lyra/haul";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { treatment } from "@synnaxlabs/lyra/styletest";
-import { scheduler, TimeStamp } from "@synnaxlabs/x";
+import { scheduler, Timestamp } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -363,7 +363,7 @@ describe("Browser details", () => {
     expect((await read.answered).args).toMatchObject({ nodeId: TANK.nodeId });
     await screen.findByText("Double");
     expect(treatment(screen.getByText("2.5"))).toBe("numeric");
-    const time = new TimeStamp(SOURCE_TIME).toString("dateTime", "local");
+    const time = new Timestamp(SOURCE_TIME).toString("dateTime", "local");
     expect(treatment(screen.getByText(time))).toBe("numeric");
     expect(treatment(screen.getByText(TANK.nodeId))).toBe("prose");
     expect(treatment(screen.getByText("Level"))).toBe("prose");

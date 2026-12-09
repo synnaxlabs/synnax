@@ -21,7 +21,7 @@ import {
   createTestClientWithPolicy,
   createTestUser,
 } from "@synnaxlabs/client/testutil";
-import { TimeStamp } from "@synnaxlabs/x";
+import { Timestamp } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
@@ -118,7 +118,7 @@ describe("impact dialog", () => {
         name,
         variant: "warning",
         message: "Near its limit",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         owner: channel.resourceID(ch.key),
       });
       await openDelete(client, [ch]);
@@ -194,7 +194,7 @@ describe("impact dialog", () => {
         name: uniqueName("alarm"),
         variant: "warning",
         message: "Near its limit",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         owner: channel.resourceID(a.key),
       });
       await openDelete(client, [a, b]);

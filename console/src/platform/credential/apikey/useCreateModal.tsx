@@ -14,7 +14,7 @@ import {
   type resource,
   status,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { useClock, useNow } from "@synnaxlabs/lyra/hooks";
@@ -70,7 +70,7 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
   const busy = variant === "loading";
   Modals.useBusy(busy);
   const empty = name.trim() === "";
-  const customAt = new TimeStamp(custom);
+  const customAt = new Timestamp(custom);
   const now = useNow((now) =>
     expiry === "custom" && customAt.after(now) ? customAt : null,
   );

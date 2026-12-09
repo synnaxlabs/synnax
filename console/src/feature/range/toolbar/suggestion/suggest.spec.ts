@@ -9,7 +9,7 @@
 
 import { NotFoundError, type ranger } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { color, TimeRange, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { color, TimeRange, TimeSpan, Timestamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, vi } from "vitest";
 
@@ -18,7 +18,7 @@ import { createTestRange } from "@/platform/range/testutil";
 
 const client = createTestClient();
 
-const T0 = TimeStamp.now().sub(TimeSpan.hours(1));
+const T0 = Timestamp.now().sub(TimeSpan.hours(1));
 
 /** Creates a range under `parent` that starts `minutes` after T0. */
 const createAt = async (

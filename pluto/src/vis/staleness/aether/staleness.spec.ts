@@ -13,7 +13,7 @@ import {
   type CrudeTimeSpan,
   type state,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
@@ -426,7 +426,7 @@ describe("staleness", () => {
 
   describe("sample time", () => {
     const stamp = (leaf: Leaf, offset: CrudeTimeSpan): void => {
-      leaf.source.value = () => telem.success(null, TimeStamp.now().add(offset));
+      leaf.source.value = () => telem.success(null, Timestamp.now().add(offset));
     };
 
     it("should date the sample from its sample time", () => {
@@ -508,7 +508,7 @@ describe("staleness", () => {
     // Stamps the next sample `offset` from now, with the skew removed.
     const stampSkewed = (leaf: Leaf, skew: TimeSpan, offset: TimeSpan): void => {
       leaf.source.value = () =>
-        telem.success(null, TimeStamp.now().sub(skew).add(offset));
+        telem.success(null, Timestamp.now().sub(skew).add(offset));
     };
 
     it("should not age a fresh sample under a positive skew", () => {
@@ -549,13 +549,13 @@ describe("staleness", () => {
   });
 
   describe("appended", () => {
-    const append = (leaf: Leaf, appended: number, time: TimeStamp): void => {
+    const append = (leaf: Leaf, appended: number, time: Timestamp): void => {
       leaf.source.value = () => ({ ...telem.success(null, time), appended });
     };
 
     it("should not count a change that keeps the appended count", () => {
       const { leaf } = mount({ timeouts: [5] });
-      append(leaf, 1, TimeStamp.now());
+      append(leaf, 1, Timestamp.now());
       leaf.received();
       vi.advanceTimersByTime(4000);
       leaf.received();
@@ -565,10 +565,10 @@ describe("staleness", () => {
 
     it("should count a change that grows the appended count", () => {
       const { leaf } = mount({ timeouts: [5] });
-      append(leaf, 1, TimeStamp.now());
+      append(leaf, 1, Timestamp.now());
       leaf.received();
       vi.advanceTimersByTime(4000);
-      append(leaf, 2, TimeStamp.now());
+      append(leaf, 2, Timestamp.now());
       leaf.received();
       vi.advanceTimersByTime(4000);
       expect(leaf.transitions).toEqual([]);
@@ -576,7 +576,7 @@ describe("staleness", () => {
 
     it("should not count a count that falls and returns to its greatest", () => {
       const { leaf } = mount({ timeouts: [5] });
-      const time = TimeStamp.now();
+      const time = Timestamp.now();
       append(leaf, 3, time);
       leaf.received();
       vi.advanceTimersByTime(4000);

@@ -103,7 +103,7 @@ export type FieldKey = z.infer<typeof fieldKeyZ>;
 export const constantTimestampDefaultZ = z.object({
   type: z.literal("constant"),
   /** value is the timestamp that the default gives. */
-  value: telem.timeStampZ,
+  value: telem.timestampZ,
 });
 export interface ConstantTimestampDefault extends z.infer<
   typeof constantTimestampDefaultZ
@@ -209,7 +209,7 @@ export interface BooleanWriteValue extends z.infer<typeof booleanWriteValueZ> {}
 export const timestampWriteValueZ = z.object({
   type: z.literal("timestamp"),
   /** value is the timestamp. */
-  value: telem.timeStampZ,
+  value: telem.timestampZ,
 });
 export interface TimestampWriteValue extends z.infer<typeof timestampWriteValueZ> {}
 

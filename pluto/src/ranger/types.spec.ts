@@ -9,7 +9,7 @@
 
 import type { ranger } from "@synnaxlabs/client";
 import type { Haul } from "@synnaxlabs/lyra/haul";
-import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Ranger } from "@/ranger";
@@ -17,7 +17,7 @@ import { Ranger } from "@/ranger";
 const PAYLOAD: ranger.Payload = {
   key: "550e8400-e29b-41d4-a716-446655440000",
   name: "Test Range",
-  timeRange: new TimeRange(TimeStamp.now(), TimeStamp.now().add(TimeSpan.SECOND)),
+  timeRange: new TimeRange(Timestamp.now(), Timestamp.now().add(TimeSpan.SECOND)),
   labels: [],
   hasChildren: false,
 };

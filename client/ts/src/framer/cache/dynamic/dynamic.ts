@@ -15,7 +15,7 @@ import {
   Size,
   TimeRange,
   type TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 
 /** Response from a write to the {@link Dynamic} cache. */
@@ -36,7 +36,7 @@ export interface Props {
   /** Used for logging. */
   instrumentation?: alamos.Instrumentation;
   /** Pulls the current time. */
-  now?: () => TimeStamp;
+  now?: () => Timestamp;
   /** Flushes every buffer as the same object, never as a right-sized copy. */
   compactionDisabled?: boolean;
   /**
@@ -98,19 +98,19 @@ export class Dynamic {
   /** End timestamp of the last fully written stamped series in the current buffer.
    * Null when the buffer holds unstamped or partially written data, in which case
    * the flush falls back to the wall clock. */
-  private currDataEnd: TimeStamp | null = null;
+  private currDataEnd: Timestamp | null = null;
   private avgRate: number = 0;
-  private timeOfLastWrite: TimeStamp;
+  private timeOfLastWrite: Timestamp;
   private totalWrites: number = 0;
   /** The most samples the next buffer of a young run holds. */
   private runSize = Infinity;
-  private readonly now: () => TimeStamp;
+  private readonly now: () => Timestamp;
 
   constructor(props: Props) {
     const {
       dynamicBufferSize,
       instrumentation,
-      now = () => TimeStamp.now(),
+      now = () => Timestamp.now(),
       compactionDisabled = false,
       maxBufferSize = DEFAULT_MAX_SIZE,
     } = props;
@@ -165,7 +165,7 @@ export class Dynamic {
   private allocate(
     capacity: number,
     alignment: bigint,
-    start: TimeStamp,
+    start: Timestamp,
     source: Series,
   ): Series {
     this.counter++;
@@ -173,7 +173,7 @@ export class Dynamic {
     return Series.alloc({
       capacity: dataType.isVariable ? capacity * VARIABLE_DT_MULTIPLIER : capacity,
       dataType,
-      timeRange: start.range(TimeStamp.MAX),
+      timeRange: start.range(Timestamp.MAX),
       glBufferUsage: "dynamic",
       alignment,
       clock: source.clock,
@@ -195,14 +195,14 @@ export class Dynamic {
 
   // Unstamped series (virtual channels, writes without an in-frame index) fall back
   // to the wall clock.
-  private allocStart(series: Series): TimeStamp {
+  private allocStart(series: Series): Timestamp {
     return series.timeRange.isZero ? this.now() : series.timeRange.start;
   }
 
   private allocCurr(
     res: WriteResponse,
     source: Series,
-    start: TimeStamp | null,
+    start: Timestamp | null,
   ): Series {
     const capacity = this.capacityFor(source);
     this.runSize = Math.max(this.runSize, capacity * 2);
@@ -218,7 +218,7 @@ export class Dynamic {
 
   /** @returns the timestamp the flushed buffer's end was stamped with, or null when
    * there was no buffer. */
-  private flushCurr(res: WriteResponse): TimeStamp | null {
+  private flushCurr(res: WriteResponse): Timestamp | null {
     if (this.curr == null) return null;
     const end = this.currDataEnd ?? this.now();
     this.curr.timeRange.end = end;
@@ -278,7 +278,7 @@ export class Dynamic {
         curr = null;
       }
     }
-    let rotationStart: TimeStamp | null = null;
+    let rotationStart: Timestamp | null = null;
     if (curr != null)
       // A series never splits across two buffers. The timestamp where a split falls is
       // not in the data, so both sides would have to guess the boundary they share, and

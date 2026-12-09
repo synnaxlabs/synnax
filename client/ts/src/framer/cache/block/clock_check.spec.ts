@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, Series, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { DataType, Series, TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { channel } from "@/channel";
@@ -16,7 +16,7 @@ import { block as cacheBlock } from "@/framer/cache/block";
 import { reader as cacheReader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 
-const seconds = (s: number): TimeStamp => TimeStamp.seconds(s);
+const seconds = (s: number): Timestamp => Timestamp.seconds(s);
 
 // Returns index samples at the given seconds, spanning the first to just past the last.
 const stampsAt = (alignment: bigint, clock: number, ...at: number[]): Series =>
@@ -54,7 +54,7 @@ describe("Check: cache blocks on more than one clock", () => {
   });
 
   it("should keep one clock's series when the floor of another clock passes", () => {
-    const now = (): TimeStamp => seconds(1000);
+    const now = (): Timestamp => seconds(1000);
     const old = 1;
     const current = 2;
     const data = 3;

@@ -36,7 +36,7 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Synnax } from "@synnaxlabs/pluto";
-import { compare, type record, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { compare, type record, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import {
   type ReactElement,
   type ReactNode,
@@ -284,17 +284,17 @@ const UPDATING: FooterStatus = { variant: "loading", message: "Updating the reco
  * until it stops, and for at least SPINNER_MIN.
  */
 const useSpinner = (loading: boolean): boolean => {
-  const [shownAt, setShownAt] = useState<TimeStamp | null>(null);
+  const [shownAt, setShownAt] = useState<Timestamp | null>(null);
   useEffect(() => {
     if (loading && shownAt == null) {
       const timer = setTimeout(
-        () => setShownAt(TimeStamp.now()),
+        () => setShownAt(Timestamp.now()),
         SPINNER_DELAY.milliseconds,
       );
       return () => clearTimeout(timer);
     }
     if (loading || shownAt == null) return;
-    const left = SPINNER_MIN.milliseconds - TimeStamp.since(shownAt).milliseconds;
+    const left = SPINNER_MIN.milliseconds - Timestamp.since(shownAt).milliseconds;
     const timer = setTimeout(() => setShownAt(null), Math.max(0, left));
     return () => clearTimeout(timer);
   }, [loading, shownAt]);

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type CrudeTimeSpan, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { type CrudeTimeSpan, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { type PropsWithChildren, useState } from "react";
 import type z from "zod";
 
@@ -26,7 +26,7 @@ import { create, type Status } from "@/status/core/status";
 interface Received {
   status: Status;
   /** When the aggregator got the status. Notifications expire from this time. */
-  time: TimeStamp;
+  time: Timestamp;
 }
 
 const [Context, useContext] = context.create<Received[]>({
@@ -85,7 +85,7 @@ export const Aggregator = ({
   if (received.length > maxHistory)
     setReceived(received.slice(0, Math.floor(maxHistory * TRUNCATE_FACTOR)));
   const handleAdd: Adder = (spec) => {
-    const next = { status: create(spec), time: TimeStamp.now() };
+    const next = { status: create(spec), time: Timestamp.now() };
     onAdd?.(next.status);
     setReceived((prev) => [
       next,
@@ -143,7 +143,7 @@ const NO_PROPS: UseNotificationsProps = {};
 
 const group = (
   received: Received[],
-  threshold: TimeStamp,
+  threshold: Timestamp,
   silencedKeys: Set<string>,
 ): NotificationSpec[] => {
   const active = received
@@ -171,11 +171,11 @@ const group = (
 /** @returns when the next shown status expires, or null when none is shown. */
 const nextExpiry = (
   received: Received[],
-  now: TimeStamp,
+  now: Timestamp,
   expiration: CrudeTimeSpan,
   silencedKeys: Set<string>,
-): TimeStamp | null =>
-  received.reduce<TimeStamp | null>((next, { status, time }) => {
+): Timestamp | null =>
+  received.reduce<Timestamp | null>((next, { status, time }) => {
     const expiry = time.add(expiration);
     if (silencedKeys.has(status.key) || !expiry.after(now)) return next;
     return next == null || expiry.before(next) ? expiry : next;

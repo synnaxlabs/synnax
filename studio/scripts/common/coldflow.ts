@@ -14,7 +14,7 @@ import {
   type Synnax,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/client";
 import type { Locator } from "playwright";
 
@@ -101,11 +101,11 @@ const changes = async (
   client: Synnax,
   tr: TimeRange,
   valve: string,
-): Promise<TimeStamp[]> => {
+): Promise<Timestamp[]> => {
   const times = Array.from(await client.read(tr, "daq_time"));
   const states = Array.from(await client.read(tr, `${valve}_state`));
   return states.flatMap((s, i) =>
-    i > 0 && s !== states[i - 1] ? [new TimeStamp(times[i] as bigint)] : [],
+    i > 0 && s !== states[i - 1] ? [new Timestamp(times[i] as bigint)] : [],
   );
 };
 
@@ -123,8 +123,8 @@ export const createPhases = async (
   const phase = (
     name: string,
     color: string,
-    start: TimeStamp,
-    end: TimeStamp,
+    start: Timestamp,
+    end: Timestamp,
   ): ranger.New => ({
     name,
     color: { type: "fixed", value: color },

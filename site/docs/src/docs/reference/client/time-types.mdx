@@ -19,7 +19,7 @@ precision:
 
 | Type        | Holds                       | Python                     | TypeScript                  |
 | ----------- | --------------------------- | -------------------------- | --------------------------- |
-| `Timestamp` | A point in time.            | `sy.Timestamp.now()`       | `TimeStamp.now()`           |
+| `Timestamp` | A point in time.            | `sy.Timestamp.now()`       | `Timestamp.now()`           |
 | `TimeSpan`  | A duration.                 | `sy.TimeSpan.SECOND * 5`   | `TimeSpan.seconds(5)`       |
 | `TimeRange` | The time from start to end. | `sy.TimeRange(start, end)` | `new TimeRange(start, end)` |
 | `Rate`      | A frequency, in hertz.      | `sy.Rate.HZ * 100`         | `Rate.hz(100)`              |
@@ -68,21 +68,21 @@ The Python client does not parse strings: `sy.Timestamp("2026-10-03")` raises a
   <Fragment slot="typescript">
 
 ```typescript
-import { TimeSpan, TimeStamp } from "@synnaxlabs/client";
+import { TimeSpan, Timestamp } from "@synnaxlabs/client";
 
-const now = TimeStamp.now();
+const now = Timestamp.now();
 
 // From an ISO 8601 string. A string with no time zone is in UTC.
-const start = new TimeStamp("2026-10-03T12:00:00Z");
+const start = new Timestamp("2026-10-03T12:00:00Z");
 
 // From a Date.
-const fromDate = new TimeStamp(new Date("2026-10-03T12:00:00Z"));
+const fromDate = new Timestamp(new Date("2026-10-03T12:00:00Z"));
 
 // From nanoseconds since the Unix epoch.
-const fromNanoseconds = new TimeStamp(1_791_028_800_000_000_000n);
+const fromNanoseconds = new Timestamp(1_791_028_800_000_000_000n);
 ```
 
-A number is also nanoseconds: `new TimeStamp(1_000_000_000)` is one second after the
+A number is also nanoseconds: `new Timestamp(1_000_000_000)` is one second after the
 epoch. To read a string in local time, pass `"local"` as the second argument.
 
   </Fragment>
@@ -313,12 +313,12 @@ print(ts.datetime(tz=timezone.utc))  # 2021-01-01 00:00:00.123457+00:00
 
   <Fragment slot="typescript">
 
-A `Date` keeps milliseconds, and `TimeStamp.date` drops the rest. A `number` holds
+A `Date` keeps milliseconds, and `Timestamp.date` drops the rest. A `number` holds
 integers exactly only up to 2^53, so keep nanoseconds as the `bigint` that `valueOf`
 returns:
 
 ```typescript
-const ts = new TimeStamp(1_609_459_200_123_456_789n);
+const ts = new Timestamp(1_609_459_200_123_456_789n);
 console.log(ts.date()); // 2021-01-01T00:00:00.123Z
 console.log(ts.valueOf()); // 1609459200123456789n
 ```

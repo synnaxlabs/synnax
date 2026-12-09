@@ -82,20 +82,20 @@ When several do, it returns the one with the same time range.
   <Fragment slot="typescript">
 
 ```typescript
-import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/client";
+import { TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/client";
 
 const myRange = await client.ranges.create({
   name: "My Range",
   timeRange: new TimeRange(
-    new TimeStamp("2023-02-12 12:30:00"),
-    new TimeStamp("2023-02-12 14:30:00"),
+    new Timestamp("2023-02-12 12:30:00"),
+    new Timestamp("2023-02-12 14:30:00"),
   ),
 });
 
 // A range that starts now and lasts two hours
 const nextRange = await client.ranges.create({
   name: "My Range",
-  timeRange: TimeStamp.now().spanRange(TimeSpan.hours(2)),
+  timeRange: Timestamp.now().spanRange(TimeSpan.hours(2)),
 });
 ```
 

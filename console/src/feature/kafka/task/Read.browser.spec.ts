@@ -22,7 +22,7 @@ import {
   type json,
   payload,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   uuid,
 } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
@@ -506,7 +506,7 @@ describe("Kafka read form", () => {
 
     it("should describe the topic and group its fields by record", async () => {
       const { dev } = await renderRead();
-      const newest = Number(TimeStamp.now().sub(TimeSpan.seconds(4)).valueOf());
+      const newest = Number(Timestamp.now().sub(TimeSpan.seconds(4)).valueOf());
       const topic = listTopic(TOPIC, {
         partitions: 3,
         rate: 2,

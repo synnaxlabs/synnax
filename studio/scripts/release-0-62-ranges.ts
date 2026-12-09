@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ranger, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/client";
+import { ranger, TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/client";
 import type { Locator } from "playwright";
 
 import { capture, fixtures } from "@/index";
@@ -45,7 +45,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       color: { type: "fixed", value: "#3B7DDB" },
       timeRange: new TimeRange(
         tests[0].timeRange.start.sub(TimeSpan.minutes(12)),
-        TimeStamp.MAX,
+        Timestamp.MAX,
       ),
     });
     for (const test of tests)

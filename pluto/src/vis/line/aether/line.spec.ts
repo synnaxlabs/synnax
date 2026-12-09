@@ -24,7 +24,7 @@ import {
   staticWindow,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   type Window,
   xy,
 } from "@synnaxlabs/x";
@@ -826,7 +826,7 @@ describe("line", () => {
 
     describe("zero", () => {
       // X1 holds x 0, 1, and 2, so a zero of 1 draws them at -1, 0, and 1.
-      const zero = new TimeStamp(1);
+      const zero = new Timestamp(1);
 
       it("should shift its x bounds by its zero", () => {
         const { bounds: plain } = mount([X1], [Y1]).line.xBounds();
@@ -1087,7 +1087,7 @@ describe("line", () => {
     const client: telem.Client = {
       feed,
       channels: synnax.channels,
-      now: () => TimeStamp.now(),
+      now: () => Timestamp.now(),
     };
     afterAll(async () => await feed.close());
 
@@ -1098,7 +1098,7 @@ describe("line", () => {
     // SPIKE at spikeAt.
     const writeChannels = async (spikeAt?: number) => {
       const { time, data } = await createChannels();
-      const start = TimeStamp.seconds(1_000_000);
+      const start = Timestamp.seconds(1_000_000);
       await synnax.write(start, {
         [time]: Array.from({ length: COUNT }, (_, i) =>
           start.add(TimeSpan.milliseconds(i)),
@@ -1166,7 +1166,7 @@ describe("line", () => {
     // Writes count samples spaced by step from start in one writer session.
     const writeRun = async (
       keys: { time: channel.Key; data: channel.Key },
-      start: TimeStamp,
+      start: Timestamp,
       count: number,
       step: TimeSpan,
     ): Promise<void> => {
@@ -1271,7 +1271,7 @@ describe("line", () => {
       const count = 200;
       // Samples sparser than the read back's detail, so no tile of it reduces them.
       const step = TimeSpan.milliseconds(4);
-      const start = TimeStamp.now().sub(TimeSpan.seconds(10));
+      const start = Timestamp.now().sub(TimeSpan.seconds(10));
       const live = createWindowed(keys.data, dynamicWindow(TimeSpan.seconds(60)));
       await settle(live.x, live.y);
       await writeRun(keys, start, count, step);
@@ -1298,7 +1298,7 @@ describe("line", () => {
       const keys = await createChannels();
       const count = 100;
       const step = TimeSpan.milliseconds(10);
-      const start = TimeStamp.now();
+      const start = Timestamp.now();
       // The pause is longer than a raw block, so the samples after it start another.
       const resumed = start.add(TimeSpan.seconds(70));
       const live = createWindowed(keys.data, dynamicWindow(TimeSpan.seconds(100)));
@@ -1337,7 +1337,7 @@ describe("line", () => {
       const count = 7_000;
       const live = createWindowed(keys.data, dynamicWindow(TimeSpan.seconds(100)));
       await settle(live.x, live.y);
-      await writeRun(keys, TimeStamp.now(), count, TimeSpan.milliseconds(10));
+      await writeRun(keys, Timestamp.now(), count, TimeSpan.milliseconds(10));
       await until([live.y], () => live.y.value().data[1].length === count);
       expect(live.y.value().data[1].series.length).toBeGreaterThan(1);
       expect(linesOf(live.x, live.y)).toBe(1);

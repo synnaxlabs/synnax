@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { control, DataType, id, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { control, DataType, id, sleep, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { channel } from "@/channel";
@@ -714,15 +714,15 @@ describe("Channel", () => {
       expect(op.duration).toEqual(TimeSpan.ZERO);
     });
 
-    it("parses a crude status time into a TimeStamp", () => {
+    it("parses a crude status time into a Timestamp", () => {
       const date = new Date("2026-08-10T00:00:00.000Z");
       const ch = new channel.Channel({
         name: "stat",
         dataType: DataType.FLOAT32,
         status: { variant: "error", message: "boom", time: date },
       });
-      expect(ch.status?.time).toBeInstanceOf(TimeStamp);
-      expect(ch.status?.time).toEqual(new TimeStamp(date));
+      expect(ch.status?.time).toBeInstanceOf(Timestamp);
+      expect(ch.status?.time).toEqual(new Timestamp(date));
     });
 
     it("throws when the status is malformed", () => {
@@ -852,7 +852,7 @@ describe("cached reads", () => {
                 name: "Calculation Status",
                 variant: "info",
                 message: "calculating",
-                time: TimeStamp.now(),
+                time: Timestamp.now(),
               }),
           ),
         );
@@ -1138,7 +1138,7 @@ describe("cached reads", () => {
         name: calc.name,
         variant: "error",
         message,
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
 
     const createCalculatedWithStatus = async () => {
@@ -1320,7 +1320,7 @@ describe("cached reads", () => {
         name: "Calculation Status",
         variant: "info",
         message,
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
     };
 

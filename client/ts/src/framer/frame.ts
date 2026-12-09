@@ -16,7 +16,7 @@ import {
   Size,
   type TelemValue,
   TimeRange,
-  TimeStamp,
+  Timestamp,
   unique,
 } from "@synnaxlabs/x";
 import { z } from "zod";
@@ -264,8 +264,8 @@ export class Frame {
   timeRange(col?: channel.Key | channel.Name): TimeRange {
     if (col == null) {
       if (this.columns.length === 0) return TimeRange.ZERO;
-      let start = TimeStamp.MAX;
-      let end = TimeStamp.MIN;
+      let start = Timestamp.MAX;
+      let end = Timestamp.MIN;
       for (const { timeRange } of this.series) {
         if (timeRange.start.before(start)) start = timeRange.start;
         if (timeRange.end.after(end)) end = timeRange.end;

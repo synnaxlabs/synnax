@@ -122,12 +122,12 @@ export const cursorZ = z.object({
    * timeRangeStart is the time range start of the range at the position, when the order
    * sorts by it.
    */
-  timeRangeStart: telem.timeStampZ.optional(),
+  timeRangeStart: telem.timestampZ.optional(),
   /**
    * timeRangeEnd is the time range end of the range at the position, when the order
    * sorts by it.
    */
-  timeRangeEnd: telem.timeStampZ.optional(),
+  timeRangeEnd: telem.timestampZ.optional(),
 });
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
@@ -137,7 +137,7 @@ export const keyRefZ = z.object({
   /** key is the key of a range saved in the Core. */
   key: keyZ,
   /** t0 is the zero of the range on a relative time axis. Null is the range start. */
-  t0: telem.timeStampZ.optional(),
+  t0: telem.timestampZ.optional(),
   /**
    * color is the color that a relative time axis draws the range in. A line plot write
    * with no color gets the range's own color when it is clearly apart from the other

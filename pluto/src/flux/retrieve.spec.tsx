@@ -19,7 +19,7 @@ import {
   createTestClient,
   testClientParams,
 } from "@synnaxlabs/client/testutil";
-import { array, color, id, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { array, color, id, sleep, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import {
   act,
   cleanup,
@@ -452,7 +452,7 @@ describe("use", () => {
     it("throws a deleted error for a delete", async () => {
       const { utils } = await renderChangeAfterRefetch(
         "delete-after-refetch",
-        new query.Deleted<number>(2, TimeStamp.now()),
+        new query.Deleted<number>(2, Timestamp.now()),
       );
       await waitFor(() =>
         expect(utils.queryByTestId("error")?.textContent).toBe("Number was deleted"),
@@ -724,7 +724,7 @@ describe("use", () => {
     });
 
     it("still throws a deleted error for a tombstoned answer", async () => {
-      const tombstone = new query.Deleted<number[]>([1, 2], TimeStamp.now());
+      const tombstone = new query.Deleted<number[]>([1, 2], Timestamp.now());
       const { use } = Flux.createRetrieve<{ key: string }, number[]>({
         name: "Numbers",
         retrieve: async () => [1, 2],
@@ -1141,7 +1141,7 @@ describe("use", () => {
       expect(utils.queryByText("waiting")).toBeTruthy();
 
       await act(async () => {
-        push(new query.Deleted(3, TimeStamp.now()));
+        push(new query.Deleted(3, Timestamp.now()));
       });
 
       await waitFor(() =>
@@ -1150,7 +1150,7 @@ describe("use", () => {
     });
 
     it("tears down the subscription when it delivers a tombstone synchronously", async () => {
-      const tombstone = new query.Deleted<number>(3, TimeStamp.now());
+      const tombstone = new query.Deleted<number>(3, Timestamp.now());
       let cached: query.Cached<number> | undefined;
       const disconnect = vi.fn();
       const retrieve = vi.fn(async (): Promise<number> => {
@@ -1539,7 +1539,7 @@ describe("useTombstone", () => {
     expect(result.current).toBeNull();
 
     act(() => {
-      cached = new query.Deleted(lbl, TimeStamp.now());
+      cached = new query.Deleted(lbl, Timestamp.now());
       handler?.(cached);
     });
     expect(result.current?.name).toEqual("Tombstone Label");
@@ -1625,7 +1625,7 @@ describe("createSelector", () => {
 
   it("throws DeletedError when the cached answer is a tombstone", async () => {
     const harness = createHarness(
-      new query.Deleted<Data>({ name: "corpse", value: 1 }, TimeStamp.now()),
+      new query.Deleted<Data>({ name: "corpse", value: 1 }, Timestamp.now()),
     );
     const useName = harness.createSelector((data) => data.name);
     const Display = (): ReactElement => <div>{useName({ key: "a" })}</div>;
@@ -1991,7 +1991,7 @@ describe("createResultSelector", () => {
 
   it("reports a deleted answer as an error result", () => {
     const harness = createHarness(
-      new query.Deleted<Data>({ name: "corpse", value: 1 }, TimeStamp.now()),
+      new query.Deleted<Data>({ name: "corpse", value: 1 }, Timestamp.now()),
     );
     const useName = harness.createResultSelector((data) => data.name);
     const { result } = renderHook(() => useName({ key: "a" }), { wrapper: Wrapper });
@@ -2306,7 +2306,7 @@ describe("useResult", () => {
 
   it("reports a deleted record as an error without fetching", () => {
     const harness = createHarness(
-      new query.Deleted<Data>({ name: "corpse", value: 1 }, TimeStamp.now()),
+      new query.Deleted<Data>({ name: "corpse", value: 1 }, Timestamp.now()),
     );
     const { result } = renderHook(() => harness.useResult({ key: "a" }), {
       wrapper: Wrapper,

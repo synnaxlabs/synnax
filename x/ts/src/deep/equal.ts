@@ -51,7 +51,7 @@ const compareWhole = (a: object, b: object): boolean | undefined => {
 
 /**
  * @returns whether the two values are equal all the way down. A value with an `equals`
- * method decides, on either side, so a `TimeStamp` compares by value. A Date compares
+ * method decides, on either side, so a `Timestamp` compares by value. A Date compares
  * by time, a Map by its entries, and a Set by its members. Other objects compare by
  * their own enumerable fields. An object is equal to itself, even one that refers to
  * itself.

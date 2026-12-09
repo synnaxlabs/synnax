@@ -13,7 +13,7 @@ import "@/schematic/Schematic.css";
 import { type channel, schematic } from "@synnaxlabs/client";
 import { SyntheticCore } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { Rate, scheduler, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { Rate, scheduler, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { ReactFlowProvider } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -36,7 +36,7 @@ describe("Input.Symbol staleness", () => {
       vi.useRealTimers();
     });
     // Stamps every sample a minute ago, so a readback is stale once one arrives.
-    const now = TimeStamp.now().sub(TimeSpan.minutes(1));
+    const now = Timestamp.now().sub(TimeSpan.minutes(1));
     const core = new SyntheticCore({ rate: Rate.hz(10), start: now, now });
     const Wrapper = createSynnaxWrapper({
       client: null,

@@ -14,7 +14,7 @@ import {
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
 import { theme } from "@synnaxlabs/lyra/theme";
-import { color, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { color, id, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import {
@@ -193,7 +193,7 @@ describe("queries", () => {
       const [kept, removed, added] = await createLabels();
       const rng = await client.ranges.create({
         name: "labeled",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
         labels: [kept.key, removed.key],
       });
       const observer = createTestClient();

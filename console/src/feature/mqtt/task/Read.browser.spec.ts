@@ -16,7 +16,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { treatment } from "@synnaxlabs/lyra/styletest";
-import { DataType, id, type payload, TimeStamp, uuid } from "@synnaxlabs/x";
+import { DataType, id, type payload, Timestamp, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -2877,7 +2877,7 @@ describe("MQTT read form", () => {
     [
       "timestamp",
       createTimeField(),
-      { type: "constant", value: TimeStamp.ZERO },
+      { type: "constant", value: Timestamp.ZERO },
       "Now",
     ],
     [
@@ -2908,7 +2908,7 @@ describe("MQTT read form", () => {
   );
 
   it("should remove the default of a timestamp field in its details", async () => {
-    const at = TimeStamp.milliseconds(1_700_000_000_000);
+    const at = Timestamp.milliseconds(1_700_000_000_000);
     const time = icd.jsonFieldZ.parse({
       ...createTimeField(),
       default: { type: "constant", value: at },
@@ -3313,7 +3313,7 @@ describe("MQTT read form", () => {
       pointer: "/started",
       type: "timestamp",
       timeFormat: "unix_ms",
-      default: { type: "constant", value: TimeStamp.milliseconds(1_700_000_000_000) },
+      default: { type: "constant", value: Timestamp.milliseconds(1_700_000_000_000) },
     });
     const time = createTimeField();
     const { draft } = await renderRead({ fields: [started, time] });

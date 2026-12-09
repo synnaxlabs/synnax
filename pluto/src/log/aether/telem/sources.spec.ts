@@ -17,7 +17,7 @@ import {
 } from "@synnaxlabs/client";
 import { SyntheticCore, type SyntheticCoreProps } from "@synnaxlabs/client/testutil";
 import { Unreachable } from "@synnaxlabs/freighter";
-import { Rate, Series, sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { Rate, Series, sleep, TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import {
@@ -29,7 +29,7 @@ import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 
 const RATE = Rate.hz(10);
-const START = TimeStamp.seconds(1_000_000);
+const START = Timestamp.seconds(1_000_000);
 // Every stored sample, since a log reads up to PAGE stored samples of any age.
 const HISTORY = 300;
 const NOW = START.add(TimeSpan.seconds(HISTORY / 10));
@@ -822,7 +822,7 @@ describe("StreamMultiChannelLog", () => {
       let failures = 0;
       const client = connect(core, {
         readLatest: async (keys, count, tr) => {
-          if (failed && tr.end.valueOf() !== TimeStamp.MAX.valueOf()) {
+          if (failed && tr.end.valueOf() !== Timestamp.MAX.valueOf()) {
             failures++;
             throw new Error("page unavailable");
           }
@@ -850,7 +850,7 @@ describe("StreamMultiChannelLog", () => {
           if (
             held &&
             keys.includes(a) &&
-            tr.end.valueOf() !== TimeStamp.MAX.valueOf()
+            tr.end.valueOf() !== Timestamp.MAX.valueOf()
           ) {
             waiting = true;
             await released;
@@ -1442,7 +1442,7 @@ describe("StreamMultiChannelLog", () => {
       let waiting = false;
       const client = connect(core, {
         readLatest: async (keys, count, tr) => {
-          if (keys.includes(a) && tr.end.valueOf() !== TimeStamp.MAX.valueOf()) {
+          if (keys.includes(a) && tr.end.valueOf() !== Timestamp.MAX.valueOf()) {
             waiting = true;
             await released;
           }
@@ -1556,7 +1556,7 @@ describe("StreamMultiChannelLog", () => {
       const { promise: released, resolve: release } = Promise.withResolvers<void>();
       const client = connect(core, {
         readLatest: async (keys, count, tr) => {
-          if (keys.includes(a) && tr.end.valueOf() !== TimeStamp.MAX.valueOf())
+          if (keys.includes(a) && tr.end.valueOf() !== Timestamp.MAX.valueOf())
             await released;
           return core.readLatest(keys, count, tr);
         },
@@ -1579,7 +1579,7 @@ describe("StreamMultiChannelLog", () => {
       const [a] = core.data.map((c) => c.key);
       const client = connect(core, {
         readLatest: async (keys, count, tr) => {
-          if (keys.includes(a) && tr.end.valueOf() !== TimeStamp.MAX.valueOf())
+          if (keys.includes(a) && tr.end.valueOf() !== Timestamp.MAX.valueOf())
             throw new Error("page unavailable");
           return core.readLatest(keys, count, tr);
         },
@@ -1602,7 +1602,7 @@ describe("StreamMultiChannelLog", () => {
       const statuses: cstatus.Crude[] = [];
       const client = connect(core, {
         readLatest: async (keys, count, tr) => {
-          if (keys.includes(a) && tr.end.valueOf() !== TimeStamp.MAX.valueOf())
+          if (keys.includes(a) && tr.end.valueOf() !== Timestamp.MAX.valueOf())
             throw new Error("page unavailable");
           return core.readLatest(keys, count, tr);
         },
@@ -1633,7 +1633,7 @@ describe("StreamMultiChannelLog", () => {
           if (
             failed &&
             keys.includes(a) &&
-            tr.end.valueOf() !== TimeStamp.MAX.valueOf()
+            tr.end.valueOf() !== Timestamp.MAX.valueOf()
           )
             throw new Error("page unavailable");
           return core.readLatest(keys, count, tr);

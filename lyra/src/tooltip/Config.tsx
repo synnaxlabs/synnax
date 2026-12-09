@@ -11,7 +11,7 @@ import {
   type CrudeTimeSpan,
   type destructor,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { type PropsWithChildren, type ReactElement, useRef } from "react";
 
@@ -65,18 +65,18 @@ export const Config = ({
   skipDelay = DEFAULT_SKIP_DELAY,
   children,
 }: ConfigProps): ReactElement => {
-  const lastClosed = useRef<TimeStamp | null>(null);
+  const lastClosed = useRef<Timestamp | null>(null);
   const open = useRef<(() => void) | null>(null);
   const skipDelayRef = useSyncedRef(skipDelay);
 
   const isWarm = (): boolean => {
     if (lastClosed.current == null) return false;
-    const since = TimeStamp.since(lastClosed.current);
+    const since = Timestamp.since(lastClosed.current);
     return since.valueOf() < new TimeSpan(skipDelayRef.current).valueOf();
   };
   const isOpen = (): boolean => open.current != null;
   const markClosed = (): void => {
-    lastClosed.current = TimeStamp.now();
+    lastClosed.current = Timestamp.now();
   };
   const acquire = (close: () => void): destructor.Destructor => {
     if (open.current !== close) open.current?.();

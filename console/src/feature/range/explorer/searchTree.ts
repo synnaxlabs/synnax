@@ -10,7 +10,7 @@
 import type { ranger } from "@synnaxlabs/client";
 import { Store } from "@synnaxlabs/lyra/store";
 import { Ranger } from "@synnaxlabs/pluto";
-import { compare, deep, type destructor, map, TimeStamp, unique } from "@synnaxlabs/x";
+import { compare, deep, type destructor, map, Timestamp, unique } from "@synnaxlabs/x";
 import { useState } from "react";
 
 /** The most matches a search shows in a tree. */
@@ -39,7 +39,7 @@ const compareBy =
     const c =
       field === "name"
         ? compare.text(a.name, b.name)
-        : TimeStamp.sort(a.timeRange.start, b.timeRange.start);
+        : Timestamp.sort(a.timeRange.start, b.timeRange.start);
     return descending ? -c : c;
   };
 

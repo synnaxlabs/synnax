@@ -13,7 +13,7 @@ import {
   type record,
   Series,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   url,
   uuid,
 } from "@synnaxlabs/x";
@@ -61,7 +61,7 @@ const STATUS_KEY = "5c1e7a0b-2d3f-4e6a-8b9c-0d1e2f3a4b5c";
 const createStatus = (
   key: task.Key,
   message: string,
-  time: TimeStamp,
+  time: Timestamp,
   statusKey: string = STATUS_KEY,
 ) => ({
   key: statusKey,
@@ -95,7 +95,7 @@ const pushRemoteCreate = (stream: PushStreamer, key: task.Key, name: string): vo
                 name,
                 type: "test",
                 config: {},
-                status: createStatus(key, "Task not deployed", TimeStamp.now()),
+                status: createStatus(key, "Task not deployed", Timestamp.now()),
               },
             }),
           ],
@@ -116,7 +116,7 @@ describe("task.Client", () => {
       stream.push(
         new framer.Frame({
           [status.SET_CHANNEL_NAME]: new Series([
-            createStatus(key, "Task configured", TimeStamp.now().add(TimeSpan.SECOND)),
+            createStatus(key, "Task configured", Timestamp.now().add(TimeSpan.SECOND)),
           ]),
         }),
       );
@@ -169,7 +169,7 @@ describe("task.Client", () => {
       const { tasks } = await createStreamedClient();
       const deleted = new query.Deleted(
         untyped(tasks, { routingKey: "abc" }),
-        TimeStamp.now(),
+        Timestamp.now(),
       );
       const parsed = tasks.parse(deleted, schemas);
       expect(query.Deleted.matches(parsed) && parsed.corpse.config.severity).toBe(
@@ -192,7 +192,7 @@ describe("task.Client", () => {
           new framer.Frame({
             [status.SET_CHANNEL_NAME]: new Series(
               Array.from({ length: n }, () =>
-                createStatus(uuid.create(), "Other", TimeStamp.now(), uuid.create()),
+                createStatus(uuid.create(), "Other", Timestamp.now(), uuid.create()),
               ),
             ),
           }),

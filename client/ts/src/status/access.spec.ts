@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, Timestamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { channel } from "@/channel";
@@ -31,7 +31,7 @@ describe("status", () => {
         key: uuid.create(),
         variant: "info",
         message: "test",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       await expect(userClient.statuses.retrieve(randomStatus.key)).rejects.toSatisfy(
         AccessDeniedError.matches,
@@ -49,7 +49,7 @@ describe("status", () => {
         key: uuid.create(),
         variant: "info",
         message: "test",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       const retrieved = await userClient.statuses.retrieve(randomStatus.key);
       expect(retrieved.key).toBe(randomStatus.key);
@@ -67,7 +67,7 @@ describe("status", () => {
         key: uuid.create(),
         variant: "info",
         message: "test",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
     });
 
@@ -83,7 +83,7 @@ describe("status", () => {
           key: uuid.create(),
           variant: "info",
           message: "test",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         }),
       ).rejects.toSatisfy(AccessDeniedError.matches);
     });
@@ -99,7 +99,7 @@ describe("status", () => {
         key: uuid.create(),
         variant: "info",
         message: "test",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       await userClient.statuses.delete(randomStatus.key);
       await expect(userClient.statuses.retrieve(randomStatus.key)).rejects.toThrow(
@@ -118,7 +118,7 @@ describe("status", () => {
         key: uuid.create(),
         variant: "info",
         message: "test",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       await expect(userClient.statuses.delete(randomStatus.key)).rejects.toSatisfy(
         AccessDeniedError.matches,
@@ -138,7 +138,7 @@ describe("status", () => {
         name: "test",
         variant: "info",
         message: "test",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         labels: [lbl.key],
       });
       const retrieved = await userClient.statuses.retrieve(created.key);

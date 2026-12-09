@@ -19,7 +19,7 @@ import {
   notation,
   text,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   type TimeZone,
   xy,
 } from "@synnaxlabs/x";
@@ -245,15 +245,15 @@ const muteColor = (c: color.Crude, theme: theme.Theme): color.Color => {
 
 const SECOND_NANOS = TimeSpan.SECOND.valueOf();
 
-const lineTime = (stamp: TimeStamp, precision: number, timeZone: TimeZone): string => {
+const lineTime = (stamp: Timestamp, precision: number, timeZone: TimeZone): string => {
   const nanos = ((stamp.valueOf() % SECOND_NANOS) + SECOND_NANOS) % SECOND_NANOS;
-  const time = new TimeStamp(stamp.valueOf() - nanos).toString("time", timeZone);
+  const time = new Timestamp(stamp.valueOf() - nanos).toString("time", timeZone);
   if (precision === 0) return time;
   return `${time}.${String(nanos).padStart(9, "0").slice(0, precision)}`;
 };
 
 const dayText = ({ timestamp }: LogEntry, timeZone: TimeZone): string =>
-  new Date(new TimeStamp(timestamp).milliseconds).toLocaleDateString("en-US", {
+  new Date(new Timestamp(timestamp).milliseconds).toLocaleDateString("en-US", {
     weekday: "short",
     month: "short",
     day: "numeric",
@@ -262,7 +262,7 @@ const dayText = ({ timestamp }: LogEntry, timeZone: TimeZone): string =>
   });
 
 const sameDay = (a: LogEntry, b: LogEntry, timeZone: TimeZone): boolean =>
-  new TimeStamp(a.timestamp).isSameDay(new TimeStamp(b.timestamp), timeZone);
+  new Timestamp(a.timestamp).isSameDay(new Timestamp(b.timestamp), timeZone);
 
 // East Asian characters take two columns of a monospace font. An emoji takes two
 // already, as a surrogate pair.
@@ -953,7 +953,7 @@ export class Log
     const cfg = configs[chKeyStr];
     const ts = !timestampsHidden
       ? lineTime(
-          new TimeStamp(entry.timestamp),
+          new Timestamp(entry.timestamp),
           this.state.timestampPrecision,
           timeZone,
         )
@@ -966,7 +966,7 @@ export class Log
         timeZone: "local",
       };
       try {
-        value = new TimeStamp(BigInt(value)).toString(format, valueTimeZone);
+        value = new Timestamp(BigInt(value)).toString(format, valueTimeZone);
       } catch {
         // Leave value as-is if it can't be parsed as a bigint.
       }
@@ -981,7 +981,7 @@ export class Log
     else if (!channelNamesHidden) prefix = `${name}${pad}   `;
     else prefix = "";
     if (dated && ts !== "") {
-      const date = new TimeStamp(entry.timestamp).toString("ISODate", timeZone);
+      const date = new Timestamp(entry.timestamp).toString("ISODate", timeZone);
       prefix = `${date} ${prefix}`;
     }
     // Continuation lines (\n) keep the prefix's alignment width as whitespace.

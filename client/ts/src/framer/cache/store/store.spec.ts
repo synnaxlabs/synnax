@@ -14,7 +14,7 @@ import {
   Size,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
@@ -38,7 +38,7 @@ const createBlock = (overrides: Partial<TestBlock> = {}): TestBlock => ({
   channel: 1,
   range: TimeRange.ZERO,
   pins: 0,
-  fetchedAt: TimeStamp.now(),
+  fetchedAt: Timestamp.now(),
   bytes: BYTES,
   held: false,
   sealed: false,
@@ -751,7 +751,7 @@ describe("Store", () => {
           .map((s) => s.length),
       );
 
-    const createStore = (now: TimeStamp): cacheStore.Store => {
+    const createStore = (now: Timestamp): cacheStore.Store => {
       const store = new cacheStore.Store({
         liveSamples: 64,
         dynamicBufferSize: 8,
@@ -880,7 +880,7 @@ describe("Store", () => {
       const store = createStore(BLOCK.end);
       stream(store, 10_000);
       const block = store.raw(data.key, 100);
-      expect(block.covers(new TimeRange(block.coveredStart, TimeStamp.MAX))).toBe(true);
+      expect(block.covers(new TimeRange(block.coveredStart, Timestamp.MAX))).toBe(true);
       expect(block.covers(BLOCK)).toBe(false);
     });
 
@@ -923,7 +923,7 @@ describe("Store", () => {
           offset === 0,
         );
       }
-      expect(store.floor(index.key)?.start.after(floor?.start ?? TimeStamp.MAX)).toBe(
+      expect(store.floor(index.key)?.start.after(floor?.start ?? Timestamp.MAX)).toBe(
         true,
       );
     });
@@ -968,7 +968,7 @@ describe("Store", () => {
         closed.forEach((key) => store.flush(key));
       };
 
-      const msAt = (ms: number): TimeStamp =>
+      const msAt = (ms: number): Timestamp =>
         BLOCK.start.add(TimeSpan.milliseconds(ms));
 
       it("should keep the floor and the samples between it and the span", () => {
@@ -992,7 +992,7 @@ describe("Store", () => {
       it("should drop the block when the span starts before the floor", () => {
         const store = createStore(BLOCK.end);
         streamTimes(store, 10_000);
-        const kept = store.floor(index.key)?.kept ?? TimeStamp.MAX;
+        const kept = store.floor(index.key)?.kept ?? Timestamp.MAX;
         store.invalidate(index.key, new TimeRange(kept, msAt(10_000)), true);
         const block = store.raw(index.key, 100);
         expect(block.fetched).toEqual([]);
@@ -1003,8 +1003,8 @@ describe("Store", () => {
         const store = createStore(BLOCK.end);
         streamTimes(store, 10_000);
         const floor = store.floor(index.key);
-        const kept = floor?.kept ?? TimeStamp.MAX;
-        const start = floor?.start ?? TimeStamp.MIN;
+        const kept = floor?.kept ?? Timestamp.MAX;
+        const start = floor?.start ?? Timestamp.MIN;
         expect(kept.before(start.sub(1))).toBe(true);
         store.invalidate(index.key, new TimeRange(start.sub(1), msAt(10_000)), true);
         expect(store.raw(index.key, 100).coveredEnd).toEqual(BLOCK.start);

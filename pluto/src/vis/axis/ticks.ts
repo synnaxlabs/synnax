@@ -13,7 +13,7 @@ import {
   type scale,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { type ScaleLinear, scaleLinear, type ScaleTime, scaleTime } from "d3-scale";
 import { type TimeInterval, timeTickInterval } from "d3-time";
@@ -97,7 +97,7 @@ class TimeTickFactory implements TickFactory {
     this.normalScale = scaleTime();
     this.preciseScale = precise.timeScale();
     this.prevScaleSize = 0;
-    this.prevDomain = new TimeRange(new TimeStamp(0), new TimeStamp(0));
+    this.prevDomain = new TimeRange(new Timestamp(0), new Timestamp(0));
     this.currTicks = [];
   }
 
@@ -114,8 +114,8 @@ class TimeTickFactory implements TickFactory {
     if (visible.length > 1) return this.segmentTicks(visible, size);
     if (visible.length === 1) scale = visible[0].decimalToDataScale;
     const domain = new TimeRange(
-      new TimeStamp(scale.pos(0)),
-      new TimeStamp(scale.pos(1)),
+      new Timestamp(scale.pos(0)),
+      new Timestamp(scale.pos(1)),
     );
     if (this.prevDomain.equals(domain) && this.prevScaleSize === size)
       return this.currTicks;
@@ -178,14 +178,14 @@ class TimeTickFactory implements TickFactory {
       interval == null
         ? []
         : visible.flatMap(({ start, end, scale: s }, segment) => {
-            const domain = new TimeRange(new TimeStamp(start), new TimeStamp(end));
+            const domain = new TimeRange(new Timestamp(start), new Timestamp(end));
             const range = interval.range(domain.start.date(), domain.end.date());
             const toDecimal = s.reverse();
             return evenlySpaceTwoDayTicks(range, domain).map((tick) => ({
               label: this.normalTickLabel(tick),
               anchorLabel: anchorLabel(tick),
               segment,
-              position: toDecimal.pos(Number(new TimeStamp(tick).valueOf())) * size,
+              position: toDecimal.pos(Number(new Timestamp(tick).valueOf())) * size,
             }));
           });
     return this.segmentTickCache;

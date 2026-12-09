@@ -9,7 +9,7 @@
 
 import { ranger } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { type NumericTimeRange, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { type NumericTimeRange, TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,32 +22,32 @@ const EXACT = new Date(Date.UTC(2026, 0, 1));
 
 describe("getStage", () => {
   it("returns 'to_do' if now is before start", () => {
-    const now = TimeStamp.now();
+    const now = Timestamp.now();
     const tr = { start: now.add(TimeSpan.HOUR), end: now.add(TimeSpan.HOUR.mult(2)) };
     expect(Ranger.getStage(tr)).toBe("to_do");
   });
 
   it("returns 'completed' if now is after end", () => {
-    const now = TimeStamp.now();
+    const now = Timestamp.now();
     const tr = { start: now.sub(TimeSpan.HOUR.mult(2)), end: now.sub(TimeSpan.HOUR) };
     expect(Ranger.getStage(tr)).toBe("completed");
   });
 
   it("returns 'in_progress' if now is between start and end", () => {
-    const now = TimeStamp.now();
+    const now = Timestamp.now();
     const tr = { start: now.sub(TimeSpan.HOUR), end: now.add(TimeSpan.HOUR) };
     expect(Ranger.getStage(tr)).toBe("in_progress");
   });
 
   it("returns 'in_progress' if now is at start", () => {
-    const now = TimeStamp.now();
+    const now = Timestamp.now();
     expect(Ranger.getStage({ start: now, end: now.add(TimeSpan.HOUR) }, now)).toBe(
       "in_progress",
     );
   });
 
   it("returns 'completed' if now is at end", () => {
-    const now = TimeStamp.now();
+    const now = Timestamp.now();
     expect(Ranger.getStage({ start: now.sub(TimeSpan.HOUR), end: now }, now)).toBe(
       "completed",
     );
@@ -56,9 +56,9 @@ describe("getStage", () => {
 
 describe("moveToStage", () => {
   let original: NumericTimeRange;
-  let now: TimeStamp;
+  let now: Timestamp;
   beforeEach(() => {
-    now = TimeStamp.now();
+    now = Timestamp.now();
   });
   describe("when now is before start", () => {
     beforeEach(() => {
@@ -73,16 +73,16 @@ describe("moveToStage", () => {
     it("only moves start time to now when changing to 'in_progress'", () => {
       const modified = Ranger.moveToStage(original, "in_progress");
       expect(modified.end).toEqual(original.end);
-      expect(new TimeStamp(modified.start).span(TimeStamp.now()).seconds).toBeLessThan(
+      expect(new Timestamp(modified.start).span(Timestamp.now()).seconds).toBeLessThan(
         1,
       );
     });
     it("moves both start and end time to now when changing to 'completed'", () => {
       const modified = Ranger.moveToStage(original, "completed");
-      expect(new TimeStamp(modified.start).span(TimeStamp.now()).seconds).toBeLessThan(
+      expect(new Timestamp(modified.start).span(Timestamp.now()).seconds).toBeLessThan(
         1,
       );
-      expect(new TimeStamp(modified.end).span(TimeStamp.now()).seconds).toBeLessThan(1);
+      expect(new Timestamp(modified.end).span(Timestamp.now()).seconds).toBeLessThan(1);
     });
   });
   describe("when now is between start and end", () => {
@@ -103,7 +103,7 @@ describe("moveToStage", () => {
     it("moves end time to now when changing to 'completed'", () => {
       const modified = Ranger.moveToStage(original, "completed");
       expect(modified.start).toEqual(original.start);
-      expect(new TimeStamp(modified.end).span(TimeStamp.now()).seconds).toBeLessThan(1);
+      expect(new Timestamp(modified.end).span(Timestamp.now()).seconds).toBeLessThan(1);
     });
   });
   describe("when now is after end", () => {
@@ -113,15 +113,15 @@ describe("moveToStage", () => {
         end: now.sub(TimeSpan.HOUR).nanoseconds,
       };
     });
-    it("moves both start and end times to TimeStamp.MAX when changing to 'to_do'", () => {
+    it("moves both start and end times to Timestamp.MAX when changing to 'to_do'", () => {
       const modified = Ranger.moveToStage(original, "to_do");
-      expect(modified.start).toEqual(TimeStamp.MAX.nanoseconds);
-      expect(modified.end).toEqual(TimeStamp.MAX.nanoseconds);
+      expect(modified.start).toEqual(Timestamp.MAX.nanoseconds);
+      expect(modified.end).toEqual(Timestamp.MAX.nanoseconds);
     });
-    it("moves end time to TimeStamp.MAX when changing to 'in_progress'", () => {
+    it("moves end time to Timestamp.MAX when changing to 'in_progress'", () => {
       const modified = Ranger.moveToStage(original, "in_progress");
       expect(modified.start).toEqual(original.start);
-      expect(modified.end).toEqual(TimeStamp.MAX.nanoseconds);
+      expect(modified.end).toEqual(Timestamp.MAX.nanoseconds);
     });
     it("changes nothing when changing to 'completed'", () => {
       expect(Ranger.moveToStage(original, "completed")).toEqual(original);
@@ -130,7 +130,7 @@ describe("moveToStage", () => {
   describe("when now is at a bound", () => {
     beforeEach(() => {
       vi.useFakeTimers({ now: EXACT });
-      now = TimeStamp.now().sub(TimeSpan.MILLISECOND);
+      now = Timestamp.now().sub(TimeSpan.MILLISECOND);
     });
     afterEach(() => {
       vi.useRealTimers();
@@ -143,7 +143,7 @@ describe("moveToStage", () => {
     it("clears an end at now when changing to 'in_progress'", () => {
       original = { start: now.sub(TimeSpan.HOUR).nanoseconds, end: now.nanoseconds };
       const modified = Ranger.moveToStage(original, "in_progress");
-      expect(modified.end).toEqual(TimeStamp.MAX.nanoseconds);
+      expect(modified.end).toEqual(Timestamp.MAX.nanoseconds);
     });
   });
 });
@@ -156,8 +156,8 @@ describe("useClock", () => {
     vi.useRealTimers();
   });
   it("should catch up when a new range starts between its time and now", () => {
-    const start = TimeStamp.now();
-    const unset = TimeStamp.MAX.nanoseconds;
+    const start = Timestamp.now();
+    const unset = Timestamp.MAX.nanoseconds;
     const { result, rerender } = renderHook(
       ({ range }: { range: NumericTimeRange }) => Ranger.useClock(range),
       { initialProps: { range: { start: unset, end: unset } } },
@@ -169,15 +169,15 @@ describe("useClock", () => {
   });
 });
 
-const AT = TimeStamp.seconds(1000);
+const AT = Timestamp.seconds(1000);
 const DAY = TimeSpan.days(1);
 
-const rangeOf = (start: TimeStamp, end: TimeStamp): ranger.Range =>
+const rangeOf = (start: Timestamp, end: Timestamp): ranger.Range =>
   ({ timeRange: new TimeRange(start, end) }) as ranger.Range;
 
 describe("nextCrossing", () => {
   it("should return null for a filter that reads no time", () => {
-    const ranges = [rangeOf(AT.add(TimeSpan.SECOND), TimeStamp.MAX)];
+    const ranges = [rangeOf(AT.add(TimeSpan.SECOND), Timestamp.MAX)];
     expect(Ranger.nextCrossing({ labeled: true }, ranges, AT)).toBeNull();
     expect(Ranger.nextCrossing(undefined, ranges, AT)).toBeNull();
   });
@@ -191,12 +191,12 @@ describe("nextCrossing", () => {
   it("should cross at the first start or end after the instant for a stage filter", () => {
     const start = AT.add(TimeSpan.seconds(5));
     const end = AT.add(TimeSpan.seconds(3));
-    const ranges = [rangeOf(start, TimeStamp.MAX), rangeOf(AT.sub(DAY), end)];
+    const ranges = [rangeOf(start, Timestamp.MAX), rangeOf(AT.sub(DAY), end)];
     expect(Ranger.nextCrossing({ stages: ["in_progress"] }, ranges, AT)).toEqual(end);
   });
 
   it("should not cross at an open end", () => {
-    const ranges = [rangeOf(AT.sub(DAY), TimeStamp.MAX)];
+    const ranges = [rangeOf(AT.sub(DAY), Timestamp.MAX)];
     expect(Ranger.nextCrossing({ stages: ["in_progress"] }, ranges, AT)).toBeNull();
   });
 });
@@ -204,7 +204,7 @@ describe("nextCrossing", () => {
 describe("useNextRanges", () => {
   const client = createTestClient();
   let wrapper: FC<PropsWithChildren>;
-  let at: TimeStamp;
+  let at: Timestamp;
   let created: ranger.Key[];
   const createAt = async (offset: TimeSpan): Promise<ranger.Range> => {
     const start = at.add(offset);
@@ -223,7 +223,7 @@ describe("useNextRanges", () => {
   beforeEach(async () => {
     wrapper = await createAsyncSynnaxWrapper({ client });
     // Far past the ranges of other specs, so none of them starts between these.
-    at = TimeStamp.now().add(TimeSpan.days(365 * 150));
+    at = Timestamp.now().add(TimeSpan.days(365 * 150));
     created = [];
   });
   afterEach(async () => {

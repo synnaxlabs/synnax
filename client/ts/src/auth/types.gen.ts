@@ -105,6 +105,6 @@ export const sessionZ = z.object({
    * lastActive is the last time a request used the session, to the nearest quarter of
    * the idle timeout.
    */
-  lastActive: telem.timeStampZ,
+  lastActive: telem.timestampZ,
 });
 export interface Session extends z.infer<typeof sessionZ> {}

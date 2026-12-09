@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { DataType, id, sleep, TimeSpan, Timestamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { ethercat } from "@/ethercat";
@@ -179,7 +179,7 @@ describe("EtherCAT slave", async () => {
         name: "",
         variant: "warning",
         message: "Slave in safe operational",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         details: { rack: rack.key, slave: s.key },
       });
       await expect

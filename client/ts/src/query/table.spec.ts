@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Unreachable } from "@synnaxlabs/freighter";
-import { type record, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { type record, sleep, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -2191,9 +2191,9 @@ describe("Tombstones", () => {
   it("should corpse a deleted entry", () => {
     const table = newTable();
     table.set("k1", { key: "k1", name: "a" });
-    const before = TimeStamp.now();
+    const before = Timestamp.now();
     table.delete("k1");
-    const after = TimeStamp.now();
+    const after = Timestamp.now();
     expect(table.get("k1")).toBeUndefined();
     expect(table.status("k1")).toBe("tombstoned");
     const tombstone = table.getTombstone("k1");

@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/client";
+import { TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/client";
 
 import { capture, fixtures } from "@/index";
 
 // Friday 2025-03-14 10:00 local, ~18 months back, so the overview shows a clean
 // dated span instead of a live-clock one.
-const START = new TimeStamp(new Date(2025, 2, 14, 10, 0, 0));
+const START = new Timestamp(new Date(2025, 2, 14, 10, 0, 0));
 
 /**
  * Docs `client/ranges/set-metadata`: on a range's overview page, click the Metadata

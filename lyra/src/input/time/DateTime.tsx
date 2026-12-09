@@ -12,7 +12,7 @@ import "@/input/time/Time.css";
 import {
   type NumericTimeRange,
   type TimeSpan as XTimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
@@ -25,12 +25,12 @@ import {
   type Anchors,
   fromNumeric,
   nudge,
-  parseTimeStamp,
+  parseTimestamp,
   roundNumeric,
   unitAt,
   zoneName,
 } from "@/input/time/grammar";
-import { type Bound, suggestTimeStamps } from "@/input/time/suggest";
+import { type Bound, suggestTimestamps } from "@/input/time/suggest";
 import { useLanguage } from "@/input/time/useLanguage";
 import type { Control } from "@/input/types";
 import { Text as TelemText } from "@/telem/text";
@@ -78,23 +78,23 @@ const resolveAnchors = (
   end: number | undefined,
   parentStart: number | undefined,
 ): Anchors => {
-  const anchors: Anchors = { now: TimeStamp.now() };
+  const anchors: Anchors = { now: Timestamp.now() };
   // An end at the edge of time is open, not an instant to offset from.
-  if (start != null && start > TimeStamp.MIN.nanoseconds)
+  if (start != null && start > Timestamp.MIN.nanoseconds)
     anchors.start = fromNumeric(start);
-  if (end != null && end < TimeStamp.MAX.nanoseconds) anchors.end = fromNumeric(end);
+  if (end != null && end < Timestamp.MAX.nanoseconds) anchors.end = fromNumeric(end);
   if (parentStart != null) anchors.parent = fromNumeric(parentStart);
   return anchors;
 };
 
-const describeOffset = (value: TimeStamp, from: TimeStamp): string => {
+const describeOffset = (value: Timestamp, from: Timestamp): string => {
   const span = value.span(from);
   if (span.isZero) return "";
   const text = span.toString("semantic");
   return value.after(from) ? `${text} from now` : `${text} ago`;
 };
 
-const describeParent = (value: TimeStamp, parent: TimeStamp): string => {
+const describeParent = (value: Timestamp, parent: Timestamp): string => {
   const sign = value.before(parent) ? "-" : "+";
   return `T${sign}${value.span(parent).toString("full") || "0s"}`;
 };
@@ -134,7 +134,7 @@ export const DateTime = ({
   // Editor memoizes the readings on this function. Anchors resolve on each call, so
   // `now` inside a reading is the moment of the edit.
   const suggest = (text: string) =>
-    suggestTimeStamps(text, {
+    suggestTimestamps(text, {
       anchors: resolveAnchors(start, end, parentStart),
       language,
       current: isEmpty ? undefined : fromNumeric(value),
@@ -144,7 +144,7 @@ export const DateTime = ({
   // Digits in the fixed layout nudge; a phrase walks its readings.
   const nudgeText = (text: string, caret: number, steps: number): string | null => {
     if (!FIXED_LAYOUT_RE.test(text.trim())) return null;
-    const parsed = parseTimeStamp(text, resolveAnchors(start, end, parentStart));
+    const parsed = parseTimestamp(text, resolveAnchors(start, end, parentStart));
     if (!parsed.ok) return null;
     return nudge(parsed.value, unitAt(caret), steps).toPreciseString("local");
   };
@@ -156,15 +156,15 @@ export const DateTime = ({
     if (value == null || round(next) !== round(value)) onChange(round(next));
   };
 
-  const actions: Action<TimeStamp>[] = [
-    { key: "now", icon: <Icon.Time />, label: "Now", value: () => TimeStamp.now() },
+  const actions: Action<Timestamp>[] = [
+    { key: "now", icon: <Icon.Time />, label: "Now", value: () => Timestamp.now() },
   ];
   if (emptyValue != null && !isEmpty)
     actions.push({
       key: "empty",
       icon: <Icon.Close />,
       label: clearLabel,
-      value: () => new TimeStamp(emptyValue),
+      value: () => new Timestamp(emptyValue),
     });
   if (parent != null) {
     actions.push({
@@ -174,7 +174,7 @@ export const DateTime = ({
       hint: "T+0",
       value: () => fromNumeric(parent.start),
     });
-    if (parent.end < TimeStamp.MAX.nanoseconds)
+    if (parent.end < Timestamp.MAX.nanoseconds)
       actions.push({
         key: "parentEnd",
         icon: <Icon.Range />,
@@ -203,7 +203,7 @@ export const DateTime = ({
   const exactTooltip = stamp == null ? undefined : `${formatted} ${zoneName(stamp)}`;
 
   return (
-    <Editor<TimeStamp>
+    <Editor<Timestamp>
       label={label}
       tooltip={tooltip ?? exactTooltip}
       className={CSS.cls(CSS.B("datetime"), className)}
@@ -224,7 +224,7 @@ export const DateTime = ({
       {...rest}
     >
       {({ value: candidate, reading }) => {
-        const now = TimeStamp.now();
+        const now = Timestamp.now();
         // A reading relative to now already says what the offset would.
         const details = [reading];
         if (!/\b(now|ago)$/.test(reading)) details.push(describeOffset(candidate, now));

@@ -30,7 +30,7 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Errors, Panel as PlutoPanel } from "@synnaxlabs/pluto";
-import { id, sync, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, sync, TimeSpan, Timestamp, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -207,7 +207,7 @@ export const createTaskStatus = (
     variant: "success",
     message: "Running smoothly",
     description: "",
-    time: TimeStamp.now(),
+    time: Timestamp.now(),
     labels: [],
     ...rest,
     details: {

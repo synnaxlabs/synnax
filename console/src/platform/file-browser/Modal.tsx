@@ -9,7 +9,7 @@
 
 import "@/platform/file-browser/Modal.css";
 
-import { type rack, TimeSpan, type TimeStamp } from "@synnaxlabs/client";
+import { type rack, TimeSpan, type Timestamp } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useNow } from "@synnaxlabs/lyra/hooks";
@@ -70,7 +70,7 @@ import type { Session, Snapshot } from "@/platform/file-browser/session";
 import { Modals } from "@/platform/modals";
 import { FileBrowser } from "@/session/file-browser";
 
-const nextMinute = (now: TimeStamp): TimeStamp => now.add(TimeSpan.MINUTE);
+const nextMinute = (now: Timestamp): Timestamp => now.add(TimeSpan.MINUTE);
 
 const NO_SNAPSHOT: Snapshot = {
   listings: new Map(),

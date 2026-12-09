@@ -10,7 +10,7 @@
 import { color, DataType, table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color as xcolor, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { box, color as xcolor, id, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { render, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -78,7 +78,7 @@ class OldSampleFactory implements telem.Factory {
   create(spec: telem.Spec): telem.Telem | null {
     if (spec.type !== STREAM_VALUE_TYPE) return null;
     const source = telemTest.source<number>(1);
-    source.end = TimeStamp.now().sub(TimeSpan.minutes(1));
+    source.end = Timestamp.now().sub(TimeSpan.minutes(1));
     this.sources.push(source);
     return source;
   }

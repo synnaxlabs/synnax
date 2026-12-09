@@ -20,7 +20,7 @@ import {
   sync,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
@@ -464,7 +464,7 @@ export class Multiplexed {
       if (tr == null || tr.isZero) {
         const start = store.open(key)?.range.start;
         if (start == null) continue;
-        tr = new TimeRange(start, TimeStamp.MAX);
+        tr = new TimeRange(start, Timestamp.MAX);
       }
       const held = this.missed.get(key);
       this.missed.set(key, held == null ? tr : TimeRange.merge(held, tr));

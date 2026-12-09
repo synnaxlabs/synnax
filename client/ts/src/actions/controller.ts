@@ -18,7 +18,7 @@ import {
   narrow,
   type record,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   zod,
 } from "@synnaxlabs/x";
 import type { z } from "zod";
@@ -46,7 +46,7 @@ export interface StackEntry<Action> {
   inverse: Action[];
   kind: string;
   /** Wall-clock push time, used only for coalescing. */
-  ts: TimeStamp;
+  ts: Timestamp;
   /** Tick of the earliest push, used to order the entry against remote touches. */
   tick: number;
   targets: readonly string[];
@@ -315,8 +315,8 @@ export interface ControllerParams<
   listed?: (action: Action) => boolean;
   coalesceWindow?: TimeSpan;
   stackCap?: number;
-  /** Clock stamping entries for the coalesce window. Defaults to TimeStamp.now. */
-  now?: () => TimeStamp;
+  /** Clock stamping entries for the coalesce window. Defaults to Timestamp.now. */
+  now?: () => Timestamp;
 }
 
 /** A read that wrote a doc, with the seq of the Core read and the tick of the write. */
@@ -489,7 +489,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       listed: opts.listed ?? (() => false),
       coalesceWindow: opts.coalesceWindow ?? DEFAULT_COALESCE_WINDOW,
       stackCap: opts.stackCap ?? DEFAULT_STACK_CAP,
-      now: opts.now ?? (() => TimeStamp.now()),
+      now: opts.now ?? (() => Timestamp.now()),
     };
     this.docs = opts.store;
     // Undo states are rebuilt objects on every update; comparing them would

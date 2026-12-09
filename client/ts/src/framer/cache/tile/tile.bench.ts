@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { scheduler, Size, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { scheduler, Size, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { allocSuiteAsync } from "@synnaxlabs/x/bench";
 import { test } from "vitest";
 
@@ -19,7 +19,7 @@ import { SyntheticCore } from "@/testutil";
 
 // One week of 1kHz data. A plot 1000 pixels wide that shows the last day of it draws
 // level 26 tiles with a point limit of 1024.
-const START = TimeStamp.seconds(1_750_000_000);
+const START = Timestamp.seconds(1_750_000_000);
 const NOW = START.add(TimeSpan.days(7));
 const LEVEL = 26;
 const POINT_LIMIT = 1024;

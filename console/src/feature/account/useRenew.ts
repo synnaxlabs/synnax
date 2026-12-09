@@ -10,7 +10,7 @@
 import { type license, status } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Synnax } from "@synnaxlabs/pluto";
-import { errors, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { errors, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { useEffect } from "react";
 
 import { Portal } from "@/platform/portal";
@@ -28,7 +28,7 @@ const WARNING_WINDOW = TimeSpan.days(7);
 /** Whether the license still has more than the warning window to run. */
 const lasting = (license: license.License | undefined): boolean =>
   license?.exp != null &&
-  TimeStamp.seconds(license.exp).after(TimeStamp.now().add(WARNING_WINDOW));
+  Timestamp.seconds(license.exp).after(Timestamp.now().add(WARNING_WINDOW));
 
 export interface RenewDeps {
   interval: TimeSpan;

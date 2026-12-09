@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id, Series, TimeStamp } from "@synnaxlabs/x";
+import { DataType, id, Series, Timestamp } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
@@ -112,7 +112,7 @@ describe("WriteFrameAdapter", () => {
   });
 
   it("should correctly adapt a record of keys to single values", async () => {
-    const ts = TimeStamp.now().valueOf();
+    const ts = Timestamp.now().valueOf();
     const res = await adapter.adapt({ [timeCh.key]: ts, [dataCh.key]: 1 });
     expect(res.columns).toHaveLength(2);
     expect(res.series).toHaveLength(2);
@@ -123,7 +123,7 @@ describe("WriteFrameAdapter", () => {
   });
 
   it("should correctly adapt a record of names to single values", async () => {
-    const ts = TimeStamp.now().valueOf();
+    const ts = Timestamp.now().valueOf();
     const res2 = await adapter.adapt({ [timeCh.name]: ts, [dataCh.name]: 1 });
     expect(res2.columns).toHaveLength(2);
     expect(res2.series).toHaveLength(2);
@@ -149,7 +149,7 @@ describe("WriteFrameAdapter", () => {
   });
 
   it("should correctly adapt multiple names to multiple series", async () => {
-    const ts = TimeStamp.now().valueOf();
+    const ts = Timestamp.now().valueOf();
     const res4 = await adapter.adapt(
       [timeCh.name, dataCh.name],
       [new Series(ts), new Series(1)],
@@ -170,7 +170,7 @@ describe("WriteFrameAdapter", () => {
   });
 
   it("should correctly adapt a frame keyed by name", async () => {
-    const ts = TimeStamp.now().valueOf();
+    const ts = Timestamp.now().valueOf();
     const fr = new Frame({
       [timeCh.name]: new Series(ts),
       [dataCh.name]: new Series(1),
@@ -218,7 +218,7 @@ describe("WriteFrameAdapter", () => {
   });
 
   it("should not modify a frame keyed by key", async () => {
-    const ts = TimeStamp.now().valueOf();
+    const ts = Timestamp.now().valueOf();
     const fr = new Frame({ [timeCh.key]: new Series(ts), [dataCh.key]: new Series(1) });
     const res = await adapter.adapt(fr);
     expect(res.columns).toHaveLength(2);
@@ -228,7 +228,7 @@ describe("WriteFrameAdapter", () => {
   });
 
   it("should correctly adapt a map of series", async () => {
-    const ts = TimeStamp.now().valueOf();
+    const ts = Timestamp.now().valueOf();
     const m = new Map();
     m.set(timeCh.key, new Series(ts));
     const res = await adapter.adapt(m);
@@ -326,7 +326,7 @@ describe("ReadFrameAdapter", () => {
       describe("hot path - exact channel match", () => {
         it("should return frame unchanged when all channels match", () => {
           // HOT PATH: Frame has exactly the channels registered with adapter
-          const ts = TimeStamp.now().valueOf();
+          const ts = Timestamp.now().valueOf();
           const inputFrame = new Frame({
             [timeCh.key]: new Series([ts]),
             [dataCh.key]: new Series([1.5]),
@@ -344,7 +344,7 @@ describe("ReadFrameAdapter", () => {
         });
 
         it("should preserve series data types in hot path", () => {
-          const ts = TimeStamp.now().valueOf();
+          const ts = Timestamp.now().valueOf();
           const inputFrame = new Frame({
             [timeCh.key]: new Series({ data: [ts], dataType: DataType.TIMESTAMP }),
             [dataCh.key]: new Series({ data: [1.5], dataType: DataType.FLOAT32 }),
@@ -360,7 +360,7 @@ describe("ReadFrameAdapter", () => {
       describe("cold path - filtering needed", () => {
         it("should filter out extra channels in key mode", () => {
           // COLD PATH: Frame has extra channels not in adapter
-          const ts = TimeStamp.now().valueOf();
+          const ts = Timestamp.now().valueOf();
           const inputFrame = new Frame({
             [timeCh.key]: new Series([ts]),
             [dataCh.key]: new Series([1.5]),
@@ -378,7 +378,7 @@ describe("ReadFrameAdapter", () => {
         });
 
         it("should handle partial matches in key mode", () => {
-          const ts = TimeStamp.now().valueOf();
+          const ts = Timestamp.now().valueOf();
           const inputFrame = new Frame({
             [timeCh.key]: new Series([ts]),
             [extraCh.key]: new Series([999.0]),
@@ -416,7 +416,7 @@ describe("ReadFrameAdapter", () => {
 
       describe("hot path - exact match, only convert", () => {
         it("should convert channel keys to names when all channels match", () => {
-          const ts = TimeStamp.now().valueOf();
+          const ts = Timestamp.now().valueOf();
           const inputFrame = new Frame({
             [timeCh.key]: new Series([ts]),
             [dataCh.key]: new Series([2.5]),
@@ -432,7 +432,7 @@ describe("ReadFrameAdapter", () => {
         });
 
         it("should handle multiple values in hot path", () => {
-          const ts = TimeStamp.now().valueOf();
+          const ts = Timestamp.now().valueOf();
           const inputFrame = new Frame({
             [timeCh.key]: new Series([ts, ts + 1000n]),
             [dataCh.key]: new Series([1.0, 2.0]),
@@ -450,7 +450,7 @@ describe("ReadFrameAdapter", () => {
         });
 
         it("should preserve data types during name conversion", () => {
-          const ts = TimeStamp.now().valueOf();
+          const ts = Timestamp.now().valueOf();
           const inputFrame = new Frame({
             [timeCh.key]: new Series({ data: [ts], dataType: DataType.TIMESTAMP }),
             [dataCh.key]: new Series({ data: [3.5], dataType: DataType.FLOAT32 }),
@@ -466,7 +466,7 @@ describe("ReadFrameAdapter", () => {
       describe("cold path - filter and convert", () => {
         it("should filter out extra channels while converting", async () => {
           // COLD PATH: Frame has extra channels that need filtering
-          const ts = TimeStamp.now().valueOf();
+          const ts = Timestamp.now().valueOf();
           const inputFrame = new Frame({
             [timeCh.key]: new Series([ts]),
             [dataCh.key]: new Series([1.5]),
@@ -484,7 +484,7 @@ describe("ReadFrameAdapter", () => {
         it("should handle partial matches while converting", async () => {
           const filterAdapter = await ReadAdapter.open(retrieveChannels, [timeCh.name]);
 
-          const ts = TimeStamp.now().valueOf();
+          const ts = Timestamp.now().valueOf();
           const inputFrame = new Frame({
             [timeCh.key]: new Series([ts]),
             [extraCh.key]: new Series([999.0]),
@@ -551,7 +551,7 @@ describe("ReadFrameAdapter", () => {
           int64Ch.key,
         ]);
 
-        const ts = TimeStamp.now().valueOf();
+        const ts = Timestamp.now().valueOf();
         const inputFrame = new Frame({
           [timeCh.key]: new Series([ts, ts + 1000n]),
           [dataCh.key]: new Series([1.5, 2.5]),
@@ -569,7 +569,7 @@ describe("ReadFrameAdapter", () => {
       });
 
       it("should preserve series lengths after filtering", () => {
-        const ts = TimeStamp.now().valueOf();
+        const ts = Timestamp.now().valueOf();
         const inputFrame = new Frame({
           [timeCh.key]: new Series([ts, ts + 1000n, ts + 2000n]),
           [dataCh.key]: new Series([1.0, 2.0, 3.0]),
@@ -583,7 +583,7 @@ describe("ReadFrameAdapter", () => {
       });
 
       it("should preserve series order", () => {
-        const ts = TimeStamp.now().valueOf();
+        const ts = Timestamp.now().valueOf();
         const inputFrame = new Frame(
           [dataCh.key, timeCh.key],
           [new Series([1.0, 2.0, 3.0]), new Series([ts, ts + 1000n, ts + 2000n])],
@@ -600,7 +600,7 @@ describe("ReadFrameAdapter", () => {
       it("should handle multiple sequential updates correctly", async () => {
         const newAdapter = await ReadAdapter.open(retrieveChannels, [timeCh.name]);
 
-        const ts = TimeStamp.now().valueOf();
+        const ts = Timestamp.now().valueOf();
         const inputFrame = new Frame({
           [timeCh.key]: new Series([ts]),
           [dataCh.key]: new Series([1.5]),

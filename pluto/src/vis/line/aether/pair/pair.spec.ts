@@ -15,7 +15,7 @@ import {
   Series,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -27,11 +27,11 @@ const stamps = (startSec: number, count: number, alignment: bigint = 0n): Series
   new Series({
     data: new BigInt64Array(
       Array.from({ length: count }, (_, i) =>
-        TimeStamp.seconds(startSec + i).valueOf(),
+        Timestamp.seconds(startSec + i).valueOf(),
       ),
     ),
     dataType: DataType.TIMESTAMP,
-    timeRange: TimeStamp.seconds(startSec).range(TimeStamp.seconds(startSec + count)),
+    timeRange: Timestamp.seconds(startSec).range(Timestamp.seconds(startSec + count)),
     alignment,
   });
 
@@ -44,16 +44,16 @@ const values = (
   new Series({
     data: new Float32Array(data),
     dataType: DataType.FLOAT32,
-    timeRange: TimeStamp.seconds(startSec).range(
-      TimeStamp.seconds(startSec + data.length),
+    timeRange: Timestamp.seconds(startSec).range(
+      Timestamp.seconds(startSec + data.length),
     ),
     alignment,
     sampleOffset,
   });
 
 const xWindow = (loSec: number, hiSec: number): bounds.Bounds => ({
-  lower: Number(TimeStamp.seconds(loSec).valueOf()),
-  upper: Number(TimeStamp.seconds(hiSec).valueOf()),
+  lower: Number(Timestamp.seconds(loSec).valueOf()),
+  upper: Number(Timestamp.seconds(hiSec).valueOf()),
 });
 
 const FALLBACK: bounds.Bounds = { lower: -1234, upper: 1234 };
@@ -358,7 +358,7 @@ describe("pair.windowBounds", () => {
     const retyped = new Series({
       data: new Uint8Array([200, 7]),
       dataType: DataType.UINT8,
-      timeRange: TimeStamp.seconds(2).range(TimeStamp.seconds(4)),
+      timeRange: Timestamp.seconds(2).range(Timestamp.seconds(4)),
       alignment: 2n,
     });
     expect(calc([x], [old, retyped], xWindow(0, 4))).toStrictEqual({
@@ -416,9 +416,9 @@ describe("pair.windowBounds", () => {
   });
 
   it("should pair series with equal time ranges shorter than the threshold", () => {
-    const timeRange = TimeStamp.seconds(1).spanRange(TimeSpan.NANOSECOND);
+    const timeRange = Timestamp.seconds(1).spanRange(TimeSpan.NANOSECOND);
     const x = new Series({
-      data: new BigInt64Array([TimeStamp.seconds(1).valueOf()]),
+      data: new BigInt64Array([Timestamp.seconds(1).valueOf()]),
       dataType: DataType.TIMESTAMP,
       timeRange,
     });

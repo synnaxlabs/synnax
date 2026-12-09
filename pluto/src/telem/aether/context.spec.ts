@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp } from "@synnaxlabs/x";
+import { Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 
 import { telem } from "@/telem/aether";
@@ -44,7 +44,7 @@ describe("MemoizedSource", () => {
         data: 1,
         status: telem.LOADING_STATUS,
         aggregation: "average",
-        end: TimeStamp.seconds(5),
+        end: Timestamp.seconds(5),
       };
       const wrapped: telem.Source<number> = {
         value: () => result,

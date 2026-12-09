@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { act, renderHook } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -47,8 +47,8 @@ describe("useNow", () => {
   });
 
   it("should catch up before paint when the instant has already passed", () => {
-    const start = TimeStamp.now();
-    const initialProps: { at: TimeStamp | null } = { at: null };
+    const start = Timestamp.now();
+    const initialProps: { at: Timestamp | null } = { at: null };
     const { result, rerender } = renderHook(
       ({ at }) => useNow((now) => (at?.after(now) === true ? at : null)),
       { initialProps },
@@ -59,7 +59,7 @@ describe("useNow", () => {
   });
 
   it("should re-arm a far instant instead of firing at once", () => {
-    const at = TimeStamp.now().add(TimeSpan.days(30));
+    const at = Timestamp.now().add(TimeSpan.days(30));
     const { result } = renderHook(() => useNow((now) => (at.after(now) ? at : null)));
     const start = result.current;
     act(() => {
@@ -77,7 +77,7 @@ describe("useNow", () => {
   });
 
   it("should read the time from the nearest clock provider", () => {
-    const fixed = new TimeStamp(new Date(2020, 5, 1, 9));
+    const fixed = new Timestamp(new Date(2020, 5, 1, 9));
     const clock = () => fixed;
     const { result } = renderHook(() => useNow(() => null), {
       wrapper: ({ children }) =>

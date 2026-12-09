@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { errors, id, narrow, type optional, primitive, TimeStamp } from "@synnaxlabs/x";
+import { errors, id, narrow, type optional, primitive, Timestamp } from "@synnaxlabs/x";
 import { z } from "zod";
 
 export const VARIANTS = [
@@ -36,7 +36,7 @@ interface Base<V extends Variant> {
    * never in the message. Empty when the message says enough.
    */
   description: string;
-  time: TimeStamp;
+  time: Timestamp;
 }
 
 /** A status carrying optional structured details. */
@@ -61,7 +61,7 @@ export const create = <
 ): Status<Details, V> =>
   ({
     key: id.create(),
-    time: TimeStamp.now(),
+    time: Timestamp.now(),
     name: "",
     description: "",
     ...spec,

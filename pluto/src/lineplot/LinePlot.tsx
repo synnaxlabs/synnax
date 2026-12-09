@@ -25,7 +25,7 @@ import {
   resolveWindow,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   type Window,
 } from "@synnaxlabs/x";
 import {
@@ -234,7 +234,7 @@ export interface RangeSpec {
    * The time that a relative x axis draws at zero. A range with no zero does not draw
    * on a relative axis.
    */
-  zero?: TimeStamp;
+  zero?: Timestamp;
   /** True when zero is not the start of the range. */
   customZero?: boolean;
 }
@@ -380,7 +380,7 @@ interface TraceProps {
   legend: boolean;
   legendGroup: string;
   visible: boolean;
-  zero?: TimeStamp;
+  zero?: Timestamp;
   group?: string;
   tooltipGroup?: string;
   tooltipLabel?: string;
@@ -776,7 +776,7 @@ const useViewportReset = ({
 /** The line and the time under the pointer, on a relative x axis. */
 export interface Hovered extends TraceKey {
   /** The time of the nearest sample of the line. */
-  time: TimeStamp;
+  time: Timestamp;
 }
 
 export interface LinePlotProps extends FrameProps {
@@ -858,17 +858,17 @@ const legendRanges = (ranges: RangeSpec[]): BaseLegendProps["ranges"] =>
     zero: r.zero,
     start:
       r.customZero === true && r.window.variant === "static"
-        ? TimeStamp.z.parse(r.window.timeRange.start)
+        ? Timestamp.z.parse(r.window.timeRange.start)
         : undefined,
   }));
 
 const fetchingMessage = (ranges: RangeSpec[] | undefined): string | undefined => {
   if (ranges == null || ranges.length === 0) return undefined;
   const windows = ranges.map((r) => r.window);
-  const now = TimeStamp.now();
+  const now = Timestamp.now();
   // A range that still runs counts the time it has run, and one that has not started
   // counts none.
-  const past = new TimeRange(TimeStamp.ZERO, now);
+  const past = new TimeRange(Timestamp.ZERO, now);
   const spans = windows.map((w) => resolveWindow(w, now).boundBy(past).span);
   const longest = spans.reduce((a, b) => (b.greaterThan(a) ? b : a));
   if (longest.isZero) return undefined;

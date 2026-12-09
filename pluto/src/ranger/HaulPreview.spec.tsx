@@ -8,13 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { ranger } from "@synnaxlabs/client";
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Ranger } from "@/ranger";
 
-const START = TimeStamp.now();
+const START = Timestamp.now();
 
 const createRange = (fields: Partial<ranger.New>): ranger.Payload =>
   ranger.payloadZ.parse({
@@ -36,7 +36,7 @@ describe("Ranger.HaulPreview", () => {
   });
 
   it("should show the start alone for a range with no end", () => {
-    const open = createRange({ timeRange: { start: START, end: TimeStamp.MAX } });
+    const open = createRange({ timeRange: { start: START, end: Timestamp.MAX } });
     const { container } = render(<Ranger.HaulPreview range={open} />);
     expect(container.querySelector(".lyra-haul-preview__facts")?.textContent).toBe(
       START.toString("dateTime", "local"),
@@ -45,7 +45,7 @@ describe("Ranger.HaulPreview", () => {
 
   it("should call a range with no start planned", () => {
     const planned = createRange({
-      timeRange: { start: TimeStamp.MAX, end: TimeStamp.MAX },
+      timeRange: { start: Timestamp.MAX, end: Timestamp.MAX },
     });
     const { container } = render(<Ranger.HaulPreview range={planned} />);
     expect(container.querySelector(".lyra-haul-preview__facts")?.textContent).toBe(

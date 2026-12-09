@@ -28,7 +28,7 @@ import {
   numericTimeRangeZ,
   runtime,
   TimeRange,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { useState } from "react";
 import { z } from "zod";
@@ -58,9 +58,9 @@ const CHANNEL_SELECT_TRIGGER_PROPS: Select.MultipleTriggerProps<channel.Key> = {
 // A range that has not started or still runs has no time set at that end, so the
 // modal shows now there.
 const shownRange = ({ start, end }: TimeRange): TimeRange => {
-  const now = TimeStamp.now();
-  const from = start.afterEq(TimeStamp.MAX) ? now : start;
-  const to = end.afterEq(TimeStamp.MAX) ? TimeStamp.max(from, now) : end;
+  const now = Timestamp.now();
+  const from = start.afterEq(Timestamp.MAX) ? now : start;
+  const to = end.afterEq(Timestamp.MAX) ? Timestamp.max(from, now) : end;
   return new TimeRange(from, to);
 };
 

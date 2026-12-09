@@ -17,7 +17,7 @@ import {
   staticWindow,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   type Window,
 } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
@@ -32,7 +32,7 @@ import { streamer as cacheStreamer } from "@/framer/cache/streamer";
 import { AccessDeniedError, UnsupportedError } from "@/index";
 import { SyntheticCore } from "@/testutil";
 
-const START = TimeStamp.seconds(1_000_000);
+const START = Timestamp.seconds(1_000_000);
 const POLL = { timeout: 5000, interval: 5 };
 
 // Wires a latest to the Core as a feed does, counting its reads. Each read waits for
@@ -566,7 +566,7 @@ describe("Latest", () => {
   });
 
   describe("a channel the Core stores nothing of", () => {
-    const write = (alignment: bigint, stamp: TimeStamp): Series =>
+    const write = (alignment: bigint, stamp: Timestamp): Series =>
       new Series({
         data: new Float32Array([Number(alignment)]),
         dataType: DataType.FLOAT32,
@@ -751,7 +751,7 @@ describe("Latest", () => {
           }),
         ),
       );
-    const stampAt = (seconds: number): TimeStamp =>
+    const stampAt = (seconds: number): Timestamp =>
       START.add(TimeSpan.seconds(seconds));
 
     it("should time a channel with no index by the stamps of its writes", async () => {
@@ -860,7 +860,7 @@ describe("Latest", () => {
     };
 
     // A write the Core stamps 1ns per sample, at alignments Cesium gives in a row.
-    const write = (alignment: bigint, length: number, stamp: TimeStamp): Series =>
+    const write = (alignment: bigint, length: number, stamp: Timestamp): Series =>
       new Series({
         data: new Float32Array(length),
         dataType: DataType.FLOAT32,
@@ -910,7 +910,7 @@ describe("Latest", () => {
       const own = 7n << 32n;
       const other = 8n << 32n;
       // Returns n index samples from start, one millisecond apart.
-      const times = (alignment: bigint, from: TimeStamp, n: number): Series =>
+      const times = (alignment: bigint, from: Timestamp, n: number): Series =>
         new Series({
           data: BigInt64Array.from({ length: n }, (_, i) =>
             from.add(TimeSpan.milliseconds(i)).valueOf(),
@@ -1178,7 +1178,7 @@ describe("Latest", () => {
       const key = core.virtual!.key;
       const count = 70_000;
       const latest = open(count, undefined, key);
-      const stampOf = (i: number): TimeStamp => START.add(TimeSpan.milliseconds(i));
+      const stampOf = (i: number): Timestamp => START.add(TimeSpan.milliseconds(i));
       try {
         await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
         await expect.poll(() => core.streams(key), POLL).toBe(true);

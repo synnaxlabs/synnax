@@ -10,7 +10,7 @@
 import { label, lineplot, panel, project, query, ranger } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
-import { color, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { color, TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { assert, describe, expect, it } from "vitest";
@@ -46,7 +46,7 @@ const hoverTip = async (el: HTMLElement): Promise<string> => {
 /** Creates a range under the parent that starts at the start and runs one second. */
 const createChildAt = async (
   parent: ranger.Range,
-  start: TimeStamp,
+  start: Timestamp,
 ): Promise<ranger.Range> =>
   await createTestRange(client, {
     name: uniqueName("child"),
@@ -363,10 +363,10 @@ describe("range/overview", () => {
     });
 
     it("should show the children of a range that has not started on a timeline", async () => {
-      const now = TimeStamp.now();
+      const now = Timestamp.now();
       const parent = await createTestRange(client, {
         name: uniqueName("planned"),
-        timeRange: new TimeRange(now.add(TimeSpan.days(3)), TimeStamp.MAX),
+        timeRange: new TimeRange(now.add(TimeSpan.days(3)), Timestamp.MAX),
       });
       const child = await createChildAt(parent, now);
       await renderOverview(parent.key, createTestClient());
@@ -375,7 +375,7 @@ describe("range/overview", () => {
     });
 
     it("should list the children of an open child newest first in the tree", async () => {
-      const end = TimeStamp.now();
+      const end = Timestamp.now();
       const parent = await createTestRange(client, {
         name: uniqueName("campaign"),
         timeRange: new TimeRange(end.sub(TimeSpan.days(2)), end),

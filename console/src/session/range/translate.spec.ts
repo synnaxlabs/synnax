@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { ranger } from "@synnaxlabs/client";
-import { TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { TimeRange, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Range } from "@/session/range";
@@ -21,7 +21,7 @@ const payload = (
 ): ranger.Payload => ({
   key,
   name,
-  timeRange: new TimeRange(new TimeStamp(start), new TimeStamp(end)),
+  timeRange: new TimeRange(new Timestamp(start), new Timestamp(end)),
   labels: [],
   hasChildren: false,
 });
