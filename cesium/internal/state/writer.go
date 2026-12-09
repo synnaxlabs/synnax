@@ -324,22 +324,41 @@ func (c *core) liveIntent(keys []uint32) error {
 	return nil
 }
 
-// takeOver gives w, for each key it writes, the first open segment that no writer
-// holds, whose commits are all durable, and whose last stamp is before the start of w,
-// with the clock, data type, and version of w.
+// takeOver gives w, for each key it writes, an open segment that no writer holds, whose
+// commits are all durable, and whose last stamp is before the start of w, with the
+// clock, data type, and version of w. It takes the segment whose last pointer ends the
+// stretch that the clock keeps, so w can go on with that stretch, or else the first.
 func (s *State) takeOver(w *Writer) {
+	kept := s.core.stretches[w.cfg.Clock]
+	end := telem.NewAlignment(kept.Number, kept.Next)
 	for key, t := range w.types {
+		var taken *segEntry
 		for _, seg := range s.core.channels[key].segs {
-			if seg.holder == nil && !seg.vis.Sealed && seg.vis.Clock == w.cfg.Clock &&
-				seg.vis.DataType == t && seg.vis.Version == s.cfg.Version &&
-				seg.dur.created && seg.dur.length == seg.vis.Length &&
-				endsBefore(seg.vis, w.cfg.Start) {
-				seg.holder = w
-				w.held[key] = seg
+			if seg.holder != nil || seg.vis.Sealed || seg.vis.Clock != w.cfg.Clock ||
+				seg.vis.DataType != t || seg.vis.Version != s.cfg.Version ||
+				!seg.dur.created || seg.dur.length != seg.vis.Length ||
+				!endsBefore(seg.vis, w.cfg.Start) {
+				continue
+			}
+			if taken == nil {
+				taken = seg
+			}
+			if kept.Number != 0 && endsAt(seg.vis, end) {
+				taken = seg
 				break
 			}
 		}
+		if taken != nil {
+			taken.holder = w
+			w.held[key] = taken
+		}
 	}
+}
+
+// endsAt returns true when the last pointer of seg ends right before the alignment a.
+func endsAt(seg Segment, a telem.Alignment) bool {
+	p, ok := seg.Pointers.Last()
+	return ok && p.Alignment.AddSamples(p.Samples) == a
 }
 
 // endsBefore returns true when the last stamp of seg is before at, or seg has none.
@@ -1102,6 +1121,14 @@ func (s Stretch) continues(first telem.TimeStamp) bool {
 	return first > s.Last && telem.TimeSpan(first-s.Last) <= 3*s.Step
 }
 
+// extends returns true when w holds the open segment of its clock and the last pointer
+// of that segment ends at the end of s. The first commit of w then extends the pointer
+// over the gap after s, so the gap stays stored after the commit moves the claims of w.
+func (w *Writer) extends(s Stretch) bool {
+	seg, ok := w.held[w.cfg.Clock]
+	return ok && endsAt(seg.vis, telem.NewAlignment(s.Number, s.Next))
+}
+
 type continueRequest struct {
 	w         *Writer
 	first     telem.TimeStamp
@@ -1115,7 +1142,8 @@ func (r *continueRequest) run(s *State) {
 	r.stretch = s.core.stretches[r.w.cfg.Clock]
 	delete(s.core.stretches, r.w.cfg.Clock)
 	gap := r.stretch.Last + 1
-	r.continues = r.stretch.continues(r.first) && s.free(r.w, gap, r.first-1)
+	r.continues = r.stretch.continues(r.first) && r.w.extends(r.stretch) &&
+		s.free(r.w, gap, r.first-1)
 	if r.continues {
 		for _, c := range r.w.claims {
 			c.start = min(c.start, gap)
@@ -1149,10 +1177,11 @@ func (s *State) free(w *Writer, first, last telem.TimeStamp) bool {
 
 // Continue returns the stretch that the clock of w kept, or a zero Stretch, and true
 // when a session whose first stamp is first goes on with it: first comes within 3 steps
-// after its last stamp, and no stored pointer of a key of w, and no claim of another
-// writer or of a delete, lies between them. The claims of w then start right after that
-// last stamp. The clock keeps no stretch until the next CloseKeeping, so only the
-// session right after a clean one goes on.
+// after its last stamp, w holds the open segment of its clock whose last pointer ends
+// the stretch, and no stored pointer of a key of w, and no claim of another writer or
+// of a delete, lies between them. The claims of w then start right after that last
+// stamp. The clock keeps no stretch until the next CloseKeeping, so only the session
+// right after a clean one goes on.
 func (w *Writer) Continue(first telem.TimeStamp) (Stretch, bool, error) {
 	r := &continueRequest{w: w, first: first}
 	if err := w.call(r); err != nil {
