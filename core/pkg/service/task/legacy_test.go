@@ -602,7 +602,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				racktestutil.CreateDriverRole(ctx, db, roleSvc),
 			),
 		}))
-		deviceSvc := MustOpen(device.OpenService(ctx, device.ServiceConfig{
+		MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
 		}))
