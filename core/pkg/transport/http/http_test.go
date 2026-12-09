@@ -584,7 +584,9 @@ var _ = Describe("HTTP", func() {
 			)
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Accept", "application/json")
-			req.Header.Set("Authorization", "Bearer "+token)
+			if token != "" {
+				req.Header.Set("Authorization", "Bearer "+token)
+			}
 			res := serveOne(app, req)
 			return res.StatusCode, MustSucceed(io.ReadAll(res.Body))
 		}
@@ -637,7 +639,9 @@ var _ = Describe("HTTP", func() {
 				"",
 				apioidc.CreateInviteRequest{},
 			)
-			Expect(string(body)).To(ContainSubstring("invalid authorization token"))
+			Expect(
+				string(body),
+			).To(ContainSubstring("no authentication token provided"))
 		})
 		It("Should list the accepted methods without a session", func() {
 			status, body := post("/api/v1/auth/methods", "", struct{}{})
