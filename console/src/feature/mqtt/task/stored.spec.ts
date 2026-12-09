@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
@@ -104,18 +105,20 @@ describe("MQTT.Task.saveStored", () => {
   const createTwoIndexBroker = async () => {
     const temp = await createIndexed("temp");
     const hum = await createIndexed("hum");
-    const read = { type: "plain" as const, topic: "plant/a", message: "m1" };
+    const message = uuid.create();
+    const read = { type: "plain" as const, topic: "plant/a", message };
     const reads = [
       { ...read, pointer: "/temp", ...temp },
       { ...read, pointer: "/hum", ...hum },
     ];
     const rack = await createRack(client);
     const broker = await createTypedBroker(client, rack.key, { reads });
-    return { broker, reads };
+    return { broker, reads, message };
   };
 
   it("should keep the reads of a message on another index when a deploy leaves it alone", async () => {
     const { broker, reads } = await createTwoIndexBroker();
+    const field = uuid.create();
     const stored = MQTT.Task.storedBrokerOf(broker);
     const cmd = await client.channels.create({
       name: uniqueName("cmd"),
@@ -125,18 +128,18 @@ describe("MQTT.Task.saveStored", () => {
     const before = stored.properties;
     const properties = {
       ...before,
-      write: { ...before.write, "plant/set#f1": cmd.key },
+      write: { ...before.write, [`plant/set#${field}`]: cmd.key },
     };
     await MQTT.Task.saveStored(client, { ...stored, properties }, before);
     const saved = await client.mqtt.brokers.retrieve({ key: broker.key });
     expect(saved.reads).toEqual(reads);
     expect(saved.writes).toEqual([
-      { type: "plain", topic: "plant/set", field: "f1", channel: cmd.key },
+      { type: "plain", topic: "plant/set", field, channel: cmd.key },
     ]);
   });
 
   it("should replace every read of a message that a deploy changes", async () => {
-    const { broker } = await createTwoIndexBroker();
+    const { broker, message } = await createTwoIndexBroker();
     const stored = MQTT.Task.storedBrokerOf(broker);
     const next = await createIndexed("next");
     const before = stored.properties;
@@ -144,7 +147,10 @@ describe("MQTT.Task.saveStored", () => {
       ...before,
       read: {
         ...before.read,
-        "plant/a#m1": { index: next.index, channels: { "/temp": next.channel } },
+        [`plant/a#${message}`]: {
+          index: next.index,
+          channels: { "/temp": next.channel },
+        },
       },
     };
     await MQTT.Task.saveStored(client, { ...stored, properties }, before);
@@ -153,7 +159,7 @@ describe("MQTT.Task.saveStored", () => {
       {
         type: "plain",
         topic: "plant/a",
-        message: "m1",
+        message,
         pointer: "/temp",
         ...next,
       },
