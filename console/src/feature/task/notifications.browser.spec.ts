@@ -17,7 +17,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Task } from "@/feature/task";
 import { TCP } from "@/feature/tcp";
-import { createTCPDevice } from "@/feature/tcp/testutil";
+import { createServer } from "@/feature/tcp/testutil";
 import { pickNewMessage } from "@/platform/icd/testutil";
 import type { Notifications } from "@/platform/notifications";
 import {
@@ -39,7 +39,7 @@ const RULES: Notifications.Rules = { task: Task.createNotificationRule([], []) }
 
 const UNFIT = "Task cannot start";
 
-const createDraft = async (name: string, device: string = ""): Promise<task.Task> =>
+const createDraft = async (name: string, device?: string): Promise<task.Task> =>
   await client.tasks.create(
     {
       name,
@@ -61,7 +61,8 @@ const renderRead = async (shown: boolean) => {
   const focus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
   onTestFinished(() => focus.mockRestore());
   const name = uniqueName("read task");
-  const draft = await createDraft(name, (await createTCPDevice(client)).key);
+  const rack = await client.racks.create({ name: uniqueName("tcp_rack") });
+  const draft = await createDraft(name, (await createServer(client, rack.key)).key);
   const notified: Status.NotificationSpec[] = [];
   const { store, panelKey, tabKey } = await renderTaskFormTab(FORMS[READ_TYPE], {
     taskKey: draft.key,

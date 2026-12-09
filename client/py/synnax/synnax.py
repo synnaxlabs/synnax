@@ -27,6 +27,7 @@ from synnax import (
     access as access_,
     arc,
     auth,
+    can as can_,
     certificate,
     channel,
     color,
@@ -49,6 +50,7 @@ from synnax import (
     lineplot,
     log,
     modbus as modbus_,
+    mqtt as mqtt_,
     ni as ni_,
     opcua as opcua_,
     panel,
@@ -428,6 +430,11 @@ class Synnax(framer.Client):
         return kafka_.Client(client=self._transport.unary)
 
     @_Lazy
+    def mqtt(self) -> mqtt_.Client:
+        """The clients of the MQTT resources in the Core."""
+        return mqtt_.Client(client=self._transport.unary)
+
+    @_Lazy
     def ni(self) -> ni_.Client:
         """The clients of the NI resources in the Core."""
         return ni_.Client(client=self._transport.unary)
@@ -502,6 +509,11 @@ class Synnax(framer.Client):
     def opcua(self) -> opcua_.Client:
         """The clients of the OPC UA resources in the Core."""
         return opcua_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def can(self) -> can_.Client:
+        """The clients of the CAN resources in the Core."""
+        return can_.Client(client=self._transport.unary)
 
     @_Lazy
     def serial(self) -> serial_.Client:

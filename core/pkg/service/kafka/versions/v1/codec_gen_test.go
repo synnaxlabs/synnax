@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -86,6 +87,9 @@ var _ = Describe("Codec", func() {
 				Topics:             []v1.ReadTopic{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v1.ReadConfig]()).To(Equal("kafka_read_config"))
+		})
 	})
 	Describe("ReadRecord", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -231,6 +235,9 @@ var _ = Describe("Codec", func() {
 				Targets:   []v1.WriteTarget{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v1.WriteConfig]()).To(Equal("kafka_write_config"))
+		})
 	})
 	Describe("WriteTarget", func() {
 		DescribeTable("should round-trip encode and decode",

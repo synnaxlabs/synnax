@@ -7,6 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
+#include <bit>
+#include <cstdint>
+
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
@@ -242,6 +246,14 @@ TEST_F(ModbusWriteTest, testMultipleDataTypes) {
     auto p = x::json::Parser(task_cfg);
     cfg = std::make_unique<WriteTaskConfig>(client, p);
     ASSERT_NIL(p.error());
+    const auto outs = cfg->outputs();
+    ASSERT_EQ(outs.size(), 5);
+    const auto uint32_out = std::ranges::find_if(outs, [&](const auto &o) {
+        return o.command == uint32_ch.key;
+    });
+    ASSERT_NE(uint32_out, outs.end());
+    EXPECT_EQ(uint32_out->data_type, x::telem::UINT32_T);
+    EXPECT_EQ(uint32_out->name, uint32_ch.name);
 
     const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame fr(5);
@@ -331,7 +343,8 @@ TEST_F(ModbusWriteTest, testUnboundDisabledChannel) {
     auto p = x::json::Parser(task_cfg);
     cfg = std::make_unique<WriteTaskConfig>(client, p);
     ASSERT_NIL(p.error());
-    EXPECT_EQ(cfg->cmd_keys().size(), 1);
+    EXPECT_EQ(cfg->outputs().size(), 1);
+    EXPECT_EQ(cfg->outputs()[0].data_type, x::telem::BOOLEAN_T);
 }
 
 /// @brief it should handle concurrent writes to multiple channels.
@@ -752,5 +765,96 @@ TEST_F(ModbusWriteTest, testRegisterBitWrite) {
     ASSERT_NIL(sink.write(on));
     EXPECT_EQ(slave.get_holding_register(4), 0xFF08);
     ASSERT_NIL(sink.stop());
+}
+
+/// @brief it should write the command of a channel that a coil, a holding register, and
+/// a register bit share to each of them, as the data type of each.
+TEST_F(ModbusWriteTest, testSharedCommandChannel) {
+    this->setup_task_config();
+    testutil::SlaveConfig slave_cfg;
+    slave_cfg.port = 1502;
+    testutil::Slave slave(slave_cfg);
+    ASSERT_NIL(slave.start());
+    x::defer::defer stop_slave([&slave] { slave.stop(); });
+
+    x::json::json task_cfg{
+        {"device", this->dev.key.to_string()},
+        {"channels",
+         x::json::json::array(
+             {{{"type", "coil"}, {"address", 0}, {"channel", reg_ch.key}},
+              {{"type", "holding_register"},
+               {"address", 1},
+               {"channel", reg_ch.key},
+               {"data_type", "uint16"}},
+              {{"type", "holding_register_bit"},
+               {"address", 4},
+               {"channel", reg_ch.key},
+               {"bit", 3}}}
+         )}
+    };
+    auto p = x::json::Parser(task_cfg);
+    cfg = std::make_unique<WriteTaskConfig>(client, p);
+    ASSERT_NIL(p.error());
+    const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    reads->emplace_back(reg_ch.key, x::telem::Series(static_cast<uint16_t>(1500)));
+    mock_streamer_factory = driver::pipeline::testutil::simple_streamer_factory(
+        {reg_ch.key},
+        reads
+    );
+
+    auto wt = this->create_write_task();
+    wt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_EQ(slave.get_holding_register(4), 0x0008);
+    EXPECT_EQ(slave.get_holding_register(1), 1500);
+    EXPECT_EQ(slave.get_coil(0), 1);
+}
+
+/// @brief it should give each holding register that shares a command channel the
+/// command as its own data type.
+TEST_F(ModbusWriteTest, testSharedCommandChannelRegisterTypes) {
+    this->setup_task_config();
+    testutil::SlaveConfig slave_cfg;
+    slave_cfg.port = 1502;
+    testutil::Slave slave(slave_cfg);
+    ASSERT_NIL(slave.start());
+    x::defer::defer stop_slave([&slave] { slave.stop(); });
+
+    const auto cmd_ch = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("setpoint"),
+        x::telem::FLOAT64_T,
+        true
+    ));
+    x::json::json task_cfg{
+        {"device", this->dev.key.to_string()},
+        {"channels",
+         x::json::json::array(
+             {{{"type", "holding_register"},
+               {"address", 0},
+               {"channel", cmd_ch.key},
+               {"data_type", "float32"}},
+              {{"type", "holding_register"},
+               {"address", 2},
+               {"channel", cmd_ch.key},
+               {"data_type", "uint16"}}}
+         )}
+    };
+    auto p = x::json::Parser(task_cfg);
+    cfg = std::make_unique<WriteTaskConfig>(client, p);
+    ASSERT_NIL(p.error());
+    const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    reads->emplace_back(cmd_ch.key, x::telem::Series(1.5));
+    mock_streamer_factory = driver::pipeline::testutil::simple_streamer_factory(
+        {cmd_ch.key},
+        reads
+    );
+
+    auto wt = this->create_write_task();
+    wt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_EQ(slave.get_holding_register(2), 1);
+    const auto bits = static_cast<uint32_t>(slave.get_holding_register(1)) << 16 |
+                      slave.get_holding_register(0);
+    EXPECT_EQ(std::bit_cast<float>(bits), 1.5F);
 }
 }
