@@ -10,9 +10,11 @@
 #pragma once
 
 #include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdlib>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <utility>
 
@@ -20,6 +22,7 @@
 #include "grpcpp/channel.h"
 #include "grpcpp/client_context.h"
 #include "grpcpp/security/credentials.h"
+#include "grpcpp/support/client_callback.h"
 
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/fs/fs.h"
@@ -271,26 +274,77 @@ public:
     }
 };
 
-/// @brief Freighter stream object.
+/// @brief Freighter stream object. It runs on the gRPC callback API, so a send starts
+/// the write on the calling thread and never waits for the transport, only for the
+/// send before it.
 template<typename RQ, typename RS, typename RPC>
 class Stream final
     : public freighter::Stream<RQ, RS>,
       Finalizer<std::nullptr_t, std::unique_ptr<freighter::Stream<RQ, RS>>> {
+    /// @brief receives the gRPC callbacks and holds what they change, under mu.
+    class Reactor final : public ::grpc::ClientBidiReactor<RQ, RS> {
+    public:
+        std::mutex mu;
+        std::condition_variable cv;
+        /// @brief the request that gRPC writes, which must live until OnWriteDone.
+        RQ sending;
+        /// @brief the response of the read in flight.
+        RS read;
+        bool writing = false;
+        bool reading = false;
+        bool read_ok = false;
+        /// @brief true once a write fails, or the call fails before it starts.
+        bool broken = false;
+        bool metadata = false;
+        bool done = false;
+        ::grpc::Status status;
+
+        void OnReadInitialMetadataDone(const bool ok) override {
+            std::lock_guard lock(this->mu);
+            this->metadata = true;
+            if (!ok) this->broken = true;
+            this->cv.notify_all();
+        }
+
+        void OnWriteDone(const bool ok) override {
+            std::lock_guard lock(this->mu);
+            this->writing = false;
+            if (!ok) this->broken = true;
+            this->cv.notify_all();
+        }
+
+        void OnReadDone(const bool ok) override {
+            std::lock_guard lock(this->mu);
+            this->reading = false;
+            this->read_ok = ok;
+            this->cv.notify_all();
+        }
+
+        // Notifies under the lock, so ~Stream cannot destroy cv before it returns.
+        void OnDone(const ::grpc::Status &s) override {
+            std::lock_guard lock(this->mu);
+            this->status = s;
+            this->done = true;
+            this->cv.notify_all();
+        }
+    };
 
     MiddlewareCollector<std::nullptr_t, std::unique_ptr<freighter::Stream<RQ, RS>>> mw;
-
-    /// @brief the underlying gRPC stream.
-    std::unique_ptr<::grpc::ClientReaderWriter<RQ, RS>> stream;
     /// gRPC requires us to keep the context around so the stream doesn't die.
     ::grpc::ClientContext grpc_ctx;
     /// @brief the RPC stub used to instantiate the connection.
     const std::unique_ptr<typename RPC::Stub> stub;
-    /// @brief stored to check connection state.
-    std::shared_ptr<::grpc::Channel> channel;
     std::shared_ptr<Canceler> canceler;
+    /// @brief declared after grpc_ctx, so it destroys before grpc_ctx.
+    mutable Reactor reactor;
     /// @brief declared after grpc_ctx, so it releases before grpc_ctx is destroyed.
     std::optional<Canceler::Hold> held;
 
+    /// @brief true once the call starts.
+    bool started = false;
+    /// @brief true once the stream lets the call end, after which it starts no more
+    /// operations. Changed only under reactor.mu.
+    bool released = false;
     /// @brief set to true when the stream is closed.
     bool closed = false;
     /// @brief the error that the stream closed with.
@@ -302,15 +356,49 @@ class Stream final
         return this->canceler != nullptr && this->canceler->is_cancelled();
     }
 
+    /// @brief lets the call end, and waits until it does.
+    void finish() {
+        std::unique_lock lock(this->reactor.mu);
+        if (!this->started) return;
+        if (!this->released) {
+            this->released = true;
+            lock.unlock();
+            this->reactor.RemoveHold();
+            lock.lock();
+        }
+        this->reactor.cv.wait(lock, [this] { return this->reactor.done; });
+    }
+
+    /// @brief starts writing request once no write is in flight. Requires lock on
+    /// reactor.mu, and gives it up.
+    x::errors::Error
+    start_write(std::unique_lock<std::mutex> &lock, RQ &request) const {
+        if (this->reactor.broken || this->released) return STREAM_CLOSED;
+        this->reactor.sending.Swap(&request);
+        this->reactor.writing = true;
+        lock.unlock();
+        this->reactor.StartWrite(&this->reactor.sending);
+        return x::errors::NIL;
+    }
+
 public:
     Stream(
-        std::shared_ptr<::grpc::Channel> ch,
+        const std::shared_ptr<::grpc::Channel> &ch,
         const MiddlewareCollector<
             std::nullptr_t,
             std::unique_ptr<freighter::Stream<RQ, RS>>> &mw,
         const std::shared_ptr<Canceler> &canceler
     ):
-        mw(mw), stub(RPC::NewStub(ch)), channel(std::move(ch)), canceler(canceler) {}
+        mw(mw), stub(RPC::NewStub(ch)), canceler(canceler) {}
+
+    Stream(const Stream &) = delete;
+    Stream &operator=(const Stream &) = delete;
+
+    ~Stream() override {
+        if (!this->started) return;
+        this->grpc_ctx.TryCancel();
+        this->finish();
+    }
 
     /// @brief starts the call and waits for the server's initial metadata.
     /// @returns x::errors::CANCELLED if the canceler cancels before the server answers.
@@ -321,8 +409,16 @@ public:
         }
         for (const auto &[k, v]: req_ctx.params)
             this->grpc_ctx.AddMetadata(k, v);
-        this->stream = this->stub->Exec(&this->grpc_ctx);
-        this->stream->WaitForInitialMetadata();
+        this->stub->async()->Exec(&this->grpc_ctx, &this->reactor);
+        // Holds the call open, so the stream can start operations from its own
+        // threads until finish lets it end.
+        this->reactor.AddHold();
+        this->reactor.StartCall();
+        this->started = true;
+        {
+            std::unique_lock lock(this->reactor.mu);
+            this->reactor.cv.wait(lock, [this] { return this->reactor.metadata; });
+        }
         if (this->cancelled()) return x::errors::CANCELLED;
         for (const auto &[k, v]: this->grpc_ctx.GetServerInitialMetadata())
             res_ctx.set(
@@ -334,35 +430,56 @@ public:
 
     /// @brief implements Stream::send.
     x::errors::Error send(RQ &request) const override {
-        if (this->stream->Write(request)) return x::errors::NIL;
-        return STREAM_CLOSED;
+        std::unique_lock lock(this->reactor.mu);
+        this->reactor.cv.wait(lock, [this] { return !this->reactor.writing; });
+        return this->start_write(lock, request);
+    }
+
+    /// @brief implements Stream::try_send.
+    x::errors::Error try_send(RQ &request) const override {
+        std::unique_lock lock(this->reactor.mu);
+        if (this->reactor.writing) return SEND_IN_FLIGHT;
+        return this->start_write(lock, request);
     }
 
     /// @brief implements Stream::receive.
     std::pair<RS, x::errors::Error> receive() override {
-        RS res;
-        if (this->stream->Read(&res)) return {std::move(res), x::errors::NIL};
+        {
+            std::unique_lock lock(this->reactor.mu);
+            if (!this->released) {
+                this->reactor.reading = true;
+                lock.unlock();
+                this->reactor.StartRead(&this->reactor.read);
+                lock.lock();
+                this->reactor.cv.wait(lock, [this] { return !this->reactor.reading; });
+                if (this->reactor.read_ok)
+                    return {std::move(this->reactor.read), x::errors::NIL};
+            }
+        }
         const auto ctx = Context(priv::PROTOCOL, x::url::URL(), STREAM);
         auto v = nullptr;
         const auto err = this->mw.exec(ctx, this, v).second;
-        return {std::move(res), err};
+        return {RS(), err};
     }
 
-    /// @brief implements Stream::close_send.
+    /// @brief implements Stream::close_send. It waits for the write in flight.
     void close_send() override {
         if (this->writes_done_called) return;
         this->writes_done_called = true;
-        auto state = this->channel->GetState(false);
-        if (state == GRPC_CHANNEL_SHUTDOWN || state == GRPC_CHANNEL_TRANSIENT_FAILURE)
-            return;
-        this->stream->WritesDone();
+        {
+            std::unique_lock lock(this->reactor.mu);
+            this->reactor.cv.wait(lock, [this] { return !this->reactor.writing; });
+            if (this->reactor.broken || this->released) return;
+        }
+        this->reactor.StartWritesDone();
     }
 
     FinalizerReturn<std::unique_ptr<freighter::Stream<RQ, RS>>>
     operator()(Context outbound, std::nullptr_t &_) override {
         if (this->closed) return {outbound, this->close_err};
-        const ::grpc::Status status = this->stream->Finish();
+        this->finish();
         this->closed = true;
+        const auto &status = this->reactor.status;
         if (status.ok())
             this->close_err = ERR_EOF;
         else if (

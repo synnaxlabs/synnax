@@ -229,6 +229,68 @@ TEST(testGRPC, testStreamError) {
     ASSERT_OCCURRED_AS_P(streamer->receive(), UNREACHABLE);
 }
 
+class stallMiddleware : public PassthroughMiddleware {
+public:
+    std::pair<Context, x::errors::Error>
+    operator()(Context context, Next &next) override {
+        context.set("stall", "true");
+        return next(context);
+    }
+};
+
+/// @brief it should start a send with try_send when no send is in flight.
+TEST(testGRPC, testTrySend) {
+    const testutil::Server server;
+    auto pool = std::make_shared<Pool>();
+    auto client = StreamClient<RQ, RS, STREAM_RPC>(pool, server.target);
+    auto stream = ASSERT_NIL_P(client.stream(""));
+    auto mes = test::Message();
+    mes.set_payload("one");
+    ASSERT_NIL(stream->try_send(mes));
+    auto res = ASSERT_NIL_P(stream->receive());
+    ASSERT_EQ(res.payload(), "Read request: one");
+    stream->close_send();
+    ASSERT_OCCURRED_AS_P(stream->receive(), ERR_EOF);
+}
+
+/// @brief it should return SEND_IN_FLIGHT at once, and keep the request, while a send
+/// waits on a server that reads nothing.
+TEST(testGRPC, testTrySendDoesNotBlockOnAStalledServer) {
+    const testutil::Server server;
+    auto pool = std::make_shared<Pool>();
+    auto client = StreamClient<RQ, RS, STREAM_RPC>(pool, server.target);
+    client.use(std::make_shared<stallMiddleware>());
+    auto stream = ASSERT_NIL_P(client.stream(""));
+    const std::string payload(1024 * 1024, 'x');
+    x::errors::Error err;
+    for (int i = 0; i < 256 && !err; i++) {
+        auto mes = test::Message();
+        mes.set_payload(payload);
+        const auto start = std::chrono::steady_clock::now();
+        err = stream->try_send(mes);
+        ASSERT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(1));
+        if (err) ASSERT_EQ(mes.payload().size(), payload.size());
+    }
+    ASSERT_OCCURRED_AS(err, SEND_IN_FLIGHT);
+}
+
+/// @brief it should end the call when a stream with a stalled send is destroyed.
+TEST(testGRPC, testDestroyEndsAStalledStream) {
+    const testutil::Server server;
+    auto pool = std::make_shared<Pool>();
+    auto client = StreamClient<RQ, RS, STREAM_RPC>(pool, server.target);
+    client.use(std::make_shared<stallMiddleware>());
+    auto stream = ASSERT_NIL_P(client.stream(""));
+    const std::string payload(1024 * 1024, 'x');
+    for (int i = 0; i < 256; i++) {
+        auto mes = test::Message();
+        mes.set_payload(payload);
+        if (stream->try_send(mes)) break;
+    }
+    auto done = std::async(std::launch::async, [&stream] { stream.reset(); });
+    ASSERT_EQ(done.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+}
+
 void client_send(
     const int num,
     const std::shared_ptr<UnaryClient<RQ, RS, UNARY_RPC>> &client

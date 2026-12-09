@@ -32,6 +32,12 @@ inline const x::errors::Error STREAM_CLOSED = {
     "Stream closed"
 };
 inline const x::errors::Error ERR_EOF = {"freighter.eof", "EOF"};
+/// @brief a stream could not start a send at once, because an earlier send is in
+/// flight.
+inline const x::errors::Error SEND_IN_FLIGHT = {
+    "freighter.send_in_flight",
+    "A send is in flight"
+};
 inline const x::errors::Error UNREACHABLE = {ERR_TYPE_UNREACHABLE, "Unreachable"};
 /// @brief the target sent no response before the deadline of the request.
 inline const x::errors::Error TIMEOUT = {"freighter.timeout", "Timeout"};
@@ -381,10 +387,18 @@ public:
     /// @returns a pair containing the response and an error.
     virtual std::pair<RS, x::errors::Error> receive() = 0;
 
-    /// @brief Sends a request to the stream. It is not safe to call send
-    /// concurrently with itself or close_send.
-    /// @param request - the request to send.
+    /// @brief Sends a request to the stream. It waits for the send before it, but not
+    /// for the transport to take request. A send that fails after it returns makes the
+    /// next send fail, and receive returns the cause. It is not safe to call send
+    /// concurrently with itself, try_send, or close_send.
+    /// @param request - the request to send. The stream may take its content and give
+    /// it the content of an earlier request.
     virtual x::errors::Error send(RQ &request) const = 0;
+
+    /// @brief sends request as send does, but returns SEND_IN_FLIGHT at once, and
+    /// leaves request unchanged, while an earlier send is in flight. A stream that
+    /// cannot tell always returns SEND_IN_FLIGHT.
+    virtual x::errors::Error try_send(RQ & /*request*/) const { return SEND_IN_FLIGHT; }
 
     /// @brief Closes the sending end of the stream, signaling to the server that no
     /// more requests will be sent, and (if desired) allowing the server to close

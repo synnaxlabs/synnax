@@ -9,12 +9,14 @@
 
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <fstream>
 #include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 
 #include <grpc/grpc.h>
 #include <grpcpp/security/server_credentials.h>
@@ -61,6 +63,12 @@ class myStreamServiceImpl final : public test::StreamMessageService::Service {
                 std::string(err->second.data(), err->second.size())
             );
         stream->SendInitialMetadata();
+        // Reads nothing until the client cancels, so the client's writes stall.
+        if (context->client_metadata().contains("stall")) {
+            while (!context->IsCancelled())
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            return ::grpc::Status::CANCELLED;
+        }
         test::Message request;
         while (stream->Read(&request)) {
             test::Message res;

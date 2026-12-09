@@ -118,6 +118,8 @@ x::errors::Error Writer::close() {
 x::errors::Error Writer::init_request(const x::telem::Frame &fr) {
     if (this->cached_write_req == nullptr)
         this->cached_write_req = std::make_unique<grpc::framer::WriterRequest>();
+    // A send gives back an earlier request, which may hold other fields.
+    this->cached_write_req->Clear();
     this->cached_write_req->set_command(WRITE);
     if (const auto err = this->codec.encode(fr, this->codec_data)) return err;
     this->cached_write_req->set_buffer(
@@ -144,6 +146,7 @@ x::errors::Error Writer::close(const x::errors::Error &err) {
 
 std::pair<grpc::framer::WriterResponse, x::errors::Error>
 Writer::exec(grpc::framer::WriterRequest &req, const bool ack) {
+    const auto command = req.command();
     if (const auto err = this->stream->send(req); err) {
         // A send fails once the stream has ended. The stream status holds the cause,
         // such as an unreachable Core. A stream that ended with no error keeps the
@@ -157,7 +160,7 @@ Writer::exec(grpc::framer::WriterRequest &req, const bool ack) {
         auto [res, res_err] = stream->receive();
         if (res_err) return {res, this->close(res_err)};
         if (auto err = x::errors::Error(res.error())) return {res, this->close(err)};
-        if (res.command() == req.command()) return {res, x::errors::NIL};
+        if (res.command() == command) return {res, x::errors::NIL};
     }
     return {grpc::framer::WriterResponse(), x::errors::NIL};
 }
