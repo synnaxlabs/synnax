@@ -144,7 +144,12 @@ type Writer struct {
 	// stretch is the alignment number of the writer's last commit, or zero before its
 	// first.
 	stretch uint32
+	// promised is the part of State.promised that the writer has not taken yet.
+	promised promise
 }
+
+// promise counts segment identities and alignment numbers.
+type promise struct{ segments, alignments uint64 }
 
 // call queues r for the owner and waits for its error.
 func (w *Writer) call(r request) error {
@@ -166,7 +171,50 @@ func (r *openRequest) fail(err error) { r.w.done <- err }
 func (r *openRequest) run(s *State) {
 	var err error
 	r.released, err = s.openWriter(r.w)
+	if err == nil && r.released == nil {
+		s.promise(r.w)
+	}
 	r.w.done <- err
+}
+
+// room returns the number of segment identities that the first write of the writer
+// needs, and true when they and a new stretch can each take a value without a Reserve.
+func (r *openRequest) room(s *State) (uint64, bool) {
+	l := s.core.limits
+	segments := uint64(len(r.w.types))
+	return segments, s.freeSegments() >= segments &&
+		(s.freeAlignments() > 0 || l.Alignments >= uint64(telem.LeadingDomain))
+}
+
+// promise sets aside the values of the first write of w, so no other request takes
+// them.
+func (s *State) promise(w *Writer) {
+	w.promised.segments = uint64(len(w.types))
+	if s.freeAlignments() > 0 {
+		w.promised.alignments = 1
+	}
+	s.promised.segments += w.promised.segments
+	s.promised.alignments += w.promised.alignments
+	s.reserveAhead(0)
+}
+
+// unpromise releases what w has not taken of its promise.
+func (s *State) unpromise(w *Writer) {
+	s.promised.segments -= w.promised.segments
+	s.promised.alignments -= w.promised.alignments
+	w.promised = promise{}
+}
+
+// freeSegments returns how many identities below the durable limit no writer was
+// promised.
+func (s *State) freeSegments() uint64 {
+	return room(s.nextID+s.promised.segments, s.core.limits.Segments)
+}
+
+// freeAlignments returns how many numbers below the durable limit no writer was
+// promised.
+func (s *State) freeAlignments() uint64 {
+	return room(s.nextAlign+s.promised.alignments, s.core.limits.Alignments)
 }
 
 // OpenWriter opens a writer of cfg. It returns an error that wraps channel.ErrNotFound
@@ -380,12 +428,15 @@ func (r *segmentRequest) run(s *State) {
 		r.w.done <- err
 		return
 	}
-	if s.nextID >= s.core.limits.Segments {
-		s.park(r)
+	if r.w.promised.segments > 0 {
+		r.w.promised.segments--
+		s.promised.segments--
+	} else if s.freeSegments() == 0 {
+		s.park(r, 1)
 		return
 	}
 	s.newSegment(r)
-	s.reserveAhead()
+	s.reserveAhead(1)
 	r.w.done <- nil
 }
 
@@ -397,16 +448,21 @@ type alignmentRequest struct {
 func (r *alignmentRequest) fail(err error) { r.w.done <- err }
 
 func (r *alignmentRequest) run(s *State) {
+	promised := r.w.promised.alignments > 0
+	if promised {
+		r.w.promised.alignments--
+		s.promised.alignments--
+	}
 	switch {
-	case s.nextAlign < s.core.limits.Alignments:
+	case promised || s.freeAlignments() > 0:
 		r.number = s.nextAlign
 		s.nextAlign++
-		s.reserveAhead()
+		s.reserveAhead(1)
 		r.w.done <- nil
 	case s.core.limits.Alignments >= uint64(telem.LeadingDomain):
 		r.w.done <- ErrExhausted
 	default:
-		s.park(r)
+		s.park(r, 1)
 	}
 }
 
@@ -479,23 +535,26 @@ func room(next, limit uint64) uint64 {
 }
 
 // reserveAhead appends a Reserve when none is in flight and a kind of value has at most
-// half a block left below its durable limit.
-func (s *State) reserveAhead() {
+// half a block left below its durable limit, or fewer segment identities than segments.
+func (s *State) reserveAhead(segments uint64) {
 	l := s.core.limits
 	if s.core.reserved != l {
 		return
 	}
 	next, before := l, s.blocks
-	if room(s.nextID, l.Segments) <= block(s.blocks.segments)/2 {
+	if free := s.freeSegments(); free <= block(s.blocks.segments)/2 ||
+		free < segments {
 		s.blocks.segments++
-		next.Segments = max(l.Segments, s.nextID) + block(s.blocks.segments)
+		next.Segments = max(l.Segments, s.nextID+s.promised.segments) +
+			max(block(s.blocks.segments), segments)
 	}
 	leading := uint64(telem.LeadingDomain)
 	if l.Alignments < leading &&
-		room(s.nextAlign, l.Alignments) <= block(s.blocks.alignments)/2 {
+		s.freeAlignments() <= block(s.blocks.alignments)/2 {
 		s.blocks.alignments++
 		next.Alignments = min(
-			max(l.Alignments, s.nextAlign)+block(s.blocks.alignments),
+			max(l.Alignments, s.nextAlign+s.promised.alignments)+
+				block(s.blocks.alignments),
 			leading,
 		)
 	}
@@ -508,11 +567,11 @@ func (s *State) reserveAhead() {
 	s.cfg.Append(&s.entry)
 }
 
-// park holds r until a durable Reserve raises the limit that it needs, or the log
-// refuses the Reserve.
-func (s *State) park(r request) {
+// park holds r, which needs segments new segment identities, until a durable Reserve
+// raises the limit that it needs, or the log refuses the Reserve.
+func (s *State) park(r request, segments uint64) {
 	s.parked = append(s.parked, r)
-	s.reserveAhead()
+	s.reserveAhead(segments)
 }
 
 func (s *State) unpark() {
@@ -965,6 +1024,7 @@ func (r *closeRequest) run(s *State) {
 	}
 	clear(r.w.held)
 	clear(r.w.claims)
+	s.unpromise(r.w)
 	r.w.done <- nil
 }
 

@@ -22,7 +22,9 @@ import (
 var _ = Describe("Check: an open whose context ends before the owner takes it", func() {
 	It("Should return the error of the context, and leave no claim once Run starts",
 		func() {
-			s := MustSucceed(state.Open(config(&appended{}), head(5, 3)))
+			a := &appended{}
+			s := MustSucceed(state.Open(config(a), head(5, 3)))
+			a.s = s
 			cfg := state.WriterConfig{
 				Keys:  []state.WriterKey{{Key: 5, DataType: 4}},
 				Clock: 5,
@@ -49,7 +51,9 @@ var _ = Describe("Check: an open whose context ends before the owner takes it", 
 		})
 
 	It("Should run an open that the owner takes before its context ends", func() {
-		s := MustSucceed(state.Open(config(&appended{}), head(5, 3)))
+		a := &appended{}
+		s := MustSucceed(state.Open(config(a), head(5, 3)))
+		a.s = s
 		run(s)
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
