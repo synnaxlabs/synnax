@@ -347,4 +347,67 @@ var _ = Describe("Create", func() {
 		second := MustSucceed(client.Send(ctx, writing.Address(), req))
 		Expect(second.Labels[0].Name).To(Equal("replayed"))
 	})
+
+	// bindReplay binds a create that makes the labels of the request, whose replay
+	// runs retrieve, and returns the address of its server.
+	bindReplay := func(
+		retrieve func(context.Context, gorp.Tx, []label.Key) (labelsResponse, error),
+	) string {
+		srv := network.UnaryServer("")
+		bind.Create(
+			binder,
+			srv,
+			func(ctx context.Context, tx gorp.Tx, req labelsRequest) (labelsResponse, error) {
+				err := svc.Label.NewWriter(tx).CreateMany(ctx, &req.Labels)
+				return labelsResponse{Labels: req.Labels}, err
+			},
+			bind.Replay[labelsResponse, label.Key]{
+				Index: svc.Label.Idempotency(),
+				Keys: func(res labelsResponse) []label.Key {
+					return lo.Map(res.Labels, func(l label.Label, _ int) label.Key {
+						return l.Key
+					})
+				},
+				Retrieve: retrieve,
+			},
+		)
+		return srv.Address()
+	}
+
+	It("Should deny a write of a replay that the subject cannot create", func(
+		ctx SpecContext,
+	) {
+		addr := bindReplay(func(
+			ctx context.Context,
+			tx gorp.Tx,
+			_ []label.Key,
+		) (labelsResponse, error) {
+			_, err := svc.User.NewWriter(tx).Create(ctx, user.User{
+				Name: "user-" + uuid.New().String(),
+			})
+			return labelsResponse{}, err
+		})
+		req := labelsRequest{Labels: []label.Label{{Name: "a", Color: labelColor}}}
+		MustSucceed(client.Send(ctx, addr, req))
+		req.Labels[0].Key = uuid.Nil()
+		Expect(client.Send(ctx, addr, req)).Error().To(SatisfyAll(
+			MatchError(access.ErrDenied),
+			MatchError(ContainSubstring("%s cannot create", subject)),
+		))
+	})
+
+	It("Should need no create to replay a response that returns no records", func(
+		ctx SpecContext,
+	) {
+		addr := bindReplay(func(
+			context.Context,
+			gorp.Tx,
+			[]label.Key,
+		) (labelsResponse, error) {
+			return labelsResponse{}, nil
+		})
+		subject = newUser(ctx).ResourceID()
+		MustSucceed(client.Send(ctx, addr, labelsRequest{}))
+		Expect(client.Send(ctx, addr, labelsRequest{})).To(Equal(labelsResponse{}))
+	})
 })

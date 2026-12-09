@@ -126,6 +126,20 @@ var _ = Describe("Service", func() {
 			))
 		})
 	})
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the API key index", func(
+			ctx SpecContext,
+		) {
+			rec := gorp.IdempotencyRecord[apikey.Key]{
+				Keys: []apikey.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			tx := DeferClose(db.OpenTx())
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+		})
+	})
+
 	Describe("Rotate", func() {
 		rotate := func(ctx context.Context, key apikey.Key) (apikey.APIKey, string, error) {
 			var (
