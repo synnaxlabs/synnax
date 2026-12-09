@@ -155,6 +155,20 @@ class LayoutClient:
         self.notifications = NotificationsClient(self.page)
         self.tree = Tree(self)
 
+    def download(
+        self, start: Callable[[], object], filename: str, *, timeout: float = 5000
+    ) -> str:
+        """Run start, which must start a download, and save the file in the results
+        directory as filename.
+
+        :returns: The path of the saved file.
+        """
+        with self.page.expect_download(timeout=timeout) as download:
+            start()
+        path = str(self.results_dir / filename)
+        download.value.save_as(path)
+        return path
+
     @property
     def dialog(self) -> Locator:
         """The currently open dialog: an open native modal, or a dropdown.
