@@ -30,6 +30,8 @@ struct OutputChan {
     const bool enabled;
     /// @brief the synnax channel object for the state channel.
     synnax::channel::Channel state_ch;
+    /// @brief the name of the command channel.
+    std::string cmd_ch_name;
 
     explicit OutputChan(const ::synnax::labjack::BaseWriteChannel &cfg):
         cfg(cfg), enabled(!cfg.disabled) {}
@@ -93,11 +95,13 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
             return;
         }
         this->serial = std::to_string(dev.serial);
-        std::vector<synnax::channel::Key> state_channels;
-        state_channels.reserve(this->outputs.size());
-        for (const auto &[_, ch]: this->outputs)
-            state_channels.push_back(ch->cfg.state_channel);
-        const auto [sy_channels, ch_err] = client->channels.retrieve(state_channels);
+        std::vector<synnax::channel::Key> keys;
+        keys.reserve(2 * this->outputs.size());
+        for (const auto &[_, ch]: this->outputs) {
+            keys.push_back(ch->cfg.state_channel);
+            keys.push_back(ch->cfg.cmd_channel);
+        }
+        const auto [sy_channels, ch_err] = client->channels.retrieve(keys);
         if (ch_err) {
             parser.field_err(
                 "channels",
@@ -105,9 +109,11 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
             );
             return;
         }
-        for (const auto &state_ch: sy_channels) {
-            auto &ch = this->outputs[state_to_cmd[state_ch.key]];
-            ch->bind_remote_info(state_ch);
+        for (const auto &c: sy_channels) {
+            if (const auto it = state_to_cmd.find(c.key); it != state_to_cmd.end())
+                this->outputs[it->second]->bind_remote_info(c);
+            if (const auto it = this->outputs.find(c.key); it != this->outputs.end())
+                it->second->cmd_ch_name = c.name;
         }
     }
 
@@ -127,7 +133,12 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
         std::vector<common::Sink::Output> outs;
         outs.reserve(this->outputs.size());
         for (const auto &[_, ch]: this->outputs)
-            outs.push_back({ch->cfg.cmd_channel, ch->state_ch});
+            outs.push_back(
+                {ch->cfg.cmd_channel,
+                 ch->state_ch,
+                 x::telem::FLOAT64_T,
+                 ch->cmd_ch_name}
+            );
         return outs;
     }
 };
@@ -219,19 +230,19 @@ public:
     x::errors::Error write(x::telem::Frame &frame) override {
         if (this->dev == nullptr)
             if (const auto err = this->connect()) return err;
+        const auto &commands = this->convert(frame);
         this->reset_buffer(this->cfg.outputs.size());
-        for (const auto &[cmd_key, s]: frame)
-            if (const auto it = this->cfg.outputs.find(cmd_key);
-                it != this->cfg.outputs.end()) {
-                const auto &ch = it->second;
+        for (const auto &[cmd_key, ch]: this->cfg.outputs)
+            if (const auto *value = commands.find(cmd_key, x::telem::FLOAT64_T)) {
                 this->ports_buf.push_back(ch->cfg.port.c_str());
-                this->values_buf.push_back(x::telem::cast<double>(s.at(-1)));
+                this->values_buf.push_back(x::telem::cast<double>(*value));
             }
+        if (this->ports_buf.empty()) return x::errors::NIL;
         if (const auto err = this->write_buf_to_dev()) {
             if (err.matches(errors::TEMPORARY_HARDWARE_ERROR)) this->dev.reset();
             return err;
         }
-        this->set_state(frame);
+        this->set_state();
         return x::errors::NIL;
     }
 };

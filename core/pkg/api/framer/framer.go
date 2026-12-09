@@ -865,10 +865,9 @@ type WriterConfig struct {
 	// Mode sets the persistence and streaming mode for the writer. The default mode is
 	// writer.ModePersistStream.
 	Mode framer.WriterMode `json:"mode"`
-	// ErrOnUnauthorized controls whether the writer will return an error when
-	// attempting to write to a channel that it does not have authority over. In
-	// non-control scenarios, this value should be set to true. In scenarios that
-	// require control handoff, this value should be set to false.
+	// ErrOnUnauthorized sets whether the writer fails to open when another writer
+	// controls one of its channels. If false, the writer opens, and its writes to the
+	// channels that it does not control are dropped.
 	ErrOnUnauthorized bool `json:"err_on_unauthorized"`
 	// EnableAutoCommit determines whether the writer will automatically commit after
 	// each write. If EnableAutoCommit is true, then the writer will commit after each
