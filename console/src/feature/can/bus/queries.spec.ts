@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { type can } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -42,17 +43,21 @@ describe("CAN bus queries", async () => {
         await createBus(client, own.key),
       ];
       const Synnax = await createAsyncSynnaxWrapper({ client });
-      // useMultiple suspends until the buses load.
       const wrapper = ({ children }: PropsWithChildren) =>
         createElement(
           Synnax,
           null,
           createElement(Suspense, { fallback: null }, children),
         );
-      const { result } = renderHook(
-        () => CAN.Bus.useMultiple({ where: { rack: { eq: own.key } } }),
-        { wrapper },
-      );
+      // useMultiple suspends, and a render that suspends at once commits only inside an
+      // awaited act.
+      let result!: { current: can.bus.Bus[] | null };
+      await act(async () => {
+        ({ result } = renderHook(
+          () => CAN.Bus.useMultiple({ where: { rack: { eq: own.key } } }),
+          { wrapper },
+        ));
+      });
       await waitFor(() =>
         expect(result.current?.map(({ key }) => key).sort()).toEqual(
           buses.map(({ key }) => key).sort(),
