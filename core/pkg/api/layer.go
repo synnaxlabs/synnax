@@ -1263,7 +1263,7 @@ func (t Transport) all() []freighter.Transport {
 	v := reflect.ValueOf(t)
 	servers := make([]freighter.Transport, 0, v.NumField())
 	for _, field := range v.Fields() {
-		if s, ok := field.Interface().(freighter.Transport); ok && s != nil {
+		if s, ok := reflect.TypeAssert[freighter.Transport](field); ok && s != nil {
 			servers = append(servers, s)
 		}
 	}
