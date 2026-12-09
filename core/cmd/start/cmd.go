@@ -9,7 +9,6 @@
 
 package start
 
-// TEMPORARY proof change.
 import (
 	"context"
 	"fmt"
