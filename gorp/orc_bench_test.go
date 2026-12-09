@@ -237,6 +237,13 @@ func benchOrcReads(b *testing.B, description int) {
 	b.Helper()
 	small := openOrcTable(b, openOrcDB(b, 100, description))
 	t := openOrcTable(b, openOrcDB(b, orcTableSize, description))
+	benchOrcKeyReads(b, t, small)
+	benchOrcIndexReads(b, t)
+}
+
+// benchOrcKeyReads measures reads by key and scans of t and small.
+func benchOrcKeyReads(b *testing.B, t, small *orcTable) {
+	b.Helper()
 	keys := orcKeys(0, orcTableSize)
 	middle := orcTableSize / 2
 	match := gorp.MatchKeys[int32, orcEntry]
@@ -268,6 +275,14 @@ func benchOrcReads(b *testing.B, description int) {
 			func(_ gorp.Context, e *orcEntry) (bool, error) { return e.Group == 0, nil },
 		)), orcTableSize/10)
 	})
+}
+
+// benchOrcIndexReads measures index reads, counts, and exists on t.
+func benchOrcIndexReads(b *testing.B, t *orcTable) {
+	b.Helper()
+	keys := orcKeys(0, orcTableSize)
+	middle := orcTableSize / 2
+	match := gorp.MatchKeys[int32, orcEntry]
 	benchOrc(b, "lookup", func(ctx context.Context) error {
 		return orcEntries(
 			ctx, t, t.table.NewRetrieve().Where(t.name.Filter(orcName(middle))), 1,
@@ -344,20 +359,7 @@ func benchOrcWrites(b *testing.B, description int) {
 			}
 		})
 		b.Run(fmt.Sprintf("update/n=%d", n), func(b *testing.B) {
-			t := openOrcTable(b, openOrcDB(b, orcTableSize, description))
-			keys := windowKeys[:n]
-			b.ReportAllocs()
-			for b.Loop() {
-				if err := t.table.NewUpdate().
-					Where(gorp.MatchKeys[int32, orcEntry](keys...)).
-					Change(func(_ gorp.Context, e orcEntry) orcEntry {
-						e.Group = (e.Group + 1) % 10
-						return e
-					}).
-					Exec(b.Context(), t.db); err != nil {
-					b.Fatal(err)
-				}
-			}
+			benchOrcUpdate(b, windowKeys[:n], description)
 		})
 		b.Run(fmt.Sprintf("delete/n=%d", n), func(b *testing.B) {
 			t := openOrcTable(b, openOrcDB(b, orcWindow, description))
@@ -380,6 +382,24 @@ func benchOrcWrites(b *testing.B, description int) {
 				}
 			}
 		})
+	}
+}
+
+// benchOrcUpdate updates the entries with keys in a table of 10,000.
+func benchOrcUpdate(b *testing.B, keys []int32, description int) {
+	b.Helper()
+	t := openOrcTable(b, openOrcDB(b, orcTableSize, description))
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := t.table.NewUpdate().
+			Where(gorp.MatchKeys[int32, orcEntry](keys...)).
+			Change(func(_ gorp.Context, e orcEntry) orcEntry {
+				e.Group = (e.Group + 1) % 10
+				return e
+			}).
+			Exec(b.Context(), t.db); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 
