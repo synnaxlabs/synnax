@@ -487,6 +487,17 @@ class TestReplayingUnaryClient:
         assert len(base.requests) == 4
         assert waits == pytest.approx([0.1, 0.2, 0.4])
 
+    def test_backoff_cap(self) -> None:
+        """Should wait at most a second between retries."""
+        base = MockUnaryClient(
+            responses=[Empty()] * 8, response_errors=[Unreachable(message="reset")] * 8
+        )
+        waits: list[float] = []
+        client = transport._ReplayingUnaryClient(base, lambda _: True, 7, waits.append)
+        with pytest.raises(Unreachable):
+            client.send("/label/retrieve", Empty(), Empty)
+        assert waits == pytest.approx([0.1, 0.2, 0.4, 0.8, 1, 1, 1])
+
     def test_no_resend_after_connect_retries(self) -> None:
         """Should not send a request again after urllib3 spent its retries on opening
         the connection."""
