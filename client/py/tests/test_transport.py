@@ -33,7 +33,7 @@ from freighter import URL, Empty, Interrupted, Timeout, Unreachable
 from freighter.mock import MockUnaryClient
 from freighter.websocket import Message
 from synnax import connection, transport
-from synnax.exceptions import create_registry
+from synnax.exceptions import InProgressError, create_registry
 from synnax.telem import CrudeTimeSpan, TimeSpan
 from synnax.transport import PostQuantumTLSWarning, Transport
 from x.codec import JSONCodec
@@ -508,6 +508,20 @@ class TestReplayingUnaryClient:
             else:
                 client.send("/label/create", Empty(), Empty, params=params)
             assert len(base.requests) == sent
+
+    def test_resend_keyed_create_in_progress(self) -> None:
+        """Should send a keyed create again while an earlier send still runs."""
+        base = MockUnaryClient(
+            responses=[Empty(), Empty()],
+            response_errors=[InProgressError("in progress"), None],
+        )
+        client = transport._ReplayingUnaryClient(
+            base, lambda _t, params: params is not None, 3, lambda _: None
+        )
+        assert (
+            client.send("/label/create", Empty(), Empty, params={"k": "v"}) == Empty()
+        )
+        assert len(base.requests) == 2
 
     def test_backoff_cap(self) -> None:
         """Should wait at most a second between retries."""
