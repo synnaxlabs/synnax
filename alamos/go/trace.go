@@ -81,9 +81,9 @@ type Tracer struct {
 	meta   InstrumentationMeta
 }
 
-// NewTracer initializes a new devTracer using the given configuration. If no
+// NewTracer initializes a new Tracer using the given configuration. If no
 // configuration is provided, NewTracer will return a validation error. If you want a
-// no-op devTracer, simply use a nil pointer.
+// no-op Tracer, use a nil pointer.
 func NewTracer(configs ...TracingConfig) (*Tracer, error) {
 	cfg, err := config.New(TracingConfig{
 		Filter: thresholdEnvFilter(EnvironmentBench),
@@ -134,9 +134,9 @@ func (t *Tracer) Trace(
 // Transfer should be used sparingly, and is typically only used when preventing
 // the propagation of context cancellation but the preservation of tracing:
 //
-//	def myFunc(ctx context.Context) {
+//	func myFunc(ctx context.Context) {
 //		// Transfer the trace so the given context cant be used for cancellation,
-//		ctx = alamos.Transfer(ctx, context.Background())
+//		ctx = ins.T.Transfer(ctx, context.Background())
 //		// Will never return.
 //		<-ctx.Done()
 //	}
@@ -189,7 +189,6 @@ func (s span) EndWith(err error, exclude ...error) error {
 	return err
 }
 
-// nopSpan is a span that does nothing.
 type nopSpan struct{}
 
 func (s nopSpan) Key() string { return "" }

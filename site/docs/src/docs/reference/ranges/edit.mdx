@@ -63,7 +63,8 @@ In the ranges toolbar or the range explorer, right-click a range and select **St
 **Stop**.
 
 To change the color, click the swatch on the range overview, or beside the range in the
-range explorer. The Console cannot change the parent of a range.
+range explorer. To change the parent, right-click the range and select **Parent**.
+Select **No parent** to make it a top-level range.
 
   </Fragment>
 
@@ -83,8 +84,8 @@ my_range = client.ranges.retrieve(name="My Range")
 client.ranges.set_time_range(
     my_range.key,
     sy.TimeRange(
-        start=sy.TimeStamp(datetime(2023, 2, 12, 13, 0)),
-        end=sy.TimeStamp(datetime(2023, 2, 12, 15, 0)),
+        start=sy.Timestamp(datetime(2023, 2, 12, 13, 0)),
+        end=sy.Timestamp(datetime(2023, 2, 12, 15, 0)),
     ),
 )
 client.ranges.set_color(my_range.key, "#00FF00")

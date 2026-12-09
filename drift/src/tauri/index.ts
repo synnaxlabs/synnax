@@ -68,7 +68,6 @@ const capWindowDimensions = (
   return { ...props, maxSize: clampDims(maxSize), size: clampDims(size) };
 };
 
-/** @returns the bounding boxes for all available monitors. */
 const monitorBoxes = async (): Promise<box.Box[]> => {
   const monitors = await availableMonitors();
   return monitors.map((monitor) => {

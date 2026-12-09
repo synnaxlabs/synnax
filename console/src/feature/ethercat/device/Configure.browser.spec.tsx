@@ -7,9 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, type ethercat } from "@synnaxlabs/client";
+import { ethercat } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
+import { caseconv, id, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,11 +18,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EtherCAT } from "@/feature/ethercat";
 import {
   CONTROL_ENTRY,
+  createBusSlave,
   createDewesoftXSettings,
   createIdentifier,
+  createMaster,
   createReachedStatus,
   createSettingsDescription,
-  createSlaveDevice,
   createWarningStatus,
   STATUS_ENTRY,
   STRAIN_ENTRY,
@@ -62,7 +64,7 @@ const useConfigureWithActionsModal = Modals.create<Device.ConfigureModalParams>(
 const IDENTIFIER_FORMAT_ERROR =
   "Identifier must start with a letter and contain only letters, numbers, and underscores";
 
-const OP_MODE = { index: 0, assignActivate: 0x0300, sync0Cycle: 0, sync1Cycle: 0 };
+const OP_MODE = { index: 0, assignActivate: 0x0300 };
 
 const FILTER: ethercat.StartupParameter = {
   index: 0x8000,
@@ -77,9 +79,9 @@ interface SetupArgs {
   useOpen?: typeof Device.useConfigureModal;
   analytics?: Analytics.Sink;
   startupParameters?: ethercat.StartupParameter[];
-  settings?: EtherCAT.Device.SlaveProperties["settings"];
-  inputs?: ethercat.PDOEntry[];
-  outputs?: ethercat.PDOEntry[];
+  settings?: ethercat.slave.New["settings"];
+  inputs?: ethercat.slave.InputEntry[];
+  outputs?: ethercat.slave.OutputEntry[];
   vendorId?: number;
   productCode?: number;
   revision?: number;
@@ -90,6 +92,35 @@ interface SetupArgs {
 }
 
 const VENDOR_ID = 0xdebe50f7;
+
+/** Puts slaves with no identifier ahead of the slave on the bus, so it is at slot. */
+const moveToSlot = async (
+  master: ethercat.master.Master,
+  slave: ethercat.slave.Slave,
+  slot: number,
+) => {
+  const ahead = await Promise.all(
+    Array.from(
+      { length: slot - 1 },
+      async () =>
+        await client.ethercat.slaves.create({
+          rack: master.rack,
+          master: master.key,
+          name: uniqueName("ahead"),
+          vendorId: 2,
+          productCode: 1,
+          revision: 1,
+        }),
+    ),
+  );
+  await client.ethercat.masters.dispatch(
+    master.key,
+    ethercat.master.set({
+      path: ["slaves"],
+      value: [...ahead.map((a) => a.key), slave.key],
+    }),
+  );
+};
 
 const setup = async ({
   configured = true,
@@ -108,36 +139,37 @@ const setup = async ({
   onStatuses,
 }: SetupArgs = {}) => {
   const rack = await client.racks.create({ name: uniqueName("ecat_rack") });
-  const slave = await createSlaveDevice(
-    client,
-    rack.key,
-    {
-      name: uniqueName("slave"),
-      identifier: configured ? createIdentifier() : "",
-      opModes: [
-        {
-          name: "DC",
-          assignActivate: 0x0300,
-          sync0Cycle: 0,
-          sync0Factor: 1,
-          sync0Shift: 0,
-          sync1Factor: 0,
-          sync1Shift: 0,
-        },
-      ],
-      opMode: OP_MODE,
-      startupParameters,
-      settings,
-      pdos: { inputs, outputs },
-      vendorId,
-      productCode,
-      revision,
-      switchedAt,
-      networkName,
-      ...(position == null ? {} : { position }),
-    },
-    configured,
-  );
+  const master = await createMaster(client, rack.key);
+  if (networkName != null)
+    await client.ethercat.masters.dispatch(
+      master.key,
+      ethercat.master.set({ path: ["network_name"], value: networkName }),
+    );
+  const slave = await createBusSlave(client, master, {
+    name: uniqueName("slave"),
+    identifier: configured ? createIdentifier() : "",
+    opModes: [
+      {
+        name: "DC",
+        assignActivate: 0x0300,
+        sync0Factor: 1,
+        sync0Shift: 0,
+        sync1Factor: 0,
+        sync1Shift: 0,
+      },
+    ],
+    opMode: OP_MODE,
+    startupParameters: ethercat.slave.startupParameterZ
+      .array()
+      .parse(startupParameters),
+    settings,
+    pdos: { inputs, outputs },
+    vendorId,
+    productCode,
+    revision,
+    switchedAt,
+  });
+  if (position != null) await moveToSlot(master, slave, position);
   await createReachedStatus(client, slave);
   await renderModalOpener(
     useOpen,
@@ -184,8 +216,8 @@ const save = async (label = "Save") => {
   });
 };
 
-const retrieve = async (key: string) =>
-  await client.devices.retrieve({ key, schemas: EtherCAT.Device.SLAVE_SCHEMAS });
+const retrieve = async (key: ethercat.slave.Key): Promise<ethercat.slave.Slave> =>
+  await client.ethercat.slaves.retrieve({ key });
 
 describe("EtherCAT.Device.HARDWARE.Configure", () => {
   beforeEach(() => {
@@ -204,8 +236,8 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
     await waitFor(async () => {
       const updated = await retrieve(slave.key);
       expect(updated.name).toEqual(name);
-      expect(updated.properties.identifier).toEqual(identifier);
-      expect(updated.properties.opMode).toEqual(OP_MODE);
+      expect(updated.identifier).toEqual(identifier);
+      expect(updated.opMode).toEqual(OP_MODE);
     });
     await waitFor(() => expect(screen.queryByText("General")).toBeNull());
   });
@@ -218,18 +250,22 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
     await save();
     await waitFor(async () => {
       const updated = await retrieve(slave.key);
-      expect(updated.properties.identifier).toEqual(identifier);
-      expect(updated.properties.switchedAt).toEqual(switchedAt);
+      expect(updated.identifier).toEqual(identifier);
+      expect(updated.switchedAt).toEqual(new TimeStamp(switchedAt));
     });
   });
 
-  it("should mark a new slave configured", async () => {
+  it("should configure a new slave", async () => {
     const identifier = createIdentifier();
     const slave = await setup({ configured: false });
+    expect(screen.getByRole("textbox", { name: "Identifier *" })).toHaveProperty(
+      "placeholder",
+      "",
+    );
     fireEvent.change(identifierInput(), { target: { value: identifier } });
     await save();
     await waitFor(async () =>
-      expect((await retrieve(slave.key)).configured).toBe(true),
+      expect((await retrieve(slave.key)).identifier).not.toEqual(""),
     );
   });
 
@@ -239,26 +275,32 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
     await save();
     await screen.findByText(IDENTIFIER_FORMAT_ERROR);
     const unchanged = await retrieve(slave.key);
-    expect(unchanged.properties.identifier).toEqual(slave.properties.identifier);
+    expect(unchanged.identifier).toEqual(slave.identifier);
   });
 
   it("should not save an identifier that gives the channel names of another slave", async () => {
     // An identifier holds at most 12 characters.
     const base = createIdentifier().slice(0, 10);
     const rack = await client.racks.create({ name: uniqueName("ecat_rack") });
-    const other = await createSlaveDevice(client, rack.key, {
-      identifier: `${base}-a`,
-      position: 4,
+    // Two valid slave identifiers clash only when equal, so a device holds the other.
+    const other = await client.devices.create({
+      key: id.create(),
+      name: uniqueName("ni_device"),
+      rack: rack.key,
+      location: "Dev1",
+      make: "NI",
+      model: "USB-6000",
+      properties: { identifier: `${base}-a` },
     });
     const slave = await setup();
     fireEvent.change(identifierInput(), { target: { value: `${base}_a` } });
     await save();
     await screen.findByText(
-      `Module ${other.name} in slot 4 has an identifier that gives the same channel ` +
-        "names. Pick another identifier.",
+      `Device ${other.name} has an identifier that gives the same channel names. ` +
+        "Pick another identifier.",
     );
     const unchanged = await retrieve(slave.key);
-    expect(unchanged.properties.identifier).toEqual(slave.properties.identifier);
+    expect(unchanged.identifier).toEqual(slave.identifier);
   });
 
   it("should ask for a name and not save without one", async () => {
@@ -291,12 +333,12 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
     expect(identifierInput().value).toEqual("e2_s3");
   });
 
-  it("should show the slot and suggest only slot identifiers when the Driver names no network", async () => {
-    await setup({ position: 3 });
-    expect(screen.getByText("Slot 3")).toBeTruthy();
+  it("should show the interface of a master that names no network", async () => {
+    const slave = await setup({ position: 3 });
+    const master = await client.ethercat.masters.retrieve({ key: slave.master });
+    expect(await screen.findByText(`${master.interface}, slot 3`)).toBeTruthy();
     findButton("s3");
     findButton("slot3");
-    expect(screen.queryByRole("button", { name: /_s3$/ })).toBeNull();
   });
 
   it("should suggest a shorter network identifier when the first does not fit", async () => {
@@ -348,7 +390,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
       commit("Value 1", "3");
       await save();
       await waitFor(async () =>
-        expect((await retrieve(slave.key)).properties.startupParameters).toEqual([
+        expect((await retrieve(slave.key)).startupParameters).toEqual([
           { index: 0x8000, subIndex: 0x15, dataType: "uint8", value: 3, name: "" },
         ]),
       );
@@ -368,9 +410,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
       paste("Index 1", "8000\t15\tuint16\t3\tFilter");
       await save();
       await waitFor(async () =>
-        expect((await retrieve(slave.key)).properties.startupParameters).toEqual([
-          FILTER,
-        ]),
+        expect((await retrieve(slave.key)).startupParameters).toEqual([FILTER]),
       );
     });
 
@@ -380,9 +420,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
       paste("Index 1", "8000\t15\tUINT\t3\tFilter");
       await save();
       await waitFor(async () =>
-        expect((await retrieve(slave.key)).properties.startupParameters).toEqual([
-          FILTER,
-        ]),
+        expect((await retrieve(slave.key)).startupParameters).toEqual([FILTER]),
       );
     });
 
@@ -392,7 +430,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
       paste("Index 1", "8000\t15\n8001\t16");
       await save();
       await waitFor(async () =>
-        expect((await retrieve(slave.key)).properties.startupParameters).toEqual([
+        expect((await retrieve(slave.key)).startupParameters).toEqual([
           { index: 0x8000, subIndex: 0x15, dataType: "uint8", value: 0, name: "" },
           { index: 0x8001, subIndex: 0x16, dataType: "uint8", value: 0, name: "" },
         ]),
@@ -405,7 +443,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
       paste("Index 1", "8000\t15\tSTRING\t3");
       await save();
       await waitFor(async () =>
-        expect((await retrieve(slave.key)).properties.startupParameters).toEqual([
+        expect((await retrieve(slave.key)).startupParameters).toEqual([
           { index: 0x8000, subIndex: 0x15, dataType: "uint8", value: 3, name: "" },
         ]),
       );
@@ -419,9 +457,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
         expect(cell("Value 1").getAttribute("aria-invalid")).toEqual("true"),
       );
       expect(screen.getByText("Startup parameters")).toBeTruthy();
-      expect((await retrieve(slave.key)).properties.startupParameters).toEqual([
-        FILTER,
-      ]);
+      expect((await retrieve(slave.key)).startupParameters).toEqual([FILTER]);
     });
 
     describe("import from an ESI file", () => {
@@ -519,7 +555,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
         ).toBeTruthy();
         await save();
         await waitFor(async () =>
-          expect((await retrieve(slave.key)).properties.startupParameters).toEqual([
+          expect((await retrieve(slave.key)).startupParameters).toEqual([
             OPERATION_MODE,
             EXCITATION,
           ]),
@@ -535,7 +571,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
         await screen.findByText(/^Imported 2 startup parameters/);
         await save();
         await waitFor(async () =>
-          expect((await retrieve(slave.key)).properties.startupParameters).toEqual([
+          expect((await retrieve(slave.key)).startupParameters).toEqual([
             FILTER,
             OPERATION_MODE,
             EXCITATION,
@@ -557,7 +593,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
         ).toBeTruthy();
         await save();
         await waitFor(async () =>
-          expect((await retrieve(slave.key)).properties.startupParameters).toEqual([
+          expect((await retrieve(slave.key)).startupParameters).toEqual([
             {
               index: 0x8020,
               subIndex: 10,
@@ -623,7 +659,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
         await screen.findByText(/^Imported 3 startup parameters/);
         await save();
         await waitFor(async () =>
-          expect((await retrieve(slave.key)).properties.startupParameters).toEqual([
+          expect((await retrieve(slave.key)).startupParameters).toEqual([
             FILTER,
             write(0, "uint8", 0, "Clear"),
             write(1, "uint16", 0x1600, "Assign"),
@@ -641,7 +677,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
         await screen.findByText(/^Imported 2 startup parameters/);
         await save();
         await waitFor(async () =>
-          expect((await retrieve(slave.key)).properties.startupParameters).toEqual([
+          expect((await retrieve(slave.key)).startupParameters).toEqual([
             OPERATION_MODE,
             EXCITATION,
           ]),
@@ -684,7 +720,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
         await screen.findByText(/^Imported 1 startup parameter /);
         await save();
         await waitFor(async () =>
-          expect((await retrieve(slave.key)).properties.startupParameters).toEqual([
+          expect((await retrieve(slave.key)).startupParameters).toEqual([
             {
               index: 0x8040,
               subIndex: 0x1c,
@@ -726,7 +762,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
         await screen.findByText(/^Imported 1 startup parameter /);
         await save();
         await waitFor(async () =>
-          expect((await retrieve(slave.key)).properties.startupParameters).toEqual([
+          expect((await retrieve(slave.key)).startupParameters).toEqual([
             {
               index: 0x8050,
               subIndex: 1,
@@ -748,7 +784,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
         await screen.findByText(/^Imported 1 startup parameter /);
         await save();
         await waitFor(async () =>
-          expect((await retrieve(slave.key)).properties.startupParameters).toEqual([
+          expect((await retrieve(slave.key)).startupParameters).toEqual([
             { index: 0x8050, subIndex: 1, dataType: "uint8", value: 1, name: "Gain" },
           ]),
         );
@@ -764,7 +800,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
         await screen.findByText(/^Imported 1 startup parameter /);
         await save();
         await waitFor(async () =>
-          expect((await retrieve(slave.key)).properties.startupParameters).toEqual([
+          expect((await retrieve(slave.key)).startupParameters).toEqual([
             {
               index: 0x8050,
               subIndex: 1,
@@ -797,7 +833,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
         await screen.findByText(/^Imported 1 startup parameter /);
         await save();
         await waitFor(async () =>
-          expect((await retrieve(slave.key)).properties.startupParameters).toEqual([
+          expect((await retrieve(slave.key)).startupParameters).toEqual([
             { index: 0x8050, subIndex: 1, dataType: "uint64", value: 1, name: "One" },
           ]),
         );
@@ -831,7 +867,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
       fireEvent.click(screen.getByRole("button", { name: "Remove parameter 1" }));
       await save();
       await waitFor(async () =>
-        expect((await retrieve(slave.key)).properties.startupParameters).toEqual([]),
+        expect((await retrieve(slave.key)).startupParameters).toEqual([]),
       );
     });
   });
@@ -852,9 +888,9 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
       fireEvent.click(await screen.findByRole("option", { name: "1 kS/s" }));
       await save();
       await waitFor(async () => {
-        const { properties } = await retrieve(slave.key);
-        expect(properties.startupParameters).toEqual([FILTER, SAMPLE_RATE]);
-        expect(properties.settings).toEqual(settings);
+        const updated = await retrieve(slave.key);
+        expect(updated.startupParameters).toEqual([FILTER, SAMPLE_RATE]);
+        expect(updated.settings).toEqual(settings);
       });
     });
 
@@ -920,7 +956,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
       commit("Subindex 1", "0x02");
       await save();
       await waitFor(async () =>
-        expect((await retrieve(slave.key)).properties.startupParameters).toEqual([
+        expect((await retrieve(slave.key)).startupParameters).toEqual([
           { ...SAMPLE_RATE, subIndex: 2 },
         ]),
       );
@@ -936,7 +972,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
       fireEvent.click(await screen.findByRole("option", { name: "1 kS/s" }));
       await save();
       await waitFor(async () =>
-        expect((await retrieve(slave.key)).properties.startupParameters).toEqual([
+        expect((await retrieve(slave.key)).startupParameters).toEqual([
           { ...named, value: 12 },
         ]),
       );
@@ -950,9 +986,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
       fireEvent.click(screen.getByRole("button", { name: "Clear 1 kS/s" }));
       await save();
       await waitFor(async () =>
-        expect((await retrieve(slave.key)).properties.startupParameters).toEqual([
-          FILTER,
-        ]),
+        expect((await retrieve(slave.key)).startupParameters).toEqual([FILTER]),
       );
     });
   });
@@ -960,7 +994,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
   describe("restart", () => {
     const RESTART = "Save and restart tasks";
 
-    const createRunningRead = async (slave: EtherCAT.Device.SlaveDevice) => {
+    const createRunningRead = async (slave: ethercat.slave.Slave) => {
       const rack = await client.racks.retrieve({ key: slave.rack });
       const read = await rack.createTask({
         name: uniqueName("ecat_read"),
@@ -973,12 +1007,13 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
       return read;
     };
 
-    it("should save, then restart only the tasks on the network", async () => {
+    it("should save, then restart only the tasks on the bus", async () => {
       const slave = await setup();
       const read = await createRunningRead(slave);
-      const elsewhere = await createSlaveDevice(client, slave.rack, {
-        network: "eth1",
-      });
+      const elsewhere = await createBusSlave(
+        client,
+        await createMaster(client, slave.rack),
+      );
       const other = await createRunningRead(elsewhere);
       const driver = await answerCommandsUntil(client, [read, other], "start");
       const name = uniqueName("renamed");
@@ -1006,10 +1041,10 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
       await save(RESTART);
       // A stop from the first save would arrive before the start of the second.
       expect((await driver.answered).map((c) => c.type)).toEqual(["stop", "start"]);
-      expect((await retrieve(slave.key)).properties.identifier).toBe(identifier);
+      expect((await retrieve(slave.key)).identifier).toBe(identifier);
     });
 
-    it("should restart a running write task on the network", async () => {
+    it("should restart a running write task on the bus", async () => {
       const slave = await setup({ outputs: [CONTROL_ENTRY] });
       const rack = await client.racks.retrieve({ key: slave.rack });
       const write = await rack.createTask({
@@ -1054,14 +1089,15 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
 
     it("should offer a restart for a slave that is not configured", async () => {
       const slave = await setup({ configured: false });
-      const other = await createSlaveDevice(client, slave.rack, {
-        network: slave.properties.network,
-      });
+      const other = await createBusSlave(
+        client,
+        await client.ethercat.masters.retrieve({ key: slave.master }),
+      );
       await createRunningRead(other);
       expect(await screen.findByText(RESTART)).toBeTruthy();
     });
 
-    it("should offer no restart once no task on the network runs", async () => {
+    it("should offer no restart once no task on the bus runs", async () => {
       const slave = await setup();
       const read = await createRunningRead(slave);
       expect(await screen.findByText(RESTART)).toBeTruthy();
@@ -1128,9 +1164,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
     const SWITCHED_AT = 1_763_070_000_000_000_000;
 
     /** Returns the settings with a catalog that marks no entry. */
-    const unmarked = (
-      settings: NonNullable<EtherCAT.Device.SlaveProperties["settings"]>,
-    ): NonNullable<EtherCAT.Device.SlaveProperties["settings"]> => ({
+    const unmarked = (settings: ethercat.slave.Settings): ethercat.slave.Settings => ({
       ...settings,
       channels: createSettingsDescription().channels,
     });
@@ -1165,17 +1199,17 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
 
     /** Saves the settings that a scan reads from the card after the switch. */
     const scanSwitched = async (
-      slave: EtherCAT.Device.SlaveDevice,
+      slave: ethercat.slave.Slave,
       settings = createDewesoftXSettings(false),
     ) => {
-      await client.devices.dispatch(
-        slave.key,
-        device.set({ path: ["properties", "settings"], value: settings }),
-      );
-      await client.devices.dispatch(
-        slave.key,
-        device.set({ path: ["properties", "switchedAt"], value: SWITCHED_AT }),
-      );
+      // An action carries its value in the snake case of the Core.
+      const { path, convert } = caseconv.camelToSnakePath(["settings"], {
+        schema: ethercat.slave.slaveZ,
+      });
+      await client.ethercat.slaves.dispatch(slave.key, [
+        ethercat.slave.set({ path, value: convert(settings) }),
+        ethercat.slave.set({ path: ["switched_at"], value: SWITCHED_AT }),
+      ]);
     };
 
     it("should show the answer of the Driver in the statuses", async () => {
@@ -1364,7 +1398,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
       fireEvent.change(identifierInput(), { target: { value: identifier } });
       await save("Save and create read task");
       await waitFor(() => expect(onCreateReadTask).toHaveBeenCalledWith(slave.key));
-      expect((await retrieve(slave.key)).configured).toBe(true);
+      expect((await retrieve(slave.key)).identifier).not.toEqual("");
     });
 
     it("should create a write task for a new slave with outputs", async () => {
@@ -1379,7 +1413,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
       await save("Save and create write task");
       await waitFor(() => expect(onCreateWriteTask).toHaveBeenCalledWith(slave.key));
       expect(onCreateReadTask).not.toHaveBeenCalled();
-      expect((await retrieve(slave.key)).configured).toBe(true);
+      expect((await retrieve(slave.key)).identifier).not.toEqual("");
     });
 
     it("should not offer a read task for a configured slave", async () => {
@@ -1399,7 +1433,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
         expect(findButton("Back").getAttribute("aria-disabled")).toBe("true"),
       );
       await waitFor(async () =>
-        expect((await retrieve(slave.key)).configured).toBe(true),
+        expect((await retrieve(slave.key)).identifier).not.toEqual(""),
       );
     });
 
@@ -1411,7 +1445,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
       fireEvent.change(identifierInput(), { target: { value: "slave_1" } });
       fireEvent.click(findButton("Back"));
       expect(onBack).toHaveBeenCalledOnce();
-      expect((await retrieve(slave.key)).configured).toBe(false);
+      expect((await retrieve(slave.key)).identifier).toEqual("");
     });
   });
 });

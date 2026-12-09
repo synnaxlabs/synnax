@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, device, type task } from "@synnaxlabs/client";
+import type { channel, device, task } from "@synnaxlabs/client";
 import type { Task } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
-import type { z } from "zod";
+import { z } from "zod";
 
 /** The values of a form over a task with the schemas S. */
 export type Values<S extends task.Schemas = task.Schemas> = z.infer<Task.FormSchema<S>>;
@@ -20,8 +20,15 @@ export const formPath = deep.path<Values>();
 
 export type Command = "start" | "stop";
 
+/** The status data of a task whose config the Driver rejected, one error per field. */
+export const fieldErrorsZ = z.object({
+  errors: z.array(z.object({ path: z.string(), message: z.string() })),
+});
+
 // Deploy-time only: shape schemas keep device lax so drafts round-trip.
-export const deviceKeyZ = device.keyZ.min(1, "Device is required");
+export const deviceKeyZ = z
+  .string({ error: "Device is required" })
+  .min(1, "Device is required");
 
 // The channel shape every generated task config carries.
 export interface Channel {
@@ -94,9 +101,9 @@ export const WRITE_CHANNEL_OVERRIDE = {
 export const validateChannelDevices = ({
   value: channels,
   issues,
-}: z.core.ParsePayload<{ device: device.Key }[]>) => {
+}: z.core.ParsePayload<{ device?: device.Key }[]>) => {
   channels.forEach(({ device }, i) => {
-    if (device !== "") return;
+    if (device != null && device !== "") return;
     issues.push({
       continue: true,
       code: "custom",

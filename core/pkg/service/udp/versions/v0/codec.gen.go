@@ -12,7 +12,7 @@
 package v0
 
 import (
-	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
+	bus "github.com/synnaxlabs/synnax/pkg/service/bus/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 )
 
@@ -59,7 +59,7 @@ func (rc *ReadConfig) DecodeOrc(r *orc.Reader) error {
 			if err != nil {
 				return err
 			}
-			rc.Entries = make([]icd.ReadEntry, n)
+			rc.Entries = make([]bus.ReadEntry, n)
 			for i := range rc.Entries {
 				if err = rc.Entries[i].DecodeOrc(r); err != nil {
 					return err
@@ -109,7 +109,7 @@ func (wc *WriteConfig) DecodeOrc(r *orc.Reader) error {
 			if err != nil {
 				return err
 			}
-			wc.Targets = make([]icd.WriteTarget, n)
+			wc.Targets = make([]bus.WriteTarget, n)
 			for i := range wc.Targets {
 				if err = wc.Targets[i].DecodeOrc(r); err != nil {
 					return err

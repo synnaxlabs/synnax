@@ -91,6 +91,8 @@ export interface MultipleTriggerProps<
 > {
   /** Haul item type this trigger accepts as a drop. Empty accepts nothing. */
   haulType?: string;
+  /** Whether the trigger takes a dropped item of `haulType`. Defaults to every item. */
+  canDropItem?: (item: Haul.Item) => boolean;
   /** Builds the haul item for an entry dragged out of the trigger. */
   createHaulItem?: (entry: NonNullable<E>) => Haul.Item;
   /** Renders the drag preview of an entry. It defaults to the entry's icon and name. */
@@ -108,16 +110,20 @@ export interface MultipleTriggerProps<
 }
 
 /**
- * @returns whether a drag carries at least one entry of the type not already selected.
+ * @returns whether a drag carries at least one entry of the type, taken by canDropItem,
+ * that is not already selected.
  */
 export const staticCanDrop = <K extends record.Key>(
   { items: entities }: Haul.DraggingState,
   haulType: string,
   value: K[] | readonly K[],
   disabled?: boolean,
+  canDropItem?: (item: Haul.Item) => boolean,
 ): boolean => {
   if (haulType === "" || disabled === true) return false;
-  const f = Haul.filterByType(haulType, entities);
+  const f = Haul.filterByType(haulType, entities).filter(
+    (h) => canDropItem?.(h) !== false,
+  );
   return f.length > 0 && !f.every((h) => value.includes(h.key as K));
 };
 
@@ -135,6 +141,7 @@ export const MultipleTrigger = <
   E extends record.Keyed<K> | undefined = MultipleEntry<K> | undefined,
 >({
   haulType = "",
+  canDropItem,
   createHaulItem,
   renderHaulPreview,
   disabled,
@@ -157,27 +164,27 @@ export const MultipleTrigger = <
   const { getItem } = List.useUtilContext<K, E>();
   const { toggle, toggleAt, visible, triggerRef } = Dialog.useContext();
   const canDrop = (hauled: Haul.DraggingState) =>
-    staticCanDrop(hauled, haulType, array.toArray(value), disabled);
+    staticCanDrop(hauled, haulType, array.toArray(value), disabled, canDropItem);
   const { startDrag, ...dropProps } = Haul.useDragAndDrop({
     type: haulType,
     canDrop,
     onDrop: ({ items }) => {
-      const dropped = Haul.filterByType(haulType, items);
+      const dropped = Haul.filterByType(haulType, items).filter(
+        (h) => canDropItem?.(h) !== false,
+      );
       setSelected(unique.unique([...value, ...(dropped.map((c) => c.key) as K[])]));
       return dropped;
     },
   });
 
-  const removeKey = (key: K): void => {
-    const next = array.toArray(getState().value).filter((k) => k !== key);
+  const removeKeys = (keys: record.Key[]): void => {
+    const next = array.toArray(getState().value).filter((k) => !keys.includes(k));
     if (next.length === 0 && reselectNoop) return;
     setSelected(next);
   };
 
-  const handleSuccessfulDrop = ({ dropped }: Haul.OnSuccessfulDropProps) => {
-    const res = value.filter((key) => !dropped.some((h) => h.key === key));
-    setSelected(res);
-  };
+  const handleSuccessfulDrop = ({ dropped }: Haul.OnSuccessfulDropProps) =>
+    removeKeys(dropped.map((h) => h.key));
 
   const onTagDragStart = (key: K, event: DragEvent<HTMLElement>) => {
     const entry = getItem?.(key);
@@ -294,7 +301,7 @@ export const MultipleTrigger = <
         children({
           key: v,
           itemKey: v,
-          onRemove: () => removeKey(v),
+          onRemove: () => removeKeys([v]),
           onDragStart: onTagDragStart,
           onClick: openAt,
           icon,

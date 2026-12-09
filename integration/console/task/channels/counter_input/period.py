@@ -30,6 +30,8 @@ class Period(Counter):
             "Dynamic averaging"
     """
 
+    chan_type = "Period"
+
     def __init__(
         self,
         layout: LayoutClient,
@@ -43,13 +45,7 @@ class Period(Counter):
         **kwargs: Unpack[Options],
     ) -> None:
         """Initialize period channel with configuration."""
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Period",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Starting edge", starting_edge)
         self._configure_dropdown("Units", units)

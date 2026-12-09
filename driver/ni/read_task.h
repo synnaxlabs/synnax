@@ -9,10 +9,12 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <set>
-#include <sstream>
 #include <string>
 #include <vector>
 
@@ -29,12 +31,12 @@
 #include "driver/ni/ni.h"
 
 namespace driver::ni {
+/// @brief the largest difference between the configured and the actual sample rate
+/// that a read task accepts, as a fraction of the configured rate.
+const double MAX_RATE_ERROR = 1e-3;
+
 /// @brief the configuration for a read task.
 struct ReadTaskConfig : common::BaseReadTaskConfig {
-    /// @brief the device key that will be used for the channels in the task. Read
-    /// tasks can specify multiple devices, one per channel. In this case, the
-    /// device key field is absent and automatically set to "cross-device".
-    const std::string device_key;
     /// @brief sets the timing source for the task. If not provided, the task will
     /// use software timing on digital tasks and the sample clock on analog tasks.
     const std::string timing_source;
@@ -44,6 +46,9 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// tasks without an explicit timing source and for counter read tasks (which
     /// only support on-demand timing).
     const bool software_timed;
+    /// @brief whether the task reads counter channels. DAQmx allows one counter
+    /// channel per DAQmx task on most devices.
+    const bool counter;
     /// @brief the indexes of the channels in the task.
     /// Dynamically populated by querying the Core.
     std::set<synnax::channel::Key> indexes;
@@ -56,10 +61,10 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// @brief Move constructor to allow transfer of ownership
     ReadTaskConfig(ReadTaskConfig &&other) noexcept:
         common::BaseReadTaskConfig(std::move(other)),
-        device_key(other.device_key),
         timing_source(other.timing_source),
         samples_per_chan(other.samples_per_chan),
         software_timed(other.software_timed),
+        counter(other.counter),
         indexes(std::move(other.indexes)),
         channels(std::move(other.channels)),
         skew_warn_on_count(other.skew_warn_on_count) {}
@@ -77,13 +82,13 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         common::TimingConfig timing_cfg = common::TimingConfig()
     ):
         BaseReadTaskConfig(cfg, timing_cfg),
-        device_key(cfg.field<std::string>("device", "cross-device")),
         timing_source(cfg.field<std::string>("timing_source", "")),
         samples_per_chan(sample_rate / stream_rate),
         software_timed(
             (this->timing_source.empty() && task_type == "ni_digital_read") ||
             task_type == "ni_counter_read"
         ),
+        counter(task_type == "ni_counter_read"),
         channels(cfg.map<std::unique_ptr<channel::Input>>(
             "channels",
             [&task_type](x::json::Parser &ch_cfg)
@@ -122,47 +127,16 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             return;
         }
         auto remote_channels = map_channel_keys(channel_vec);
-        std::unordered_map<std::string, synnax::device::Device> devices;
-        if (this->device_key != "cross-device") {
-            auto [device, device_err] = client->devices.retrieve(this->device_key);
-            if (device_err) {
-                cfg.field_err(
-                    "device",
-                    "failed to retrieve device for task: " + device_err.data()
-                );
-                return;
-            }
-            devices[device.key] = device;
-        } else {
-            std::vector<std::string> dev_keys;
-            dev_keys.reserve(this->channels.size());
-            for (const auto &ch: this->channels)
-                dev_keys.push_back(ch->dev_key);
-            auto [devices_vec, dev_err] = client->devices.retrieve(dev_keys);
-            if (dev_err) {
-                cfg.field_err(
-                    "device",
-                    "failed to retrieve devices for task: " + dev_err.data()
-                );
-                return;
-            }
-            devices = map_device_keys(devices_vec);
-            for (const auto &key: dev_keys)
-                if (!devices.contains(key)) {
-                    cfg.field_err(
-                        "device",
-                        "failed to retrieve devices for task: device " + key +
-                            " not found"
-                    );
-                    return;
-                }
-        }
-        for (auto &ch: this->channels) {
+        std::vector<std::optional<::synnax::ni::device::Key>> dev_keys;
+        dev_keys.reserve(this->channels.size());
+        for (const auto &ch: this->channels)
+            dev_keys.push_back(ch->dev_key);
+        const auto aliases = retrieve_aliases(client, cfg, dev_keys);
+        if (aliases.empty()) return;
+        for (std::size_t i = 0; i < this->channels.size(); i++) {
+            auto &ch = this->channels[i];
             const auto &remote_ch = remote_channels.at(ch->synnax_key);
-            auto dev = this->device_key == "cross-device"
-                         ? devices.at(ch->dev_key)
-                         : devices.at(this->device_key);
-            ch->bind_remote_info(remote_ch, dev.location);
+            ch->bind_remote_info(remote_ch, aliases[i]);
             if (ch->ch.index != 0) this->indexes.insert(ch->ch.index);
         }
     }
@@ -184,10 +158,37 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         return chs;
     }
 
-    [[nodiscard]] x::errors::Error
-    apply(const std::shared_ptr<daqmx::SugaredAPI> &dmx, TaskHandle handle) const {
-        for (const auto &ch: this->channels)
-            if (auto err = ch->apply(dmx, handle)) return err;
+    /// @brief returns the positions of the channels of each DAQmx task the task runs
+    /// as. A hardware-timed task runs as one DAQmx task, so its channels share one
+    /// clock. Without a shared clock, the task runs one DAQmx task per counter
+    /// channel, or one per device.
+    [[nodiscard]] std::vector<std::vector<std::size_t>> daqmx_tasks() const {
+        std::vector<std::string> keys;
+        keys.reserve(this->channels.size());
+        for (std::size_t i = 0; i < this->channels.size(); i++)
+            if (this->counter)
+                keys.push_back(std::to_string(i));
+            else if (this->software_timed)
+                keys.push_back(this->channels[i]->dev_loc);
+            else
+                keys.emplace_back();
+        return group_by_key(keys);
+    }
+
+    /// @brief applies the channels at positions, and the timing of the task, to the
+    /// DAQmx task, then verifies it. A value that DAQmx rejects comes back as a field
+    /// error.
+    [[nodiscard]] x::errors::Error apply(
+        const std::shared_ptr<daqmx::SugaredAPI> &dmx,
+        TaskHandle handle,
+        const std::vector<std::size_t> &positions
+    ) const {
+        std::vector<const channel::Input *> applied;
+        applied.reserve(positions.size());
+        for (const auto i: positions) {
+            if (auto err = this->channels[i]->apply(dmx, handle)) return err;
+            applied.push_back(this->channels[i].get());
+        }
         // After an abort, a read fails at once instead of starting the task again.
         if (const auto err = dmx->SetReadAttributeBool(
                 handle,
@@ -195,51 +196,9 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 static_cast<bool32>(false)
             ))
             return err;
-        if (this->software_timed) return x::errors::NIL;
-
-        std::set<std::string> device_locations;
-        for (const auto &ch: this->channels)
-            if (!ch->dev_loc.empty()) device_locations.insert(ch->dev_loc);
-
-        for (const auto &location: device_locations) {
-            float64 min_rate = 0.0;
-            auto err = dmx->GetDeviceAttributeDouble(
-                location.c_str(),
-                DAQmx_Dev_AI_MinRate,
-                &min_rate
-            );
-            if (err) {
-                LOG(WARNING) << "[ni] failed to query minimum sample rate for device "
-                             << location << ": " << err.message();
-                continue;
-            }
-
-            if (this->sample_rate.hz() < min_rate) {
-                char model_buffer[256];
-                auto model_err = dmx->GetDeviceAttributeString(
-                    location.c_str(),
-                    DAQmx_Dev_ProductType,
-                    model_buffer,
-                    sizeof(model_buffer)
-                );
-                std::string model = model_err ? "Unknown" : model_buffer;
-
-                std::ostringstream msg;
-                msg << "configured sample rate (" << this->sample_rate
-                    << ") is below device minimum (" << min_rate << " Hz) for "
-                    << location << " (" << model << ")";
-                return x::errors::Error(x::errors::VALIDATION, msg.str());
-            }
-        }
-
-        return dmx->CfgSampClkTiming(
-            handle,
-            this->timing_source.empty() ? nullptr : this->timing_source.c_str(),
-            this->sample_rate.hz(),
-            DAQmx_Val_Rising,
-            DAQmx_Val_ContSamps,
-            this->samples_per_chan
-        );
+        if (const auto err = this->apply_timing(dmx, handle)) return err;
+        if (const auto err = channel::verify(dmx, handle, applied)) return err;
+        return this->check_rate(dmx, handle);
     }
 
     [[nodiscard]] synnax::framer::WriterConfig writer() const {
@@ -268,6 +227,56 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             )
         );
     }
+
+private:
+    [[nodiscard]] x::errors::Error apply_timing(
+        const std::shared_ptr<daqmx::SugaredAPI> &dmx,
+        TaskHandle handle
+    ) const {
+        if (this->software_timed) return x::errors::NIL;
+        return channel::at_task(dmx->CfgSampClkTiming(
+            handle,
+            this->timing_source.empty() ? nullptr : this->timing_source.c_str(),
+            this->sample_rate.hz(),
+            DAQmx_Val_Rising,
+            DAQmx_Val_ContSamps,
+            this->samples_per_chan
+        ));
+    }
+
+    /// @brief fails when DAQmx moved the sample rate by more than one step of the
+    /// sample clock timebase, or by more than MAX_RATE_ERROR. The sample clock stamps
+    /// samples from the configured rate, so a moved rate gives wrong timestamps. A
+    /// device that cannot report the rate skips the check, and one that cannot report
+    /// the timebase gets MAX_RATE_ERROR alone.
+    [[nodiscard]] x::errors::Error
+    check_rate(const std::shared_ptr<daqmx::SugaredAPI> &dmx, TaskHandle handle) const {
+        if (this->software_timed) return x::errors::NIL;
+        float64 actual = 0;
+        if (const auto err = dmx->GetTimingAttributeDouble(
+                handle,
+                DAQmx_SampClk_Rate,
+                &actual
+            )) {
+            LOG(WARNING) << "[ni] failed to read back the sample rate: " << err;
+            return x::errors::NIL;
+        }
+        const auto configured = this->sample_rate.hz();
+        if (actual == configured) return x::errors::NIL;
+        auto tolerance = MAX_RATE_ERROR * configured;
+        float64 timebase = 0;
+        if (const auto err = dmx->GetTimingAttributeDouble(
+                handle,
+                DAQmx_SampClk_Timebase_Rate,
+                &timebase
+            ))
+            LOG(WARNING) << "[ni] failed to read the sample clock timebase: " << err;
+        else
+            tolerance = std::min(tolerance, configured * configured / timebase);
+        if (std::abs(actual - configured) <= tolerance) return x::errors::NIL;
+        const auto rate = channel::format_number(actual);
+        return channel::field_err("sample_rate", "Device would run at " + rate + " Hz");
+    }
 };
 
 /// @brief an internal source that we pass to the acquisition pipeline that manages
@@ -277,12 +286,14 @@ class ReadTaskSource final : public common::Source {
 public:
     /// @brief the hardware interface this source reads from.
     using Hardware = hardware::Reader<T>;
+    /// @brief the hardware of a task that runs as several DAQmx tasks.
+    using Split = hardware::SplitReader<T>;
     /// @brief builds the hardware for a run. Called on every start so each run
     /// claims a fresh DAQmx task instead of reusing a handle from a prior run.
     using MakeHardware = std::function<
         std::pair<std::unique_ptr<Hardware>, x::errors::Error>(const ReadTaskConfig &)>;
 
-    /// @brief constructs a source bound to the provided parent read task.
+    /// @brief constructs a source that reads with the hardware that make_hw creates.
     explicit ReadTaskSource(ReadTaskConfig cfg, MakeHardware make_hw):
         cfg(std::move(cfg)),
         buf(this->cfg.samples_per_chan * this->cfg.channels.size()),
@@ -302,8 +313,8 @@ private:
     /// @brief interface used to read data from the hardware. Populated on start
     /// and released on stop.
     std::unique_ptr<Hardware> hw_reader;
-    /// @brief the timestamp at which the hardware task was started. We use this to
-    /// interpolate the correct timestamps of recorded samples.
+    /// @brief paces the reads, and gives the start and end time of each read, which
+    /// set the timestamps of its samples.
     std::unique_ptr<common::SampleClock> sample_clock;
     /// @brief the error accumulated from the latest read. Primarily used to
     /// determine whether we've just recovered from an error state.

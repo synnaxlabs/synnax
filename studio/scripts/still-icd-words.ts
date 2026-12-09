@@ -46,7 +46,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     ],
   });
   await client.close();
-  await capture.login(session);
+  await capture.logIn(session);
   await capture.searchPalette(session, ICD);
   const message = page.getByText(MESSAGE, { exact: true }).first();
   // The first open of the ICD editor waits on the dev server to build it.

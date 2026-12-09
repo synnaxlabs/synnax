@@ -14,31 +14,17 @@ import { ReactFlowProvider } from "@xyflow/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Polygon } from "@/schematic/node/general/polygon";
+import { resizeHandlers } from "@/schematic/node/testutil";
 
-// React Flow resizes a node by pointer drags that jsdom cannot run, so the spec calls
-// the resize callback that the control receives.
-const mocks = vi.hoisted(() => ({
-  onResize: [] as Array<(e: unknown, d: { width: number; height: number }) => void>,
-}));
-
-vi.mock("@xyflow/react", async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
-  return {
-    ...actual,
-    NodeResizeControl: ({
-      onResize,
-    }: {
-      onResize: (e: unknown, d: { width: number; height: number }) => void;
-    }) => {
-      mocks.onResize.push(onResize);
-      return null;
-    },
-  };
-});
+vi.mock(
+  "@xyflow/react",
+  async (importOriginal) =>
+    await (await import("@/schematic/node/testutil")).mockResizeControl(importOriginal),
+);
 
 describe("Polygon.spec.Node", () => {
   beforeEach(() => {
-    mocks.onResize = [];
+    resizeHandlers.length = 0;
   });
 
   it("should round the side length of a resize to whole pixels", () => {
@@ -57,8 +43,8 @@ describe("Polygon.spec.Node", () => {
         </Haul.Provider>
       </ReactFlowProvider>,
     );
-    expect(mocks.onResize.length).toBeGreaterThan(0);
-    mocks.onResize[0]({}, { width: 101, height: 101 });
+    expect(resizeHandlers.length).toBeGreaterThan(0);
+    resizeHandlers[0]({}, { width: 101, height: 101 });
     // A hexagon: 101 * sin(π / 6) / 0.8 = 63.125.
     expect(onConfigChange).toHaveBeenLastCalledWith({ sideLength: 63 });
   });

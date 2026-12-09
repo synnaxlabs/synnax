@@ -46,20 +46,20 @@ const sharedMake = (
 
 const TreeContextMenu: Tree.ContextMenu = (props) => {
   const {
-    selection: { ids, rootID, parentID },
+    selection: { ids },
     state,
   } = props;
   const resourceIDs = ids.map((id) => device.resourceID(id.key));
   const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
   const singleResource = ids.length === 1;
+  const resources = Tree.useResources(state, ids);
   const first = Tree.useResource(state, ids[0]);
   const { data: selected, variant } = Device.useResultMultiple({
     where: { key: { in: ids.map((id) => id.key) } },
   });
   const handleDelete = useDelete(props);
-  const rename = useRename(props);
-  const group = Group.useCreateFromSelection();
+  const rename = useRename();
   const handleLink = Core.useCopyLinkToClipboard();
   // The menu stays empty and hidden until the devices load, so it opens with the items
   // of their integration instead of growing when they arrive.
@@ -71,18 +71,13 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
     );
   return (
     <ContextMenu.Menu>
-      {hasUpdatePermission && singleResource && (
-        <ContextMenu.RenameItem onClick={rename} />
-      )}
-      {hasUpdatePermission && (
-        <Group.ContextMenuItem
-          ids={ids}
-          shape={state.shape}
-          rootID={rootID}
-          parentID={parentID}
-          onClick={() => group(props)}
+      {hasUpdatePermission && singleResource && first != null && (
+        <ContextMenu.RenameItem
+          onClick={() => rename(first)}
+          shortcut={ContextMenu.RENAME_COMMAND}
         />
       )}
+      {hasUpdatePermission && <Group.CreateFromSelectionItem {...props} />}
       {customMenuItems != null && (
         <>
           <Menu.Divider />
@@ -90,20 +85,18 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
         </>
       )}
       <Menu.Divider />
-      <Tree.CopyContextMenuItem {...props} />
-      {singleResource && (
+      <Tree.CopyContextMenuItem resources={resources} />
+      {singleResource && first != null && (
         <>
-          {first != null && (
-            <Link.CopyContextMenuItem
-              onClick={() =>
-                handleLink({
-                  name: first.name,
-                  resourceID: device.resourceID(first.id.key),
-                })
-              }
-            />
-          )}
-          <Tree.CopyPropertiesContextMenuItem {...props} retrieve={retrieve} />
+          <Link.CopyContextMenuItem
+            onClick={() =>
+              handleLink({
+                name: first.name,
+                resourceID: device.resourceID(first.id.key),
+              })
+            }
+          />
+          <Tree.CopyJSONContextMenuItem resource={first} retrieve={retrieve} />
         </>
       )}
       <Menu.Divider />
@@ -128,6 +121,7 @@ const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
       deviceStatus={devStatus}
       location={location}
       locationFormat={integration?.location}
+      renamable
     />
   );
 };
@@ -179,6 +173,7 @@ const haulPreview: Tree.HaulPreview = ({ resource, client, count }) => {
 const TreeItem = Tree.createItem({
   linkable: true,
   typeName: "Device",
+  useRename,
   children,
   haulPreview,
   ContextMenu: TreeContextMenu,

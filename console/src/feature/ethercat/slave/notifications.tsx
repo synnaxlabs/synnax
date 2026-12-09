@@ -16,7 +16,7 @@ import { errors } from "@synnaxlabs/x";
 import { useEffect, useRef } from "react";
 import { z } from "zod";
 
-import { HARDWARE } from "@/feature/ethercat/slave/hardware";
+import { HARDWARE } from "@/feature/ethercat/device/hardware";
 import { Device } from "@/platform/device";
 import type { Notifications } from "@/platform/notifications";
 

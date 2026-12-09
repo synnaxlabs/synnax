@@ -12,6 +12,7 @@ export * from "@/menu/CopyItem";
 export * from "@/menu/Dialog";
 export * from "@/menu/Divider";
 export * from "@/menu/Item";
+export { menuKeyDown, menuKeyUp, openContextMenu } from "@/menu/keyboard";
 export * from "@/menu/Menu";
 export * from "@/menu/Sub";
 export * from "@/menu/types";

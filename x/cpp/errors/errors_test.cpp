@@ -303,6 +303,7 @@ TEST(TestXErrors, testPredefinedErrors) {
     ASSERT_EQ(UNEXPECTED.type(), "sy.unexpected");
     ASSERT_EQ(CONTROL.type(), "sy.control");
     ASSERT_EQ(UNAUTHORIZED.type(), "sy.control.unauthorized");
+    ASSERT_EQ(SUBJECT_TAKEN.type(), "sy.control.subject_taken");
 }
 
 /// @brief it should parse a string without delimiter as type only.

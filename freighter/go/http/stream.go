@@ -12,6 +12,7 @@ package http
 import (
 	"context"
 	"io"
+	"sync"
 	"time"
 
 	"github.com/fasthttp/websocket"
@@ -51,8 +52,8 @@ type WSMessage[P freighter.Payload] struct {
 	Payload P `json:"payload"`
 	// Err is the error payload to send if the WSMessage type is WSMessageTypeClose.
 	Err errors.Payload `json:"error"`
-	// Type represents the type of WSMessage being sent. One of WSMessageTypeData or
-	// WSMessageTypeClose.
+	// Type represents the type of WSMessage being sent. One of WSMessageTypeData,
+	// WSMessageTypeClose, or WSMessageTypeOpen.
 	Type WSMessageType `json:"type"`
 }
 
@@ -66,6 +67,7 @@ func newStreamCore[RQ, RS freighter.Payload](
 	serverShutdownSig <-chan struct{},
 ) streamCore[RQ, RS] {
 	c := streamCore[RQ, RS]{
+		peerMu:             &sync.Mutex{},
 		serverShutdownSig:  serverShutdownSig,
 		normalShutdownSig:  make(chan struct{}),
 		successfulShutdown: make(chan struct{}),
@@ -91,6 +93,9 @@ type streamCoreConfig struct {
 // streamCore is the common functionality implemented by both the client and server
 // streams.
 type streamCore[I, O freighter.Payload] struct {
+	// peerMu guards peerCloseErr, which Send and Receive can touch from different
+	// goroutines.
+	peerMu             *sync.Mutex
 	peerCloseErr       error
 	serverShutdownSig  <-chan struct{}
 	normalShutdownSig  chan struct{}
@@ -98,7 +103,22 @@ type streamCore[I, O freighter.Payload] struct {
 	streamCoreConfig
 }
 
-func (c *streamCore[I, O]) peerClosed() bool { return c.peerCloseErr != nil }
+func (c *streamCore[I, O]) peerClosed() bool { return c.peerError() != nil }
+
+func (c *streamCore[I, O]) peerError() error {
+	c.peerMu.Lock()
+	defer c.peerMu.Unlock()
+	return c.peerCloseErr
+}
+
+// setPeerError stores err unless a peer error is already set.
+func (c *streamCore[I, O]) setPeerError(err error) {
+	c.peerMu.Lock()
+	defer c.peerMu.Unlock()
+	if c.peerCloseErr == nil {
+		c.peerCloseErr = err
+	}
+}
 
 func (c *streamCore[I, O]) setWriteDeadline() error {
 	if c.writeDeadline <= 0 {
@@ -129,39 +149,43 @@ func (c *streamCore[I, O]) receiveRaw() (WSMessage[I], error) {
 }
 
 func (c *streamCore[I, O]) Receive() (I, error) {
-	if c.peerCloseErr != nil {
+	if err := c.peerError(); err != nil {
 		var i I
-		return i, c.peerCloseErr
+		return i, err
 	}
 	msg, err := c.receiveRaw()
 	if err != nil {
+		var peerErr error
 		cause := c.forcedCause()
 		switch {
 		case cause != nil:
-			c.peerCloseErr = cause
+			peerErr = cause
 		case websocket.IsCloseError(
 			err,
 			websocket.CloseNormalClosure,
 			websocket.CloseNoStatusReceived,
 			websocket.CloseAbnormalClosure,
 		):
-			c.peerCloseErr = io.EOF
+			peerErr = io.EOF
 		case websocket.IsCloseError(err, contextCancelledCloseCode):
-			c.peerCloseErr = context.Canceled
+			peerErr = context.Canceled
 		default:
-			c.peerCloseErr = freighter.ErrStreamClosed
+			peerErr = freighter.ErrStreamClosed
 		}
-		c.peerCloseErr = errors.WithStack(c.peerCloseErr)
+		peerErr = errors.WithStack(peerErr)
 		var i I
-		return i, c.peerCloseErr
+		c.setPeerError(peerErr)
+		return i, c.peerError()
 	}
 	if msg.Type == WSMessageTypeClose {
-		c.peerCloseErr = c.errs.Decode(msg.Err)
-		if c.peerCloseErr == nil {
-			c.peerCloseErr = io.EOF
+		peerErr := c.errs.Decode(msg.Err)
+		if peerErr == nil {
+			peerErr = io.EOF
 		}
+		c.setPeerError(peerErr)
+		return msg.Payload, c.peerError()
 	}
-	return msg.Payload, c.peerCloseErr
+	return msg.Payload, nil
 }
 
 func (c *streamCore[I, O]) close() error {

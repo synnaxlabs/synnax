@@ -15,6 +15,9 @@
 # against any base, posts nothing, and keeps only the record. It can take the policy of
 # another ref, so a new policy can be tried on old commits before it merges. A restore
 # runs no review: it puts the last summary of Sedosaur back in the pull request body.
+# When the dispatch also sets an input of a review, it restores nothing and writes the
+# correct inputs to the step summary. It also replies with them on the pull request,
+# except for a replay, which posts nothing.
 
 name: Review - Sedosaur
 run-name:
@@ -73,7 +76,7 @@ jobs:
   start:
     if: ${{ !inputs.restore }}
     name: Prepare the review
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     permissions:
       checks: read
       pull-requests: read
@@ -195,7 +198,11 @@ jobs:
     name: Review
     runs-on: [self-hosted, review]
     timeout-minutes: 30
+    # Claude Code reads Actions runs through the actions MCP server, with
+    # GITHUB_TOKEN. It must hold read scopes only.
     permissions:
+      actions: read
+      checks: read
       contents: read
       pull-requests: read
     env:
@@ -374,7 +381,7 @@ jobs:
       always() && needs.start.outputs.skip == 'false' && needs.start.outputs.carried !=
       'true' && !inputs.replay
     name: Unwatch the pull request
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     timeout-minutes: 10
     steps:
       - name: Mint the GitHub App token
@@ -406,7 +413,7 @@ jobs:
       always() && needs.start.outputs.check != '' && needs.review.result != 'success' &&
       needs.start.outputs.carried != 'true'
     name: End the check run
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     timeout-minutes: 10
     steps:
       - name: Mint the GitHub App token
@@ -440,13 +447,28 @@ jobs:
   restore:
     if: inputs.restore
     name: Restore the summary
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     permissions:
       actions: read
       checks: read
       pull-requests: read
     timeout-minutes: 10
     steps:
+      # Only this job runs for a restore, so it alone must check the other inputs.
+      - name: Check for inputs that a restore ignores
+        id: inputs
+        env:
+          REPEAT: ${{ inputs.repeat }}
+          REPLAY: ${{ inputs.replay }}
+          HEAD: ${{ inputs.head }}
+          BASE: ${{ inputs.base }}
+          POLICY: ${{ inputs.policy }}
+        run: |
+          if [ "$REPEAT" = true ] || [ "$REPLAY" = true ] || [ -n "$HEAD$BASE$POLICY" ]
+          then
+            echo "mixed=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Check out the scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -471,9 +493,42 @@ jobs:
           private-key: ${{ secrets.SEDOSAUR_APP_PRIVATE_KEY }}
           permission-pull-requests: write
 
+      # A replay posts nothing, so its reply goes only to the step summary.
+      - name: Reply with the inputs of a restore
+        if: steps.pr.outputs.refused != 'true' && steps.inputs.outputs.mixed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PR: ${{ inputs.pr }}
+          REPLAY: ${{ inputs.replay }}
+          HEAD: ${{ inputs.head }}
+          BASE: ${{ inputs.base }}
+          POLICY: ${{ inputs.policy }}
+        run: |
+          w="gh workflow run review.sedosaur.yaml -f pr=$PR"
+          review="$w -f repeat=true"
+          text="To review the head again and write a new summary:"
+          if [ "$REPLAY" = true ]; then
+            review="$w -f replay=true"
+            text="To replay the review and post nothing:"
+          fi
+          [ -z "$HEAD" ] || review+=" -f head=$HEAD"
+          [ -z "$BASE" ] || review+=" -f base=$BASE"
+          [ "$REPLAY" != true ] || [ -z "$POLICY" ] || review+=" -f policy=$POLICY"
+          body="A restore runs no review, so it cannot take \`repeat\`, \`replay\`,"
+          body+=" \`head\`, \`base\`, or \`policy\`."
+          body+=" This run did not restore the summary."
+          body+=$'\n\n'"$text"$'\n\n```sh\n'"$review"$'\n```\n\n'
+          body+="To only put back the last summary:"
+          body+=$'\n\n```sh\n'"$w -f restore=true"$'\n```'
+          echo "$body" >> "$GITHUB_STEP_SUMMARY"
+          [ "$REPLAY" != true ] || exit 0
+          # A comment is not safe to send twice, so this write has no retry.
+          gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" \
+            --silent
+
       # One step, so the body is read again just before the write.
       - name: Restore the summary
-        if: steps.pr.outputs.refused != 'true'
+        if: steps.pr.outputs.refused != 'true' && steps.inputs.outputs.mixed != 'true'
         working-directory: .github/scripts
         env:
           GH_TOKEN: ${{ github.token }}
@@ -485,9 +540,40 @@ jobs:
           KEY: ${{ steps.pr.outputs.key }}
         run: python3 -m review restore
 
+  # Check - Review runs on no check run event, so this dispatch alone re-reports the
+  # gate after the score of the head changes.
+  gate:
+    needs: [start, review, end]
+    if: always() && needs.start.outputs.check != ''
+    name: Start Check - Review
+    runs-on: [self-hosted, control]
+    permissions:
+      actions: write
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Check out the scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      # A second report does no harm, so the dispatch retries a GitHub fault for 7.5
+      # minutes. Agent - Requeue does not run this job again.
+      - name: Start Check - Review
+        env:
+          GH_API_RETRY_DELAY: 30
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          .github/scripts/gh_api.sh \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/check.review.yaml/dispatches" \
+            -X POST -f ref="$REF" -f "inputs[pr]=$PR"
+
   relay-failure:
     name: Relay the failure
-    needs: [start, review, unwatch, end, restore]
+    needs: [start, review, unwatch, end, gate, restore]
     if: always() && contains(needs.*.result, 'failure')
     permissions:
       actions: write

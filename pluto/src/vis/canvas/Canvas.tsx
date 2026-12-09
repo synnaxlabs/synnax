@@ -21,9 +21,11 @@ import {
   createContext,
   type DetailedHTMLProps,
   type ReactElement,
+  type Ref,
   type RefCallback,
   use,
   useEffect,
+  useImperativeHandle,
   useRef,
 } from "react";
 import type { z } from "zod";
@@ -31,6 +33,7 @@ import type { z } from "zod";
 import { Aether } from "@/aether";
 import { CSS } from "@/css";
 import { canvas } from "@/vis/canvas/aether";
+import { Pointer } from "@/vis/canvas/Pointer";
 import type { render } from "@/vis/render";
 
 type State = z.infer<typeof canvas.canvasStateZ>;
@@ -97,12 +100,8 @@ Context.displayName = "Canvas.Context";
 /** @returns true when the enclosing canvas has no GPU to draw visualizations with. */
 export const useGPUMissing = (): boolean => use(Context);
 
-// The worker owns the bootstrap fields, so a region change keeps them and never sends
-// the transferred canvases again.
 const withRegion = (p: State, region: box.Box): State => ({
-  bootstrap: false,
-  bootstrapped: p.bootstrapped,
-  gpuMissing: p.gpuMissing,
+  ...p,
   region,
   dpr: window.devicePixelRatio,
   os: getOS(),
@@ -110,10 +109,26 @@ const withRegion = (p: State, region: box.Box): State => ({
 
 const DEFAULT_RESIZE_DEBOUNCE = TimeSpan.milliseconds(100);
 
+/** Ref handle exposed by Canvas for imperative access. */
+export interface CanvasRef {
+  /**
+   * Turns render stats on or off, and returns what they recorded. Stats stay off until
+   * a call turns them on. Returns null before the canvas can draw.
+   */
+  renderStats: (options: RenderStatsOptions) => Promise<render.StatsReport | null>;
+}
+
+export interface RenderStatsOptions {
+  enabled?: boolean;
+  /** Clears the stats after the read. */
+  reset?: boolean;
+}
+
 export interface CanvasProps extends Omit<HTMLDivProps, "ref"> {
   resizeDebounce?: CrudeTimeSpan;
   /** Read once, when the canvas mounts. Defaults to "canvas". */
   handoff?: Handoff;
+  ref?: Ref<CanvasRef>;
 }
 
 export const Canvas = ({
@@ -121,15 +136,34 @@ export const Canvas = ({
   resizeDebounce: debounce = DEFAULT_RESIZE_DEBOUNCE,
   handoff = "canvas",
   className,
+  ref,
   ...rest
 }: CanvasProps): ReactElement => {
-  const [{ path }, { bootstrapped, gpuMissing, dpr }, setState] = Aether.use({
+  const [{ path }, { bootstrapped, gpuMissing, dpr }, setState, methods] = Aether.use({
     type: canvas.Canvas.TYPE,
     schema: canvas.canvasStateZ,
+    methods: canvas.canvasMethodsZ,
     initialState: ZERO_PROPS,
   });
+  useImperativeHandle(ref, () => ({ renderStats: methods.renderStats }), [
+    methods.renderStats,
+  ]);
 
   const canvases = useRef<Canvases>({ ...ZERO_CANVASES });
+
+  // The canvases and the port are detached once sent, so the state must not hold them
+  // after the worker takes them: a create sent again would fail to clone them.
+  useEffect(() => {
+    if (!bootstrapped) return;
+    setState((p) => ({
+      ...p,
+      bootstrap: false,
+      glCanvas: undefined,
+      lower2dCanvas: undefined,
+      upper2dCanvas: undefined,
+      framePort: undefined,
+    }));
+  }, [bootstrapped]);
 
   const initialResizeComplete = useRef(false);
 
@@ -145,8 +179,7 @@ export const Canvas = ({
   const combinedElRef = useCombinedRefs(elRef, resizeRef);
 
   useEffect(() => {
-    // Handle device pixel ratio change i.e. when the user moves the window to a
-    // different display.
+    // The device pixel ratio changes when the user moves the window to another display.
     const handleChange = (): void => {
       if (
         window.devicePixelRatio === dpr ||
@@ -154,9 +187,8 @@ export const Canvas = ({
         elRef.current == null
       )
         return;
-      // We need to explicitly construct the region here because this callback may
-      // race against the `useResize` callback and cause a stale region to be used in
-      // state.
+      // Construct the region here, as this callback can race the `useResize` callback
+      // and leave a stale region in state.
       setState((p) => withRegion(p, box.construct(elRef.current ?? box.ZERO)));
     };
     const query = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
@@ -164,15 +196,10 @@ export const Canvas = ({
     return () => query.removeEventListener("change", handleChange);
   }, [dpr]);
 
-  // We want to trigger a re-render when the window is focused or blurred to ensure
-  // that we wake up sleeping render contexts.
+  // A focus or blur draws again to wake sleeping render contexts.
   useEffect(() => {
     const handler = () => {
-      if (!canvases.current.bootstrapped || elRef.current == null) return;
-      // We need to explicitly construct the region here because this callback may
-      // race against the `useResize` callback and cause a stale region to be used in
-      // state.
-      setState((p) => withRegion(p, box.construct(elRef.current ?? box.ZERO)));
+      if (canvases.current.bootstrapped) methods.wake();
     };
     window.addEventListener("focus", handler);
     window.addEventListener("blur", handler);
@@ -180,7 +207,7 @@ export const Canvas = ({
       window.removeEventListener("focus", handler);
       window.removeEventListener("blur", handler);
     };
-  }, [setState]);
+  }, [methods]);
 
   const refCallback = (el: HTMLCanvasElement | null) => {
     if (el == null) return;
@@ -195,7 +222,6 @@ export const Canvas = ({
     canvases.current.bootstrapped = true;
     const base = {
       bootstrap: true,
-      bootstrapped: false,
       region: box.construct(gl),
       dpr: window.devicePixelRatio,
       os: getOS(),
@@ -203,17 +229,16 @@ export const Canvas = ({
     if (handoff === "bitmap") {
       const { port1, port2 } = new MessageChannel();
       receiveFrames({ gl, lower2d, upper2d }, port1);
-      setState({ ...base, framePort: port2 }, [port2]);
+      setState((p) => ({ ...p, ...base, framePort: port2 }), [port2]);
       return;
     }
     const glCanvas = gl.transferControlToOffscreen();
     const upper2dCanvas = upper2d.transferControlToOffscreen();
     const lower2dCanvas = lower2d.transferControlToOffscreen();
-    setState({ ...base, glCanvas, upper2dCanvas, lower2dCanvas }, [
-      glCanvas,
-      upper2dCanvas,
-      lower2dCanvas,
-    ]);
+    setState(
+      (p) => ({ ...p, ...base, glCanvas, upper2dCanvas, lower2dCanvas }),
+      [glCanvas, upper2dCanvas, lower2dCanvas],
+    );
   };
 
   return (
@@ -235,19 +260,12 @@ export const Canvas = ({
         className={CSS.cls(CSS.B("canvas"), CSS.BM("canvas", "upper2d"))}
       />
       <Context value={gpuMissing}>
-        <Aether.Composite path={path}>{bootstrapped && children}</Aether.Composite>
+        <Aether.Composite path={path}>
+          {bootstrapped && <Pointer container={elRef}>{children}</Pointer>}
+        </Aether.Composite>
       </Context>
     </div>
   );
-};
-
-/**
- * @returns the top left of the mounted canvas in client pixels, or null when no canvas
- * is mounted.
- */
-export const topLeft = (): xy.XY | null => {
-  const container = document.querySelector(`.${CSS.B("canvas-container")}`);
-  return container == null ? null : box.topLeft(container);
 };
 
 export const useRegion = (

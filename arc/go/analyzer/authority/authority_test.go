@@ -167,6 +167,33 @@ var _ = Describe("Authority Analyzer", func() {
 			Expect(ctx.Diagnostics.String()).To(ContainSubstring("duplicate"))
 		})
 
+		It(
+			"Should reject a bare name and a path that name one channel",
+			func(specCtx SpecContext) {
+				pt01 := symbol.Symbol{
+					Name: "pt_01",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   300,
+				}
+				inStand := pt01
+				inStand.Name = "stand.pt_01"
+				prog := MustSucceed(
+					parser.Parse(`authority (pt_01 200 stand.pt_01 100)`),
+				)
+				ctx := acontext.NewRoot(
+					specCtx,
+					prog,
+					NewRoot(StaticResolver{pt01, inStand}),
+				)
+				config := authority.Analyze(ctx)
+				Expect(ctx.Diagnostics.String()).To(
+					ContainSubstring("duplicate authority: 'stand.pt_01'"),
+				)
+				Expect(config.Channels).To(Equal(map[uint32]uint8{300: 200}))
+			},
+		)
+
 		DescribeTable(
 			"Should give a fix that removes the second authority",
 			func(specCtx SpecContext, source, fixed string) {

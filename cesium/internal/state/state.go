@@ -14,7 +14,9 @@
 package state
 
 import (
+	"cmp"
 	"iter"
+	"slices"
 
 	"github.com/synnaxlabs/x/telem"
 )
@@ -47,31 +49,72 @@ type Segment struct {
 	// of the unfinished last block there.
 	Length, TailCRC uint32
 	// Pointers are the committed ranges, in stream order.
-	Pointers []Pointer
+	Pointers Pointers
 }
 
 // Channel is the state of one key. A Channel that the state publishes never changes.
-// Read its segments with All.
+// Read its segments with All, and its pointers in time order with At.
 type Channel struct {
 	Key uint32
+	// Cuts counts the changes since the state opened that took visible samples out of
+	// the key: its Tombstones and the take backs of its samples. Only a Channel that
+	// the state publishes carries it.
+	Cuts uint64
 	// sealed holds the sealed segments and open the others, each in rising order of
 	// identity. Published Channels share sealed.
 	sealed, open []Segment
+	// order names each pointer of the segments in time order. Published Channels share
+	// it.
+	order []ref
+	// last is the greatest Last of the pointers of the segments.
+	last telem.TimeStamp
+}
+
+// ref names pointer ptr of segment seg, whose First is first.
+type ref struct {
+	first telem.TimeStamp
+	seg   uint64
+	ptr   uint32
+}
+
+func byFirst(r ref, t telem.TimeStamp) int { return cmp.Compare(r.first, t) }
+
+// appendRefs appends a ref to each pointer of seg from index from to order.
+func appendRefs(order []ref, seg *Segment, from int) []ref {
+	for i := from; i < seg.Pointers.Len(); i++ {
+		order = append(
+			order,
+			ref{first: seg.Pointers.At(i).First, seg: seg.ID, ptr: uint32(i)},
+		)
+	}
+	return order
+}
+
+// sortRefs sorts order in time order.
+func sortRefs(order []ref) {
+	slices.SortFunc(order, func(a, b ref) int { return cmp.Compare(a.first, b.first) })
 }
 
 // NewChannel returns the Channel of key with segs, which are in rising order of
 // identity.
 func NewChannel(key uint32, segs ...Segment) *Channel {
-	c := &Channel{Key: key}
+	c := &Channel{Key: key, last: telem.TimeStampMin}
 	for _, seg := range segs {
 		if seg.Sealed {
 			c.sealed = append(c.sealed, seg)
 		} else {
 			c.open = append(c.open, seg)
 		}
+		c.order = appendRefs(c.order, &seg, 0)
+		c.last = max(c.last, spanOf(seg.Pointers).last)
 	}
+	sortRefs(c.order)
 	return c
 }
+
+// Last returns the stamp of the last sample that a pointer of c holds, or
+// telem.TimeStampMin when c holds no pointer.
+func (c *Channel) Last() telem.TimeStamp { return c.last }
 
 // All returns the segments of c in rising order of identity. The caller must not change
 // them.
@@ -95,6 +138,108 @@ func (c *Channel) All() iter.Seq[*Segment] {
 
 // Len returns how many segments c holds.
 func (c *Channel) Len() int { return len(c.sealed) + len(c.open) }
+
+// OpenSegment returns the open segment of c with identity id, and false when c has
+// none.
+func (c *Channel) OpenSegment(id uint64) (Segment, bool) {
+	i, ok := slices.BinarySearchFunc(
+		c.open,
+		id,
+		func(s Segment, id uint64) int { return cmp.Compare(s.ID, id) },
+	)
+	if !ok {
+		return Segment{}, false
+	}
+	return c.open[i], true
+}
+
+// Range is a pointer of a Channel in time order, with the segment that holds it.
+type Range struct {
+	// Segment holds Pointer. The caller must not change it.
+	Segment *Segment
+	Pointer Pointer
+	// Start is the start of the time range of Pointer: the stamp after the pointer
+	// before it when Pointer goes on with that pointer's samples, and First otherwise.
+	Start telem.TimeStamp
+}
+
+// TimeRange returns the time range of r, or the zero range when r holds no pointer.
+func (r Range) TimeRange() telem.TimeRange {
+	if r.Pointer.Samples == 0 {
+		return telem.TimeRange{}
+	}
+	return telem.TimeRange{Start: r.Start, End: r.Pointer.Last + 1}
+}
+
+// At returns the pointer at position i of c in time order, and false when c holds no
+// pointer there.
+func (c *Channel) At(i int) (Range, bool) {
+	if i < 0 || i >= len(c.order) {
+		return Range{}, false
+	}
+	seg, p := c.pointer(i)
+	r := Range{Segment: seg, Pointer: p, Start: p.First}
+	if i > 0 {
+		if _, prev := c.pointer(i - 1); prev.Alignment.AddSamples(prev.Samples) ==
+			p.Alignment {
+			r.Start = prev.Last + 1
+		}
+	}
+	return r, true
+}
+
+// SearchGE returns the position in time order of the first pointer of c whose Last is
+// at or after t, or the number of pointers of c when there is none.
+func (c *Channel) SearchGE(t telem.TimeStamp) int {
+	i := c.after(t)
+	if i > 0 {
+		if _, p := c.pointer(i - 1); p.Last >= t {
+			return i - 1
+		}
+	}
+	return i
+}
+
+// SearchLE returns the position in time order of the last pointer of c whose time range
+// starts at or before t, or -1 when there is none.
+func (c *Channel) SearchLE(t telem.TimeStamp) int {
+	i := c.after(t)
+	if r, ok := c.At(i); ok && r.Start <= t {
+		return i
+	}
+	return i - 1
+}
+
+// after returns the position of the first pointer of c whose First is after t.
+func (c *Channel) after(t telem.TimeStamp) int {
+	i, found := slices.BinarySearchFunc(c.order, t, byFirst)
+	if found {
+		i++
+	}
+	return i
+}
+
+// pointer returns the segment and the pointer at position i of the order of c.
+func (c *Channel) pointer(i int) (*Segment, Pointer) {
+	r := c.order[i]
+	seg := c.segment(r.seg)
+	return seg, seg.Pointers.At(int(r.ptr))
+}
+
+// segment returns the segment of c with identity id, which c holds.
+func (c *Channel) segment(id uint64) *Segment {
+	for i := range c.open {
+		if c.open[i].ID == id {
+			return &c.open[i]
+		}
+	}
+	i, _ := slices.BinarySearchFunc(
+		c.sealed,
+		id,
+		func(s Segment, id uint64) int { return cmp.Compare(s.ID, id) },
+	)
+	return &c.sealed[i]
+}
 
 // Limits are the values below which the database gives out identities and numbers.
 type Limits struct {

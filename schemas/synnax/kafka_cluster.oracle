@@ -16,6 +16,7 @@ import "schemas/synnax/tls"
 import "schemas/x/filter"
 import "schemas/x/net"
 import "schemas/x/patch"
+import "schemas/x/payload"
 
 @go output "core/pkg/service/kafka/cluster"
 @py output "client/py/synnax/kafka/cluster"
@@ -72,12 +73,12 @@ Auth union on mechanism {
 }
 
 Read struct {
-    topic      string         {
+    topic      string          {
         @doc value         "is the topic to consume."
         @go validate       pattern "^([a-zA-Z0-9_-][a-zA-Z0-9._-]{0,248}|[.][a-zA-Z0-9_-][a-zA-Z0-9._-]{0,247}|[.][.][a-zA-Z0-9._-]{1,247})$" "Topic must be 1 to 249 letters, digits, '.', '_', or '-', and not '.' or '..'"
         @validate required
     }
-    record_key string?        {
+    record_key string?         {
         @doc value           """
             is the Kafka key of the records read here, never empty. Absent reads each
             record of the topic whose key no other read of the topic names, keyless
@@ -85,22 +86,21 @@ Read struct {
         """
         @validate min_length 1
     }
-    message    icd.MessageKey {
+    message    icd.MessageKey  {
         @doc value         "is the ICD message that the values of the records hold."
         @validate required
     }
-    pointer    string = "" {
-        @doc value   "is the JSON Pointer to the value in the message."
-        @go validate pattern "^(/([^~/]|~[01])*)*$" "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1"
+    pointer    payload.Pointer = "" {
+        @doc value "is the JSON Pointer to the value in the message."
     }
-    index      channel.Key    {
+    index      channel.Key     {
         @doc value         "is the index channel of the channel."
         @ref direction     write
         @ref kind          use
         @ref on_delete     restrict
         @validate required
     }
-    channel    channel.Key    {
+    channel    channel.Key     {
         @doc value         "is the channel that holds the samples of the value."
         @ref direction     write
         @ref kind          use

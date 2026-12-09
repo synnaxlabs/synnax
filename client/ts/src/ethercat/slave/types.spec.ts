@@ -68,10 +68,17 @@ describe("slaveZ", () => {
     expect(slave.switchedAt?.nanoseconds).toEqual(5);
   });
 
+  it("should keep a serial wider than 32 bits", () => {
+    const serial = Number.MAX_SAFE_INTEGER;
+    expect(ethercat.slave.slaveZ.parse({ ...SLAVE, serial }).serial).toEqual(serial);
+  });
+
   const ENTRY = { name: "Value", index: 0x6000, subIndex: 1, dataType: "int16" };
   const INVALID: [string, Record<string, unknown>][] = [
     ["an empty name", { name: "" }],
-    ["a serial wider than 32 bits", { serial: 2 ** 32 }],
+    ["a negative serial", { serial: -1 }],
+    ["a fractional serial", { serial: 1.5 }],
+    ["a serial above 2^53 - 1", { serial: 2 ** 53 }],
     [
       "an entry without bits",
       { pdos: { inputs: [{ ...ENTRY, pdoIndex: 0x1a00, bitLength: 0 }] } },

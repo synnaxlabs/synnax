@@ -33,7 +33,7 @@ message Cursor {
 
 // Order is a sort of racks.
 message Order {
-  // field is the field to sort by. Records with equal values sort by key.
+  // field is the field to sort by. Records with equal values sort in storage order.
   OrderField field = 1;
   // descending sorts from the greatest value to the least.
   bool descending = 2;
@@ -45,7 +45,7 @@ message RetrieveRequest {
   optional .service.rack.pb.Where where = 1;
   // search_term keeps the racks that match the term, closest match first.
   string search_term = 2;
-  // order sorts the racks. An absent order sorts them by key.
+  // order sorts the racks. An absent order returns them in no set order.
   optional Order order = 3;
   // after starts the racks strictly past this position in their order.
   optional Cursor after = 4;
@@ -59,4 +59,7 @@ message RetrieveRequest {
 message RetrieveResponse {
   // racks are the racks the request selects.
   repeated .service.rack.pb.Rack racks = 1;
+  // seq is the number of the last commit that the retrieve reads. The response holds
+  // each action batch with a seq at or below it.
+  uint64 seq = 2;
 }

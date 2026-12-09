@@ -16,7 +16,6 @@ import { Color } from "@/color";
 import { CSS } from "@/css";
 import { theme } from "@/theme";
 import { Theming } from "@/theming";
-import { Triggers } from "@/triggers";
 
 const DARK = theme.themeZ.parse(theme.SYNNAX_DARK);
 
@@ -44,11 +43,9 @@ const renderEditor = (
 ): RenderResult & { onChange: ReturnType<typeof vi.fn> } => {
   const onChange = vi.fn();
   const wrapper = ({ children }: { children: ReactNode }): ReactElement => (
-    <Triggers.Provider>
-      <Theming.Provider theme={{ key: themeKey }} applyCSSVars={false}>
-        {children}
-      </Theming.Provider>
-    </Triggers.Provider>
+    <Theming.Provider theme={{ key: themeKey }} applyCSSVars={false}>
+      {children}
+    </Theming.Provider>
   );
   const c = render(<Harness initial={initial} onChange={onChange} />, { wrapper });
   return { ...c, onChange };

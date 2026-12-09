@@ -40,19 +40,22 @@ type Key = v13.Key
 
 // Node is a diagram node representing a symbol in the schematic.
 type Node struct {
-	// Key is the unique node identifier within the schematic.
+	// Key is the key of the node, unique among the nodes and edges of the schematic.
 	Key string `json:"key" msgpack:"key"`
 	// Position is the top-left position of the node.
 	Position spatial.XY `json:"position" msgpack:"position"`
-	// ZIndex is the stacking order of the node within the schematic. Higher values
-	// render above lower values. Set by the user via send-to-back / bring-to-front
-	// actions.
+	// ZIndex is the level the node draws at. Nodes at 0 and above draw over the edges,
+	// group boxes draw at -1, and nodes at -2 and below draw under the edges. Higher
+	// values draw above lower values.
 	ZIndex int16 `json:"z_index" msgpack:"z_index"`
 	// Config is the symbol the node draws and its settings.
 	Config NodeConfig `json:"config" msgpack:"config"`
 	// Parent is the key of the group box node that contains the node. Absent when the
 	// node is at the top level.
 	Parent *string `json:"parent,omitzero" msgpack:"parent,omitempty"`
+	// Locked is true when the node stays in place. A locked group box also holds its
+	// members in place.
+	Locked bool `json:"locked" msgpack:"locked"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -69,12 +72,16 @@ type Handle = v13.Handle
 
 // Edge is a connection between two nodes in the schematic.
 type Edge struct {
-	// Key is the unique edge identifier within the schematic.
+	// Key is the key of the edge, unique among the nodes and edges of the schematic.
 	Key string `json:"key" msgpack:"key"`
 	// Source is the source endpoint of the edge.
 	Source Handle `json:"source" msgpack:"source"`
 	// Target is the target endpoint of the edge.
 	Target Handle `json:"target" msgpack:"target"`
+	// ZIndex is the stacking rank of the edge among the other edges. Where two edges
+	// cross, the edge of higher rank passes over. Between edges of equal rank, the
+	// wider edge passes over, then the flatter one.
+	ZIndex int16 `json:"z_index" msgpack:"z_index"`
 	// Config is the style of the connection and the path it traces.
 	Config EdgeConfig `json:"config" msgpack:"config"`
 }
@@ -1841,8 +1848,8 @@ func (t TankNodeConfig) Validate() error {
 // GroupBoxNodeConfig is the configuration for a group box, the symbol that bounds a set
 // of grouped symbols. Groups nest: a member may itself be a group.
 type GroupBoxNodeConfig struct {
-	// Locked pins the group and its members in place.
-	Locked bool `json:"locked" msgpack:"locked"`
+	// Name is the name of the group. Empty shows the default name.
+	Name string `json:"name" msgpack:"name"`
 }
 
 func (GroupBoxNodeConfig) isNodeConfigVariant() {}
@@ -1868,6 +1875,9 @@ type SymbolNodeConfig struct {
 	Commands []CommandBinding `json:"commands" msgpack:"commands"`
 	// Control is the control state display configuration.
 	Control *ControlStateConfig `json:"control,omitzero" msgpack:"control,omitempty"`
+	// Mirrored is true when the symbol draws flipped across its vertical axis, before
+	// its orientation turns it.
+	Mirrored bool `json:"mirrored" msgpack:"mirrored"`
 }
 
 func (SymbolNodeConfig) isNodeConfigVariant() {}

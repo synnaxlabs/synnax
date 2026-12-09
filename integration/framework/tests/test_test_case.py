@@ -8,11 +8,35 @@
 #  included in the file licenses/APL.txt.
 
 from collections.abc import Callable
+from uuid import uuid4
 
 import pytest
 from pydantic import JsonValue
 
-from framework.test_case import param
+import synnax as sy
+from framework.log_client import LogClient
+from framework.models import STATUS
+from framework.recorder import TaskStatus
+from framework.test_case import TestCase, param
+from framework.tests.fake import Client
+from synnax.status import SET_CHANNEL
+
+WAIT = 5.0
+
+
+class Case(TestCase):
+    """A TestCase that needs no Core and records task statuses from task_status."""
+
+    def __init__(self, task_status: TaskStatus | None) -> None:
+        self.name = "case"
+        self._status = STATUS.INITIALIZING
+        self._error_message = None
+        self.metrics = {}
+        self.log_client = LogClient(name=self.name)
+        self._task_status = task_status
+
+    def run(self) -> None:
+        pass
 
 
 class TestParam:
@@ -49,3 +73,43 @@ class TestParam:
     ) -> None:
         with pytest.raises(TypeError, match="Parameter 'key'"):
             read()
+
+
+class TestShouldStop:
+    """Reports that a case should stop once its manual timeout passes."""
+
+    def test_should_stop_after_the_manual_timeout(self) -> None:
+        case = Case(None)
+        case.configure(loop_rate=0.001, manual_timeout=0.01)
+        case.start_time = sy.Timestamp.now() - sy.TimeSpan.SECOND
+        assert case.should_stop
+
+
+class TestTaskStatus:
+    """Reads the latest recorded status of a task with task_status."""
+
+    def test_should_return_the_latest_status_of_the_task(self) -> None:
+        key = uuid4()
+        client = Client()
+        with TaskStatus(client) as recorder:
+            case = Case(recorder)
+            assert case.task_status(key) is None
+            raw = sy.task.Status(
+                key="status",
+                variant="info",
+                message="Burn complete",
+                time=sy.Timestamp.now(),
+                owner=sy.task.resource_id(key),
+                details=sy.task.StatusDetails(running=False),
+            ).model_dump(mode="json")
+            client.stream.push(sy.Frame({SET_CHANNEL: sy.Series([raw])}))
+            assert recorder.wait_for(key, "Burn complete", timeout=WAIT)
+            status = case.task_status(key)
+        assert status is not None
+        assert status.message == "Burn complete"
+        assert status.details is not None
+        assert not status.details.running
+
+    def test_should_require_task_status_collection(self) -> None:
+        with pytest.raises(RuntimeError, match="collect_task_status"):
+            Case(None).task_status(uuid4())

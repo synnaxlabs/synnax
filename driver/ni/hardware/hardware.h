@@ -9,10 +9,14 @@
 
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdlib>
+#include <memory>
 #include <mutex>
+#include <vector>
 
 #include "driver/common/read_task.h"
 #include "driver/ni/daqmx/sugared.h"
@@ -44,8 +48,7 @@ struct Reader : virtual Hardware {
     /// @brief reads data from the hardware.
     /// @param samples_per_channel the number of samples to read per channel.
     /// @param data the buffer to read data into.
-    /// @return a pair containing the number of samples read and an error if one
-    /// occurred.
+    /// @returns the error and warning of the read, and the skew of its samples.
     [[nodiscard]] virtual ReadResult
     read(size_t samples_per_channel, std::vector<T> &data) = 0;
 };
@@ -58,6 +61,85 @@ struct Writer : virtual Hardware {
     /// @param data vector of values to write to the hardware
     /// @return error if the write operation failed
     [[nodiscard]] virtual x::errors::Error write(const std::vector<T> &data) = 0;
+};
+
+/// @brief one DAQmx task of a Synnax task that runs as several DAQmx tasks.
+template<typename H>
+struct Part {
+    /// @brief the hardware of the DAQmx task.
+    std::unique_ptr<H> hw;
+    /// @brief the position in the Synnax task of each channel of the DAQmx task.
+    std::vector<std::size_t> positions;
+};
+
+/// @brief runs several DAQmx tasks as one. Use it only for tasks that share no
+/// hardware clock, since it starts, reads, and writes the parts one after another.
+template<typename H>
+struct Split : virtual Hardware {
+    /// @brief the DAQmx tasks, in start order.
+    std::vector<Part<H>> parts;
+
+    x::errors::Error start() override {
+        for (const auto &part: this->parts)
+            if (const auto err = part.hw->start()) return err;
+        return x::errors::NIL;
+    }
+
+    x::errors::Error stop() override {
+        auto err = x::errors::NIL;
+        for (const auto &part: this->parts)
+            if (const auto part_err = part.hw->stop(); !err) err = part_err;
+        return err;
+    }
+
+    x::errors::Error abort() override {
+        auto err = x::errors::NIL;
+        for (const auto &part: this->parts)
+            if (const auto part_err = part.hw->abort(); !err) err = part_err;
+        return err;
+    }
+};
+
+/// @brief reads from several DAQmx tasks into the channel layout of one.
+template<typename T>
+class SplitReader final : public Split<Reader<T>>, public Reader<T> {
+    std::vector<T> part_buf;
+
+public:
+    ReadResult read(const size_t samples_per_channel, std::vector<T> &data) override {
+        ReadResult res;
+        const auto n = samples_per_channel;
+        for (const auto &part: this->parts) {
+            this->part_buf.resize(part.positions.size() * n);
+            const auto part_res = part.hw->read(n, this->part_buf);
+            if (part_res.error) return part_res;
+            if (std::abs(part_res.skew) > std::abs(res.skew)) res.skew = part_res.skew;
+            for (std::size_t i = 0; i < part.positions.size(); i++)
+                std::copy_n(
+                    this->part_buf.begin() + static_cast<std::ptrdiff_t>(i * n),
+                    n,
+                    data.begin() + static_cast<std::ptrdiff_t>(part.positions[i] * n)
+                );
+        }
+        return res;
+    }
+};
+
+/// @brief writes the values of one write to several DAQmx tasks, in part order.
+template<typename T>
+class SplitWriter final : public Split<Writer<T>>, public Writer<T> {
+    std::vector<T> part_buf;
+
+public:
+    x::errors::Error write(const std::vector<T> &data) override {
+        for (const auto &part: this->parts) {
+            this->part_buf.resize(part.positions.size());
+            for (std::size_t i = 0; i < part.positions.size(); i++)
+                this->part_buf[i] = data[part.positions[i]];
+            if (const auto err = part.hw->write(this->part_buf)) return err;
+        }
+        return x::errors::NIL;
+    }
 };
 
 namespace daqmx {
@@ -76,10 +158,10 @@ protected:
 public:
     ~Base() override;
 
-    /// @brief implements HardwareInterface to start the NI-DAQmx task.
+    /// @brief implements Hardware to start the NI-DAQmx task.
     x::errors::Error start() override;
 
-    /// @brief implements the HardwareInterface to stop the NI-DAQmx task.
+    /// @brief implements Hardware to stop the NI-DAQmx task.
     x::errors::Error stop() override;
 
     /// @brief aborts the NI-DAQmx task. A blocked read returns at once.

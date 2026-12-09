@@ -108,13 +108,16 @@ one.
 
 A script or a Driver can log in with an API key instead of a password.
 
-1. In the **Sign-in** dialog, under **API keys**, enter a **Key name**.
-2. Click **Create key**.
-3. Copy the key. The Core does not show it again.
+1. In the **Sign-in** dialog, under **API keys**, click **Create key**.
+2. Enter a **Key name**.
+3. Under **Expiry**, pick when the key stops working: 30 days, 90 days (the default), 1
+   year, a custom date, or no expiry.
+4. Click **Create**.
+5. Copy the key. The Core does not show it again.
 
-The key acts as its user, with the same role. To use it, see
-[connect a client](/reference/client/connect). To delete a key, click <Icon.Delete />
-next to it. Deleting a key ends its sessions.
+The key table shows when each key expires. The key acts as its user, with the same role.
+To use it, see [connect a client](/reference/client/connect). Deleting a key ends its
+sessions. To delete one, right-click it, select **Delete**, and confirm.
 
 <Divider.Divider x />
 
@@ -163,7 +166,10 @@ To set a password in TypeScript, call
 `client.auth.passwords.set({ subject, password })`. Leave out `subject` and add
 `currentPassword` to set your own. To create an API key, call
 `client.auth.api_keys.create(name, subject)` in Python or
-`client.auth.apiKeys.create({ name, subject })` in TypeScript.
+`client.auth.apiKeys.create({ name, subject })` in TypeScript. A key lives as long as
+the Core allows unless you pass an expiry: a lifetime, such as
+`expiry=sy.TimeSpan.DAY * 30` in Python or `expiry: TimeSpan.days(30)` in TypeScript, or
+a time, as a `TimeStamp`.
 
 You cannot delete a role that a user holds. First give its users a different role.
 
@@ -211,8 +217,8 @@ A Core has five roles. **All** means create, read, change, and delete.
 - **Engineer** -> sets up channels, hardware, automations, and visualizations.
 - **Operator** -> runs tests: writes live data to control hardware, and edits ranges. An
   Operator cannot create visualizations.
-- **Driver** -> given to each rack, so a Driver logs in as its rack. It can change its
-  rack, but cannot create or delete racks.
+- **Driver** -> given to each Driver, so a Driver can log in. It can read and change
+  every Driver, but cannot create or delete Drivers.
 - **Viewer** -> sees everything and changes nothing.
 
 An upgrade from v0.60 or earlier gives each user that held no role a new **No access**

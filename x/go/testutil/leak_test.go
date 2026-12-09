@@ -52,7 +52,9 @@ var _ = Describe("Leak", func() {
 			DeferCleanup(func() {
 				close(block)
 				Eventually(done).Should(BeClosed())
-				Expect(*failures).ToNot(BeEmpty())
+				Expect(
+					*failures,
+				).To(ConsistOf(ContainSubstring("not to leak 1 goroutines")))
 			})
 
 			failures = interceptCleanupFailures()
@@ -88,7 +90,9 @@ var _ = Describe("Leak", func() {
 				DeferCleanup(func() {
 					close(block)
 					Eventually(done).Should(BeClosed())
-					Expect(*failures).ToNot(BeEmpty())
+					Expect(
+						*failures,
+					).To(ConsistOf(ContainSubstring("not to leak 1 goroutines")))
 				})
 			})
 			BeforeEach(func() { failures = interceptCleanupFailures() })

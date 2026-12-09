@@ -36,10 +36,11 @@ class TestHTTPServerClient:
         assert got.address.host == "weather.example.com"
         assert got.rack == rack.key
         assert got.status is not None
+        assert got.status.details is not None
+        assert got.status.details.server == created.key
 
-    def test_create_existing_key(self, client: sy.Synnax) -> None:
+    def test_create_existing_key(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should raise a validation error when the key exists."""
-        rack = client.racks.create(name="http_server_rack")
         created = _create(client, rack)
         with pytest.raises(sy.ValidationError):
             client.http.servers.create(created)
@@ -68,9 +69,8 @@ class TestHTTPServerClient:
         assert [len(p) for p in pages] == [2, 1]
         assert [s.name for p in pages for s in p] == ["a", "B", "c"]
 
-    def test_dispatch(self, client: sy.Synnax) -> None:
+    def test_dispatch(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should apply set actions in order and keep the other fields."""
-        rack = client.racks.create(name="http_server_rack")
         created = _create(client, rack)
         client.http.servers.dispatch(
             created.key,
@@ -84,9 +84,8 @@ class TestHTTPServerClient:
         assert got.base_path == "/v2"
         assert got.address == created.address
 
-    def test_dispatch_invalid(self, client: sy.Synnax) -> None:
+    def test_dispatch_invalid(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should raise a validation error and keep the server unchanged."""
-        rack = client.racks.create(name="http_server_rack")
         created = _create(client, rack)
         with pytest.raises(sy.ValidationError):
             client.http.servers.dispatch(
@@ -94,9 +93,8 @@ class TestHTTPServerClient:
             )
         assert client.http.servers.retrieve(created.key).name == created.name
 
-    def test_delete(self, client: sy.Synnax) -> None:
+    def test_delete(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should delete a server."""
-        rack = client.racks.create(name="http_server_rack")
         created = _create(client, rack)
         client.http.servers.delete(created.key)
         with pytest.raises(sy.NotFoundError):

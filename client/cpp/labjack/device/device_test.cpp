@@ -70,7 +70,9 @@ TEST(Device, RoundTrips) {
     d.model = MODEL_T_4;
     T4Ports ports;
     ports.analog_input = {{"AIN11", 3}};
-    ports.digital_output = {{"DIO4", CommandStatePair{.command = 4, .state = 5}}};
+    ports.digital_output = {
+        {"DIO4", channel::CommandStatePair{.command = 4, .state = 5}}
+    };
     d.ports = ports;
     x::json::Parser parser(d.to_json());
     const auto parsed = Device::parse(parser);
@@ -94,9 +96,11 @@ Device t7_with_ports() {
     T7Ports ports;
     ports.mux80_attached = true;
     ports.analog_input = {{"AIN48", 1}};
-    ports.analog_output = {{"DAC0", CommandStatePair{.command = 2, .state = 3}}};
+    ports.analog_output = {
+        {"DAC0", channel::CommandStatePair{.command = 2, .state = 3}}
+    };
     ports.digital_input = {{"DIO0", 4}};
-    ports.digital_output = {{"DIO1", CommandStatePair{.command = 5}}};
+    ports.digital_output = {{"DIO1", channel::CommandStatePair{.command = 5}}};
     return Device{
         .key = x::uuid::create(),
         .rack = 1,
@@ -111,9 +115,7 @@ Device t7_with_ports() {
 /// @brief it should keep the port maps of a device through protobuf.
 TEST(Device, RoundTripsThroughProto) {
     const auto dev = t7_with_ports();
-    const auto pb = ASSERT_NIL_P(dev.to_proto());
-    const auto got = ASSERT_NIL_P(Device::from_proto(pb));
-    ASSERT_EQ(got.to_json(), dev.to_json());
+    x::testutil::expect_proto_round_trip(dev);
 }
 
 /// @brief it should refuse a protobuf port that the model does not have.

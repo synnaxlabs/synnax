@@ -189,7 +189,7 @@ func memberGoPath(
 // a mint moves nothing in it.
 func chainFrozenFiles(
 	req *plugin.Request,
-	fileName string,
+	filename string,
 	embedded set.Set[string],
 ) ([]plugin.File, error) {
 	entries, err := chainEntries(req)
@@ -208,7 +208,7 @@ func chainFrozenFiles(
 				origPath,
 				e.livePath,
 				k,
-				fileName,
+				filename,
 				embedded,
 			)
 			if err != nil {
@@ -281,7 +281,7 @@ func frozenFile(
 	req *plugin.Request,
 	origPath, livePath string,
 	k int,
-	fileName string,
+	filename string,
 	embedded set.Set[string],
 ) (plugin.File, error) {
 	f, err := req.Versions.File(livePath, k)
@@ -333,7 +333,7 @@ func frozenFile(
 	if err != nil {
 		return plugin.File{}, errors.Wrapf(err, "frozen package %s", vkPath)
 	}
-	return plugin.File{Path: vkPath + "/" + fileName, Content: content}, nil
+	return plugin.File{Path: vkPath + "/" + filename, Content: content}, nil
 }
 
 // annotateOutputs assigns a @go output to every namespaced type in a frozen emission

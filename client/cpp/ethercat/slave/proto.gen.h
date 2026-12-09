@@ -90,6 +90,11 @@ uuid_set_to_proto(const ::x::filter::Set<x::uuid::UUID> &self);
 inline std::pair<::x::filter::Set<x::uuid::UUID>, x::errors::Error>
 uuid_set_from_proto(const ::service::ethercat_slave::pb::UuidSet &pb);
 
+inline std::pair<::service::ethercat_slave::pb::Uint64Ordered, x::errors::Error>
+uint_64_ordered_to_proto(const ::x::filter::Ordered<std::uint64_t> &self);
+inline std::pair<::x::filter::Ordered<std::uint64_t>, x::errors::Error>
+uint_64_ordered_from_proto(const ::service::ethercat_slave::pb::Uint64Ordered &pb);
+
 inline std::pair<::service::ethercat_slave::pb::Uint32Ordered, x::errors::Error>
 uint_32_ordered_to_proto(const ::x::filter::Ordered<std::uint32_t> &self);
 inline std::pair<::x::filter::Ordered<std::uint32_t>, x::errors::Error>
@@ -129,6 +134,38 @@ uuid_set_from_proto(const ::service::ethercat_slave::pb::UuidSet &pb) {
             cpp.in->push_back(v);
         }
     }
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::service::ethercat_slave::pb::Uint64Ordered, x::errors::Error>
+uint_64_ordered_to_proto(const ::x::filter::Ordered<std::uint64_t> &self) {
+    ::service::ethercat_slave::pb::Uint64Ordered pb;
+    if (self.eq.has_value()) pb.set_eq(*self.eq);
+    if (self.in.has_value()) {
+        auto *wrapper = pb.mutable_in();
+        for (const auto &item: *self.in)
+            wrapper->add_values(item);
+    }
+    if (self.gt.has_value()) pb.set_gt(*self.gt);
+    if (self.gte.has_value()) pb.set_gte(*self.gte);
+    if (self.lt.has_value()) pb.set_lt(*self.lt);
+    if (self.lte.has_value()) pb.set_lte(*self.lte);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<::x::filter::Ordered<std::uint64_t>, x::errors::Error>
+uint_64_ordered_from_proto(const ::service::ethercat_slave::pb::Uint64Ordered &pb) {
+    ::x::filter::Ordered<std::uint64_t> cpp;
+    if (pb.has_eq()) cpp.eq = pb.eq();
+    if (pb.has_in()) {
+        cpp.in.emplace();
+        for (const auto &item: pb.in().values())
+            cpp.in->push_back(item);
+    }
+    if (pb.has_gt()) cpp.gt = pb.gt();
+    if (pb.has_gte()) cpp.gte = pb.gte();
+    if (pb.has_lt()) cpp.lt = pb.lt();
+    if (pb.has_lte()) cpp.lte = pb.lte();
     return {cpp, x::errors::NIL};
 }
 
@@ -193,6 +230,7 @@ StatusDetails::to_proto() const {
     ::service::ethercat_slave::pb::StatusDetails pb;
     pb.set_rack(this->rack);
     pb.set_slave(this->slave.to_string());
+    pb.set_connected(this->connected);
     return {pb, x::errors::NIL};
 }
 
@@ -205,6 +243,7 @@ StatusDetails::from_proto(const ::service::ethercat_slave::pb::StatusDetails &pb
         if (err) return {{}, err};
         cpp.slave = v;
     }
+    cpp.connected = pb.connected();
     return {cpp, x::errors::NIL};
 }
 
@@ -430,6 +469,332 @@ WriteBinding::from_proto(const ::service::ethercat_slave::pb::WriteBinding &pb) 
     return {cpp, x::errors::NIL};
 }
 
+inline std::pair<::service::ethercat_slave::pb::Address, x::errors::Error>
+Address::to_proto() const {
+    ::service::ethercat_slave::pb::Address pb;
+    pb.set_index(this->index);
+    pb.set_sub_index(this->sub_index);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<Address, x::errors::Error>
+Address::from_proto(const ::service::ethercat_slave::pb::Address &pb) {
+    Address cpp;
+    cpp.index = pb.index();
+    cpp.sub_index = pb.sub_index();
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::service::ethercat_slave::pb::Condition, x::errors::Error>
+Condition::to_proto() const {
+    ::service::ethercat_slave::pb::Condition pb;
+    pb.set_index(this->index);
+    pb.set_sub_index(this->sub_index);
+    if (this->values.has_value()) {
+        auto *wrapper = pb.mutable_values();
+        for (const auto &item: *this->values)
+            wrapper->add_values(item);
+    }
+    if (this->above.has_value()) pb.set_above(*this->above);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<Condition, x::errors::Error>
+Condition::from_proto(const ::service::ethercat_slave::pb::Condition &pb) {
+    Condition cpp;
+    cpp.index = pb.index();
+    cpp.sub_index = pb.sub_index();
+    if (pb.has_values()) {
+        cpp.values.emplace();
+        for (const auto &item: pb.values().values())
+            cpp.values->push_back(item);
+    }
+    if (pb.has_above()) cpp.above = pb.above();
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::service::ethercat_slave::pb::Option, x::errors::Error>
+Option::to_proto() const {
+    ::service::ethercat_slave::pb::Option pb;
+    pb.set_value(this->value);
+    pb.set_name(this->name);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<Option, x::errors::Error>
+Option::from_proto(const ::service::ethercat_slave::pb::Option &pb) {
+    Option cpp;
+    cpp.value = pb.value();
+    cpp.name = pb.name();
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::service::ethercat_slave::pb::Setting, x::errors::Error>
+Setting::to_proto() const {
+    ::service::ethercat_slave::pb::Setting pb;
+    pb.set_index(this->index);
+    pb.set_sub_index(this->sub_index);
+    pb.set_name(this->name);
+    pb.set_data_type(this->data_type.to_proto());
+    pb.set_default_(this->default_);
+    if (this->value.has_value()) pb.set_value(*this->value);
+    pb.set_unit(this->unit);
+    if (this->options.has_value()) {
+        auto *wrapper = pb.mutable_options();
+        for (const auto &item: *this->options) {
+            auto [v, err] = item.to_proto();
+            if (err) return {{}, err};
+            *wrapper->add_values() = v;
+        }
+    }
+    if (this->min.has_value()) pb.set_min(*this->min);
+    if (this->max.has_value()) pb.set_max(*this->max);
+    for (const auto &item: this->visible_when) {
+        auto [v, err] = item.to_proto();
+        if (err) return {{}, err};
+        *pb.add_visible_when() = v;
+    }
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<Setting, x::errors::Error>
+Setting::from_proto(const ::service::ethercat_slave::pb::Setting &pb) {
+    Setting cpp;
+    cpp.index = pb.index();
+    cpp.sub_index = pb.sub_index();
+    cpp.name = pb.name();
+    cpp.data_type = ::x::telem::DataType::from_proto(pb.data_type());
+    cpp.default_ = pb.default_();
+    if (pb.has_value()) cpp.value = pb.value();
+    cpp.unit = pb.unit();
+    if (pb.has_options()) {
+        cpp.options.emplace();
+        if (auto err = x::pb::from_proto_repeated<Option>(
+                *cpp.options,
+                pb.options().values()
+            ))
+            return {{}, err};
+    }
+    if (pb.has_min()) cpp.min = pb.min();
+    if (pb.has_max()) cpp.max = pb.max();
+    if (auto err = x::pb::from_proto_repeated<Condition>(
+            cpp.visible_when,
+            pb.visible_when()
+        ))
+        return {{}, err};
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::service::ethercat_slave::pb::Requirement, x::errors::Error>
+Requirement::to_proto() const {
+    ::service::ethercat_slave::pb::Requirement pb;
+    for (const auto &item: this->when) {
+        auto [v, err] = item.to_proto();
+        if (err) return {{}, err};
+        *pb.add_when() = v;
+    }
+    {
+        auto [v, err] = this->then.to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_then() = v;
+    }
+    pb.set_message(this->message);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<Requirement, x::errors::Error>
+Requirement::from_proto(const ::service::ethercat_slave::pb::Requirement &pb) {
+    Requirement cpp;
+    if (auto err = x::pb::from_proto_repeated<Condition>(cpp.when, pb.when()))
+        return {{}, err};
+    {
+        auto [v, err] = Condition::from_proto(pb.then());
+        if (err) return {{}, err};
+        cpp.then = v;
+    }
+    cpp.message = pb.message();
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::service::ethercat_slave::pb::Calibration, x::errors::Error>
+Calibration::to_proto() const {
+    ::service::ethercat_slave::pb::Calibration pb;
+    pb.set_data_type(this->data_type.to_proto());
+    pb.set_index(this->index);
+    pb.set_gain_sub_index(this->gain_sub_index);
+    pb.set_offset_sub_index(this->offset_sub_index);
+    pb.set_divisor(this->divisor);
+    pb.set_raw_offset(this->raw_offset);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<Calibration, x::errors::Error>
+Calibration::from_proto(const ::service::ethercat_slave::pb::Calibration &pb) {
+    Calibration cpp;
+    cpp.data_type = ::x::telem::DataType::from_proto(pb.data_type());
+    cpp.index = pb.index();
+    cpp.gain_sub_index = pb.gain_sub_index();
+    cpp.offset_sub_index = pb.offset_sub_index();
+    cpp.divisor = pb.divisor();
+    cpp.raw_offset = pb.raw_offset();
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::service::ethercat_slave::pb::CatalogEntry, x::errors::Error>
+CatalogEntry::to_proto() const {
+    ::service::ethercat_slave::pb::CatalogEntry pb;
+    pb.set_index(this->index);
+    pb.set_sub_index(this->sub_index);
+    if (this->only_read_by.has_value()) pb.set_only_read_by(*this->only_read_by);
+    if (this->calibration.has_value()) {
+        auto [v, err] = this->calibration->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_calibration() = v;
+    }
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<CatalogEntry, x::errors::Error>
+CatalogEntry::from_proto(const ::service::ethercat_slave::pb::CatalogEntry &pb) {
+    CatalogEntry cpp;
+    cpp.index = pb.index();
+    cpp.sub_index = pb.sub_index();
+    if (pb.has_only_read_by()) cpp.only_read_by = pb.only_read_by();
+    if (pb.has_calibration()) {
+        auto [v, err] = Calibration::from_proto(pb.calibration());
+        if (err) return {{}, err};
+        cpp.calibration = v;
+    }
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::service::ethercat_slave::pb::CatalogInput, x::errors::Error>
+CatalogInput::to_proto() const {
+    ::service::ethercat_slave::pb::CatalogInput pb;
+    for (const auto &item: this->entries) {
+        auto [v, err] = item.to_proto();
+        if (err) return {{}, err};
+        *pb.add_entries() = v;
+    }
+    for (const auto &item: this->settings) {
+        auto [v, err] = item.to_proto();
+        if (err) return {{}, err};
+        *pb.add_settings() = v;
+    }
+    for (const auto &item: this->requires_) {
+        auto [v, err] = item.to_proto();
+        if (err) return {{}, err};
+        *pb.add_requires_() = v;
+    }
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<CatalogInput, x::errors::Error>
+CatalogInput::from_proto(const ::service::ethercat_slave::pb::CatalogInput &pb) {
+    CatalogInput cpp;
+    if (auto err = x::pb::from_proto_repeated<CatalogEntry>(cpp.entries, pb.entries()))
+        return {{}, err};
+    if (auto err = x::pb::from_proto_repeated<Setting>(cpp.settings, pb.settings()))
+        return {{}, err};
+    if (auto err = x::pb::from_proto_repeated<Requirement>(
+            cpp.requires_,
+            pb.requires_()
+        ))
+        return {{}, err};
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::service::ethercat_slave::pb::CatalogMode, x::errors::Error>
+CatalogMode::to_proto() const {
+    ::service::ethercat_slave::pb::CatalogMode pb;
+    pb.set_index(this->index);
+    pb.set_sub_index(this->sub_index);
+    pb.set_value(this->value);
+    pb.set_unlisted(this->unlisted);
+    pb.set_shared(this->shared);
+    if (this->shared_with.has_value()) pb.set_shared_with(*this->shared_with);
+    if (this->only_read_by.has_value()) pb.set_only_read_by(*this->only_read_by);
+    if (this->bus.has_value()) pb.set_bus(*this->bus);
+    if (this->op_mode.has_value()) {
+        auto [v, err] = this->op_mode->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_op_mode() = v;
+    }
+    if (this->unlisted_assign_activate.has_value())
+        pb.set_unlisted_assign_activate(*this->unlisted_assign_activate);
+    for (const auto &item: this->switch_) {
+        auto [v, err] = ::synnax::ethercat::slave::to_proto(item);
+        if (err) return {{}, err};
+        *pb.add_switch_() = v;
+    }
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<CatalogMode, x::errors::Error>
+CatalogMode::from_proto(const ::service::ethercat_slave::pb::CatalogMode &pb) {
+    CatalogMode cpp;
+    cpp.index = pb.index();
+    cpp.sub_index = pb.sub_index();
+    cpp.value = pb.value();
+    cpp.unlisted = pb.unlisted();
+    cpp.shared = pb.shared();
+    if (pb.has_shared_with()) cpp.shared_with = pb.shared_with();
+    if (pb.has_only_read_by()) cpp.only_read_by = pb.only_read_by();
+    if (pb.has_bus()) cpp.bus = pb.bus();
+    if (pb.has_op_mode()) {
+        auto [v, err] = OpModeChoice::from_proto(pb.op_mode());
+        if (err) return {{}, err};
+        cpp.op_mode = v;
+    }
+    if (pb.has_unlisted_assign_activate())
+        cpp.unlisted_assign_activate = pb.unlisted_assign_activate();
+    for (const auto &item: pb.switch_()) {
+        auto [v, err] = ::synnax::ethercat::slave::startup_parameter_from_proto(item);
+        if (err) return {{}, err};
+        cpp.switch_.push_back(v);
+    }
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::service::ethercat_slave::pb::Settings, x::errors::Error>
+Settings::to_proto() const {
+    ::service::ethercat_slave::pb::Settings pb;
+    for (const auto &item: this->device) {
+        auto [v, err] = item.to_proto();
+        if (err) return {{}, err};
+        *pb.add_device() = v;
+    }
+    for (const auto &item: this->channels) {
+        auto [v, err] = item.to_proto();
+        if (err) return {{}, err};
+        *pb.add_channels() = v;
+    }
+    if (this->mode.has_value()) {
+        auto [v, err] = this->mode->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_mode() = v;
+    }
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<Settings, x::errors::Error>
+Settings::from_proto(const ::service::ethercat_slave::pb::Settings &pb) {
+    Settings cpp;
+    if (auto err = x::pb::from_proto_repeated<Setting>(cpp.device, pb.device()))
+        return {{}, err};
+    if (auto err = x::pb::from_proto_repeated<CatalogInput>(
+            cpp.channels,
+            pb.channels()
+        ))
+        return {{}, err};
+    if (pb.has_mode()) {
+        auto [v, err] = CatalogMode::from_proto(pb.mode());
+        if (err) return {{}, err};
+        cpp.mode = v;
+    }
+    return {cpp, x::errors::NIL};
+}
+
 inline std::pair<::service::ethercat_slave::pb::Slave, x::errors::Error>
 Slave::to_proto() const {
     ::service::ethercat_slave::pb::Slave pb;
@@ -453,6 +818,11 @@ Slave::to_proto() const {
     }
     if (this->switched_at.has_value())
         pb.set_switched_at(this->switched_at->to_proto());
+    if (this->settings.has_value()) {
+        auto [v, err] = this->settings->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_settings() = v;
+    }
     pb.set_identifier(this->identifier);
     pb.set_disabled(this->disabled);
     if (this->op_mode.has_value()) {
@@ -514,6 +884,11 @@ Slave::from_proto(const ::service::ethercat_slave::pb::Slave &pb) {
         return {{}, err};
     if (pb.has_switched_at())
         cpp.switched_at = ::x::telem::TimeStamp::from_proto(pb.switched_at());
+    if (pb.has_settings()) {
+        auto [v, err] = Settings::from_proto(pb.settings());
+        if (err) return {{}, err};
+        cpp.settings = v;
+    }
     cpp.identifier = pb.identifier();
     cpp.disabled = pb.disabled();
     if (pb.has_op_mode()) {
@@ -581,7 +956,7 @@ Where::to_proto() const {
         *pb.mutable_name() = v;
     }
     if (this->serial.has_value()) {
-        auto [v, err] = uint_32_ordered_to_proto(*this->serial);
+        auto [v, err] = uint_64_ordered_to_proto(*this->serial);
         if (err) return {{}, err};
         *pb.mutable_serial() = v;
     }
@@ -637,7 +1012,7 @@ Where::from_proto(const ::service::ethercat_slave::pb::Where &pb) {
         cpp.name = v;
     }
     if (pb.has_serial()) {
-        auto [v, err] = uint_32_ordered_from_proto(pb.serial());
+        auto [v, err] = uint_64_ordered_from_proto(pb.serial());
         if (err) return {{}, err};
         cpp.serial = v;
     }
@@ -683,6 +1058,11 @@ Identity::to_proto() const {
         if (err) return {{}, err};
         *pb.add_op_modes() = v;
     }
+    if (this->settings.has_value()) {
+        auto [v, err] = this->settings->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_settings() = v;
+    }
     if (this->switched_at.has_value())
         pb.set_switched_at(this->switched_at->to_proto());
     return {pb, x::errors::NIL};
@@ -708,71 +1088,13 @@ Identity::from_proto(const ::service::ethercat_slave::pb::Identity &pb) {
     }
     if (auto err = x::pb::from_proto_repeated<OpMode>(cpp.op_modes, pb.op_modes()))
         return {{}, err};
+    if (pb.has_settings()) {
+        auto [v, err] = Settings::from_proto(pb.settings());
+        if (err) return {{}, err};
+        cpp.settings = v;
+    }
     if (pb.has_switched_at())
         cpp.switched_at = ::x::telem::TimeStamp::from_proto(pb.switched_at());
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::ethercat_slave::pb::Configuration, x::errors::Error>
-Configuration::to_proto() const {
-    ::service::ethercat_slave::pb::Configuration pb;
-    pb.set_name(this->name);
-    pb.set_identifier(this->identifier);
-    pb.set_disabled(this->disabled);
-    if (this->op_mode.has_value()) {
-        auto [v, err] = this->op_mode->to_proto();
-        if (err) return {{}, err};
-        *pb.mutable_op_mode() = v;
-    }
-    for (const auto &item: this->startup_parameters) {
-        auto [v, err] = ::synnax::ethercat::slave::to_proto(item);
-        if (err) return {{}, err};
-        *pb.add_startup_parameters() = v;
-    }
-    if (this->read_index.has_value()) pb.set_read_index(*this->read_index);
-    if (this->write_state_index.has_value())
-        pb.set_write_state_index(*this->write_state_index);
-    for (const auto &item: this->read_bindings) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_read_bindings() = v;
-    }
-    for (const auto &item: this->write_bindings) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_write_bindings() = v;
-    }
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<Configuration, x::errors::Error>
-Configuration::from_proto(const ::service::ethercat_slave::pb::Configuration &pb) {
-    Configuration cpp;
-    cpp.name = pb.name();
-    cpp.identifier = pb.identifier();
-    cpp.disabled = pb.disabled();
-    if (pb.has_op_mode()) {
-        auto [v, err] = OpModeChoice::from_proto(pb.op_mode());
-        if (err) return {{}, err};
-        cpp.op_mode = v;
-    }
-    for (const auto &item: pb.startup_parameters()) {
-        auto [v, err] = ::synnax::ethercat::slave::startup_parameter_from_proto(item);
-        if (err) return {{}, err};
-        cpp.startup_parameters.push_back(v);
-    }
-    if (pb.has_read_index()) cpp.read_index = pb.read_index();
-    if (pb.has_write_state_index()) cpp.write_state_index = pb.write_state_index();
-    if (auto err = x::pb::from_proto_repeated<ReadBinding>(
-            cpp.read_bindings,
-            pb.read_bindings()
-        ))
-        return {{}, err};
-    if (auto err = x::pb::from_proto_repeated<WriteBinding>(
-            cpp.write_bindings,
-            pb.write_bindings()
-        ))
-        return {{}, err};
     return {cpp, x::errors::NIL};
 }
 
@@ -876,6 +1198,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_slaves() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -884,6 +1207,7 @@ RetrieveResponse::from_proto(const ::api::ethercat_slave::pb::RetrieveResponse &
     RetrieveResponse cpp;
     if (auto err = x::pb::from_proto_repeated<Slave>(cpp.slaves, pb.slaves()))
         return {{}, err};
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
 }
 
@@ -1059,119 +1383,6 @@ Float64StartupParameter::from_proto(
     return {cpp, x::errors::NIL};
 }
 
-inline std::pair<::service::ethercat_slave::pb::Identity, x::errors::Error>
-IdentityUpdate::to_proto() const {
-    ::service::ethercat_slave::pb::Identity pb;
-    pb.set_rack(this->rack);
-    pb.set_serial(this->serial);
-    pb.set_vendor_id(this->vendor_id);
-    pb.set_product_code(this->product_code);
-    pb.set_revision(this->revision);
-    pb.set_master(this->master.to_string());
-    {
-        auto [v, err] = this->pdos.to_proto();
-        if (err) return {{}, err};
-        *pb.mutable_pdos() = v;
-    }
-    for (const auto &item: this->op_modes) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_op_modes() = v;
-    }
-    if (this->switched_at.has_value())
-        pb.set_switched_at(this->switched_at->to_proto());
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<IdentityUpdate, x::errors::Error>
-IdentityUpdate::from_proto(const ::service::ethercat_slave::pb::Identity &pb) {
-    IdentityUpdate cpp;
-    cpp.rack = pb.rack();
-    cpp.serial = pb.serial();
-    cpp.vendor_id = pb.vendor_id();
-    cpp.product_code = pb.product_code();
-    cpp.revision = pb.revision();
-    {
-        auto [v, err] = x::uuid::UUID::parse(pb.master());
-        if (err) return {{}, err};
-        cpp.master = v;
-    }
-    {
-        auto [v, err] = PDOs::from_proto(pb.pdos());
-        if (err) return {{}, err};
-        cpp.pdos = v;
-    }
-    if (auto err = x::pb::from_proto_repeated<OpMode>(cpp.op_modes, pb.op_modes()))
-        return {{}, err};
-    if (pb.has_switched_at())
-        cpp.switched_at = ::x::telem::TimeStamp::from_proto(pb.switched_at());
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::ethercat_slave::pb::Configuration, x::errors::Error>
-ConfigurationUpdate::to_proto() const {
-    ::service::ethercat_slave::pb::Configuration pb;
-    pb.set_name(this->name);
-    pb.set_identifier(this->identifier);
-    pb.set_disabled(this->disabled);
-    if (this->op_mode.has_value()) {
-        auto [v, err] = this->op_mode->to_proto();
-        if (err) return {{}, err};
-        *pb.mutable_op_mode() = v;
-    }
-    for (const auto &item: this->startup_parameters) {
-        auto [v, err] = ::synnax::ethercat::slave::to_proto(item);
-        if (err) return {{}, err};
-        *pb.add_startup_parameters() = v;
-    }
-    if (this->read_index.has_value()) pb.set_read_index(*this->read_index);
-    if (this->write_state_index.has_value())
-        pb.set_write_state_index(*this->write_state_index);
-    for (const auto &item: this->read_bindings) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_read_bindings() = v;
-    }
-    for (const auto &item: this->write_bindings) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_write_bindings() = v;
-    }
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<ConfigurationUpdate, x::errors::Error> ConfigurationUpdate::from_proto(
-    const ::service::ethercat_slave::pb::Configuration &pb
-) {
-    ConfigurationUpdate cpp;
-    cpp.name = pb.name();
-    cpp.identifier = pb.identifier();
-    cpp.disabled = pb.disabled();
-    if (pb.has_op_mode()) {
-        auto [v, err] = OpModeChoice::from_proto(pb.op_mode());
-        if (err) return {{}, err};
-        cpp.op_mode = v;
-    }
-    for (const auto &item: pb.startup_parameters()) {
-        auto [v, err] = ::synnax::ethercat::slave::startup_parameter_from_proto(item);
-        if (err) return {{}, err};
-        cpp.startup_parameters.push_back(v);
-    }
-    if (pb.has_read_index()) cpp.read_index = pb.read_index();
-    if (pb.has_write_state_index()) cpp.write_state_index = pb.write_state_index();
-    if (auto err = x::pb::from_proto_repeated<ReadBinding>(
-            cpp.read_bindings,
-            pb.read_bindings()
-        ))
-        return {{}, err};
-    if (auto err = x::pb::from_proto_repeated<WriteBinding>(
-            cpp.write_bindings,
-            pb.write_bindings()
-        ))
-        return {{}, err};
-    return {cpp, x::errors::NIL};
-}
-
 inline std::pair<::service::ethercat_slave::pb::StartupParameter, x::errors::Error>
 to_proto(const StartupParameter &value) {
     ::service::ethercat_slave::pb::StartupParameter pb;
@@ -1344,46 +1555,6 @@ inline std::pair<StartupParameter, x::errors::Error> startup_parameter_from_prot
                     x::errors::VALIDATION,
                     "StartupParameter: no variant set"
                 )
-            };
-    }
-}
-
-inline std::pair<::service::ethercat_slave::pb::Update, x::errors::Error>
-to_proto(const Update &value) {
-    ::service::ethercat_slave::pb::Update pb;
-    const auto visit_err = std::visit(
-        [&pb](const auto &v) -> x::errors::Error {
-            using V = std::decay_t<decltype(v)>;
-            auto [inner, err] = v.to_proto();
-            if (err) return err;
-            if constexpr (std::is_same_v<V, IdentityUpdate>)
-                *pb.mutable_identity() = inner;
-            else if constexpr (std::is_same_v<V, ConfigurationUpdate>)
-                *pb.mutable_configuration() = inner;
-            return x::errors::NIL;
-        },
-        value
-    );
-    return {pb, visit_err};
-}
-
-inline std::pair<Update, x::errors::Error>
-update_from_proto(const ::service::ethercat_slave::pb::Update &pb) {
-    switch (pb.variant_case()) {
-        case ::service::ethercat_slave::pb::Update::kIdentity: {
-            auto [v, err] = IdentityUpdate::from_proto(pb.identity());
-            if (err) return {{}, err};
-            return {v, x::errors::NIL};
-        }
-        case ::service::ethercat_slave::pb::Update::kConfiguration: {
-            auto [v, err] = ConfigurationUpdate::from_proto(pb.configuration());
-            if (err) return {{}, err};
-            return {v, x::errors::NIL};
-        }
-        default:
-            return {
-                {},
-                x::errors::Error(x::errors::VALIDATION, "Update: no variant set")
             };
     }
 }

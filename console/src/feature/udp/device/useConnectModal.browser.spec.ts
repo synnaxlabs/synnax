@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 
 import { UDP } from "@/feature/udp";
 import { createRunningRack, createTestDevice } from "@/platform/device/testutil";
-import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
+import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
 import { getSwitchInput } from "@/testutil";
 
@@ -48,7 +48,7 @@ const expectFieldError = async (input: HTMLElement, message: string) => {
 const saveAndRetrieve = async (
   result: () => Promise<device.Key | null> | undefined,
 ) => {
-  pressSaveTrigger();
+  pressSubmit();
   const key = await result();
   if (key == null) throw new Error("the modal closed without a device");
   return await client.devices.retrieve({ key, schemas: UDP.Device.SCHEMAS });
@@ -92,6 +92,27 @@ describe("UDP.Device.useConnectModal", () => {
       localAddress: "127.0.0.1",
       localPort: 5032,
       read: {},
+      write: {},
+    });
+  });
+
+  it("should store a status that says nothing monitors the connection", async () => {
+    const rack = await createRunningRack(client, UDP.Device.INTEGRATION_KEY);
+    const { result } = await renderModalOpener(
+      UDP.Device.useConnectModal,
+      [{ rack: rack.key }],
+      { client },
+    );
+    fireEvent.change(await screen.findByPlaceholderText("Device name"), {
+      target: { value: uniqueName("udp") },
+    });
+    commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("0"), "5032");
+    const { key } = await saveAndRetrieve(result);
+    const dev = await client.devices.retrieve({ key, includeStatus: true });
+    expect(dev.status).toMatchObject({
+      variant: "disabled",
+      message: "Connection not monitored",
+      details: { rack: rack.key, connected: false },
     });
   });
 
@@ -117,6 +138,7 @@ describe("UDP.Device.useConnectModal", () => {
       localPort: 0,
       remote: { host: "10.0.0.7", port: 5031 },
       read: {},
+      write: {},
     });
   });
 
@@ -137,19 +159,21 @@ describe("UDP.Device.useConnectModal", () => {
       localAddress: "127.0.0.1",
       localPort: 5032,
       read: {},
+      write: {},
     });
   });
 
   it("should keep the channels that deploys stored when it saves an existing device", async () => {
     const rack = await createRunningRack(client, UDP.Device.INTEGRATION_KEY);
     const read = { "entry_1#message": { index: 7, channels: { "/flow_rate": 8 } } };
+    const write = { "target_1#field_1": 9 };
     const dev = await createTestDevice(
       client,
       {
         rack: rack.key,
         make: UDP.Device.MAKE,
         model: UDP.Device.MAKE,
-        properties: { localAddress: "127.0.0.1", localPort: 5032, read },
+        properties: { localAddress: "127.0.0.1", localPort: 5032, read, write },
       },
       UDP.Device.SCHEMAS,
     );
@@ -160,7 +184,7 @@ describe("UDP.Device.useConnectModal", () => {
     );
     commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("5032"), "5033");
     const saved = await saveAndRetrieve(result);
-    expect(saved.properties).toMatchObject({ localPort: 5033, read });
+    expect(saved.properties).toMatchObject({ localPort: 5033, read, write });
   });
 
   it("should put each address with its port in one row", async () => {
@@ -200,7 +224,7 @@ describe("UDP.Device.useConnectModal", () => {
       target: { value: "localhost" },
     });
     commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("0"), "5032");
-    pressSaveTrigger();
+    pressSubmit();
     await expectFieldError(
       screen.getByPlaceholderText("All interfaces"),
       "Local address must be an IP address",
@@ -216,7 +240,7 @@ describe("UDP.Device.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: uniqueName("udp") },
     });
-    pressSaveTrigger();
+    pressSubmit();
     await expectFieldError(
       screen.getByDisplayValue("0"),
       "Local port is required when the device has no remote",

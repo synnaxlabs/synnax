@@ -9,13 +9,11 @@
 
 """The Linux Driver on server-2, installed as its systemd service."""
 
-from tests.hitl.server2_case import Server2Case
-from tests.hitl.service_case import ServiceCase
+from tests.hitl.server2_case import Server2
+from tests.hitl.service_case import ServiceCase, ServiceDriver
 
 
-class Server2ServiceCrash(ServiceCase, Server2Case):
-    """Kills the Driver of the systemd service on server-2."""
-
+class _Server2Service(ServiceDriver, Server2):
     def mark_log(self) -> str:
         return self.ssh("date +%s").strip()
 
@@ -23,3 +21,9 @@ class Server2ServiceCrash(ServiceCase, Server2Case):
         return (
             f"journalctl -u synnax-driver --no-pager -o short-precise --since @{mark}"
         )
+
+
+class Server2ServiceCrash(ServiceCase[_Server2Service]):
+    """Kills the Driver of the systemd service on server-2."""
+
+    machine = _Server2Service

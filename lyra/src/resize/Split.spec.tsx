@@ -74,6 +74,18 @@ describe("Resize.Split", () => {
     expect(c.getByText("Last")).toBeTruthy();
   });
 
+  it("should keep the second child in the second pane when the first is empty", () => {
+    const c = render(
+      <Resize.Split>
+        {null}
+        <p>Last</p>
+      </Resize.Split>,
+    );
+    const [first, last] = panesOf(c);
+    expect(first.textContent).toBe("");
+    expect(last.textContent).toBe("Last");
+  });
+
   it("should render a handle only between the panes", () => {
     const c = renderSplit({});
     expect(c.container.querySelectorAll(".lyra-resize__handle")).toHaveLength(1);

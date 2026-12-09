@@ -91,10 +91,11 @@ TEST(DeviceStore, KeepsConfigurationOnRescan) {
         synnax::ni::device::Where{.serial = serial},
         x::filter::one
     ));
-    synnax::ni::device::ConfigurationUpdate config;
-    config.name = "Thermocouples";
-    config.identifier = "tc";
-    ASSERT_NIL_P(client->ni.devices.update(stored.key, config));
+    ASSERT_NIL(client->ni.devices.dispatch(
+        stored.key,
+        {synnax::ni::device::set({.path = {"name"}, .value = "Thermocouples"}),
+         synnax::ni::device::set({.path = {"identifier"}, .value = "tc"})}
+    ));
     found.model = "NI 9205 (rev B)";
     ASSERT_NIL(sync.sync({found}));
     const auto got = ASSERT_NIL_P(client->ni.devices.retrieve(stored.key));
@@ -292,9 +293,10 @@ TEST(ChassisStore, KeepsConfigurationOnRescan) {
         synnax::ni::chassis::Where{.serial = serial},
         x::filter::one
     ));
-    synnax::ni::chassis::ConfigurationUpdate config;
-    config.name = "Bench chassis";
-    ASSERT_NIL_P(client->ni.chassis.update(stored.key, config));
+    ASSERT_NIL(client->ni.chassis.dispatch(
+        stored.key,
+        {synnax::ni::chassis::set({.path = {"name"}, .value = "Bench chassis"})}
+    ));
     found.model = "cDAQ-9189 (rev B)";
     ASSERT_NIL(sync.sync({found}));
     const auto got = ASSERT_NIL_P(client->ni.chassis.retrieve(stored.key));

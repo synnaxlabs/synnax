@@ -82,18 +82,18 @@ func MigrateBaseCIChannel(
 	return base, nil
 }
 
-// MigrateCJC lifts a v3 cold-junction source to v4. A port above 65535 clamps.
-// MigrateAnalogReadConfig disables the channel that holds it.
+// MigrateCJC lifts a v3 cold-junction source to v4. The built_in source becomes
+// builtin. A port above 65535 clamps. MigrateAnalogReadConfig disables the channel
+// that holds it.
 func MigrateCJC(ctx context.Context, old v3.CJC) (CJC, error) {
-	cjc, err := autoMigrateCJC(ctx, old)
-	if err != nil {
-		return CJC{}, err
-	}
-	if c, ok := old.Variant.(v3.ChanCJC); ok {
+	switch c := old.Variant.(type) {
+	case v3.BuiltInCJC:
+		return CJC{Variant: BuiltinCJC{}}, nil
+	case v3.ChanCJC:
 		port, _ := narrowPort(c.Port)
-		cjc.Variant = ChanCJC{Port: port}
+		return CJC{Variant: ChanCJC{Port: port}}, nil
 	}
-	return cjc, nil
+	return autoMigrateCJC(ctx, old)
 }
 
 // MigrateTerminal lifts a v3 terminal to v4. The NI device schema now defines its
@@ -180,8 +180,9 @@ func MigrateAnalogReadConfig(
 	return cfg, nil
 }
 
-// MigrateAnalogWriteConfig lifts a v3 analog write config to v4. A function generator
-// frequency that is not a positive finite number becomes 1 Hz.
+// MigrateAnalogWriteConfig lifts a v3 analog write config to v4. Each channel takes
+// the device of the task. A function generator frequency that is not a positive finite
+// number becomes 1 Hz.
 func MigrateAnalogWriteConfig(
 	ctx context.Context,
 	old v3.AnalogWriteConfig,
@@ -190,13 +191,22 @@ func MigrateAnalogWriteConfig(
 	if err != nil {
 		return AnalogWriteConfig{}, err
 	}
-	for i, ch := range cfg.Channels {
+	cfg.PersistConfig = old.PersistConfig
+	dev := typedKey(old.Device)
+	for i := range cfg.Channels {
+		ch := &cfg.Channels[i]
+		if ch.Variant == nil {
+			continue
+		}
+		base := ch.Base()
+		base.Device = dev
+		ch.SetBase(base)
 		v, ok := ch.Variant.(AOFuncGenChannel)
 		if ok && (!(v.Frequency > 0) || math.IsInf(v.Frequency, 1)) {
 			v.Frequency = 1
-			cfg.Channels[i].Variant = v
+			ch.Variant = v
 		}
-		cfg.Channels[i].Variant = defaultRange(cfg.Channels[i].Variant)
+		ch.Variant = defaultRange(ch.Variant)
 	}
 	return cfg, nil
 }
@@ -248,20 +258,39 @@ func migrateMeasTime(seconds float64, def telem.TimeSpan) telem.TimeSpan {
 	return telem.TimeSpan(min(max(ns, 1), float64(maxMeasTime)))
 }
 
-// MigrateDigitalReadConfig lifts a v3 digital read config to v4.
+// MigrateDigitalReadConfig lifts a v3 digital read config to v4. Each channel takes the
+// device of the task.
 func MigrateDigitalReadConfig(
 	ctx context.Context,
 	old v3.DigitalReadConfig,
 ) (DigitalReadConfig, error) {
-	return autoMigrateDigitalReadConfig(ctx, old)
+	cfg, err := autoMigrateDigitalReadConfig(ctx, old)
+	if err != nil {
+		return DigitalReadConfig{}, err
+	}
+	dev := typedKey(old.Device)
+	for i := range cfg.Channels {
+		cfg.Channels[i].Device = dev
+	}
+	return cfg, nil
 }
 
-// MigrateDigitalWriteConfig lifts a v3 digital write config to v4.
+// MigrateDigitalWriteConfig lifts a v3 digital write config to v4. Each channel takes
+// the device of the task.
 func MigrateDigitalWriteConfig(
 	ctx context.Context,
 	old v3.DigitalWriteConfig,
 ) (DigitalWriteConfig, error) {
-	return autoMigrateDigitalWriteConfig(ctx, old)
+	cfg, err := autoMigrateDigitalWriteConfig(ctx, old)
+	if err != nil {
+		return DigitalWriteConfig{}, err
+	}
+	cfg.PersistConfig = old.PersistConfig
+	dev := typedKey(old.Device)
+	for i := range cfg.Channels {
+		cfg.Channels[i].Device = dev
+	}
+	return cfg, nil
 }
 
 // changeLog logs the fields a migration narrows in one stored channel.

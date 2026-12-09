@@ -33,10 +33,12 @@
 #include "core/pkg/transport/grpc/ethercat/slave/slave.pb.h"
 #include "core/pkg/transport/grpc/framer/framer.grpc.pb.h"
 #include "core/pkg/transport/grpc/framer/framer.pb.h"
+#include "core/pkg/transport/grpc/http/server/server.grpc.pb.h"
 #include "core/pkg/transport/grpc/icd/icd.grpc.pb.h"
 #include "core/pkg/transport/grpc/icd/icd.pb.h"
 #include "core/pkg/transport/grpc/labjack/device/device.grpc.pb.h"
 #include "core/pkg/transport/grpc/labjack/device/device.pb.h"
+#include "core/pkg/transport/grpc/modbus/server/server.grpc.pb.h"
 #include "core/pkg/transport/grpc/ni/chassis/chassis.grpc.pb.h"
 #include "core/pkg/transport/grpc/ni/chassis/chassis.pb.h"
 #include "core/pkg/transport/grpc/ni/device/device.grpc.pb.h"
@@ -48,10 +50,13 @@
 #include "core/pkg/transport/grpc/ranger/ranger.pb.h"
 #include "core/pkg/transport/grpc/secret/secret.grpc.pb.h"
 #include "core/pkg/transport/grpc/secret/secret.pb.h"
+#include "core/pkg/transport/grpc/serial/port/port.grpc.pb.h"
 #include "core/pkg/transport/grpc/status/status.grpc.pb.h"
 #include "core/pkg/transport/grpc/status/status.pb.h"
 #include "core/pkg/transport/grpc/task/task.grpc.pb.h"
 #include "core/pkg/transport/grpc/task/task.pb.h"
+#include "core/pkg/transport/grpc/tcp/server/server.grpc.pb.h"
+#include "core/pkg/transport/grpc/udp/socket/socket.grpc.pb.h"
 
 namespace synnax::details {
 Transport::Transport(
@@ -180,10 +185,6 @@ Transport::Transport(
         ::api::ni_device::pb::RetrieveRequest,
         ::api::ni_device::pb::RetrieveResponse,
         grpc::ni_device::NIDeviceRetrieveService>>(pool, base_target);
-    this->ni_device_update = std::make_unique<freighter::grpc::UnaryClient<
-        grpc::ni_device::UpdateRequest,
-        grpc::ni_device::UpdateResponse,
-        grpc::ni_device::NIDeviceUpdateService>>(pool, base_target);
     this->ni_device_dispatch = std::make_unique<freighter::grpc::UnaryClient<
         grpc::ni_device::DispatchRequest,
         google::protobuf::Empty,
@@ -200,10 +201,6 @@ Transport::Transport(
         ::api::ni_chassis::pb::RetrieveRequest,
         ::api::ni_chassis::pb::RetrieveResponse,
         grpc::ni_chassis::NIChassisRetrieveService>>(pool, base_target);
-    this->ni_chassis_update = std::make_unique<freighter::grpc::UnaryClient<
-        grpc::ni_chassis::UpdateRequest,
-        grpc::ni_chassis::UpdateResponse,
-        grpc::ni_chassis::NIChassisUpdateService>>(pool, base_target);
     this->ni_chassis_dispatch = std::make_unique<freighter::grpc::UnaryClient<
         grpc::ni_chassis::DispatchRequest,
         google::protobuf::Empty,
@@ -248,6 +245,14 @@ Transport::Transport(
         grpc::opcua_server::CreateRequest,
         grpc::opcua_server::CreateResponse,
         grpc::opcua_server::OPCUAServerCreateService>>(pool, base_target);
+    this->http_server_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::http_server::CreateRequest,
+        grpc::http_server::CreateResponse,
+        grpc::http_server::HTTPServerCreateService>>(pool, base_target);
+    this->http_server_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        ::api::http_server::pb::RetrieveRequest,
+        ::api::http_server::pb::RetrieveResponse,
+        grpc::http_server::HTTPServerRetrieveService>>(pool, base_target);
     this->opcua_server_retrieve = std::make_unique<freighter::grpc::UnaryClient<
         ::api::opcua_server::pb::RetrieveRequest,
         ::api::opcua_server::pb::RetrieveResponse,
@@ -256,6 +261,42 @@ Transport::Transport(
         grpc::opcua_server::DispatchRequest,
         grpc::opcua_server::DispatchResponse,
         grpc::opcua_server::OPCUAServerDispatchService>>(pool, base_target);
+    this->opcua_server_delete = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::opcua_server::DeleteRequest,
+        google::protobuf::Empty,
+        grpc::opcua_server::OPCUAServerDeleteService>>(pool, base_target);
+    this->modbus_server_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::modbus_server::CreateRequest,
+        grpc::modbus_server::CreateResponse,
+        grpc::modbus_server::ModbusServerCreateService>>(pool, base_target);
+    this->modbus_server_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        ::api::modbus_server::pb::RetrieveRequest,
+        ::api::modbus_server::pb::RetrieveResponse,
+        grpc::modbus_server::ModbusServerRetrieveService>>(pool, base_target);
+    this->tcp_server_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::tcp_server::CreateRequest,
+        grpc::tcp_server::CreateResponse,
+        grpc::tcp_server::TCPServerCreateService>>(pool, base_target);
+    this->tcp_server_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        ::api::tcp_server::pb::RetrieveRequest,
+        ::api::tcp_server::pb::RetrieveResponse,
+        grpc::tcp_server::TCPServerRetrieveService>>(pool, base_target);
+    this->serial_port_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::serial_port::CreateRequest,
+        grpc::serial_port::CreateResponse,
+        grpc::serial_port::SerialPortCreateService>>(pool, base_target);
+    this->serial_port_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        ::api::serial_port::pb::RetrieveRequest,
+        ::api::serial_port::pb::RetrieveResponse,
+        grpc::serial_port::SerialPortRetrieveService>>(pool, base_target);
+    this->udp_socket_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::udp_socket::CreateRequest,
+        grpc::udp_socket::CreateResponse,
+        grpc::udp_socket::UDPSocketCreateService>>(pool, base_target);
+    this->udp_socket_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        ::api::udp_socket::pb::RetrieveRequest,
+        ::api::udp_socket::pb::RetrieveResponse,
+        grpc::udp_socket::UDPSocketRetrieveService>>(pool, base_target);
     this->control_retrieve = std::make_shared<freighter::grpc::UnaryClient<
         grpc::control::RetrieveRequest,
         grpc::control::RetrieveResponse,
@@ -312,6 +353,10 @@ Transport::Transport(
         grpc::arc::RetrieveRequest,
         ::api::arc::pb::RetrieveResponse,
         grpc::arc::ArcRetrieveService>>(pool, base_target);
+    this->arc_calculations = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::arc::CalculationsRequest,
+        grpc::arc::CalculationsResponse,
+        grpc::arc::ArcCalculationsService>>(pool, base_target);
     this->icd_create = std::make_shared<freighter::grpc::UnaryClient<
         grpc::icd::CreateRequest,
         grpc::icd::CreateResponse,
@@ -320,6 +365,10 @@ Transport::Transport(
         ::api::icd::pb::RetrieveRequest,
         ::api::icd::pb::RetrieveResponse,
         grpc::icd::ICDRetrieveService>>(pool, base_target);
+    this->icd_shapes = std::make_shared<freighter::grpc::UnaryClient<
+        ::api::icd::pb::ShapesRequest,
+        ::api::icd::pb::ShapesResponse,
+        grpc::icd::ICDShapesService>>(pool, base_target);
     this->enumeration_retrieve = std::make_shared<freighter::grpc::UnaryClient<
         ::api::enumeration::pb::RetrieveRequest,
         ::api::enumeration::pb::RetrieveResponse,
@@ -359,12 +408,10 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     labjack_device_delete->use(mw);
     ni_device_create->use(mw);
     ni_device_retrieve->use(mw);
-    ni_device_update->use(mw);
     ni_device_dispatch->use(mw);
     ni_device_delete->use(mw);
     ni_chassis_create->use(mw);
     ni_chassis_retrieve->use(mw);
-    ni_chassis_update->use(mw);
     ni_chassis_dispatch->use(mw);
     ni_chassis_delete->use(mw);
     ethercat_master_create->use(mw);
@@ -376,8 +423,19 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     ethercat_slave_dispatch->use(mw);
     ethercat_slave_delete->use(mw);
     opcua_server_create->use(mw);
+    http_server_create->use(mw);
+    http_server_retrieve->use(mw);
     opcua_server_retrieve->use(mw);
     opcua_server_dispatch->use(mw);
+    opcua_server_delete->use(mw);
+    modbus_server_create->use(mw);
+    modbus_server_retrieve->use(mw);
+    tcp_server_create->use(mw);
+    tcp_server_retrieve->use(mw);
+    serial_port_create->use(mw);
+    serial_port_retrieve->use(mw);
+    udp_socket_create->use(mw);
+    udp_socket_retrieve->use(mw);
     control_retrieve->use(mw);
     status_retrieve->use(mw);
     status_set->use(mw);
@@ -392,8 +450,10 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     certificate_delete->use(mw);
     arc_create->use(mw);
     arc_retrieve->use(mw);
+    arc_calculations->use(mw);
     icd_create->use(mw);
     icd_retrieve->use(mw);
+    icd_shapes->use(mw);
     enumeration_retrieve->use(mw);
 }
 }

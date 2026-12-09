@@ -11,11 +11,12 @@ import { ethercat } from "@synnaxlabs/client";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { deep, primitive } from "@synnaxlabs/x";
+import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 import type { z } from "zod";
 
 import { Device } from "@/feature/ethercat/device";
+import { useRetrieve } from "@/feature/ethercat/slave/queries";
 import {
   addressKey,
   type Channel,
@@ -42,20 +43,18 @@ export const SelectEntryField = ({
   schema,
 }: SelectEntryFieldProps): ReactElement => {
   const ch = PForm.useFieldValue(path);
-  const { data: slave } = Device.useResultSlave(
-    primitive.isZero(ch.device) ? null : { key: ch.device },
-  );
-  const entries = slave == null ? [] : usableEntries(slave.properties, pdoType);
+  const { data: slave } = useRetrieve(ch.device == null ? null : { key: ch.device });
+  const entries = slave == null ? [] : usableEntries(slave, pdoType);
   const used = new Set(entries.map(addressKey));
   const reader =
     slave == null
       ? null
-      : (slave.properties.pdos[pdoType]
+      : (slave.pdos[pdoType]
           .filter((e) => !used.has(addressKey(e)))
-          .map((e) => Device.Setup.onlyReaderOf(slave.properties, e))
+          .map((e) => Device.Setup.onlyReaderOf(slave, e))
           .find((r) => r != null) ?? null);
   let emptyContent = `This device has no ${DIRECTIONS[pdoType]} entries. Scan the network again.`;
-  if (primitive.isZero(ch.device)) emptyContent = "Select a device first.";
+  if (ch.device == null) emptyContent = "Select a device first.";
   else if (reader != null) emptyContent = `Only ${reader} can use this device.`;
   const channels = PForm.useFieldValue(CHANNELS_PATH);
   const inUse = new Set(
@@ -74,9 +73,7 @@ export const SelectEntryField = ({
             if (entry == null) throw new Error(`No entry has the key ${key}`);
             const { index, subIndex, dataType } = entry;
             const calibrated =
-              slave != null &&
-              pdoType === "inputs" &&
-              isCalibrated(slave.properties, entry);
+              slave != null && pdoType === "inputs" && isCalibrated(slave, entry);
             onChange(
               schema.parse({
                 ...value,

@@ -88,7 +88,7 @@ Operation struct {
             sample. If 0, no reset channel is used.
         """
     }
-    duration      telem.TimeSpan = 0 {
+    duration      telem.TimeSpan = 0s {
         @doc value """
             is the interval at which the aggregation resets. If 0, the aggregation is
             not reset on a timer.
@@ -103,6 +103,31 @@ Operation struct {
     @go marshal
     @go output  "core/pkg/service/channel"
     @pb
+}
+
+Tombstone struct {
+    key   Key        {
+        @doc value "is the key of the deleted channel."
+        @key
+    }
+    name  Name       {
+        @doc value "is the name of the deleted channel."
+    }
+    group group.Key? {
+        @doc value "is the group of the deleted channel, if any."
+    }
+
+    @cpp omit
+    @doc value  """
+        keeps the path of a deleted channel that a display still holds, so a channel
+        made at the path later can take its place.
+    """
+    @go entry   "channel_tombstone"
+    @go marshal
+    @go output  "core/pkg/service/channel"
+    @pb omit
+    @py omit
+    @ts omit
 }
 
 Channel struct {
@@ -162,6 +187,11 @@ Channel struct {
         @ref kind         place
         @ref on_delete    detach
     }
+    description string = "" {
+        @doc value           "is free text that says what the channel holds."
+        @search secondary
+        @validate max_length 1024
+    }
 
     action Create {
         channel Channel
@@ -203,6 +233,25 @@ Channel struct {
     @retrieve custom
     @retrieve key    "Key"
     @ts hand
+}
+
+CommandStatePair struct {
+    command Key  {
+        @doc value     "is the channel that commands the port."
+        @ref direction read
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    state   Key? {
+        @doc value     "is the channel that holds the state of the port."
+        @ref direction write
+        @ref kind      use
+        @ref on_delete restrict
+    }
+
+    @doc value  "is the pair of channels that writes to one port."
+    @go marshal
+    @go output  "core/pkg/service/channel"
 }
 
 Status = status.Status<nil> {
@@ -251,7 +300,7 @@ APIChannel struct {
             used for streaming purposes.
         """
     }
-    built_in    bool = false {
+    builtin     bool = false {
         @doc value "is true for a channel that a Core service makes for its own work."
         @output
     }
@@ -299,6 +348,10 @@ APIChannel struct {
         """
         @include
     }
+    description string = "" {
+        @doc value           "is free text that says what the channel holds."
+        @validate max_length 1024
+    }
 
     @cpp name      "Channel"
     @create
@@ -318,7 +371,7 @@ APIChannel struct {
 New struct extends APIChannel {
     -status
     -uses
-    -built_in
+    -builtin
     -path
     data_type? {
         @doc value """
@@ -384,7 +437,7 @@ Where filter Channel {
     leaseholder
     data_type
     is_index
-    built_in    filter.Bool        {
+    builtin     filter.Bool        {
         @doc value "matches the built-in channels, or every other channel when false."
     }
     virtual     bool               {
@@ -412,5 +465,40 @@ Where filter Channel {
     @doc value         "is a filter that selects channels."
     @go output         "core/pkg/service/channel"
     @go request_output "core/pkg/api/channel"
+    @request strict    """
+        looks up each key, name, and path of the where as the Core does: a name is the
+        channel of that name at the top level, and a missing one fails as not found. A
+        strict where holds only key, name, and path matches, at the top level or as the
+        branches of one or. A strict retrieve takes no search term, order, cursor, or
+        limit.
+    """
     @response type     APIChannel
+}
+
+PendingDrop struct {
+    key  uuid  {
+        @doc value "is the key of the pending drop, made by the delete."
+        @key
+    }
+    keys Key[] {
+        @doc value """
+            are the channels whose records the delete removed and whose storage it
+            drops.
+        """
+    }
+
+    @cpp omit
+    @doc value  """
+        is a channel delete whose storage drop has not finished. The delete saves it in
+        the transaction that removes the records, and the drop clears it once the
+        storage is gone. Each start drops the storage of every pending drop left, then
+        clears it.
+    """
+    @go entry
+    @go marshal
+    @go migrate
+    @go output  "core/pkg/service/channel"
+    @pb omit
+    @py omit
+    @ts omit
 }

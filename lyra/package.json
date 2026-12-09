@@ -83,6 +83,10 @@
       "types": "./dist/badge/index.d.ts",
       "default": "./dist/badge/index.js"
     },
+    "./bounds": {
+      "types": "./dist/bounds/index.d.ts",
+      "default": "./dist/bounds/index.js"
+    },
     "./breadcrumb": {
       "types": "./dist/breadcrumb/index.d.ts",
       "default": "./dist/breadcrumb/index.js"
@@ -219,6 +223,10 @@
       "types": "./dist/select/index.d.ts",
       "default": "./dist/select/index.js"
     },
+    "./shortcut": {
+      "types": "./dist/shortcut/index.d.ts",
+      "default": "./dist/shortcut/index.js"
+    },
     "./skeleton": {
       "types": "./dist/skeleton/index.d.ts",
       "default": "./dist/skeleton/index.js"
@@ -278,10 +286,6 @@
     "./tree": {
       "types": "./dist/tree/index.d.ts",
       "default": "./dist/tree/index.js"
-    },
-    "./triggers": {
-      "types": "./dist/triggers/index.d.ts",
-      "default": "./dist/triggers/index.js"
     },
     "./util": {
       "types": "./dist/util/index.d.ts",

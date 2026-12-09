@@ -48,12 +48,30 @@ StrainConfig = v2.StrainConfig
 
 ThermocoupleType = v2.ThermocoupleType
 
-CJC union on source extends v3.CJC {
+CJC union on source {
+    builtin {
+        @doc value "reads the reference temperature from the device's own sensor."
+    }
+    const_val {
+        val float64 = 0 {
+            @doc value "is the reference temperature, in the channel's units."
+        }
+
+        @doc value "uses a fixed reference temperature."
+    }
     chan {
         port uint16 = 0 {
             @doc value "is the port of the channel that measures the reference."
         }
+
+        @doc value "reads the reference temperature from another channel."
     }
+
+    @doc value  """
+        is the cold-junction compensation for a thermocouple. The source selects where
+        the reference temperature comes from.
+    """
+    @go marshal
 }
 
 VelocityUnits = v2.VelocityUnits
@@ -101,12 +119,21 @@ TwoPointLin = v2.TwoPointLin
 CustomScale = v2.CustomScale
 
 BaseAIChannel struct extends v3.BaseAIChannel {
-    port uint16 = 0 {
+    port   uint16 = 0 {
         @doc value "is the physical port the channel reads from."
+    }
+    device ni_device.Key? {
+        @doc value "is the key of the device the channel belongs to, if any."
     }
 }
 
-AIChannel union on type ni_device.AIChannelType extends v3.AIChannel {}
+AIChannel union on type ni_device.AIChannelType extends v3.AIChannel {
+    ai_thermocouple {
+        cjc CJC = builtin {
+            @doc value "is the cold-junction compensation applied to the reading."
+        }
+    }
+}
 
 CIEdge = v2.CIEdge
 
@@ -133,8 +160,11 @@ ZIndexPhase = v2.ZIndexPhase
 ZIndex = v2.ZIndex
 
 BaseCIChannel struct extends v3.BaseCIChannel {
-    port uint16 = 0 {
+    port   uint16 = 0 {
         @doc value "is the physical counter the channel uses."
+    }
+    device ni_device.Key? {
+        @doc value "is the key of the device the counter belongs to, if any."
     }
 }
 
@@ -144,8 +174,8 @@ CIChannel union on type ni_device.CIChannelType extends v3.CIChannel {
         -max_val
         meas_time telem.TimeSpan = 6us {
             @doc value    "is the averaging window for high-frequency measurement."
-            @validate max 9007199254740991
-            @validate min 1
+            @validate max 9007199254740991ns
+            @validate min 1ns
         }
         range     = { lower = 2, upper = 100 } {
             @doc value "is the expected frequency range."
@@ -156,8 +186,8 @@ CIChannel union on type ni_device.CIChannelType extends v3.CIChannel {
         -max_val
         meas_time telem.TimeSpan = 1ms {
             @doc value    "is the averaging window for high-frequency measurement."
-            @validate max 9007199254740991
-            @validate min 1
+            @validate max 9007199254740991ns
+            @validate min 1ns
         }
         range     = { lower = 0.000001, upper = 0.1 } {
             @doc value "is the expected period range, in the selected units."
@@ -210,8 +240,11 @@ CIChannel union on type ni_device.CIChannelType extends v3.CIChannel {
 WaveType = v2.WaveType
 
 BaseAOChannel struct extends v3.BaseAOChannel {
-    port uint16 = 0 {
+    port   uint16 = 0 {
         @doc value "is the physical port the channel writes to."
+    }
+    device ni_device.Key? {
+        @doc value "is the key of the device the channel belongs to, if any."
     }
 }
 
@@ -252,14 +285,20 @@ AOChannel union on type ni_device.AOChannelType extends BaseAOChannel {
 }
 
 DIChannel struct extends v3.DIChannel {
-    port uint16 = 0 {
+    port   uint16 = 0 {
         @doc value "is the physical port the channel reads from."
+    }
+    device ni_device.Key? {
+        @doc value "is the key of the device the channel belongs to, if any."
     }
 }
 
 DOChannel struct extends v3.DOChannel {
-    port uint16 = 0 {
+    port   uint16 = 0 {
         @doc value "is the physical port the channel writes to."
+    }
+    device ni_device.Key? {
+        @doc value "is the key of the device the channel belongs to, if any."
     }
 }
 
@@ -267,11 +306,23 @@ AnalogReadConfig struct extends v3.AnalogReadConfig {}
 
 CounterReadConfig struct extends v3.CounterReadConfig {}
 
-WriteConfig = v2.WriteConfig
+WriteConfig struct extends task.PersistConfig {
+    state_rate telem.Rate = 10Hz {
+        @doc value   """
+            is the rate at which output state is reported to Synnax, in Hertz.
+        """
+        @validate gt 0
+    }
+
+    @doc value  "carries the configuration fields shared by NI write tasks."
+    @go marshal
+}
 
 AnalogWriteConfig struct extends v3.AnalogWriteConfig {}
 
-DigitalReadConfig struct extends v3.DigitalReadConfig {}
+DigitalReadConfig struct extends v3.DigitalReadConfig {
+    -device
+}
 
 DigitalWriteConfig struct extends v3.DigitalWriteConfig {}
 

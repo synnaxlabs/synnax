@@ -62,7 +62,10 @@ func parseNumber(text []byte) (number, error) {
 		case !d.negative:
 			return number{kind: uintNumber, u: d.magnitude}, nil
 		case d.magnitude <= 1<<63:
-			return number{kind: intNumber, i: int64(-d.magnitude)}, nil
+			return number{
+				kind: intNumber,
+				i:    xmath.Reinterpret[int64](-d.magnitude),
+			}, nil
 		}
 	}
 	f, exact := t.float()
@@ -158,7 +161,7 @@ func parseHex(text, digits []byte, negative bool) (number, error) {
 		case !negative:
 			return number{kind: uintNumber, u: u}, nil
 		case u <= 1<<63:
-			return number{kind: intNumber, i: int64(-u)}, nil
+			return number{kind: intNumber, i: xmath.Reinterpret[int64](-u)}, nil
 		}
 	}
 	// strconv requires the binary exponent that strtod makes optional.
@@ -480,12 +483,12 @@ func (n number) String() string {
 func (n number) bits() uint64 {
 	switch n.kind {
 	case intNumber:
-		return uint64(n.i)
+		return xmath.Reinterpret[uint64](n.i)
 	case uintNumber:
 		return n.u
 	case floatNumber:
 		if n.f < 0 {
-			return uint64(int64(n.f))
+			return xmath.Reinterpret[uint64](int64(n.f))
 		}
 		return uint64(n.f)
 	default:
@@ -625,13 +628,22 @@ func sampleNumber(dt telem.DataType, sample []byte) number {
 		f := float64(math.Float32frombits(order.Uint32(sample)))
 		return number{kind: floatNumber, f: f}
 	case telem.Int64T:
-		return number{kind: intNumber, i: int64(order.Uint64(sample))}
+		return number{
+			kind: intNumber,
+			i:    xmath.Reinterpret[int64](order.Uint64(sample)),
+		}
 	case telem.Int32T:
-		return number{kind: intNumber, i: int64(int32(order.Uint32(sample)))}
+		return number{
+			kind: intNumber,
+			i:    int64(xmath.Reinterpret[int32](order.Uint32(sample))),
+		}
 	case telem.Int16T:
-		return number{kind: intNumber, i: int64(int16(order.Uint16(sample)))}
+		return number{
+			kind: intNumber,
+			i:    int64(xmath.Reinterpret[int16](order.Uint16(sample))),
+		}
 	case telem.Int8T:
-		return number{kind: intNumber, i: int64(int8(sample[0]))}
+		return number{kind: intNumber, i: int64(xmath.Reinterpret[int8](sample[0]))}
 	case telem.Uint64T:
 		return number{kind: uintNumber, u: order.Uint64(sample)}
 	case telem.Uint32T:

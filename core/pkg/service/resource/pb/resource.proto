@@ -17,6 +17,7 @@ option go_package = "github.com/synnaxlabs/synnax/pkg/service/resource/pb";
 
 // Type is the type of the resource.
 enum Type {
+  reserved 15;
   TYPE_ARC = 0;
   TYPE_BUILTIN = 1;
   TYPE_CHANNEL = 2;
@@ -32,7 +33,6 @@ enum Type {
   TYPE_PROJECT = 12;
   TYPE_RACK = 13;
   TYPE_RANGE = 14;
-  TYPE_RANGE_ALIAS = 15;
   TYPE_ROLE = 16;
   TYPE_SCHEMATIC = 17;
   TYPE_SCHEMATIC_SYMBOL = 18;
@@ -61,6 +61,7 @@ enum Type {
   TYPE_TCP_SERVER = 41;
   TYPE_UDP_SOCKET = 42;
   TYPE_SERIAL_PORT = 43;
+  TYPE_CAN_BUS = 44;
 }
 
 // ID is a unique identifier for a Resource. An example:

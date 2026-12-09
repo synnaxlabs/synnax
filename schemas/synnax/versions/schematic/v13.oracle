@@ -73,8 +73,8 @@ ScaledConfig = v9.ScaledConfig
 StalenessConfig struct extends v9.StalenessConfig {
     staleness_timeout telem.TimeSpan = 5s {
         @doc value    "is the span after which the value is considered stale."
-        @validate max 9007199254740991
-        @validate min 1000000000
+        @validate max 9007199254740991ns
+        @validate min 1s
     }
 }
 
@@ -108,10 +108,10 @@ ToggleConfig struct extends v9.ToggleConfig {
     control         ControlStateConfig = {} {
         @doc value "is the control state display configuration."
     }
-    on_click_delay  telem.TimeSpan = 0 {
+    on_click_delay  telem.TimeSpan = 0s {
         @doc value    "is the debounce delay applied to clicks."
-        @validate max 2147483647000000
-        @validate min 0
+        @validate max 2147483647ms
+        @validate min 0s
     }
 }
 
@@ -155,10 +155,10 @@ NodeConfig union on variant extends v10.NodeConfig {
         control         ControlStateConfig = {} {
             @doc value "is the control state display configuration."
         }
-        on_click_delay  telem.TimeSpan = 0 {
+        on_click_delay  telem.TimeSpan = 0s {
             @doc value    "is the debounce delay applied to clicks."
-            @validate max 2147483647000000
-            @validate min 0
+            @validate max 2147483647ms
+            @validate min 0s
         }
     }
     circle {
@@ -253,10 +253,10 @@ NodeConfig union on variant extends v10.NodeConfig {
             """
             @validate min 1
         }
-        on_click_delay  telem.TimeSpan = 0 {
+        on_click_delay  telem.TimeSpan = 0s {
             @doc value    "is the debounce delay applied to clicks."
-            @validate max 2147483647000000
-            @validate min 0
+            @validate max 2147483647ms
+            @validate min 0s
         }
     }
     scale {
@@ -286,10 +286,10 @@ NodeConfig union on variant extends v10.NodeConfig {
             """
             @validate min 1
         }
-        on_click_delay  telem.TimeSpan = 0 {
+        on_click_delay  telem.TimeSpan = 0s {
             @doc value    "is the debounce delay applied to clicks."
-            @validate max 2147483647000000
-            @validate min 0
+            @validate max 2147483647ms
+            @validate min 0s
         }
     }
     setpoint {
@@ -320,10 +320,10 @@ NodeConfig union on variant extends v10.NodeConfig {
             """
             @validate min 1
         }
-        on_click_delay  telem.TimeSpan = 0 {
+        on_click_delay  telem.TimeSpan = 0s {
             @doc value    "is the debounce delay applied to clicks."
-            @validate max 2147483647000000
-            @validate min 0
+            @validate max 2147483647ms
+            @validate min 0s
         }
     }
     state_indicator {

@@ -19,7 +19,11 @@ import (
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 )
 
-// Migration lifts stored API keys from v0 to v1. A v0 key never expires.
+// unnamed is the name that Migration gives a v0 key with an empty name.
+const unnamed = "Unnamed key"
+
+// Migration lifts stored API keys from v0 to v1. A v0 key never expires, and a v0 key
+// with an empty name gets the name "Unnamed key".
 var Migration = migrate.NewEntry(
 	"v63_api_key_expires",
 	func(ctx context.Context, old v0.APIKey) (APIKey, error) {
@@ -28,6 +32,9 @@ var Migration = migrate.NewEntry(
 			return APIKey{}, err
 		}
 		k.Expires = telem.TimeStampMax
+		if k.Name == "" {
+			k.Name = unnamed
+		}
 		return k, nil
 	},
 )

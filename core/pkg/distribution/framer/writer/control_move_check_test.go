@@ -269,7 +269,7 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 		liveW := open(ctx, live)
 		keys := channel.Keys{idxA, dataA}
 		persist := config("persist", keys, 100)
-		persist.Mode = cesium.WriterModePersistOnly
+		persist.Mode = writer.ModePersistOnly
 		w := open(ctx, persist)
 		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(10, 11, 12),
@@ -364,7 +364,7 @@ var _ = Describe("Check: a refused delete names the writer that holds the time r
 				ctx,
 				backfill,
 				20*telem.SecondTS,
-				cesium.WriterModePersistOnly,
+				writer.ModePersistOnly,
 			)
 			write(backfillW, 20, 25, 30)
 			_, authorized := MustSucceed2(backfillW.Commit())

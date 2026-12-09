@@ -215,8 +215,8 @@ func linesOf(content string, startLine, endLine int) string {
 // own range may extend past the identifier (e.g., onto trailing call
 // parentheses) and we only care that the token begins inside.
 func tokenInRange(t antlr.Token, r protocol.Range) bool {
-	line := uint32(t.GetLine() - 1)
-	char := uint32(t.GetColumn())
+	start := diagnostics.TokenStart(t)
+	line, char := start.Line, start.Character
 	if line < r.Start.Line || line > r.End.Line {
 		return false
 	}
@@ -275,22 +275,19 @@ func missingImportPaths(
 	if snap.Symbols == nil {
 		return nil
 	}
-	token := firstIdentifierInRange(snap.Tokens, diag.Range)
-	if token == nil {
+	i := firstIdentifierInRange(snap.Tokens, diag.Range)
+	if i < 0 {
 		return nil
 	}
+	token := snap.Tokens[i]
 	name := token.GetText()
-	pos := protocol.Position{
-		Line:      uint32(token.GetLine() - 1),
-		Character: uint32(token.GetColumn()),
-	}
-	scope := findScopeAt(snap.Symbols, snap.IsBlock, pos)
+	scope := findScopeAt(snap.Symbols, snap.IsBlock, diagnostics.TokenStart(token))
 	if scope == nil {
 		return nil
 	}
-	if sym, err := scope.Resolve(
+	if sym, err := scope.ResolveName(
 		ctx,
-		name,
+		parser.Name{Head: name, Callee: calleeAt(snap.Tokens, i)},
 		symbol.WithoutUsageTracking,
 	); err == nil &&
 		sym != nil {
@@ -309,16 +306,16 @@ func missingImportPaths(
 	return paths
 }
 
-// firstIdentifierInRange returns the first IDENTIFIER token whose start
-// position falls inside r, or nil when none does.
-func firstIdentifierInRange(tokens []antlr.Token, r protocol.Range) antlr.Token {
-	for _, t := range tokens {
+// firstIdentifierInRange returns the index of the first IDENTIFIER token whose start
+// position falls inside r, or -1 when none does.
+func firstIdentifierInRange(tokens []antlr.Token, r protocol.Range) int {
+	for i, t := range tokens {
 		if t.GetTokenType() != parser.ArcLexerIDENTIFIER {
 			continue
 		}
 		if tokenInRange(t, r) {
-			return t
+			return i
 		}
 	}
-	return nil
+	return -1
 }

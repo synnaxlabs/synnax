@@ -9,7 +9,6 @@
 
 import type { enumeration, Synnax } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { id } from "@synnaxlabs/x";
 import {
   act,
@@ -44,11 +43,9 @@ describe("Enumeration.Picker", () => {
     const Base = await createAsyncSynnaxWrapper({ client: as });
     return ({ children }) => (
       <Base>
-        <Triggers.Provider>
-          <Enumeration.CreatePromptProvider value={(params) => prompt(params)}>
-            {children}
-          </Enumeration.CreatePromptProvider>
-        </Triggers.Provider>
+        <Enumeration.CreatePromptProvider value={(params) => prompt(params)}>
+          {children}
+        </Enumeration.CreatePromptProvider>
       </Base>
     );
   };

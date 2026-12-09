@@ -53,7 +53,7 @@ export const construct = (x: Crude | Direction, y?: number): XY => {
     if (x === "x") return { x: y, y: 0 };
     return { x: 0, y };
   }
-  // The order in which we execute these checks is very important.
+  // The order of these checks matters.
   if (typeof x === "number") return { x, y: y ?? x };
   if (Array.isArray(x)) return { x: x[0], y: x[1] };
   if ("signedWidth" in x) return { x: x.signedWidth, y: x.signedHeight };
@@ -233,9 +233,7 @@ export const average = (...coordinates: Crude[]): XY => {
 };
 
 /**
- * Calculates the miter vectors for the given path and offset. This function is useful
- * for calculate the translations need to create an offset and parallel path to the
- * given path.
+ * Calculates the miter vectors that offset the given path to a parallel path.
  * @param path - The path to calculate the miters for.
  * @param offset - The magnitude of the miter vectors.
  * @returns The miter vectors for the given path.
@@ -256,18 +254,11 @@ export const calculateMiters = (path: XY[], offset: number): XY[] => {
       miterNormal = normal(dir);
       miterLength = offset;
     } else {
-      const dirPrev = sub(currPoint, prevPoint);
-      const dirNext = sub(nextPoint, currPoint);
-      const normalPrev = normal(dirPrev);
-      const normalNext = normal(dirNext);
-      const angle = Math.acos(
-        (dirPrev.x * dirNext.x + dirPrev.y * dirNext.y) /
-          (Math.hypot(dirPrev.x, dirPrev.y) * Math.hypot(dirNext.x, dirNext.y)),
-      );
-      const sinHalfAngle = Math.sin(angle / 2);
-      if (sinHalfAngle === 0) miterLength = offset;
-      else miterLength = offset / sinHalfAngle;
+      const normalPrev = normal(sub(currPoint, prevPoint));
+      const normalNext = normal(sub(nextPoint, currPoint));
       miterNormal = normalize(average(normalPrev, normalNext));
+      const cosHalfAngle = dot(miterNormal, normalPrev);
+      miterLength = cosHalfAngle === 0 ? offset : offset / cosHalfAngle;
     }
     miters.push(scale(miterNormal, miterLength));
   }

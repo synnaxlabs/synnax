@@ -307,7 +307,8 @@ var _ = Describe("ImportNew", func() {
 			ImportNew(ctx, key, "Bus", icd.ImportFormatDBC, []byte(importDBC)))
 		Expect(res.Key).To(Equal(key))
 		Expect(res.Name).To(Equal("Bus"))
-		Expect(res.Messages).ToNot(BeEmpty())
+		Expect(res.Messages).To(HaveLen(1))
+		Expect(res.Messages[0].Name).To(Equal("Engine"))
 		Expect(retrieveICD(ctx, svc, tx, key)).To(Equal(res))
 	})
 

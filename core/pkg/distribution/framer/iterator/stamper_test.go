@@ -10,6 +10,7 @@
 package iterator_test
 
 import (
+	"fmt"
 	"path"
 	"sync"
 	"sync/atomic"
@@ -25,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -502,9 +504,8 @@ var _ = Describe("Time of clocks at different rates", func() {
 		},
 	)
 
-	It("Should return the error of a failed time read from Error and Close", func(
-		ctx SpecContext,
-	) {
+	It("Should return a failed time read from Error and Close as an error of the data "+
+		"channel that holds the error of its clock", func(ctx SpecContext) {
 		dist, failing := openFaulty(ctx)
 		index, data := clocked(ctx, dist, "failing", 10, telem.Second)
 		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
@@ -516,8 +517,12 @@ var _ = Describe("Time of clocks at different rates", func() {
 		failing.Store(&dir)
 		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
 		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
-		Expect(iter.Error()).To(MatchError(ErrFault))
-		Expect(iter.Close()).To(MatchError(ErrFault))
+		dataErr := MustBeOk(errors.AsType[channel.Error](iter.Error()))
+		Expect(dataErr.Key).To(Equal(data.Key()))
+		clockErr := MustBeOk(errors.AsType[cesium.ChannelError](dataErr.Err))
+		Expect(clockErr.Key).To(Equal(uint32(index.Key())))
+		Expect(clockErr.Err).To(MatchError(ErrFault))
+		Expect(iter.Close()).To(MatchError(dataErr))
 	})
 
 	It("Should keep the error of a failed time read until a seek or SetBounds", func(
@@ -673,4 +678,37 @@ var _ = Describe("Time of a clock that a write changes during the read", func() 
 		Expect(fr.Get(index.Key()).Series[0]).
 			To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)))
 	})
+
+	It("Should fail the read of a series whose stamps a delete removes during the "+
+		"read with an error of the data channel that holds an error of its clock",
+		func(ctx SpecContext) {
+			iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
+				Keys:   channel.Keys{data.Key()},
+				Bounds: telem.TimeRangeMax,
+			}))
+			Expect(iter.SeekFirst()).To(BeTrue())
+			dir := data.Key().String()
+			holding.Store(&dir)
+			next := make(chan bool, 1)
+			go func() { next <- iter.Next(iterator.AutoSpan) }()
+			Eventually(held).Should(BeClosed())
+			Expect(dist.Framer.DeleteTimeRange(
+				ctx,
+				channel.Keys{data.Key(), index.Key()},
+				telem.TimeRangeMax,
+			)).To(Succeed())
+			resume()
+			Eventually(next).Should(Receive(BeFalse()))
+			Expect(iter.Error()).To(MatchError(fmt.Sprintf(
+				"channel <%d>: channel <%d>: has no stamps for the samples in %s",
+				data.Key(),
+				index.Key(),
+				(10 * telem.SecondTS).Range(12*telem.SecondTS+1),
+			)))
+			dataErr := MustBeOk(errors.AsType[channel.Error](iter.Error()))
+			Expect(dataErr.Key).To(Equal(data.Key()))
+			clockErr := MustBeOk(errors.AsType[channel.Error](dataErr.Err))
+			Expect(clockErr.Key).To(Equal(index.Key()))
+			Expect(iter.Close()).To(MatchError(dataErr))
+		})
 })

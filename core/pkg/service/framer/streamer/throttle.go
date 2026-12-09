@@ -23,7 +23,8 @@ type throttle struct {
 	confluence.LinearTransform[Response, Response]
 	fr   frame.Frame
 	rate telem.Rate
-	// applied is the sum of Applied over the responses that fr buffers.
+	// applied is the Applied of the responses that fr buffers, which all carry the same
+	// total.
 	applied int
 }
 
@@ -72,14 +73,15 @@ func (t *throttle) flush(sCtx signal.Context) error {
 	); err != nil {
 		return err
 	}
-	t.fr, t.applied = frame.Alloc(t.fr.Count()), 0
+	t.fr = frame.Alloc(t.fr.Count())
 	return nil
 }
 
 // handle forwards acks, missed markers, and the first empty response, and buffers the
 // frame of any other response. It flushes the buffer before an ack, a missed marker, or
-// a response that counts a key update, so a frame from before the update never takes
-// its Applied. It returns false when the inlet is closed.
+// a response whose Applied counts a key update that the buffer's does not, so a frame
+// from before the update never takes its Applied. It returns false when the inlet is
+// closed.
 func (t *throttle) handle(
 	sCtx signal.Context,
 	res Response,
@@ -101,12 +103,12 @@ func (t *throttle) handle(
 	if !ok {
 		return false, nil
 	}
-	if res.Applied > 0 {
+	if res.Applied > t.applied {
 		if err := t.flush(sCtx); err != nil {
 			return false, err
 		}
+		t.applied = res.Applied
 	}
 	t.fr = t.fr.Extend(res.Frame)
-	t.applied += res.Applied
 	return true, nil
 }

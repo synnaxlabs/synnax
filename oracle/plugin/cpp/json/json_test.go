@@ -30,7 +30,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 	BeforeEach(func() {
 		loader = NewMockFileLoader()
 		jsonPlugin = json.New(json.Options{
-			FileNamePattern: "json.gen.h",
+			FilenamePattern: "json.gen.h",
 		})
 	})
 
@@ -388,6 +388,26 @@ var _ = Describe("C++ JSON Plugin", func() {
 				"!std::regex_search(result.value, value_pattern)",
 			))
 			Expect(strings.Count(content, "regex_search")).To(Equal(1))
+		})
+
+		It("Should declare each type parameter of a codec as a typename", func() {
+			source := `
+				@cpp output "x/cpp/pair"
+
+				Pair struct<A, B> {
+					first  A
+					second B
+				}
+			`
+			resp := MustGenerate(source, "pair", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").
+				ToContain(
+					"template <typename A, typename B>\n"+
+						"Pair<A, B> Pair<A, B>::parse(x::json::Parser parser) {",
+					"template <typename A, typename B>\n"+
+						"x::json::json Pair<A, B>::to_json() const {",
+				).
+				ToNotContain("template <typename A, B>")
 		})
 
 		It("Should check a pattern in a generic struct", func() {
@@ -1823,6 +1843,22 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 
 			It(
+				"Should end a hex escape before a hex digit in a string default",
+				func() {
+					source := `
+					@cpp output "out"
+
+					Config struct {
+						sep string = "\u0001F"
+					}
+				`
+					resp := MustGenerate(source, "config", loader, jsonPlugin)
+					ExpectContent(resp, "out/json.gen.h").
+						ToContain(`parser.field<std::string>("sep", "\x01""F")`)
+				},
+			)
+
+			It(
 				"Should wrap distinct numeric defaults in their constructors",
 				func() {
 					loader.Add("schemas/telem", `
@@ -2031,8 +2067,8 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 		})
 
-		Context("schemas with the same file name", func() {
-			It("Should qualify the codecs of a schema with the same file name", func() {
+		Context("schemas with the same filename", func() {
+			It("Should qualify the codecs of a schema with the same filename", func() {
 				loader.Add("schemas/x/color", `
 					@cpp output "x/cpp/color"
 
@@ -2427,7 +2463,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 		Context("plugin interface", func() {
 			It("Should return default options with json.gen.h filename", func() {
 				opts := json.DefaultOptions()
-				Expect(opts.FileNamePattern).To(Equal("json.gen.h"))
+				Expect(opts.FilenamePattern).To(Equal("json.gen.h"))
 			})
 		})
 	})
@@ -2441,7 +2477,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 
 	BeforeEach(func() {
 		loader = NewMockFileLoader()
-		jsonPlugin = json.New(json.Options{FileNamePattern: "json.gen.h"})
+		jsonPlugin = json.New(json.Options{FilenamePattern: "json.gen.h"})
 	})
 
 	It(
@@ -2492,7 +2528,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 			resp := MustGenerate(source, "ni", loader, jsonPlugin)
 			ExpectContent(resp, "json.gen.h").ToContain(
 				`parser.has("scale") ? parse_scale(parser.child("scale")) ` +
-					`: Scale{NoneScale{}}`,
+					`: Scale{std::in_place_type<NoneScale>}`,
 			)
 		},
 	)
@@ -2764,7 +2800,7 @@ var _ = Describe("C++ JSON Union Array Fields", func() {
 
 	BeforeEach(func() {
 		loader = NewMockFileLoader()
-		jsonPlugin = json.New(json.Options{FileNamePattern: "json.gen.h"})
+		jsonPlugin = json.New(json.Options{FilenamePattern: "json.gen.h"})
 	})
 
 	It("Should dispatch an array of unions element-by-element", func() {

@@ -12,7 +12,7 @@ package writer
 import (
 	"context"
 
-	"github.com/synnaxlabs/cesium"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/confluence"
@@ -72,7 +72,7 @@ func (v *validator) validate(req Request) error {
 		}
 		s := req.Frame.RawSeriesAt(rawI)
 		if err := s.Validate(); err != nil {
-			return cesium.ChannelError{Key: uint32(k), Err: err}
+			return distchannel.Error{Key: k, Err: err}
 		}
 		if err := validateSeriesDataType(ch, s); err != nil {
 			return err
@@ -85,8 +85,8 @@ func (v *validator) validate(req Request) error {
 
 // notOpenedError returns the error for a key that the writer was not opened with.
 func notOpenedError(k channel.Key) error {
-	return cesium.ChannelError{
-		Key: uint32(k),
+	return distchannel.Error{
+		Key: k,
 		Err: errors.Wrap(validate.ErrValidation, "not opened by the writer"),
 	}
 }
@@ -97,7 +97,7 @@ func validateSeriesDataType(ch channel.Channel, s telem.Series) error {
 	isEquivalent := (sDt == telem.Int64T || sDt == telem.TimestampT) &&
 		(cDt == telem.Int64T || cDt == telem.TimestampT)
 	if cDt != sDt && !isEquivalent {
-		return cesium.ChannelError{Key: uint32(ch.Key()), Err: errors.Wrapf(
+		return distchannel.Error{Key: ch.Key(), Err: errors.Wrapf(
 			validate.ErrValidation,
 			"expected data type %s, got %s",
 			cDt,
@@ -117,8 +117,8 @@ func (v *validator) validateIndexes(keys channel.Keys) error {
 			return notOpenedError(k)
 		}
 		if !ch.IsIndex {
-			return cesium.ChannelError{
-				Key: uint32(k),
+			return distchannel.Error{
+				Key: k,
 				Err: errors.Wrap(validate.ErrValidation, "not an index"),
 			}
 		}

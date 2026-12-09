@@ -59,7 +59,7 @@ limit only when they share an index channel.
    **Port** grid.
 5. In **Signal**, select the **Channel type**, then set its fields. See the
    [channel reference](#channel-reference).
-6. Click <Icon.Play /> (**Start**).
+6. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates the channels. For a device with the identifier `dev1`, counter 0
 gives `dev1_ctr_0`, with the index channel `dev1_ctr_time`.
@@ -79,7 +79,7 @@ import synnax as sy
 from synnax import ni
 from x import spatial
 
-dev = client.devices.retrieve(key="<device key>")
+dev = client.ni.devices.retrieve(key="<device key>")
 time = client.channels.create(
     name="dev1_ctr_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -89,7 +89,6 @@ flow = client.channels.create(
 
 task = ni.CounterReadTask(
     name="Flow meter",
-    device=dev.key,
     sample_rate=100,
     stream_rate=10,
     channels=[
@@ -97,6 +96,7 @@ task = ni.CounterReadTask(
             port=0,
             range=spatial.ClosedBounds(lower=1, upper=1000),
             channel=flow.key,
+            device=dev.key,
         )
     ],
 )
@@ -116,7 +116,7 @@ TypeScript does not create channels. Create them first, as in the Python example
 ```typescript
 import { ni } from "@synnaxlabs/client";
 
-const dev = await client.devices.retrieve({ key: "<device key>" });
+const dev = await client.ni.devices.retrieve({ key: "<device key>" });
 const task = await client.tasks.create({
   name: "Flow meter",
   rack: dev.rack,
@@ -167,8 +167,7 @@ Tare sets the current value of a channel to zero. The task must be running.
 ## Channel reference
 
 Every channel has a `channel`, the Synnax channel that records the value, a `device`,
-the key of the device (**Device**), and a `port`, the counter number (**Port**). In
-Python, a channel with no `device` uses the `device` of the task.
+the key of the device (**Device**), and a `port`, the counter number (**Port**).
 
 Each table shows the Console label of a setting, with its Python field under it. The
 **Notes** column lists the values that code uses. The Console shows the same values in
@@ -469,6 +468,20 @@ Click a counter in the **Port** grid of the channel.
 </Problem.Fix>
 </Problem.Item>
 
+<Problem.Item message={"Must be between ... and ..."}>
+<Problem.Cause>
+
+The device does not take the value of the field. When the task starts, the Driver checks
+the task with NI-DAQmx and shows the first error on its field.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the field to a value in the message, then start the task again.
+
+</Problem.Fix>
+</Problem.Item>
+
 <Problem.Item message={"ctr0 does not take ... channels"}>
 <Problem.Cause>
 
@@ -482,20 +495,20 @@ Select a **Channel type** that the counter takes, or use another counter.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"No device provided for channel ..."}>
+<Problem.Item message={"The device argument of this task is removed..."}>
 <Problem.Cause>
 
-A Python channel has no `device`, and the task has no `device` either.
+A Python task has a `device`.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Set one of them.
+Set `device` on each channel.
 
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"Cannot create task with channels from multiple racks"}>
+<Problem.Item message={"the devices of task ... must be on one rack, but they are on racks ..."}>
 <Problem.Cause>
 
 The channels use devices on two Drivers.

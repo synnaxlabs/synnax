@@ -9,7 +9,6 @@
 
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { TimeSpan } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -26,9 +25,7 @@ const ICONS_WIDTH = 1100;
 const { innerWidth, innerHeight } = window;
 
 const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
-  <Triggers.Provider>
-    <Tooltip.Config delay={DELAY}>{children}</Tooltip.Config>
-  </Triggers.Provider>
+  <Tooltip.Config delay={DELAY}>{children}</Tooltip.Config>
 );
 
 const renderSelect = async () =>

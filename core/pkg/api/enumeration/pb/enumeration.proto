@@ -34,7 +34,7 @@ message Cursor {
 
 // Order is a sort of enumerations.
 message Order {
-  // field is the field to sort by. Records with equal values sort by key.
+  // field is the field to sort by. Records with equal values sort in storage order.
   OrderField field = 1;
   // descending sorts from the greatest value to the least.
   bool descending = 2;
@@ -46,7 +46,7 @@ message RetrieveRequest {
   optional .service.enumeration.pb.Where where = 1;
   // search_term keeps the enumerations that match the term, closest match first.
   string search_term = 2;
-  // order sorts the enumerations. An absent order sorts them by key.
+  // order sorts the enumerations. An absent order returns them in no set order.
   optional Order order = 3;
   // after starts the enumerations strictly past this position in their order.
   optional Cursor after = 4;
@@ -60,4 +60,7 @@ message RetrieveRequest {
 message RetrieveResponse {
   // enumerations are the enumerations the request selects.
   repeated .service.enumeration.pb.Enumeration enumerations = 1;
+  // seq is the number of the last commit that the retrieve reads. The response holds
+  // each action batch with a seq at or below it.
+  uint64 seq = 2;
 }
