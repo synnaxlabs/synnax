@@ -13,6 +13,7 @@ import {
   type Middleware,
   Timeout,
   type UnaryClient,
+  unaryWithBreaker,
   Unreachable,
 } from "@synnaxlabs/freighter";
 import { type breaker, observe, sleep, TimeSpan, TimeStamp, url } from "@synnaxlabs/x";
@@ -2216,6 +2217,32 @@ describe("replays", () => {
     expect(client.replays("/label/retrieve")).toBe(true);
     expect(client.replays("/label/create")).toBe(false);
     expect(client.replays("/label/create", KEY)).toBe(true);
+    await client.close();
+  });
+
+  it("should send a keyed create again through the breaker while it is in progress", async () => {
+    const client = createClient(listingUnary());
+    await client.connect();
+    const inProgress = new InProgressError("in progress");
+    const send = vi
+      .fn()
+      .mockRejectedValue(inProgress)
+      .mockRejectedValueOnce(inProgress)
+      .mockResolvedValueOnce({ ok: true });
+    const unary = unaryWithBreaker(
+      { send, use: vi.fn() },
+      { sleepFn: async () => {}, maxRetries: 2 },
+      () => {},
+      client.retries,
+    );
+    const resZ = z.object({ ok: z.boolean() });
+    await expect(
+      unary.send("/label/create", {}, z.object({}), resZ, KEY),
+    ).resolves.toEqual({ ok: true });
+    await expect(unary.send("/label/create", {}, z.object({}), resZ)).rejects.toThrow(
+      InProgressError,
+    );
+    expect(send).toHaveBeenCalledTimes(3);
     await client.close();
   });
 
