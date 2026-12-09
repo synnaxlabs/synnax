@@ -103,22 +103,57 @@ std::string auth_property(const ::grpc::AuthContext &ctx, const std::string &nam
     return {values.front().data(), values.front().size()};
 }
 
-/// @brief it should agree on the hybrid post-quantum key exchange group
-/// X25519MLKEM768 with a TLS 1.3 server that supports it.
-TEST(testTLS, secureClientNegotiatesHybridPostQuantumKeyExchange) {
-    const testutil::Server server(testutil::tls_credentials(CERT_PATH, KEY_PATH));
+/// @brief sends one request to server over a secure pool that trusts CERT_PATH, and
+/// returns the auth context of the call.
+std::shared_ptr<const ::grpc::AuthContext>
+auth_context_of(const testutil::Server &server) {
     const auto creds = ASSERT_NIL_P(ssl_credentials(CERT_PATH));
     Pool pool(creds);
     const auto channel = ASSERT_NIL_P(pool.get_channel(x::url::URL(server.target)));
     const auto stub = UNARY_RPC::NewStub(channel);
     ::grpc::ClientContext ctx;
     RS res;
-    ASSERT_TRUE(stub->Exec(&ctx, message(), &res).ok());
-    const auto auth = ctx.auth_context();
+    const auto status = stub->Exec(&ctx, message(), &res);
+    EXPECT_TRUE(status.ok()) << status.error_message();
+    return ctx.auth_context();
+}
+
+/// @brief it should agree on the hybrid post-quantum key exchange group
+/// X25519MLKEM768 with a TLS 1.3 server that supports it.
+TEST(testTLS, secureClientNegotiatesHybridPostQuantumKeyExchange) {
+    const testutil::Server server(testutil::tls_credentials(CERT_PATH, KEY_PATH));
+    const auto auth = auth_context_of(server);
     ASSERT_EQ(auth_property(*auth, TLS_VERSION_PROPERTY), "TLSv1.3");
     ASSERT_EQ(
         auth_property(*auth, GRPC_SSL_NEGOTIATED_KEY_EXCHANGE_GROUP_PROPERTY_NAME),
         "X25519MLKEM768"
+    );
+}
+
+/// @brief it should agree on MLKEM1024 with a server that accepts only the ML-KEM-1024
+/// group of CNSA 2.0, as a Core does with --key-exchange=cnsa2.
+TEST(testTLS, secureClientNegotiatesMLKEM1024) {
+    const testutil::Server server(
+        testutil::tls_credentials(CERT_PATH, KEY_PATH, {GRPC_TLS_GROUP_MLKEM1024})
+    );
+    const auto auth = auth_context_of(server);
+    ASSERT_EQ(auth_property(*auth, TLS_VERSION_PROPERTY), "TLSv1.3");
+    ASSERT_EQ(
+        auth_property(*auth, GRPC_SSL_NEGOTIATED_KEY_EXCHANGE_GROUP_PROPERTY_NAME),
+        "id-alg-ml-kem-1024"
+    );
+}
+
+/// @brief it should still agree on a classical group with a server that offers no
+/// post-quantum group.
+TEST(testTLS, secureClientNegotiatesClassicalKeyExchange) {
+    const testutil::Server server(
+        testutil::tls_credentials(CERT_PATH, KEY_PATH, {GRPC_TLS_GROUP_SECP256R1})
+    );
+    const auto auth = auth_context_of(server);
+    ASSERT_EQ(
+        auth_property(*auth, GRPC_SSL_NEGOTIATED_KEY_EXCHANGE_GROUP_PROPERTY_NAME),
+        "prime256v1"
     );
 }
 

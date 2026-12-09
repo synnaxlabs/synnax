@@ -620,7 +620,8 @@ X25519MLKEM768. Debian 13, Ubuntu 24.04, and Ubuntu 26.04 do not.
 An administrator can set the Core to refuse clients without post-quantum key exchange.
 With `--key-exchange=hybrid`, a client must offer X25519MLKEM768 or another ML-KEM
 group. With `--key-exchange=cnsa2`, a client must offer SecP384r1MLKEM1024 or MLKEM1024.
-Most runtimes offer only X25519MLKEM768 by default, so check each runtime first. See
+Most runtimes offer only X25519MLKEM768 by default, so check each runtime first. The
+Driver and the C++ client offer MLKEM1024 from version 0.63. See
 [Choose the key exchange](/reference/enterprise/tls#choose-the-key-exchange).
 
 <Divider.Divider x />
