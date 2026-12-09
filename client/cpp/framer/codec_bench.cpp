@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <cstdint>
 #include <vector>
 
 #include "benchmark/benchmark.h"
@@ -57,3 +58,36 @@ static void BM_CodecEncode(benchmark::State &state) {
         benchmark::DoNotOptimize(codec.encode(fr, out));
 }
 BENCHMARK(BM_CodecEncode)->Arg(1)->Arg(40)->Arg(400);
+
+/// @brief decodes a frame of 10 float64 channels and one index of range(0) samples, as
+/// a streamer does with each frame from the Core.
+static void BM_CodecDecode(benchmark::State &state) {
+    auto encoder = create_codec();
+    auto decoder = create_codec();
+    const auto fr = create_frame(state.range(0));
+    // The first frame declares the data types, which the later frames skip.
+    std::vector<uint8_t> first;
+    std::vector<uint8_t> data;
+    if (const auto err = encoder.encode(fr, first)) {
+        state.SkipWithError(err.message());
+        return;
+    }
+    if (const auto err = encoder.encode(fr, data)) {
+        state.SkipWithError(err.message());
+        return;
+    }
+    for (const auto *bytes: {&first, &data})
+        if (const auto [decoded, err] = decoder.decode(*bytes);
+            err || decoded.size() != fr.size() ||
+            decoded.series->at(0).size() != fr.series->at(0).size()) {
+            state.SkipWithError("the decoded frame does not match");
+            return;
+        }
+    for (auto _: state)
+        benchmark::DoNotOptimize(decoder.decode(data));
+    if (decoder.decode(data).second) state.SkipWithError("a decode failed");
+    state.SetBytesProcessed(
+        state.iterations() * static_cast<std::int64_t>(data.size())
+    );
+}
+BENCHMARK(BM_CodecDecode)->Arg(1)->Arg(40)->Arg(400);
