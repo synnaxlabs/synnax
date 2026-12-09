@@ -1047,6 +1047,45 @@ describe("Persist.middleware", () => {
     errorSpy.mockRestore();
   });
 
+  it("should not write a save still waiting on the debounce after a clear", async () => {
+    const store = new MemoryKV();
+    const reload = vi.fn();
+    const driver = await createDriver(store, {
+      reload,
+      debounceInterval: TimeSpan.milliseconds(20),
+    });
+    await enter(driver, CTX);
+    await edit(driver, "16.2.0");
+    driver.dispatch(
+      { type: "work/edit" },
+      { ...driver.getState(), work: { value: "16.2.1" } },
+    );
+    driver.dispatch(Persist.clearState());
+    await vi.waitFor(() => expect(reload).toHaveBeenCalled());
+    await sleep.sleep(TimeSpan.milliseconds(60));
+    expect(await store.length()).toBe(0);
+  });
+
+  it("should not write a save still waiting on the debounce after a revert", async () => {
+    const store = new MemoryKV();
+    const reload = vi.fn();
+    const driver = await createDriver(store, {
+      reload,
+      debounceInterval: TimeSpan.milliseconds(20),
+    });
+    await enter(driver, CTX);
+    await edit(driver, "16.2.0");
+    await edit(driver, "16.2.1");
+    driver.dispatch(
+      { type: "work/edit" },
+      { ...driver.getState(), work: { value: "16.2.1" } },
+    );
+    driver.dispatch(Persist.revertState());
+    await vi.waitFor(() => expect(reload).toHaveBeenCalled());
+    await sleep.sleep(TimeSpan.milliseconds(60));
+    expect((await driver.composed())?.work.value).toBe("16.2.0");
+  });
+
   it("should load the target context and dispatch hydrate on a context switch", async () => {
     const driver = await createDriver(new MemoryKV());
     await enter(driver, CTX);

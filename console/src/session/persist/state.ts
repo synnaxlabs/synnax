@@ -765,6 +765,9 @@ const createMiddleware = <S extends object>(
   // Everything the store writes runs in turn. A swap flushes the partition it leaves,
   // so a purge of that partition has to wait behind it or the keys come back.
   let queue: Promise<unknown> = Promise.resolve();
+  // A revert or clear ends the session in a reload. A save after it starts would undo
+  // it, so nothing is saved until the reload, or until the revert or clear fails.
+  let ending = false;
   return (store) => {
     // Redux forbids dispatching while middleware is constructed, so an engine that
     // could not open its storage announces it on the first action instead.
@@ -794,23 +797,32 @@ const createMiddleware = <S extends object>(
       const type = (action as Action | undefined)?.type;
       // A failed save dispatches this, so saving on it would retry the failure forever.
       if (type === storeUnavailable.type) return result;
+      if (ending) return result;
       const state = store.getState() as S;
-      if (type === revertState.type)
+      if (type === revertState.type || type === clearState.type) {
+        ending = true;
+        debouncedPersist.cancel();
+        const reverting = type === revertState.type;
+        const context = current;
         // Mid-swap, no partition holds what the store shows. The swap's flush already
         // selected the target, so the reload alone composes it.
-        (swap == null ? engine.revert(current, state) : queue)
-          .then(() => engine.reload())
+        const swapping = swap != null;
+        queue = queue
+          .then(async () => {
+            if (!reverting) await engine.clear();
+            else if (!swapping) await engine.revert(context, state);
+            engine.reload();
+          })
           .catch((err: unknown) => {
-            engine.onError(new Error("failed to revert state", { cause: err }));
+            ending = false;
+            debouncedPersist();
+            engine.onError(
+              new Error(`failed to ${reverting ? "revert" : "clear"} state`, {
+                cause: err,
+              }),
+            );
           });
-      else if (type === clearState.type)
-        engine
-          .clear()
-          .then(() => engine.reload())
-          .catch((err: unknown) => {
-            engine.onError(new Error("failed to clear state", { cause: err }));
-          });
-      else if (type === flushState.type) {
+      } else if (type === flushState.type) {
         const context = saveContext();
         // Mid-swap, the swap's own flush is the last save before the hydrate.
         if (context == null) return queue;
