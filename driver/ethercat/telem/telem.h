@@ -236,8 +236,25 @@ public:
     /// @brief writes the entry at src to dst as a value of type().
     void decode(const uint8_t *src, uint8_t *dst) const {
         if (this->layout == Layout::WHOLE) {
-            std::memcpy(dst, src, this->decoded.density());
-            return;
+            // A copy of a constant size compiles to one load and store, where a copy
+            // of a size read at run time calls memcpy.
+            switch (this->decoded.density()) {
+                case 1:
+                    *dst = *src;
+                    return;
+                case 2:
+                    std::memcpy(dst, src, 2);
+                    return;
+                case 4:
+                    std::memcpy(dst, src, 4);
+                    return;
+                case 8:
+                    std::memcpy(dst, src, 8);
+                    return;
+                default:
+                    std::memcpy(dst, src, this->decoded.density());
+                    return;
+            }
         }
         if (this->layout == Layout::SHIFTED) {
             for (size_t i = 0; i < this->decoded.density(); ++i)
