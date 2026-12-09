@@ -14,11 +14,56 @@ import { Recorder } from "@/vis/render/testutil/Recorder";
  * draw calls from non-aether code. */
 export const record = (): Recorder => new Recorder();
 
-/** @returns the font that drew text on the upper canvas, or undefined if none did. */
-export const fontOf = (recorder: Recorder, text: string): string | undefined => {
+/** A text drawn on a recording canvas, with the font and alignment it was drawn in. */
+export interface DrawnText {
+  text: string;
+  x: number;
+  y: number;
+  font: string;
+  align: CanvasTextAlign;
+}
+
+/** @returns each text drawn on the upper canvas, in the order it was drawn. */
+export const drawnTexts = (recorder: Recorder): DrawnText[] => {
   let font = "";
-  for (const c of recorder.upper2d.calls)
-    if (c.op === "set:font") font = String(c.args[0]);
-    else if (c.op === "fillText" && c.args[0] === text) return font;
-  return undefined;
+  let align: CanvasTextAlign = "start";
+  const drawn: DrawnText[] = [];
+  for (const { op, args } of recorder.upper2d.calls)
+    if (op === "set:font") font = String(args[0]);
+    else if (op === "set:textAlign") align = args[0] as CanvasTextAlign;
+    else if (op === "fillText")
+      drawn.push({
+        text: String(args[0]),
+        x: Number(args[1]),
+        y: Number(args[2]),
+        font,
+        align,
+      });
+  return drawn;
 };
+
+/** A label and the value drawn after it on the same line. */
+export interface LabeledValue {
+  label: DrawnText;
+  value: DrawnText;
+}
+
+/**
+ * @returns each right-aligned value on the upper canvas, with the left-aligned label
+ * drawn last before it, as a list or card draws its rows.
+ * @throws if a value has no label on its line.
+ */
+export const labeledValues = (recorder: Recorder): LabeledValue[] => {
+  const drawn = drawnTexts(recorder);
+  return drawn.flatMap((value, i) => {
+    if (value.align !== "right") return [];
+    const label = drawn.slice(0, i).findLast((d) => d.align === "left");
+    if (label == null || Math.abs(label.y - value.y) > 1)
+      throw new Error(`no label on the line of ${value.text}`);
+    return [{ label, value }];
+  });
+};
+
+/** @returns the font that drew text on the upper canvas, or undefined if none did. */
+export const fontOf = (recorder: Recorder, text: string): string | undefined =>
+  drawnTexts(recorder).find((d) => d.text === text)?.font;

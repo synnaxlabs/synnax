@@ -64,13 +64,12 @@ describe("canvasTest.record", () => {
       expect(r.lower2d.calls).toEqual([{ op: "fillRect", args: [0, 0, 10, 10] }]);
     });
 
-    it("records applyScale and returns the same recording surface", () => {
+    it("records the transform a canvas sets before the shapes it draws", () => {
       const r = canvasTest.record();
-      const scaled = r.lower2d.applyScale(scale.XY.IDENTITY);
-      (scaled as unknown as DrawableCtx).fillRect(1, 1, 2, 2);
-      expect(scaled).toBe(r.lower2d);
+      r.lower2d.setTransform(scale.XY.translate(2, 3));
+      r.lower2d.fillRect(1, 1, 2, 2);
       expect(r.lower2d.calls).toEqual([
-        { op: "applyScale", args: [scale.XY.IDENTITY] },
+        { op: "setTransform", args: [1, 0, 0, 1, 2, 3] },
         { op: "fillRect", args: [1, 1, 2, 2] },
       ]);
     });
@@ -84,10 +83,10 @@ describe("canvasTest.record", () => {
       ]);
     });
 
-    it("records textDimensions and returns a length-derived size", () => {
+    it("measures each character 8 wide and all text 12 tall", () => {
       const r = canvasTest.record();
       expect(r.lower2d.textDimensions("abcd")).toEqual({ width: 32, height: 12 });
-      expect(r.lower2d.calls).toEqual([{ op: "textDimensions", args: ["abcd"] }]);
+      expect(r.text.width("abcd", "12px mono")).toEqual(32);
     });
   });
 

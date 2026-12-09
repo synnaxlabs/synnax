@@ -40,11 +40,16 @@ class Label extends aether.Leaf<typeof labelStateZ> {
     const { lower2d } = render.Context.use(ctx);
     lower2d.clearRect(0, 0, WIDTH, HEIGHT);
     setTextStyle(lower2d);
-    lower2d.fillText(LABEL, 0, BASELINE, undefined, { useAtlas: true });
+    lower2d.fillText(LABEL, 0, BASELINE, { useAtlas: true });
   }
 }
 
-const setTextStyle = (ctx: OffscreenCanvasRenderingContext2D): void => {
+type TextStyle = Pick<
+  OffscreenCanvasRenderingContext2D,
+  "font" | "fillStyle" | "textAlign" | "textBaseline"
+>;
+
+const setTextStyle = (ctx: TextStyle): void => {
   ctx.font = FONT;
   ctx.fillStyle = "#000000";
   ctx.textAlign = "left";
@@ -73,12 +78,9 @@ const loadedInkWidth = (): number => {
   const ctx = canvas.getContext("2d");
   if (ctx == null) throw new Error("no 2d context");
   setTextStyle(ctx);
-  new text.Atlas({ font: FONT, textColor: "#000000" }).fillText(
-    ctx,
-    LABEL,
-    0,
-    BASELINE,
-  );
+  new text.Service(() => ctx)
+    .atlas(FONT, "#000000", 1)
+    .fillText(ctx, LABEL, 0, BASELINE);
   return inkWidth(canvas);
 };
 

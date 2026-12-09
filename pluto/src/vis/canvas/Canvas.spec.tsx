@@ -131,8 +131,8 @@ describe("Canvas", () => {
       const recorder = canvasTest.record();
       canvasTest.stubHandoff([
         canvasTest.createGL().gl,
-        recorder.lower2d,
-        recorder.upper2d,
+        recorder.lower2d.raw,
+        recorder.upper2d.raw,
       ]);
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
         new DOMRect(0, 0, 200, 100),
@@ -152,8 +152,8 @@ describe("Canvas", () => {
       const recorder = canvasTest.record();
       canvasTest.stubHandoff([
         canvasTest.createGL().gl,
-        recorder.lower2d,
-        recorder.upper2d,
+        recorder.lower2d.raw,
+        recorder.upper2d.raw,
       ]);
       const rect = vi
         .spyOn(HTMLElement.prototype, "getBoundingClientRect")
@@ -180,8 +180,8 @@ describe("Canvas", () => {
       const recorder = canvasTest.record();
       canvasTest.stubHandoff([
         canvasTest.createGL().gl,
-        recorder.lower2d,
-        recorder.upper2d,
+        recorder.lower2d.raw,
+        recorder.upper2d.raw,
       ]);
       const rect = vi
         .spyOn(HTMLElement.prototype, "getBoundingClientRect")
@@ -221,8 +221,8 @@ describe("Canvas", () => {
       const recorder = canvasTest.record();
       canvasTest.stubHandoff([
         canvasTest.createGL().gl,
-        recorder.lower2d,
-        recorder.upper2d,
+        recorder.lower2d.raw,
+        recorder.upper2d.raw,
       ]);
       const { root } = renderCanvas("bitmap");
       await waitFor(() =>
@@ -246,7 +246,11 @@ describe("Canvas", () => {
     it("should draw each component again when the window gains or loses focus", async () => {
       probeUpdated.mockClear();
       const recorder = canvasTest.record();
-      installOffscreen([canvasTest.createGL().gl, recorder.upper2d, recorder.lower2d]);
+      installOffscreen([
+        canvasTest.createGL().gl,
+        recorder.upper2d.raw,
+        recorder.lower2d.raw,
+      ]);
       render(
         <Canvas.Canvas resizeDebounce={0}>
           <Drawn />
@@ -277,7 +281,11 @@ describe("Canvas", () => {
 
     it("should return false when the canvas gets a WebGL context", async () => {
       const recorder = canvasTest.record();
-      installOffscreen([canvasTest.createGL().gl, recorder.upper2d, recorder.lower2d]);
+      installOffscreen([
+        canvasTest.createGL().gl,
+        recorder.upper2d.raw,
+        recorder.lower2d.raw,
+      ]);
       renderCanvas();
       expect(await screen.findByText("present")).toBeDefined();
     });
@@ -290,7 +298,11 @@ describe("Canvas", () => {
 
     it("should drop the canvases from the state once the worker takes them", async () => {
       const recorder = canvasTest.record();
-      installOffscreen([canvasTest.createGL().gl, recorder.upper2d, recorder.lower2d]);
+      installOffscreen([
+        canvasTest.createGL().gl,
+        recorder.upper2d.raw,
+        recorder.lower2d.raw,
+      ]);
       const { root } = renderCanvas();
       await waitFor(() =>
         expect(findCanvas(root)?.state).toMatchObject({
