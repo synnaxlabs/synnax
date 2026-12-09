@@ -18,11 +18,12 @@ namespace driver::http {
 
 std::pair<common::ConfigureResult, x::errors::Error> configure_scan(
     const std::shared_ptr<Processor> &processor,
+    const std::shared_ptr<secret::Reader> &reader,
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task
 ) {
     return common::configure_scan<ScanTaskConfig>(ctx, task, [&](const auto &) {
-        return std::make_unique<Scanner>(ctx, task, processor);
+        return std::make_unique<Scanner>(ctx, task, processor, reader);
     });
 }
 
@@ -36,7 +37,7 @@ std::pair<std::unique_ptr<task::Task>, bool> Factory::configure_task(
         return common::handle_config_err(
             ctx,
             task,
-            configure_scan(processor, ctx, task),
+            configure_scan(this->processor, this->reader, ctx, task),
             cmd_key,
             cancel
         );
@@ -44,7 +45,7 @@ std::pair<std::unique_ptr<task::Task>, bool> Factory::configure_task(
         return common::handle_config_err(
             ctx,
             task,
-            configure_read(ctx, task, this->processor),
+            configure_read(ctx, task, this->processor, *this->reader),
             cmd_key,
             cancel
         );
@@ -52,7 +53,7 @@ std::pair<std::unique_ptr<task::Task>, bool> Factory::configure_task(
         return common::handle_config_err(
             ctx,
             task,
-            configure_write(ctx, task, this->processor),
+            configure_write(ctx, task, this->processor, *this->reader),
             cmd_key,
             cancel
         );

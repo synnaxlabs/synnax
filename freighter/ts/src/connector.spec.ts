@@ -203,7 +203,7 @@ describe("trustCA", () => {
     expect(UntrustedCertificate.matches(err)).toBe(true);
     expect(err).toHaveProperty(
       "message",
-      expect.stringMatching(/certificate of .* is not trusted.*caCert/),
+      `The certificate of https://${endpoint.host}:${endpoint.port} is not trusted`,
     );
   });
 

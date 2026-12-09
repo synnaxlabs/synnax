@@ -179,23 +179,22 @@ This will remove the server and all associated tasks from Synnax.
 
 ## Byte and word swapping
 
-Modbus supports different byte orderings. Configure them on the device:
+Modbus supports different byte orderings. Configure them on the server connection:
 
 ```python
-modbus.Device(
-    host=HOST,
-    port=PORT,
-    swap_bytes=False,  # Swap bytes within 16-bit words
-    swap_words=False,  # Swap word order for 32-bit values
+sy.modbus.server.TCPConnection(
+    address=net.Address(host=HOST, port=PORT),
+    bytes_swapped=False,  # Swap bytes within 16-bit registers
+    words_swapped=True,  # Put the low word last in 32-bit values
 )
 ```
 
 Common configurations:
 
-- **Big-endian**: `swap_bytes=False, swap_words=False`
-- **Little-endian**: `swap_bytes=True, swap_words=True`
-- **Mid-big-endian**: `swap_bytes=False, swap_words=True`
-- **Mid-little-endian**: `swap_bytes=True, swap_words=False`
+- **Big-endian (ABCD)**: `bytes_swapped=False, words_swapped=True`
+- **Byte swap (BADC)**: `bytes_swapped=True, words_swapped=True`
+- **Word swap (CDAB)**: `bytes_swapped=False, words_swapped=False`
+- **Little-endian (DCBA)**: `bytes_swapped=True, words_swapped=False`
 
 ## Sample rates
 

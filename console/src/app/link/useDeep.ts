@@ -34,14 +34,6 @@ import { FLAGS } from "@/flags";
 import { Session } from "@/session";
 
 const useNoLinks = () => ({});
-const useTypedLabJackDeviceLinks = () => ({ labjack_device: LabJack.Device.useLink() });
-const useLabJackDeviceLinks = FLAGS.typedLabJackDevices
-  ? useTypedLabJackDeviceLinks
-  : useNoLinks;
-const useTypedHTTPLinks = () => ({ http_server: HTTP.Server.useLink() });
-const useHTTPLinks = FLAGS.typedHTTPServers ? useTypedHTTPLinks : useNoLinks;
-const useTypedModbusLinks = () => ({ modbus_server: Modbus.Server.useLink() });
-const useModbusLinks = FLAGS.typedModbusServers ? useTypedModbusLinks : useNoLinks;
 const useTypedSerialLinks = () => ({ serial_port: Serial.Port.useLink() });
 const useSerialLinks = FLAGS.typedSerialPorts ? useTypedSerialLinks : useNoLinks;
 const useTypedTCPLinks = () => ({ tcp_server: TCP.Server.useLink() });
@@ -62,12 +54,12 @@ const useLinks = (): void => {
       channel: Channel.useLink(),
       device: Device.useLink(),
       ethercat_slave: EtherCAT.Slave.useLink(),
-      ...useHTTPLinks(),
+      http_server: HTTP.Server.useLink(),
       icd: ICD.useLink(),
-      ...useLabJackDeviceLinks(),
+      labjack_device: LabJack.Device.useLink(),
       lineplot: LinePlot.useLink(),
       log: Log.useLink(),
-      ...useModbusLinks(),
+      modbus_server: Modbus.Server.useLink(),
       ni_device: NI.Device.useLink(),
       project: Project.useLink(),
       range: Range.useLink(),

@@ -39,11 +39,14 @@ interface Menus {
 
 export interface Network extends PlatformDevice.Network, Menus {}
 
-export interface Hardware extends PlatformDevice.Hardware, Menus {
+/** Hardware that the connect picker finds, configures, and creates tasks for. */
+export interface Findable extends PlatformDevice.Hardware {
   useCreateRead: Task.UseCreate;
   /** Creates a write task, for an integration whose devices can have outputs. */
   useCreateWrite?: Task.UseCreate;
 }
+
+export interface Hardware extends Findable, Menus {}
 
 export type Integration = Network | Hardware;
 
@@ -53,9 +56,9 @@ export const NETWORK: Network[] = [
     ContextMenuItems: OPCUA.ContextMenuItems,
     RackMenuItems: OPCUA.Device.RackMenuItems,
   },
-  { ...Modbus.Device.NETWORK, ContextMenuItems: Modbus.ContextMenuItems },
-  { ...HTTP.Device.NETWORK, ContextMenuItems: HTTP.ContextMenuItems },
-  { ...Kafka.Device.NETWORK, ContextMenuItems: Kafka.ContextMenuItems },
+  { ...Modbus.Server.NETWORK, ContextMenuItems: Modbus.ContextMenuItems },
+  { ...HTTP.Server.NETWORK, ContextMenuItems: HTTP.ContextMenuItems },
+  { ...Kafka.Cluster.NETWORK, ContextMenuItems: Kafka.ContextMenuItems },
   { ...MQTT.Device.NETWORK, ContextMenuItems: MQTT.ContextMenuItems },
   { ...Sift.Device.NETWORK, ContextMenuItems: Sift.ContextMenuItems },
   { ...Serial.Device.NETWORK, ContextMenuItems: Serial.ContextMenuItems },
@@ -73,44 +76,28 @@ const withNIMenus = (hardware: PlatformDevice.Hardware): Hardware => ({
 
 const NI_HARDWARE = withNIMenus(NI.Device.HARDWARE);
 
-const withLabJackMenus = (hardware: PlatformDevice.Hardware): Hardware => ({
-  ...hardware,
-  ContextMenuItems: LabJack.ContextMenuItems,
-  useCreateRead: LabJack.Task.useCreateRead,
-});
+const ETHERCAT_HARDWARE: Hardware = {
+  ...EtherCAT.Device.HARDWARE,
+  ContextMenuItems: EtherCAT.ContextMenuItems,
+  useCreateRead: EtherCAT.Task.useCreateRead,
+  useCreateWrite: EtherCAT.Task.useCreateWrite,
+};
 
-const LABJACK_HARDWARE = withLabJackMenus(LabJack.Device.HARDWARE);
-
-export const HARDWARE: Hardware[] = [
-  NI_HARDWARE,
-  LABJACK_HARDWARE,
-  {
-    ...EtherCAT.Device.HARDWARE,
-    ContextMenuItems: EtherCAT.ContextMenuItems,
-    useCreateRead: EtherCAT.Task.useCreateRead,
-    useCreateWrite: EtherCAT.Task.useCreateWrite,
-  },
-];
+export const HARDWARE: Hardware[] = [NI_HARDWARE, ETHERCAT_HARDWARE];
 
 export const INTEGRATIONS: Integration[] = [...NETWORK, ...HARDWARE];
 
-const typed = (h: Hardware): Hardware => {
-  if (h === NI_HARDWARE) return withNIMenus(NI.Device.TYPED_HARDWARE);
-  if (FLAGS.typedLabJackDevices && h === LABJACK_HARDWARE)
-    return withLabJackMenus(LabJack.Device.TYPED_HARDWARE);
-  return h;
-};
-
 /**
- * The hardware that the connect picker finds and configures. NI lists and configures
- * the typed device table, and LabJack does too with `typedLabJackDevices` on.
+ * The hardware that the connect picker finds and configures, from the typed device
+ * tables of NI and LabJack.
  */
-export const FIND_HARDWARE: Hardware[] = HARDWARE.map(typed);
+export const FIND_HARDWARE: Findable[] = [
+  withNIMenus(NI.Device.TYPED_HARDWARE),
+  { ...LabJack.Device.HARDWARE, useCreateRead: LabJack.Task.useCreateRead },
+  ETHERCAT_HARDWARE,
+];
 
 const TYPED_CONNECTS: Record<string, Network["Connect"]> = {
-  ...(FLAGS.typedModbusServers
-    ? { [Modbus.Device.INTEGRATION_KEY]: Modbus.Server.Connect }
-    : {}),
   ...(FLAGS.typedTCPServers
     ? { [TCP.Device.INTEGRATION_KEY]: TCP.Server.Connect }
     : {}),
@@ -123,10 +110,9 @@ const TYPED_CONNECTS: Record<string, Network["Connect"]> = {
 };
 
 /**
- * The integrations that the connect picker connects by address. With
- * `typedModbusServers` or `typedTCPServers` on, a new Modbus or TCP server goes to its
- * typed server table. With `typedSerialPorts` or `typedUDPSockets` on, a new serial
- * port or UDP socket goes to its typed table.
+ * The integrations that the connect picker connects by address. With `typedTCPServers`
+ * on, a new TCP server goes to its typed server table. With `typedSerialPorts` or
+ * `typedUDPSockets` on, a new serial port or UDP socket goes to its typed table.
  */
 export const CONNECT_NETWORK: Network[] = NETWORK.map((n) => {
   const Connect = TYPED_CONNECTS[n.key];

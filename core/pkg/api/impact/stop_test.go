@@ -30,12 +30,12 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
@@ -56,7 +56,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer = MustOpenContext(svclayer.Open(ctx, node))
 		svc = MustSucceed(apiimpact.NewService(apiimpact.ServiceConfig{
 			RBAC:    layer.RBAC,
 			Impact:  layer.Impact,
@@ -89,19 +89,12 @@ var _ = Describe("Running task deletes", Ordered, func() {
 	createRunningTask := func(ctx SpecContext, ch channel.Key) task.Task {
 		GinkgoHelper()
 		r := rack.Rack{Name: "Driver"}
-		dev := device.Device{
-			Key:      UniqueChannelName(),
-			Rack:     layer.Rack.EmbeddedKey,
-			Name:     "plc",
-			Make:     "modbus",
-			Model:    "modbus",
-			Location: "127.0.0.1:502",
-		}
+		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Rack.NewWriter(tx).Create(ctx, &r); err != nil {
 				return err
 			}
-			return layer.Device.NewWriter(tx).Create(ctx, &dev)
+			return layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev)
 		})).To(Succeed())
 		t := task.Task{
 			Name: "modbus_read",

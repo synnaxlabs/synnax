@@ -25,6 +25,7 @@ cc_library(
     ],
     visibility = ["//visibility:public"],
     deps = [
+        "//client/cpp/channel",
         "//client/cpp/device",
         "//client/cpp/errors",
         "//client/cpp/rack:key",
@@ -39,6 +40,7 @@ cc_library(
         "//x/cpp/errors",
         "//x/cpp/filter",
         "//x/cpp/json",
+        "//x/cpp/log",
         "//x/cpp/loop",
         "//x/cpp/patch",
         "//x/cpp/strings",
@@ -53,6 +55,7 @@ cc_binary(
     srcs = ["write_task_bench.cpp"],
     deps = [
         "//driver/common",
+        "//x/cpp/bench:latency",
         "@google_benchmark//:benchmark_main",
     ],
 )

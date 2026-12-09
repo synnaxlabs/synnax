@@ -40,7 +40,7 @@ var _ = Describe("Recovery", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		)
 	}
@@ -75,6 +75,24 @@ var _ = Describe("Recovery", func() {
 		b := make([]byte, log.FrameHeaderSize)
 		MustSucceed(f.ReadAt(b, off))
 		return b
+	}
+	// frameStarts returns the offsets of the frames of log 1. Each starts where the
+	// frame before ends or at the next block.
+	frameStarts := func() []int64 {
+		GinkgoHelper()
+		var starts []int64
+		for off := int64(log.FramesStart); ; {
+			size, ok := log.FrameSize(frameHeader(off))
+			if !ok {
+				next := (off + log.BlockSize - 1) &^ (log.BlockSize - 1)
+				if size, ok = log.FrameSize(frameHeader(next)); !ok {
+					return starts
+				}
+				off = next
+			}
+			starts = append(starts, off)
+			off += int64(size)
+		}
 	}
 	flip := func(off int64) {
 		GinkgoHelper()
@@ -156,10 +174,31 @@ var _ = Describe("Recovery", func() {
 		Expect(frameOffsets()).To(HaveLen(8))
 		info := MustSucceed(fs.Stat(log.Name(1)))
 		var read atomic.Int64
-		fs = logReadFS{FS: fs, read: &read}
+		fs = logReadFS{FS: fs, read: &read, opened: new(atomic.Int64)}
 		cycle(ctx)
 		Expect(read.Load()).To(BeNumerically("<=", 2*info.Size()+log.BlockSize))
 	})
+
+	It("Should open log 1 the same number of times at open, however many frames "+
+		"it holds",
+		func(ctx SpecContext) {
+			opens := func() int64 {
+				GinkgoHelper()
+				files := fs
+				var read, opened atomic.Int64
+				fs = logReadFS{FS: files, read: &read, opened: &opened}
+				cycle(ctx)
+				fs = files
+				return opened.Load()
+			}
+			cycle(ctx)
+			few := opens()
+			for range 16 {
+				cycle(ctx)
+			}
+			Expect(opens()).To(Equal(few))
+		},
+	)
 
 	DescribeTable(
 		"Should read a frame of entries again when its first read fails its check",
@@ -206,6 +245,53 @@ var _ = Describe("Recovery", func() {
 		Entry("in the entries", int64(log.FrameHeaderSize)),
 	)
 
+	It("Should read a frame at the end of the last frame again when the frame "+
+		"after it starts at the next block",
+		func(ctx SpecContext) {
+			db := MustSucceed(open(ctx))
+			stop := StartRun(db.Run)
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key:      1,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			})).To(Succeed())
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{1},
+				Start:    telem.SecondTS,
+				Clock:    1,
+			}))
+			for i := range 6 {
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(
+					[]cesium.ChannelKey{1},
+					[]telem.Series{telem.NewSeriesSecondsTSV(telem.TimeStamp(i + 1))},
+				), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+			}
+			Expect(w.Close()).To(Succeed())
+			stop()
+			Expect(db.Close()).To(Succeed())
+			starts := frameStarts()
+			var at int64
+			for i, off := range starts[:len(starts)-1] {
+				size := MustBeOk(log.FrameSize(frameHeader(off)))
+				if off%log.BlockSize != 0 && size > log.FrameHeaderSize &&
+					starts[i+1] != off+int64(size) {
+					at = off
+					break
+				}
+			}
+			Expect(at).ToNot(BeZero())
+			fs = damageFS{FS: fs, at: at + log.FrameHeaderSize, done: &atomic.Bool{}}
+			db = MustSucceed(open(ctx))
+			DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+			DeferCleanup(StartRun(db.Run))
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, 1))
+			Expect(fr.Get(1).Data()).To(
+				Equal(telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6).Data),
+			)
+		},
+	)
+
 	It("Should read a log whose size grows while recovery reads it", func(
 		ctx SpecContext,
 	) {
@@ -222,7 +308,7 @@ var _ = Describe("Recovery", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+			cesium.WithLogFileSize(minLogFileSize),
 		))
 		stop := StartRun(db.Run)
 		Expect(db.CreateChannel(ctx, cesium.Channel{
@@ -255,7 +341,7 @@ var _ = Describe("Recovery", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+			cesium.WithLogFileSize(minLogFileSize),
 		))
 		StartRun(db.Run)()
 		Expect(db.Close()).To(Succeed())
@@ -263,7 +349,7 @@ var _ = Describe("Recovery", func() {
 		for _, info := range MustSucceed(fs.List("")) {
 			if strings.HasSuffix(info.Name(), ".log") {
 				logs++
-				Expect(info.Size()).To(Equal(int64(log.MinFileSize)), info.Name())
+				Expect(info.Size()).To(Equal(int64(minLogFileSize)), info.Name())
 			}
 		}
 		Expect(logs).To(BeNumerically(">=", 2))
@@ -280,8 +366,8 @@ var _ = Describe("Recovery", func() {
 		)).Error().To(MatchError(validate.ErrValidation))
 		Expect(fs.List("")).To(BeEmpty())
 	},
-		Entry("under 8 MiB", telem.Size(log.MinFileSize-log.BlockSize)),
-		Entry("not whole blocks", telem.Size(log.MinFileSize+1)),
+		Entry("under 8 MiB", telem.Size(minLogFileSize-log.BlockSize)),
+		Entry("not whole blocks", telem.Size(minLogFileSize+1)),
 	)
 
 	It("Should refuse a file size cap above 1 GiB, and take a cap of 1 GiB", func(
@@ -292,7 +378,7 @@ var _ = Describe("Recovery", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithFileSizeCap(1<<30+1),
 		)).Error().To(MatchError(validate.ErrValidation))
 		Expect(fs.List("")).To(BeEmpty())
@@ -301,7 +387,7 @@ var _ = Describe("Recovery", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithFileSizeCap(1<<30),
 		))
 		Expect(db.Close()).To(Succeed())
@@ -403,10 +489,11 @@ var _ = Describe("Recovery", func() {
 	})
 })
 
-// logReadFS counts the bytes read from log 1.
+// logReadFS counts the opens of log 1 and the bytes read from it.
 type logReadFS struct {
 	xfs.FS
-	read *atomic.Int64
+	read   *atomic.Int64
+	opened *atomic.Int64
 }
 
 func (f logReadFS) Sub(name string) (xfs.FS, error) {
@@ -414,7 +501,7 @@ func (f logReadFS) Sub(name string) (xfs.FS, error) {
 	if err != nil || name != "" {
 		return sub, err
 	}
-	return logReadFS{FS: sub, read: f.read}, nil
+	return logReadFS{FS: sub, read: f.read, opened: f.opened}, nil
 }
 
 func (f logReadFS) Open(name string, flag int) (xfs.File, error) {
@@ -422,6 +509,7 @@ func (f logReadFS) Open(name string, flag int) (xfs.File, error) {
 	if err != nil || name != log.Name(1) {
 		return file, err
 	}
+	f.opened.Add(1)
 	return logReadFile{File: file, read: f.read}, nil
 }
 

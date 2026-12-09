@@ -24,6 +24,8 @@ import common
 import synnax as sy
 from synnax import http, modbus, mqtt, opcua
 
+from x import net
+
 DRIVER_TIMEOUT = 90 * sy.TimeSpan.SECOND
 SIM_TIMEOUT = 60 * sy.TimeSpan.SECOND
 # The seed runs under the host lock, so a hung seed holds every preview command.
@@ -39,7 +41,7 @@ def connect(url: str) -> sy.Synnax:
         port=parsed.port,
         username="synnax",
         password="seldon",
-        secure=parsed.scheme == "https",
+        insecure=parsed.scheme != "https",
     )
 
 
@@ -129,15 +131,13 @@ def seed_opcua(client: sy.Synnax, host: str) -> None:
 
 
 def seed_modbus(client: sy.Synnax, host: str) -> None:
-    dev = client.devices.create(
-        modbus.Device(
-            host=host,
-            port=common.MODBUS_PORT,
+    server = client.modbus.servers.create(
+        modbus.server.Server(
             name="Modbus Simulator",
-            location=f"{host}:{common.MODBUS_PORT}",
             rack=running_rack(client, "modbus").key,
-            swap_bytes=False,
-            swap_words=False,
+            connection=modbus.server.TCPConnection(
+                address=net.Address(host=host, port=common.MODBUS_PORT)
+            ),
         )
     )
     channels = create_channels(
@@ -146,7 +146,7 @@ def seed_modbus(client: sy.Synnax, host: str) -> None:
     client.tasks.configure(
         modbus.ReadTask(
             name="Modbus Read",
-            device=dev.key,
+            device=server.key,
             sample_rate=10 * sy.Rate.HZ,
             stream_rate=10 * sy.Rate.HZ,
             data_saving_disabled=True,
@@ -161,15 +161,14 @@ def seed_modbus(client: sy.Synnax, host: str) -> None:
 
 
 def seed_http(client: sy.Synnax, host: str) -> None:
-    dev = client.devices.create(
-        http.Device(
-            host=f"{host}:{common.HTTP_PORT}",
-            secure=False,
-            verify_ssl=False,
-            timeout_ms=5000,
+    server = client.http.servers.create(
+        http.server.Server(
             name="HTTP Simulator",
             rack=running_rack(client, "http").key,
-            health_check=http.HealthCheck(path="/health"),
+            address=net.Address(host=host, port=common.HTTP_PORT),
+            transport=sy.tls.PlaintextTransport(),
+            timeout=5 * sy.TimeSpan.SECOND,
+            health_check=http.server.HealthCheck(path="/health"),
         )
     )
     names = ["temperature", "pressure"]
@@ -182,7 +181,7 @@ def seed_http(client: sy.Synnax, host: str) -> None:
     client.tasks.configure(
         http.ReadTask(
             name="HTTP Read",
-            device=dev.key,
+            device=server.key,
             rate=1,
             data_saving_disabled=True,
             endpoints=[
@@ -282,20 +281,33 @@ def seed_records(client: sy.Synnax) -> None:
             )
         ]
     )
-    # The Console reads LabJacks from the device table until its typed LabJack flag is
-    # on.
     labjack = running_rack(client, "labjack").key
-    client.devices.create(
+    client.labjack.devices.create(
         [
-            sy.Device(
-                key=f"preview-labjack-{model.lower()}",
+            sy.labjack.device.Device(
                 rack=labjack,
-                name=f"LabJack {model}",
-                make=sy.labjack.MAKE,
-                model=f"LJM_dt{model}",
-                location="USB",
-            )
-            for model in ("T4", "T7", "T8")
+                name="LabJack T4",
+                serial=1,
+                connection=sy.labjack.device.CONNECTION_USB,
+                model=sy.labjack.device.MODEL_T4,
+                ports=sy.labjack.device.T4Ports(),
+            ),
+            sy.labjack.device.Device(
+                rack=labjack,
+                name="LabJack T7",
+                serial=2,
+                connection=sy.labjack.device.CONNECTION_USB,
+                model=sy.labjack.device.MODEL_T7,
+                ports=sy.labjack.device.T7Ports(),
+            ),
+            sy.labjack.device.Device(
+                rack=labjack,
+                name="LabJack T8",
+                serial=3,
+                connection=sy.labjack.device.CONNECTION_USB,
+                model=sy.labjack.device.MODEL_T8,
+                ports=sy.labjack.device.T8Ports(),
+            ),
         ]
     )
 

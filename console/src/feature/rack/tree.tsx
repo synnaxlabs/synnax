@@ -231,15 +231,11 @@ const TreeItem = Tree.createItem({
           ),
         ]
       : []),
-    ...(FLAGS.typedKafkaClusters
-      ? [
-          Tree.createSource(
-            client.kafka.clusters,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("kafka_cluster"),
-          ),
-        ]
-      : []),
+    Tree.createSource(
+      client.kafka.clusters,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("kafka_cluster"),
+    ),
     ...(FLAGS.typedSiftEnvironments
       ? [
           Tree.createSource(
@@ -249,38 +245,26 @@ const TreeItem = Tree.createItem({
           ),
         ]
       : []),
-    ...(FLAGS.typedHTTPServers
-      ? [
-          Tree.createSource(
-            client.http.servers,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("http_server"),
-          ),
-        ]
-      : []),
+    Tree.createSource(
+      client.http.servers,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("http_server"),
+    ),
     Tree.createSource(
       client.ethercat.masters,
       { where: { rack: { eq: Number(id.key) } } },
       Tree.toResource("ethercat_master"),
     ),
-    ...(FLAGS.typedLabJackDevices
-      ? [
-          Tree.createSource(
-            client.labjack.devices,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("labjack_device"),
-          ),
-        ]
-      : []),
-    ...(FLAGS.typedModbusServers
-      ? [
-          Tree.createSource(
-            client.modbus.servers,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("modbus_server"),
-          ),
-        ]
-      : []),
+    Tree.createSource(
+      client.labjack.devices,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("labjack_device"),
+    ),
+    Tree.createSource(
+      client.modbus.servers,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("modbus_server"),
+    ),
     ...(FLAGS.typedTCPServers
       ? [
           Tree.createSource(

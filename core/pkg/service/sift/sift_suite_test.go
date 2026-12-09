@@ -42,10 +42,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
 var (
@@ -170,6 +172,24 @@ func factoryConfig() sift.FactoryConfig {
 		Task:               taskSvc,
 		Timeout:            2 * telem.Second,
 		CheckpointInterval: 20 * telem.Millisecond,
+		Retry:              breaker.Config{BaseInterval: 5 * time.Millisecond},
+	}
+}
+
+// heldRetryConfig is factoryConfig with a retry that waits on clock, so a spec can see
+// or act on a task while it waits to retry.
+func heldRetryConfig(clock *timetestutil.Clock) sift.FactoryConfig {
+	cfg := factoryConfig()
+	cfg.Retry = breaker.Config{BaseInterval: time.Second, Clock: clock}
+	return cfg
+}
+
+// advancing returns check after a move of clock by an hour, so each retry that waits
+// on clock runs before check.
+func advancing(clock *timetestutil.Clock, check func(g Gomega)) func(g Gomega) {
+	return func(g Gomega) {
+		clock.Advance(time.Hour)
+		check(g)
 	}
 }
 

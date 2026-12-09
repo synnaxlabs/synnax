@@ -128,7 +128,7 @@ describe("http", () => {
       async (code) => {
         await expect(failWith(code)).rejects.toThrow(NoTLS);
         await expect(failWith(code)).rejects.toThrow(
-          `The Core at ${ENDPOINT.host}:${ENDPOINT.port} does not use TLS`,
+          "https://127.0.0.1:8080/unary/echo does not use TLS",
         );
       },
     );
@@ -370,10 +370,8 @@ describe("http", () => {
     });
 
     test("throws a timeout that the breaker does not retry", async () => {
-      let requests = 0;
-      const c = await serve(() => {
-        requests++;
-      });
+      const c = await serve(() => {});
+      const send = vi.spyOn(c, "send");
       const unary = unaryWithBreaker(c, {
         maxRetries: 2,
         baseInterval: TimeSpan.milliseconds(1),
@@ -384,7 +382,7 @@ describe("http", () => {
       expect(Timeout.matches(err)).toBe(true);
       expect(Unreachable.matches(err)).toBe(false);
       expect((err as Error).cause).toMatchObject({ name: "TimeoutError" });
-      expect(requests).toBe(1);
+      expect(send).toHaveBeenCalledTimes(1);
     });
 
     test("fetches in the same tick when the connector has no setup", async () => {

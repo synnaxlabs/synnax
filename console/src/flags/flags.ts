@@ -22,21 +22,9 @@
 // Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads MQTT brokers from
 // their typed table. Turns on when the Console switches MQTT over.
 export const typedMQTTBrokers = false;
-// Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads Kafka clusters from
-// their typed table. Turns on when the Console switches Kafka over.
-export const typedKafkaClusters = false;
 // Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads Sift environments
 // from their typed table. Turns on when the Console switches Sift over.
 export const typedSiftEnvironments = false;
-// Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads and writes HTTP
-// servers in their typed table. Turns on when the Driver reads them.
-export const typedHTTPServers = false;
-// Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads LabJack devices
-// from their typed table. Turns on when the Console switches LabJack over.
-export const typedLabJackDevices = false;
-// Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads and writes Modbus
-// servers in their typed table. Turns on when the Driver reads them.
-export const typedModbusServers = false;
 // Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads and writes TCP
 // servers in their typed table. Turns on when the Driver reads them.
 export const typedTCPServers = false;

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/opcua/server/proto.gen.h"
 #include "client/cpp/opcua/server/server.h"
 
 namespace synnax::opcua::server {
