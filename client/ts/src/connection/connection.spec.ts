@@ -1577,6 +1577,29 @@ describe("connection", () => {
       await closing;
     });
 
+    it("should stop checking when an auth failure discards the check", async () => {
+      let rejectCheck: ((error: Error) => void) | undefined;
+      const unary: UnaryClient = {
+        send: vi.fn().mockImplementation(
+          async () =>
+            await new Promise((_, reject) => {
+              rejectCheck = reject;
+            }),
+        ),
+        use: vi.fn(),
+      };
+      const client = createClient(unary);
+      await expect.poll(() => client.status.details.checking, POLL).toBe(true);
+      // the auth middleware reports the rejected login before the check rejects
+      const error = new AuthError("bad password");
+      client.notify({ type: "auth.failure", error });
+      rejectCheck?.(error);
+      await sleep.sleep(TimeSpan.milliseconds(20));
+      expect(client.status.variant).toEqual("error");
+      expect(client.status.details.checking).toBe(false);
+      await client.close();
+    });
+
     it("should reset then re-demand the stream on cluster replacement", async () => {
       const calls: string[] = [];
       const unary = createScriptedUnary({ clusterKey: "first" });
