@@ -122,7 +122,9 @@ sessions. To delete one, right-click it, select **Delete**, and confirm.
 A client that logged in with a key can rotate it: `client.auth.rotate_api_key()` in
 Python or `client.auth.rotateAPIKey()` in TypeScript. The Core gives the key a new
 secret, and the client logs in with the new token at once, which ends the old token. If
-the response is lost, the old token still works, so the client can rotate again.
+the response is lost, the old token still works, so the client can rotate again. The
+returned token is the only copy of the new secret, so save it where the old key was
+stored. The key that `sy login` saves does not change, so run `sy login` again.
 
 <Divider.Divider x />
 

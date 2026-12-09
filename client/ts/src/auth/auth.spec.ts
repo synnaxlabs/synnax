@@ -1152,5 +1152,15 @@ describe("auth", () => {
       const owner = createTestClient().auth;
       await expect(owner.rotateAPIKey()).rejects.toThrow(ValidationError);
     });
+
+    it("should refuse a key that the client loads", async () => {
+      const owner = createTestClient().auth;
+      const { token, key } = await owner.apiKeys.create({ name: "loaded" });
+      const keyed = createTestAuthClient({ loadAPIKey: async () => token });
+      await expect(keyed.rotateAPIKey()).rejects.toThrow(ValidationError);
+      await keyed.sessions.retrieve();
+      expect(keyed.session?.credential).toEqual(key.key);
+      await owner.apiKeys.delete(key.key);
+    });
   });
 });

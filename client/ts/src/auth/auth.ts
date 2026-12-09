@@ -36,6 +36,7 @@ import {
   InvalidTokenError,
   MissingCredentialsError,
   SessionEndedError,
+  ValidationError,
 } from "@/errors";
 import type { resource } from "@/resource";
 import { Transport } from "@/transport";
@@ -432,10 +433,15 @@ export class Client {
    * the new token, so the old token stops working. The key lasts as long as it did
    * before, at most the Core's lifetime limit. When that login fails, the client keeps
    * the old token, which still works, and rotateAPIKey throws.
-   * @throws {ValidationError} when the client did not log in with an API key.
+   * @throws {ValidationError} when the client did not log in with an API key, or when
+   * it loads its key, since the loader keeps giving the old token.
    * @throws {AuthError} when the key has expired.
    */
   async rotateAPIKey(): Promise<RotatedAPIKey> {
+    if (this.loadAPIKey != null)
+      throw new ValidationError(
+        "cannot rotate an API key that the client loads; rotate it where it is stored",
+      );
     const rotated = await this.client.send(
       API_KEY_ROTATE_ENDPOINT,
       { token: this.apiKey ?? "" },
