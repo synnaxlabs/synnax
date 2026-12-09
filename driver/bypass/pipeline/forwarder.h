@@ -1072,11 +1072,15 @@ class Forwarder {
     x::errors::Error send(::driver::pipeline::Writer &writer, size_t &stale) {
         while (!this->batch.empty() && !this->expired()) {
             const auto &op = this->batch.front().op;
+            // A replay sends many frames as one op, so its time is not the cost of
+            // one op.
+            const bool replay = std::holds_alternative<std::shared_ptr<Spill>>(op);
             const auto start = std::chrono::steady_clock::now();
-            this->sending_since.store(
-                start.time_since_epoch().count(),
-                std::memory_order_relaxed
-            );
+            if (!replay)
+                this->sending_since.store(
+                    start.time_since_epoch().count(),
+                    std::memory_order_relaxed
+                );
             const auto err = this->apply(writer, op);
             this->sending_since.store(0, std::memory_order_relaxed);
             if (err) return err;
@@ -1085,12 +1089,14 @@ class Forwarder {
                 end.time_since_epoch().count(),
                 std::memory_order_relaxed
             );
-            const auto cost = this->op_cost.load(std::memory_order_relaxed);
-            const auto took = (end - start).count();
-            this->op_cost.store(
-                cost == 0 ? took : cost + (took - cost) / COST_WEIGHT,
-                std::memory_order_relaxed
-            );
+            if (!replay) {
+                const auto cost = this->op_cost.load(std::memory_order_relaxed);
+                const auto took = (end - start).count();
+                this->op_cost.store(
+                    cost == 0 ? took : cost + (took - cost) / COST_WEIGHT,
+                    std::memory_order_relaxed
+                );
+            }
             if (stale > 0 &&
                 std::holds_alternative<::driver::pipeline::Authorities>(op)) {
                 stale--;
