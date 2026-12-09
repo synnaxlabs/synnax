@@ -1364,6 +1364,8 @@ jobs:
       == 'true' || contains(fromJSON(needs.changes.outputs.ci), 'pluto')
     uses: ./.github/workflows/test.ts.yaml
     with:
+      # The bench calls Node APIs, so it fails when a browser project runs benches.
+      bench: src/telem/aether/remote.bench.ts
       browsers: true
       core_image: ${{ needs.core-image.outputs.image }}
       coverage_flag: pluto
