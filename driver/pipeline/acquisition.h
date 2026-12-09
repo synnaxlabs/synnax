@@ -261,8 +261,8 @@ class Acquisition final : public Base {
     const std::shared_ptr<Source> source;
     /// @brief the configuration for the Synnax writer.
     synnax::framer::WriterConfig writer_config;
-    /// @brief whether to reject writes when the writer does not have sufficient
-    /// authority over a channel. Defaults to true, which is correct for hardware
+    /// @brief whether the writer fails to open when another writer controls one of
+    /// its channels. Defaults to true, which is correct for hardware
     /// acquisition tasks where two tasks should never write to the same channels.
     /// Set to false for control-oriented tasks (e.g. Arc) where multiple writers
     /// may compete for the same channels at different authority levels and need
@@ -334,8 +334,8 @@ public:
     /// acquisition thread lifecycle and retry requests on connection loss or
     /// temporary hardware errors.
     /// @param thread_name optional name for the pipeline thread (visible in debuggers).
-    /// @param err_on_unauthorized whether to reject writes when the writer does
-    /// not have sufficient authority. Defaults to true.
+    /// @param err_on_unauthorized whether the writer fails to open when another writer
+    /// controls one of its channels. Defaults to true.
     /// @param subject_wait how long to reopen a writer that the Core refuses because
     /// another writer holds its control subject, from the first refusal. Past it, the
     /// pipeline stops with the refusal.
@@ -360,8 +360,8 @@ public:
     /// acquisition thread lifecycle and retry requests on connection loss or
     /// temporary hardware errors.
     /// @param thread_name optional name for the pipeline thread (visible in debuggers).
-    /// @param err_on_unauthorized whether to reject writes when the writer does
-    /// not have sufficient authority. Defaults to true.
+    /// @param err_on_unauthorized whether the writer fails to open when another writer
+    /// controls one of its channels. Defaults to true.
     /// @param subject_wait how long to reopen a writer that the Core refuses because
     /// another writer holds its control subject, from the first refusal. Past it, the
     /// pipeline stops with the refusal.

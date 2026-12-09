@@ -320,6 +320,18 @@ public:
     }
 };
 
+/// @brief the options of one unary request.
+struct SendOptions {
+    /// @brief the time after which the transport gives up on the request. Unset means
+    /// the request waits as long as the transport allows.
+    std::optional<std::chrono::system_clock::time_point> deadline;
+    /// @brief lets another thread end the request. Null means the request cannot be
+    /// cancelled.
+    std::shared_ptr<Canceler> canceler;
+    /// @brief the context params the request starts with, ahead of any middleware.
+    std::unordered_map<std::string, std::string> params;
+};
+
 /// @brief The client side interface for a simple request-response transport between
 /// two entities.
 /// @tparam RS the expected response type.
@@ -332,39 +344,43 @@ public:
     /// the final middleware before the request is sent.
     virtual void use(std::shared_ptr<Middleware> middleware) = 0;
 
-    /// @brief Sends the given request to the target and blocks until a response is
-    /// received.
-    /// @param target the target to send the request to.
-    /// @param request the request to send.
-    /// @returns a pair containing the response and an error.
+    /// @brief sends the request to the target with opts and blocks until a response is
+    /// received. A request with a deadline returns TIMEOUT when the target does not
+    /// answer before it, and a request that opts.canceler cancels returns
+    /// x::errors::CANCELLED. A transport with no deadlines, such as a fake in a test,
+    /// ignores the deadline, and a transport that cannot end a request in flight fails
+    /// it only when the canceler cancelled before the send.
+    /// @returns the response and an error.
     virtual std::pair<RS, x::errors::Error>
-    send(const std::string &target, RQ &request) = 0;
+    send_with(const std::string &target, RQ &request, const SendOptions &opts) = 0;
 
-    /// @brief sends the request to the target, and gives up at deadline. A transport
-    /// with no deadlines, such as a fake in a test, ignores deadline.
-    /// @returns the response and an error, which is TIMEOUT when the target does not
-    /// answer before deadline.
-    virtual std::pair<RS, x::errors::Error> send_until(
-        const std::string &target,
-        RQ &request,
-        std::chrono::system_clock::time_point /*deadline*/
-    ) {
-        return this->send(target, request);
+    /// @brief sends the request to the target and blocks until a response is received.
+    /// @returns the response and an error.
+    std::pair<RS, x::errors::Error> send(const std::string &target, RQ &request) {
+        return this->send_with(target, request, SendOptions{});
     }
 
-    /// @brief sends the request as send does, and lets canceler end it. A cancelled
-    /// request returns x::errors::CANCELLED. A transport that cannot end a request in
-    /// flight fails it only when canceler cancelled before the send.
-    /// @param canceler ends the request from another thread. Null means the request
-    /// cannot be cancelled.
-    virtual std::pair<RS, x::errors::Error> send_cancellable(
+    /// @brief sends the request to the target, and gives up at deadline.
+    /// @see send_with.
+    std::pair<RS, x::errors::Error> send_until(
+        const std::string &target,
+        RQ &request,
+        const std::chrono::system_clock::time_point deadline
+    ) {
+        return this->send_with(target, request, SendOptions{.deadline = deadline});
+    }
+
+    /// @brief sends the request as send does, and lets canceler end it. A request whose
+    /// canceler cancelled before the send returns x::errors::CANCELLED unsent.
+    /// @see send_with.
+    std::pair<RS, x::errors::Error> send_cancellable(
         const std::string &target,
         RQ &request,
         const std::shared_ptr<Canceler> &canceler
     ) {
         if (canceler != nullptr && canceler->is_cancelled())
             return {RS(), x::errors::CANCELLED};
-        return this->send(target, request);
+        return this->send_with(target, request, SendOptions{.canceler = canceler});
     }
 
     virtual ~UnaryClient() = default;

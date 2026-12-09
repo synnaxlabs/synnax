@@ -131,10 +131,11 @@ struct WriterConfig {
     };
     /// @brief called with each file that open creates, before open writes it.
     x::fs::OnCreate on_create = x::fs::no_create_hook;
-    /// @brief writes the file and its directory to the disk.
+    /// @brief writes the file and its directory to the disk after open, and at each
+    /// sync. The create of a new file syncs with the real disk.
     x::fs::Disk disk;
     /// @brief gets the result of each sync of the file and returns the result the
-    /// writer uses.
+    /// writer uses. Unlike disk, it cannot skip the sync itself.
     std::function<x::errors::Error(const x::errors::Error &)> on_sync =
         [](const x::errors::Error &err) { return err; };
 };
