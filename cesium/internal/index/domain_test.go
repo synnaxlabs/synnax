@@ -532,6 +532,7 @@ var _ = Describe("Domain", func() {
 							{
 								TimeRange: first,
 								Alignment: telem.NewAlignment(0, 2),
+								Offset:    2,
 								Len:       2,
 							},
 							{
@@ -550,6 +551,7 @@ var _ = Describe("Domain", func() {
 							{
 								TimeRange: first,
 								Alignment: telem.NewAlignment(0, 2),
+								Offset:    2,
 								Len:       1,
 							},
 						},
@@ -570,6 +572,7 @@ var _ = Describe("Domain", func() {
 							{
 								TimeRange: second,
 								Alignment: telem.NewAlignment(1, 1),
+								Offset:    1,
 								Len:       2,
 							},
 						},
@@ -580,6 +583,7 @@ var _ = Describe("Domain", func() {
 							{
 								TimeRange: first,
 								Alignment: telem.NewAlignment(0, 3),
+								Offset:    3,
 								Len:       1,
 							},
 							{
@@ -604,6 +608,7 @@ var _ = Describe("Domain", func() {
 							{
 								TimeRange: third,
 								Alignment: telem.NewAlignment(2, 1),
+								Offset:    1,
 								Len:       1,
 							},
 						},

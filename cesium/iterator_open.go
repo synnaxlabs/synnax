@@ -15,7 +15,9 @@ import (
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/invariants"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // OpenIterator opens an iterator over the channels of cfg. It returns an error for a
@@ -27,6 +29,9 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 	}
 	db.mu.RLock()
 	defer db.mu.RUnlock()
+	if err = db.validateTimed(cfg); err != nil {
+		return nil, err
+	}
 	var (
 		internal   []*unary.Iterator
 		cache      = index.NewCache()
@@ -40,6 +45,11 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 		}
 	)
 	it.clocks = it.clockArr[:0]
+	var timed set.Set[ChannelKey]
+	if len(cfg.Timed) > 0 {
+		timed = set.New(cfg.Timed...)
+		it.stamps = unary.NewStampCache()
+	}
 	defer func() {
 		if err == nil {
 			return
@@ -57,6 +67,8 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 			AutoChunkSize: cfg.AutoChunkSize,
 			Reduction:     cfg.Reduction,
 			Cache:         cache,
+			Timed:         timed.Contains(key),
+			Stamps:        it.stamps,
 		}
 		if db.engine != nil {
 			iter, iterErr := db.openLogIterator(key, ucfg, it)
@@ -78,6 +90,42 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 	}
 	it.internal = internal
 	return it, nil
+}
+
+// validateTimed returns an error that wraps validate.ErrValidation for the first timed
+// channel of cfg that is not a channel of cfg, is an index, or has an index that cfg
+// reads. The caller holds db.mu.
+func (db *DB) validateTimed(cfg IteratorConfig) error {
+	if len(cfg.Timed) == 0 {
+		return nil
+	}
+	read := set.New(cfg.Channels...)
+	for _, key := range cfg.Timed {
+		if !read.Contains(key) {
+			return channel.Wrap(key, errors.Wrap(
+				validate.ErrValidation,
+				"timed channel is not a channel of the read",
+			))
+		}
+		ch, err := db.retrieveChannel(key)
+		if err != nil {
+			return err
+		}
+		if ch.IsIndex {
+			return channel.Wrap(key, errors.Wrap(
+				validate.ErrValidation,
+				"timed channel is an index",
+			))
+		}
+		if read.Contains(ch.Index) {
+			return channel.Wrap(key, errors.Wrapf(
+				validate.ErrValidation,
+				"index %d of the timed channel is a channel of the read",
+				ch.Index,
+			))
+		}
+	}
+	return nil
 }
 
 // logClock is the view, the index, and the source of the index of a home clock, which

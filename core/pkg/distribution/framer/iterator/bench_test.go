@@ -152,3 +152,49 @@ func BenchmarkStream(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkTimed reads data channels without their index through the framer's
+// iterator, with one Next of the whole range, so each frame holds the stamps of its
+// series. A limited read reduces the stamps as it reduces the data.
+func BenchmarkTimed(b *testing.B) {
+	const samples = 1_000_000
+	for _, data := range []int{1, 16} {
+		for _, limit := range []uint32{0, 1000} {
+			name := fmt.Sprintf("samples=%d/channels=%d/limit=%d", samples, data, limit)
+			b.Run(name, func(b *testing.B) {
+				dist, keys, tr := openStreamData(b, data, samples)
+				cfg := iterator.Config{Keys: keys[1:], Bounds: tr}
+				if limit > 0 {
+					cfg.Reduction = telem.Reduction{Variant: telem.LimitReduction{
+						PointLimit:  limit,
+						Aggregation: telem.AggregationAverage,
+					}}
+				}
+				var want int64
+				b.ReportAllocs()
+				b.ResetTimer()
+				for range b.N {
+					iter, err := dist.Framer.OpenIterator(b.Context(), cfg)
+					if err != nil {
+						b.Fatal(err)
+					}
+					var n int64
+					if iter.SeekFirst() && iter.Next(tr.Span()) {
+						for s := range iter.Value().Series() {
+							n += s.Len()
+						}
+					}
+					if err = iter.Close(); err != nil {
+						b.Fatal(err)
+					}
+					if want == 0 {
+						want = n
+					}
+					if n == 0 || n != want {
+						b.Fatalf("read %d samples, want %d", n, want)
+					}
+				}
+			})
+		}
+	}
+}
