@@ -32,7 +32,7 @@ export type { FileEncoding, FileOptions, FileTransport, UploadBody } from "@/fil
 export { HTTPClient, type HTTPClientConfig } from "@/http";
 export type { Context, Middleware, Next } from "@/middleware";
 export type { Stream, StreamClient } from "@/stream";
-export { type UnaryClient, unaryWithBreaker } from "@/unary";
+export { type Replayable, type UnaryClient, unaryWithBreaker } from "@/unary";
 export type { WebsocketMessage } from "@/websocket";
 export {
   type FlowControl,

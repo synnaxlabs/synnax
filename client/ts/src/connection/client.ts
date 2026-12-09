@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Middleware, type UnaryClient, Unreachable } from "@synnaxlabs/freighter";
+import {
+  type Middleware,
+  type Replayable,
+  type UnaryClient,
+  Unreachable,
+} from "@synnaxlabs/freighter";
 import {
   breaker,
   ClockSkewCalculator,
@@ -44,13 +49,26 @@ import { Transport } from "@/transport";
 
 const CHECK_ENDPOINT = "/connectivity/check";
 
+/** The header that carries the idempotency key of a create. */
+const IDEMPOTENCY_KEY = "idempotency-key";
+
+const routeZ = z.object({ path: z.string(), keyed: z.boolean() });
+
 const checkResZ = z.object({
   clusterKey: z.string(),
   nodeVersion: z.string(),
   nodeKey: z.number(),
   nodeTime: TimeStamp.z,
   license: license.stateZ.default("ok"),
+  // A Core before replayable routes leaves the field out.
+  replayableRoutes: z.array(routeZ).nullish(),
 });
+
+interface CheckResult {
+  info: Info;
+  /** Maps the path of each route that the Core can replay to whether it is keyed. */
+  replayable: Map<string, boolean>;
+}
 
 /**
  * Runs a single connectivity check, measuring clock skew across the round trip.
@@ -59,20 +77,28 @@ const checkResZ = z.object({
  * @throws {AuthError} if the cluster rejects the client's credentials.
  * @throws {Unreachable} if the cluster cannot be reached.
  */
-const sendCheck = async (unary: UnaryClient): Promise<Info> => {
+const sendCheck = async (unary: UnaryClient): Promise<CheckResult> => {
   const skew = new ClockSkewCalculator();
   skew.start();
   const res = await unary.send(CHECK_ENDPOINT, undefined, z.void(), checkResZ);
   skew.end(res.nodeTime);
   return {
-    clusterKey: res.clusterKey,
-    nodeVersion: res.nodeVersion,
-    nodeKey: res.nodeKey,
-    clockSkew: skew.skew,
-    roundTrip: skew.roundTrip,
-    license: res.license,
+    info: {
+      clusterKey: res.clusterKey,
+      nodeVersion: res.nodeVersion,
+      nodeKey: res.nodeKey,
+      clockSkew: skew.skew,
+      roundTrip: skew.roundTrip,
+      license: res.license,
+    },
+    replayable: new Map(
+      (res.replayableRoutes ?? []).map(({ path, keyed }) => [path, keyed]),
+    ),
   };
 };
+
+const hasIdempotencyKey = (params?: Record<string, string>): boolean =>
+  Object.keys(params ?? {}).some((k) => k.toLowerCase() === IDEMPOTENCY_KEY);
 
 /** Address parameters for a one-shot connectivity check. */
 export interface CheckParams {
@@ -101,7 +127,7 @@ export const check = async (params: CheckParams): Promise<Status> => {
   };
   const initial = lifecycle.createInitialStatus(cfg);
   try {
-    const info = await sendCheck(transport.unaryNoRetry);
+    const { info } = await sendCheck(transport.unaryNoRetry);
     return lifecycle.reduce(initial, { type: "check.success", info }, cfg);
   } catch (err) {
     const error = errors.fromUnknown(err);
@@ -238,6 +264,7 @@ export class Client implements Handle {
   private generation = 0;
   private probeCountdown = 0;
   private brk: breaker.Breaker | null = null;
+  private replayable = new Map<string, boolean>();
   private versionWarned = false;
   // The Core this host last warned about clock skew with, or null when in sync.
   private skewedCluster: string | null = null;
@@ -314,6 +341,18 @@ export class Client implements Handle {
   async connect(timeout?: CrudeTimeSpan): Promise<Status> {
     return await awaitConnected(this, timeout);
   }
+
+  /**
+   * Reports whether a request to target is safe to send again after the Core may have
+   * received it, by the routes that the last answered check listed. A keyed route also
+   * needs an idempotency key in params. Before the first answer, and against a Core
+   * that lists no routes, it allows no request.
+   */
+  readonly replays: Replayable = (target, params) => {
+    const keyed = this.replayable.get(target);
+    if (keyed == null) return false;
+    return !keyed || hasIdempotencyKey(params);
+  };
 
   /** Folds an outside fact into the connection status. */
   notify(event: FactEvent): void {
@@ -450,8 +489,9 @@ export class Client implements Handle {
     const prevKey = this.current.details.clusterKey;
     this.dispatch({ type: "check.started" });
     try {
-      const info = await sendCheck(this.unary);
+      const { info, replayable } = await sendCheck(this.unary);
       if (generation !== this.generation || this.closed) return false;
+      this.replayable = replayable;
       this.attempts = 0;
       this.dispatch({ type: "check.success", info });
       this.warn(this.current.details);
@@ -496,7 +536,7 @@ export class Client implements Handle {
     if (this.tokenless == null || Unreachable.matches(err) || AuthError.matches(err))
       return undefined;
     try {
-      return await sendCheck(this.tokenless);
+      return (await sendCheck(this.tokenless)).info;
     } catch {
       // the failed authenticated check already carries the error to report
       return undefined;

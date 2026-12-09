@@ -10,7 +10,7 @@
 import { breaker, errors } from "@synnaxlabs/x";
 import type { z } from "zod";
 
-import { Unreachable } from "@/errors";
+import { Interrupted, Timeout, Unreachable } from "@/errors";
 import type { Middleware } from "@/middleware";
 import type { Transport } from "@/transport";
 
@@ -36,14 +36,24 @@ export interface UnaryClient extends Transport {
 }
 
 /**
- * Wraps a unary client so it retries requests that fail on an unreachable target
- * before the target receives them.
+ * Reports whether a request to target with params is safe to send again after the
+ * target may have received it.
+ */
+export type Replayable = (target: string, params?: Record<string, string>) => boolean;
+
+/**
+ * Wraps a unary client so it retries requests that fail on an unreachable target. It
+ * retries a request that the target did not receive. When replayable allows it, it
+ * also retries one that the target received, stopped while handling, or did not answer
+ * in time.
  * @param onRetry - Receives each failure the breaker retries. Defaults to console.warn.
+ * @param replayable - Defaults to allowing no request.
  */
 export const unaryWithBreaker = (
   base: UnaryClient,
   cfg: breaker.Config,
   onRetry: (error: Error) => void = console.warn,
+  replayable: Replayable = () => false,
 ): UnaryClient => {
   class WithBreaker implements UnaryClient {
     readonly wrapped: UnaryClient;
@@ -69,7 +79,13 @@ export const unaryWithBreaker = (
           return await this.wrapped.send(target, req, reqSchema, resSchema, params);
         } catch (err) {
           const e = errors.fromUnknown(err);
-          if (!(e instanceof Unreachable) || e.delivered || !brk.canRetry) throw e;
+          const undelivered = e instanceof Unreachable && !e.delivered;
+          const lost =
+            e instanceof Unreachable ||
+            e instanceof Interrupted ||
+            e instanceof Timeout;
+          if (!brk.canRetry || !(undelivered || (lost && replayable(target, params))))
+            throw e;
           onRetry(new Error(brk.retryMessage, { cause: e }));
           await brk.wait();
         }
