@@ -194,8 +194,10 @@ func WithPointerLog() Option { return func(o *options) { o.pointerLog = true } }
 
 // WithReadsChecked makes each data read of the pointer log check every block that it
 // reads against the checksum that the write stored, and refuse a block that fails two
-// reads. Without it, a data read reads only the bytes it needs and checks nothing. Open
-// refuses it without WithPointerLog.
+// reads. The readers of the DB share a cache of up to 64 MiB of checked blocks, so a
+// point read in a cached block reads and checks nothing again. Without it, a data read
+// reads only the bytes it needs, checks nothing, and uses no cache. Open refuses it
+// without WithPointerLog.
 func WithReadsChecked() Option { return func(o *options) { o.readsChecked = true } }
 
 // WithGCConfig sets the garbage collection configuration for the DB. See the GCConfig

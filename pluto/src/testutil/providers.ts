@@ -21,6 +21,7 @@ import { synnax } from "@/synnax/aether";
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { theming } from "@/theming/aether";
+import { canvas } from "@/vis/canvas/aether";
 import type { render } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
 import { staleness } from "@/vis/staleness/aether";
@@ -141,6 +142,7 @@ export const buildStack = (options: ProviderOptions = {}): BuiltStack => {
     [telem.PROVIDER_TYPE]: buildTelemProvider(telemFactories),
     ...staleness.REGISTRY,
     [canvasTest.RenderProvider.TYPE]: canvasTest.RenderProvider,
+    [canvas.Pointer.TYPE]: canvas.Pointer,
     [aetherTest.Leaf.TYPE]: aetherTest.Leaf,
     [aetherTest.Composite.TYPE]: aetherTest.Composite,
     ...registry,
