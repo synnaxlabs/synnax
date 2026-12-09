@@ -80,7 +80,8 @@ type Console struct {
 	mux    *http.ServeMux
 	// gzipped holds the gzipped body of each compressible file, by name, once a client
 	// that accepts gzip asks for it. The files never change, so neither do the bodies.
-	gzipped sync.Map
+	gzipped   map[string][]byte
+	gzippedMu sync.RWMutex
 }
 
 var _ http.Handler = (*Console)(nil)
@@ -99,9 +100,10 @@ func New(cfgs ...Config) (*Console, error) {
 		return nil, err
 	}
 	c := &Console{
-		fs:     cfg.FS,
-		update: upd,
-		scheme: lo.Ternary(*cfg.Insecure, "http", "https"),
+		fs:      cfg.FS,
+		update:  upd,
+		scheme:  lo.Ternary(*cfg.Insecure, "http", "https"),
+		gzipped: make(map[string][]byte),
 	}
 	c.mux = c.newMux()
 	return c, nil
@@ -237,8 +239,11 @@ func (c *Console) sendFile(
 
 // gzip returns the gzipped body of the named file of fsys.
 func (c *Console) gzip(fsys fs.FS, name string) ([]byte, error) {
-	if body, ok := c.gzipped.Load(name); ok {
-		return body.([]byte), nil
+	c.gzippedMu.RLock()
+	body, ok := c.gzipped[name]
+	c.gzippedMu.RUnlock()
+	if ok {
+		return body, nil
 	}
 	raw, err := fs.ReadFile(fsys, name)
 	if err != nil {
@@ -255,8 +260,13 @@ func (c *Console) gzip(fsys fs.FS, name string) ([]byte, error) {
 	if err = gz.Close(); err != nil {
 		return nil, err
 	}
-	body, _ := c.gzipped.LoadOrStore(name, buf.Bytes())
-	return body.([]byte), nil
+	c.gzippedMu.Lock()
+	defer c.gzippedMu.Unlock()
+	if body, ok := c.gzipped[name]; ok {
+		return body, nil
+	}
+	c.gzipped[name] = buf.Bytes()
+	return buf.Bytes(), nil
 }
 
 // compressible reports whether a body of contentType shrinks when gzipped.
