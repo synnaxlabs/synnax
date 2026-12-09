@@ -381,14 +381,14 @@ class TestStreamer:
             port=9090,
             username="synnax",
             password="seldon",
-            secure=False,
+            insecure=True,
         )
         node_2_client = sy.Synnax(
             host="localhost",
             port=9091,
             username="synnax",
             password="seldon",
-            secure=False,
+            insecure=True,
         )
         idx = node_2_client.channels.create(
             name="idx", data_type=sy.DataType.TIMESTAMP, is_index=True, leaseholder=2
@@ -556,7 +556,12 @@ class _FakeUnaryClient:
         pass
 
     def send[Q: BaseModel, R: BaseModel](
-        self, target: str, req: Q, res_t: type[R]
+        self,
+        target: str,
+        req: Q,
+        res_t: type[R],
+        *,
+        params: dict[str, str] | None = None,
     ) -> R:
         raise NotImplementedError
 
@@ -568,7 +573,12 @@ class _SlowUnaryClient:
         pass
 
     def send[Q: BaseModel, R: BaseModel](
-        self, target: str, req: Q, res_t: type[R]
+        self,
+        target: str,
+        req: Q,
+        res_t: type[R],
+        *,
+        params: dict[str, str] | None = None,
     ) -> R:
         time.sleep(1)
         return res_t.model_validate(

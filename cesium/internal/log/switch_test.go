@@ -88,12 +88,13 @@ var _ = Describe("Switch", func() {
 						calls.prepare(next)
 						answers.Go(func() { answer(next) })
 					},
-					OnSwitched:   calls.onSwitched,
-					PrepareRetry: retry,
-					Clock:        clock,
-					DB:           db,
-					Generation:   generation,
-					Sequence:     5,
+					OnSwitched:    calls.onSwitched,
+					PrepareRetry:  retry,
+					Clock:         clock,
+					DB:            db,
+					Generation:    generation,
+					Sequence:      5,
+					DeleteReserve: reserve,
 				}))
 				ran = make(chan error, 1)
 				ctx, cancel := context.WithCancel(context.Background())

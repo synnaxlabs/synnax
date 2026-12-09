@@ -11,7 +11,6 @@ package kafka
 
 import (
 	"context"
-	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -23,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -44,11 +42,7 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Device resolves the cluster devices tasks connect to.
-	//
-	// [REQUIRED]
-	Device *device.Service
-	// Clusters holds the typed Kafka clusters that a typed scan task checks.
+	// Clusters holds the Kafka clusters that tasks connect to.
 	//
 	// [REQUIRED]
 	Clusters *cluster.Service
@@ -101,13 +95,11 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 5 seconds.
 	StageTimeout telem.TimeSpan
-	alamos.Instrumentation
-	// Typed is true when the scan task checks the typed Kafka clusters of its rack in
-	// place of the cluster devices, and read and write tasks take the key of a typed
-	// cluster in their device field.
+	// FetchTimeout bounds each fetch of the records of a browse or a sample.
 	//
-	// [OPTIONAL] - Defaults to false.
-	Typed bool
+	// [OPTIONAL] - Defaults to 3 seconds.
+	FetchTimeout telem.TimeSpan
+	alamos.Instrumentation
 }
 
 var (
@@ -118,6 +110,7 @@ var (
 		MetadataMinAge: 5 * telem.Second,
 		SkipHold:       telem.TimeSpan(driver.SkipHold),
 		StageTimeout:   5 * telem.Second,
+		FetchTimeout:   3 * telem.Second,
 	}
 )
 
@@ -125,11 +118,9 @@ var (
 func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
-	c.Device = override.Nil(c.Device, other.Device)
 	c.Clusters = override.Nil(c.Clusters, other.Clusters)
 	c.Secret = override.Nil(c.Secret, other.Secret)
 	c.Certificate = override.Nil(c.Certificate, other.Certificate)
-	c.Typed = c.Typed || other.Typed
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.Status = override.Nil(c.Status, other.Status)
@@ -139,6 +130,7 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.MetadataMinAge = override.Numeric(c.MetadataMinAge, other.MetadataMinAge)
 	c.SkipHold = override.Numeric(c.SkipHold, other.SkipHold)
 	c.StageTimeout = override.Numeric(c.StageTimeout, other.StageTimeout)
+	c.FetchTimeout = override.Numeric(c.FetchTimeout, other.FetchTimeout)
 	return c
 }
 
@@ -146,7 +138,6 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 func (c FactoryConfig) Validate() error {
 	v := validate.New("kafka.factory")
 	v.NotNil("db", c.DB)
-	v.NotNil("device", c.Device)
 	v.NotNil("clusters", c.Clusters)
 	v.NotNil("secret", c.Secret)
 	v.NotNil("certificate", c.Certificate)
@@ -164,13 +155,18 @@ func (c FactoryConfig) Validate() error {
 	)
 	v.Positive("skip_hold", c.SkipHold)
 	v.Positive("stage_timeout", c.StageTimeout)
+	v.Positive("fetch_timeout", c.FetchTimeout)
 	return v.Error()
 }
 
-// probing returns conn with the stage timeout of c, for a connection test, a browse, or
-// a sample.
+// probing returns conn with the stage and fetch timeouts of c, for a connection test, a
+// browse, or a sample.
 func (c FactoryConfig) probing(conn connection) probeConnection {
-	return probeConnection{connection: conn, stageTimeout: c.StageTimeout.Duration()}
+	return probeConnection{
+		connection:   conn,
+		stageTimeout: c.StageTimeout.Duration(),
+		fetchTimeout: c.FetchTimeout.Duration(),
+	}
 }
 
 type factory struct {
@@ -254,31 +250,26 @@ func (f *factory) ConfigureTask(
 	return configured, nil
 }
 
-// taskConnection returns the connection of the cluster that a read or write task with
-// device key uses. When cfg.Typed, key is the key of a typed cluster, as the Kafka task
-// config migration rewrites it.
+// taskConnection returns the connection of the cluster with key that a read or write
+// task uses.
 func taskConnection(
 	ctx context.Context,
 	cfg FactoryConfig,
-	key device.Key,
+	key *cluster.Key,
 ) (connection, error) {
-	if !cfg.Typed {
-		return resolveConnection(ctx, cfg.DB, cfg.Device, key)
-	}
-	clusterKey, err := uuid.Parse(key)
-	if err != nil {
+	if key == nil {
 		return connection{}, validate.PathedError(
-			validate.Errorf("%q is not a cluster key", key), "device",
+			validate.Errorf("the task names no cluster"), "device",
 		)
 	}
 	var conn connection
-	err = cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+	err := cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		var c cluster.Cluster
 		if err := cfg.Clusters.NewRetrieve().
-			Where(cluster.MatchKeys(clusterKey)).
+			Where(cluster.MatchKeys(*key)).
 			Entry(&c).
 			Exec(ctx, snap); err != nil {
-			return errors.Wrapf(err, "retrieving cluster %s", clusterKey)
+			return errors.Wrapf(err, "retrieving cluster %s", *key)
 		}
 		var err error
 		conn, err = clusterConnection(
@@ -287,27 +278,4 @@ func taskConnection(
 		return err
 	})
 	return conn, err
-}
-
-// resolveConnection retrieves the Kafka cluster device key and returns its connection.
-func resolveConnection(
-	ctx context.Context,
-	db *gorp.DB,
-	svc *device.Service,
-	key device.Key,
-) (connection, error) {
-	var dev device.Device
-	if err := db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return svc.NewRetrieve().
-			Where(device.MatchKeys(key)).
-			Entry(&dev).
-			Exec(ctx, snap)
-	}); err != nil {
-		return connection{}, errors.Wrapf(err, "retrieving device %s", key)
-	}
-	props, err := decodeProperties(dev)
-	if err != nil {
-		return connection{}, err
-	}
-	return connectionOf(props)
 }

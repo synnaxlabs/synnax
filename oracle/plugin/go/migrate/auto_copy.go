@@ -414,9 +414,8 @@ func (c *collector) structFunc(typ resolution.Type, sf resolution.StructForm) fu
 	), sf.TypeParams)
 }
 
-// flatStructFunc builds the conversion from oldSF to newSF as structFuncFromForms
-// does, and first flattens the parents that the Go struct of either side does not
-// embed.
+// flatStructFunc builds the conversion from oldSF to newSF as structFuncFromForms does,
+// and first flattens the parents that the Go struct of either side does not embed.
 func (c *collector) flatStructFunc(
 	goName, oldTypeName, newTypeName string,
 	oldSF, newSF resolution.StructForm,
@@ -1404,8 +1403,8 @@ func (c *collector) isStructLike(typ resolution.Type) bool {
 	switch form := typ.Form.(type) {
 	case resolution.StructForm:
 		return true
-	// The variant interface of a union differs between versions, so no Go
-	// conversion bridges two versions of a union.
+	// The variant interface of a union differs between versions, so no Go conversion
+	// bridges two versions of a union.
 	case resolution.UnionForm:
 		return true
 	case resolution.AliasForm:

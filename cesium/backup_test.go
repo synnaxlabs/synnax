@@ -11,8 +11,13 @@ package cesium_test
 
 import (
 	"context"
+	"fmt"
+	"math/rand/v2"
 	"os"
 	"path"
+	"regexp"
+	"strconv"
+	"strings"
 	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -298,6 +303,308 @@ var _ = Describe("Meta backup", func() {
 				Expect(err).To(MatchError(syscall.EIO))
 			}
 		})
+	})
+
+	Describe("RestoreMeta on a database converted to the pointer log", func() {
+		var (
+			rootFile    = regexp.MustCompile(`^[0-9a-f]{16}\.(head|log)$`)
+			channelFile = regexp.MustCompile(`^(channel|[0-9a-f]{16}\.(seg|chk))$`)
+		)
+		// logFiles returns the paths of the files of the pointer log layout in fs.
+		logFiles := func(fs xfs.FS) []string {
+			GinkgoHelper()
+			var files []string
+			for _, info := range MustSucceed(fs.List("")) {
+				name := info.Name()
+				if !info.IsDir() {
+					if rootFile.MatchString(name) {
+						files = append(files, name)
+					}
+					continue
+				}
+				if _, err := strconv.Atoi(name); err != nil {
+					continue
+				}
+				for _, file := range entryNames(fs, name) {
+					if channelFile.MatchString(file) {
+						files = append(files, path.Join(name, file))
+					}
+				}
+			}
+			return files
+		}
+		// convert takes the metadata of the old layout out of fs and writes three
+		// samples at start seconds to metaIndexCh and metaDataCh on the pointer log,
+		// with the identity that src draws. It returns the files of the pointer log
+		// layout in fs.
+		convert := func(
+			ctx context.Context,
+			fs xfs.FS,
+			src rand.Source,
+			start telem.TimeStamp,
+		) []string {
+			GinkgoHelper()
+			for _, file := range MustSucceed(cesium.MetaFiles(fs)) {
+				Expect(fs.Remove(file)).To(Succeed())
+			}
+			db := openDBOnFS(ctx, fs, cesium.WithPointerLog(), cesium.WithRandom(src))
+			stop := StartRun(db.Run)
+			Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
+			writeSamples(ctx, db, start, metaIndexCh.Key, metaDataCh.Key)
+			stop()
+			Expect(db.Close()).To(Succeed())
+			return logFiles(fs)
+		}
+		// undone returns the names that an undo gives files of the database whose
+		// identity src draws.
+		undone := func(files []string, src rand.Source) []string {
+			suffix := fmt.Sprintf(".%016x.undone", src.Uint64())
+			return lo.Map(
+				files,
+				func(file string, _ int) string { return file + suffix },
+			)
+		}
+		// expectOld opens fs on the old layout and reads the three samples of
+		// metaDataCh that it wrote before the conversion.
+		expectOld := func(ctx context.Context, fs xfs.FS) {
+			GinkgoHelper()
+			db := openDBOnFS(ctx, fs)
+			frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))
+			Expect(frame.Len()).To(BeEquivalentTo(3))
+			Expect(db.Close()).To(Succeed())
+		}
+		// expectUndone expects no file of the pointer log layout in fs, and each file
+		// of want.
+		expectUndone := func(fs xfs.FS, want []string) {
+			GinkgoHelper()
+			Expect(logFiles(fs)).To(BeEmpty())
+			for _, file := range want {
+				Expect(fs.Exists(file)).To(BeTrue(), file)
+			}
+		}
+		// tear zeroes the first head and log of the pointer log in fs, so no head or
+		// log header passes.
+		tear := func(fs xfs.FS) {
+			GinkgoHelper()
+			for _, file := range []string{"0000000000000001.head", "0000000000000001.log"} {
+				f := MustSucceed(fs.Open(file, os.O_RDWR))
+				MustSucceed(f.WriteAt(make([]byte, 8192), 0))
+				Expect(f.Close()).To(Succeed())
+			}
+		}
+		// writeOld writes three samples at 1 second to metaIndexCh and metaDataCh on
+		// the old layout in fs, and backs up their metadata.
+		writeOld := func(ctx context.Context, fs xfs.FS) {
+			GinkgoHelper()
+			db := openDBOnFS(ctx, fs)
+			Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
+			writeSamples(ctx, db, 1, metaIndexCh.Key, metaDataCh.Key)
+			Expect(db.Close()).To(Succeed())
+			backUpMeta(fs, backup)
+		}
+
+		It("Should rename each file of the pointer log layout with the identity of "+
+			"its database, so the old layout opens the database again", func(
+			ctx SpecContext,
+		) {
+			writeOld(ctx, fs)
+			files := convert(ctx, fs, rand.NewPCG(1, 2), 10)
+			Expect(files).To(ContainElements(
+				"0000000000000001.head",
+				"0000000000000001.log",
+				"1/channel",
+				"2/channel",
+			))
+			Expect(files).To(ContainElement(MatchRegexp(`^2/[0-9a-f]{16}\.seg$`)))
+
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+			expectUndone(fs, undone(files, rand.NewPCG(1, 2)))
+			expectOld(ctx, fs)
+		})
+
+		It("Should take the identity from a log header when no head passes", func(
+			ctx SpecContext,
+		) {
+			writeOld(ctx, fs)
+			files := convert(ctx, fs, rand.NewPCG(1, 2), 10)
+			head := MustSucceed(fs.Open("0000000000000001.head", os.O_RDWR))
+			MustSucceed(head.WriteAt(make([]byte, 64), 0))
+			Expect(head.Close()).To(Succeed())
+
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+			expectUndone(fs, undone(files, rand.NewPCG(1, 2)))
+			expectOld(ctx, fs)
+		})
+
+		It("Should rename with identity 0 when no head or log header passes", func(
+			ctx SpecContext,
+		) {
+			writeOld(ctx, fs)
+			files := convert(ctx, fs, rand.NewPCG(1, 2), 10)
+			tear(fs)
+
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+			expectUndone(fs, lo.Map(files, func(file string, _ int) string {
+				return file + ".0000000000000000.undone"
+			}))
+			expectOld(ctx, fs)
+		})
+
+		It("Should keep the files of an earlier undo", func(ctx SpecContext) {
+			writeOld(ctx, fs)
+			first := undone(convert(ctx, fs, rand.NewPCG(1, 2), 10), rand.NewPCG(1, 2))
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+			kept := lo.Map(first, func(file string, _ int) []byte {
+				return MustSucceed(xfs.ReadFile(fs, file))
+			})
+
+			second := convert(ctx, fs, rand.NewPCG(3, 4), 20)
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+			expectUndone(fs, undone(second, rand.NewPCG(3, 4)))
+			for i, file := range first {
+				Expect(xfs.ReadFile(fs, file)).To(Equal(kept[i]), file)
+			}
+			expectOld(ctx, fs)
+		})
+
+		It("Should take the next identity up when the files of an earlier undo have "+
+			"the names of its identity", func(ctx SpecContext) {
+			writeOld(ctx, fs)
+			first := convert(ctx, fs, rand.NewPCG(1, 2), 10)
+			tear(fs)
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+			first = lo.Map(first, func(file string, _ int) string {
+				return file + ".0000000000000000.undone"
+			})
+			kept := lo.Map(first, func(file string, _ int) []byte {
+				return MustSucceed(xfs.ReadFile(fs, file))
+			})
+
+			second := convert(ctx, fs, rand.NewPCG(3, 4), 20)
+			tear(fs)
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+			expectUndone(fs, lo.Map(second, func(file string, _ int) string {
+				return file + ".0000000000000001.undone"
+			}))
+			for i, file := range first {
+				Expect(xfs.ReadFile(fs, file)).To(Equal(kept[i]), file)
+			}
+			expectOld(ctx, fs)
+		})
+
+		DescribeTable("Should rename again with the same identity at the next restore "+
+			"after a crash in the middle of the renames", func(
+			ctx SpecContext,
+			damage func(ctx SpecContext, fs xfs.FS),
+			identity uint64,
+		) {
+			base := MustSucceed(fault.New(fault.Config{}))
+			data := MustSucceed(base.Sub("db"))
+			writeOld(ctx, data)
+			convert(ctx, data, rand.NewPCG(1, 2), 10)
+			damage(ctx, data)
+			want := lo.Map(logFiles(data), func(file string, _ int) string {
+				return fmt.Sprintf("%s.%016x.undone", file, identity)
+			})
+			base.Writeback()
+			// Fail the first sync, then the second, and so on, until RestoreMeta
+			// succeeds. A crash at each failure keeps each rename since the last
+			// sync or not, and the next restore renames what is left.
+			for at := uint64(1); ; at++ {
+				disk := MustSucceed(base.Crash(fault.CrashConfig{}))
+				Expect(disk.Arm(fault.Config{SyncErrorAt: at})).To(Succeed())
+				err := cesium.RestoreMeta(
+					MustSucceed(disk.Sub("db")),
+					backup,
+					"orphans",
+				)
+				for key := range uint64(4) {
+					image := MustSucceed(MustSucceed(disk.Crash(fault.CrashConfig{
+						RunKey:            key + 1,
+						EntrySurvivalRate: 0.5,
+					})).Sub("db"))
+					Expect(cesium.RestoreMeta(image, backup, "orphans")).To(Succeed())
+					expectUndone(image, want)
+					expectOld(ctx, image)
+				}
+				if err == nil {
+					return
+				}
+				Expect(err).To(MatchError(syscall.EIO))
+			}
+		},
+			Entry(
+				"when every head passes",
+				func(SpecContext, xfs.FS) {},
+				rand.NewPCG(1, 2).Uint64(),
+			),
+			Entry("when only an older head passes", func(_ SpecContext, fs xfs.FS) {
+				Expect(xfs.WriteFile(fs, "0000000000000002.head", make([]byte, 4096))).
+					To(Succeed())
+			}, rand.NewPCG(1, 2).Uint64()),
+			Entry("when no head passes", func(_ SpecContext, fs xfs.FS) {
+				head := MustSucceed(fs.Open("0000000000000001.head", os.O_RDWR))
+				MustSucceed(head.WriteAt(make([]byte, 64), 0))
+				Expect(head.Close()).To(Succeed())
+			}, rand.NewPCG(1, 2).Uint64()),
+			Entry(
+				"when an earlier undo has the names of identity 0",
+				func(ctx SpecContext, fs xfs.FS) {
+					tear(fs)
+					Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+					convert(ctx, fs, rand.NewPCG(3, 4), 20)
+					tear(fs)
+				},
+				uint64(1),
+			),
+			Entry(
+				"when an earlier undo has the names of identity 0 for the channel files "+
+					"only",
+				func(ctx SpecContext, fs xfs.FS) {
+					tear(fs)
+					Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+					for _, info := range MustSucceed(fs.List("")) {
+						if strings.HasSuffix(info.Name(), ".undone") {
+							Expect(fs.Remove(info.Name())).To(Succeed())
+						}
+					}
+					convert(ctx, fs, rand.NewPCG(3, 4), 20)
+					tear(fs)
+				},
+				uint64(1),
+			),
+			Entry(
+				"when an earlier undo of the same identity has every name but that of "+
+					"the head",
+				func(ctx SpecContext, fs xfs.FS) {
+					Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+					head := undone([]string{"0000000000000001.head"}, rand.NewPCG(1, 2))
+					Expect(fs.Remove(head[0])).To(Succeed())
+					convert(ctx, fs, rand.NewPCG(1, 2), 20)
+				},
+				rand.NewPCG(1, 2).Uint64()+1,
+			),
+			Entry(
+				"when an earlier undo with a higher identity has its names",
+				func(ctx SpecContext, fs xfs.FS) {
+					Expect(rand.NewPCG(5, 6).Uint64()).
+						To(BeNumerically("<", rand.NewPCG(1, 2).Uint64()))
+					Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+					convert(ctx, fs, rand.NewPCG(5, 6), 20)
+				},
+				rand.NewPCG(5, 6).Uint64(),
+			),
+			Entry(
+				"when an earlier undo with a higher identity has its names, and no head "+
+					"or log header passes",
+				func(ctx SpecContext, fs xfs.FS) {
+					Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+					convert(ctx, fs, rand.NewPCG(3, 4), 20)
+					tear(fs)
+				},
+				uint64(0),
+			),
+		)
 	})
 
 	Describe("ClearDeletes", func() {

@@ -198,7 +198,8 @@ describe("Symbol Client", () => {
       expect(results.map((s) => s.name)).toEqual([`${prefix}-valve`]);
     });
 
-    it("should combine a group with a where", async () => {
+    // Creates a valve and a pump in a group g, and a valve in another group.
+    const createGroupedValves = async () => {
       const g = await createSymbolGroup();
       const [kept] = await client.schematics.symbols.create({
         symbols: [
@@ -211,6 +212,11 @@ describe("Symbol Client", () => {
         data: SYMBOL_DATA,
         group: (await createSymbolGroup()).key,
       });
+      return { g, kept, outsider };
+    };
+
+    it("should combine a group with a where", async () => {
+      const { g, kept, outsider } = await createGroupedValves();
       const retrieved = await client.schematics.symbols.retrieve({
         where: {
           and: [{ groups: [g.key] }, { key: { in: [kept.key, outsider.key] } }],
@@ -220,18 +226,7 @@ describe("Symbol Client", () => {
     });
 
     it("should combine a group with a flat filter", async () => {
-      const g = await createSymbolGroup();
-      const [kept] = await client.schematics.symbols.create({
-        symbols: [
-          { name: "valve", data: SYMBOL_DATA, group: g.key },
-          { name: "pump", data: SYMBOL_DATA, group: g.key },
-        ],
-      });
-      const outsider = await client.schematics.symbols.create({
-        name: "valve",
-        data: SYMBOL_DATA,
-        group: (await createSymbolGroup()).key,
-      });
+      const { g, kept, outsider } = await createGroupedValves();
       const retrieved = await client.schematics.symbols.retrieve({
         groups: [g.key],
         key: [kept.key, outsider.key],

@@ -340,8 +340,10 @@ const renderIssues = (
     for (const issue of group) {
       const lastKey = String(issue.path.at(-1));
       const found = atKeys(root, issue.path);
+      const reason = describeCore(issue);
+      const prev = marks.get(lastKey);
       marks.set(lastKey, {
-        reason: describeCore(issue),
+        reason: prev == null ? reason : `${prev.reason}; ${reason}`,
         missing: !found.present,
       });
     }

@@ -68,11 +68,6 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, in.Close())
-		}
-	}()
 	if corrupt > 0 {
 		o.errorHandler(errors.Wrapf(
 			ErrDeletesDamaged,
@@ -94,7 +89,7 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 	db.mu.creating = make(set.Set[channel.Key])
 	db.mu.skippedDirs = set.New[channel.Key]()
 	if err = db.openChannels(ctx, info); err != nil {
-		return nil, err
+		return nil, errors.Join(err, db.Close())
 	}
 	return db, nil
 }

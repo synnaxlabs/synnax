@@ -27,7 +27,10 @@ import { rule } from "@/lineplot/rule/aether";
 
 export interface RuleProps
   extends
-    Omit<z.input<typeof rule.ruleStateZ>, "dragging" | "pixelPosition">,
+    Omit<
+      z.input<typeof rule.ruleStateZ>,
+      "drag" | "pixelPosition" | "value" | "proposal"
+    >,
     Omit<Flex.BoxProps, "color">,
     Aether.ComponentProps {
   label?: string;
@@ -61,21 +64,22 @@ export const Rule = ({
   });
 
   const onPositionChangeRef = useSyncedRef(onPositionChange);
+  const proposalKeyRef = useRef<number | null>(null);
 
-  const [, { pixelPosition }, setState] = Aether.use({
+  const [, { pixelPosition, drag, value }, setState] = Aether.use({
     aetherKey,
     type: rule.Rule.TYPE,
     schema: rule.ruleStateZ,
     initialState: {
       color: colorVal,
-      dragging: false,
       position: propsPosition,
       lineWidth,
       lineDash,
     },
-    onAetherChange: ({ position }: z.infer<typeof rule.ruleStateZ>) => {
-      if (position == null) return;
-      onPositionChangeRef.current?.(position);
+    onAetherChange: ({ proposal }: z.infer<typeof rule.ruleStateZ>) => {
+      if (proposal == null || proposal.key === proposalKeyRef.current) return;
+      proposalKeyRef.current = proposal.key;
+      onPositionChangeRef.current?.(proposal.position);
     },
   });
 
@@ -98,23 +102,22 @@ export const Rule = ({
   const handleDragStart = Cursor.useDrag({
     onStart: () => {
       onSelect?.();
-      setState((p) => ({ ...p, dragging: true }));
       dragStartRef.current = pixelPosRef.current;
     },
     onMove: (b: box.Box) => {
       setState((p) => ({
         ...p,
-        pixelPosition: (dragStartRef.current ?? 0) + box.signedHeight(b),
+        drag: (dragStartRef.current ?? 0) + box.signedHeight(b),
       }));
     },
     onEnd: () => {
-      setState((p) => ({ ...p, dragging: false }));
+      setState((p) => ({ ...p, drag: null }));
     },
   });
 
   const ref = useRef<HTMLDivElement>(null);
 
-  const topStyle = { top: `calc(${pixelPosition}px - 0.5rem)` };
+  const topStyle = { top: `calc(${drag ?? pixelPosition}px - 0.5rem)` };
 
   const borderColor = color.cssString(colorVal);
   const colorStyles = {
@@ -161,7 +164,7 @@ export const Rule = ({
         <Divider.Divider y style={colorStyles.divider} />
         <Flex.Box x align="center" className={CSS.BE("rule", "value")}>
           <Text.MaybeEditable
-            value={propsPosition.toFixed(2)}
+            value={(value ?? propsPosition).toFixed(2)}
             onChange={
               onPositionChange == null
                 ? undefined

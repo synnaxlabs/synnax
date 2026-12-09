@@ -501,11 +501,9 @@ export abstract class Leaf<
     const nextState = state.resolve(next, prev);
     this._prevState = shallow.copy(this._state);
     this._state = zod.parse(this._schema, nextState, { label: this.toString() });
-    this.sender.send({
-      variant: "update",
-      path: this.path,
-      state: delta(prev, this._state),
-    });
+    const changed = delta(prev, this._state);
+    if (Object.keys(changed).length === 0) return;
+    this.sender.send({ variant: "update", path: this.path, state: changed });
   }
 
   /** The component's current parsed state. Throws if read before the first update has

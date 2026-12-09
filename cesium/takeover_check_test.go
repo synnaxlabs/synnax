@@ -30,7 +30,6 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
-	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/x/errors"
@@ -81,7 +80,7 @@ func newTakeoverEngine(
 
 // smallLog sets the smallest log file, which keeps the scan of the log at each crash
 // recovery short.
-func smallLog() cesium.Option { return cesium.WithLogFileSize(log.MinFileSize) }
+func smallLog() cesium.Option { return cesium.WithLogFileSize(minLogFileSize) }
 
 func openTakeoverEngine(
 	ack crash.Ack,

@@ -28,9 +28,20 @@ type Digest struct {
 	Index uint32
 }
 
+// buffer holds the series of a channel that the program read and has not cleared.
+type buffer struct {
+	telem.MultiSeries
+	// ingested counts every series ingested for the channel.
+	ingested uint64
+}
+
+// first returns the ingest number of the first series in b. Series are numbered from 0
+// in the order they were ingested.
+func (b buffer) first() uint64 { return b.ingested - uint64(len(b.Series)) }
+
 // ProgramState manages channel I/O buffers and index mapping.
 type ProgramState struct {
-	reads map[uint32]telem.MultiSeries
+	reads map[uint32]buffer
 	// writes holds this cycle's samples, except body writes to indexed channels.
 	writes map[uint32]telem.Series
 	// unstamped holds body writes to indexed channels until Flush stamps them.
@@ -54,7 +65,7 @@ type ProgramState struct {
 // NewProgramState creates a new ProgramState from channel digests.
 func NewProgramState(digests []Digest) *ProgramState {
 	ps := &ProgramState{
-		reads:      make(map[uint32]telem.MultiSeries),
+		reads:      make(map[uint32]buffer),
 		writes:     make(map[uint32]telem.Series),
 		unstamped:  make(map[uint32]telem.Series),
 		positions:  make(map[uint32][]position),
@@ -77,7 +88,10 @@ func (ps *ProgramState) Ingest(fr telem.Frame[uint32]) {
 		if fr.ShouldExcludeRaw(rawI) {
 			continue
 		}
-		ps.reads[key] = ps.reads[key].Append(fr.RawSeriesAt(rawI))
+		b := ps.reads[key]
+		b.MultiSeries = b.Append(fr.RawSeriesAt(rawI))
+		b.ingested++
+		ps.reads[key] = b
 	}
 }
 
@@ -419,20 +433,20 @@ func appendFixedWriteSample[T telem.FixedSample](
 // readSeries reads buffered data and time series from a channel.
 func (ps *ProgramState) readSeries(
 	key uint32,
-) (data, time telem.MultiSeries, ok bool) {
+) (data buffer, time telem.MultiSeries, ok bool) {
 	data, ok = ps.reads[key]
 	if !ok {
-		return telem.MultiSeries{}, telem.MultiSeries{}, false
+		return buffer{}, telem.MultiSeries{}, false
 	}
 	indexKey := ps.indexes[key]
 	if indexKey == 0 {
 		return data, telem.MultiSeries{}, len(data.Series) > 0
 	}
-	time, ok = ps.reads[indexKey]
+	index, ok := ps.reads[indexKey]
 	if !ok {
-		return telem.MultiSeries{}, telem.MultiSeries{}, false
+		return buffer{}, telem.MultiSeries{}, false
 	}
-	return data, time, len(time.Series) > 0 && len(data.Series) > 0
+	return data, index.MultiSeries, len(index.Series) > 0 && len(data.Series) > 0
 }
 
 // writeChannel buffers data and time for key, with data converted to the data type of

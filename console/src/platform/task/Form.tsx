@@ -164,8 +164,6 @@ const Header = () => (
   </div>
 );
 
-const CLEARED: Status.Crude = { variant: "success", message: "" };
-
 /**
  * Shows each field error of the task status on its config field. Each new status
  * replaces the errors of the last one, and leaves a status that replaced one alone. The
@@ -182,8 +180,7 @@ const useFieldErrors = <Z extends z.ZodType>(
   const clear = () => {
     shown.current.forEach(({ target, message }) => {
       const state = form.get(target, { optional: true });
-      if (state == null || state.status.message === message)
-        form.setStatus(target, CLEARED);
+      if (state == null || state.status.message === message) form.clearStatus(target);
     });
     shown.current = [];
   };
@@ -197,10 +194,7 @@ const useFieldErrors = <Z extends z.ZodType>(
         schema: configZ,
       });
       const raw = [String(formPath.config), ...converted.path].join(deep.SEPARATOR);
-      const target = deep
-        .resolvePath(raw, values)
-        .split(deep.SEPARATOR)
-        .reduce<deep.Path<unknown>>((p, part) => p[part], deep.path<unknown>());
+      const target = deep.target(deep.resolvePath(raw, values));
       form.setStatus(target, { variant: "error", message });
       shown.current.push({ target, message });
     });

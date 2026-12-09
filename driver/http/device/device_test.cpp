@@ -9,7 +9,8 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <limits>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -20,11 +21,13 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
+#include "x/cpp/x509/testutil/testutil.h"
 
 #include "driver/http/device/device.h"
+#include "driver/secret/testutil/testutil.h"
 
 namespace {
-using nlohmann::json;
 /// @brief finds a pre-formatted header matching "Key: Value" in a Request's header
 /// vector. Returns the full header string, or empty string if not found.
 std::string
@@ -42,399 +45,180 @@ bool has_header(const std::vector<std::string> &headers, const std::string &key)
 }
 
 namespace driver::http::device {
+namespace srv = ::synnax::http::server;
 
-TEST(AuthConfigTest, V0APIKeyDefaultsToHeader) {
-    x::json::json j = {
-        {"type", "api_key"},
-        {"header", "X-API-Key"},
-        {"key", "secret123"}
+namespace {
+/// @returns a plain text server at host and port with no credentials.
+srv::Server plaintext_server(
+    const std::string &host,
+    const std::optional<std::uint16_t> port = std::nullopt
+) {
+    return srv::Server{
+        .name = "server",
+        .transport = synnax::tls::PlaintextTransport{},
+        .address = {.host = host, .port = port},
     };
-    x::json::Parser parser(j);
-    AuthConfig auth(parser);
-    EXPECT_TRUE(parser.ok());
-    EXPECT_EQ(auth.type, "api_key");
-    EXPECT_EQ(auth.send_as, "header");
-    EXPECT_EQ(auth.header, "X-API-Key");
-    EXPECT_EQ(auth.key, "secret123");
-    EXPECT_TRUE(auth.parameter.empty());
 }
 
-TEST(AuthConfigTest, V1APIKeyHeader) {
-    x::json::json j = {
-        {"type", "api_key"},
-        {"send_as", "header"},
-        {"header", "X-API-Key"},
-        {"key", "secret123"}
+/// @returns a reader that no read reaches the Core through.
+secret::Reader offline_reader() {
+    return secret::Reader(nullptr, secret::Config{});
+}
+
+/// @brief stores server on a new rack, so that the rack may read the secrets and
+/// certificates of the server.
+/// @returns a reader that signs in as the rack.
+secret::Reader store_on_rack(synnax::Synnax &client, srv::Server server) {
+    auto rack = synnax::rack::Rack{
+        .name = "http device " + x::uuid::create().to_string()
     };
-    x::json::Parser parser(j);
-    AuthConfig auth(parser);
-    EXPECT_TRUE(parser.ok());
-    EXPECT_EQ(auth.send_as, "header");
-    EXPECT_EQ(auth.header, "X-API-Key");
-    EXPECT_EQ(auth.key, "secret123");
-    EXPECT_TRUE(auth.parameter.empty());
-}
-
-TEST(AuthConfigTest, V1APIKeyQueryParam) {
-    x::json::json j = {
-        {"type", "api_key"},
-        {"send_as", "query_param"},
-        {"parameter", "api_key"},
-        {"key", "secret123"}
-    };
-    x::json::Parser parser(j);
-    AuthConfig auth(parser);
-    EXPECT_TRUE(parser.ok());
-    EXPECT_EQ(auth.send_as, "query_param");
-    EXPECT_EQ(auth.parameter, "api_key");
-    EXPECT_EQ(auth.key, "secret123");
-    EXPECT_TRUE(auth.header.empty());
-}
-
-TEST(AuthConfigTest, V1APIKeyQueryParamMissingParameterErrors) {
-    x::json::json j = {
-        {"type", "api_key"},
-        {"send_as", "query_param"},
-        {"key", "secret123"}
-    };
-    x::json::Parser parser(j);
-    AuthConfig auth(parser);
-    EXPECT_FALSE(parser.ok());
-}
-
-TEST(AuthConfigTest, V1APIKeyHeaderMissingHeaderErrors) {
-    x::json::json j = {
-        {"type", "api_key"},
-        {"send_as", "header"},
-        {"key", "secret123"}
-    };
-    x::json::Parser parser(j);
-    AuthConfig auth(parser);
-    EXPECT_FALSE(parser.ok());
-}
-
-TEST(AuthConfigTest, APIKeyInvalidSendAsErrors) {
-    x::json::json j = {
-        {"type", "api_key"},
-        {"header", "X-Key"},
-        {"key", "secret"},
-        {"send_as", "body"}
-    };
-    x::json::Parser parser(j);
-    AuthConfig auth(parser);
-    EXPECT_FALSE(parser.ok());
-}
-
-TEST(AuthConfigTest, ParsesBearerToken) {
-    x::json::json j = {{"type", "bearer"}, {"token", "my-jwt"}};
-    x::json::Parser parser(j);
-    AuthConfig auth(parser);
-    EXPECT_TRUE(parser.ok());
-    EXPECT_EQ(auth.type, "bearer");
-    EXPECT_EQ(auth.token, "my-jwt");
-}
-
-TEST(AuthConfigTest, ParsesBasic) {
-    x::json::json j = {{"type", "basic"}, {"username", "user"}, {"password", "pass"}};
-    x::json::Parser parser(j);
-    AuthConfig auth(parser);
-    EXPECT_TRUE(parser.ok());
-    EXPECT_EQ(auth.type, "basic");
-    EXPECT_EQ(auth.username, "user");
-    EXPECT_EQ(auth.password, "pass");
-}
-
-TEST(AuthConfigTest, BearerMissingTokenErrors) {
-    x::json::json j = {{"type", "bearer"}};
-    x::json::Parser parser(j);
-    AuthConfig auth(parser);
-    EXPECT_FALSE(parser.ok());
-}
-
-TEST(AuthConfigTest, BasicMissingFieldsErrors) {
-    x::json::json j = {{"type", "basic"}, {"username", "user"}};
-    x::json::Parser parser(j);
-    AuthConfig auth(parser);
-    EXPECT_FALSE(parser.ok());
-}
-
-TEST(AuthConfigTest, V0APIKeyMissingKeyErrors) {
-    x::json::json j = {{"type", "api_key"}, {"header", "X-Key"}};
-    x::json::Parser parser(j);
-    AuthConfig auth(parser);
-    EXPECT_FALSE(parser.ok());
-}
-
-TEST(AuthConfigTest, V0APIKeyMissingHeaderErrors) {
-    x::json::json j = {{"type", "api_key"}, {"key", "secret"}};
-    x::json::Parser parser(j);
-    AuthConfig auth(parser);
-    EXPECT_FALSE(parser.ok());
-}
-
-TEST(AuthConfigTest, UnknownTypeError) {
-    x::json::json j = {{"type", "oauth2"}};
-    x::json::Parser parser(j);
-    AuthConfig auth(parser);
-    EXPECT_FALSE(parser.ok());
-}
-
-TEST(AuthConfigTest, NoneTypeNoErrors) {
-    x::json::json j = {{"type", "none"}};
-    x::json::Parser parser(j);
-    AuthConfig auth(parser);
-    EXPECT_TRUE(parser.ok());
-}
-
-TEST(AuthConfigTest, DefaultsToNone) {
-    x::json::json j = x::json::json::object();
-    x::json::Parser parser(j);
-    AuthConfig auth(parser);
-    EXPECT_TRUE(parser.ok());
-    EXPECT_EQ(auth.type, "none");
-}
-
-TEST(ConnectionConfigTest, FromJSON) {
-    x::json::json j = {
-        {"base_url", "http://192.168.1.100:8080"},
-        {"timeout_ms", 5000},
-        {"verify_ssl", true},
-        {"auth", {{"type", "bearer"}, {"token", "abc123"}}},
-    };
-    x::json::Parser parser(j);
-    ConnectionConfig config(parser);
-    EXPECT_TRUE(parser.ok());
-    EXPECT_EQ(config.base_url, "http://192.168.1.100:8080");
-    EXPECT_EQ(config.timeout, 5 * x::telem::SECOND);
-    EXPECT_TRUE(config.verify_ssl);
-    EXPECT_EQ(config.auth.type, "bearer");
-    EXPECT_EQ(config.auth.token, "abc123");
-}
-
-TEST(ConnectionConfigTest, DefaultsApplied) {
-    x::json::json j = {{"base_url", "http://localhost"}};
-    x::json::Parser parser(j);
-    ConnectionConfig config(parser);
-    EXPECT_TRUE(parser.ok());
-    EXPECT_EQ(config.base_url, "http://localhost");
-    EXPECT_EQ(config.timeout, 100 * x::telem::MILLISECOND);
-    EXPECT_TRUE(config.verify_ssl);
-    EXPECT_EQ(config.auth.type, "none");
-}
-
-TEST(ConnectionConfigTest, VerifySSLFalse) {
-    x::json::json j = {
-        {"base_url", "http://localhost"},
-        {"verify_ssl", false},
-    };
-    x::json::Parser parser(j);
-    ConnectionConfig config(parser);
-    EXPECT_TRUE(parser.ok());
-    EXPECT_FALSE(config.verify_ssl);
-}
-
-TEST(ConnectionConfigTest, BaseURLMustStartWithHTTP) {
-    x::json::json j = {{"base_url", "ftp://example.com"}};
-    x::json::Parser parser(j);
-    ConnectionConfig config(parser);
-    EXPECT_FALSE(parser.ok());
-}
-
-TEST(ConnectionConfigTest, BaseURLAcceptsHTTPS) {
-    x::json::json j = {{"base_url", "https://example.com"}};
-    x::json::Parser parser(j);
-    ConnectionConfig config(parser);
-    EXPECT_TRUE(parser.ok());
-    EXPECT_EQ(config.base_url, "https://example.com");
-}
-
-TEST(ConnectionConfigTest, BaseURLAcceptsHTTP) {
-    x::json::json j = {{"base_url", "http://example.com"}};
-    x::json::Parser parser(j);
-    ConnectionConfig config(parser);
-    EXPECT_TRUE(parser.ok());
-    EXPECT_EQ(config.base_url, "http://example.com");
-}
-
-TEST(ConnectionConfigTest, BaseURLRejectsBareHostname) {
-    x::json::json j = {{"base_url", "example.com"}};
-    x::json::Parser parser(j);
-    ConnectionConfig config(parser);
-    EXPECT_FALSE(parser.ok());
-}
-
-TEST(ConnectionConfigTest, BaseURLRejectsBareHTTPScheme) {
-    x::json::json j = {{"base_url", "http://"}};
-    x::json::Parser parser(j);
-    ConnectionConfig config(parser);
-    EXPECT_FALSE(parser.ok());
-}
-
-TEST(ConnectionConfigTest, BaseURLRejectsBareHTTPSScheme) {
-    x::json::json j = {{"base_url", "https://"}};
-    x::json::Parser parser(j);
-    ConnectionConfig config(parser);
-    EXPECT_FALSE(parser.ok());
-}
-
-/// @brief it should reject a base URL with a port out of range.
-TEST(ConnectionConfigTest, BaseURLRejectsOutOfRangePort) {
-    x::json::json j = {{"base_url", "http://localhost:99999"}};
-    x::json::Parser parser(j);
-    ConnectionConfig config(parser);
-    EXPECT_FALSE(parser.ok());
-}
-
-/// @brief it should reject a base URL with a non-numeric port.
-TEST(ConnectionConfigTest, BaseURLRejectsNonNumericPort) {
-    x::json::json j = {{"base_url", "http://localhost:abc"}};
-    x::json::Parser parser(j);
-    ConnectionConfig config(parser);
-    EXPECT_FALSE(parser.ok());
-}
-
-TEST(ConnectionConfigTest, MissingBaseURLErrors) {
-    x::json::json j = {{"timeout_ms", 5000}};
-    x::json::Parser parser(j);
-    ConnectionConfig config(parser);
-    EXPECT_FALSE(parser.ok());
-}
-
-TEST(ConnectionConfigTest, InvalidAuthErrors) {
-    x::json::json j = {
-        {"base_url", "http://localhost"},
-        {"auth", {{"type", "bearer"}}}
-    };
-    x::json::Parser parser(j);
-    ConnectionConfig config(parser);
-    EXPECT_FALSE(parser.ok());
-}
-
-TEST(ConnectionConfigTest, ZeroTimeoutErrors) {
-    x::json::json j = {{"base_url", "http://localhost"}, {"timeout_ms", 0}};
-    x::json::Parser parser(j);
-    ConnectionConfig config(parser);
-    EXPECT_FALSE(parser.ok());
-}
-
-TEST(ConnectionConfigTest, MaxConcurrentRequestsDefault) {
-    x::json::json j = {{"base_url", "http://localhost"}};
-    x::json::Parser parser(j);
-    ConnectionConfig config(parser);
-    EXPECT_TRUE(parser.ok());
-    EXPECT_EQ(config.max_concurrent_requests, DEFAULT_MAX_CONCURRENT_REQUESTS);
-}
-
-TEST(ConnectionConfigTest, MaxConcurrentRequestsParsed) {
-    x::json::json j = {
-        {"base_url", "http://localhost"},
-        {"max_concurrent_requests", 2},
-    };
-    x::json::Parser parser(j);
-    ConnectionConfig config(parser);
-    EXPECT_TRUE(parser.ok());
-    EXPECT_EQ(config.max_concurrent_requests, 2);
-}
-
-TEST(ConnectionConfigTest, ZeroMaxConcurrentRequestsErrors) {
-    x::json::json j = {
-        {"base_url", "http://localhost"},
-        {"max_concurrent_requests", 0},
-    };
-    x::json::Parser parser(j);
-    ConnectionConfig config(parser);
-    EXPECT_FALSE(parser.ok());
-}
-
-/// @brief it should default max_response_size to DEFAULT_MAX_RESPONSE_SIZE.
-TEST(ConnectionConfigTest, MaxResponseSizeDefault) {
-    x::json::Parser parser(x::json::json{{"base_url", "http://localhost"}});
-    ConnectionConfig config(parser);
-    EXPECT_TRUE(parser.ok());
-    EXPECT_EQ(config.max_response_size, DEFAULT_MAX_RESPONSE_SIZE);
-}
-
-/// @brief it should reject a max_response_size that is not positive.
-TEST(ConnectionConfigTest, ZeroMaxResponseSizeErrors) {
-    for (const auto size: {0LL, -1LL}) {
-        x::json::Parser parser(
-            x::json::json{{"base_url", "http://localhost"}, {"max_response_size", size}}
-        );
-        ConnectionConfig config(parser);
-        EXPECT_FALSE(parser.ok());
-    }
-}
-
-/// @brief it should reject a max_response_size too large for a signed 64-bit value.
-TEST(ConnectionConfigTest, MaxResponseSizeOverflowErrors) {
-    x::json::Parser parser(
-        x::json::json{
-            {"base_url", "http://localhost"},
-            {"max_response_size", std::numeric_limits<std::uint64_t>::max()},
-        }
+    EXPECT_NIL(client.racks.create(rack));
+    server.rack = rack.key;
+    EXPECT_NIL(client.http.servers.create(server));
+    return secret::Reader(
+        std::make_shared<synnax::Synnax>(rack_client_config(client, rack.key)),
+        secret::Config{.rack = rack.key}
     );
-    ConnectionConfig config(parser);
-    EXPECT_FALSE(parser.ok());
+}
 }
 
-TEST(ConnectionConfigTest, EmptyJSONErrors) {
-    x::json::json j = x::json::json::object();
-    x::json::Parser parser(j);
-    ConnectionConfig config(parser);
-    EXPECT_FALSE(parser.ok());
+/// @brief it should build the base URL from the transport, address, and base path.
+TEST(BaseURLTest, FromServer) {
+    auto server = plaintext_server("10.0.0.1", 9090);
+    EXPECT_EQ(base_url(server), "http://10.0.0.1:9090");
+    server.base_path = "/api/v2";
+    EXPECT_EQ(base_url(server), "http://10.0.0.1:9090/api/v2");
+    server.transport = synnax::tls::TLSTransport{};
+    server.address.port = std::nullopt;
+    EXPECT_EQ(base_url(server), "https://10.0.0.1/api/v2");
 }
 
-TEST(RetrieveConnectionTest, SecureDefaultBaseURL) {
-    auto client = new_test_client();
-    auto r = synnax::rack::Rack{.name = "test_rack"};
-    ASSERT_NIL(client.racks.create(r));
-    synnax::device::Device dev{
-        .key = make_unique_channel_name("retrieve-conn-test-secure"),
-        .rack = r.key,
-        .location = "192.168.1.100:8080",
-        .make = "http",
-        .model = "http_device",
-        .name = "retrieve-conn-test-secure",
-        .properties = {{"timeout_ms", 5000}},
-    };
-    ASSERT_NIL(client.devices.create(dev));
+/// @brief it should put brackets around an IPv6 host.
+TEST(BaseURLTest, IPv6Host) {
+    EXPECT_EQ(base_url(plaintext_server("::1", 80)), "http://[::1]:80");
+}
 
-    const auto conn = ASSERT_NIL_P(retrieve_connection(client.devices, dev.key));
-    EXPECT_EQ(conn.base_url, "https://192.168.1.100:8080");
+/// @brief it should copy the timeout and request cap of the server, and send no
+/// credentials for a server with none.
+TEST(ReadConnectionTest, NoAuth) {
+    auto server = plaintext_server("example.com", 8080);
+    server.timeout = 5 * x::telem::SECOND;
+    server.max_concurrent_requests = 3;
+    const auto conn = ASSERT_NIL_P(read_connection(server, offline_reader()));
+    EXPECT_EQ(conn.base_url, "http://example.com:8080");
     EXPECT_EQ(conn.timeout, 5 * x::telem::SECOND);
+    EXPECT_EQ(conn.max_concurrent_requests, 3);
+    EXPECT_EQ(conn.max_response_size, DEFAULT_MAX_RESPONSE_SIZE);
+    EXPECT_TRUE(conn.auth_headers.empty());
+    EXPECT_TRUE(conn.auth_query_params.empty());
 }
 
-TEST(RetrieveConnectionTest, InsecureBaseURL) {
-    auto client = new_test_client();
-    auto r = synnax::rack::Rack{.name = "test_rack"};
-    ASSERT_NIL(client.racks.create(r));
-    synnax::device::Device dev{
-        .key = make_unique_channel_name("retrieve-conn-test-insecure"),
-        .rack = r.key,
-        .location = "10.0.0.1:9090",
-        .make = "http",
-        .model = "http_device",
-        .name = "retrieve-conn-test-insecure",
-        .properties = {{"secure", false}, {"timeout_ms", 2000}},
-    };
-    ASSERT_NIL(client.devices.create(dev));
+/// @brief it should disable verification for a server that trusts any certificate.
+TEST(ReadConnectionTest, ValidationDisabled) {
+    auto server = plaintext_server("example.com");
+    synnax::tls::TLSTransport tls;
+    tls.server_trust = synnax::tls::ValidationDisabledServerTrust{};
+    server.transport = tls;
+    const auto conn = ASSERT_NIL_P(read_connection(server, offline_reader()));
+    EXPECT_TRUE(conn.tls.verification_disabled);
+    EXPECT_TRUE(conn.tls.certificate_authority.empty());
+}
 
-    const auto conn = ASSERT_NIL_P(retrieve_connection(client.devices, dev.key));
+/// @brief it should read each kind of credential from its secret.
+TEST(ReadConnectionTest, ReadsAuthSecrets) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto key = secret::testutil::create_secret(*client);
+    auto server = plaintext_server("example.com");
+    server.auth = srv::BearerAuth{.token = key};
+    const auto reader = store_on_rack(*client, server);
+    const auto value = ASSERT_NIL_P(reader.read({key})).at(key);
+    const auto read = [&](const srv::Auth &auth) {
+        server.auth = auth;
+        return ASSERT_NIL_P(read_connection(server, reader));
+    };
+    EXPECT_EQ(
+        read(srv::BearerAuth{.token = key}).auth_headers.at("Authorization"),
+        "Bearer " + value
+    );
+    EXPECT_EQ(
+        read(srv::BasicAuth{.username = "user", .password = key})
+            .auth_headers.at("Authorization"),
+        "Basic " + x::base64::encode("user:" + value)
+    );
+    EXPECT_EQ(
+        read(srv::APIKeyHeaderAuth{.key = key, .header = "X-API-Key"})
+            .auth_headers.at("X-API-Key"),
+        value
+    );
+    const auto query = read(
+        srv::APIKeyQueryParamAuth{.key = key, .parameter = "api_key"}
+    );
+    EXPECT_EQ(query.auth_query_params.at("api_key"), value);
+    EXPECT_TRUE(query.auth_headers.empty());
+}
+
+/// @brief it should return the error of a secret that does not exist.
+TEST(ReadConnectionTest, MissingSecret) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto reader = store_on_rack(*client, plaintext_server("example.com"));
+    auto server = plaintext_server("example.com");
+    server.auth = srv::BearerAuth{.token = x::uuid::create()};
+    ASSERT_OCCURRED_AS_P(read_connection(server, reader), x::errors::NOT_FOUND);
+}
+
+/// @brief it should read the certificate authority and the client certificate of a
+/// TLS server.
+TEST(ReadConnectionTest, ReadsCertificates) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto ca = secret::testutil::create_certificate(
+        *client,
+        x::x509::testutil::CERTIFICATE
+    );
+    const auto identity = secret::testutil::create_stored_certificate(*client);
+    auto server = plaintext_server("example.com");
+    synnax::tls::TLSTransport tls;
+    tls.server_trust = synnax::tls::CertificateAuthorityServerTrust{.certificate = ca};
+    tls.client_certificate = identity.key;
+    server.transport = tls;
+    const auto conn = ASSERT_NIL_P(
+        read_connection(server, store_on_rack(*client, server))
+    );
+    EXPECT_FALSE(conn.tls.verification_disabled);
+    const auto has = [](const std::string &pem, const std::string &label) {
+        return pem.contains("-----BEGIN " + label);
+    };
+    EXPECT_TRUE(has(conn.tls.certificate_authority, "CERTIFICATE"));
+    EXPECT_TRUE(has(conn.tls.certificate, "CERTIFICATE"));
+    EXPECT_TRUE(has(conn.tls.private_key, ""));
+}
+
+/// @brief it should retrieve the server with the key and read its connection.
+TEST(RetrieveConnectionTest, RetrievesServer) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("http_device_test_rack"))
+    );
+    auto server = plaintext_server("10.0.0.1", 9090);
+    server.rack = rack.key;
+    server.name = make_unique_channel_name("http_device_test_server");
+    ASSERT_NIL(client->http.servers.create(server));
+    const auto conn = ASSERT_NIL_P(
+        retrieve_connection(*client, offline_reader(), server.key)
+    );
     EXPECT_EQ(conn.base_url, "http://10.0.0.1:9090");
 }
 
-TEST(RetrieveConnectionTest, DeviceNotFound) {
-    auto client = new_test_client();
+/// @brief it should return NOT_FOUND for a key that no server has.
+TEST(RetrieveConnectionTest, ServerNotFound) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
     ASSERT_OCCURRED_AS_P(
-        retrieve_connection(client.devices, "non-existent-device-key"),
+        retrieve_connection(*client, offline_reader(), x::uuid::create()),
         x::errors::NOT_FOUND
     );
 }
 
 TEST(BuildRequestTest, MergesURLAndPath) {
-    auto conn = ConnectionConfig(
-        x::json::Parser(json{{"base_url", "http://example.com"}})
-    );
+    auto conn = ConnectionConfig{.base_url = "http://example.com"};
     RequestConfig req{.method = Method::GET, .path = "/api/data"};
     auto r = build_request(conn, req);
     EXPECT_EQ(r.url, "http://example.com/api/data");
@@ -443,32 +227,16 @@ TEST(BuildRequestTest, MergesURLAndPath) {
     EXPECT_FALSE(r.tls.verification_disabled);
 }
 
-/// @brief it should disable TLS verification for a connection that turns off
-/// verify_ssl.
-TEST(BuildRequestTest, DisablesVerification) {
-    auto conn = ConnectionConfig(
-        x::json::Parser(
-            json{{"base_url", "https://example.com"}, {"verify_ssl", false}}
-        )
-    );
-    const auto r = build_request(conn, RequestConfig{.method = Method::GET});
-    EXPECT_TRUE(r.tls.verification_disabled);
-}
-
 /// @brief it should append the request path to the base URL's path.
 TEST(BuildRequestTest, AppendsPathToBasePath) {
-    auto conn = ConnectionConfig(
-        x::json::Parser(json{{"base_url", "http://example.com/v2"}})
-    );
+    auto conn = ConnectionConfig{.base_url = "http://example.com/v2"};
     RequestConfig req{.method = Method::GET, .path = "/api/data"};
     EXPECT_EQ(build_request(conn, req).url, "http://example.com/v2/api/data");
 }
 
 /// @brief it should join a base path with a trailing slash using one slash.
 TEST(BuildRequestTest, AppendsPathToBasePathWithTrailingSlash) {
-    auto conn = ConnectionConfig(
-        x::json::Parser(json{{"base_url", "http://example.com/v2/"}})
-    );
+    auto conn = ConnectionConfig{.base_url = "http://example.com/v2/"};
     RequestConfig req{.method = Method::GET, .path = "/api/data"};
     EXPECT_EQ(build_request(conn, req).url, "http://example.com/v2/api/data");
 }
@@ -476,9 +244,7 @@ TEST(BuildRequestTest, AppendsPathToBasePathWithTrailingSlash) {
 /// @brief it should send the same URL for a query in the path and the same query as
 /// query parameters, which the Core's upgrade repair relies on.
 TEST(BuildRequestTest, InlineQueryMatchesQueryParams) {
-    auto conn = ConnectionConfig(
-        x::json::Parser(json{{"base_url", "http://example.com/v2"}})
-    );
+    auto conn = ConnectionConfig{.base_url = "http://example.com/v2"};
     RequestConfig inline_req{.method = Method::GET, .path = "/data?a=1&units=si"};
     RequestConfig params_req{
         .method = Method::GET,
@@ -489,14 +255,10 @@ TEST(BuildRequestTest, InlineQueryMatchesQueryParams) {
 }
 
 TEST(BuildRequestTest, CarriesBaseURLAndCap) {
-    auto conn = ConnectionConfig(
-        x::json::Parser(
-            json{
-                {"base_url", "http://example.com"},
-                {"max_concurrent_requests", 3},
-            }
-        )
-    );
+    const ConnectionConfig conn{
+        .base_url = "http://example.com",
+        .max_concurrent_requests = 3,
+    };
     RequestConfig req{.method = Method::GET, .path = "/api/data"};
     auto r = build_request(conn, req);
     EXPECT_EQ(r.base_url, "http://example.com");
@@ -505,28 +267,23 @@ TEST(BuildRequestTest, CarriesBaseURLAndCap) {
 
 /// @brief it should copy max_response_size from the connection to the request.
 TEST(BuildRequestTest, CarriesMaxResponseSize) {
-    auto conn = ConnectionConfig(
-        x::json::Parser(
-            json{{"base_url", "http://example.com"}, {"max_response_size", 1024}}
-        )
-    );
+    const ConnectionConfig conn{
+        .base_url = "http://example.com",
+        .max_response_size = 1024,
+    };
     RequestConfig req{.method = Method::GET, .path = "/api/data"};
     EXPECT_EQ(build_request(conn, req).max_response_size, 1024);
 }
 
 TEST(BuildRequestTest, PreservesDoubleSlashInPath) {
-    auto conn = ConnectionConfig(
-        x::json::Parser(json{{"base_url", "http://example.com"}})
-    );
+    auto conn = ConnectionConfig{.base_url = "http://example.com"};
     RequestConfig req{.method = Method::GET, .path = "//twoslashes"};
     auto r = build_request(conn, req);
     EXPECT_EQ(r.url, "http://example.com//twoslashes");
 }
 
 TEST(BuildRequestTest, IncludesRequestHeaders) {
-    auto conn = ConnectionConfig(
-        x::json::Parser(json{{"base_url", "http://example.com"}})
-    );
+    auto conn = ConnectionConfig{.base_url = "http://example.com"};
     RequestConfig req{
         .method = Method::GET,
         .path = "/",
@@ -537,9 +294,7 @@ TEST(BuildRequestTest, IncludesRequestHeaders) {
 }
 
 TEST(BuildRequestTest, IncludesRequestQueryParams) {
-    auto conn = ConnectionConfig(
-        x::json::Parser(json{{"base_url", "http://example.com"}})
-    );
+    auto conn = ConnectionConfig{.base_url = "http://example.com"};
     RequestConfig req{
         .method = Method::GET,
         .path = "/",
@@ -550,13 +305,7 @@ TEST(BuildRequestTest, IncludesRequestQueryParams) {
 }
 
 TEST(BuildRequestTest, TestQueryParamsEncoding) {
-    auto conn = ConnectionConfig(
-        x::json::Parser(
-            json{
-                {"base_url", "http://example.com"},
-            }
-        )
-    );
+    auto conn = ConnectionConfig{.base_url = "http://example.com"};
     RequestConfig req{
         .method = Method::GET,
         .path = "/",
@@ -575,79 +324,33 @@ TEST(BuildRequestTest, TestQueryParamsEncoding) {
     EXPECT_EQ(std::count(r.url.begin(), r.url.end(), '='), 2);
 }
 
-TEST(BuildRequestTest, ResolvesBearerAuth) {
-    auto conn = ConnectionConfig(
-        x::json::Parser(
-            json{
-                {"base_url", "http://example.com"},
-                {"auth", {{"type", "bearer"}, {"token", "my-jwt"}}},
-            }
-        )
-    );
-    RequestConfig req{.method = Method::GET, .path = "/"};
-    auto r = build_request(conn, req);
-    EXPECT_EQ(find_header(r.headers, "Authorization"), "Authorization: Bearer my-jwt");
-}
-
-TEST(BuildRequestTest, ResolvesBasicAuth) {
-    auto conn = ConnectionConfig(
-        x::json::Parser(
-            json{
-                {"base_url", "http://example.com"},
-                {"auth",
-                 {{"type", "basic"}, {"username", "user"}, {"password", "pass"}}},
-            }
-        )
-    );
-    RequestConfig req{.method = Method::GET, .path = "/"};
-    auto r = build_request(conn, req);
-    EXPECT_EQ(
-        find_header(r.headers, "Authorization"),
-        "Authorization: Basic " + x::base64::encode("user:pass")
-    );
-}
-
-TEST(BuildRequestTest, ResolvesAPIKeyAsHeader) {
-    auto conn = ConnectionConfig(
-        x::json::Parser(
-            json{
-                {"base_url", "http://example.com"},
-                {"auth",
-                 {{"type", "api_key"}, {"header", "X-API-Key"}, {"key", "s123"}}},
-            }
-        )
-    );
+/// @brief it should send the credential headers and query parameters of the
+/// connection.
+TEST(BuildRequestTest, SendsAuth) {
+    const ConnectionConfig conn{
+        .base_url = "http://example.com",
+        .auth_headers = {{"X-API-Key", "s123"}},
+        .auth_query_params = {{"api_key", "q456"}},
+    };
     RequestConfig req{.method = Method::GET, .path = "/"};
     auto r = build_request(conn, req);
     EXPECT_EQ(find_header(r.headers, "X-API-Key"), "X-API-Key: s123");
-    EXPECT_EQ(r.url.find("X-API-Key"), std::string::npos);
+    EXPECT_EQ(r.url, "http://example.com/?api_key=q456");
 }
 
-TEST(BuildRequestTest, ResolvesV1APIKeyAsQueryParam) {
-    auto conn = ConnectionConfig(
-        x::json::Parser(
-            json{
-                {"base_url", "http://example.com"},
-                {"auth",
-                 {
-                     {"type", "api_key"},
-                     {"parameter", "api_key"},
-                     {"key", "s123"},
-                     {"send_as", "query_param"},
-                 }},
-            }
-        )
-    );
-    RequestConfig req{.method = Method::GET, .path = "/"};
-    auto r = build_request(conn, req);
-    EXPECT_EQ(r.url, "http://example.com/?api_key=s123");
-    EXPECT_FALSE(has_header(r.headers, "api_key"));
+/// @brief it should copy the TLS settings of the connection to the request.
+TEST(BuildRequestTest, CarriesTLS) {
+    const ConnectionConfig conn{
+        .base_url = "https://example.com",
+        .tls = {.verification_disabled = true, .certificate_authority = "ca"},
+    };
+    const auto r = build_request(conn, RequestConfig{.method = Method::GET});
+    EXPECT_TRUE(r.tls.verification_disabled);
+    EXPECT_EQ(r.tls.certificate_authority, "ca");
 }
 
 TEST(BuildRequestTest, SetsContentTypeForRequestBody) {
-    auto conn = ConnectionConfig(
-        x::json::Parser(json{{"base_url", "http://example.com"}})
-    );
+    auto conn = ConnectionConfig{.base_url = "http://example.com"};
     RequestConfig req{
         .method = Method::POST,
         .path = "/",
@@ -658,40 +361,21 @@ TEST(BuildRequestTest, SetsContentTypeForRequestBody) {
 }
 
 TEST(BuildRequestTest, NoContentTypeIfRequestContentTypeIsEmpty) {
-    auto conn = ConnectionConfig(
-        x::json::Parser(json{{"base_url", "http://example.com"}})
-    );
+    auto conn = ConnectionConfig{.base_url = "http://example.com"};
     RequestConfig req{.method = Method::GET, .path = "/"};
     auto r = build_request(conn, req);
     EXPECT_FALSE(has_header(r.headers, "Content-Type"));
 }
 
 TEST(BuildRequestTest, NoContentTypeForPOSTIfRequestContentTypeIsEmpty) {
-    auto conn = ConnectionConfig(
-        x::json::Parser(json{{"base_url", "http://example.com"}})
-    );
+    auto conn = ConnectionConfig{.base_url = "http://example.com"};
     RequestConfig req{.method = Method::POST, .path = "/", .request_content_type = ""};
     auto r = build_request(conn, req);
     EXPECT_FALSE(has_header(r.headers, "Content-Type"));
 }
 
-TEST(BuildRequestTest, ContentTypeForPOSTIfRequestContentTypeIsSet) {
-    auto conn = ConnectionConfig(
-        x::json::Parser(json{{"base_url", "http://example.com"}})
-    );
-    RequestConfig req{
-        .method = Method::GET,
-        .path = "/",
-        .request_content_type = "application/xml"
-    };
-    auto r = build_request(conn, req);
-    EXPECT_EQ(find_header(r.headers, "Content-Type"), "Content-Type: application/xml");
-}
-
 TEST(BuildRequestTest, ContentTypeForGETIfRequestContentTypeIsSet) {
-    auto conn = ConnectionConfig(
-        x::json::Parser(json{{"base_url", "http://example.com"}})
-    );
+    auto conn = ConnectionConfig{.base_url = "http://example.com"};
     RequestConfig req{
         .method = Method::GET,
         .path = "/",
@@ -704,9 +388,7 @@ TEST(BuildRequestTest, ContentTypeForGETIfRequestContentTypeIsSet) {
 /// @brief it should send a Content-Type header that the user sets in place of the
 /// content type of the request body.
 TEST(BuildRequestTest, UserContentTypeWinsOverRequestContentType) {
-    auto conn = ConnectionConfig(
-        x::json::Parser(json{{"base_url", "http://example.com"}})
-    );
+    auto conn = ConnectionConfig{.base_url = "http://example.com"};
     RequestConfig req{
         .method = Method::POST,
         .path = "/",
@@ -722,9 +404,7 @@ TEST(BuildRequestTest, UserContentTypeWinsOverRequestContentType) {
 
 /// @brief it should match a Content-Type header that the user sets in any letter case.
 TEST(BuildRequestTest, UserContentTypeMatchesInAnyCase) {
-    auto conn = ConnectionConfig(
-        x::json::Parser(json{{"base_url", "http://example.com"}})
-    );
+    auto conn = ConnectionConfig{.base_url = "http://example.com"};
     RequestConfig req{
         .method = Method::POST,
         .path = "/",
@@ -741,9 +421,7 @@ TEST(BuildRequestTest, UserContentTypeMatchesInAnyCase) {
 /// @brief it should send a Content-Type header that the user sets on a request with no
 /// body.
 TEST(BuildRequestTest, UserContentTypeOnRequestWithNoBody) {
-    auto conn = ConnectionConfig(
-        x::json::Parser(json{{"base_url", "http://example.com"}})
-    );
+    auto conn = ConnectionConfig{.base_url = "http://example.com"};
     RequestConfig req{
         .method = Method::GET,
         .path = "/",

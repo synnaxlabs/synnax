@@ -25,6 +25,7 @@ from synnax.udp.socket.types_gen import (
     TYPE_RESOURCE_ID,
     Cursor,
     Key,
+    ReadChannels,
     RetrieveRequest,
     RetrieveResponse,
     Socket,
@@ -32,6 +33,7 @@ from synnax.udp.socket.types_gen import (
     StatusDetails,
     Where,
     WhereInput,
+    WriteChannel,
     resource_id,
 )
 
@@ -44,6 +46,7 @@ __all__ = [
     "InsertPayload",
     "Key",
     "MovePayload",
+    "ReadChannels",
     "RemovePayload",
     "RetrieveRequest",
     "RetrieveResponse",
@@ -53,6 +56,7 @@ __all__ = [
     "StatusDetails",
     "Where",
     "WhereInput",
+    "WriteChannel",
     "create",
     "insert",
     "move",
