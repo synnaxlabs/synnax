@@ -104,10 +104,12 @@ func openService(
 ) *channel.Service {
 	GinkgoHelper()
 	cfg, _ := serviceConfig(ctx, node, node.DB)
-	return MustOpen(channel.OpenService(
+	svc := MustOpen(channel.OpenService(
 		ctx,
 		append([]channel.ServiceConfig{cfg}, cfgs...)...,
 	))
+	StartRun(svc.Run)
+	return svc
 }
 
 // createStored writes channels in their current shape straight to the channel table of
