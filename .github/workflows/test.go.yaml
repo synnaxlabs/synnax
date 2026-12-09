@@ -252,6 +252,17 @@ jobs:
         working-directory: ${{ inputs.directory }}
         run: "! git grep -nE '//[/ ]*nolint( |:|$)' -- '*.go'"
 
+      # A package with Ginkgo specs and no RunSpecs call never runs them, and a parallel
+      # Ginkgo run then times out. Lint cannot report it, because it drops reports in
+      # generated files, and the specs of such a package can all be generated.
+      - name: Forbid Ginkgo specs without a suite
+        if: matrix.goos == 'linux' && matrix.shard == 1
+        working-directory: ${{ inputs.directory }}
+        run: |
+          go -C "$GITHUB_WORKSPACE/x/go" build -o "$RUNNER_TEMP/ginkgosuite" \
+            ./cmd/ginkgosuite
+          "$RUNNER_TEMP/ginkgosuite" .
+
       # Each job and GOOS restores its own module cache from an earlier run, and a
       # download checks go.sum only for modules it fetches.
       - name: Verify the Go module cache
