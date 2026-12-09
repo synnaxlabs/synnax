@@ -121,10 +121,11 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 	return nil
 }
 
-// removeCutShort removes the directory of key, which has no channel file and no segment
-// or intent in the state, when it holds nothing but segment, check, and undone files,
-// and reports whether it did, as removeLogDir does. A failed removal goes to the error
-// handler, and so does a failed sync after the files went, which counts as done.
+// removeCutShort removes the directory of key as removeLogDir does, when key has no
+// channel file and no segment or intent in the state, and the directory holds nothing
+// but segment, check, and undone files. It reports whether it did. A failed removal
+// goes to the error handler, and so does a failed sync after the files went, which
+// counts as done.
 func (db *DB) removeCutShort(key ChannelKey) (bool, error) {
 	dir := keyToDirName(key)
 	infos, err := db.fs.List(dir)
@@ -132,7 +133,7 @@ func (db *DB) removeCutShort(key ChannelKey) (bool, error) {
 		return false, err
 	}
 	for _, info := range infos {
-		if info.IsDir() || !(segmentFile(info.Name()) || undoneFile(info.Name())) {
+		if info.IsDir() || !segmentFile(info.Name()) && !undoneFile(info.Name()) {
 			return false, nil
 		}
 	}

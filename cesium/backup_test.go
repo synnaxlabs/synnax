@@ -605,6 +605,13 @@ var _ = Describe("Meta backup", func() {
 				kept := lo.Map(first, func(file string, _ int) []byte {
 					return MustSucceed(xfs.ReadFile(fs, file))
 				})
+				// expectKept expects each file of the first undo to hold its bytes.
+				expectKept := func() {
+					GinkgoHelper()
+					for i, file := range first {
+						Expect(xfs.ReadFile(fs, file)).To(Equal(kept[i]), file)
+					}
+				}
 				convert(ctx, fs, rand.NewPCG(3, 4), 20)
 				var (
 					mu       sync.Mutex
@@ -639,9 +646,7 @@ var _ = Describe("Meta backup", func() {
 				Eventually(channelFiles).Should(BeEmpty())
 				stop()
 				Expect(db.Close()).To(Succeed())
-				for i, file := range first {
-					Expect(xfs.ReadFile(fs, file)).To(Equal(kept[i]), file)
-				}
+				expectKept()
 
 				db = open()
 				Expect(db.Keys()).To(BeEmpty())
@@ -652,6 +657,7 @@ var _ = Describe("Meta backup", func() {
 				Expect(frame.Len()).To(BeEquivalentTo(3))
 				stop()
 				Expect(db.Close()).To(Succeed())
+				expectKept()
 				mu.Lock()
 				defer mu.Unlock()
 				Expect(reported).To(BeEmpty())
