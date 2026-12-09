@@ -243,6 +243,46 @@ var _ = Describe("Router", func() {
 	})
 
 	Describe("ServeHTTP", func() {
+		DescribeTable("should read the request body",
+			func(body io.Reader, length int64, status int) {
+				router := MustSucceed(fhttp.NewRouter(
+					GinkgoT().Context(),
+					fhttp.RouterConfig{Errors: errorCodec(), RequestSizeLimit: 64},
+				))
+				router.NewUnaryServer[testutil.Request, testutil.Response]("/echo").
+					BindHandler(func(
+						_ context.Context,
+						req testutil.Request,
+					) (testutil.Response, error) {
+						return testutil.Response(req), nil
+					})
+				req := httptest.NewRequest(http.MethodPost, "/echo", body)
+				req.ContentLength = length
+				req.Header.Set("Content-Type", "application/json")
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, req)
+				Expect(rec.Code).To(Equal(status), rec.Body.String())
+			},
+			Entry(
+				"of unknown length",
+				io.MultiReader(bytes.NewReader([]byte(`{"id":1}`))),
+				int64(-1),
+				http.StatusOK,
+			),
+			Entry(
+				"refusing a declared length past the limit",
+				bytes.NewReader(make([]byte, 65)),
+				int64(65),
+				http.StatusRequestEntityTooLarge,
+			),
+			Entry(
+				"refusing a body longer than its declared length",
+				bytes.NewReader([]byte(`{"id":1}`)),
+				int64(2),
+				http.StatusBadRequest,
+			),
+		)
+
 		DescribeTable(
 			"should serve a registered unary route",
 			func(specCtx SpecContext, path string) {
