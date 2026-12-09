@@ -644,9 +644,13 @@ var _ = Describe("Stream", func() {
 			interleaved bool
 		}
 
-		// read joins the parts of the next message, and sleeps for pause after each
-		// part but the last.
-		read := func(conn *ws.Conn, size int, pause time.Duration) received {
+		// readPaced joins the parts of the next message, and sleeps for pause(r) after
+		// each part but the last.
+		readPaced := func(
+			conn *ws.Conn,
+			size int,
+			pause func(r received) time.Duration,
+		) received {
 			GinkgoHelper()
 			var (
 				r      received
@@ -673,10 +677,17 @@ var _ = Describe("Stream", func() {
 				}
 				Expect(data).To(HaveLen(size))
 				marked = false
-				time.Sleep(pause)
+				time.Sleep(pause(r))
 			}
 			Expect(json.Codec.Decode(joined, &r.msg)).To(Succeed())
 			return r
+		}
+
+		// read joins the parts of the next message, and sleeps for pause after each
+		// part but the last.
+		read := func(conn *ws.Conn, size int, pause time.Duration) received {
+			GinkgoHelper()
+			return readPaced(conn, size, func(received) time.Duration { return pause })
 		}
 
 		It("Should send a large message in parts to a client that asks for "+
@@ -727,9 +738,15 @@ var _ = Describe("Stream", func() {
 			addr := serve(fhttp.RouterConfig{StreamPartSize: size}, huge)
 			conn := dial(ctx, addr, keepAlive)
 			read(conn, size, 0)
-			// The socket buffers fill, so the server waits inside the message.
-			time.Sleep(1500 * time.Millisecond)
-			r := read(conn, size, 0)
+			// The server encodes the whole message before its first part, which takes
+			// more than one interval under the race detector. Slow reads from the first
+			// part on keep the server inside the message for several intervals.
+			r := readPaced(conn, size, func(r received) time.Duration {
+				if r.interleaved {
+					return 0
+				}
+				return 20 * time.Millisecond
+			})
 			Expect(r.msg.Payload).To(Equal(huge))
 			Expect(r.interleaved).To(BeTrue())
 		})

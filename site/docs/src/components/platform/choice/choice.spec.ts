@@ -9,7 +9,7 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { Platform } from "@/components/platform";
+import { choice } from "@/components/platform/choice";
 
 describe("platform choice", () => {
   afterEach(() => delete document.documentElement.dataset.os);
@@ -18,23 +18,23 @@ describe("platform choice", () => {
     "should show %s first when the page marks it",
     (os) => {
       document.documentElement.dataset.os = os;
-      expect(Platform.QUERY.initial?.()).toBe(os);
+      expect(choice.QUERY.initial?.()).toBe(os);
     },
   );
 
   it("should leave the first tab for an unmarked page", () => {
-    expect(Platform.QUERY.initial?.()).toBeNull();
+    expect(choice.QUERY.initial?.()).toBeNull();
   });
 
   it("should mark the platform the reader picks", () => {
     document.documentElement.dataset.os = "macOS";
-    Platform.QUERY.onChange?.("Windows");
+    choice.QUERY.onChange?.("Windows");
     expect(document.documentElement.dataset.os).toBe("Windows");
   });
 
   it("should keep the reader's own platform when they pick Docker", () => {
     document.documentElement.dataset.os = "Linux";
-    Platform.QUERY.onChange?.("Docker");
+    choice.QUERY.onChange?.("Docker");
     expect(document.documentElement.dataset.os).toBe("Linux");
   });
 
@@ -42,7 +42,7 @@ describe("platform choice", () => {
     "should keep the reader's own platform when a link names %j",
     (platform) => {
       document.documentElement.dataset.os = "Windows";
-      Platform.QUERY.onChange?.(platform);
+      choice.QUERY.onChange?.(platform);
       expect(document.documentElement.dataset.os).toBe("Windows");
     },
   );

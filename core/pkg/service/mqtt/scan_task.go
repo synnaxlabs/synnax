@@ -88,6 +88,9 @@ type scanner struct {
 	pool   *pool
 	db     *gorp.DB
 	device *device.Service
+	// operationTimeout bounds one connect, subscribe, or publish of a probe, a test, or
+	// a browse.
+	operationTimeout time.Duration
 }
 
 var _ driver.Scanner[device.Device] = (*scanner)(nil)
@@ -110,7 +113,7 @@ func (s *scanner) Check(ctx context.Context, dev device.Device) error {
 	// A task can connect while the probe runs, and a broker drops the older of two
 	// sessions with one client ID.
 	cfg.clientID = deriveClientID(dev.Key + "/probe")
-	return probe(ctx, s.ins, cfg)
+	return probe(ctx, s.ins, cfg, s.operationTimeout)
 }
 
 // Exec implements driver.Scanner.
@@ -164,8 +167,19 @@ func unmarshalArgs(cmd task.Command, args any) error {
 }
 
 // probe reports whether a client can connect to the broker of cfg.
-func probe(ctx context.Context, ins alamos.Instrumentation, cfg clientConfig) error {
-	_, disconnect, err := open(ctx, ins, paho.NewClient, newClientOptions(cfg))
+func probe(
+	ctx context.Context,
+	ins alamos.Instrumentation,
+	cfg clientConfig,
+	operationTimeout time.Duration,
+) error {
+	_, disconnect, err := open(
+		ctx,
+		ins,
+		paho.NewClient,
+		newClientOptions(cfg, operationTimeout),
+		operationTimeout,
+	)
 	if err != nil {
 		return err
 	}
