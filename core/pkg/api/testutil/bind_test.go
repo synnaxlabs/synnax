@@ -1,0 +1,120 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package testutil_test
+
+import (
+	"context"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
+	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+type labelsRequest struct {
+	Labels []label.Label `json:"labels"`
+}
+
+type labelsResponse struct {
+	Labels []label.Label `json:"labels"`
+}
+
+func (r labelsResponse) Returned() []resource.ID {
+	return lo.Map(r.Labels, func(l label.Label, _ int) resource.ID {
+		return label.ResourceID(l.Key)
+	})
+}
+
+var _ = Describe("BindCreate", func() {
+	It("Should replay a create that carries the same key", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		svc := svctestutil.StartLayer(ctx, node)
+		create := BindCreate(
+			NewBinder(node.DB, svc),
+			func(
+				ctx context.Context,
+				tx gorp.Tx,
+				req labelsRequest,
+			) (labelsResponse, error) {
+				err := svc.Label.NewWriter(tx).CreateMany(ctx, &req.Labels)
+				return labelsResponse(req), err
+			},
+			bind.Replay[labelsResponse, label.Key]{
+				Index: svc.Label.Idempotency(),
+				Keys: func(res labelsResponse) []label.Key {
+					return lo.Map(res.Labels, func(l label.Label, _ int) label.Key {
+						return l.Key
+					})
+				},
+				Retrieve: func(
+					ctx context.Context,
+					tx gorp.Tx,
+					rec gorp.IdempotencyRecord[label.Key],
+				) (labelsResponse, error) {
+					var res labelsResponse
+					err := svc.Label.NewRetrieve().
+						Where(label.MatchKeys(rec.Keys...)).
+						Entries(&res.Labels).
+						Exec(ctx, tx)
+					return res, err
+				},
+			},
+		)
+		u := CreateUser(ctx, node.DB, svc)
+		Grant(
+			ctx,
+			node.DB,
+			svc,
+			u,
+			[]access.Action{access.ActionCreate, access.ActionRetrieve},
+			resource.ID{Type: resource.TypeLabel},
+		)
+		send := func() labelsResponse {
+			GinkgoHelper()
+			return MustSucceed(create(
+				KeyedCtx(AuthedCtx(ctx, u), "key"),
+				labelsRequest{Labels: []label.Label{{
+					Name:  "Bound",
+					Color: color.Ref{Variant: color.FixedRef{}},
+				}}},
+			))
+		}
+		first := send()
+		Expect(send().Labels).To(Equal(first.Labels))
+	})
+})
+
+var _ = Describe("KeyedCtx", func() {
+	It("Should set the quoted key and leave the params of ctx as they were", func(
+		ctx SpecContext,
+	) {
+		params := freighter.Params{"other": "value"}
+		base := freighter.Context{Context: ctx, Params: params}
+		keyed := KeyedCtx(base, uuid.Nil.String())
+		Expect(keyed.Params).To(HaveKeyWithValue(
+			idempotency.Header,
+			`"`+uuid.Nil.String()+`"`,
+		))
+		Expect(keyed.Params).To(HaveKeyWithValue("other", "value"))
+		Expect(params).ToNot(HaveKey(idempotency.Header))
+	})
+})
