@@ -94,9 +94,9 @@ on:
     inputs: *inputs
 
 # The test and lint jobs need the bots, which keep their disks between jobs, so a fork's
-# pull request skips them. The merge queue runs only the Ubuntu tests and the lint. A
-# release branch has no merge queue, so the fork-release job fails a fork's pull request
-# into one.
+# pull request skips them. The merge queue runs only the Ubuntu tests, and Nightly runs
+# clang-tidy. A release branch has no merge queue, so the fork-release job fails a
+# fork's pull request into one.
 env:
   BAZEL_REMOTE_CACHE_FLAGS:
     --remote_cache=${{ vars.BAZEL_REMOTE_CACHE_GRPC_URL }}
