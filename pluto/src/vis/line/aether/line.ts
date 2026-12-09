@@ -210,7 +210,7 @@ export class GLProgram extends render.GLProgram {
     // The program draws with no blending, so a faded line is an opaque color.
     const alpha = opacity * color.opacity(c);
     this.uniformColor("u_color", alpha === 1 ? c : color.over(c, background, alpha));
-    this.uniformFloat("u_half_width", lineWidth(strokeWidth) / 2);
+    this.uniformFloat("u_half_width", lineWidth(strokeWidth, dpr) / 2);
     // GL truncates the viewport to whole device pixels.
     this.uniformXY("u_viewport", {
       x: Math.trunc(box.width(region) * dpr),
@@ -279,10 +279,11 @@ export class GLProgram extends render.GLProgram {
 }
 
 /**
- * @returns the width in device pixels of a line of strokeWidth: half of it, and never
- * less than one device pixel.
+ * @returns the width in device pixels of a line of strokeWidth: a quarter of it in CSS
+ * pixels plus half a device pixel, and never less than one device pixel.
  */
-const lineWidth = (strokeWidth: number): number => Math.max(strokeWidth / 2, 1);
+const lineWidth = (strokeWidth: number, dpr: number): number =>
+  Math.max((strokeWidth * dpr) / 4 + 0.5, 1);
 
 interface Programs {
   // Draws uint8 data with float32 timestamps. It is the fast path for common channels

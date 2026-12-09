@@ -616,8 +616,8 @@ describe("line", () => {
         const m = mount([X1], [Y1], { strokeWidth: 4 });
         m.recorder.resize(PROPS.region, 2);
         m.line.render(PROPS);
-        // A line is half its stroke width wide in device pixels.
-        expect(uniform(m, "u_half_width")).toEqual([{ name: "u_half_width" }, 1]);
+        // A quarter of 4 CSS pixels at DPR 2, plus half a device pixel.
+        expect(uniform(m, "u_half_width")).toEqual([{ name: "u_half_width" }, 1.25]);
         expect(Array.from(uniform(m, "u_viewport")?.[1] as number[])).toEqual([
           1600, 1200,
         ]);

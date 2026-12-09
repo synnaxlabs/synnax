@@ -176,8 +176,8 @@ describe("line", () => {
       it.each([
         { strokeWidth: 1, dpr: 1, device: 1 },
         { strokeWidth: 2, dpr: 1, device: 1 },
-        { strokeWidth: 2, dpr: 2, device: 1 },
-        { strokeWidth: 4, dpr: 2, device: 2 },
+        { strokeWidth: 2, dpr: 2, device: 1.5 },
+        { strokeWidth: 6, dpr: 2, device: 3.5 },
       ])(
         "should draw a $strokeWidth px line $device device pixels wide at DPR $dpr",
         ({ strokeWidth, dpr, device }) => {
@@ -203,14 +203,14 @@ describe("line", () => {
           for (let py = 0; py < drawn.height; py++) band += drawn.coverage(column, py);
           return band;
         });
-        bands.forEach((band) => expect(band).toBeCloseTo(2, 1));
+        bands.forEach((band) => expect(band).toBeCloseTo(1.75, 1));
       });
     });
 
     describe("caps", () => {
       it("should end a line half its width past its last sample", () => {
-        // A 4 px stroke draws a line 2 device pixels wide at DPR 1.
-        const strokeWidth = 4;
+        // A 6 px stroke draws a line 2 device pixels wide at DPR 1.
+        const strokeWidth = 6;
         const halfWidth = 1;
         // The line runs along the center of row 50 and ends on the edge of column 100.
         const end = 100;
@@ -296,15 +296,21 @@ describe("line", () => {
         }
       });
 
-      const slope = (v: number) => 0.4 * v + 10.3;
+      // A GPU snaps each corner to a sub-pixel grid, 1/16 of a device pixel or finer.
+      // At a slope of 3/4, with samples on that grid and a line 2.5 device pixels wide,
+      // every corner lands on the grid, so two drawings of the line have the same
+      // edges. At other angles a corner moves by up to half a step, and two drawings
+      // can differ by a sample that an edge passes that close to.
+      const slope = (v: number) => 0.75 * v - 22.5;
 
       // differ returns the pixels where a straight line drawn through x and y differs
       // from the same line drawn through its two end samples.
       const differ = (x: number[], y: number[], splits: number[] = []): xy.XY[] => {
         const dpr = 2;
-        const many = draw({ x, y, strokeWidth: 2, dpr, splits });
+        const strokeWidth = 4;
+        const many = draw({ x, y, strokeWidth, dpr, splits });
         const ends = (v: number[]) => [v[0], v[v.length - 1]];
-        const two = draw({ x: ends(x), y: ends(y), strokeWidth: 2, dpr });
+        const two = draw({ x: ends(x), y: ends(y), strokeWidth, dpr });
         const out: xy.XY[] = [];
         for (let col = 40 * dpr; col < 160 * dpr; col++)
           for (let row = 0; row < many.height; row++)
