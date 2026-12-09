@@ -53,9 +53,9 @@ struct Details {
     /// @brief issuer is the distinguished name of the certificate's issuer.
     std::string issuer;
     /// @brief not_before is when the certificate becomes valid.
-    ::x::telem::TimeStamp not_before = x::telem::TimeStamp(0);
+    ::x::telem::Timestamp not_before = x::telem::Timestamp(0);
     /// @brief not_after is when the certificate expires.
-    ::x::telem::TimeStamp not_after = x::telem::TimeStamp(0);
+    ::x::telem::Timestamp not_after = x::telem::Timestamp(0);
     /// @brief sha1 is the SHA-1 hash of the DER bytes as hex, the OPC UA thumbprint.
     std::string sha1;
     /// @brief sha256 is the SHA-256 hash of the DER bytes as hex.

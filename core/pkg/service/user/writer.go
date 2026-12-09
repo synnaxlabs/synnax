@@ -141,13 +141,13 @@ func (w Writer) demoteRoot(ctx context.Context, key Key) error {
 	return nil
 }
 
-// Delete removes the users with the given keys from the key-value store.
-// Deleting a root user is rejected.
+// Delete removes the users with the given keys from the key-value store. It returns a
+// validation error when a key names a root user.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().Where(gorp.MatchKeys[Key, User](keys...)).
 		Guard(func(_ gorp.Context, u User) error {
 			if u.RootUser {
-				return errors.New("cannot delete root user")
+				return errors.Wrap(validate.ErrValidation, "cannot delete root user")
 			}
 			return nil
 		}).Exec(ctx, w.tx)

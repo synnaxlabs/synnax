@@ -108,7 +108,7 @@ std::string pdo_error_description(const std::string &error) {
 }
 
 /// @brief returns time to the minute in UTC, such as "2026-11-13 21:40 UTC".
-std::string utc_minute(const x::telem::TimeStamp time) {
+std::string utc_minute(const x::telem::Timestamp time) {
     const auto iso = time.iso8601();
     return iso.substr(0, 10) + " " + iso.substr(11, 5) + " UTC";
 }
@@ -140,8 +140,8 @@ bool marks_entries(const slave::Properties &props) {
 /// whether it set one.
 bool set_setup_status(
     const slave::Properties &props,
-    const std::optional<x::telem::TimeStamp> &restarted_at,
-    const x::telem::TimeStamp switch_time,
+    const std::optional<x::telem::Timestamp> &restarted_at,
+    const x::telem::Timestamp switch_time,
     SlaveStatus &status
 ) {
     const auto none = x::json::json::object();
@@ -156,7 +156,7 @@ bool set_setup_status(
     const bool unconfirmed = mode.contains("switch") && mode.at("switch").empty() &&
                              !marks_entries(props) && restarted_at &&
                            *restarted_at < switch_time;
-    const bool reverted = switch_time != x::telem::TimeStamp(0) &&
+    const bool reverted = switch_time != x::telem::Timestamp(0) &&
                           mode.contains("switch") && !mode.at("switch").empty();
     if (props.switched() || unconfirmed) {
         status.message = "Waiting for a power restart";
@@ -292,7 +292,7 @@ SlaveStatus slave_status(
     saved.config = config(merged);
     SlaveStatus status;
     const auto live = std::ranges::find(health, p.position, &slave::Health::position);
-    const auto switch_time = merged.switched_at.value_or(x::telem::TimeStamp(0));
+    const auto switch_time = merged.switched_at.value_or(x::telem::Timestamp(0));
     if (merged.disabled) {
         status.message = "Device disabled";
         status.variant = synnax::status::VARIANT_DISABLED;
@@ -413,8 +413,8 @@ Scanner::scan(const common::ScannerContext &scan_ctx) {
         synnax::ethercat::slave::Where{.rack = rack}
     );
     if (slaves_err) return fail(slaves_err);
-    // Whether the Core holds a slave on the interface, or with configured, a slave
-    // that the user configured.
+    // Whether the Core holds a slave on the interface, or with configured, a slave that
+    // the user configured.
     const auto holds_slaves_on = [&](const std::string &interface,
                                      const bool configured) {
         const auto m = std::ranges::find(
@@ -607,8 +607,8 @@ Scanner::scan(const common::ScannerContext &scan_ctx) {
             return fail(err);
     }
 
-    // A filter on an adapter with no slaves can hide a bus only when no adapter shows
-    // a slave, or when the Core holds slaves from the adapter.
+    // A filter on an adapter with no slaves can hide a bus only when no adapter shows a
+    // slave, or when the Core holds slaves from the adapter.
     std::vector<std::string> filtered;
     {
         std::lock_guard lock(this->mu);
@@ -644,8 +644,8 @@ Scanner::Found Scanner::found_slaves(
         std::back_inserter(on_master),
         [&](const auto &s) { return s.master == stored.key; }
     );
-    // A slave whose serial number the master could not read takes the serial number
-    // of the stored slave of its model at its position.
+    // A slave whose serial number the master could not read takes the serial number of
+    // the stored slave of its model at its position.
     for (std::size_t pos = 0; pos < found.size() && pos < stored.slaves.size(); pos++) {
         if (!bus.slaves[pos].serial_unread()) continue;
         auto &s = found[pos];
@@ -702,8 +702,8 @@ Scanner::Found Scanner::found_slaves(
         const auto &settings_error = settings_errors[i];
         bool pdos_kept = false;
         if (st != nullptr) {
-            // The master reads nothing through the mailbox of a starting slave, so
-            // its stored fields stay.
+            // The master reads nothing through the mailbox of a starting slave, so its
+            // stored fields stay.
             if (sts.starting) {
                 s.revision = st->revision;
                 s.pdos = st->pdos;
@@ -1009,7 +1009,7 @@ void Scanner::set_standalone(const synnax::task::Command &cmd) {
     {
         std::lock_guard lock(this->switch_mu);
         this->switches[dev.key] = {
-            .at = x::telem::TimeStamp::now(),
+            .at = x::telem::Timestamp::now(),
             .serial = serial,
             .network = network,
             .position = position,

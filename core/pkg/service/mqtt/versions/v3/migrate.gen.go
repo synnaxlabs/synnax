@@ -21,7 +21,20 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
+func autoMigrateEdgeConfig(ctx context.Context, old v2.EdgeConfig) (EdgeConfig, error) {
+	device := migrateEdgeConfigDevice(ctx, old.Device)
+	return EdgeConfig{
+		StartConfig: old.StartConfig,
+		Device:      device,
+		Group:       old.Group,
+		EdgeNode:    old.EdgeNode,
+		Authority:   old.Authority,
+		Tags:        old.Tags,
+	}, nil
+}
+
 func autoMigrateReadConfig(ctx context.Context, old v2.ReadConfig) (ReadConfig, error) {
+	device := migrateReadConfigDevice(ctx, old.Device)
 	entries, err := lo.MapErr(old.Entries, func(v v2.ReadEntry, _ int) (ReadEntry, error) {
 		return autoMigrateReadEntry(ctx, v)
 	})
@@ -30,12 +43,13 @@ func autoMigrateReadConfig(ctx context.Context, old v2.ReadConfig) (ReadConfig, 
 	}
 	return ReadConfig{
 		PersistConfig: old.PersistConfig,
-		Device:        old.Device,
+		Device:        device,
 		Entries:       entries,
 	}, nil
 }
 
 func autoMigrateWriteConfig(ctx context.Context, old v2.WriteConfig) (WriteConfig, error) {
+	device := migrateWriteConfigDevice(ctx, old.Device)
 	targets, err := lo.MapErr(old.Targets, func(v v2.WriteTarget, _ int) (WriteTarget, error) {
 		return MigrateWriteTarget(ctx, v)
 	})
@@ -44,7 +58,7 @@ func autoMigrateWriteConfig(ctx context.Context, old v2.WriteConfig) (WriteConfi
 	}
 	return WriteConfig{
 		StartConfig: old.StartConfig,
-		Device:      old.Device,
+		Device:      device,
 		Targets:     targets,
 	}, nil
 }

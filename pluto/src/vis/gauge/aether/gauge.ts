@@ -19,7 +19,7 @@ import {
   text,
   xy,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { color as aetherColor } from "@/color/aether";

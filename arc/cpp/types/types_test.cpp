@@ -32,7 +32,7 @@ TEST(Kind, ProtobufRoundTrip) {
 TEST(Kind, RejectsUnspecifiedFromProto) {
     ASSERT_OCCURRED_AS_P(
         arc::types::kind_from_pb(arc::types::pb::KIND_UNSPECIFIED),
-        x::errors::Error("unrecognized Kind protobuf value")
+        x::errors::DECODE
     );
 }
 

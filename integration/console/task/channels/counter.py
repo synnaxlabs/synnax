@@ -10,7 +10,6 @@
 from typing import TypedDict
 
 from console.layout import LayoutClient
-from console.task.channels.labels import label as console_label
 from console.task.channels.utils import (
     FormMixin,
 )
@@ -55,25 +54,3 @@ class Counter(FormMixin):
     def has_min_max(self) -> bool:
         """Check if this channel type has min/max value fields."""
         return self.layout.page.get_by_label("Minimum value", exact=True).count() > 0
-
-    def _configure_dropdown(
-        self,
-        label: str,
-        value: str | None,
-        *,
-        track: bool = True,
-    ) -> None:
-        """Configure a dropdown field.
-
-        :param label: The UI label for the dropdown
-        :param value: The value to select, or None to read current value
-        :param track: Whether to track the value in form_values
-        """
-        if value is not None:
-            value = console_label(value)
-            self.layout.click_btn(label)
-            self.layout.select_from_dropdown(value)
-            if track:
-                self.form_values[label] = value
-        elif track:
-            self.form_values[label] = self.layout.get_dropdown_value(label)

@@ -524,7 +524,10 @@ describe("Input", () => {
     });
 
     describe("bounds", () => {
-      it("should clamp values to bounds", () => {
+      it.each([
+        { name: "upper", value: "15", expected: 10 },
+        { name: "lower", value: "-5", expected: 0 },
+      ])("should clamp values to the $name bound", ({ value, expected }) => {
         const onChange = vi.fn();
         const c = render(
           <Input.Numeric
@@ -534,24 +537,9 @@ describe("Input", () => {
           />,
         );
         const input = c.getByRole("textbox");
-        fireEvent.change(input, { target: { value: "15" } });
+        fireEvent.change(input, { target: { value } });
         fireEvent.blur(input);
-        expect(onChange).toHaveBeenCalledWith(10);
-      });
-
-      it("should clamp negative values to lower bound", () => {
-        const onChange = vi.fn();
-        const c = render(
-          <Input.Numeric
-            value={5}
-            onChange={onChange}
-            bounds={{ lower: 0, upper: 10 }}
-          />,
-        );
-        const input = c.getByRole("textbox");
-        fireEvent.change(input, { target: { value: "-5" } });
-        fireEvent.blur(input);
-        expect(onChange).toHaveBeenCalledWith(0);
+        expect(onChange).toHaveBeenCalledWith(expected);
       });
     });
 

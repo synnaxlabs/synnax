@@ -157,7 +157,7 @@ public:
 /// @brief writes data and a second-precision timestamp to a node's first output.
 template<typename T>
 static void
-emit(const runtime::state::Node &n, T value, const x::telem::TimeStamp seconds) {
+emit(const runtime::state::Node &n, T value, const x::telem::Timestamp seconds) {
     *n.output(0) = x::telem::Series(std::vector<T>{std::move(value)});
     *n.output_time(0) = x::telem::Series(seconds);
     n.mark_fresh(0);
@@ -168,7 +168,7 @@ emit(const runtime::state::Node &n, T value, const x::telem::TimeStamp seconds) 
 static void emit_all(
     const runtime::state::Node &n,
     const std::vector<int64_t> &values,
-    const std::vector<x::telem::TimeStamp> &stamps
+    const std::vector<x::telem::Timestamp> &stamps
 ) {
     *n.output(0) = x::telem::Series(values);
     *n.output_time(0) = x::telem::Series(stamps);
@@ -176,8 +176,8 @@ static void emit_all(
 }
 
 /// @brief returns a second-precision timestamp.
-static x::telem::TimeStamp seconds(const int64_t v) {
-    return x::telem::TimeStamp(v * x::telem::SECOND);
+static x::telem::Timestamp seconds(const int64_t v) {
+    return x::telem::Timestamp(v * x::telem::SECOND);
 }
 
 /// @brief returns a context recording the output ordinals a node marks changed.
@@ -197,8 +197,8 @@ static void expect_a_stamp_per_sample(const runtime::state::Node &v) {
     ASSERT_EQ(time->size(), data->size());
     for (size_t i = 1; i < time->size(); i++)
         EXPECT_GT(
-            time->at<x::telem::TimeStamp>(static_cast<int>(i)),
-            time->at<x::telem::TimeStamp>(static_cast<int>(i - 1))
+            time->at<x::telem::Timestamp>(static_cast<int>(i)),
+            time->at<x::telem::Timestamp>(static_cast<int>(i - 1))
         );
 }
 

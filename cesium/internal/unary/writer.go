@@ -467,6 +467,9 @@ func (w *Writer) Commit(ctx context.Context) (telem.TimeStamp, error) {
 	return ts, nil
 }
 
+// stored reports whether a commit after the writer's last write stored its series
+// through end: the domain that the writer shares with the other holders of its claim
+// reaches end or starts at or after it.
 func (w *Writer) stored(dw *sharedWriter, end telem.TimeStamp) bool {
 	return dw.commits > w.wroteAt && (dw.CommitEnd() >= end || !dw.Start.Before(end))
 }
@@ -496,31 +499,41 @@ func (w *Writer) CommitHeldUnless(
 	return left, skipped, w.wrapError(err)
 }
 
-// CommitIndexHeldUnless commits the written series as CommitHeldUnless does, but it
-// checks whether to leave the commit before it calls skip, so another holder's stored
-// stamps let the data of a group commit while skip holds its index. It decides and
-// commits in one section under the claim's lock, and calls skip only there.
+// CommitIndexHeldUnless commits the written series as CommitHeldUnless does, then calls
+// then. It does both under the claim's lock, so no holder of the claim writes between
+// them. It checks whether to leave the commit before it calls skip, so another holder's
+// stored stamps let the data of a group commit while skip holds its index. It calls
+// then after a commit or a leave, never after a skip, and returns the error of then as
+// it is. then can lock the claims of other channels, so code that holds one of those
+// claims must not wait for this one.
 func (w *Writer) CommitIndexHeldUnless(
 	ctx context.Context,
 	end telem.TimeStamp,
 	g *domain.Group,
 	skip func(channel.Key) bool,
+	then func() error,
 ) (left, skipped bool, err error) {
 	if w.closed {
 		return false, false, w.wrapError(ErrWriterClosed)
 	}
+	var thenErr error
 	err = w.claim.Use(func(dw *sharedWriter) error {
-		if left = w.stored(dw, end); left {
-			return nil
+		if left = w.stored(dw, end); !left {
+			if skipped = skip != nil && skip(w.Channel.Key); skipped {
+				return nil
+			}
+			if _, err := w.commitTo(ctx, dw, end, g); err != nil {
+				return err
+			}
 		}
-		if skipped = skip != nil && skip(w.Channel.Key); skipped {
-			return nil
-		}
-		_, err := w.commitTo(ctx, dw, end, g)
-		return err
+		thenErr = then()
+		return nil
 	})
-	if err != nil {
+	switch {
+	case err != nil:
 		return false, false, w.wrapError(err)
+	case thenErr != nil:
+		return false, false, thenErr
 	}
 	return left, skipped, nil
 }
