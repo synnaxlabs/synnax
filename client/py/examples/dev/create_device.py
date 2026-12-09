@@ -21,6 +21,12 @@ suffix = random_name()
 rack_key = client.racks.retrieve()[0].key
 print(f"Using rack: {rack_key}")
 
+labjacks: list[tuple[sy.labjack.device.Model, sy.labjack.device.Ports]] = [
+    (sy.labjack.device.MODEL_T4, sy.labjack.device.T4Ports()),
+    (sy.labjack.device.MODEL_T7, sy.labjack.device.T7Ports()),
+    (sy.labjack.device.MODEL_T8, sy.labjack.device.T8Ports()),
+]
+
 client.labjack.devices.create(
     [
         sy.labjack.device.Device(
@@ -31,11 +37,7 @@ client.labjack.devices.create(
             model=model,
             ports=ports,
         )
-        for model, ports in [
-            (sy.labjack.device.MODEL_T4, sy.labjack.device.T4Ports()),
-            (sy.labjack.device.MODEL_T7, sy.labjack.device.T7Ports()),
-            (sy.labjack.device.MODEL_T8, sy.labjack.device.T8Ports()),
-        ]
+        for model, ports in labjacks
     ]
 )
 
