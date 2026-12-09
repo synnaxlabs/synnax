@@ -2051,6 +2051,10 @@ TEST_F(SpoolTest, MarksTheChannelsOfItsSegments) {
     spool->share(first);
     ASSERT_TRUE(order.blocked(a, {1}, x::telem::TimeStamp(11)));
     ASSERT_FALSE(order.blocked(a, {1}, x::telem::TimeStamp(11), false));
+    // The drainer writes channels 1 and 2 together, so a writer on 2 blocks it.
+    order.set_open(b, {2});
+    ASSERT_FALSE(order.blocked(a, {1}, x::telem::TimeStamp(11)));
+    order.set_closed(b);
     const auto claimed = spool->claim(
         [&](const Header &h) { return h.task == header.task; },
         b
