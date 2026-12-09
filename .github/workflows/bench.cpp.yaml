@@ -227,7 +227,7 @@ jobs:
           df -h / "$RUNNER_TEMP" /tmp || true
           export GOTMPDIR="$GITHUB_WORKSPACE/gotmp" GOCACHE="$GITHUB_WORKSPACE/gocache"
           mkdir -p "$GOTMPDIR"
-          (cd core/core && go build -o "$RUNNER_TEMP/synnax" .) || { df -h; exit 1; }
+          (cd core/core && GOMAXPROCS=2 go build -p 2 -o "$RUNNER_TEMP/synnax" .) || { df -h; exit 1; }
           read -ra flags <<< "$BAZEL_REMOTE_CACHE_FLAGS"
           flags+=(-c opt --copt=-falign-functions=64 --copt=-falign-loops=64)
           cd head
