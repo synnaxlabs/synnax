@@ -982,13 +982,13 @@ class Variables(ArcCase):
         self.wait_for_eq("i64_final", 6)
         self.wait_for_eq("str_final", "x?")
 
-        # The literal section left both bool outputs at 1, so the write of 0 comes
-        # first. Each check below then waits for a new value.
-        self.writer.write("channel_read_bool", 0)
-        self.wait_for_eq("bool_final", 0)
+        # The literal section left both bool outputs at 1, so expect 0 from each. The
+        # sequence runs one step at a time: the bool_initial step takes the first
+        # write, and the bool_final step waits for the next one.
         self.writer.write("channel_read_bool", 1)
         self.wait_for_eq("bool_initial", 0)
-        self.wait_for_eq("bool_final", 1)
+        self.writer.write("channel_read_bool", 0)
+        self.wait_for_eq("bool_final", 0)
 
     def _verify_inline_inheritance(self) -> None:
         self.log("=== inherited into inline stage/sequence ===")
