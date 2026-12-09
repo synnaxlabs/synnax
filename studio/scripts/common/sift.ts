@@ -37,6 +37,7 @@ export const SIFT: Server = {
   command: "Connect Sift",
   title: "Sift",
   name: CONNECTION,
+  treePrefix: "sift_environment:",
   fill: async (session, modal) => {
     const { page } = session;
     await session.click(modal.getByLabel(/^Host/).first());

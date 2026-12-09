@@ -94,8 +94,7 @@ func derivedOrder(entry resolution.Type, table *resolution.Table) bool {
 	})
 }
 
-// derivedResponse reports whether entry is the retrieve response that a filter
-// derives.
+// derivedResponse reports whether entry is the retrieve response that a filter derives.
 func derivedResponse(entry resolution.Type, table *resolution.Table) bool {
 	return lo.SomeBy(table.StructTypes(), func(t resolution.Type) bool {
 		return t.Filter != nil && t.Filter.Response == entry.QualifiedName
