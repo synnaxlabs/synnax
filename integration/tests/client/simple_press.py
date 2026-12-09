@@ -12,7 +12,6 @@ from collections.abc import Callable
 from examples.simulators import PressSimDAQ, SimDAQ
 
 import synnax as sy
-from synnax.control.controller import Condition
 from tests.driver.sim_daq_case import SimDaqCase
 
 
@@ -45,7 +44,7 @@ class SimplePress(SimDaqCase):
     def _wait(
         self,
         ctrl: sy.Controller,
-        cond: Condition,
+        cond: Callable[[sy.Controller], bool],
         desc: str,
         timeout: sy.CrudeTimeSpan,
     ) -> None:
@@ -87,7 +86,7 @@ class SimplePress(SimDaqCase):
                 ctrl[PRESS_VALVE_CMD] = 1
                 self._wait(
                     ctrl,
-                    lambda c: c[PRESS_VALVE_STATE] and not c[VENT_VALVE_STATE],
+                    lambda c: bool(c[PRESS_VALVE_STATE] and not c[VENT_VALVE_STATE]),
                     "the press valve to open",
                     3 * sy.TimeSpan.SECOND,
                 )
@@ -114,13 +113,13 @@ class SimplePress(SimDaqCase):
             ctrl[VENT_VALVE_CMD] = 1
             self._wait(
                 ctrl,
-                lambda c: not c[PRESS_VALVE_STATE] and c[VENT_VALVE_STATE],
+                lambda c: bool(not c[PRESS_VALVE_STATE] and c[VENT_VALVE_STATE]),
                 "the vent valve to open",
                 3 * sy.TimeSpan.SECOND,
             )
             self._wait(
                 ctrl,
-                lambda c: c[PRESSURE] < 5,
+                lambda c: bool(c[PRESSURE] < 5),
                 f"{PRESSURE} < 5",
                 10 * sy.TimeSpan.SECOND,
             )
