@@ -719,7 +719,11 @@ class TestRangeClient:
             )
             host, port, username, password = login_info
             subject = sy.Synnax(
-                host=host, port=port, username=username, password=password, secure=False
+                host=host,
+                port=port,
+                username=username,
+                password=password,
+                insecure=True,
             )
 
             def create_first(
