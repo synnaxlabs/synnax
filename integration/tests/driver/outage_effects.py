@@ -112,8 +112,8 @@ class _OutageEffects(OutageCase):
         assert_sim_registers(STAGE_REGISTER, [2], timeout=STAGE_TIMEOUT)
 
     def run(self) -> None:
-        device = self.core.devices.create(
-            ModbusSim.create_device(self.core, self.rack.key)
+        device = self.core.modbus.servers.create(
+            ModbusSim.create_server(self.core, self.rack.key)
         )
         read = self.core.tasks.configure(
             sy.modbus.ReadTask(
