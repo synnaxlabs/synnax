@@ -10,6 +10,7 @@
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { createElement, type PropsWithChildren, Suspense } from "react";
 import { describe, expect, it } from "vitest";
 
 import { CAN } from "@/feature/can";
@@ -30,6 +31,33 @@ describe("CAN bus queries", async () => {
       });
       await waitFor(() => expect(result.current.data?.name).toBe(bus.name));
       expect(result.current.data?.status).toBeDefined();
+    });
+  });
+
+  describe("useMultiple", () => {
+    it("should retrieve the buses of a rack", async () => {
+      const own = await createBusRack(client);
+      const buses = [
+        await createBus(client, own.key),
+        await createBus(client, own.key),
+      ];
+      const Synnax = await createAsyncSynnaxWrapper({ client });
+      // useMultiple suspends until the buses load.
+      const wrapper = ({ children }: PropsWithChildren) =>
+        createElement(
+          Synnax,
+          null,
+          createElement(Suspense, { fallback: null }, children),
+        );
+      const { result } = renderHook(
+        () => CAN.Bus.useMultiple({ where: { rack: { eq: own.key } } }),
+        { wrapper },
+      );
+      await waitFor(() =>
+        expect(result.current?.map(({ key }) => key).sort()).toEqual(
+          buses.map(({ key }) => key).sort(),
+        ),
+      );
     });
   });
 

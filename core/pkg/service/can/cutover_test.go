@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -23,12 +24,16 @@ import (
 	canbus "github.com/synnaxlabs/synnax/pkg/service/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("Cutover", func() {
@@ -228,6 +233,34 @@ var _ = Describe("Cutover", func() {
 		}),
 		Entry("with no interface", uuid.New().String(), map[string]any{"port": ""}),
 	)
+
+	It("Should warn that a device in a group leaves it", func(ctx SpecContext) {
+		key := uuid.New()
+		dev := create(ctx, key.String(), map[string]any{"port": "can0"})
+		g := group.Group{Name: "Buses", Parent: new(racks.EmbeddedKey.ResourceID())}
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return services.Group.NewWriter(tx).Create(ctx, &g)
+		})).To(Succeed())
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return devices.NewWriter(tx).SetGroup(ctx, &g.Key, dev.Key)
+		})).To(Succeed())
+		core, logs := observer.New(zapcore.WarnLevel)
+		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+			ZapLogger: zap.New(core),
+		}))
+		svc := MustOpen(can.OpenService(ctx, can.ServiceConfig{
+			DB:              n.DB,
+			Channel:         services.Channel,
+			ICD:             services.ICD,
+			Status:          services.Status,
+			Legacy:          devices,
+			Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+		}))
+		Expect(retrieve(ctx, svc, key).Name).To(Equal("Engine bus"))
+		Expect(logs.FilterMessageSnippet("left its group").
+			FilterField(zap.String("key", dev.Key)).
+			Len()).To(Equal(1))
+	})
 
 	It("Should leave the devices of other makes", func(ctx SpecContext) {
 		dev := device.Device{
