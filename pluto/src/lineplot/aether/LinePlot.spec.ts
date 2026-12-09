@@ -172,6 +172,7 @@ describe("LinePlot", () => {
           key: `${lineplot.LinePlot.TYPE}-plot`,
           priority: "high",
           canvases: ["upper2d", "lower2d", "gl"],
+          reason: "layout",
         }),
       ]);
       m.remove();
@@ -580,7 +581,7 @@ describe("LinePlot against a Core", () => {
       location: "left",
     });
     stack.driver.update([...base, "x1", "y1", "l1"], line.Line.TYPE, {
-      x: telem.channelData({ ...props, useIndexOfChannel: true }),
+      x: telem.channelData({ ...props, time: true }),
       y: telem.channelData(props),
       color: "#ff0000",
     });

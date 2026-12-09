@@ -84,6 +84,7 @@ cc_test(
         "//driver/spool",
         "//x/cpp/breaker",
         "//x/cpp/defer",
+        "//x/cpp/fs",
         "//x/cpp/sync",
         "//x/cpp/testutil",
         "//x/cpp/uuid",

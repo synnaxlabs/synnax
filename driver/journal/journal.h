@@ -131,6 +131,8 @@ struct WriterConfig {
     };
     /// @brief called with each file that open creates, before open writes it.
     x::fs::OnCreate on_create = x::fs::no_create_hook;
+    /// @brief writes the file and its directory to the disk.
+    x::fs::Disk disk;
     /// @brief gets the result of each sync of the file and returns the result the
     /// writer uses.
     std::function<x::errors::Error(const x::errors::Error &)> on_sync =
@@ -313,6 +315,7 @@ class OffsetFile {
     std::filesystem::path path;
     Magic magic;
     x::fs::OnCreate on_create;
+    x::fs::Disk disk;
     std::unique_ptr<x::fs::File> file;
     std::uint32_t salt = 0;
     std::uint64_t slot_bytes = 0;
@@ -325,7 +328,8 @@ class OffsetFile {
     OffsetFile(
         std::filesystem::path path,
         const Magic &magic,
-        x::fs::OnCreate on_create
+        x::fs::OnCreate on_create,
+        x::fs::Disk disk
     );
     x::errors::Error open_existing();
     x::errors::Error create();
@@ -333,14 +337,15 @@ class OffsetFile {
 public:
     /// @brief opens the offset file at path. A missing file, or a file of zeros, has no
     /// offset. The first commit then creates the file, calls on_create with it, and
-    /// writes it.
+    /// writes it. Each commit writes the file to the disk with disk.
     /// @returns UNKNOWN_MAGIC, UNKNOWN_VERSION, or UNKNOWN_FLAG when the file is not an
     /// offset file for this Driver. CORRUPT when the file start is damaged or no slot
     /// is valid.
     static std::pair<std::unique_ptr<OffsetFile>, x::errors::Error> open(
         std::filesystem::path path,
         const Magic &magic,
-        x::fs::OnCreate on_create = x::fs::no_create_hook
+        x::fs::OnCreate on_create = x::fs::no_create_hook,
+        x::fs::Disk disk = {}
     );
 
     /// @returns the last committed offset, or std::nullopt when there is none.

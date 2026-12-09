@@ -13,6 +13,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/synnax.h"
+#include "client/cpp/task/proto.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/json/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
