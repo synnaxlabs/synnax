@@ -761,6 +761,93 @@ export sequence s {
 			keys := functionKeys(i)
 			Expect(keys).To(HaveLen(len(set.New(keys...))))
 		})
+
+		Describe("Imported channel aliases", func() {
+			// triggerKeys returns the channel key of each on node that feeds a node
+			// of type nodeType.
+			triggerKeys := func(i ir.IR, nodeType string) []any {
+				GinkgoHelper()
+				var keys []any
+				for _, n := range i.Nodes {
+					if n.Type != nodeType {
+						continue
+					}
+					for _, e := range i.Edges {
+						if e.Target.Node != n.Key {
+							continue
+						}
+						src, ok := i.Nodes.Find(e.Source.Node)
+						Expect(ok).To(BeTrue(), e.Source.Node)
+						if src.Type == "on" {
+							keys = append(keys, src.Inputs[0].Value)
+						}
+					}
+				}
+				return keys
+			}
+			BeforeEach(func() {
+				sources["m"] = "export c := trig\nexport func f() u8 { return c }"
+			})
+
+			It("Should trigger an expression that reads one", func(ctx SpecContext) {
+				i, diag := analyzeIR(ctx, "import m\n\nm.c * 2 -> out8")
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(triggerKeys(i, "expression_0")).To(ConsistOf(uint32(100)))
+			})
+
+			It("Should trigger on its channel, not on a local of its name", func(
+				ctx SpecContext,
+			) {
+				i, diag := analyzeIR(ctx, "import m\n\nc := out\nm.c * 2 -> out8")
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(triggerKeys(i, "expression_1")).To(ConsistOf(uint32(100)))
+			})
+
+			It("Should trigger a variable that derives from one", func(
+				ctx SpecContext,
+			) {
+				i, diag := analyzeIR(ctx, "import m\n\nv := m.c * 2\nv -> out8")
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(triggerKeys(i, "expression_1")).To(ConsistOf(uint32(100)))
+			})
+
+			It("Should trigger a call to a module function that reads one", func(
+				ctx SpecContext,
+			) {
+				i, diag := analyzeIR(ctx, "import m\n\nm.f() -> out8")
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(triggerKeys(i, "m.f")).To(ConsistOf(uint32(100)))
+			})
+
+			It("Should pass one to a channel input", func(ctx SpecContext) {
+				i, diag := analyzeIR(ctx, `import m
+
+func read(ch chan u8) u8 { return ch }
+read(ch=m.c) -> out8`)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				n := MustBeOk(i.Nodes.Find("read_0"))
+				Expect(n.Inputs[0].Value).To(Equal(uint32(100)))
+				Expect(triggerKeys(i, "read")).To(ConsistOf(uint32(100)))
+			})
+
+			It("Should trigger a dispatcher whose derivations read one", func(
+				ctx SpecContext,
+			) {
+				i, diag := analyzeIR(
+					ctx,
+					"import m\n\nsequence s {\n\tv := m.c * 2\n\tv = m.c * 3\n}",
+				)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				var dispType string
+				for _, n := range i.Nodes {
+					if strings.HasPrefix(n.Type, ir.DispatcherSyntheticPrefix) {
+						dispType = n.Type
+					}
+				}
+				Expect(dispType).ToNot(BeEmpty(), "expected a dispatcher node")
+				Expect(triggerKeys(i, dispType)).To(ConsistOf(uint32(100)))
+			})
+		})
 	})
 
 	Describe("Module rules", func() {

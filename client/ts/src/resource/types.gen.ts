@@ -27,7 +27,6 @@ export const TYPES = [
   "project",
   "rack",
   "range",
-  "range-alias",
   "role",
   "schematic",
   "schematic_symbol",
@@ -56,6 +55,7 @@ export const TYPES = [
   "tcp_server",
   "udp_socket",
   "serial_port",
+  "can_bus",
 ] as const;
 export const typeZ = z.enum(TYPES);
 export type Type = z.infer<typeof typeZ>;

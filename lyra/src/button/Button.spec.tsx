@@ -8,11 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { act, fireEvent, render } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Button } from "@/button";
 import { Icon } from "@/icon";
-import { Triggers } from "@/triggers";
+import { Shortcut } from "@/shortcut";
 
 describe("Button", () => {
   describe("Basic Rendering", () => {
@@ -370,36 +371,48 @@ describe("Button", () => {
     });
   });
 
-  describe("triggerIndicator", () => {
-    it("should not display a trigger indicator when the triggerIndicator is not set", () => {
-      const c = render(<Button.Button>Hello</Button.Button>);
-      expect(c.queryByLabelText("trigger-indicator")).not.toBeTruthy();
-    });
-
-    it("should display a trigger indicator when the triggerIndicator is set", () => {
-      const c = render(
-        <Button.Button triggerIndicator={["Enter"]}>Hello</Button.Button>,
+  describe("shortcut", () => {
+    const renderWith = (ui: ReactElement) =>
+      render(
+        <Shortcut.Provider bindings={{ save: ["Mod+Enter"] }} os="Windows">
+          {ui}
+        </Shortcut.Provider>,
       );
-      expect(c.getByLabelText("trigger-indicator")).toBeTruthy();
+
+    it("should not show keys when shortcut is not set", () => {
+      const c = renderWith(<Button.Button command="save">Hello</Button.Button>);
+      expect(c.queryByLabelText("shortcut")).toBeNull();
     });
 
-    it("should not display the trigger indicator when triggerIndicator is true and no trigger has been set", () => {
-      const c = render(<Button.Button triggerIndicator>Hello</Button.Button>);
-      expect(c.queryByLabelText("trigger-indicator")).not.toBeTruthy();
+    it("should show the keys of a named command", () => {
+      const c = renderWith(<Button.Button shortcut="save">Hello</Button.Button>);
+      expect(c.getByLabelText("shortcut").textContent).toContain("Ctrl");
     });
 
-    it("should display the trigger indicator when triggerIndicator is true and a trigger has been set", () => {
-      const c = render(
-        <Button.Button triggerIndicator trigger={["Enter"]}>
+    it("should show the keys of a binding that no command owns", () => {
+      const c = renderWith(
+        <Button.Button shortcut={Shortcut.parse("Mod+O")}>Open</Button.Button>,
+      );
+      expect(c.getByLabelText("shortcut").textContent).toBe("CtrlO");
+    });
+
+    it("should not show keys when shortcut is true and no command is set", () => {
+      const c = renderWith(<Button.Button shortcut>Hello</Button.Button>);
+      expect(c.queryByLabelText("shortcut")).toBeNull();
+    });
+
+    it("should show the keys of its own command when shortcut is true", () => {
+      const c = renderWith(
+        <Button.Button command="save" shortcut>
           Hello
         </Button.Button>,
       );
-      expect(c.getByLabelText("trigger-indicator")).toBeTruthy();
+      expect(c.getByLabelText("shortcut")).toBeTruthy();
     });
 
-    it("should keep the indicator out of the button's accessible name", () => {
-      const c = render(
-        <Button.Button trigger={["Control", "Enter"]} triggerIndicator>
+    it("should keep the keys out of the button's accessible name", () => {
+      const c = renderWith(
+        <Button.Button command="save" shortcut>
           Save
         </Button.Button>,
       );
@@ -409,35 +422,47 @@ describe("Button", () => {
     });
   });
 
-  describe("Triggers", () => {
-    it("Should call onClick when the trigger is triggered", () => {
+  describe("command", () => {
+    const pressT = () => fireEvent.keyDown(document.body, { key: "t", code: "KeyT" });
+
+    it("should click the button when a key of its command is pressed", () => {
       const onClick = vi.fn();
-      const c = render(
-        <Triggers.Provider>
-          <Button.Button trigger={["T"]} onClick={onClick}>
+      render(
+        <Shortcut.Provider bindings={{ go: ["T"] }} os="Windows">
+          <Button.Button command="go" onClick={onClick}>
             Hello
           </Button.Button>
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
       );
-      fireEvent.click(c.getByText("Hello"));
-      fireEvent.keyDown(c.container, { code: "T" });
-      fireEvent.keyUp(c.container, { code: "T" });
-      expect(onClick).toHaveBeenCalledTimes(2);
+      pressT();
+      expect(onClick).toHaveBeenCalledOnce();
     });
 
-    it("Should not call onClick when the button is inside an inactive scope", () => {
+    it("should not click a disabled button", () => {
       const onClick = vi.fn();
-      const c = render(
-        <Triggers.Provider>
-          <Triggers.Scope active={false}>
-            <Button.Button trigger={["T"]} onClick={onClick}>
+      render(
+        <Shortcut.Provider bindings={{ go: ["T"] }} os="Windows">
+          <Button.Button command="go" onClick={onClick} disabled>
+            Hello
+          </Button.Button>
+        </Shortcut.Provider>,
+      );
+      expect(pressT()).toBe(true);
+      expect(onClick).not.toHaveBeenCalled();
+    });
+
+    it("should not click the button inside an inactive area", () => {
+      const onClick = vi.fn();
+      render(
+        <Shortcut.Provider bindings={{ go: ["T"] }} os="Windows">
+          <Shortcut.Area active={false}>
+            <Button.Button command="go" onClick={onClick}>
               Hello
             </Button.Button>
-          </Triggers.Scope>
-        </Triggers.Provider>,
+          </Shortcut.Area>
+        </Shortcut.Provider>,
       );
-      fireEvent.keyDown(c.container, { code: "T" });
-      fireEvent.keyUp(c.container, { code: "T" });
+      pressT();
       expect(onClick).not.toHaveBeenCalled();
     });
   });

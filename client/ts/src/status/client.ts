@@ -155,6 +155,7 @@ export class Client extends query.Retriever<
     this.owners = owners;
     cache.listen({
       channel: SET_CHANNEL_NAME,
+      records: store.name,
       schema: statusZ(),
       onChange: (written) =>
         written.forEach((status) =>
@@ -348,27 +349,18 @@ export class Client extends query.Retriever<
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/status/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/status/delete", { keys }, deleteReqZ, emptyResZ),
     });
-    drop();
   }
 
   /** Subscribes to every status set delivered to the cache. */
   onSet(handler: (status: Status) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value);
-    });
+    return util.onSet(this.store, (value) => handler(value));
   }
 
   /**
@@ -395,9 +387,7 @@ export class Client extends query.Retriever<
 
   /** Subscribes to every status delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   /**

@@ -34,7 +34,7 @@ ReadTaskConfig::parse(const synnax::task::Task &task) {
     static_cast<::synnax::http::ReadConfig &>(cfg) = ::synnax::http::ReadConfig::parse(
         parser
     );
-    if (cfg.device.empty()) parser.field_err("device", "this field is required");
+    if (!cfg.device) parser.field_err("device", "this field is required");
     std::erase_if(cfg.endpoints, [](const auto &ep) { return ep.disabled; });
     for (const auto &ep: cfg.endpoints)
         validate_request(ep, parser);
@@ -67,7 +67,7 @@ std::pair<Readers, x::errors::Error> build_readers(
     // Every endpoint writes into one frame, so no two may write one channel.
     std::map<synnax::channel::Key, std::string> writers;
     for (const auto &ep: endpoints) {
-        const auto name = "endpoint " + ep.method + " " + ep.path;
+        const auto name = endpoint_name(ep.method, ep.path);
         if (!ep.icd.has_value() || ep.messages.empty())
             return {
                 Readers{},
@@ -270,7 +270,7 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
                   " at a time takes longer than the " +
                   this->cfg.rate.period().to_string() +
                   " read period. Lower the rate or raise the max concurrent "
-                  "requests in the device properties.";
+                  "requests of the server.";
 
     if (!warnings.empty()) {
         if (!overrun.empty()) warnings.push_back(overrun);
@@ -303,14 +303,16 @@ std::vector<Request> build_requests(
 std::pair<common::ConfigureResult, x::errors::Error> configure_read(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task,
-    const std::shared_ptr<Processor> &processor
+    const std::shared_ptr<Processor> &processor,
+    const secret::Reader &reader
 ) {
     auto [cfg, parse_err] = ReadTaskConfig::parse(task);
     if (parse_err) return {common::ConfigureResult{}, parse_err};
 
     auto [conn, conn_err] = device::retrieve_connection(
-        ctx->client->devices,
-        cfg.device
+        *ctx->client,
+        reader,
+        cfg.device.value()
     );
     if (conn_err) return {common::ConfigureResult{}, conn_err};
 

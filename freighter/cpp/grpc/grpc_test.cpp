@@ -34,8 +34,6 @@ using RS = test::Message;
 using UNARY_RPC = test::UnaryMessageService;
 using STREAM_RPC = test::StreamMessageService;
 
-const std::string base_target = "localhost:8080";
-
 /// @brief it should set and get payload in a message proto.
 TEST(testGRPC, basicProto) {
     auto m = test::Message();
@@ -45,16 +43,13 @@ TEST(testGRPC, basicProto) {
 
 /// @brief it should send a unary request and receive a response.
 TEST(testGRPC, testBasicUnary) {
-    std::thread s(testutil::server, base_target);
-    testutil::wait_for_servers();
+    const testutil::Server server;
     const auto pool = std::make_shared<Pool>();
-    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, base_target);
+    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, server.target);
     auto mes = test::Message();
     mes.set_payload("Sending to Server");
     const auto res = ASSERT_NIL_P(client.send("", mes));
     ASSERT_EQ(res.payload(), "Read request: Sending to Server");
-    testutil::stop_servers();
-    s.join();
 }
 
 class myMiddleware : public PassthroughMiddleware {
@@ -73,27 +68,83 @@ public:
 
 /// @brief it should propagate metadata headers through middleware.
 TEST(testGRPC, testMiddlewareInjection) {
-    std::thread s(testutil::server, base_target);
-    testutil::wait_for_servers();
+    const testutil::Server server;
     const auto pool = std::make_shared<Pool>();
-    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, base_target);
+    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, server.target);
     const auto mw = std::make_shared<myMiddleware>();
     client.use(mw);
     auto mes = test::Message();
     mes.set_payload("Sending to Server");
     auto res = ASSERT_NIL_P(client.send("", mes));
     ASSERT_EQ(res.payload(), "Read request: Sending to Server");
-    testutil::stop_servers();
-    s.join();
+    ASSERT_TRUE(mw->ack);
+}
+
+/// @brief a middleware that records the params of the response.
+class responseRecorder final : public PassthroughMiddleware {
+public:
+    std::string test;
+
+    std::pair<Context, x::errors::Error>
+    operator()(Context context, Next &next) override {
+        auto [out, err] = next(context);
+        this->test = out.get("test");
+        return {out, err};
+    }
+};
+
+/// @brief it should send the params of a request as lowercase metadata.
+TEST(testGRPC, testSendWithParams) {
+    const testutil::Server server;
+    const auto pool = std::make_shared<Pool>();
+    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, server.target);
+    const auto mw = std::make_shared<responseRecorder>();
+    client.use(mw);
+    auto mes = test::Message();
+    mes.set_payload("Sending to Server");
+    auto res = ASSERT_NIL_P(client.send_with("", mes, {.params = {{"Test", "5"}}}));
+    ASSERT_EQ(res.payload(), "Read request: Sending to Server");
+    ASSERT_EQ(mw->test, "dog");
+}
+
+/// @brief it should pass the initial metadata of a stream to middleware.
+TEST(testGRPC, testStreamMiddlewareInjection) {
+    const testutil::Server server;
+    const auto pool = std::make_shared<Pool>();
+    auto client = StreamClient<RQ, RS, STREAM_RPC>(pool, server.target);
+    const auto mw = std::make_shared<myMiddleware>();
+    client.use(mw);
+    const auto stream = ASSERT_NIL_P(client.stream(""));
+    stream->close_send();
+    ASSERT_TRUE(mw->ack);
+}
+
+class errorMiddleware : public PassthroughMiddleware {
+public:
+    std::pair<Context, x::errors::Error>
+    operator()(Context context, Next &next) override {
+        context.set("error", "sy.test.open---stream failed to open");
+        return next(context);
+    }
+};
+
+/// @brief it should return the error that the server sends when a stream opens.
+TEST(testGRPC, testStreamOpenError) {
+    const testutil::Server server;
+    const auto pool = std::make_shared<Pool>();
+    auto client = StreamClient<RQ, RS, STREAM_RPC>(pool, server.target);
+    client.use(std::make_shared<errorMiddleware>());
+    const auto [stream, err] = client.stream("");
+    ASSERT_EQ(stream, nullptr);
+    ASSERT_OCCURRED_AS(err, x::errors::Error("sy.test.open", ""));
+    ASSERT_EQ(err.data(), "stream failed to open");
 }
 
 /// @brief it should return an unreachable error when server is not available.
 TEST(testGRPC, testFailedUnary) {
-    // Note that the easiest way to cause a failure
-    // here is to simply not set up a server, so that
-    // we don't get a response.
+    // With no server set up, the call gets no response.
     const auto pool = std::make_shared<Pool>();
-    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, base_target);
+    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, testutil::UNREACHABLE_TARGET);
     auto mes = test::Message();
     mes.set_payload("Sending to Server");
     ASSERT_OCCURRED_AS_P(client.send("", mes), UNREACHABLE);
@@ -101,11 +152,10 @@ TEST(testGRPC, testFailedUnary) {
 
 /// @brief it should send messages to multiple targets.
 TEST(testGRPC, testMultipleTargets) {
-    std::string target_one("localhost:8080");
-    std::string target_two("localhost:8081");
-    std::thread s1(testutil::server, target_one);
-    std::thread s2(testutil::server, target_two);
-    testutil::wait_for_servers(2);
+    const testutil::Server server_one;
+    const testutil::Server server_two;
+    const auto &target_one = server_one.target;
+    const auto &target_two = server_two.target;
     auto pool = std::make_shared<Pool>();
     auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool);
     auto mes_one = test::Message();
@@ -117,20 +167,14 @@ TEST(testGRPC, testMultipleTargets) {
     mes_two.set_payload("Sending to Server Two");
     auto res_two = ASSERT_NIL_P(client.send(target_two, mes_two));
     ASSERT_EQ(res_two.payload(), "Read request: Sending to Server Two");
-
-    testutil::stop_servers();
-    s1.join();
-    s2.join();
 }
 
 /// @brief it should send and receive a message over a stream.
 TEST(testGRPC, testBasicStream) {
-    std::string target("localhost:8080");
-    std::thread s(testutil::server, target);
-    testutil::wait_for_servers();
+    const testutil::Server server;
 
     auto pool = std::make_shared<Pool>();
-    auto client = StreamClient<RQ, RS, STREAM_RPC>(pool, base_target);
+    auto client = StreamClient<RQ, RS, STREAM_RPC>(pool, server.target);
     auto mes = test::Message();
 
     auto streamer = ASSERT_NIL_P(client.stream(""));
@@ -140,17 +184,14 @@ TEST(testGRPC, testBasicStream) {
     auto res = ASSERT_NIL_P(streamer->receive());
     ASSERT_EQ(res.payload(), "Read request: Sending to Streaming Server");
     ASSERT_OCCURRED_AS_P(streamer->receive(), ERR_EOF);
-    testutil::stop_servers();
-    s.join();
 }
 
 /// @brief it should send messages using multiple stream objects to different targets.
 TEST(testGRPC, testMultipleStreamObjects) {
-    std::string target_one("localhost:8080");
-    std::string target_two("localhost:8081");
-    std::thread s1(testutil::server, target_one);
-    std::thread s2(testutil::server, target_two);
-    testutil::wait_for_servers(2);
+    const testutil::Server server_one;
+    const testutil::Server server_two;
+    const auto &target_one = server_one.target;
+    const auto &target_two = server_two.target;
 
     auto pool = std::make_shared<Pool>();
     auto client = StreamClient<RQ, RS, STREAM_RPC>(pool);
@@ -177,20 +218,14 @@ TEST(testGRPC, testMultipleStreamObjects) {
     );
     ASSERT_OCCURRED_AS_P(streamer_one->receive(), ERR_EOF);
     ASSERT_OCCURRED_AS_P(streamer_two->receive(), ERR_EOF);
-
-    testutil::stop_servers();
-    s1.join();
-    s2.join();
 }
 
 /// @brief it should send and receive multiple messages over a single stream.
 TEST(testGRPC, testSendMultipleMessages) {
-    std::string target("localhost:8080");
-    std::thread s(testutil::server, target);
-    testutil::wait_for_servers();
+    const testutil::Server server;
 
     auto pool = std::make_shared<Pool>();
-    auto client = StreamClient<RQ, RS, STREAM_RPC>(pool, base_target);
+    auto client = StreamClient<RQ, RS, STREAM_RPC>(pool, server.target);
     auto mes = test::Message();
     auto mes_two = test::Message();
 
@@ -207,19 +242,15 @@ TEST(testGRPC, testSendMultipleMessages) {
     ASSERT_EQ(res_two.payload(), "Read request: Sending New Message");
 
     ASSERT_OCCURRED_AS_P(streamer->receive(), ERR_EOF);
-
-    testutil::stop_servers();
-    s.join();
 }
 
 /// @brief it should return an error when stream server is not available.
 TEST(testGRPC, testStreamError) {
-    std::string target("localhost:8080");
     auto pool = std::make_shared<Pool>();
-    auto client = StreamClient<RQ, RS, STREAM_RPC>(pool, base_target);
+    auto client = StreamClient<RQ, RS, STREAM_RPC>(pool);
     auto mes = test::Message();
 
-    auto streamer = ASSERT_NIL_P(client.stream(target));
+    auto streamer = ASSERT_NIL_P(client.stream(testutil::UNREACHABLE_TARGET));
     ASSERT_OCCURRED_AS(streamer->send(mes), STREAM_CLOSED);
 
     ASSERT_OCCURRED_AS_P(streamer->receive(), UNREACHABLE);
@@ -239,12 +270,11 @@ constexpr int N_THREADS = 3;
 
 /// @brief it should handle concurrent unary requests from multiple threads.
 TEST(testGRPC, stressTestUnaryWithManyThreads) {
-    std::thread s(testutil::server, base_target);
-    testutil::wait_for_servers();
+    const testutil::Server server;
     auto pool = std::make_shared<Pool>();
     auto global_unary_client = std::make_shared<UnaryClient<RQ, RS, UNARY_RPC>>(
         pool,
-        base_target
+        server.target
     );
 
     const auto mw = std::make_shared<myMiddleware>();
@@ -257,8 +287,6 @@ TEST(testGRPC, stressTestUnaryWithManyThreads) {
     for (size_t i = 0; i < N_THREADS; i++) {
         threads[i].join();
     }
-    testutil::stop_servers();
-    s.join();
 }
 
 void stream_send(
@@ -275,13 +303,12 @@ void stream_send(
 
 /// @brief it should handle concurrent stream requests from multiple threads.
 TEST(testGRPC, stressTestStreamWithManyThreads) {
-    std::thread s(testutil::server, base_target);
-    testutil::wait_for_servers();
+    const testutil::Server server;
 
     auto pool = std::make_shared<Pool>();
     auto global_stream_client = std::make_shared<StreamClient<RQ, RS, STREAM_RPC>>(
         pool,
-        base_target
+        server.target
     );
 
     const auto mw = std::make_shared<myMiddleware>();
@@ -293,15 +320,11 @@ TEST(testGRPC, stressTestStreamWithManyThreads) {
         threads.emplace_back(stream_send, i, global_stream_client);
     for (size_t i = 0; i < N_THREADS; i++)
         threads[i].join();
-    testutil::stop_servers();
-    s.join();
 }
 
 /// @brief it should reuse the same channel for requests to the same host.
 TEST(testGRPC, testPoolChannelReuse) {
-    std::string target("localhost:8080");
-    std::thread s(testutil::server, target);
-    testutil::wait_for_servers();
+    const testutil::Server server;
 
     auto pool = std::make_shared<Pool>();
     auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool);
@@ -309,28 +332,25 @@ TEST(testGRPC, testPoolChannelReuse) {
     // Send to first endpoint
     auto mes1 = test::Message();
     mes1.set_payload("First endpoint");
-    const auto res1 = ASSERT_NIL_P(client.send(target + "/endpoint1", mes1));
+    const auto res1 = ASSERT_NIL_P(client.send(server.target + "/endpoint1", mes1));
     ASSERT_EQ(res1.payload(), "Read request: First endpoint");
 
     // Send to second endpoint with same host:port
     auto mes2 = test::Message();
     mes2.set_payload("Second endpoint");
-    const auto res2 = ASSERT_NIL_P(client.send(target + "/endpoint2", mes2));
+    const auto res2 = ASSERT_NIL_P(client.send(server.target + "/endpoint2", mes2));
     ASSERT_EQ(res2.payload(), "Read request: Second endpoint");
 
     // Get the channel count from the pool's internal map
     size_t channel_count = pool->size();
     EXPECT_EQ(channel_count, 1)
         << "Pool should maintain only one channel for the same host:port";
-
-    testutil::stop_servers();
-    s.join();
 }
 
 /// @brief it should not crash when calling close_send on a dead connection.
 TEST(testGRPC, testCloseSendOnDeadConnection) {
     auto pool = std::make_shared<Pool>();
-    auto client = StreamClient<RQ, RS, STREAM_RPC>(pool, "localhost:9999");
+    auto client = StreamClient<RQ, RS, STREAM_RPC>(pool, testutil::UNREACHABLE_TARGET);
     auto streamer = ASSERT_NIL_P(client.stream(""));
     auto mes = test::Message();
     mes.set_payload("test");
@@ -341,16 +361,12 @@ TEST(testGRPC, testCloseSendOnDeadConnection) {
 
 /// @brief it should safely call close_send multiple times.
 TEST(testGRPC, testCloseSendIdempotent) {
-    std::string target("localhost:8080");
-    std::thread s(testutil::server, target);
-    testutil::wait_for_servers();
+    const testutil::Server server;
     auto pool = std::make_shared<Pool>();
-    auto client = StreamClient<RQ, RS, STREAM_RPC>(pool, base_target);
+    auto client = StreamClient<RQ, RS, STREAM_RPC>(pool, server.target);
     auto streamer = ASSERT_NIL_P(client.stream(""));
     streamer->close_send();
     streamer->close_send();
-    testutil::stop_servers();
-    s.join();
 }
 
 /// @brief a unary service that records how long each call has left before its
@@ -451,6 +467,32 @@ TEST_F(DeadlineTest, UnaryFailsAtPoolTimeout) {
     });
     const auto status = sent.wait_for(std::chrono::seconds(5));
     // Cancels a call that the timeout did not end.
+    this->server->Shutdown(std::chrono::system_clock::now());
+    const auto err = sent.get().second;
+    EXPECT_EQ(status, std::future_status::ready);
+    ASSERT_OCCURRED_AS(err, TIMEOUT);
+}
+
+/// @brief it should fail a unary call with TIMEOUT at the deadline the caller gives,
+/// before the unary timeout of the pool.
+TEST_F(DeadlineTest, UnaryFailsAtCallerDeadline) {
+    this->service.delay = std::chrono::seconds(10);
+    const auto pool = std::make_shared<Pool>(
+        ::grpc::InsecureChannelCredentials(),
+        Keepalive{},
+        std::chrono::seconds(60)
+    );
+    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, this->target);
+    auto sent = std::async(std::launch::async, [&client] {
+        auto mes = test::Message();
+        return client.send_until(
+            "",
+            mes,
+            std::chrono::system_clock::now() + std::chrono::milliseconds(300)
+        );
+    });
+    const auto status = sent.wait_for(std::chrono::seconds(5));
+    // Cancels a call that the deadline did not end.
     this->server->Shutdown(std::chrono::system_clock::now());
     const auto err = sent.get().second;
     EXPECT_EQ(status, std::future_status::ready);

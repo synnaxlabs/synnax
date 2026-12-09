@@ -19,6 +19,7 @@ import sys
 from abc import abstractmethod
 from collections.abc import Callable
 from contextlib import AbstractContextManager, ExitStack
+from dataclasses import dataclass
 from typing import Protocol, TypeAlias
 
 from pydantic import ValidationError
@@ -26,6 +27,7 @@ from pydantic import ValidationError
 import synnax as sy
 from framework.test_case import TestCase
 from framework.utils import hold
+from freighter import UnaryClient
 from freighter.websocket import ConnectionClosedError
 from x.telem import to_float
 
@@ -66,6 +68,8 @@ class DriverTask[ConfigT: sy.task.StartConfig](Protocol):
     def update_device_properties(
         self, device_client: sy.device.Client
     ) -> sy.Device | None: ...
+
+    def write_bindings(self, client: UnaryClient) -> None: ...
 
 
 Task: TypeAlias = DriverTask[sy.task.StartConfig]
@@ -119,6 +123,125 @@ def create_states(client: sy.Synnax, name: str, words: list[str]) -> sy.icd.Stat
     )
 
 
+def create_json_read(
+    client: sy.Synnax,
+    name: str,
+    bindings: list[tuple[sy.icd.JSONField, int]],
+    index: sy.icd.JSONField | None = None,
+) -> tuple[sy.icd.Key, sy.icd.ReadMessage]:
+    """Create an ICD named name with one JSON message that holds the fields of
+    bindings. Return its key and a read message that writes each field to its channels.
+
+    :param bindings: Each field of the message, with the channel it writes to. A field
+        can write to several channels.
+    :param index: The field of bindings whose channel indexes the others. None stamps
+        each sample with the time it arrives.
+    """
+    fields = list({f.key: f for f, _ in bindings}.values())
+    message = sy.icd.Message(name=name, payload=sy.icd.JSONPayload(fields=fields))
+    ic = client.icds.create(name=name, messages=[message])
+    return ic.key, sy.icd.ReadMessage(
+        message=message.key,
+        index=None if index is None else index.key,
+        bindings=[sy.icd.ReadBinding(field=f.key, channel=ch) for f, ch in bindings],
+    )
+
+
+def create_json_write(
+    client: sy.Synnax,
+    name: str,
+    bindings: list[tuple[sy.icd.JSONField, int]],
+    fields: list[sy.icd.JSONField] | None = None,
+) -> tuple[sy.icd.Key, sy.icd.WriteMessage]:
+    """Create an ICD named name with one JSON message that holds the fields of
+    bindings and fields. Return its key and a write message that fills each field of
+    bindings from its channel.
+
+    :param fields: The other fields of the message. Each sends its default.
+    """
+    message = sy.icd.Message(
+        name=name,
+        payload=sy.icd.JSONPayload(fields=[f for f, _ in bindings] + (fields or [])),
+    )
+    ic = client.icds.create(name=name, messages=[message])
+    return ic.key, sy.icd.WriteMessage(
+        message=message.key,
+        bindings=[
+            sy.icd.ChannelWriteBinding(field=f.key, channel=ch) for f, ch in bindings
+        ],
+    )
+
+
+def create_sensor_bindings(
+    client: sy.Synnax, prefix: str, states: str
+) -> list[tuple[sy.icd.JSONField, int]]:
+    """Create the temperature, count, and running channels of a JSON sensor payload
+    on the index {prefix}_sensors_time. Return the /temperature, /count, and /state
+    fields bound to them, with /state read through the states named states."""
+    idx = create_index(client, f"{prefix}_sensors_time").key
+    f64, i64, u8 = sy.DataType.FLOAT64, sy.DataType.INT64, sy.DataType.UINT8
+    name = f"{prefix}_sensors"
+    return [
+        (
+            sy.icd.FloatJSONField(name="temperature", pointer="/temperature"),
+            create_channel(
+                client, name=f"{name}_temperature", data_type=f64, index=idx
+            ),
+        ),
+        (
+            sy.icd.IntegerJSONField(name="count", pointer="/count"),
+            create_channel(client, name=f"{name}_count", data_type=i64, index=idx),
+        ),
+        (
+            sy.icd.UnsignedJSONField(
+                name="state",
+                pointer="/state",
+                states=create_states(client, states, ["idle", "running"]),
+            ),
+            create_channel(client, name=f"{name}_running", data_type=u8, index=idx),
+        ),
+    ]
+
+
+@dataclass
+class ScalarAndTimed:
+    """The bindings of two JSON payloads: a bare float32 stamped on arrival, and a
+    float64 at /value that carries its own timestamp at /timestamp."""
+
+    scalar: list[tuple[sy.icd.JSONField, int]]
+    stamp: sy.icd.JSONField
+    timed: list[tuple[sy.icd.JSONField, int]]
+
+
+def create_scalar_and_timed(client: sy.Synnax, prefix: str) -> ScalarAndTimed:
+    """Create the channels of ScalarAndTimed, named {prefix}_scalar_* and
+    {prefix}_timed_*."""
+    scalar = create_channel(
+        client,
+        name=f"{prefix}_scalar_value",
+        data_type=sy.DataType.FLOAT32,
+        index=create_index(client, f"{prefix}_scalar_time").key,
+    )
+    timed_idx = create_index(client, f"{prefix}_timed_time").key
+    timed = create_channel(
+        client,
+        name=f"{prefix}_timed_value",
+        data_type=sy.DataType.FLOAT64,
+        index=timed_idx,
+    )
+    stamp = sy.icd.TimestampJSONField(
+        name="timestamp", pointer="/timestamp", time_format="unix_ns"
+    )
+    return ScalarAndTimed(
+        scalar=[(sy.icd.FloatJSONField(name="value", pointer=""), scalar)],
+        stamp=stamp,
+        timed=[
+            (stamp, timed_idx),
+            (sy.icd.FloatJSONField(name="value", pointer="/value"), timed),
+        ],
+    )
+
+
 # ── Helpers (module-level for use by any test case) ──────────────
 
 
@@ -133,6 +256,7 @@ def send_and_verify_commands(
     timeout_per_round: sy.TimeSpan = 10 * sy.TimeSpan.SECOND,
     command_values: list[list[float]] | None = None,
     state_keys: list[int] | None = None,
+    state_values: list[list[float]] | None = None,
 ) -> None:
     """Open a streamer/writer pair, send two rounds of commands, and verify.
 
@@ -149,12 +273,16 @@ def send_and_verify_commands(
     :param state_keys: The state channels of the commands, in the same order. If set,
         each round also waits until every state reports its command. Each round must
         change every value, because a Driver sends its last state again and again.
+    :param state_values: The states that each round of ``command_values`` sets, when
+        they differ from the commands. If None, each state reports its command.
     """
     if command_values is None:
         command_values = [
             [42.0 + i for i in range(len(cmd_keys))],
             [100.0 + i for i in range(len(cmd_keys))],
         ]
+    if state_values is None:
+        state_values = command_values
 
     channels = client.channels.retrieve(cmd_keys)
     index_keys = list({ch.index for ch in channels if ch.index != 0})
@@ -174,19 +302,21 @@ def send_and_verify_commands(
                         client.open_streamer([_STATUS_CHANNEL])
                     )
                 writer = client.open_writer(
-                    start=sy.TimeStamp.now(),
+                    start=sy.Timestamp.now(),
                     channels=all_writer_keys,
                     name=writer_name,
                     enable_auto_commit=True,
                 )
                 try:
-                    for values in command_values:
+                    for values, states in zip(
+                        command_values, state_values, strict=True
+                    ):
                         expected = {
                             key: float(v)
                             for key, v in zip(cmd_keys, values, strict=True)
                         }
-                        sent = sy.TimeStamp.now()
-                        frame: dict[int, float | sy.TimeStamp] = {
+                        sent = sy.Timestamp.now()
+                        frame: dict[int, float | sy.Timestamp] = {
                             **expected,
                             **dict.fromkeys(index_keys, sent),
                         }
@@ -202,7 +332,7 @@ def send_and_verify_commands(
                             _assert_states(
                                 client,
                                 states=state_keys,
-                                expected=values,
+                                expected=states,
                                 since=sent,
                                 timeout=timeout_per_round,
                                 task_name=task_name,
@@ -241,7 +371,7 @@ def _assert_states(
     *,
     states: list[int],
     expected: list[float],
-    since: sy.TimeStamp,
+    since: sy.Timestamp,
     timeout: sy.TimeSpan,
     task_name: str,
 ) -> None:
@@ -254,7 +384,7 @@ def _assert_states(
     last: dict[int, float] = {}
 
     def written() -> bool | None:
-        frame = client.read(sy.TimeRange(since, sy.TimeStamp.MAX), states)
+        frame = client.read(sy.TimeRange(since, sy.Timestamp.MAX), states)
         last.update({k: to_float(frame[k][-1]) for k in states if len(frame[k]) > 0})
         done = all(last.get(k) == v for k, v in zip(states, expected, strict=True))
         return True if done else None
@@ -313,6 +443,37 @@ def run_and_expect_rejection(
     return None
 
 
+def assert_duplicate_channel_rejected(
+    case: TestCase,
+    task_a: DriverTask[sy.task.StartConfig],
+    task_b: DriverTask[sy.task.StartConfig],
+) -> None:
+    """Run task A, then fail the case unless the Driver rejects starting task B, which
+    uses a channel that task A already holds. Both tasks are cleaned up."""
+    case.client.tasks.configure(task_a)
+    case.log("  Task A configured")
+
+    rejected = False
+    try:
+        with task_a.run():
+            case.log("  Task A running")
+            case.client.tasks.configure(task_b)
+            case.log("  Task B configured (attempting run)")
+            message = run_and_expect_rejection(case.client, task_b)
+            if message is not None:
+                case.log(f"  Correctly rejected on run: {message}")
+                rejected = True
+    finally:
+        cleanup_task(case.client, task_a)
+        cleanup_task(case.client, task_b)
+
+    if not rejected:
+        case.fail(
+            "Driver did not reject second task using the "
+            "same channel — both tasks ran simultaneously"
+        )
+
+
 def assert_configure_rejected(
     client: sy.Synnax, task: sy.task.Protocol, label: str
 ) -> str:
@@ -336,6 +497,30 @@ def assert_create_refused(client: sy.Synnax, task: sy.task.Protocol, label: str)
         return str(e)
     cleanup_task(client, task)
     raise AssertionError(f"Core did not refuse {label}")
+
+
+def assert_configure_not_found(
+    case: TestCase, task: sy.task.Protocol, label: str
+) -> str:
+    """Save a task and fail the case unless the Core refuses it because a record that
+    it names does not exist. Returns the refusal message."""
+    try:
+        case.client.tasks.configure(task)
+    except sy.NotFoundError as e:
+        message = str(e)
+    else:
+        cleanup_task(case.client, task)
+        case.fail(f"Configure did not refuse {label}")
+    case.log(f"  Correctly refused ({label}): {message}")
+    return message
+
+
+def assert_deploy_fails(
+    case: TestCase, task: DriverTask[sy.task.StartConfig], label: str
+) -> None:
+    """Save a task and assert the Driver rejects it on start."""
+    message = assert_start_rejected(case.client, task, label)
+    case.log(f"  Correctly rejected ({label}): {message}")
 
 
 def assert_start_rejected(
@@ -436,6 +621,26 @@ class StatusWatch:
                     f"Expected {expected} within {timeout}, but saw {self.texts()}"
                 )
             self._read(remaining)
+
+    def wait_started(self, *, timeout: sy.TimeSpan) -> None:
+        """Waits for the next "Started task" status and checks that it is a plain
+        success of a running task.
+
+        :raises AssertionError: If the status differs.
+        :raises TimeoutError: If no such status arrives within timeout.
+        """
+        started = self.wait(
+            lambda s: s.message == "Started task",
+            timeout=timeout,
+            expected='"Started task"',
+        )
+        expect_status(
+            started,
+            variant="success",
+            message="Started task",
+            description="",
+            running=True,
+        )
 
     def answer(self, key: str, *, timeout: sy.TimeSpan) -> sy.task.Status:
         """Returns the final status that answers the command key."""
@@ -568,7 +773,7 @@ def collect_samples(
     *,
     duration: sy.TimeSpan,
     frame_size: int,
-) -> sy.TimeStamp:
+) -> sy.Timestamp:
     """Wait until a running task streams two consecutive frames of ``frame_size``
     samples, then hold for ``duration``.
 
@@ -589,7 +794,7 @@ def collect_samples(
                     f"Task never streamed two consecutive frames of {frame_size} "
                     f"samples, last frame had {batch}"
                 )
-    start = sy.TimeStamp.now()
+    start = sy.Timestamp.now()
     hold(duration.seconds, reason="fixed sample window")
     return start
 
@@ -598,7 +803,7 @@ def assert_sample_rate(
     client: sy.Synnax,
     *,
     channel_keys: list[int],
-    start: sy.TimeStamp,
+    start: sy.Timestamp,
     sample_rate: float,
     strict: bool = True,
     task_name: str = "",
@@ -609,9 +814,9 @@ def assert_sample_rate(
     hold the same number of samples. Non-strict only requires samples to exist.
     Logs the measured rate and its error for each channel."""
     prefix = f"{task_name}: " if task_name else ""
-    time_range = sy.TimeRange(start, sy.TimeStamp.now())
+    time_range = sy.TimeRange(start, sy.Timestamp.now())
     counts: list[int] = []
-    timestamps: dict[int, sy.MultiSeries[sy.TimeStamp]] = {}
+    timestamps: dict[int, sy.MultiSeries[sy.Timestamp]] = {}
     for key in channel_keys:
         ch = client.channels.retrieve(key)
         count = len(ch.read(time_range))
@@ -624,7 +829,7 @@ def assert_sample_rate(
             continue
         if ch.index not in timestamps:
             index = client.channels.retrieve(ch.index)
-            timestamps[ch.index] = index.read(time_range).as_(sy.TimeStamp)
+            timestamps[ch.index] = index.read(time_range).as_(sy.Timestamp)
         times = timestamps[ch.index]
         span = times[-1] - times[0]
         measured = (count - 1) / span.seconds
@@ -665,7 +870,8 @@ class TaskCase[TaskT: Task](TestCase):
 
     Provides setup/cleanup, channel key extraction, and generic assertions.
     Subclasses must set task_name, and device_name unless they override
-    retrieve_device.
+    retrieve_device. They implement create, or create_task when the task reads no
+    device.
     """
 
     task_name: str
@@ -677,7 +883,6 @@ class TaskCase[TaskT: Task](TestCase):
     COMMAND_TIMEOUT: sy.TimeSpan = 5 * sy.TimeSpan.SECOND
     """How long a start or stop waits for the Driver to acknowledge it."""
 
-    @abstractmethod
     def create(
         self,
         *,
@@ -686,7 +891,19 @@ class TaskCase[TaskT: Task](TestCase):
         sample_rate: sy.Rate,
         stream_rate: sy.Rate,
     ) -> TaskT:
-        """Factory method to create protocol-specific task."""
+        """Create the protocol-specific task on device. A subclass overrides this or
+        create_task."""
+        raise NotImplementedError
+
+    def create_task(self) -> TaskT:
+        """Create the task that the test runs, through create with the device that
+        retrieve_device returns."""
+        return self.create(
+            device=self.retrieve_device(),
+            task_name=self.task_name,
+            sample_rate=self.SAMPLE_RATE,
+            stream_rate=self.STREAM_RATE,
+        )
 
     def retrieve_device(self) -> sy.Device:
         """Return the device that the task reads from or writes to."""
@@ -694,13 +911,7 @@ class TaskCase[TaskT: Task](TestCase):
 
     def setup(self) -> None:
         """Create and configure task."""
-        # Create task using child implementation
-        self.tsk = self.create(
-            device=self.retrieve_device(),
-            task_name=self.task_name,
-            sample_rate=self.SAMPLE_RATE,
-            stream_rate=self.STREAM_RATE,
-        )
+        self.tsk = self.create_task()
 
         # Configure task in Synnax
         try:
@@ -718,8 +929,12 @@ class TaskCase[TaskT: Task](TestCase):
             except sy.NotFoundError:
                 self.log(f"Task '{self.task_name}' already deleted")
             with self._try_to("delete task channels"):
+                self.release_channels()
                 delete_channels(self.client, self._channel_keys(self.tsk))
         super().teardown()
+
+    def release_channels(self) -> None:
+        """Remove what keeps the task channels from deletion once the task is gone."""
 
     @abstractmethod
     def _channel_keys(self, task: TaskT) -> list[int]:
@@ -918,10 +1133,10 @@ class ReadTaskCase[ReadTaskT: ReadTask](TaskCase[ReadTaskT]):
                     raise AssertionError(
                         "Task is not streaming data with data_saving disabled"
                     )
-            start_time = sy.TimeStamp.now()
+            start_time = sy.Timestamp.now()
             hold(duration.seconds * 1.25, reason="fixed sample window")
 
-        end_time = sy.TimeStamp.now()
+        end_time = sy.Timestamp.now()
         time_range = sy.TimeRange(start_time, end_time)
 
         for key in channel_keys:
@@ -940,10 +1155,12 @@ class WriteTaskCase[TaskT: Task](TaskCase[TaskT]):
     Adds command sending and task reconfiguration testing.
 
     Subclasses can override ``command_values`` to provide two rounds of
-    values appropriate for the channel type (e.g. [0, 1] for digital).
+    values appropriate for the channel type (e.g. [0, 1] for digital), and
+    ``state_values`` when the states differ from the commands.
     """
 
     command_values: list[list[float]] | None = None
+    state_values: list[list[float]] | None = None
 
     def run(self) -> None:
         """Execute the standard write task lifecycle test."""
@@ -976,6 +1193,7 @@ class WriteTaskCase[TaskT: Task](TaskCase[TaskT]):
                 task_key=self.tsk.key,
                 command_values=self.command_values,
                 state_keys=self._state_keys(self.tsk),
+                state_values=self.state_values,
             )
             self.assert_written()
 
@@ -1005,5 +1223,6 @@ class WriteTaskCase[TaskT: Task](TaskCase[TaskT]):
                 task_key=self.tsk.key,
                 command_values=self.command_values,
                 state_keys=self._state_keys(self.tsk),
+                state_values=self.state_values,
             )
             self.assert_written()

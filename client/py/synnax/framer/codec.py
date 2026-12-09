@@ -374,7 +374,7 @@ class Codec:
             for k in plan.declared:
                 put(_U32, k)
         if eq_len:
-            put(_U32, max(ref_len, 0) if ref_len != -1 else 0xFFFFFFFF)
+            put(_U32, ref_len if ref_len != -1 else 0xFFFFFFFF)
         if eq_tr and not tr_zero:
             put(_TIME_RANGE, *ref_tr)
         if eq_align and not zero_align:

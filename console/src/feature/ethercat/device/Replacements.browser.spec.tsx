@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, NotFoundError } from "@synnaxlabs/client";
+import { ethercat, NotFoundError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -15,62 +15,79 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { describe, expect, it } from "vitest";
 
 import { EtherCAT } from "@/feature/ethercat";
-import { createReachedStatus, createSlaveDevice } from "@/feature/ethercat/testutil";
+import {
+  createBusSlave,
+  createIdentifier,
+  createMaster,
+  createReachedStatus,
+} from "@/feature/ethercat/testutil";
 import { Notifications } from "@/platform/notifications";
 import { CaptureStatuses, createConsoleWrapper, installPortalRoot } from "@/testutil";
 
 const client = createTestClient();
 
-/** Creates an old slave and a connected new slave of a model no other spec uses. */
-const createPair = async () => {
+/** Creates a master and a model that no other spec uses. */
+const createBus = async () => {
   const rack = await client.racks.create({ name: uniqueName("ecat_rack") });
+  const master = await createMaster(client, rack.key);
   const model = {
-    network: "eth0",
     vendorId: Math.floor(Math.random() * 2 ** 31),
     productCode: Math.floor(Math.random() * 2 ** 31),
   };
-  const old = await createSlaveDevice(client, rack.key, {
-    ...model,
-    name: uniqueName("old"),
-    position: 3,
-  });
-  const slave = await createSlaveDevice(
-    client,
-    rack.key,
-    { ...model, name: uniqueName("new"), position: 5, serial: 77 },
-    false,
-  );
-  await createReachedStatus(client, slave);
-  return { rack, model, old, slave };
+  return { master, model };
 };
 
-/** Creates two old slaves, at positions 4 and 3, and a connected new slave. */
-const createTwoOld = async () => {
-  const rack = await client.racks.create({ name: uniqueName("ecat_rack") });
-  const model = {
-    network: "eth0",
-    vendorId: Math.floor(Math.random() * 2 ** 31),
-    productCode: Math.floor(Math.random() * 2 ** 31),
-  };
-  const fourth = await createSlaveDevice(client, rack.key, {
+/** Creates a configured slave of the model that is not on the bus. */
+const createOld = async (
+  master: ethercat.master.Master,
+  model: Partial<ethercat.slave.New>,
+  name: string = uniqueName("old"),
+): Promise<ethercat.slave.Slave> =>
+  await client.ethercat.slaves.create({
+    rack: master.rack,
+    master: master.key,
+    name,
+    revision: 1,
+    identifier: createIdentifier(),
+    vendorId: 0,
+    productCode: 0,
     ...model,
-    name: uniqueName("old"),
-    position: 4,
   });
-  const third = await createSlaveDevice(client, rack.key, {
+
+/** Creates a connected, unconfigured slave of the model on the bus. */
+const createNew = async (
+  master: ethercat.master.Master,
+  model: Partial<ethercat.slave.New>,
+): Promise<ethercat.slave.Slave> => {
+  const slave = await createBusSlave(client, master, {
     ...model,
-    name: uniqueName("old"),
-    position: 3,
+    name: uniqueName("new"),
+    identifier: "",
+    serial: 77,
   });
-  const slave = await createSlaveDevice(
-    client,
-    rack.key,
-    { ...model, name: uniqueName("new"), position: 5, serial: 77 },
-    false,
-  );
   await createReachedStatus(client, slave);
-  return { third, fourth, slave };
+  return slave;
 };
+
+/** Creates an old slave and a connected new slave of a model no other spec uses. */
+const createPair = async () => {
+  const { master, model } = await createBus();
+  const old = await createOld(master, model);
+  const slave = await createNew(master, model);
+  return { master, model, old, slave };
+};
+
+/** Creates two old slaves, "b" before "a" in time, and a connected new slave. */
+const createTwoOld = async () => {
+  const { master, model } = await createBus();
+  const second = await createOld(master, model, uniqueName("old_b"));
+  const first = await createOld(master, model, uniqueName("old_a"));
+  const slave = await createNew(master, model);
+  return { first, second, slave };
+};
+
+const retrieveSlave = async (key: ethercat.slave.Key): Promise<ethercat.slave.Slave> =>
+  await client.ethercat.slaves.retrieve({ key });
 
 /** The answers that the prompt about the new slave with name offers, in order. */
 const findAnswers = async (name: string): Promise<string[]> =>
@@ -121,10 +138,10 @@ describe("useListenForReplacements", () => {
 
   it("should ask once whether a new slave is the old slave of its model", async () => {
     const { statuses } = await renderPrompt();
-    const { rack, model, old, slave } = await createPair();
+    const { master, model, old, slave } = await createPair();
     const question = `Is this your old ${old.name}?`;
     await findPrompt(question);
-    await createSlaveDevice(client, rack.key, { ...model, position: 4 });
+    await createBusSlave(client, master, model);
     const other = await createPair();
     await findPrompt(`Is this your old ${other.old.name}?`);
     const asked = statuses().filter((s) => s.name === slave.name);
@@ -137,19 +154,10 @@ describe("useListenForReplacements", () => {
     const prompt = await findPrompt(`Is this your old ${old.name}?`);
     fireEvent.click(await within(prompt).findByRole("button", { name: "Yes" }));
     await waitFor(async () =>
-      expect(
-        (
-          await client.devices.retrieve({
-            key: old.key,
-            schemas: EtherCAT.Device.SLAVE_SCHEMAS,
-          })
-        ).properties,
-      ).toMatchObject({ serial: 77, position: 5 }),
+      expect((await retrieveSlave(old.key)).serial).toEqual(77),
     );
     await waitFor(async () => {
-      await expect(client.devices.retrieve({ key: slave.key })).rejects.toThrow(
-        NotFoundError,
-      );
+      await expect(retrieveSlave(slave.key)).rejects.toThrow(NotFoundError);
     });
   });
 
@@ -160,48 +168,28 @@ describe("useListenForReplacements", () => {
     const prompt = await findPrompt(question);
     fireEvent.click(await within(prompt).findByRole("button", { name: "No" }));
     await waitFor(() => expect(screen.queryByText(question)).toBeNull());
-    expect((await client.devices.retrieve({ key: slave.key })).key).toEqual(slave.key);
-    const kept = await client.devices.retrieve({
-      key: old.key,
-      schemas: EtherCAT.Device.SLAVE_SCHEMAS,
-    });
-    expect(kept.properties.position).toEqual(3);
+    expect((await retrieveSlave(slave.key)).key).toEqual(slave.key);
+    expect((await retrieveSlave(old.key)).serial).toEqual(old.serial);
   });
 
-  it("should name each old slave by position when several match", async () => {
+  it("should name each old slave in order of name when several match", async () => {
     await renderPrompt();
-    const { third, fourth, slave } = await createTwoOld();
-    expect(await findAnswers(slave.name)).toEqual([
-      `${third.name} at position 3`,
-      `${fourth.name} at position 4`,
-    ]);
-    fireEvent.click(
-      screen.getByRole("button", { name: `${fourth.name} at position 4` }),
-    );
+    const { first, second, slave } = await createTwoOld();
+    expect(await findAnswers(slave.name)).toEqual([first.name, second.name]);
+    fireEvent.click(screen.getByRole("button", { name: second.name }));
     await waitFor(async () =>
-      expect(
-        (
-          await client.devices.retrieve({
-            key: fourth.key,
-            schemas: EtherCAT.Device.SLAVE_SCHEMAS,
-          })
-        ).properties,
-      ).toMatchObject({ serial: 77, position: 5 }),
+      expect((await retrieveSlave(second.key)).serial).toEqual(77),
     );
-    const kept = await client.devices.retrieve({
-      key: third.key,
-      schemas: EtherCAT.Device.SLAVE_SCHEMAS,
-    });
-    expect(kept.properties.position).toEqual(3);
+    expect((await retrieveSlave(first.key)).serial).toEqual(first.serial);
   });
 
   it("should keep naming the old slave that is left when another is back on the bus", async () => {
     await renderPrompt();
-    const { third, fourth, slave } = await createTwoOld();
+    const { first, second, slave } = await createTwoOld();
     expect(await findAnswers(slave.name)).toHaveLength(2);
-    await createReachedStatus(client, third);
+    await createReachedStatus(client, first);
     await waitFor(async () =>
-      expect(await findAnswers(slave.name)).toEqual([`${fourth.name} at position 4`]),
+      expect(await findAnswers(slave.name)).toEqual([second.name]),
     );
   });
 
@@ -221,9 +209,9 @@ describe("useListenForReplacements", () => {
     const { old, slave } = await createPair();
     const prompt = await findPrompt(`Is this your old ${old.name}?`);
     await within(prompt).findByRole("button", { name: "Yes" });
-    await client.devices.dispatch(
+    await client.ethercat.slaves.dispatch(
       slave.key,
-      device.set({ path: ["configured"], value: true }),
+      ethercat.slave.set({ path: ["identifier"], value: createIdentifier() }),
     );
     await waitFor(() =>
       expect(within(prompt).queryByRole("button", { name: "Yes" })).toBeNull(),

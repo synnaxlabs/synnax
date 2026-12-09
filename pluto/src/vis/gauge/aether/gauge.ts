@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { theme } from "@synnaxlabs/lyra/theme";
+import { theme } from "@synnaxlabs/lyra/theme";
 import {
   bounds,
   box,
@@ -26,7 +26,6 @@ import { color as aetherColor } from "@/color/aether";
 import { telem } from "@/telem/aether";
 import { theming } from "@/theming/aether";
 import type { diagram } from "@/vis/diagram/aether";
-import { Draw2D } from "@/vis/draw2d";
 import { render } from "@/vis/render";
 import { staleness } from "@/vis/staleness/aether";
 
@@ -42,7 +41,6 @@ const gaugeState = staleness.stateZ.extend({
   location: location.xy.default({ x: "left", y: "center" }),
   units: z.string().default(""),
   bounds: endpoints.endpointsZ.default({ lower: 0, upper: 100 }),
-  // New gauge configuration properties
   barWidth: z.number().default(12), // Width of the gauge bar in pixels
 });
 
@@ -61,7 +59,6 @@ interface InternalState {
   theme: theme.Theme;
   render: render.Context;
   telem: telem.StringSource;
-  draw2d: Draw2D;
   stopListening?: () => void;
   staleness: staleness.Registration;
   requestRender: render.Requestor | null;
@@ -79,8 +76,9 @@ interface InternalState {
   centerPos: xy.XY;
   valueTextPos: xy.XY;
   unitsTextPos: xy.XY;
-  textLevel: text.Level;
-  labelLevel: text.Level;
+  valueFont: string;
+  unitsFont: string;
+  labelFont: string;
 }
 
 export class Gauge
@@ -115,10 +113,11 @@ export class Gauge
     i.outerRadius = baseRadius - 8;
     i.innerRadius = i.outerRadius - barWidth;
 
-    // Calculate gauge angles (270-degree arc with 90-degree gap at top)
-    const gapSize = Math.PI / 2; // 90 degree gap
-    i.gaugeStartAngle = (3 * Math.PI) / 4; // Start from top-left (135 degrees)
-    i.gaugeAngleRange = 2 * Math.PI - gapSize; // Total arc is 270 degrees
+    // The arc spans 270 degrees, with a 90 degree gap at the bottom. It starts at the
+    // lower left (135 degrees) and runs clockwise.
+    const gapSize = Math.PI / 2;
+    i.gaugeStartAngle = (3 * Math.PI) / 4;
+    i.gaugeAngleRange = 2 * Math.PI - gapSize;
     i.gaugeEndAngle = i.gaugeStartAngle + i.gaugeAngleRange;
 
     i.labelRadius = i.outerRadius + 12;
@@ -140,8 +139,16 @@ export class Gauge
     i.valueTextPos = xy.translateY(i.centerPos, -6);
     i.unitsTextPos = xy.translateY(i.centerPos, box.height(b) / 9);
 
-    i.textLevel = this.state.level;
-    i.labelLevel = text.downLevel(text.downLevel(i.textLevel));
+    const { level } = this.state;
+    i.valueFont = theme.fontString(i.theme, { level, weight: 450, variant: "numeric" });
+    i.unitsFont = theme.fontString(i.theme, {
+      level: text.downLevel(level),
+      variant: "numeric",
+    });
+    i.labelFont = theme.fontString(i.theme, {
+      level: text.downLevel(text.downLevel(level)),
+      variant: "numeric",
+    });
 
     this.requestRender();
   }
@@ -164,8 +171,6 @@ export class Gauge
 
   render({ viewportScale = scale.XY.IDENTITY }): void {
     const { internal: i } = this;
-    const upper2d = i.render.upper2d.applyScale(viewportScale);
-    const draw2d = new Draw2D(upper2d, i.theme);
     const value = i.telem.value().data;
 
     const { lower, upper } = this.state.bounds;
@@ -174,68 +179,42 @@ export class Gauge
     const range = upper - lower;
     const valueRatio = range === 0 ? 0 : (clampedValue - lower) / range;
     const valueAngle = i.gaugeStartAngle + valueRatio * i.gaugeAngleRange;
-    draw2d.text({
-      align: "center",
-      text: value,
-      position: i.valueTextPos,
-      shade: 10,
-      level: i.textLevel,
-      justify: "center",
-      weight: 450,
-      variant: "numeric",
-      useAtlas: true,
-    });
-    draw2d.text({
-      align: "center",
-      text: this.state.units,
-      position: i.unitsTextPos,
-      shade: 8,
-      level: text.downLevel(i.textLevel),
-      justify: "center",
-      variant: "numeric",
-      useAtlas: true,
-    });
-
-    draw2d.text({
-      align: "center",
-      text: lower.toString(),
-      position: i.minLabelPos,
-      shade: 7,
-      level: i.labelLevel,
-      justify: "center",
-      variant: "numeric",
-      useAtlas: true,
-    });
-
-    draw2d.text({
-      align: "center",
-      text: upper.toString(),
-      position: i.maxLabelPos,
-      shade: 7,
-      level: i.labelLevel,
-      justify: "center",
-      variant: "numeric",
-      useAtlas: true,
-    });
-
-    draw2d.circle({
-      stroke: i.theme.colors.gray.l5,
-      radius: { inner: i.innerRadius, outer: i.outerRadius },
-      position: i.centerPos,
-      angle: { lower: i.gaugeStartAngle, upper: i.gaugeEndAngle },
-      lineCap: "round",
-    });
-
-    draw2d.circle({
-      stroke: i.strokeColor,
-      radius: { inner: i.innerRadius, outer: i.outerRadius },
-      position: i.centerPos,
-      angle: {
-        lower: i.gaugeStartAngle,
-        upper: valueAngle,
-      },
-      lineCap: "round",
-    });
+    const { gray } = i.theme.colors;
+    const canvas = i.render.upper2d;
+    canvas.save();
+    canvas.setTransform(viewportScale);
+    try {
+      const label = (content: string, position: xy.XY, font: string, c: color.Color) =>
+        canvas.text({
+          text: content,
+          position,
+          font,
+          color: c,
+          justify: "center",
+          align: "center",
+          useAtlas: true,
+        });
+      label(value, i.valueTextPos, i.valueFont, gray.l10);
+      label(this.state.units, i.unitsTextPos, i.unitsFont, gray.l8);
+      label(lower.toString(), i.minLabelPos, i.labelFont, gray.l7);
+      label(upper.toString(), i.maxLabelPos, i.labelFont, gray.l7);
+      canvas.circle({
+        stroke: gray.l5,
+        radius: { inner: i.innerRadius, outer: i.outerRadius },
+        position: i.centerPos,
+        angle: { lower: i.gaugeStartAngle, upper: i.gaugeEndAngle },
+        lineCap: "round",
+      });
+      canvas.circle({
+        stroke: i.strokeColor,
+        radius: { inner: i.innerRadius, outer: i.outerRadius },
+        position: i.centerPos,
+        angle: { lower: i.gaugeStartAngle, upper: valueAngle },
+        lineCap: "round",
+      });
+    } finally {
+      canvas.restore();
+    }
   }
 }
 

@@ -11,6 +11,7 @@ import {
   type channel,
   DataType,
   lineplot as lineplotClient,
+  query,
   type ranger,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
@@ -47,7 +48,16 @@ import {
   Suspense,
   useState,
 } from "react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { Aether } from "@/aether";
 import { aether } from "@/aether/aether";
@@ -55,11 +65,14 @@ import { Channel } from "@/channel";
 import { LinePlot } from "@/lineplot";
 import { lineplot } from "@/lineplot/aether";
 import { range } from "@/lineplot/range/aether";
+import { rule } from "@/lineplot/rule/aether";
 import { tooltip } from "@/lineplot/tooltip/aether";
 import { Ranger } from "@/ranger";
+import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
 import type { Viewport } from "@/viewport";
+import type { canvas } from "@/vis/canvas/aether";
 import { grid } from "@/vis/grid";
 import { line } from "@/vis/line/aether";
 import { lineTest } from "@/vis/line/aether/testutil";
@@ -269,6 +282,100 @@ describe("LinePlot", () => {
     });
   });
 
+  describe("not editable", () => {
+    let roots: aether.Root[] = [];
+    beforeEach(async () => {
+      roots = [];
+      wrapper = await createAsyncSynnaxWrapper({
+        client,
+        additionalRegistry: { ...lineplot.REGISTRY, ...range.REGISTRY },
+        renderContext: canvasTest.record(),
+        onRoot: (r) => roots.push(r),
+      });
+    });
+
+    const renderLocked = async (
+      actions: lineplotClient.Action[],
+    ): Promise<{ key: string; result: RenderResult }> => {
+      const key = await createPlot([LINE]);
+      const { result: dispatch } = renderHook(() => LinePlot.useDispatch(), {
+        wrapper,
+      });
+      await act(async () => {
+        await dispatch.current.dispatchAsync({ key, actions });
+      });
+      const result = render(
+        <LinePlot.Scope.Provider value={key}>
+          <LinePlot.LinePlot editable={false} />
+        </LinePlot.Scope.Provider>,
+        { wrapper },
+      );
+      return { key, result };
+    };
+
+    const stored = (key: string): lineplotClient.LinePlot | undefined => {
+      const plot = client.lineplots.watch(key).getCached();
+      return query.isLive(plot) ? plot : undefined;
+    };
+
+    const commit = (el: HTMLElement, value: string): void => {
+      fireEvent.dblClick(el);
+      el.innerText = value;
+      fireEvent.keyDown(el, { key: "Enter" });
+    };
+
+    it.each(["x1", "y1"] as const)(
+      "should show the label of the %s axis as plain text",
+      async (axisKey) => {
+        const { result } = await renderLocked([
+          lineplotClient.setAxisLabel({ key: axisKey, label: "Old" }),
+        ]);
+        const label = await result.findByText("Old");
+        expect(label.getAttribute("contenteditable")).toBeNull();
+      },
+    );
+
+    it("should not save an edit to the label of the x axis", async () => {
+      const { key, result } = await renderLocked([
+        lineplotClient.setAxisLabel({ key: "x1", label: "Old" }),
+      ]);
+      commit(await result.findByText("Old"), "New");
+      await expect(
+        waitFor(() => expect(stored(key)?.axes.x1.label).toBe("New"), {
+          timeout: 300,
+        }),
+      ).rejects.toThrow();
+    });
+
+    it("should not save an edit to the label of a rule", async () => {
+      const { key, result } = await renderLocked([
+        lineplotClient.setRule({
+          rule: {
+            key: "rule",
+            label: "Old",
+            axis: "y1",
+            lineWidth: 1,
+            lineDash: 0,
+            units: "",
+            position: 0.5,
+          },
+        }),
+      ]);
+      const leaf = await waitFor(() => {
+        const found = roots.flatMap(all).find((c) => c instanceof rule.Rule);
+        assert(found instanceof rule.Rule);
+        return found;
+      });
+      act(() => leaf.setState((p) => ({ ...p, pixelPosition: 10 })));
+      commit(await result.findByText("Old"), "New");
+      await expect(
+        waitFor(() => expect(stored(key)?.rules[0].label).toBe("New"), {
+          timeout: 300,
+        }),
+      ).rejects.toThrow();
+    });
+  });
+
   describe("traces", () => {
     const ZERO = TimeStamp.seconds(1000);
     const RED = color.construct("#ff0000");
@@ -294,12 +401,27 @@ describe("LinePlot", () => {
 
     const components = (): aether.Component[] => roots.flatMap(all);
 
+    const setRelative = async (key: string): Promise<void> => {
+      const { result } = renderHook(() => LinePlot.useDispatch(), { wrapper });
+      await act(async () => {
+        await result.current.dispatchAsync({
+          key,
+          actions: [
+            lineplotClient.setAxisTimeMode({ key: "x1", timeMode: "relative" }),
+          ],
+        });
+      });
+    };
+
     // renderTraces renders a plot of RANGES with one stored line for each label, and
-    // returns a function that renders the plot again with more props.
+    // returns its key and a function that renders the plot again with more props.
     const renderTraces = async (
       props: Partial<LinePlot.LinePlotProps> = {},
       { relative = true, labels = ["pressure"] } = {},
-    ): Promise<(next: Partial<LinePlot.LinePlotProps>) => void> => {
+    ): Promise<{
+      key: string;
+      update: (next: Partial<LinePlot.LinePlotProps>) => void;
+    }> => {
       const index = await client.channels.create({
         name: id.create(),
         dataType: "timestamp",
@@ -316,17 +438,7 @@ describe("LinePlot", () => {
         }),
       );
       const key = await createPlot(lines);
-      if (relative) {
-        const { result } = renderHook(() => LinePlot.useDispatch(), { wrapper });
-        await act(async () => {
-          await result.current.dispatchAsync({
-            key,
-            actions: [
-              lineplotClient.setAxisTimeMode({ key: "x1", timeMode: "relative" }),
-            ],
-          });
-        });
-      }
+      if (relative) await setRelative(key);
       const plot = (p: Partial<LinePlot.LinePlotProps>): ReactElement => (
         <GLHost>
           <LinePlot.Scope.Provider value={key}>
@@ -335,7 +447,7 @@ describe("LinePlot", () => {
         </GLHost>
       );
       const { rerender } = render(plot(props), { wrapper });
-      return (next) => rerender(plot({ ...props, ...next }));
+      return { key, update: (next) => rerender(plot({ ...props, ...next })) };
     };
 
     const traces = (): Map<string, line.Line> =>
@@ -358,18 +470,14 @@ describe("LinePlot", () => {
       expect(trace("line/r1").state.color).toEqual(RED);
     });
 
-    it("should draw a relative x axis as absolute when relative is disabled", async () => {
-      await renderTraces({ relativeDisabled: true });
-      await waitFor(() =>
-        expect([...traces().keys()]).toEqual(["line", "line/1", "line/2"]),
-      );
-      expect(trace("line").state.zero).toBeUndefined();
-      expect(await screen.findByText("pressure")).toBeDefined();
-      expect(screen.queryByText("Range 1")).toBeNull();
+    it("should draw a line with no x channel against the time of its y", async () => {
+      await renderTraces();
+      const { x, y } = await waitFor(() => trace("line/r1").state);
+      expect(x).toEqual(telem.timeOf(y.props));
     });
 
     it("should group the traces of a stored line on an absolute axis", async () => {
-      await renderTraces({ relativeDisabled: true });
+      await renderTraces({}, { relative: false });
       await waitFor(() => expect(traces().size).toBe(3));
       [...traces().values()].forEach((t) => expect(t.state.group).toEqual("line"));
     });
@@ -480,7 +588,7 @@ describe("LinePlot", () => {
 
     it("should report no hovered line once the tooltip turns off", async () => {
       const onHoveredChange = vi.fn();
-      const update = await renderTraces({ onHoveredChange });
+      const { update } = await renderTraces({ onHoveredChange });
       await hover("line/r1");
       await waitFor(() =>
         expect(onHoveredChange).toHaveBeenLastCalledWith(
@@ -493,10 +601,10 @@ describe("LinePlot", () => {
 
     it("should report no ranges once the x axis turns relative", async () => {
       const onHasAnnotationsChange = vi.fn();
-      const update = await renderTraces({
-        relativeDisabled: true,
-        rangeProviderProps: { onHasAnnotationsChange },
-      });
+      const { key } = await renderTraces(
+        { rangeProviderProps: { onHasAnnotationsChange } },
+        { relative: false },
+      );
       // The test plot draws no strip, so the spec sets the count that a draw sets.
       const [provider] = components().filter(
         (c): c is range.Provider => c instanceof range.Provider,
@@ -505,10 +613,72 @@ describe("LinePlot", () => {
       await waitFor(() =>
         expect(onHasAnnotationsChange).toHaveBeenLastCalledWith(true),
       );
-      update({ relativeDisabled: false });
+      await setRelative(key);
       await waitFor(() =>
         expect(onHasAnnotationsChange).toHaveBeenLastCalledWith(false),
       );
+    });
+
+    it("should send the pointer over the strip to its provider", async () => {
+      // A relative x axis shows no strip. The strip sends its pointer with no tool on
+      // the viewport.
+      await renderTraces({ enableTooltip: false }, { relative: false });
+      // Each render with the wrapper mounts a root of its own.
+      const plotRoot = roots.find((r) =>
+        all(r).some((c) => c instanceof range.Provider),
+      );
+      assert(plotRoot != null);
+      const [provider] = all(plotRoot).filter(
+        (c): c is range.Provider => c instanceof range.Provider,
+      );
+      const [{ pointer }] = all(plotRoot).filter(
+        (c): c is canvasTest.RenderProvider => c instanceof canvasTest.RenderProvider,
+      );
+      const strip = document.querySelector(".pluto-lineplot-range-provider");
+      assert(strip != null);
+      fireEvent.pointerMove(strip, { clientX: 40, clientY: 10 });
+      await waitFor(() => expect(pointer.value.target?.at(-1)).toBe(provider.key));
+      expect(pointer.value.position).toEqual({ x: 40, y: 10 });
+      fireEvent.pointerLeave(strip);
+      await waitFor(() => expect(pointer.value.target).toBeNull());
+    });
+
+    const plotPointer = (): { pointer: canvas.PointerContext; viewport: Element } => {
+      const plotRoot = roots.find((r) =>
+        all(r).some((c) => c instanceof lineplot.LinePlot),
+      );
+      assert(plotRoot != null);
+      const [{ pointer }] = all(plotRoot).filter(
+        (c): c is canvasTest.RenderProvider => c instanceof canvasTest.RenderProvider,
+      );
+      const viewport = document.querySelector(".pluto-line-plot__viewport");
+      assert(viewport != null);
+      return { pointer, viewport };
+    };
+
+    it("should not send the pointer over the plot while no tool reads it", async () => {
+      const { update } = await renderTraces({ enableTooltip: false });
+      const { pointer, viewport } = plotPointer();
+      const sent: Array<{ x: number; y: number }> = [];
+      pointer.onChange(({ position, target }) => {
+        if (target != null && position != null) sent.push(position);
+      });
+      fireEvent.pointerMove(viewport, { clientX: 40, clientY: 10 });
+      await act(async () => await new Promise(requestAnimationFrame));
+      update({ enableTooltip: true });
+      fireEvent.pointerMove(viewport, { clientX: 60, clientY: 20 });
+      await waitFor(() => expect(pointer.value.target).not.toBeNull());
+      // Moves reach the worker in order, so a sent first move would land first.
+      expect(sent).toEqual([{ x: 60, y: 20 }]);
+    });
+
+    it("should clear the pointer when the last tool that reads it turns off", async () => {
+      const { update } = await renderTraces();
+      const { pointer, viewport } = plotPointer();
+      fireEvent.pointerMove(viewport, { clientX: 40, clientY: 10 });
+      await waitFor(() => expect(pointer.value.target).not.toBeNull());
+      update({ enableTooltip: false });
+      await waitFor(() => expect(pointer.value.target).toBeNull());
     });
   });
 
@@ -728,13 +898,8 @@ describe("LinePlot", () => {
 
     let roots: aether.Root[] = [];
     let recorder: canvasTest.Recorder;
-    // The frame finds the x of a click from the left of the canvas container.
-    let canvas: HTMLElement;
     beforeEach(async () => {
       roots = [];
-      canvas = document.createElement("div");
-      canvas.className = "pluto-canvas-container";
-      document.body.appendChild(canvas);
       recorder = createGLRecorder();
       wrapper = await createAsyncSynnaxWrapper({
         client: null,
@@ -745,7 +910,6 @@ describe("LinePlot", () => {
       });
     });
     afterEach(() => {
-      canvas.remove();
       vi.restoreAllMocks();
     });
 
@@ -1493,6 +1657,93 @@ describe("LinePlot", () => {
             timeout: 300,
           }),
         ).rejects.toThrow();
+      });
+    });
+
+    describe("channel of a type that a plot cannot draw", () => {
+      const TYPES = ["string", "json", "bytes", "uuid"];
+      const unplottable = new Map<string, channel.Channel>();
+      let virtual: channel.Channel;
+      beforeAll(async () => {
+        const created = await client.channels.create(
+          TYPES.map((dataType) => ({ name: id.create(), dataType, virtual: true })),
+        );
+        created.forEach((ch, i) => unplottable.set(TYPES[i], ch));
+        virtual = await client.channels.create({
+          name: id.create(),
+          dataType: DataType.FLOAT32,
+          virtual: true,
+        });
+      });
+
+      const json = (): channel.Channel => {
+        const ch = unplottable.get("json");
+        if (ch == null) throw new Error("no json channel");
+        return ch;
+      };
+
+      it.each(TYPES)(
+        "should take no %s channel dropped on the plot area",
+        async (t) => {
+          const ch = unplottable.get(t);
+          if (ch == null) throw new Error(`no ${t} channel`);
+          const { drop, getByTestId, lastDropped } = await renderPlot([
+            Channel.createHaulItem(ch.key),
+          ]);
+          await drop();
+          expect(lastDropped()).toBeUndefined();
+          expect(getByTestId("y1").textContent).toBe("");
+        },
+      );
+
+      it.each([
+        ["X axis", "xAxis"],
+        ["Y axis", "yAxis"],
+      ] as const)(
+        "should take no JSON channel dropped on the %s",
+        async (_, target) => {
+          const rendered = await renderPlot([Channel.createHaulItem(json().key)]);
+          await rendered.drop(rendered[target]);
+          expect(rendered.lastDropped()).toBeUndefined();
+          expect(rendered.getByTestId("x1").textContent).toBe("0");
+          expect(rendered.getByTestId("y1").textContent).toBe("");
+        },
+      );
+
+      it("should add only the channels of one drop that a plot can draw", async () => {
+        const [first] = channels;
+        const { drop, getByTestId, lastDropped } = await renderPlot([
+          Channel.createHaulItem(json().key),
+          Channel.createHaulItem(first.key),
+        ]);
+        await drop();
+        await waitFor(() =>
+          expect(getByTestId("y1").textContent).toBe(String(first.key)),
+        );
+        expect(lastDropped()).toEqual([first.key]);
+      });
+
+      it("should mark no target for a drag of a JSON channel", async () => {
+        const { viewport, xAxis, yAxis } = await renderPlot([
+          Channel.createHaulItem(json().key),
+        ]);
+        await act(async () => {
+          fireEvent.dragStart(screen.getByTestId("source"));
+        });
+        expect(
+          [viewport, xAxis, yAxis].some((el) => el.hasAttribute("data-droppable")),
+        ).toBe(false);
+      });
+
+      it("should add a virtual channel of a type that a plot can draw", async () => {
+        const { drop, getByTestId, lastDropped } = await renderPlot([
+          Channel.createHaulItem(virtual.key),
+        ]);
+        await drop();
+        await waitFor(() =>
+          expect(getByTestId("y1").textContent).toBe(String(virtual.key)),
+        );
+        expect(lastDropped()).toEqual([virtual.key]);
       });
     });
   });

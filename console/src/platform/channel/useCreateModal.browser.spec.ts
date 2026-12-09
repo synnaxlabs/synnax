@@ -259,6 +259,12 @@ describe("useCreateModal", () => {
       selectKind("Virtual");
     };
 
+    /** @returns the folder of the channel of the name, wherever the channel is. */
+    const folderOf = async (name: string): Promise<group.Key | undefined> => {
+      const [ch] = await client.channels.retrieve({ where: { name: { eq: name } } });
+      return ch.group;
+    };
+
     it("should create the channel in the folder that opens the modal", async () => {
       const folder = await createFolder();
       await openModal({ params: { group: folder.key } });
@@ -266,9 +272,7 @@ describe("useCreateModal", () => {
       const name = uniqueName("virt");
       createVirtual(name);
       await clickCreate();
-      await waitFor(async () =>
-        expect((await client.channels.retrieve(name)).group).toEqual(folder.key),
-      );
+      await waitFor(async () => expect(await folderOf(name)).toEqual(folder.key));
     });
 
     it("should create the channel in the folder picked in the modal", async () => {
@@ -279,9 +283,7 @@ describe("useCreateModal", () => {
       const name = uniqueName("virt");
       createVirtual(name);
       await clickCreate();
-      await waitFor(async () =>
-        expect((await client.channels.retrieve(name)).group).toEqual(folder.key),
-      );
+      await waitFor(async () => expect(await folderOf(name)).toEqual(folder.key));
     });
 
     it("should create a channel at the top when no folder is picked", async () => {
@@ -301,9 +303,7 @@ describe("useCreateModal", () => {
       const first = uniqueName("virt");
       createVirtual(first);
       await clickCreate();
-      await waitFor(async () =>
-        expect((await client.channels.retrieve(first)).group).toEqual(folder.key),
-      );
+      await waitFor(async () => expect(await folderOf(first)).toEqual(folder.key));
       await waitFor(() =>
         expect(
           screen.getByPlaceholderText<HTMLInputElement>("Channel name").value,
@@ -312,9 +312,7 @@ describe("useCreateModal", () => {
       const second = uniqueName("virt");
       createVirtual(second);
       await clickCreate();
-      await waitFor(async () =>
-        expect((await client.channels.retrieve(second)).group).toEqual(folder.key),
-      );
+      await waitFor(async () => expect(await folderOf(second)).toEqual(folder.key));
     });
 
     it("should refuse a name that a channel in the folder holds and create nothing", async () => {
@@ -373,9 +371,7 @@ describe("useCreateModal", () => {
       const ch = uniqueName("virt");
       createVirtual(ch);
       await clickCreate();
-      await waitFor(async () =>
-        expect((await client.channels.retrieve(ch)).group).toEqual(folder.key),
-      );
+      await waitFor(async () => expect(await folderOf(ch)).toEqual(folder.key));
     });
 
     it("should open New folder and create the channel in the folder it names", async () => {
@@ -395,9 +391,7 @@ describe("useCreateModal", () => {
       const ch = uniqueName("virt");
       createVirtual(ch);
       await clickCreate();
-      await waitFor(async () =>
-        expect((await client.channels.retrieve(ch)).group).toEqual(folder.key),
-      );
+      await waitFor(async () => expect(await folderOf(ch)).toEqual(folder.key));
     });
 
     it("should withhold New folder from a subject who cannot create folders", async () => {

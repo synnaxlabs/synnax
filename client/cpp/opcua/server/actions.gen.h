@@ -63,13 +63,15 @@ struct ResetTrustPayload {
 
 /// @brief ResolvePayload moves the unresolved binding with the key into the reads or
 /// writes, with node as its node ID. It does nothing when no unresolved binding has the
-/// key, or when the node ID of that binding is no longer from, so an edit that a user
-/// made after the scan task read the binding survives. The dispatch fails when the
-/// moved binding duplicates a read or write of the same node.
+/// key, when the node ID of that binding is no longer from, or when the endpoint of the
+/// server is no longer endpoint, so an edit that a user made after the scan task read
+/// the server survives. The dispatch fails when the moved binding duplicates a read or
+/// write of the same node.
 struct ResolvePayload {
     std::string key;
     std::string from;
     std::string node;
+    std::string endpoint;
 
     static ResolvePayload parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -204,6 +206,7 @@ inline ResolvePayload ResolvePayload::parse(x::json::Parser parser) {
         .key = parser.field<std::string>("key"),
         .from = parser.field<std::string>("from"),
         .node = parser.field<std::string>("node"),
+        .endpoint = parser.field<std::string>("endpoint"),
     };
 }
 
@@ -212,6 +215,7 @@ inline x::json::json ResolvePayload::to_json() const {
     j["key"] = this->key;
     j["from"] = this->from;
     j["node"] = this->node;
+    j["endpoint"] = this->endpoint;
     return j;
 }
 

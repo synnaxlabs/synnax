@@ -117,12 +117,6 @@ export const EntryLabel = ({ path }: EntryLabelProps) => {
   );
 };
 
-/** @returns why the ICD has no message at the read of a topic, and what to do now. */
-export const describeMissing = (read: number): string =>
-  read === 0
-    ? "The ICD has no message for this topic. Add data to make one."
-    : "The ICD no longer has this message. Remove it from the topic.";
-
 /** Marks a plain entry whose message has a problem. */
 const PlainMark = ({ path }: { path: deep.Path<PlainEntry> }) => {
   const icdKey = PForm.useFieldValue(path.icd);
@@ -132,21 +126,10 @@ const PlainMark = ({ path }: { path: deep.Path<PlainEntry> }) => {
   });
   if (read != null && read.length > 0)
     return (
-      <ICD.MessageMark
-        icdKey={icdKey}
-        messages={read.map(({ message }) => message)}
-        missingDescription={describeMissing}
-      />
+      <ICD.MessageMark icdKey={icdKey} messages={read.map(({ message }) => message)} />
     );
   if (written == null) return null;
-  return (
-    <ICD.MessageMark
-      icdKey={icdKey}
-      messages={[written]}
-      missingDescription={() => ICD.Write.MISSING_DESCRIPTION}
-      written
-    />
-  );
+  return <ICD.MessageMark icdKey={icdKey} messages={[written]} written />;
 };
 
 interface TreePlainEntry extends PlainEntry {

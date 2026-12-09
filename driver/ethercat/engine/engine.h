@@ -50,8 +50,9 @@ struct Config {
     /// cycle thread runs at normal priority.
     std::shared_ptr<x::thread::rt::Manager> rt_manager;
     /// @brief how the engine retries starting the bus before open_reader or open_writer
-    /// returns the error. A slave that refuses a state change fails the start at once.
-    /// start_timeout can stop the retries before max_retries.
+    /// returns the error. A refused state change, a rejected startup parameter, or a
+    /// slave config error fails the start at once. start_timeout can stop the retries
+    /// before max_retries.
     x::breaker::Config start_retry{
         .name = "ethercat_engine",
         .base_interval = x::telem::MILLISECOND * 100,

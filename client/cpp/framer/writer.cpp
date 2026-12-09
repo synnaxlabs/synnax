@@ -21,10 +21,17 @@ enum WriterCommand : uint32_t {
     SET_AUTHORITY = 3,
 };
 
-std::pair<Writer, x::errors::Error> Client::open_writer(const WriterConfig &cfg) const {
+std::pair<Writer, x::errors::Error> Client::open_writer(
+    const WriterConfig &cfg,
+    const std::shared_ptr<freighter::Canceler> &canceler
+) const {
     Codec codec(this->channel_client);
-    if (const auto codec_err = codec.update(cfg.channels)) return {Writer(), codec_err};
-    auto [net_writer, err] = this->writer_client->stream("/frame/write");
+    if (const auto codec_err = codec.update(cfg.channels, canceler))
+        return {Writer(), codec_err};
+    auto [net_writer, err] = this->writer_client->stream_cancellable(
+        "/frame/write",
+        canceler
+    );
     if (err) return {Writer(), err};
     grpc::framer::WriterRequest req;
     req.set_command(OPEN);

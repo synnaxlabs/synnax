@@ -10,7 +10,8 @@
 from pathlib import Path
 
 from framework.models import DEFAULT_OPTIONS
-from framework.test_conductor import parse_args, run_options
+from framework.target_filter import TargetFilter
+from framework.test_conductor import parse_args, run_options, target_filter
 
 
 class TestRunOptions:
@@ -21,6 +22,27 @@ class TestRunOptions:
         assert options.core_binary == Path("core")
         assert options.driver_binary == Path("driver")
 
+    def test_release_driver_binary(self) -> None:
+        """Should hand the release-stamped Driver to test cases."""
+        options = run_options(parse_args(["--release-driver-binary", "driver"]))
+        assert options.release_driver_binary == Path("driver")
+
     def test_defaults(self) -> None:
         """Should match the options of a run with no flags."""
         assert run_options(parse_args([])) == DEFAULT_OPTIONS
+
+
+class TestTargetFilter:
+    def test_no_arguments(self) -> None:
+        """Should select every test when no target or filter is given."""
+        assert target_filter(parse_args([])) == TargetFilter()
+
+    def test_target_filter_and_exclude(self) -> None:
+        """Should keep the case filter of the target next to -f and -x."""
+        args = parse_args(["driver/ni", "-f", "Read", "-x", "Slow,Flaky"])
+        assert target_filter(args) == TargetFilter(
+            file_filter=["driver"],
+            case_filter=["ni"],
+            flag_filter=["read"],
+            exclude=["slow", "flaky"],
+        )

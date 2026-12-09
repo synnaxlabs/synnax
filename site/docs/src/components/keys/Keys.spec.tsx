@@ -14,7 +14,7 @@ import { Keys } from "@/components/keys/Keys";
 
 describe("Keys", () => {
   it("should hold the keys of macOS and of Windows", () => {
-    const { container } = render(<Keys trigger={["Control", "G"]} />);
+    const { container } = render(<Keys keys="Mod+G" />);
     const mac = container.querySelector(".docs-keys__mac");
     const pc = container.querySelector(".docs-keys__pc");
     expect(mac?.querySelector(".lyra-icon--keyboard-command")).not.toBeNull();
@@ -24,7 +24,7 @@ describe("Keys", () => {
 
   it("should give its own attributes to its root", () => {
     const { container } = render(
-      <Keys trigger={["Escape"]} className="nav-keys" data-tooltip-keys />,
+      <Keys keys="Escape" className="nav-keys" data-tooltip-keys />,
     );
     const root = container.firstElementChild;
     expect(root?.className).toBe("docs-keys nav-keys");

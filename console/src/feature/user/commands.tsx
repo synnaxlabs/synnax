@@ -13,7 +13,7 @@ import { Command } from "@/platform/command";
 import { User as PlatformUser } from "@/platform/user";
 
 const RegisterCommand = Command.create({
-  key: "register_user",
+  key: "user_register",
   name: "Register user",
   icon: <PUser.CreateIcon />,
   useOnSelect: PlatformUser.useRegisterModal,

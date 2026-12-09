@@ -41,8 +41,7 @@ var errNotALeaf = errors.New("node at path is not a leaf")
 // in the tree.
 var errTabNotFound = errors.New("tab not found in tree")
 
-// errIndexOutOfRange is returned when an InsertTab index exceeds the leaf's current
-// tab count.
+// errIndexOutOfRange is returned when a tab index is past the tab count of its leaf.
 var errIndexOutOfRange = errors.New("index out of range")
 
 // resourceTabTypes is the set of resource types a tab may display: the resource subset

@@ -80,7 +80,7 @@ export const Single = <K extends record.Key, E extends record.Keyed<K> | undefin
   onReselect,
   autoSelectOnNone,
   initialHover,
-  enableTriggers,
+  keysActive,
   cursor,
   moveX,
   pinned,
@@ -105,7 +105,7 @@ export const Single = <K extends record.Key, E extends record.Keyed<K> | undefin
         onReselect={onReselect}
         autoSelectOnNone={autoSelectOnNone}
         initialHover={initialHover}
-        enableTriggers={enableTriggers}
+        keysActive={keysActive}
         cursor={cursor}
         moveX={moveX}
         pinned={pinned}

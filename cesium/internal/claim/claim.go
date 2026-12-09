@@ -36,9 +36,24 @@ type HeldError struct {
 	// Holders holds the Config.Holder of each claim of the region, in no set order. It
 	// is empty for a hold.
 	Holders []any
-	// reached is the part of the refused time range that TimeRange holds.
-	reached telem.TimeRange
+	// Reached is the part of the refused time range that TimeRange holds.
+	Reached telem.TimeRange
 	resize  bool
+}
+
+// NewHeldError returns the refusal of refused, which a claim of timeRange with holders
+// reaches. The refusal of a resize also matches validate.ErrValidation.
+func NewHeldError(
+	timeRange, refused telem.TimeRange,
+	holders []any,
+	resize bool,
+) HeldError {
+	return HeldError{
+		TimeRange: timeRange,
+		Holders:   holders,
+		Reached:   refused.Intersection(timeRange),
+		resize:    resize,
+	}
 }
 
 // heldBy returns the refusal of tr, which r holds.
@@ -47,24 +62,19 @@ func heldBy[R any](r *region[R], tr telem.TimeRange, resize bool) HeldError {
 	for c := range r.claims {
 		holders = append(holders, c.holder)
 	}
-	return HeldError{
-		TimeRange: r.timeRange,
-		Holders:   holders,
-		reached:   tr.Intersection(r.timeRange),
-		resize:    resize,
-	}
+	return NewHeldError(r.timeRange, tr, holders, resize)
 }
 
 func (e HeldError) Error() string {
 	if e.resize {
 		return fmt.Sprintf(
 			"time range %v: %v: %v",
-			e.reached,
+			e.Reached,
 			ErrHeld,
 			validate.ErrValidation,
 		)
 	}
-	return fmt.Sprintf("time range %v: %v", e.reached, ErrHeld)
+	return fmt.Sprintf("time range %v: %v", e.Reached, ErrHeld)
 }
 
 func (e HeldError) Unwrap() []error {
@@ -376,11 +386,7 @@ func (c *Claim[R]) Reach(end telem.TimeStamp) error {
 // resize sets the time range of r to grown. The caller must hold s.mu.
 func (s *Set[R]) resize(r *region[R], grown telem.TimeRange) error {
 	if h := s.holdAt(grown); h != nil {
-		return HeldError{
-			TimeRange: h.timeRange,
-			reached:   grown.Intersection(h.timeRange),
-			resize:    true,
-		}
+		return NewHeldError(h.timeRange, grown, nil, true)
 	}
 	for _, o := range s.regions {
 		if o == r || (o.bounded && !r.bounded) {

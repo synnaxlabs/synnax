@@ -41,8 +41,8 @@ type registeredTable interface {
 	// release stages, in tx, the removal of the unique values of the entries with the
 	// text keys keys.
 	release(tx Tx, keys []string) error
-	// detach removes or inlines the targets of ops in the entry with the text key k and
-	// writes it back as a detach.
+	// detach removes, drops, or inlines the targets of ops in the entry with the text
+	// key k and writes it back as a detach.
 	detach(ctx context.Context, tx Tx, k string, ops []detachOp) error
 	// retarget moves the entry with the text key k from each target that moves holds
 	// to the target it maps to, through the references at refs, and writes it back with
@@ -74,6 +74,9 @@ type registeredReference interface {
 	referenceName() string
 	index() int
 	onDeletePolicy() OnDelete
+	// canDetach reports whether the reference has a Detach.
+	canDetach() bool
+	canDrop() bool
 	canRetarget() bool
 	linkKind() LinkKind
 	referenceTag() uint8
@@ -94,10 +97,12 @@ type registeredReference interface {
 	dependentsOf(ctx context.Context, snap Snapshot, target Target) ([]string, error)
 }
 
-// detachOp removes or inlines target in the reference at index ref of an entry.
+// detachOp removes or inlines target in the reference at index ref of an entry, or
+// drops the part of the entry that holds it when drop is true.
 type detachOp struct {
 	ref    int
 	target Target
+	drop   bool
 }
 
 // registry holds the tables of a DB that take part in references, by name, and the
@@ -188,6 +193,14 @@ func (r *registry) register(name string, prefix []byte, table registeredTable) e
 	r.names[string(prefix)] = name
 	clear(r.watches)
 	return nil
+}
+
+// referenced returns the names of the tables that a reference may point at, in
+// ascending order.
+func (r *registry) referenced() []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return slices.Sorted(maps.Keys(r.referencing))
 }
 
 // tableName returns the name of the registered table that stores under prefix.
@@ -462,11 +475,28 @@ type deletePlan struct {
 	requested set.Set[string]
 	// cascades holds the text keys of the other entries to delete, by table name.
 	cascades map[string]set.Set[string]
-	// detaches holds the targets to remove or inline in each entry the delete keeps. An
-	// entry leaves detaches when the plan adds it to cascades.
+	// detaches holds the targets to remove, drop, or inline in each entry the delete
+	// keeps. An entry leaves detaches when the plan adds it to cascades.
 	detaches map[Target][]detachOp
 	// size is the number of entries the plan deletes.
 	size int
+	// heldWanted is true when the delete asks for the Weak holders of its entries.
+	heldWanted bool
+	// weak holds, by text key, the Weak holders of each entry of table when heldWanted
+	// is true. It is nil until the first such holder.
+	weak map[string][]Dependent
+}
+
+// holdWeakly records that dep holds t through a Weak reference, when the delete asks
+// for Weak holders and t is in table.
+func (p *deletePlan) holdWeakly(t Target, dep Dependent) {
+	if !p.heldWanted || t.Table != p.table {
+		return
+	}
+	if p.weak == nil {
+		p.weak = make(map[string][]Dependent)
+	}
+	p.weak[t.Key] = append(p.weak[t.Key], dep)
 }
 
 // changes returns the number of entries the plan deletes or rewrites.
@@ -525,8 +555,10 @@ func (r *registry) plan(
 	table string,
 	keys []string,
 	limit int,
+	weak bool,
 ) (*deletePlan, error) {
 	w := newPlanWalk(table, keys, limit)
+	w.plan.heldWanted = weak
 	if err := r.walk(ctx, tx, w); err != nil {
 		return nil, err
 	}
@@ -534,6 +566,17 @@ func (r *registry) plan(
 		return nil, err
 	}
 	return w.plan, nil
+}
+
+// needsPlan reports whether a delete of count entries from the table named table needs
+// plan. When it returns false, plan returns a plan with no effects.
+func (r *registry) needsPlan(table string, count, limit int) bool {
+	if count > limit {
+		return true
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return len(r.referencing[table]) > 0
 }
 
 // walk visits, breadth-first, each entry that holds an entry the delete of w removes,
@@ -561,14 +604,17 @@ func (r *registry) walk(ctx context.Context, snap Snapshot, w *planWalk) error {
 	return nil
 }
 
-// planned returns the plan that effects describe, for a delete from the table named
-// table that PlanDelete planned in tx and that is still current. It fails with the
-// RestrictError of a holder in effects.Restricts that tx has not deleted since, and on
-// a detach through a reference that its holder's table does not have.
+// planned returns the plan that effects describe, for a delete of the entries with the
+// text keys keys from the table named table that PlanDelete planned in tx and that is
+// still current. It fails with the RestrictError of a holder in effects.Restricts that
+// tx has not deleted since, and on a detach or a drop through a reference that its
+// holder's table does not have.
 func (r *registry) planned(
 	tx Tx,
 	table string,
+	keys []string,
 	effects DeleteEffects,
+	weak bool,
 ) (*deletePlan, error) {
 	// The plan saw each Restrict holder in tx, so a holder that tx has not deleted
 	// since still exists.
@@ -581,34 +627,49 @@ func (r *registry) planned(
 			}
 		}
 	}
-	p := &deletePlan{
-		table:    table,
-		cascades: make(map[string]set.Set[string], len(effects.Cascades)),
-		detaches: make(map[Target][]detachOp, len(effects.Detaches)),
+	p := newDeletePlan(table)
+	p.heldWanted = weak
+	for _, k := range keys {
+		p.request(k)
 	}
 	for _, e := range effects.Cascades {
 		p.cascade(e.Holder)
 	}
-	for _, e := range effects.Detaches {
+	for _, e := range effects.Weak {
 		if deletedIn(tx, e.Holder) {
 			continue
 		}
-		holder, err := r.table(e.Holder.Table)
-		if err != nil {
-			return nil, err
-		}
-		i, ok := holder.referenceIndex(e.Reference)
-		if !ok {
-			return nil, errors.Newf(
-				"[gorp] - table %s has no reference %s",
-				e.Holder.Table,
-				e.Reference,
+		p.holdWeakly(e.Target, e.Dependent)
+	}
+	rewrite := func(rewrites []DeleteEffect, drop bool) error {
+		for _, e := range rewrites {
+			if deletedIn(tx, e.Holder) {
+				continue
+			}
+			holder, err := r.table(e.Holder.Table)
+			if err != nil {
+				return err
+			}
+			i, ok := holder.referenceIndex(e.Reference)
+			if !ok {
+				return errors.Newf(
+					"[gorp] - table %s has no reference %s",
+					e.Holder.Table,
+					e.Reference,
+				)
+			}
+			p.detaches[e.Holder] = append(
+				p.detaches[e.Holder],
+				detachOp{ref: i, target: e.Target, drop: drop},
 			)
 		}
-		p.detaches[e.Holder] = append(
-			p.detaches[e.Holder],
-			detachOp{ref: i, target: e.Target},
-		)
+		return nil
+	}
+	if err := rewrite(effects.Detaches, false); err != nil {
+		return nil, err
+	}
+	if err := rewrite(effects.Drops, true); err != nil {
+		return nil, err
 	}
 	return p, nil
 }
@@ -639,6 +700,9 @@ type planWalk struct {
 	// effects holds, by OnDelete, the effect of the walk on each entry it meets, for
 	// PlanDelete. It is nil for a delete.
 	effects *[Weak + 1][]DeleteEffect
+	// links holds every Restrict link that the walk meets when effects is not nil,
+	// where restrictions holds only the first link of each dependent.
+	links []restriction
 }
 
 // record adds the effect of the delete of target on dep, which holds it through ref,
@@ -719,6 +783,12 @@ func (w *planWalk) visit(ref registeredReference, dep, target Target) error {
 		if w.plan.contains(dep) {
 			return nil
 		}
+		if w.effects != nil {
+			w.links = append(
+				w.links,
+				restriction{ref: ref, dependent: dep, target: target},
+			)
+		}
 		if w.restricted.Contains(dep) {
 			return nil
 		}
@@ -739,6 +809,7 @@ func (w *planWalk) visit(ref registeredReference, dep, target Target) error {
 		}
 	case Weak:
 		w.record(ref, dep, target)
+		w.plan.holdWeakly(target, newDeleteEffect(ref, dep, target).Dependent)
 		return nil
 	case Detach, Inline:
 		if w.plan.contains(dep) {

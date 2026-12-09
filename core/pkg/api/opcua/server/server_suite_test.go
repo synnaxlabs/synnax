@@ -11,23 +11,18 @@ package server_test
 
 import (
 	"testing"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiserver "github.com/synnaxlabs/synnax/pkg/api/opcua/server"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -58,43 +53,17 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
-	StartRun(svc.Run)
+	svc = layer.Start(ctx, node)
 	apiSvc = MustSucceed(apiserver.NewService(apiserver.ServiceConfig{
 		Server: svc.OPCUA.Servers,
 		Status: svc.Status,
 	}))
-	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   node.DB,
-		RBAC: svc.RBAC,
-		Held: apiauth.HeldTables(),
-	}))
+	binder := apitestutil.NewBinder(node.DB, svc)
 	create = bind.Write(binder, apiSvc.Create)
 	del = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })
-
-// createUser creates a user that can do nothing.
-func createUser(ctx SpecContext) user.User {
-	GinkgoHelper()
-	return MustSucceed(rbactestutil.CreateUser(ctx, db, svc.RBAC, svc.User, user.User{
-		Name: "user-" + uuid.New().String(),
-	}))
-}
-
-// grant grants the actions on the objects to u.
-func grant(
-	ctx SpecContext,
-	u user.User,
-	actions []access.Action,
-	objects ...resource.ID,
-) {
-	GinkgoHelper()
-	MustSucceed(
-		rbactestutil.Grant(ctx, db, svc.RBAC, svc.User, u.Key, actions, objects...),
-	)
-}
 
 // newConnection returns a connection to endpoint with the schema defaults.
 func newConnection(endpoint string) server.Connection {

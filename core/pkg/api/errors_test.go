@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/freighter/recovery"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/arc"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/x/control"
@@ -57,6 +58,7 @@ var _ = Describe("NewErrorCodec", func() {
 		Entry("unsupported", query.ErrUnsupported, "sy.query.unsupported"),
 		Entry("validation", validate.ErrValidation, "sy.validation"),
 		Entry("unauthorized", control.ErrUnauthorized, "sy.control.unauthorized"),
+		Entry("subject taken", control.ErrSubjectTaken, "sy.control.subject_taken"),
 		Entry(
 			"invalid credentials",
 			auth.ErrInvalidCredentials,
@@ -98,6 +100,28 @@ var _ = Describe("NewErrorCodec", func() {
 			Type: "sy.validation.account_linked",
 			Data: "provider account is linked to another user",
 		}),
+		Entry("overlap", errors.Payload{
+			Type: "sy.validation.overlap",
+			Data: "write overlaps with existing data in database",
+		}),
+	)
+	It(
+		"Should encode a refused writer subject of one channel as subject taken",
+		func() {
+			err := channel.Error{
+				Key: 5,
+				Err: errors.Wrap(
+					control.ErrSubjectTaken,
+					"control subject [a]<a> is held",
+				),
+			}
+			pld := codec.Encode(err, false)
+			Expect(pld.Type).To(Equal("sy.control.subject_taken"))
+			Expect(codec.Decode(pld)).To(SatisfyAll(
+				MatchError(control.ErrSubjectTaken),
+				MatchError(ContainSubstring("channel <5>")),
+			))
+		},
 	)
 	It("Should encode an Arc compile error", func() {
 		Expect(codec.Encode(arc.CompileError{}, false).Type).To(Equal("arc"))

@@ -40,7 +40,7 @@ type MockAST struct {
 func NewMockAST(id int) *MockAST {
 	return &MockAST{
 		id:    id,
-		token: &mockToken{},
+		token: &mockToken{line: 1},
 	}
 }
 

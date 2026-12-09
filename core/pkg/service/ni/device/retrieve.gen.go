@@ -14,6 +14,7 @@ package device
 import (
 	"context"
 	"fmt"
+	"maps"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -226,6 +227,13 @@ func newIndexes() indexes {
 					}
 				}
 			},
+			Drop: func(e *Device, t channel.Key) {
+				for k8, v9 := range e.AnalogInput.Channels {
+					if v9 == t {
+						delete(e.AnalogInput.Channels, k8)
+					}
+				}
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -271,6 +279,14 @@ func newIndexes() indexes {
 					}
 					e.AnalogOutput[k3] = v2
 				}
+			},
+			Drop: func(e *Device, t channel.Key) {
+				maps.DeleteFunc(e.AnalogOutput, func(_ uint16, v8 AnalogOutputChannels) bool {
+					if v8.StateIndex != nil && *v8.StateIndex == t {
+						return true
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,
@@ -320,6 +336,14 @@ func newIndexes() indexes {
 					e.AnalogOutput[k3] = v2
 				}
 			},
+			Drop: func(e *Device, t channel.Key) {
+				maps.DeleteFunc(e.AnalogOutput, func(_ uint16, v8 AnalogOutputChannels) bool {
+					if v8.Command != nil && *v8.Command == t {
+						return true
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -367,6 +391,14 @@ func newIndexes() indexes {
 					}
 					e.AnalogOutput[k3] = v2
 				}
+			},
+			Drop: func(e *Device, t channel.Key) {
+				maps.DeleteFunc(e.AnalogOutput, func(_ uint16, v8 AnalogOutputChannels) bool {
+					if v8.State != nil && *v8.State == t {
+						return true
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,
@@ -416,6 +448,14 @@ func newIndexes() indexes {
 					e.CounterInput[k3] = v2
 				}
 			},
+			Drop: func(e *Device, t channel.Key) {
+				maps.DeleteFunc(e.CounterInput, func(_ uint16, v8 CounterInputChannels) bool {
+					if v8.Index != nil && *v8.Index == t {
+						return true
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -464,6 +504,14 @@ func newIndexes() indexes {
 					e.CounterInput[k3] = v2
 				}
 			},
+			Drop: func(e *Device, t channel.Key) {
+				maps.DeleteFunc(e.CounterInput, func(_ uint16, v8 CounterInputChannels) bool {
+					if v8.Channel != nil && *v8.Channel == t {
+						return true
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -511,6 +559,14 @@ func newIndexes() indexes {
 					}
 					e.DigitalInput[k3] = v2
 				}
+			},
+			Drop: func(e *Device, t channel.Key) {
+				maps.DeleteFunc(e.DigitalInput, func(_ uint16, v8 DigitalInputChannels) bool {
+					if v8.Index != nil && *v8.Index == t {
+						return true
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,
@@ -564,6 +620,16 @@ func newIndexes() indexes {
 					e.DigitalInput[k4] = v3
 				}
 			},
+			Drop: func(e *Device, t channel.Key) {
+				for k16, v15 := range e.DigitalInput {
+					for k17, v18 := range v15.Lines {
+						if v18 == t {
+							delete(v15.Lines, k17)
+						}
+					}
+					e.DigitalInput[k16] = v15
+				}
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -613,6 +679,14 @@ func newIndexes() indexes {
 					e.DigitalOutput[k3] = v2
 				}
 			},
+			Drop: func(e *Device, t channel.Key) {
+				maps.DeleteFunc(e.DigitalOutput, func(_ uint16, v8 DigitalOutputChannels) bool {
+					if v8.StateIndex != nil && *v8.StateIndex == t {
+						return true
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -640,18 +714,16 @@ func newIndexes() indexes {
 				var targets []channel.Key
 				for _, v1 := range e.DigitalOutput {
 					for _, v2 := range v1.Lines {
-						if v2.Command != nil {
-							targets = append(targets, *v2.Command)
-						}
+						targets = append(targets, v2.Command)
 					}
 				}
 				return targets
 			},
 			Locate: func(e *Device, t channel.Key) []string {
-				for k11, v12 := range e.DigitalOutput {
-					for k13, v14 := range v12.Lines {
-						if v14.Command != nil && *v14.Command == t {
-							return []string{"digital_output", fmt.Sprint(k11), "lines", fmt.Sprint(k13), "command"}
+				for k10, v11 := range e.DigitalOutput {
+					for k12, v13 := range v11.Lines {
+						if v13.Command == t {
+							return []string{"digital_output", fmt.Sprint(k10), "lines", fmt.Sprint(k12), "command"}
 						}
 					}
 				}
@@ -659,13 +731,24 @@ func newIndexes() indexes {
 			},
 			Detach: func(e *Device, t channel.Key) {
 				for k4, v3 := range e.DigitalOutput {
-					for k6, v5 := range v3.Lines {
-						if v5.Command != nil && *v5.Command == t {
-							v5.Command = nil
+					maps.DeleteFunc(v3.Lines, func(_ uint8, v5 channel.CommandStatePair) bool {
+						if v5.Command == t {
+							return true
 						}
-						v3.Lines[k6] = v5
-					}
+						return false
+					})
 					e.DigitalOutput[k4] = v3
+				}
+			},
+			Drop: func(e *Device, t channel.Key) {
+				for k15, v14 := range e.DigitalOutput {
+					maps.DeleteFunc(v14.Lines, func(_ uint8, v16 channel.CommandStatePair) bool {
+						if v16.Command == t {
+							return true
+						}
+						return false
+					})
+					e.DigitalOutput[k15] = v14
 				}
 			},
 			Retarget: func(
@@ -674,16 +757,14 @@ func newIndexes() indexes {
 				e *Device,
 				to map[channel.Key]channel.Key,
 			) error {
-				for k8, v7 := range e.DigitalOutput {
-					for k10, v9 := range v7.Lines {
-						if v9.Command != nil {
-							if t, ok := to[*v9.Command]; ok {
-								*v9.Command = t
-							}
+				for k7, v6 := range e.DigitalOutput {
+					for k9, v8 := range v6.Lines {
+						if t, ok := to[v8.Command]; ok {
+							v8.Command = t
 						}
-						v7.Lines[k10] = v9
+						v6.Lines[k9] = v8
 					}
-					e.DigitalOutput[k8] = v7
+					e.DigitalOutput[k7] = v6
 				}
 				return nil
 			},
@@ -724,6 +805,17 @@ func newIndexes() indexes {
 						v3.Lines[k6] = v5
 					}
 					e.DigitalOutput[k4] = v3
+				}
+			},
+			Drop: func(e *Device, t channel.Key) {
+				for k16, v15 := range e.DigitalOutput {
+					maps.DeleteFunc(v15.Lines, func(_ uint8, v17 channel.CommandStatePair) bool {
+						if v17.State != nil && *v17.State == t {
+							return true
+						}
+						return false
+					})
+					e.DigitalOutput[k16] = v15
 				}
 			},
 			Retarget: func(
@@ -806,7 +898,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 	return r
 }
 
-// OrderByName returns an Order by name in lower case, then by key.
+// OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, Device] {
 		return r.indexes.name.Ordered(dir)
@@ -1001,8 +1093,8 @@ func (r Retrieve) Entries(es *[]Device) Retrieve {
 // Limit sets the maximum number of devices to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

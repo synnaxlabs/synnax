@@ -42,7 +42,6 @@ class SymbolToolbar:
         self.layout.show_visualization_toolbar()
 
     def _select_symbols_tab(self) -> None:
-        """Select the Symbols tab."""
         tab = self.page.get_by_text("Symbols", exact=True).first
         tab.wait_for(state="visible", timeout=5000)
         click_past(tab)
@@ -239,23 +238,20 @@ class SymbolToolbar:
         group_btn = self._group_tab(name)
         self.layout.wait_for_visible(group_btn)
         self.ctx_menu.open_on(group_btn)
-        with self.page.expect_download(timeout=10000) as download_info:
-            self.ctx_menu.click_option("Export")
-        zip_path = str(self.layout.results_dir / f"{name}_export.zip")
-        download_info.value.save_as(zip_path)
-        return zip_path
+        return self.layout.download(
+            lambda: self.ctx_menu.click_option("Export"),
+            f"{name}_export.zip",
+            timeout=10000,
+        )
 
     def export_symbol(self, name: str) -> dict[str, JsonValue]:
         """Export a symbol via context menu and return the JSON content."""
         symbol = self.get_symbol(name)
         self.ctx_menu.open_on(symbol)
 
-        with self.page.expect_download(timeout=5000) as download_info:
-            self.ctx_menu.click_option("Export")
-
-        download = download_info.value
-        save_path = str(self.layout.results_dir / f"{name}_export.json")
-        download.save_as(save_path)
+        save_path = self.layout.download(
+            lambda: self.ctx_menu.click_option("Export"), f"{name}_export.json"
+        )
 
         return read_json_object(save_path)
 
@@ -279,17 +275,28 @@ class SymbolToolbar:
         """
         # Creating the symbol clicks its Style tab through the hit test.
         self.notifications.close_all()
-        initial_count = len(self.page.locator("[data-testid^='rf__node-']").all())
+        before = self._node_ids()
 
         self._add_by_search(symbol_type)
 
         self.page.wait_for_function(
             "document.querySelectorAll('[data-testid^=\"rf__node-\"]').length > "
-            f"{initial_count}"
+            f"{len(before)}"
         )
 
-        all_symbols = self.page.locator("[data-testid^='rf__node-']").all()
-        return all_symbols[-1].get_attribute("data-testid") or "unknown"
+        added = [i for i in self._node_ids() if i not in before]
+        if len(added) != 1:
+            raise RuntimeError(f"Adding {symbol_type} added {len(added)} nodes")
+        return added[0]
+
+    def _node_ids(self) -> list[str]:
+        """The data-testid of each node on the schematic canvas."""
+        ids: list[str] = self.page.evaluate(
+            "() => Array.from("
+            "document.querySelectorAll('[data-testid^=\"rf__node-\"]'), "
+            "(e) => e.getAttribute('data-testid'))"
+        )
+        return ids
 
     def _add_by_search(self, symbol_type: str) -> None:
         """Add a symbol using the search UI."""

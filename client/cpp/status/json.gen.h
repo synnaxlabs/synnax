@@ -21,7 +21,7 @@
 #include "client/cpp/status/types.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace synnax::status {
@@ -153,12 +153,14 @@ inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
             "statuses",
             std::vector<Status<x::json::json>>{}
         ),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
 inline x::json::json RetrieveResponse::to_json() const {
     x::json::json j = x::json::json::object();
     j["statuses"] = x::json::to_array(this->statuses);
+    j["seq"] = this->seq;
     return j;
 }
 

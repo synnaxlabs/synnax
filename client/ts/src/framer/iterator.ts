@@ -68,13 +68,13 @@ export const iteratorConfigZ = z.object({
   reduction: reductionZ.optional(),
 });
 
-/** Config for an iterator. Pass it to `client.telem.openIterator`. */
+/** Config for an iterator. Pass it to `client.openIterator`. */
 export interface IteratorConfig extends z.input<typeof iteratorConfigZ> {}
 
 /**
- * Iterates over a cluster's telemetry in time order. Open one through the segment
- * client, never directly. Suited to large ranges; to read between two timestamps, use
- * the segment client's read method instead.
+ * Iterates over a cluster's telemetry in time order. Open one with
+ * `client.openIterator`, never directly. Suited to large ranges; to read between two
+ * timestamps, use `client.read` instead.
  */
 export class Iterator {
   declare [Symbol.asyncDispose]: () => Promise<void>;
@@ -127,9 +127,8 @@ export class Iterator {
   /**
    * Reads the next time span of telemetry for each channel in the iterator.
    * @param span - The time span to read. A negative span is equivalent to calling prev
-   * with the absolute value of the span. If the span is AUTO_SPAN, the iterator will
-   * automatically determine the span to read. This is useful for iterating over an
-   * entire range efficiently.
+   * with the absolute value of the span. With AUTO_SPAN, the iterator picks the span,
+   * which reads a whole range efficiently.
    * @returns false if a segment satisfying the request can't be found for a particular
    * channel or the iterator has accumulated an error.
    */
@@ -143,9 +142,8 @@ export class Iterator {
   /**
    * Reads the previous time span of telemetry for each channel in the iterator.
    * @param span - The time span to read. A negative span is equivalent to calling next
-   * with the absolute value of the span. If the span is AUTO_SPAN, the iterator will
-   * automatically determine the span to read. This is useful for iterating over an
-   * entire range efficiently.
+   * with the absolute value of the span. With AUTO_SPAN, the iterator picks the span,
+   * which reads a whole range efficiently.
    * @returns false if a segment satisfying the request can't be found for a particular
    * channel or the iterator has accumulated an error.
    */

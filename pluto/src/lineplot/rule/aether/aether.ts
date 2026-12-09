@@ -11,14 +11,17 @@ import { box, color, location, type scale } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { aether } from "@/aether/aether";
-import { theming } from "@/theming/aether";
-import { Draw2D } from "@/vis/draw2d";
 import { render } from "@/vis/render";
 
 export const ruleStateZ = z.object({
   position: z.number().optional(),
+  drag: z.number().nullable().default(null),
   pixelPosition: z.number().optional(),
-  dragging: z.boolean(),
+  value: z.number().nullable().default(null),
+  proposal: z
+    .object({ key: z.number(), position: z.number() })
+    .nullable()
+    .default(null),
   lineWidth: z.number().default(1),
   lineDash: z.number().default(20),
   color: color.colorZ,
@@ -33,21 +36,40 @@ export interface RuleProps {
 
 interface InternalState {
   renderCtx: render.Context;
-  draw: Draw2D;
 }
 
 const PIXEL_POS_UPDATE_DIST = 3;
 
+interface Pending {
+  position: number;
+  from: number | undefined;
+}
+
+/**
+ * A horizontal line across the plot at a data value. Main writes `position`, the
+ * style, and `drag`, the pixel offset in the plot box while the user drags the rule.
+ * The worker writes `pixelPosition` and `value`, where it draws, and `proposal`, the
+ * position main should store: at the end of a drag, and the middle when `position` is
+ * null.
+ */
 export class Rule extends aether.Leaf<typeof ruleStateZ, InternalState> {
   static readonly TYPE = "Rule";
 
   override schema = ruleStateZ;
-  lastUpdateRef: number | null = null;
+  private lastDrag: number | null = null;
+  private valuePixel: number | null = null;
+  // The last proposal. The rule draws at it until main's position moves off `from`, so
+  // it does not jump back while main stores the new position.
+  private pending: Pending | null = null;
+  private proposals = 0;
 
   override afterUpdate(ctx: aether.Context): void {
     this.internal.renderCtx = render.Context.use(ctx);
-    const theme = theming.use(ctx);
-    this.internal.draw = new Draw2D(this.internal.renderCtx.upper2d, theme);
+    // Main can send several drag offsets and the end of the drag in one batch, before
+    // the next render, so the last offset is kept here.
+    const { drag, position } = this.state;
+    if (drag != null) this.lastDrag = drag;
+    if (this.pending != null && position !== this.pending.from) this.pending = null;
     render.request(ctx, "tool");
   }
 
@@ -55,36 +77,46 @@ export class Rule extends aether.Leaf<typeof ruleStateZ, InternalState> {
     render.request(ctx, "tool");
   }
 
-  updatePositions({ decimalToDataScale: scale, plot }: RuleProps): number {
-    const isDragging = this.state.dragging;
-    const wasDragging = this.prevState.dragging && !isDragging;
+  private propose(position: number): void {
+    this.pending = { position, from: this.state.position };
+    this.proposals++;
+    const proposal = { key: this.proposals, position };
+    this.setState((p) => ({ ...p, value: position, proposal }));
+  }
 
-    if ((isDragging || wasDragging) && this.state.pixelPosition != null) {
-      this.lastUpdateRef ??= this.state.pixelPosition;
-      const delta = Math.abs(this.state.pixelPosition - this.lastUpdateRef);
-      if (delta < PIXEL_POS_UPDATE_DIST && !wasDragging)
-        return this.state.pixelPosition;
-      this.lastUpdateRef = this.state.pixelPosition;
-      const pos = scale.pos(this.state.pixelPosition / box.height(plot));
-      this.setState((p) => ({ ...p, position: pos }));
-      return this.state.pixelPosition;
-    }
-
-    if (this.state.position == null) {
-      const pos = scale.pos(0.5);
-      this.setState((p) => ({ ...p, position: pos }));
-    }
-
-    const pixelPos =
-      scale.reverse().pos(this.state.position as number) * box.height(plot);
-    if (!isNaN(pixelPos)) {
-      if (this.state.pixelPosition != null) {
-        const delta = Math.abs(pixelPos - this.state.pixelPosition);
-        if (delta < 1) return this.state.pixelPosition;
+  private updatePositions({ decimalToDataScale: scale, plot }: RuleProps): number {
+    const height = box.height(plot);
+    const { drag } = this.state;
+    if (drag != null) {
+      if (
+        this.valuePixel == null ||
+        Math.abs(drag - this.valuePixel) >= PIXEL_POS_UPDATE_DIST
+      ) {
+        this.valuePixel = drag;
+        const value = scale.pos(drag / height);
+        this.setState((p) => ({ ...p, value }));
       }
-      this.setState((p) => ({ ...p, pixelPosition: pixelPos }));
+      this.setPixelPosition(drag);
+      return drag;
     }
-    return pixelPos;
+    if (this.lastDrag != null) this.propose(scale.pos(this.lastDrag / height));
+    else if (this.state.position == null && this.pending == null)
+      this.propose(scale.pos(0.5));
+    this.lastDrag = null;
+    this.valuePixel = null;
+    if (this.pending == null && this.state.value != null)
+      this.setState((p) => ({ ...p, value: null }));
+    const position = this.pending?.position ?? this.state.position;
+    if (position == null) return NaN;
+    return this.setPixelPosition(scale.reverse().pos(position) * height);
+  }
+
+  private setPixelPosition(pixel: number): number {
+    if (isNaN(pixel)) return pixel;
+    const prev = this.state.pixelPosition;
+    if (prev != null && Math.abs(pixel - prev) < 1) return prev;
+    this.setState((p) => ({ ...p, pixelPosition: pixel }));
+    return pixel;
   }
 
   render(props: RuleProps): void {
@@ -93,13 +125,12 @@ export class Rule extends aether.Leaf<typeof ruleStateZ, InternalState> {
     const { location: l, plot: plottingRegion } = props;
     const direction = location.direction(l);
     const { upper2d: canvas } = renderCtx;
-    const draw = this.internal.draw;
 
-    // The pixel position we calculate for the main thread is relative to the plot box,
-    // so we need to offset it to match the pixel positions of the canvas.
+    // The position for the main thread is relative to the plot box, so offset it to the
+    // canvas.
     const pos = this.updatePositions(props) + box.top(props.plot);
 
-    draw.rule({
+    canvas.rule({
       stroke: this.state.color,
       lineWidth: this.state.lineWidth,
       lineDash: this.state.lineDash,

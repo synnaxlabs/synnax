@@ -20,6 +20,434 @@ import (
 )
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (a Address) EncodeOrc(w *orc.Writer) error {
+	w.Uint16(uint16(a.Index))
+	w.Uint8(uint8(a.SubIndex))
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (a *Address) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if a.Index, err = r.Uint16(); err != nil {
+		return err
+	}
+	if a.SubIndex, err = r.Uint8(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (c Calibration) EncodeOrc(w *orc.Writer) error {
+	w.String(string(c.DataType))
+	w.Uint16(uint16(c.Index))
+	w.Uint8(uint8(c.GainSubIndex))
+	w.Uint8(uint8(c.OffsetSubIndex))
+	w.Float64(float64(c.Divisor))
+	w.Bool(c.RawOffset)
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (c *Calibration) DecodeOrc(r *orc.Reader) error {
+	var err error
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		c.DataType = telem.DataType(rawV)
+	}
+	if c.Index, err = r.Uint16(); err != nil {
+		return err
+	}
+	if c.GainSubIndex, err = r.Uint8(); err != nil {
+		return err
+	}
+	if c.OffsetSubIndex, err = r.Uint8(); err != nil {
+		return err
+	}
+	if c.Divisor, err = r.Float64(); err != nil {
+		return err
+	}
+	if c.RawOffset, err = r.Bool(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (ce CatalogEntry) EncodeOrc(w *orc.Writer) error {
+	w.Uint16(uint16(ce.Index))
+	w.Uint8(uint8(ce.SubIndex))
+	if ce.OnlyReadBy != nil {
+		w.Bool(true)
+		w.String(*ce.OnlyReadBy)
+	} else {
+		w.Bool(false)
+	}
+	if ce.Calibration != nil {
+		w.Bool(true)
+		if err := ce.Calibration.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (ce *CatalogEntry) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if ce.Index, err = r.Uint16(); err != nil {
+		return err
+	}
+	if ce.SubIndex, err = r.Uint8(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv string
+			if hv, err = r.String(); err != nil {
+				return err
+			}
+			ce.OnlyReadBy = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv Calibration
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			ce.Calibration = &hv
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (ci CatalogInput) EncodeOrc(w *orc.Writer) error {
+	w.Bool(ci.Entries != nil)
+	if ci.Entries != nil {
+		w.Uint32(uint32(len(ci.Entries)))
+		for i := range ci.Entries {
+			if err := ci.Entries[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	w.Bool(ci.Settings != nil)
+	if ci.Settings != nil {
+		w.Uint32(uint32(len(ci.Settings)))
+		for i := range ci.Settings {
+			if err := ci.Settings[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	w.Bool(ci.Requires != nil)
+	if ci.Requires != nil {
+		w.Uint32(uint32(len(ci.Requires)))
+		for i := range ci.Requires {
+			if err := ci.Requires[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (ci *CatalogInput) DecodeOrc(r *orc.Reader) error {
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			ci.Entries = make([]CatalogEntry, n)
+			for i := range ci.Entries {
+				if err = ci.Entries[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			ci.Settings = make([]Setting, n)
+			for i := range ci.Settings {
+				if err = ci.Settings[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			ci.Requires = make([]Requirement, n)
+			for i := range ci.Requires {
+				if err = ci.Requires[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (cm CatalogMode) EncodeOrc(w *orc.Writer) error {
+	w.Uint16(uint16(cm.Index))
+	w.Uint8(uint8(cm.SubIndex))
+	w.Float64(float64(cm.Value))
+	w.Bool(cm.Unlisted)
+	w.Bool(cm.Shared)
+	if cm.SharedWith != nil {
+		w.Bool(true)
+		w.String(*cm.SharedWith)
+	} else {
+		w.Bool(false)
+	}
+	if cm.OnlyReadBy != nil {
+		w.Bool(true)
+		w.String(*cm.OnlyReadBy)
+	} else {
+		w.Bool(false)
+	}
+	if cm.Bus != nil {
+		w.Bool(true)
+		w.Uint8(uint8(*cm.Bus))
+	} else {
+		w.Bool(false)
+	}
+	if cm.OpMode != nil {
+		w.Bool(true)
+		if err := cm.OpMode.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
+	if cm.UnlistedAssignActivate != nil {
+		w.Bool(true)
+		w.Uint16(uint16(*cm.UnlistedAssignActivate))
+	} else {
+		w.Bool(false)
+	}
+	w.Bool(cm.Switch != nil)
+	if cm.Switch != nil {
+		w.Uint32(uint32(len(cm.Switch)))
+		for i := range cm.Switch {
+			if err := cm.Switch[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (cm *CatalogMode) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if cm.Index, err = r.Uint16(); err != nil {
+		return err
+	}
+	if cm.SubIndex, err = r.Uint8(); err != nil {
+		return err
+	}
+	if cm.Value, err = r.Float64(); err != nil {
+		return err
+	}
+	if cm.Unlisted, err = r.Bool(); err != nil {
+		return err
+	}
+	if cm.Shared, err = r.Bool(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv string
+			if hv, err = r.String(); err != nil {
+				return err
+			}
+			cm.SharedWith = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv string
+			if hv, err = r.String(); err != nil {
+				return err
+			}
+			cm.OnlyReadBy = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv uint8
+			if hv, err = r.Uint8(); err != nil {
+				return err
+			}
+			cm.Bus = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv OpModeChoice
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			cm.OpMode = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv uint16
+			if hv, err = r.Uint16(); err != nil {
+				return err
+			}
+			cm.UnlistedAssignActivate = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			cm.Switch = make([]StartupParameter, n)
+			for i := range cm.Switch {
+				if err = cm.Switch[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (c Condition) EncodeOrc(w *orc.Writer) error {
+	w.Uint16(uint16(c.Index))
+	w.Uint8(uint8(c.SubIndex))
+	if c.Values != nil {
+		w.Bool(true)
+		w.Uint32(uint32(len(c.Values)))
+		for j := range c.Values {
+			w.Float64(float64(c.Values[j]))
+		}
+	} else {
+		w.Bool(false)
+	}
+	if c.Above != nil {
+		w.Bool(true)
+		w.Float64(float64(*c.Above))
+	} else {
+		w.Bool(false)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (c *Condition) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if c.Index, err = r.Uint16(); err != nil {
+		return err
+	}
+	if c.SubIndex, err = r.Uint8(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			c.Values = make([]float64, n)
+			for j := range c.Values {
+				if c.Values[j], err = r.Float64(); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv float64
+			if hv, err = r.Float64(); err != nil {
+				return err
+			}
+			c.Above = &hv
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (ie InputEntry) EncodeOrc(w *orc.Writer) error {
 	w.String(ie.Name)
 	if ie.PDOName != nil {
@@ -219,6 +647,25 @@ func (omc *OpModeChoice) DecodeOrc(r *orc.Reader) error {
 			}
 			omc.Sync1Cycle = &hv
 		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (o Option) EncodeOrc(w *orc.Writer) error {
+	w.Float64(float64(o.Value))
+	w.String(o.Name)
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (o *Option) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if o.Value, err = r.Float64(); err != nil {
+		return err
+	}
+	if o.Name, err = r.String(); err != nil {
+		return err
 	}
 	return nil
 }
@@ -435,11 +882,296 @@ func (rb *ReadBinding) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (rv Requirement) EncodeOrc(w *orc.Writer) error {
+	w.Bool(rv.When != nil)
+	if rv.When != nil {
+		w.Uint32(uint32(len(rv.When)))
+		for i := range rv.When {
+			if err := rv.When[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	if err := rv.Then.EncodeOrc(w); err != nil {
+		return err
+	}
+	w.String(rv.Message)
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (rv *Requirement) DecodeOrc(r *orc.Reader) error {
+	var err error
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			rv.When = make([]Condition, n)
+			for i := range rv.When {
+				if err = rv.When[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if err = rv.Then.DecodeOrc(r); err != nil {
+		return err
+	}
+	if rv.Message, err = r.String(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (s Setting) EncodeOrc(w *orc.Writer) error {
+	w.Uint16(uint16(s.Index))
+	w.Uint8(uint8(s.SubIndex))
+	w.String(s.Name)
+	w.String(string(s.DataType))
+	w.Float64(float64(s.Default))
+	if s.Value != nil {
+		w.Bool(true)
+		w.Float64(float64(*s.Value))
+	} else {
+		w.Bool(false)
+	}
+	w.String(s.Unit)
+	if s.Options != nil {
+		w.Bool(true)
+		w.Uint32(uint32(len(s.Options)))
+		for j := range s.Options {
+			if err := s.Options[j].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	} else {
+		w.Bool(false)
+	}
+	if s.Min != nil {
+		w.Bool(true)
+		w.Float64(float64(*s.Min))
+	} else {
+		w.Bool(false)
+	}
+	if s.Max != nil {
+		w.Bool(true)
+		w.Float64(float64(*s.Max))
+	} else {
+		w.Bool(false)
+	}
+	w.Bool(s.VisibleWhen != nil)
+	if s.VisibleWhen != nil {
+		w.Uint32(uint32(len(s.VisibleWhen)))
+		for i := range s.VisibleWhen {
+			if err := s.VisibleWhen[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (s *Setting) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if s.Index, err = r.Uint16(); err != nil {
+		return err
+	}
+	if s.SubIndex, err = r.Uint8(); err != nil {
+		return err
+	}
+	if s.Name, err = r.String(); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		s.DataType = telem.DataType(rawV)
+	}
+	if s.Default, err = r.Float64(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv float64
+			if hv, err = r.Float64(); err != nil {
+				return err
+			}
+			s.Value = &hv
+		}
+	}
+	if s.Unit, err = r.String(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			s.Options = make([]Option, n)
+			for j := range s.Options {
+				if err = s.Options[j].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv float64
+			if hv, err = r.Float64(); err != nil {
+				return err
+			}
+			s.Min = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv float64
+			if hv, err = r.Float64(); err != nil {
+				return err
+			}
+			s.Max = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			s.VisibleWhen = make([]Condition, n)
+			for i := range s.VisibleWhen {
+				if err = s.VisibleWhen[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (s Settings) EncodeOrc(w *orc.Writer) error {
+	w.Bool(s.Device != nil)
+	if s.Device != nil {
+		w.Uint32(uint32(len(s.Device)))
+		for i := range s.Device {
+			if err := s.Device[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	w.Bool(s.Channels != nil)
+	if s.Channels != nil {
+		w.Uint32(uint32(len(s.Channels)))
+		for i := range s.Channels {
+			if err := s.Channels[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	if s.Mode != nil {
+		w.Bool(true)
+		if err := s.Mode.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (s *Settings) DecodeOrc(r *orc.Reader) error {
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			s.Device = make([]Setting, n)
+			for i := range s.Device {
+				if err = s.Device[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			s.Channels = make([]CatalogInput, n)
+			for i := range s.Channels {
+				if err = s.Channels[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv CatalogMode
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			s.Mode = &hv
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (s Slave) EncodeOrc(w *orc.Writer) error {
 	w.Write(s.Key[:])
 	w.Uint32(uint32(s.Rack))
 	w.String(s.Name)
-	w.Uint32(uint32(s.Serial))
+	w.Uint64(uint64(s.Serial))
 	w.Uint32(uint32(s.VendorID))
 	w.Uint32(uint32(s.ProductCode))
 	w.Uint32(uint32(s.Revision))
@@ -459,6 +1191,14 @@ func (s Slave) EncodeOrc(w *orc.Writer) error {
 	if s.SwitchedAt != nil {
 		w.Bool(true)
 		w.Int64(int64(*s.SwitchedAt))
+	} else {
+		w.Bool(false)
+	}
+	if s.Settings != nil {
+		w.Bool(true)
+		if err := s.Settings.EncodeOrc(w); err != nil {
+			return err
+		}
 	} else {
 		w.Bool(false)
 	}
@@ -530,7 +1270,7 @@ func (s *Slave) DecodeOrc(r *orc.Reader) error {
 	if s.Name, err = r.String(); err != nil {
 		return err
 	}
-	if s.Serial, err = r.Uint32(); err != nil {
+	if s.Serial, err = r.Uint64(); err != nil {
 		return err
 	}
 	if s.VendorID, err = r.Uint32(); err != nil {
@@ -581,6 +1321,19 @@ func (s *Slave) DecodeOrc(r *orc.Reader) error {
 				hv = telem.TimeStamp(rawV)
 			}
 			s.SwitchedAt = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv Settings
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			s.Settings = &hv
 		}
 	}
 	if s.Identifier, err = r.String(); err != nil {

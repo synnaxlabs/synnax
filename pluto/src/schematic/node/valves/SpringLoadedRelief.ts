@@ -12,11 +12,11 @@ import type { schematic } from "@synnaxlabs/client";
 import { Custom } from "@/schematic/node/common/custom";
 import svg from "@/schematic/node/valves/SpringLoadedRelief.svg?raw";
 
-export const SYMBOL: schematic.symbol.Spec = Custom.createBuiltIn({
+export const SYMBOL: schematic.symbol.Spec = Custom.createBuiltin({
   family: "valve",
   svg,
   handles: [
-    { key: "1", position: { x: 0.021373, y: 0.690785 }, orientation: "left" },
+    { key: "1", position: { x: 0.021373, y: 0.723684 }, orientation: "left" },
     { key: "2", position: { x: 0.967416, y: 0.72368 }, orientation: "right" },
   ],
   ...Custom.ACTIVE_SOLID_SHAPES,

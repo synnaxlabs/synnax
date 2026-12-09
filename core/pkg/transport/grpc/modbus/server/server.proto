@@ -1,0 +1,33 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+syntax = "proto3";
+
+package grpc.modbus_server;
+
+import "core/pkg/api/modbus/server/pb/modbus_server.proto";
+import "core/pkg/service/modbus/server/pb/modbus_server.proto";
+
+option go_package = "github.com/synnaxlabs/synnax/pkg/transport/grpc/modbus/server";
+
+service ModbusServerCreateService {
+  rpc Exec(CreateRequest) returns (CreateResponse);
+}
+
+service ModbusServerRetrieveService {
+  rpc Exec(api.modbus_server.pb.RetrieveRequest) returns (api.modbus_server.pb.RetrieveResponse);
+}
+
+message CreateRequest {
+  repeated service.modbus_server.pb.Server servers = 1;
+}
+
+message CreateResponse {
+  repeated service.modbus_server.pb.Server servers = 1;
+}

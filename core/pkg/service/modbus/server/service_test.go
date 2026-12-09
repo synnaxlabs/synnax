@@ -45,7 +45,7 @@ var _ = Describe("Service", func() {
 		tx         gorp.Tx
 	)
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(
+		groups := MustOpen(group.OpenService(
 			ctx,
 			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
 		))
@@ -65,9 +65,11 @@ var _ = Describe("Service", func() {
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
+			Framer:  node.Framer,
 			DB:      db,
 			HostKey: node.Identity.HostKey,
 			Status:  stat,
+			Group:   groups,
 		}))
 		tx = DeferClose(db.OpenTx())
 		ch = createChannels(ctx, channelSvc, tx, 6)

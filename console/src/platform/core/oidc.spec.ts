@@ -80,14 +80,14 @@ describe("oidc", () => {
     window.history.replaceState(null, "", "/");
   });
 
-  describe("loginDesktop", () => {
-    const core = { key: "alpha", host: "localhost", port: 9090, secure: false };
+  describe("logInDesktop", () => {
+    const core = { key: "alpha", host: "localhost", port: 9090, insecure: true };
     afterEach(() => {
       tauri.query = undefined;
     });
 
     it("should exchange the loopback code and save the session's token", async () => {
-      await Core.loginDesktop(core, LOGIN);
+      await Core.logInDesktop(core, LOGIN);
       const proof = tauri.proofs[tauri.proofs.length - 1] as Record<string, string>;
       expect(proof).toMatchObject({
         method: "oidc",
@@ -120,25 +120,25 @@ describe("oidc", () => {
 
     it("should reject a redirect for another login", async () => {
       tauri.query = "code=abc&state=other";
-      await expect(Core.loginDesktop(core, LOGIN)).rejects.toThrow(
+      await expect(Core.logInDesktop(core, LOGIN)).rejects.toThrow(
         "The login redirect does not belong to this login",
       );
     });
 
     it("should report the provider's error", async () => {
       tauri.query = "error=server_error&error_description=Broken";
-      await expect(Core.loginDesktop(core, LOGIN)).rejects.toThrow("Broken");
+      await expect(Core.logInDesktop(core, LOGIN)).rejects.toThrow("Broken");
     });
 
     it("should report a denied login as not finished", async () => {
       tauri.query = "error=access_denied&error_description=Denied";
-      await expect(Core.loginDesktop(core, LOGIN)).rejects.toThrow(
+      await expect(Core.logInDesktop(core, LOGIN)).rejects.toThrow(
         Core.UnfinishedLoginError,
       );
     });
 
     it("should refuse a login address that is not HTTPS or HTTP", async () => {
-      await expect(Core.loginDesktop(core, SCRIPT_LOGIN)).rejects.toThrow(
+      await expect(Core.logInDesktop(core, SCRIPT_LOGIN)).rejects.toThrow(
         "must use HTTPS or HTTP",
       );
     });

@@ -7,13 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package sift connects the Core to Sift. A Sift device holds the address of a Sift
-// API and the secret that holds its API key.
+// Package sift connects the Core to Sift. A Sift environment holds the address of a
+// Sift API, its transport, and the secret that holds its API key.
 package sift
 
 import (
 	"context"
-	"crypto/tls"
 	"fmt"
 	"net"
 	"strings"
@@ -25,12 +24,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
-	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/metadata"
 	grpcstatus "google.golang.org/grpc/status"
@@ -43,76 +41,53 @@ const Make = "sift"
 // streams that idle for 60 s.
 const keepaliveTime = 20 * time.Second
 
-// retrieveDevice returns the device with the given key.
-func retrieveDevice(
+// retrieveEnvironment returns the Sift environment with key, which must be on rk.
+func retrieveEnvironment(
 	ctx context.Context,
 	cfg FactoryConfig,
-	key device.Key,
-) (device.Device, error) {
-	var dev device.Device
-	if err := cfg.Device.NewRetrieve().
-		Where(device.MatchKeys(key)).
-		Entry(&dev).
+	key environment.Key,
+	rk rack.Key,
+) (environment.Environment, error) {
+	var e environment.Environment
+	if err := cfg.Environments.NewRetrieve().
+		Where(environment.MatchKeys(key)).
+		Entry(&e).
 		Exec(ctx, cfg.DB); err != nil {
-		return device.Device{}, err
+		return environment.Environment{}, err
 	}
-	return dev, nil
-}
-
-// decodeProperties returns the connection properties of dev. It returns a validation
-// error when dev is not a Sift device or its properties are incomplete.
-func decodeProperties(dev device.Device) (Properties, error) {
-	if dev.Make != Make {
-		return Properties{}, validate.Errorf("device %s is not a Sift device", dev.Name)
-	}
-	var props Properties
-	if err := dev.Properties.Unmarshal(&props); err != nil {
-		return Properties{}, errors.Wrapf(
-			err,
-			"parsing properties of device %s",
-			dev.Name,
+	if e.Rack != rk {
+		return environment.Environment{}, validate.Errorf(
+			"Sift environment %s belongs to another rack",
+			e.Name,
 		)
 	}
-	if err := props.validate(); err != nil {
-		return Properties{}, err
-	}
-	return props, nil
+	return e, nil
 }
 
-func (p Properties) validate() error {
-	v := validate.New("sift.properties")
-	v.NotEmptyString("uri", p.URI)
-	v.Ternary("api_key", p.APIKey == uuid.Nil(), "required")
-	return v.Error()
+// connectionOf returns the connection to the Sift API of e.
+func connectionOf(
+	ctx context.Context,
+	cfg FactoryConfig,
+	e environment.Environment,
+) (c connection, err error) {
+	err = cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+		c, err = environmentConnection(ctx, snap, cfg, e)
+		return err
+	})
+	return c, err
 }
 
-// connect opens a connection to Sift with the properties of a saved device.
+// connect opens a connection to the Sift API of e.
 func connect(
 	ctx context.Context,
-	secrets *secret.Service,
-	snap gorp.Snapshot,
-	props Properties,
+	cfg FactoryConfig,
+	e environment.Environment,
 ) (*grpc.ClientConn, error) {
-	c, err := deviceConnection(ctx, secrets, snap, props)
+	c, err := connectionOf(ctx, cfg, e)
 	if err != nil {
 		return nil, err
 	}
 	return c.open()
-}
-
-// deviceConnection returns the connection of the properties of a saved device, with
-// the API key that it reads in snap.
-func deviceConnection(
-	ctx context.Context,
-	secrets *secret.Service,
-	snap gorp.Snapshot,
-	props Properties,
-) (connection, error) {
-	values, err := secrets.Reveal(ctx, snap, props.APIKey)
-	if err != nil {
-		return connection{}, err
-	}
-	return uriConnection(props.URI, string(values[props.APIKey])), nil
 }
 
 // connection is what a client needs to reach a Sift API.
@@ -121,20 +96,6 @@ type connection struct {
 	addr   string
 	creds  credentials.TransportCredentials
 	apiKey string
-}
-
-// uriConnection returns the connection to the Sift API at uri that sends apiKey. It
-// uses TLS unless uri names this computer.
-func uriConnection(uri, apiKey string) connection {
-	c := connection{
-		addr:   target(uri),
-		creds:  credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12}),
-		apiKey: apiKey,
-	}
-	if isLocal(c.addr) {
-		c.creds = insecure.NewCredentials()
-	}
-	return c
 }
 
 // open opens a connection to the Sift API that sends the API key with every call.
@@ -183,9 +144,9 @@ func target(uri string) string {
 	return strings.TrimSuffix(uri, "/")
 }
 
-// failure returns a driver.Failure that says why a call to the Sift API at uri failed,
+// failure returns a driver.Failure that says why a call to the Sift API at addr failed,
 // or err itself when the call did not fail with a gRPC status.
-func failure(uri string, err error) error {
+func failure(addr string, err error) error {
 	st, ok := grpcstatus.FromError(err)
 	if err == nil || !ok {
 		return err
@@ -195,7 +156,7 @@ func failure(uri string, err error) error {
 		return driver.Failure{
 			Message: "Authentication failed",
 			Description: "Sift rejected the API key. Check that the key is current and " +
-				"that it belongs to the Sift environment of the URI.",
+				"that it belongs to the Sift environment of the address.",
 		}
 	case codes.PermissionDenied:
 		return driver.Failure{
@@ -217,9 +178,9 @@ func failure(uri string, err error) error {
 		return driver.Failure{
 			Message: "Failed to reach Sift",
 			Description: fmt.Sprintf(
-				"Could not reach %s: %s. Check the URI, and that the network of the "+
-					"Core can reach Sift.",
-				target(uri),
+				"Could not reach %s: %s. Check the address, and that the network of "+
+					"the Core can reach Sift.",
+				addr,
 				reason,
 			),
 		}

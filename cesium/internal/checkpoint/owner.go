@@ -12,16 +12,22 @@ package checkpoint
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 )
 
 // ErrDiskFull is the error that Prepare reports when the root holds 16 logs below the
 // next log.
 var ErrDiskFull = errors.New("disk full")
+
+// ErrCleanFailed marks the error that OnFailed gets when Clean fails, so heads and logs
+// that a switch no longer needs can stay.
+var ErrCleanFailed = errors.New("failed to clean the files that no data needs")
 
 // maxLogs is the most logs that the root keeps while heads fail.
 const maxLogs = 16
@@ -44,10 +50,11 @@ type Config struct {
 	//
 	// [REQUIRED]
 	OnPrepared func(next uint64, err error)
-	// OnFailed gets the generation and error of each head that fails, on the step of
-	// the owner or as Run returns, and must return at once. It also gets a failed
-	// clean, where the head of generation stands and the next switch tries the removals
-	// again.
+	// OnFailed gets the generation of each head that fails, and an error that names the
+	// failed step: the write of the head, or the removal of the heads and logs that the
+	// switch no longer needs, which ErrCleanFailed marks. After a failed removal the
+	// head stands, and the next switch tries the removal again. It runs on the step of
+	// the owner or as Run returns, and must return at once.
 	//
 	// [REQUIRED]
 	OnFailed func(generation uint64, err error)
@@ -55,6 +62,20 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Executor func(f func())
+	// SwitchInterval is how old the last head may get before the owner calls Switch, so
+	// that a log that fills slowly still switches. Zero turns it off.
+	//
+	// [OPTIONAL]
+	SwitchInterval time.Duration
+	// Clock times SwitchInterval. It is required when SwitchInterval is set.
+	//
+	// [OPTIONAL]
+	Clock xtime.Clock
+	// Switch asks the log to switch. It must return at once. It is required when
+	// SwitchInterval is set.
+	//
+	// [OPTIONAL]
+	Switch func()
 }
 
 // validate returns an error that wraps validate.ErrValidation when a field of c is not
@@ -66,6 +87,11 @@ func (c Config) validate() error {
 	v.NotNil("on_prepared", c.OnPrepared)
 	v.NotNil("on_failed", c.OnFailed)
 	v.NotNil("executor", c.Executor)
+	v.Ternary("switch_interval", c.SwitchInterval < 0, "must not be negative")
+	if c.SwitchInterval > 0 {
+		v.NotNil("clock", c.Clock)
+		v.NotNil("switch", c.Switch)
+	}
 	return v.Error()
 }
 
@@ -82,6 +108,8 @@ type Owner struct {
 		prepare []uint64
 		heads   []head
 		closed  bool
+		// timer calls Switch once the last head is SwitchInterval old.
+		timer xtime.Timer
 	}
 	stepped chan bool
 }
@@ -128,16 +156,45 @@ type head struct {
 func (o *Owner) Head(generation uint64, s *state.Snapshot) {
 	o.mu.Lock()
 	o.mu.heads = append(o.mu.heads, head{generation: generation, snapshot: s})
+	o.armLocked()
 	o.mu.Unlock()
 	o.signal()
 }
 
+// armLocked sets the timer to call Switch once SwitchInterval passes from now. The
+// caller holds o.mu.
+func (o *Owner) armLocked() {
+	if o.cfg.SwitchInterval <= 0 || o.mu.closed {
+		return
+	}
+	if o.mu.timer != nil {
+		o.mu.timer.Stop()
+	}
+	at := o.cfg.Clock.Now().Add(o.cfg.SwitchInterval)
+	o.mu.timer = o.cfg.Clock.RunAt(at, o.cfg.Switch)
+}
+
+// disarm stops the timer.
+func (o *Owner) disarm() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.mu.timer != nil {
+		o.mu.timer.Stop()
+		o.mu.timer = nil
+	}
+}
+
 // Run runs one step of the owner each time work is queued, until Close or until ctx is
-// done. It returns the error of ctx, or nil at Close. When ctx ends, Run reports each
-// queued log file to OnPrepared and each queued head to OnFailed, with the error of
-// ctx.
+// done. While it runs, it calls Switch once SwitchInterval passes from its start or
+// from the last Head. It returns the error of ctx, or nil at Close. When ctx ends, Run
+// reports each queued log file to OnPrepared and each queued head to OnFailed, with the
+// error of ctx.
 func (o *Owner) Run(ctx context.Context) error {
 	defer close(o.exit)
+	o.mu.Lock()
+	o.armLocked()
+	o.mu.Unlock()
+	defer o.disarm()
 	for {
 		if err := ctx.Err(); err != nil {
 			o.drop(err)
@@ -165,7 +222,7 @@ func (o *Owner) drop(err error) {
 		o.cfg.OnPrepared(next, err)
 	}
 	for _, h := range heads {
-		o.cfg.OnFailed(h.generation, err)
+		o.cfg.OnFailed(h.generation, errors.Wrapf(err, writeFailed, h.generation))
 	}
 }
 
@@ -186,12 +243,21 @@ func (o *Owner) run() {
 	o.stepped <- closed
 }
 
-// write writes the head h, then cleans the root.
+const writeFailed = "failed to write the head of log %d"
+
+// write writes the head h, then cleans the root. Its error names the step that failed.
 func (o *Owner) write(h head) error {
 	if err := Write(o.cfg.FS, o.cfg.DB, h.generation, h.snapshot); err != nil {
-		return err
+		return errors.Wrapf(err, writeFailed, h.generation)
 	}
-	return Clean(o.cfg.FS, h.generation)
+	if err := Clean(o.cfg.FS, h.generation); err != nil {
+		return errors.Mark(errors.Wrapf(
+			err,
+			"failed to remove the heads and logs that log %d no longer needs",
+			h.generation,
+		), ErrCleanFailed)
+	}
+	return nil
 }
 
 // prepare makes the file of the log of generation next, unless the root holds maxLogs

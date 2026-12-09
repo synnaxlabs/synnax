@@ -38,16 +38,15 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Status is used to define and process statuses for devices.
+	// Status defines and processes device statuses.
 	//
 	// [REQUIRED]
 	Status *status.Service
-	// Signals is used to propagate device changes through the Synnax signals' channel
-	// communication mechanism.
+	// Signals propagates device changes through Synnax signal channels.
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider
-	// Rack is used to retrieve and manage racks.
+	// Rack retrieves and manages racks.
 	//
 	// [REQUIRED]
 	Rack *rack.Service
@@ -182,11 +181,6 @@ func (s *Service) NewRetrieve() Retrieve {
 		indexes: s.indexes,
 		gorp:    s.table.NewRetrieve(),
 	}
-}
-
-// Observe returns an observable that notifies callers of changes to devices.
-func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, Device]] {
-	return s.table.Observe()
 }
 
 func (s *Service) onSuspectRack(ctx context.Context, rackStat rack.Outage) error {

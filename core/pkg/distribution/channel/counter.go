@@ -91,3 +91,15 @@ func (c *counter) add(ctx context.Context, delta LocalKey) (LocalKey, error) {
 	}
 	return LocalKey(next), nil
 }
+
+// raise raises the counter to local when it holds less, so no later add returns a value
+// at or under local.
+func (c *counter) raise(ctx context.Context, local LocalKey) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if delta := int64(local) - c.ctr.Value(); delta > 0 {
+		_, err := c.ctr.Add(ctx, delta)
+		return err
+	}
+	return nil
+}

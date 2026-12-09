@@ -15,26 +15,27 @@
 
 TimeStamp int64 {
     @cpp hand
-    @cpp include "x/cpp/telem/telem.h"
+    @cpp include "x/cpp/telem/timestamp.h"
     @doc value   """
         is a 64-bit signed integer representing nanoseconds since the Unix epoch
         (1970-01-01 00:00:00 UTC). Provides nanosecond precision for high-frequency
         telemetry timestamps.
     """
     @py hand
+    @py name     "Timestamp"
     @ts hand
 }
 
 TimeSpan int64 {
     @cpp hand
-    @cpp include "x/cpp/telem/telem.h"
+    @cpp include "x/cpp/telem/time_span.h"
     @doc value   """
         is a 64-bit signed integer representing a duration in nanoseconds. Used for
         expressing time intervals, sampling periods, and durations throughout the
         telemetry system.
     """
     @py hand
-    @py include  "x/py/x/telem/quantity"
+    @py include  "x/py/x/telem/time_span"
     @ts hand
 }
 
@@ -47,7 +48,7 @@ TimeRange struct {
     }
 
     @cpp hand
-    @cpp include "x/cpp/telem/telem.h"
+    @cpp include "x/cpp/telem/time_range.h"
     @doc value   """
         is a time interval defined by a start and end timestamp. The range is
         start-inclusive and end-exclusive, following standard interval conventions for
@@ -55,7 +56,7 @@ TimeRange struct {
     """
     @go marshal
     @py hand
-    @py include  "x/py/x/telem/quantity"
+    @py include  "x/py/x/telem/time_range"
     @ts hand
 }
 
@@ -113,12 +114,12 @@ Window union on variant {
     @go marshal
     @pb omit
     @ts hand
-    @ts include "x/ts/src/telem/telem"
+    @ts include "x/ts/src/telem/window"
 }
 
 Rate float64 {
     @cpp hand
-    @cpp include "x/cpp/telem/telem.h"
+    @cpp include "x/cpp/telem/rate.h"
     @doc value   """
         is a data sampling rate expressed in Hertz (Hz). Used to specify acquisition
         frequencies and calculate sample counts over time intervals. A rate is never
@@ -130,7 +131,7 @@ Rate float64 {
 
 Size int64 {
     @cpp hand
-    @cpp include "x/cpp/telem/telem.h"
+    @cpp include "x/cpp/telem/size.h"
     @doc value   """
         is a byte measurement used for storage capacity and data volume representation.
         Supports conversion to human-readable formats (B, kB, MB, GB, TB).
@@ -141,7 +142,7 @@ Size int64 {
 
 Alignment uint64 {
     @cpp hand
-    @cpp include "x/cpp/telem/telem.h"
+    @cpp include "x/cpp/telem/alignment.h"
     @doc value   """
         is a 64-bit index for positioning samples within multi-array structures. Packs a
         domain index (which array) and sample index (position within array) into a
@@ -153,7 +154,7 @@ Alignment uint64 {
 
 DataType string {
     @cpp hand
-    @cpp include "x/cpp/telem/telem.h"
+    @cpp include "x/cpp/telem/data_type.h"
     @doc value   """
         is a string identifier specifying the format of telemetry samples. Supports
         fixed-density types (float64, int32, timestamp, etc.) with known byte sizes and
@@ -278,7 +279,6 @@ NumericDataType enum of FixedWidthDataType {
     uint8
 
     @doc value "is a fixed-width integer or float data type."
-    @pb omit
 }
 
 Aggregation enum {

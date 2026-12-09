@@ -8,15 +8,22 @@
 // included in the file licenses/APL.txt.
 
 #include <memory>
+#include <string>
 #include <utility>
 
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/ni/daqmx/mock.h"
+#include "driver/ni/hardware/hardware.h"
 #include "driver/ni/ni.h"
+#include "driver/ni/read_task.h"
+#include "driver/ni/testutil/testutil.h"
+#include "driver/outbox/testutil/testutil.h"
 
 namespace driver::ni {
 /// @brief the description of a configure that fails because DAQmx does not load.
@@ -51,17 +58,19 @@ protected:
     void SetUp() override {
         this->cancel.start();
         const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-        this->ctx = std::make_shared<task::MockContext>(client);
+        this->ctx = std::make_shared<task::MockContext>(
+            client,
+            ::driver::outbox::testutil::open(client->statuses)
+        );
         const auto rack = ASSERT_NIL_P(client->racks.create("ni_factory"));
-        auto dev = synnax::device::Device{
-            .key = make_unique_channel_name("ni_factory_device"),
+        auto dev = synnax::ni::device::Device{
             .rack = rack.key,
-            .location = "dev1",
-            .make = "ni",
-            .model = "PXI-6255",
             .name = "my_device",
+            .resource_name = x::uuid::create().to_string(),
+            .alias = "dev1",
+            .model = "PXI-6255",
         };
-        ASSERT_NIL(client->devices.create(dev));
+        ASSERT_NIL(client->ni.devices.create(dev));
         const auto ch = ASSERT_NIL_P(client->channels.create(
             make_unique_channel_name("ni_factory"),
             x::telem::FLOAT64_T,
@@ -91,7 +100,7 @@ protected:
                      {"custom_scale", {{"type", "none"}}},
                      {"units", "g"},
                      {"sensitivity_units", "mVoltsPerG"},
-                     {"device", dev.key},
+                     {"device", dev.key.to_string()},
                  }})},
             },
         };
@@ -146,5 +155,79 @@ TEST_F(FactoryTest, AutoStartReportsMissingDAQmxAtBoot) {
     EXPECT_EQ(status.message, "Failed to configure task");
     EXPECT_EQ(status.description, DAQMX_MISSING);
     EXPECT_EQ(status.details.cmd, task::NO_COMMAND);
+}
+
+namespace {
+using MakeHardwareTest = testutil::SplitTest;
+using testutil::ci_frequency;
+
+/// @brief a mock NI-DAQmx API that fails the second counter channel it creates.
+class FailSecondCounterAPI final : public testutil::ErrorTextAPI {
+    int counters = 0;
+
+public:
+    int32 CreateCIFreqChan(
+        TaskHandle task,
+        const char counter[],
+        const char nameToAssignToChannel[],
+        const float64 minVal,
+        const float64 maxVal,
+        const int32 units,
+        const int32 edge,
+        const int32 measMethod,
+        const float64 measTime,
+        const uInt32 divisor,
+        const char customScaleName[]
+    ) override {
+        MockAPI::CreateCIFreqChan(
+            task,
+            counter,
+            nameToAssignToChannel,
+            minVal,
+            maxVal,
+            units,
+            edge,
+            measMethod,
+            measTime,
+            divisor,
+            customScaleName
+        );
+        return ++this->counters == 2 ? DAQmxErrorInvalidPhysChanName : 0;
+    }
+};
+}
+
+/// @brief it should clear every DAQmx task it created when a later one fails to
+/// configure, so the next start can claim their names again.
+TEST_F(MakeHardwareTest, FailedConfigureClearsCreatedTasks) {
+    const auto dev = this->create_device("dev1");
+    synnax::channel::Channel ch_0;
+    synnax::channel::Channel ch_1;
+    ASSERT_NO_FATAL_FAILURE(this->create_virtual_channel(ch_0));
+    ASSERT_NO_FATAL_FAILURE(this->create_virtual_channel(ch_1));
+    const x::json::json j{
+        {"data_saving_disabled", true},
+        {"sample_rate", 25},
+        {"stream_rate", 25},
+        {"channels",
+         x::json::json::array(
+             {ci_frequency(0, ch_0.key, dev.key.to_string()),
+              ci_frequency(1, ch_1.key, dev.key.to_string())}
+         )},
+    };
+    auto p = x::json::Parser(j);
+    const ReadTaskConfig cfg(this->client, p, "ni_counter_read");
+    ASSERT_NIL(p.error());
+    const auto mock = std::make_shared<FailSecondCounterAPI>();
+    ASSERT_OCCURRED_AS_P(
+        (make_hardware<hardware::daqmx::CounterReader, ReadTaskSource<double>>(
+            std::make_shared<daqmx::SugaredAPI>(mock),
+            "my_task",
+            cfg
+        )),
+        daqmx::CRITICAL_ERROR
+    );
+    EXPECT_EQ(mock->calls_to("CreateTask").size(), 2);
+    EXPECT_EQ(mock->calls_to("ClearTask").size(), 2);
 }
 }

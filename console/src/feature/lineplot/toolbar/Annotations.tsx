@@ -252,13 +252,18 @@ export const Annotations = (): ReactElement => {
     setSelectedRuleKeys(newSelectedRuleKey == null ? [] : [newSelectedRuleKey]);
   };
 
-  const shownRuleKey = selectedRuleKeys.at(-1);
-  if (shownRuleKey == null || !rules.some((rule) => rule.key === shownRuleKey))
-    return <EmptyContent onCreateRule={handleCreateRule} />;
+  // The selection is not persisted, so a plot can hold rules with none selected.
+  const shownRuleKey =
+    selectedRuleKeys.findLast((k) => rules.some((rule) => rule.key === k)) ??
+    rules[0]?.key;
+  if (shownRuleKey == null) return <EmptyContent onCreateRule={handleCreateRule} />;
+  const selected = selectedRuleKeys.includes(shownRuleKey)
+    ? selectedRuleKeys
+    : [shownRuleKey];
   return (
     <Flex.Box x className={CSS.BE("line-plot", "toolbar", "annotations")} empty>
       <List
-        selected={selectedRuleKeys}
+        selected={selected}
         onChange={setSelectedRuleKeys}
         rules={rules}
         onCreate={handleCreateRule}

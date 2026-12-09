@@ -334,6 +334,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_racks() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -342,6 +343,7 @@ RetrieveResponse::from_proto(const ::api::rack::pb::RetrieveResponse &pb) {
     RetrieveResponse cpp;
     if (auto err = x::pb::from_proto_repeated<Rack>(cpp.racks, pb.racks()))
         return {{}, err};
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
 }
 

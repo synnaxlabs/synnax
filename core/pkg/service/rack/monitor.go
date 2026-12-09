@@ -36,14 +36,14 @@ type SuspectHandler = func(ctx context.Context, outage Outage) error
 // Outage is the status of a rack that stopped reporting, as a SuspectHandler gets it.
 type Outage struct {
 	Status
-	// seen holds the time on the last status of each task that the monitor saw before
-	// the copy started.
+	// seen holds the time on the last status of each task and placed record that the
+	// monitor saw before the copy started.
 	seen map[status.Key]telem.TimeStamp
 }
 
-// Reported returns true when the task status with key and time at is not one that the
-// monitor saw before the copy started. Such a status is a report from the Driver that
-// ended the outage, so the copy must keep it.
+// Reported returns true when the status with key and time at, of a task or of a record
+// placed in a rack, is not one that the monitor saw before the copy started. Such a
+// status is a report from the Driver after the outage, so the copy must keep it.
 func (o Outage) Reported(key status.Key, at telem.TimeStamp) bool {
 	seen, ok := o.seen[key]
 	return !ok || seen != at
@@ -68,8 +68,9 @@ type monitor struct {
 	alamos.Instrumentation
 	mu struct {
 		racks map[Key]rackState
-		// taskTimes holds the time on the last status seen for each task.
-		taskTimes   map[status.Key]telem.TimeStamp
+		// statusTimes holds the time on the last status seen for each task and each
+		// record placed in a rack.
+		statusTimes map[status.Key]telem.TimeStamp
 		handlers    map[int]SuspectHandler
 		nextHandler int
 		sync.Mutex
@@ -233,7 +234,7 @@ func (m *monitor) outageStatus(r Rack, state rackState, now telem.TimeStamp) Sta
 		return stat
 	}
 	m.L.Warn(
-		"driver not running",
+		"Driver not running",
 		zap.String("rack", r.Name),
 		zap.Stringer("time_since_alive", telem.TimeSpan(now-state.lastUpdated)),
 	)
@@ -258,7 +259,7 @@ func (m *monitor) copyOutages(ctx context.Context) {
 	m.mu.Lock()
 	// A report can commit before a handler opens its transaction and reach the monitor
 	// after it, so each handler compares the statuses it reads with this copy.
-	seen := maps.Clone(m.mu.taskTimes)
+	seen := maps.Clone(m.mu.statusTimes)
 	var jobs []copyJob
 	for k, state := range m.mu.racks {
 		if len(state.pending) == 0 {
@@ -317,7 +318,7 @@ func (m *monitor) handleChange(
 	defer m.mu.Unlock()
 	for ch := range t {
 		if ch.Kind == gorp.ChangeDelete {
-			delete(m.mu.taskTimes, ch.Key)
+			delete(m.mu.statusTimes, ch.Key)
 			continue
 		}
 		owner := ch.Value.Owner
@@ -333,8 +334,8 @@ func (m *monitor) handleChange(
 			resource.TypeDevice, resource.TypeFramer, resource.TypeGroup,
 			resource.TypeLabel, resource.TypeLineplot, resource.TypeLog,
 			resource.TypeNode, resource.TypePanel, resource.TypePolicy,
-			resource.TypeProject, resource.TypeRange, resource.TypeRangeAlias,
-			resource.TypeRole, resource.TypeSchematic, resource.TypeSchematicSymbol,
+			resource.TypeProject, resource.TypeRange, resource.TypeRole,
+			resource.TypeSchematic, resource.TypeSchematicSymbol,
 			resource.TypeStatus, resource.TypeTable, resource.TypeUser,
 			resource.TypeView, resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 			resource.TypeHTTPServer, resource.TypeLabjackDevice,
@@ -347,7 +348,9 @@ func (m *monitor) handleChange(
 			resource.TypeKafkaCluster,
 			resource.TypeTCPServer,
 			resource.TypeUDPSocket,
-			resource.TypeSerialPort:
+			resource.TypeSerialPort,
+			resource.TypeCANBus:
+			m.mu.statusTimes[ch.Key] = ch.Value.Time
 		default:
 			m.L.Warn(
 				"status has an owner of unknown type",
@@ -377,8 +380,8 @@ func (m *monitor) handleRackStatus(owner resource.ID, stat status.Status[any]) {
 // tasks before its first heartbeat. A write that keeps the time of the last status
 // seen, such as a rename, is not a report.
 func (m *monitor) handleTaskStatus(key status.Key, stat status.Status[any]) {
-	prev, seen := m.mu.taskTimes[key]
-	m.mu.taskTimes[key] = stat.Time
+	prev, seen := m.mu.statusTimes[key]
+	m.mu.statusTimes[key] = stat.Time
 	if seen && prev == stat.Time {
 		return
 	}
@@ -413,8 +416,8 @@ func openMonitor(
 	svc *Service,
 ) (*monitor, error) {
 	var (
-		racks        []Rack
-		taskStatuses []status.Status[any]
+		racks         []Rack
+		ownedStatuses []status.Status[any]
 	)
 	if err := svc.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		if err := svc.NewRetrieve().Entries(&racks).Exec(ctx, snap); err != nil {
@@ -426,9 +429,9 @@ func openMonitor(
 				_ status.Retrieve[any],
 				s *status.Status[any],
 			) (bool, error) {
-				return s.Owner != nil && s.Owner.Type == resource.TypeTask, nil
+				return s.Owner != nil && s.Owner.Type != resource.TypeRack, nil
 			})).
-			Entries(&taskStatuses).
+			Entries(&ownedStatuses).
 			Exec(ctx, snap)
 	}); err != nil {
 		return nil, err
@@ -437,11 +440,11 @@ func openMonitor(
 	s := &monitor{Instrumentation: ins, svc: svc}
 	now := svc.Now()
 	s.mu.racks = make(map[Key]rackState, len(racks))
-	// A task status stored before the Core started is one the monitor has seen, so an
+	// A status stored before the Core started is one the monitor has seen, so an
 	// outage copies it.
-	s.mu.taskTimes = make(map[status.Key]telem.TimeStamp, len(taskStatuses))
-	for _, stat := range taskStatuses {
-		s.mu.taskTimes[stat.Key] = stat.Time
+	s.mu.statusTimes = make(map[status.Key]telem.TimeStamp, len(ownedStatuses))
+	for _, stat := range ownedStatuses {
+		s.mu.statusTimes[stat.Key] = stat.Time
 	}
 	s.mu.handlers = make(map[int]SuspectHandler)
 	for _, r := range racks {

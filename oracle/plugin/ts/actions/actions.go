@@ -37,13 +37,13 @@ import (
 
 // Options configures the actions plugin output.
 type Options struct {
-	// FileNamePattern is the basename written for each output package.
-	FileNamePattern string
+	// FilenamePattern is the basename written for each output package.
+	FilenamePattern string
 }
 
 // DefaultOptions returns the production defaults: actions.gen.ts.
 func DefaultOptions() Options {
-	return Options{FileNamePattern: "actions.gen.ts"}
+	return Options{FilenamePattern: "actions.gen.ts"}
 }
 
 // Plugin emits the generated TS action codec.
@@ -80,7 +80,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			return nil, err
 		}
 		resp.Files = append(resp.Files, plugin.File{
-			Path:    outputPath + "/" + p.opts.FileNamePattern,
+			Path:    outputPath + "/" + p.opts.FilenamePattern,
 			Content: content,
 		})
 	}
@@ -128,7 +128,6 @@ func (p *Plugin) generateFile(
 
 	mgr.AddImport("zod", "z")
 	mgr.AddImport("immer", "Draft")
-	mgr.AddImport("@synnaxlabs/x", "zod")
 	sameDir := paths.CalculateImport(outputPath, outputPath)
 	mgr.AddImport(sameDir+"/types.gen", tsName)
 	if ref, ok := resolution.RetrieveKey(typ); ok {
@@ -225,13 +224,10 @@ export const actionZ: z.ZodType<Action> = z.discriminatedUnion("type", [
   z.object({ type: z.literal("{{ .TypeName }}"), {{ camelCase .Name }}: {{ camelCase .Name }}PayloadZ }),
 {{- end}}
 ]);
+
+const build = actions.createBuilder("{{ $.TargetProseName }}", actionZ);
 {{range .Actions}}
-export const {{ camelCase .Name }} = (payload: z.input<typeof {{ camelCase .Name }}PayloadZ>): Action => ({
-  type: "{{ .TypeName }}",
-  {{ camelCase .Name }}: zod.parse({{ camelCase .Name }}PayloadZ, payload, {
-    label: "{{ $.TargetProseName }} {{ .TypeName }} action payload",
-  }),
-});
+export const {{ camelCase .Name }}: (payload: z.input<typeof {{ camelCase .Name }}PayloadZ>) => Action = /* @__PURE__ */ build("{{ .TypeName }}", "{{ camelCase .Name }}");
 {{end}}
 export type HandlerResult = actions.HandlerResult<Action>;
 

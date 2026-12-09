@@ -23,23 +23,34 @@ def _shutdown(s: socket.socket) -> None:
 
 
 class SeverableProxy:
-    """TCP proxy in front of the live test Core so cases can simulate Core
-    downtime without touching the Core itself. Point the console at ``port``, then
-    ``sever()`` and ``restore()`` the link."""
+    """TCP proxy in front of a Core so cases can simulate Core downtime without
+    touching the Core itself. Point the client at ``port``, then ``sever()`` and
+    ``restore()`` the link, or ``stall()`` and ``resume()`` it."""
 
-    def __init__(self, *, target_host: str = "localhost", target_port: int = 9090):
+    def __init__(
+        self,
+        *,
+        target_host: str = "localhost",
+        target_port: int = 9090,
+        listen_host: str = "127.0.0.1",
+    ):
+        """:param listen_host: The address the proxy listens on. Set it to an address
+        on another network, so a remote Driver can dial the proxy."""
         self.target_host = target_host
         self.target_port = target_port
+        self.listen_host = listen_host
         self._lock = threading.Lock()
+        self._resumed = threading.Condition(self._lock)
         self._sockets: set[socket.socket] = set()
         self._listener: socket.socket | None = None
         self._severed = False
+        self._stalled = False
         self.port = self._listen(0)
 
     def _listen(self, port: int) -> int:
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        listener.bind(("127.0.0.1", port))
+        listener.bind((self.listen_host, port))
         listener.listen()
         with self._lock:
             self._severed = False
@@ -55,44 +66,61 @@ class SeverableProxy:
                 downstream, _ = listener.accept()
             except OSError:
                 return
-            try:
-                upstream = socket.create_connection(
-                    (self.target_host, self.target_port), timeout=5
-                )
-            except OSError:
-                downstream.close()
-                continue
-            # create_connection leaves its connect timeout on the socket, where
-            # it would expire on a quiet stream and drop a healthy link.
-            upstream.settimeout(None)
             with self._lock:
                 live = not self._severed
                 if live:
                     self._sockets.add(downstream)
-                    self._sockets.add(upstream)
-            # A sever took its snapshot before this pair was registered, so
+            # A sever took its snapshot before this socket was registered, so
             # nothing else will ever close it.
             if not live:
-                self._drop(downstream, upstream)
+                self._drop(downstream)
                 continue
             threading.Thread(
-                target=self._pump, args=(downstream, upstream), daemon=True
+                target=self._bridge, args=(downstream,), daemon=True
             ).start()
-            threading.Thread(
-                target=self._pump, args=(upstream, downstream), daemon=True
-            ).start()
+
+    def _bridge(self, downstream: socket.socket) -> None:
+        # A stalled network carries no connect to the Core either.
+        self._hold()
+        try:
+            upstream = socket.create_connection(
+                (self.target_host, self.target_port), timeout=5
+            )
+        except OSError:
+            self._drop(downstream)
+            return
+        # create_connection leaves its connect timeout on the socket, where it would
+        # expire on a quiet stream and drop a healthy link.
+        upstream.settimeout(None)
+        with self._lock:
+            live = not self._severed
+            if live:
+                self._sockets.add(upstream)
+        if not live:
+            self._drop(downstream, upstream)
+            return
+        threading.Thread(
+            target=self._pump, args=(downstream, upstream), daemon=True
+        ).start()
+        threading.Thread(
+            target=self._pump, args=(upstream, downstream), daemon=True
+        ).start()
 
     def _pump(self, src: socket.socket, dst: socket.socket) -> None:
         try:
-            while True:
-                data = src.recv(65536)
-                if not data:
-                    break
+            while data := src.recv(65536):
+                self._hold()
                 dst.sendall(data)
         except OSError:
             pass
         finally:
+            # A stall passes no close through either.
+            self._hold()
             self._drop(src, dst)
+
+    def _hold(self) -> None:
+        with self._resumed:
+            self._resumed.wait_for(lambda: not self._stalled)
 
     def _drop(self, *socks: socket.socket) -> None:
         with self._lock:
@@ -101,8 +129,23 @@ class SeverableProxy:
         for s in socks:
             _shutdown(s)
 
+    def stall(self) -> None:
+        """Forward no byte and no close on any connection until resume, as a silent
+        network loss does. The proxy still accepts new connections, but does not
+        connect them to the Core until resume."""
+        with self._lock:
+            self._stalled = True
+
+    def resume(self) -> None:
+        """Forward again on every connection, starting with the bytes held since
+        stall."""
+        with self._resumed:
+            self._stalled = False
+            self._resumed.notify_all()
+
     def sever(self) -> None:
-        """Drop every live connection and refuse new ones, as if the Core died."""
+        """Drop every live connection and refuse new ones, as if the Core died. Ends a
+        stall."""
         listener, self._listener = self._listener, None
         if listener is not None:
             _shutdown(listener)
@@ -111,6 +154,11 @@ class SeverableProxy:
             socks, self._sockets = list(self._sockets), set()
         for s in socks:
             _shutdown(s)
+        # Wake held pumps only once their sockets are closed, so none forwards a held
+        # chunk.
+        with self._resumed:
+            self._stalled = False
+            self._resumed.notify_all()
 
     def restore(self) -> None:
         """Accept connections again on the same port."""

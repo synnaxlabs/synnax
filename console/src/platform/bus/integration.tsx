@@ -13,6 +13,7 @@ import { Access } from "@synnaxlabs/pluto";
 import { strings } from "@synnaxlabs/x";
 
 import type { ReadSchemas } from "@/platform/bus/read";
+import type { WriteSchemas } from "@/platform/bus/write";
 import { Command } from "@/platform/command";
 import { Device } from "@/platform/device";
 import type { Selector } from "@/platform/selector";
@@ -24,36 +25,51 @@ export interface CreateIntegrationParams {
   /** The make's name inside a sentence, such as "serial" or "TCP". */
   name: string;
   network: Pick<Device.Network, "icon" | "make">;
+  /** Lists the devices a new task can run on. Legacy devices of the make by default. */
+  retrieveDevices?: Task.CreateUseCreateParams["retrieveDevices"];
   read: ReadSchemas;
+  write: WriteSchemas;
 }
+
+const useVisible = () => Access.useCreateGranted(task.TYPE_RESOURCE_ID);
 
 /**
  * Returns what the Console registers for a make: its task integration, its palette
- * commands, and the context menu items of its devices.
+ * commands, the context menu items of its devices, and the items that create its tasks
+ * for one device.
  */
 export const createIntegration = ({
   prefix,
   name,
   network: { icon, make },
+  retrieveDevices,
   read,
+  write,
 }: CreateIntegrationParams) => {
-  const readType = read.type.value;
-  const readTitle = `${strings.capitalize(name)} read task`;
-  const useCreateRead = Task.createUseCreate<ReadSchemas>({
-    getInitialValues: ({ deviceKey, config }) => {
-      const cfg = read.config.parse(config ?? {});
-      if (deviceKey != null) cfg.device = deviceKey;
-      return { name: readTitle, type: readType, config: cfg };
-    },
-    deviceMake: make,
+  const kinds = [
+    { verb: "read", label: "Read", schemas: read },
+    { verb: "write", label: "Write", schemas: write },
+  ].map(({ verb, label, schemas }) => {
+    const type = schemas.type.value;
+    const title = `${strings.capitalize(name)} ${verb} task`;
+    const useCreate = Task.createUseCreate({
+      getInitialValues: ({ deviceKey, config }) => {
+        const cfg = schemas.config.parse(config ?? {});
+        if (deviceKey != null) cfg.device = deviceKey;
+        return { name: title, type, config: cfg };
+      },
+      deviceMake: make,
+      retrieveDevices,
+    });
+    const selectable: Selector.Selectable = {
+      type,
+      title,
+      label,
+      icon,
+      useOnSelect: useCreate,
+    };
+    return { verb, useCreate, selectable };
   });
-  const readSelectable: Selector.Selectable = {
-    type: readType,
-    title: readTitle,
-    label: "Read",
-    icon,
-    useOnSelect: useCreateRead,
-  };
   const plotRead: Task.PlotChannels = (config) =>
     read.config
       .parse(config)
@@ -63,25 +79,25 @@ export const createIntegration = ({
     prefix,
     name: strings.capitalize(name),
     icon,
-    selectables: [readSelectable],
-    plotChannels: { [readType]: plotRead },
+    selectables: kinds.map(({ selectable }) => selectable),
+    plotChannels: { [read.type.value]: plotRead },
   };
-  const COMMANDS = [
+  const COMMANDS = kinds.map(({ verb, useCreate }) =>
     Command.create({
-      key: `${prefix}_create_read_task`,
-      name: `Create ${name} read task`,
+      key: `${prefix}_create_${verb}_task`,
+      name: `Create ${name} ${verb} task`,
       icon,
-      useOnSelect: useCreateRead,
-      useVisible: () => Access.useCreateGranted(task.TYPE_RESOURCE_ID),
+      useOnSelect: useCreate,
+      useVisible,
     }),
-  ];
-  const taskItems = [
+  );
+  const taskItems = kinds.map(({ verb, useCreate }) =>
     Device.createTaskContextMenuItem({
-      itemKey: `${prefix}.readTask`,
-      label: "Create read task",
-      useCreate: useCreateRead,
+      itemKey: `${prefix}.${verb}Task`,
+      label: `Create ${verb} task`,
+      useCreate,
     }),
-  ];
+  );
   const ContextMenuItems = (props: Device.ContextMenuItemsProps) => (
     <>
       <Device.EditConnectionMenuItem {...props} />
@@ -89,5 +105,5 @@ export const createIntegration = ({
       <Device.TaskContextMenuItems {...props} items={taskItems} />
     </>
   );
-  return { INTEGRATION, COMMANDS, ContextMenuItems };
+  return { INTEGRATION, COMMANDS, ContextMenuItems, TASK_ITEMS: taskItems };
 };

@@ -38,6 +38,7 @@ import {
   resourceID,
   type RetrieveRequest,
   retrieveRequestZ,
+  retrieveResponseZ,
   statusZ,
 } from "@/device/types.gen";
 import { LINES } from "@/device/where";
@@ -101,7 +102,7 @@ type OneParams = query.OneInput<typeof retrieveMultiParamsZ>;
 const isOneParams = (params: object): params is RetrieveSingleParams | OneParams =>
   query.addressesOne(params);
 
-const retrieveResZ = z.object({
+const retrieveResZ = retrieveResponseZ.extend({
   devices: deviceZ()
     .array()
     .default(() => []),
@@ -210,6 +211,7 @@ export class Client extends query.Retriever<
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(cfg.unary, "/device/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       createOf,
@@ -217,7 +219,7 @@ export class Client extends query.Retriever<
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     // Composed rows carry any cached status; includeStatus only gates fetch flags.
     const composed = cache.derive<Key, Omit<Device, "status">, Device>({
-      name: "device.composed",
+      name: "devices",
       source: store,
       compose: (record) => this.compose(record, true),
       triggers: [
@@ -395,20 +397,13 @@ export class Client extends query.Retriever<
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/device/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/device/delete", { keys }, deleteReqZ, emptyResZ),
     });
-    drop();
   }
 
   async rename(key: Key, name: string): Promise<void> {
@@ -438,17 +433,12 @@ export class Client extends query.Retriever<
       added: boolean,
     ) => void,
   ): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "set")
-        handler(event.value, event.origin, event.added === true);
-    });
+    return util.onSet(this.store, handler);
   }
 
   /** Subscribes to every device delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   private compose(cached: Omit<Device, "status">, includeStatus: boolean): Device {
@@ -462,14 +452,14 @@ export class Client extends query.Retriever<
 
   private async execRetrieve(
     params: RetrieveParams | OneParams | FilterParams,
-  ): Promise<Device[]> {
+  ): Promise<query.Answer<Device>> {
     const res = await this.cfg.unary.send(
       "/device/retrieve",
       params,
       retrieveParamsZ,
       retrieveResZ,
     );
-    return res.devices;
+    return { records: res.devices, seq: res.seq };
   }
 
   private async fetchThrough(
@@ -480,11 +470,11 @@ export class Client extends query.Retriever<
     return await this.store.track(
       async (since) =>
         await statuses.track(async (statusSince) => {
-          const devices = await this.execRetrieve(req);
+          const { records: devices, seq } = await this.execRetrieve(req);
           // A caller that edits a returned device must not edit the cached one.
           this.store.ingest(
             devices.map((d) => deep.copy(stripStatus(d))),
-            { since },
+            { since, seq },
           );
           devices.forEach(({ status: st }) => {
             if (st != null) statuses.ingest(st, { since: statusSince });

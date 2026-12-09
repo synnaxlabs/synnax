@@ -36,11 +36,7 @@ const Fixture = ({ value, onChange }: FixtureProps): ReactElement => {
   });
   return (
     <Form.Form<typeof schema> {...form}>
-      <Address.Field
-        path={path.address}
-        defaultPort={8883}
-        hostPlaceholder="broker.example.com"
-      />
+      <Address.Field path={path.address} defaultPort={8883} />
     </Form.Form>
   );
 };

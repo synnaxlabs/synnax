@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -36,11 +37,12 @@ import (
 const calculatedIndexNameSuffix = "_time"
 
 // Writer creates, deletes, and renames channels within a single transaction. It infers
-// DataTypes for calculated channels before persisting. It changes storage channels when
+// DataTypes for calculated channels before persisting. It creates storage channels when
 // the transaction commits, before the channel records reach the store, and a storage
-// error aborts the commit. A failed commit does not undo the storage changes that ran
-// before the failure. Obtain one from Service.NewWriter. A Writer is not safe for
-// concurrent use.
+// error aborts the commit. A failed commit does not undo the storage creates that ran
+// before the failure. It deletes the storage of deleted channels after the commit, and
+// a failed storage delete raises a status. Obtain one from Service.NewWriter. A Writer
+// is not safe for concurrent use.
 type Writer struct {
 	svc        *Service
 	tx         gorp.Tx
@@ -57,13 +59,13 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 
 type createOptions struct {
 	retrieveIfNameExists bool
-	// builtIn is true when Declare creates the channels, which the channel limit does
+	// builtin is true when Declare creates the channels, which the channel limit does
 	// not count.
-	builtIn bool
+	builtin bool
 }
 
 // limited reports whether the channel limit counts ch.
-func (o createOptions) limited(ch Channel) bool { return !o.builtIn && !ch.Virtual }
+func (o createOptions) limited(ch Channel) bool { return !o.builtin && !ch.Virtual }
 
 // CreateOption configures the behavior of a Create or CreateMany call.
 type CreateOption func(*createOptions)
@@ -128,6 +130,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if err = next.Validate(); err != nil {
 		return nil, err
 	}
+	if err = validateDescription(next); err != nil {
+		return nil, err
+	}
 	if next.Name != prev.Name {
 		if err = w.checkRename(prev, next.Name, false); err != nil {
 			return nil, validate.PathedError(err, "0")
@@ -138,9 +143,12 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		return nil, nameTaken(err, []string{next.Name}, nil)
 	}
 	// Opening the service clears the index of a calculated channel when it is missing.
-	if next.IsCalculated() && next.LocalIndex != 0 &&
-		!sameGroup(prev.Group, next.Group) {
-		if err = w.regroupIndex(ctx, key, next); err != nil {
+	takes, err := w.svc.takesIndex(ctx, w.tx, key, prev.Group, next)
+	if err != nil {
+		return nil, err
+	}
+	if takes {
+		if err = w.SetGroup(ctx, next.Group, next.Index()); err != nil {
 			return nil, err
 		}
 	}
@@ -155,7 +163,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 // checkGroup checks that next, an edit of prev, sits in a group that holds channels,
 // and that a built-in channel stays in its group.
 func (w Writer) checkGroup(ctx context.Context, prev, next Channel) error {
-	if !sameGroup(prev.Group, next.Group) && w.svc.IsBuiltIn(prev.Key()) {
+	if !sameGroup(prev.Group, next.Group) && w.svc.IsBuiltin(prev.Key()) {
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"can't move built-in channel %q",
@@ -165,17 +173,24 @@ func (w Writer) checkGroup(ctx context.Context, prev, next Channel) error {
 	return group.CheckMember(ctx, w.tx, next.Group, resource.TypeChannel, nil)
 }
 
-// regroupIndex moves the index of ch, the calculated channel with key, to the group of
-// ch unless another channel uses the index.
-func (w Writer) regroupIndex(ctx context.Context, key Key, ch Channel) error {
-	used, err := w.svc.usedIndexes(ctx, w.tx, set.New(ch.Index()), set.New(key))
+// takesIndex reports whether a move of ch, the channel with key, from the folder from
+// to its own folder takes its index along, as snap sees it: ch is calculated, has an
+// index of its own, and no other channel uses that index.
+func (s *Service) takesIndex(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key Key,
+	from *group.Key,
+	ch Channel,
+) (bool, error) {
+	if !ch.IsCalculated() || ch.LocalIndex == 0 || sameGroup(from, ch.Group) {
+		return false, nil
+	}
+	used, err := s.usedIndexes(ctx, snap, set.New(ch.Index()), set.New(key))
 	if err != nil {
-		return err
+		return false, err
 	}
-	if used.Contains(ch.Index()) {
-		return nil
-	}
-	return w.SetGroup(ctx, ch.Group, ch.Index())
+	return !used.Contains(ch.Index()), nil
 }
 
 // dataTypeAction returns the action that sets the data type of a channel to dt.
@@ -230,9 +245,9 @@ func (w Writer) CreateMany(
 // calculated-channel DataTypes it derives via a cross-channel fixpoint: the graph is
 // their source of truth, so re-deriving them here — as CreateMany would — is both
 // redundant and, for interdependent channels analyzed in one pass against pre-update
-// storage, incorrect. It returns validate.Error if the target channel is not
-// calculated, since a non-calculated channel's DataType is fixed by its persistent
-// storage. It attaches a set of the data type.
+// storage, incorrect. It returns an error that wraps validate.ErrValidation if the
+// target channel is not calculated, since a non-calculated channel's DataType is fixed
+// by its persistent storage. It attaches a set of the data type.
 func (w Writer) ChangeDataType(
 	ctx context.Context, key Key, dataType telem.DataType,
 ) error {
@@ -260,17 +275,19 @@ func (w Writer) ChangeDataType(
 }
 
 // Delete deletes the channel with the given key, along with its storage. Unless
-// allowBuiltIn is true, deleting a built-in channel returns an error.
-func (w Writer) Delete(ctx context.Context, key Key, allowBuiltIn bool) error {
-	return w.deleteMany(ctx, []Key{key}, allowBuiltIn)
+// allowBuiltin is true, deleting a built-in channel returns an error. When a writer
+// holds the channel, the commit of the transaction fails with an error that wraps
+// cesium.ErrOpen.
+func (w Writer) Delete(ctx context.Context, key Key, allowBuiltin bool) error {
+	return w.deleteMany(ctx, []Key{key}, allowBuiltin)
 }
 
 // deleteMany deletes the channels with the given keys, along with their storage. It
 // also deletes the index of each deleted calculated channel that no other channel uses.
-// Unless allowBuiltIn is true, deleting any built-in channel returns an error and no
+// Unless allowBuiltin is true, deleting any built-in channel returns an error and no
 // channels are deleted.
-func (w Writer) deleteMany(ctx context.Context, keys []Key, allowBuiltIn bool) error {
-	keys, err := w.svc.deletion(ctx, w.tx, keys, allowBuiltIn)
+func (w Writer) deleteMany(ctx context.Context, keys []Key, allowBuiltin bool) error {
+	keys, err := w.svc.deletion(ctx, w.tx, keys, allowBuiltin)
 	if err != nil {
 		return err
 	}
@@ -280,7 +297,8 @@ func (w Writer) deleteMany(ctx context.Context, keys []Key, allowBuiltIn bool) e
 // DeletePlanned deletes the channels with keys and their storage by applying effects,
 // which Service.PlanDelete returned with keys in the writer's transaction, instead of
 // walking the records that hold them again. The caller must delete each holder in
-// effects.Restricts first.
+// effects.Restricts first. When a writer holds one of the channels, the commit of the
+// transaction fails with an error that wraps cesium.ErrOpen.
 func (w Writer) DeletePlanned(
 	ctx context.Context,
 	keys Keys,
@@ -290,45 +308,31 @@ func (w Writer) DeletePlanned(
 }
 
 // DeleteManyByNames deletes the channels with the given names, compared in NFC. Unless
-// allowBuiltIn is true, deleting any built-in channel returns an error and no channels
-// are deleted.
+// allowBuiltin is true, deleting any built-in channel returns an error and no channels
+// are deleted. When a writer holds one of the channels, the commit of the transaction
+// fails with an error that wraps cesium.ErrOpen.
 func (w Writer) DeleteManyByNames(
-	ctx context.Context, names []string, allowBuiltIn bool,
+	ctx context.Context, names []string, allowBuiltin bool,
 ) error {
-	keys, err := w.svc.KeysByNames(ctx, w.tx, names...)
-	if err != nil {
+	var res []Channel
+	if err := w.svc.NewRetrieve().
+		Where(MatchNames(normalizeNames(names)...)).
+		Entries(&res).
+		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	return w.deleteMany(ctx, keys, allowBuiltIn)
-}
-
-// KeysByNames returns the keys of the channels with names, compared in NFC, as snap
-// sees them. Unlike NewRetrieve, it finds a channel past the license limit, so a delete
-// can name it. A name that no channel has adds no key.
-func (s *Service) KeysByNames(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	names ...string,
-) (Keys, error) {
-	var res []Channel
-	if err := s.newRetrieve().
-		Where(MatchNames(NormalizeNames(names)...)).
-		Entries(&res).
-		Exec(ctx, snap); err != nil {
-		return nil, err
-	}
-	return KeysFromChannels(res), nil
+	return w.deleteMany(ctx, KeysFromChannels(res), allowBuiltin)
 }
 
 // deletion returns the keys of the channels that a delete of keys removes, as snap
 // holds them: keys and the index of each calculated channel in keys that no channel
-// outside keys uses. Unless allowBuiltIn is true, it fails with a validation error when
+// outside keys uses. Unless allowBuiltin is true, it fails with a validation error when
 // keys holds a built-in channel.
 func (s *Service) deletion(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	keys Keys,
-	allowBuiltIn bool,
+	allowBuiltin bool,
 ) (Keys, error) {
 	var deleted []Channel
 	if err := s.table.NewRetrieve().
@@ -341,7 +345,7 @@ func (s *Service) deletion(
 	deleting := set.New(keys...)
 	indexes := set.New[Key]()
 	for _, c := range deleted {
-		if !allowBuiltIn && s.IsBuiltIn(c.Key()) {
+		if !allowBuiltin && s.IsBuiltin(c.Key()) {
 			return nil, errors.Wrapf(
 				validate.ErrValidation,
 				"can't delete built-in channel %q",
@@ -388,22 +392,25 @@ func (s *Service) usedIndexes(
 	return used, nil
 }
 
-// Rename renames the channel with the given key to newName. Unless allowBuiltIn is
-// true, renaming a built-in channel returns an error.
+// Rename renames the channel with the given key to newName, and checks only newName, as
+// RenameMany does. Unless allowBuiltin is true, renaming a built-in channel returns an
+// error.
 func (w Writer) Rename(
-	ctx context.Context, key Key, newName string, allowBuiltIn bool,
+	ctx context.Context, key Key, newName string, allowBuiltin bool,
 ) error {
-	return w.RenameMany(ctx, []Key{key}, []string{newName}, allowBuiltIn)
+	return w.RenameMany(ctx, []Key{key}, []string{newName}, allowBuiltin)
 }
 
 // RenameMany renames the channels with the given keys to the corresponding entries in
 // newNames, which must be parallel to keys, and attaches a rename action for each one.
-// Unless allowBuiltIn is true, renaming any built-in channel returns an error.
+// Unless allowBuiltin is true, renaming any built-in channel returns an error. It
+// checks only the new names, so it also renames a stored channel that a newer rule
+// refuses, such as one with no data type.
 func (w Writer) RenameMany(
-	ctx context.Context, keys []Key, newNames []string, allowBuiltIn bool,
+	ctx context.Context, keys []Key, newNames []string, allowBuiltin bool,
 ) error {
-	newNames = NormalizeNames(newNames)
-	if err := w.rename(ctx, keys, newNames, allowBuiltIn); err != nil {
+	newNames = normalizeNames(newNames)
+	if err := w.rename(ctx, keys, newNames, allowBuiltin); err != nil {
 		return err
 	}
 	for i, k := range keys {
@@ -445,6 +452,9 @@ func (w Writer) create(
 	if err = checkCreatedNames(channels, stored, *w.svc.cfg.ValidateNames); err != nil {
 		return err
 	}
+	if err = validateLeasedVirtual(channels, stored); err != nil {
+		return err
+	}
 	// Auto-create index channels for calculated channels that do not yet have one (both
 	// brand-new calculated channels and existing ones missing an index).
 	indexChannels, calcNeedingIndex, owners, err := synthesizeIndexes(channels)
@@ -465,6 +475,9 @@ func (w Writer) create(
 	channels = append(channels, indexChannels...)
 	written, err := w.allocateNew(ctx, channels, requested, opts)
 	if err != nil {
+		return err
+	}
+	if err = w.heal(ctx, created(channels, written), nil); err != nil {
 		return err
 	}
 	linked, err := w.linkStoredIndexes(ctx, channels, calcNeedingIndex)
@@ -493,11 +506,23 @@ func atOwner(err error, owner int) error {
 	return validate.PathedError(pe.Err, path...)
 }
 
+// validateDescription returns a validation error when the description of ch is not
+// valid UTF-8, which has no length in characters.
+func validateDescription(ch Channel) error {
+	if utf8.ValidString(ch.Description) {
+		return nil
+	}
+	return validate.PathedError(validate.Errorf("must be valid UTF-8"), "description")
+}
+
 // validateCreate validates each channel and its group. checkCreatedNames checks the
 // names once the create knows which channels exist.
 func (w Writer) validateCreate(ctx context.Context, channels []Channel) error {
 	for i, ch := range channels {
 		if err := ch.Validate(); err != nil {
+			return validate.PathedError(err, strconv.Itoa(i))
+		}
+		if err := validateDescription(ch); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i))
 		}
 		if err := validateConcurrency(ch); err != nil {
@@ -539,6 +564,37 @@ func checkCreatedNames(
 	return validateRepeatedNames(Names(channels))
 }
 
+// validateLeasedVirtual refuses a leased virtual channel that the create writes and
+// that has an index or is an index. A channel at a position in stored keeps its record.
+func validateLeasedVirtual(channels []Channel, stored set.Set[int]) error {
+	for i, ch := range channels {
+		if stored.Contains(i) || !ch.Distribution().LeasedVirtual() {
+			continue
+		}
+		if ch.LocalIndex != 0 {
+			return validate.PathedError(
+				errors.Wrap(
+					validate.ErrValidation,
+					"virtual channel cannot be indexed",
+				),
+				strconv.Itoa(i),
+				"index",
+			)
+		}
+		if ch.IsIndex {
+			return validate.PathedError(
+				errors.Wrap(
+					validate.ErrValidation,
+					"virtual channel cannot be an index",
+				),
+				strconv.Itoa(i),
+				"is_index",
+			)
+		}
+	}
+	return nil
+}
+
 // prepareCreate sets the leaseholder of each channel. A calculated channel is virtual
 // and free, and only a calculated channel keeps its local key.
 func (w Writer) prepareCreate(channels []Channel) error {
@@ -567,7 +623,8 @@ func (w Writer) prepareCreate(channels []Channel) error {
 
 // resetStoredKeys resets each channel whose key exists to its stored record. Only a
 // calculated channel keeps a key at this point. A stored key is an error unless the
-// create retrieves channels that exist.
+// create retrieves channels that exist. A calculated channel whose key is not stored
+// loses its key and index, so the create allocates new ones.
 func (w Writer) resetStoredKeys(
 	ctx context.Context,
 	channels []Channel,
@@ -601,6 +658,11 @@ func (w Writer) resetStoredKeys(
 		channels[at] = c
 		reset = addPosition(reset, at)
 	}
+	for i, k := range keys {
+		if k.LocalKey() != 0 && !reset.Contains(i) {
+			channels[i].LocalKey, channels[i].LocalIndex = 0, 0
+		}
+	}
 	return reset, nil
 }
 
@@ -616,15 +678,15 @@ func addPosition(positions set.Set[int], at int) set.Set[int] {
 
 // resetStoredNames resets each channel whose name exists to its stored record. Of
 // channels in two folders with the name, it takes the one with the highest key, which a
-// v0.62 Core retrieved and Arc binds the name to.
+// v0.62 Core retrieved.
 func (w Writer) resetStoredNames(
 	ctx context.Context,
 	channels []Channel,
 	reset set.Set[int],
 ) (set.Set[int], error) {
-	names := NormalizeNames(Names(channels))
+	names := normalizeNames(Names(channels))
 	var existing []Channel
-	if err := w.svc.newRetrieve().
+	if err := w.svc.NewRetrieve().
 		Where(MatchNames(names...)).
 		Entries(&existing).
 		Exec(ctx, w.tx); err != nil {
@@ -713,7 +775,7 @@ func (w Writer) adoptIndexes(
 	}
 	indexNames := Names(indexChannels)
 	var existing []Channel
-	if err := w.svc.newRetrieve().
+	if err := w.svc.NewRetrieve().
 		Where(MatchNames(indexNames...)).
 		Entries(&existing).
 		Exec(ctx, w.tx); err != nil && !errors.Is(err, query.ErrNotFound) {
@@ -801,7 +863,7 @@ func (w Writer) linkStoredIndexes(
 		if ch.LocalKey == 0 || ch.LocalIndex == 0 {
 			continue
 		}
-		exists, err := w.svc.newRetrieve().Where(MatchKeys(ch.Key())).Exists(ctx, w.tx)
+		exists, err := w.svc.NewRetrieve().Where(MatchKeys(ch.Key())).Exists(ctx, w.tx)
 		if err != nil {
 			return nil, err
 		}
@@ -934,6 +996,14 @@ func (w Writer) allocateAndWrite(
 		w.svc.mu.Unlock()
 		return nil
 	})
+	gorp.AfterEnd(w.tx, func(committed bool) {
+		if committed {
+			return
+		}
+		w.svc.mu.Lock()
+		w.svc.mu.externalNonVirtualSet.Remove(externalCreatedKeys...)
+		w.svc.mu.Unlock()
+	})
 	return nil
 }
 
@@ -978,7 +1048,8 @@ func (w Writer) refuseTakenNames(
 }
 
 // checkLimit checks that the channels at newIndices in channels that the limit counts
-// fit the channel limit.
+// fit the channel limit. A create that adds none of them passes, so a Core over the
+// limit still finds its stored channels.
 func (w Writer) checkLimit(
 	channels []Channel,
 	newIndices []int,
@@ -989,6 +1060,9 @@ func (w Writer) checkLimit(
 		if opts.limited(channels[i]) {
 			externalNewCount++
 		}
+	}
+	if externalNewCount == 0 {
+		return nil
 	}
 	w.svc.mu.RLock()
 	count := w.svc.mu.externalNonVirtualSet.Size()
@@ -1035,7 +1109,7 @@ func indexesFirst(a, b Channel) int {
 // checkNameRule returns a validation error when name breaks the name rule. A Core that
 // validates names takes identifiers only. Otherwise it takes any name but one that
 // holds a '.' or invalid UTF-8, which a path cannot hold. It leaves an empty name to
-// Channel.Validate.
+// its caller.
 func checkNameRule(name string, identifiers bool) error {
 	switch {
 	case name == "":
@@ -1131,23 +1205,55 @@ func (w Writer) delete(
 	keys Keys,
 	planned *gorp.DeleteEffects,
 ) error {
-	del := w.svc.table.NewDelete()
+	del := w.svc.table.NewDelete().Held(w.svc.tombstones.held)
 	if planned != nil {
 		del = del.Planned(*planned)
 	}
+	var claimed Keys
 	if err := del.
 		Where(gorp.MatchKeys[Key, Channel](keys...)).
+		Guard(func(_ gorp.Context, c Channel) error {
+			if !c.Key().Free() {
+				claimed = append(claimed, c.Key())
+			}
+			return nil
+		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	gorp.BeforeCommit(w.tx, func(ctx context.Context) error {
-		if err := w.svc.deleteStorage(keys); err != nil {
+	if err := w.clearLimitStatus(ctx); err != nil {
+		return err
+	}
+	pending := PendingDrop{Key: uuid.New(), Keys: claimed}
+	var release func()
+	if len(claimed) > 0 {
+		if err := w.svc.pendingDrops.NewCreate().
+			Entry(&pending).
+			Exec(ctx, w.tx); err != nil {
 			return err
+		}
+		// The commit claims the stored and leased virtual channels, so a refused delete
+		// holds nothing.
+		gorp.BeforeCommit(w.tx, func(context.Context) error {
+			var err error
+			release, err = w.svc.cfg.Framer.ClaimDelete(claimed)
+			return err
+		})
+	}
+	gorp.AfterEnd(w.tx, func(committed bool) {
+		if !committed {
+			if release != nil {
+				release()
+			}
+			return
 		}
 		w.svc.mu.Lock()
 		w.svc.mu.externalNonVirtualSet.Remove(keys...)
 		w.svc.mu.Unlock()
-		return nil
+		if release != nil {
+			// A hook must not commit, so the storage delete runs on the drops worker.
+			w.svc.drops.push(ctx, pending, release)
+		}
 	})
 	return nil
 }
@@ -1157,7 +1263,7 @@ func (w Writer) rename(
 	ctx context.Context,
 	keys Keys,
 	names []string,
-	allowBuiltIn bool,
+	allowBuiltin bool,
 ) error {
 	if len(keys) != len(names) {
 		return errors.Wrap(
@@ -1180,13 +1286,10 @@ func (w Writer) rename(
 		ChangeErr(func(_ gorp.Context, c Channel) (Channel, error) {
 			i := at[c.Key()]
 			next := names[i]
-			if err := w.checkRename(c, next, allowBuiltIn); err != nil {
+			if err := w.checkRename(c, next, allowBuiltin); err != nil {
 				return Channel{}, validate.PathedError(err, strconv.Itoa(i))
 			}
 			c.Name = next
-			if err := c.Validate(); err != nil {
-				return Channel{}, err
-			}
 			return c, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
@@ -1195,16 +1298,21 @@ func (w Writer) rename(
 	return nil
 }
 
-// checkRename returns a validation error when c cannot take the name next. A stored
+// checkRename returns a validation error when c cannot take the name next. It checks
+// only the name, so a rename keeps each other field that a newer rule refuses. A stored
 // name that the rule refuses stays writable while a rename keeps it, in any normal
 // form.
-func (w Writer) checkRename(c Channel, next string, allowBuiltIn bool) error {
-	if !allowBuiltIn && w.svc.IsBuiltIn(c.Key()) {
+func (w Writer) checkRename(c Channel, next string, allowBuiltin bool) error {
+	if !allowBuiltin && w.svc.IsBuiltin(c.Key()) {
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"can't rename built-in channel %q",
 			c.Name,
 		)
+	}
+	v := validate.New("Channel")
+	if v.NotEmptyString("name", next) {
+		return v.Error()
 	}
 	if next == normalizeName(c.Name) {
 		return nil

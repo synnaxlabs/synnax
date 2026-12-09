@@ -16,9 +16,13 @@ import synnax as sy
 from console.case import ConsoleCase
 from console.plot import Plot
 from framework.test_case import Config, param
-from framework.utils import create_indexed_channels
+from framework.utils import (
+    create_indexed_channel,
+    create_indexed_channels,
+    create_time_index,
+)
 
-CrudeFrame = dict[int, sy.TimeStamp | float | np.floating]
+CrudeFrame = dict[int, sy.Timestamp | float | np.floating]
 
 # Fixed names shared by every rate instance; the channel_stress sequence runs
 # serially so concurrent instances never contend for the same writers.
@@ -58,12 +62,7 @@ class CalcChannelStress(ConsoleCase):
         """Start the stress writer in a background thread."""
         client = self.client
 
-        timestamp_channel = client.channels.create(
-            name="timestamp_channel",
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-            retrieve_if_name_exists=True,
-        )
+        timestamp_channel = create_time_index(client, "timestamp_channel")
 
         constant_channels = self._create_multiple_channels(
             "constant_value_channel", 2, timestamp_channel.key
@@ -71,11 +70,11 @@ class CalcChannelStress(ConsoleCase):
         sine_channels = self._create_multiple_channels(
             "sine_wave_channel", 2, timestamp_channel.key
         )
-        cosine_channel = client.channels.create(
-            name="cosine_wave_channel",
-            index=timestamp_channel.key,
+        cosine_channel = create_indexed_channel(
+            client,
+            "cosine_wave_channel",
             data_type=sy.DataType.FLOAT32,
-            retrieve_if_name_exists=True,
+            index_key=timestamp_channel.key,
         )
         linear_channels = self._create_multiple_channels(
             "linear_function_channel", 3, timestamp_channel.key
@@ -133,13 +132,13 @@ class CalcChannelStress(ConsoleCase):
         def write_loop() -> None:
             loop = sy.Loop(sy.Rate.HZ * self.rate)
             with client.open_writer(
-                sy.TimeStamp.now(),
+                sy.Timestamp.now(),
                 channels=[ch.key for ch in all_channels],
             ) as writer:
                 for i, _ in enumerate(loop):
                     if self._stop_event.is_set():
                         break
-                    current_time = sy.TimeStamp.now()
+                    current_time = sy.Timestamp.now()
                     data_to_write: CrudeFrame = {timestamp_channel.key: current_time}
 
                     for j, ch in enumerate(constant_channels):

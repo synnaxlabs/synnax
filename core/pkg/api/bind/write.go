@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -59,9 +60,12 @@ type Returns interface {
 //     transaction did not change.
 //
 // A link or an owner needs nothing when the write creates or deletes it. A record with
-// no resource type must be placed in exactly one record. Policies are read from
-// committed state, so a policy or role that apply stages grants nothing. A denial wraps
-// access.ErrDenied and names the record.
+// no resource type must be placed in exactly one record, unless it is a mirror
+// (ServiceConfig.Mirrors), whose changes need nothing. A write that changes only
+// mirrors fails. Policies are read from committed state, so a policy or role that apply
+// stages grants nothing. A denial wraps access.ErrDenied and names the record, unless
+// Gorp made every write to the record, as a heal, a detach, or a cascade does, and the
+// subject cannot retrieve it.
 func Write[RQ, RS freighter.Payload](
 	s *Service,
 	apply func(context.Context, gorp.Tx, RQ) (RS, error),
@@ -179,6 +183,21 @@ func RehearseRetrievable[RQ, RS freighter.Payload](
 	}
 }
 
+// Redact returns err, or for a denial on a record that visible hides, a denial that
+// names no record.
+func Redact(err error, visible Retrievable) error {
+	denied, ok := errors.AsType[access.DeniedError](err)
+	if !ok || visible == nil || visible(denied.Object) {
+		return err
+	}
+	return errors.Wrapf(
+		access.ErrDenied,
+		"%s cannot %s a record that it cannot retrieve",
+		denied.Subject,
+		denied.Action,
+	)
+}
+
 // withRetrievable returns apply with what the subject can retrieve, by the committed
 // policies that Write checks.
 func withRetrievable[RQ, RS freighter.Payload](
@@ -241,17 +260,32 @@ func (s *Service) check(ctx context.Context, tx gorp.Tx, sources []resource.ID) 
 	subject := auth.GetSubject(ctx)
 	changes := gorp.ChangesOf(tx)
 	createdOrDeleted := make(set.Set[gorp.Target], len(changes))
+	derived := make(set.Set[resource.ID])
 	for _, c := range changes {
 		if c.Kind != gorp.ChangeUpdate {
 			createdOrDeleted.Add(c.Record)
 		}
+		if id, ok := resourceOf(c.Record); ok && c.Derived {
+			derived.Add(id)
+		}
 	}
+	mirrored, checked := false, false
 	for _, c := range changes {
+		if slices.Contains(s.cfg.Mirrors, c.Record.Table) {
+			mirrored = true
+			continue
+		}
+		checked = true
 		if err := s.changeNeeds(
 			ctx, tx, subject, c, createdOrDeleted, needs,
 		); err != nil {
 			return err
 		}
+	}
+	if mirrored && !checked {
+		return errors.New(
+			"[bind] - a write changed mirror records and no record they mirror",
+		)
 	}
 	// The write lock holds commits off, and committed policies decide, so a write
 	// cannot grant itself access.
@@ -266,10 +300,30 @@ func (s *Service) check(ctx context.Context, tx gorp.Tx, sources []resource.ID) 
 			Action:  action,
 			Objects: lo.Uniq(objects),
 		}); err != nil {
-			return err
+			return hide(ctx, enforcer, subject, derived, err)
 		}
 	}
 	return nil
+}
+
+// hide returns err, or for a denial on a record of derived that subject cannot
+// retrieve by enforcer, a denial that names no record.
+func hide(
+	ctx context.Context,
+	enforcer *rbac.Enforcer,
+	subject resource.ID,
+	derived set.Set[resource.ID],
+	err error,
+) error {
+	denied, ok := errors.AsType[access.DeniedError](err)
+	if !ok || !derived.Contains(denied.Object) {
+		return err
+	}
+	allowed, aErr := enforcer.Allowed(ctx, subject, access.ActionRetrieve)
+	if aErr != nil {
+		return aErr
+	}
+	return Redact(err, allowed)
 }
 
 // accessNeeds maps each action to the resources that a write needs it on.
@@ -347,7 +401,7 @@ func (s *Service) linkNeeds(
 	createdOrDeleted set.Set[gorp.Target],
 	needs accessNeeds,
 ) error {
-	need := func(l gorp.Link, action access.Action) error {
+	need := func(l link, action access.Action) error {
 		if l.Target == owner || createdOrDeleted.Contains(l.Target) {
 			return nil
 		}
@@ -363,12 +417,13 @@ func (s *Service) linkNeeds(
 		}
 		return needs.add(action, l.Target)
 	}
-	for _, l := range c.Added {
+	added, removed := linkChanges(c)
+	for _, l := range added {
 		if err := need(l, addedLinkAction(l.Kind)); err != nil {
 			return err
 		}
 	}
-	for _, l := range c.Removed {
+	for _, l := range removed {
 		if l.Kind != gorp.Place {
 			continue
 		}
@@ -389,13 +444,7 @@ func (s *Service) owned(c gorp.Change, subject resource.ID) bool {
 	if c.Kind != gorp.ChangeUpdate {
 		return uses(c.Links, subject)
 	}
-	before := append(
-		lo.Reject(c.Links, func(l gorp.Link, _ int) bool {
-			return slices.Contains(c.Added, l)
-		}),
-		c.Removed...,
-	)
-	return uses(c.Links, subject) && uses(before, subject)
+	return uses(c.Links, subject) && uses(linksBefore(c), subject)
 }
 
 // owns reports whether target is a record of an owned table that uses subject.
@@ -515,14 +564,83 @@ func errMove(subject, target resource.ID) error {
 }
 
 // ownedPlace reports whether l places an owned record in a table of OwnedPlaces.
-func (s *Service) ownedPlace(l gorp.Link) bool {
+func (s *Service) ownedPlace(l link) bool {
 	return l.Kind == gorp.Place && slices.Contains(s.cfg.OwnedPlaces, l.Target.Table)
+}
+
+// link is a gorp.Link without its tag. Access maps by kind, so a change to the tag of a
+// link alone needs no check.
+type link struct {
+	Target gorp.Target
+	Kind   gorp.LinkKind
+}
+
+// linearLimit is the most comparisons for which a walk of the links of a record scans
+// instead of building a set. A scan of a small record allocates no set.
+const linearLimit = 1024
+
+// linksOf returns links without their tags, once each, in their order.
+func linksOf(links []gorp.Link) []link {
+	out := make([]link, 0, len(links))
+	if len(links)*len(links) <= linearLimit {
+		for _, l := range links {
+			p := link{Target: l.Target, Kind: l.Kind}
+			if !slices.Contains(out, p) {
+				out = append(out, p)
+			}
+		}
+		return out
+	}
+	seen := make(set.Set[link], len(links))
+	for _, l := range links {
+		p := link{Target: l.Target, Kind: l.Kind}
+		if !seen.Contains(p) {
+			seen.Add(p)
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// subtract returns the values of from that are not in minus.
+func subtract[T comparable](from, minus []T) []T {
+	if len(from)*len(minus) <= linearLimit {
+		return lo.Reject(from, func(v T, _ int) bool {
+			return slices.Contains(minus, v)
+		})
+	}
+	in := make(set.Set[T], len(minus))
+	in.Add(minus...)
+	return lo.Reject(from, func(v T, _ int) bool { return in.Contains(v) })
+}
+
+// linksBefore returns the links that the record of c held before the transaction.
+func linksBefore(c gorp.Change) []gorp.Link {
+	switch c.Kind {
+	case gorp.ChangeCreate:
+		return nil
+	case gorp.ChangeDelete:
+		return c.Links
+	case gorp.ChangeUpdate:
+		return append(subtract(c.Links, c.Added), c.Removed...)
+	}
+	panic(errors.Newf("[bind] - unknown change kind %d", c.Kind))
+}
+
+// linkChanges returns the links that c adds and the ones it removes, without tags.
+func linkChanges(c gorp.Change) (added, removed []link) {
+	before := linksOf(linksBefore(c))
+	var after []link
+	if c.Kind != gorp.ChangeDelete {
+		after = linksOf(c.Links)
+	}
+	return subtract(after, before), subtract(before, after)
 }
 
 // ownerOf returns the record that the record of c is placed in. It returns an error
 // unless the record holds exactly one place link.
 func ownerOf(c gorp.Change) (gorp.Target, error) {
-	places := lo.Filter(c.Links, func(l gorp.Link, _ int) bool {
+	places := lo.Filter(linksOf(c.Links), func(l link, _ int) bool {
 		return l.Kind == gorp.Place
 	})
 	if len(places) != 1 {

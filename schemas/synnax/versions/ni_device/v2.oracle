@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/versions/channel/v0"
+import "schemas/synnax/versions/channel/v1"
 import "schemas/synnax/versions/ni_chassis/v0"
 import "schemas/synnax/versions/rack/v2"
 import "schemas/synnax/versions/status/v2"
@@ -15,18 +15,6 @@ import "schemas/x/versions/spatial/v0"
 import "schemas/x/versions/telem/v0"
 
 Key = v0.Key
-
-CommandStatePair struct {
-    command channel.Key? {
-        @doc value "is the channel that commands the port."
-    }
-    state   channel.Key? {
-        @doc value "is the channel that holds the state of the port."
-    }
-
-    @doc value  "is the pair of channels that writes to one port."
-    @go marshal
-}
 
 AnalogInputPorts struct {
     index       channel.Key?             {
@@ -83,10 +71,10 @@ DigitalInputChannels struct {
 }
 
 DigitalOutputChannels struct {
-    state_index channel.Key?                 {
+    state_index channel.Key?                         {
         @doc value "is the index channel of the state channels."
     }
-    lines       map<uint8, CommandStatePair> = {} {
+    lines       map<uint8, channel.CommandStatePair> = {} {
         @doc value "maps a line number to the channels that write to it."
     }
 
@@ -298,7 +286,7 @@ Hardware struct {
             device does not support the attribute.
         """
         @validate finite
-        @validate gt     0
+        @validate gt     0Hz
     }
     ai_max_multi_channel_rate  telem.Rate?            {
         @doc value       """
@@ -307,7 +295,7 @@ Hardware struct {
             support the attribute.
         """
         @validate finite
-        @validate gt     0
+        @validate gt     0Hz
     }
     ao_max_rate                telem.Rate?            {
         @doc value       """
@@ -315,7 +303,7 @@ Hardware struct {
             support the attribute.
         """
         @validate finite
-        @validate gt     0
+        @validate gt     0Hz
     }
     ai_voltage_ranges          spatial.ClosedBounds[] = [] {
         @doc value "are the analog input voltage ranges of the device."

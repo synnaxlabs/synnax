@@ -7,15 +7,22 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, query } from "@synnaxlabs/client";
+import { type channel, type ethercat, query } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Channel } from "@synnaxlabs/pluto";
-import { deep, primitive, unique } from "@synnaxlabs/x";
+import { deep, unique } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Device } from "@/feature/ethercat/device";
+import {
+  diff,
+  useRetrieve,
+  useRetrieveByKeys,
+  useRetrieveMultiple,
+  useRetrieveOnRack,
+} from "@/feature/ethercat/slave/queries";
 import { AddSlaveEntriesItem } from "@/feature/ethercat/task/AddSlaveEntriesItem";
 import {
   ReadChannelDetails,
@@ -27,6 +34,7 @@ import {
   bindOrphanedChannels,
   checkOrCreateIndex,
   fillStartupParameters,
+  retrieveByName,
   retrieveSlaves,
 } from "@/feature/ethercat/task/configure";
 import { createSlaveReadChannel } from "@/feature/ethercat/task/create";
@@ -35,20 +43,24 @@ import {
   bindReadChannel,
   createReadChannel,
   type DataTypes,
+  deployedReadChannelName,
   deployReadConfigZ,
   entryAt,
   type EntryReadChannel,
   hasEntry,
   mappedChannels,
+  NO_TAKE_BACK,
   READ_SCHEMAS,
+  readBaseNames,
   type ReadChannel,
   readChannelName,
   readChannelOf,
   readDataType,
   readNameSuffix,
   type ReadSchemas,
+  type TakeBack,
+  takenBackChannel,
 } from "@/feature/ethercat/task/types";
-import { Device as PlatformDevice } from "@/platform/device";
 import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<ReadSchemas>>();
@@ -63,16 +75,14 @@ const Properties = () => (
 const toDataTypes = (channels: channel.Channel[]): DataTypes =>
   new Map(channels.map((c) => [c.key, c.dataType.toString()]));
 
-const readChannelKeys = (slaves: Device.SlaveDevice[]): number[] =>
-  unique.unique(
-    slaves.flatMap((s) => s.properties.read.channels.map(({ channel }) => channel)),
-  );
+const readChannelKeys = (slaves: ethercat.slave.Slave[]): number[] =>
+  unique.unique(slaves.flatMap((s) => s.readBindings.map(({ channel }) => channel)));
 
 /**
  * @returns the data types of the read channels that the slaves map, or undefined while
  * they load.
  */
-const useDataTypes = (slaves: Device.SlaveDevice[]): DataTypes | undefined => {
+const useDataTypes = (slaves: ethercat.slave.Slave[]): DataTypes | undefined => {
   const keys = readChannelKeys(slaves);
   const { data } = Channel.useResultMultiple(
     keys.length === 0 ? null : query.keysRequest(keys),
@@ -81,28 +91,74 @@ const useDataTypes = (slaves: Device.SlaveDevice[]): DataTypes | undefined => {
   return data == null ? undefined : toDataTypes(data);
 };
 
+/**
+ * @returns the channels that a deploy of the channels can take back, or null while they
+ * load.
+ */
+const useTakeBack = (
+  slaves: ethercat.slave.Slave[],
+  channels: ReadChannel[],
+  dataTypes: DataTypes | undefined,
+): TakeBack | null => {
+  const names =
+    dataTypes == null
+      ? []
+      : unique.unique(
+          slaves.flatMap((slave) =>
+            readBaseNames(
+              slave,
+              channels
+                .filter((ch) => ch.device === slave.key)
+                .filter(hasEntry)
+                .filter((ch) => entryAt(slave.pdos.inputs, ch) != null),
+              dataTypes,
+            ),
+          ),
+        );
+  const named = Channel.useResultMultiple(
+    names.length === 0 ? null : { where: { name: { in: names } } },
+  ).data;
+  const all = useRetrieveMultiple(names.length === 0 ? null : {}).data;
+  if (dataTypes == null) return null;
+  if (names.length === 0) return NO_TAKE_BACK;
+  if (named == null || all == null) return null;
+  return {
+    byName: new Map(named.map((c) => [c.name, c])),
+    bound: new Set(all.flatMap(mappedChannels)),
+  };
+};
+
 const ChannelListItem = (props: Task.ChannelListItemProps) => {
   const { itemKey } = props;
   const entry = path.config.channels[itemKey];
   const ch = PForm.useFieldValue(entry);
-  const { data: slave } = Device.useResultSlave(
-    primitive.isZero(ch.device) ? null : { key: ch.device },
-  );
+  const { data: slave } = useRetrieve(ch.device == null ? null : { key: ch.device });
   const dataTypes = useDataTypes(slave == null ? [] : [slave]);
   const named =
-    slave?.configured === true &&
+    slave != null &&
+    Device.isConfigured(slave) &&
     dataTypes != null &&
     hasEntry(ch) &&
-    entryAt(slave.properties.pdos.inputs, ch) != null;
+    entryAt(slave.pdos.inputs, ch) != null;
+  const takeBack = useTakeBack(named ? [slave] : [], [ch], dataTypes);
+  const taken =
+    named && takeBack != null
+      ? takenBackChannel(slave, ch, dataTypes, takeBack)
+      : undefined;
   return (
     <Task.Views.ListAndDetailsChannelItem
       {...props}
       nameDirection="y"
-      port={<PortLabel ch={ch} entries={slave?.properties.pdos.inputs ?? []} />}
+      port={<PortLabel ch={ch} entries={slave?.pdos.inputs ?? []} />}
       path={entry}
-      channel={ch.channel}
-      defaultName={named ? readChannelName(slave, ch, dataTypes) : undefined}
-      suffix={named ? readNameSuffix(slave, ch, dataTypes) : undefined}
+      // The slave does not bind a taken-back channel yet, so a rename writes the name
+      // of the task channel.
+      channel={taken == null ? ch.channel : 0}
+      reused={taken != null}
+      defaultName={
+        named ? (taken?.name ?? readChannelName(slave, ch, dataTypes)) : undefined
+      }
+      suffix={named && taken == null ? readNameSuffix(slave, ch, dataTypes) : undefined}
       skipped={ch.disabled}
       warned={!ch.disabled && slave != null && Device.needsSetup(slave)}
       portMaxChars={20}
@@ -131,13 +187,15 @@ const ContextMenuItems = (props: Task.ContextMenuItemProps<ReadChannel>) => (
 const contextMenuItems = Component.renderProp(ContextMenuItems);
 
 const Form: FC = () => {
-  const slaveResult = Device.useResultSlavesByKeys(
+  const slaveResult = useRetrieveByKeys(
     Task.useChannelDeviceKeys(path.config.channels),
   );
   const slaves = slaveResult.data;
-  const onRack = Device.useSlavesOnRack(slaves?.[0]?.rack);
+  const onRack = useRetrieveOnRack(slaves?.[0]?.rack).data;
   PForm.useCheck(path.config, slavesZ("inputs", slaves ?? [], onRack ?? []));
   const dataTypes = useDataTypes(slaves ?? []);
+  const channels = PForm.useFieldValue(path.config.channels);
+  const takeBack = useTakeBack(slaves ?? [], channels, dataTypes);
   const resolve = (ch: ReadChannel) => {
     const slave = slaves?.find(({ key }) => key === ch.device);
     if (slave == null || dataTypes == null || !hasEntry(ch)) return null;
@@ -161,6 +219,7 @@ const Form: FC = () => {
         path={path.config.channels}
         slaves={slaves}
         slavesFailed={slaveResult.variant === "error"}
+        takeBack={takeBack}
       />
     </Flex.Box>
   );
@@ -168,7 +227,6 @@ const Form: FC = () => {
 
 const READ_INDEX_OPTIONS = {
   indexProperty: "readIndex" as const,
-  channelsProperty: "read" as const,
   nameSuffix: "_time" as const,
 };
 
@@ -203,25 +261,43 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     const missing = channels.filter((ch) => readChannelOf(slave, ch, dataTypes) === 0);
     return { slave, channels, missing };
   });
-  checkNamesUnique(
-    plans.flatMap(({ slave, missing }) =>
-      missing.map((ch) => readChannelName(slave, ch, dataTypes)),
+  const byName = await retrieveByName(
+    client,
+    unique.unique(
+      plans.flatMap(({ slave, channels }) => readBaseNames(slave, channels, dataTypes)),
     ),
+  );
+  const takeBack: TakeBack = {
+    byName,
+    bound: new Set(
+      byName.size === 0
+        ? []
+        : (await client.ethercat.slaves.retrieve({})).flatMap(mappedChannels),
+    ),
+  };
+  const nameOf = (slave: ethercat.slave.Slave, ch: EntryReadChannel) =>
+    deployedReadChannelName(slave, ch, dataTypes, takeBack);
+  checkNamesUnique(
+    plans.flatMap(({ slave, missing }) => missing.map((ch) => nameOf(slave, ch))),
   );
 
   for (const plan of plans) {
     const { slave, channels } = plan;
-    const before = deep.copy(slave.properties);
-    const nameOf = (ch: EntryReadChannel) => readChannelName(slave, ch, dataTypes);
-    let modified = await checkOrCreateIndex(client, slave, READ_INDEX_OPTIONS);
+    const before = deep.copy(slave);
+    const { index, changed } = await checkOrCreateIndex(
+      client,
+      slave,
+      READ_INDEX_OPTIONS,
+    );
+    let modified = changed;
     // A new index clears the read channels of the slave, so every channel is missing.
     const missing = modified ? channels : plan.missing;
     if (missing.length > 0) modified = true;
     const toCreate = await bindOrphanedChannels({
       client,
       channels: missing,
-      names: missing.map(nameOf),
-      index: () => slave.properties.readIndex,
+      names: missing.map((ch) => nameOf(slave, ch)),
+      index: () => index,
       mapped: mappedChannels(slave),
       bind: (ch, key) => bindReadChannel(slave, ch, key, dataTypes),
       getDataType: readDataType,
@@ -230,9 +306,9 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     if (toCreate.length > 0) {
       const created = await client.channels.create(
         toCreate.map((ch) => ({
-          name: nameOf(ch),
+          name: nameOf(slave, ch),
           dataType: readDataType(ch),
-          index: slave.properties.readIndex,
+          index,
         })),
       );
 
@@ -240,7 +316,10 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     }
 
     if (modified)
-      await PlatformDevice.setProperties(client, slave, before, Device.SLAVE_SCHEMAS);
+      await client.ethercat.slaves.dispatch(
+        slave.key,
+        diff(before, slave, ["readIndex", "readBindings"]),
+      );
 
     channels.forEach((ch) => {
       ch.channel = readChannelOf(slave, ch, dataTypes);

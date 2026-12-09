@@ -25,6 +25,15 @@ const patch = <C>(config: C, entries: Array<[string, unknown]>): C => {
   return next;
 };
 
+/**
+ * @returns the value that every entry holds, compared deeply, or undefined when two
+ * entries differ or there are none.
+ */
+export const common = <V>(values: V[]): V | undefined =>
+  values.length > 0 && values.every((v) => deep.equal<unknown>(v, values[0]))
+    ? values[0]
+    : undefined;
+
 /** A top-level field that any variant of the config union declares. */
 export type Field<C> = C extends unknown ? keyof C & string : never;
 
@@ -68,6 +77,8 @@ export interface Selection<C> {
   has: (field: Field<C>) => boolean;
   /** @returns the value of the field on the first element that declares it. */
   first: <F extends Field<C>>(field: F) => Value<C, F> | undefined;
+  /** @returns the value of the field on each element that declares it. */
+  values: <F extends Field<C>>(field: F) => Array<Value<C, F> | undefined>;
   /** @returns the stored color of each element that declares the field. */
   colors: (field: ColorKey<C>, fallback: (config: C) => xcolor.Crude) => ColorValue[];
   /** Sets the field on every element that declares it. Undefined removes it. */
@@ -122,6 +133,7 @@ export const selection = <C extends { variant: string }>({
       const [entry] = withField(field);
       return entry == null ? undefined : read(entry[1], field);
     },
+    values: (field) => withField(field).map(([, config]) => read(config, field)),
     colors: (field, fallback) =>
       withField(field).map(([, config]) => ({
         value: read<color.Ref>(config, field),

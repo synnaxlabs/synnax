@@ -10,11 +10,9 @@
 // Package index provides functionality for efficient queries of time series on top of a
 // data source.
 //
-// The Index interface provides utilities for finding the number of samples between two
-// timestamps, and for finding the timestamp between a starting timestamp and a number
-// of samples.
-//
-// The Domain index is an implementation designed for lookups on domain databases.
+// Domain finds the number of samples between two timestamps, and the timestamp at a
+// number of samples from a starting timestamp, in an index stored in a domain
+// database.
 package index
 
 import (

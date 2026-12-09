@@ -22,7 +22,7 @@ export const integrations = INTEGRATIONS;
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
   const { page } = session;
-  await capture.login(session);
+  await capture.logIn(session);
   await capture.clearPanel(session);
   await session.moveTo({ x: 800, y: 450 });
 
@@ -53,7 +53,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       text: true,
     },
   );
-  const port = modal.getByPlaceholder("/dev/ttyUSB0").first();
+  const port = modal.getByLabel(/^Serial port/).first();
   await session.waitFor(port);
   await session.hold(600);
   await session.click(port);

@@ -14,7 +14,11 @@ import { deep, errors, id, primitive } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Device } from "@/feature/labjack/device";
-import { thermocoupleRateZ, uniqueTerminalsZ } from "@/feature/labjack/task/checks";
+import {
+  mux80AddressLinesZ,
+  thermocoupleRateZ,
+  uniqueTerminalsZ,
+} from "@/feature/labjack/task/checks";
 import {
   convertPortTypeToReadChannelType,
   convertReadChannelTypeToPortType,
@@ -221,9 +225,10 @@ interface ChannelsFormProps {
 const ChannelsForm = ({ device }: ChannelsFormProps) => {
   const { model } = device;
   const identifier = channel.escapeInvalidName(device.identifier);
-  const properties = Device.useByKey(device.key)?.properties;
+  const properties = Device.useProperties(device.key);
   PForm.useCheck(root.config, uniqueTerminalsZ(model));
   PForm.useCheck(root.config, thermocoupleRateZ(model));
+  PForm.useCheck(root.config, mux80AddressLinesZ(model));
   const createChannel = (channels: ReadChannel[], copy?: string) =>
     createNextChannel(channels, model, copy);
   const listItem = ({ key, ...p }: Task.ChannelListItemProps) => (
@@ -282,10 +287,7 @@ const Form: FC = PlatformDevice.wrapTaskForm({
 });
 
 const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, config) => {
-  const dev = await client.devices.retrieve({
-    key: config.device,
-    schemas: Device.SCHEMAS,
-  });
+  const dev = await Device.retrieveTarget(client, config.device);
   const before = deep.copy(dev.properties);
   PlatformDevice.checkConfigured(dev);
   let shouldCreateIndex = false;
@@ -308,6 +310,8 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
         isIndex: true,
       });
       dev.properties.readIndex = index.key;
+      // A later refused write must not lose the index, or its name blocks the next one.
+      await Device.writeProperties(client, dev.key, before, dev.properties);
     }
     const toCreate: ReadChannel[] = [];
     for (const c of Task.firstPerPort(config.channels, portOf)) {
@@ -316,7 +320,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
       if (primitive.isZero(existing)) toCreate.push(c);
       else
         try {
-          await client.channels.retrieve(existing.toString());
+          await client.channels.retrieve(existing);
         } catch (e) {
           if (NotFoundError.matches(e)) toCreate.push(c);
           else throw errors.fromUnknown(e);
@@ -324,12 +328,14 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     }
     if (toCreate.length > 0) {
       modified = true;
-      const channels = await client.channels.create(
+      const channels = await Device.createChannels(
+        client,
         toCreate.map((c) => ({
           name: channelName(c, identifier),
           dataType: c.type === "digital" ? "uint8" : "float32",
           index: dev.properties.readIndex,
         })),
+        dev.properties,
       );
       channels.forEach((c, i) => {
         const toCreateC = toCreate[i];
@@ -338,8 +344,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
       });
     }
   } finally {
-    if (modified)
-      await PlatformDevice.setProperties(client, dev, before, Device.SCHEMAS);
+    if (modified) await Device.writeProperties(client, dev.key, before, dev.properties);
   }
   config.channels.forEach(
     (c) =>

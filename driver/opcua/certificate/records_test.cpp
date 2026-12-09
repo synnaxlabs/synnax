@@ -90,7 +90,7 @@ TEST_F(RecordsTest, SyncCurrent) {
     const auto files = this->on_rack();
     ASSERT_EQ(files.size(), 1);
     ASSERT_EQ(files[0].name, "Plant OPC UA Driver certificate");
-    ASSERT_EQ(files[0].certificate_path, this->store->cert_path(id).string());
+    ASSERT_EQ(files[0].path, this->store->cert_path(id).string());
     ASSERT_FALSE(files[0].private_key_file.has_value());
     ASSERT_TRUE(files[0].details.has_value());
     ASSERT_EQ(files[0].details.value().sha256, id.certificate.sha256());
@@ -109,7 +109,7 @@ TEST_F(RecordsTest, SyncRenewal) {
     const auto next = std::ranges::find(
         files,
         this->store->cert_path(ids[1]).string(),
-        &FileCertificate::certificate_path
+        &FileCertificate::path
     );
     ASSERT_NE(next, files.end());
     ASSERT_EQ(next->name, "Plant next OPC UA Driver certificate");
@@ -142,7 +142,7 @@ TEST_F(RecordsTest, SyncRegenerate) {
     ASSERT_NIL(records.sync("Plant"));
     const auto files = this->on_rack();
     ASSERT_EQ(files.size(), 1);
-    ASSERT_EQ(files[0].certificate_path, this->store->cert_path(id).string());
+    ASSERT_EQ(files[0].path, this->store->cert_path(id).string());
 }
 
 /// @brief it should call the Core again only after a restart when nothing changed, so a
@@ -185,7 +185,7 @@ TEST_F(RecordsTest, SyncDeletesMovedRecords) {
     ASSERT_NIL(restarted.sync("Plant"));
     const auto files = this->on_rack();
     ASSERT_EQ(files.size(), 1);
-    ASSERT_EQ(files[0].certificate_path, moved->cert_path(id).string());
+    ASSERT_EQ(files[0].path, moved->cert_path(id).string());
 }
 
 /// @brief it should leave a file certificate on the rack outside the Store's folder.
@@ -193,7 +193,7 @@ TEST_F(RecordsTest, SyncKeepsOtherRecords) {
     synnax::certificate::Certificate other = FileCertificate{};
     auto &file = std::get<FileCertificate>(other);
     file.name = "Plant CA";
-    file.certificate_path = "/etc/pki/ca.pem";
+    file.path = "/etc/pki/ca.pem";
     file.rack = this->rack.key;
     ASSERT_NIL(this->client.certificates.create(other));
     ASSERT_NIL_P(this->store->current());

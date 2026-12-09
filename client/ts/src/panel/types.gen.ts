@@ -33,12 +33,7 @@ export const viewZ = z.object({
 export interface View extends z.infer<typeof viewZ> {}
 
 /** Order is a sort of panels. */
-export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
-  field: orderFieldZ,
-  /** descending sorts from the greatest value to the least. */
-  descending: z.boolean().default(false),
-});
+export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const tabKeyZ = z.uuid();
@@ -70,32 +65,23 @@ export type Where = {
   owners?: user.Key[];
   owned?: boolean;
 };
-export const whereZ: z.ZodType<Where> = z.strictObject({
-  /** and matches when every child matches. */
-  get and() {
-    return zod.nullToUndefined(whereZ.array());
+export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
+  {
+    /** key selects by key. */
+    key: filter.setZ(keyZ).optional(),
+    /** groups matches the panels in any of the given groups. */
+    groups: zod.nullToUndefined(group.keyZ.array()),
+    /** grouped matches the panels in a group, or in no group when false. */
+    grouped: z.boolean().optional(),
+    /** projects matches the panels in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
+    /** owners matches the drafts of any of the given users. */
+    owners: zod.nullToUndefined(user.keyZ.array()),
+    /** owned matches the drafts, or the shared panels when false. */
+    owned: z.boolean().optional(),
   },
-  /** or matches when any child matches. */
-  get or() {
-    return zod.nullToUndefined(whereZ.array());
-  },
-  /** not matches when the child does not match. */
-  get not() {
-    return whereZ.optional();
-  },
-  /** key selects by key. */
-  key: filter.setZ(keyZ).optional(),
-  /** groups matches the panels in any of the given groups. */
-  groups: zod.nullToUndefined(group.keyZ.array()),
-  /** grouped matches the panels in a group, or in no group when false. */
-  grouped: z.boolean().optional(),
-  /** projects matches the panels in any of the given projects. */
-  projects: zod.nullToUndefined(project.keyZ.array()),
-  /** owners matches the drafts of any of the given users. */
-  owners: zod.nullToUndefined(user.keyZ.array()),
-  /** owned matches the drafts, or the shared panels when false. */
-  owned: z.boolean().optional(),
-});
+  () => whereZ,
+);
 
 /**
  * Cursor is a position in an order of panels: the sort value and the key of a panel.
@@ -152,17 +138,13 @@ export const TAB_SCHEMAS: {
 };
 
 /** RetrieveRequest is a request to retrieve panels. */
-export const retrieveRequestZ = z.strictObject({
-  /** where selects the panels to retrieve. An absent where selects all of them. */
-  where: whereZ.optional(),
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the panels that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the panels. An absent order sorts them by key. */
+  /** order sorts the panels. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the panels strictly past this position in their order. */
   after: cursorZ.optional(),
-  /** limit is the most panels to return. */
-  limit: z.uint32().optional(),
 });
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 export type NewTab = z.input<typeof tabZ>;
@@ -244,7 +226,7 @@ export interface Panel extends z.infer<typeof panelZ> {}
 export interface New extends z.input<typeof panelZ> {}
 
 /** RetrieveResponse holds the panels a RetrieveRequest selects. */
-export const retrieveResponseZ = z.object({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** panels are the panels the request selects. */
   panels: panelZ.array().default(() => []),
 });
