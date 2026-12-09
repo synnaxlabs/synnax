@@ -20,7 +20,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xerrors "github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -112,7 +111,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 				"",
 				cesium.WithFS(fs),
 				cesium.WithPointerLog(),
-				cesium.WithLogFileSize(log.MinFileSize),
+				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithErrorHandler(handler),
 			))
 			var runCtx context.Context
@@ -234,7 +233,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 					"",
 					cesium.WithFS(e.mem),
 					cesium.WithPointerLog(),
-					cesium.WithLogFileSize(log.MinFileSize),
+					cesium.WithLogFileSize(minLogFileSize),
 					cesium.WithErrorHandler(func(err error) { reopened <- err }),
 				))
 				runCtx, cancel := context.WithCancel(ctx)

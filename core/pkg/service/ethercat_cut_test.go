@@ -22,7 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	deviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
 )
@@ -31,7 +31,7 @@ var _ = Describe("EtherCAT cut", func() {
 	var node testutil.Node
 	BeforeEach(func(ctx SpecContext) {
 		probe := testutil.NewNode(ctx)
-		rackKey := MustOpenContext(svctestutil.OpenLayer(ctx, probe)).Rack.EmbeddedKey
+		rackKey := MustOpenContext(svclayer.Open(ctx, probe)).Rack.EmbeddedKey
 		node = testutil.NewNode(ctx)
 		markApplied(
 			ctx,
@@ -76,7 +76,7 @@ var _ = Describe("EtherCAT cut", func() {
 		Expect(gorp.WrapWriter[uuid.UUID, v1.WriteConfig](node.DB).Set(ctx, write)).
 			To(Succeed())
 
-		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer := MustOpenContext(svclayer.Open(ctx, node))
 
 		key := device.TypedKey("ethercat_slave_1")
 		var s slave.Slave
@@ -104,7 +104,7 @@ var _ = Describe("EtherCAT cut", func() {
 			node.DB,
 			resource.ID{Type: resource.TypeDevice},
 		)
-		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer := MustOpenContext(svclayer.Open(ctx, node))
 		Expect(policyObjects(ctx, layer, node.DB, one)).To(Equal([]resource.ID{
 			slave.ResourceID(device.TypedKey("ethercat_slave_1")),
 		}))
