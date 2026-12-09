@@ -526,7 +526,7 @@ var _ = Describe("Cutover", func() {
 	DescribeTable(
 		"Should drop a device that cannot move",
 		func(ctx SpecContext, d legacy.Device) {
-			d = createLegacy(ctx, d)
+			createLegacy(ctx, d)
 			svc := openLabJack(ctx)
 			Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
 			Expect(devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
