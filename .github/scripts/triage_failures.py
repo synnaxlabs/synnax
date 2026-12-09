@@ -51,9 +51,10 @@ It writes to <out>:
   shepherd or the dispatcher can take the open `flake` issues from here.
 - summary.md, every failure for the step summary.
 
-A failed request for one run does not stop the others. The summary names that run, and
-the next sweep does not read it again. --dry-run makes no change on GitHub.
-Environment: GH_TOKEN and GITHUB_REPOSITORY.
+A failed request for one run does not stop the others, and that run does not post.
+The sweep leaves an annotation that lists it, and the next sweeps read it again, up
+to MAX_TRIES sweeps in all. Then the summary lists it as given up. --dry-run makes
+no change on GitHub. Environment: GH_TOKEN and GITHUB_REPOSITORY.
 """
 
 import argparse
@@ -73,6 +74,10 @@ from failure_log import FailedTest, Verdict, flaky, read
 WORKFLOW = "report.ci-failures.yaml"
 # The run name of a sweep that is not a dry run.
 LIVE = "Sweep"
+# The job of the workflow that holds the annotation of the runs a sweep could not read.
+SWEEP_JOB = "Sweep failed jobs"
+UNREAD = "Unread runs"
+MAX_TRIES = 3
 SOURCES = (
     "actions/workflows/ci.yaml/runs?event=merge_group",
     "actions/workflows/nightly.yaml/runs?event=schedule",
@@ -101,6 +106,10 @@ GENERIC = {"test", "tests", "spec", "index", "client", "main", "util", "utils", 
 MAX_TAIL = 6_000
 AGAIN = "Failed again."
 MAX_SLACK = 3_500
+RUN_FIELDS = (
+    "{id, name, path, event, status, conclusion, run_attempt, head_branch, head_sha,"
+    " updated_at, html_url, workflow_id, display_title}"
+)
 _QUEUE = re.compile(r"^gh-readonly-queue/[^/]+/pr-(\d+)-")
 _QUEUE_PR = re.compile(r"gh-readonly-queue/[^/]+/pr-(\d+)-")
 
@@ -148,6 +157,10 @@ class Result:
     reruns: dict[int, str] = field(default_factory=dict)
     # The runs for which a request failed.
     errors: list[Run] = field(default_factory=list)
+    # The sweeps that tried each unread run so far, by run ID, for the next sweep.
+    unread: dict[int, int] = field(default_factory=dict)
+    # The unread runs that MAX_TRIES sweeps tried.
+    given_up: list[Run] = field(default_factory=list)
 
 
 def _time(text: str) -> datetime:
@@ -172,6 +185,31 @@ def window(api: Api, repo: str, run_id: int) -> tuple[datetime, datetime]:
     ).strip()
     since = _time(last) if last else until - FIRST_WINDOW
     return max(since, until - MAX_WINDOW), until
+
+
+def unread(api: Api, repo: str) -> dict[int, int]:
+    """Returns the runs that the last successful sweep could not read, with the number
+    of sweeps that tried each, from the annotation of its job."""
+    last = api(
+        f"repos/{repo}/actions/workflows/{WORKFLOW}/runs?status=success&per_page=20",
+        "--jq",
+        f'[.workflow_runs[] | select(.display_title == "{LIVE}")][0].id // empty',
+    ).strip()
+    if not last:
+        return {}
+    jobs = api(
+        f"repos/{repo}/actions/runs/{last}/jobs?per_page=100",
+        *("--jq", f'.jobs[] | select(.name == "{SWEEP_JOB}") | .id'),
+    ).split()
+    for job_id in jobs:
+        out = api(
+            f"repos/{repo}/check-runs/{job_id}/annotations?per_page=100",
+            *("--paginate", "--jq", f'.[] | select(.title == "{UNREAD}") | .message'),
+        ).strip()
+        if out:
+            tries = json.loads(out.splitlines()[0])
+            return {int(k): int(v) for k, v in tries.items()}
+    return {}
 
 
 def watched(run: Run, since: datetime, until: datetime) -> bool:
@@ -260,16 +298,16 @@ class Sweep:
 
     def runs(self, since: datetime, until: datetime) -> list[Run]:
         created = (since - CREATED).strftime("%Y-%m-%dT%H:%M:%SZ")
-        jq = (
-            ".workflow_runs[] | {id, name, path, event, status, conclusion,"
-            " run_attempt, head_branch, head_sha, updated_at, html_url, workflow_id,"
-            " display_title}"
-        )
+        jq = f".workflow_runs[] | {RUN_FIELDS}"
         runs = []
         for source in SOURCES:
             path = f"repos/{self.repo}/{source}&created=>={created}&per_page=100"
             runs += [r for r in _rows(self.api, path, jq) if watched(r, since, until)]
         return runs
+
+    def run(self, run_id: int) -> Run:
+        [run] = _rows(self.api, f"repos/{self.repo}/actions/runs/{run_id}", RUN_FIELDS)
+        return run
 
     def jobs(self, run_id: int) -> list[Job]:
         return _rows(
@@ -576,11 +614,27 @@ def _queue_only(failures: list[Failure], sweeper: Sweep) -> None:
         f.note = f"{f.note}; {note}" if f.note else note
 
 
-def sweep(sweeper: Sweep, since: datetime, until: datetime) -> Result:
-    """Sorts the runs that ended in the window, then acts on them. A failed request
-    for one run does not stop the other runs, and the summary names the run."""
+def sweep(
+    sweeper: Sweep,
+    since: datetime,
+    until: datetime,
+    unread: dict[int, int] | None = None,
+) -> Result:
+    """Sorts the runs that ended in the window and the runs in unread, then acts on
+    them. A failed request for one run does not stop the other runs. The result keeps
+    that run for the next sweep, until MAX_TRIES sweeps have tried it."""
+    unread = unread or {}
     result = Result()
-    for run in sweeper.runs(since, until):
+    to_read = sweeper.runs(since, until)
+    ids = {r["id"] for r in to_read}
+    for run_id in sorted(set(unread) - ids):
+        try:
+            to_read.append(sweeper.run(run_id))
+        except subprocess.CalledProcessError as e:
+            print(f"Run {run_id}: {e}", file=sys.stderr)
+            url = f"https://github.com/{sweeper.repo}/actions/runs/{run_id}"
+            result.errors.append({"id": run_id, "name": "Run", "html_url": url})
+    for run in to_read:
         try:
             result.failures += sweeper.sort(run)
         except subprocess.CalledProcessError as e:
@@ -604,6 +658,12 @@ def sweep(sweeper: Sweep, since: datetime, until: datetime) -> Result:
             result.errors.append(run)
     _queue_only(result.failures, sweeper)
     _alert(result.failures, sweeper, since, until)
+    for run in {r["id"]: r for r in result.errors}.values():
+        tries = unread.get(run["id"], 0) + 1
+        if tries < MAX_TRIES:
+            result.unread[run["id"]] = tries
+        else:
+            result.given_up.append(run)
     return result
 
 
@@ -710,10 +770,14 @@ def summary(result: Result) -> str:
             f"| {f.category} | [{f.job['name']}]({f.job['html_url']}) | `{cell}` |"
             f" {note} |"
         )
-    rows += [
-        f"| error | [{r['name']}]({r['html_url']}) | not read | |"
-        for r in result.errors
-    ]
+    given_up = {r["id"] for r in result.given_up}
+    for r in {r["id"]: r for r in result.errors}.values():
+        if r["id"] in given_up:
+            note = f"given up after {MAX_TRIES} sweeps"
+        else:
+            note = f"try {result.unread[r['id']]} of {MAX_TRIES}; the next sweep"
+            note += " tries again"
+        rows.append(f"| error | [{r['name']}]({r['html_url']}) | not read | {note} |")
     return "\n".join(rows) + "\n"
 
 
@@ -745,7 +809,9 @@ def main(argv: list[str]) -> None:
     sweeper = Sweep(
         api=_gh_api, write=_gh_write, repo=repo, flakes=flakes, dry_run=args.dry_run
     )
-    result = sweep(sweeper, since, until)
+    result = sweep(sweeper, since, until, unread(_gh_api, repo))
+    if result.unread:
+        print(f"::notice title={UNREAD}::{json.dumps(result.unread)}")
     args.out.mkdir(parents=True, exist_ok=True)
     text = digest(result, since, f"https://github.com/{repo}")
     if text:

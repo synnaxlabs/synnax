@@ -24,6 +24,7 @@ from triage_failures import (
     failed_jobs,
     summary,
     sweep,
+    unread,
     watched,
     window,
 )
@@ -152,6 +153,21 @@ class TestWindow:
             {r"runs/42$": "2026-12-09T15:30:00Z", r"report\.": "2026-12-01T00:00:00Z"}
         )
         assert window(fake, REPO, 42)[0] == UNTIL - timedelta(hours=6)
+
+
+class TestUnread:
+    def test_should_read_the_annotation_of_the_last_sweep(self) -> None:
+        fake = Api(
+            {
+                r"report\.ci-failures\.yaml/runs\?status": "40\n",
+                r"runs/40/jobs": "7\n",
+                r"check-runs/7/annotations": '{"3": 1, "4": 2}\n',
+            }
+        )
+        assert unread(fake, REPO) == {3: 1, 4: 2}
+
+    def test_should_find_none_before_the_first_sweep(self) -> None:
+        assert unread(Api({r"report\.": ""}), REPO) == {}
 
 
 class TestWatched:
@@ -481,7 +497,39 @@ class TestSweep:
         assert [r["id"] for r in result.errors] == [3]
         assert result.reruns == {1: "rerun"}
         assert digest(result, SINCE, URL) is None
-        assert f"| error | [CI]({URL}/actions/runs/3) | not read | |" in summary(result)
+        assert result.unread == {3: 1}
+        assert (
+            f"| error | [CI]({URL}/actions/runs/3) | not read | try 1 of 3; the next"
+            " sweep tries again |"
+        ) in summary(result)
+
+    def test_should_read_an_unread_run_again(self) -> None:
+        old = run(3, updated_at=(SINCE - timedelta(hours=1)).isoformat())
+        fake = api([], [job(5, "core / Test")], fixture("disk_full"))
+        fake.routes = {
+            r"actions/runs/3$": lines(old),
+            r"runs/3/jobs": lines(job(5, "core / Test")),
+            r"git/ref": "{}",
+            **fake.routes,
+        }
+        sweeper = Sweep(api=fake, write=fake, repo=REPO, flakes=FLAKES, dry_run=False)
+        result = sweep(sweeper, SINCE, UNTIL, {3: 1})
+        assert result.reruns == {3: "rerun"}
+        assert result.errors == []
+        assert result.unread == {}
+
+    def test_should_give_up_on_a_run_after_3_sweeps(self) -> None:
+        fake = api([], [], "")
+        fake.routes = {r"actions/runs/3$": MISSING, **fake.routes}
+        sweeper = Sweep(api=fake, write=fake, repo=REPO, flakes=FLAKES, dry_run=False)
+        result = sweep(sweeper, SINCE, UNTIL, {3: 2})
+        assert result.unread == {}
+        assert [r["id"] for r in result.given_up] == [3]
+        assert digest(result, SINCE, URL) is None
+        assert (
+            f"| error | [Run]({URL}/actions/runs/3) | not read | given up after 3"
+            " sweeps |"
+        ) in summary(result)
 
 
 class TestDigest:
