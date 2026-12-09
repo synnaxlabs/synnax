@@ -431,11 +431,10 @@ const offsetOf = (xs: Series[], xTimes: BigInt64Array[], stamp: bigint): number 
  * Hold pairs the samples of y with the samples of x by time when no series of x is on
  * the clock of a series of y. Each y sample takes x's last value at or before its
  * stamp, for at most x's hold limit: 3 times the median of x's last 16 intervals, as
- * the calculation join holds an input. With no steady rate, where fewer than 3 in 4 of
- * those intervals lie within a factor of 2 of their median, x holds with no limit. With
- * one sample of x at or before the y stamp, x holds with the limit of its look-back,
- * the samples before its first, or with no limit when it has none. A y sample before
- * x's first sample and before the look-back's end holds the look-back, at the
+ * the calculation join holds an input. Those intervals count x's look-back, the samples
+ * before its first. With no interval, or no steady rate, where fewer than 3 in 4 of the
+ * intervals lie within a factor of 2 of their median, x holds with no limit. A y sample
+ * before x's first sample and before the look-back's end holds the look-back, at the
  * look-back's own limit. A y sample with no sample of x at or before it, or past the
  * limit, takes NaN, so it draws no point.
  *
@@ -457,8 +456,8 @@ export class Hold {
    * @param y - the y series of the line.
    * @param yTime - the time of each series of y, or undefined when unknown.
    * @param lookBack - x's samples before its first sample. A y sample before x's first
-   * sample and the look-back's end holds them, and so does the limit of a y sample with
-   * one sample of x at or before it.
+   * sample and the look-back's end holds them, and their intervals count in x's hold
+   * limit.
    * @returns the x series that pair with the series of y by alignment: those of x on a
    * clock of y, and held series for each y series that no x series pairs with. It
    * returns x when every y series has a series of x to pair with, or a time is unknown.
@@ -473,6 +472,7 @@ export class Hold {
     yTime: MultiSeries | undefined,
     lookBack?: telem.LookBack,
   ): MultiSeries {
+    // This method has no closure, so a call that holds nothing allocates no context.
     const { last } = this;
     if (last?.same(x, xTime, y, yTime, lookBack) === true) return last.out;
     const xs = x.series;
@@ -485,7 +485,6 @@ export class Hold {
       this.release();
       return x;
     }
-    // x has no closure, so a call that holds nothing allocates no context.
     const helds = new Map<Series, Held>();
     const out = onClocks(xs, ys);
     for (let i = 0; i < ys.length; i++) {
