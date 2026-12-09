@@ -78,11 +78,7 @@ var _ = Describe("Check: a writer commit that the closing state refuses", func()
 		stop := StartRun(db.Run)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, idx, data, telem.Int64T)
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Clock:    idx,

@@ -70,8 +70,8 @@ export interface CreateTypedLabJackDeviceOptions {
 }
 
 /**
- * Creates a rack and a LabJack device on the live Core, with a unique identifier
- * unless one is given.
+ * Creates a rack and a LabJack device on the live Core, with a unique identifier unless
+ * one is given.
  */
 export const createTypedLabJackDevice = async (
   client: Synnax,

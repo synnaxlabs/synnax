@@ -413,8 +413,8 @@ Scanner::scan(const common::ScannerContext &scan_ctx) {
         synnax::ethercat::slave::Where{.rack = rack}
     );
     if (slaves_err) return fail(slaves_err);
-    // Whether the Core holds a slave on the interface, or with configured, a slave
-    // that the user configured.
+    // Whether the Core holds a slave on the interface, or with configured, a slave that
+    // the user configured.
     const auto holds_slaves_on = [&](const std::string &interface,
                                      const bool configured) {
         const auto m = std::ranges::find(
@@ -607,8 +607,8 @@ Scanner::scan(const common::ScannerContext &scan_ctx) {
             return fail(err);
     }
 
-    // A filter on an adapter with no slaves can hide a bus only when no adapter shows
-    // a slave, or when the Core holds slaves from the adapter.
+    // A filter on an adapter with no slaves can hide a bus only when no adapter shows a
+    // slave, or when the Core holds slaves from the adapter.
     std::vector<std::string> filtered;
     {
         std::lock_guard lock(this->mu);
@@ -644,8 +644,8 @@ Scanner::Found Scanner::found_slaves(
         std::back_inserter(on_master),
         [&](const auto &s) { return s.master == stored.key; }
     );
-    // A slave whose serial number the master could not read takes the serial number
-    // of the stored slave of its model at its position.
+    // A slave whose serial number the master could not read takes the serial number of
+    // the stored slave of its model at its position.
     for (std::size_t pos = 0; pos < found.size() && pos < stored.slaves.size(); pos++) {
         if (!bus.slaves[pos].serial_unread()) continue;
         auto &s = found[pos];
@@ -702,8 +702,8 @@ Scanner::Found Scanner::found_slaves(
         const auto &settings_error = settings_errors[i];
         bool pdos_kept = false;
         if (st != nullptr) {
-            // The master reads nothing through the mailbox of a starting slave, so
-            // its stored fields stay.
+            // The master reads nothing through the mailbox of a starting slave, so its
+            // stored fields stay.
             if (sts.starting) {
                 s.revision = st->revision;
                 s.pdos = st->pdos;
