@@ -335,6 +335,22 @@ def _texts(line: Line, seg: Segment) -> str:
     return "\n".join([line.text, *line.heredocs, _payload(line, seg)])
 
 
+def _jq_positionals(args: list[str]) -> list[str]:
+    """Returns the filter and the input files of a jq call."""
+    takes = {"--arg": 2, "--argjson": 2, "--rawfile": 2, "--slurpfile": 2}
+    takes |= {"-f": 1, "--from-file": 1, "--indent": 1, "-L": 1}
+    out: list[str] = []
+    i = 0
+    while i < len(args):
+        if args[i] in takes:
+            i += takes[args[i]] + 1
+            continue
+        if not args[i].startswith("-") or args[i] == "-":
+            out.append(args[i])
+        i += 1
+    return out
+
+
 def _jq_null(seg: Segment) -> bool:
     return seg.argv[0] == "jq" and any(
         a in ("-n", "--null-input") or re.fullmatch(r"-[a-zA-Z]*n[a-zA-Z]*", a)
@@ -361,12 +377,18 @@ def _payload(line: Line, seg: Segment) -> str:
             parts.append(_read(line, seg, path))
         elif seg.stdin:
             parts.append(_read(line, seg, seg.stdin))
-        elif seg.prev is not None and seg.prev.argv[0] in ("cat", "jq"):
+        elif seg.prev is not None and seg.prev.argv[0] == "cat":
             prev = seg.prev
             names = [a for a in prev.argv[1:] if not a.startswith("-")]
-            names = names[1:] if prev.argv[0] == "jq" else names
             parts.extend(_read(line, prev, f) for f in names)
             parts.append(prev.heredoc or "")
+        elif seg.prev is not None and seg.prev.argv[0] == "jq":
+            # jq changes its input: only the identity filter sends it as it is.
+            prev = seg.prev
+            names = _jq_positionals(prev.argv[1:])
+            if names[:1] == ["."] and not _jq_null(prev):
+                parts.extend(_read(line, prev, f) for f in names[1:])
+                parts.append(prev.heredoc or "")
     return "\n".join(parts)
 
 
@@ -597,6 +619,9 @@ def check_body(line: Line, seg: Segment) -> str | None:
         method, path = _api(args)
         sent = f"{' '.join(seg.argv)}\n{_payload(line, seg)}"
         if path == "graphql":
+            # Another command in the line, such as a script heredoc, may build the
+            # mutation.
+            sent = _texts(line, seg)
             if "updatePullRequest" not in sent or not _GQL_BODY.search(sent):
                 return None
             lookup = _node_lookup(line, seg, sent)

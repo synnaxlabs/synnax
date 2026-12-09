@@ -284,6 +284,12 @@ class TestBodyEdit:
             "gh api -X PATCH repos/o/r/pulls/5 --input - < p.json",
             "./make_patch.sh | gh api -X PATCH repos/o/r/pulls/5 --input -",
             "jq -c . patch.json | gh api -X PATCH repos/o/r/pulls/5 --input -",
+            "jq -n --rawfile b body.md '{body: $b}' | "
+            "gh api -X PATCH repos/o/r/pulls/5 --input -",
+            "jq '.body = \"x\"' tmpl.json | "
+            "gh api -X PATCH repos/o/r/pulls/5 --input -",
+            "jq '{body: $b}' --rawfile b body.md pr.json | "
+            "gh api -X PATCH repos/o/r/pulls/5 --input -",
             "python3 - <<'EOF' | gh api -X PATCH repos/o/r/pulls/5 --input -\n"
             "import json; print(json.dumps({'body': 'x'}))\nEOF",
             'gh pr edit 5 --body "New" && gh pr view 5 --json body --jq .body',
@@ -294,6 +300,9 @@ class TestBodyEdit:
     def test_should_deny_another_body_replacement(
         self, hook: Hook, command: str
     ) -> None:
+        (hook.path / "body.md").write_text("New text")
+        (hook.path / "tmpl.json").write_text('{"title": "x"}')
+        (hook.path / "pr.json").write_text(json.dumps({"body": BLOCK}))
         assert hook.run(command) == "deny"
 
     @pytest.mark.parametrize(
@@ -322,6 +331,15 @@ class TestBodyEdit:
         hook.gh.serve("api graphql", {"data": {"node": {"body": BLOCK}}})
         assert hook.run(command) == "deny"
         assert 'node(id:"PR_1")' in " ".join(hook.gh.calls()[-1])
+
+    def test_should_check_a_mutation_a_script_builds(self, hook: Hook) -> None:
+        hook.gh.serve("api graphql", {"data": {"node": {"body": BLOCK}}})
+        command = (
+            "python3 - <<'EOF' | gh api graphql --input -\n"
+            "print('mutation { updatePullRequest(input: {pullRequestId: "
+            '\\"PR_1\\", body: \\"x\\"}) { clientMutationId } }\')\nEOF'
+        )
+        assert hook.run(command) == "deny"
 
     def test_should_check_the_branch_pr_when_the_id_is_computed(
         self, hook: Hook
