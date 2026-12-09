@@ -10,14 +10,14 @@
 import { json, payload, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { z } from "zod";
 
-import { device } from "@/device";
+import { mqttBroker } from "@/mqtt/broker";
 
 const millisecondsZ = TimeSpan.z.transform((span) => span.milliseconds);
 
 /** The arguments of a browse command of the MQTT scan task. */
 export const browseArgsZ = z.object({
-  /** device is the key of the broker device. */
-  device: device.keyZ,
+  /** broker is the key of the broker. */
+  broker: mqttBroker.keyZ,
   /** filter selects the topics to listen to. Defaults to every topic. */
   filter: z.string().optional(),
   /**
@@ -67,8 +67,8 @@ export interface BrowseResult extends z.infer<typeof browseResultZ> {}
 
 /** The arguments of a sample command of the MQTT scan task. */
 export const sampleArgsZ = z.object({
-  /** device is the key of the broker device. */
-  device: device.keyZ,
+  /** broker is the key of the broker. */
+  broker: mqttBroker.keyZ,
   /** topics are the topics or topic filters to read. */
   topics: z.array(z.string()),
   /** count is the most messages to keep from each topic. Defaults to 20. */

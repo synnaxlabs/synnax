@@ -110,18 +110,26 @@ describe("log/aether/Log", () => {
   });
 
   describe("code font measures", () => {
-    const metrics = (ascent: number, descent: number) => ({
+    const metrics = (ascent: number, descent: number): TextMetrics => ({
       width: 24,
       actualBoundingBoxAscent: ascent,
       actualBoundingBoxDescent: descent,
+      actualBoundingBoxLeft: 0,
+      actualBoundingBoxRight: 24,
       fontBoundingBoxAscent: 10,
+      fontBoundingBoxDescent: 2,
+      emHeightAscent: 10,
+      emHeightDescent: 2,
+      alphabeticBaseline: 0,
+      hangingBaseline: 8,
+      ideographicBaseline: -2,
     });
 
     // Remeasures the Log with metrics, then renders it with its first entry selected.
-    const measure = (m: ReturnType<typeof metrics>) => {
+    const measure = (m: TextMetrics) => {
       const overrides = { selectionStart: 0, selectionEnd: 0 };
       const s = setup([makeEntry(0)], REGION_500, overrides);
-      s.recorder.lower2d.measureText = vi.fn(() => m);
+      vi.spyOn(s.recorder.text, "metrics").mockReturnValue(m);
       s.updateState(overrides);
       s.recorder.clear();
       s.leaf.render();
@@ -162,8 +170,8 @@ describe("log/aether/Log", () => {
     it("should set the code font before measuring", () => {
       const { leaf, recorder, updateState } = setup();
       const fonts: string[] = [];
-      recorder.lower2d.measureText = vi.fn(() => {
-        fonts.push(String(recorder.lower2d.font));
+      vi.spyOn(recorder.text, "metrics").mockImplementation((_, font) => {
+        fonts.push(font);
         return metrics(8, 2);
       });
       updateState({});
