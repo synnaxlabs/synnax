@@ -700,7 +700,9 @@ alignment and inputs of two clocks by sample time:
 
 An XY plot whose x and y are on two clocks pairs them by time in Pluto with the same
 hold rule (`pluto/src/vis/line/aether/pair/pair.ts`). The y channel gives the stamps and
-x holds, so each y sample stays one point.
+x holds, so each y sample stays one point. An x that is a time, an index or the time of
+y, does not hold: its value at a stamp is that stamp, so each y sample draws at its own
+stamp.
 
 ### 4.8 Writing time
 
