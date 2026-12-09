@@ -2068,7 +2068,7 @@ struct Reconnect {
     /// @brief queues an outage of two frames, with an authority change between them
     /// when changed is true, and reaches the Core again with no write credit, so the
     /// replay waits on its first frame.
-    void reconnect(const bool changed) {
+    void reconnect(const bool changed) const {
         ASSERT_NIL(this->forwarder->write(frame(0)));
         if (changed)
             ASSERT_NIL(
