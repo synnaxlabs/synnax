@@ -111,7 +111,7 @@ x::telem::Frame create_large_equal_frame() {
 TEST(CodecTests, UpdateDecodeOnly) {
     const auto frame = create_float_frame(
         {{1.0f, 2.0f}, {3.0f, 4.0f}},
-        {x::telem::TimeStamp(1000), x::telem::TimeStamp(2000)},
+        {x::telem::Timestamp(1000), x::telem::Timestamp(2000)},
         x::telem::Alignment(10)
     );
     Codec encoder({65537, 65538}, {x::telem::FLOAT32_T, x::telem::FLOAT32_T});

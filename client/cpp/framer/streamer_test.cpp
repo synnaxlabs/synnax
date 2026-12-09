@@ -116,7 +116,7 @@ TEST(StreamerTests, SetChannelsMissingKeyKeepsChannels) {
     );
     ASSERT_OCCURRED_AS(streamer.set_channels({data.key, 1000}), x::errors::NOT_FOUND);
     auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        absolute_writer_config({data.key}, x::telem::TimeStamp::now())
+        absolute_writer_config({data.key}, x::telem::Timestamp::now())
     ));
     const auto frame = x::telem::Frame(data.key, x::telem::Series(1.0f));
     auto res_frame = ASSERT_NIL_P(read_while_writing(streamer, writer, frame));
