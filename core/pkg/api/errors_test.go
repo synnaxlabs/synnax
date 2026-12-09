@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/freighter/recovery"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/arc"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
@@ -58,6 +59,16 @@ var _ = Describe("NewErrorCodec", func() {
 		Entry("unsupported", query.ErrUnsupported, "sy.query.unsupported"),
 		Entry("validation", validate.ErrValidation, "sy.validation"),
 		Entry("unauthorized", control.ErrUnauthorized, "sy.control.unauthorized"),
+		Entry(
+			"idempotency key in progress",
+			idempotency.ErrInProgress,
+			"sy.idempotency.in_progress",
+		),
+		Entry(
+			"idempotency key mismatch",
+			idempotency.ErrMismatch,
+			"sy.idempotency.mismatch",
+		),
 		Entry("subject taken", control.ErrSubjectTaken, "sy.control.subject_taken"),
 		Entry(
 			"invalid credentials",

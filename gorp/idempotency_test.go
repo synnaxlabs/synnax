@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/gorp/testutil"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -92,6 +93,45 @@ var _ = Describe("Idempotency", func() {
 					Set(ctx, DeferClose(db.OpenTx()), "user", "", record(0)),
 			).
 				To(MatchError(ContainSubstring("idempotency key is empty")))
+		})
+	})
+
+	Describe("Corrupt records", func() {
+		recordKey := func(typeName, scope, k string) []byte {
+			return []byte("gorp.idempotency." + typeName + "\x00" +
+				string(rune(len(scope))) + scope + k)
+		}
+
+		It("Should return a zero record for a record that does not decode", func(
+			ctx SpecContext,
+		) {
+			Expect(db.Set(ctx, recordKey("entry", "user", "a"), []byte{0xc1})).
+				To(Succeed())
+			Expect(entries.Idempotency().Get(db, "user", "a")).
+				Error().To(MatchError(ContainSubstring("msgpack")))
+		})
+
+		It("Should return a zero record for a stored key that does not parse", func(
+			ctx SpecContext,
+		) {
+			b := MustSucceed(msgpack.Codec.Encode(map[string]any{
+				"keys":       []string{"not-a-uuid"},
+				"hash":       []byte{1},
+				"created_at": int64(1),
+			}))
+			Expect(db.Set(ctx, recordKey("uuidEntry", "user", "a"), b)).To(Succeed())
+			Expect(uuids.Idempotency().Get(db, "user", "a")).
+				Error().To(MatchError(ContainSubstring("invalid key")))
+		})
+
+		It("Should fail a sweep over a record that does not decode", func(
+			ctx SpecContext,
+		) {
+			Expect(db.Set(ctx, recordKey("entry", "user", "a"), []byte{0xc1})).
+				To(Succeed())
+			tx := DeferClose(db.OpenTx())
+			Expect(gorp.SweepIdempotency(ctx, tx, telem.Now())).Error().
+				To(MatchError(ContainSubstring("msgpack")))
 		})
 	})
 
