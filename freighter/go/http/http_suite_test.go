@@ -29,6 +29,12 @@ import (
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
+// transport carries the requests of the unary clients that call shared servers. Each
+// spec closes the idle connections it opened, so the leak check does not see them.
+var transport = &http.Transport{}
+
+var _ = AfterEach(func() { transport.CloseIdleConnections() })
+
 func errorCodec() *errors.Codec {
 	return errors.NewCodec(freighter.ErrorProvider(), testutil.ErrorProvider())
 }

@@ -15,7 +15,9 @@ import (
 	"context"
 	"io"
 	"maps"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -256,7 +258,7 @@ var _ = BeforeSuite(func() {
 	}))
 	unaryClient = MustSucceed(
 		fhttp.NewUnaryClient[testutil.Request, testutil.Response](
-			fhttp.UnaryClientConfig{Errors: errorCodec()},
+			fhttp.UnaryClientConfig{Errors: errorCodec(), Transport: transport},
 		),
 	)
 	router.BindTo(unaryApp)
@@ -272,6 +274,38 @@ var _ = Describe("Unary", func() {
 			Expect(fhttp.NewUnaryClient[testutil.Request, testutil.Response]()).
 				Error().To(MatchError(ContainSubstring("errors: must be non-nil")))
 		})
+
+		It(
+			"Should reuse one connection for consecutive requests",
+			func(ctx SpecContext) {
+				var conns atomic.Int32
+				srv := httptest.NewUnstartedServer(http.HandlerFunc(
+					func(w http.ResponseWriter, _ *http.Request) {
+						w.Header().
+							Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+						Expect(w.Write([]byte("{}"))).Error().ToNot(HaveOccurred())
+					},
+				))
+				srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+					if state == http.StateNew {
+						conns.Add(1)
+					}
+				}
+				srv.Start()
+				DeferCleanup(srv.Close)
+				client := MustSucceed(
+					fhttp.NewUnaryClient[testutil.Request, testutil.Response](
+						fhttp.UnaryClientConfig{Errors: errorCodec()},
+					),
+				)
+				addr := address.Address(srv.Listener.Addr().String())
+				for range 3 {
+					Expect(client.Send(ctx, addr, testutil.Request{})).Error().
+						ToNot(HaveOccurred())
+				}
+				Expect(conns.Load()).To(BeEquivalentTo(1))
+			},
+		)
 	})
 
 	testutil.UnarySuite(func() (
@@ -756,9 +790,10 @@ var _ = Describe("Unary", func() {
 				client := MustSucceed(
 					fhttp.NewUnaryClient[testutil.Request, testutil.Response](
 						fhttp.UnaryClientConfig{
-							Errors:   errorCodec(),
-							Encoder:  gobCodec,
-							Decoders: []xhttp.Decoder{gobCodec, json.Codec},
+							Errors:    errorCodec(),
+							Encoder:   gobCodec,
+							Decoders:  []xhttp.Decoder{gobCodec, json.Codec},
+							Transport: transport,
 						},
 					),
 				)

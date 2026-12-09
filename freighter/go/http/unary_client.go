@@ -14,6 +14,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/samber/lo"
@@ -45,6 +46,11 @@ type UnaryClientConfig struct {
 	//
 	// [REQUIRED]
 	Errors *errors.Codec
+	// Transport sends requests and keeps their connections alive for reuse.
+	//
+	// [OPTIONAL] - Defaults to a transport that keeps up to 100 idle connections per
+	// host.
+	Transport http.RoundTripper
 }
 
 // Validate implements config.Config.
@@ -53,6 +59,7 @@ func (c UnaryClientConfig) Validate() error {
 	v.NotNil("encoder", c.Encoder)
 	v.NotEmptySlice("decoders", c.Decoders)
 	v.NotNil("errors", c.Errors)
+	v.NotNil("transport", c.Transport)
 	return v.Error()
 }
 
@@ -61,8 +68,14 @@ func (c UnaryClientConfig) Override(other UnaryClientConfig) UnaryClientConfig {
 	c.Encoder = override.Nil(c.Encoder, other.Encoder)
 	c.Decoders = override.Slice(c.Decoders, other.Decoders)
 	c.Errors = override.Nil(c.Errors, other.Errors)
+	c.Transport = override.Nil(c.Transport, other.Transport)
 	return c
 }
+
+const (
+	maxIdleConns    = 100
+	idleConnTimeout = 90 * time.Second
+)
 
 // NewUnaryClient builds a freighter.UnaryClient using the merged config (left to right)
 // layered on top of the defaults. Returns an error if the merged config fails to
@@ -74,6 +87,12 @@ func NewUnaryClient[RQ, RS freighter.Payload](
 	cfg, err := config.New(UnaryClientConfig{
 		Encoder:  json.Codec,
 		Decoders: []xhttp.Decoder{json.Codec},
+		Transport: &http.Transport{
+			Proxy:               http.ProxyFromEnvironment,
+			MaxIdleConns:        maxIdleConns,
+			MaxIdleConnsPerHost: maxIdleConns,
+			IdleConnTimeout:     idleConnTimeout,
+		},
 	}, configs...)
 	if err != nil {
 		return nil, err
@@ -83,6 +102,7 @@ func NewUnaryClient[RQ, RS freighter.Payload](
 		decoders:     cfg.Decoders,
 		acceptHeader: buildAcceptHeader(cfg.Decoders),
 		errs:         cfg.Errors,
+		client:       &http.Client{Transport: cfg.Transport},
 	}, nil
 }
 
@@ -91,6 +111,7 @@ type unaryClient[RQ, RS freighter.Payload] struct {
 	decoders     []xhttp.Decoder
 	acceptHeader string
 	errs         *errors.Codec
+	client       *http.Client
 	freighter.MiddlewareCollector
 }
 
@@ -156,14 +177,10 @@ func (u *unaryClient[RQ, RS]) Send(
 				return freighter.Context{}, err
 			}
 			setRequestCtx(httpReq, inCtx)
-			// This client is only used in tests; disable connection keep-alive so the
-			// underlying connection (and its net/http reader/writer goroutines) is torn
-			// down when the response is read rather than lingering in the idle pool.
-			httpReq.Close = true
 			httpReq.Header.Set(fiber.HeaderContentType, u.encoder.ContentType())
 			httpReq.Header.Set(fiber.HeaderAccept, u.acceptHeader)
 
-			httpRes, err := (&http.Client{}).Do(httpReq)
+			httpRes, err := u.client.Do(httpReq)
 			if err != nil {
 				return freighter.Context{Target: target}, err
 			}

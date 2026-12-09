@@ -53,7 +53,7 @@ var _ = Describe("Recovery (wire)", func() {
 
 		client := MustSucceed(
 			fhttp.NewUnaryClient[testutil.Request, testutil.Response](
-				fhttp.UnaryClientConfig{Errors: errorCodec()},
+				fhttp.UnaryClientConfig{Errors: errorCodec(), Transport: transport},
 			),
 		)
 

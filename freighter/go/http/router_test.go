@@ -554,9 +554,10 @@ func newUnaryClient() freighter.UnaryClient[testutil.Request, testutil.Response]
 	GinkgoHelper()
 	return MustSucceed(fhttp.NewUnaryClient[testutil.Request, testutil.Response](
 		fhttp.UnaryClientConfig{
-			Errors:   errorCodec(),
-			Encoder:  json.Codec,
-			Decoders: []xhttp.Decoder{json.Codec},
+			Errors:    errorCodec(),
+			Encoder:   json.Codec,
+			Decoders:  []xhttp.Decoder{json.Codec},
+			Transport: transport,
 		},
 	))
 }
