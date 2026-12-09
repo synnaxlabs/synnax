@@ -240,7 +240,8 @@ jobs:
           bazel build --jobs=4 "${flags[@]}" //driver/bypass:bypass_bench
           cp -L bazel-bin/driver/bypass/bypass_bench "$RUNNER_TEMP/bypass_bench"
           head=$(git rev-parse HEAD)
-          for ref in main:3e845b61475 lock:a792d7cfe43 inbox:bbdba4b01f7; do
+          hb_refs=()
+          for ref in "${hb_refs[@]}"; do
             name=${ref%%:*}
             git fetch -q origin sy-6161-handoff-trial sy-6161-bound-bypass-end-to-end-bench
             git checkout -q -f "${ref#*:}"
@@ -266,17 +267,18 @@ jobs:
           done
           export SYNNAX_TEST_HOST=localhost SYNNAX_TEST_PORT=9876
           out="$RUNNER_TEMP/e2e.jsonl"
-          # name:late_us:stall_us:stall_mult:stall_backlog:late_ops:spin_us:resume_div
+          # name:late_us:stall_us:stall_mult:stall_backlog:late_ops:spin_us:resume_div:end
           variants=(
-            "sync-stall:0:2000:8:1:0:50:1"
-            "sync-nostall:0:2000:8:0:0:50:1"
+            "stall-op:0:2000:8:1:0:50:1:0"
+            "stall-cost:0:2000:8:1:0:50:1:1"
           )
           micro="$RUNNER_TEMP/micro.txt"
           for _ in $(seq "$ROUNDS"); do
             taskset -c 2-7 "$RUNNER_TEMP/e2e_bench" 1 direct | grep '^{' \
               | sed 's/^{/{"variant":"direct",/' >> "$out"
             for v in "${variants[@]}"; do
-              IFS=: read -r name late stall mult backlog ops spin div <<< "$v"
+              IFS=: read -r name late stall mult backlog ops spin div end <<< "$v"
+              export SYNNAX_BYPASS_STALL_END=$end
               export SYNNAX_BYPASS_LATE_US=$late SYNNAX_BYPASS_STALL_US=$stall \
                 SYNNAX_BYPASS_STALL_COST_MULT=$mult \
                 SYNNAX_BYPASS_STALL_BACKLOG=$backlog SYNNAX_BYPASS_LATE_OPS=$ops \
@@ -290,7 +292,8 @@ jobs:
           done
           kill "$core"
           for _ in 1 2 3 4 5; do
-            for name in main lock inbox; do
+            for ref in "${hb_refs[@]}"; do
+              name=${ref%%:*}
               taskset -c 2-7 "$RUNNER_TEMP/hb_$name" \
                 --benchmark_filter='BM_EndToEnd' --benchmark_min_time=0.5s \
                 | grep BM_EndToEnd | sed "s/^/hb-$name /" >> "$micro"

@@ -159,6 +159,9 @@ class Forwarder {
         "SYNNAX_BYPASS_STALL_COST_MULT",
         0
     );
+    /// 0: a stall ends at the next finished op. 1: it ends once recent_cost is under
+    /// the stall bound.
+    static inline const int64_t STALL_END = bench_env("SYNNAX_BYPASS_STALL_END", 0);
     static inline const bool STALL_BACKLOG = bench_env(
                                                  "SYNNAX_BYPASS_STALL_BACKLOG",
                                                  0
@@ -245,6 +248,8 @@ class Forwarder {
     /// @brief true from a stall until the Core finishes its next op. Ops that queue
     /// while it is true join the stalled ops.
     std::atomic<bool> stall_open = false;
+    /// @brief a fast moving average of the time the Core takes per op, stalls included.
+    std::atomic<int64_t> recent_cost{0};
     /// @brief true once a write waits for space in the budget, until report() reads it.
     std::atomic<bool> waited = false;
     /// @brief true while the forwarder thread waits for an op.
@@ -598,9 +603,13 @@ class Forwarder {
                 end.time_since_epoch().count(),
                 std::memory_order_relaxed
             );
-            this->stall_open.store(false, std::memory_order_relaxed);
             const auto cost = this->op_cost.load(std::memory_order_relaxed);
             const auto took = (end - start).count();
+            const auto recent = this->recent_cost.load(std::memory_order_relaxed);
+            const auto next = recent == 0 ? took : recent + (took - recent) / 4;
+            this->recent_cost.store(next, std::memory_order_relaxed);
+            if (STALL_END == 0 || next < this->stall().count())
+                this->stall_open.store(false, std::memory_order_relaxed);
             if (cost == 0 || took < this->stall().count())
                 this->op_cost.store(
                     cost == 0 ? took : cost + (took - cost) / COST_WEIGHT,
