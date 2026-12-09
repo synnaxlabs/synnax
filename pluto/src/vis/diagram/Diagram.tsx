@@ -253,7 +253,7 @@ export type ClipboardHandler = (
 export interface DiagramProps
   extends
     Omit<ComponentPropsWithRef<"div">, "onError" | "onCopy" | "onCut" | "onPaste">,
-    Pick<z.infer<typeof diagram.Diagram.stateZ>, "visible" | "autoRenderInterval">,
+    Pick<z.infer<typeof diagram.Diagram.stateZ>, "visible">,
     Aether.ComponentProps,
     Pick<
       ReactFlowProps,
@@ -427,7 +427,6 @@ export const create = ({
     snapToGrid = false,
     viewportMode,
     onViewportModeChange,
-    autoRenderInterval,
     onDoubleClick,
     onCopy,
     onCut,
@@ -452,13 +451,9 @@ export const create = ({
         region: box.ZERO,
         zoom: viewport.zoom,
         visible,
-        autoRenderInterval,
       },
     });
-    useEffect(
-      () => setState((prev) => ({ ...prev, visible, autoRenderInterval })),
-      [visible, autoRenderInterval],
-    );
+    useEffect(() => setState((prev) => ({ ...prev, visible })), [visible]);
 
     const fitView = View.useFit();
     const debouncedFitView = useDebouncedCallback(

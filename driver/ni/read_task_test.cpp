@@ -10,7 +10,6 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <cstring>
 #include <memory>
 #include <string>
 #include <thread>
@@ -1881,7 +1880,7 @@ TEST_F(SharedIndexReadTest, testRestartIgnoresReleasedWriter) {
 
 namespace {
 /// @brief a DAQmx API that rejects the sample clock or Verify with DAQmx error text.
-class RejectingAPI final : public daqmx::MockAPI {
+class RejectingAPI final : public testutil::ErrorTextAPI {
 public:
     /// @brief the error text for configuring the sample clock, when not empty.
     std::string timing_error;
@@ -1910,21 +1909,6 @@ public:
     int32 TaskControl(TaskHandle task, const int32 action) override {
         MockAPI::TaskControl(task, action);
         return this->fail(this->verify_error);
-    }
-
-    int32 GetExtendedErrorInfo(char buf[], const uInt32 size) override {
-        if (buf == nullptr) return static_cast<int32>(this->error.size() + 1);
-        std::strncpy(buf, this->error.c_str(), size);
-        return 0;
-    }
-
-private:
-    std::string error;
-
-    int32 fail(const std::string &text) {
-        if (text.empty()) return 0;
-        this->error = text;
-        return DAQmxErrorInvalidAttributeValue;
     }
 };
 

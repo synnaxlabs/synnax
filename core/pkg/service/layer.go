@@ -1164,6 +1164,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Channel:         l.Channel,
 		ICD:             l.ICD,
 		Device:          l.Device,
+		Status:          l.Status,
+		Signals:         l.Signals,
 	}); !ok(err, l.CAN) {
 		return nil, err
 	}
@@ -1299,6 +1301,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Providers: map[resource.Type]resource.Provider{
 			resource.TypeArc:             l.Arc.Resources(),
 			resource.TypeArcDirectory:    l.Arc.DirectoryResources(),
+			resource.TypeCANBus:          l.CAN.Buses.Resources(),
 			resource.TypeCertificate:     l.Certificate.Resources(),
 			resource.TypeChannel:         l.Channel.Resources(),
 			resource.TypeColor:           l.Color.Resources(),
@@ -1582,6 +1585,7 @@ var rackedDevices = []resource.Type{
 	resource.TypeTCPServer,
 	resource.TypeUDPSocket,
 	resource.TypeSerialPort,
+	resource.TypeCANBus,
 }
 
 // movedDevices are the resource types that a policy on every legacy device also
@@ -1619,6 +1623,7 @@ var typedDevices = []resource.Type{
 	resource.TypeTCPServer,
 	resource.TypeSerialPort,
 	resource.TypeUDPSocket,
+	resource.TypeCANBus,
 }
 
 // channelPolicies returns what a heal does with each reference to the channel table:
