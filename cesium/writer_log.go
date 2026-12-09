@@ -291,13 +291,16 @@ func (w *logWriter) resume(lk *logKey, seg state.Segment) (failed string, err er
 		failed = "writer cannot start"
 		sw, err = segment.NewWriter(h, cfg)
 	} else {
-		failed = "tail fails its check"
 		sw, err = resumeTail(h, segment.Committed{
 			Config:  cfg,
 			Key:     lk.ch.Key,
 			Length:  length,
 			TailCRC: seg.TailCRC,
 		})
+		failed = "tail fails its check"
+		if err != nil && !errors.Is(err, place.ErrCorrupt) {
+			failed = "tail cannot be read"
+		}
 	}
 	if err != nil {
 		return failed, errors.Join(err, h.Close())
