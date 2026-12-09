@@ -219,6 +219,15 @@ class Forwarder {
     bool idle = false;
     /// @brief the open Core writer, which close() cancels at the drain deadline.
     ::driver::pipeline::Writer *current = nullptr;
+    /// @brief held by a write that sends its frame to current on the task thread, and
+    /// by the forwarder thread while it closes current.
+    std::mutex inline_mu;
+    /// @brief true while writes send their frames on the task thread, from a write
+    /// that waited for the Core until the task writes more slowly than the Core takes
+    /// frames. Only the task thread touches it.
+    bool inlining = false;
+    /// @brief when the last write that sent its frame on the task thread ended.
+    std::chrono::steady_clock::time_point inlined_at;
     /// @brief ends the Core open in progress, which close() cancels at the drain
     /// deadline. Null between opens.
     std::shared_ptr<freighter::Canceler> opening;
@@ -682,10 +691,62 @@ class Forwarder {
         return fr;
     }
 
+    /// @brief the most average op cost for which a write sends its frame on the task
+    /// thread, so a slow Core never holds the task for long.
+    static constexpr std::chrono::nanoseconds INLINE_COST = std::chrono::microseconds(
+        250
+    );
+
+    /// @brief sends fr to the Core writer on the task thread, as a direct writer does,
+    /// when the Core takes frames more slowly than the task writes them and the queue
+    /// is empty. paced is true when the write waited for the Core.
+    /// @returns true once the Core took fr, which is then cleared.
+    bool send_inline(x::telem::Frame &fr, const bool paced) {
+        const auto cost = this->op_cost.load(std::memory_order_relaxed);
+        if (cost == 0 || cost > INLINE_COST.count()) {
+            this->inlining = false;
+            return false;
+        }
+        if (!paced &&
+            (!this->inlining || std::chrono::steady_clock::now() - this->inlined_at >
+                                    std::chrono::nanoseconds(2 * cost))) {
+            this->inlining = false;
+            return false;
+        }
+        std::unique_lock lock(this->mu);
+        if (this->current == nullptr || !this->reachable || this->closing ||
+            this->err || this->queue_ops.load(std::memory_order_relaxed) > 0)
+            return false;
+        std::lock_guard inline_lock(this->inline_mu);
+        auto *writer = this->current;
+        lock.unlock();
+        const auto start = std::chrono::steady_clock::now();
+        if (writer->write(fr)) {
+            this->inlining = false;
+            return false;
+        }
+        const auto end = std::chrono::steady_clock::now();
+        this->progressed.store(
+            end.time_since_epoch().count(),
+            std::memory_order_relaxed
+        );
+        if (const auto took = (end - start).count(); took < this->stall().count())
+            this->op_cost.store(
+                cost + (took - cost) / COST_WEIGHT,
+                std::memory_order_relaxed
+            );
+        this->inlining = true;
+        this->inlined_at = end;
+        fr.clear();
+        return true;
+    }
+
     /// @brief queues fr as write(x::telem::Frame &) does, but leaves fr empty once it
     /// takes it.
     x::errors::Error queue_frame(x::telem::Frame &fr) {
+        const bool paced = this->late();
         this->wait_for_pace();
+        if (this->send_inline(fr, paced)) return x::errors::NIL;
         const auto bytes = frame_bytes(fr);
         const auto fits = [&] {
             if (bytes > this->budget->size() &&
@@ -777,7 +838,11 @@ class Forwarder {
                 std::lock_guard lock(this->mu);
                 this->set_reachable(false);
             }
-            const auto close_err = writer->close();
+            x::errors::Error close_err;
+            {
+                std::lock_guard inline_lock(this->inline_mu);
+                close_err = writer->close();
+            }
             {
                 std::lock_guard lock(this->mu);
                 this->current = nullptr;
