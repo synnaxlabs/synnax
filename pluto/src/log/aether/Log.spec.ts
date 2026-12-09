@@ -613,17 +613,15 @@ describe("log/aether/Log", () => {
       expect(recorder.loopCalls.length).toBeGreaterThan(0);
     });
 
-    it("should skip render when not visible and prevState also not visible", () => {
+    it("should request no render while hidden", () => {
       const { recorder } = setup([makeEntry(0)], REGION_500, {
         visible: false,
       });
-      // On the very first update, both state and prevState have visible=false,
-      // so the early return on line 217 fires and no render is requested.
       expect(recorder.loopCalls).toHaveLength(0);
     });
 
     // Regression: the telem onChange handler requested a render unconditionally, so a
-    // hidden log with live data enqueued a render (and its erase cleanup) per frame.
+    // hidden log with live data enqueued a render per frame.
     it("should not request render when telem data arrives while hidden", () => {
       const { source, recorder } = setup([makeEntry(0)], REGION_500, {
         visible: false,
@@ -645,12 +643,31 @@ describe("log/aether/Log", () => {
     });
 
     // A paused log whose entries all fit clamps its wheel position on every update.
-    it("should request a render to erase a paused log when it hides", () => {
+    it("should leave the canvas when a paused log hides", () => {
       const { h, recorder } = setup([makeEntry(0)]);
       h.setState((s) => ({ ...s, scrolling: true }));
       recorder.clear();
       h.setState((s) => ({ ...s, visible: false }));
-      expect(recorder.loopCalls).toHaveLength(1);
+      expect(recorder.loopCalls).toHaveLength(0);
+      expect(recorder.removeCalls).toEqual([`${log.Log.TYPE}-${h.component.key}`]);
+    });
+
+    it("should leave the canvas on delete", () => {
+      const { h, recorder } = setup([makeEntry(0)]);
+      recorder.clear();
+      h.unmount();
+      expect(recorder.removeCalls).toEqual([`${log.Log.TYPE}-${h.component.key}`]);
+    });
+
+    it("should ask the loop to clear its region, grown by its overshoot", () => {
+      const { recorder } = setup([makeEntry(0)], REGION_500, {
+        overshoot: { x: 2, y: 3 },
+      });
+      expect(recorder.loopCalls.at(-1)?.args[0]).toMatchObject({
+        region: REGION_500,
+        overscan: { x: 2, y: 3 },
+        canvases: ["lower2d"],
+      });
     });
   });
 
@@ -1185,26 +1202,29 @@ describe("log/aether/Log", () => {
   });
 
   describe("render", () => {
-    it("should return undefined for zero-area region", () => {
+    it("should draw nothing for a zero-area region", () => {
       const zeroRegion = box.construct({ x: 0, y: 0 }, { width: 0, height: 0 });
-      const { leaf } = setup([makeEntry(0)], zeroRegion);
-      const result = leaf.render();
-      expect(result).toBeUndefined();
+      const { leaf, recorder } = setup([makeEntry(0)], zeroRegion);
+      recorder.clear();
+      leaf.render();
+      expect(recorder.lower2d.calls).toEqual([]);
     });
 
-    it("should return a cleanup function when not visible", () => {
-      const { leaf } = setup([makeEntry(0)], REGION_500, {
+    it("should draw nothing when not visible", () => {
+      const { leaf, recorder } = setup([makeEntry(0)], REGION_500, {
         visible: false,
       });
-      const result = leaf.render();
-      expect(result).toBeTypeOf("function");
+      recorder.clear();
+      leaf.render();
+      expect(recorder.lower2d.calls).toEqual([]);
     });
 
-    it("should return a cleanup function when visible with entries", () => {
+    it("should draw when visible with entries", () => {
       const entries = Array.from({ length: 10 }, (_, i) => makeEntry(i));
-      const { leaf } = setup(entries);
-      const result = leaf.render();
-      expect(result).toBeTypeOf("function");
+      const { leaf, recorder } = setup(entries);
+      recorder.clear();
+      leaf.render();
+      expect(recorder.lower2d.calls).not.toEqual([]);
     });
 
     it("should update visibleStart state during render", () => {
@@ -1238,7 +1258,7 @@ describe("log/aether/Log", () => {
           baseInput(testId, REGION_500, { empty: false, wheelPos: 0, scrolling: true }),
         ),
       );
-      expect(leaf.render()).toBeTypeOf("function");
+      leaf.render();
       expect(leaf.state.rowEntries).toEqual([0, 0, 1]);
     });
 
@@ -1262,8 +1282,7 @@ describe("log/aether/Log", () => {
         visible: true,
       });
 
-      const result = leaf.render();
-      expect(result).toBeTypeOf("function");
+      leaf.render();
       expect(leaf.state.visibleStart).toBeLessThan(entries.length);
     });
   });
@@ -2080,24 +2099,31 @@ describe("log/aether/Log", () => {
   });
 
   describe("render with selection highlighting", () => {
+    const bands = (recorder: ReturnType<typeof canvasTest.record>) =>
+      recorder.lower2d.calls.filter(
+        ({ op, args }) => op === "rect" && args[2] === box.width(REGION_500),
+      );
+
     it("should not render selection when no selection is active", () => {
       const entries = Array.from({ length: 10 }, (_, i) => makeEntry(i));
-      const { leaf } = setup(entries, REGION_500, {
+      const { leaf, recorder } = setup(entries, REGION_500, {
         selectionStart: -1,
         selectionEnd: -1,
       });
-      const result = leaf.render();
-      expect(result).toBeTypeOf("function");
+      recorder.clear();
+      leaf.render();
+      expect(bands(recorder)).toEqual([]);
     });
 
     it("should render selection highlight when selection is within visible range", () => {
       const entries = Array.from({ length: 10 }, (_, i) => makeEntry(i));
-      const { leaf } = setup(entries, REGION_500, {
+      const { leaf, recorder } = setup(entries, REGION_500, {
         selectionStart: 2,
         selectionEnd: 5,
       });
-      const result = leaf.render();
-      expect(result).toBeTypeOf("function");
+      recorder.clear();
+      leaf.render();
+      expect(bands(recorder)).toHaveLength(1);
     });
   });
 
@@ -2287,19 +2313,22 @@ describe("log/aether/Log", () => {
       expect(cleanupSpy).toHaveBeenCalled();
     });
 
-    it("should erase the last drawn region, and draw no render left pending", () => {
+    it("should clear the last drawn region, and draw no render left pending", () => {
       vi.useFakeTimers({ toFake: ["requestAnimationFrame"] });
       const { h, recorder } = setup([makeEntry(0)]);
-      const loop = new render.Loop({ handleError: vi.fn() });
+      const clear = vi.fn();
+      const loop = new render.Loop({ handleError: vi.fn(), clear });
       recorder.loop.set = (req) => loop.set(req);
+      recorder.loop.remove = (key) => loop.remove(key);
       h.setState((s) => ({ ...s }));
       vi.advanceTimersToNextFrame();
       h.setState((s) => ({ ...s, region: box.translate(s.region, "x", 100) }));
       recorder.clear();
+      clear.mockClear();
       h.unmount();
       vi.advanceTimersToNextFrame();
       vi.useRealTimers();
-      expect(recorder.eraseCalls.map(({ region }) => region)).toEqual([REGION_500]);
+      expect(clear.mock.calls).toEqual([[REGION_500, ["lower2d"]]]);
       expect(recorder.lower2d.calls).toEqual([]);
     });
   });

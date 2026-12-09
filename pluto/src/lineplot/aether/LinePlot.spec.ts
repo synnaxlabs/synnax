@@ -231,6 +231,53 @@ describe("LinePlot", () => {
     });
   });
 
+  describe("leaving the canvas", () => {
+    const KEY = `${lineplot.LinePlot.TYPE}-plot`;
+
+    it("should leave the canvas when hidden", () => {
+      const m = mount(false);
+      m.recorder.clear();
+      m.hide();
+      expect(m.recorder.removeCalls).toEqual([KEY]);
+      expect(m.recorder.loopCalls).toEqual([]);
+    });
+
+    it("should leave the canvas once deleted, after its children ask for a frame", () => {
+      const m = mount(false);
+      const calls: string[] = [];
+      const { set, remove } = m.recorder.loop;
+      m.recorder.loop.set = (req) => {
+        calls.push(`set ${req.key}`);
+        set(req);
+      };
+      m.recorder.loop.remove = (key) => {
+        calls.push(`remove ${key}`);
+        remove(key);
+      };
+      m.remove();
+      expect(calls.filter((c) => c === `remove ${KEY}`)).toHaveLength(1);
+      expect(calls.at(-1)).toBe(`remove ${KEY}`);
+    });
+
+    it("should sync its loading state when it hides", () => {
+      const m = mount(true);
+      m.pump();
+      m.setLineLoading(false);
+      m.hide();
+      expect(m.plot.state.loading).toBe(false);
+    });
+
+    it("should ask the loop to clear its container on every canvas", () => {
+      const m = mount(false);
+      expect(m.recorder.loopCalls.at(-1)?.args[0]).toMatchObject({
+        key: KEY,
+        region: box.DECIMAL,
+        overscan: { x: 0, y: 0 },
+        canvases: ["upper2d", "lower2d", "gl"],
+      });
+    });
+  });
+
   describe("after the WebGL context is restored", () => {
     it("should request a render of every canvas until deleted", () => {
       const m = mount(false);

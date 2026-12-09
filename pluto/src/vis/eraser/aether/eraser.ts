@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, xy } from "@synnaxlabs/x";
+import { box } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { aether } from "@/aether/aether";
@@ -24,12 +24,16 @@ interface InternalState {
 
 const CANVASES: render.CanvasVariant[] = ["gl", "lower2d", "upper2d"];
 
+const drawNothing = (): void => {};
+
 /**
- * Erases its region from the canvases on lifecycle changes. When no canvas render
- * context exists (a canvas-less mount), there is nothing to erase and Eraser no-ops.
+ * Erases its region from the canvases on lifecycle changes, while it is enabled. When
+ * no canvas render context exists (a canvas-less mount), there is nothing to erase and
+ * Eraser no-ops.
  */
 export class Eraser extends aether.Leaf<typeof eraserStateZ, InternalState> {
   static readonly TYPE = "eraser";
+  static readonly stateZ = eraserStateZ;
   override schema = eraserStateZ;
 
   override afterUpdate(ctx: aether.Context): void {
@@ -39,22 +43,28 @@ export class Eraser extends aether.Leaf<typeof eraserStateZ, InternalState> {
   }
 
   override afterDelete(): void {
-    this.renderOnLifecycleChange();
+    this.internal.renderCtx?.loop.remove(this.renderKey);
   }
 
+  private get renderKey(): string {
+    return `${this.type}-${this.key}`;
+  }
+
+  // The loop clears the region of each request, so the request draws nothing.
   renderOnLifecycleChange(): void {
-    if (this.internal.renderCtx == null) return;
-    this.internal.renderCtx.loop.set({
-      key: `${this.type}-${this.key}`,
-      render: this.render.bind(this),
+    const { renderCtx } = this.internal;
+    if (renderCtx == null) return;
+    if (!this.state.enabled) {
+      renderCtx.loop.remove(this.renderKey);
+      return;
+    }
+    renderCtx.loop.set({
+      key: this.renderKey,
+      render: drawNothing,
       priority: "high",
       canvases: CANVASES,
+      region: this.state.region,
     });
-  }
-
-  render(): void {
-    if (this.deleted || !this.state.enabled) return;
-    this.internal.renderCtx?.erase(this.state.region, xy.construct(0), ...CANVASES);
   }
 }
 

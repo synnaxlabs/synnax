@@ -7,17 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { box, xy } from "@synnaxlabs/x";
+
 import type { status } from "@/status/aether";
+import { draw2d } from "@/vis/draw2d";
 import type { CanvasVariant } from "@/vis/render/context";
 import type { RenderReason } from "@/vis/render/controller";
 import { Stats } from "@/vis/render/stats";
 
-/**
- * Renders a component. It can return a cleanup, which runs before the next render with
- * the same key.
- */
+/** Draws a component. The loop has already cleared what it drew before. */
 export interface Renderer {
-  (): Cleanup | void;
+  (): void;
 }
 
 /**
@@ -37,29 +37,29 @@ export interface Request {
    */
   priority: Priority;
   /**
-   * A list of canvases that the component is requesting to render to. This provides
-   * information to cleanup functions about which canvases to clear. The component
-   * should ONLY render to these canvases, otherwise the cleanup function may
-   * unnecessarily clear canvases that should persist.
+   * The canvases that the component draws on. The loop clears only these, so the
+   * component must draw on no other canvas.
    */
   canvases: CanvasVariant[];
+  /** The region that the component draws in, in canvas pixels. */
+  region: box.Box;
+  /** How far past its region the component draws. The loop clears it too. */
+  overscan?: xy.XY;
   /** Draws the component. See {@link Renderer}. */
   render: Renderer;
   /** Why the component asks to draw. Render stats record it for each frame. */
   reason?: RenderReason;
 }
 
-/**
- * Erases what a render drew. It receives the next request for the same key, narrowed to
- * the canvases of that request that the render drew on.
- */
-export type Cleanup = (req: Request) => void;
-
-interface PendingCleanup {
-  cleanup: Cleanup;
-  /** The canvases that the cleanup has not cleaned yet. */
-  canvases: CanvasVariant[];
+/** What a key last drew on one canvas. */
+interface Drawn {
+  /** The region of the request, grown by its overscan. */
+  box: box.Box;
+  request: Request;
 }
+
+/** What a key last drew, by canvas. */
+type DrawnByCanvas = Map<CanvasVariant, Drawn>;
 
 export type Priority = "high" | "low";
 
@@ -78,6 +78,8 @@ const add = (requests: Map<string, Request>, req: Request): void => {
 
 interface LoopParams {
   handleError: status.ErrorHandler;
+  /** Clears region on each of canvases. */
+  clear: (region: box.Box, canvases: CanvasVariant[]) => void;
   afterRender?: () => void;
   /** Runs after every frame, even an empty one, with the canvases that it drew on. */
   present?: (drawn: Set<CanvasVariant>) => void;
@@ -91,14 +93,21 @@ interface LoopParams {
  * Implements the main rendering loop for Synnax's Aether components, accepting requests
  * into a queue and rendering them in sync with the browser animation frame. The loop
  * asks for an animation frame only while it has work, so an idle view costs nothing.
+ *
+ * The loop clears, and components only draw. In the frame that draws a request, it
+ * clears what the key last drew on the canvases of the request, and the region of the
+ * request. It clears every request of a frame before it draws any.
  */
 export class Loop {
   /** Stores the current requests for rendering. */
   private readonly requests = new Map<string, Request>();
   /** Stores the requests that draw on the GL canvas while the context is lost. */
   private readonly held = new Map<string, Request>();
-  /** Stores render cleanup functions for clearing canvases and other resources. */
-  private readonly cleanups = new Map<string, PendingCleanup[]>();
+  /** Stores what each key last drew, to clear it in the frame that draws the key. */
+  private readonly drawn = new Map<string, DrawnByCanvas>();
+  /** Stores what each removed key last drew, to clear it in the next frame. */
+  private removed: DrawnByCanvas[] = [];
+  private readonly clear: (region: box.Box, canvases: CanvasVariant[]) => void;
   /** A callback to run after each render call. */
   private readonly afterRender?: () => void;
   private readonly present?: (drawn: Set<CanvasVariant>) => void;
@@ -119,7 +128,9 @@ export class Loop {
     stats = new Stats(),
     now = () => performance.now(),
     handleError,
+    clear,
   }: LoopParams) {
+    this.clear = clear;
     this.afterRender = afterRender;
     this.present = present;
     this.stats = stats;
@@ -142,8 +153,8 @@ export class Loop {
   }
 
   /**
-   * Asks for a frame that presents work done outside the loop, such as an erase or a
-   * resize. Calls made while a frame is scheduled do nothing.
+   * Asks for a frame that presents work done outside the loop, such as a resize. Calls
+   * made while a frame is scheduled do nothing.
    */
   wake(): void {
     if (this.scheduled) return;
@@ -166,8 +177,26 @@ export class Loop {
     this.wake();
   }
 
+  /**
+   * Forgets key, and drops its request. The next frame clears what key last drew, and
+   * draws again each key that drew where it cleared. Call it when a component leaves
+   * the canvas: it hides, or it is deleted.
+   */
+  remove(key: string): void {
+    this.requests.delete(key);
+    this.held.delete(key);
+    const drawn = this.drawn.get(key);
+    if (drawn == null) return;
+    this.drawn.delete(key);
+    this.removed.push(drawn);
+    this.wake();
+  }
+
   private render(): void {
     const { requests, held, stats } = this;
+    const removed = this.removed;
+    this.removed = [];
+    removed.forEach((r) => this.redrawUnder(r));
     if (this.glLost)
       requests.forEach((req, key) => {
         if (!req.canvases.includes("gl")) return;
@@ -181,11 +210,13 @@ export class Loop {
     }
     const drawn = new Set<CanvasVariant>();
     requests.forEach((req) => req.canvases.forEach((c) => drawn.add(c)));
-    if (requests.size > 0) {
+    removed.forEach((r) => r.forEach((_, c) => drawn.add(c)));
+    if (requests.size > 0 || removed.length > 0) {
       const timed = stats.enabled;
       if (timed) stats.beginFrame(this.now());
       try {
-        this.runCleanupsSync();
+        removed.forEach((r) => r.forEach(({ box: b }, c) => this.clear(b, [c])));
+        this.clearRequests();
         this.renderSync(timed);
       } finally {
         if (timed) stats.endFrame(this.now(), requests.size);
@@ -196,20 +227,35 @@ export class Loop {
     this.present?.(drawn);
   }
 
-  private runCleanupsSync(): void {
-    const { cleanups, requests } = this;
-    requests.forEach((req, key) => {
-      const pending = cleanups.get(key);
-      if (pending == null) return;
-      const left: PendingCleanup[] = [];
-      pending.forEach(({ cleanup, canvases }) => {
-        const cleaned = canvases.filter((c) => req.canvases.includes(c));
-        if (cleaned.length > 0) cleanup({ ...req, canvases: cleaned });
-        const rest = canvases.filter((c) => !req.canvases.includes(c));
-        if (rest.length > 0) left.push({ cleanup, canvases: rest });
-      });
-      if (left.length > 0) cleanups.set(key, left);
-      else cleanups.delete(key);
+  // redrawUnder asks again for each key that drew where a removed key drew, on the same
+  // canvas. A removal clears once, so the redraws cannot cascade.
+  private redrawUnder(removed: DrawnByCanvas): void {
+    this.drawn.forEach((byCanvas) =>
+      byCanvas.forEach(({ box: b, request }, c) => {
+        const gone = removed.get(c);
+        if (gone == null || box.areaIsZero(box.intersection(gone.box, b))) return;
+        add(this.requests, request);
+      }),
+    );
+  }
+
+  // clearRequests clears, on each canvas of each request, what its key last drew there
+  // and the region of the request. A canvas the request does not name keeps what the
+  // key drew there, as a request from a tool draws only the upper 2D canvas.
+  private clearRequests(): void {
+    this.requests.forEach((req) => {
+      const next = draw2d.applyOverScan(req.region, req.overscan ?? xy.ZERO);
+      let byCanvas = this.drawn.get(req.key);
+      if (byCanvas == null) {
+        byCanvas = new Map();
+        this.drawn.set(req.key, byCanvas);
+      }
+      for (const c of req.canvases) {
+        const last = byCanvas.get(c);
+        if (last != null && !box.equals(last.box, next)) this.clear(last.box, [c]);
+        byCanvas.set(c, { box: next, request: req });
+      }
+      this.clear(next, req.canvases);
     });
   }
 
@@ -219,12 +265,7 @@ export class Loop {
       const start = timed ? this.now() : 0;
       if (timed) stats.beginRequest(req.key);
       try {
-        const cleanup = req.render();
-        if (cleanup != null)
-          this.cleanups.set(req.key, [
-            ...(this.cleanups.get(req.key) ?? []),
-            { cleanup, canvases: req.canvases },
-          ]);
+        req.render();
       } catch (e) {
         this.handleError(e, "Failed to render");
       }

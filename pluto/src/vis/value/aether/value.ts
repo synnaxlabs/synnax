@@ -243,38 +243,31 @@ export class Value
     if (layout == null) return;
     const { position, fontHeight, background, clip } = layout;
     const canvas = this.internal.renderCtx.upper2d;
-    canvas.save();
     canvas.setTransform(layout.transform);
-    const undoClip =
-      clip == null ? null : canvas.scissor(clip.region, xy.ZERO, clip.radius);
-    try {
-      canvas.font = this.internal.fontString;
-      canvas.textAlign = "left";
-      canvas.textBaseline = "alphabetic";
-      if (background != null) {
-        canvas.fillStyle = color.hex(background.color);
-        canvas.fillRect(
-          ...xy.couple(box.topLeft(background.region)),
-          box.width(background.region),
-          box.height(background.region),
-        );
-      }
-      canvas.fillStyle = color.hex(layout.color);
-      // A negative sign draws apart from the digits, so the first digit stays in place
-      // for any sign.
-      if (layout.negative)
-        canvas.fillText(
-          "-",
-          // 0.6 is a multiplier of the font height that seems to keep the sign in
-          // the right place.
-          ...xy.couple(xy.translateX(position, -fontHeight * 0.6)),
-          FILL_TEXT_OPTIONS,
-        );
-      canvas.fillText(layout.text, ...xy.couple(position), FILL_TEXT_OPTIONS);
-    } finally {
-      undoClip?.();
-      canvas.restore();
+    if (clip != null) canvas.scissor(clip.region, xy.ZERO, clip.radius);
+    canvas.font = this.internal.fontString;
+    canvas.textAlign = "left";
+    canvas.textBaseline = "alphabetic";
+    if (background != null) {
+      canvas.fillStyle = color.hex(background.color);
+      canvas.fillRect(
+        ...xy.couple(box.topLeft(background.region)),
+        box.width(background.region),
+        box.height(background.region),
+      );
     }
+    canvas.fillStyle = color.hex(layout.color);
+    // A negative sign draws apart from the digits, so the first digit stays in place
+    // for any sign.
+    if (layout.negative)
+      canvas.fillText(
+        "-",
+        // 0.6 is a multiplier of the font height that seems to keep the sign in the
+        // right place.
+        ...xy.couple(xy.translateX(position, -fontHeight * 0.6)),
+        FILL_TEXT_OPTIONS,
+      );
+    canvas.fillText(layout.text, ...xy.couple(position), FILL_TEXT_OPTIONS);
   }
 
   afterDraw(layout: Layout | null): void {

@@ -82,10 +82,11 @@ const mountBitmap = () => {
 
 const ALL = ["gl", "lower2d", "upper2d"];
 
-const glRequest = () => ({
+const glRequest = (): render.Request => ({
   key: "plot",
-  priority: "high" as const,
-  canvases: ["gl" as const],
+  priority: "high",
+  canvases: ["gl"],
+  region: box.construct(0, 0, 10, 10),
   render: vi.fn(),
 });
 
@@ -159,11 +160,12 @@ describe("render.Context", () => {
 
     it("should post one frame for every change made during a stall", () => {
       const { renderCtx, posted, stall, ack } = mountBitmap();
+      renderCtx.loop.set({ ...glRequest(), key: "diagram", canvases: ["lower2d"] });
       stall();
       posted();
       renderCtx.loop.set({ ...glRequest(), canvases: ["upper2d"] });
       posted();
-      renderCtx.erase(box.construct(0, 0, 10, 10), xy.ZERO, "lower2d");
+      renderCtx.loop.remove("diagram");
       posted();
       ack();
       posted();
@@ -177,10 +179,11 @@ describe("render.Context", () => {
       expect(ports.map((p) => p.closed)).toEqual([true]);
     });
 
-    it("should post the canvases that an erase cleared", () => {
+    it("should post the canvases that a removal cleared", () => {
       const { renderCtx, posted } = mountBitmap();
+      renderCtx.loop.set({ ...glRequest(), key: "diagram", canvases: ["lower2d"] });
       posted();
-      renderCtx.erase(box.construct(0, 0, 10, 10), xy.ZERO, "lower2d");
+      renderCtx.loop.remove("diagram");
       expect(posted().at(-1)).toEqual(["lower2d"]);
     });
 

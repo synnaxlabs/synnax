@@ -17,6 +17,7 @@ const REQUEST: render.Request = {
   key: "key",
   priority: "high",
   canvases: ["lower2d"],
+  region: box.ZERO,
   render: () => {},
 };
 
@@ -100,19 +101,17 @@ describe("canvasTest.record", () => {
       ]);
     });
 
-    it("records erase calls with default canvases when none supplied", () => {
-      const r = canvasTest.record();
-      const region = box.construct({ x: 0, y: 0 }, { x: 5, y: 5 });
-      r.erase(region);
-      expect(r.eraseCalls).toEqual([
-        { region, overScan: xy.ZERO, canvases: ["upper2d", "lower2d", "gl"] },
-      ]);
-    });
-
     it("records loop.set calls with their request", () => {
       const r = canvasTest.record();
       r.loop.set(REQUEST);
       expect(r.loopCalls).toEqual([{ args: [REQUEST] }]);
+    });
+
+    it("records the keys of loop.remove calls", () => {
+      const r = canvasTest.record();
+      r.loop.remove("a");
+      r.loop.remove("b");
+      expect(r.removeCalls).toEqual(["a", "b"]);
     });
   });
 
@@ -122,13 +121,13 @@ describe("canvasTest.record", () => {
       const ctx = r.upper2d as unknown as DrawableCtx;
       ctx.fillRect(0, 0, 1, 1);
       r.scissor(box.ZERO);
-      r.erase(box.ZERO);
       r.loop.set(REQUEST);
+      r.loop.remove("a");
       r.clear();
       expect(r.upper2d.calls).toHaveLength(0);
       expect(r.scissorCalls).toHaveLength(0);
-      expect(r.eraseCalls).toHaveLength(0);
       expect(r.loopCalls).toHaveLength(0);
+      expect(r.removeCalls).toHaveLength(0);
     });
   });
 

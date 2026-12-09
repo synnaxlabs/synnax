@@ -158,39 +158,35 @@ export class Rule
       box.width(container),
       box.height(plot),
     );
-    const clearScissor = this.internal.renderCtx.scissor(scissor, xy.ZERO, ["upper2d"]);
+    this.internal.renderCtx.scissor(scissor, xy.ZERO, ["upper2d"]);
     // The position for the main thread is relative to the plot box, so offset it to the
     // canvas.
     const pos = pixel + box.top(plot);
-    try {
-      canvas.rule({
-        stroke: this.state.color,
-        lineWidth: this.state.lineWidth,
-        lineDash: this.state.lineDash,
-        direction: location.direction(l),
-        region: plot,
-        position: pos,
-      });
-      canvas.fillStyle = color.hex(this.state.color);
-      canvas.lineJoin = "round";
-      canvas.lineWidth = 3.5;
-      canvas.lineCap = "round";
-      canvas.beginPath();
-      if (l === "left") {
-        const arrowPos = box.left(plot) - 1;
-        canvas.moveTo(arrowPos, pos);
-        canvas.lineTo(arrowPos - TRIANGLE_SIZE, pos - TRIANGLE_SIZE);
-        canvas.lineTo(arrowPos - TRIANGLE_SIZE, pos + TRIANGLE_SIZE);
-      } else if (l === "right") {
-        canvas.moveTo(box.right(plot), pos);
-        canvas.lineTo(box.right(plot) + TRIANGLE_SIZE, pos - TRIANGLE_SIZE);
-        canvas.lineTo(box.right(plot) + TRIANGLE_SIZE, pos + TRIANGLE_SIZE);
-      }
-      canvas.closePath();
-      canvas.stroke();
-    } finally {
-      clearScissor();
+    canvas.rule({
+      stroke: this.state.color,
+      lineWidth: this.state.lineWidth,
+      lineDash: this.state.lineDash,
+      direction: location.direction(l),
+      region: plot,
+      position: pos,
+    });
+    canvas.fillStyle = color.hex(this.state.color);
+    canvas.lineJoin = "round";
+    canvas.lineWidth = 3.5;
+    canvas.lineCap = "round";
+    canvas.beginPath();
+    if (l === "left") {
+      const arrowPos = box.left(plot) - 1;
+      canvas.moveTo(arrowPos, pos);
+      canvas.lineTo(arrowPos - TRIANGLE_SIZE, pos - TRIANGLE_SIZE);
+      canvas.lineTo(arrowPos - TRIANGLE_SIZE, pos + TRIANGLE_SIZE);
+    } else if (l === "right") {
+      canvas.moveTo(box.right(plot), pos);
+      canvas.lineTo(box.right(plot) + TRIANGLE_SIZE, pos - TRIANGLE_SIZE);
+      canvas.lineTo(box.right(plot) + TRIANGLE_SIZE, pos + TRIANGLE_SIZE);
     }
+    canvas.closePath();
+    canvas.stroke();
   }
 
   afterDraw({ pixelPosition, dragValue, proposal, clearValue }: Layout): void {

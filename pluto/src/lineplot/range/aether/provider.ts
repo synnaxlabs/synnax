@@ -281,18 +281,14 @@ export class Provider
       return;
     }
     const hovered = this.hovered(layout, hit);
-    const clearScissor = upper2d.scissor(
+    upper2d.scissor(
       box.construct(
         { x: box.left(region) - 2, y: box.top(region) - height },
         { x: box.right(region) + 2, y: box.bottom(region) },
       ),
     );
-    try {
-      drawFills(upper2d, theme, bars, region, hovered);
-      drawBars(upper2d, theme, bars, region, lanes, hovered, now);
-    } finally {
-      clearScissor();
-    }
+    drawFills(upper2d, theme, bars, region, hovered);
+    drawBars(upper2d, theme, bars, region, lanes, hovered, now);
   }
 
   afterDraw(layout: Layout, hit: Hit | null): void {

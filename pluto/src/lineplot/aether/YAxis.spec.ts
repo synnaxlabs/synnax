@@ -65,6 +65,7 @@ interface Mount {
   setXAxis: (state: Record<string, unknown>) => void;
   calls: canvasTest.RecordingGL["calls"];
   lower2d: canvasTest.Recorder["lower2d"];
+  upper2d: canvasTest.Recorder["upper2d"];
 }
 
 // across returns a layout of one segment over b, so a y axis bounds its lines inside b.
@@ -74,11 +75,10 @@ const across = (b: bounds.Bounds): lineplot.Coordinates =>
 // The passes of an x axis and its children, in the order that the plot draws them.
 const PASSES = [lineplot.AXES, line.LINES, line.RAISED_LINES, lineplot.BREAKS];
 
-// frame draws one frame of x and its children on canvases, as the plot does.
-const frame = (
-  x: lineplot.XAxis,
-  canvases: render.CanvasVariant[],
-): lineplot.XAxisLayout => {
+// frame draws one frame of the x axis of m and its children on canvases, as the plot
+// does.
+const frame = (m: Mount, canvases: render.CanvasVariant[]): lineplot.XAxisLayout => {
+  const x = m.xAxis;
   const region = box.construct(0, 0, 800, 600);
   const layout = x.layout({
     grid: {},
@@ -93,7 +93,7 @@ const frame = (
     pointer: null,
   });
   const entries = [render.entry(x, layout), ...layout.children];
-  expect(render.drawPasses(PASSES, entries, canvases)).toEqual([]);
+  expect(render.drawPasses(PASSES, entries, canvases, m)).toEqual([]);
   entries.forEach((e) => e.afterDraw());
   return layout;
 };
@@ -158,6 +158,7 @@ describe("YAxis", () => {
       setXAxis,
       calls,
       lower2d: recorder.lower2d,
+      upper2d: recorder.upper2d,
     };
   };
 
@@ -221,7 +222,7 @@ describe("YAxis", () => {
           plain: { x: sourceSpec([0, 50]), y: sourceSpec([3, 4]) },
         },
       });
-      frame(m.xAxis, ["gl"]);
+      frame(m, ["gl"]);
       const colors = m.calls
         .filter((c) => c.op === "uniform4fv")
         .map((c) => [...(c.args[1] as Iterable<number>)]);
@@ -232,7 +233,7 @@ describe("YAxis", () => {
 
     it("should draw tick labels with tabular digits", () => {
       const m = mount();
-      frame(m.xAxis, ["lower2d"]);
+      frame(m, ["lower2d"]);
       const fonts = m.lower2d.calls
         .filter((c) => c.op === "set:font")
         .map((c) => String(c.args[0]));
@@ -246,7 +247,7 @@ describe("YAxis", () => {
         throw new Error("x source failed");
       });
       teardowns.push(() => failed.mockRestore());
-      expect(frame(m.xAxis, ["lower2d"]).error?.message).toBe("x source failed");
+      expect(frame(m, ["lower2d"]).error?.message).toBe("x source failed");
       expect(m.lower2d.calls.length).toBeGreaterThan(0);
     });
   });

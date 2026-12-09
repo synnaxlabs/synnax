@@ -164,13 +164,6 @@ export interface ScissorCall {
   canvases: render.CanvasVariant[];
 }
 
-/** A single `erase()` call recorded on the recorder. */
-export interface EraseCall {
-  region: box.Box;
-  overScan: xy.Crude;
-  canvases: render.CanvasVariant[];
-}
-
 /** A single `loop.set()` call recorded on the recorder. */
 export interface LoopCall {
   args: [render.Request];
@@ -192,10 +185,10 @@ export class Recorder {
 
   /** Calls to `Recorder.scissor` in encounter order. */
   readonly scissorCalls: ScissorCall[] = [];
-  /** Calls to `Recorder.erase` in encounter order. */
-  readonly eraseCalls: EraseCall[] = [];
   /** Calls to `Recorder.loop.set` in encounter order. */
   readonly loopCalls: LoopCall[] = [];
+  /** The keys passed to `Recorder.loop.remove`, in encounter order. */
+  readonly removeCalls: string[] = [];
 
   region: box.Box = box.ZERO;
   dpr: number = 1;
@@ -209,6 +202,9 @@ export class Recorder {
   readonly loop = {
     set: (req: render.Request): void => {
       this.loopCalls.push({ args: [req] });
+    },
+    remove: (key: string): void => {
+      this.removeCalls.push(key);
     },
   };
 
@@ -274,7 +270,7 @@ export class Recorder {
     this.restoreHandlers.forEach((f) => f());
   }
 
-  /** Resets every recording — the per-canvas calls and the scissor/erase/loop lists.
+  /** Resets every recording — the per-canvas calls and the scissor and loop lists.
    * Region and dpr are left as-is. Use between phases of a test when you only care
    * about calls made since `clear`. */
   clear(): void {
@@ -282,8 +278,8 @@ export class Recorder {
     this.lower2d.calls.length = 0;
     this.gl.calls.length = 0;
     this.scissorCalls.length = 0;
-    this.eraseCalls.length = 0;
     this.loopCalls.length = 0;
+    this.removeCalls.length = 0;
   }
 
   scissor(
@@ -293,16 +289,6 @@ export class Recorder {
   ): destructor.Destructor {
     this.scissorCalls.push({ region, overScan, canvases });
     return () => {};
-  }
-
-  erase(
-    region: box.Box,
-    overScan: xy.Crude = xy.ZERO,
-    ...canvases: render.CanvasVariant[]
-  ): void {
-    const cs: render.CanvasVariant[] =
-      canvases.length === 0 ? ["upper2d", "lower2d", "gl"] : canvases;
-    this.eraseCalls.push({ region, overScan, canvases: cs });
   }
 
   resize(region: box.Box, dpr: number): void {

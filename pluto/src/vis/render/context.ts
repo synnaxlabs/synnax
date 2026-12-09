@@ -211,6 +211,7 @@ export class Context {
       present: framePort == null ? undefined : (drawn) => this.present(drawn),
       stats: this.stats,
       handleError,
+      clear: (region, canvases) => this.clearRegion(region, canvases),
     });
 
     this.region = box.ZERO;
@@ -524,22 +525,16 @@ export class Context {
     );
   }
 
-  erase(
-    region: box.Box,
-    overscan: xy.Crude = xy.ZERO,
-    ...canvases: CanvasVariant[]
-  ): void {
-    overscan = xy.construct(overscan);
-    if (canvases.length === 0) canvases = ["upper2d", "lower2d", "gl"];
-    if (canvases.includes("upper2d")) this.eraseCanvas(this.upper2d, region, overscan);
-    if (canvases.includes("lower2d")) this.eraseCanvas(this.lower2d, region, overscan);
-    if (canvases.includes("gl")) this.eraseGL(region, overscan);
+  private clearRegion(region: box.Box, canvases: CanvasVariant[]): void {
+    if (canvases.includes("upper2d")) this.clearCanvas(this.upper2d, region);
+    if (canvases.includes("lower2d")) this.clearCanvas(this.lower2d, region);
+    if (canvases.includes("gl")) this.clearGL(region);
     this.markDirty(canvases);
   }
 
-  private eraseGL(box: box.Box, overscan: xy.XY = xy.ZERO): void {
+  private clearGL(region: box.Box): void {
     const { gl } = this;
-    const removeScissor = this.scissorGL(draw2d.applyOverScan(box, overscan));
+    const removeScissor = this.scissorGL(region);
     gl.clearColor(...color.rgba1(color.TRANSPARENT));
     gl.clear(gl.COLOR_BUFFER_BIT);
     // See the documentation for the clear program for why this is necessary.
@@ -547,8 +542,10 @@ export class Context {
     removeScissor();
   }
 
-  private eraseCanvas(c: draw2d.Canvas, b: box.Box, overscan: xy.XY = xy.ZERO): void {
-    const os = draw2d.applyOverScan(b, overscan);
-    c.clearRect(...xy.couple(box.topLeft(os)), ...dimensions.couple(box.dims(os)));
+  private clearCanvas(c: draw2d.Canvas, region: box.Box): void {
+    c.clearRect(
+      ...xy.couple(box.topLeft(region)),
+      ...dimensions.couple(box.dims(region)),
+    );
   }
 }

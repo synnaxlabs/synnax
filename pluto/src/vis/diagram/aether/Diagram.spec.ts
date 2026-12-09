@@ -54,6 +54,57 @@ describe("Diagram", () => {
     expect(recorder.loopCalls).toHaveLength(0);
   });
 
+  it("asks the loop to clear its region, grown by 5 px, on the 2D canvases", () => {
+    const recorder = canvasTest.record();
+    renderAether(diagram.Diagram, {
+      state: { position: xy.ZERO, zoom: 1, region: REGION, visible: true },
+      render: recorder,
+    });
+    expect(recorder.loopCalls.at(-1)?.args[0]).toMatchObject({
+      region: REGION,
+      overscan: { x: 5, y: 5 },
+      canvases: ["upper2d", "lower2d"],
+    });
+  });
+
+  it("draws no background over what the loop cleared", () => {
+    const recorder = canvasTest.record();
+    const h = renderAether(diagram.Diagram, {
+      state: { position: xy.ZERO, zoom: 1, region: REGION, visible: true },
+      render: recorder,
+    });
+    recorder.clear();
+    h.component.render();
+    expect(recorder.lower2d.raw.calls.filter((c) => c.op === "fillRect")).toEqual([]);
+  });
+
+  it("leaves the canvas when it hides", () => {
+    const recorder = canvasTest.record();
+    const h = renderAether(diagram.Diagram, {
+      state: { position: xy.ZERO, zoom: 1, region: REGION, visible: true },
+      render: recorder,
+    });
+    recorder.clear();
+    h.setState((p) => ({ ...p, visible: false }));
+    expect(recorder.removeCalls).toEqual([
+      `${diagram.Diagram.TYPE}-${h.component.key}`,
+    ]);
+    expect(recorder.loopCalls).toEqual([]);
+  });
+
+  it("leaves the canvas on delete", () => {
+    const recorder = canvasTest.record();
+    const h = renderAether(diagram.Diagram, {
+      state: { position: xy.ZERO, zoom: 1, region: REGION, visible: true },
+      render: recorder,
+    });
+    recorder.clear();
+    h.unmount();
+    expect(recorder.removeCalls).toEqual([
+      `${diagram.Diagram.TYPE}-${h.component.key}`,
+    ]);
+  });
+
   it("renders registered children when its render closure is invoked", () => {
     const recorder = canvasTest.record();
     const h = renderAether(diagram.Diagram, {
