@@ -106,7 +106,10 @@ export class Loop {
   private readonly now: () => number;
   /** Reports an error that a render throws. */
   private readonly handleError: status.ErrorHandler;
-  /** True from a call to requestAnimationFrame until its frame runs. */
+  /**
+   * True from a call to requestAnimationFrame until its frame ends. A wake during the
+   * frame does nothing, so the frame asks again for any work left when it ends.
+   */
   private scheduled = false;
   private _glLost = false;
 

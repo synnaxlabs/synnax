@@ -104,6 +104,22 @@ describe("Loop", () => {
       expect(plot.render).toHaveBeenCalledOnce();
     });
 
+    it("should draw the held GL requests when a frame ends the loss", () => {
+      const { loop } = create();
+      const plot = request("plot", ["gl"]);
+      loop.glLost = true;
+      loop.set(plot);
+      vi.advanceTimersToNextFrame();
+      const diagram = request("diagram", ["lower2d"]);
+      diagram.render.mockImplementation(() => {
+        loop.glLost = false;
+      });
+      loop.set(diagram);
+      vi.advanceTimersToNextFrame();
+      vi.advanceTimersToNextFrame();
+      expect(plot.render).toHaveBeenCalledOnce();
+    });
+
     it("should run one frame with no request on a wake", () => {
       const present = vi.fn();
       const loop = new render.Loop({ present, handleError: vi.fn() });
