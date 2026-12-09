@@ -148,8 +148,7 @@ void Scanner::check_health(const srv::Server &server, srv::Status &status) {
     const auto key = server.key.to_string();
     const auto props = device::from_server(server);
     std::unique_lock lock(this->mu);
-    // The server's old check would hold its port through the old path or line
-    // settings.
+    // The server's old check would hold its port through the old path or line settings.
     if (const auto held = this->checks.find(key); held != this->checks.end()) {
         const auto &old = held->second.dev->config().serial;
         if (separate_connections(old, props.connection.serial))

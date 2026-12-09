@@ -158,8 +158,7 @@ var spanUnits = [...]spanUnit{
 // ParseTimeSpan parses a run of amounts and units, such as "30s", "2h 30min", "1.5
 // hours", or ".5d", with the units of the TypeScript TimeSpan.parse. It also reads
 // clock form: "1:30" is hours and minutes, "1:30:29.5" adds seconds. It returns an
-// error that matches validate.ErrValidation when the text is neither form or
-// overflows.
+// error that matches validate.ErrValidation when the text is neither form or overflows.
 func ParseTimeSpan(text string) (TimeSpan, error) {
 	trimmed := strings.TrimFunc(text, isSpace)
 	if trimmed != "" {

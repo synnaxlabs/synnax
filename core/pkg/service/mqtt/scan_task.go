@@ -61,8 +61,8 @@ type browsedTopic struct {
 	Topic string `json:"topic"`
 	// Count is the number of messages heard, with a retained message.
 	Count int `json:"count"`
-	// Rate is the number of messages per second over the time that the browse
-	// listened, without a retained message.
+	// Rate is the number of messages per second over the time that the browse listened,
+	// without a retained message.
 	Rate float64 `json:"rate"`
 	// LastSeen is the time that the last message arrived.
 	LastSeen telem.TimeStamp `json:"last_seen"`

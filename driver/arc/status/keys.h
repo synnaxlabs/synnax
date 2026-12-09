@@ -87,9 +87,8 @@ public:
     /// on_create with the temp file before it takes the place of the old file.
     /// @returns empty keys and journal::CORRUPT when the file is not whole, or
     /// UNKNOWN_MAGIC, UNKNOWN_VERSION, UNKNOWN_FLAG, or UNKNOWN_TYPE when it is not a
-    /// keys file this Driver reads. The first save then moves the file to
-    /// damaged_path. Returns no keys and an error from the file when it cannot read
-    /// it.
+    /// keys file this Driver reads. The first save then moves the file to damaged_path.
+    /// Returns no keys and an error from the file when it cannot read it.
     static std::pair<std::shared_ptr<Keys>, x::errors::Error> open(
         const std::filesystem::path &path,
         const std::string &cluster,

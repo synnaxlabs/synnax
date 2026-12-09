@@ -364,9 +364,9 @@ const createOperations = ({
 
 /**
  * @returns a function that builds the arrange operations on the given keys of the
- * schematic in scope, or null while the schematic is not loaded. It reads the
- * schematic when it runs, so its caller does not re-render when the schematic changes.
- * The pointed node stays still when it is in the selection.
+ * schematic in scope, or null while the schematic is not loaded. It reads the schematic
+ * when it runs, so its caller does not re-render when the schematic changes. The
+ * pointed node stays still when it is in the selection.
  */
 export const useOperations = (): ((
   keys: string[],

@@ -434,8 +434,8 @@ class _ClockTimes:
         """
         held, starts = self._steps.get(series.alignment_multiple, ([], []))
         end = bisect_right(starts, int(series.alignment))
-        # Time series that start at the same alignment keep the order they were
-        # appended in, and the first one that holds the series wins.
+        # Time series that start at the same alignment keep the order they were appended
+        # in, and the first one that holds the series wins.
         while end > 0:
             first = bisect_left(starts, starts[end - 1])
             for i in range(first, end):

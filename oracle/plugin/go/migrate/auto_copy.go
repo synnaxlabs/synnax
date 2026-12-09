@@ -1404,8 +1404,8 @@ func (c *collector) isStructLike(typ resolution.Type) bool {
 	switch form := typ.Form.(type) {
 	case resolution.StructForm:
 		return true
-	// The variant interface of a union differs between versions, so no Go
-	// conversion bridges two versions of a union.
+	// The variant interface of a union differs between versions, so no Go conversion
+	// bridges two versions of a union.
 	case resolution.UnionForm:
 		return true
 	case resolution.AliasForm:

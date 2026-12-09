@@ -28,8 +28,8 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 )
 
-// Open opens a service layer on node with an insecure security provider and a
-// license that covers it. Fields set on cfgs take precedence.
+// Open opens a service layer on node with an insecure security provider and a license
+// that covers it. Fields set on cfgs take precedence.
 func Open(
 	ctx context.Context,
 	node disttestutil.Node,
