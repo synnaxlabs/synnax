@@ -13,7 +13,7 @@
 
 #include "gtest/gtest.h"
 
-#include "client/cpp/can/types.gen.h"
+#include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/testutil/testutil.h"
@@ -41,10 +41,10 @@ synnax::icd::ICD valves() {
 }
 
 /// @returns a device named "bus", with CAN FD when fd is true.
-bus::Device<synnax::can::Properties> device(const bool fd) {
-    bus::Device<synnax::can::Properties> dev;
+bus::Device<synnax::can::bus::Bus> device(const bool fd) {
+    bus::Device<synnax::can::bus::Bus> dev;
     dev.name = "bus";
-    if (fd) dev.props.fd = synnax::can::FD{};
+    if (fd) dev.props.fd = synnax::can::bus::FD{};
     return dev;
 }
 
