@@ -267,6 +267,69 @@ var _ = Describe("Service", func() {
 				},
 			)
 
+			It("Should check on a replay the inputs that the first call checked", func(
+				ctx SpecContext,
+			) {
+				hidden := createChannel(ctx, telem.Float32T)
+				shown := createChannel(ctx, telem.Float32T)
+				stored := channel.Channel{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Float32T,
+					Virtual:    true,
+					Expression: fmt.Sprintf("return %s * 2", hidden.Name),
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &stored)
+				})).To(Succeed())
+				reader := MustSucceed(rbactestutil.CreateUser(
+					ctx,
+					db,
+					rbacSvc,
+					userSvc,
+					user.User{Name: "reader-" + uuid.New().String()},
+				))
+				grantOn(
+					ctx,
+					reader.ResourceID(),
+					[]access.Action{access.ActionRetrieve},
+					append(
+						framer.ResourceIDs(channel.Keys{shown.Key()}),
+						channel.ResourceID(stored.Key()),
+						channel.ResourceID(shown.Key()),
+					)...,
+				)
+				req := func() apichannel.CreateRequest {
+					return apichannel.CreateRequest{
+						Channels: []apichannel.Channel{{
+							Name:       stored.Name,
+							DataType:   telem.Float32T,
+							Virtual:    true,
+							Expression: fmt.Sprintf("return %s * 2", shown.Name),
+						}},
+						RetrieveIfNameExists: true,
+					}
+				}
+				keyed := KeyedCtx(AuthedCtx(ctx, reader), key)
+				first := MustSucceed(createChannels(keyed, req()))
+				Expect(first.Channels[0].Key).To(Equal(stored.Key()))
+				Expect(createChannels(keyed, req())).To(Equal(first))
+			})
+
+			It("Should fail a replay whose sealed inputs do not decode", func(
+				ctx SpecContext,
+			) {
+				ch := createChannel(ctx, telem.Float32T)
+				tx := DeferClose(db.OpenTx())
+				Expect(apiSvc.Replay().Retrieve(
+					AuthedCtx(ctx, u),
+					tx,
+					gorp.IdempotencyRecord[channel.Key]{
+						Keys: []channel.Key{ch.Key()},
+						Data: []byte{1, 2, 3},
+					},
+				)).Error().To(MatchError(ContainSubstring("do not decode")))
+			})
+
 			It("Should return a mismatch for another request", func(ctx SpecContext) {
 				MustSucceed(send(ctx, UniqueChannelName()))
 				Expect(send(ctx, UniqueChannelName())).Error().

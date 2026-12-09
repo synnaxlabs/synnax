@@ -483,33 +483,6 @@ var _ = Describe("Create", func() {
 		Expect(rec.Found).To(BeEmpty())
 	})
 
-	DescribeTable("Should fail when Keys do not follow the returned records",
-		func(ctx SpecContext, onReplay bool) {
-			calls := 0
-			addr := bindReplay(
-				retrieveLabels,
-				func(r *bind.Replay[labelsResponse, label.Key]) {
-					r.Keys = func(res labelsResponse) []label.Key {
-						calls++
-						if onReplay && calls == 1 {
-							return []label.Key{res.Labels[0].Key}
-						}
-						return nil
-					}
-				},
-			)
-			req := labelsRequest{Labels: []label.Label{{Name: "a", Color: labelColor}}}
-			if onReplay {
-				MustSucceed(client.Send(ctx, addr, req))
-				req.Labels = []label.Label{{Name: "a", Color: labelColor}}
-			}
-			Expect(client.Send(ctx, addr, req)).Error().
-				To(MatchError(ContainSubstring("differ in length")))
-		},
-		Entry("on the create", false),
-		Entry("on the replay", true),
-	)
-
 	DescribeTable("Should need create on each owner other than the caller",
 		func(ctx SpecContext, other bool) {
 			owner := subject

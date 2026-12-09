@@ -36,8 +36,7 @@ import (
 type Replay[RS freighter.Payload, K gorp.Key] struct {
 	// Index records the keys of what each keyed create made.
 	Index gorp.IdempotencyIndex[K]
-	// Keys returns the keys of the records that res returns, in the order of
-	// res.Returned.
+	// Keys returns the keys of the records that res returns, in response order.
 	Keys func(res RS) []K
 	// Seal returns the data to store with the record of a create that returned res,
 	// such as a sealed secret that the records do not keep. It is optional.
@@ -174,10 +173,7 @@ func (c keyedCreate[RQ, RS, K]) run(
 		if c.replay.Owners != nil {
 			owners = c.replay.Owners(res)
 		}
-		var found set.Set[resource.ID]
-		if found, err = foundRecords(res, c.replay.Keys(res), rec.Found); err != nil {
-			return zero, err
-		}
+		found := foundRecords(c.replay.Index, rec.Found)
 		if err = c.s.checkReplay(ctx, tx, sources, res, found, owners); err != nil {
 			return zero, err
 		}
@@ -194,13 +190,9 @@ func (c keyedCreate[RQ, RS, K]) run(
 		data = c.replay.Seal(res)
 	}
 	keys := c.replay.Keys(res)
-	found, err := foundKeys(tx, res, keys)
-	if err != nil {
-		return zero, err
-	}
 	if err = c.replay.Index.Set(ctx, tx, scope, c.key, gorp.IdempotencyRecord[K]{
 		Keys:      keys,
-		Found:     found,
+		Found:     foundKeys(tx, c.replay.Index, keys),
 		Hash:      hash,
 		CreatedAt: c.s.cfg.Now(),
 		Data:      data,
@@ -214,48 +206,36 @@ func (c keyedCreate[RQ, RS, K]) run(
 	return res, nil
 }
 
-// errKeysNotReturned is returned when Replay.Keys and Returns.Returned of a response
-// differ in length.
-var errKeysNotReturned = errors.New(
-	"[bind] - Replay.Keys and Returned of a response differ in length",
-)
-
-// foundKeys returns the keys among keys, which follow res.Returned, of the records that
-// res returns and tx did not change: the records that the create found.
-func foundKeys[K gorp.Key](tx gorp.Tx, res Returns, keys []K) ([]K, error) {
-	returned := res.Returned()
-	if len(returned) != len(keys) {
-		return nil, errKeysNotReturned
-	}
-	kept := set.New(unchanged(tx, res)...)
-	var found []K
-	for i, id := range returned {
-		if kept.Contains(id) {
-			found = append(found, keys[i])
+// foundKeys returns the keys among keys of the records that tx did not create: the
+// records that the create found.
+func foundKeys[K gorp.Key](tx gorp.Tx, index gorp.IdempotencyIndex[K], keys []K) []K {
+	created := make(set.Set[gorp.Target])
+	for _, c := range gorp.ChangesOf(tx) {
+		if c.Kind == gorp.ChangeCreate {
+			created.Add(c.Record)
 		}
 	}
-	return found, nil
+	var found []K
+	for _, k := range keys {
+		if !created.Contains(index.Target(k)) {
+			found = append(found, k)
+		}
+	}
+	return found
 }
 
-// foundRecords returns the records that res returns whose keys, which follow
-// res.Returned, are among found.
+// foundRecords returns the records of found, the keys of index that a create found.
 func foundRecords[K gorp.Key](
-	res Returns,
-	keys []K,
+	index gorp.IdempotencyIndex[K],
 	found []K,
-) (set.Set[resource.ID], error) {
-	returned := res.Returned()
-	if len(returned) != len(keys) {
-		return nil, errKeysNotReturned
-	}
-	f := set.New(found...)
+) set.Set[resource.ID] {
 	records := make(set.Set[resource.ID], len(found))
-	for i, k := range keys {
-		if f.Contains(k) {
-			records.Add(returned[i])
+	for _, k := range found {
+		if id, ok := resourceOf(index.Target(k)); ok {
+			records.Add(id)
 		}
 	}
-	return records, nil
+	return records
 }
 
 // checkReplay returns an error wrapping access.ErrDenied when the subject of ctx cannot
