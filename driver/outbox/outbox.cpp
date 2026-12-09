@@ -19,6 +19,12 @@
 #include <variant>
 #include <vector>
 
+#if defined(__x86_64__) || defined(_M_X64)
+#include <immintrin.h>
+#elif defined(_M_ARM64)
+#include <intrin.h>
+#endif
+
 #include "absl/log/log.h"
 
 #include "client/cpp/color/types.gen.h"
@@ -31,6 +37,18 @@ namespace driver::outbox {
 namespace {
 /// @brief the number of times a push tries the lock before it blocks on it.
 constexpr int LOCK_TRIES = 256;
+
+/// @brief tells the CPU that this thread spins, so the spin takes the lock's cache
+/// line less often and the holder releases the lock sooner.
+inline void cpu_relax() {
+#if defined(__x86_64__) || defined(_M_X64)
+    _mm_pause();
+#elif defined(__aarch64__) && !defined(_MSC_VER)
+    asm volatile("yield");
+#elif defined(_M_ARM64)
+    __yield();
+#endif
+}
 
 const std::string SEGMENT_EXT = ".calls";
 const std::string OFFSET_FILE = "offset";
@@ -451,8 +469,10 @@ x::errors::Error Outbox::push(pb::Call request, Call call) {
         // The send and write threads hold the lock for less than a microsecond, so a
         // few tries take it without the sleep and wake of a blocked lock.
         std::unique_lock lock(this->mu, std::try_to_lock);
-        for (int tries = 0; !lock.owns_lock() && tries < LOCK_TRIES; tries++)
+        for (int tries = 0; !lock.owns_lock() && tries < LOCK_TRIES; tries++) {
+            cpu_relax();
             (void) lock.try_lock();
+        }
         if (!lock.owns_lock()) lock.lock();
         if (this->tail.writer == nullptr || this->tail_calls >= this->cfg.segment_calls)
             if (const auto err = this->next_tail()) return err;
