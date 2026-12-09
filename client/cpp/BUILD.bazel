@@ -53,6 +53,8 @@ cc_library(
         "//client/cpp/secret",
         "//client/cpp/serial:client",
         "//client/cpp/serial/port",
+        "//client/cpp/can:client",
+        "//client/cpp/can/bus",
         "//client/cpp/status",
         "//client/cpp/tcp:client",
         "//client/cpp/tcp/server",
