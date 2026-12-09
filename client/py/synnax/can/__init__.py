@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from synnax.can import bus
+from synnax.can.client import Client
 from synnax.can.types import ReadTask, WriteTask
 from synnax.can.types_gen import (
     FD,
@@ -19,9 +21,11 @@ from synnax.can.types_gen import (
 __all__ = [
     "FD",
     "Backend",
+    "Client",
     "Properties",
     "ReadConfig",
     "ReadTask",
     "WriteConfig",
     "WriteTask",
+    "bus",
 ]

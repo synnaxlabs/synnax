@@ -221,19 +221,7 @@ var _ = Describe("Writer open", func() {
 				idxKey  = GenerateChannelKey()
 				dataKey = GenerateChannelKey()
 			)
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key:      idxKey,
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key:      dataKey,
-					Index:    idxKey,
-					DataType: telem.Int64T,
-				},
-			)).To(Succeed())
+			createWithIndex(ctx, db, idxKey, dataKey, telem.Int64T)
 			Expect(writeSeries(
 				ctx, db,
 				idxKey,

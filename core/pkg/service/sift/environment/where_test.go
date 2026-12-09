@@ -35,12 +35,6 @@ var _ = Describe("Where", Ordered, func() {
 	v = MustSucceed(
 		vectors.Read[environment.Environment, environment.Where]("sift_environments"),
 	)
-	aliases := lo.MapEntries(v.Records, func(
-		alias string,
-		d environment.Environment,
-	) (environment.Key, string) {
-		return d.Key, alias
-	})
 
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -80,13 +74,9 @@ var _ = Describe("Where", Ordered, func() {
 				Where(f).
 				Entries(&res).
 				Exec(ctx, whereDB)).To(Succeed())
-			Expect(lo.Map(res, func(d environment.Environment, _ int) string {
-				return aliases[d.Key]
-			})).To(ConsistOf(c.Expected))
+			Expect(vectors.Aliases(v, res)).To(ConsistOf(c.Expected))
 		},
-		lo.Map(v.Cases, func(c vectors.Case[environment.Where], _ int) TableEntry {
-			return Entry(c.Name, c)
-		}),
+		v.Entries(),
 	)
 
 	It("Should return a path error for an invalid regex", func() {
