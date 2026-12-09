@@ -201,7 +201,8 @@ func (c *wsConn) expect(typ string) {
 	if msg.Type != typ {
 		log.Fatalf("got a %q message, want %q: %s", msg.Type, typ, raw)
 	}
-	if msg.Error.Type != "" && msg.Error.Type != "nil" {
+	// A stream that ends without an error closes with nil or EOF.
+	if t := msg.Error.Type; t != "" && t != "nil" && t != "freighter.eof" {
 		log.Fatalf("stream failed: %s", raw)
 	}
 }
