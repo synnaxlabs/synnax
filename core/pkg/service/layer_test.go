@@ -2074,6 +2074,33 @@ var _ = Describe("LayerConfig", func() {
 	})
 })
 
+var _ = Describe("Idempotency secret", func() {
+	open := func(ctx SpecContext, key secret.EncryptionKey) []byte {
+		node := testutil.NewNode(ctx)
+		return MustOpenContext(svctestutil.OpenLayer(
+			ctx,
+			node,
+			service.LayerConfig{SecretsKey: key},
+		)).IdempotencySecret
+	}
+
+	It("Should derive the same secret from the same secrets key", func(
+		ctx SpecContext,
+	) {
+		first := open(ctx, secret.EncryptionKey{7})
+		Expect(first).To(HaveLen(32))
+		Expect(open(ctx, secret.EncryptionKey{7})).To(Equal(first))
+		Expect(first).ToNot(Equal(secret.EncryptionKey{7}[:]))
+	})
+
+	It("Should derive another secret from another secrets key", func(
+		ctx SpecContext,
+	) {
+		Expect(open(ctx, secret.EncryptionKey{7})).
+			ToNot(Equal(open(ctx, secret.EncryptionKey{8})))
+	})
+})
+
 var _ = Describe("Auth methods", func() {
 	DescribeTable(
 		"Should accept only the listed methods",

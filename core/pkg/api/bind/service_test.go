@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/telem"
 )
 
 var _ = Describe("ServiceConfig", func() {
@@ -29,6 +30,7 @@ var _ = Describe("ServiceConfig", func() {
 			Owned:             []string{"owned"},
 			OwnedPlaces:       []string{"place"},
 			Mirrors:           []string{"mirror"},
+			Now:               telem.Now,
 		}
 	}
 
@@ -69,6 +71,16 @@ var _ = Describe("ServiceConfig", func() {
 				func(c *bind.ServiceConfig) { c.Held = []string{} },
 				"held: must be non-empty",
 			),
+			Entry(
+				"idempotency secret",
+				func(c *bind.ServiceConfig) { c.IdempotencySecret = nil },
+				"idempotency_secret: must be non-empty",
+			),
+			Entry(
+				"now",
+				func(c *bind.ServiceConfig) { c.Now = nil },
+				"now: must be non-nil",
+			),
 		)
 	})
 
@@ -83,6 +95,8 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.OwnedPlaces).To(Equal(cfg.OwnedPlaces))
 			Expect(merged.Holders).To(BeIdenticalTo(cfg.Holders))
 			Expect(merged.Mirrors).To(Equal(cfg.Mirrors))
+			Expect(merged.IdempotencySecret).To(Equal(cfg.IdempotencySecret))
+			Expect(merged.Now).ToNot(BeNil())
 		})
 
 		It("Should keep the receiver's fields when the other's are nil", func() {
@@ -95,6 +109,8 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.OwnedPlaces).To(Equal(cfg.OwnedPlaces))
 			Expect(merged.Holders).To(BeIdenticalTo(cfg.Holders))
 			Expect(merged.Mirrors).To(Equal(cfg.Mirrors))
+			Expect(merged.IdempotencySecret).To(Equal(cfg.IdempotencySecret))
+			Expect(merged.Now).ToNot(BeNil())
 		})
 	})
 })

@@ -10,12 +10,11 @@
 package bind
 
 import (
-	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
-	"encoding/json"
 	"reflect"
+	"slices"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
@@ -23,10 +22,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
+	"github.com/vmihailenco/msgpack/v5"
 )
 
 // Replay reads back what a keyed create made.
@@ -86,7 +88,16 @@ func Create[RQ freighter.Payload, RS interface {
 			return res, idempotency.ErrInProgress
 		}
 		defer s.finish(running)
+		var sources []resource.ID
+		if c, ok := any(req).(Copy); ok {
+			sources = c.Sources()
+		}
 		err = s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			if n, ok := any(req).(Named); ok {
+				if err := s.enforceNamed(ctx, tx, n.Named()); err != nil {
+					return err
+				}
+			}
 			rec, err := replay.Index.Get(tx, scope, key)
 			if err == nil {
 				if !hmac.Equal(rec.Hash, hash) {
@@ -95,7 +106,7 @@ func Create[RQ freighter.Payload, RS interface {
 				if res, err = replay.Retrieve(ctx, tx, rec.Keys); err != nil {
 					return err
 				}
-				return s.checkReplay(ctx, tx, res)
+				return s.checkReplay(ctx, tx, sources, res)
 			}
 			if !errors.Is(err, query.ErrNotFound) {
 				return err
@@ -110,7 +121,7 @@ func Create[RQ freighter.Payload, RS interface {
 			}); err != nil {
 				return err
 			}
-			return s.check(ctx, tx, unchanged(tx, res))
+			return s.check(ctx, tx, append(slices.Clip(sources), unchanged(tx, res)...))
 		})
 		if err != nil {
 			var zero RS
@@ -121,16 +132,26 @@ func Create[RQ freighter.Payload, RS interface {
 }
 
 // checkReplay returns an error wrapping access.ErrDenied when the subject of ctx cannot
-// create or retrieve a record that res returns, or make the writes of the replay as a
-// create, by committed policies.
-func (s *Service) checkReplay(ctx context.Context, tx gorp.Tx, res Returns) error {
+// retrieve a source of the request, create or retrieve a record that res returns, or
+// make the writes of the replay as a create, by committed policies.
+func (s *Service) checkReplay(
+	ctx context.Context,
+	tx gorp.Tx,
+	sources []resource.ID,
+	res Returns,
+) error {
 	changes := gorp.ChangesOf(tx)
 	for i := range changes {
 		if changes[i].Kind == gorp.ChangeUpdate {
 			changes[i].Kind = gorp.ChangeCreate
 		}
 	}
-	if err := s.checkChanges(ctx, tx, unchanged(tx, res), changes); err != nil {
+	if err := s.checkChanges(
+		ctx,
+		tx,
+		append(slices.Clip(sources), unchanged(tx, res)...),
+		changes,
+	); err != nil {
 		return err
 	}
 	returned := res.Returned()
@@ -146,27 +167,26 @@ func (s *Service) checkReplay(ctx context.Context, tx gorp.Tx, res Returns) erro
 
 // hash returns the HMAC of req under ServiceConfig.IdempotencySecret. It leaves out a
 // top-level dispatch_key, which names the session that sent the request, so a retry
-// from a new session matches.
+// from a new session matches. MessagePack holds every value a request can carry,
+// NaN and infinities included, and sorted map keys make equal requests hash equal.
 func (s *Service) hash(req any) ([]byte, error) {
-	b, err := json.Marshal(req)
+	b, err := xmsgpack.Marshal(req)
 	if err != nil {
 		return nil, err
 	}
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
 	var v any
-	if err = dec.Decode(&v); err != nil {
+	if err = xmsgpack.Unmarshal(b, &v); err != nil {
 		return nil, err
 	}
 	if m, ok := v.(map[string]any); ok {
 		delete(m, "dispatch_key")
 	}
-	// encoding/json writes the keys of a map in order, so equal requests hash equal.
-	if b, err = json.Marshal(v); err != nil {
+	mac := hmac.New(sha256.New, s.cfg.IdempotencySecret)
+	enc := msgpack.NewEncoder(mac)
+	enc.SetSortMapKeys(true)
+	if err = enc.Encode(v); err != nil {
 		return nil, err
 	}
-	mac := hmac.New(sha256.New, s.cfg.IdempotencySecret)
-	mac.Write(b)
 	return mac.Sum(nil), nil
 }
 
@@ -181,9 +201,8 @@ func (s *Service) accept(server freighter.Transport) {
 }
 
 // holdsMiddleware reports whether Use on t keeps its middleware. A server held by
-// value,
-// such as a no-op server, gets Use on a copy, so it serves no request and needs no
-// rejection. Its value may also be unhashable.
+// value, such as a no-op server, gets Use on a copy, so it serves no request and needs
+// no rejection. Its value may also be unhashable.
 func holdsMiddleware(t freighter.Transport) bool {
 	return reflect.ValueOf(t).Kind() == reflect.Pointer
 }
