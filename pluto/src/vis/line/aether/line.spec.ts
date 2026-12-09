@@ -995,6 +995,8 @@ describe("line", () => {
             .slice(grown)
             .map((u) => u.length),
         ).toEqual([2, 2]);
+        // The group that completes replaces a tail that owns no buffer to free.
+        expect(deletes(m)).toBe(0);
       });
 
       it("should release its reduced series when deleted", () => {
