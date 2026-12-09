@@ -845,7 +845,10 @@ var _ = Describe("Reference", func() {
 					if !once {
 						once = true
 						close(reading)
-						<-committed
+						select {
+						case <-committed:
+						case <-ctx.Done():
+						}
 					}
 					return true
 				}
@@ -855,7 +858,7 @@ var _ = Describe("Reference", func() {
 						defer GinkgoRecover()
 						result <- MustSucceed(rack.Referenced(ctx, slow, in, 1, 2))
 					}()
-					<-reading
+					Eventually(reading).Should(BeClosed())
 				}
 				Expect(tx.Commit(ctx)).To(Succeed())
 				close(committed)
