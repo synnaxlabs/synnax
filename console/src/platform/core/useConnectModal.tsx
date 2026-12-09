@@ -15,7 +15,7 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { deep } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";

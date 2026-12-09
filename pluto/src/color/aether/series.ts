@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { color } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 

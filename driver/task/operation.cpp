@@ -27,7 +27,7 @@ Operation::Operation(
     write(std::move(write)),
     name(std::move(name)),
     config_hash(std::move(config_hash)),
-    step_started(x::telem::TimeStamp::now()),
+    step_started(x::telem::Timestamp::now()),
     limit(limit) {
     this->breaker.start();
 }
@@ -114,7 +114,7 @@ void Operation::send(
 
 void Operation::begin_step(const synnax::task::Status &status) {
     this->current = status;
-    this->step_started = x::telem::TimeStamp::now();
+    this->step_started = x::telem::Timestamp::now();
     this->warned = false;
 }
 
@@ -155,7 +155,7 @@ void Operation::answer(synnax::task::Status status) {
     this->send(std::move(status), keys);
 }
 
-void Operation::check(const x::telem::TimeStamp now) {
+void Operation::check(const x::telem::Timestamp now) {
     std::lock_guard write_lock{this->write_mu};
     std::vector<std::pair<synnax::task::Status, std::vector<std::string>>> out;
     {

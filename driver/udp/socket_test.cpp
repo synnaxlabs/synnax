@@ -112,7 +112,7 @@ TEST(Socket, SendAndReceive) {
     peer.send("pong", peer.from);
     const auto chunk = ASSERT_NIL_P(s->read(TIMEOUT));
     EXPECT_EQ(text(chunk), "pong");
-    EXPECT_GT(chunk.time, x::telem::TimeStamp(0));
+    EXPECT_GT(chunk.time, x::telem::Timestamp(0));
 }
 
 /// @brief it should give each datagram in its own read.

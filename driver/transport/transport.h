@@ -45,7 +45,7 @@ struct Chunk {
     /// transport. It is empty only when the timeout elapsed first.
     std::span<const std::uint8_t> data;
     /// @brief time is the host time at which the bytes arrived.
-    x::telem::TimeStamp time;
+    x::telem::Timestamp time;
     /// @brief errors is the number of parity errors, framing errors, and breaks that a
     /// serial line reported. Linux and macOS count each one and drop its bytes from
     /// data. Windows counts each kind once and leaves the bytes in data.
@@ -83,7 +83,7 @@ struct Completion {
     /// @brief size is the number of bytes that the operation moved.
     std::size_t size = 0;
     /// @brief time is the host time at which the operation completed.
-    x::telem::TimeStamp time;
+    x::telem::Timestamp time;
     /// @brief cancelled is true when run_for cancelled the operation at its timeout.
     bool cancelled = false;
 
@@ -119,7 +119,7 @@ Completion run_for(
                                    const std::error_code &ec,
                                    const std::size_t size
                                ) {
-        done = Completion{.ec = ec, .size = size, .time = x::telem::TimeStamp::now()};
+        done = Completion{.ec = ec, .size = size, .time = x::telem::Timestamp::now()};
     });
     ctx.restart();
     ctx.run_for(timeout.chrono());
