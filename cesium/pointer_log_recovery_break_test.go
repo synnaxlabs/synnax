@@ -118,6 +118,7 @@ var _ = Describe("Pointer log recovery breaker", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		)
 	}
@@ -143,7 +144,7 @@ var _ = Describe("Pointer log recovery breaker", func() {
 		Expect(disk.SyncDir("")).To(Succeed())
 		f := MustSucceed(disk.Open(log.Name(1), os.O_RDWR))
 		db, end, seq, prev := brkLogEnd(brkReadFile(disk, log.Name(1)), 1)
-		for end <= log.FileSize/4*3+log.BlockSize {
+		for end <= minLogFileSize/4*3+log.BlockSize {
 			start := (end + log.BlockSize - 1) &^ (log.BlockSize - 1)
 			mark := log.Frame{Sequence: seq, PrevCRC: prev}
 			b := mark.Append(nil, db, 1, uint64(start))
@@ -256,17 +257,7 @@ var _ = Describe("Pointer log recovery breaker", func() {
 			keys := []cesium.ChannelKey{idx, data}
 			const syncs = 1200
 			cycle(ctx, fs, func(db *cesium.DB) {
-				Expect(db.CreateChannel(
-					ctx,
-					cesium.Channel{
-						Key:      idx,
-						IsIndex:  true,
-						DataType: telem.TimestampT,
-					},
-					cesium.Channel{
-						Key: data, Index: idx, DataType: telem.Int64T,
-					},
-				)).To(Succeed())
+				createWithIndex(ctx, db, idx, data, telem.Int64T)
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: keys,
 					Clock:    idx,

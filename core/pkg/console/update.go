@@ -36,7 +36,9 @@ type manifest struct {
 // platform is the update for one updater target, such as windows-x86_64-msi.
 type platform struct {
 	Signature string `json:"signature"`
-	URL       string `json:"url"`
+	// MLDSASignature is absent in the manifests of releases that predate it.
+	MLDSASignature string `json:"ml_dsa_signature,omitempty"`
+	URL            string `json:"url"`
 }
 
 // update is the desktop Console update that the Core embeds. It is empty when the Core

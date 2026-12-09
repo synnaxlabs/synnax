@@ -113,14 +113,14 @@ const FOOTER_COLUMNS = [
         <Analytics privacy={`${root}/privacy-policy`} />
     </body>
     <script>
-        import { QUERY as CLIENT_QUERY } from "@/components/client/choice";
+        import { choice as clientChoice } from "@/components/client/choice";
         import { addCodeButtonListeners } from "@/components/code/codeUtil";
         import { lightbox } from "@/components/media/lightbox";
         import { playback } from "@/components/media/playback";
         import { collapse } from "@/components/nav/collapse";
         import { onThisPage } from "@/components/nav/onThisPage";
         import { sidebar } from "@/components/nav/sidebar";
-        import { QUERY as PLATFORM_QUERY } from "@/components/platform/choice";
+        import { choice as platformChoice } from "@/components/platform/choice";
         import { sync } from "@/components/tabs/sync";
         import { startPinningHashTarget } from "@/util/hash";
         import { startUpdatingIframeHref } from "@/util/iframe";
@@ -131,7 +131,11 @@ const FOOTER_COLUMNS = [
         lightbox.start();
         // Before the tabs, so the outline hears the first tab change.
         onThisPage.start();
-        sync.start({ client: CLIENT_QUERY, platform: PLATFORM_QUERY, context: {} });
+        sync.start({
+            client: clientChoice.QUERY,
+            platform: platformChoice.QUERY,
+            context: {},
+        });
         const bindClickHandlersToHeadingAnchors = () => {
             const anchors =
                 document.querySelectorAll<HTMLAnchorElement>(".heading-anchor");

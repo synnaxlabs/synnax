@@ -23,15 +23,9 @@ import (
 )
 
 var _ = Describe("TypeScript Formatter", func() {
-	var (
-		repoRoot string
-		r        *format.Registry
-	)
+	var repoRoot string
 
-	BeforeEach(func() {
-		repoRoot = MustSucceed(paths.RepoRoot())
-		r = MustSucceed(format.Default(repoRoot, 2026, nil))
-	})
+	BeforeEach(func() { repoRoot = MustSucceed(paths.RepoRoot()) })
 
 	Context("Outside the repository packages", func() {
 		var (
@@ -104,80 +98,73 @@ var _ = Describe("TypeScript Formatter", func() {
 		)
 	})
 
-	Context("With ESLint and Prettier installed", func() {
-		BeforeEach(func() {
+	// Each package costs one Node process that loads ESLint and a typed program, so the
+	// specs here read the results of one shared batch over two small packages.
+	Context("With ESLint and Prettier installed", Ordered, func() {
+		const raw = "import * as z from \"zod\";\nimport { array } from \"@/array\";\n" +
+			"export const  a = z.object({ b:array.nullishToEmpty(z.string()) })\n"
+		var out []format.Result
+
+		BeforeAll(func(ctx SpecContext) {
+			ShouldNotLeakGoroutines()
 			if _, err := exec.LookPath("node"); err != nil {
 				Skip("node not on PATH")
 			}
-			for _, pkg := range []string{"x/ts", "client/ts"} {
+			root := MustSucceed(paths.RepoRoot())
+			for _, pkg := range []string{"alamos/ts", "arc/ts"} {
 				if _, err := os.Stat(
-					filepath.Join(repoRoot, pkg, "node_modules"),
+					filepath.Join(root, pkg, "node_modules"),
 				); err != nil {
 					Skip("node_modules not installed")
 				}
 			}
-		})
-
-		// stage writes each file to disk until the spec ends, as sync does for new
-		// files, because typed ESLint lints only files on disk.
-		stage := func(files ...format.File) []format.File {
+			// Typed ESLint lints only files on disk, so each file stays on disk until
+			// the specs end, as sync does for new files.
+			files := []format.File{
+				{
+					Path:    filepath.Join(root, "alamos/ts/src/oracle_fixture.gen.ts"),
+					Content: []byte(raw),
+				},
+				{
+					Path:    filepath.Join(root, "arc/ts/src/oracle_fixture.gen.ts"),
+					Content: []byte(raw),
+				},
+				{
+					Path:    filepath.Join(root, "alamos/ts/src/oracle_ok.gen.ts"),
+					Content: []byte("export const a = 1\n"),
+				},
+				{
+					Path:    filepath.Join(root, "alamos/ts/src/oracle_bad.gen.ts"),
+					Content: []byte("export const = ;\n"),
+				},
+			}
 			for _, f := range files {
 				Expect(os.WriteFile(f.Path, f.Content, 0o644)).To(Succeed())
 				DeferCleanup(os.Remove, f.Path)
 			}
-			return files
-		}
+			r := MustSucceed(format.Default(root, 2026, nil))
+			out = r.FormatBatch(ctx, files, 2)
+		})
 
-		It(
-			"Should sort imports and format files across packages",
-			func(ctx SpecContext) {
-				raw := "import { z } from \"zod\";\nimport { array } from \"@/array\";\n" +
-					"export const  a = z.object({ b:array.nullishToEmpty(z.string()) })\n"
-				out := r.FormatBatch(ctx, stage(
-					format.File{
-						Path: filepath.Join(
-							repoRoot,
-							"x/ts/src/oracle_fixture.gen.ts",
-						),
-						Content: []byte(raw),
-					},
-					format.File{
-						Path: filepath.Join(
-							repoRoot,
-							"client/ts/src/oracle_fixture.gen.ts",
-						),
-						Content: []byte(raw),
-					},
-				), 2)
-				for _, res := range out {
-					Expect(res.Err).ToNot(HaveOccurred())
-					Expect(
-						string(res.Content),
-					).To(HavePrefix("// Copyright 2026 Synnax Labs"))
-					Expect(string(res.Content)).To(ContainSubstring(
-						"import { z } from \"zod\";\n\nimport { array } from \"@/array\";\n",
-					))
-					Expect(string(res.Content)).To(ContainSubstring(
-						"export const a = z.object({ b: array.nullishToEmpty(z.string()) });\n",
-					))
-				}
-			},
-		)
+		It("Should sort imports and format files across packages", func() {
+			for _, res := range out[:2] {
+				Expect(res.Err).ToNot(HaveOccurred())
+				Expect(
+					string(res.Content),
+				).To(HavePrefix("// Copyright 2026 Synnax Labs"))
+				Expect(string(res.Content)).To(ContainSubstring(
+					"import * as z from \"zod\";\n\nimport { array } from \"@/array\";\n",
+				))
+				Expect(string(res.Content)).To(ContainSubstring(
+					"export const a = z.object({ b: array.nullishToEmpty(z.string()) });\n",
+				))
+			}
+		})
 
-		It("Should fail only the file that does not parse", func(ctx SpecContext) {
-			out := r.FormatBatch(ctx, stage(
-				format.File{
-					Path:    filepath.Join(repoRoot, "x/ts/src/oracle_ok.gen.ts"),
-					Content: []byte("export const a = 1\n"),
-				},
-				format.File{
-					Path:    filepath.Join(repoRoot, "x/ts/src/oracle_bad.gen.ts"),
-					Content: []byte("export const = ;\n"),
-				},
-			), 1)
-			Expect(out[0].Err).ToNot(HaveOccurred())
-			Expect(string(out[0].Content)).To(HaveSuffix("export const a = 1;\n"))
-			Expect(out[1].Err).To(MatchError(And(
+		It("Should fail only the file that does not parse", func() {
+			Expect(out[2].Err).ToNot(HaveOccurred())
+			Expect(string(out[2].Content)).To(HaveSuffix("export const a = 1;\n"))
+			Expect(out[3].Err).To(MatchError(And(
 				ContainSubstring("oracle_bad.gen.ts"),
 				ContainSubstring("eslint fatal error"),
 			)))

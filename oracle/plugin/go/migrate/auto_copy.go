@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// auto_copy.go generates migrate_auto.gen.go files containing autoMigrateX
-// functions that convert between frozen and live type versions.
+// auto_copy.go generates the autoMigrateX functions of migrate.gen.go files, which
+// convert between frozen and live type versions.
 
 package migrate
 
@@ -414,9 +414,8 @@ func (c *collector) structFunc(typ resolution.Type, sf resolution.StructForm) fu
 	), sf.TypeParams)
 }
 
-// flatStructFunc builds the conversion from oldSF to newSF as structFuncFromForms
-// does, and first flattens the parents that the Go struct of either side does not
-// embed.
+// flatStructFunc builds the conversion from oldSF to newSF as structFuncFromForms does,
+// and first flattens the parents that the Go struct of either side does not embed.
 func (c *collector) flatStructFunc(
 	goName, oldTypeName, newTypeName string,
 	oldSF, newSF resolution.StructForm,
@@ -1404,6 +1403,10 @@ func (c *collector) isStructLike(typ resolution.Type) bool {
 	switch form := typ.Form.(type) {
 	case resolution.StructForm:
 		return true
+	// The variant interface of a union differs between versions, so no Go conversion
+	// bridges two versions of a union.
+	case resolution.UnionForm:
+		return true
 	case resolution.AliasForm:
 		// An alias to an array of an oracle struct (e.g. Members = Member[]) is
 		// struct-like: its elements need a per-element migrate, not a slice cast.
@@ -1413,7 +1416,8 @@ func (c *collector) isStructLike(typ resolution.Type) bool {
 			}
 		}
 		if r, ok := form.Target.Resolve(c.oldTable); ok {
-			if _, s := r.Form.(resolution.StructForm); s {
+			switch r.Form.(type) {
+			case resolution.StructForm, resolution.UnionForm:
 				return true
 			}
 		}

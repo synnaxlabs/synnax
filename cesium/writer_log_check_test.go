@@ -20,7 +20,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -76,7 +75,7 @@ var _ = Describe("Pointer log writer check", func() {
 		db = MustOpen(cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(fs),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
-			cesium.WithLogFileSize(log.MinFileSize),
+			cesium.WithLogFileSize(minLogFileSize),
 		}, opts...)...))
 		stop = StartRun(db.Run)
 	}
@@ -93,13 +92,7 @@ var _ = Describe("Pointer log writer check", func() {
 		open(ctx, opts...)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, idx, data, telem.Int64T)
 	}
 	// frame holds the stamps of seconds on the clock, and each second as an int64 on
 	// the data channel.

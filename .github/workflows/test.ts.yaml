@@ -12,6 +12,13 @@ name: Test - TypeScript
 on:
   workflow_call:
     inputs: &inputs
+      bench:
+        description:
+          Bench files, split by spaces, that run once after the tests to check that the
+          benches load, or empty for none
+        required: false
+        type: string
+        default: ""
       browsers:
         description: Whether the tests run in Playwright's Chromium
         required: false
@@ -81,7 +88,8 @@ on:
         type: string
       packed:
         description:
-          Whether to check the types of the packed package with attw and a strict tsc
+          Whether to check the types of the packed package with attw and a strict tsc,
+          and its browser bundle size when the package has a size script
         required: false
         type: boolean
         default: false
@@ -304,8 +312,9 @@ jobs:
           NODE_OPTIONS: "--max_old_space_size=6144"
         run: pnpm lint:"$PACKAGE"
 
-      # The packages are ES modules only, so the profile skips CommonJS and node10.
-      - name: Check the packed types
+      # The packages are ES modules only, so the profile skips CommonJS and node10. A
+      # package with a size script also holds its browser bundle to a budget.
+      - name: Check the packed package
         if: matrix.lint && inputs.packed
         shell: bash
         env:
@@ -314,6 +323,7 @@ jobs:
           scripts/pack_ts.sh "$PACKAGE" "$RUNNER_TEMP/packed"
           pnpm exec attw --profile esm-only "$RUNNER_TEMP/packed/$PACKAGE.tgz"
           scripts/check_declarations_ts.sh "$PACKAGE" "$RUNNER_TEMP/packed"
+          pnpm --filter "@synnaxlabs/$PACKAGE" run --if-present size "$RUNNER_TEMP/packed"
 
       # Without a limit, a stuck mirror holds the merge queue for up to 6 hours.
       # The Node version changes no browser run, so a Node variant runs no browser.
@@ -327,8 +337,7 @@ jobs:
           package: ${{ inputs.package }}
 
       # Only the x86 Linux runners start a Core, and not for a fork, so the others run
-      # only the spec files that create no test client. A spec also needs a Core when it
-      # imports a helper module that creates one.
+      # only the spec files that need no Core.
       - name: Skip the specs that need a Core
         if:
           inputs.test && inputs.core_image != '' && (runner.os != 'Linux' || runner.arch
@@ -336,14 +345,8 @@ jobs:
         shell: bash
         working-directory: ${{ inputs.directory }}
         run: |
-          pattern='create(Proxied)?TestClient|test(ClientParams|CoreAddress)'
-          pattern+='|CONNECTION_PARAMS'
-          while read -r helper; do
-            module=${helper#src/}
-            pattern+="|\"@/${module%.*}\""
-          done < <(git grep -l -E 'create(Proxied)?TestClient' -- 'src/*.ts' \
-            'src/*.tsx' ':!*.spec.ts' ':!*.spec.tsx')
-          specs=$(git grep -L -E "$pattern" -- '*.spec.ts' '*.spec.tsx' | tr '\n' ' ')
+          root=$(git rev-parse --show-toplevel)
+          specs=$(bash "$root/.github/scripts/specs_without_core.sh" | tr '\n' ' ')
           echo "SPECS=$specs" >> "$GITHUB_ENV"
 
       # Without a limit, a hung test run holds the job for up to 6 hours. Turbo holds a
@@ -378,6 +381,19 @@ jobs:
             args+=(--run "${projects[@]/#/--project=}")
           fi
           pnpm "$script:$PACKAGE" --log-order=stream --log-prefix=none -- "${args[@]}"
+
+      # The test step builds the packages that the benches import. No timing gates a
+      # merge: the step only fails when a bench cannot run.
+      - name: Run the benches once
+        if: inputs.test && inputs.bench != '' && matrix.lint
+        shell: bash
+        working-directory: ${{ inputs.directory }}
+        timeout-minutes: 5
+        env:
+          BENCH: ${{ inputs.bench }}
+        run: |
+          read -ra files <<< "$BENCH"
+          pnpm run bench --run "${files[@]}"
 
       - name: Run the examples
         if:

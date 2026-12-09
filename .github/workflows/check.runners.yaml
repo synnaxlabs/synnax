@@ -9,7 +9,8 @@
 
 # Fails when the runner scaler's workflow_job webhook stops getting through. Without it,
 # the scaler misses queued jobs and they get cancelled. Also fails when an agent seat's
-# CLI is signed out, so its jobs fail, and when a shared Claude login needs a new token.
+# CLI is signed out, so its jobs fail, when a shared Claude login needs a new token,
+# when most control runners are offline, and when the scaler stays switched off.
 
 name: Check - Runners
 
@@ -29,7 +30,7 @@ jobs:
   webhook:
     name: Check the webhook
     if: github.event.schedule != '5 15 * * *'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     permissions:
       contents: read
     timeout-minutes: 10
@@ -80,7 +81,7 @@ jobs:
   seats:
     name: Check the seat sign-ins
     if: github.event.schedule != '5 15 * * *'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     timeout-minutes: 15
     permissions:
       contents: read
@@ -122,10 +123,144 @@ jobs:
             curl --fail --silent --show-error \
               --header "Content-Type: application/json" --data @- "$SLACK_WEBHOOK_URL"
 
+  control:
+    name: Check the control runners
+    if: github.event.schedule != '5 15 * * *'
+    # GitHub-hosted, so it still runs when the control host is down.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      # GITHUB_TOKEN cannot read the organization's runners.
+      - name: Create an App token
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RUNNERS_GH_CLIENT_ID }}
+          private-key: ${{ secrets.RUNNERS_GH_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-organization-self-hosted-runners: read
+
+      # A runner is offline for a moment while it updates, so the check fails only when
+      # fewer than half are online.
+      - name: Count the online runners
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          ORG: ${{ github.repository_owner }}
+        run: |
+          api=orgs/$ORG/actions/runner-groups
+          group=$(gh api "$api?per_page=100" --paginate \
+            --jq '.runner_groups[] | select(.name == "control-runners") | .id')
+          if [ -z "$group" ]; then
+            echo "no control-runners group" | tee "$RUNNER_TEMP/control.txt"
+            exit 1
+          fi
+          statuses=$(gh api "$api/$group/runners?per_page=100" --paginate \
+            --jq '.runners[].status')
+          total=$(grep -c . <<< "$statuses" || true)
+          online=$(grep -cx online <<< "$statuses" || true)
+          echo "$online of $total online" | tee "$RUNNER_TEMP/control.txt"
+          [ "$total" -gt 0 ] && [ $((online * 2)) -ge "$total" ]
+
+      - name: Post the failure to Slack
+        if: failure() && github.event_name == 'schedule'
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
+          RUN_URL:
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
+            github.run_id }}
+        run: |
+          summary=$(cat "$RUNNER_TEMP/control.txt" 2> /dev/null || true)
+          text="Control runners down: $summary. Relay, gate, and label jobs wait."
+          text+=" $RUN_URL"
+          # The check writes a summary only when it could read the runners.
+          if [ -z "$summary" ]; then
+            text="Control runner check could not run. $RUN_URL"
+          fi
+          jq --null-input --arg text "$text" '{text: $text}' |
+            curl --fail --silent --show-error \
+              --header "Content-Type: application/json" --data @- "$SLACK_WEBHOOK_URL"
+
+  scaler:
+    name: Check the scaler switch
+    if: github.event.schedule != '5 15 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      id-token: write
+    env:
+      INSTANCE: i-0daf42c1631de819a
+    steps:
+      # A runners deploy stops the controller and the Core for some minutes, and the
+      # controller can take 6 more minutes to start, so the check skips that window.
+      - name: Skip during a runners deploy
+        id: deploy
+        shell: bash
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          since=$(date -u -d '-10 minutes' +%Y-%m-%dT%H:%M:%SZ)
+          busy=$(gh run list --workflow deploy.runners.yaml --limit 5 \
+            --json status,updatedAt --jq "[.[] | select(.status == \"in_progress\"
+              or .updatedAt > \"$since\")] | length")
+          if [ "$busy" != 0 ]; then
+            echo "scaler check skipped: a runners deploy is running or just ended"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Assume the scaler check role
+        if: steps.deploy.outputs.skip != 'true'
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::004704223095:role/synnax-runner-scaler-check
+          aws-region: us-east-1
+
+      # The box runs scaler_check.py, which fails when the scaler is off for over 30
+      # minutes. While it is off, no runner or seat starts or stops.
+      - name: Check the scaler
+        if: steps.deploy.outputs.skip != 'true'
+        shell: bash
+        run: |
+          id=$(aws ssm send-command --instance-ids "$INSTANCE" \
+            --document-name synnax-runner-scaler-check \
+            --query Command.CommandId --output text)
+          # The waiter also fails on a failed command, so the status below decides.
+          aws ssm wait command-executed --command-id "$id" \
+            --instance-id "$INSTANCE" || true
+          get() {
+            aws ssm get-command-invocation --command-id "$id" \
+              --instance-id "$INSTANCE" --query "$1" --output text
+          }
+          get StandardOutputContent | { grep '^scaler' || true; } |
+            tee "$RUNNER_TEMP/scaler.txt"
+          [ "$(get Status)" = Success ]
+
+      - name: Post the failure to Slack
+        if: failure() && github.event_name == 'schedule'
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
+          RUN_URL:
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
+            github.run_id }}
+        run: |
+          summary=$(cat "$RUNNER_TEMP/scaler.txt" 2> /dev/null || true)
+          text="Runner scaler check failed: $summary. No runner or seat starts or"
+          text+=" stops while the scaler is off. $RUN_URL"
+          # The check prints a line only when it could read the scaler state.
+          if [ -z "$summary" ]; then
+            text="Runner scaler check could not run. $RUN_URL"
+          fi
+          jq --null-input --arg text "$text" '{text: $text}' |
+            curl --fail --silent --show-error \
+              --header "Content-Type: application/json" --data @- "$SLACK_WEBHOOK_URL"
+
   logins:
     name: Check the Claude logins
     if: github.event.schedule != '17 * * * *'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     timeout-minutes: 10
     permissions:
       contents: read

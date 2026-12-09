@@ -44,17 +44,21 @@ type Multi[S Scope, K, V comparable] struct {
 	// endFresh is finishFresh, bound once so that registering it allocates nothing.
 	endFresh func(committed bool)
 	overlay  overlay[S, *delta[K, V]]
+	retained int
 }
 
-// NewMulti returns an empty Multi that waits for its bulk load.
-func NewMulti[S Scope, K, V comparable]() *Multi[S, K, V] {
+// NewMulti returns an empty Multi that waits for its bulk load. The storage of staged
+// changes keeps room for retained entries between scopes, and a scope that stages more
+// drops it when it ends.
+func NewMulti[S Scope, K, V comparable](retained int) *Multi[S, K, V] {
 	m := &Multi[S, K, V]{
 		population: newPopulation(),
 		forward:    make(map[V]holders[K]),
 		reverse:    make(map[K][]V),
 		none:       make(set.Set[K]),
+		retained:   retained,
 	}
-	m.overlay.create, m.overlay.flush = newDelta[K, V], m.flush
+	m.overlay.create, m.overlay.flush = newDelta[K, V](retained), m.flush
 	m.endFresh = m.finishFresh
 	return m
 }
@@ -158,7 +162,7 @@ func (m *Multi[S, K, V]) finishFresh(committed bool) {
 	if committed {
 		maps.Copy(m.none, m.fresh.keys)
 	}
-	if m.fresh.peak > retained {
+	if m.fresh.peak > m.retained {
 		m.fresh.keys = nil
 	} else {
 		clear(m.fresh.keys)
@@ -270,8 +274,8 @@ func (m *Multi[S, K, V]) Empty(scope S) bool {
 	default:
 		return false
 	}
-	// The changes go first: a commit flushes them into committed state before it
-	// drops them, so a holder in either is seen.
+	// The changes go first: a commit flushes them into committed state before it drops
+	// them, so a holder in either is seen.
 	if m.staged(scope) {
 		return false
 	}

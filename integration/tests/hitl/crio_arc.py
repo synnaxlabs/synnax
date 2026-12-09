@@ -64,8 +64,8 @@ class CRIOArc(_ArcOnCRIO):
         for value in [21.0, -1.5]:
             self.writer.write("crio_arc_in", value)
             self.wait_for_eq("crio_arc_out", value * 2)
-        now = sy.TimeStamp.now()
-        stamp = sy.TimeStamp(
+        now = sy.Timestamp.now()
+        stamp = sy.Timestamp(
             self.client.read_latest("crio_arc_out_time").to_numpy()[-1]
         )
         skew = sy.TimeSpan(abs(int(now) - int(stamp)))

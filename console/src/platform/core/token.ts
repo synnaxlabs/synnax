@@ -11,7 +11,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 import { Session } from "@/session";
 
-type Address = Pick<Session.Core.Core, "host" | "port" | "secure" | "username">;
+type Address = Pick<Session.Core.Core, "host" | "port" | "insecure" | "username">;
 
 type Target = Address & Pick<Session.Core.Core, "key">;
 
@@ -19,8 +19,8 @@ type Target = Address & Pick<Session.Core.Core, "key">;
  * The scheme, user, and address of a Core. The scheme is part of it, so a token saved
  * for TLS never goes out in plain text.
  */
-export const addressOf = ({ host, port, secure, username }: Address): string =>
-  `${secure ? "https" : "http"}://${encodeURIComponent(username)}@${host}:${port}`;
+export const addressOf = ({ host, port, insecure, username }: Address): string =>
+  `${insecure ? "http" : "https"}://${encodeURIComponent(username)}@${host}:${port}`;
 
 /**
  * The keychain account a saved Core's session token is stored under. It holds the key

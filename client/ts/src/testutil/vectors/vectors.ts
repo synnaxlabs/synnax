@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 
 import { caseconv, deep, id, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import type z from "zod";
+import type { z } from "zod";
 
 import type Synnax from "@/client";
 import type { label } from "@/label";

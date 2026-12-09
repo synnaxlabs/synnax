@@ -563,7 +563,7 @@ void send_cmd(
 ) {
     auto cmd_ch = ASSERT_NIL_P(client->channels.retrieve(synnax::task::CMD_CHANNEL));
     auto writer = ASSERT_NIL_P(client->telem.open_writer(
-        {.channels = {cmd_ch.key}, .start = x::telem::TimeStamp::now()}
+        {.channels = {cmd_ch.key}, .start = x::telem::Timestamp::now()}
     ));
     ASSERT_NIL(
         writer.write(x::telem::Frame(cmd_ch.key, x::telem::Series(cmd.to_json())))
@@ -779,7 +779,7 @@ protected:
     void expect_no_driver_status(
         const synnax::task::Task &task,
         const bool any_rack = false,
-        const x::telem::TimeStamp since = x::telem::TimeStamp(0),
+        const x::telem::Timestamp since = x::telem::Timestamp(0),
         const x::telem::TimeSpan wait = 300 * x::telem::MILLISECOND
     ) {
         std::atomic<bool> received = false;
@@ -806,7 +806,7 @@ protected:
     /// keyed by owner, until done returns true for them. Fails the spec after 5
     /// seconds.
     std::unordered_map<synnax::resource::ID, synnax::task::Status> read_statuses_since(
-        const x::telem::TimeStamp since,
+        const x::telem::Timestamp since,
         const std::function<bool(
             const std::unordered_map<synnax::resource::ID, synnax::task::Status> &
         )> &done
@@ -954,7 +954,7 @@ TEST_F(TaskManagerTest, BootFailsAStartLeftLoading) {
     loading.name = task.name;
     loading.variant = synnax::status::VARIANT_LOADING;
     loading.message = "Starting task";
-    loading.time = x::telem::TimeStamp::now();
+    loading.time = x::telem::Timestamp::now();
     loading.details.cmd = unique_key("start-cmd");
     loading.details.rack = rack.key;
     loading.details.config_hash = task.config_hash;
@@ -988,7 +988,7 @@ TEST_F(TaskManagerTest, BootFailsAStartLeftLoadingWithNoInstance) {
     loading.name = task.name;
     loading.variant = synnax::status::VARIANT_LOADING;
     loading.message = "Starting task";
-    loading.time = x::telem::TimeStamp::now();
+    loading.time = x::telem::Timestamp::now();
     loading.details.rack = rack.key;
     loading.details.config_hash = task.config_hash;
     ASSERT_NIL(client->statuses.set(loading));
@@ -1016,7 +1016,7 @@ void store_status(
     status.variant = variant;
     status.message = message;
     status.description = "stored";
-    status.time = x::telem::TimeStamp::now();
+    status.time = x::telem::Timestamp::now();
     status.details.running = running;
     status.details.rack = task.rack;
     status.details.config_hash = task.config_hash;
@@ -1208,7 +1208,7 @@ TEST_F(TaskManagerTest, BootLeavesARunningStatusOfAnotherRackAlone) {
     moved.name = task.name;
     moved.variant = synnax::status::VARIANT_SUCCESS;
     moved.message = "Started task";
-    moved.time = x::telem::TimeStamp::now();
+    moved.time = x::telem::Timestamp::now();
     moved.details.running = true;
     moved.details.rack = rack.key + 1;
     moved.details.config_hash = task.config_hash;
@@ -1267,7 +1267,7 @@ TEST_F(TaskManagerTest, RunAfterACoreOutageFailsAStartLeftLoading) {
     loading.name = task.name;
     loading.variant = synnax::status::VARIANT_LOADING;
     loading.message = "Starting task";
-    loading.time = x::telem::TimeStamp::now();
+    loading.time = x::telem::Timestamp::now();
     loading.details.cmd = unique_key("start-cmd");
     loading.details.rack = rack.key;
     loading.details.config_hash = task.config_hash;
@@ -1594,7 +1594,7 @@ TEST_F(TaskManagerTest, TaskMovedDuringAnOutageIsRemovedAfterItsStuckWorker) {
     ASSERT_EVENTUALLY_TRUE(f->stuck.load());
     const auto other = ASSERT_NIL_P(client->racks.create("move_target"));
     pipe->pause();
-    const auto moved_at = x::telem::TimeStamp::now();
+    const auto moved_at = x::telem::Timestamp::now();
     edit_task(
         client,
         task,
@@ -2413,7 +2413,7 @@ TEST_F(TaskManagerTest, TaskDeletedDuringAnOutageIsRemoved) {
     ASSERT_EVENTUALLY_EQ(built(*f).size(), 1);
     const auto state = built(*f)[0];
     pipe->pause();
-    const auto deleted_at = x::telem::TimeStamp::now();
+    const auto deleted_at = x::telem::Timestamp::now();
     ASSERT_NIL(rack.tasks.del(task.key));
     pipe->resume();
     ASSERT_TRUE(wait_for_run(2));
@@ -2446,7 +2446,7 @@ TEST_F(TaskManagerTest, RunAfterACoreOutageSendsCachedStatusesAgain) {
         "Task stopped responding",
         false
     );
-    const auto since = x::telem::TimeStamp::now();
+    const auto since = x::telem::Timestamp::now();
     pipe->resume();
     ASSERT_TRUE(wait_for_run(2));
     const auto s = WAIT_FOR_TASK_STATUS(
@@ -3292,10 +3292,10 @@ TEST_F(TaskManagerTest, StartFailsWhenHashKeepsMovingDuringConfigure) {
 /// @brief it should stop a task deleted during its configure, run nothing on it, and
 /// write no status that would recreate the one the delete removed.
 TEST_F(TaskManagerTest, StopsTaskDeletedDuringConfigure) {
-    x::telem::TimeStamp deleted_at;
+    x::telem::Timestamp deleted_at;
     auto factory = std::make_unique<RacingTaskFactory>(
         [&](const std::shared_ptr<Context> &ctx, const synnax::task::Task &task) {
-            deleted_at = x::telem::TimeStamp::now();
+            deleted_at = x::telem::Timestamp::now();
             EXPECT_NIL(ctx->client->tasks.del(task.key));
         },
         1
@@ -3758,7 +3758,7 @@ TEST_F(TaskManagerTest, SlowStartMovedToAnotherRackWarnsNothing) {
     send_start(client, task);
     ASSERT_EVENTUALLY_EQ(f->configures.load(), 1);
     auto other = ASSERT_NIL_P(client->racks.create("move_target"));
-    const auto moved_at = x::telem::TimeStamp::now();
+    const auto moved_at = x::telem::Timestamp::now();
     edit_task(
         client,
         task,
@@ -4297,10 +4297,10 @@ TEST_F(TaskManagerTest, ManagerStopCancelsARunningStart) {
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
         return s.message == "Starting task" && s.details.cmd == unique_key("start-cmd");
     });
-    const auto stopping = x::telem::TimeStamp::now();
+    const auto stopping = x::telem::Timestamp::now();
     manager->stop();
     thread.join();
-    EXPECT_LT(x::telem::TimeStamp::now() - stopping, 5 * x::telem::SECOND);
+    EXPECT_LT(x::telem::Timestamp::now() - stopping, 5 * x::telem::SECOND);
     const auto s = WAIT_FOR_TASK_STATUS(
         streamer,
         task,
@@ -4333,10 +4333,10 @@ TEST_F(TaskManagerTest, ManagerStopFailsASilentStartAndItsJoin) {
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
         return s.details.cmd == unique_key("start-2");
     });
-    const auto stopping = x::telem::TimeStamp::now();
+    const auto stopping = x::telem::Timestamp::now();
     manager->stop();
     thread.join();
-    EXPECT_LT(x::telem::TimeStamp::now() - stopping, 5 * x::telem::SECOND);
+    EXPECT_LT(x::telem::Timestamp::now() - stopping, 5 * x::telem::SECOND);
     EXPECT_EQ(f->starts.load(), 1);
     std::unordered_map<std::string, synnax::task::Status> finals;
     WAIT_FOR_TASK_STATUS(streamer, task, [&](const synnax::task::Status &s) {
@@ -4414,7 +4414,7 @@ TEST_F(TaskManagerTest, CommandFIFO) {
 
     auto cmd_ch = ASSERT_NIL_P(client->channels.retrieve("sy_task_cmd"));
     auto writer = ASSERT_NIL_P(client->telem.open_writer(
-        {.channels = {cmd_ch.key}, .start = x::telem::TimeStamp::now()}
+        {.channels = {cmd_ch.key}, .start = x::telem::Timestamp::now()}
     ));
 
     auto task = synnax::task::Task{
@@ -4856,10 +4856,10 @@ TEST_F(ShutdownTest, ParallelTaskStop) {
     }
     std::this_thread::sleep_for((200 * x::telem::MILLISECOND).chrono());
 
-    auto before = x::telem::TimeStamp::now();
+    auto before = x::telem::Timestamp::now();
     manager->stop();
     thread.join();
-    auto elapsed = x::telem::TimeStamp::now() - before;
+    auto elapsed = x::telem::Timestamp::now() - before;
 
     // With parallel stopping, 4 tasks × 200ms should take ~200-400ms, not 800ms
     // Allow some overhead but it should definitely be under 700ms
@@ -4932,13 +4932,112 @@ TEST_F(ShutdownTest, StuckWorkerDetach) {
         [] { return "configure not started"; }
     );
 
-    auto before = x::telem::TimeStamp::now();
+    auto before = x::telem::Timestamp::now();
     manager->stop();
     thread.join();
-    auto elapsed = x::telem::TimeStamp::now() - before;
+    auto elapsed = x::telem::Timestamp::now() - before;
 
     // Should shut down within ~1s (500ms timeout + overhead), not hang forever
     ASSERT_LT(elapsed.milliseconds(), 2000);
+}
+
+/// @brief builds tasks whose delete teardown blocks until released, and tasks that
+/// record their shutdown.
+class GatedDeleteFactory final : public Factory {
+    class Instance final : public Task {
+        GatedDeleteFactory &factory;
+        const bool gated;
+
+    public:
+        Instance(GatedDeleteFactory &factory, const bool gated):
+            factory(factory), gated(gated) {}
+
+        void stop(const bool will_reconfigure) override {
+            if (!this->gated) {
+                if (!will_reconfigure) this->factory.shut_down = true;
+                return;
+            }
+            this->factory.deleting = true;
+            std::unique_lock lock{this->factory.mu};
+            this->factory.cv.wait(lock, [this] { return this->factory.released; });
+        }
+    };
+
+public:
+    std::atomic<int> built{0};
+    std::atomic<bool> deleting{false};
+    std::atomic<bool> shut_down{false};
+    std::mutex mu;
+    std::condition_variable cv;
+    bool released = false;
+
+    std::pair<std::unique_ptr<Task>, bool> configure_task(
+        const std::shared_ptr<Context> &,
+        const synnax::task::Task &task,
+        const std::string &,
+        x::breaker::Breaker &
+    ) override {
+        if (task.type != SYNTHETIC_TASK_TYPE && task.type != ALT_SYNTHETIC_TASK_TYPE)
+            return {nullptr, false};
+        ++this->built;
+        return {
+            std::make_unique<Instance>(*this, task.type == SYNTHETIC_TASK_TYPE),
+            true
+        };
+    }
+
+    void release() {
+        {
+            std::lock_guard lock{this->mu};
+            this->released = true;
+        }
+        this->cv.notify_all();
+    }
+};
+
+/// @brief it should not wait out the shutdown timeout for a task deleted while the
+/// Driver shuts down.
+TEST_F(ShutdownTest, DeleteDuringShutdownDoesNotWaitOutTheTimeout) {
+    auto factory = std::make_unique<GatedDeleteFactory>();
+    auto *f = factory.get();
+    x::defer::defer release([f] { f->release(); });
+    manager = std::make_unique<Manager>(
+        rack,
+        client,
+        std::move(factory),
+        std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL},
+        ManagerConfig{.shutdown_timeout = 10 * x::telem::SECOND}
+    );
+    std::promise<void> started;
+    thread = std::thread([&] { manager->run([&] { started.set_value(); }); });
+    ASSERT_EQ(
+        started.get_future().wait_for((5 * x::telem::SECOND).chrono()),
+        std::future_status::ready
+    );
+    auto deleted = synnax::task::Task{
+        .rack = rack.key,
+        .name = "deleted",
+        .type = SYNTHETIC_TASK_TYPE,
+    };
+    ASSERT_NIL(rack.tasks.create(deleted));
+    auto kept = synnax::task::Task{
+        .rack = rack.key,
+        .name = "kept",
+        .type = ALT_SYNTHETIC_TASK_TYPE,
+    };
+    ASSERT_NIL(rack.tasks.create(kept));
+    send_start(client, deleted);
+    send_start(client, kept);
+    ASSERT_EVENTUALLY_EQ(f->built.load(), 2);
+    ASSERT_NIL(rack.tasks.del(deleted.key));
+    ASSERT_EVENTUALLY_TRUE(f->deleting.load());
+    manager->stop();
+    // The shutdown of the kept task shows that the shutdown of each task is queued.
+    ASSERT_EVENTUALLY_TRUE(f->shut_down.load());
+    const auto before = x::telem::Timestamp::now();
+    f->release();
+    thread.join();
+    EXPECT_LT((x::telem::Timestamp::now() - before).milliseconds(), 3000);
 }
 
 class ContextCaptureFactory final : public Factory {
@@ -5021,7 +5120,7 @@ TEST_F(TaskManagerTest, ControlStateUpdatesPropagate) {
     auto writer = ASSERT_NIL_P(client->telem.open_writer(
         synnax::framer::WriterConfig{
             .channels = {index_ch.key, data_ch.key},
-            .start = x::telem::TimeStamp::now(),
+            .start = x::telem::Timestamp::now(),
             .authorities = {200},
             .subject = writer_sub,
         }
@@ -5062,7 +5161,7 @@ TEST_F(TaskManagerTest, RetrievesInitialControlStateOnStart) {
     auto writer = ASSERT_NIL_P(client->telem.open_writer(
         synnax::framer::WriterConfig{
             .channels = {index_ch.key, data_ch.key},
-            .start = x::telem::TimeStamp::now(),
+            .start = x::telem::Timestamp::now(),
             .authorities = {200},
             .subject = writer_sub,
         }
@@ -5164,7 +5263,7 @@ TEST_F(SynnaxContextTest, ResendsLatestStatuses) {
     };
     ctx->set_status(error);
 
-    const auto since = x::telem::TimeStamp::now();
+    const auto since = x::telem::Timestamp::now();
     ASSERT_NIL(ctx->resend_statuses());
     auto statuses = read_statuses_since(since, [](const auto &s) {
         return s.size() == 2;
@@ -5266,7 +5365,7 @@ TEST_F(SynnaxContextTest, WritesATypedDeviceStatus) {
         synnax::status::Status<x::json::json>{
             .variant = synnax::status::VARIANT_SUCCESS,
             .message = "Device connected",
-            .time = x::telem::TimeStamp::now(),
+            .time = x::telem::Timestamp::now(),
             .details = {{"connected", true}},
             .owner = synnax::device::resource_id(dev.key),
         }
@@ -5458,7 +5557,7 @@ TEST_F(TaskManagerTest, RackMoveDropsStatusFromResend) {
     // The manager drops the status of a task once it handles the move.
     ASSERT_EVENTUALLY_FALSE(f->captured_ctx->latest_status(moved.key).has_value());
 
-    const auto since = x::telem::TimeStamp::now();
+    const auto since = x::telem::Timestamp::now();
     ASSERT_NIL(f->captured_ctx->resend_statuses());
     const auto kept_owner = synnax::task::resource_id(kept.key);
     const auto statuses = read_statuses_since(since, [&](const auto &s) {
@@ -5531,7 +5630,7 @@ TEST_F(TaskManagerTest, RackMoveDuringDeployDropsStatusFromResend) {
     });
     ASSERT_EVENTUALLY_FALSE(f->captured_ctx->latest_status(moved.key).has_value());
 
-    const auto since = x::telem::TimeStamp::now();
+    const auto since = x::telem::Timestamp::now();
     ASSERT_NIL(f->captured_ctx->resend_statuses());
     expect_no_driver_status(moved, false, since);
 }
@@ -5571,7 +5670,7 @@ TEST_F(TaskManagerTest, RackMoveBackWritesStatusesAgain) {
     ASSERT_EVENTUALLY_FALSE(ctx->latest_status(task.key).has_value());
 
     edit_task(client, task, {synnax::task::set({.path = {"rack"}, .value = rack.key})});
-    const auto since = x::telem::TimeStamp::now();
+    const auto since = x::telem::Timestamp::now();
     send_start(client, task, unique_key("s3"));
     WAIT_FOR_TASK_STATUS(streamer, task, [&](const synnax::task::Status &s) {
         return s.message == "configured" && s.details.rack == rack.key &&
@@ -5609,7 +5708,7 @@ TEST_F(TaskManagerTest, DeleteDropsStatusFromResend) {
     // The manager drops the status of a task once it handles the delete.
     ASSERT_EVENTUALLY_FALSE(f->captured_ctx->latest_status(deleted.key).has_value());
 
-    const auto since = x::telem::TimeStamp::now();
+    const auto since = x::telem::Timestamp::now();
     ASSERT_NIL(f->captured_ctx->resend_statuses());
     const auto kept_owner = synnax::task::resource_id(kept.key);
     const auto statuses = read_statuses_since(since, [&](const auto &s) {
@@ -5831,7 +5930,7 @@ TEST_F(TaskManagerTest, MissedChangesReadControlStateAndRackNameAgain) {
     auto writer = ASSERT_NIL_P(client->telem.open_writer(
         synnax::framer::WriterConfig{
             .channels = {index_ch.key, data_ch.key},
-            .start = x::telem::TimeStamp::now(),
+            .start = x::telem::Timestamp::now(),
             .authorities = {200},
             .subject = writer_sub,
         }
@@ -5873,7 +5972,7 @@ TEST_F(TaskManagerTest, FailedControlReadOnAMissKeepsTheMirror) {
     auto writer = ASSERT_NIL_P(client->telem.open_writer(
         synnax::framer::WriterConfig{
             .channels = {index_ch.key, data_ch.key},
-            .start = x::telem::TimeStamp::now(),
+            .start = x::telem::Timestamp::now(),
             .authorities = {200},
             .subject = writer_sub,
         }
@@ -6021,8 +6120,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::control::RetrieveResponse, x::errors::Error>
-    send(const std::string &, grpc::control::RetrieveRequest &) override {
+    std::pair<grpc::control::RetrieveResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::control::RetrieveRequest &,
+        const freighter::SendOptions &
+    ) override {
         std::unique_lock lock(this->mu);
         ++this->waiting;
         const int n = ++this->reads;
@@ -6418,7 +6520,7 @@ TEST(RackWarningTest, ShowsUntilItClears) {
     ASSERT_EQ(ctx.rack_warning().message, "Failed to reach the Core");
     ctx.set_rack_warning({
         .message = "Failed to reach the Core",
-        .clears_at = x::telem::TimeStamp::now() - x::telem::SECOND,
+        .clears_at = x::telem::Timestamp::now() - x::telem::SECOND,
     });
     ASSERT_TRUE(ctx.rack_warning().empty());
 }

@@ -27,7 +27,7 @@ export const testClientParams = (): SynnaxParams => ({
   ...testCoreAddress(),
   ...TEST_CREDENTIALS,
   // The test Core runs with --insecure.
-  secure: false,
+  insecure: true,
   retry: {
     maxRetries: 4,
     baseInterval: TimeSpan.seconds(1),
@@ -61,8 +61,8 @@ const logAllButDenials = (err: Error): void => {
   if (!isDenial(err)) console.error(err);
 };
 
-// The Core refuses a restricted user by design, and the refusal of its change stream
-// logs at any time, even after teardown. Root is never refused, so only a client of
+// The Core refuses a restricted user by design, and work the client runs on its own
+// reports each refusal as an internal error. Root is never refused, so only a client of
 // another user drops denials.
 const createClient = ({
   onInternalError,
@@ -131,6 +131,10 @@ export const createProxiedTestClient = async (
 /** Spies on the client's unary send so specs can count requests on the wire. */
 export const spyOnSend = (client: Synnax, field: "transport" = "transport") =>
   vi.spyOn(client[field].unary, "send");
+
+/** Spies on the downloads of client, such as the requests of a read. */
+export const spyOnDownload = (client: Synnax, field: "transport" = "transport") =>
+  vi.spyOn(client[field].file, "download");
 
 /**
  * @returns the request bodies that send carried to target. The client sends requests

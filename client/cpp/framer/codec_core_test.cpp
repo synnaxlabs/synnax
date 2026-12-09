@@ -29,7 +29,7 @@ TEST(CodecTests, DynamicCodecUpdate) {
 
     auto frame = x::telem::Frame(
         idx_ch.key,
-        x::telem::Series(x::telem::TimeStamp(x::telem::SECOND))
+        x::telem::Series(x::telem::Timestamp(x::telem::SECOND))
     );
 
     std::vector<uint8_t> encoded;
@@ -52,7 +52,7 @@ TEST(CodecTests, UninitializedCodec) {
     auto [idx_ch, _] = create_indexed_pair(client);
     auto frame = x::telem::Frame(
         idx_ch.key,
-        x::telem::Series(x::telem::TimeStamp(x::telem::SECOND))
+        x::telem::Series(x::telem::Timestamp(x::telem::SECOND))
     );
 
     std::vector<uint8_t> encoded;
@@ -74,7 +74,7 @@ TEST(CodecTests, OutOfSyncCodecs) {
 
     auto frame = x::telem::Frame(
         idx_ch.key,
-        x::telem::Series(x::telem::TimeStamp(x::telem::SECOND))
+        x::telem::Series(x::telem::Timestamp(x::telem::SECOND))
     );
 
     std::vector<uint8_t> encoded;
@@ -110,7 +110,7 @@ TEST(CodecTests, RejectsFrameOlderThanLastDecoded) {
     ASSERT_NIL(decoder.update(std::vector{idx_ch.key}));
     const auto frame = x::telem::Frame(
         idx_ch.key,
-        x::telem::Series(x::telem::TimeStamp(x::telem::SECOND))
+        x::telem::Series(x::telem::Timestamp(x::telem::SECOND))
     );
     std::vector<uint8_t> stale;
     ASSERT_NIL(encoder.encode(frame, stale));
@@ -135,7 +135,7 @@ TEST(CodecTests, DecodeWhileUpdating) {
     ASSERT_NIL(decoder.update(std::vector{idx_ch.key}));
     const auto frame = x::telem::Frame(
         idx_ch.key,
-        x::telem::Series(x::telem::TimeStamp(x::telem::SECOND))
+        x::telem::Series(x::telem::Timestamp(x::telem::SECOND))
     );
     std::vector<uint8_t> encoded;
     std::atomic updating = true;

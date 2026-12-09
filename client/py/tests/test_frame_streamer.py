@@ -45,7 +45,7 @@ READ_TIMEOUT = 5
 
 
 def write(client: sy.Synnax, ch: sy.Channel, data: list[float]) -> None:
-    with client.open_writer(sy.TimeStamp.now(), ch.key) as w:
+    with client.open_writer(sy.Timestamp.now(), ch.key) as w:
         w.write({ch.key: data})
 
 
@@ -72,7 +72,7 @@ def read_while_writing(
 ) -> sy.Frame | None:
     """Writes until the streamer reads a frame. The Core does not acknowledge an
     updated channel set, so a write can reach the relay before the update does."""
-    with client.open_writer(sy.TimeStamp.now(), ch.key) as w:
+    with client.open_writer(sy.Timestamp.now(), ch.key) as w:
         deadline = time.monotonic() + READ_TIMEOUT
         while time.monotonic() < deadline:
             w.write({ch.key: [1.0]})
@@ -89,7 +89,7 @@ class TestStreamer:
     ) -> None:
         """Should correctly stream data for a virtual channel"""
         with client.open_streamer(virtual_channel.key) as s:
-            with client.open_writer(sy.TimeStamp.now(), virtual_channel.key) as w:
+            with client.open_writer(sy.Timestamp.now(), virtual_channel.key) as w:
                 for i in range(10):
                     data = np.random.rand(10).astype(np.float64)
                     w.write(pd.DataFrame({virtual_channel.key: data}))
@@ -105,9 +105,9 @@ class TestStreamer:
         idx, data = indexed_pair
         """Should correctly stream data from a virtual/index channel pair"""
         with client.open_streamer(channels=[idx.name, data.name]) as s:
-            with client.open_writer(sy.TimeStamp.now(), channels=indexed_pair) as w:
+            with client.open_writer(sy.Timestamp.now(), channels=indexed_pair) as w:
                 for i in range(10):
-                    ts = sy.TimeStamp.now()
+                    ts = sy.Timestamp.now()
                     value = np.random.rand(1)
                     w.write(pd.DataFrame({idx.name: ts, data.name: value}))
                     frame = s.read(timeout=READ_TIMEOUT)
@@ -122,7 +122,7 @@ class TestStreamer:
         client: sy.Synnax,
     ) -> None:
         idx, data = indexed_pair
-        start = sy.TimeStamp.now()
+        start = sy.Timestamp.now()
         with (
             client.open_streamer(
                 channels=[idx.name, data.name, virtual_channel.name]
@@ -134,7 +134,7 @@ class TestStreamer:
                 channels=virtual_channel,
             ) as virtual_writer:
                 for i in range(10):
-                    ts = sy.TimeStamp.now()
+                    ts = sy.Timestamp.now()
                     value = np.random.rand(1)
                     v_value = np.random.rand(1)
                     idx_writer.write(pd.DataFrame({idx.name: ts, data.name: value}))
@@ -155,7 +155,7 @@ class TestStreamer:
         group_id = 42
         with client.open_streamer(virtual_channel.key, exclude_groups=[group_id]) as s:
             with client.open_writer(
-                sy.TimeStamp.now(),
+                sy.Timestamp.now(),
                 virtual_channel.key,
                 group=group_id,
             ) as w:
@@ -171,7 +171,7 @@ class TestStreamer:
         exclude_groups"""
         with client.open_streamer(virtual_channel.key, exclude_groups=[99]) as s:
             with client.open_writer(
-                sy.TimeStamp.now(),
+                sy.Timestamp.now(),
                 virtual_channel.key,
                 group=42,
             ) as w:
@@ -185,7 +185,7 @@ class TestStreamer:
         exclude_groups"""
         with client.open_streamer(virtual_channel.key, exclude_groups=[0]) as s:
             with client.open_writer(
-                sy.TimeStamp.now(),
+                sy.Timestamp.now(),
                 virtual_channel.key,
             ) as w:
                 data = np.random.rand(10).astype(np.float64)
@@ -215,7 +215,7 @@ class TestStreamer:
         """Should update the list of channels to stream"""
         with client.open_streamer([]) as s:
             s.update_channels([virtual_channel.key])
-            with client.open_writer(sy.TimeStamp.now(), virtual_channel.key) as w:
+            with client.open_writer(sy.Timestamp.now(), virtual_channel.key) as w:
                 data = np.random.rand(1).astype(np.float64)
                 assert_streams(s, w, virtual_channel.key, data)
 
@@ -247,13 +247,13 @@ class TestStreamer:
         client: sy.Synnax,
     ) -> None:
         idx, data_ch = indexed_pair
-        start = sy.TimeStamp.now()
+        start = sy.Timestamp.now()
         channel_names = [idx.name, data_ch.name, virtual_channel.name]
         curr_channels = [*channel_names]
         with client.open_streamer(channels=channel_names) as s:
             with client.open_writer(start, channels=channel_names) as writer:
                 for i in range(300):
-                    ts = sy.TimeStamp.now()
+                    ts = sy.Timestamp.now()
                     value = np.random.rand(1)
                     writer.write(
                         {
@@ -314,7 +314,7 @@ class TestStreamer:
         with client.open_streamer(
             virtual_channel.key, downsample_factor=downsample_factor
         ) as s:
-            with client.open_writer(sy.TimeStamp.now(), virtual_channel.key) as w:
+            with client.open_writer(sy.Timestamp.now(), virtual_channel.key) as w:
                 assert_streams(s, w, virtual_channel.key, SAMPLES, expected)
 
     @staticmethod
@@ -338,7 +338,7 @@ class TestStreamer:
         """Should merge the frames written in one throttle period into one frame"""
         n = 10
         with client.open_streamer(virtual_channel.key, throttle_rate=1) as s:
-            with client.open_writer(sy.TimeStamp.now(), virtual_channel.key) as w:
+            with client.open_writer(sy.Timestamp.now(), virtual_channel.key) as w:
                 frames = self._count_frames(s, w, virtual_channel.key, n)
         # A tick between two writes can split them across two frames.
         assert frames <= 2
@@ -347,7 +347,7 @@ class TestStreamer:
         """Should send each written frame on its own without a throttle rate"""
         n = 10
         with client.open_streamer(virtual_channel.key) as s:
-            with client.open_writer(sy.TimeStamp.now(), virtual_channel.key) as w:
+            with client.open_writer(sy.Timestamp.now(), virtual_channel.key) as w:
                 assert self._count_frames(s, w, virtual_channel.key, n) == n
 
     def test_downsample_negative(
@@ -368,8 +368,8 @@ class TestStreamer:
         )
         assert_eventually_channels_are_found(client, [idx.key, data.key])
         with client.open_streamer(data.key) as s:
-            with client.open_writer(sy.TimeStamp.now(), [idx.key, data.key]) as w:
-                w.write({idx.key: [sy.TimeStamp.now()], data.key: [1]})
+            with client.open_writer(sy.Timestamp.now(), [idx.key, data.key]) as w:
+                w.write({idx.key: [sy.Timestamp.now()], data.key: [1]})
                 f = s.read(timeout=1)
                 assert f is not None
                 assert f[data.key][0] == 1
@@ -381,14 +381,14 @@ class TestStreamer:
             port=9090,
             username="synnax",
             password="seldon",
-            secure=False,
+            insecure=True,
         )
         node_2_client = sy.Synnax(
             host="localhost",
             port=9091,
             username="synnax",
             password="seldon",
-            secure=False,
+            insecure=True,
         )
         idx = node_2_client.channels.create(
             name="idx", data_type=sy.DataType.TIMESTAMP, is_index=True, leaseholder=2
@@ -400,9 +400,9 @@ class TestStreamer:
         assert_eventually_channels_are_found(node_2_client, [idx.key, data.key])
         with node_1_client.open_streamer(data.key) as s:
             with node_2_client.open_writer(
-                sy.TimeStamp.now(), [idx.key, data.key]
+                sy.Timestamp.now(), [idx.key, data.key]
             ) as w:
-                w.write({idx.key: [sy.TimeStamp.now()], data.key: [1]})
+                w.write({idx.key: [sy.Timestamp.now()], data.key: [1]})
                 f = s.read(timeout=1)
                 assert f is not None
                 assert f[data.key][0] == 1
@@ -428,7 +428,7 @@ class TestAsyncStreamer:
         client: sy.Synnax,
     ) -> None:
         """Should downsample a streamed frame by the given factor."""
-        with client.open_writer(sy.TimeStamp.now(), virtual_channel.key) as w:
+        with client.open_writer(sy.Timestamp.now(), virtual_channel.key) as w:
             async with await client.open_async_streamer(
                 virtual_channel.key, downsample_factor=downsample_factor
             ) as s:
@@ -556,7 +556,12 @@ class _FakeUnaryClient:
         pass
 
     def send[Q: BaseModel, R: BaseModel](
-        self, target: str, req: Q, res_t: type[R]
+        self,
+        target: str,
+        req: Q,
+        res_t: type[R],
+        *,
+        params: dict[str, str] | None = None,
     ) -> R:
         raise NotImplementedError
 
@@ -568,7 +573,12 @@ class _SlowUnaryClient:
         pass
 
     def send[Q: BaseModel, R: BaseModel](
-        self, target: str, req: Q, res_t: type[R]
+        self,
+        target: str,
+        req: Q,
+        res_t: type[R],
+        *,
+        params: dict[str, str] | None = None,
     ) -> R:
         time.sleep(1)
         return res_t.model_validate(

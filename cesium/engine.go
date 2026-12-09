@@ -16,9 +16,11 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -27,6 +29,7 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
+	xtime "github.com/synnaxlabs/x/time"
 )
 
 const (
@@ -36,6 +39,11 @@ const (
 	handleLimit = 1024
 	// syncWidth is the most segment and directory syncs that run at once.
 	syncWidth = 32
+	// logSwitchInterval is how old the last switch gets before a log that holds an
+	// entry switches, so that the seals of a switch run on a log that fills slowly.
+	logSwitchInterval = 24 * time.Hour
+	// blockCacheSize is the budget of the cache of checked blocks that readers share.
+	blockCacheSize = 64 << 20
 )
 
 // engine is the pointer log layout of a DB: the state owner, the log owner, the
@@ -46,22 +54,31 @@ type engine struct {
 	// logFailed reports the first storage fault of the log once.
 	logFailed sync.Once
 	fs        xfs.FS
+	clock     xtime.Clock
 	db        uint64
 	exec      func(f func())
 	state     *state.State
 	log       *log.Log
 	ckpt      *checkpoint.Owner
 	budget    *segment.Budget
-	// fileSize is the stream length at which a commit seals the segment of a key.
-	fileSize int64
+	// bounds are the bounds at which an open segment seals.
+	bounds state.Bounds
+	// reserve is the delete reserve of the log.
+	reserve int64
+	// entryLimit is the size of the records since the last sync at which a commit
+	// syncs, so that the entry of a sync always fits in one log frame and one log file.
+	entryLimit int64
 	// cursors, readers, and clocks pool the *logCursor, *logReader, and *logClock
 	// values that a Close gave back, for the reads of every key. A Close clears each
 	// value first, so a pooled value holds nothing of its key or its read, and no value
 	// that a cursor, a reader, or an iterator returned holds pooled memory.
 	cursors, readers, clocks sync.Pool
-	// segmentReaders pools the checked segment readers, each of which holds a block.
+	// segmentReaders pools the checked segment readers.
 	segmentReaders sync.Pool
-	readsChecked   bool
+	// blocks is the cache of checked blocks that the segment readers share, or nil when
+	// reads are not checked.
+	blocks       *segment.Cache
+	readsChecked bool
 	// handles holds the read handles of each segment file that reads opened, by key and
 	// segment ID, until the file is removed or the engine closes. A key with no handle
 	// has no entry.
@@ -74,9 +91,10 @@ type engine struct {
 	// switched is the generation of a log that recovery made live, whose head the
 	// checkpointer writes once it runs, or zero.
 	switched uint64
-	// ready is closed once the orphan pass is done. A writer waits for it before it
-	// creates a segment file, Delete before it logs its intents, and DeleteTimeRange
-	// before it logs a Tombstone.
+	// ready is closed once the orphan pass is done. A writer waits for it before its
+	// first segment file write, new or taken over, so it never writes to a file that
+	// the pass cuts. Delete waits for it before it logs its intents, and
+	// DeleteTimeRange before it logs a Tombstone.
 	ready chan struct{}
 	// unstored gives out the alignment numbers of unstored writers, from
 	// telem.LeadingDomain.
@@ -116,17 +134,20 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 	e := &engine{
 		errorHandler: o.errorHandler,
 		fs:           o.fs,
-		fileSize:     int64(o.fileSize),
+		clock:        o.clock,
 		exec:         o.executor,
 		ready:        make(chan struct{}),
 		deletes:      make(chan struct{}, 1),
 		unstored:     telem.NewAlignmentCounter(telem.LeadingDomain),
 		readsChecked: o.readsChecked,
-		segmentReaders: sync.Pool{
-			New: func() any { return segment.NewReader() },
-		},
-		cover: newCover(),
+		reserve:      o.logDeleteReserve,
+		entryLimit:   log.EntryLimitAt(o.logDeleteReserve),
+		cover:        newCover(),
 	}
+	if o.readsChecked {
+		e.blocks = segment.NewCache(blockCacheSize)
+	}
+	e.segmentReaders.New = func() any { return segment.NewReader(e.blocks) }
 	e.handles.m = make(map[ChannelKey]map[uint64]*segmentHandles)
 	if snapshot == nil {
 		if snapshot, err = e.create(o, r); err != nil {
@@ -145,18 +166,20 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		Executor: e.exec,
 		OnHead:   e.onHead,
 		OnDead:   e.pushDead,
+		Bounds:   state.Bounds{Length: int64(o.fileSize)},
+		Now:      func() telem.TimeStamp { return telem.NewTimeStamp(o.clock.Now()) },
 	}, snapshot); err != nil {
+		return nil, nil, err
+	}
+	e.bounds = e.state.Bounds()
+	if e.budget, err = segment.NewBudget(handleLimit, syncWidth, e.exec); err != nil {
 		return nil, nil, err
 	}
 	if err = e.recover(r); err != nil {
 		return nil, nil, err
 	}
 	// Readers see the recovered state before Run.
-	recovered := e.state.EndReplay()
-	if e.budget, err = segment.NewBudget(handleLimit, syncWidth, e.exec); err != nil {
-		return nil, nil, err
-	}
-	return e, recovered, nil
+	return e, e.state.EndReplay(), nil
 }
 
 // create makes a new database in a root with no head that passes: it removes the head
@@ -201,7 +224,7 @@ func (e *engine) recover(r *recovery) (err error) {
 	if err = r.rewrite(); err != nil {
 		return err
 	}
-	sequence, records, switched, err := r.restart()
+	sequence, records, switched, err := e.restart(r)
 	if err != nil {
 		return err
 	}
@@ -214,16 +237,17 @@ func (e *engine) recover(r *recovery) (err error) {
 		e.switched = r.gen
 	}
 	cfg := log.Config{
-		FS:         e.fs,
-		Executor:   e.exec,
-		OnDurable:  e.durable,
-		OnRefused:  e.refused,
-		OnCovered:  e.covered,
-		Prepare:    e.prepare,
-		OnSwitched: e.switchedTo,
-		DB:         r.db,
-		Generation: r.gen,
-		Sequence:   r.first,
+		FS:            e.fs,
+		Executor:      e.exec,
+		OnDurable:     e.durable,
+		OnRefused:     e.refused,
+		OnCovered:     e.covered,
+		Prepare:       e.prepare,
+		OnSwitched:    e.switchedTo,
+		DB:            r.db,
+		Generation:    r.gen,
+		Sequence:      r.first,
+		DeleteReserve: e.reserve,
 	}
 	if r.fresh {
 		e.log, err = log.Start(cfg)
@@ -234,14 +258,79 @@ func (e *engine) recover(r *recovery) (err error) {
 		return err
 	}
 	e.ckpt, err = checkpoint.New(checkpoint.Config{
-		FS:         e.fs,
-		DB:         r.db,
-		LogSize:    r.logSize,
-		OnPrepared: e.log.Prepared,
-		OnFailed:   func(_ uint64, err error) { e.errorHandler(err) },
-		Executor:   e.exec,
+		FS:             e.fs,
+		DB:             r.db,
+		LogSize:        r.logSize,
+		OnPrepared:     e.log.Prepared,
+		OnFailed:       func(_ uint64, err error) { e.errorHandler(err) },
+		Executor:       e.exec,
+		SwitchInterval: logSwitchInterval,
+		Clock:          e.clock,
+		Switch:         e.log.Switch,
 	})
 	return err
+}
+
+// restart logs the Restart of recovery r after an unclean stop, and returns what
+// r.restart returns. It first checks the tail of each open segment, as a takeover does,
+// and reports the ones that fail: a crash during the sync of a later write can zero a
+// disk block that holds durable bytes of the segment. The Restart seals each open
+// segment at its durable length.
+func (e *engine) restart(r *recovery) (uint64, []log.Record, bool, error) {
+	if !r.fresh && !r.clean {
+		e.checkTails()
+	}
+	return r.restart()
+}
+
+// checkTails checks the tail of each open segment of the replayed state, and hands the
+// error handler one error that names each segment whose tail fails its check, which
+// wraps place.ErrCorrupt, or cannot be read, which wraps the error of the read.
+func (e *engine) checkTails() {
+	var (
+		damaged []string
+		errs    []error
+	)
+	for key, seg := range e.state.Unsealed() {
+		if seg.Length == 0 {
+			continue
+		}
+		bad, err := e.tailDamaged(key, seg)
+		switch {
+		case err != nil:
+			errs = append(errs, errors.Wrapf(
+				err,
+				"the tail of segment %d of channel %d cannot be read after an "+
+					"unclean stop",
+				seg.ID,
+				key,
+			))
+		case bad:
+			damaged = append(
+				damaged,
+				fmt.Sprintf("segment %d of channel %d", seg.ID, key),
+			)
+		}
+	}
+	if len(damaged) > 0 {
+		errs = append(errs, errors.Wrapf(
+			place.ErrCorrupt,
+			"the tails of open segments fail their check after an unclean stop: %s",
+			strings.Join(damaged, ", "),
+		))
+	}
+	if len(errs) > 0 {
+		e.errorHandler(errors.Join(errs...))
+	}
+}
+
+// tailDamaged reports whether the tail of the open segment seg of key fails its check
+// against its durable length and tail checksum.
+func (e *engine) tailDamaged(key ChannelKey, seg state.Segment) (bool, error) {
+	h := e.budget.Open(e.fs, segmentName(key, seg.ID))
+	c := e.committed(key, seg)
+	_, damaged, _, err := c.Damage(h)
+	return damaged, errors.Join(err, h.Close())
 }
 
 func (e *engine) append(entry *log.Entry) { e.log.Append(entry) }
@@ -573,8 +662,8 @@ func (e *engine) cut(name string, size int64) error {
 	return errors.Join(f.Truncate(size), f.Close())
 }
 
-// segmentReader returns a segment reader from the pool, with no block held from an
-// earlier read, or nil when reads are not checked.
+// segmentReader returns a segment reader from the pool, with no block held, or nil when
+// reads are not checked.
 func (e *engine) segmentReader() *segment.Reader {
 	if !e.readsChecked {
 		return nil
@@ -583,13 +672,14 @@ func (e *engine) segmentReader() *segment.Reader {
 	if !ok {
 		panic("cesium: the segment reader pool holds another type")
 	}
-	rd.Reset()
 	return rd
 }
 
-// giveSegmentReader gives rd, a reader that segmentReader returned, back to the pool.
+// giveSegmentReader resets rd, a reader that segmentReader returned, and gives it back
+// to the pool, so the cache can drop the block that rd held.
 func (e *engine) giveSegmentReader(rd *segment.Reader) {
 	if rd != nil {
+		rd.Reset()
 		e.segmentReaders.Put(rd)
 	}
 }

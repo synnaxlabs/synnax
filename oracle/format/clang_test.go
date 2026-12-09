@@ -18,7 +18,9 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Clang Formatter", func() {
+// The first clang-format run on a machine loads LLVM from disk, which takes seconds in
+// CI. Later runs take milliseconds, so the specs run in order on one process.
+var _ = Describe("Clang Formatter", Ordered, func() {
 	BeforeEach(func() {
 		if _, err := exec.LookPath("clang-format"); err != nil {
 			Skip("clang-format not on PATH")

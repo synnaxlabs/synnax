@@ -99,7 +99,7 @@ public:
                     return DataType(details::UINT16_T);
                 else if constexpr (std::is_same_v<T, uint8_t>)
                     return DataType(details::UINT8_T);
-                else if constexpr (std::is_same_v<T, TimeStamp>)
+                else if constexpr (std::is_same_v<T, Timestamp>)
                     return DataType(details::TIMESTAMP_T);
                 else {
                     static_assert(std::is_same_v<T, std::string>);
@@ -158,7 +158,8 @@ public:
     /// type
     /// @param value The numeric sample value to cast
     /// @returns A new numeric sample value of the appropriate type
-    /// @throws std::runtime_error if the data type is not numeric
+    /// @throws std::runtime_error if this data type is not numeric, boolean, timestamp,
+    /// or variable, such as UUID or an unknown type.
     [[nodiscard]] SampleValue cast(const SampleValue &value) const {
         if (*this == details::FLOAT64_T) return telem::cast<double>(value);
         if (*this == details::FLOAT32_T) return telem::cast<float>(value);
@@ -170,14 +171,14 @@ public:
         if (*this == details::UINT32_T) return telem::cast<uint32_t>(value);
         if (*this == details::UINT16_T) return telem::cast<uint16_t>(value);
         if (*this == details::UINT8_T) return telem::cast<uint8_t>(value);
-        if (*this == details::TIMESTAMP_T) return telem::cast<TimeStamp>(value);
+        if (*this == details::TIMESTAMP_T) return telem::cast<Timestamp>(value);
         if (*this == details::BOOLEAN_T) {
             return std::visit(
                 []<typename IT>(const IT &arg) -> SampleValue {
                     using T = std::decay_t<IT>;
                     if constexpr (std::is_arithmetic_v<T>)
                         return static_cast<uint8_t>(arg != 0 ? 1 : 0);
-                    else if constexpr (std::is_same_v<T, TimeStamp>)
+                    else if constexpr (std::is_same_v<T, Timestamp>)
                         return static_cast<uint8_t>(arg.nanoseconds() != 0 ? 1 : 0);
                     else if constexpr (std::is_same_v<T, std::string>)
                         return static_cast<uint8_t>(!arg.empty() ? 1 : 0);
@@ -196,7 +197,9 @@ public:
     /// @param value The void pointer to cast
     /// @param value_type - The data type of the value
     /// @returns A new sample value of the appropriate type
-    /// @throws std::runtime_error if the data type is not numeric
+    /// @throws std::runtime_error if value_type is not numeric, boolean, timestamp,
+    /// string, or JSON, or if this data type cannot take the value (see the other
+    /// overload).
     SampleValue cast(const void *value, const DataType &value_type) const {
         if (value_type == details::FLOAT64_T)
             return this->cast(*static_cast<const double *>(value));
@@ -221,7 +224,7 @@ public:
         if (value_type == details::BOOLEAN_T)
             return this->cast(*static_cast<const uint8_t *>(value));
         if (value_type == details::TIMESTAMP_T)
-            return this->cast(*static_cast<const TimeStamp *>(value));
+            return this->cast(*static_cast<const Timestamp *>(value));
         if (value_type == details::STRING_T)
             return this->cast(*static_cast<const std::string *>(value));
         if (value_type == details::JSON_T)
@@ -333,7 +336,7 @@ private:
         {std::type_index(typeid(unsigned long long)), details::UINT64_T},
         {std::type_index(typeid(std::uint64_t)), details::UINT64_T},
         {std::type_index(typeid(std::string)), details::STRING_T},
-        {std::type_index(typeid(TimeStamp)), details::TIMESTAMP_T},
+        {std::type_index(typeid(Timestamp)), details::TIMESTAMP_T},
         {std::type_index(typeid(bool)), details::BOOLEAN_T},
     };
 };

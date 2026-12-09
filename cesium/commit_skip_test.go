@@ -92,19 +92,26 @@ var _ = Describe("Writer Commit after a write with a skip", func() {
 			telem.NewSeriesV(int64(second)),
 		})
 	}
+	stamps := func(second telem.TimeStamp) cesium.Frame {
+		return telem.UnaryFrame(index, telem.NewSeriesSecondsTSV(second))
+	}
 	skipIndex := func(k cesium.ChannelKey) bool { return k == index }
 	stored := func(ctx SpecContext) int64 {
 		GinkgoHelper()
 		return MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Len()
 	}
+	openIndex := func(ctx SpecContext, start telem.TimeStamp) *cesium.Writer {
+		GinkgoHelper()
+		return MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{index},
+			Clock:    index,
+			Start:    start * telem.SecondTS,
+		}))
+	}
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenDBOnFS(ctx, xfs.NewMem())
 		index, data = GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: index, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, index, data, telem.Int64T)
 		w = MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{index, data},
 			Clock:    index,
@@ -158,14 +165,7 @@ var _ = Describe("Writer Commit after a write with a skip", func() {
 		"Should answer the last commit end for the held stamps of an index only group "+
 			"that another writer committed",
 		func(ctx SpecContext) {
-			stamps := func(second telem.TimeStamp) cesium.Frame {
-				return telem.UnaryFrame(index, telem.NewSeriesSecondsTSV(second))
-			}
-			iw := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: []cesium.ChannelKey{index},
-				Clock:    index,
-				Start:    11 * telem.SecondTS,
-			}))
+			iw := openIndex(ctx, 11)
 			mustWrite(ctx, iw, stamps(11))
 			_, skipped := MustSucceed2(iw.Write(ctx, stamps(12), skipIndex))
 			Expect(skipped).To(BeTrue())
@@ -175,6 +175,72 @@ var _ = Describe("Writer Commit after a write with a skip", func() {
 			Expect(mustCommit(ctx, iw)).To(Equal(11 * telem.SecondTS))
 			mustWrite(ctx, iw, stamps(14))
 			Expect(mustCommit(ctx, iw)).To(Equal(14*telem.SecondTS + 1))
+		},
+	)
+	It(
+		"Should commit the held stamps of an index only group that no other writer "+
+			"committed",
+		func(ctx SpecContext) {
+			iw := openIndex(ctx, 11)
+			mustWrite(ctx, iw, stamps(11))
+			_, skipped := MustSucceed2(iw.Write(ctx, stamps(12), skipIndex))
+			Expect(skipped).To(BeTrue())
+			Expect(mustCommit(ctx, iw)).To(Equal(11 * telem.SecondTS))
+			Expect(mustCommit(ctx, iw)).To(Equal(11*telem.SecondTS + 1))
+		},
+	)
+	It(
+		"Should commit the held samples whose stamps an index only group committed",
+		func(ctx SpecContext) {
+			mustWrite(ctx, w, frameAt(11))
+			_, skipped := MustSucceed2(w.Write(ctx, frameAt(12), skipIndex))
+			Expect(skipped).To(BeTrue())
+			iw := openIndex(ctx, 13)
+			mustWrite(ctx, iw, stamps(13))
+			Expect(mustCommit(ctx, iw)).To(Equal(13*telem.SecondTS + 1))
+			Expect(mustCommit(ctx, w)).To(Equal(10*telem.SecondTS + 1))
+			Expect(stored(ctx)).To(Equal(int64(1)))
+			Expect(mustCommit(ctx, w)).To(Equal(11*telem.SecondTS + 1))
+			Expect(stored(ctx)).To(Equal(int64(2)))
+		},
+	)
+	DescribeTable(
+		"Should commit the samples whose stamps another writer committed while skip "+
+			"holds the index",
+		func(ctx SpecContext, refusedFirst bool) {
+			mustWrite(ctx, w, frameAt(11))
+			if refusedFirst {
+				_, refused := MustSucceed2(w.Commit(ctx, skipIndex))
+				Expect(refused).To(BeTrue())
+			}
+			iw := openIndex(ctx, 12)
+			mustWrite(ctx, iw, stamps(12))
+			Expect(mustCommit(ctx, iw)).To(Equal(12*telem.SecondTS + 1))
+			end, refused := MustSucceed2(w.Commit(ctx, skipIndex))
+			Expect(refused).To(BeFalse())
+			Expect(end).To(Equal(11*telem.SecondTS + 1))
+			Expect(stored(ctx)).To(Equal(int64(2)))
+		},
+		Entry("after a commit that skip refused", true),
+		Entry("at the first commit", false),
+	)
+	It(
+		"Should leave the held samples that another writer committed before a write "+
+			"that skip held the index for",
+		func(ctx SpecContext) {
+			mustWrite(ctx, w, frameAt(11))
+			other := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{index, data},
+				Clock:    index,
+				Start:    12 * telem.SecondTS,
+			}))
+			mustWrite(ctx, other, frameAt(12))
+			Expect(mustCommit(ctx, other)).To(Equal(12*telem.SecondTS + 1))
+			_, skipped := MustSucceed2(w.Write(ctx, frameAt(13), skipIndex))
+			Expect(skipped).To(BeTrue())
+			Expect(mustCommit(ctx, w)).To(Equal(10*telem.SecondTS + 1))
+			Expect(mustCommit(ctx, w)).To(Equal(10*telem.SecondTS + 1))
+			Expect(stored(ctx)).To(Equal(int64(3)))
 		},
 	)
 })
@@ -189,19 +255,7 @@ var _ = Describe("Writer Write with a skip", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem())
 		index, data = GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key:      index,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key:      data,
-				Index:    index,
-				DataType: telem.Int64T,
-			},
-		)).To(Succeed())
+		createWithIndex(ctx, db, index, data, telem.Int64T)
 		w = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{index, data},
 			Clock:    index,

@@ -30,7 +30,7 @@ import {
 } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Analytics } from "@/platform/analytics";
 import { wrapWithSink } from "@/platform/analytics/testutil";
@@ -38,6 +38,7 @@ import { createLegacyAdapter } from "@/platform/device/adapter";
 import { createChangeIdentifierMenuItem } from "@/platform/device/ChangeIdentifierMenuItem";
 import { createConfigureMenuItem } from "@/platform/device/ConfigureMenuItem";
 import type { Hardware } from "@/platform/device/integration";
+import { Select, type SelectProps } from "@/platform/device/Select";
 import { Modals } from "@/platform/modals";
 import { createTaskStatus } from "@/platform/task/testutil";
 import type { Tree } from "@/platform/tree";
@@ -73,8 +74,8 @@ export interface CreateGrantProbeProps {
 }
 
 /**
- * Shows whether the client may create the resource, or "pending" while the query
- * loads. A spec waits for its text before it asserts that a gated action is absent.
+ * Shows whether the client may create the resource, or "pending" while the query loads.
+ * A spec waits for its text before it asserts that a gated action is absent.
  */
 export const CreateGrantProbe = ({ resource }: CreateGrantProbeProps): ReactElement => {
   const { data } = Access.useResultGranted({ objects: resource, action: "create" });
@@ -274,8 +275,8 @@ export const RackProbe = (): ReactElement => {
 RackProbe.displayName = "RackProbe";
 
 /**
- * Mounts a device change listener hook in the Console provider stack of the client,
- * and waits until its change stream is live. statuses returns the notifications the
+ * Mounts a device change listener hook in the Console provider stack of the client, and
+ * waits until its change stream is live. statuses returns the notifications the
  * listener has raised.
  */
 export const renderListener = async (
@@ -417,6 +418,22 @@ export const renderWithDeviceForm = async (
   );
   return { ...rendered, store };
 };
+
+/**
+ * Renders a device select in a device form with no device, next to a RackProbe.
+ * @param options - The device form options. deviceKey defaults to none.
+ */
+export const renderSelectInForm = async (
+  props: SelectProps,
+  options: Omit<RenderWithDeviceFormOptions, "deviceKey">,
+): Promise<RenderResult & { store: TestStore }> =>
+  await renderWithDeviceForm(
+    <>
+      <Select {...props} />
+      <RackProbe />
+    </>,
+    { deviceKey: "", ...options },
+  );
 
 /**
  * Shared test suite that verifies a device propertiesZ schema is tolerant of missing /

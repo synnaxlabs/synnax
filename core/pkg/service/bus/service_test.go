@@ -67,8 +67,8 @@ func (c channels) lookup(
 	return lo.PickByKeys(c, keys), nil
 }
 
-// binaryField returns an unsigned binary field of one byte at byte start, with
-// fallback as its default.
+// binaryField returns an unsigned binary field of one byte at byte start, with fallback
+// as its default.
 func binaryField(
 	name string,
 	start uint16,
@@ -184,7 +184,6 @@ var _ = Describe("ServiceConfig", func() {
 	)
 })
 
-// taskStatus returns the status of the task with the given key, from statuses.
 func taskStatus(
 	ctx context.Context,
 	statuses *status.Service,
@@ -252,7 +251,6 @@ var _ = Describe("Service", func() {
 		valve = chs.add(telem.Uint8T, idx)
 	})
 
-	// apply applies act to the ICD and returns the error of the write.
 	apply := func(ctx context.Context, act icd.Action) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
 			return icdSvc.NewWriter(tx).Apply(ctx, ic.Key, act)
@@ -267,7 +265,6 @@ var _ = Describe("Service", func() {
 		))).To(Succeed())
 	}
 
-	// remove returns the action that removes the entry with key from the list at path.
 	remove := func(key string, path ...string) icd.Action {
 		return icd.NewRemoveAction(icd.RemovePayload{Path: path, Key: key})
 	}
@@ -630,6 +627,63 @@ var _ = Describe("Service", func() {
 				`Message "Ping" has no fields. Change the config, then deploy the task.`,
 			))
 		})
+
+		Describe("A save that moves a target to a message with fields and binds none",
+			func() {
+				var key task.Key
+				BeforeEach(func(ctx SpecContext) {
+					draft := icd.Message{
+						Key:     uuid.New(),
+						Name:    "Draft",
+						Payload: icd.Payload{Variant: icd.BinaryPayload{}},
+					}
+					set(
+						ctx,
+						[]string{"messages"},
+						[]icd.Message{reading, command, draft},
+					)
+					key = MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+						"targets": []any{map[string]any{
+							"key": "pump",
+							"icd": ic.Key,
+							"message": map[string]any{
+								"message": draft.Key, "bindings": []any{},
+							},
+						}},
+					}))
+					Expect(apply(ctx, remove(draft.Key.String(), "messages"))).
+						To(Succeed())
+					rec, _ := MustSucceed2(svc.Write.Edit(
+						ctx, db, key, "", setList("targets", map[string]any{
+							"key": "pump",
+							"icd": ic.Key,
+							"message": map[string]any{
+								"message": command.Key, "bindings": []any{},
+							},
+						}),
+					))
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return rec.Write(ctx, tx)
+					})).To(Succeed())
+				})
+
+				It("Should save the target", func(ctx SpecContext) {
+					Expect(MustSucceed(svc.Write.Read(ctx, db, key))["targets"]).
+						To(HaveExactElements(HaveKeyWithValue(
+							"message",
+							HaveKeyWithValue("message", command.Key.String()),
+						)))
+				})
+
+				It("Should refuse to start the task", func(ctx SpecContext) {
+					Expect(svc.Write.Check(ctx, db, key)).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(`targets.0.message: message "Command" has no `+
+							"field on a channel"),
+					))
+				})
+			},
+		)
 
 		It("Should save a target that sends a binary message on a period", func(
 			ctx SpecContext,

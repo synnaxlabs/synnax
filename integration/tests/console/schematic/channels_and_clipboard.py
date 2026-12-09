@@ -11,7 +11,7 @@ from playwright.sync_api import Locator
 
 import synnax as sy
 from console.case import ConsoleCase
-from console.schematic import Schematic, Valve
+from console.schematic import Schematic, Valve, stored_node
 from x import random_name
 
 
@@ -20,13 +20,6 @@ def _center(locator: Locator | None) -> tuple[float, float]:
     if box is None:
         raise AssertionError("Expected the element to show")
     return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-
-
-def _node(stored: sy.Schematic, key: str) -> sy.schematic.Node:
-    node = next((n for n in stored.nodes if n.key == key), None)
-    if node is None:
-        raise AssertionError(f"No node {key}")
-    return node
 
 
 def _added(stored: sy.Schematic, before: set[str]) -> list[sy.schematic.Node]:
@@ -134,16 +127,16 @@ class ChannelsAndClipboard(ConsoleCase):
             self.cmd_ch.name, channels=self.console.channels, onto=valve
         )
         schematic.wait_for_stored(
-            lambda s: _channels(_node(s, key))[1] == cmd, what="the command bound"
+            lambda s: _channels(stored_node(s, key))[1] == cmd, what="the command bound"
         )
         schematic.drag_channel_to_canvas(
             self.state_ch.name, channels=self.console.channels, onto=valve
         )
         stored = schematic.wait_for_stored(
-            lambda s: _channels(_node(s, key)) == (state, cmd),
+            lambda s: _channels(stored_node(s, key)) == (state, cmd),
             what="the state and the command bound",
         )
-        spec = getattr(_node(stored, key).config, "spec", None)
+        spec = getattr(stored_node(stored, key).config, "spec", None)
         assert getattr(spec, "name", None) == "valve", f"Expected a valve, got {spec}"
 
         before = {n.key for n in stored.nodes}
@@ -168,16 +161,18 @@ class ChannelsAndClipboard(ConsoleCase):
         source.set_properties(show_control_chip=False)
         source_key = Schematic.node_key(source)
         schematic.wait_for_stored(
-            lambda s: _control_hidden(_node(s, source_key)), what="the control hidden"
+            lambda s: _control_hidden(stored_node(s, source_key)),
+            what="the control hidden",
         )
         schematic.select([source])
         schematic.press("ControlOrMeta+Alt+C")
         schematic.select([target])
         schematic.press("ControlOrMeta+Alt+V")
         stored = schematic.wait_for_stored(
-            lambda s: _control_hidden(_node(s, key)), what="the control setting pasted"
+            lambda s: _control_hidden(stored_node(s, key)),
+            what="the control setting pasted",
         )
-        assert _channels(_node(stored, key)) == (None, None), (
+        assert _channels(stored_node(stored, key)) == (None, None), (
             "Expected a paste of properties to bind no channel"
         )
 
@@ -197,7 +192,7 @@ class ChannelsAndClipboard(ConsoleCase):
             lambda s: len(_added(s, before)) == 1, what="the pasted valve"
         )
         pasted = _added(stored, before)[0]
-        want = _channels(_node(stored, key))
+        want = _channels(stored_node(stored, key))
         assert _channels(pasted) == want, f"Expected the copy to bind {want}"
         return pasted.key
 
@@ -216,7 +211,7 @@ class ChannelsAndClipboard(ConsoleCase):
         )
         first = _added(stored, before)[0].key
         schematic.wait_for_selection({first})
-        start = _node(stored, first).position
+        start = stored_node(stored, first).position
         x, y = _center(schematic.node(first))
         mouse = schematic.page.mouse
         mouse.move(x, y)
@@ -224,7 +219,8 @@ class ChannelsAndClipboard(ConsoleCase):
         mouse.move(x, y - 50, steps=10)
         mouse.up()
         stored = schematic.wait_for_stored(
-            lambda s: _node(s, first).position != start, what="the first copy moved"
+            lambda s: stored_node(s, first).position != start,
+            what="the first copy moved",
         )
 
         before = {n.key for n in stored.nodes}
@@ -233,7 +229,7 @@ class ChannelsAndClipboard(ConsoleCase):
             lambda s: len(_added(s, before)) == 1, what="the second copy"
         )
         second = _added(stored, before)[0].key
-        a, b, c = (_node(stored, k).position for k in (original, first, second))
+        a, b, c = (stored_node(stored, k).position for k in (original, first, second))
         step, again = (b.x - a.x, b.y - a.y), (c.x - b.x, c.y - b.y)
         assert abs(step[0] - again[0]) < 0.5 and abs(step[1] - again[1]) < 0.5, (
             f"Expected the second copy to repeat the move {step}, got {again}"
@@ -251,7 +247,7 @@ class ChannelsAndClipboard(ConsoleCase):
         key, other_key = Schematic.node_key(valve), Schematic.node_key(other)
         stored = schematic.stored()
         before = {n.key for n in stored.nodes}
-        start = _node(stored, key).position
+        start = stored_node(stored, key).position
         x, y = _center(valve.locator)
         mouse, keyboard = schematic.page.mouse, schematic.page.keyboard
         mouse.move(x, y)
@@ -261,7 +257,9 @@ class ChannelsAndClipboard(ConsoleCase):
         mouse.up()
         keyboard.up("Alt")
         stored = schematic.wait_for_stored(
-            lambda s: len(_added(s, before)) == 1 and _node(s, key).position != start,
+            lambda s: (
+                len(_added(s, before)) == 1 and stored_node(s, key).position != start
+            ),
             what="the copy that an Option-drag leaves",
         )
         copy = _added(stored, before)[0]

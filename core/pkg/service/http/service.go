@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
@@ -45,7 +46,7 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
-	// ICD holds the ICDs whose messages read configs read.
+	// ICD holds the ICDs whose messages read and write configs use.
 	//
 	// [REQUIRED]
 	ICD *icd.Service
@@ -62,6 +63,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Secret *secret.Service
+	// Certificate holds the TLS certificates of each server.
+	//
+	// [REQUIRED]
+	Certificate *certificate.Service
 	// Signals publishes server changes.
 	//
 	// [OPTIONAL]
@@ -79,6 +84,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Enumeration = override.Nil(c.Enumeration, other.Enumeration)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Secret = override.Nil(c.Secret, other.Secret)
+	c.Certificate = override.Nil(c.Certificate, other.Certificate)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
@@ -93,6 +99,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("enumeration", c.Enumeration)
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)
+	v.NotNil("certificate", c.Certificate)
 	return v.Error()
 }
 
@@ -141,6 +148,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		DB:              cfg.DB,
 		Status:          cfg.Status,
 		Secret:          cfg.Secret,
+		Certificate:     cfg.Certificate,
 		Signals:         cfg.Signals,
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.Servers) {

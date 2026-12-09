@@ -41,7 +41,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Shell } from "@/feature/shell";
 import { Core } from "@/platform/core";
@@ -111,7 +111,7 @@ const assertAddressKept = (core: ProviderCore, current?: ProviderCore): void => 
   if (
     current?.host !== core.host ||
     current.port !== core.port ||
-    current.secure !== core.secure
+    current.insecure !== core.insecure
   )
     throw new Error(
       "The Core was removed or its address changed during the login. Log in again.",

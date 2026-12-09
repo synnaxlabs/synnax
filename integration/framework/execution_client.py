@@ -107,6 +107,7 @@ class ExecutionClient:
         # retried, and those of them whose second run started.
         self._peers: set[str] = set()
         self._rerun: set[str] = set()
+        self._attempts: dict[str, int] = {}
 
     def run(self, sequences: list[Sequence]) -> None:
         """Execute all sequences."""
@@ -438,7 +439,7 @@ class ExecutionClient:
         if self._conductor_range is not None:
             test.range = self._conductor_range.create_child_range(
                 name=test.name or test.test_name,
-                time_range=sy.TimeRange(start=sy.TimeStamp.now(), end=sy.TimeStamp.MAX),
+                time_range=sy.TimeRange(start=sy.Timestamp.now(), end=sy.Timestamp.MAX),
                 color=color,
             )
         else:
@@ -530,7 +531,12 @@ class ExecutionClient:
         return test
 
     def _create_bundle_dir(self, test: Test) -> Path:
-        bundle = self._run_dir / "tests" / str(test)
+        # A retry gets its own bundle, so the logs of the failed attempt stay.
+        with self._tests_lock:
+            attempt = self._attempts.get(str(test), 0) + 1
+            self._attempts[str(test)] = attempt
+        name = str(test) if attempt == 1 else f"{test} (attempt {attempt})"
+        bundle = self._run_dir / "tests" / name
         bundle.mkdir(parents=True, exist_ok=True)
         test.bundle_dir = str(bundle)
         return bundle
@@ -562,7 +568,7 @@ class ExecutionClient:
 
     def _finalize_range(self, test_range: sy.Range) -> sy.Range:
         assert self._client is not None
-        self._client.ranges.set_end(test_range.key, sy.TimeStamp.now())
+        self._client.ranges.set_end(test_range.key, sy.Timestamp.now())
         return self._client.ranges.retrieve(key=test_range.key)
 
     def _timeout_monitor_loop(

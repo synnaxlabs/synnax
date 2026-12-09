@@ -25,7 +25,7 @@ import (
 
 var (
 	// errFull is the error of an entry that does not fit in the log file. Only deletes
-	// and Restarts use the last DeleteReserve bytes of the file.
+	// and Restarts use the delete reserve at the end of the file.
 	errFull = errors.New("log file is full")
 	// errClosed is the error of an entry appended after Close.
 	errClosed = errors.New("log is closed")
@@ -35,9 +35,16 @@ var (
 	ErrSyncFailed = errors.New("log sync failed")
 )
 
-// MinFileSize is the smallest log file, in which the switch at three quarters comes
-// before the delete reserve stops a fenced entry.
-const MinFileSize = 8 * DeleteReserve
+// MinFileSizeAt returns the smallest log file at a delete reserve of reserve bytes, in
+// which the switch at three quarters comes before the reserve stops a fenced entry.
+func MinFileSizeAt(reserve int64) int64 { return 8 * reserve }
+
+// EntryLimitAt returns the size of an entry that fits in one frame and in each log
+// file at a delete reserve of reserve bytes: half the smallest log file, and at most a
+// quarter of MaxFrame.
+func EntryLimitAt(reserve int64) int64 {
+	return min(MinFileSizeAt(reserve)/2, MaxFrame/4)
+}
 
 // Name returns the filename of the log of generation.
 func Name(generation uint64) string { return fmt.Sprintf("%016x.log", generation) }
@@ -138,12 +145,21 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	PrevCRC uint32
+	// DeleteReserve is the space at the end of the log file that only deletes,
+	// Restarts, and take-back Seals may use, a whole number of blocks from
+	// MinDeleteReserve to MaxDeleteReserve. Start and Resume refuse a log file smaller
+	// than MinFileSizeAt of it, so a live log smaller than that does not resume at a
+	// larger reserve.
+	//
+	// [OPTIONAL] Default: DeleteReserve
+	DeleteReserve int64
 }
 
 // withDefaults returns c with each optional field that is not set at its default.
 func (c Config) withDefaults() Config {
 	c.PrepareRetry = override.Numeric(time.Second, c.PrepareRetry)
 	c.Clock = override.Nil(xtime.Real, c.Clock)
+	c.DeleteReserve = override.Numeric(int64(DeleteReserve), c.DeleteReserve)
 	return c
 }
 
@@ -160,6 +176,10 @@ func (c Config) validate() error {
 	v.Positive("generation", c.Generation)
 	v.Positive("sequence", c.Sequence)
 	v.Positive("prepare_retry", c.PrepareRetry)
+	if !v.GreaterThanEq("delete_reserve", c.DeleteReserve, MinDeleteReserve) &&
+		!v.LessThanEq("delete_reserve", c.DeleteReserve, MaxDeleteReserve) {
+		v.MultipleOf("delete_reserve", c.DeleteReserve, BlockSize)
+	}
 	return v.Error()
 }
 
@@ -197,6 +217,10 @@ type Log struct {
 		// asked is true while the log waits for the answer to a Prepare that it asked
 		// again after a failure.
 		asked bool
+		// switchAsked is true from a Switch until the next switch.
+		switchAsked bool
+		// sealRefused is true once the log refused an entry that holds a Seal.
+		sealRefused bool
 	}
 	// The fields below belong to the steps of the owner.
 	step    func()
@@ -209,6 +233,8 @@ type Log struct {
 	prevEnd int64
 	lastEnd int64
 	markDue bool
+	// written is true once a frame with entries went to the live log.
+	written bool
 	// fencedFull is true once a fenced entry did not fit in this log file. The log then
 	// refuses every later fenced entry in this file, so the durable entries stay a
 	// prefix of the queue. The rule holds within one file only.
@@ -220,7 +246,7 @@ type Log struct {
 
 // Start writes both header copies of the prepared log of cfg, syncs it, and returns the
 // log, ready for its first frame. The size of the file is the size of the log, a whole
-// number of blocks of at least 8 times DeleteReserve.
+// number of blocks of at least MinFileSizeAt of the delete reserve.
 func Start(cfg Config) (*Log, error) {
 	l, err := newLog(cfg)
 	if err != nil {
@@ -279,7 +305,7 @@ func newLog(cfg Config) (*Log, error) {
 }
 
 // openFile opens the file of the log of generation and returns its size, a whole number
-// of blocks of at least MinFileSize.
+// of blocks of at least MinFileSizeAt of the delete reserve.
 func (l *Log) openFile(generation uint64) (xfs.File, int64, error) {
 	file, err := l.cfg.FS.Open(Name(generation), os.O_RDWR)
 	if err != nil {
@@ -289,13 +315,13 @@ func (l *Log) openFile(generation uint64) (xfs.File, int64, error) {
 	if err != nil {
 		return nil, 0, errors.Join(err, file.Close())
 	}
-	size := info.Size()
-	if size < MinFileSize || size%BlockSize != 0 {
+	size, least := info.Size(), MinFileSizeAt(l.cfg.DeleteReserve)
+	if size < least || size%BlockSize != 0 {
 		return nil, 0, errors.Join(errors.Wrapf(
 			validate.ErrValidation,
 			"log file of %d bytes is not a whole number of blocks of at least %d",
 			size,
-			MinFileSize,
+			least,
 		), file.Close())
 	}
 	return file, size, nil
@@ -322,7 +348,7 @@ func (l *Log) open(generation uint64) error {
 		return errors.Join(err, file.Close())
 	}
 	l.file, l.size, l.gen = file, size, generation
-	l.fencedFull = false
+	l.fencedFull, l.written = false, false
 	l.prevCRC = h.CRC()
 	l.prevEnd, l.lastEnd = FramesStart, FramesStart
 	return nil
@@ -340,7 +366,7 @@ func (a Ack) Wait() (uint64, error) {
 
 // Append queues a copy of the bytes of e and its records, and returns at once. Entries
 // reach the log in the order of their Append calls. An entry of deletes and Restarts
-// alone may use the last DeleteReserve bytes of the file. After a failed sync, every
+// alone may use the delete reserve at the end of the file. After a failed sync, every
 // entry fails with that error until a restart. After a refused entry that holds a
 // Commit, the caller must take back the segments of that Commit before it appends
 // another Commit of them.
@@ -349,7 +375,7 @@ func (l *Log) Append(e *Entry) Ack {
 	l.mu.Lock()
 	if err := l.refusal(); err != nil {
 		l.mu.Unlock()
-		l.cfg.OnRefused(e.records, err)
+		l.refused(e.records, err)
 		a.done <- result{err: err}
 		return a
 	}
@@ -366,8 +392,22 @@ func (l *Log) Append(e *Entry) Ack {
 
 // refuse reports the refusal of p with err to OnRefused, then to the ack of p.
 func (l *Log) refuse(p pending, err error) {
-	l.cfg.OnRefused(p.records, err)
+	l.refused(p.records, err)
 	p.done <- result{err: err}
+}
+
+// refused reports records, which the log refuses with err, to OnRefused, and notes a
+// refused Seal for Close.
+func (l *Log) refused(records []Record, err error) {
+	for _, r := range records {
+		if _, ok := r.(*Seal); ok {
+			l.mu.Lock()
+			l.mu.sealRefused = true
+			l.mu.Unlock()
+			break
+		}
+	}
+	l.cfg.OnRefused(records, err)
 }
 
 // refuseFit refuses p, which did not fit, with err, or with failed when the flush of
@@ -402,10 +442,10 @@ func (l *Log) signal() {
 
 // Run asks for the file of the next log, then runs one step of the owner on the
 // executor of the log each time entries are queued, until Close or until ctx is done.
-// At Close, it writes the queued entries and a clean mark, and returns nil. When ctx is
-// done first, it fails the log and the queued entries, and returns the error of ctx. A
-// failed sync fails the log, whose queued and later entries fail with it, and Run goes
-// on.
+// At Close, it writes the queued entries and the mark of Close, and returns nil. When
+// ctx is done first, it fails the log and the queued entries, and returns the error of
+// ctx. A failed sync fails the log, whose queued and later entries fail with it, and
+// Run goes on.
 func (l *Log) Run(ctx context.Context) error {
 	defer close(l.exit)
 	l.cfg.Prepare(l.gen + 1)
@@ -423,15 +463,18 @@ func (l *Log) Run(ctx context.Context) error {
 	}
 }
 
-// run is one step of the owner: it writes the queued entries, then a mark when the log
-// is idle, or a clean mark at Close.
+// run is one step of the owner: it writes the queued entries, then a switch that a
+// Switch asked for and a mark when the log is idle, or the mark of Close.
 func (l *Log) run() {
 	queue, closing := l.take()
 	l.write(queue)
 	if closing {
-		l.mark(true)
-	} else if l.markDue && l.idle() {
-		l.mark(false)
+		l.mark(l.clean())
+	} else {
+		l.switchIfAsked()
+		if l.markDue && l.idle() {
+			l.mark(false)
+		}
 	}
 	l.stepped <- closing
 }
@@ -442,6 +485,13 @@ func (l *Log) take() ([]pending, bool) {
 	queue := l.mu.queue
 	l.mu.queue = nil
 	return queue, l.mu.closing
+}
+
+// clean reports whether the mark of Close is clean: the log refused no Seal.
+func (l *Log) clean() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return !l.mu.sealRefused
 }
 
 func (l *Log) idle() bool {
@@ -527,7 +577,7 @@ func (l *Log) fits(p pending, start, size int64) error {
 	}
 	limit := l.size - 2*BlockSize
 	if p.fenced {
-		limit = l.size - DeleteReserve
+		limit = l.size - l.cfg.DeleteReserve
 	}
 	if size > MaxFrame || start+size > limit {
 		return errors.Wrapf(
@@ -573,6 +623,7 @@ func (l *Log) writeFrame(start int64) error {
 	}
 	l.lastSeq = l.frame.Sequence
 	l.seq += uint64(l.frame.Count)
+	l.written = l.written || l.frame.Count > 0
 	l.prevCRC = l.frame.CRC
 	l.prevEnd, l.lastEnd = l.lastEnd, start+int64(len(b))
 	if l.cfg.OnCovered != nil {
@@ -615,9 +666,11 @@ func (l *Log) fail(err error) {
 	}
 }
 
-// Close refuses new entries, waits for Run to write the queued ones and a clean mark,
-// and closes the file. It returns the error of the log when the log failed, also when
-// the context of Run ended first. Call it while Run runs, or after Run returns.
+// Close refuses new entries, waits for Run to write the queued ones and a mark, and
+// closes the file. The mark is clean unless the log refused an entry that holds a Seal:
+// the caller then holds that Seal in memory, so the next start's Restart must seal the
+// segment. It returns the error of the log when the log failed, also when the context
+// of Run ended first. Call it while Run runs, or after Run returns.
 func (l *Log) Close() error {
 	l.mu.Lock()
 	l.mu.closing = true

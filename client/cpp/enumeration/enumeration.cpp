@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "client/cpp/enumeration/enumeration.h"
+#include "client/cpp/enumeration/proto.gen.h"
 #include "client/cpp/errors/errors.h"
 
 namespace synnax::enumeration {

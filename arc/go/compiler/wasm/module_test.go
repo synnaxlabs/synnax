@@ -331,20 +331,17 @@ var _ = Describe("WASM Module", func() {
 		It("Should generate complete module with all sections", func() {
 			mod := wasm.NewModule()
 
-			// Add function type
 			ft := wasm.FunctionType{
 				Params:  []wasm.ValueType{wasm.I32, wasm.I32},
 				Results: []wasm.ValueType{wasm.I32},
 			}
 			typeIdx := mod.AddType(ft)
 
-			// Add import
 			mod.AddImport("test", "log", wasm.FunctionType{
 				Params:  []wasm.ValueType{wasm.I32},
 				Results: []wasm.ValueType{},
 			})
 
-			// Add function
 			body := []byte{
 				0x20, 0x00, // local.get 0
 				0x20, 0x01, // local.get 1
@@ -352,10 +349,8 @@ var _ = Describe("WASM Module", func() {
 			}
 			funcIdx := mod.AddFunction(typeIdx, []wasm.ValueType{}, body)
 
-			// Add export
 			mod.AddExport("add", wasm.ExportKindFunc, funcIdx)
 
-			// Enable memory
 			mod.EnableMemory()
 
 			bytes := mod.Generate()
@@ -391,7 +386,6 @@ var _ = Describe("WASM Module", func() {
 			mod.AddFunction(typeIdx, locals, []byte{})
 
 			bytes := mod.Generate()
-			// Verify module generates successfully
 			Expect(bytes).ToNot(BeEmpty())
 		})
 

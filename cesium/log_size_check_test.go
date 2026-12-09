@@ -121,7 +121,7 @@ func endsPast(end *atomic.Int64, n int64) func() (bool, error) {
 
 var _ = Describe("Check: the next log of a recovery past three quarters of a small log",
 	func() {
-		const size = log.MinFileSize
+		const size = minLogFileSize
 		full := MatchError(ContainSubstring("does not fit in log 1: log file is full"))
 		// recovered opens fs, which recovers it, and returns the bytes of log 2 before
 		// the DB runs, or nil when there is no log 2.

@@ -215,7 +215,7 @@ Status<Details>::from_proto(const ::service::status::pb::Status &pb) {
     }
     cpp.message = pb.message();
     cpp.description = pb.description();
-    cpp.time = ::x::telem::TimeStamp::from_proto(pb.time());
+    cpp.time = ::x::telem::Timestamp::from_proto(pb.time());
     if constexpr (std::is_same_v<Details, x::json::json>) {
         auto [v, err] = x::json::from_any(pb.details());
         if (err) return {{}, err};

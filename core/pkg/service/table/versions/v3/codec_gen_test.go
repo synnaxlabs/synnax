@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/testutil"
 	text "github.com/synnaxlabs/x/text/versions/v0"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -124,6 +125,9 @@ var _ = Describe("Codec", func() {
 				Cells:   map[string]v3.CellConfig{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v3.Table]()).To(Equal("Table"))
+		})
 	})
 })
 

@@ -7,11 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, type destructor } from "@synnaxlabs/x";
-import { z } from "zod";
-
-import { actions } from "@/actions";
 import { createOf, reduceAll } from "@/ethercat/master/actions";
 import {
   type Action,
@@ -26,9 +21,9 @@ import {
   masterZ,
   type New,
   resourceID,
-  type RetrieveRequest,
   retrieveRequestZ,
   retrieveResponseZ,
+  type Status,
   statusZ,
 } from "@/ethercat/master/types.gen";
 import {
@@ -39,9 +34,8 @@ import {
   retrieveInputZ,
   serverComputed,
 } from "@/ethercat/master/where.gen";
-import { query } from "@/query";
-import type { status } from "@/status";
-import { util } from "@/util";
+import { statused } from "@/statused";
+import type { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_ethercat_master_set";
 export const ACTION_CHANNEL_NAME = "sy_ethercat_master_action_set";
@@ -49,231 +43,54 @@ export const DELETE_CHANNEL_NAME = "sy_ethercat_master_delete";
 
 type Stored = Omit<Master, "status">;
 
-const createReqZ = z.object({ masters: masterZ.array(), dispatchKey: z.string() });
-const createResZ = z.object({ masters: masterZ.array() });
-const deleteReqZ = z.object({ keys: keyZ.array() });
-const emptyResZ = z.object({});
-
-const filterParamsZ = retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape);
-type FilterParams = query.RequestInput<typeof filterParamsZ>;
-const { requestParamsZ, retrieveParamsZ, singleQueryZ } =
-  util.createStatusRetrieveSchemas({
-    key: keyZ,
-    request: retrieveRequestZ,
-    filter: filterParamsZ,
-  });
-
-const retrieveMultiParamsZ = z.union([query.keysRequestZ(keyZ), requestParamsZ]);
-
-type OneParams = query.OneInput<typeof retrieveMultiParamsZ>;
+const schemas = statused.createSchemas(
+  keyZ,
+  retrieveRequestZ,
+  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
+);
 
 export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
-type RetrieveParams = RetrieveSingleParams | RetrieveRequest;
+export interface ClientConfig extends statused.Config {}
 
-const stripStatus = ({ status: _, ...master }: Master): Stored => master;
-
-export interface ClientConfig {
-  unary: UnaryClient;
-  cache: query.Cache;
-  statuses: status.Client;
-}
-
-/** Client creates, retrieves, and deletes EtherCAT masters. */
-export class Client extends query.Retriever<
-  typeof retrieveMultiParamsZ,
-  Key,
+/**
+ * Client creates, retrieves, and deletes EtherCAT masters.
+ *
+ * create gives each new master a pending status. It throws a ValidationError if a
+ * master is invalid, its rack does not exist, or a master with its key exists.
+ *
+ * delete also deletes the slaves on the buses of the masters.
+ */
+export class Client extends statused.Client<
+  typeof schemas.multiZ,
   Stored,
-  Master,
-  RetrieveSingleParams,
-  RetrieveSingleParams
+  Status,
+  Action,
+  New,
+  "masters"
 > {
-  private readonly cfg: ClientConfig;
-  private readonly store: query.Table<Key, Stored>;
-  private readonly dispatcher: actions.Controller<Key, Stored, Action>;
-
   constructor(cfg: ClientConfig) {
-    const { cache, statuses } = cfg;
-    const statusStore = statuses.store;
-    const affectedKeys = (event: query.TableEvent<status.Key, status.Status>) =>
-      statuses.ownerKeys(event, "ethercat_master");
-    // The status table is the single home of statuses.
-    const store = cache.createTable<Key, Stored>({
+    super(cfg, schemas, {
+      type: "ethercat_master",
       name: "ethercat.master",
-      fetch: async (keys) =>
-        (
-          await this.fetchThrough({ ...query.keysRequest(keys), includeStatus: true })
-        ).map(stripStatus),
-      listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
-    });
-    // Every write to a master reaches the client as actions.
-    const dispatcher = new actions.Controller<Key, Stored, Action>({
-      store,
-      listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      applied: async () => await cache.applied(),
-      send: actions.sender(
-        cfg.unary,
-        "/ethercat/master/dispatch",
-        dispatchReqZ,
-        dispatchResZ,
-      ),
-      reduce: reduceAll,
-      createOf: (action) => {
-        const created = createOf(action);
-        return created == null ? undefined : stripStatus(created);
-      },
-    });
-    cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
-    const composed = cache.derive<Key, Stored, Master>({
-      name: "ethercat.master.composed",
-      source: store,
-      compose: (record) => this.compose(record, true),
-      triggers: [query.deriveTrigger(statusStore, (event) => affectedKeys(event))],
-    });
-    statuses.holdOwned(store, resourceID);
-    const single = cache.queries<RetrieveSingleParams, Master, Key, Master>({
-      name: "ethercat.master",
-      table: composed,
-      fetch: async (q) => [
-        (await util.retrieveSingleWithStatus(this.store, "EtherCAT master", q)).key,
-      ],
-      compose: (records, q) =>
-        q.includeStatus === true ? records[0] : stripStatus(records[0]),
-      keyOf: (q) => q.key,
-      // The stream and status-free fetches cache masters with no status.
-      covers: (d, q) => q.includeStatus !== true || d.status != null,
-      single: true,
-    });
-    super(cache, {
-      name: "ethercat.master",
-      table: store,
+      table: "EtherCAT masters",
+      prose: "EtherCAT master",
+      path: "/ethercat/master",
+      records: "masters",
+      channels: { action: ACTION_CHANNEL_NAME, delete: DELETE_CHANNEL_NAME },
+      keyZ,
+      recordZ: masterZ,
+      statusZ,
+      retrieveResponseZ,
+      resourceID,
+      strip: ({ status: _, ...master }: Master): Stored => master,
       request: {
         list: { cursor, compare: compareCursors },
-        schema: retrieveMultiParamsZ,
-        fetch: async (req) => (await this.fetchThrough(req)).map(stripStatus),
         matches: (d, req) => matches(d, req.where),
         serverComputed: (req) => serverComputed(req.where),
-        serverFields: util.SERVER_FIELDS,
-        triggers: [
-          query.trigger(
-            statusStore,
-            (event, q: RetrieveRequest) =>
-              q.includeStatus === true ? affectedKeys(event) : null,
-            { contentOnly: true },
-          ),
-        ],
       },
-      compose: (record, q) =>
-        this.compose(record, util.includesStatusZ.safeParse(q).success),
-      single: { schema: singleQueryZ, space: single },
+      listFields: LIST_FIELDS,
+      actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },
     });
-    this.cfg = cfg;
-    this.store = store;
-    this.dispatcher = dispatcher;
-  }
-
-  /**
-   * Creates the masters. The Core gives each new master a pending status.
-   * @throws {ValidationError} if a master is invalid, its rack does not exist, or a
-   * master with its key exists.
-   */
-  async create(master: New, opts?: query.WriteOptions): Promise<Master>;
-  async create(masters: New[], opts?: query.WriteOptions): Promise<Master[]>;
-  async create(
-    masters: New | New[],
-    opts: query.WriteOptions = {},
-  ): Promise<Master | Master[]> {
-    const isSingle = !Array.isArray(masters);
-    const normalized = array.toArray(masters).map((m) => masterZ.parse(m));
-    const rollbacks = [this.store.set(normalized.map(stripStatus))];
-    const { store: statuses } = this.cfg.statuses;
-    // A status streamed during the request is newer than the reply.
-    const res = await this.dispatcher.create(
-      normalized.map(({ key }) => key),
-      async (dispatchKey) =>
-        await statuses.track(async (since) => {
-          const res = await query.optimistic({
-            rollbacks,
-            onOptimistic: opts.onOptimistic,
-            commit: async () =>
-              await this.cfg.unary.send(
-                "/ethercat/master/create",
-                { masters: normalized, dispatchKey },
-                createReqZ,
-                createResZ,
-              ),
-          });
-          res.masters.forEach(({ status: st }) => {
-            if (st != null) statuses.ingest(st, { since });
-          });
-          return res;
-        }),
-    );
-    this.store.set(res.masters.map(stripStatus));
-    return isSingle ? res.masters[0] : res.masters;
-  }
-
-  /**
-   * Applies the actions to the cached master until the Core echoes them, and sends them
-   * to the Core to apply in one transaction. Paths and values take the snake_case form
-   * that the Core stores.
-   * @throws {Error} if the cached master cannot hold an action, before any send.
-   * @throws {NotFoundError} if the master does not exist.
-   * @throws {ValidationError} if an action fails or the result is invalid.
-   */
-  async dispatch(key: Key, actions: Action | Action[]): Promise<void> {
-    await this.dispatcher.send(key, array.toArray(actions));
-  }
-
-  /** Deletes the masters with their statuses and the slaves on their buses. */
-  async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    await query.optimisticDelete({
-      table: this.store,
-      keys,
-      onOptimistic: opts.onOptimistic,
-      commit: async (keys) =>
-        await this.cfg.unary.send(
-          "/ethercat/master/delete",
-          { keys },
-          deleteReqZ,
-          emptyResZ,
-        ),
-    });
-  }
-
-  /** Subscribes to every master set delivered to the cache. Statuses excluded. */
-  onSet(handler: (master: Stored) => void): destructor.Destructor {
-    return util.onSet(this.store, (value) => handler(value));
-  }
-
-  /** Subscribes to every master delete delivered to the cache. */
-  onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return util.onDelete(this.store, handler);
-  }
-
-  private compose(cached: Stored, includeStatus: boolean): Master {
-    if (!includeStatus) return cached;
-    const parsed = statusZ.safeParse(this.cfg.statuses.ownedBy(resourceID(cached.key)));
-    return parsed.success ? { ...cached, status: parsed.data } : cached;
-  }
-
-  private async fetchThrough(
-    req: RetrieveParams | OneParams | FilterParams,
-  ): Promise<Master[]> {
-    return await util.fetchWithStatuses(
-      { store: this.store, statuses: this.cfg.statuses.store, strip: stripStatus },
-      async () => {
-        const { masters, seq } = await this.cfg.unary.send(
-          "/ethercat/master/retrieve",
-          req,
-          retrieveParamsZ,
-          retrieveResponseZ,
-        );
-        return { records: masters, seq };
-      },
-    );
   }
 }

@@ -108,6 +108,9 @@ client = sy.Synnax(
 )
 ```
 
+The client connects with TLS. For a Core that runs with `--insecure`, add
+`insecure=True`.
+
   </Fragment>
 
   <Fragment slot="typescript">
@@ -132,7 +135,7 @@ const client = new Synnax({
 ```
 
 The client connects with TLS. For a Core that runs with `--insecure`, add
-`secure: false`.
+`insecure: true`.
 
   </Fragment>
 
@@ -197,7 +200,7 @@ Write one sample every 100 milliseconds, starting now:
   <Fragment slot="python">
 
 ```python
-start = sy.TimeStamp.now()
+start = sy.Timestamp.now()
 client.write(
     start,
     {

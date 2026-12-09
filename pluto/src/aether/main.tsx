@@ -50,6 +50,9 @@ export interface ProviderProps extends PropsWithChildren {
   worker?: aether.MainComms;
   /** Default timeout for async method invocations. Defaults to 5s. */
   invokeTimeout?: CrudeTimeSpan;
+  /** Throws to the error boundary when main and the worker both change one top-level
+   * field of a component's state. For specs; off by default. */
+  strictWriters?: boolean;
 }
 
 const ROOT_PATH = ["root"] as const;
