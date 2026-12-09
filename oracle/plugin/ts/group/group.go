@@ -81,6 +81,10 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		td.Enum = namespace + "." + td.Enum
 	}
 	for _, m := range data.Members {
+		// A record with no TypeScript types has no client to move it.
+		if output.GetPath(m.Record, "ts") == "" {
+			continue
+		}
 		td.Members = append(td.Members, memberData{
 			Type:   m.Type.StringValue(),
 			Scope:  m.Scope.StringValue(),

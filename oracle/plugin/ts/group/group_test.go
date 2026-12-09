@@ -79,6 +79,8 @@ var _ = Describe("TS Group Plugin", func() {
 		resp := MustGenerate(`
 			import "schemas/group"
 
+			@ts output "client/ts/src/rack"
+
 			Rack struct {
 				key   uint32 {
 					@key
@@ -114,6 +116,45 @@ var _ = Describe("TS Group Plugin", func() {
 				"export type MemberType = keyof typeof MEMBER_RULES;",
 			).
 			ToPreserveOrder("rack:", "schematic_symbol:")
+	})
+
+	It("Should leave out a member with no TypeScript output", func() {
+		loader.Add("schemas/device", `
+			import "schemas/group"
+
+			Device struct {
+				key   string {
+					@key
+				}
+				group group.Key? {
+					@group scope device
+					@group pinned
+				}
+
+				@resource type "device"
+			}
+		`)
+		loader.Add("schemas/rack", `
+			import "schemas/group"
+
+			@ts output "client/ts/src/rack"
+
+			Rack struct {
+				key   uint32 {
+					@key
+				}
+				group group.Key? {
+					@group scope device
+					@group pinned
+				}
+
+				@resource type "rack"
+			}
+		`)
+		resp := MustGenerateMulti(loader, p)
+		ExpectContent(resp, "members.gen.ts").
+			ToContain(`rack: { scope: "device", pinned: true },`).
+			ToNotContain(`device: {`)
 	})
 
 	It(
