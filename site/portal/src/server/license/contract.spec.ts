@@ -17,16 +17,14 @@ import { build } from "@/server/license/claims";
 import { local, sign } from "@/server/license/sign";
 import { HASH_A, LICENSE, NOW } from "@/server/license/testutil";
 
-// The Core's license spec reads the same fixture. Regenerate both files with
-// CONTRACT_REGENERATE=1 pnpm exec vitest run src/server/license/contract.spec.ts
+// The Core's license spec reads the same fixtures. Regenerate the fixtures of one
+// algorithm with
+// CONTRACT_REGENERATE=ml-dsa-87 pnpm exec vitest run src/server/license/contract.spec.ts
 const TESTDATA = path.resolve(
   import.meta.dirname,
   "../../../../../core/pkg/service/license/testdata",
 );
-const PUBLIC_KEY = path.join(TESTDATA, "portal.pub");
-const KEY = path.join(TESTDATA, "portal.lic");
 const KID = "contract";
-const RAW_PUBLIC_KEY_LENGTH = 1312;
 
 const INPUTS = {
   license: { ...LICENSE, channels: 50, maxVersion: "0.62" },
@@ -34,34 +32,39 @@ const INPUTS = {
   now: NOW,
 };
 
-// Every ML-DSA-44 SPKI shares one prefix before the raw public key.
-const SPKI_PREFIX = generateKeyPairSync("ml-dsa-44")
-  .publicKey.export({ format: "der", type: "spki" })
-  .subarray(0, -RAW_PUBLIC_KEY_LENGTH);
-
-const regenerate = async (): Promise<void> => {
-  const { privateKey, publicKey } = generateKeyPairSync("ml-dsa-44");
-  const spki = publicKey.export({ format: "der", type: "spki" });
-  writeFileSync(
-    PUBLIC_KEY,
-    `${spki.subarray(-RAW_PUBLIC_KEY_LENGTH).toString("base64")}\n`,
-  );
-  writeFileSync(KEY, `${await sign(local(privateKey, KID), build(INPUTS))}\n`);
-};
-
 const decode = (segment: string): unknown =>
   JSON.parse(Buffer.from(segment, "base64url").toString());
 
-describe("license key contract", () => {
+describe.each([
+  { type: "ml-dsa-44", alg: "ML-DSA-44", rawPublicKeyLength: 1312 },
+  { type: "ml-dsa-87", alg: "ML-DSA-87", rawPublicKeyLength: 2592 },
+] as const)("$alg license key contract", ({ type, alg, rawPublicKeyLength }) => {
+  const publicKeyPath = path.join(TESTDATA, `${type}.pub`);
+  const keyPath = path.join(TESTDATA, `${type}.lic`);
+  // Every SPKI of one parameter set shares one prefix before the raw public key.
+  const spkiPrefix = generateKeyPairSync(type)
+    .publicKey.export({ format: "der", type: "spki" })
+    .subarray(0, -rawPublicKeyLength);
+
+  const regenerate = async (): Promise<void> => {
+    const { privateKey, publicKey } = generateKeyPairSync(type);
+    const spki = publicKey.export({ format: "der", type: "spki" });
+    writeFileSync(
+      publicKeyPath,
+      `${spki.subarray(-rawPublicKeyLength).toString("base64")}\n`,
+    );
+    writeFileSync(keyPath, `${await sign(local(privateKey, KID), build(INPUTS))}\n`);
+  };
+
   let parts: string[];
   let publicKey: ReturnType<typeof createPublicKey>;
 
   beforeAll(async () => {
-    if (process.env.CONTRACT_REGENERATE === "1") await regenerate();
-    parts = readFileSync(KEY, "utf8").trim().split(".");
-    const raw = Buffer.from(readFileSync(PUBLIC_KEY, "utf8").trim(), "base64");
+    if (process.env.CONTRACT_REGENERATE === type) await regenerate();
+    parts = readFileSync(keyPath, "utf8").trim().split(".");
+    const raw = Buffer.from(readFileSync(publicKeyPath, "utf8").trim(), "base64");
     publicKey = createPublicKey({
-      key: Buffer.concat([SPKI_PREFIX, raw]),
+      key: Buffer.concat([spkiPrefix, raw]),
       format: "der",
       type: "spki",
     });
@@ -81,12 +84,15 @@ describe("license key contract", () => {
 
   it("should carry the payload the portal signs today", async () => {
     const [, payload] = (
-      await sign({ kid: KID, sign: async () => new Uint8Array() }, build(INPUTS))
+      await sign(
+        { kid: KID, algorithm: async () => alg, sign: async () => new Uint8Array() },
+        build(INPUTS),
+      )
     ).split(".");
     expect(decode(parts[1])).toEqual(decode(payload));
   });
 
-  it("should name the contract key in its header", () => {
-    expect(decode(parts[0])).toEqual({ alg: "ML-DSA-44", typ: "JWT", kid: KID });
+  it("should name the algorithm and the contract key in its header", () => {
+    expect(decode(parts[0])).toEqual({ alg, typ: "JWT", kid: KID });
   });
 });

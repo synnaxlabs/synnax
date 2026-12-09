@@ -83,10 +83,10 @@ status of this use is post-quantum.
 
 ### License keys
 
-| Use                  | Algorithm and parameters                                                                                                                                  | Where you set it                                     | Status        |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ------------- |
-| License signature    | ML-DSA-44. The Core holds the public key and checks each key with no internet access.                                                                     | [Activate a license](/reference/enterprise/license). | Post-quantum. |
-| Computer fingerprint | Argon2id of each MAC address, with a fixed salt, 4 MiB of memory, 1 pass, 1 thread, and a 32-byte output. It hides the MAC addresses. It is not a secret. | Fixed.                                               | Post-quantum. |
+| Use                  | Algorithm and parameters                                                                                                                                                                                                                           | Where you set it                                     | Status        |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ------------- |
+| License signature    | ML-DSA-87 or ML-DSA-44. The header of each key names the algorithm and the public key. The Core refuses a key whose algorithm is not the algorithm of that public key. The Core holds the public keys and checks each key with no internet access. | [Activate a license](/reference/enterprise/license). | Post-quantum. |
+| Computer fingerprint | Argon2id of each MAC address, with a fixed salt, 4 MiB of memory, 1 pass, 1 thread, and a 32-byte output. It hides the MAC addresses. It is not a secret.                                                                                          | Fixed.                                               | Post-quantum. |
 
 ### Core updates
 
