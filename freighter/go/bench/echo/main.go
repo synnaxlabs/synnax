@@ -40,22 +40,29 @@ func main() {
 		os.Interrupt,
 		syscall.SIGTERM,
 	)
-	defer stop()
+	err := run(ctx, *addr)
+	stop()
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run(ctx context.Context, addr string) error {
 	router, err := fhttp.NewRouter(
 		ctx,
 		fhttp.RouterConfig{Errors: errors.NewCodec(freighter.ErrorProvider())},
 	)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	router.NewUnaryServer[message, message]("/echo").BindHandler(
 		func(_ context.Context, m message) (message, error) { return m, nil },
 	)
 	app := fiber.New()
 	router.BindTo(app)
-	lis, err := net.Listen("tcp", *addr)
+	lis, err := net.Listen("tcp", addr)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	go func() {
 		err := app.Listener(lis, fiber.ListenConfig{DisableStartupMessage: true})
@@ -65,7 +72,5 @@ func main() {
 	}()
 	fmt.Println("ready")
 	<-ctx.Done()
-	if err := app.Shutdown(); err != nil {
-		log.Fatal(err)
-	}
+	return app.Shutdown()
 }

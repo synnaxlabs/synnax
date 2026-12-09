@@ -52,8 +52,9 @@ func main() {
 		os.Interrupt,
 		syscall.SIGTERM,
 	)
-	defer stop()
-	if err := run(ctx, address.Address(*addr), *certFile, *grpcFirst); err != nil {
+	err := run(ctx, address.Address(*addr), *certFile, *grpcFirst)
+	stop()
+	if err != nil {
 		log.Fatal(err)
 	}
 }
