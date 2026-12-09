@@ -27,6 +27,7 @@ cc_library(
         "//client/cpp:synnax",
         "//client/cpp/device",
         "//client/cpp/rack",
+        "//client/cpp/task",
         "//driver/bypass",
         "//driver/control",
         "//driver/outbox",

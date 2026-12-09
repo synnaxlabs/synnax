@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/tcp/server/proto.gen.h"
 #include "client/cpp/tcp/server/server.h"
 
 namespace synnax::tcp::server {

@@ -346,14 +346,11 @@ describe("Aether Worker", () => {
         });
       });
 
-      it("should send no fields when the state did not change", () => {
+      it("should send nothing when the state did not change", () => {
         update(leaf, ["test"], 2);
+        MockSender.send.mockClear();
         leaf.setState((p) => ({ ...p }));
-        expect(MockSender.send).toHaveBeenCalledWith({
-          variant: "update",
-          path: ["test"],
-          state: {},
-        });
+        expect(MockSender.send).not.toHaveBeenCalled();
       });
     });
   });
