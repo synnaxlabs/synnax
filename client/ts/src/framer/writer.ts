@@ -253,16 +253,20 @@ export class Writer {
   ): Promise<void>;
 
   /**
-   * Writes the given frame to the database.
+   * Writes data to the channels of the writer.
    *
-   * @param frame - The frame to write to the database. The frame must:
+   * @param channelsOrData - A channel key or name, or a list of them, with their data
+   * in `series`. Otherwise, a frame or a record of channel keys or names to series. The
+   * data must follow these rules:
    *
-   *    1. Have exactly one array for each key in the list of keys provided to the
-   *       writer's open method.
-   *    2. Have equal length arrays for each key.
-   *    3. When writing to an index (i.e. TimeStamp) channel, the values must be
-   *       monotonically increasing.
+   *    1. An index channel and each of its data channels have the same number of
+   *       samples, and each channel of the writer that shares the index is in the
+   *       write.
+   *    2. The writer writes an index channel before or together with its data
+   *       channels, unless autoIndex is on.
+   *    3. The values of an index channel increase monotonically.
    *
+   * @param series - The data of the channels in channelsOrData, when it holds channels.
    * @throws if the writer has accumulated an error. Once write throws, all subsequent
    * calls to write and commit will also throw, and the writer must be closed and
    * re-opened to continue writing.
