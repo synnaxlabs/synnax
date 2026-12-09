@@ -391,7 +391,8 @@ std::pair<Encoder, errors::Error> Encoder::create(Field field) {
 
 const std::string *Encoder::label(const telem::SampleValue &v) const {
     for (const auto &l: this->labels)
-        if (l.sample == v || same_number(l.sample, v) ||
+        if (l.sample == v ||
+            (l.sample.index() != v.index() && same_number(l.sample, v)) ||
             (is_nan(l.sample) && is_nan(v)))
             return &l.text;
     return nullptr;
