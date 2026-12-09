@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, TimeSpan, xy } from "@synnaxlabs/x";
+import { box, color, scale, TimeSpan, xy } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
@@ -64,6 +64,13 @@ const setup = ({ value = "", state = {} }: SetupOptions = {}) => {
     h.setChildState("s", stringValue.StringValue.TYPE, next(component.state));
   draw();
   return { h, component, source, recorder, draw, setState };
+};
+
+const LAYOUT_CTX: Parameters<stringValue.StringValue["layout"]>[0] = {
+  region: REGION,
+  canvases: ["upper2d"],
+  pointer: null,
+  viewportScale: scale.XY.IDENTITY,
 };
 
 const calls = (recorder: canvasTest.Recorder, op: string) =>
@@ -182,6 +189,11 @@ describe("stringValue.StringValue", () => {
     it("should clip a value too long for the box to the box", () => {
       const { recorder } = setup({ value: "ABCDEFGHIJ", state: { box: narrow } });
       expect(calls(recorder, "scissor").map((c) => c.args[0])).toEqual([narrow]);
+    });
+
+    it("should claim the box it clips to when the value overflows", () => {
+      const { component } = setup({ value: "ABCDEFGHIJ", state: { box: narrow } });
+      expect(component.layout(LAYOUT_CTX)?.box).toEqual(narrow);
     });
 
     it("should not clip a value that fits", () => {

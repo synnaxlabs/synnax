@@ -142,6 +142,8 @@ export const axisColorFallback = (theme: baseTheme.Theme): color.Color =>
 export const textColorFallback = (theme: baseTheme.Theme): color.Color =>
   theme.colors.gray.l10;
 
+// Width of every line the scale strokes: the track, the ticks, and the readout box.
+const LINE_WIDTH = 1;
 const TICK_LENGTH = 5;
 // Minor ticks are denser, unlabeled markers drawn shorter than the labeled major ticks.
 const MINOR_TICK_LENGTH = 3;
@@ -374,7 +376,14 @@ export class Scale
       if (readout.region != null) parts.push(readout.region);
       readout.texts.forEach((t) => parts.push(draw2d.textBox(text, t)));
     }
-    return box.bound(parts);
+    // Each stroke is centered on its path, so half of it falls outside the parts.
+    const b = box.bound(parts);
+    return box.construct(
+      box.left(b) - LINE_WIDTH / 2,
+      box.top(b) - LINE_WIDTH / 2,
+      box.width(b) + LINE_WIDTH,
+      box.height(b) + LINE_WIDTH,
+    );
   }
 
   draw(
@@ -394,6 +403,7 @@ export class Scale
       upper2d.box({
         region: bar,
         stroke: i.axisColor,
+        strokeWidth: LINE_WIDTH,
         radius: this.state.borderRadius,
       });
     if (ticks != null) this.renderTicks(upper2d, ticks);
@@ -529,7 +539,13 @@ export class Scale
     canvas.fill();
     if (region == null) return;
     const { theme, fillColor } = this.internal;
-    canvas.box({ region, fill: theme.colors.gray.l1, stroke: fillColor, radius: 2 });
+    canvas.box({
+      region,
+      fill: theme.colors.gray.l1,
+      stroke: fillColor,
+      strokeWidth: LINE_WIDTH,
+      radius: 2,
+    });
     texts.forEach((t) => canvas.text(t));
   }
 
@@ -613,7 +629,13 @@ export class Scale
   private renderTicks(canvas: draw2d.Canvas, ticks: Mark[]): void {
     const { axisColor } = this.internal;
     ticks.forEach(({ line: [start, end], label }) => {
-      canvas.line({ stroke: axisColor, lineWidth: 1, lineDash: 0, start, end });
+      canvas.line({
+        stroke: axisColor,
+        lineWidth: LINE_WIDTH,
+        lineDash: 0,
+        start,
+        end,
+      });
       if (label != null) canvas.text(label);
     });
   }

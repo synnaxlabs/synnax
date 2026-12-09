@@ -112,7 +112,9 @@ export class StringValue
       baseline: "middle",
     });
     return {
-      box: viewportScale.box(fits ? drawn : box.intersection(drawn, b)),
+      // WebKit fills faded text up to two device pixels past its measured ink, so a
+      // value that overflows claims the whole box that clips it.
+      box: viewportScale.box(fits ? drawn : b),
       transform: viewportScale,
       text,
       position,

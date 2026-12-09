@@ -146,7 +146,8 @@ const valueChild = (
 
 interface Alone {
   name: string;
-  child: Child;
+  // Builds the element for one spec, as each spec's unmount releases its sources.
+  child: () => Child;
 }
 
 const NARROW = box.construct(20, 16, 40, 20);
@@ -160,31 +161,30 @@ const SCALES = [
 const ALONE: Alone[] = [
   {
     name: "a value",
-    child: valueChild(
-      "value",
-      telemTest.source("-12.5"),
-      box.construct(20, 16, 120, 40),
-    ),
+    child: () =>
+      valueChild("value", telemTest.source("-12.5"), box.construct(20, 16, 120, 40)),
   },
   {
     name: "a value wider than its box",
-    child: valueChild("value", telemTest.source("-123456.75"), NARROW, {
-      minWidth: 10,
-    }),
+    child: () =>
+      valueChild("value", telemTest.source("-123456.75"), NARROW, {
+        minWidth: 10,
+      }),
   },
   {
     name: "a clipped value with a background",
-    child: valueChild("value", telemTest.source("-123456.75"), NARROW, {
-      minWidth: 10,
-      clip: true,
-      backgroundTelem: telemTest.colorSourceSpec(
-        telemTest.source(color.construct("#3b84e5")),
-      ),
-    }),
+    child: () =>
+      valueChild("value", telemTest.source("-123456.75"), NARROW, {
+        minWidth: 10,
+        clip: true,
+        backgroundTelem: telemTest.colorSourceSpec(
+          telemTest.source(color.construct("#3b84e5")),
+        ),
+      }),
   },
   {
     name: "a string value that overflows",
-    child: {
+    child: () => ({
       key: "string",
       type: stringValue.StringValue.TYPE,
       state: {
@@ -192,11 +192,11 @@ const ALONE: Alone[] = [
         level: "p",
         telem: telemTest.stringSourceSpec(telemTest.source("a value that overflows")),
       },
-    },
+    }),
   },
   {
     name: "a gauge",
-    child: {
+    child: () => ({
       key: "gauge",
       type: gauge.Gauge.TYPE,
       state: {
@@ -205,11 +205,11 @@ const ALONE: Alone[] = [
         color: color.construct("#3b84e5"),
         telem: telemTest.stringSourceSpec(telemTest.source("42")),
       },
-    },
+    }),
   },
   ...SCALES.map((options): Alone => ({
     name: `a scale on its ${options.side} with its caret on its ${options.caretSide}`,
-    child: {
+    child: () => ({
       key: "scale",
       type: scaleElement.Scale.TYPE,
       state: {
@@ -221,15 +221,16 @@ const ALONE: Alone[] = [
         telem: telemTest.numberSourceSpec(telemTest.source(40)),
         ...options,
       },
-    },
+    }),
   })),
 ];
 
 describe("Diagram damage", () => {
   describe("an element alone", () => {
     [1, 2].forEach((dpr) =>
-      ALONE.forEach(({ name, child }) => {
+      ALONE.forEach(({ name, child: createChild }) => {
         it(`should draw ${name} inside its box at dpr ${dpr}`, async () => {
+          const child = createChild();
           const zoom = 1.25;
           const pan = xy.construct(3.3, 5.6);
           const m = mount(dpr, zoom, pan, [child]);
