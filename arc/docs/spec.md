@@ -231,6 +231,9 @@ A variable's kind is inferred from its initializer:
   value.
 - **Channel read/write**: a bare channel reference (`c := valve_cmd`). Reads and writes
   the channel; `=` rebinds it to another channel of the same type.
+- **Stage or sequence**: the name or a call of a top-level sequence or stage
+  (`fill_a := fill(10, valve_a)`). The variable
+  [names one copy of it](#named-top-level-stages-and-sequences).
 
 ```arc
 count := 0 // local
@@ -805,6 +808,8 @@ sequence main {
 - `=> inline name` — Run a copy of a top-level sequence or stage inside this stage
 - `=> name(args)` — Start an instance of a sequence or stage with
   [parameters](#sequence-and-stage-parameters)
+- `=> variable` or `=> variable.stage_name` — Start the copy that a
+  [variable](#named-top-level-stages-and-sequences) names
 
 ### Step completion
 
@@ -867,6 +872,15 @@ A flow can name a top-level sequence or stage (e.g., `=> abort`):
 A line that fires while its copy runs starts the copy again. If the copy left for a
 different stage or sequence, a line at the top level stops that one and starts the copy
 again. Within one sequence, only the first true transition in source order acts.
+
+A `:=` variable can name one copy of a top-level sequence or stage, such as
+`fill_a := fill(10, valve_a)`. The declaration does not start the copy. Each line that
+names the variable uses that copy:
+
+- `=> fill_a` starts the copy, or starts it again.
+- `=> fill_a.close` starts the copy at `close`, or moves it there.
+- `inline fill_a` and `inline fill_a.close` run a new copy in place, with the arguments
+  of the variable.
 
 ### Top-level entry points
 
