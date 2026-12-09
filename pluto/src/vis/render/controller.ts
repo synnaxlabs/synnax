@@ -27,8 +27,5 @@ export const control = (ctx: aether.Context, f: Requestor): void => {
 export const useRequestor = (ctx: aether.Context): Requestor =>
   ctx.get<Requestor>(CONTEXT_KEY);
 
-export const useOptionalRequestor = (ctx: aether.Context): Requestor | null =>
-  ctx.getOptional<Requestor>(CONTEXT_KEY);
-
 export const request = (ctx: aether.Context, reason: RenderReason): void =>
   useRequestor(ctx)(reason);

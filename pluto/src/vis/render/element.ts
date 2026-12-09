@@ -17,6 +17,12 @@ export interface Pass {
   readonly canvas: CanvasVariant;
 }
 
+/** A pass on the lower 2D canvas, which draws under the GL canvas. */
+export const LOWER_2D: Pass = { key: "lower2d", canvas: "lower2d" };
+
+/** A pass on the upper 2D canvas, which draws over the GL canvas. */
+export const UPPER_2D: Pass = { key: "upper2d", canvas: "upper2d" };
+
 /**
  * What a view gives each element to lay out. A view extends it with its coordinates.
  */
@@ -54,6 +60,19 @@ export interface Element<C extends LayoutContext, L, H = never> {
   /** Sets state for main, starts queries, and asks for later frames. */
   afterDraw?: (layout: L, hit: H | null) => void;
 }
+
+/**
+ * @returns true when c has the shape of an element. The check cannot see the context
+ * that c lays out with, so the caller must give it a context of type C.
+ */
+export const isElement = <C extends LayoutContext, T extends object = object>(
+  c: T,
+): c is T & Element<C, unknown, unknown> =>
+  "passes" in c &&
+  "layout" in c &&
+  "draw" in c &&
+  typeof c.layout === "function" &&
+  typeof c.draw === "function";
 
 /** An element and the layout that it made for this frame. */
 export interface Entry {
@@ -130,6 +149,37 @@ export const drawPasses = (
         errors.push(e);
       }
     });
+  });
+  return errors;
+};
+
+/**
+ * Lays out each of elements with ctx, draws the layouts pass by pass on the canvases of
+ * ctx, and then runs the side effects of each element. An element that throws does not
+ * stop the others.
+ * @returns the errors that the elements threw, in order.
+ */
+export const drawElements = <C extends LayoutContext, L, H>(
+  passes: readonly Pass[],
+  elements: readonly Element<C, L, H>[],
+  ctx: C,
+): unknown[] => {
+  const errors: unknown[] = [];
+  const entries: Entry[] = [];
+  elements.forEach((el) => {
+    try {
+      entries.push(entry(el, el.layout(ctx)));
+    } catch (e) {
+      errors.push(e);
+    }
+  });
+  errors.push(...drawPasses(passes, entries, ctx.canvases));
+  entries.forEach((en) => {
+    try {
+      en.afterDraw();
+    } catch (e) {
+      errors.push(e);
+    }
   });
   return errors;
 };

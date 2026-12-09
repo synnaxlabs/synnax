@@ -56,8 +56,6 @@ export class Indicator extends aether.Leaf<typeof indicatorStateZ, InternalState
     this.internal.colorSource?.cleanup?.();
   }
 
-  render(): void {}
-
   updateState(): void {
     const colorVal = this.internal.colorSource?.value().data;
     const status = this.internal.statusSource.value().data;

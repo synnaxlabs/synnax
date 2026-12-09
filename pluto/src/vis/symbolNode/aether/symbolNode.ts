@@ -13,7 +13,6 @@ import { z } from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
-import type { diagram } from "@/vis/diagram/aether";
 import { staleness } from "@/vis/staleness/aether";
 
 const readingZ = z.object({
@@ -66,7 +65,7 @@ const release = ({ source, staleness, stopListening }: Reader): void => {
  */
 export class SymbolNode
   extends aether.Leaf<typeof stateZ, {}, typeof methodsZ>
-  implements diagram.Element, aether.HandlersFromSchema<typeof methodsZ>
+  implements aether.HandlersFromSchema<typeof methodsZ>
 {
   static readonly TYPE = "SymbolNode";
   static readonly METHODS = methodsZ;

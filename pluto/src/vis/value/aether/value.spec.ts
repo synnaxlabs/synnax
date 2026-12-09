@@ -8,17 +8,19 @@
 // included in the file licenses/APL.txt.
 
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, TimeSpan, type xy } from "@synnaxlabs/x";
+import { box, color, TimeSpan, xy } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { telemTest } from "@/telem/aether/testutil";
 import { type ProviderOptions, renderAether } from "@/testutil/internal";
+import { diagram } from "@/vis/diagram/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { value } from "@/vis/value/aether";
 
 const THEME: theme.Theme = theme.themeZ.parse(theme.SYNNAX_DARK);
 
 const BOX = box.construct({ x: 0, y: 0 }, { width: 200, height: 50 });
+const REGION = box.construct({ x: 0, y: 0 }, { width: 400, height: 400 });
 
 interface SetupOptions {
   value?: string;
@@ -28,11 +30,11 @@ interface SetupOptions {
   render?: ProviderOptions["render"];
 }
 
-// Mounts a Value under the real provider stack with a recording render context. The
-// string telem source (and an optional color background source) are registered before
-// mount so the telem TestFactory resolves them on the first afterUpdate. No render loop
-// runs in tests, so the component draws synchronously on mount and on every telem emit;
-// call `recorder.clear()` before an explicit `render({})` to isolate that render's
+// Mounts a Value in a Diagram under the real provider stack with a recording render
+// context. The string telem source (and an optional color background source) are
+// registered before mount so the telem TestFactory resolves them on the first
+// afterUpdate. No render loop runs in tests: `draw` runs one Diagram frame, the way
+// the loop would. Call `recorder.clear()` before `draw()` to isolate that frame's
 // calls.
 const setup = ({
   value: initialValue = "",
@@ -53,17 +55,22 @@ const setup = ({
       : {}),
     ...state,
   });
-  const h = renderAether(value.Value, {
-    state: parsed,
+  const h = renderAether(diagram.Diagram, {
+    state: { position: xy.ZERO, zoom: 1, region: REGION, visible: true },
     theming: { theme, fontURLs: [] },
     render: render ?? recorder,
+    registry: value.REGISTRY,
+    children: { v: { type: value.Value.TYPE, state: parsed } },
   });
   return {
     h,
-    component: h.component,
+    component: h.child<value.Value>("v"),
     source,
     backgroundSource,
     recorder,
+    draw: (): void => {
+      h.component.render();
+    },
   };
 };
 
@@ -123,33 +130,34 @@ describe("value/aether/Value", () => {
 
   describe("telem", () => {
     it("should draw the current source value", () => {
-      const { component, recorder } = setup({ value: "42.5" });
+      const { recorder, draw } = setup({ value: "42.5" });
       recorder.clear();
-      component.render({});
+      draw();
       expect(fillTexts(recorder)).toContain("42.5");
     });
 
     it("should draw the value with tabular digits at the configured level", () => {
-      const { component, recorder } = setup({ value: "42.5", state: { level: "h2" } });
+      const { recorder, draw } = setup({ value: "42.5", state: { level: "h2" } });
       recorder.clear();
-      component.render({});
+      draw();
       expect(drawCalls(recorder, "set:font").at(-1)?.args[0]).toBe(
         theme.fontString(THEME, { level: "h2", variant: "numeric" }),
       );
     });
 
-    it("should redraw automatically when the source emits", () => {
+    it("should ask the diagram for a frame when the source emits", () => {
       const { source, recorder } = setup({ value: "1" });
       recorder.clear();
       source.setValue("2");
+      recorder.renderLast(diagram.Diagram.TYPE);
       expect(fillTexts(recorder)).toContain("2");
     });
 
     it("should reflect a new value on the next explicit render", () => {
-      const { component, source, recorder } = setup({ value: "1" });
+      const { source, recorder, draw } = setup({ value: "1" });
       source.setValue("999");
       recorder.clear();
-      component.render({});
+      draw();
       expect(fillTexts(recorder)).toContain("999");
     });
   });
@@ -157,16 +165,16 @@ describe("value/aether/Value", () => {
   describe("render", () => {
     it("should return early for a zero-area box", () => {
       const zero = box.construct({ x: 0, y: 0 }, { width: 0, height: 0 });
-      const { component, recorder } = setup({ value: "5", state: { box: zero } });
+      const { recorder, draw } = setup({ value: "5", state: { box: zero } });
       recorder.clear();
-      component.render({});
+      draw();
       expect(fillTexts(recorder)).toHaveLength(0);
     });
 
     it("should draw a negative sign as a separate call so digits stay aligned", () => {
-      const { component, recorder } = setup({ value: "-5" });
+      const { recorder, draw } = setup({ value: "-5" });
       recorder.clear();
-      component.render({});
+      draw();
       const texts = fillTexts(recorder);
       expect(texts).toContain("-");
       expect(texts).toContain("5");
@@ -174,39 +182,39 @@ describe("value/aether/Value", () => {
     });
 
     it("should scale the upper canvas before drawing", () => {
-      const { component, recorder } = setup({ value: "7" });
+      const { recorder, draw } = setup({ value: "7" });
       recorder.clear();
-      component.render({});
+      draw();
       const ops = recorder.upper2d.calls.map((c) => c.op);
       expect(ops.filter((op) => op === "setTransform")).toHaveLength(1);
       expect(ops.indexOf("setTransform")).toBeLessThan(ops.indexOf("fillText"));
     });
 
-    it("should erase the previous region on each render", () => {
-      const { component, recorder } = setup({ value: "1" });
+    it("should draw nothing on the lower canvas", () => {
+      const { recorder, draw } = setup({ value: "1" });
       recorder.clear();
-      component.render({});
-      expect(recorder.eraseCalls.length).toBeGreaterThan(0);
+      draw();
+      expect(recorder.lower2d.calls).toHaveLength(0);
     });
   });
 
   describe("geometry", () => {
     it("should position the value using the left label offset", () => {
-      const { component, recorder } = setup({ value: "5" });
+      const { recorder, draw } = setup({ value: "5" });
       recorder.clear();
-      component.render({});
+      draw();
       const at = fillTextAt(recorder, "5");
       expect(at?.x).toBeCloseTo(6 + FONT_HEIGHT * 0.75);
       expect(at?.y).toBeCloseTo(box.height(BOX) / 2 + TEXT_HEIGHT / 2);
     });
 
     it("should center the value horizontally when location.x is center", () => {
-      const { component, recorder } = setup({
+      const { recorder, draw } = setup({
         value: "5",
         state: { location: { x: "center", y: "center" } },
       });
       recorder.clear();
-      component.render({});
+      draw();
       const valueWidth = GLYPH_WIDTH + BASE;
       expect(fillTextAt(recorder, "5")?.x).toBeCloseTo(
         box.width(BOX) / 2 - valueWidth / 2,
@@ -214,19 +222,19 @@ describe("value/aether/Value", () => {
     });
 
     it("should align the value to the box top when location.y is top", () => {
-      const { component, recorder } = setup({
+      const { recorder, draw } = setup({
         value: "5",
         state: { location: { x: "left", y: "top" } },
       });
       recorder.clear();
-      component.render({});
+      draw();
       expect(fillTextAt(recorder, "5")?.y).toBeCloseTo(0);
     });
 
     it("should draw the negative sign to the left of the first digit", () => {
-      const { component, recorder } = setup({ value: "-5" });
+      const { recorder, draw } = setup({ value: "-5" });
       recorder.clear();
-      component.render({});
+      draw();
       const sign = fillTextAt(recorder, "-");
       const digit = fillTextAt(recorder, "5");
       expect(sign?.x).toBeCloseTo((digit?.x ?? 0) - FONT_HEIGHT * 0.6);
@@ -247,11 +255,11 @@ describe("value/aether/Value", () => {
       baseline: CanvasTextBaseline = "alphabetic",
     ): xy.XY[] => {
       const surface = canvasTest.atlasSurface();
-      const { component } = setup({ value: "72.55", render: surface.context });
+      const { draw } = setup({ value: "72.55", render: surface.context });
       surface.canvas.textAlign = align;
       surface.canvas.textBaseline = baseline;
       surface.clear();
-      component.render({});
+      draw();
       return surface.glyphs();
     };
 
@@ -278,66 +286,69 @@ describe("value/aether/Value", () => {
 
   describe("width", () => {
     it("should grow width to at least minWidth on first render", () => {
-      const { component } = setup({ value: "1" });
-      component.render({});
+      const { component, draw } = setup({ value: "1" });
+      draw();
       expect(component.state.width).toBeGreaterThanOrEqual(60);
     });
 
     it("should grow width beyond minWidth for a long value", () => {
-      const { component } = setup({ value: "1".repeat(40) });
-      component.render({});
+      const { component, draw } = setup({ value: "1".repeat(40) });
+      draw();
       expect(component.state.width).toBeGreaterThan(60);
     });
 
     it("should grow width when the value gets longer", () => {
-      const { component, source } = setup({ value: "1" });
-      component.render({});
+      const { component, source, draw } = setup({ value: "1" });
+      draw();
       const before = component.state.width ?? 0;
       source.setValue("1".repeat(60));
+      draw();
       expect(component.state.width ?? 0).toBeGreaterThan(before);
     });
 
     it("should shrink width when the value gets much shorter", () => {
-      const { component, source } = setup({ value: "1".repeat(60) });
-      component.render({});
+      const { component, source, draw } = setup({ value: "1".repeat(60) });
+      draw();
       const before = component.state.width ?? 0;
       source.setValue("1");
+      draw();
       expect(component.state.width ?? 0).toBeLessThan(before);
     });
 
     it("should leave width unchanged when the value is stable", () => {
-      const { component, source } = setup({ value: "12345" });
-      component.render({});
+      const { component, source, draw } = setup({ value: "12345" });
+      draw();
       const before = component.state.width;
       source.setValue("12345");
+      draw();
       expect(component.state.width).toBe(before);
     });
   });
 
   describe("text color", () => {
     it("should use the high-contrast gray when no color is set", () => {
-      const { component, recorder } = setup({ value: "1" });
+      const { recorder, draw } = setup({ value: "1" });
       recorder.clear();
-      component.render({});
+      draw();
       expect(fillStyles(recorder)).toContain(color.hex(THEME.colors.gray.l11));
     });
 
     it("should honor a legible custom color", () => {
       const custom = color.construct("#ffffff");
-      const { component, recorder } = setup({ value: "1", state: { color: custom } });
+      const { recorder, draw } = setup({ value: "1", state: { color: custom } });
       recorder.clear();
-      component.render({});
+      draw();
       expect(fillStyles(recorder)).toContain(color.hex(custom));
     });
 
     it("should swap an illegible custom color for the high-contrast gray", () => {
       const illegible = THEME.colors.gray.l0;
-      const { component, recorder } = setup({
+      const { recorder, draw } = setup({
         value: "1",
         state: { color: illegible },
       });
       recorder.clear();
-      component.render({});
+      draw();
       const styles = fillStyles(recorder);
       expect(styles).toContain(color.hex(THEME.colors.gray.l11));
       expect(styles).not.toContain(color.hex(illegible));
@@ -346,9 +357,9 @@ describe("value/aether/Value", () => {
     it("should swap a custom color below a 1.5 contrast ratio", () => {
       const low = THEME.colors.gray.l4;
       expect(color.contrast(THEME.colors.gray.l0, low)).toBeLessThan(1.5);
-      const { component, recorder } = setup({ value: "1", state: { color: low } });
+      const { recorder, draw } = setup({ value: "1", state: { color: low } });
       recorder.clear();
-      component.render({});
+      draw();
       const styles = fillStyles(recorder);
       expect(styles).toContain(color.hex(THEME.colors.gray.l11));
       expect(styles).not.toContain(color.hex(low));
@@ -357,9 +368,9 @@ describe("value/aether/Value", () => {
     it("should honor a custom color above a 1.5 contrast ratio", () => {
       const high = THEME.colors.gray.l6;
       expect(color.contrast(THEME.colors.gray.l0, high)).toBeGreaterThan(1.5);
-      const { component, recorder } = setup({ value: "1", state: { color: high } });
+      const { recorder, draw } = setup({ value: "1", state: { color: high } });
       recorder.clear();
-      component.render({});
+      draw();
       expect(fillStyles(recorder)).toContain(color.hex(high));
     });
   });
@@ -382,7 +393,7 @@ describe("value/aether/Value", () => {
 
     it("should stay live before the source has ever sent", () => {
       const stale = color.construct("#ff0000");
-      const { component, recorder } = setup({
+      const { recorder, draw } = setup({
         state: {
           stalenessTimeout: TimeSpan.seconds(1).nanoseconds,
           stalenessColor: stale,
@@ -390,13 +401,13 @@ describe("value/aether/Value", () => {
       });
       vi.advanceTimersByTime(10000);
       recorder.clear();
-      component.render({});
+      draw();
       expect(fillStyles(recorder)).not.toContain(color.hex(stale));
     });
 
     it("should use the staleness color once the source goes quiet", () => {
       const stale = color.construct("#ff0000");
-      const { component, source, recorder } = setup({
+      const { source, recorder, draw } = setup({
         state: {
           stalenessTimeout: TimeSpan.seconds(1).nanoseconds,
           stalenessColor: stale,
@@ -405,23 +416,23 @@ describe("value/aether/Value", () => {
       source.setValue("1");
       vi.advanceTimersByTime(1250);
       recorder.clear();
-      component.render({});
+      draw();
       expect(fillStyles(recorder)).toContain(color.hex(stale));
     });
 
     it("should keep its own color when no staleness color is set", () => {
-      const { component, source, recorder } = setup({
+      const { component, source, recorder, draw } = setup({
         state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
       });
       source.setValue("1");
       vi.advanceTimersByTime(1250);
       expect(component.state.stale).toBe(true);
       recorder.clear();
-      component.render({});
+      draw();
       expect(fillStyles(recorder)).not.toContain(color.hex(THEME.colors.warning.m1));
     });
 
-    it("should repaint itself when the source goes quiet", () => {
+    it("should ask the diagram for a frame when the source goes quiet", () => {
       const stale = color.construct("#ff0000");
       const { source, recorder } = setup({
         state: {
@@ -432,14 +443,15 @@ describe("value/aether/Value", () => {
       source.setValue("1");
       recorder.clear();
       // Nothing else asks the canvas to redraw once the source stops sending, so the
-      // transition has to request the repaint itself.
+      // transition has to request the frame itself.
       vi.advanceTimersByTime(1250);
+      recorder.renderLast(diagram.Diagram.TYPE);
       expect(fillStyles(recorder)).toContain(color.hex(stale));
     });
 
     it("should stay live while the source keeps sending", () => {
       const stale = color.construct("#ff0000");
-      const { component, source, recorder } = setup({
+      const { source, recorder, draw } = setup({
         value: "1",
         state: {
           stalenessTimeout: TimeSpan.seconds(5).nanoseconds,
@@ -451,13 +463,13 @@ describe("value/aether/Value", () => {
         source.setValue(`${i}`);
       }
       recorder.clear();
-      component.render({});
+      draw();
       expect(fillStyles(recorder)).not.toContain(color.hex(stale));
     });
 
     it("should clear the staleness color when the source sends again", () => {
       const stale = color.construct("#ff0000");
-      const { component, source, recorder } = setup({
+      const { source, recorder, draw } = setup({
         state: {
           stalenessTimeout: TimeSpan.seconds(1).nanoseconds,
           stalenessColor: stale,
@@ -467,7 +479,7 @@ describe("value/aether/Value", () => {
       vi.advanceTimersByTime(1250);
       source.setValue("2");
       recorder.clear();
-      component.render({});
+      draw();
       expect(fillStyles(recorder)).not.toContain(color.hex(stale));
     });
   });
@@ -475,27 +487,27 @@ describe("value/aether/Value", () => {
   describe("background", () => {
     it("should fill the background when a non-zero color source is set", () => {
       const bg = color.construct("#00ff00");
-      const { component, recorder } = setup({ value: "1", background: bg });
+      const { recorder, draw } = setup({ value: "1", background: bg });
       recorder.clear();
-      component.render({});
+      draw();
       expect(drawCalls(recorder, "fillRect")).toHaveLength(1);
       expect(fillStyles(recorder)).toContain(color.hex(bg));
     });
 
     it("should not fill a background when no background source is configured", () => {
-      const { component, recorder } = setup({ value: "1" });
+      const { recorder, draw } = setup({ value: "1" });
       recorder.clear();
-      component.render({});
+      draw();
       expect(drawCalls(recorder, "fillRect")).toHaveLength(0);
     });
 
     it("should span the full box by default", () => {
-      const { component, recorder } = setup({
+      const { recorder, draw } = setup({
         value: "1",
         background: color.construct("#00ff00"),
       });
       recorder.clear();
-      component.render({});
+      draw();
       const [x, y, w, h] = fillRectArgs(recorder);
       expect(x).toBe(0);
       expect(y).toBe(0);
@@ -504,40 +516,40 @@ describe("value/aether/Value", () => {
     });
 
     it("should size the background to the component width when useWidthForBackground is set", () => {
-      const { component, recorder } = setup({
+      const { component, recorder, draw } = setup({
         value: "1",
         background: color.construct("#00ff00"),
         state: { useWidthForBackground: true },
       });
-      component.render({});
+      draw();
       recorder.clear();
-      component.render({});
+      draw();
       const [, , w] = fillRectArgs(recorder);
       expect(w).toBe(component.state.width);
       expect(w).not.toBe(box.width(BOX));
     });
 
     it("should shift the background by valueBackgroundShift", () => {
-      const { component, recorder } = setup({
+      const { recorder, draw } = setup({
         value: "1",
         background: color.construct("#00ff00"),
         state: { valueBackgroundShift: { x: 5, y: 3 } },
       });
       recorder.clear();
-      component.render({});
+      draw();
       const [x, y] = fillRectArgs(recorder);
       expect(x).toBe(5);
       expect(y).toBe(3);
     });
 
     it("should expand the background by valueBackgroundOverScan", () => {
-      const { component, recorder } = setup({
+      const { recorder, draw } = setup({
         value: "1",
         background: color.construct("#00ff00"),
         state: { valueBackgroundOverScan: { x: 10, y: 20 } },
       });
       recorder.clear();
-      component.render({});
+      draw();
       const [, , w, h] = fillRectArgs(recorder);
       expect(w).toBe(box.width(BOX) + 10);
       expect(h).toBe(box.height(BOX) + 20);
@@ -546,34 +558,34 @@ describe("value/aether/Value", () => {
 
   describe("clip", () => {
     it("should restrict drawing to the box when clip is set", () => {
-      const { component, recorder } = setup({ value: "1", state: { clip: true } });
+      const { recorder, draw } = setup({ value: "1", state: { clip: true } });
       recorder.clear();
-      component.render({});
+      draw();
       expect(drawCalls(recorder, "scissor")).toHaveLength(1);
     });
 
     it("should not clip by default", () => {
-      const { component, recorder } = setup({ value: "1" });
+      const { recorder, draw } = setup({ value: "1" });
       recorder.clear();
-      component.render({});
+      draw();
       expect(drawCalls(recorder, "scissor")).toHaveLength(0);
     });
 
     it("should leave the clip region square by default", () => {
-      const { component, recorder } = setup({ value: "1", state: { clip: true } });
+      const { recorder, draw } = setup({ value: "1", state: { clip: true } });
       recorder.clear();
-      component.render({});
+      draw();
       expect(drawCalls(recorder, "scissor")[0].args[2]).toBeUndefined();
     });
 
     it("should round the clip region by borderRadius", () => {
       const radius = { topLeft: 0, topRight: 0, bottomRight: 6, bottomLeft: 0 };
-      const { component, recorder } = setup({
+      const { recorder, draw } = setup({
         value: "1",
         state: { clip: true, borderRadius: radius },
       });
       recorder.clear();
-      component.render({});
+      draw();
       expect(drawCalls(recorder, "scissor")[0].args[2]).toEqual(radius);
     });
   });
@@ -586,11 +598,12 @@ describe("value/aether/Value", () => {
       expect(cleanupSpy).toHaveBeenCalled();
     });
 
-    it("should erase its render region on delete", () => {
+    it("should ask the diagram for a frame without itself on delete", () => {
       const { h, recorder } = setup({ value: "1" });
       recorder.clear();
-      h.unmount();
-      expect(recorder.eraseCalls.length).toBeGreaterThan(0);
+      h.deleteChild("v");
+      recorder.renderLast(diagram.Diagram.TYPE);
+      expect(fillTexts(recorder)).toHaveLength(0);
     });
   });
 });

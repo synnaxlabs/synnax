@@ -12,7 +12,6 @@ import { z } from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
-import type { diagram } from "@/vis/diagram/aether";
 
 export const stateZ = z.object({
   sink: telem.numberSinkSpecZ.default(telem.noopNumericSinkSpec),
@@ -35,7 +34,7 @@ interface InternalState {
 // the first sample.
 export class Setpoint
   extends aether.Leaf<typeof stateZ, InternalState, typeof methodsZ>
-  implements diagram.Element, aether.HandlersFromSchema<typeof methodsZ>
+  implements aether.HandlersFromSchema<typeof methodsZ>
 {
   static readonly TYPE = "Setpoint";
   static readonly METHODS = methodsZ;

@@ -7,11 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { box, scale } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { aether } from "@/aether/aether";
 import { CSS } from "@/css";
 import { canvas } from "@/vis/canvas/aether";
+import { render } from "@/vis/render";
 
 /** Mirrors the private context key set by `render.Context`. Kept in sync with that
  * module's `CSS.B("render-context")` so the recorder lands under the key
@@ -20,14 +22,28 @@ const RENDER_CONTEXT_KEY = CSS.B("render-context");
 
 export const renderProviderStateZ = z.object({ context: z.any() });
 
+const CANVASES: render.CanvasVariant[] = ["lower2d", "gl", "upper2d"];
+
+interface LayoutContext extends render.LayoutContext {
+  viewportScale: scale.XY;
+}
+
+const descendants = (c: aether.Component): aether.Component[] =>
+  c instanceof aether.Composite
+    ? c.children.flatMap((child) => [child, ...descendants(child)])
+    : [];
+
 /** Thin Composite that injects a `render.Context`-shaped value into the parent context
- * under the key consumed by `render.Context.use`, and a pointer as the canvas does.
+ * under the key consumed by `render.Context.use`, and a pointer as the canvas does. It
+ * also stands in for the view that draws an element: after each request it draws every
+ * element below it at identity, so a spec can mount an element alone. It also draws the
+ * elements inside a view below it, so mount lone elements or a view, not both.
  * Lets a test recorder (or any duck-typed render context) flow into the Aether tree
  * without a real `Canvas` component, which depends on WebGL and OffscreenCanvas APIs
  * jsdom does not provide. */
 export class RenderProvider extends aether.Composite<
   typeof renderProviderStateZ,
-  { pointer?: canvas.PointerContext }
+  { pointer?: canvas.PointerContext; drawPending?: boolean }
 > {
   static readonly TYPE = "render.test.RenderProvider";
   static readonly stateZ = renderProviderStateZ;
@@ -35,8 +51,36 @@ export class RenderProvider extends aether.Composite<
 
   override afterUpdate(ctx: aether.Context): void {
     ctx.set(RENDER_CONTEXT_KEY, this.state.context);
+    render.control(ctx, () => this.requestDraw());
     // One pointer for the provider's life, as children subscribe to it.
     this.internal.pointer ??= canvas.PointerContext.create(ctx);
+  }
+
+  // Draws once after the current task, as the render loop does. A new element asks
+  // before its parent holds it, so a draw at once would miss it.
+  private requestDraw(): void {
+    if (this.internal.drawPending === true) return;
+    this.internal.drawPending = true;
+    queueMicrotask(() => {
+      this.internal.drawPending = false;
+      if (!this.deleted) this.drawElements();
+    });
+  }
+
+  private drawElements(): void {
+    const elements = descendants(this).filter((c) =>
+      render.isElement<LayoutContext, aether.Component>(c),
+    );
+    const passes = [...new Set(elements.flatMap((el) => el.passes))];
+    const errors = render.drawElements(passes, elements, {
+      region: box.construct(this.state.context.region),
+      canvases: CANVASES,
+      pointer: null,
+      viewportScale: scale.XY.IDENTITY,
+    });
+    if (errors.length === 0) return;
+    const [err] = errors;
+    throw err instanceof Error ? err : new Error(String(err), { cause: err });
   }
 
   /** The pointer the provider publishes to its children. */

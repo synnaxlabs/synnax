@@ -239,13 +239,22 @@ describe("aether Table", () => {
   describe("cell failures", () => {
     it("reports a failing cell instead of throwing", () => {
       const { h, draw } = mount({ a: cell(0, 0) });
-      vi.spyOn(h.child<table.Cell>("a"), "render").mockImplementation(() => {
+      vi.spyOn(h.child<value.Value>("a"), "draw").mockImplementation(() => {
         throw new Error("cell blew up");
       });
       expect(() => draw()).not.toThrow();
       expect(h.providers.status?.state.statuses.at(-1)?.message).toEqual(
         "Failed to render table",
       );
+    });
+
+    it("draws the cells after a failing cell", () => {
+      const { h, draw, drawn } = mount({ a: cell(0, 0), b: cell(0, 30) });
+      vi.spyOn(h.child<value.Value>("a"), "draw").mockImplementation(() => {
+        throw new Error("cell blew up");
+      });
+      draw();
+      expect(drawn()).toEqual([cell(0, 30)]);
     });
   });
 });

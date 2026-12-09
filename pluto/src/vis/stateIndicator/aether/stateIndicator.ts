@@ -12,7 +12,6 @@ import { z } from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
-import type { diagram } from "@/vis/diagram/aether";
 import { staleness } from "@/vis/staleness/aether";
 
 const stateMappingZ = z.object({
@@ -32,10 +31,7 @@ interface InternalState {
   staleness: staleness.Registration;
 }
 
-export class StateIndicator
-  extends aether.Leaf<typeof stateZ, InternalState>
-  implements diagram.Element
-{
+export class StateIndicator extends aether.Leaf<typeof stateZ, InternalState> {
   static readonly TYPE = "StateIndicator";
   static readonly z = stateZ;
 

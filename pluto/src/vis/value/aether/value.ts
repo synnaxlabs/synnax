@@ -8,13 +8,21 @@
 // included in the file licenses/APL.txt.
 
 import { theme } from "@synnaxlabs/lyra/theme";
-import { border, box, color, location, notation, scale, text, xy } from "@synnaxlabs/x";
+import {
+  border,
+  box,
+  color,
+  location,
+  notation,
+  type scale,
+  text,
+  xy,
+} from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
 import { theming } from "@/theming/aether";
-import type { diagram } from "@/vis/diagram/aether";
 import type { draw2d } from "@/vis/draw2d";
 import { render } from "@/vis/render";
 import { staleness } from "@/vis/staleness/aether";
@@ -53,11 +61,47 @@ const valueState = staleness.stateZ.extend({
   borderRadius: border.crudeRadiusZ.optional(),
 });
 
-const CANVAS_VARIANTS: render.Canvas2DVariant[] = ["upper2d", "lower2d"];
+const PASSES = [render.UPPER_2D];
 
-export interface ValueProps {
-  scale?: scale.XY;
+/** What a view gives a value to lay out. */
+interface LayoutContext extends render.LayoutContext {
+  /** Maps the coordinates of the value's box to canvas pixels. */
+  viewportScale: scale.XY;
 }
+
+interface Layout {
+  transform: scale.XY;
+  /** The value without its negative sign. */
+  text: string;
+  negative: boolean;
+  position: xy.XY;
+  fontHeight: number;
+  color: color.Color;
+  background: { region: box.Box; color: color.Color } | null;
+  clip: { region: box.Box; radius?: border.CrudeRadius } | null;
+  /** The width that the value asks main for after this frame. */
+  width: number;
+}
+
+// nextWidth returns the width that a value needs to hold required. It grows at once and
+// shrinks only when it is a line too wide, so a changing value does not resize its
+// symbol in each frame.
+const nextWidth = (
+  current: number | undefined,
+  required: number,
+  minWidth: number,
+  fontHeight: number,
+): number => {
+  const fit = Math.max(required, minWidth);
+  if (
+    current == null ||
+    current + fontHeight * 0.5 < required ||
+    (minWidth > required && current !== minWidth) ||
+    current - fontHeight > required
+  )
+    return fit;
+  return current;
+};
 
 interface InternalState {
   theme: theme.Theme;
@@ -66,7 +110,7 @@ interface InternalState {
   stopListening?: () => void;
   backgroundTelem: telem.ColorSource;
   stopListeningBackground?: () => void;
-  requestRender: render.Requestor | null;
+  requestRender: render.Requestor;
   textColor: color.Color;
   fontString: string;
   staleness: staleness.Registration;
@@ -74,25 +118,27 @@ interface InternalState {
 
 export class Value
   extends aether.Leaf<typeof valueState, InternalState>
-  implements diagram.Element
+  implements render.Element<LayoutContext, Layout | null>
 {
   static readonly TYPE = "value";
   static readonly z = valueState;
   override schema = Value.z;
+  readonly passes = PASSES;
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
     i.renderCtx = render.Context.use(ctx);
     i.theme = theming.use(ctx);
+    i.requestRender = render.useRequestor(ctx);
 
     i.telem = telem.useSource(ctx, this.state.telem, i.telem);
     i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.telem, () =>
-      this.requestRender(),
+      i.requestRender("layout"),
     );
     i.stopListening?.();
     i.stopListening = i.telem.onChange(() => {
       i.staleness.received();
-      this.requestRender();
+      i.requestRender("layout");
     });
     i.fontString = theme.fontString(i.theme, {
       level: this.state.level,
@@ -104,9 +150,10 @@ export class Value
       i.backgroundTelem,
     );
     i.stopListeningBackground?.();
-    i.stopListeningBackground = i.backgroundTelem.onChange(() => this.requestRender());
-    i.requestRender = render.useOptionalRequestor(ctx);
-    this.requestRender();
+    i.stopListeningBackground = i.backgroundTelem.onChange(() =>
+      i.requestRender("layout"),
+    );
+    i.requestRender("layout");
   }
 
   override afterDelete(): void {
@@ -116,15 +163,7 @@ export class Value
     i.staleness?.cleanup();
     i.telem.cleanup?.();
     i.backgroundTelem.cleanup?.();
-    if (i.requestRender == null)
-      i.renderCtx.erase(box.construct(this.state.box), xy.ZERO, ...CANVAS_VARIANTS);
-    else i.requestRender("layout");
-  }
-
-  private requestRender(): void {
-    const { requestRender } = this.internal;
-    if (requestRender != null) requestRender("layout");
-    else this.render({});
+    i.requestRender("layout");
   }
 
   get box(): box.Box {
@@ -134,19 +173,6 @@ export class Value
   private get fontHeight(): number {
     const { theme } = this.internal;
     return theme.typography[this.state.level].size * theme.sizes.base;
-  }
-
-  private maybeUpdateWidth(width: number) {
-    const { theme } = this.internal;
-    const requiredWidth = width + theme.sizes.base + this.fontHeight;
-    if (
-      this.state.width == null ||
-      this.state.width + this.fontHeight * 0.5 < requiredWidth ||
-      (this.state.minWidth > requiredWidth && this.state.width !== this.state.minWidth)
-    )
-      this.setState((p) => ({ ...p, width: Math.max(requiredWidth, p.minWidth) }));
-    else if (this.state.width - this.fontHeight > requiredWidth)
-      this.setState((p) => ({ ...p, width: Math.max(requiredWidth, p.minWidth) }));
   }
 
   private getTextColor(): color.Color {
@@ -165,73 +191,95 @@ export class Value
     return c;
   }
 
-  render({ viewportScale = scale.XY.IDENTITY }): void {
-    const { renderCtx, telem, backgroundTelem, fontString, requestRender } =
-      this.internal;
+  layout({ viewportScale }: LayoutContext): Layout | null {
+    const { renderCtx, telem, backgroundTelem, fontString, theme } = this.internal;
     const { location, box: b } = this.state;
-    if (box.areaIsZero(b)) return;
-    const bTopLeft = box.topLeft(b);
-    const bWidth = box.width(b);
-    const bHeight = box.height(b);
-    if (requestRender == null) renderCtx.erase(box.construct(this.prevState.box));
-    const canvas = renderCtx.upper2d;
-    let value = telem.value().data;
-    canvas.font = fontString;
-    canvas.textAlign = "left";
-    canvas.textBaseline = "alphabetic";
+    if (box.areaIsZero(b)) return null;
+    const topLeft = box.topLeft(b);
+    let text = telem.value().data;
+    const negative = text[0] == "-";
+    if (negative) text = text.slice(1);
     const fontHeight = this.fontHeight;
-    const isNegative = value[0] == "-";
-    if (isNegative) value = value.slice(1);
+    const dims = renderCtx.text.dimensions(text, fontString, FILL_TEXT_OPTIONS);
+    const textWidth = dims.width + theme.sizes.base;
+    const width = nextWidth(
+      this.state.width,
+      textWidth + theme.sizes.base + fontHeight,
+      this.state.minWidth,
+      fontHeight,
+    );
+    const offset = { ...xy.ZERO };
+    if (location.x === "left") offset.x = 6 + fontHeight * 0.75;
+    else if (location.x === "center") offset.x = box.width(b) / 2 - textWidth / 2;
+    if (location.y === "center") offset.y = box.height(b) / 2 + dims.height / 2;
+    let background: Layout["background"] = null;
+    if (this.state.backgroundTelem.type != NOOP_COLOR_SOURCE_TYPE) {
+      const { valueBackgroundShift: shift, valueBackgroundOverScan: overScan } =
+        this.state;
+      const bgWidth = this.state.useWidthForBackground ? width : box.width(b);
+      background = {
+        region: box.construct(
+          xy.translate(topLeft, shift),
+          bgWidth + overScan.x,
+          box.height(b) + overScan.y,
+        ),
+        color: backgroundTelem.value().data,
+      };
+    }
+    return {
+      transform: viewportScale,
+      text,
+      negative,
+      position: xy.translate(topLeft, offset),
+      fontHeight,
+      color: this.getTextColor(),
+      background,
+      clip: this.state.clip ? { region: b, radius: this.state.borderRadius } : null,
+      width,
+    };
+  }
 
-    const { theme } = this.internal;
-    const dims = canvas.textDimensions(value, FILL_TEXT_OPTIONS);
-    const width = dims.width + theme.sizes.base;
-    const height = dims.height;
-
-    this.maybeUpdateWidth(width);
-    const labelOffset = { ...xy.ZERO };
-    if (location.x === "left") labelOffset.x = 6 + fontHeight * 0.75;
-    else if (location.x === "center") labelOffset.x = bWidth / 2 - width / 2;
-    if (location.y === "center") labelOffset.y = bHeight / 2 + height / 2;
-
-    const labelPosition = xy.translate(bTopLeft, labelOffset);
-
+  draw(layout: Layout | null): void {
+    if (layout == null) return;
+    const { position, fontHeight, background, clip } = layout;
+    const canvas = this.internal.renderCtx.upper2d;
     canvas.save();
-    canvas.setTransform(viewportScale);
-    const undoClip = this.state.clip
-      ? canvas.scissor(b, xy.ZERO, this.state.borderRadius)
-      : null;
+    canvas.setTransform(layout.transform);
+    const undoClip =
+      clip == null ? null : canvas.scissor(clip.region, xy.ZERO, clip.radius);
     try {
-      if (this.state.backgroundTelem.type != NOOP_COLOR_SOURCE_TYPE) {
-        canvas.fillStyle = color.hex(backgroundTelem.value().data);
-        const width = this.state.useWidthForBackground
-          ? (this.state.width ?? this.state.minWidth)
-          : box.width(b);
+      canvas.font = this.internal.fontString;
+      canvas.textAlign = "left";
+      canvas.textBaseline = "alphabetic";
+      if (background != null) {
+        canvas.fillStyle = color.hex(background.color);
         canvas.fillRect(
-          ...xy.couple(xy.translate(bTopLeft, this.state.valueBackgroundShift)),
-          width + this.state.valueBackgroundOverScan.x,
-          bHeight + this.state.valueBackgroundOverScan.y,
+          ...xy.couple(box.topLeft(background.region)),
+          box.width(background.region),
+          box.height(background.region),
         );
       }
-
-      const textColor = this.getTextColor();
-      canvas.fillStyle = color.hex(textColor);
-
+      canvas.fillStyle = color.hex(layout.color);
       // A negative sign draws apart from the digits, so the first digit stays in place
       // for any sign.
-      if (isNegative)
+      if (layout.negative)
         canvas.fillText(
           "-",
           // 0.6 is a multiplier of the font height that seems to keep the sign in
           // the right place.
-          ...xy.couple(xy.translateX(labelPosition, -fontHeight * 0.6)),
+          ...xy.couple(xy.translateX(position, -fontHeight * 0.6)),
           FILL_TEXT_OPTIONS,
         );
-      canvas.fillText(value, ...xy.couple(labelPosition), FILL_TEXT_OPTIONS);
+      canvas.fillText(layout.text, ...xy.couple(position), FILL_TEXT_OPTIONS);
     } finally {
       undoClip?.();
       canvas.restore();
     }
+  }
+
+  afterDraw(layout: Layout | null): void {
+    if (layout == null || layout.width === this.state.width) return;
+    this.setState((p) => ({ ...p, width: layout.width }));
   }
 }
 

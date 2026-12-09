@@ -8,12 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { box, xy } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { aetherTest } from "@/aether/testutil";
 import { renderAether } from "@/testutil/internal";
 import { diagram } from "@/vis/diagram/aether";
 import { canvasTest } from "@/vis/render/testutil";
+import { value } from "@/vis/value/aether";
 
 const REGION = box.construct({ x: 0, y: 0 }, { x: 100, y: 100 });
 
@@ -63,5 +64,69 @@ describe("Diagram", () => {
       },
     });
     expect(h.child<aetherTest.Composite>("e1").updateCalls).toHaveLength(1);
+  });
+
+  describe("elements", () => {
+    const valueAt = (y: number) => ({
+      type: value.Value.TYPE,
+      state: { box: box.construct({ x: 0, y }, { width: 60, height: 30 }) },
+    });
+
+    const mount = (children: Parameters<typeof renderAether>[1]["children"]) => {
+      const recorder = canvasTest.record();
+      const h = renderAether(diagram.Diagram, {
+        state: { position: xy.ZERO, zoom: 1, region: REGION, visible: true },
+        render: recorder,
+        registry: {
+          ...value.REGISTRY,
+          [aetherTest.Composite.TYPE]: aetherTest.Composite,
+        },
+        children,
+      });
+      return { h, recorder };
+    };
+
+    it("should draw the elements after one that fails", () => {
+      const { h } = mount({ a: valueAt(0), b: valueAt(40) });
+      vi.spyOn(h.child<value.Value>("a"), "draw").mockImplementation(() => {
+        throw new Error("element blew up");
+      });
+      const next = vi.spyOn(h.child<value.Value>("b"), "draw");
+      h.component.render();
+      expect(next).toHaveBeenCalled();
+      expect(h.providers.status?.state.statuses.at(-1)?.message).toEqual(
+        "Failed to render diagram",
+      );
+    });
+
+    it("should skip a child that is not an element", () => {
+      const { h, recorder } = mount({
+        c: { type: aetherTest.Composite.TYPE, state: {} },
+      });
+      recorder.clear();
+      expect(() => h.component.render()).not.toThrow();
+      expect(recorder.upper2d.calls).toHaveLength(0);
+      expect(h.providers.status?.state.statuses ?? []).toHaveLength(0);
+    });
+
+    it("should run each element's afterDraw after every element draws", () => {
+      const { h } = mount({ a: valueAt(0), b: valueAt(40) });
+      const order: string[] = [];
+      for (const key of ["a", "b"]) {
+        const el = h.child<value.Value>(key);
+        const draw = el.draw.bind(el);
+        const afterDraw = el.afterDraw.bind(el);
+        vi.spyOn(el, "draw").mockImplementation((...args) => {
+          order.push(`${key}.draw`);
+          draw(...args);
+        });
+        vi.spyOn(el, "afterDraw").mockImplementation((...args) => {
+          order.push(`${key}.afterDraw`);
+          afterDraw(...args);
+        });
+      }
+      h.component.render();
+      expect(order).toEqual(["a.draw", "b.draw", "a.afterDraw", "b.afterDraw"]);
+    });
   });
 });

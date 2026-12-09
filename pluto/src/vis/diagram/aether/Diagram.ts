@@ -22,12 +22,10 @@ export const diagramStateZ = z.object({
   visible: z.boolean().default(true),
 });
 
-interface ElementProps {
-  viewportScale?: scale.XY;
-}
-
-export interface Element extends aether.Component {
-  render?: (props: ElementProps) => void;
+/** What the diagram gives each element to lay out. */
+interface LayoutContext extends render.LayoutContext {
+  /** Maps the coordinates of the diagram to canvas pixels. */
+  viewportScale: scale.XY;
 }
 
 interface InternalState {
@@ -39,11 +37,9 @@ interface InternalState {
 
 const CANVASES: render.CanvasVariant[] = ["upper2d", "lower2d"];
 
-export class Diagram extends aether.Composite<
-  typeof diagramStateZ,
-  InternalState,
-  Element
-> {
+const PASSES = [render.LOWER_2D, render.UPPER_2D];
+
+export class Diagram extends aether.Composite<typeof diagramStateZ, InternalState> {
   static readonly TYPE = "Diagram";
   static readonly stateZ = diagramStateZ;
   override schema = Diagram.stateZ;
@@ -80,9 +76,17 @@ export class Diagram extends aether.Composite<
       return () => renderCtx.erase(region, this.state.clearOverScan, ...CANVASES);
     const clearScissor = renderCtx.scissor(region, xy.ZERO, CANVASES);
     try {
-      this.children.forEach((child) => child.render?.({ viewportScale }));
-    } catch (e) {
-      handleError(e, "Failed to render diagram");
+      const ctx: LayoutContext = {
+        region,
+        canvases: CANVASES,
+        pointer: null,
+        viewportScale,
+      };
+      const elements = this.children.filter(
+        render.isElement<LayoutContext, aether.Component>,
+      );
+      const errors = render.drawElements(PASSES, elements, ctx);
+      if (errors.length > 0) handleError(errors[0], "Failed to render diagram");
     } finally {
       clearScissor();
     }

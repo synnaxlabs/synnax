@@ -29,7 +29,6 @@ import { color as aetherColor } from "@/color/aether";
 import { telem } from "@/telem/aether";
 import { theming } from "@/theming/aether";
 import { axis } from "@/vis/axis";
-import type { diagram } from "@/vis/diagram/aether";
 import { draw2d } from "@/vis/draw2d";
 import { render } from "@/vis/render";
 import { staleness } from "@/vis/staleness/aether";
@@ -72,7 +71,27 @@ export const scaleStateZ = staleness.stateZ.extend({
   level: text.levelZ.default("small"),
 });
 
-const CANVAS_VARIANTS: render.Canvas2DVariant[] = ["upper2d", "lower2d"];
+// The fill goes on the lower canvas so a symbol's own container paints over it. Both
+// edges then quantize independently without opening a seam, which is only visible at a
+// device pixel ratio of 1.
+const FILL = render.LOWER_2D;
+const PASSES = [FILL, render.UPPER_2D];
+
+/** What a view gives a scale to lay out. */
+interface LayoutContext extends render.LayoutContext {
+  /** Maps the coordinates of the scale's box to canvas pixels. */
+  viewportScale: scale.XY;
+}
+
+interface Layout {
+  transform: scale.XY;
+  bar: box.Box;
+  /** Where the value sits between the bounds, from 0 to 1. */
+  ratio: number;
+  /** The readout at the caret, or null when the scale draws no caret. */
+  readout: string | null;
+}
+
 const GUTTER = 26;
 
 /**
@@ -122,7 +141,7 @@ interface InternalState {
   telem: telem.NumberSource;
   staleness: staleness.Registration;
   stopListening?: () => void;
-  requestRender: render.Requestor | null;
+  requestRender: render.Requestor;
   fillColor: color.Color;
   axisColor: color.Color;
   textColor: color.Color;
@@ -135,24 +154,25 @@ interface InternalState {
 
 export class Scale
   extends aether.Leaf<typeof scaleStateZ, InternalState>
-  implements diagram.Element
+  implements render.Element<LayoutContext, Layout>
 {
   static readonly TYPE = "scale";
   static readonly z = scaleStateZ;
   override schema = Scale.z;
+  readonly passes = PASSES;
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
     i.render = render.Context.use(ctx);
     i.theme = theming.use(ctx);
+    i.requestRender = render.useRequestor(ctx);
     i.telem = telem.useSource(ctx, this.state.telem, i.telem);
     i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.telem);
     i.stopListening?.();
     i.stopListening = i.telem.onChange(() => {
       i.staleness.received();
-      this.requestRender();
+      i.requestRender("layout");
     });
-    i.requestRender = render.useOptionalRequestor(ctx);
 
     const { axisColor, textColor } = this.state;
     i.fillColor =
@@ -182,7 +202,7 @@ export class Scale
       size: this.alongLength,
     });
 
-    this.requestRender();
+    i.requestRender("layout");
   }
 
   override afterDelete(): void {
@@ -190,15 +210,7 @@ export class Scale
     i.stopListening?.();
     i.staleness?.cleanup();
     i.telem.cleanup?.();
-    if (i.requestRender == null)
-      i.render.erase(box.construct(this.state.box), xy.ZERO, ...CANVAS_VARIANTS);
-    else i.requestRender("layout");
-  }
-
-  private requestRender(): void {
-    const { requestRender } = this.internal;
-    if (requestRender != null) requestRender("layout");
-    else this.render({});
+    i.requestRender("layout");
   }
 
   /** Length of the bar along the value axis in pixels. */
@@ -300,32 +312,43 @@ export class Scale
     return externalScale ? edge + this.outwardOf(side) * EXTERNAL_GAP : edge;
   }
 
-  render({ viewportScale = scale.XY.IDENTITY }): void {
-    const { internal: i } = this;
-    const { upper2d, lower2d } = i.render;
-    const bar = this.barRegion;
-    const { data: value, status } = i.telem.value();
+  layout({ viewportScale }: LayoutContext): Layout {
+    const { data: value, status } = this.internal.telem.value();
     const { lower, upper } = this.state.bounds;
     const range = upper - lower;
     const ratio =
       range === 0 || Number.isNaN(value)
         ? 0
         : (bounds.clamp(bounds.construct(this.state.bounds), value) - lower) / range;
+    // A deleted channel has no value to point at.
+    const caret = this.state.showCaret && status !== telem.DELETED_STATUS;
+    return {
+      transform: viewportScale,
+      bar: this.barRegion,
+      ratio,
+      readout: caret ? this.valueText(value) : null,
+    };
+  }
 
-    if (this.state.showFill) {
-      // The fill goes on the lower canvas so a symbol's own container paints over it.
-      // Both edges then quantize independently without opening a seam, which is only
-      // visible at a device pixel ratio of 1.
-      lower2d.save();
-      lower2d.setTransform(viewportScale);
+  draw(
+    { transform, bar, ratio, readout }: Layout,
+    { pass }: render.DrawContext<never>,
+  ): void {
+    const { internal: i } = this;
+    if (pass === FILL) {
+      if (!this.state.showFill) return;
+      i.render.lower2d.save();
+      i.render.lower2d.setTransform(transform);
       try {
-        this.renderFill(lower2d, bar, ratio);
+        this.renderFill(i.render.lower2d, bar, ratio);
       } finally {
-        lower2d.restore();
+        i.render.lower2d.restore();
       }
+      return;
     }
+    const { upper2d } = i.render;
     upper2d.save();
-    upper2d.setTransform(viewportScale);
+    upper2d.setTransform(transform);
     try {
       if (this.showTrack)
         upper2d.box({
@@ -334,9 +357,7 @@ export class Scale
           radius: this.state.borderRadius,
         });
       if (this.state.showScale) this.renderTicks(upper2d, bar);
-      // A deleted channel has no value to point at.
-      if (this.state.showCaret && status !== telem.DELETED_STATUS)
-        this.renderValue(upper2d, bar, ratio, this.valueText(value));
+      if (readout != null) this.renderValue(upper2d, bar, ratio, readout);
     } finally {
       upper2d.restore();
     }

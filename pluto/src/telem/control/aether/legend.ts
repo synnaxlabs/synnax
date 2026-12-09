@@ -67,6 +67,4 @@ export class Legend extends aether.Leaf<typeof legendStateZ, InternalState> {
     }));
     this.setState((p) => ({ ...p, states }));
   }
-
-  render(): void {}
 }
