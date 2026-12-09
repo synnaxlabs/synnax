@@ -555,19 +555,25 @@ jobs:
 
   # Pull requests only: a merge group's change already passed it, and a full run has no
   # base to compare against. The bench/accepted label turns a regression into a warning.
+  # It runs without a Core when the PR builds no Core image.
   cpp-bench:
     name: C++ benchmarks
-    needs: changes
+    needs: [changes, core-image]
     if:
-      github.event_name == 'pull_request' && (needs.changes.outputs.cpp_bench == 'true'
-      || contains(fromJSON(needs.changes.outputs.ci), 'cpp-bench'))
-    # The job reads the labels of the pull request.
+      ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.result ==
+      'success' && (needs.changes.outputs.cpp_bench == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'cpp-bench')) }}
+    # The job reads the labels of the pull request and pulls the Core image.
     permissions:
       contents: read
+      packages: read
       pull-requests: read
     uses: ./.github/workflows/bench.cpp.yaml
     with:
       base: ${{ needs.changes.outputs.base }}
+      core_image: ${{ needs.core-image.outputs.image }}
+    secrets:
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   # Fails on a Go function that no main package or test of any module reaches, unless
   # .github/dead-code-go.json lists it, and on a listed function that is no longer dead.
