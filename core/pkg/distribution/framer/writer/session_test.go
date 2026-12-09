@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -119,6 +120,64 @@ var _ = Describe("Session", func() {
 			}))).To(BeTrue())
 		}
 
+		// openSyncGated opens a writer on a pointer log whose file syncs the spec can
+		// hold or fail.
+		openSyncGated := func(
+			ctx SpecContext,
+			failing bool,
+		) (syncGatedFS, *confluence.Stream[relay.Response], *writer.Writer) {
+			GinkgoHelper()
+			gated := syncGatedFS{
+				FS:      xfs.NewMem(),
+				held:    &atomic.Bool{},
+				failed:  &atomic.Bool{},
+				release: make(chan struct{}),
+			}
+			// A failed log sync fails the log until a restart, so the DB's run and
+			// close return it.
+			stopped := Succeed()
+			if failing {
+				stopped = MatchError(errSyncFailed)
+			}
+			logDB := MustSucceed(cesium.Open(
+				ctx,
+				"db",
+				cesium.WithFS(gated),
+				cesium.WithPointerLog(),
+			))
+			DeferCleanup(func() { Expect(logDB.Close()).To(stopped) })
+			StartRun(logDB.Run, stopped)
+			Expect(logDB.CreateChannel(
+				ctx,
+				cesium.Channel{
+					Key:      uint32(idxA),
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				cesium.Channel{
+					Key:      uint32(dataA),
+					Index:    uint32(idxA),
+					DataType: telem.Int64T,
+				},
+			)).To(Succeed())
+			writes := confluence.NewStream[relay.Response](1)
+			logSvc := MustSucceed(writer.NewService(writer.ServiceConfig{
+				TS:                logDB,
+				Writes:            writes,
+				RelayStopped:      make(chan struct{}),
+				Clock:             clock,
+				PointerLogEnabled: new(true),
+			}))
+			w := MustSucceed(logSvc.Open(ctx, writer.Config{
+				Keys:                     keysA,
+				Start:                    10 * telem.SecondTS,
+				AutoIndexPersistInterval: writer.AlwaysIndexPersistOnAutoCommit,
+				Sync:                     new(true),
+				ControlSubject:           testSubject,
+			}))
+			return gated, writes, w
+		}
+
 		It(
 			"Should make every commit durable when the writer does not auto commit",
 			func(ctx SpecContext) {
@@ -198,46 +257,7 @@ var _ = Describe("Session", func() {
 		It(
 			"Should send an auto commit write to streamers before its sync",
 			func(ctx SpecContext) {
-				gated := syncGatedFS{
-					FS:      xfs.NewMem(),
-					held:    &atomic.Bool{},
-					release: make(chan struct{}),
-				}
-				logDB := MustOpen(cesium.Open(
-					ctx,
-					"db",
-					cesium.WithFS(gated),
-					cesium.WithPointerLog(),
-				))
-				StartRun(logDB.Run)
-				Expect(logDB.CreateChannel(
-					ctx,
-					cesium.Channel{
-						Key:      uint32(idxA),
-						IsIndex:  true,
-						DataType: telem.TimestampT,
-					},
-					cesium.Channel{
-						Key:      uint32(dataA),
-						Index:    uint32(idxA),
-						DataType: telem.Int64T,
-					},
-				)).To(Succeed())
-				writes := confluence.NewStream[relay.Response](1)
-				logSvc := MustSucceed(writer.NewService(writer.ServiceConfig{
-					TS:                logDB,
-					Writes:            writes,
-					RelayStopped:      make(chan struct{}),
-					Clock:             clock,
-					PointerLogEnabled: new(true),
-				}))
-				w := MustSucceed(logSvc.Open(ctx, writer.Config{
-					Keys:                     keysA,
-					Start:                    10 * telem.SecondTS,
-					AutoIndexPersistInterval: writer.AlwaysIndexPersistOnAutoCommit,
-					Sync:                     new(true),
-					ControlSubject:           testSubject,
-				}))
+				gated, writes, w := openSyncGated(ctx, false)
 				release := sync.OnceFunc(func() { close(gated.release) })
 				DeferCleanup(release)
 				// The first write of a stretch waits for the log. A writer that syncs
@@ -255,6 +275,22 @@ var _ = Describe("Session", func() {
 				release()
 				Eventually(written).Should(BeClosed())
 				Expect(w.Close()).To(Succeed())
+			},
+		)
+
+		It(
+			"Should send an auto commit write to streamers when its sync fails",
+			func(ctx SpecContext) {
+				gated, writes, w := openSyncGated(ctx, true)
+				write(w, 10)
+				Eventually(writes.Outlet()).Should(Receive())
+				gated.failed.Store(true)
+				Expect(w.Write(frame.NewMulti(keysA, []telem.Series{
+					telem.NewSeriesSecondsTSV(11),
+					telem.NewSeries([]int64{0}),
+				}))).Error().To(MatchError(errSyncFailed))
+				Eventually(writes.Outlet()).Should(Receive())
+				Expect(w.Close()).To(MatchError(errSyncFailed))
 			},
 		)
 
@@ -368,10 +404,14 @@ var _ = Describe("Session", func() {
 	})
 })
 
-// syncGatedFS holds each file sync until release closes, once held is set.
+var errSyncFailed = errors.New("sync failed")
+
+// syncGatedFS holds each file sync until release closes, once held is set. Each sync
+// fails with errSyncFailed once failed is set.
 type syncGatedFS struct {
 	xfs.FS
 	held    *atomic.Bool
+	failed  *atomic.Bool
 	release chan struct{}
 }
 
@@ -388,7 +428,7 @@ func (g syncGatedFS) Sub(name string) (xfs.FS, error) {
 	if err != nil {
 		return nil, err
 	}
-	return syncGatedFS{FS: sub, held: g.held, release: g.release}, nil
+	return syncGatedFS{FS: sub, held: g.held, failed: g.failed, release: g.release}, nil
 }
 
 type syncGatedFile struct {
@@ -399,6 +439,9 @@ type syncGatedFile struct {
 func (f syncGatedFile) Sync() error {
 	if f.fs.held.Load() {
 		<-f.fs.release
+	}
+	if f.fs.failed.Load() {
+		return errSyncFailed
 	}
 	return f.File.Sync()
 }

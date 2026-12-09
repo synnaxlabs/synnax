@@ -422,6 +422,7 @@ func benchRelayDelay(b *testing.B, period time.Duration) {
 	slices.Sort(delays)
 	b.ReportMetric(float64(delays[len(delays)/2].Microseconds()), "p50-µs")
 	b.ReportMetric(float64(delays[len(delays)*99/100].Microseconds()), "p99-µs")
+	b.ReportMetric(float64(delays[len(delays)-1].Microseconds()), "p100-µs")
 	if err := errors.Join(w.Close(), closer.Close()); err != nil {
 		b.Fatal(err)
 	}
