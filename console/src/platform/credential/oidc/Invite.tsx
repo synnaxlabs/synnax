@@ -88,15 +88,30 @@ const Live = ({
   );
 };
 
-const CopyLinks = ({ links }: { links: Core.InviteLinks }): ReactElement => (
-  <Flex.Box x gap="small">
-    <Button.Copy text={links.browser} variant="text" size="small">
-      Copy browser link
-    </Button.Copy>
-    {!Session.Runtime.LINKS_DISABLED && (
-      <Button.Copy text={links.desktop} variant="text" size="small">
-        Copy desktop link
-      </Button.Copy>
+interface CopyLinksProps {
+  links: Core.InviteLinks;
+  // Over HTTP, a browser redeems an invite only with a password.
+  browserRedeems: boolean;
+}
+
+const CopyLinks = ({ links, browserRedeems }: CopyLinksProps): ReactElement => (
+  <Flex.Box y gap="tiny">
+    <Flex.Box x gap="small">
+      {browserRedeems && (
+        <Button.Copy text={links.browser} variant="text" size="small">
+          Copy browser link
+        </Button.Copy>
+      )}
+      {!Session.Runtime.LINKS_DISABLED && (
+        <Button.Copy text={links.desktop} variant="text" size="small">
+          Copy desktop link
+        </Button.Copy>
+      )}
+    </Flex.Box>
+    {!browserRedeems && (
+      <Text.Text level="small" color={9}>
+        A browser link needs a Core with TLS or password login.
+      </Text.Text>
     )}
   </Flex.Box>
 );
@@ -137,6 +152,7 @@ const Codes = ({ subject, grants, onMessage }: CodesProps): ReactElement => {
   const invalidate = Credential.OIDC.Invite.useInvalidate();
   const refresh = Credential.OIDC.Invite.useRefresh();
   const core = Session.Core.useSelectSelected();
+  const { password: passwordAccepted } = Core.useAcceptedMethods(core);
   const [token, setToken] = useState<string | null>(null);
   // This read has no live updates, so a change made here fetches it again.
   const handleChange = (message: string) => {
@@ -189,7 +205,10 @@ const Codes = ({ subject, grants, onMessage }: CodesProps): ReactElement => {
                 This Core's address works only on this computer, so share the code.
               </Text.Text>
             ) : (
-              <CopyLinks links={Core.createInviteLinks(core, token)} />
+              <CopyLinks
+                links={Core.createInviteLinks(core, token)}
+                browserRedeems={core.secure || passwordAccepted}
+              />
             ))}
         </Flex.Box>
       )}
