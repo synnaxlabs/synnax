@@ -660,7 +660,7 @@ TEST(CodecTests, Rejects) {
         auto b = from_hex(CLOCK_FRAME);
         corrupt(b);
         const auto [_, err] = dec.decode(b);
-        ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+        ASSERT_OCCURRED_AS(err, x::errors::DECODE);
         ASSERT_EQ(err.data(), msg);
         const auto [next, dropped] = dec.decode(from_hex(CLOCK_FRAME));
         ASSERT_EQ(
@@ -736,7 +736,7 @@ TEST(CodecTests, RejectsSeriesPastFrameEnd) {
     put_u32(short_frame, 7, 0xFFFFFFFF);
     Codec dec({1}, {x::telem::FLOAT32_T});
     const auto err = dec.decode(short_frame).second;
-    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    ASSERT_OCCURRED_AS(err, x::errors::DECODE);
     ASSERT_EQ(err.data(), "remote sent a frame that ends early");
 }
 

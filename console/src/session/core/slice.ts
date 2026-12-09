@@ -10,7 +10,7 @@
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { synnaxParamsZ } from "@synnaxlabs/client";
 import { array, compare, uuid } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 // Picked rather than omitted: the client's params carry behavioral fields a session
 // has no business storing, and a new one must not reach the disk by default.

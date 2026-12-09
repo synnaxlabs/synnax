@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "client/cpp/channel/channel.h"
+#include "client/cpp/connection/versions.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/control/control.h"
 #include "x/cpp/telem/frame.h"
@@ -323,11 +324,18 @@ private:
     /// @brief throws if methods have been called on the streamer before it is open.
     void assert_open() const;
 
+    /// @returns err with the versions of the Core and this client.
+    [[nodiscard]] x::errors::Error decode_error(const x::errors::Error &err) const;
+
     /// @brief constructs the streamer from a configured stream and moves ownership.
     explicit Streamer(std::unique_ptr<StreamerStream> stream, StreamerConfig config);
 
     /// @brief the stream transport for the streamer.
     std::unique_ptr<StreamerStream> stream;
+
+    /// @brief adds the versions of the Core and this client to a frame that does not
+    /// decode. Null adds nothing.
+    std::shared_ptr<const connection::Versions> versions;
 
     /// @brief the only class that can construct a streamer.
     friend class Client;
@@ -539,14 +547,18 @@ private:
 
 class Client {
 public:
+    /// @param versions adds the versions of the Core and this client to the errors of
+    /// frames that do not decode. Null adds nothing.
     Client(
         std::unique_ptr<StreamerClient> streamer_client,
         std::unique_ptr<WriterClient> writer_client,
-        channel::Client channel_client
+        channel::Client channel_client,
+        std::shared_ptr<const connection::Versions> versions = nullptr
     ):
         streamer_client(std::move(streamer_client)),
         writer_client(std::move(writer_client)),
-        channel_client(std::move(channel_client)) {}
+        channel_client(std::move(channel_client)),
+        versions(std::move(versions)) {}
 
     /// @brief opens a new frame writer using the given configuration. For
     /// information on configuration parameters, see WriterConfig.
@@ -587,6 +599,8 @@ private:
     /// @brief a utility function used to retrieve information about channels from the
     /// cluster.
     channel::Client channel_client;
+    /// @brief the versions that the streamers add to frames that do not decode.
+    std::shared_ptr<const connection::Versions> versions;
 };
 
 }

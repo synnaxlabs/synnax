@@ -120,7 +120,7 @@ union_of(const std::vector<channel::Key> &a, const std::vector<channel::Key> &b)
     return out;
 }
 
-/// @brief a decode failure, which decode returns as a validation error.
+/// @brief a decode failure, which decode returns as a DECODE error.
 class Invalid final : public std::exception {
 public:
     std::string message;
@@ -517,7 +517,7 @@ Codec::decode(const std::vector<uint8_t> &data) {
 
 namespace {
 x::errors::Error invalid(const std::string &message) {
-    return x::errors::Error(x::errors::VALIDATION, message);
+    return x::errors::Error(x::errors::DECODE, message);
 }
 }
 
