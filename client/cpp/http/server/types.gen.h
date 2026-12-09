@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "client/cpp/channel/types.gen.h"
+#include "client/cpp/icd/types.gen.h"
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
 #include "client/cpp/secret/types.gen.h"
@@ -389,6 +390,9 @@ struct Write {
     Request request;
     /// @brief channel is the channel whose commands send the request.
     ::synnax::channel::Key channel = 0;
+    /// @brief field is the ICD field whose values the commands of the channel set, if
+    /// any.
+    std::optional<::synnax::icd::FieldKey> field;
 
     static Write parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

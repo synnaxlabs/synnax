@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/x/errors"
 	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
@@ -357,13 +356,6 @@ func partitionRanges(
 		return cmp.Compare(a.partition, b.partition)
 	})
 	return ranges, err
-}
-
-// sampleArgs are the arguments of a sample command for a cluster device.
-type sampleArgs struct {
-	// Device is the key of the cluster device to read.
-	Device        device.Key `json:"device"`
-	sampleOptions `json:",inline"`
 }
 
 // sampleOptions select the records that a sample reads.
