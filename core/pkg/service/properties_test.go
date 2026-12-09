@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
-	"github.com/synnaxlabs/synnax/pkg/service/serial"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/udp"
@@ -68,15 +67,6 @@ var _ = Describe("Device properties", Ordered, func() {
 			Expect(err).To(MatchError(validate.ErrValidation))
 			Expect(err).To(MatchError(ContainSubstring(path + ": " + message)))
 		},
-		Entry("serial with no port", serial.Make, msgpack.EncodedJSON{
-			"baud_rate": 9600,
-			"data_bits": 8,
-		}, "properties.port", "required"),
-		Entry("serial with too few data bits", serial.Make, msgpack.EncodedJSON{
-			"port":      "/dev/ttyUSB0",
-			"baud_rate": 9600,
-			"data_bits": 4,
-		}, "properties.data_bits", "must be greater than or equal to 5"),
 		Entry("TCP with no host", tcp.Make, msgpack.EncodedJSON{
 			"port": 502,
 		}, "properties.host", "required"),
@@ -111,11 +101,6 @@ var _ = Describe("Device properties", Ordered, func() {
 			Expect(err).To(MatchError(validate.ErrValidation))
 			Expect(err).To(MatchError(ContainSubstring(`"/write/target#field"`)))
 		},
-		Entry("serial", serial.Make, msgpack.EncodedJSON{
-			"port":      "/dev/ttyUSB0",
-			"baud_rate": 9600,
-			"data_bits": 8,
-		}),
 		Entry("TCP", tcp.Make, msgpack.EncodedJSON{"host": "127.0.0.1", "port": 502}),
 		Entry("UDP", udp.Make, msgpack.EncodedJSON{"local_port": 5032}),
 	)
@@ -134,17 +119,6 @@ var _ = Describe("Device properties", Ordered, func() {
 		func(ctx SpecContext, deviceMake string, props msgpack.EncodedJSON) {
 			Expect(create(ctx, newDevice(deviceMake, props))).To(Succeed())
 		},
-		Entry("serial", serial.Make, msgpack.EncodedJSON{
-			"port":      "/dev/ttyUSB0",
-			"baud_rate": 9600,
-			"data_bits": 8,
-		}),
-		Entry("serial with write channels", serial.Make, msgpack.EncodedJSON{
-			"port":      "/dev/ttyUSB0",
-			"baud_rate": 9600,
-			"data_bits": 8,
-			"write":     write,
-		}),
 		Entry("TCP", tcp.Make, msgpack.EncodedJSON{"host": "127.0.0.1", "port": 502}),
 		Entry("TCP with write channels", tcp.Make, msgpack.EncodedJSON{
 			"host":  "127.0.0.1",

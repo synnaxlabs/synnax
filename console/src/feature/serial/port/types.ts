@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Device as PDevice } from "@synnaxlabs/pluto";
+/** The make of the tasks that run on a serial port. */
+export const MAKE = "serial";
 
-import { SCHEMAS } from "@/feature/serial/device/types";
-
-export const { use } = PDevice.createRetrieve(SCHEMAS);
+/** The name a rack lists in its integrations when its Driver runs this one. */
+export const INTEGRATION_KEY = "serial";

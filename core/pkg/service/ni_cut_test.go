@@ -97,6 +97,7 @@ var _ = Describe("NI cut", func() {
 			resource.ID{Type: resource.TypeHTTPServer},
 			resource.ID{Type: resource.TypeMqttBroker},
 			resource.ID{Type: resource.TypeSiftEnvironment},
+			resource.ID{Type: resource.TypeSerialPort},
 		))
 	})
 })

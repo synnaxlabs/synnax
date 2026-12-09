@@ -16,6 +16,10 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/serial/port/port.h"
+#include "client/cpp/serial/port/types.gen.h"
+#include "x/cpp/uuid/uuid.h"
+
 #include "driver/task/status_cache.h"
 
 namespace driver::task {
@@ -123,6 +127,30 @@ legacy_devices(std::shared_ptr<const synnax::device::Client> devices) {
         return std::pair{found, x::errors::NIL};
     };
 }
+
+/// @returns the lookup of the name and rack of the serial ports that ports reads. A key
+/// that is not a UUID names no port.
+StatusOwnerLookup
+serial_ports(std::shared_ptr<const synnax::serial::port::Client> ports) {
+    return [ports = std::move(ports)](const std::vector<std::string> &keys) {
+        std::unordered_map<std::string, StatusOwner> found;
+        std::vector<synnax::serial::port::Key> port_keys;
+        for (const auto &key: keys)
+            if (auto [port_key, err] = x::uuid::UUID::parse(key); !err)
+                port_keys.push_back(port_key);
+        if (port_keys.empty()) return std::pair{found, x::errors::NIL};
+        auto [found_ports, err] = ports->retrieve(
+            synnax::serial::port::Where{.key = port_keys}
+        );
+        if (err) return std::pair{found, err};
+        for (const auto &port: found_ports)
+            found[port.key.to_string()] = StatusOwner{
+                .name = port.name,
+                .rack = port.rack,
+            };
+        return std::pair{found, x::errors::NIL};
+    };
+}
 }
 
 DeviceStatusCache::DeviceStatusCache(
@@ -154,6 +182,13 @@ DeviceStatusCache::DeviceStatusCache(
              // Keeps client, which holds the device client, alive with the cache.
              legacy_devices(
                  std::shared_ptr<const synnax::device::Client>(client, &client->devices)
+             )},
+            {synnax::serial::port::TYPE_RESOURCE_ID.type,
+             serial_ports(
+                 std::shared_ptr<const synnax::serial::port::Client>(
+                     client,
+                     &client->serial.ports
+                 )
              )},
         },
         rack
