@@ -38,7 +38,7 @@ synnax::framer::Client unauthenticated_framer_client(const uint16_t port) {
         port,
         "127.0.0.1",
         std::make_shared<freighter::grpc::Pool>(),
-        std::make_shared<synnax::connection::Versions>(SYNNAX_CLIENT_VERSION)
+        std::make_shared<synnax::connection::Versions>(synnax::version::get())
     );
     return {
         std::move(t.frame_stream),

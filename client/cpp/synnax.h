@@ -271,7 +271,7 @@ public:
     /// sets neither secure nor ca_cert, the client reads the CA certificate from
     /// SYNNAX_CLIENT_CA_CERT.
     explicit Synnax(const Config &cfg):
-        versions(std::make_shared<connection::Versions>(SYNNAX_CLIENT_VERSION)),
+        versions(std::make_shared<connection::Versions>(synnax::version::get())),
         t(cfg.port, cfg.host, details::new_pool(cfg), this->versions),
         channels(this->t.chan_retrieve, this->t.chan_create),
         auth([&]() -> std::shared_ptr<auth::Middleware> {
