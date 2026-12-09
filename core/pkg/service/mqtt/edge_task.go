@@ -12,6 +12,7 @@ package mqtt
 import (
 	"context"
 	"sync"
+	"time"
 
 	paho "github.com/eclipse/paho.mqtt.golang"
 	"github.com/synnaxlabs/alamos"
@@ -150,6 +151,8 @@ type edgeNode struct {
 	broker    broker.Key
 	brokers   brokers
 	newClient clientFactory
+	// operationTimeout bounds one connect, subscribe, or publish.
+	operationTimeout time.Duration
 	// command is the topic of the NCMD messages to the edge node.
 	command   string
 	tags      map[channel.Key][]publishedTag
@@ -380,7 +383,8 @@ func (e *edgeSession) run(ctx context.Context, settle func()) {
 
 func (e *edgeSession) connect(ctx context.Context, settle func()) {
 	reconnect(ctx, e.ins, reconnectHooks{
-		newClient: e.newClient,
+		newClient:        e.newClient,
+		operationTimeout: e.operationTimeout,
 		options: func() *paho.ClientOptions {
 			will, err := e.death()
 			if err != nil {
@@ -389,14 +393,15 @@ func (e *edgeSession) connect(ctx context.Context, settle func()) {
 			e.mu.Lock()
 			cfg := e.mu.cfg
 			e.mu.Unlock()
-			return newClientOptions(cfg).
+			return newClientOptions(cfg, e.operationTimeout).
 				SetBinaryWill(will.Topic, will.Payload, will.QoS, will.Retained).
 				SetOrderMatters(true).
 				SetDefaultPublishHandler(e.onMessage)
 		},
 		serve: func(ctx context.Context, client paho.Client, lost <-chan error) {
 			defer e.endSession()
-			err := waitSubscribe(ctx, client.Subscribe(e.command, 0, nil))
+			token := client.Subscribe(e.command, 0, nil)
+			err := waitSubscribe(ctx, token, e.operationTimeout)
 			if err == nil {
 				err = e.publishBirth(ctx, client)
 			}
@@ -537,7 +542,7 @@ func (e *edgeSession) publishBirth(ctx context.Context, client paho.Client) erro
 	if err != nil {
 		return err
 	}
-	return wait(ctx, token)
+	return wait(ctx, token, e.operationTimeout)
 }
 
 func (e *edgeSession) queueBirth(client paho.Client) (paho.Token, error) {
@@ -566,7 +571,11 @@ func (n *edgeNode) endSession() {
 func (e *edgeSession) publishDeath(ctx context.Context, client paho.Client) {
 	pub, err := e.death()
 	if err == nil {
-		err = wait(ctx, client.Publish(pub.Topic, pub.QoS, pub.Retained, pub.Payload))
+		err = wait(
+			ctx,
+			client.Publish(pub.Topic, pub.QoS, pub.Retained, pub.Payload),
+			e.operationTimeout,
+		)
 	}
 	if err != nil && ctx.Err() == nil {
 		e.ins.L.Warn("failed to publish the NDEATH message", zap.Error(err))
@@ -666,12 +675,20 @@ func (e *edgeSession) writeCommand(ctx context.Context, cmd sparkplug.Command) e
 // A sample carries the timestamp of its index when the frame holds it. A sample that
 // does not fit its tag is left out, and the temporary error names it.
 func (e *edgeSession) Write(ctx context.Context, fr framer.Frame) error {
-	var metrics []sparkplug.Metric
+	var (
+		metrics []sparkplug.Metric
+		unfit   error
+	)
 	for key, series := range fr.Entries() {
 		for _, t := range e.tags[key] {
 			stamps := indexOf(fr, t.index, series)
 			for i := range int(series.Len()) {
-				m := sparkplug.Metric{Name: t.name, Value: sparkplug.ValueAt(series, i)}
+				v, err := sparkplug.ValueAt(series, i)
+				if err != nil {
+					unfit = errors.Join(unfit, errors.Wrapf(err, "tag %s", t.name))
+					continue
+				}
+				m := sparkplug.Metric{Name: t.name, Value: v}
 				if stamps != nil {
 					m.Timestamp = stamps.ValueAt[telem.TimeStamp](i)
 				}
@@ -679,14 +696,16 @@ func (e *edgeSession) Write(ctx context.Context, fr framer.Frame) error {
 			}
 		}
 	}
+	unfit = errors.Mark(unfit, driver.ErrTemporary)
 	if len(metrics) == 0 {
-		return nil
+		return unfit
 	}
 	token, err := e.queueData(metrics)
+	err = errors.Join(unfit, err)
 	if token == nil {
 		return err
 	}
-	if wErr := wait(ctx, token); wErr != nil {
+	if wErr := wait(ctx, token, e.operationTimeout); wErr != nil {
 		return errors.Mark(wErr, driver.ErrTemporary)
 	}
 	return err

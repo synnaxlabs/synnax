@@ -144,9 +144,7 @@ TypeScript does not create channels. Create the channels and the ICD first.
 ```typescript
 import { http, icd } from "@synnaxlabs/client";
 
-const [server] = await client.http.servers.retrieve({
-  where: { name: { eq: "Weather station" } },
-});
+const server = await client.http.servers.retrieve({ name: "Weather station" });
 const time = await client.channels.create({
   name: "weather_time",
   isIndex: true,

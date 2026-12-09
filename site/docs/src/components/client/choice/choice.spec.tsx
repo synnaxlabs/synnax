@@ -11,13 +11,14 @@ import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Client } from "@/components/client";
+import { choice } from "@/components/client/choice";
 
 describe("client choice", () => {
   it("should show the TypeScript form of inline values for TypeScript", () => {
     document.body.innerHTML = renderToString(
       <Client.Var py="set_authority" ts="setAuthority" />,
     );
-    Client.QUERY.onChange?.("typescript");
+    choice.QUERY.onChange?.("typescript");
     expect(document.body.textContent).toBe("setAuthority");
   });
 
@@ -25,8 +26,8 @@ describe("client choice", () => {
     document.body.innerHTML = renderToString(
       <Client.Var py="set_authority" ts="setAuthority" />,
     );
-    Client.QUERY.onChange?.("typescript");
-    Client.QUERY.onChange?.("console");
+    choice.QUERY.onChange?.("typescript");
+    choice.QUERY.onChange?.("console");
     expect(document.body.textContent).toBe("set_authority");
   });
 
@@ -36,30 +37,30 @@ describe("client choice", () => {
     afterEach(() => vi.restoreAllMocks());
 
     it("should start with no choice when none is stored", () => {
-      expect(Client.QUERY.initial?.()).toBeNull();
+      expect(choice.QUERY.initial?.()).toBeNull();
     });
 
     it("should remember a choice for later pages", () => {
-      Client.QUERY.onChange?.("python");
-      expect(Client.QUERY.initial?.()).toBe("python");
+      choice.QUERY.onChange?.("python");
+      expect(choice.QUERY.initial?.()).toBe("python");
     });
 
     it("should keep the stored choice when a link names no client", () => {
-      Client.QUERY.onChange?.("typescript");
-      Client.QUERY.onChange?.("rust");
-      expect(Client.QUERY.initial?.()).toBe("typescript");
+      choice.QUERY.onChange?.("typescript");
+      choice.QUERY.onChange?.("rust");
+      expect(choice.QUERY.initial?.()).toBe("typescript");
     });
 
     it("should ignore a stored value that is not a client", () => {
       localStorage.setItem("docs.client", "rust");
-      expect(Client.QUERY.initial?.()).toBeNull();
+      expect(choice.QUERY.initial?.()).toBeNull();
     });
 
     it("should start with no choice when storage is blocked", () => {
       vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
         throw new Error("SecurityError");
       });
-      expect(Client.QUERY.initial?.()).toBeNull();
+      expect(choice.QUERY.initial?.()).toBeNull();
     });
 
     it("should still apply a choice when storage is blocked", () => {
@@ -69,7 +70,7 @@ describe("client choice", () => {
       vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
         throw new Error("QuotaExceededError");
       });
-      Client.QUERY.onChange?.("typescript");
+      choice.QUERY.onChange?.("typescript");
       expect(document.body.textContent).toBe("setAuthority");
     });
   });

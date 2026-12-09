@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/ranger/proto.gen.h"
 #include "client/cpp/ranger/ranger.h"
 
 namespace synnax::ranger {
