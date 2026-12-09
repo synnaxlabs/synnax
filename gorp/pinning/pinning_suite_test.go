@@ -34,3 +34,5 @@ func TestPinning(t *testing.T) {
 	RegisterFailHandler(Fail)
 	RunSpecs(t, "Pinning Suite", testutil.SuiteConfig())
 }
+
+var _ = testutil.ShouldNotLeakGoroutinesPerSpec()
