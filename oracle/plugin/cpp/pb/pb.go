@@ -726,6 +726,7 @@ func (p *Plugin) generateFieldConversion(
 		return p.generateFixedSizeUint8ArrayConversion(
 			cppFieldName,
 			pbAccessorName,
+			field.Optional,
 			data,
 		)
 	}
@@ -969,6 +970,22 @@ func plainConversion(
 	primitive, cppFieldName, pbAccessorName, pbSetter string,
 	isOptional bool,
 ) (forward, backward string) {
+	if primitive == "bytes" && isOptional {
+		return fmt.Sprintf(
+				"if (this->%s.has_value()) pb.set_%s(this->%s->data(), this->%s->size())",
+				cppFieldName,
+				pbAccessorName,
+				cppFieldName,
+				cppFieldName,
+			),
+			fmt.Sprintf(
+				"if (pb.has_%s()) cpp.%s.emplace(pb.%s().begin(), pb.%s().end());",
+				pbAccessorName,
+				cppFieldName,
+				pbAccessorName,
+				pbAccessorName,
+			)
+	}
 	if primitive == "bytes" {
 		return fmt.Sprintf(
 				"pb.set_%s(this->%s.data(), this->%s.size())",
@@ -1931,8 +1948,30 @@ func (p *Plugin) isFixedSizeUint8Array(
 
 func (p *Plugin) generateFixedSizeUint8ArrayConversion(
 	fieldName, accessorName string,
+	optional bool,
 	data *templateData,
 ) (forward, backward string) {
+	data.AddSystem("algorithm")
+
+	if optional {
+		forward = fmt.Sprintf(
+			"if (this->%s.has_value()) pb.set_%s(this->%s->data(), this->%s->size())",
+			fieldName,
+			accessorName,
+			fieldName,
+			fieldName,
+		)
+		backward = fmt.Sprintf(
+			"if (pb.has_%s()) std::copy(pb.%s().begin(), pb.%s().end(), "+
+				"cpp.%s.emplace().begin());",
+			accessorName,
+			accessorName,
+			accessorName,
+			fieldName,
+		)
+		return forward, backward
+	}
+
 	forward = fmt.Sprintf(
 		"pb.set_%s(this->%s.data(), this->%s.size())",
 		accessorName,
@@ -1945,8 +1984,6 @@ func (p *Plugin) generateFixedSizeUint8ArrayConversion(
 		accessorName,
 		fieldName,
 	)
-	data.AddSystem("algorithm")
-
 	return forward, backward
 }
 
