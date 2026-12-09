@@ -29,8 +29,8 @@ x::telem::Frame two_series() {
 }
 }
 
-/// @brief a decode-only state decodes the frames of a peer that encodes with the
-/// channels' types, whatever the order and repeats of its keys.
+/// @brief it should decode the frames of a peer that encodes with the channels' types
+/// after a decode-only update, whatever the order and repeats of its keys.
 TEST(CodecCheck, DecodesPeerFramesAfterDecodeOnlyUpdate) {
     Codec enc({F64_KEY, I32_KEY}, {x::telem::FLOAT64_T, x::telem::INT32_T});
     Codec dec{channel::Client()};
@@ -43,8 +43,8 @@ TEST(CodecCheck, DecodesPeerFramesAfterDecodeOnlyUpdate) {
     EXPECT_EQ(got.at<std::int32_t>(I32_KEY, 0), 7);
 }
 
-/// @brief a decode-only update with no keys takes no sequence number, as the Core takes
-/// none for a streamer opened with no keys.
+/// @brief it should take no sequence number for a decode-only update with no keys, as
+/// the Core takes none for a streamer opened with no keys.
 TEST(CodecCheck, EmptyDecodeOnlyUpdateTakesNoSequenceNumber) {
     Codec enc({F64_KEY, I32_KEY}, {x::telem::FLOAT64_T, x::telem::INT32_T});
     Codec dec{channel::Client()};
@@ -56,7 +56,7 @@ TEST(CodecCheck, EmptyDecodeOnlyUpdateTakesNoSequenceNumber) {
     EXPECT_EQ(got.at<double>(F64_KEY, 0), 1.5);
 }
 
-/// @brief encode throws while the newest state is decode-only.
+/// @brief it should throw from encode while the newest state is decode-only.
 TEST(CodecCheck, EncodeThrowsOnDecodeOnlyState) {
     Codec c{channel::Client()};
     c.update_decode_only({F64_KEY, I32_KEY});
