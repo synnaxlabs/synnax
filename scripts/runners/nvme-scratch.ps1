@@ -10,7 +10,10 @@
 
 # Formats the instance store as D: at boot and points the build caches of a Windows
 # build bot at it. A stop or start of the instance empties the store, so this runs at
-# each boot from the NVMeScratch task. start-runner.ps1 waits for it.
+# each boot from the NVMeScratch task, which agent_install.ps1 registers with the
+# folder of the GitHub runner as $Runner. start-runner.ps1 waits for it.
+
+param([Parameter(Mandatory)][string]$Runner)
 
 $ErrorActionPreference = 'Stop'
 
@@ -29,7 +32,7 @@ New-Item -ItemType Directory -Force -Path 'D:\_bazel', 'D:\work', 'D:\tmp', `
 # The runner runs as SYSTEM, so its Go cache is in the SYSTEM profile.
 $maps = @(
     @('C:\_bazel', 'D:\_bazel'),
-    @('C:\actions-runner\_work', 'D:\work'),
+    @((Join-Path $Runner '_work'), 'D:\work'),
     @('C:\tmp', 'D:\tmp'),
     @('C:\Users\Administrator\AppData\Local\go-build', 'D:\go-build'),
     @('C:\Windows\System32\config\systemprofile\AppData\Local\go-build', 'D:\go-build')

@@ -11,7 +11,7 @@
 # installs start-runner.ps1 and the GitHubActionsRunner task for the runner name prefix
 # $Prefix and the $Labels of the runner's pool, in the first of the $Runners folders
 # that holds a GitHub runner, registered or not. On a build bot it also installs
-# nvme-scratch.ps1 for the image's NVMeScratch task.
+# nvme-scratch.ps1 and registers the image's NVMeScratch task to run it at boot.
 
 param($Commit, $CoreHost, $Ca, $Prefix, $Labels, [string[]]$Runners)
 
@@ -46,7 +46,7 @@ foreach ($file in 'agent_boot.py', 'pyproject.toml', 'uv.lock', 'start-runner.ps
     $out = Join-Path $staging $file
     Invoke-WebRequest "$Source/$file" -OutFile $out -UseBasicParsing
 }
-# A build bot image has the NVMeScratch boot task, which runs this script.
+# Only a build bot image has the NVMeScratch boot task.
 $scratchTask = Get-ScheduledTask -TaskName 'NVMeScratch' -ErrorAction Ignore
 if ($scratchTask) {
     Invoke-WebRequest "$Source/nvme-scratch.ps1" -UseBasicParsing `
@@ -55,7 +55,17 @@ if ($scratchTask) {
 # A running runner already read its script, so the copy does not disturb it.
 Move-Item (Join-Path $staging 'start-runner.ps1') $Runner -Force
 if ($scratchTask) {
-    Move-Item (Join-Path $staging 'nvme-scratch.ps1') 'C:\provision' -Force
+    $provision = 'C:\provision'
+    New-Item -ItemType Directory -Force -Path $provision | Out-Null
+    $scratch = Join-Path $provision 'nvme-scratch.ps1'
+    Move-Item (Join-Path $staging 'nvme-scratch.ps1') $scratch -Force
+    $scratchAction = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument (
+        "-NoProfile -ExecutionPolicy Bypass -File `"$scratch`" -Runner `"$Runner`"")
+    $scratchPrincipal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' `
+        -LogonType ServiceAccount -RunLevel Highest
+    Register-ScheduledTask -TaskName 'NVMeScratch' -Action $scratchAction `
+        -Trigger (New-ScheduledTaskTrigger -AtStartup) -Principal $scratchPrincipal `
+        -Force | Out-Null
 }
 # Each job's cleanup keeps the Bazel output base in bounds. This weekly task restarted
 # the host with no drain, under a running job.
