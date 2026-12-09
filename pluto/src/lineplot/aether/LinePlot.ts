@@ -27,6 +27,7 @@ import { measure } from "@/lineplot/measure/aether";
 import { rule } from "@/lineplot/rule/aether";
 import { tooltip } from "@/lineplot/tooltip/aether";
 import { status } from "@/status/aether";
+import { canvas } from "@/vis/canvas/aether";
 import { grid } from "@/vis/grid";
 import type { line } from "@/vis/line/aether";
 import { render } from "@/vis/render";
@@ -89,6 +90,9 @@ interface InternalState {
   handleError: status.ErrorHandler;
   renderCtx: render.Context;
   stopListeningRestore?: destructor.Destructor;
+  stopListeningPointer?: destructor.Destructor;
+  // The pointer was over the plot or one of its parts when it last moved.
+  pointed?: boolean;
 }
 
 type Children = XAxis | tooltip.Tooltip | measure.Measure;
@@ -130,12 +134,22 @@ export class LinePlot
     this.internal.stopListeningRestore = this.internal.renderCtx.onRestore(() => {
       if (this.state.visible) this.requestRender("high", "layout");
     });
+    const pointer = canvas.PointerContext.use(ctx);
+    this.internal.stopListeningPointer?.();
+    this.internal.stopListeningPointer = pointer.onChange(() => {
+      const pointed = pointer.within(this.path);
+      // The tools draw again when the pointer leaves, to clear what they drew.
+      if (!pointed && this.internal.pointed !== true) return;
+      this.internal.pointed = pointed;
+      if (this.state.visible) this.requestRender("low", "tool");
+    });
     if (!this.state.visible && !this.prevState.visible) return;
     this.requestRender("high", "layout");
   }
 
   override afterDelete(ctx: aether.Context): void {
     this.internal.stopListeningRestore?.();
+    this.internal.stopListeningPointer?.();
     this.internal.renderCtx = render.Context.use(ctx);
     this.requestRender("high", "layout");
   }
@@ -328,7 +342,7 @@ export class LinePlot
       renderCtx.erase(eraseRegion, this.state.clearOverScan, ...canvases);
   }
 
-  requestRender(priority: render.Priority, reason: string): void {
+  requestRender(priority: render.Priority, reason: render.RenderReason): void {
     const { renderCtx: ctx } = this.internal;
     let canvases = RENDER_CANVASES;
     // Tooltips, measures, and other tools render only the upper2d canvas.
@@ -338,6 +352,7 @@ export class LinePlot
       render: () => this.render(canvases),
       priority,
       canvases,
+      reason,
     });
   }
 }

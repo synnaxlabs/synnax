@@ -21,9 +21,11 @@ import {
   createContext,
   type DetailedHTMLProps,
   type ReactElement,
+  type Ref,
   type RefCallback,
   use,
   useEffect,
+  useImperativeHandle,
   useRef,
 } from "react";
 import type { z } from "zod";
@@ -31,6 +33,7 @@ import type { z } from "zod";
 import { Aether } from "@/aether";
 import { CSS } from "@/css";
 import { canvas } from "@/vis/canvas/aether";
+import { Pointer } from "@/vis/canvas/Pointer";
 import type { render } from "@/vis/render";
 
 type State = z.infer<typeof canvas.canvasStateZ>;
@@ -106,10 +109,26 @@ const withRegion = (p: State, region: box.Box): State => ({
 
 const DEFAULT_RESIZE_DEBOUNCE = TimeSpan.milliseconds(100);
 
+/** Ref handle exposed by Canvas for imperative access. */
+export interface CanvasRef {
+  /**
+   * Turns render stats on or off, and returns what they recorded. Stats stay off until
+   * a call turns them on. Returns null before the canvas can draw.
+   */
+  renderStats: (options: RenderStatsOptions) => Promise<render.StatsReport | null>;
+}
+
+export interface RenderStatsOptions {
+  enabled?: boolean;
+  /** Clears the stats after the read. */
+  reset?: boolean;
+}
+
 export interface CanvasProps extends Omit<HTMLDivProps, "ref"> {
   resizeDebounce?: CrudeTimeSpan;
   /** Read once, when the canvas mounts. Defaults to "canvas". */
   handoff?: Handoff;
+  ref?: Ref<CanvasRef>;
 }
 
 export const Canvas = ({
@@ -117,6 +136,7 @@ export const Canvas = ({
   resizeDebounce: debounce = DEFAULT_RESIZE_DEBOUNCE,
   handoff = "canvas",
   className,
+  ref,
   ...rest
 }: CanvasProps): ReactElement => {
   const [{ path }, { bootstrapped, gpuMissing, dpr }, setState, methods] = Aether.use({
@@ -125,6 +145,9 @@ export const Canvas = ({
     methods: canvas.canvasMethodsZ,
     initialState: ZERO_PROPS,
   });
+  useImperativeHandle(ref, () => ({ renderStats: methods.renderStats }), [
+    methods.renderStats,
+  ]);
 
   const canvases = useRef<Canvases>({ ...ZERO_CANVASES });
 
@@ -237,19 +260,12 @@ export const Canvas = ({
         className={CSS.cls(CSS.B("canvas"), CSS.BM("canvas", "upper2d"))}
       />
       <Context value={gpuMissing}>
-        <Aether.Composite path={path}>{bootstrapped && children}</Aether.Composite>
+        <Aether.Composite path={path}>
+          {bootstrapped && <Pointer container={elRef}>{children}</Pointer>}
+        </Aether.Composite>
       </Context>
     </div>
   );
-};
-
-/**
- * @returns the top left of the mounted canvas in client pixels, or null when no canvas
- * is mounted.
- */
-export const topLeft = (): xy.XY | null => {
-  const container = document.querySelector(`.${CSS.B("canvas-container")}`);
-  return container == null ? null : box.topLeft(container);
 };
 
 export const useRegion = (
