@@ -1216,7 +1216,7 @@ TEST_F(OutboxTest, ReportsWriteFaultUntilSent) {
     );
     ASSERT_NIL(outbox->set_status(set_of("second"), nullptr));
     ASSERT_EVENTUALLY_GE(faults_of().size(), 1);
-    ASSERT_TRUE(faults_of().front());
+    ASSERT_OCCURRED_AS(faults_of().front(), journal::BASE_ERROR);
     failing = false;
     ASSERT_NIL(outbox->set_status(set_of("third"), nullptr));
     ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
