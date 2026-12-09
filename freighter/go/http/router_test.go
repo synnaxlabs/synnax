@@ -22,9 +22,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cockroachdb/cmux"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/soheilhy/cmux"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
 	fhttp "github.com/synnaxlabs/freighter/http"

@@ -18,8 +18,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/cockroachdb/cmux"
 	"github.com/samber/lo"
+	"github.com/soheilhy/cmux"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/x/address"
 )

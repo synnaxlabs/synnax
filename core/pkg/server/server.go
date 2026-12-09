@@ -20,8 +20,8 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/cockroachdb/cmux"
 	"github.com/samber/lo"
+	"github.com/soheilhy/cmux"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
