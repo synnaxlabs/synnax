@@ -146,12 +146,18 @@ class Forwarder {
     );
     /// @brief how long the Core takes no op before it counts as stalled, so writes
     /// stop waiting for it.
-    static inline const std::chrono::nanoseconds STALL_FLOOR =
-        std::chrono::microseconds(bench_env("SYNNAX_BYPASS_STALL_US", 50000));
-    static inline const int64_t STALL_COST_MULT =
-        bench_env("SYNNAX_BYPASS_STALL_COST_MULT", 0);
-    static inline const bool STALL_BACKLOG =
-        bench_env("SYNNAX_BYPASS_STALL_BACKLOG", 0) != 0;
+    static inline const std::chrono::nanoseconds
+        STALL_FLOOR = std::chrono::microseconds(
+            bench_env("SYNNAX_BYPASS_STALL_US", 50000)
+        );
+    static inline const int64_t STALL_COST_MULT = bench_env(
+        "SYNNAX_BYPASS_STALL_COST_MULT",
+        0
+    );
+    static inline const bool STALL_BACKLOG = bench_env(
+                                                 "SYNNAX_BYPASS_STALL_BACKLOG",
+                                                 0
+                                             ) != 0;
     [[nodiscard]] std::chrono::nanoseconds stall() const {
         return std::max(
             STALL_FLOOR,
@@ -221,7 +227,7 @@ class Forwarder {
     /// @brief the bytes of the backlog ops.
     std::atomic<size_t> backlog_bytes = 0;
     /// @brief the ops at the front of the queue that writes do not wait for: the
-    /// backlog, and the ops that queue behind it until it drains.
+    /// backlog, and the ops that queue behind it while it drains.
     std::atomic<size_t> unpaced_ops = 0;
     /// @brief true once a write waits for space in the budget, until report() reads it.
     std::atomic<bool> waited = false;
@@ -310,7 +316,7 @@ class Forwarder {
             this->backlog_ops.fetch_add(1, std::memory_order_relaxed);
             this->backlog_bytes.fetch_add(entry.bytes, std::memory_order_relaxed);
         }
-        if (!this->reachable || this->unpaced_ops.load(std::memory_order_relaxed) > 0)
+        if (!this->reachable || this->backlog_ops.load(std::memory_order_relaxed) > 0)
             this->unpaced_ops.fetch_add(1, std::memory_order_relaxed);
         this->queue_bytes.fetch_add(entry.bytes, std::memory_order_relaxed);
         this->queue_ops.fetch_add(1, std::memory_order_relaxed);
