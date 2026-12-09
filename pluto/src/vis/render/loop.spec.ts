@@ -1187,6 +1187,16 @@ describe("Loop", () => {
       expect(req.render).toHaveBeenCalledWith([REGION]);
     });
 
+    it("should draw a request with no damage even when its region has no area", () => {
+      const { loop, clip } = setup();
+      const empty = box.construct(10, 10, 0, 0);
+      const req = request("plot", ["gl"], empty);
+      loop.set(req);
+      vi.advanceTimersToNextFrame();
+      expect(req.render).toHaveBeenCalledWith([empty]);
+      expect(clip).toHaveBeenCalledWith([empty], ["gl"]);
+    });
+
     it("should take the damage even when it draws the whole region", () => {
       const { loop } = setup();
       const damage = vi.fn(() => [DAMAGE]);

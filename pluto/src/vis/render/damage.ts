@@ -13,8 +13,8 @@ import type { Canvas2DVariant, Context } from "@/vis/render/context";
 import {
   drawPasses,
   type Element,
-  entry,
   type Entry,
+  entry,
   type LayoutContext,
   type Pass,
 } from "@/vis/render/element";

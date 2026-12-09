@@ -363,12 +363,12 @@ export class Scale
   ): box.Box {
     const { text } = this.internal.render;
     const parts: Array<box.Box | xy.XY> = [bar];
-    if (ticks != null) {
+    if (ticks != null)
       ticks.forEach(({ line: [start, end], label }) => {
         parts.push(start, end);
         if (label != null) parts.push(draw2d.textBox(text, label));
       });
-    }
+
     if (readout != null) {
       parts.push(...this.caretPoints(readout.tip));
       if (readout.region != null) parts.push(readout.region);
@@ -499,8 +499,9 @@ export class Scale
   }
 
   /**
-   * @returns the corners of a triangle with its point at tip, opening away from it along
-   * the axis the readout is offset on, so the caret always aims back at the value.
+   * @returns the corners of a triangle with its point at tip, opening away from it
+   * along the axis the readout is offset on, so the caret always aims back at the
+   * value.
    */
   private caretPoints(tip: xy.XY): [xy.XY, xy.XY, xy.XY] {
     const dir = this.outwardOf(this.state.caretSide);

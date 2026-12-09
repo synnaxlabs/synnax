@@ -66,8 +66,8 @@ export interface Element<C extends LayoutContext, L, H = never> {
 
 /**
  * @returns true when c has the shape of an element. The check cannot see the context
- * that c lays out with or the layout it returns, so the caller must give it a context of
- * type C and take a layout of type L.
+ * that c lays out with or the layout it returns, so the caller must give it a context
+ * of type C and take a layout of type L.
  */
 export const isElement = <
   C extends LayoutContext,

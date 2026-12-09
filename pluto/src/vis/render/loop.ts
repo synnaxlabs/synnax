@@ -136,7 +136,8 @@ interface LoopParams {
  * The loop clears, and components only draw. In the frame that draws a request, it
  * clears what the key last drew on the canvases of the request, and the damage of the
  * request in its region and overscan. It clears every request of a frame before it
- * draws any, and clips each render to its damage in its region.
+ * draws any, and clips each render to its damage in its region. A request whose damage
+ * misses its region does not draw.
  *
  * A frame draws every high request. It then draws low requests, oldest first, while the
  * time that their last renders on the same canvases took keeps the frame within its
@@ -286,7 +287,7 @@ export class Loop {
       // A render that asks for a frame gets the next one.
       frame.forEach((req) => requests.delete(req.key));
       try {
-        const damage = new Map<string, box.Box[]>();
+        const damage = new Map<string, box.Box[] | null>();
         frame.forEach((req) => damage.set(req.key, this.damageOf(req, forced)));
         removed.forEach((r) => r.forEach(({ box: b }, c) => this.clearRegion(b, [c])));
         this.clearRequests(frame, damage);
@@ -384,11 +385,11 @@ export class Loop {
     );
   }
 
-  // damageOf returns the boxes that req clears, in its region and overscan. A key that
-  // draws for the first time, moved, or draws again because the frame clears under it,
-  // clears all of it. The loop calls the damage of req even then, so the component
-  // takes its changes in each frame that draws it.
-  private damageOf(req: Request, forced: Set<string>): box.Box[] {
+  // damageOf returns the boxes that req clears, in its region and overscan, or null
+  // when it clears all of it: a key with no damage, or that draws for the first time,
+  // moved, or draws again because the frame clears under it. The loop calls the damage
+  // of req even then, so the component takes its changes in each frame that draws it.
+  private damageOf(req: Request, forced: Set<string>): box.Box[] | null {
     const whole = drawnBox(req);
     let asked: box.Box[] | undefined;
     try {
@@ -402,7 +403,7 @@ export class Loop {
       !this.drawn.has(req.key) ||
       this.moved(req).size > 0
     )
-      return [whole];
+      return null;
     return asked
       .map((b) => box.intersection(b, whole))
       .filter((b) => !box.areaIsZero(b));
@@ -413,7 +414,7 @@ export class Loop {
   // key drew there, as a request from a tool draws only the upper 2D canvas.
   private clearRequests(
     frame: Map<string, Request>,
-    damage: Map<string, box.Box[]>,
+    damage: Map<string, box.Box[] | null>,
   ): void {
     frame.forEach((req) => {
       const next = drawnBox(req);
@@ -428,7 +429,7 @@ export class Loop {
           this.clearRegion(last.box, [c]);
         byCanvas.set(c, { box: next, request: req });
       }
-      damage.get(req.key)?.forEach((b) => this.clearRegion(b, req.canvases));
+      (damage.get(req.key) ?? [next]).forEach((b) => this.clearRegion(b, req.canvases));
     });
   }
 
@@ -444,17 +445,22 @@ export class Loop {
 
   // renderSync draws each request of the frame inside its damage in its region, and
   // keeps the time its render took, so a later frame can tell how much of its budget
-  // the key needs. A request with no damage there draws nothing.
+  // the key needs. A request whose damage misses its region draws nothing. A request
+  // that draws its whole region always draws, as its render can have side effects.
   private renderSync(
     frame: Map<string, Request>,
-    damage: Map<string, box.Box[]>,
+    damage: Map<string, box.Box[] | null>,
     timed: boolean,
   ): void {
     const { stats } = this;
     frame.forEach((req) => {
-      const inside = (damage.get(req.key) ?? [])
-        .map((b) => box.intersection(b, req.region))
-        .filter((b) => !box.areaIsZero(b));
+      const asked = damage.get(req.key);
+      const inside =
+        asked == null
+          ? [req.region]
+          : asked
+              .map((b) => box.intersection(b, req.region))
+              .filter((b) => !box.areaIsZero(b));
       if (inside.length === 0) return;
       const start = this.now();
       if (timed) stats.beginRequest(req.key);

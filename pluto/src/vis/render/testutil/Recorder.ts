@@ -218,8 +218,8 @@ export class Recorder {
 
   /**
    * Runs the render of the last loop request whose key starts with prefix, as the loop
-   * does: inside the damage of the request in its region, or its whole region when it
-   * has no damage.
+   * does: inside the damage of the request in its region, or in its whole region when
+   * it has no damage. A request whose damage misses its region does not draw.
    * @throws if no request has such a key.
    */
   renderLast(prefix: string): void {
@@ -227,9 +227,12 @@ export class Recorder {
     if (req == null)
       throw new Error(`no render request with a key that starts with ${prefix}`);
     const { region, damage } = req.args[0];
-    const inside = (damage?.() ?? [region])
-      .map((b) => box.intersection(b, region))
-      .filter((b) => !box.areaIsZero(b));
+    const inside =
+      damage == null
+        ? [region]
+        : damage()
+            .map((b) => box.intersection(b, region))
+            .filter((b) => !box.areaIsZero(b));
     if (inside.length > 0) req.args[0].render(inside);
   }
 
