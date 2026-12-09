@@ -126,15 +126,17 @@ public:
     /// @brief publishes fr to the bus and queues a copy of it for the Core.
     /// @returns the Core error that stopped delivery, if any.
     [[nodiscard]] x::errors::Error write(const x::telem::Frame &fr) override {
-        this->states->route(fr, this->cfg.subject, this->publish);
-        return this->forwarder->write(fr);
+        // The Core gets the full frame and decides what to take. The spool keeps the
+        // channels that the bus took, as the Core cannot decide during an outage.
+        auto routed = this->states->route(fr, this->cfg.subject, this->publish);
+        return this->forwarder->write(fr, std::move(routed));
     }
 
     /// @brief publishes fr to the bus and moves it into the queue for the Core.
     /// @returns the Core error that stopped delivery, if any.
     [[nodiscard]] x::errors::Error write_and_clear(x::telem::Frame &fr) override {
-        this->states->route(fr, this->cfg.subject, this->publish);
-        if (auto err = this->forwarder->write(fr)) return err;
+        auto routed = this->states->route(fr, this->cfg.subject, this->publish);
+        if (auto err = this->forwarder->write(fr, std::move(routed))) return err;
         fr.clear();
         return x::errors::NIL;
     }
