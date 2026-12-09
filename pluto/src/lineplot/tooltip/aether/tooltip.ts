@@ -25,7 +25,7 @@ import { theming } from "@/theming/aether";
 import { axis } from "@/vis/axis";
 import { canvas } from "@/vis/canvas/aether";
 import { Draw2D } from "@/vis/draw2d";
-import type { line } from "@/vis/line/aether";
+import { line } from "@/vis/line/aether";
 import { render } from "@/vis/render";
 
 const TOOLTIP_LIST_OFFSET: xy.XY = xy.construct(12);
@@ -51,9 +51,6 @@ export const tooltipStateZ = z.object({
 });
 
 export type Hovered = NonNullable<z.infer<typeof tooltipStateZ>["hovered"]>;
-
-// A line is hovered when the cursor is within this many pixels of its value.
-const HOVER_DISTANCE = 12;
 
 // Row is one row of the tooltip list: a heading, or an entry with a value.
 interface Row {
@@ -293,14 +290,14 @@ export class Tooltip extends aether.Leaf<typeof tooltipStateZ, InternalState> {
   }
 
   // updateHovered sets hovered to the key of the line whose value is nearest the
-  // cursor, or null when no value is within HOVER_DISTANCE.
+  // cursor, or null when no value is within line.HOVER_DISTANCE.
   private updateHovered(
     results: line.FindResult[],
     toPixels: scale.XY,
     cursor: xy.XY,
   ): void {
     let nearest: line.FindResult | null = null;
-    let distance = HOVER_DISTANCE;
+    let distance = line.HOVER_DISTANCE;
     for (const r of results) {
       if (!Number.isFinite(r.value.y)) continue;
       const d = Math.abs(toPixels.pos(r.position).y - cursor.y);
