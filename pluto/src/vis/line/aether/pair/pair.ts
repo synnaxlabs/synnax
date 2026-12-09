@@ -10,11 +10,10 @@
 import { bounds, type MultiSeries, type Series, type TimeSpan } from "@synnaxlabs/x";
 
 // Dynamic buffering can lead to very slight, unintended overlaps, so time ranges only
-// pair when they overlap by a threshold. Equal time ranges always pair, as series from
-// one write can span less than the threshold, and so does a range inside the other, as
-// a held series is inside its y series.
+// pair when they overlap by a threshold. A range inside the other, or equal to it,
+// always pairs, as series from one write can span less than the threshold, and a held
+// series is inside its y series.
 const timesOverlap = (x: Series, y: Series, overlapThreshold: TimeSpan): boolean =>
-  x.timeRange.equals(y.timeRange) ||
   y.timeRange.contains(x.timeRange) ||
   x.timeRange.contains(y.timeRange) ||
   x.timeRange.overlapsWith(y.timeRange, overlapThreshold);

@@ -185,6 +185,13 @@ const pairsOf = (xs: Series[], ys: Series[]): Pair[] => {
   return pairs;
 };
 
+// Returns the pairs of a single x and y, then of the two shapes swapped, as the time
+// rule holds either way.
+const pairsBothWays = (a: Shape, b: Shape): Pair[][] => [
+  pairsOf([xOf(a)], [yOf(b)]),
+  pairsOf([xOf(b)], [yOf(a)]),
+];
+
 const byIndex = (a: Pair, b: Pair): number => a.x - b.x || a.y - b.y;
 
 // The all-pairs rule that pair.forEach replaces.
@@ -194,7 +201,6 @@ const referencePairs = (xs: Series[], ys: Series[]): Pair[] => {
     ys.forEach((y, yi) => {
       if (x.alignmentMultiple !== y.alignmentMultiple) return;
       const timesOverlap =
-        x.timeRange.equals(y.timeRange) ||
         y.timeRange.contains(x.timeRange) ||
         x.timeRange.contains(y.timeRange) ||
         x.timeRange.overlapsWith(y.timeRange, THRESHOLD);
@@ -350,20 +356,19 @@ describe("pair.forEach", () => {
   });
 
   it("should pair a time range inside the other however short it is", () => {
-    expect(pairsOf([xOf(shape(9n, 1))], [yOf(shape(0n, 10))])).toEqual([
-      { x: 0, y: 0, start: 9n, end: 10n },
-    ]);
+    const pairs = [{ x: 0, y: 0, start: 9n, end: 10n }];
+    expect(pairsBothWays(shape(9n, 1), shape(0n, 10))).toEqual([pairs, pairs]);
   });
 
   it("should not pair a time range that starts at the end of the other", () => {
-    const xs = [xOf(shape(9n, 1, { shift: 1n * MS }))];
-    expect(pairsOf(xs, [yOf(shape(0n, 10))])).toEqual([]);
+    expect(pairsBothWays(shape(9n, 1, { shift: MS }), shape(0n, 10))).toEqual([[], []]);
   });
 
   it("should not pair time ranges that overlap by less than the threshold", () => {
-    const xs = [xOf(shape(0n, 10))];
-    const ys = [yOf(shape(0n, 10, { shift: 9n * MS }))];
-    expect(pairsOf(xs, ys)).toEqual([]);
+    expect(pairsBothWays(shape(0n, 10), shape(0n, 10, { shift: 9n * MS }))).toEqual([
+      [],
+      [],
+    ]);
   });
 
   it("should compare each series with a bounded number of others", () => {
