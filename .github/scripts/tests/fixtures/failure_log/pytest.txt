@@ -1,0 +1,28 @@
+2026-12-09T04:35:33.9279665Z platform win32 -- Python 3.14.10, pytest-9.2.0, pluggy-1.7.0
+2026-12-09T04:35:33.9280012Z rootdir: D:\a\synnax\synnax\client\py
+2026-12-09T04:35:33.9280257Z configfile: pyproject.toml
+2026-12-09T04:35:33.9280515Z plugins: asyncio-1.5.0, cov-7.1.0, timeout-2.4.0
+2026-12-09T04:35:33.9281046Z asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+2026-12-09T04:35:33.9281548Z timeout: 60.0s
+2026-12-09T04:35:33.9281721Z timeout method: thread
+2026-12-09T04:35:33.9281918Z timeout func_only: False
+2026-12-09T04:35:33.9282188Z collected 2593 items / 1 error / 1382 deselected / 1211 selected
+2026-12-09T04:35:33.9282425Z 
+2026-12-09T04:35:33.9282541Z =================================== ERRORS ====================================
+2026-12-09T04:35:33.9282916Z ____________________ ERROR collecting tests/test_synnax.py ____________________
+2026-12-09T04:35:33.9283412Z ImportError while importing test module 'D:\a\synnax\synnax\client\py\tests\test_synnax.py'.
+2026-12-09T04:35:33.9283914Z Hint: make sure your test modules/packages have valid Python names.
+2026-12-09T04:35:33.9284221Z Traceback:
+2026-12-09T04:35:33.9287442Z C:\hostedtoolcache\windows\Python\3.14.10\arm64\Lib\importlib\__init__.py:88: in import_module
+2026-12-09T04:35:33.9288093Z     return _bootstrap._gcd_import(name[level:], package, level)
+2026-12-09T04:35:33.9288423Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-09T04:35:33.9288715Z tests\test_synnax.py:19: in <module>
+2026-12-09T04:35:33.9288945Z     import trustme
+2026-12-09T04:35:33.9289168Z E   ModuleNotFoundError: No module named 'trustme'
+2026-12-09T04:35:33.9289494Z =========================== short test summary info ===========================
+2026-12-09T04:35:33.9289800Z ERROR tests/test_synnax.py
+2026-12-09T04:35:33.9290083Z !!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+2026-12-09T04:35:33.9290786Z ====================== 1382 deselected, 1 error in 4.31s ======================
+2026-12-09T04:35:34.9317199Z ##[error]Process completed with exit code 1.
+2026-12-09T04:35:34.9612897Z Post job cleanup.
+2026-12-09T04:35:34.9617457Z ##[start-action display=Install uv;id=__7ec9ca10-8767-4e45-9920-676b66802e8b.__astral-sh_setup-uv]

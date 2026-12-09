@@ -11,10 +11,11 @@ before each candidate and before each long check. Start a candidate only when mo
 40 minutes are left. Between 40 and 20 minutes, finish the open candidate, open the PR
 of the open batch, and update the progress file. At 20 minutes, stop and write the
 report, even mid-candidate. A report that lists work not reached while more than 40
-minutes were left is a failed run, unless the session reached the PR cap. Write the
-report earlier only when the candidate list is empty or the session reached the PR cap.
-For the slop, test-quality, and docs-drift themes, the list is empty only when the
-search below finds nothing more. Name any work you could not push in the report.
+minutes were left is a failed run, unless the session reached the PR cap or the entry
+waits for an area that has its PR this run ("Batches"). Write the report earlier only
+when the candidate list is empty or the session reached the PR cap. For the slop,
+test-quality, and docs-drift themes, the list is empty only when the search below finds
+nothing more. Name any work you could not push in the report.
 
 For each candidate, open the code and read it with its callers and tests. Then decide:
 fix it, or skip it with a reason that names what you read. "Did not read" and "did not
@@ -51,23 +52,42 @@ range:
 
 ## Batches
 
-Each PR is one batch: the fixes of your theme in one package, or in one top-level
-directory (such as `console/` or `site/`) when its packages are small, or mechanical
-fixes of one kind from several packages (below). Each PR costs a CI run, a review, and a
-merge queue slot, so a PR of a few lines wastes them.
+Each PR is one batch: the fixes of your theme in one area. An area is one package, or
+one top-level directory (such as `console/` or `site/`) when its packages are small.
+Each PR costs a CI run, a review, and about three merge queue runs, so a PR of a few
+lines wastes them.
+
+- **Open at most one PR per area a run.** Before you start a batch, and before you add a
+  fix from an area the batch does not change yet, list the files that the branches of
+  this run and theme change. The branches show a PR at once, with no search lag:
+
+  ```sh
+  for b in $(git ls-remote --heads origin "agent/nightly-$theme-$run-*" \
+    | sed 's#.*refs/heads/##'); do
+    git fetch -q origin "$b" && git diff --name-only main...FETCH_HEAD
+  done
+  ```
+
+  A merged PR can lose its branch, so also list the files of the PRs whose body has the
+  `Nightly run` line of this run and theme
+  (`gh pr list --state all --search "<line> in:body" --json files`). When a branch other
+  than the open batch, or one of these PRs, already changes the area, put the area's
+  candidates in `not_reached` for the next run, and go on to the next area.
 
 - Keep one batch open at a time, and never start a batch while another has no PR. Add
   each fix to the open batch, commit it there, and push the branch, so a stop loses
   nothing. Then start the next batch from `main`.
 - Open the PR when the batch passes about 200 changed lines
-  (`git diff --shortstat main`), or when no candidate is left. Open it also when the
-  next fix is outside the batch's package or directory, unless the batch holds only
-  mechanical fixes of one kind, such as comment cuts or docs updates. Such a batch takes
-  the next fix of its kind from any package, since a PR of a few mechanical lines wastes
-  a review. A PR of a few lines is correct only for a fix that cannot wait, such as a
-  fault that fails CI on `main`.
-- Work the candidates of one package or directory together, so that each batch fills
-  before you move on.
+  (`git diff --shortstat main`), or when the area has no candidate left. Never let a
+  batch pass 400 changed lines: put a fix that would pass it in `not_reached`. Measure a
+  fix before you make it. A single fix of over 400 lines opens no PR: name it under "Too
+  large" in the report for a person to plan, and leave it out of `not_reached`.
+- A batch of mechanical fixes of one kind, such as comment cuts or docs updates, takes
+  fixes from several areas that pass the check above, until it passes about 200 lines.
+  It is then the one PR of each area it changes.
+- A PR of a few lines is correct only for a fix that cannot wait, such as a fault that
+  fails CI on `main`.
+- Work the candidates of one area together, so that each batch fills before you move on.
 - **The PR cap is 6 PRs a theme a run**, resumed sessions and earlier attempts of this
   run included. Before each PR, count the PRs you opened and the PRs whose body has the
   `Nightly run` line of this run and theme
@@ -75,7 +95,8 @@ merge queue slot, so a PR of a few lines wastes them.
   search lags new PRs, so it can miss your own.
 - Never push a branch that you will not open as a PR. A stopped attempt can leave one:
   before your first batch, list the branches of this run and theme
-  (`agent/nightly-<theme>-<run>-*`) that have no PR, with the loop above. Open the PR of
+  (`agent/nightly-<theme>-<run>-*`) that have no PR, with the loop that skips a batch of
+  another theme (its `grep -qxF` line drops the branches with a PR). Open the PR of
   each, or continue one as the open batch. When the cap is already reached, put its
   entries in `not_reached` and delete the branch.
 - In the last batch the cap allows, do not commit a fix that does not fit it: revert it
@@ -102,8 +123,8 @@ theme starts with `not_reached`, under "Start here".
    fix only when the code you read shows it is wrong or unsafe, and say what showed it.
 3. Each PR holds one batch (see "Batches") and branches from `main`, or stacks on an
    open PR the change needs (root `AGENTS.md`, "PR shape"). Aim for about 200 changed
-   lines. Auto-merge skips every PR in a stack, the parent included, so name each PR of
-   a stack in the report for a person to queue.
+   lines, and never more than 400. Auto-merge skips every PR in a stack, the parent
+   included, so name each PR of a stack in the report for a person to queue.
 4. Keep each change mechanical. Change behavior only to remove the fault the theme
    names, such as a race. Never change stored shapes or wire formats, never bump
    versions, and never hand-edit generated code.
@@ -149,4 +170,4 @@ change such code as a side effect of a cleanup. In your report, write only
 Write the report to `$AGENT_OUT_DIR/report.md`, and rewrite it after each PR and each
 skip, so it always covers the whole session. The job delivers that file, not your last
 message. Keep it short: the PRs you opened, each candidate you skipped with the reason,
-and the candidates you did not reach.
+the fixes that are too large ("Batches"), and the candidates you did not reach.

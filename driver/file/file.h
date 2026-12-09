@@ -53,8 +53,8 @@ std::vector<std::filesystem::path> roots();
 /// @returns the home folder of the user that runs the Driver, or an empty path.
 std::filesystem::path home();
 
-/// @returns the time as a TimeStamp.
-x::telem::TimeStamp to_timestamp(std::filesystem::file_time_type time);
+/// @returns the time as a Timestamp.
+x::telem::Timestamp to_timestamp(std::filesystem::file_time_type time);
 
 /// @brief lists folders on the computer that runs the Driver. Gives the details of
 /// each certificate file, and never opens a file in the secrets folder.

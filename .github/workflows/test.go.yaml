@@ -72,14 +72,17 @@ on:
       warm:
         description:
           Whether to build the packages that the suites import instead of testing, in
-          one job for each OS, and save that build for warmed runs to restore
+          one job for each OS, and save that build for warmed runs to restore. A warm
+          run deletes the older cache of each kind before it saves, which needs actions
+          write.
         required: false
         type: boolean
         default: false
       warmed:
         description:
           Whether warm.go.yaml saves a build cache of this module on Ubuntu, which a
-          Ginkgo run on Ubuntu then restores
+          Ginkgo run on Ubuntu then restores. Its lint and fix caches then save only in
+          the warm run.
         required: false
         type: boolean
         default: false
@@ -90,14 +93,23 @@ on:
         required: false
         type: boolean
         default: false
+      actiongraph:
+        description:
+          Whether the warm build starts from an empty cache and reports the compile CPU
+          of each package from the Go action graph. Needs warm.
+        required: false
+        type: boolean
+        default: false
     secrets:
       CODECOV_TOKEN:
         required: false
+  # The compile CPU measure of the warm build runs it by hand.
   workflow_dispatch:
     inputs: *inputs
 
-permissions:
-  contents: read
+# No permissions key, so the jobs take what the caller grants, and a warm run can delete
+# caches. A dispatch gets the default token, which is read-only, so a warm dispatch on
+# main fails at its delete.
 
 # The proxy drops streams at times, so a failed fetch falls back to the source.
 env:
@@ -245,6 +257,17 @@ jobs:
         working-directory: ${{ inputs.directory }}
         run: "! git grep -nE '//[/ ]*nolint( |:|$)' -- '*.go'"
 
+      # A package with Ginkgo specs and no RunSpecs call never runs them, and a parallel
+      # Ginkgo run then times out. Lint cannot report it, because it drops reports in
+      # generated files, and the specs of such a package can all be generated.
+      - name: Forbid Ginkgo specs without a suite
+        if: matrix.goos == 'linux' && matrix.shard == 1
+        working-directory: ${{ inputs.directory }}
+        run: |
+          go -C "$GITHUB_WORKSPACE/x/go" build -o "$RUNNER_TEMP/ginkgosuite" \
+            ./cmd/ginkgosuite
+          "$RUNNER_TEMP/ginkgosuite" .
+
       # Each job and GOOS restores its own module cache from an earlier run, and a
       # download checks go.sum only for modules it fetches.
       - name: Verify the Go module cache
@@ -318,9 +341,12 @@ jobs:
 
       # Each save holds every entry it restored, so stale builds pile up until their
       # extraction fills the disk. An entry with an mtime from before the build did not
-      # serve this lint.
+      # serve this lint. Only Linux saves: the store has no room for the caches of the
+      # other GOOS, which only full runs use.
       - name: Trim the Go caches
-        if: success() && github.ref == 'refs/heads/main'
+        if: &save-lint >-
+          ${{ success() && github.ref == 'refs/heads/main' && matrix.goos == 'linux' &&
+          !inputs.actiongraph && (inputs.warm || !inputs.warmed) }}
         env:
           START: ${{ steps.start.outputs.seconds }}
         run: |
@@ -332,9 +358,10 @@ jobs:
       # A failed lint leaves a cache that pull requests would restore, so only a
       # passing lint on main saves.
       - name: Save the Go caches
-        if: success() && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        if: *save-lint
+        uses: ./.github/actions/save-cache
         with:
+          delete-older: ${{ inputs.warm }}
           path: *lint-cache
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
@@ -429,7 +456,9 @@ jobs:
       # with an mtime from before the build did not serve this run, and go fix uses no
       # golangci-lint entry.
       - name: Trim the Go caches
-        if: success() && github.ref == 'refs/heads/main'
+        if: &save-fix >-
+          ${{ success() && github.ref == 'refs/heads/main' && matrix.goos == 'linux' &&
+          !inputs.actiongraph && (inputs.warm || !inputs.warmed) }}
         env:
           START: ${{ steps.start.outputs.seconds }}
         run: |
@@ -440,9 +469,10 @@ jobs:
           du -sh ~/.cache/go-build
 
       - name: Save the Go caches
-        if: success() && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        if: *save-fix
+        uses: ./.github/actions/save-cache
         with:
+          delete-older: ${{ inputs.warm }}
           path: *lint-cache
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
@@ -567,6 +597,7 @@ jobs:
       # cache of the module. The warm keys are empty unless the module is warmed.
       - name: Restore the Go caches
         id: cache
+        if: ${{ !inputs.actiongraph }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
@@ -627,9 +658,32 @@ jobs:
       # these builds of the packages that the suites import, test helpers included.
       - name: Build the packages that the Ginkgo suites import
         if: inputs.warm
+        shell: bash
+        env:
+          GRAPH:
+            ${{ inputs.actiongraph && format('-debug-actiongraph={0}/actiongraph.json',
+            runner.temp) || '' }}
         run: |
-          go test ${{ runner.os != 'macOS' && '-race' || '' }} -exec=true -run='^$' ./...
+          read -ra graph <<< "$GRAPH"
+          go test ${{ runner.os != 'macOS' && '-race' || '' }} "${graph[@]}" \
+            -exec=true -run='^$' ./...
         working-directory: ${{ inputs.directory }}
+
+      - name: Report the compile CPU
+        if: ${{ !cancelled() && inputs.warm && inputs.actiongraph }}
+        shell: bash
+        env:
+          GRAPH: ${{ runner.temp }}/actiongraph.json
+        run: |
+          python3 -I .github/scripts/go_compile_cpu.py "$GRAPH" \
+            >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the action graph
+        if: ${{ !cancelled() && inputs.warm && inputs.actiongraph }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: actiongraph-${{ runner.os }}
+          path: ${{ runner.temp }}/actiongraph.json
 
       # A run that restores the warm cache takes a run of suites in path order, split by
       # build weight, so suites that import the same changed packages share one build of
@@ -714,12 +768,14 @@ jobs:
       # serve this run. A size budget below the size of one build deletes entries that
       # the run used. A failed run used only a part of the cache, so only a run that
       # passes trims and saves. A Ginkgo run that restored the warm cache saves
-      # nothing, because the warm run keeps that cache at the head of main.
+      # nothing, because the warm run keeps that cache at the head of main. The store
+      # has no room for the Windows cache of a warmed module.
       - name: Trim the Go build cache
-        if: >-
-          ${{ success() && github.ref == 'refs/heads/main' && (inputs.warm ||
-          matrix.shard == 1 && !startsWith(steps.cache.outputs.cache-matched-key,
-          'go-warm-')) }}
+        if: &save-test >-
+          ${{ success() && github.ref == 'refs/heads/main' && !inputs.actiongraph &&
+          (inputs.warm || matrix.shard == 1 &&
+          !startsWith(steps.cache.outputs.cache-matched-key, 'go-warm-') &&
+          !(inputs.warmed && runner.os == 'Windows')) }}
         shell: bash
         env:
           BUILD: ${{ steps.key.outputs.build }}
@@ -734,12 +790,10 @@ jobs:
       # only the first saves. Its cache holds no test build of the other shards: it
       # holds most of the packages they import.
       - name: Save the Go caches
-        if: >-
-          ${{ success() && github.ref == 'refs/heads/main' && (inputs.warm ||
-          matrix.shard == 1 && !startsWith(steps.cache.outputs.cache-matched-key,
-          'go-warm-')) }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        if: *save-test
+        uses: ./.github/actions/save-cache
         with:
+          delete-older: ${{ inputs.warm }}
           path: |
             ${{ steps.key.outputs.build }}
             ${{ steps.key.outputs.modules }}
@@ -762,6 +816,7 @@ jobs:
     name: Specs
     needs: test
     if: *filtered
+    permissions: {}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
