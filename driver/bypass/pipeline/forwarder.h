@@ -82,6 +82,9 @@ struct Spill {
     /// @brief the error of the first frame that the spool refused since it last took
     /// one. The spill logs it once.
     x::errors::Error err;
+    /// @brief the first failed close of a held writer, which the forwarder shows on
+    /// the task status once the spill ends.
+    x::errors::Error close_err;
     /// @brief the held segments of the closed writer that are not yet sent.
     std::deque<std::uint64_t> keys;
     /// @brief encodes and stores pending in the spool.
@@ -988,9 +991,11 @@ class Forwarder {
     /// buffer.
     size_t close_spill_writer(Spill &run) const {
         if (run.writer == nullptr) return 0;
-        if (const auto err = run.writer->close())
+        if (const auto err = run.writer->close()) {
             LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                          << " failed to close its spill segment: " << err;
+            if (!run.close_err) run.close_err = err;
+        }
         run.keys.insert(
             run.keys.end(),
             run.writer->segments().begin(),
@@ -1020,6 +1025,10 @@ class Forwarder {
         }
         run.cv.notify_all();
         if (run.thread.joinable()) run.thread.join();
+        if (!run.close_err) return;
+        this->sync_err = run.close_err;
+        this->sync_failed_at = std::chrono::steady_clock::now();
+        run.close_err = x::errors::NIL;
     }
 
     /// @brief gives the segments of run to the drainer of the spool.
