@@ -273,9 +273,6 @@ type channelDef struct {
 	id int
 }
 
-// channelSymbols builds a flat list of channel symbols from a map of
-// (name → typed-id) entries. Used by runtime tests to attach a fixed set
-// of channels to a test root's ambient prelude.
 // lastI64 returns the last int64 that fr holds for the channel with key.
 func lastI64(fr telem.Frame[uint32], key uint32) int64 {
 	GinkgoHelper()
@@ -287,6 +284,9 @@ func lastI64(fr telem.Frame[uint32], key uint32) int64 {
 	return vals[len(vals)-1]
 }
 
+// channelSymbols builds a flat list of channel symbols from a map of
+// (name → typed-id) entries. Used by runtime tests to attach a fixed set
+// of channels to a test root's ambient prelude.
 func channelSymbols(channels map[string]channelDef) []symbol.Symbol {
 	r := make([]symbol.Symbol, 0, len(channels))
 	for name, ch := range channels {
