@@ -128,6 +128,10 @@ func (c *Console) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // BindTo serves the Console from app, for the Core while it still runs Fiber.
 func (c *Console) BindTo(app *fiber.App) {
 	h := adaptor.HTTPHandler(c)
+	app.Get(updatePath+manifestName, h)
+	// The adaptor holds a whole response in memory, so the large update files stream
+	// from Fiber instead.
+	app.Get(updatePath+":name", c.streamUpdateFile)
 	app.Get("/", h)
 	app.Get("/*", h)
 }
