@@ -1578,6 +1578,24 @@ var _ = Describe("Background removal", func() {
 		Expect(fsys.Exists(channelKeyToPath(key))).To(BeFalse())
 	})
 
+	It("Should serve Metrics while Close waits for a removal", func(ctx SpecContext) {
+		removing, release := holdRemoval()
+		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
+		Eventually(removing).Should(BeClosed())
+		closed := make(chan error, 1)
+		go func() { closed <- db.Close() }()
+		Eventually(func() error {
+			_, err := db.RetrieveChannel(ctx, key)
+			return err
+		}).Should(MatchError(cesium.ErrDBClosed))
+		metrics := make(chan cesium.Metrics, 1)
+		go func() { metrics <- db.Metrics() }()
+		Eventually(metrics).Should(Receive())
+		Consistently(closed).ShouldNot(Receive())
+		release()
+		Eventually(closed).Should(Receive(Succeed()))
+	})
+
 	It("Should leave the data after a failed removal and remove it on Open", func(
 		ctx SpecContext,
 	) {
