@@ -9,7 +9,7 @@
 
 import { channel, ethercat, type task } from "@synnaxlabs/client";
 import { DataType, id, primitive } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Device } from "@/feature/ethercat/device";
 import { READ_TYPE, WRITE_TYPE } from "@/feature/ethercat/types";

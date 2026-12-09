@@ -8,19 +8,22 @@
 #  included in the file licenses/APL.txt.
 
 """Prints a Markdown table of the median P50, P99, P100, and throughput of each case
-of the Go HTTP bench across rounds, and the worst P100 of any round."""
+of the Go HTTP bench across rounds, the worst P100 of any round, and the HTTP versions
+that the server chose. The base and head rows of a case are next to each other."""
 
 import statistics
 import sys
 from collections import defaultdict
 from collections.abc import Iterable
 
-Case = tuple[str, str, str, int]
+Case = tuple[str, int, int, int, str, str]
 Row = dict[str, str]
 
 
 def parse(lines: Iterable[str]) -> dict[Case, list[Row]]:
-    """Groups the result lines of each round by protocol, side, server, and clients."""
+    """Groups the result lines of each round by protocol, added round trip, connection
+    limit, clients, side, and server. A line from before the load generator printed
+    the round trip and the limit counts them as 0."""
     cases: dict[Case, list[Row]] = defaultdict(list)
     for line in lines:
         if not line.strip():
@@ -28,9 +31,11 @@ def parse(lines: Iterable[str]) -> dict[Case, list[Row]]:
         fields = dict(pair.split("=", 1) for pair in line.split())
         key = (
             fields["proto"],
+            int(fields.get("rtt_ms", "0")),
+            int(fields.get("conns", "0")),
+            int(fields["clients"]),
             fields["side"],
             fields["variant"],
-            int(fields["clients"]),
         )
         cases[key].append(fields)
     return cases
@@ -42,16 +47,18 @@ def median(rows: list[Row], name: str) -> int:
 
 def table(cases: dict[Case, list[Row]]) -> list[str]:
     lines = [
-        "| Protocol | Side | Server | Clients | P50 µs | P99 µs | P100 µs "
-        "| Worst P100 µs | Calls/s |",
-        "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| Protocol | RTT ms | Conns | Clients | Side | Server | Got | P50 µs "
+        "| P99 µs | P100 µs | Worst P100 µs | Calls/s |",
+        "| --- | ---: | ---: | ---: | --- | --- | --- | ---: | ---: | ---: | ---: "
+        "| ---: |",
     ]
-    for (proto, side, variant, clients), rows in sorted(cases.items()):
+    for (proto, rtt, conns, clients, side, variant), rows in sorted(cases.items()):
         worst = max(int(r["p100_us"]) for r in rows)
+        got = ",".join(sorted({r.get("negotiated", "-") for r in rows}))
         lines.append(
-            f"| {proto} | {side} | {variant} | {clients} | {median(rows, 'p50_us')} "
-            f"| {median(rows, 'p99_us')} | {median(rows, 'p100_us')} | {worst} "
-            f"| {median(rows, 'rps')} |"
+            f"| {proto} | {rtt} | {conns or '-'} | {clients} | {side} | {variant} "
+            f"| {got} | {median(rows, 'p50_us')} | {median(rows, 'p99_us')} "
+            f"| {median(rows, 'p100_us')} | {worst} | {median(rows, 'rps')} |"
         )
     return lines
 

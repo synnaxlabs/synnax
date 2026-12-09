@@ -12,6 +12,7 @@ package kafka_test
 import (
 	"context"
 	"encoding/json/v2"
+	"io"
 	"net"
 	"strconv"
 	"sync/atomic"
@@ -467,13 +468,34 @@ func newLeaderlessCluster(ctx context.Context, topic string) *kfake.Cluster {
 	return c
 }
 
-// closedAddress returns a local address that refuses connections.
-func closedAddress() string {
+// closedAddress returns a local address that refuses connections. A freed ephemeral
+// port can go to the fake cluster of a parallel process, so it uses port 1.
+func closedAddress() string { return "127.0.0.1:1" }
+
+// plaintextAddress returns the address of a broker without TLS. As Kafka does with a
+// request over its size limit, the broker closes each connection after it reads the
+// size of the first request.
+func plaintextAddress() string {
 	GinkgoHelper()
 	l := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
-	addr := l.Addr().String()
-	Expect(l.Close()).To(Succeed())
-	return addr
+	done := make(chan struct{})
+	go func() {
+		defer GinkgoRecover()
+		defer close(done)
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			MustSucceed(io.ReadFull(conn, make([]byte, 4)))
+			Expect(conn.Close()).To(Succeed())
+		}
+	}()
+	DeferCleanup(func() {
+		Expect(l.Close()).To(Succeed())
+		Eventually(done).Should(BeClosed())
+	})
+	return l.Addr().String()
 }
 
 // consume reads exactly n records from topic.

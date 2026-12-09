@@ -465,7 +465,7 @@ func (s *Server) extractDocComment(sym *symbol.Symbol) string {
 
 		if tokenType == parser.ArcLexerSINGLE_LINE_COMMENT ||
 			tokenType == parser.ArcLexerMULTI_LINE_COMMENT {
-			if hasCodeBetween(tokens, i, symLine) {
+			if hasCodeBetween(tokens, i, symLine) || trailsCode(tokens, i) {
 				break
 			}
 			commentTokens = append([]string{t.GetText()}, commentTokens...)
@@ -479,6 +479,20 @@ func (s *Server) extractDocComment(sym *symbol.Symbol) string {
 	}
 
 	return cleanDocComment(commentTokens)
+}
+
+// trailsCode reports whether the comment at i ends a line of code.
+func trailsCode(tokens []antlr.Token, i int) bool {
+	for _, t := range slices.Backward(tokens[:i]) {
+		switch t.GetTokenType() {
+		case parser.ArcLexerWS,
+			parser.ArcLexerSINGLE_LINE_COMMENT,
+			parser.ArcLexerMULTI_LINE_COMMENT:
+			continue
+		}
+		return diagnostics.TokenEnd(t).Line == diagnostics.TokenStart(tokens[i]).Line
+	}
+	return false
 }
 
 func hasCodeBetween(tokens []antlr.Token, fromIndex, targetLine int) bool {
@@ -788,15 +802,28 @@ func (s *Server) symbolToLocation(
 	if sym.AST == nil {
 		return nil
 	}
-	start := sym.AST.GetStart()
-	if start == nil {
+	tok := nameToken(sym.AST, sym.Name)
+	if tok == nil {
+		if tok = sym.AST.GetStart(); tok == nil {
+			return nil
+		}
+	}
+	return &protocol.Location{URI: docURI, Range: tokenRange(tok)}
+}
+
+// nameToken returns the first identifier in tree that reads name.
+func nameToken(tree antlr.Tree, name string) antlr.Token {
+	if t, ok := tree.(antlr.TerminalNode); ok {
+		tok := t.GetSymbol()
+		if tok.GetTokenType() == parser.ArcLexerIDENTIFIER && tok.GetText() == name {
+			return tok
+		}
 		return nil
 	}
-	pos := diagnostics.TokenStart(start)
-	end := pos
-	end.Character += uint32(len(sym.Name))
-	return &protocol.Location{
-		URI:   docURI,
-		Range: protocol.Range{Start: pos, End: end},
+	for _, child := range tree.GetChildren() {
+		if tok := nameToken(child, name); tok != nil {
+			return tok
+		}
 	}
+	return nil
 }

@@ -9,6 +9,7 @@
 
 // @vitest-environment jsdom
 
+import { installInnerText } from "@synnaxlabs/lyra/testutil";
 import { uuid } from "@synnaxlabs/x";
 import {
   act,
@@ -18,7 +19,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { schema } from "@/server/db";
 import { NOW } from "@/server/license/testutil";
@@ -105,6 +106,8 @@ const commit = async (label: string): Promise<void> => {
 
 describe("Licenses.License", () => {
   stubBackground();
+
+  beforeAll(installInnerText);
 
   afterEach(() => {
     cleanup();
