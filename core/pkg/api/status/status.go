@@ -117,7 +117,8 @@ func resolveDetails(s *status.Status[any]) error {
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,
 		resource.TypeUDPSocket,
-		resource.TypeSerialPort:
+		resource.TypeSerialPort,
+		resource.TypeCANBus:
 	}
 	return err
 }

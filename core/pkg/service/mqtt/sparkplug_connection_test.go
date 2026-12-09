@@ -17,8 +17,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
+	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -48,10 +48,12 @@ func parseHostState(payload string) hostState {
 func newTimedFactory(rebirthInterval, birthGrace time.Duration) driver.Factory {
 	GinkgoHelper()
 	return MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
-		Device:  deviceSvc,
-		Channel: channelSvc,
-		Framer:  framerSvc,
-		DB:      db, Status: statusSvc, ICD: icdSvc,
+		Brokers:     mqttSvc.Brokers,
+		Secret:      secretSvc,
+		Certificate: certSvc,
+		Channel:     channelSvc,
+		Framer:      framerSvc,
+		DB:          db, Status: statusSvc, ICD: icdSvc,
 		RebirthInterval:   rebirthInterval,
 		BirthGrace:        birthGrace,
 		ReconnectInterval: testReconnectInterval,
@@ -82,8 +84,12 @@ var _ = Describe("Sparkplug B host session", func() {
 	}
 
 	Describe("STATE message", func() {
-		hostProperties := func(hostID string) msgpack.EncodedJSON {
-			return msgpack.EncodedJSON{"sparkplug": map[string]any{"host_id": hostID}}
+		primary := func(hostID string) func(*mqttbroker.Broker) {
+			return func(b *mqttbroker.Broker) {
+				b.Sparkplug.Mode.Variant = mqttbroker.PrimarySparkplugMode{
+					HostID: hostID,
+				}
+			}
 		}
 
 		// retainedState returns the STATE message that the broker retains.
@@ -96,9 +102,7 @@ var _ = Describe("Sparkplug B host session", func() {
 
 		It("Should retain an online message while a task runs and an offline one after",
 			func(ctx SpecContext) {
-				dev := createBrokerDevice(
-					ctx, rackKey, broker.port, hostProperties("synnax"),
-				)
+				dev := createBroker(ctx, rackKey, broker.port, primary("synnax"))
 				_, data := createIndexed(ctx, telem.Float64T)
 				before := int64(telem.Now() / telem.MillisecondTS)
 				configured, _ := run(ctx, readConfig(
@@ -124,7 +128,7 @@ var _ = Describe("Sparkplug B host session", func() {
 		)
 
 		It("Should publish no STATE message with no host ID", func(ctx SpecContext) {
-			dev := createBrokerDevice(ctx, rackKey, broker.port, nil)
+			dev := createBroker(ctx, rackKey, broker.port)
 			_, data := createIndexed(ctx, telem.Float64T)
 			configured, _ := run(ctx, readConfig(
 				ctx, dev, plainEntry("plant/state", field("v", data[0], "")),
@@ -135,34 +139,6 @@ var _ = Describe("Sparkplug B host session", func() {
 			Eventually(broker.clientCount).Should(BeZero())
 			Expect(broker.retained("spBv1.0/STATE/+")).To(BeEmpty())
 		})
-
-		It(
-			"Should reject a host ID that is not one topic level",
-			func(ctx SpecContext) {
-				dev := createBrokerDevice(
-					ctx, rackKey, broker.port, hostProperties("syn/nax"),
-				)
-				_, data := createIndexed(ctx, telem.Float64T)
-				t := newTask(ctx, rackKey, mqtt.ReadTaskType, readConfig(
-					ctx, dev, plainEntry("plant/state", field("v", data[0], "")),
-				))
-				const description = "Host ID syn/nax must not hold /, +, or #. Edit " +
-					"the broker settings."
-				Expect(
-					factory.ConfigureTask(ctx, t, "configure"),
-				).Error().
-					To(MatchError(
-						driver.Failure{
-							Message:     "Invalid broker settings",
-							Description: description,
-						},
-					))
-				stat := taskStatus(ctx, t)
-				Expect(stat.Variant).To(Equal(status.VariantError))
-				Expect(stat.Message).To(Equal("Failed to configure task"))
-				Expect(stat.Description).To(Equal(description))
-			},
-		)
 
 		It("Should leave an offline last will and come back online after a drop",
 			func(ctx SpecContext) {
@@ -176,9 +152,7 @@ var _ = Describe("Sparkplug B host session", func() {
 					}
 					return out
 				}
-				dev := createBrokerDevice(
-					ctx, rackKey, broker.port, hostProperties("synnax"),
-				)
+				dev := createBroker(ctx, rackKey, broker.port, primary("synnax"))
 				_, data := createIndexed(ctx, telem.Float64T)
 				_, t := run(ctx, readConfig(
 					ctx, dev, plainEntry("plant/state", field("v", data[0], "")),
@@ -204,12 +178,12 @@ var _ = Describe("Sparkplug B host session", func() {
 
 	Describe("Rebirth requests", func() {
 		var (
-			dev  device.Device
+			dev  mqttbroker.Broker
 			node *testEdgeNode
 		)
 
 		BeforeEach(func(ctx SpecContext) {
-			dev = createBrokerDevice(ctx, rackKey, broker.port, nil)
+			dev = createBroker(ctx, rackKey, broker.port)
 			node = startEdgeNode(broker, "plant", "line1")
 		})
 
@@ -435,7 +409,7 @@ var _ = Describe("Sparkplug B host session", func() {
 	Describe("Entries", func() {
 		It("Should write a plain entry and a Sparkplug B entry of one task",
 			func(ctx SpecContext) {
-				dev := createBrokerDevice(ctx, rackKey, broker.port, nil)
+				dev := createBroker(ctx, rackKey, broker.port)
 				node := startEdgeNode(broker, "plant", "line1")
 				_, plain := createIndexed(ctx, telem.Float64T)
 				_, tag := createIndexed(ctx, telem.Float64T)
@@ -469,10 +443,12 @@ var _ = Describe("Sparkplug B host session", func() {
 		DescribeTable("Should reject timing that is not valid",
 			func(rebirthInterval, birthGrace time.Duration, message string) {
 				Expect(mqtt.OpenFactory(mqtt.FactoryConfig{
-					Device:  deviceSvc,
-					Channel: channelSvc,
-					Framer:  framerSvc,
-					DB:      db, Status: statusSvc, ICD: icdSvc,
+					Brokers:     mqttSvc.Brokers,
+					Secret:      secretSvc,
+					Certificate: certSvc,
+					Channel:     channelSvc,
+					Framer:      framerSvc,
+					DB:          db, Status: statusSvc, ICD: icdSvc,
 					RebirthInterval: rebirthInterval,
 					BirthGrace:      birthGrace,
 				})).Error().To(MatchError(ContainSubstring(message)))

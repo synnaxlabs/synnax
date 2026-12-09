@@ -69,6 +69,7 @@ type_to_pb(const std::string &cpp) {
         {TYPE_TCP_SERVER, ::service::resource::pb::TYPE_TCP_SERVER},
         {TYPE_UDP_SOCKET, ::service::resource::pb::TYPE_UDP_SOCKET},
         {TYPE_SERIAL_PORT, ::service::resource::pb::TYPE_SERIAL_PORT},
+        {TYPE_CAN_BUS, ::service::resource::pb::TYPE_CAN_BUS},
     };
     auto it = kMap.find(cpp);
     if (it == kMap.end())
@@ -165,6 +166,8 @@ type_from_pb(::service::resource::pb::Type pb) {
             return {TYPE_UDP_SOCKET, x::errors::NIL};
         case ::service::resource::pb::TYPE_SERIAL_PORT:
             return {TYPE_SERIAL_PORT, x::errors::NIL};
+        case ::service::resource::pb::TYPE_CAN_BUS:
+            return {TYPE_CAN_BUS, x::errors::NIL};
         default:
             return {{}, x::errors::Error("unrecognized Type protobuf value")};
     }
