@@ -12,6 +12,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -34,6 +35,10 @@ public:
     std::optional<float64> rate;
     /// @brief the rate of the sample clock timebase.
     float64 timebase = 100e6;
+    /// @brief the status that a read of the sample clock rate returns.
+    int32 rate_status = 0;
+    /// @brief the status that a read of the sample clock timebase returns.
+    int32 timebase_status = 0;
 
     int32 GetTimingAttributeDouble(
         TaskHandle task,
@@ -43,11 +48,20 @@ public:
         MockAPI::GetTimingAttributeDouble(task, attribute, value);
         if (attribute == DAQmx_SampClk_Timebase_Rate) {
             *value = this->timebase;
-            return 0;
+            return this->timebase_status;
         }
+        if (attribute == DAQmx_SampClk_Rate && this->rate_status != 0)
+            return this->rate_status;
         const auto set = this->calls_to("CfgSampClkTiming");
         if (attribute == DAQmx_SampClk_Rate && !set.empty())
             *value = this->rate.value_or(set.back()["args"]["rate"].get<float64>());
+        return 0;
+    }
+
+    int32 GetExtendedErrorInfo(char buf[], const uInt32 size) override {
+        static constexpr std::string_view TEXT = "Specified property is not supported.";
+        if (buf == nullptr) return static_cast<int32>(TEXT.size() + 1);
+        buf[TEXT.copy(buf, size - 1)] = '\0';
         return 0;
     }
 };

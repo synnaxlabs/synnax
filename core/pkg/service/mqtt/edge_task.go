@@ -153,6 +153,8 @@ type edgeNode struct {
 	newClient clientFactory
 	// operationTimeout bounds one connect, subscribe, or publish.
 	operationTimeout time.Duration
+	// reconnectInterval is the first wait between two connection attempts.
+	reconnectInterval time.Duration
 	// command is the topic of the NCMD messages to the edge node.
 	command   string
 	tags      map[channel.Key][]publishedTag
@@ -383,8 +385,9 @@ func (e *edgeSession) run(ctx context.Context, settle func()) {
 
 func (e *edgeSession) connect(ctx context.Context, settle func()) {
 	reconnect(ctx, e.ins, reconnectHooks{
-		newClient:        e.newClient,
-		operationTimeout: e.operationTimeout,
+		newClient:         e.newClient,
+		operationTimeout:  e.operationTimeout,
+		reconnectInterval: e.reconnectInterval,
 		options: func() *paho.ClientOptions {
 			will, err := e.death()
 			if err != nil {
