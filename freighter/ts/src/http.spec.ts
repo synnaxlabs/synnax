@@ -155,6 +155,34 @@ describe("http", () => {
     );
   });
 
+  describe("proxy tunnel failures", () => {
+    test.each(["502", "503", "504"])(
+      "marks a proxy that answers %s as not delivered",
+      async (status) => {
+        const err = await new HTTPClient({
+          endpoint: ENDPOINT,
+          codec: new binary.JSONCodec(),
+          secure: true,
+          connector: {
+            fetch: async () => {
+              const cause = new Error(
+                `Proxy response (${status}) !== 200 when HTTP Tunneling`,
+              );
+              throw new TypeError("fetch failed", { cause });
+            },
+            dial: async () => {
+              throw new Error("unused");
+            },
+          },
+        })
+          .send("/echo", {}, messageZ, messageZ)
+          .catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(Unreachable);
+        expect(err).toHaveProperty("delivered", false);
+      },
+    );
+  });
+
   describe("deno fetch errors", () => {
     const failWith = (cause: string): Promise<unknown> =>
       new HTTPClient({

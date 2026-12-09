@@ -21,6 +21,17 @@ import {
 } from "@/index";
 
 describe("errors", () => {
+  test("an unreachable target that the wire sends counts as delivered", () => {
+    const decoded = errors.decode(errors.encode(new Unreachable({ delivered: false })));
+    expect(decoded).toBeInstanceOf(Unreachable);
+    expect(decoded instanceof Unreachable && decoded.delivered).toBe(true);
+  });
+
+  test("an unreachable target counts as delivered by default", () => {
+    expect(new Unreachable().delivered).toBe(true);
+    expect(new Unreachable({ delivered: false }).delivered).toBe(false);
+  });
+
   test("encoding and decoding freighter errors", () => {
     [
       new EOF(),

@@ -43,7 +43,9 @@ describe("lost", () => {
 
 describe("unaryWithBreaker", () => {
   it("should retry an unreachable target until the retries run out", async () => {
-    const unary = failingUnary(new Unreachable({ message: UNREACHABLE_MESSAGE }));
+    const unary = failingUnary(
+      new Unreachable({ message: UNREACHABLE_MESSAGE, delivered: false }),
+    );
     const onRetry = vi.fn<(error: Error) => void>();
     const client = unaryWithBreaker(unary, { ...NO_SLEEP, maxRetries: 2 }, onRetry);
     await expect(send(client)).rejects.toThrow(UNREACHABLE_MESSAGE);
@@ -53,7 +55,9 @@ describe("unaryWithBreaker", () => {
   });
 
   it("should not announce a retry it will not make", async () => {
-    const unary = failingUnary(new Unreachable({ message: UNREACHABLE_MESSAGE }));
+    const unary = failingUnary(
+      new Unreachable({ message: UNREACHABLE_MESSAGE, delivered: false }),
+    );
     const onRetry = vi.fn<(error: Error) => void>();
     const client = unaryWithBreaker(unary, { ...NO_SLEEP, maxRetries: 0 }, onRetry);
     await expect(send(client)).rejects.toThrow(UNREACHABLE_MESSAGE);
@@ -174,7 +178,9 @@ describe("unaryWithBreaker", () => {
   it("should warn on the console about a retry by default", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const unary = failingUnary(new Unreachable({ message: UNREACHABLE_MESSAGE }));
+      const unary = failingUnary(
+        new Unreachable({ message: UNREACHABLE_MESSAGE, delivered: false }),
+      );
       const client = unaryWithBreaker(unary, { ...NO_SLEEP, maxRetries: 1 });
       await expect(send(client)).rejects.toThrow(UNREACHABLE_MESSAGE);
       expect(warn).toHaveBeenCalledTimes(1);
