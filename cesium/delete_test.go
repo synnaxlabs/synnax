@@ -666,13 +666,14 @@ var _ = Describe("Delete", func() {
 						func(ctx SpecContext) {
 							Expect(db.Delete([]cesium.ChannelKey{data2, index2})).
 								To(Succeed())
-							Eventually(exists).WithArguments(data2).Should(BeFalse())
-							Expect(exists(index2)).To(BeTrue())
 							Expect(db.RetrieveChannel(ctx, index2)).Error().
 								To(MatchError(cesium.ErrChannelNotFound))
 							fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data3))
 							Expect(fr.Get(data3).Series[0]).
 								To(MatchSeriesDataV[int64](4, 5, 6))
+							closeDB()
+							Expect(exists(data2)).To(BeFalse())
+							Expect(exists(index2)).To(BeTrue())
 						},
 					)
 				})
