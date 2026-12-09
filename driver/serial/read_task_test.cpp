@@ -165,8 +165,8 @@ TEST_F(SerialReadTask, SendsPollQueryOnItsRate) {
         this->props(),
         synnax::bus::Poll{.query = {'?'}, .rate = x::telem::Rate(5)}
     );
-    ASSERT_TRUE(this->task->start("start", this->cancel));
     const x::telem::Stopwatch sw;
+    ASSERT_TRUE(this->task->start("start", this->cancel));
     ASSERT_EQ(this->peer_read(6), "?\n?\n?\n");
     ASSERT_GE(sw.elapsed(), 400 * x::telem::MILLISECOND);
     this->peer_write("T,7\n");

@@ -13,15 +13,13 @@ import {
   box,
   color,
   type destructor,
-  type dimensions,
-  direction,
+  type direction,
   location,
   map,
   type text,
   xy,
 } from "@synnaxlabs/x";
 
-import { text as aetherText } from "@/text/aether";
 import type {
   FillTextOptions,
   SugaredOffscreenCanvasRenderingContext2D,
@@ -89,33 +87,12 @@ export interface DrawTextProps extends Pick<FillTextOptions, "useAtlas"> {
   color?: ColorSpec;
 }
 
-export interface DrawTextInCenterProps extends Omit<
-  DrawTextProps,
-  "position" | "direction"
-> {
-  box: box.Box;
-}
-
-export interface Draw2DMeasureTextContainerProps {
-  text: string[];
-  direction: direction.Direction;
-  level: text.Level;
-  spacing?: number;
-}
-
 export interface Draw2DBorderProps {
   region: box.Box;
   color?: ColorSpec;
   width?: number;
   radius?: number;
   location?: true | location.Outer | location.Outer[];
-}
-
-export interface Draw2DTextContainerProps
-  extends Omit<Draw2DContainerProps, "region">, Draw2DMeasureTextContainerProps {
-  position: xy.XY;
-  offset?: xy.XY;
-  root?: location.Corner;
 }
 
 export interface DrawList {
@@ -312,56 +289,6 @@ export class Draw2D {
       });
   }
 
-  textContainer(props: Draw2DTextContainerProps): void {
-    const [dims, draw] = this.spacedTextDrawF(props);
-    dims.width += 12;
-    dims.height += 12;
-    const { root = location.TOP_LEFT, offset = xy.ZERO } = props;
-    const position = { ...props.position };
-    if (root.x === "right") position.x -= dims.width + offset.x;
-    else position.x += offset.x;
-    if (root.y === "bottom") position.y -= dims.height + offset.y;
-    else position.y += offset.y;
-    this.container({
-      region: box.construct(position, dims.width, dims.height),
-      ...props,
-    });
-    this.canvas.filter = "none";
-    draw(xy.translate(position, [6, 6]));
-  }
-
-  spacedTextDrawF({
-    text: labels,
-    direction: d,
-    spacing = 1,
-    level = "p",
-  }: Draw2DMeasureTextContainerProps): [dimensions.Dimensions, (base: xy.XY) => void] {
-    const font = theme.fontString(this.theme, { level });
-    const textDims = labels.map((t) => aetherText.dimensions(t, font, this.canvas));
-    const spacingPx = this.theme.sizes.base * spacing;
-    const offset =
-      Math.max(...textDims.map((td) => td[direction.dimension(d)])) + spacingPx;
-    return [
-      {
-        [direction.dimension(direction.swap(d)) as "width"]: Math.max(
-          ...textDims.map((td) => td[direction.dimension(direction.swap(d))]),
-        ),
-        [direction.dimension(d) as "height"]: offset * labels.length - spacingPx,
-      },
-
-      (position: xy.XY) => {
-        const font = theme.fontString(this.theme, { level });
-        this.canvas.font = font;
-        this.canvas.fillStyle = color.hex(this.theme.colors.text);
-        this.canvas.textBaseline = "top";
-        this.canvas.textAlign = "start";
-        labels.forEach((v, i) => {
-          this.canvas.fillText(v, position.x, position.y + offset * i);
-        });
-      },
-    ];
-  }
-
   list({
     length,
     itemHeight,
@@ -400,12 +327,6 @@ export class Draw2D {
       );
       draw(i, itemBox);
     }
-  }
-
-  drawTextInCenter({ box: b, text: label, level }: DrawTextInCenterProps): void {
-    const dims = aetherText.dimensions(label, this.canvas.font, this.canvas);
-    const pos = box.positionInCenter(box.construct(xy.ZERO, dims), b);
-    return this.text({ text: label, position: box.topLeft(pos), level });
   }
 
   text({

@@ -55,6 +55,7 @@ export const TYPES = [
   "tcp_server",
   "udp_socket",
   "serial_port",
+  "can_bus",
   "calculation",
 ] as const;
 export const typeZ = z.enum(TYPES);
