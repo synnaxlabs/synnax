@@ -160,7 +160,6 @@ jobs:
         env:
           ADVISORY: ${{ inputs.advisory }}
           BUDGET: ${{ inputs.budget }}
-          BENCHMARK_MIN_WARMUP_TIME: 0.05
           CPUS: ${{ inputs.cpus }}
           GH_TOKEN: ${{ github.token }}
           MIN_TIME: ${{ inputs.min_time }}
