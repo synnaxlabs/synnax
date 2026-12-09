@@ -295,7 +295,7 @@ const createConverter = (
       const elemOpt: Options = { schema: getArrayElementSchema(opt.schema) };
       return obj.map((v) => converter(v, elemOpt)) as V;
     }
-    if (!isValidObject(obj)) return obj;
+    if (!isValidObject(obj) || isPreservedType(obj)) return obj;
 
     if (opt.schema != null && hasPreserveCaseMarker(opt.schema)) return obj;
 

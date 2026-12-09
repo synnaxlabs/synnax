@@ -171,6 +171,26 @@ describe("Codec", () => {
       expect(JSON.parse(encoded)).toEqual({ float_values: [1.5, 2], stamps: ["3"] });
     });
 
+    it("should encode a top-level typed array as a JSON array", () => {
+      expect(binary.JSON_CODEC.encodeString(new Float32Array([1.5]))).toEqual("[1.5]");
+    });
+
+    it("should encode an array of typed arrays as nested JSON arrays", () => {
+      expect(binary.JSON_CODEC.encodeString([new Float32Array([1.5])])).toEqual(
+        "[[1.5]]",
+      );
+    });
+
+    it("should encode the bytes of a DataView as base64", () => {
+      const bytes = new Uint8Array([0, 1, 2, 3, 4, 5]);
+      const encoded = binary.JSON_CODEC.encodeString({
+        buf: new DataView(bytes.buffer, 1, 3),
+      });
+      expect(JSON.parse(encoded)).toEqual({
+        buf: binary.encodeBase64(bytes.subarray(1, 4)),
+      });
+    });
+
     it.each([NaN, Infinity, -Infinity])(
       "should encode and decode a float of %s",
       (value) => {
