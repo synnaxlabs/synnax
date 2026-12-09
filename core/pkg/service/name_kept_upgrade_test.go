@@ -16,7 +16,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -47,7 +47,7 @@ var _ = Describe("Kept name upgrade", func() {
 				[]string{decomposed},
 				func([]channelv1.Channel) {},
 			)
-			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(layer.Open(ctx, n))
 			// The upgrade writes the name in NFC.
 			Expect(namesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("caf\u00E9"))
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -68,7 +68,7 @@ var _ = Describe("Kept name upgrade", func() {
 				[]string{decomposed},
 				func([]channelv1.Channel) {},
 			)
-			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(layer.Open(ctx, n))
 			ch := MustSucceed(createIfExists(ctx, n, l.Channel, "café"))
 			Expect(ch.Key()).To(Equal(stored[0].Key()))
 		})
@@ -91,7 +91,7 @@ var _ = Describe("Kept name upgrade", func() {
 			// which is also the channel that Arc binds the name to.
 			bound := stored[1].Key()
 			Expect(bound).To(BeNumerically(">", stored[0].Key()))
-			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(layer.Open(ctx, n))
 			// The upgrade renames no name that its channels hold in two folders.
 			names := namesOf(ctx, n, stored)
 			Expect(names[stored[0].Key()]).To(Equal("pt"))

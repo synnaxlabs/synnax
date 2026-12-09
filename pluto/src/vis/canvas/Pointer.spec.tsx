@@ -1,0 +1,127 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
+import { act, fireEvent, render as rtlRender, waitFor } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { render } from "@/testutil";
+import { Canvas } from "@/vis/canvas";
+import type { canvas } from "@/vis/canvas/aether";
+
+const A = ["a"];
+const B = ["b"];
+
+const Target = ({ path, id }: { path: string[]; id: string }): ReactElement => (
+  <div data-testid={id} ref={Canvas.usePointer(path)} />
+);
+
+const at = (x: number, y: number) => ({ clientX: x, clientY: y });
+
+const nextFrame = (): void =>
+  act(() => {
+    vi.advanceTimersToNextFrame();
+  });
+
+const mount = () => {
+  const result = render(
+    <>
+      <Target path={A} id="a" />
+      <Target path={B} id="b" />
+    </>,
+    { render: true },
+  );
+  const { pointer } = result.providers.render ?? {};
+  assert(pointer != null);
+  const sent: canvas.PointerState[] = [];
+  pointer.onChange((s) => sent.push(s));
+  return {
+    a: result.getByTestId("a"),
+    b: result.getByTestId("b"),
+    pointer,
+    sent,
+  };
+};
+
+describe("Canvas.Pointer", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    // The canvas starts 100 px from the left and 50 px from the top of the window.
+    vi.spyOn(document.body, "getBoundingClientRect").mockImplementation(
+      mockBoundingClientRect(50, 100, 800, 600),
+    );
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("should send one move per frame, with the latest point in canvas pixels", async () => {
+    const { a, pointer, sent } = mount();
+    fireEvent.pointerMove(a, at(110, 60));
+    fireEvent.pointerMove(a, at(130, 90));
+    nextFrame();
+    await waitFor(() =>
+      expect(pointer.value).toEqual({ position: { x: 30, y: 40 }, target: A }),
+    );
+    expect(sent).toHaveLength(1);
+  });
+
+  it("should send a pending move at once on a press", async () => {
+    const { a, pointer } = mount();
+    fireEvent.pointerMove(a, at(130, 90));
+    fireEvent.pointerDown(a, at(130, 90));
+    await waitFor(() => expect(pointer.value.position).toEqual({ x: 30, y: 40 }));
+  });
+
+  it("should clear the pointer when it leaves its target", async () => {
+    const { a, pointer } = mount();
+    fireEvent.pointerMove(a, at(130, 90));
+    nextFrame();
+    await waitFor(() => expect(pointer.value.target).toEqual(A));
+    fireEvent.pointerLeave(a);
+    await waitFor(() =>
+      expect(pointer.value).toEqual({ position: null, target: null }),
+    );
+  });
+
+  it("should send the next target when the pointer moves from one to another", async () => {
+    const { a, b, pointer } = mount();
+    fireEvent.pointerMove(a, at(130, 90));
+    nextFrame();
+    await waitFor(() => expect(pointer.value.target).toEqual(A));
+    fireEvent.pointerLeave(a);
+    fireEvent.pointerMove(b, at(140, 90));
+    nextFrame();
+    await waitFor(() =>
+      expect(pointer.value).toEqual({ position: { x: 40, y: 40 }, target: B }),
+    );
+  });
+
+  it("should drop a move to a target that the pointer leaves before the frame", async () => {
+    const { a, b, pointer, sent } = mount();
+    fireEvent.pointerMove(a, at(130, 90));
+    nextFrame();
+    await waitFor(() => expect(pointer.value.target).toEqual(A));
+    fireEvent.pointerMove(b, at(140, 90));
+    fireEvent.pointerLeave(b);
+    nextFrame();
+    expect(pointer.value.target).toEqual(A);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("should throw when no Canvas.Pointer is above it", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(() => rtlRender(<Target path={A} id="a" />)).toThrow(
+      "Canvas.usePointer must be used within Canvas.Pointer",
+    );
+  });
+});

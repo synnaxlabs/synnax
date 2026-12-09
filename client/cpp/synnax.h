@@ -40,6 +40,7 @@
 #include "client/cpp/transport.h"
 #include "client/cpp/udp/client.h"
 #include "client/cpp/version/version.h"
+#include "freighter/cpp/grpc/keepalive.h"
 #include "x/cpp/env/env.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
@@ -110,6 +111,8 @@ struct Config {
     /// @brief an API key to log in with. When set, the username and password are
     /// ignored.
     std::string api_key;
+    /// @brief how the client finds a Core that stops answering while calls run.
+    freighter::grpc::Keepalive keepalive;
 
     /// @brief overrides each field that parser sets. secure and ca_cert are a pair: a
     /// parser that sets either one replaces both.

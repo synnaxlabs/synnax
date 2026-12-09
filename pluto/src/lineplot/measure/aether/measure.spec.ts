@@ -46,7 +46,13 @@ const texts = (recorder: canvasTest.Recorder): string[] =>
     .filter((c) => c.op === "fillText")
     .map((c) => String(c.args[0]));
 
-const mount = (relative: boolean, broken = false) => {
+const arcs = (recorder: canvasTest.Recorder): number =>
+  recorder.upper2d.calls.filter((c) => c.op === "arc").length;
+
+// The pointer over the measure, over another component, or off the canvas.
+type Pointer = "measure" | "other" | null;
+
+const mount = (relative: boolean, broken = false, pointer: Pointer = null) => {
   const recorder = canvasTest.record();
   const h = renderAether(Requestor, {
     state: {},
@@ -59,12 +65,17 @@ const mount = (relative: boolean, broken = false) => {
         state: {
           one: { x: 300, y: 150 },
           two: { x: 100, y: 50 },
-          hover: null,
           relative,
         },
       },
     },
   });
+  if (pointer === "measure") h.point({ x: 300, y: 150 });
+  else if (pointer === "other")
+    h.providers.render?.pointer.set({
+      position: { x: 300, y: 150 },
+      target: ["other"],
+    });
   const one = point(
     { x: 0.75, y: 0.75 },
     { x: Number(TimeSpan.seconds(10).valueOf()), y: 0 },
@@ -91,6 +102,20 @@ describe("Measure", () => {
 
   it("should label a point with its time from zero on a relative axis", () => {
     expect(mount(true).texts).toContain("T+10.000 s");
+  });
+
+  describe("hover", () => {
+    it("should circle the point nearest the pointer over the plot", () => {
+      expect(arcs(mount(false, false, "measure").recorder)).toBeGreaterThan(
+        arcs(mount(false).recorder),
+      );
+    });
+
+    it("should circle no point for a pointer over another component", () => {
+      expect(arcs(mount(false, false, "other").recorder)).toBe(
+        arcs(mount(false).recorder),
+      );
+    });
   });
 
   describe("across a closed break", () => {
