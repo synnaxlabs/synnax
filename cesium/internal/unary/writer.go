@@ -365,21 +365,7 @@ func (w *Writer) RestartAtUnless(
 			start = w.domainStart
 		}
 		if w.pastGap(dw, a) {
-			end, err := w.commitEnd(ctx, dw, 0)
-			if err != nil {
-				return err
-			}
-			written, err := w.writeRange(ctx, start, series.Len(), last)
-			if err != nil {
-				return err
-			}
-			if held := dw.Start.Range(end); written.OverlapsWith(held) {
-				return domain.NewRangeWriteConflictError(written, held)
-			}
-			if err = w.commitAt(ctx, dw, end, nil); err != nil {
-				return err
-			}
-			if err = dw.endDomain(ctx); err != nil {
+			if err = w.endDomainBefore(ctx, dw, start, series.Len(), last); err != nil {
 				return err
 			}
 		}
@@ -393,6 +379,34 @@ func (w *Writer) RestartAtUnless(
 		return 0, skipped, err
 	}
 	return a, false, nil
+}
+
+// endDomainBefore commits the domain of dw through the stamp of its last sample and
+// ends it, before a write of n samples from start. It changes nothing and returns an
+// error that wraps domain.ErrWriteConflict when the write overlaps the domain. The
+// caller holds the claim's lock.
+func (w *Writer) endDomainBefore(
+	ctx context.Context,
+	dw *sharedWriter,
+	start telem.TimeStamp,
+	n int64,
+	last telem.TimeStamp,
+) error {
+	end, err := w.commitEnd(ctx, dw, 0)
+	if err != nil {
+		return err
+	}
+	written, err := w.writeRange(ctx, start, n, last)
+	if err != nil {
+		return err
+	}
+	if held := dw.Start.Range(end); written.OverlapsWith(held) {
+		return domain.NewRangeWriteConflictError(written, held)
+	}
+	if err = w.commitAt(ctx, dw, end, nil); err != nil {
+		return err
+	}
+	return dw.endDomain(ctx)
 }
 
 // placement is where a write stores its series in the shared domain, and which
