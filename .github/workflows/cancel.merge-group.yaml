@@ -9,8 +9,7 @@
 
 # GitHub does not cancel the CI run of a merge group it merges past, rebuilds, or
 # dequeues. This run cancels the CI runs of the destroyed merge group's commit, which
-# frees their runners. A dequeued pull request wakes Agent - Shepherd, and a pull
-# request that a person removed gets the hold label.
+# frees their runners. A dequeued pull request wakes Agent - Shepherd.
 
 name: Cancel - Merge group
 
@@ -93,91 +92,3 @@ jobs:
           .github/scripts/gh_api.sh \
             "repos/$GH_REPO/actions/workflows/agent.shepherd.yaml/dispatches" \
             -X POST -f ref="$REF" -f "inputs[pr]=$PR"
-
-  hold:
-    name: Hold a pull request a person removed
-    if: github.event.reason == 'dequeued'
-    runs-on: [self-hosted, control]
-    permissions:
-      actions: write
-      contents: read
-      issues: write
-      pull-requests: write
-    timeout-minutes: 10
-    steps:
-      - name: Checkout the default branch scripts
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-          persist-credentials: false
-          sparse-checkout: .github/scripts
-
-      # A removal by a person marks the pull request, so no bot adds it to the queue
-      # again. A person who moves an entry adds it again at once, so a pull request that
-      # a person added back gets no label. One that a bot added back gets the label, and
-      # Merge - Auto then removes it.
-      - name: Label the pull request hold
-        env:
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-          HEAD_REF: ${{ github.event.merge_group.head_ref }}
-          REF: ${{ github.event.repository.default_branch }}
-        run: |
-          [[ "$HEAD_REF" =~ /pr-([0-9]+)- ]]
-          PR=${BASH_REMATCH[1]}
-          # The run starts at the event, so an earlier removal is another one.
-          created=$(.github/scripts/gh_api.sh \
-            "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
-          SINCE=$(date -u -d "$created - 1 minute" +%FT%TZ)
-          export SINCE
-          # shellcheck disable=SC2016 # The GraphQL query uses GraphQL variables.
-          query='query($owner: String!, $name: String!, $number: Int!) {
-            repository(owner: $owner, name: $name) { pullRequest(number: $number) {
-              timelineItems(last: 10, itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT,
-                ADDED_TO_MERGE_QUEUE_EVENT]) {
-                nodes {
-                  __typename
-                  ... on RemovedFromMergeQueueEvent {
-                    createdAt reason actor { __typename login }
-                  }
-                  ... on AddedToMergeQueueEvent { createdAt actor { __typename } }
-                }
-              }
-            } }
-          }'
-          # shellcheck disable=SC2016 # The jq program uses jq variables.
-          jq='.data.repository.pullRequest.timelineItems.nodes as $n
-            | ([$n[] | select(.__typename == "RemovedFromMergeQueueEvent"
-                and .createdAt >= env.SINCE)][0] // {}) as $r
-            | ([$n[] | select(.__typename == "AddedToMergeQueueEvent"
-                and $r.createdAt != null and .createdAt >= $r.createdAt)] | last
-                // {}) as $a
-            | "\($r.reason) \($r.actor.__typename) \($r.actor.login) \(
-              $a.actor.__typename // "none")"'
-          # The timeline shows a removal some seconds after the event.
-          for _ in $(seq 12); do
-            read -r reason kind login added < <(.github/scripts/gh_api.sh graphql \
-              -f query="$query" -f owner="${GH_REPO%%/*}" -f name="${GH_REPO#*/}" \
-              -F number="$PR" --jq "$jq")
-            [ "$reason" = null ] || break
-            sleep 10
-          done
-          echo "#$PR: removed ($reason) by $kind $login; added back by: $added"
-          if [ "$reason" != manual ] || [ "$kind" != User ] || [ "$added" = User ]
-          then
-            exit 0
-          fi
-          .github/scripts/gh_api.sh "repos/$GH_REPO/issues/$PR/labels" \
-            -f 'labels[]=hold' > /dev/null
-          gh api "repos/$GH_REPO/issues/$PR/comments" > /dev/null \
-            -f body="<!-- queue:hold -->
-          $login removed this pull request from the merge queue, so it is on hold. \
-          No bot adds it to the queue again, and the Review gate stays pending. \
-          Remove the \`hold\` label to let it merge."
-          # A label that GITHUB_TOKEN adds starts no workflow, so the gate and Merge -
-          # Auto run here.
-          for workflow in check.review.yaml merge.auto.yaml; do
-            .github/scripts/gh_api.sh \
-              "repos/$GH_REPO/actions/workflows/$workflow/dispatches" \
-              -X POST -f ref="$REF" -f "inputs[pr]=$PR"
-          done

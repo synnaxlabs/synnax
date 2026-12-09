@@ -30,6 +30,7 @@ on:
       - unlabeled
       - review_requested
       - auto_merge_enabled
+      - dequeued
 
 permissions: {}
 
@@ -43,9 +44,10 @@ jobs:
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository && github.actor
       != 'dependabot[bot]' && (!contains(fromJSON('["labeled", "unlabeled", "edited",
-      "review_requested"]'), github.event.action) || startsWith(github.event.label.name,
-      'review/') || github.event.label.name == 'hold' || github.event.label.name ==
-      'agent/needs-human' || github.event.changes.base)
+      "review_requested", "dequeued"]'), github.event.action) ||
+      startsWith(github.event.label.name, 'review/') || github.event.label.name ==
+      'hold' || github.event.label.name == 'agent/needs-human' ||
+      github.event.changes.base)
     runs-on: [self-hosted, control]
     permissions:
       actions: write
@@ -90,6 +92,37 @@ jobs:
           [ "${verdict%% *}" != skip ] || exit 0
           .github/scripts/gh_api.sh \
             "repos/$GH_REPO/actions/workflows/agent.shepherd.yaml/dispatches" \
+            -X POST -f ref="$REF" -f "inputs[pr]=$PR"
+
+  # A removal from the merge queue starts only Merge - Hold. Merge - Auto would turn
+  # auto-merge on again before the hold label lands.
+  hold:
+    name: Relay queue removal
+    if: >-
+      github.event.action == 'dequeued' && github.event.pull_request.head.repo.full_name
+      == github.repository
+    runs-on: [self-hosted, control]
+    permissions:
+      actions: write
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the default branch scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Start Merge - Hold
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          .github/scripts/gh_api.sh \
+            "repos/$GH_REPO/actions/workflows/merge.hold.yaml/dispatches" \
             -X POST -f ref="$REF" -f "inputs[pr]=$PR"
 
   sedosaur:
