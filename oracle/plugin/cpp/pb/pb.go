@@ -723,7 +723,12 @@ func (p *Plugin) generateFieldConversion(
 	pbSetter := "pb.set_" + pbAccessorName
 
 	if p.isFixedSizeUint8Array(typeRef, data.table) {
-		return p.generateFixedSizeUint8ArrayConversion(field, data)
+		return p.generateFixedSizeUint8ArrayConversion(
+			cppFieldName,
+			pbAccessorName,
+			field.Optional,
+			data,
+		)
 	}
 
 	if typeRef.Name == "Array" && len(typeRef.TypeArgs) > 0 {
@@ -731,7 +736,7 @@ func (p *Plugin) generateFieldConversion(
 	}
 
 	if typeRef.Name == "Map" && len(typeRef.TypeArgs) >= 2 {
-		return p.generateMapConversion(field, data)
+		return p.generateMapConversion(field, cppFieldName, data)
 	}
 
 	if resolution.IsPrimitive(typeRef.Name) {
@@ -1754,9 +1759,10 @@ func (p *Plugin) generateUnionArrayConversion(
 
 func (p *Plugin) generateMapConversion(
 	field resolution.Field,
+	cppFieldName string,
 	data *templateData,
 ) (forward, backward string) {
-	forward, backward = p.generateMapLoops(field, data)
+	forward, backward = p.generateMapLoops(field, cppFieldName, data)
 	if len(field.Type.TypeArgs) < 2 {
 		return forward, backward
 	}
@@ -1829,10 +1835,10 @@ func stringEnumMembers(ref resolution.TypeRef, data *templateData) ([]string, bo
 
 func (p *Plugin) generateMapLoops(
 	field resolution.Field,
+	fieldName string,
 	data *templateData,
 ) (forward, backward string) {
-	fieldName := casing.FieldSnake(field.Name)
-	accessorName := keywords.Escape(fieldName)
+	accessorName := keywords.Escape(casing.FieldSnake(field.Name))
 	typeRef := field.Type
 
 	if len(typeRef.TypeArgs) < 2 {
@@ -1941,14 +1947,13 @@ func (p *Plugin) isFixedSizeUint8Array(
 }
 
 func (p *Plugin) generateFixedSizeUint8ArrayConversion(
-	field resolution.Field,
+	fieldName, accessorName string,
+	optional bool,
 	data *templateData,
 ) (forward, backward string) {
-	fieldName := casing.FieldSnake(field.Name)
-	accessorName := keywords.Escape(fieldName)
 	data.AddSystem("algorithm")
 
-	if field.Optional {
+	if optional {
 		forward = fmt.Sprintf(
 			"if (this->%s.has_value()) pb.set_%s(this->%s->data(), this->%s->size())",
 			fieldName,

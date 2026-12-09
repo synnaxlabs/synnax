@@ -176,11 +176,14 @@ public:
         this->sched = std::make_unique<scheduler::Scheduler>(prog_ir, nodes);
     }
 
-    void tick(const x::telem::TimeSpan elapsed) {
+    void tick(
+        const x::telem::TimeSpan elapsed,
+        const node::RunReason reason = node::RunReason::TimerTick
+    ) {
         const node::Cycle cycle{
             .now = this->clock.now(),
             .elapsed = elapsed,
-            .reason = node::RunReason::TimerTick
+            .reason = reason,
         };
         this->cycle_now = cycle.now;
         this->time_mod->set_now(cycle.now);

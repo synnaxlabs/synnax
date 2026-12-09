@@ -76,7 +76,7 @@ class MQTTTask(PanesTask):
     def select_broker(self, name: str) -> None:
         """Pick the broker the task talks to and wait for the form body.
 
-        :param name: Name of the broker device.
+        :param name: Name of the broker.
         """
         self.select_device(BROKER_FIELD_LABEL, name=name)
         self._add_button().wait_for(state="visible", timeout=10000)
@@ -245,7 +245,7 @@ class MQTTEdge(TaskPage):
     def select_broker(self, name: str) -> None:
         """Pick the broker the edge node publishes to and wait for the form body.
 
-        :param name: Name of the broker device.
+        :param name: Name of the broker.
         """
         self.select_device(BROKER_FIELD_LABEL, name=name)
         self._add_button().wait_for(state="visible", timeout=10000)
