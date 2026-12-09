@@ -12,6 +12,7 @@ package server
 import (
 	"cmp"
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"net/http/pprof"
@@ -36,10 +37,11 @@ type SecureHTTPBranch struct {
 	// Fallback serves every request outside /api/, such as the Console. A nil Fallback
 	// answers 404.
 	Fallback http.Handler
-	// ReadTimeout bounds the read of a whole request, body included.
+	// BodyReadTimeout bounds the read of a request body, counted from when its handler
+	// starts. The rest of the handler has no time limit.
 	//
 	// [OPTIONAL] - Defaults to 5 seconds.
-	ReadTimeout time.Duration
+	BodyReadTimeout time.Duration
 	// ShutdownTimeout bounds how long Stop waits for the requests in flight before it
 	// closes their connections.
 	//
@@ -69,7 +71,7 @@ func (*SecureHTTPBranch) Key() string { return "http" }
 const (
 	maxHeaderBytes    = int(100 * telem.Kilobyte)
 	readHeaderTimeout = 5 * time.Second
-	readTimeout       = 5 * time.Second
+	bodyReadTimeout   = 5 * time.Second
 	shutdownTimeout   = 10 * time.Second
 	// A client that reuses a keep-alive connection as the Core closes it for idleness
 	// loses the request, so this must outlast the 30s connectivity poll that keeps a
@@ -93,9 +95,11 @@ func (b *SecureHTTPBranch) Init(ctx BranchContext) {
 	base, cancel := context.WithCancel(context.Background())
 	b.endRequests = cancel
 	b.server = &http.Server{
-		Handler:           allowAnyOrigin(mux),
+		Handler: b.boundBodyRead(
+			cmp.Or(b.BodyReadTimeout, bodyReadTimeout),
+			allowAnyOrigin(mux),
+		),
 		ReadHeaderTimeout: readHeaderTimeout,
-		ReadTimeout:       cmp.Or(b.ReadTimeout, readTimeout),
 		IdleTimeout:       idleTimeout,
 		MaxHeaderBytes:    maxHeaderBytes,
 		BaseContext:       func(net.Listener) context.Context { return base },
@@ -142,6 +146,53 @@ func bindPprof(mux *http.ServeMux) {
 	mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
 	mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
 	mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+}
+
+// boundBodyRead gives the body of each request timeout to arrive. net/http's
+// ReadTimeout cannot do this: its deadline stays on the connection after the body is
+// read, and when it passes, it cancels the context of a handler that is still running.
+// So the deadline here ends once the body reaches EOF. A body that the handler does not
+// read keeps the deadline while net/http discards it.
+func (b *SecureHTTPBranch) boundBodyRead(
+	timeout time.Duration,
+	next http.Handler,
+) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body == nil || r.Body == http.NoBody {
+			next.ServeHTTP(w, r)
+			return
+		}
+		rc := http.NewResponseController(w)
+		if err := rc.SetReadDeadline(time.Now().Add(timeout)); err != nil {
+			b.ins.L.Warn("failed to bound the read of a request body", zap.Error(err))
+			next.ServeHTTP(w, r)
+			return
+		}
+		r.Body = &deadlineBody{
+			ReadCloser: r.Body,
+			clear: func() {
+				if err := rc.SetReadDeadline(time.Time{}); err != nil {
+					b.ins.L.Warn("failed to clear a read deadline", zap.Error(err))
+				}
+			},
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// deadlineBody clears the read deadline of its connection once the body reaches EOF.
+type deadlineBody struct {
+	io.ReadCloser
+	clear     func()
+	clearOnce sync.Once
+}
+
+func (b *deadlineBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if errors.Is(err, io.EOF) {
+		b.clearOnce.Do(b.clear)
+	}
+	return n, err
 }
 
 // corsMethods are the methods that a preflight request may ask for.

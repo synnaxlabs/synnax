@@ -16,6 +16,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -112,7 +113,7 @@ var _ = Describe("HTTP", func() {
 				_, err := io.ReadAll(r.Body)
 				readErr <- err
 			}), false, func(b *server.SecureHTTPBranch) {
-				b.ReadTimeout = 50 * time.Millisecond
+				b.BodyReadTimeout = 50 * time.Millisecond
 			})
 			conn := MustSucceed(net.Dial("tcp", strings.TrimPrefix(base, "http://")))
 			DeferCleanup(conn.Close)
@@ -120,8 +121,47 @@ var _ = Describe("HTTP", func() {
 				conn,
 				"POST /upload HTTP/1.1\r\nHost: core\r\nContent-Length: 100\r\n\r\n",
 			))
-			Eventually(readErr).Should(Receive(HaveOccurred()))
+			Eventually(readErr).Should(Receive(MatchError(os.ErrDeadlineExceeded)))
 		})
+
+		It(
+			"Should not end a handler that runs past the body timeout",
+			func(ctx context.Context) {
+				var (
+					read     = make(chan struct{})
+					canceled = make(chan struct{}, 1)
+					release  = make(chan struct{})
+				)
+				serve(
+					ctx,
+					http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						MustSucceed(io.ReadAll(r.Body))
+						close(read)
+						select {
+						case <-r.Context().Done():
+							canceled <- struct{}{}
+						case <-release:
+						}
+						w.WriteHeader(http.StatusOK)
+					}),
+					false,
+					func(b *server.SecureHTTPBranch) {
+						b.BodyReadTimeout = 50 * time.Millisecond
+					},
+				)
+				sent := make(chan *http.Response, 1)
+				go func() {
+					defer GinkgoRecover()
+					sent <- do(ctx, http.MethodPost, "/slow", nil)
+				}()
+				Eventually(read).Should(BeClosed())
+				Consistently(canceled, 250*time.Millisecond).ShouldNot(Receive())
+				close(release)
+				var res *http.Response
+				Eventually(sent).Should(Receive(&res))
+				Expect(res.StatusCode).To(Equal(http.StatusOK))
+			},
+		)
 
 		It(
 			"Should close a request that outlasts the shutdown timeout on Stop",
@@ -162,7 +202,7 @@ var _ = Describe("HTTP", func() {
 				}()
 				Eventually(started).Should(BeClosed())
 				branch.Stop()
-				Eventually(sent).Should(Receive(HaveOccurred()))
+				Eventually(sent).Should(Receive(MatchError(io.EOF)))
 			},
 		)
 	})
