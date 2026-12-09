@@ -38,13 +38,19 @@ func (s *Socket) Patch(c patch.Cursor) error {
 		s.Remote = &next
 		return nil
 	case "reads":
-		return patch.Defaulted(&s.Reads, c.Next(), func(def *Socket) {
-			s.Reads = def.Reads
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&s.Reads, c, func(def *Socket) {
+				s.Reads = def.Reads
+			})
+		}
+		return patch.Map(&s.Reads, c)
 	case "writes":
-		return patch.Defaulted(&s.Writes, c.Next(), func(def *Socket) {
-			s.Writes = def.Writes
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&s.Writes, c, func(def *Socket) {
+				s.Writes = def.Writes
+			})
+		}
+		return patch.Map(&s.Writes, c)
 	case "group":
 		return patch.OptionalValue(&s.Group, c.Next())
 	default:

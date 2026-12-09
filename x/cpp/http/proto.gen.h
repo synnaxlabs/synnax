@@ -62,7 +62,13 @@ method_from_pb(::x::http::pb::Method pb) {
         case ::x::http::pb::METHOD_QUERY:
             return {METHOD_QUERY, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized Method protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized Method protobuf value"
+                )
+            };
     }
 }
 
