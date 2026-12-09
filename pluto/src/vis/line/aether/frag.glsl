@@ -48,7 +48,9 @@ float distance_to(vec2 p, vec2 a, vec2 b) {
 // Two equal samples, as min-max gives for a group of equal values, make a segment of
 // zero length that ties with both neighbors behind its point and hides them from each
 // other. A tie between it and a longer segment goes to the zero-length one, so it keeps
-// only the pixels that both neighbors would tie on.
+// only the pixels that both neighbors would tie on. Three or more equal samples in a
+// row can still blend twice near their point, because no segment then sees both
+// neighbors.
 void main(void) {
   vec2 p = gl_FragCoord.xy - 0.5 * u_viewport;
   float dist = distance_to(p, v_start, v_end);

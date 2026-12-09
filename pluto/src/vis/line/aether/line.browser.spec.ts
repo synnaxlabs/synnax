@@ -256,28 +256,35 @@ describe("line", () => {
         expect(differ).toEqual([]);
       });
 
-      // Only the segment of zero length between two equal samples keeps the outer side
-      // of a turn there. Both neighbors keep the inner side, so it can blend twice.
-      it("should cover each pixel of a turn at a sample that comes twice at least as much as its nearer segment does", () => {
-        const dpr = 2;
-        const x = [20, 60, 100, 140, 180];
-        const y = [30, 70, 30, 70, 30];
-        const pairs = (v: number[]) => v.flatMap((s) => [s, s]);
-        const turned = draw({ x: pairs(x), y: pairs(y), strokeWidth: 2, dpr });
-        const alone = x
-          .slice(1)
-          .map((_, i) =>
-            draw({ x: x.slice(i, i + 2), y: y.slice(i, i + 2), strokeWidth: 2, dpr }),
-          );
-        const under: xy.XY[] = [];
-        for (let px = 0; px < turned.width; px++)
-          for (let py = 0; py < turned.height; py++) {
-            const nearer = Math.max(...alone.map((d) => d.coverage(px, py)));
-            if (byte(turned.coverage(px, py)) < byte(nearer) - 1)
-              under.push({ x: px, y: py });
-          }
-        expect(under).toEqual([]);
-      });
+      // Only a segment of zero length keeps the outer side of a turn at a repeated
+      // sample. Both neighbors keep the inner side, so it can blend twice.
+      it.each([
+        { times: "twice", repeats: 2 },
+        { times: "three times", repeats: 3 },
+      ])(
+        "should cover each pixel of a turn at a sample that comes $times at least as much as its nearer segment does",
+        ({ repeats }) => {
+          const dpr = 2;
+          const x = [20, 60, 100, 140, 180];
+          const y = [30, 70, 30, 70, 30];
+          const repeat = (v: number[]) =>
+            v.flatMap((s) => Array.from({ length: repeats }, () => s));
+          const turned = draw({ x: repeat(x), y: repeat(y), strokeWidth: 2, dpr });
+          const alone = x
+            .slice(1)
+            .map((_, i) =>
+              draw({ x: x.slice(i, i + 2), y: y.slice(i, i + 2), strokeWidth: 2, dpr }),
+            );
+          const under: xy.XY[] = [];
+          for (let px = 0; px < turned.width; px++)
+            for (let py = 0; py < turned.height; py++) {
+              const nearer = Math.max(...alone.map((d) => d.coverage(px, py)));
+              if (byte(turned.coverage(px, py)) < byte(nearer) - 1)
+                under.push({ x: px, y: py });
+            }
+          expect(under).toEqual([]);
+        },
+      );
     });
 
     describe("dense samples", () => {
