@@ -128,6 +128,15 @@ the current year. Both scripts source the rule from `common/copyright.sh`.
 - `agent/run` — runs Claude Code or Codex headless, then opens a PR, comments on a PR,
   or writes a report under a GitHub App bot identity. `--dry-run` pushes nothing. The
   module docstring in `agent/agent.py` lists the flags and the environment.
+- `.claude/hooks/guard.py` — the `PreToolUse` hook that `.claude/settings.json` runs on
+  each shell command of a Claude Code agent. It denies force pushes, a stash outside the
+  tagged flow, a heavy build without its `go-slot`, `node-slot`, or `bazel-slot` wrapper
+  (only when the wrapper is installed), a PR body edit that drops the Sedosaur block,
+  and a command that prints a secret. It asks the user before a maintainer action: an
+  approval, `@sedosaur dismiss`, a deploy gate, `--admin`, a merge queue change, branch
+  protection, or labels on more than 3 PRs. The reason it gives names the right command.
+  To add a check, write a function, add it to `SEGMENT_DENY` or `decide`, and add specs
+  to `tests/test_guard.py`. A check that fails lets the command run.
 
 ## Toolchain bootstrap
 

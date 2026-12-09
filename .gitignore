@@ -128,11 +128,13 @@ client/lv/**/builds/
 
 # |||| CLAUDE ||||
 
-# Ignore .claude/ contents but keep the skills link to .agents/skills/ tracked.
-# Excluding directory contents rather than the directory itself is what lets the
-# negation below re-include it.
+# Ignore .claude/ contents but keep the skills link to .agents/skills/, the shared
+# settings, and the hooks tracked. Excluding directory contents rather than the
+# directory itself is what lets the negations below re-include them.
 .claude/*
 !.claude/skills
+!.claude/settings.json
+!.claude/hooks
 
 # |||| ORACLE ||||
 

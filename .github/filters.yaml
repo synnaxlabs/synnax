@@ -518,6 +518,8 @@ ci_scripts:
 
 scripts:
   - *py
+  - .claude/hooks/**
+  - .claude/settings.json
   - .github/workflows/ci.yaml
   - client/py/**
   - scripts/**
