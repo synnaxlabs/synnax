@@ -1147,6 +1147,36 @@ TEST(ForwarderTest, DoesNotPaceWritesOnTheBacklogOfAnOutage) {
     ASSERT_NIL(forwarder.close());
 }
 
+/// @brief it should make writes wait again for a Core slower than the task once the
+/// backlog of an outage and the frames that queued behind it reach the Core.
+TEST(ForwarderTest, PacesWritesAgainOnceTheBacklogOfAnOutageDrains) {
+    const auto server = std::make_shared<SlowFactory>(std::chrono::milliseconds(1));
+    server->reachable = false;
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(200 * FRAME_SIZE),
+         .drain_timeout = SHORT_DRAIN,
+         .breaker = {.base_interval = x::telem::MILLISECOND}}
+    );
+    for (int i = 0; i < 50; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    server->reachable = true;
+    ASSERT_EVENTUALLY_TRUE(server->written > 0);
+    size_t frames = 50;
+    size_t most_queued = 0;
+    while (server->written < 600) {
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(frames))));
+        frames++;
+        // The backlog and the at most 200 frames that queue behind it reach the Core
+        // before frame 400.
+        if (server->written >= 400)
+            most_queued = std::max(most_queued, frames - server->written.load());
+    }
+    EXPECT_LT(most_queued, 20);
+    ASSERT_NIL(forwarder.close());
+}
+
 /// @brief opens Core writers that take each of the first frames slowly, and then stop
 /// taking frames until the test loses the Core.
 class SlowThenStuckFactory final : public ::driver::pipeline::WriterFactory {

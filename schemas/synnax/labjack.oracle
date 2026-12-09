@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
-import "schemas/synnax/device"
+import "schemas/synnax/labjack_device"
 import "schemas/synnax/task"
 import "schemas/x/telem"
 import "schemas/x/thermocouple"
@@ -65,12 +65,10 @@ ReadChannel union on type extends BaseReadChannel {
     analog {
         port     string = "AIN0"
         range    float64 = 10 {
-            @doc value       """
+            @doc value """
                 is the largest voltage magnitude the channel reads, in Volts. The
                 channel uses the smallest range of the device that covers it.
             """
-            @validate finite
-            @validate gt     0
         }
         neg_chan uint16?    {
             @doc value """
@@ -186,21 +184,21 @@ WriteChannel union on type extends BaseWriteChannel {
 }
 
 ReadConfig struct extends task.ReadConfig {
-    device                            device.Key = "" {
+    device                            labjack_device.Key? {
         @doc value     "is the key of the device the task acquires from."
         @ref kind      use
         @ref on_delete restrict
     }
-    channels                          ReadChannel[] {
+    channels                          ReadChannel[]       {
         @doc value "are the channels the task acquires."
     }
-    device_scan_backlog_warn_on_count uint32?       {
+    device_scan_backlog_warn_on_count uint32?             {
         @doc value """
             is the device-side scan backlog above which the task reports a skew warning.
             When absent, the Driver picks two seconds of scans.
         """
     }
-    ljm_scan_backlog_warn_on_count    uint32?       {
+    ljm_scan_backlog_warn_on_count    uint32?             {
         @doc value """
             is the LJM-side scan backlog above which the task reports a skew warning.
             When absent, the Driver picks one second of scans.
@@ -216,12 +214,17 @@ ReadConfig struct extends task.ReadConfig {
     @retrieve references
 }
 
-WriteConfig struct extends task.WriteConfig {
+WriteConfig struct extends task.PersistConfig {
+    device     labjack_device.Key? {
+        @doc value     "is the key of the device the task writes to."
+        @ref kind      use
+        @ref on_delete restrict
+    }
     state_rate telem.Rate = 10Hz {
         @doc value "is the rate at which output state is reported to Synnax, in Hertz."
         @ts type   "number"
     }
-    channels   WriteChannel[] {
+    channels   WriteChannel[]      {
         @doc value "are the channels the task drives."
     }
 
