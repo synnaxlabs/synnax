@@ -13,6 +13,7 @@ import path from "node:path";
 import { DataType, MultiSeries, Series, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
+import type { telem } from "@/telem/aether";
 import { pair } from "@/vis/line/aether/pair";
 
 // The hold vectors are shared with arc/go/join, which holds a calculation's inputs by
@@ -22,9 +23,17 @@ const VECTORS = path.resolve(
   "../../../../../../x/testdata/hold/vectors.json",
 );
 
+interface Samples {
+  values: number[];
+  seconds: number[];
+}
+
 interface Vector {
   name: string;
-  x: { values: number[]; seconds: number[] };
+  x: Samples;
+  // The samples of x before its first sample, which only fill its hold limit and held
+  // sample.
+  back?: Samples;
   y: number[];
   // The value of x that each stamp of y holds, or null for no point.
   held: (number | null)[];
@@ -56,6 +65,16 @@ const stamps = (seconds: number[], clock: number): MultiSeries =>
     }),
   ]);
 
+// Returns the look-back of x's samples before its first sample, which ends there.
+const lookBack = ({ back, x }: Vector): telem.LookBack | undefined =>
+  back == null
+    ? undefined
+    : {
+        data: onClock(back.values, X_CLOCK),
+        time: stamps(back.seconds, X_CLOCK),
+        end: TimeStamp.seconds(x.seconds[0]),
+      };
+
 describe("hold vectors", () => {
   it.each(vectors.cases.map((v) => [v.name, v] as const))("should %s", (_, v) => {
     const out = new pair.Hold().x(
@@ -66,6 +85,7 @@ describe("hold vectors", () => {
         Y_CLOCK,
       ),
       stamps(v.y, Y_CLOCK),
+      lookBack(v),
     );
     const held = out.series
       .toSorted((a, b) => Number(a.alignment - b.alignment))

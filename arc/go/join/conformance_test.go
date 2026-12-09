@@ -12,6 +12,7 @@ package join_test
 import (
 	"encoding/json/v2"
 	"os"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -23,13 +24,18 @@ import (
 // The hold vectors are shared with Pluto, which holds an XY plot's x by the same rule.
 const holdVectorsPath = "../../../x/testdata/hold/vectors.json"
 
+type holdSamples struct {
+	Values  []float64 `json:"values"`
+	Seconds []float64 `json:"seconds"`
+}
+
 type holdVector struct {
-	Name string `json:"name"`
-	X    struct {
-		Values  []float64 `json:"values"`
-		Seconds []float64 `json:"seconds"`
-	} `json:"x"`
-	Y []float64 `json:"y"`
+	Name string      `json:"name"`
+	X    holdSamples `json:"x"`
+	// Back holds the samples of x before its first sample, which only fill its hold
+	// limit and held sample.
+	Back holdSamples `json:"back"`
+	Y    []float64   `json:"y"`
 	// Held is the value that each stamp of y holds, or nil for no output.
 	Held []*float64 `json:"held"`
 }
@@ -42,14 +48,19 @@ var _ = Describe("Hold vectors", func() {
 		To(Succeed())
 	for _, v := range file.Cases {
 		It("Should "+v.Name, func() {
-			j := newJoin(2, 0, 0)
+			from := telem.TimeStamp(0)
+			if len(v.Back.Seconds) > 0 {
+				from = telem.TimeStamp(v.X.Seconds[0] * float64(telem.Second))
+			}
+			j := newJoin(2, 0, from)
 			index := make([]float64, len(v.Y))
 			for k := range index {
 				index[k] = float64(k)
 			}
+			x := append(slices.Clone(v.Back.Values), v.X.Values...)
+			xSeconds := append(slices.Clone(v.Back.Seconds), v.X.Seconds...)
 			Expect(j.Push(0, values(index...), stamps(0, v.Y...))).To(Succeed())
-			Expect(j.Push(1, values(v.X.Values...), stamps(0, v.X.Seconds...))).
-				To(Succeed())
+			Expect(j.Push(1, values(x...), stamps(0, xSeconds...))).To(Succeed())
 			var out join.Output
 			j.Next(telem.TimeStampMax, &out)
 			got, _ := samples(out)
