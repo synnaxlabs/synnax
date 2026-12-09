@@ -196,7 +196,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 static_cast<bool32>(false)
             ))
             return err;
-        if (const auto err = this->apply_timing(dmx, handle, positions)) return err;
+        if (const auto err = this->apply_timing(dmx, handle)) return err;
         if (const auto err = channel::verify(dmx, handle, applied)) return err;
         return this->check_rate(dmx, handle);
     }
@@ -231,8 +231,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
 private:
     [[nodiscard]] x::errors::Error apply_timing(
         const std::shared_ptr<daqmx::SugaredAPI> &dmx,
-        TaskHandle handle,
-        const std::vector<std::size_t> &positions
+        TaskHandle handle
     ) const {
         if (this->software_timed) return x::errors::NIL;
         return channel::at_task(dmx->CfgSampClkTiming(
@@ -247,7 +246,9 @@ private:
 
     /// @brief fails when DAQmx moved the sample rate by more than one step of the
     /// sample clock timebase, or by more than MAX_RATE_ERROR. The sample clock stamps
-    /// samples from the configured rate, so a moved rate gives wrong timestamps.
+    /// samples from the configured rate, so a moved rate gives wrong timestamps. A
+    /// device that cannot report the rate skips the check, and one that cannot report
+    /// the timebase gets MAX_RATE_ERROR alone.
     [[nodiscard]] x::errors::Error
     check_rate(const std::shared_ptr<daqmx::SugaredAPI> &dmx, TaskHandle handle) const {
         if (this->software_timed) return x::errors::NIL;
@@ -256,21 +257,23 @@ private:
                 handle,
                 DAQmx_SampClk_Rate,
                 &actual
-            ))
-            return err;
+            )) {
+            LOG(WARNING) << "[ni] failed to read back the sample rate: " << err;
+            return x::errors::NIL;
+        }
         const auto configured = this->sample_rate.hz();
         if (actual == configured) return x::errors::NIL;
+        auto tolerance = MAX_RATE_ERROR * configured;
         float64 timebase = 0;
         if (const auto err = dmx->GetTimingAttributeDouble(
                 handle,
                 DAQmx_SampClk_Timebase_Rate,
                 &timebase
             ))
-            return err;
-        const auto step = configured * configured / timebase;
-        if (std::abs(actual - configured) <=
-            std::min(step, MAX_RATE_ERROR * configured))
-            return x::errors::NIL;
+            LOG(WARNING) << "[ni] failed to read the sample clock timebase: " << err;
+        else
+            tolerance = std::min(tolerance, configured * configured / timebase);
+        if (std::abs(actual - configured) <= tolerance) return x::errors::NIL;
         const auto rate = channel::format_number(actual);
         return channel::field_err("sample_rate", "Device would run at " + rate + " Hz");
     }

@@ -11,7 +11,13 @@ import type { connection, Synnax as Client } from "@synnaxlabs/client";
 import { disableActEnvironment } from "@synnaxlabs/lyra/testutil";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { color } from "@synnaxlabs/x";
-import { type FC, type PropsWithChildren, type ReactElement, Suspense } from "react";
+import {
+  type FC,
+  type PropsWithChildren,
+  type ReactElement,
+  type RefObject,
+  Suspense,
+} from "react";
 
 import { Aether } from "@/aether";
 import type { aether } from "@/aether/aether";
@@ -27,6 +33,8 @@ import { Telem } from "@/telem";
 import { telem } from "@/telem/aether";
 import { createAetherProvider } from "@/testutil/Aether";
 import { theming } from "@/theming/aether";
+import { Canvas } from "@/vis/canvas";
+import { canvas } from "@/vis/canvas/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { Staleness } from "@/vis/staleness";
 import { staleness } from "@/vis/staleness/aether";
@@ -44,7 +52,13 @@ const RenderContextSeed = ({
     schema: canvasTest.RenderProvider.stateZ,
     initialState: { context },
   });
-  return <Aether.Composite path={path}>{children}</Aether.Composite>;
+  // Canvas pixels start at the top left of the document body.
+  const body: RefObject<HTMLElement | null> = { current: document.body };
+  return (
+    <Aether.Composite path={path}>
+      <Canvas.Pointer container={body}>{children}</Canvas.Pointer>
+    </Aether.Composite>
+  );
 };
 
 /** Tests assert on reported statuses, so their printed copies are noise. */
@@ -119,7 +133,10 @@ export const createSynnaxWrapper = ({
       ...aetherColor.REGISTRY,
       ...staleness.REGISTRY,
       ...(renderContext != null
-        ? { [canvasTest.RenderProvider.TYPE]: canvasTest.RenderProvider }
+        ? {
+            [canvasTest.RenderProvider.TYPE]: canvasTest.RenderProvider,
+            [canvas.Pointer.TYPE]: canvas.Pointer,
+          }
         : {}),
       ...(telemFactories != null
         ? {

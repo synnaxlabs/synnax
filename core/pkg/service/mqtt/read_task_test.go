@@ -177,7 +177,8 @@ func newBurstFactory(b *testBroker, topic string, burst int) driver.Factory {
 		Channel: channelSvc,
 		Framer:  framerSvc,
 		DB:      db, Status: statusSvc, ICD: icdSvc,
-		QueueSize: 1,
+		QueueSize:         1,
+		ReconnectInterval: testReconnectInterval,
 		NewClient: func(opts *paho.ClientOptions) paho.Client {
 			c := &burstClient{broker: b, topic: topic, burst: burst}
 			deliver := opts.DefaultPublishHandler

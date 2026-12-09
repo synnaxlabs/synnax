@@ -258,6 +258,8 @@ class Forwarder {
         std::unique_ptr<const Filter> before;
         /// @brief for an authority change of an outage, its mark in order, or 0.
         std::uint64_t mark = 0;
+        /// @brief for an authority change, when the task made it.
+        x::telem::TimeStamp changed_at{0};
     };
 
     std::shared_ptr<::driver::pipeline::WriterFactory> server;
@@ -303,8 +305,9 @@ class Forwarder {
     /// of live frames.
     std::optional<spool::Header> index_header;
     /// @brief the error of the last replay that the Core refused, which the task
-    /// status shows.
+    /// status shows until drop_report_interval passes.
     x::errors::Error refused_err;
+    std::chrono::steady_clock::time_point refused_at;
     /// @brief true while the forwarder waits for an earlier writer of its channels
     /// before it opens, so retry() lets the next gate open first.
     std::atomic<bool> turn_waiting = false;
@@ -329,7 +332,7 @@ class Forwarder {
 
     /// @brief the entries that the forwarder thread took from the queue and sends.
     std::deque<Entry> batch;
-    /// @brief the frames of batch that went to the Core, for recycle.
+    /// @brief the frames of batch that went to the Core, which take() moves to spent.
     std::vector<Entry> sent;
     /// @brief cleared frames that went to the Core, which writes reuse. Only the task
     /// thread touches it.
@@ -344,6 +347,8 @@ class Forwarder {
     std::vector<Entry> spent;
     /// @brief the bytes that spent holds, at most MAX_SPENT_BYTES.
     size_t spent_bytes = 0;
+    /// @brief true while spent holds frames, so a write skips mu when it holds none.
+    std::atomic<bool> has_spent = false;
     /// @brief the bytes that queue and batch hold, which budget also counts. Changed
     /// only under mu, except that the forwarder thread subtracts each op it sends.
     std::atomic<size_t> queue_bytes = 0;
@@ -356,7 +361,7 @@ class Forwarder {
     /// @brief the bytes of the backlog ops.
     std::atomic<size_t> backlog_bytes = 0;
     /// @brief the ops at the front of the queue that writes do not wait for: the
-    /// backlog, and the ops that queue behind it until it drains.
+    /// backlog, and the ops that queue behind it while it drains.
     std::atomic<size_t> unpaced_ops = 0;
     /// @brief true once a write does not fit in the budget, until report() reads it.
     std::atomic<bool> waited = false;
@@ -456,7 +461,7 @@ class Forwarder {
             this->backlog_ops.fetch_add(1, std::memory_order_relaxed);
             this->backlog_bytes.fetch_add(entry.bytes, std::memory_order_relaxed);
         }
-        if (!this->reachable || this->unpaced_ops.load(std::memory_order_relaxed) > 0)
+        if (!this->reachable || this->backlog_ops.load(std::memory_order_relaxed) > 0)
             this->unpaced_ops.fetch_add(1, std::memory_order_relaxed);
         this->queue_bytes.fetch_add(entry.bytes, std::memory_order_relaxed);
         this->queue_ops.fetch_add(1, std::memory_order_relaxed);
@@ -541,6 +546,9 @@ class Forwarder {
             );
             return;
         }
+        if (this->refused_err && std::chrono::steady_clock::now() - this->refused_at >=
+                                     this->drop_report_interval)
+            this->refused_err = x::errors::NIL;
         if (this->refused_err) {
             this->show(
                 "The Core refused frames from the outage",
@@ -582,18 +590,31 @@ class Forwarder {
                    std::chrono::steady_clock::now() < until)
                 std::this_thread::yield();
         }
-        std::unique_lock lock(this->mu);
-        if (this->queue.empty() && !this->closing && !this->lost) {
-            if (this->pacing) this->paced.notify_all();
-            this->idle = true;
-            this->cv.wait(lock, [this] {
-                return this->closing || this->lost || !this->queue.empty();
-            });
-            this->idle = false;
+        bool taken = false;
+        {
+            std::unique_lock lock(this->mu);
+            for (auto &entry: this->sent) {
+                if (this->spent_bytes + entry.bytes > MAX_SPENT_BYTES) break;
+                this->spent_bytes += entry.bytes;
+                this->spent.push_back(std::move(entry));
+            }
+            if (!this->spent.empty())
+                this->has_spent.store(true, std::memory_order_relaxed);
+            if (this->queue.empty() && !this->closing && !this->lost) {
+                if (this->pacing) this->paced.notify_all();
+                this->idle = true;
+                this->cv.wait(lock, [this] {
+                    return this->closing || this->lost || !this->queue.empty();
+                });
+                this->idle = false;
+            }
+            if (!this->lost && !this->queue.empty() && !this->expired()) {
+                this->batch.swap(this->queue);
+                taken = true;
+            }
         }
-        if (this->lost || this->queue.empty() || this->expired()) return false;
-        this->batch.swap(this->queue);
-        return true;
+        this->sent.clear();
+        return taken;
     }
 
     /// @returns the authority changes in the queue.
@@ -732,7 +753,7 @@ class Forwarder {
                     mark = this->order->mark_change(
                         this->owner,
                         this->changed_channels(auth),
-                        x::telem::TimeStamp::now()
+                        entry.changed_at
                     );
                 this->outage.emplace_back(auth);
                 this->outage_changes.push_back(mark);
@@ -970,14 +991,22 @@ class Forwarder {
         );
     }
 
-    /// @brief waits until the frames of other writers that come before fr on its
-    /// channels reach the Core. header gives the index of each channel.
-    bool wait_frame(const x::telem::Frame &fr, const spool::Header &header) {
+    /// @brief waits until the frames of other forwarders that come before fr on its
+    /// channels reach the Core. header gives the index of each channel. With key, fr
+    /// is the next frame of that segment, so its marks move to the time of fr. An open
+    /// writer does not wait for the drainer, which the Core refuses while the writer
+    /// holds the channels.
+    bool wait_frame(
+        const x::telem::Frame &fr,
+        const spool::Header &header,
+        const std::optional<std::uint64_t> key = std::nullopt
+    ) {
         if (this->order == nullptr || this->order->empty()) return true;
         const auto time = spool::first_timestamp(header, fr);
         if (!time) return true;
+        if (key) this->order->advance(*key, *time);
         return this->wait_turn([&] {
-            return this->order->blocked(this->owner, *fr.channels, *time);
+            return this->order->blocked(this->owner, *fr.channels, *time, false);
         });
     }
 
@@ -993,9 +1022,9 @@ class Forwarder {
         if (auth == nullptr) return true;
         const auto channels = this->changed_channels(*auth);
         const auto time = entry.mark != 0 ? this->order->change_time(entry.mark)
-                                          : x::telem::TimeStamp::now();
+                                          : entry.changed_at;
         return this->wait_turn([&] {
-            return this->order->blocked(this->owner, channels, time);
+            return this->order->blocked(this->owner, channels, time, false);
         });
     }
 
@@ -1050,6 +1079,7 @@ class Forwarder {
         run.keys.pop_front();
         this->give_up(key);
         this->refused_err = err;
+        this->refused_at = std::chrono::steady_clock::now();
         return x::errors::Error(
             SPILL_SHARED,
             "segment " + std::to_string(key) + ": " + err.message()
@@ -1365,7 +1395,7 @@ class Forwarder {
                 // alone to learn whether the Core holds it.
                 const bool marked = fr && reader->sent(reader->offset());
                 if (fr) {
-                    this->wait_frame(*fr, reader->header);
+                    this->wait_frame(*fr, reader->header, key);
                     if (const auto w_err = writer.write(*fr)) {
                         reader->mark_sent();
                         reader.reset();
@@ -1479,7 +1509,11 @@ class Forwarder {
         // A refusal for the subject keeps the queue for the Core.
         const bool spooled = transient && this->spool != nullptr;
         if (this->expired()) {
-            this->stop_queue(spooled);
+            // The close cancels a Core open or write at the drain deadline, which
+            // says nothing about the Core, so the queue goes to the spool too.
+            this->stop_queue(
+                (transient || err.matches(x::errors::CANCELLED)) && this->open_segment
+            );
             this->settle();
             return false;
         }
@@ -1608,25 +1642,11 @@ class Forwarder {
         }
     }
 
-    /// @brief moves sent frames into spent while it holds at most MAX_SPENT_BYTES, and
-    /// destroys the rest.
-    void recycle() {
-        if (this->sent.empty()) return;
-        {
-            std::lock_guard lock(this->mu);
-            for (auto &entry: this->sent) {
-                if (this->spent_bytes + entry.bytes > MAX_SPENT_BYTES) break;
-                this->spent_bytes += entry.bytes;
-                this->spent.push_back(std::move(entry));
-            }
-        }
-        this->sent.clear();
-    }
-
     /// @returns a cleared frame that went to the Core, or an empty frame when none is
     /// left.
     x::telem::Frame reuse() {
         if (this->reusable.empty()) {
+            if (!this->has_spent.load(std::memory_order_relaxed)) return {};
             {
                 std::lock_guard lock(this->mu);
                 for (auto &entry: this->spent)
@@ -1635,13 +1655,13 @@ class Forwarder {
                     );
                 this->spent.clear();
                 this->spent_bytes = 0;
+                this->has_spent.store(false, std::memory_order_relaxed);
             }
-            for (const auto &fr: this->reusable)
-                fr.clear();
         }
         if (this->reusable.empty()) return {};
         auto fr = std::move(this->reusable.back());
         this->reusable.pop_back();
+        fr.clear();
         return fr;
     }
 
@@ -1718,6 +1738,8 @@ class Forwarder {
             {
                 std::lock_guard lock(this->mu);
                 this->current = writer.get();
+                if (this->order != nullptr)
+                    this->order->set_open(this->owner, this->config.channels);
                 this->retrying = false;
                 this->set_reachable(true);
             }
@@ -1744,7 +1766,6 @@ class Forwarder {
             while (!op_err && this->take()) {
                 op_err = this->send(*writer, stale);
                 this->unsent();
-                this->recycle();
             }
             bool lost = false;
             {
@@ -1756,6 +1777,7 @@ class Forwarder {
             {
                 std::lock_guard lock(this->mu);
                 this->current = nullptr;
+                if (this->order != nullptr) this->order->set_closed(this->owner);
             }
             watcher.join();
             if (this->on_close) this->on_close();
@@ -1980,6 +2002,7 @@ public:
             .bytes = authorities_bytes(authorities),
             .before = before ? std::make_unique<const Filter>(std::move(before))
                              : nullptr,
+            .changed_at = x::telem::TimeStamp::now(),
         };
         bool wake = false;
         std::shared_ptr<Spill> ended;
