@@ -252,9 +252,9 @@ export interface UseRefresh<Query extends query.Params> {
 
 /// A hook reading a deletion as a value instead of throwing it: a Tombstone, which
 /// holds the deleted record's name, while the record is deleted, null while it is
-/// present, re-rendering when that flips. Reach for it only where rendering absence
-/// is the caller's job, so a restore heals the surface without an error boundary to
-/// reset. Every other read should suspend and throw.
+/// present, re-rendering when that flips. Reach for it only where rendering absence is
+/// the caller's job, so a restore heals the surface without an error boundary to reset.
+/// Every other read should suspend and throw.
 export interface UseTombstone<Query extends query.Params> {
   (query: Query): Tombstone | null;
 }

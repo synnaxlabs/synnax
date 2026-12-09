@@ -138,8 +138,11 @@ class OneChannelRetrieve final : public channel::RetrieveClient {
 public:
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<::api::channel::pb::RetrieveResponse, x::errors::Error>
-    send(const std::string &, grpc::channel::RetrieveRequest &) override {
+    std::pair<::api::channel::pb::RetrieveResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::channel::RetrieveRequest &,
+        const freighter::SendOptions &
+    ) override {
         ::api::channel::pb::RetrieveResponse res;
         auto *ch = res.add_channels();
         ch->set_key(1);

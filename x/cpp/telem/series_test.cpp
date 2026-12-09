@@ -478,6 +478,28 @@ TEST(TestSeries, testLastEmptyThrows) {
     ASSERT_THROW((void) s.last(), std::runtime_error);
 }
 
+/// @brief it should return sample i of a uuid series, with the alignment of the sample.
+TEST(TestSeries, testSampleUUID) {
+    const auto id = x::uuid::create();
+    Series ids(UUID_T, 2);
+    ids.write(id.data(), 1);
+    ids.write(x::uuid::create().data(), 1);
+    ids.alignment = Alignment(2, 5);
+    const auto s = ids.sample(0);
+    ASSERT_EQ(s.data_type(), UUID_T);
+    ASSERT_EQ(s.size(), 1);
+    ASSERT_EQ(s.at<x::uuid::UUID>(0), id);
+    ASSERT_EQ(s.alignment, Alignment(2, 5));
+    ASSERT_EQ(ids.last().alignment, Alignment(2, 6));
+}
+
+/// @brief it should count a negative i from the end, and throw out of bounds.
+TEST(TestSeries, testSampleBounds) {
+    const Series s{std::vector<std::string>{"a", "bc"}};
+    ASSERT_EQ(s.sample(-2).at<std::string>(0), "a");
+    ASSERT_THROW((void) s.sample(2), std::runtime_error);
+}
+
 /// @brief it should allocate a series with a fixed capacity.
 TEST(TestSeries, testAllocation) {
     const Series s{UINT32_T, 5};

@@ -30,6 +30,7 @@ import {
   MissingCredentialsError,
   MissingLicenseError,
   SessionEndedError,
+  ValidationError,
 } from "@/index";
 import { license } from "@/license";
 import { query } from "@/query";
@@ -350,12 +351,13 @@ describe("connection", () => {
       warn.mockRestore();
     });
 
-    it("should reject insecure and the deprecated secure that disagree", async () => {
+    it("should return an error status when insecure and the deprecated secure disagree", async () => {
       const { host, port } = testClientParams();
       const tls = { insecure: true, secure: true };
-      await expect(connection.check({ host, port, ...tls })).rejects.toThrow(
-        "insecure and secure disagree",
-      );
+      const status = await connection.check({ host, port, ...tls });
+      expect(status.variant).toEqual("error");
+      expect(status.description).toContain("insecure and secure disagree");
+      expect(ValidationError.matches(status.details.error)).toBe(true);
     });
   });
 

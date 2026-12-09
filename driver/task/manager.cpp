@@ -187,8 +187,8 @@ x::errors::Error Manager::configure_initial_tasks() {
     );
     {
         std::lock_guard<std::mutex> lock(this->mu);
-        // The read loop applies the set event of a task created here only later, so
-        // the task needs its entry now, even with no instance.
+        // The read loop applies the set event of a task created here only later, so the
+        // task needs its entry now, even with no instance.
         for (auto &[sy_task, driver_task]: initial_tasks) {
             const auto entry = this->entry_for(sy_task.key);
             std::lock_guard entry_lock{entry->mu};

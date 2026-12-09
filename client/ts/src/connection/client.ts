@@ -89,19 +89,13 @@ export interface CheckParams {
 
 /**
  * Runs a one-shot connectivity check against the given cluster address and folds the
- * result into a status. Failures of the check land in the returned status. The
- * deprecated secure logs no warning here, as callers check in a loop; the client built
- * from the same params warns once.
- * @throws {ValidationError} if insecure and the deprecated secure disagree.
+ * result into a status. Never rejects: failures of the check, and an insecure that
+ * disagrees with the deprecated secure, land in the returned status. The deprecated
+ * secure logs no warning here, as callers check in a loop; the client built from the
+ * same params warns once.
  */
 export const check = async (params: CheckParams): Promise<Status> => {
   const { host, port, name } = params;
-  const insecure = env.resolveInsecure(params, { warn: false }) ?? false;
-  const endpoint = new url.URL({ host, port: Number(port) });
-  const transport = new Transport({ url: endpoint, insecure });
-  transport.use(
-    createErrorsMiddleware(endpoint, env.nodeSystem()?.caCertUnsupported === true),
-  );
   const cfg: Config = {
     clientVersion: __VERSION__,
     escalateAfter: 1,
@@ -111,6 +105,12 @@ export const check = async (params: CheckParams): Promise<Status> => {
   };
   const initial = lifecycle.createInitialStatus(cfg);
   try {
+    const insecure = env.resolveInsecure(params, { warn: false }) ?? false;
+    const endpoint = new url.URL({ host, port: Number(port) });
+    const transport = new Transport({ url: endpoint, insecure });
+    transport.use(
+      createErrorsMiddleware(endpoint, env.nodeSystem()?.caCertUnsupported === true),
+    );
     const info = await sendCheck(transport.unaryNoRetry);
     return lifecycle.reduce(initial, { type: "check.success", info }, cfg);
   } catch (err) {
