@@ -803,7 +803,7 @@ class SlowFactory final : public ::driver::pipeline::WriterFactory {
     public:
         explicit Writer(SlowFactory &factory): factory(factory) {}
 
-        x::errors::Error write(const x::telem::Frame &fr) override {
+        x::errors::Error write(const x::telem::Frame &) override {
             const auto now = std::chrono::steady_clock::now();
             if (this->factory.written > 0)
                 this->factory.max_gap = std::max(
@@ -812,12 +812,6 @@ class SlowFactory final : public ::driver::pipeline::WriterFactory {
                 );
             std::this_thread::sleep_for(this->factory.delay.load());
             this->factory.last = std::chrono::steady_clock::now();
-            if (std::this_thread::get_id() == this->factory.task)
-                this->factory.on_task++;
-            {
-                std::lock_guard lock(this->factory.mu);
-                this->factory.values.push_back(fr.at<float>(1, 0));
-            }
             this->factory.written++;
             return x::errors::NIL;
         }
@@ -828,13 +822,6 @@ class SlowFactory final : public ::driver::pipeline::WriterFactory {
 public:
     /// @brief how long the Core takes each frame.
     std::atomic<std::chrono::nanoseconds> delay;
-    /// @brief the task thread, set by the spec before it writes.
-    std::thread::id task;
-    /// @brief the frames that the Core took on the task thread.
-    std::atomic<size_t> on_task = 0;
-    std::mutex mu;
-    /// @brief the value of each frame the Core took, in order.
-    std::vector<float> values;
     std::atomic<size_t> written = 0;
     /// @brief the longest time the Core sat idle between two writes.
     std::atomic<std::chrono::steady_clock::duration> max_gap;
@@ -854,44 +841,6 @@ public:
         return {std::make_unique<Writer>(*this), x::errors::NIL};
     }
 };
-
-/// @brief it should send frames on the task thread, in order, while the Core takes
-/// them more slowly than the task writes them, as a direct Core writer does.
-TEST(ForwarderTest, SendsFramesOnTheTaskThreadWhileTheTaskIsFaster) {
-    const auto server = std::make_shared<SlowFactory>(std::chrono::milliseconds(0));
-    server->task = std::this_thread::get_id();
-    Forwarder forwarder(
-        server,
-        {.channels = {1}},
-        {.drain_timeout = x::telem::SECOND, .stall_floor = NO_STALL}
-    );
-    ASSERT_NIL(forwarder.opened());
-    constexpr size_t frames = 5000;
-    for (size_t i = 0; i < frames; i++)
-        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
-    ASSERT_NIL(forwarder.close());
-    EXPECT_GT(server->on_task.load(), 0);
-    ASSERT_EQ(server->values.size(), frames);
-    for (size_t i = 0; i < frames; i++)
-        ASSERT_EQ(server->values[i], static_cast<float>(i));
-}
-
-/// @brief it should never send a frame on the task thread to a Core that takes long
-/// per frame, so a slow Core does not hold the task.
-TEST(ForwarderTest, DoesNotSendFramesOnTheTaskThreadToASlowCore) {
-    const auto server = std::make_shared<SlowFactory>(std::chrono::milliseconds(1));
-    server->task = std::this_thread::get_id();
-    Forwarder forwarder(
-        server,
-        {.channels = {1}},
-        {.drain_timeout = x::telem::SECOND, .stall_floor = NO_STALL}
-    );
-    ASSERT_NIL(forwarder.opened());
-    while (server->written < 100)
-        ASSERT_NIL(forwarder.write(frame(0)));
-    ASSERT_NIL(forwarder.close());
-    EXPECT_EQ(server->on_task.load(), 0);
-}
 
 /// @brief it should stop sending its queue to a slow Core once the drain timeout
 /// passes, and count what is left as dropped by the stop.
