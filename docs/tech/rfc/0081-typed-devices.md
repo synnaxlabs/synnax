@@ -678,10 +678,11 @@ green at every step. The migration brings 0.59 data forward near the end.
 - **Phase 24: Documentation.** Device pages per integration and the Python and
   TypeScript examples.
 
-Compatibility: a 0.59 Core upgrades through Phase 23 with every device of a known make,
-and its status, references, and policies, carried forward. §4.8 step 5 drops the rest. A
-client older than Phase 23 gets a not-found on `/device/*` from a Core at Phase 23;
-clients and the Core ship in one train.
+Compatibility: a 0.59 Core upgrades through Phase 23 with each device that a cut moves,
+and its status, references, and policies, carried forward. A device that no cut can
+move, such as one of an unknown make or one with invalid properties, is dropped with a
+warning (§4.8 step 5). A client older than Phase 23 gets a not-found on `/device/*` from
+a Core at Phase 23; clients and the Core ship in one train.
 
 ## 7 What this RFC does not cover
 
