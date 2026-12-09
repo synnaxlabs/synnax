@@ -1533,6 +1533,23 @@ TEST(TestCommonWriteTask, FailedFlushShowsAsFailedWrite) {
     EXPECT_EQ(stopped.description, "device lost");
 }
 
+/// @brief it should show a failed stop of the hardware as a failed stop when the sink
+/// wrote the commands that it held.
+TEST(TestCommonWriteTask, FailedStopShowsAsFailedStop) {
+    HoldingWrite w({});
+    w.sink->stop_err = x::errors::Error(
+        driver::errors::CRITICAL_HARDWARE_ERROR,
+        "stop failed"
+    );
+    ASSERT_TRUE(w.task->start("start", w.cancel));
+    ASSERT_EVENTUALLY_EQ_F([&] { return w.message(); }, std::string("Started task"));
+    ASSERT_TRUE(w.task->stop("stop", true));
+    const auto stopped = w.ctx->snapshot().back();
+    EXPECT_EQ(stopped.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(stopped.message, "Failed to stop task");
+    EXPECT_EQ(stopped.description, "stop failed");
+}
+
 /// @brief it should show a held warning as soon as the sink reports it, without a
 /// write, and clear it once the sink reports that it ended.
 TEST(TestCommonWriteTask, HeldWarningShowsWithoutAWrite) {
