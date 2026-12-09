@@ -34,7 +34,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-preloadTab();
+await preloadTab();
 
 describe("Toolbar", () => {
   describe("when the schematic is not editable", () => {

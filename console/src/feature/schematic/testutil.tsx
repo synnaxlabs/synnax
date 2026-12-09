@@ -37,7 +37,6 @@ import {
   type ReactElement,
   Suspense,
 } from "react";
-import { beforeAll } from "vitest";
 import { z } from "zod";
 
 import { Project } from "@/feature/project";
@@ -57,11 +56,13 @@ const TAB = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
 /** The lazily loaded toolbar of a schematic tab. */
 export const TabToolbar = TAB.Toolbar;
 
-/** Loads the lazy tab content and toolbar before the specs of a file run. */
-export const preloadTab = (): void =>
-  beforeAll(async () => {
-    await Promise.all([TAB.Content.preload(), TAB.Toolbar.preload()]);
-  });
+/**
+ * Loads the lazy tab content and toolbar. Await it at the top level of a spec file, so
+ * the cold load runs while the file imports, which no timeout bounds.
+ */
+export const preloadTab = async (): Promise<void> => {
+  await Promise.all([TAB.Content.preload(), TAB.Toolbar.preload()]);
+};
 
 const stubStateZ = z.looseObject({});
 

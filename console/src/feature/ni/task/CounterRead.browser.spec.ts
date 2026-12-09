@@ -36,7 +36,7 @@ import {
 
 const client = createTestClient();
 
-preloadForms(NI.Task.FORMS);
+await preloadForms(NI.Task.FORMS);
 
 type CreateChannelOverrides = Partial<NI.Task.CIChannel>;
 

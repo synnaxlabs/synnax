@@ -30,7 +30,7 @@ import {
 
 const client = createTestClient();
 
-preloadOverview();
+await preloadOverview();
 
 const TAB = Range.Overview.TABS[ranger.TYPE_RESOURCE_ID.type];
 

@@ -87,7 +87,7 @@ const MAKES: Make[] = [
   },
 ];
 
-for (const { task } of MAKES) preloadForms(task.FORMS);
+await Promise.all(MAKES.map(async ({ task }) => await preloadForms(task.FORMS)));
 
 const client = createTestClient();
 

@@ -62,7 +62,7 @@ const createRackSlave = async (
   return await createBusSlave(client, await master, overrides);
 };
 
-preloadForms(EtherCAT.Task.FORMS);
+await preloadForms(EtherCAT.Task.FORMS);
 
 let testRack: rack.Rack;
 

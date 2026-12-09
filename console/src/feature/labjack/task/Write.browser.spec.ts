@@ -36,7 +36,7 @@ import { findDialogTriggerByText } from "@/testutil";
 
 const client = createTestClient();
 
-preloadForms(LabJack.Task.FORMS);
+await preloadForms(LabJack.Task.FORMS);
 
 const typeTriggers = (): HTMLElement[] =>
   screen.getAllByRole("button", { name: /^Channel type/ });

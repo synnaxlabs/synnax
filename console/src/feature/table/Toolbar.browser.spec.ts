@@ -70,7 +70,7 @@ const renderToolbar = async ({
   return { name, ...handle };
 };
 
-preloadTab();
+await preloadTab();
 
 describe("table/Toolbar", () => {
   it("displays the table name in the header", async () => {

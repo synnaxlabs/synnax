@@ -80,7 +80,7 @@ const createRemoteSymbolGroup = async (
   return { grp, symbols };
 };
 
-preloadTab();
+await preloadTab();
 
 describe("Schematic toolbar Symbols", () => {
   it("adds a symbol with no built-in spec as its own variant node", async () => {

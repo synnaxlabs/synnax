@@ -38,7 +38,7 @@ import { findDialogTriggerByText, findIconButton } from "@/testutil";
 
 const client = createTestClient();
 
-preloadForms(LabJack.Task.FORMS);
+await preloadForms(LabJack.Task.FORMS);
 
 // The form renders read-only until the update grant lands, and a preview field renders
 // no input, so wait for it to become editable before querying fields.

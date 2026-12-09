@@ -87,7 +87,7 @@ export interface FormTabProps {
   taskKey: task.Key;
 }
 
-export interface Forms extends Record<string, FC<FormTabProps>> {}
+export interface Forms extends Record<string, Panel.LazyComponent<FormTabProps>> {}
 
 // Puts each class instance of original, such as a DataType, back in copy, where
 // structuredClone made it a plain object.

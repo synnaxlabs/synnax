@@ -30,7 +30,7 @@ import { Session } from "@/session";
 
 const { FORMS, READ_SCHEMAS, READ_TYPE } = TCP.Task;
 
-preloadForms(FORMS);
+await preloadForms(FORMS);
 
 const client = createTestClient();
 
