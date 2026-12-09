@@ -182,7 +182,7 @@ var _ = Describe("Create", func() {
 			DispatchKey: "first",
 		}
 		first := MustSucceed(client.Send(ctx, server.Address(), req))
-		req.Labels[0].Key = uuid.Nil()
+		req.Labels = []label.Label{{Name: "a", Color: labelColor}}
 		req.DispatchKey = "second"
 		second := MustSucceed(client.Send(ctx, server.Address(), req))
 		Expect(second.Labels).To(Equal(first.Labels))
@@ -289,7 +289,7 @@ var _ = Describe("Create", func() {
 				Data:   map[string]any{"nan": math.NaN(), "inf": math.Inf(1)},
 			}
 			first := MustSucceed(client.Send(ctx, server.Address(), req))
-			req.Labels[0].Key = uuid.Nil()
+			req.Labels = []label.Label{{Name: "a", Color: labelColor}}
 			second := MustSucceed(client.Send(ctx, server.Address(), req))
 			Expect(second.Labels).To(Equal(first.Labels))
 			Expect(creates).To(Equal(1))
