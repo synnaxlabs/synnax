@@ -85,6 +85,7 @@ var _ = Describe("A", func() {})
 // writeTree writes files, keyed by their slash-separated path, under a new temporary
 // directory and returns that directory.
 func writeTree(files map[string]string) string {
+	GinkgoHelper()
 	root := GinkgoT().TempDir()
 	for name, content := range files {
 		path := filepath.Join(root, filepath.FromSlash(name))
@@ -96,6 +97,7 @@ func writeTree(files map[string]string) string {
 
 // findingDirs returns the directory of each finding relative to root.
 func findingDirs(root string, findings []ginkgosuite.Finding) []string {
+	GinkgoHelper()
 	dirs := make([]string, len(findings))
 	for i, f := range findings {
 		dirs[i] = filepath.ToSlash(MustSucceed(filepath.Rel(root, f.Dir)))
