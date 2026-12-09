@@ -217,7 +217,54 @@ const en5Master = async (
     message: "Network present",
     details: { rack, master: master.key },
   });
-  return master;
+  // An EK1100 coupler holds slot 1 of the bus, as on a real en5 network.
+  const coupler = await client.ethercat.slaves.create({
+    rack,
+    master: master.key,
+    name: "EK1100",
+    vendorId: 2,
+    productCode: 0x044c2c52,
+    revision: 0x00110000,
+  });
+  await setOperational(client, rack, coupler);
+  await client.ethercat.masters.dispatch(
+    master.key,
+    ethercat.master.set({ path: ["slaves"], value: [coupler.key] }),
+  );
+  return await client.ethercat.masters.retrieve({ key: master.key });
+};
+
+const setOperational = async (
+  client: Synnax,
+  rack: rack.Key,
+  { key, name }: ethercat.slave.Slave,
+): Promise<void> => {
+  await client.statuses.set({
+    owner: ethercat.slave.resourceID(key),
+    name,
+    variant: "success",
+    message: "Operational",
+    details: { rack, slave: key, connected: true },
+  });
+};
+
+/**
+ * placeOnBus puts the slave in the bus order of the master at the slot that `position`
+ * names, or at the end of the bus when the slots before it are empty.
+ */
+const placeOnBus = async (
+  client: Synnax,
+  master: ethercat.master.Key,
+  slave: ethercat.slave.Key,
+  position: number,
+): Promise<void> => {
+  const { slaves } = await client.ethercat.masters.retrieve({ key: master });
+  const order = [...slaves];
+  order.splice(Math.min(position - 1, order.length), 0, slave);
+  await client.ethercat.masters.dispatch(
+    master,
+    ethercat.master.set({ path: ["slaves"], value: order }),
+  );
 };
 
 /**
@@ -247,6 +294,7 @@ const createEtherCATSlave = async (
       .parse(props.opModes ?? [])
       .map(({ sync0Cycle, ...m }) => (sync0Cycle === 0 ? m : { ...m, sync0Cycle })),
   });
+  await placeOnBus(client, master.key, slave.key, Number(props.position));
   return {
     owner: ethercat.slave.resourceID(slave.key),
     details: { slave: slave.key },
