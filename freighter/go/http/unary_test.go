@@ -713,6 +713,16 @@ var _ = Describe("Unary", func() {
 			Expect(post(ctx, "", nil).Message).To(Equal(unaryAddr.String()))
 		})
 
+		DescribeTable(
+			"should not let a query param replace the Host",
+			func(ctx context.Context, query string) {
+				bindParamEcho("Host")
+				Expect(post(ctx, query, nil).Message).To(Equal(unaryAddr.String()))
+			},
+			Entry("named in canonical case", "freighterctxHost=evil"),
+			Entry("named in lower case", "freighterctxhost=evil"),
+		)
+
 		It(
 			"should join the Cookie fields of a request into one param",
 			func(ctx context.Context) {

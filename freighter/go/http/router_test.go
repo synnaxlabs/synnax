@@ -12,10 +12,13 @@ package http_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"time"
 
+	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
@@ -30,6 +33,90 @@ import (
 )
 
 var _ = Describe("Router", func() {
+	Describe("BindTo", func() {
+		// serveFiber serves router through Fiber, as the Core does until it moves to
+		// net/http.
+		serveFiber := func(router *fhttp.Router) address.Address {
+			GinkgoHelper()
+			app := fiber.New()
+			app.Server().MaxIdleWorkerDuration = 100 * time.Millisecond
+			router.BindTo(app)
+			lis := MustSucceed(net.Listen("tcp", "localhost:0"))
+			DeferCleanup(func() {
+				Expect(app.Shutdown()).To(Succeed())
+				Expect(errors.Skip(lis.Close(), net.ErrClosed)).To(Succeed())
+			})
+			go func() {
+				defer GinkgoRecover()
+				err := app.Listener(
+					lis,
+					fiber.ListenConfig{DisableStartupMessage: true},
+				)
+				Expect(errors.Skip(err, net.ErrClosed)).To(Succeed())
+			}()
+			return address.Address(lis.Addr().String())
+		}
+
+		It("should serve unary routes with their params", func(ctx SpecContext) {
+			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+				Errors: errorCodec(),
+			}))
+			router.NewUnaryServer[testutil.Request, testutil.Response]("/echo").
+				BindHandler(func(
+					ctx context.Context,
+					req testutil.Request,
+				) (testutil.Response, error) {
+					params := freighter.MDFromContext(ctx).Params
+					host, _ := params.Get("Host")
+					name, _ := params.Get("file_name")
+					return testutil.Response{
+						ID:      req.ID,
+						Message: fmt.Sprint(host, "|", name),
+					}, nil
+				})
+			addr := serveFiber(router)
+			res := MustSucceed(newUnaryClient().Send(
+				ctx,
+				addr+"/echo?freighterctxfile_name=a&freighterctxHost=evil",
+				testutil.Request{ID: 1},
+			))
+			Expect(res).To(Equal(testutil.Response{
+				ID:      1,
+				Message: addr.String() + "|a",
+			}))
+		})
+
+		It("should serve stream routes", func(ctx SpecContext) {
+			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+				Errors: errorCodec(),
+			}))
+			router.NewStreamServer[testutil.Request, testutil.Response]("/stream").
+				BindHandler(func(
+					_ context.Context,
+					stream freighter.ServerStream[testutil.Request, testutil.Response],
+				) error {
+					req, err := stream.Receive()
+					if err != nil {
+						return err
+					}
+					return stream.Send(testutil.Response(req))
+				})
+			addr := serveFiber(router)
+			client := MustSucceed(
+				fhttp.NewStreamClient[testutil.Request, testutil.Response](
+					fhttp.StreamClientConfig{Codec: json.Codec, Errors: errorCodec()},
+				),
+			)
+			stream := MustSucceed(client.Stream(ctx, addr+"/stream"))
+			Expect(stream.Send(testutil.Request{ID: 2, Message: "hi"})).To(Succeed())
+			Expect(stream.Receive()).
+				To(Equal(testutil.Response{ID: 2, Message: "hi"}))
+			Expect(stream.CloseSend()).To(Succeed())
+			_, err := stream.Receive()
+			Expect(err).To(MatchError(io.EOF))
+		})
+	})
+
 	Describe("Config", func() {
 		Describe("Validate", func() {
 			It("should reject a config without an error codec", func() {
@@ -46,6 +133,16 @@ var _ = Describe("Router", func() {
 					RequestSizeLimit:    1 << 20,
 				}
 				Expect(cfg.Validate()).To(Succeed())
+			})
+
+			It("should reject a config without a positive request size limit", func() {
+				cfg := fhttp.RouterConfig{
+					Errors:           errorCodec(),
+					StreamPartSize:   1024,
+					RequestSizeLimit: -1,
+				}
+				Expect(cfg.Validate()).
+					To(MatchError(ContainSubstring("request_size_limit")))
 			})
 
 			It("should reject a config without a positive part size", func() {
@@ -78,6 +175,14 @@ var _ = Describe("Router", func() {
 		})
 
 		Describe("Override", func() {
+			It("should take the request size limit of the override when set", func() {
+				base := fhttp.RouterConfig{RequestSizeLimit: 10}
+				Expect(base.Override(fhttp.RouterConfig{RequestSizeLimit: 20}).
+					RequestSizeLimit).To(Equal(int64(20)))
+				Expect(base.Override(fhttp.RouterConfig{}).RequestSizeLimit).
+					To(Equal(int64(10)))
+			})
+
 			It(
 				"should fill StreamWriteDeadline from the override when receiver is zero",
 				func() {
