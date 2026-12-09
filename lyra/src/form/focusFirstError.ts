@@ -22,9 +22,7 @@ export const focusFirstError = ({
 }: Pick<ContextValue, "getStatuses" | "focus">): void => {
   const first = getStatuses().find(({ variant }) => variant === "error");
   if (first == null) return;
-  const target = first.key
-    ?.split(deep.SEPARATOR)
-    .reduce<deep.Path<unknown>>((parent, key) => parent[key], deep.path<unknown>());
+  const target = first.key == null ? null : deep.target(first.key);
   if (target == null || !focus(target, { optional: true }))
     throw new Error(first.message);
 };
