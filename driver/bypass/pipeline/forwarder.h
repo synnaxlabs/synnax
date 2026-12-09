@@ -1045,7 +1045,11 @@ class Forwarder {
         // A refusal for the subject keeps the queue for the Core.
         const bool spooled = transient && this->spool != nullptr;
         if (this->expired()) {
-            this->stop_queue(spooled);
+            // The close cancels a Core open or write at the drain deadline, which
+            // says nothing about the Core, so the queue goes to the spool too.
+            this->stop_queue(
+                (transient || err.matches(x::errors::CANCELLED)) && this->open_segment
+            );
             this->settle();
             return false;
         }
