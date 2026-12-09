@@ -158,6 +158,7 @@ const rejected = (error: Error): connection.Status => ({
 
 const INVITE_CONTROL = "I have an invite code";
 const INVITE_LABEL = "Invite code";
+const BACK_TO_LOG_IN = "Back to log in";
 const INVITE_CODE = "syi_code";
 
 // a server that also answers invites, and the record of a Core that reaches it
@@ -737,13 +738,17 @@ describe("Auth login", () => {
     });
   });
 
-  it("should hide the invite code field until the person asks for it", async () => {
+  it("should show the invite code field above the providers once asked", async () => {
     const { core } = await serveInvites();
     await renderLogin(core);
     fireEvent.click(await screen.findByText(ALPHA.name));
     fireEvent.click(await screen.findByText(INVITE_CONTROL));
-    expect(await screen.findByLabelText(INVITE_LABEL)).toBeTruthy();
+    const field = await screen.findByLabelText(INVITE_LABEL);
     expect(screen.queryByText(INVITE_CONTROL)).toBeNull();
+    const provider = screen.getByText("Log in with company-sso");
+    expect(
+      field.compareDocumentPosition(provider) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it("should keep the invite code off the address of a browser login", async () => {
@@ -769,10 +774,10 @@ describe("Auth login", () => {
       });
     };
 
-    it("should open on its Core with the code filled in", async () => {
+    it("should open on its Core with the code shown", async () => {
       await renderLinked();
-      const field = await screen.findByLabelText(INVITE_LABEL);
-      expect(field).toHaveProperty("value", INVITE_CODE);
+      expect(await screen.findByText(INVITE_CODE)).toBeTruthy();
+      expect(screen.queryByRole("textbox", { name: INVITE_LABEL })).toBeNull();
       fireEvent.click(await screen.findByText("Log in with company-sso"));
       await vi.waitFor(() =>
         expect(
@@ -781,10 +786,10 @@ describe("Auth login", () => {
       );
     });
 
-    it("should drop the code when the person cancels it", async () => {
+    it("should drop the code when the person goes back to log in", async () => {
       const { store } = await renderLinked();
-      await screen.findByLabelText(INVITE_LABEL);
-      fireEvent.click(screen.getByText("Cancel"));
+      await screen.findByText(INVITE_CODE);
+      fireEvent.click(screen.getByText(BACK_TO_LOG_IN));
       expect(await screen.findByText(INVITE_CONTROL)).toBeTruthy();
       expect(store.getState()[Session.Link.SLICE_NAME].invite).toBeNull();
     });
@@ -801,8 +806,7 @@ describe("Auth login", () => {
           Session.Link.receiveInvite({ core: beta.key, code: INVITE_CODE }),
         );
       });
-      const field = await screen.findByLabelText(INVITE_LABEL);
-      expect(field).toHaveProperty("value", INVITE_CODE);
+      expect(await screen.findByText(INVITE_CODE)).toBeTruthy();
       fireEvent.click(await screen.findByText("Log in with company-sso"));
       await vi.waitFor(() =>
         expect(
@@ -813,7 +817,7 @@ describe("Auth login", () => {
 
     it("should keep the person on its Core", async () => {
       const { container } = await renderLinked();
-      await screen.findByLabelText(INVITE_LABEL);
+      await screen.findByText(INVITE_CODE);
       expect(container.querySelector(BACK)).toBeNull();
     });
   });
@@ -1087,7 +1091,7 @@ describe("Auth login", () => {
       expect(statuses().map((s) => s.message)).not.toContain(FAILED);
     });
 
-    it("should save no session for a provider login that Cancel ended", async () => {
+    it("should save no session for a provider login ended by going back", async () => {
       const { server, core } = await serveInvites();
       const saved = new Map<string, string>();
       let finish: (() => void) | undefined;
@@ -1119,7 +1123,7 @@ describe("Auth login", () => {
       });
       fireEvent.click(await screen.findByText("Log in with company-sso"));
       await waiting.promise;
-      fireEvent.click(screen.getByText("Cancel"));
+      fireEvent.click(screen.getByText(BACK_TO_LOG_IN));
       finish?.();
       expect(await screen.findByText(INVITE_CONTROL)).toBeTruthy();
       await expectAlways(() => expect(server.redeemed).toEqual([]));

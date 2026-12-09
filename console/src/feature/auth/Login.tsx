@@ -572,6 +572,23 @@ export const Login = (): ReactElement => {
                     description="The browser can only log in through a provider on a page served over HTTPS. Open the Console over HTTPS, or use the desktop Console."
                   />
                 )}
+                {inviteOffered && inviteRevealed && (
+                  <Input.Item label="Invite code" full="x" padHelpText>
+                    {linked == null ? (
+                      <Input.Text
+                        value={inviteCode}
+                        onChange={setInviteCode}
+                        size="large"
+                        full="x"
+                        autoFocus
+                      />
+                    ) : (
+                      <Text.Text level="p" color={10} overflow="fade">
+                        {linked.code}
+                      </Text.Text>
+                    )}
+                  </Input.Item>
+                )}
                 {providersShown && (
                   <Flex.Box
                     y
@@ -602,25 +619,16 @@ export const Login = (): ReactElement => {
                 )}
                 {inviteOffered &&
                   (inviteRevealed ? (
-                    <Flex.Box x align="end" gap="small" full="x">
-                      <Input.Item label="Invite code" grow>
-                        <Input.Text
-                          value={inviteCode}
-                          onChange={setInviteCode}
-                          size="large"
-                          full="x"
-                          autoFocus
-                        />
-                      </Input.Item>
-                      <Button.Button
-                        variant="text"
-                        size="large"
-                        disabled={redeeming}
-                        onClick={handleCancelInvite}
-                      >
-                        Cancel
-                      </Button.Button>
-                    </Flex.Box>
+                    <Button.Button
+                      variant="text"
+                      size="large"
+                      full="x"
+                      justify="center"
+                      disabled={redeeming}
+                      onClick={handleCancelInvite}
+                    >
+                      Back to log in
+                    </Button.Button>
                   ) : (
                     <Button.Button
                       variant="text"
