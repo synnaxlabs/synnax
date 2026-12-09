@@ -655,8 +655,7 @@ var _ = Describe("Writer on the pointer log", func() {
 				Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
 				Eventually(db.Keys).Should(BeEmpty())
 				// A key leaves Keys before the unlinks of its segments end, and the
-				// last
-				// unlink removes the directory.
+				// last unlink removes the directory.
 				Eventually(fs.Exists).WithArguments(dirOf(idx)).Should(BeFalse())
 				Eventually(fs.Exists).WithArguments(dirOf(data)).Should(BeFalse())
 			},
