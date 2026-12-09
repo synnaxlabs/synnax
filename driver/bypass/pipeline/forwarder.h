@@ -82,6 +82,9 @@ struct Spill {
     /// @brief the error of the first frame that the spool refused since it last took
     /// one. The spill logs it once.
     x::errors::Error err;
+    /// @brief the first failed close of a held writer, which the forwarder shows on
+    /// the task status once the spill ends.
+    x::errors::Error close_err;
     /// @brief the held segments of the closed writer that are not yet sent.
     std::deque<std::uint64_t> keys;
     /// @brief encodes and stores pending in the spool.
@@ -549,13 +552,8 @@ class Forwarder {
                       (queued * 4 >= bytes || this->waited.exchange(false)))
         )
             this->lagging = true;
-        if (this->dropped_total.load(std::memory_order_relaxed) > 0) {
-            if (this->shown_message != "Dropped frames" ||
-                std::chrono::steady_clock::now() - this->drops_shown_at >=
-                    this->drop_report_interval)
-                this->show_drops(this->dropped());
-            return;
-        }
+        // A failed sync shows for one report interval, before a drop count that
+        // stays.
         if (this->sync_err && std::chrono::steady_clock::now() - this->sync_failed_at >=
                                   this->drop_report_interval)
             this->sync_err = x::errors::NIL;
@@ -576,6 +574,13 @@ class Forwarder {
                 "counts the ones the Core refuses as lost. " +
                     this->refused_err.data()
             );
+            return;
+        }
+        if (this->dropped_total.load(std::memory_order_relaxed) > 0) {
+            if (this->shown_message != "Dropped frames" ||
+                std::chrono::steady_clock::now() - this->drops_shown_at >=
+                    this->drop_report_interval)
+                this->show_drops(this->dropped());
             return;
         }
         if (!this->lagging) {
@@ -691,8 +696,12 @@ class Forwarder {
             this->segment = std::move(seg);
         }
         const auto err = this->segment->write(fr);
-        if (err) this->close_segment();
-        return err;
+        if (!err) return err;
+        // The segment keeps a frame whose sync fails, so the frame is not a drop.
+        const bool kept = this->segment->kept_last();
+        if (kept) this->failed_sync(err);
+        this->close_segment();
+        return kept ? x::errors::NIL : err;
     }
 
     /// @returns the channels of the frames of batch that the forwarder may write, in
@@ -1209,9 +1218,11 @@ class Forwarder {
     /// buffer.
     size_t close_spill_writer(Spill &run) const {
         if (run.writer == nullptr) return 0;
-        if (const auto err = run.writer->close())
+        if (const auto err = run.writer->close()) {
             LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                          << " failed to close its spill segment: " << err;
+            if (!run.close_err) run.close_err = err;
+        }
         run.keys.insert(
             run.keys.end(),
             run.writer->segments().begin(),
@@ -1241,6 +1252,10 @@ class Forwarder {
         }
         run.cv.notify_all();
         if (run.thread.joinable()) run.thread.join();
+        if (!run.close_err) return;
+        this->sync_err = run.close_err;
+        this->sync_failed_at = std::chrono::steady_clock::now();
+        run.close_err = x::errors::NIL;
     }
 
     /// @brief gives the segment key, which the forwarder cannot send, to the drainer
@@ -1402,6 +1417,11 @@ class Forwarder {
     /// sent.
     x::errors::Error replay(::driver::pipeline::Writer &writer, Spill &run) {
         this->end_spill(run);
+        // A commit reports each write that the Core refused since the last commit, so
+        // this one keeps refused live writes out of the count of replayed frames.
+        if (const auto c_err = writer.commit();
+            c_err && !c_err.matches(x::errors::UNAUTHORIZED))
+            return c_err;
         while (!run.keys.empty()) {
             if (this->expired()) {
                 this->share(run);
@@ -1849,7 +1869,12 @@ class Forwarder {
                 std::lock_guard lock(this->mu);
                 this->lost = false;
             }
-            auto err = close_err ? close_err : op_err;
+            // A spill error tells wait how to go on. The writer closes with the commit
+            // error that caused it, so that close error must not replace it.
+            const bool spill_err = op_err.matches(SPILL_STORED) ||
+                                   op_err.matches(SPILL_UNREAD) ||
+                                   op_err.matches(SPILL_SHARED);
+            auto err = close_err && !spill_err ? close_err : op_err;
             // The Core ends a writer's stream with an error unless the writer closes.
             if (!err && lost) err = synnax::framer::WRITER_CLOSED;
             if (!err) {

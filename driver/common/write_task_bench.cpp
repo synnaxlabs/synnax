@@ -95,18 +95,15 @@ static void BM_CommandToState(benchmark::State &state) {
     state.counters["slow_over_half_period"] = static_cast<double>(slow);
 }
 
+// Each case repeats 5 times so that P100, the median of 5 maxima, is stable from run
+// to run.
 BENCHMARK(BM_CommandToState)
     ->UseManualTime()
     ->Args({2000, 50})
-    ->Iterations(5000)
-    ->Repetitions(1);
+    ->Iterations(2000)
+    ->Repetitions(5);
 BENCHMARK(BM_CommandToState)
     ->UseManualTime()
     ->Args({100, 50})
-    ->Iterations(500)
-    ->Repetitions(1);
-BENCHMARK(BM_CommandToState)
-    ->UseManualTime()
-    ->Args({10, 50})
-    ->Iterations(100)
-    ->Repetitions(1);
+    ->Iterations(200)
+    ->Repetitions(5);

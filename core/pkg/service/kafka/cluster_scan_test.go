@@ -75,16 +75,21 @@ var _ = Describe("Cluster scan", func() {
 		StartRun(dt.Run)
 		return dt
 	}
-	// brokers returns the addresses that the brokers of fake listen on.
-	brokers := func(fake *kfake.Cluster) []xnet.Address {
+	// addresses parses each host and port of listen into a broker address.
+	addresses := func(listen ...string) []xnet.Address {
 		GinkgoHelper()
-		addrs := make([]xnet.Address, 0, len(fake.ListenAddrs()))
-		for _, a := range fake.ListenAddrs() {
+		addrs := make([]xnet.Address, 0, len(listen))
+		for _, a := range listen {
 			host, port := MustSucceed2(net.SplitHostPort(a))
 			p := uint16(MustSucceed(strconv.ParseUint(port, 10, 16)))
 			addrs = append(addrs, xnet.Address{Host: host, Port: &p})
 		}
 		return addrs
+	}
+	// brokers returns the addresses that the brokers of fake listen on.
+	brokers := func(fake *kfake.Cluster) []xnet.Address {
+		GinkgoHelper()
+		return addresses(fake.ListenAddrs()...)
 	}
 	create := func(ctx SpecContext, c kcluster.Cluster) kcluster.Cluster {
 		GinkgoHelper()
@@ -708,7 +713,7 @@ var _ = Describe("Cluster scan", func() {
 
 		It("Should fail the TLS handshake of a broker with no TLS",
 			func(ctx SpecContext) {
-				c := newCluster(brokers(cluster))
+				c := newCluster(addresses(plaintextAddress()))
 				var t kcluster.TLSTransport
 				t.SetDefaults()
 				c.Transport = kcluster.Transport{Variant: t}
