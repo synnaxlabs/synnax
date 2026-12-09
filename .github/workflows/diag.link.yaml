@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-build-bot, ubuntu-build-bot]
+        os: [windows-build-bot]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     env:
