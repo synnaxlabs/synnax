@@ -2029,22 +2029,25 @@ public:
     /// disk. Without a spool, it waits for space while a Core writer is open, and
     /// drops and counts fr while none is. interrupt() ends either wait. A frame larger
     /// than the whole budget goes through when the queue of this forwarder is empty.
+    /// @param checked is true when the caller kept only the channels of fr that the
+    /// task may write, so the filter does not run on fr again.
     /// @returns the Core error that stopped the forwarder, if any. fr is unchanged
     /// then.
-    x::errors::Error write(x::telem::Frame &fr) {
-        if (auto err = this->write_frame(fr)) return err;
+    x::errors::Error write(x::telem::Frame &fr, const bool checked = false) {
+        if (auto err = this->write_frame(fr, checked)) return err;
         if (fr.channels == nullptr) fr = this->reuse();
         return x::errors::NIL;
     }
 
     /// @brief queues fr as write(x::telem::Frame &) does, but leaves fr empty once it
     /// takes it.
-    x::errors::Error write_frame(x::telem::Frame &fr) {
+    x::errors::Error write_frame(x::telem::Frame &fr, const bool checked = false) {
         // The Core ignores the channels that a writer does not control. While it is
         // unreachable, the filter tells which those are, as the hand-offs of the
         // outage happen in this Driver.
-        const bool filtered = this->filter && !this->reachable;
-        if (filtered) {
+        const bool filtering = this->filter && !checked && !this->reachable;
+        const bool filtered = checked || filtering;
+        if (filtering) {
             fr = this->filter(fr);
             if (fr.empty()) {
                 std::lock_guard lock(this->mu);
@@ -2149,7 +2152,7 @@ public:
 
     /// @brief queues a copy of fr for the Core, as write(x::telem::Frame &) does. The
     /// copy shares the series buffers of fr.
-    x::errors::Error write(const x::telem::Frame &fr) {
+    x::errors::Error write(const x::telem::Frame &fr, const bool checked = false) {
         auto copy = this->reuse();
         if (copy.channels == nullptr || copy.series == nullptr ||
             fr.channels == nullptr || fr.series == nullptr)
@@ -2159,13 +2162,13 @@ public:
             for (const auto &s: *fr.series)
                 copy.series->push_back(s.shallow_copy());
         }
-        return this->write_frame(copy);
+        return this->write_frame(copy, checked);
     }
 
     /// @brief queues fr for the Core, as write(x::telem::Frame &) does.
-    x::errors::Error write(x::telem::Frame &&fr) {
+    x::errors::Error write(x::telem::Frame &&fr, const bool checked = false) {
         auto owned = std::move(fr);
-        return this->write_frame(owned);
+        return this->write_frame(owned, checked);
     }
 
     /// @brief queues authorities for the Core, in order with the frames. It never drops
