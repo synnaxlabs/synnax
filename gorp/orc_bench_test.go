@@ -1,0 +1,387 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package gorp_test
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/gorp/migrate"
+	"github.com/synnaxlabs/x/encoding/orc"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
+)
+
+// orcEntry is an entry that the Orc codec encodes in 39 bytes, plus the length of its
+// Description.
+type orcEntry struct {
+	Key         int32
+	Group       int32
+	Score       int64
+	Name        string
+	Description string
+}
+
+func (e orcEntry) GorpKey() int32 { return e.Key }
+
+func (e orcEntry) EncodeOrc(w *orc.Writer) error {
+	w.Int32(e.Key)
+	w.Int32(e.Group)
+	w.Int64(e.Score)
+	w.String(e.Name)
+	w.String(e.Description)
+	return nil
+}
+
+func (e *orcEntry) DecodeOrc(r *orc.Reader) (err error) {
+	if e.Key, err = r.Int32(); err != nil {
+		return err
+	}
+	if e.Group, err = r.Int32(); err != nil {
+		return err
+	}
+	if e.Score, err = r.Int64(); err != nil {
+		return err
+	}
+	if e.Name, err = r.String(); err != nil {
+		return err
+	}
+	e.Description, err = r.String()
+	return err
+}
+
+// orcSizes are the entry sizes the benchmarks run with: about 40 B and about 1 kB.
+var orcSizes = []struct {
+	name        string
+	description int
+}{{"small", 0}, {"large", 960}}
+
+// orcTableSize is the number of entries in the table that the reads run against.
+const orcTableSize = 10_000
+
+func orcName(i int) string { return fmt.Sprintf("entry-%06d", i) }
+
+func makeOrcEntries(start, n, description int) []orcEntry {
+	entries := make([]orcEntry, n)
+	for i := range entries {
+		k := start + i
+		entries[i] = orcEntry{
+			Key:         int32(k),
+			Group:       int32(k % 10),
+			Score:       int64(k),
+			Name:        orcName(k),
+			Description: strings.Repeat("d", description),
+		}
+	}
+	return entries
+}
+
+func orcKeys(start, n int) []int32 {
+	keys := make([]int32, n)
+	for i := range keys {
+		keys[i] = int32(start + i)
+	}
+	return keys
+}
+
+// orcTable is a table of orcEntry with a lookup index on Name and a sorted index on
+// Score, on a DB that uses the default Orc codec.
+type orcTable struct {
+	db    *gorp.DB
+	table *gorp.Table[int32, orcEntry]
+	name  *gorp.LookupIndex[int32, orcEntry, string]
+	score *gorp.SortedIndex[int32, orcEntry, int64]
+}
+
+// openOrcDB opens a DB with the default codec that holds n entries, and runs it until
+// the benchmark ends.
+func openOrcDB(b *testing.B, n, description int) *gorp.DB {
+	b.Helper()
+	db := gorp.Wrap(memkv.New())
+	stop := testutil.GoRun(b.Context(), db.Run)
+	b.Cleanup(func() {
+		if err := errors.Join(stop(), db.Close()); err != nil {
+			b.Error(err)
+		}
+	})
+	for start := 0; start < n; start += orcTableSize {
+		entries := makeOrcEntries(start, min(orcTableSize, n-start), description)
+		if err := gorp.NewCreate[int32, orcEntry]().
+			Entries(&entries).Exec(b.Context(), db); err != nil {
+			b.Fatal(err)
+		}
+	}
+	return db
+}
+
+// loadOrcTable opens an orcTable on db and waits for its indexes to load.
+func loadOrcTable(b *testing.B, db *gorp.DB) *orcTable {
+	b.Helper()
+	t := &orcTable{
+		db: db,
+		name: gorp.NewLookupIndex(
+			"name", func(e *orcEntry) string { return e.Name },
+		),
+		score: gorp.NewSortedIndex(
+			"score", func(e *orcEntry) int64 { return e.Score },
+		),
+	}
+	var err error
+	if t.table, err = gorp.OpenTable(b.Context(), gorp.TableConfig[int32, orcEntry]{
+		DB:      db,
+		Indexes: []gorp.Index[int32, orcEntry]{t.name, t.score},
+	}); err != nil {
+		b.Fatal(err)
+	}
+	var e orcEntry
+	if err = t.table.NewRetrieve().
+		Where(t.name.Filter(orcName(0))).
+		Entry(&e).
+		Exec(b.Context(), db); err != nil && !errors.Is(err, query.ErrNotFound) {
+		b.Fatal(err)
+	}
+	return t
+}
+
+// openOrcTable is loadOrcTable with a close when the benchmark ends.
+func openOrcTable(b *testing.B, db *gorp.DB) *orcTable {
+	b.Helper()
+	t := loadOrcTable(b, db)
+	b.Cleanup(func() {
+		if err := t.table.Close(); err != nil {
+			b.Error(err)
+		}
+	})
+	return t
+}
+
+// BenchmarkOrcTable measures the queries of a Gorp table over the Orc codec, with
+// small and large entries. Each read runs against a table of 10,000 entries.
+func BenchmarkOrcTable(b *testing.B) {
+	for _, size := range orcSizes {
+		b.Run("size="+size.name, func(b *testing.B) {
+			b.Run("read", func(b *testing.B) { benchOrcReads(b, size.description) })
+			b.Run("write", func(b *testing.B) { benchOrcWrites(b, size.description) })
+			b.Run("migrate/n=10000", func(b *testing.B) {
+				benchOrcMigrate(b, size.description)
+			})
+			b.Run("open/n=100000", func(b *testing.B) {
+				benchOrcOpen(b, size.description)
+			})
+		})
+	}
+}
+
+// benchOrc runs f in a sub-benchmark named name.
+func benchOrc(b *testing.B, name string, f func(b *testing.B)) {
+	b.Run(name, func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			f(b)
+		}
+	})
+}
+
+// orcEntries runs r and checks that it returns n entries.
+func orcEntries(b *testing.B, t *orcTable, r gorp.Retrieve[int32, orcEntry], n int) {
+	b.Helper()
+	var out []orcEntry
+	if err := r.Entries(&out).Exec(b.Context(), t.db); err != nil {
+		b.Fatal(err)
+	}
+	if len(out) != n {
+		b.Fatalf("expected %d entries, got %d", n, len(out))
+	}
+}
+
+// orcCount runs a count of r and checks that it counts n entries.
+func orcCount(b *testing.B, t *orcTable, r gorp.Retrieve[int32, orcEntry], n int) {
+	b.Helper()
+	if c, err := r.Count(b.Context(), t.db); err != nil || c != n {
+		b.Fatalf("expected a count of %d, got %d: %v", n, c, err)
+	}
+}
+
+func benchOrcReads(b *testing.B, description int) {
+	small := openOrcTable(b, openOrcDB(b, 100, description))
+	t := openOrcTable(b, openOrcDB(b, orcTableSize, description))
+	keys := orcKeys(0, orcTableSize)
+	middle := orcTableSize / 2
+	match := gorp.MatchKeys[int32, orcEntry]
+	benchOrc(b, "keys=1", func(b *testing.B) {
+		var e orcEntry
+		if err := t.table.NewRetrieve().
+			Where(match(keys[middle])).
+			Entry(&e).
+			Exec(b.Context(), t.db); err != nil {
+			b.Fatal(err)
+		}
+	})
+	for _, n := range []int{100, orcTableSize} {
+		benchOrc(b, "keys="+strconv.Itoa(n), func(b *testing.B) {
+			orcEntries(b, t, t.table.NewRetrieve().Where(match(keys[:n]...)), n)
+		})
+	}
+	benchOrc(b, "scan/n=100", func(b *testing.B) {
+		orcEntries(b, small, small.table.NewRetrieve(), 100)
+	})
+	benchOrc(b, "scan/n=10000", func(b *testing.B) {
+		orcEntries(b, t, t.table.NewRetrieve(), orcTableSize)
+	})
+	benchOrc(b, "filter/n=10000", func(b *testing.B) {
+		orcEntries(b, t, t.table.NewRetrieve().Where(gorp.Match(
+			func(_ gorp.Context, e *orcEntry) (bool, error) { return e.Group == 0, nil },
+		)), orcTableSize/10)
+	})
+	benchOrc(b, "lookup", func(b *testing.B) {
+		orcEntries(b, t, t.table.NewRetrieve().Where(t.name.Filter(orcName(middle))), 1)
+	})
+	benchOrc(b, "sorted/n=100", func(b *testing.B) {
+		orcEntries(b, t, t.table.NewRetrieve().Where(t.score.FilterRange(
+			&gorp.Bound[int64]{Value: int64(middle)},
+			&gorp.Bound[int64]{Value: int64(middle + 100), Exclusive: true},
+		)), 100)
+	})
+	benchOrc(b, "ordered/limit=10", func(b *testing.B) {
+		orcEntries(b, t, t.table.NewRetrieve().
+			OrderBy(t.score.Ordered(gorp.DirectionDesc)).Limit(10), 10)
+	})
+	benchOrc(b, "count/keys=100", func(b *testing.B) {
+		orcCount(b, t, t.table.NewRetrieve().Where(match(keys[:100]...)), 100)
+	})
+	benchOrc(b, "count/n=10000", func(b *testing.B) {
+		orcCount(b, t, t.table.NewRetrieve(), orcTableSize)
+	})
+	benchOrc(b, "exists/keys=1", func(b *testing.B) {
+		if ok, err := t.table.NewRetrieve().
+			Where(match(keys[middle])).
+			Exists(b.Context(), t.db); err != nil || !ok {
+			b.Fatalf("expected the entry to exist: %v", err)
+		}
+	})
+}
+
+// orcWindow is the number of entries that a create or delete benchmark writes before it
+// resets its table with the timer stopped.
+const orcWindow = 10_000
+
+// createOrc creates entries in t, through Entry when there is one.
+func createOrc(b *testing.B, t *orcTable, entries []orcEntry) {
+	b.Helper()
+	q := t.table.NewCreate()
+	if len(entries) == 1 {
+		q = q.Entry(&entries[0])
+	} else {
+		q = q.Entries(&entries)
+	}
+	if err := q.Exec(b.Context(), t.db); err != nil {
+		b.Fatal(err)
+	}
+}
+
+// deleteOrc deletes the entries of t with keys.
+func deleteOrc(b *testing.B, t *orcTable, keys []int32) {
+	b.Helper()
+	if err := t.table.NewDelete().
+		Where(gorp.MatchKeys[int32, orcEntry](keys...)).
+		Exec(b.Context(), t.db); err != nil {
+		b.Fatal(err)
+	}
+}
+
+func benchOrcWrites(b *testing.B, description int) {
+	window := makeOrcEntries(0, orcWindow, description)
+	windowKeys := orcKeys(0, orcWindow)
+	for _, n := range []int{1, 1000} {
+		chunks := orcWindow / n
+		b.Run(fmt.Sprintf("create/n=%d", n), func(b *testing.B) {
+			t := openOrcTable(b, openOrcDB(b, 0, description))
+			b.ReportAllocs()
+			for i := 0; b.Loop(); i++ {
+				c := i % chunks
+				if c == 0 && i > 0 {
+					b.StopTimer()
+					deleteOrc(b, t, windowKeys)
+					b.StartTimer()
+				}
+				createOrc(b, t, window[c*n:(c+1)*n])
+			}
+		})
+		b.Run(fmt.Sprintf("update/n=%d", n), func(b *testing.B) {
+			t := openOrcTable(b, openOrcDB(b, orcTableSize, description))
+			keys := windowKeys[:n]
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := t.table.NewUpdate().
+					Where(gorp.MatchKeys[int32, orcEntry](keys...)).
+					Change(func(_ gorp.Context, e orcEntry) orcEntry {
+						e.Group = (e.Group + 1) % 10
+						return e
+					}).
+					Exec(b.Context(), t.db); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+		b.Run(fmt.Sprintf("delete/n=%d", n), func(b *testing.B) {
+			t := openOrcTable(b, openOrcDB(b, orcWindow, description))
+			b.ReportAllocs()
+			for i := 0; b.Loop(); i++ {
+				c := i % chunks
+				if c == 0 && i > 0 {
+					b.StopTimer()
+					createOrc(b, t, window)
+					b.StartTimer()
+				}
+				deleteOrc(b, t, windowKeys[c*n:(c+1)*n])
+			}
+		})
+	}
+}
+
+// benchOrcMigrate runs and commits a typed migration that rewrites each entry of a
+// table of 10,000.
+func benchOrcMigrate(b *testing.B, description int) {
+	db := openOrcDB(b, orcTableSize, description)
+	m := migrate.NewEntry[int32, int32, orcEntry, orcEntry](
+		"bench",
+		func(_ context.Context, e orcEntry) (orcEntry, error) {
+			e.Group = (e.Group + 1) % 10
+			return e, nil
+		},
+	)
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := db.WithTx(b.Context(), func(tx gorp.Tx) error {
+			return m.Run(b.Context(), tx, alamos.Instrumentation{})
+		}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// benchOrcOpen opens the table over 100,000 entries, waits for its indexes to load,
+// and closes it.
+func benchOrcOpen(b *testing.B, description int) {
+	db := openOrcDB(b, 100_000, description)
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := loadOrcTable(b, db).table.Close(); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
