@@ -107,7 +107,10 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository &&
+      'ubuntu-latest' || fromJSON('["self-hosted", "control"]') }}
     outputs:
       actionlint: ${{ steps.filter.outputs.actionlint }}
       alamos_go: ${{ steps.filter.outputs.alamos_go }}
@@ -636,7 +639,10 @@ jobs:
     if: github.event_name == 'pull_request'
     permissions:
       contents: read
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository &&
+      'ubuntu-latest' || fromJSON('["self-hosted", "control"]') }}
     timeout-minutes: 10
     steps:
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5
@@ -1822,7 +1828,10 @@ jobs:
       - x-py
       - x-py-lowest
       - x-ts
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository &&
+      'ubuntu-latest' || fromJSON('["self-hosted", "control"]') }}
     timeout-minutes: 10
     steps:
       - name: Fail on a failed or cancelled job
@@ -1841,7 +1850,7 @@ jobs:
       ${{ failure() && github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository && github.actor
       != 'dependabot[bot]' }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     permissions:
       actions: write
       contents: read
