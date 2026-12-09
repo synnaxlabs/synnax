@@ -1,0 +1,46 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+name: SY-7436 bench
+on:
+  push:
+    branches: [sy-7436-reserve-bench]
+permissions:
+  contents: read
+jobs:
+  bench:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-build-bot, macos-build-bot]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: cesium/go.mod
+          cache: false
+      - name: Host
+        run: uname -a; uptime
+      - name: Relay delay with the reserve at start
+        working-directory: core/pkg/distribution/framer/writer
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: >-
+          go test -run '^$' -bench 'BenchmarkRelayDelay' -benchtime 400x -count 5 . |
+          grep Bench
+      - name: Relay delay without the reserve at start
+        working-directory: core/pkg/distribution/framer/writer
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          git fetch -q --depth 1 origin 03244b6d7dd02fea37bccfae428579e5146dd036
+          git show 03244b6d7dd02fea37bccfae428579e5146dd036:cesium/internal/state/owner.go > ../../../../../cesium/internal/state/owner.go
+          go test -run '^$' -bench 'BenchmarkRelayDelay' -benchtime 400x -count 5 . | grep Bench
