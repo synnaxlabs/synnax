@@ -316,5 +316,25 @@ func main() {
 				Expect(locations[0].Range.Start.Line).To(Equal(uint32(0)))
 			},
 		)
+
+		It(
+			"should give the range of a module name that is a keyword",
+			func(ctx SpecContext) {
+				sources := map[string]string{
+					"authority": "export func f() i64 {\n    return 1\n}",
+				}
+				server = MustSucceed(lsp.New(lsp.Config{NewRoot: func() *symbol.Symbol {
+					return NewModuleRoot(sources)
+				}}))
+				server.SetClient(&MockClient{})
+				content := "import authority\n\ninterval(period=100ms) -> authority.f()"
+				OpenArcDocument(server, ctx, uri, content)
+				locations := Definition(server, ctx, uri, 2, 27) // a|uthority.f
+				Expect(locations).To(HaveLen(1))
+				Expect(locations[0].Range.Start.Line).To(Equal(uint32(0)))
+				Expect(locations[0].Range.Start.Character).To(Equal(uint32(7)))
+				Expect(locations[0].Range.End.Character).To(Equal(uint32(16)))
+			},
+		)
 	})
 })
